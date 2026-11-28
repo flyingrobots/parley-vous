@@ -51,10 +51,10 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   base `https://flyingrobots.dev/parley-vous/schemas/<id>/<version>`, and the runtime paths
   `.parley-vous/receipts/` and `$XDG_STATE_HOME/parley-vous/`. Every message in its examples is at
   `1.0.0`, and §4.5 says every message type starts there. A new History section records the rename
-  and says nothing else changes in meaning. The schemas, the code, the runtime paths the code
-  writes and the packages still say parley until flyingrobots/parley-vous#212,
-  flyingrobots/parley-vous#213 and flyingrobots/parley-vous#214 land, so the spec's examples are
-  tool-owned to the example checker until then (flyingrobots/parley-vous#211).
+  and says nothing else changes in meaning. Still to follow: the runtime paths, the `PARLEY_*`
+  variables and the repository's tooling ids (flyingrobots/parley-vous#214), the package names
+  (flyingrobots/parley-vous#216), and deleting the released snapshots under the former name
+  (flyingrobots/parley-vous#213) (flyingrobots/parley-vous#211).
 
 ### Added
 

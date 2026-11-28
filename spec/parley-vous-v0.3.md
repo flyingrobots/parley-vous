@@ -1,12 +1,13 @@
 # Parley-vous v0.3 — specification
 
-**Status:** implemented under the protocol's former name (see [History](#history)). Two
-conforming writers (`@flyingrobots/parley-emit` in TypeScript and
-[`parley_emit.py`](../packages/parley-emit-py/README.md) in Python) and one reader
-(`@flyingrobots/parley-read`) implement spec `0.2.1` and are tested against it. The TypeScript
-writer and reader are now the one npm package [`parley-vous`](../packages/parley-vous/README.md),
-not yet released, and the Python writer is being renamed to the PyPI package `parley-vous`; they
-will implement this version. §8 and §9 remain informative. Each release of the
+**Status:** implemented in this repository. The npm package [`parley-vous`](../packages/parley-vous/README.md)
+(a writer and a reader, not yet released) and the Python writer
+[`parley_emit.py`](../packages/parley-emit-py/README.md) stamp and validate the `parley-vous.*`
+messages at `1.0.0`, write and read under `.parley-vous/` and `$XDG_STATE_HOME/parley-vous/`, and
+state this version. The latest releases, under the former names (`@flyingrobots/parley-emit` 0.4.0,
+`@flyingrobots/parley-read` 0.2.0, `parley_emit.py` 0.3.0), state spec `0.2.1` and stamp the former
+ids (see [History](#history)). The Python writer is still to be renamed to the PyPI package
+`parley-vous` (flyingrobots/parley-vous#218). §8 and §9 remain informative. Each release of the
 schemas is a dated heading in `CHANGELOG.md` that names the schema versions it publishes.
 **Spec version:** `0.3.0`, versioned independently of any implementation.
 **Normative terms:** **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** and **MAY** are to be
