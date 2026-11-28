@@ -118,8 +118,8 @@ describe("release eligibility: refusals (flyingrobots/parley#145)", () => {
   test("RLC-5a: a source pin with valid syntax whose commit holds different content: rejected", () => {
     const dir = fixture("released");
     // A well-formed digest that is not the digest of that file at the pinned commit.
-    edit(dir, "packages/parley-emit/src/schemas.ts", /("parley\.error\.schema\.json": ")[0-9a-f]{64}/, `$1${"ab".repeat(32)}`);
-    edit(dir, "packages/parley-emit-py/parley_emit.py", /("parley\.error\.schema\.json": ")[0-9a-f]{64}/, `$1${"ab".repeat(32)}`);
+    edit(dir, "packages/parley-emit/src/schemas.ts", /("parley-vous\.error\.schema\.json": ")[0-9a-f]{64}/, `$1${"ab".repeat(32)}`);
+    edit(dir, "packages/parley-emit-py/parley_emit.py", /("parley-vous\.error\.schema\.json": ")[0-9a-f]{64}/, `$1${"ab".repeat(32)}`);
     for (const phase of ["candidate", "publication"] as const) {
       const lines = check({ phase, repo: dir });
       for (const name of [EMIT, PY]) {
@@ -155,7 +155,7 @@ describe("release eligibility: refusals (flyingrobots/parley#145)", () => {
     const dir = fixture("released");
     edit(dir, "packages/parley-read/src/schemas.ts", /commit: "[0-9a-f]{40}"/, 'commit: "main"');
     // A pin that vouches for two of the three schemas the package bundles.
-    edit(dir, "packages/parley-emit/src/schemas.ts", /\n  "parley\.error\.schema\.json": "[0-9a-f]{64}",/, "");
+    edit(dir, "packages/parley-emit/src/schemas.ts", /\n  "parley-vous\.error\.schema\.json": "[0-9a-f]{64}",/, "");
     for (const phase of ["candidate", "publication"] as const) {
       const lines = check({ phase, repo: dir });
       expect(refusals(lines).filter((x) => x.package === READ).map((x) => x.code), phase).toEqual(["pin.malformed"]);

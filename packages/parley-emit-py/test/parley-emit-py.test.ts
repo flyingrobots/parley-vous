@@ -558,8 +558,13 @@ describe("parley-emit-py: a secret that coincides with one of the writer's own w
   const validators = new Map<string, ReturnType<typeof ajv.compile>>();
   const invalid = (o: Record<string, unknown>): string | null => {
     const stamp = o._schema as { id: string; version: string };
-    const file = join(RELEASED, stamp.id, `${stamp.version}.schema.json`);
-    if (!existsSync(file)) { expect(stamp.id.startsWith("parley-vous.")).toBe(false); return null; }
+    // The released snapshot of the exact pair, or, while the pair is a draft under Unreleased
+    // (every parley-vous.* message at 1.0.0 until the next spec release, flyingrobots/parley-vous#212),
+    // the top-level file that pins exactly that pair.
+    const draft = join(SCHEMAS_DIR, `${stamp.id}.schema.json`);
+    const file = existsSync(join(RELEASED, stamp.id, `${stamp.version}.schema.json`)) ? join(RELEASED, stamp.id, `${stamp.version}.schema.json`)
+      : existsSync(draft) && JSON.parse(readFileSync(draft, "utf8")).properties._schema.properties.version.const === stamp.version ? draft : null;
+    if (file === null) { expect(stamp.id.startsWith("parley-vous.")).toBe(false); return null; }
     const key = `${stamp.id}@${stamp.version}`;
     if (!validators.has(key)) validators.set(key, ajv.compile(JSON.parse(readFileSync(file, "utf8")) as object));
     const v = validators.get(key)!;
@@ -593,8 +598,13 @@ describe("parley-emit-py: a record the writer raises on its own account, and a m
   const validators = new Map<string, ReturnType<typeof ajv.compile>>();
   const invalid = (o: Record<string, unknown>): string | null => {
     const stamp = o._schema as { id: string; version: string };
-    const file = join(RELEASED, stamp.id, `${stamp.version}.schema.json`);
-    if (!existsSync(file)) { expect(stamp.id.startsWith("parley-vous.")).toBe(false); return null; }
+    // The released snapshot of the exact pair, or, while the pair is a draft under Unreleased
+    // (every parley-vous.* message at 1.0.0 until the next spec release, flyingrobots/parley-vous#212),
+    // the top-level file that pins exactly that pair.
+    const draft = join(SCHEMAS_DIR, `${stamp.id}.schema.json`);
+    const file = existsSync(join(RELEASED, stamp.id, `${stamp.version}.schema.json`)) ? join(RELEASED, stamp.id, `${stamp.version}.schema.json`)
+      : existsSync(draft) && JSON.parse(readFileSync(draft, "utf8")).properties._schema.properties.version.const === stamp.version ? draft : null;
+    if (file === null) { expect(stamp.id.startsWith("parley-vous.")).toBe(false); return null; }
     const key = `${stamp.id}@${stamp.version}`;
     if (!validators.has(key)) validators.set(key, ajv.compile(JSON.parse(readFileSync(file, "utf8")) as object));
     const v = validators.get(key)!;

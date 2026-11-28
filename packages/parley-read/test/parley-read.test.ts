@@ -1126,7 +1126,7 @@ function loaded(run: string, seq: number, event: string, t: number, over: Record
   return {
     run, seq, event, t, file: `/nowhere/${run}.jsonl`, line: seq, copies: 1, fromSidecar: false,
     projected: false, projectedBy: [],
-    record: { event, t, seq, run, _schema: { id: `parley.${event}`, version: "1.0.0" }, ...over },
+    record: { event, t, seq, run, _schema: { id: `parley-vous.${event}`, version: "1.0.0" }, ...over },
     validation: { state: "unvalidated", schema: null, why: "no_schema_ref" },
   };
 }
@@ -1777,7 +1777,9 @@ describe("RD-22 a digest never reads as complete", () => {
     // `{"command":"count"}`, 31 bytes a section, which costs the thirteenth entry.
     expect(named).toEqual([9, 12, 12]);
     expect(excluded).toEqual([0, 78, 888]);
-    expect(sizes).toEqual([1526, 1916, 1917]);
+    // The stamp `"parley-vous.lens"` is five bytes longer than the `"parley.lens"` these sizes were
+    // first measured under, and the version string is the same length (flyingrobots/parley-vous#212).
+    expect(sizes).toEqual([1531, 1921, 1922]);
     // Every line is inside the stated byte bound: the line does not grow with history.
     expect(sizes.every((b) => b <= BYTES)).toBe(true);
   }, 120_000);
