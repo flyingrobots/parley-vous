@@ -288,7 +288,7 @@ export class Run {
       if (this.closed) return;
       const msg = e instanceof Error ? e.message : String(e);
       try {
-        this.writerWarning({ code: "history.write_failed", problem: `appending to the shared history stream at ${h.path} failed: ${msg}; the receipt is unaffected and the rest of this run is not in the stream`, remedy: `free space or fix permissions on ${h.dir}, or set PARLEY_HISTORY=off; the receipt is the record and the stream is a convenience` });
+        this.writerWarning({ code: "history.write_failed", problem: `appending to the shared history stream at ${h.path} failed: ${msg}; the receipt is unaffected and the rest of this run is not in the stream`, remedy: `free space or fix permissions on ${h.dir}, or set PARLEY_VOUS_HISTORY=off; the receipt is the record and the stream is a convenience` });
       } catch { /* the run ended between the write and the warning */ }
     }
   }
@@ -732,7 +732,7 @@ export class Run {
       this.projectionSeq = null;
       try { h.close(); } catch { /* already closed */ }
       const msg = e instanceof Error ? e.message : String(e);
-      this.projectionWarning = { code: "history.write_failed", problem: `appending the projection's opening line to the shared history stream at ${h.path} failed: ${msg}; this run is not in the stream and the receipt is unaffected`, remedy: `free space or fix permissions on ${h.dir}, or set PARLEY_HISTORY=off; the receipt is the record and the stream is a convenience` };
+      this.projectionWarning = { code: "history.write_failed", problem: `appending the projection's opening line to the shared history stream at ${h.path} failed: ${msg}; this run is not in the stream and the receipt is unaffected`, remedy: `free space or fix permissions on ${h.dir}, or set PARLEY_VOUS_HISTORY=off; the receipt is the record and the stream is a convenience` };
     }
   }
 

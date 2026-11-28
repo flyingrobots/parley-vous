@@ -13,8 +13,9 @@ drafts until the next spec release (spec §4.5, flyingrobots/parley-vous#212), c
 
 Every line on this page quoted as captured was captured before the rename to Parley-vous. Its
 `_schema` stamp has been rewritten to the `parley-vous.*` pair at `1.0.0` that this version
-writes, and nothing else in the line was changed, so a byte count or digest in one describes the
-line as it was captured (flyingrobots/parley-vous#212).
+writes (flyingrobots/parley-vous#212), and each path in it to the `.parley-vous` directory and the
+`parley-vous` state directory this version uses (flyingrobots/parley-vous#214). Nothing else in
+the line was changed, so a byte count or digest in one describes the line as it was captured.
 
 ## Install
 
@@ -57,18 +58,18 @@ Captured from `bun run examples/count.ts files` in a directory holding exactly t
 files, with the streams redirected to files outside it, on 2026-11-22. stdout, three lines:
 
 ```jsonl
-{"event":"run","t":1795352899887,"seq":0,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","paths":{"receipt":"/private/tmp/parley-emit-readme.Ra5U/work/.parley/receipts/01M81NYC9E28S33150VJB8ZP7E.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"run","t":1795352899887,"seq":0,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","paths":{"receipt":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/receipts/01M81NYC9E28S33150VJB8ZP7E.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
 {"event":"result","t":1795352899890,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","files":2,"_schema":{"id":"count.result","version":"1.0.0"}}
-{"event":"end","t":1795352899890,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/private/tmp/parley-emit-readme.Ra5U/work/.parley/receipts/01M81NYC9E28S33150VJB8ZP7E.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"end","t":1795352899890,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/receipts/01M81NYC9E28S33150VJB8ZP7E.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 ```
 
 The receipt the bootstrap line names:
 
 ```jsonl
-{"event":"receipt.head","t":1795352899887,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-emit-readme.Ra5U/work/.parley/receipts/"},{"op":"create","scope":"/private/tmp/parley-emit-readme.Ra5U/work/.parley/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-emit-readme.Ra5U/work/.parley/receipts/"},{"op":"create","scope":"/tmp/parley-emit-readme.Ra5U/state/parley/4b10e884505764fd/receipts/"},{"op":"delete","scope":"/tmp/parley-emit-readme.Ra5U/state/parley/4b10e884505764fd/receipts/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
+{"event":"receipt.head","t":1795352899887,"seq":1,"run":"01M81NYC9E28S33150VJB8ZP7E","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/receipts/"},{"op":"create","scope":"/tmp/parley-emit-readme.Ra5U/state/parley-vous/4b10e884505764fd/receipts/"},{"op":"delete","scope":"/tmp/parley-emit-readme.Ra5U/state/parley-vous/4b10e884505764fd/receipts/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
 {"event":"receipt.step","t":1795352899890,"seq":2,"run":"01M81NYC9E28S33150VJB8ZP7E","decision":"counted 2 regular file(s)","because":"directories and special files are not files; only regular files count","detail":{"names":["b.txt","a.txt"]},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
 {"event":"result","t":1795352899890,"seq":3,"run":"01M81NYC9E28S33150VJB8ZP7E","files":2,"_schema":{"id":"count.result","version":"1.0.0"}}
-{"event":"end","t":1795352899890,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/private/tmp/parley-emit-readme.Ra5U/work/.parley/receipts/01M81NYC9E28S33150VJB8ZP7E.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"end","t":1795352899890,"seq":4,"run":"01M81NYC9E28S33150VJB8ZP7E","status":0,"receipt":"/private/tmp/parley-emit-readme.Ra5U/work/.parley-vous/receipts/01M81NYC9E28S33150VJB8ZP7E.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 ```
 
 stderr was empty. The exit status was 0. The repository doctor reports the three streams
@@ -79,7 +80,7 @@ conforming (`bun run doctor --stdout ... --stderr ... --receipt ...`).
 | Spec | Behaviour |
 | --- | --- |
 | §3.1 | Creates the receipt before announcing it; the bootstrap line is the first line on any stream, `seq: 0`, stdout only, before the handler runs |
-| §5, §5.2 | `.parley/receipts/<run>.jsonl` under the initial working directory, after `.parley/.gitignore` holds a line `*` (created if absent, linked into place whole, never overwritten). The receipt goes to `$XDG_STATE_HOME/parley/<repo-hash>/receipts/` instead, with a `receipt.relocated` warning, when the ignore file is a user's (without `*`, or with a negation that can re-include `receipts/`, such as `!receipts/` or `!*/`; a negation the writer cannot evaluate exactly counts as one: an inner `/`, a backslash, any character outside printable ASCII, a bracket expression that is unterminated or holds `[:`, `[=` or `[.` (so `![[:alpha:]]eceipts`), and any line holding a NUL byte; both writers apply the same rule) or when the working-directory path would carry a declared secret value; an unwritable working directory falls back the same way, silently (the bootstrap line says where). No writable location is `startup.receipt_unwritable`; a state path that would also carry the secret is `startup.secret_in_path`; both exit 3 |
+| §5, §5.2 | `.parley-vous/receipts/<run>.jsonl` under the initial working directory, after `.parley-vous/.gitignore` holds a line `*` (created if absent, linked into place whole, never overwritten). The receipt goes to `$XDG_STATE_HOME/parley-vous/<repo-hash>/receipts/` instead, with a `receipt.relocated` warning, when the ignore file is a user's (without `*`, or with a negation that can re-include `receipts/`, such as `!receipts/` or `!*/`; a negation the writer cannot evaluate exactly counts as one: an inner `/`, a backslash, any character outside printable ASCII, a bracket expression that is unterminated or holds `[:`, `[=` or `[.` (so `![[:alpha:]]eceipts`), and any line holding a NUL byte; both writers apply the same rule) or when the working-directory path would carry a declared secret value; an unwritable working directory falls back the same way, silently (the bootstrap line says where). No writable location is `startup.receipt_unwritable`; a state path that would also carry the secret is `startup.secret_in_path`; both exit 3 |
 | §1.3 | One counter for the run; copies of one event share `seq`, `t` and `event`; a receipt copy may carry more (`receiptExtra`). A `receiptExtra` field the record also carries must hold an equal JSON value, or the call throws `TypeError` before either copy is written and before a `seq` is taken; an equal shared field is written from the record (flyingrobots/parley#130) |
 | §2.2 | `inv` over tool, version, command, the redacted resolved interpretation and the bytes of every declared input (see below); on the bootstrap line and head when no inputs are declared, else in `receipt.inputs` before `end`; omitted when any input is unreadable. With no declared inputs it identifies the question only, not the state of the world |
 | §5.3 | Scrub widely, resolve narrowly (flyingrobots/parley#93): only the running command's credential sources are resolved and listed in `redacted.sources`, and another command's never are, while the declared flags and variables of every command, whichever command runs, are scrubbed and those present are named in `redacted.env`. Their values are replaced with `[redacted]` in `argv`, `resolved`, `inputs` and the payload of every later record, `end` included, before any copy leaves the process. Replacement is within strings, longest secret first; a number, boolean or bigint whose decimal form is a secret becomes `[redacted]` (a PIN parsed to a number is still the PIN), and a bigint beside it is written exactly ([below](#integers-beyond-the-safe-range)); an object key carrying a secret is renamed. The head's `redacted` records where; a later surfacing is recorded by a `redaction` event; `end.redacted` aggregates. The envelope, the writer's digests and the public identity a writer-built record carries (the tool's name and version, a command's name, a schema's id and version, discovery lines included, and the `code` of a diagnostic the writer itself raises, whose corruption would put an invalid line on the stream; a tool's own diagnostic is not writer-built and its `code` is scrubbed like anything else) are never scrubbed, and a writer-built scalar (`status`, `dry_run`, `network`) is never a secret. Nor are the protocol's own words in a writer-built record: its field names (`paths`, `status`, `op`), a bookkeeping entry's `op` (`create`, `append`, `delete`) and an input's `error` token (`input.unreadable`, `input.unread`). A declared secret that happens to equal one, such as `--token create`, coincides with a public word; replacing the word would publish a line its released schema rejects. Every other string in a writer-built record is scrubbed, an input's `path` and `role`, a command's `intent` and a bookkeeping `scope` included. The records the writer raises on its own account are writer-built as well (flyingrobots/parley#161): `uncaught.exception` and `uncaught.writer_failure`, the retention and history-retention steps, the projection step and the captured-console step. A declared secret equal to `code`, `problem`, `decision`, `because` or `detail` therefore neither renames a field of theirs nor has one withheld, and the text they carry from the tool (an exception's name, message and stack, a captured line, a file name) is scrubbed. A step, warning or error the tool emits is the tool's record: scrubbed in full, keys included, and checked. The schema document a `schema` line publishes is the tool's static declaration and is published as declared (flyingrobots/parley#111); every other discovery field is scrubbed: a run id or receipt path that would carry a secret is never chosen; a session that carries one is `startup.secret_in_identity`, exit 3; the tool's own name and version are public and printed as they are. A record of the tool's that redaction made invalid under its declared schema is not published: one `redaction.schema_conflict` error replaces it and the run ends with status 4 ([below](#a-record-redaction-made-invalid), flyingrobots/parley#131) |
@@ -91,7 +92,7 @@ conforming (`bun run doctor --stdout ... --stderr ... --receipt ...`).
 | §5.4, §3.3 | The default stdout and stderr sinks deliver whole lines: a partial write continues and a full pipe (EAGAIN on a descriptor the runtime left non-blocking) waits and retries, as a blocking write would. A sink failure before `end` is an `error` on the sinks still working and status 4; a failed bootstrap write is reported after the head, so the head stays the receipt's first line; after `end` nothing is written and the status alone carries a failure; emitting after `end` throws `ParleyClosed`. A record or `receiptExtra` carrying `t`, `seq`, `run` or `_schema` is a `TypeError` |
 | §1.2 | Every function on `console`, called from the moment `main` starts until it returns, is captured into the run's receipt as a step; text captured before the receipt exists is held and written after the head. This contains libraries that log through `console`; it does not contain a library that writes to a file descriptor directly, or a timer that fires after `end` (see the exceptions below) |
 | §1.1 | `--human` (alias `--humanize`) renders stdout and stderr through the tool's `human` function, falling back to one line per event; the bootstrap line and a successful `end` render as nothing, so `tool --human \| gh pr comment --body-file -` posts only the tool's prose, and a failed `end` names the receipt path; the receipt is unchanged |
-| §8 (informative) | An opt-in second sink: with `PARLEY_HISTORY` set or `$XDG_STATE_HOME/parley/history` present, every line of the receipt is also appended to a dated daily segment shared by every tool, repository and agent on the machine, named in `paths.history` and declared in `effects.bookkeeping`. Same bytes, so the same redaction; one whole line per write under `O_APPEND`; retention by whole segment; a stream that cannot be written is a warning and never an error, a sink failure or a different exit status. With a `history.transform` configured the stream copy is a projection of those bytes instead, opening with a `parley-vous.history.transform` line that names it, with the envelope reattached and the body re-validated around the transform. With nothing configured, none of this happens (see below) |
+| §8 (informative) | An opt-in second sink: with `PARLEY_VOUS_HISTORY` set or `$XDG_STATE_HOME/parley-vous/history` present, every line of the receipt is also appended to a dated daily segment shared by every tool, repository and agent on the machine, named in `paths.history` and declared in `effects.bookkeeping`. Same bytes, so the same redaction; one whole line per write under `O_APPEND`; retention by whole segment; a stream that cannot be written is a warning and never an error, a sink failure or a different exit status. With a `history.transform` configured the stream copy is a projection of those bytes instead, opening with a `parley-vous.history.transform` line that names it, with the envelope reattached and the body re-validated around the transform. With nothing configured, none of this happens (see below) |
 
 ## Arguments and flags
 
@@ -118,7 +119,7 @@ which of the tool's flags take a value, so it never looks past the first positio
 one command may omit its name, and then nothing is removed. The Python writer follows the
 same rule (flyingrobots/parley#101); the spec does not say how a command is selected.
 
-`PARLEY_SESSION` in the environment, or the `session` option, is carried as `session` on the bootstrap line and head; the writer never invents one.
+`PARLEY_VOUS_SESSION` in the environment, or the `session` option, is carried as `session` on the bootstrap line and head; the writer never invents one.
 
 The bootstrap line is the boundary for a usage error (spec §3.2, flyingrobots/parley#91), and a
 tool documents which side of it it checks on. A `resolved` or `inputs` callback runs before it:
@@ -138,7 +139,7 @@ argument with `run.error` makes it a command error, exit 2, with a complete fail
 secret was supplied enters by name and its value never does (spec §2.2); the input descriptors in
 the preimage are the redacted ones for the same reason, so a secret in an input path never enters
 either. Each input's `sha256` is over its bytes; a `tree` input digests every regular file under
-it in sorted path order as `path NUL digest LF`, skipping `.parley` directories and the paths in
+it in sorted path order as `path NUL digest LF`, skipping `.parley-vous` directories and the paths in
 its `exclude` list, so the relative names inside a tree are part of its identity and must not
 carry a secret. The run id, receipt path, session and clock are not in the preimage.
 
@@ -248,7 +249,7 @@ not a declared input, and after the inputs are settled.
 
 A `tree` must not contain a credential source (spec §2.2: its bytes must not reach `inv` through
 a directory digest). Name such files in `exclude`, as relative paths under the tree; if you cannot
-name them, do not declare the tree. The writer's own `.parley` directory is always skipped, so the
+name them, do not declare the tree. The writer's own `.parley-vous` directory is always skipped, so the
 working directory can be a tree without the receipts moving `inv` on every run.
 
 ## Retention
@@ -495,10 +496,10 @@ Turn it on in one of two ways:
 
 | | |
 | --- | --- |
-| `PARLEY_HISTORY=/abs/dir` | That directory, created if absent, owner-only |
-| `$XDG_STATE_HOME/parley/history` exists | Used when `PARLEY_HISTORY` is unset, so you opt in once with `mkdir -p` and never by surprise |
-| `PARLEY_HISTORY=off` | Off, even when the state directory exists (`0`, `false`, `no`, `none` and empty do the same) |
-| `PARLEY_HISTORY_DAYS=N` | How many daily segments to keep, today's included; the default is 14 |
+| `PARLEY_VOUS_HISTORY=/abs/dir` | That directory, created if absent, owner-only |
+| `$XDG_STATE_HOME/parley-vous/history` exists | Used when `PARLEY_VOUS_HISTORY` is unset, so you opt in once with `mkdir -p` and never by surprise |
+| `PARLEY_VOUS_HISTORY=off` | Off, even when the state directory exists (`0`, `false`, `no`, `none` and empty do the same) |
+| `PARLEY_VOUS_HISTORY_DAYS=N` | How many daily segments to keep, today's included; the default is 14 |
 
 What reaches it is configured in code, not by the environment: `MainOptions.history` takes a sink,
 `null`, or `{ sink?, transform?, name? }`, and the transform is the subject of
@@ -512,13 +513,13 @@ and lets a program add paths of its own), and the head declares the stream in
 `effects.bookkeeping` as `create`, `append` and `delete` scopes.
 
 Two tools, two repositories, two agents, one segment. Captured from `count` 0.1.0 in one
-repository under `PARLEY_SESSION=ses_agent_one` and `greet` 0.3.1 in another under
-`ses_agent_two`, sharing one `PARLEY_HISTORY`, on 2026-11-22. The repository doctor reports both
+repository under `PARLEY_VOUS_SESSION=ses_agent_one` and `greet` 0.3.1 in another under
+`ses_agent_two`, sharing one `PARLEY_VOUS_HISTORY`, on 2026-11-22. The repository doctor reports both
 runs conforming. Their two `receipt.head` lines, as the segment holds them:
 
 ```jsonl
-{"event":"receipt.head","t":1795386946090,"seq":1,"run":"01M82PDCH4QHRWVEWYJK07T512","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","session":"ses_agent_one","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-history.SLUQ/repo-a/.parley/receipts/"},{"op":"create","scope":"/private/tmp/parley-history.SLUQ/repo-a/.parley/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-history.SLUQ/repo-a/.parley/receipts/"},{"op":"create","scope":"/tmp/parley-history.SLUQ/state/parley/8a2e93acd522d682/receipts/"},{"op":"delete","scope":"/tmp/parley-history.SLUQ/state/parley/8a2e93acd522d682/receipts/"},{"op":"create","scope":"/tmp/parley-history.SLUQ/history/"},{"op":"append","scope":"/tmp/parley-history.SLUQ/history/2026-11-22.jsonl"},{"op":"delete","scope":"/tmp/parley-history.SLUQ/history/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
-{"event":"receipt.head","t":1795386946127,"seq":1,"run":"01M82PDCJ8A47H44PWS0XHGA6Q","tool":"greet","v":"0.3.1","inv":"af313858639aa04f3d587b63ac15db6066c7377a70e4539650a45ae4b8e12337","session":"ses_agent_two","argv":["greet","hello"],"resolved":{"command":"hello","args":[]},"inputs":[],"effects":{"reads":[],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-history.SLUQ/repo-b/.parley/receipts/"},{"op":"create","scope":"/private/tmp/parley-history.SLUQ/repo-b/.parley/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-history.SLUQ/repo-b/.parley/receipts/"},{"op":"create","scope":"/tmp/parley-history.SLUQ/state/parley/71a5d393d36afaa2/receipts/"},{"op":"delete","scope":"/tmp/parley-history.SLUQ/state/parley/71a5d393d36afaa2/receipts/"},{"op":"create","scope":"/tmp/parley-history.SLUQ/history/"},{"op":"append","scope":"/tmp/parley-history.SLUQ/history/2026-11-22.jsonl"},{"op":"delete","scope":"/tmp/parley-history.SLUQ/history/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
+{"event":"receipt.head","t":1795386946090,"seq":1,"run":"01M82PDCH4QHRWVEWYJK07T512","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","session":"ses_agent_one","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-history.SLUQ/repo-a/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-history.SLUQ/repo-a/.parley-vous/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-history.SLUQ/repo-a/.parley-vous/receipts/"},{"op":"create","scope":"/tmp/parley-history.SLUQ/state/parley-vous/8a2e93acd522d682/receipts/"},{"op":"delete","scope":"/tmp/parley-history.SLUQ/state/parley-vous/8a2e93acd522d682/receipts/"},{"op":"create","scope":"/tmp/parley-history.SLUQ/history/"},{"op":"append","scope":"/tmp/parley-history.SLUQ/history/2026-11-22.jsonl"},{"op":"delete","scope":"/tmp/parley-history.SLUQ/history/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
+{"event":"receipt.head","t":1795386946127,"seq":1,"run":"01M82PDCJ8A47H44PWS0XHGA6Q","tool":"greet","v":"0.3.1","inv":"af313858639aa04f3d587b63ac15db6066c7377a70e4539650a45ae4b8e12337","session":"ses_agent_two","argv":["greet","hello"],"resolved":{"command":"hello","args":[]},"inputs":[],"effects":{"reads":[],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-history.SLUQ/repo-b/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-history.SLUQ/repo-b/.parley-vous/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-history.SLUQ/repo-b/.parley-vous/receipts/"},{"op":"create","scope":"/tmp/parley-history.SLUQ/state/parley-vous/71a5d393d36afaa2/receipts/"},{"op":"delete","scope":"/tmp/parley-history.SLUQ/state/parley-vous/71a5d393d36afaa2/receipts/"},{"op":"create","scope":"/tmp/parley-history.SLUQ/history/"},{"op":"append","scope":"/tmp/parley-history.SLUQ/history/2026-11-22.jsonl"},{"op":"delete","scope":"/tmp/parley-history.SLUQ/history/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
 ```
 
 The whole segment, eight lines, sorted by `t` and `seq` and abridged to the fields a timeline
@@ -555,13 +556,13 @@ it and reports it (§1.4) rather than losing the segment.
 ### Retention, by whole segments
 
 The stream is one file per UTC day, `2026-11-22.jsonl`, and retention **deletes whole segments**:
-it keeps `PARLEY_HISTORY_DAYS` of them, today's included, and unlinks the rest, recording the
+it keeps `PARLEY_VOUS_HISTORY_DAYS` of them, today's included, and unlinks the rest, recording the
 deletion as a `receipt.step`. An append-only file with concurrent writers cannot be expired by
 rewriting it, which is the whole reason the segments are dated; with `days` at least 1, today's
 segment is never a candidate and the newest deletable one is already `days` days old, so no run
 is holding it open. A dry run deletes nothing and says what it would have deleted.
 
-`PARLEY_HISTORY_DAYS` is an integer from 1 to 36,500; anything else, including a window so wide
+`PARLEY_VOUS_HISTORY_DAYS` is an integer from 1 to 36,500; anything else, including a window so wide
 that its own start date stops being a date, falls back to 14, because a retention window is not
 worth failing a run over. A run that crosses midnight keeps writing to the segment it opened.
 
@@ -944,7 +945,7 @@ flyingrobots/parley#3 left scope, expiry and redaction open and asked for a reco
 These are the recommendations, implemented:
 
 1. **Scope and expiry: one stream per user per machine, as dated daily segments, keeping
-   `PARLEY_HISTORY_DAYS` of them (default 14).** Scope is the machine and the user because that is
+   `PARLEY_VOUS_HISTORY_DAYS` of them (default 14).** Scope is the machine and the user because that is
    what makes the timeline worth reading — every tool, repository, agent and session on the
    machine in one place. Expiry is by age in whole files because an append-only file with
    concurrent writers can be expired by unlinking and not by rewriting. Overrule by changing

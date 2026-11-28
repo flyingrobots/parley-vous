@@ -8,7 +8,7 @@ import addFormats from "ajv-formats";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-export const OUTPUT_SCHEMA = { id: "parley.tooling.check_examples", version: "1.0.0" } as const;
+export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.check_examples", version: "1.0.0" } as const;
 
 export type Verdict =
   | { event: "example.ok"; file: string; line: number; schema: string; version: string }

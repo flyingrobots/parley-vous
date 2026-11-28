@@ -333,12 +333,12 @@ def _excluded(rel: str, exclude: Sequence[str]) -> bool:
 
 def digest_tree(root: str, exclude: Sequence[str] = ()) -> str:
     """SHA-256 over `relative-path NUL file-digest LF` for every regular file under `root`, sorted
-    by path, skipping `.parley` directories and excluded paths."""
+    by path, skipping `.parley-vous` directories and excluded paths."""
     files: List[str] = []
 
     def walk(d: str, rel: str) -> None:
         for name in sorted(os.listdir(d)):
-            if name == ".parley":
+            if name == ".parley-vous":
                 continue
             p = os.path.join(d, name)
             r = f"{rel}/{name}" if rel else name
@@ -528,15 +528,15 @@ def _realpath_safe(p: str) -> str:
 
 
 def state_receipt_dir(cwd: str, env: Mapping[str, str], home: Optional[str] = None) -> str:
-    """`$XDG_STATE_HOME/parley/<repo-hash>/receipts`, keyed exactly as the TypeScript writer and
+    """`$XDG_STATE_HOME/parley-vous/<repo-hash>/receipts`, keyed exactly as the TypeScript writer and
     reader key it, so `parley-read` finds receipts this writer put there."""
     key = sha256(_realpath_safe(repo_root(cwd)))[:16]
-    return os.path.join(state_base(env, home), "parley", key, "receipts")
+    return os.path.join(state_base(env, home), "parley-vous", key, "receipts")
 
 
 def bookkeeping_for(cwd: str, env: Mapping[str, str], home: Optional[str] = None) -> List[Record]:
     """The bookkeeping a run may perform, declared ahead of time (spec section 4.3)."""
-    repo = os.path.join(os.path.abspath(cwd), ".parley")
+    repo = os.path.join(os.path.abspath(cwd), ".parley-vous")
     state = state_receipt_dir(cwd, env, home)
     return [
         {"op": "create", "scope": os.path.join(repo, "receipts") + "/"},
@@ -672,7 +672,7 @@ def _glob_matches(glob: Sequence[Any], ti: int, text: str, si: int) -> bool:
 
 
 def _hygiene(parley_dir: str, nonce: str) -> Optional[str]:
-    """Spec section 5.2: `.parley/.gitignore` holding a line `*`, create-if-absent and never
+    """Spec section 5.2: `.parley-vous/.gitignore` holding a line `*`, create-if-absent and never
     overwritten. Written whole to a temporary name and linked into place, so no process reads it
     empty. None when the file is ours to rely on; otherwise why it is a user's file: no line `*`,
     or a negation that can re-include `receipts/` (flyingrobots/parley#109)."""
@@ -717,16 +717,16 @@ class _Location:
 def _choose_location(cwd: str, run: str, env: Mapping[str, str], home: Optional[str], secrets: Set[str]) -> Union[_Location, Record]:
     cwd = os.path.abspath(cwd)
     warning: Optional[Record] = None
-    repo_dir = os.path.join(cwd, ".parley", "receipts")
+    repo_dir = os.path.join(cwd, ".parley-vous", "receipts")
     if carries_secret(os.path.join(repo_dir, f"{run}.jsonl"), secrets):
         warning = {"code": "receipt.relocated", "problem": "the receipt path under the working directory would carry a declared secret value, so the receipt went to the state directory", "remedy": "run from a directory whose path does not contain the secret, or leave the receipt where it went"}
     else:
         try:
-            why = _hygiene(os.path.join(cwd, ".parley"), run)
+            why = _hygiene(os.path.join(cwd, ".parley-vous"), run)
             if why is None:
                 path, fd = _reserve(repo_dir, run)
                 return _Location("repo", repo_dir, path, fd)
-            warning = {"code": "receipt.relocated", "problem": f"{why}, so it is a user's file and was left alone; the receipt went to the state directory", "remedy": "make .parley/.gitignore a line consisting of * with no negation that can match receipts, or leave the receipt where it went"}
+            warning = {"code": "receipt.relocated", "problem": f"{why}, so it is a user's file and was left alone; the receipt went to the state directory", "remedy": "make .parley-vous/.gitignore a line consisting of * with no negation that can match receipts, or leave the receipt where it went"}
         except OSError:
             pass  # the working directory is not usable; fall back silently (the bootstrap line says where)
     try:
@@ -743,7 +743,7 @@ def _choose_location(cwd: str, run: str, env: Mapping[str, str], home: Optional[
 
 
 def _unwritable(cwd: str) -> Record:
-    return {"code": "startup.receipt_unwritable", "problem": f"No writable receipt location: {os.path.join(cwd, '.parley')} is not usable and the state directory is not writable", "remedy": "make .parley writable or set XDG_STATE_HOME to a writable absolute path"}
+    return {"code": "startup.receipt_unwritable", "problem": f"No writable receipt location: {os.path.join(cwd, '.parley-vous')} is not usable and the state directory is not writable", "remedy": "make .parley-vous writable or set XDG_STATE_HOME to a writable absolute path"}
 
 
 # ---- a bounded JSON Schema checker ---------------------------------------------------------
@@ -2153,7 +2153,7 @@ def _main(tool: Tool, argv: List[str], handler: Callable[[Run, List[str]], Any],
 
     if carries_secret(run_id, secret_values):
         return startup_failed("startup.secret_in_path", "no run id free of a declared secret value could be chosen", "do not pass a value this short as a declared secret")
-    session_raw = session_opt if session_opt is not None else env.get("PARLEY_SESSION")
+    session_raw = session_opt if session_opt is not None else env.get("PARLEY_VOUS_SESSION")
     if session_raw and carries_secret(session_raw, secret_values):
         return startup_failed("startup.secret_in_identity", "the session id contains a declared secret value and cannot be printed", "supply a session id that does not contain the secret")
     if not command_name and discovery is None:
@@ -2459,7 +2459,7 @@ def _rmtree(p: str) -> None:
 
 # ---- vendoring ------------------------------------------------------------------------------
 
-VENDOR_SCHEMA = {"id": "parley.tooling.vendor_info", "version": "1.0.0"}
+VENDOR_SCHEMA = {"id": "parley-vous.tooling.vendor_info", "version": "1.0.0"}
 
 
 def vendor_info(path: Optional[str] = None) -> Record:
@@ -2475,7 +2475,7 @@ def vendor_info(path: Optional[str] = None) -> Record:
 
 def _cli(argv: Sequence[str]) -> int:
     """`python3 parley_emit.py --vendor-info [--human]`. This is the file's own tooling, not a
-    parley run: it emits JSON Lines stamped `parley.tooling.vendor_info` and makes no protocol
+    parley run: it emits JSON Lines stamped `parley-vous.tooling.vendor_info` and makes no protocol
     claim."""
     prose = "--human" in argv or "--humanize" in argv
     args = [a for a in argv if a not in ("--human", "--humanize")]

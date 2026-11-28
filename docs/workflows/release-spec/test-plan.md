@@ -14,7 +14,7 @@ the repository's own sync scripts.
 | RLC-D | The checker inspects what it is given: a source tree, an npm tarball or `parley_emit.py`. An empty or unreadable inventory, or an unreadable artifact, is a refusal with its own code |
 | RLC-E | `development` never refuses a draft: it reports, per package, whether it is eligible for a stable release and the exact `(id, version)` pairs that block it |
 | RLC-F | `candidate` admits the snapshots and the dated heading a release pull request adds; `publication` requires them at the baseline |
-| RLC-G | Output is JSON Lines stamped `parley.tooling.release_check`, every line validates against `scripts/release-check.schema.json`, and the exit status is 0 for a pass, 1 for a refusal and 2 when the check could not run |
+| RLC-G | Output is JSON Lines stamped `parley-vous.tooling.release_check`, every line validates against `scripts/release-check.schema.json`, and the exit status is 0 for a pass, 1 for a refusal and 2 when the check could not run |
 | RLC-H | In `candidate`, a schema version that has no snapshot at the baseline is released only by a dated heading that is itself new relative to the baseline; a heading is identified by its version, never by its date or its text |
 | RLC-I | `--frozen-since REF` names a second reference, independent of `--base`: every snapshot at that reference must be byte-identical in the candidate. `release.baseline` reports both references |
 

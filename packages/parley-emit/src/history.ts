@@ -25,9 +25,9 @@ import { carriesSecret } from "./redact.ts";
 import type { HistoryRefusal } from "./refusal.ts";
 
 /** The directory the stream lives in, or an off switch. Absolute when it names a directory. */
-export const HISTORY_ENV = "PARLEY_HISTORY";
+export const HISTORY_ENV = "PARLEY_VOUS_HISTORY";
 /** How many daily segments to keep, today's included. */
-export const HISTORY_DAYS_ENV = "PARLEY_HISTORY_DAYS";
+export const HISTORY_DAYS_ENV = "PARLEY_VOUS_HISTORY_DAYS";
 export const HISTORY_DEFAULT_DAYS = 14;
 /** A century of daily segments. Beyond this the window's own start date stops being representable. */
 export const HISTORY_MAX_DAYS = 36_500;
@@ -41,7 +41,7 @@ export interface HistoryPlan {
   readonly dir: string;
   readonly path: string;
   readonly days: number;
-  /** `env` when `PARLEY_HISTORY` named the directory, `state` when the known state path exists. */
+  /** `env` when `PARLEY_VOUS_HISTORY` named the directory, `state` when the known state path exists. */
   readonly source: "env" | "state";
 }
 
@@ -118,7 +118,7 @@ export function isHistoryFailure(h: HistorySink | HistoryFailure): h is HistoryF
 export function segmentName(t: number): string { return `${new Date(t).toISOString().slice(0, 10)}.jsonl`; }
 
 /**
- * `PARLEY_HISTORY_DAYS` as an integer from 1 to `HISTORY_MAX_DAYS`; anything else, including a
+ * `PARLEY_VOUS_HISTORY_DAYS` as an integer from 1 to `HISTORY_MAX_DAYS`; anything else, including a
  * window so wide that the date it names is not a date, is the default. A retention window is not
  * worth failing a run over, and an unrepresentable one would throw where nothing can catch it.
  */
@@ -130,10 +130,10 @@ export function historyDays(env: Record<string, string | undefined>): number {
 }
 
 /**
- * Where the stream is, or `null` when none is configured. `PARLEY_HISTORY` names the directory
+ * Where the stream is, or `null` when none is configured. `PARLEY_VOUS_HISTORY` names the directory
  * and is created if absent; an off value (`0`, `off`, `false`, `no`, `none`, empty) switches the
  * stream off even when the state directory exists. With the variable unset, the known state path
- * `$XDG_STATE_HOME/parley/history` is used when it already exists, so the stream is opted into by
+ * `$XDG_STATE_HOME/parley-vous/history` is used when it already exists, so the stream is opted into by
  * creating that directory once and never by surprise.
  */
 export function resolveHistory(env: Record<string, string | undefined>, home: string | undefined, t: number): HistoryPlan | null {
@@ -145,7 +145,7 @@ export function resolveHistory(env: Record<string, string | undefined>, home: st
     return { dir: trimmed, path: join(trimmed, segmentName(t)), days, source: "env" };
   }
   let dir: string;
-  try { dir = join(stateBase(env, home), "parley", "history"); } catch { return null; }
+  try { dir = join(stateBase(env, home), "parley-vous", "history"); } catch { return null; }
   try { if (!statSync(dir).isDirectory()) return null; } catch { return null; }
   return { dir, path: join(dir, segmentName(t)), days, source: "state" };
 }
@@ -164,7 +164,7 @@ export function openHistory(plan: HistoryPlan, secrets: ReadonlySet<string> = ne
     return { code: "history.unavailable", problem: `the shared history stream's path or field name would carry a declared secret value, so no stream was used; the receipt is unaffected`, remedy: `point ${HISTORY_ENV} at a path that does not contain the secret, or do not pass that value as a declared secret` };
   }
   if (!isAbsolute(plan.dir)) {
-    return { code: "history.unavailable", problem: `${HISTORY_ENV} is ${JSON.stringify(plan.dir)}, which is not an absolute path, so no shared history stream was written`, remedy: `set ${HISTORY_ENV} to an absolute directory path, or unset it to use $XDG_STATE_HOME/parley/history` };
+    return { code: "history.unavailable", problem: `${HISTORY_ENV} is ${JSON.stringify(plan.dir)}, which is not an absolute path, so no shared history stream was written`, remedy: `set ${HISTORY_ENV} to an absolute directory path, or unset it to use $XDG_STATE_HOME/parley-vous/history` };
   }
   let fd: number;
   try {

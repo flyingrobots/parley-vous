@@ -37,7 +37,7 @@ digest names ([#51](https://github.com/flyingrobots/parley/issues/51)).
 | Layer | What it is | Requires |
 | --- | --- | --- |
 | **The output contract** | How a program speaks: JSON Lines, published schemas, a bootstrap line, a durable receipt | **Nothing.** A conforming tool is useful on its own |
-| **The history stream** | An optional shared sink where receipt lines from every tool, agent and session collect into one timeline | Opt in by configuring a path: `PARLEY_HISTORY`, or the state directory `parley-emit` looks for. `parley-read` reads it back (§9, informative) |
+| **The history stream** | An optional shared sink where receipt lines from every tool, agent and session collect into one timeline | Opt in by configuring a path: `PARLEY_VOUS_HISTORY`, or the state directory `parley-emit` looks for. `parley-read` reads it back (§9, informative) |
 
 This order matters. A tool that conforms is fully useful with zero infrastructure — no daemon, no
 database, no setup. The stream is a *consumer* of the format, never a prerequisite for it. Invert
@@ -46,9 +46,9 @@ that and nobody can use these tools without adopting the whole system.
 ## What a conforming run looks like
 
 ```jsonl
-{"event":"run","t":1795326412345,"seq":0,"tool":"theme-book","v":"0.2.1","inv":"inv_7f3a9c1e","run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","session":"ses_9c4f","paths":{"receipt":"/work/site/.parley/receipts/01JD3KM4R7S2T9U1V6W3X8Y5Z0.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"run","t":1795326412345,"seq":0,"tool":"theme-book","v":"0.2.1","inv":"inv_7f3a9c1e","run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","session":"ses_9c4f","paths":{"receipt":"/work/site/.parley-vous/receipts/01JD3KM4R7S2T9U1V6W3X8Y5Z0.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
 {"event":"result","t":1795326412380,"seq":2,"run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","value":5,"_schema":{"id":"theme-book.count","version":"1.0.0"}}
-{"event":"end","t":1795326412381,"seq":3,"run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","status":0,"receipt":"/work/site/.parley/receipts/01JD3KM4R7S2T9U1V6W3X8Y5Z0.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"end","t":1795326412381,"seq":3,"run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","status":0,"receipt":"/work/site/.parley-vous/receipts/01JD3KM4R7S2T9U1V6W3X8Y5Z0.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 ```
 
 Three small lines for a one-number answer: the run announces itself, answers, and closes. The result is `seq: 2` because `seq: 1` went to the

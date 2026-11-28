@@ -13,7 +13,7 @@ This is a contributor operation. What a release is, and why a released schema is
 > bound to the checked candidate.**
 
 It governs Parley-vous's own protocol schemas, the `parley-vous.*` messages under `schemas/`. It does not
-govern a tool-owned schema that a writer can emit for a tool, nor the `parley.tooling.*` output of
+govern a tool-owned schema that a writer can emit for a tool, nor the `parley-vous.tooling.*` output of
 this repository's scripts. The three version spaces stay separate (spec §4.4): a package version
 cannot confer release status on a schema.
 
@@ -182,7 +182,7 @@ checks workflow fetches full history.
 
 ### Output
 
-JSON Lines, each stamped `_schema: {id: "parley.tooling.release_check", version: "1.1.0"}`. The
+JSON Lines, each stamped `_schema: {id: "parley-vous.tooling.release_check", version: "1.1.0"}`. The
 schema is `scripts/release-check.schema.json`, and a test asserts that every line the checker
 emitted across its cases validates against it. Like the other scripts here it is repository
 tooling, not a parley program: its lines carry no `t`, `seq` or `run`.
@@ -284,7 +284,7 @@ failed).
 
 5. **Writes the release report**, with `--out`, whatever the verdict.
 
-Its own lines are stamped `parley.tooling.release_gate` 1.0.0 (`scripts/release-gate.schema.json`):
+Its own lines are stamped `parley-vous.tooling.release_gate` 1.0.0 (`scripts/release-gate.schema.json`):
 `gate.artifact`, `gate.frozen_since`, `gate.refusal`, `gate.consumer`, `gate.result`, `gate.help`,
 and `error` on stderr. `gate.result` is the last line: `passed`, the artifact's SHA-256, and the
 `blocking` schema identities.
@@ -304,7 +304,7 @@ The same run for `parley-emit` and `parley-read` exited `1` with the same two bl
 
 ### The release report
 
-One JSON document, `release-report.json`, stamped `parley.tooling.release_report` 1.0.0
+One JSON document, `release-report.json`, stamped `parley-vous.tooling.release_report` 1.0.0
 (`scripts/release-report.schema.json`). It is written beside the artifact and attached to the
 GitHub release; it is never inside the artifact it describes.
 

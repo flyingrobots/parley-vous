@@ -22,7 +22,7 @@ first.
 The writer and reader libraries are conforming implementations of the spec. The
 repository's own tooling under `scripts/` is not: the example checker, the doctor and the
 release-eligibility checker emit JSON
-Lines with a `parley.tooling.*` schema so they are parseable, but they carry no run identity and
+Lines with a `parley-vous.tooling.*` schema so they are parseable, but they carry no run identity and
 make no claim to the protocol. The doctor will be rebuilt on the writer library when it exists.
 
 ## Checks

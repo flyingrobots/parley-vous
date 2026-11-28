@@ -81,8 +81,8 @@ Spec §5 gives a writer two places to put a receipt, and the loader looks in bot
 
 | Location | Path |
 | --- | --- |
-| `repo` | `<cwd>/.parley/receipts/` |
-| `state` | `$XDG_STATE_HOME/parley/<repo-hash>/receipts/`, honouring `XDG_STATE_HOME` only when it is set, non-empty and absolute, and otherwise `~/.local/state` |
+| `repo` | `<cwd>/.parley-vous/receipts/` |
+| `state` | `$XDG_STATE_HOME/parley-vous/<repo-hash>/receipts/`, honouring `XDG_STATE_HOME` only when it is set, non-empty and absolute, and otherwise `~/.local/state` |
 
 `<repo-hash>` is the first 16 hex characters of a SHA-256 over the canonical path of the git
 worktree root, or of the canonical working directory outside git. That derivation and the state
@@ -478,7 +478,7 @@ it — it is always supplied by the caller and omitted from the record when they
 
 ### A refused read is not a run
 
-It writes nothing: no receipt, no `.parley` directory, nothing anywhere. §9 records a question
+It writes nothing: no receipt, no `.parley-vous` directory, nothing anywhere. §9 records a question
 that *was asked*, and a question nobody could state has no asker to attribute it to. `planQuery`
 is the same rules as a pure function, for a caller that wants to know whether a read would be
 accepted before making it.

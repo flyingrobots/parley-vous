@@ -29,8 +29,9 @@ not a version of any of them (spec v0.3, History), so a line a pre-rename writer
 
 Every line on this page quoted as captured was captured before the rename to Parley-vous. Its
 `_schema` stamp has been rewritten to the `parley-vous.*` pair at `1.0.0` that this version
-writes, and nothing else in the line was changed, so a byte count or digest in one describes the
-line as it was captured (flyingrobots/parley-vous#212).
+writes (flyingrobots/parley-vous#212), and each path in it to the `.parley-vous` directory and the
+`parley-vous` state directory this version uses (flyingrobots/parley-vous#214). Nothing else in
+the line was changed, so a byte count or digest in one describes the line as it was captured.
 
 This is a library with no command, for Bun 1.2 or later. This is version 0.3.0 (tag
 `parley-read-v0.3.0`), on npm once the owner releases and approves it
@@ -53,7 +54,7 @@ for (const bundle of load.bundles) {
 ```
 
 `loadReceipts` looks in both places the writer could have put a receipt for that working
-directory (§5): `.parley/receipts/` under it, and `$XDG_STATE_HOME/parley/<repo-hash>/receipts/`.
+directory (§5): `.parley-vous/receipts/` under it, and `$XDG_STATE_HOME/parley-vous/<repo-hash>/receipts/`.
 It creates nothing and reports each location present or absent. A single file is read with
 `readReceiptFile(path)`.
 
@@ -82,11 +83,11 @@ Two runs of the writer's own `count` example in one directory, then one `loadRec
 2026-11-22. The first run's receipt, five lines:
 
 ```jsonl
-{"event":"receipt.head","t":1795387199029,"seq":1,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[{"path":"a.txt"}],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley/receipts/"},{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley/receipts/"},{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/state/parley/07576214773c1613/receipts/"},{"op":"delete","scope":"/private/tmp/parley-read-readme.nJpgGP/state/parley/07576214773c1613/receipts/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
+{"event":"receipt.head","t":1795387199029,"seq":1,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[{"path":"a.txt"}],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley-vous/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/state/parley-vous/07576214773c1613/receipts/"},{"op":"delete","scope":"/private/tmp/parley-read-readme.nJpgGP/state/parley-vous/07576214773c1613/receipts/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
 {"event":"receipt.step","t":1795387199030,"seq":2,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","decision":"counted 2 regular file(s)","because":"only regular files count","detail":{"n":1},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
 {"event":"result","t":1795387199030,"seq":3,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","files":2,"_schema":{"id":"count.result","version":"1.0.0"}}
 {"event":"receipt.inputs","t":1795387199030,"seq":4,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","inputs":[{"path":"a.txt","sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}],"inv":"e6b8b0500dd5cf505567fdb26762bfad915e9dd5ac097d5c994814a6ebff4301","_schema":{"id":"parley-vous.receipt.inputs","version":"1.0.0"}}
-{"event":"end","t":1795387199030,"seq":5,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","status":0,"receipt":"/private/tmp/parley-read-readme.nJpgGP/work/.parley/receipts/01M82PN3HG54ZAZJSXV18T9Y8G.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"end","t":1795387199030,"seq":5,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","status":0,"receipt":"/private/tmp/parley-read-readme.nJpgGP/work/.parley-vous/receipts/01M82PN3HG54ZAZJSXV18T9Y8G.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 ```
 
 What the load returned. These blocks are fragments of a JavaScript value, not protocol messages,
@@ -95,8 +96,8 @@ does not exist, and that is reported rather than treated as an error:
 
 ```json illustrative
 [
-  { "where": "repo", "dir": "/private/tmp/parley-read-readme.nJpgGP/work/.parley/receipts", "present": true },
-  { "where": "state", "dir": "/private/tmp/parley-read-readme.nJpgGP/state/parley/07576214773c1613/receipts", "present": false }
+  { "where": "repo", "dir": "/private/tmp/parley-read-readme.nJpgGP/work/.parley-vous/receipts", "present": true },
+  { "where": "state", "dir": "/private/tmp/parley-read-readme.nJpgGP/state/parley-vous/07576214773c1613/receipts", "present": false }
 ]
 ```
 
@@ -107,7 +108,7 @@ it came from a sidecar, and the record itself:
 ```json illustrative
 {
   "run": "01M82PN3HG54ZAZJSXV18T9Y8G",
-  "sources": [{ "where": "repo", "receipt": "/private/tmp/parley-read-readme.nJpgGP/work/.parley/receipts/01M82PN3HG54ZAZJSXV18T9Y8G.jsonl" }],
+  "sources": [{ "where": "repo", "receipt": "/private/tmp/parley-read-readme.nJpgGP/work/.parley-vous/receipts/01M82PN3HG54ZAZJSXV18T9Y8G.jsonl" }],
   "records": [
     { "seq": 1, "event": "receipt.head", "validation": "validated" },
     { "seq": 2, "event": "receipt.step", "validation": "validated" },
@@ -213,7 +214,7 @@ a line that fails its own schema.
 An accepted read is a run: it emits `parley-vous.query` through
 [`@flyingrobots/parley-emit`](../parley-emit/README.md) into a receipt beside the ones it read, so
 the loader finds the question on the next read and a result can name the query it answers by
-`(run, seq)`. A **refused** read is not a run and records nothing — no receipt, no `.parley`
+`(run, seq)`. A **refused** read is not a run and records nothing — no receipt, no `.parley-vous`
 directory, nothing written — because §9 records a question that was asked, and a question nobody
 could state has no asker to attribute it to. Its refusals carry §6's fields, so a caller that is
 itself a parley tool can hand one straight to `run.error`:

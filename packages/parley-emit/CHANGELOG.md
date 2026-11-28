@@ -13,8 +13,18 @@ on its own; the spec and each message schema move separately (spec §4.4).
   the bundled `src/schemas.ts` holds the seventeen renamed schemas. A reader that matches on the
   old ids or versions no longer recognises the lines. The definitions are unchanged. The schemas
   are drafts, so this version cannot be released as stable until the next spec release freezes
-  them. The package name and the runtime paths are unchanged (flyingrobots/parley-vous#214,
-  flyingrobots/parley-vous#216).
+  them. The package name is unchanged (flyingrobots/parley-vous#216).
+- **BREAKING: receipts, the state directory and the environment variables are Parley-vous's**
+  (flyingrobots/parley-vous#214, spec `0.3.0` §5, §5.2, §8). The writer puts a receipt under
+  `.parley-vous/receipts/`, guarded by `.parley-vous/.gitignore`, and falls back to
+  `$XDG_STATE_HOME/parley-vous/<repo-hash>/receipts/`, where it used `.parley/` and
+  `$XDG_STATE_HOME/parley/`. The shared history stream's known directory is
+  `$XDG_STATE_HOME/parley-vous/history`. The session comes from `PARLEY_VOUS_SESSION`, and the
+  stream is configured by `PARLEY_VOUS_HISTORY` and `PARLEY_VOUS_HISTORY_DAYS`; the old
+  `PARLEY_SESSION`, `PARLEY_HISTORY` and `PARLEY_HISTORY_DAYS` are not read. A tree input's
+  digest skips `.parley-vous` directories, so a `.parley` directory is now content and a tree
+  holding one has a different `inv`. Receipts an earlier version wrote stay where they are: move
+  them, or read them with an earlier reader.
 
 ## [0.5.0] — 2026-11-24
 

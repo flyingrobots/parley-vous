@@ -1,8 +1,8 @@
 // Where receipts are, for a given working directory (spec §5, §5.2).
 //
-// A writer resolves its receipt location once at startup: `.parley/receipts/<run>.jsonl` under the
+// A writer resolves its receipt location once at startup: `.parley-vous/receipts/<run>.jsonl` under the
 // invocation's **initial** working directory when hygiene can be established there, and otherwise
-// `$XDG_STATE_HOME/parley/<repo-hash>/receipts/<run>.jsonl`, where `<repo-hash>` is a digest of
+// `$XDG_STATE_HOME/parley-vous/<repo-hash>/receipts/<run>.jsonl`, where `<repo-hash>` is a digest of
 // the canonical path of the git worktree root. Either location may hold runs, so a reader looks in
 // both.
 //
@@ -35,16 +35,16 @@ export interface LocateOptions {
   readonly home?: string;
 }
 
-/** `<cwd>/.parley/receipts` — the writer's default, under the working directory it was invoked in. */
+/** `<cwd>/.parley-vous/receipts` — the writer's default, under the working directory it was invoked in. */
 export function repoReceiptDir(cwd: string): string {
-  return join(resolve(cwd), ".parley", "receipts");
+  return join(resolve(cwd), ".parley-vous", "receipts");
 }
 
 /** The state-directory fallback for this working directory's repository (§5). */
 export function stateReceiptDir(opts: LocateOptions = {}): string {
   const cwd = resolve(opts.cwd ?? process.cwd());
   const key = sha256(canonicalPath(repoRoot(cwd))).slice(0, 16);
-  return join(stateBase(opts.env ?? process.env, opts.home ?? homedir()), "parley", key, "receipts");
+  return join(stateBase(opts.env ?? process.env, opts.home ?? homedir()), "parley-vous", key, "receipts");
 }
 
 /** Both locations the writer could have chosen for this working directory, repo first. Creates nothing. */

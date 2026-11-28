@@ -12,7 +12,7 @@ bun run doctor --stdout ... --human
 ```
 
 `scripts/doctor.ts` takes a captured run and reports every violated rule with the spec section,
-the stream and the line, as JSON Lines stamped `parley.tooling.doctor` (schema beside the script).
+the stream and the line, as JSON Lines stamped `parley-vous.tooling.doctor` (schema beside the script).
 Exit status is `0` when the run conforms, `1` when it does not, `2` when the check could not run.
 Capture stdout and stderr separately and pass the receipt the bootstrap line announced; a
 `--receipt` path that does not exist is itself a violation.
@@ -33,7 +33,7 @@ Capture stdout and stderr separately and pass the receipt the bootstrap line ann
 ## Checking a receipt alone
 
 ```text
-bun run doctor --receipt .parley/receipts/01M8....jsonl
+bun run doctor --receipt .parley-vous/receipts/01M8....jsonl
 ```
 
 A run under `--human` writes prose to stdout and stderr, because the caller asked for prose

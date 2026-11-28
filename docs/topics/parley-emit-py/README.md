@@ -23,14 +23,14 @@ derivation, and the README's last section names every place it differs.
    `startup.unknown_command`; both are one `startup.failed` line on stderr and exit 3 (§3.2).
 3. Replace `sys.stdout` and `sys.stderr` with capturing objects (§1.2). Resolve the running
    command's declared credential sources; a resolver that raises means not present.
-4. Reserve the receipt (§3.1, §5, §5.2): `.parley/.gitignore` holding `*`, and no negation that
+4. Reserve the receipt (§3.1, §5, §5.2): `.parley-vous/.gitignore` holding `*`, and no negation that
    can re-include `receipts/` (flyingrobots/parley#109; a negation the writer cannot evaluate
    exactly counts as one, by the rule `_negation_reaches_receipts` states and the TypeScript
    writer shares: an inner `/`, a backslash, a character outside printable ASCII, a bracket
    expression that is unterminated or holds `[:`, `[=` or `[.`, or a line holding a NUL byte),
    created whole if absent and never
-   overwritten, then `.parley/receipts/<run>.jsonl` opened exclusively; otherwise the
-   state directory `$XDG_STATE_HOME/parley/<repo-hash>/receipts/`, keyed as `parley-read` looks for
+   overwritten, then `.parley-vous/receipts/<run>.jsonl` opened exclusively; otherwise the
+   state directory `$XDG_STATE_HOME/parley-vous/<repo-hash>/receipts/`, keyed as `parley-read` looks for
    it. With neither, `startup.receipt_unwritable` or `startup.secret_in_path`, exit 3.
 5. Call the tool's `resolved` and `inputs` callbacks. A raise is `startup.arguments_invalid`,
    exit 3, and the reserved receipt is removed.
@@ -166,7 +166,7 @@ does not implement rather than ignoring it.
 
 ## Vendoring
 
-`python3 parley_emit.py --vendor-info` prints one `parley.tooling.vendor_info` 1.0.0 line
+`python3 parley_emit.py --vendor-info` prints one `parley-vous.tooling.vendor_info` 1.0.0 line
 (`packages/parley-emit-py/vendor-info.schema.json`) carrying the SHA-256 of the file's bytes. It is
 the file's own tooling, like the doctor: parseable JSON Lines, no run identity, no protocol claim.
 

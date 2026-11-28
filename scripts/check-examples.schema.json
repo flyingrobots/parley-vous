@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/tooling/parley.tooling.check_examples/1.0.0",
+  "$id": "https://flyingrobots.dev/parley-vous/tooling/parley-vous.tooling.check_examples/1.0.0",
   "title": "check-examples output line",
   "description": "One line of output from scripts/check-examples.ts. Tooling output, not a protocol message; lives beside the script rather than under schemas/.",
   "type": "object",
@@ -191,7 +191,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "const": "parley.tooling.check_examples"
+          "const": "parley-vous.tooling.check_examples"
         },
         "version": {
           "const": "1.0.0"

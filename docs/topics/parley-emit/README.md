@@ -35,8 +35,8 @@ it. This page is the reference for what the package does on `main`; the package
    id that carries none of those values; a session that carries one is
    `startup.secret_in_identity`, exit 3; the tool's name and version are public and printed as
    they are.
-2. Reserve the receipt: `.parley/.gitignore` with a line `*`, created whole and linked into
-   place if absent; then `.parley/receipts/<run>.jsonl` opened exclusively. On a user's ignore
+2. Reserve the receipt: `.parley-vous/.gitignore` with a line `*`, created whole and linked into
+   place if absent; then `.parley-vous/receipts/<run>.jsonl` opened exclusively. On a user's ignore
    file (one without `*`, or with a negation that can re-include `receipts/`,
    flyingrobots/parley#109; a negation the writer cannot evaluate exactly counts as one, as
    `negationReachesReceipts` in `src/location.ts` states: an inner `/`, a backslash, a character
@@ -51,9 +51,9 @@ it. This page is the reference for what the package does on `main`; the package
    reports a bad argument from the handler with `run.error` makes it a command error, exit 2,
    with a complete failed receipt (flyingrobots/parley#91). `examples/count.ts` checks in
    `resolved`.
-3. Resolve the shared history stream (§8): the directory `PARLEY_HISTORY` names, or the known
-   state path `$XDG_STATE_HOME/parley/history` when it already exists, and open the day's
-   segment for appending. With neither, or with `PARLEY_HISTORY` switched off, there is no
+3. Resolve the shared history stream (§8): the directory `PARLEY_VOUS_HISTORY` names, or the known
+   state path `$XDG_STATE_HOME/parley-vous/history` when it already exists, and open the day's
+   segment for appending. With neither, or with `PARLEY_VOUS_HISTORY` switched off, there is no
    stream and nothing below mentions one.
 4. Emit the bootstrap line to stdout at `seq: 0`, carrying `inv` only when no inputs are
    declared and `paths.history` only when a stream was opened, then the head to the receipt at
@@ -130,12 +130,12 @@ stream configured is the program that existed before the sink did.
 
 | | |
 | --- | --- |
-| Opt in | `PARLEY_HISTORY=/abs/dir`, created if absent; or `$XDG_STATE_HOME/parley/history` already existing, which is checked only when `PARLEY_HISTORY` is unset |
-| Opt out | `PARLEY_HISTORY` set to `off`, `0`, `false`, `no`, `none` or empty, even when the state directory exists |
+| Opt in | `PARLEY_VOUS_HISTORY=/abs/dir`, created if absent; or `$XDG_STATE_HOME/parley-vous/history` already existing, which is checked only when `PARLEY_VOUS_HISTORY` is unset |
+| Opt out | `PARLEY_VOUS_HISTORY` set to `off`, `0`, `false`, `no`, `none` or empty, even when the state directory exists |
 | Where | One file per UTC day in that directory, `YYYY-MM-DD.jsonl`, mode `0600`; a directory the writer creates is `0700` |
 | What | Every line the receipt took, in the order it took them: the head, each `receipt.step`, each `redaction` and `sidecar` event, every copy of a result, error and warning, and `end`. Not a sidecar's stored bytes |
 | Announced | `paths.history` on the bootstrap line beside `paths.receipt`, and `create`, `append` and `delete` scopes in the head's `effects.bookkeeping` |
-| Retention | `PARLEY_HISTORY_DAYS` daily segments, today's included, default 14; older segments are unlinked whole and the deletion is a `receipt.step`. The segment the run itself holds open is never deleted, whatever the clock read when retention ran. Never on `--dry-run`, which records what it would delete |
+| Retention | `PARLEY_VOUS_HISTORY_DAYS` daily segments, today's included, default 14; older segments are unlinked whole and the deletion is a `receipt.step`. The segment the run itself holds open is never deleted, whatever the clock read when retention ran. Never on `--dry-run`, which records what it would delete |
 | Appending | `O_APPEND`, one whole line per write, so concurrent writers cannot split each other's lines. A short write is abandoned rather than continued and the stream is dropped for the rest of the run |
 | Failing | An unopenable path is one `history.unavailable` warning; a failed append is one `history.write_failed` warning. Neither is an error, a sink failure or a change of exit status |
 | Injecting | `MainOptions.history` takes a sink, `null`, or `{ sink?, transform?, name? }`, beside `stdout`, `stderr`, `now` and `home`. A reading of `now` that is not an integer from 0 to 2^48-1 milliseconds, or a throw, is replaced by the system clock's reading for that reading alone, without notice; the readings choose the day file and decide retention |

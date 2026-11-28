@@ -23,8 +23,14 @@ the entry under it names each schema version it releases, and those are separate
   `parley-vous.*` message.
 - The repository's tooling follows the reserved prefix: the example checker, the doctor and the
   release-eligibility checker validate and count `parley-vous.*` ids as the protocol's, and treat
-  any other id, `parley.*` included, as a tool's. The repository's own `parley.tooling.*` output
-  ids are unchanged until flyingrobots/parley-vous#214.
+  any other id, `parley.*` included, as a tool's.
+- **The repository's tooling output is `parley-vous.tooling.*`** (flyingrobots/parley-vous#214).
+  The example checker, the doctor, the release-eligibility checker, the release gate, its report
+  and the clean consumer stamp `parley-vous.tooling.<name>` where they stamped
+  `parley.tooling.<name>`, at the same versions, and each schema beside its script has the new
+  `_schema` const and the `$id` `https://flyingrobots.dev/parley-vous/tooling/<id>/<version>`.
+  They are tool-owned ids, which the release rule does not govern. The repository's `.gitignore`
+  ignores `.parley-vous/`.
 
 ### Changed in the spec
 

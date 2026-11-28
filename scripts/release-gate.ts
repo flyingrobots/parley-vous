@@ -12,7 +12,7 @@
 // releases the file it left in `--out`, compared by digest.
 //
 // Repository tooling (see AGENTS.md): JSON Lines, the gate's own lines stamped
-// `parley.tooling.release_gate` and the checker's passed through under their own stamp. `--human`
+// `parley-vous.tooling.release_gate` and the checker's passed through under their own stamp. `--human`
 // prints prose. Exit: 0 passed, 1 refused, 2 the gate could not run.
 
 import { spawnSync } from "node:child_process";
@@ -23,8 +23,8 @@ import { basename, join, relative, resolve } from "node:path";
 import { checkConsumer, type ConsumerCode, type ConsumerResult } from "./clean-consumer.ts";
 import { OUTPUT_SCHEMA as CHECK_SCHEMA, artifactInventory, changelogEntries, checkRelease, human as humanCheck, names, snapshotPath, type Line as CheckLine, type Refusal } from "./release-check.ts";
 
-export const GATE_SCHEMA = { id: "parley.tooling.release_gate", version: "1.0.0" } as const;
-export const REPORT_SCHEMA = { id: "parley.tooling.release_report", version: "1.0.0" } as const;
+export const GATE_SCHEMA = { id: "parley-vous.tooling.release_gate", version: "1.0.0" } as const;
+export const REPORT_SCHEMA = { id: "parley-vous.tooling.release_report", version: "1.0.0" } as const;
 
 export type GateCode =
   | "gate.tag_mismatch" | "gate.changelog_heading_missing" | "gate.not_on_default_branch" | "gate.dirty_tree"

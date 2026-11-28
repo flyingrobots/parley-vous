@@ -14,7 +14,7 @@
 // with it, never only with the tree under test. On the default branch that merge base is HEAD, so
 // `--frozen-since` names a second, earlier ref for the same comparison (flyingrobots/parley#153).
 //
-// This is repository tooling (see AGENTS.md): JSON Lines stamped `parley.tooling.release_check`,
+// This is repository tooling (see AGENTS.md): JSON Lines stamped `parley-vous.tooling.release_check`,
 // schema beside the script, no run identity and no claim to the protocol. `--human` prints prose.
 // Exit: 0 passed, 1 refused, 2 the check could not run.
 
@@ -24,7 +24,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 
-export const OUTPUT_SCHEMA = { id: "parley.tooling.release_check", version: "1.1.0" } as const;
+export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.release_check", version: "1.1.0" } as const;
 
 export type Phase = "development" | "candidate" | "publication";
 export const PHASES: readonly Phase[] = ["development", "candidate", "publication"];
@@ -208,8 +208,8 @@ interface Inventory {
 /**
  * The identities a source file stamps: every literal `{ id: "parley-vous.…", version: "X.Y.Z" }`,
  * in TypeScript or Python spelling: the protocol's reserved prefix (spec §4.6). A
- * `parley-vous.tooling.*` id is a tool-owned schema, which the rule does not govern; the
- * repository's `parley.tooling.*` ids are outside the prefix (flyingrobots/parley-vous#214).
+ * `parley-vous.tooling.*` id is a tool-owned schema, which the rule does not govern: the
+ * repository's own tooling stamps those ids (flyingrobots/parley-vous#214).
  */
 const DECLARED = /\{\s*"?id"?\s*:\s*"(parley-vous\.[a-z0-9_.]+)"\s*,\s*"?version"?\s*:\s*"(\d+\.\d+\.\d+)"\s*\}/g;
 function declaredIn(source: string): Pair[] {

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/tooling/parley.tooling.release_check/1.1.0",
+  "$id": "https://flyingrobots.dev/parley-vous/tooling/parley-vous.tooling.release_check/1.1.0",
   "title": "release-check output line",
   "description": "One line of output from scripts/release-check.ts. Tooling output, not a protocol message; lives beside the script rather than under schemas/.",
   "type": "object",
@@ -15,7 +15,7 @@
     { "properties": { "event": { "const": "error" }, "code": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$" }, "problem": { "type": "string", "minLength": 1 }, "_schema": { "$ref": "#/$defs/stamp" } }, "required": ["code", "problem"], "additionalProperties": false }
   ],
   "$defs": {
-    "stamp": { "type": "object", "required": ["id", "version"], "additionalProperties": false, "properties": { "id": { "const": "parley.tooling.release_check" }, "version": { "const": "1.1.0" } } },
+    "stamp": { "type": "object", "required": ["id", "version"], "additionalProperties": false, "properties": { "id": { "const": "parley-vous.tooling.release_check" }, "version": { "const": "1.1.0" } } },
     "phase": { "enum": ["development", "candidate", "publication"] },
     "semver": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
     "code": {

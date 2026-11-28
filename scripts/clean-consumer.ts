@@ -6,7 +6,7 @@
 // the workspace copy of the writer, so a test in the workspace proves nothing about the published
 // one. The result records the writer's exact version and integrity for the release report.
 //
-// Repository tooling (see AGENTS.md): JSON Lines stamped `parley.tooling.clean_consumer`, schema
+// Repository tooling (see AGENTS.md): JSON Lines stamped `parley-vous.tooling.clean_consumer`, schema
 // beside the script. `--human` prints prose. Exit: 0 passed, 1 refused, 2 the check could not run.
 
 import { spawnSync } from "node:child_process";
@@ -15,7 +15,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 
-export const CONSUMER_SCHEMA = { id: "parley.tooling.clean_consumer", version: "1.0.0" } as const;
+export const CONSUMER_SCHEMA = { id: "parley-vous.tooling.clean_consumer", version: "1.0.0" } as const;
 const REGISTRY = "https://registry.npmjs.org/";
 
 export type ConsumerCode =
@@ -71,7 +71,7 @@ import { dirname, join } from "node:path";
 import { loadReceipts } from ${JSON.stringify(reader)};
 const root = process.argv[2];
 const run = "01M87N8BQ48B1W8EGNWJQ1JNFB";
-const dir = join(root, ".parley", "receipts");
+const dir = join(root, ".parley-vous", "receipts");
 mkdirSync(dir, { recursive: true });
 const lines = [
   { event: "receipt.step", t: 1795553506068, seq: 1, run, decision: "smoke", because: "a clean consumer reads one bundle", _schema: { id: "parley-vous.receipt.step", version: "1.0.0" } },

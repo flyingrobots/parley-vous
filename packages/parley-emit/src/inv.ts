@@ -12,7 +12,7 @@
 // `[redacted]`, so the fact of supply enters by name and the value never does; the input
 // descriptors in the preimage are the redacted ones for the same reason. Input digests are over
 // bytes, never paths alone; a `tree` input digests its regular files in sorted path order,
-// skipping every `.parley` directory and every path under the declaration's `exclude` list. The
+// skipping every `.parley-vous` directory and every path under the declaration's `exclude` list. The
 // working directory, the run id, the receipt path, the session and the clock are not in the
 // preimage. If any declared input could not be read, there is no `inv`.
 import { createHash } from "node:crypto";
@@ -62,12 +62,12 @@ function excluded(rel: string, exclude: readonly string[]): boolean {
   return exclude.some((e) => { const x = e.replace(/\/+$/, ""); return rel === x || rel.startsWith(x + "/"); });
 }
 
-/** Digest of a directory: SHA-256 over `relative-path NUL file-digest LF` for every regular file, sorted by path, skipping `.parley` directories and excluded paths. */
+/** Digest of a directory: SHA-256 over `relative-path NUL file-digest LF` for every regular file, sorted by path, skipping `.parley-vous` directories and excluded paths. */
 export function digestTree(root: string, exclude: readonly string[] = []): string {
   const files: string[] = [];
   const walk = (dir: string, rel: string) => {
     for (const name of readdirSync(dir).sort()) {
-      if (name === ".parley") continue;
+      if (name === ".parley-vous") continue;
       const p = join(dir, name), r = rel ? `${rel}/${name}` : name;
       if (excluded(r, exclude)) continue;
       const st = statSync(p);

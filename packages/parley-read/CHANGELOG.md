@@ -15,8 +15,13 @@ on its own; the spec and each message schema move separately (spec §4.4).
   a version of any `parley-vous.*` message, so `scripts/sync-schemas.ts` copies a released
   snapshot only under a current message's id. A line a pre-rename writer stamped loads
   `unvalidated`. The schemas are drafts, so this version cannot be released as stable until the
-  next spec release freezes them. The package name and runtime paths are unchanged
-  (flyingrobots/parley-vous#214, flyingrobots/parley-vous#216).
+  next spec release freezes them. The package name is unchanged (flyingrobots/parley-vous#216).
+- **BREAKING: the reader looks for receipts where a Parley-vous writer puts them**
+  (flyingrobots/parley-vous#214, spec `0.3.0` §5). The two locations are
+  `.parley-vous/receipts/` under the working directory and
+  `$XDG_STATE_HOME/parley-vous/<repo-hash>/receipts/`, where they were `.parley/receipts/` and
+  `$XDG_STATE_HOME/parley/<repo-hash>/receipts/`. Receipts an earlier writer left in the old
+  directories are not found.
 
 ## [0.3.0] — 2026-11-24
 

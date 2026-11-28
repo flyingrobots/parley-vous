@@ -54,14 +54,14 @@ released version, current until a change moves it on), and two files that claim 
 different bytes are a configuration error that fails the invariant test, because a released
 version is immutable (§4.5).
 
-The checker's own output lines carry a `parley.tooling.*` schema id but no `t`, `seq` or `run`.
+The checker's own output lines carry a `parley-vous.tooling.*` schema id but no `t`, `seq` or `run`.
 It is repository tooling, not a parley program, and does not claim to conform; `AGENTS.md` says
 which programs in this repository are conforming implementations.
 
 ## Output
 
 The checker emits JSON Lines, one verdict per example and one summary, each stamped with
-`_schema: {id: "parley.tooling.check_examples", version: "1.0.0"}`. The schema is
+`_schema: {id: "parley-vous.tooling.check_examples", version: "1.0.0"}`. The schema is
 `scripts/check-examples.schema.json`, and a test asserts every line the checker can emit validates
 against it. Exit status is `0` when every example passes, `1` when any fails, `2` when the check
 could not run (including finding no examples at all, which is never reported as success).
@@ -69,5 +69,5 @@ could not run (including finding no examples at all, which is never reported as 
 Example of a failure line, from the fixture that reproduces the original README defect:
 
 ```jsonl illustrative
-{"event":"example.invalid","file":"scripts/fixtures/readme-shape.md","line":4,"reason":"invalid","detail":"/ must have required property 'paths'","_schema":{"id":"parley.tooling.check_examples","version":"1.0.0"}}
+{"event":"example.invalid","file":"scripts/fixtures/readme-shape.md","line":4,"reason":"invalid","detail":"/ must have required property 'paths'","_schema":{"id":"parley-vous.tooling.check_examples","version":"1.0.0"}}
 ```

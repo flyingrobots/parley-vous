@@ -164,7 +164,7 @@ export async function main(spec: ToolSpec, argv: readonly string[], handler: Han
   // and printed on every startup line regardless, so a secret inside them is not protectable and
   // the run proceeds; a session is caller-supplied and can be withheld, so one carrying a secret
   // is a startup failure (the startup line omits it).
-  const sessionEarly = opts.session ?? env.PARLEY_SESSION;
+  const sessionEarly = opts.session ?? env.PARLEY_VOUS_SESSION;
   if (sessionEarly && carriesSecret(sessionEarly, secretValues)) return startupFailed("startup.secret_in_identity", "the session id contains a declared secret value and cannot be printed", "supply a session id that does not contain the secret");
   if (!commandName && discovery === null) return startupFailed("startup.unknown_command", `no command named; commands are ${names.join(", ")}`, `name one of: ${names.join(", ")}`);
 
@@ -218,7 +218,7 @@ export async function main(spec: ToolSpec, argv: readonly string[], handler: Han
     return fail("startup.arguments_invalid", `the arguments could not be interpreted: ${err.message || err.name}`, "fix the arguments; see the command's --help");
   }
 
-  const sessionRaw = opts.session ?? env.PARLEY_SESSION;
+  const sessionRaw = opts.session ?? env.PARLEY_VOUS_SESSION;
   const session = sessionRaw ? sessionRaw : undefined;
   const resolvedPointers: string[] = [];
   const resolved = scrubPlain(resolvedRaw, secretValues, "", resolvedPointers);

@@ -1,4 +1,4 @@
-// Where the receipt goes (spec §5, §5.2). The default is `.parley/receipts/<run>.jsonl` under the
+// Where the receipt goes (spec §5, §5.2). The default is `.parley-vous/receipts/<run>.jsonl` under the
 // initial working directory, once hygiene is established; otherwise the XDG state directory keyed
 // by a digest of the repository root; otherwise nothing, which is a startup failure. A location
 // whose path carries a declared secret value is never chosen (§5.3: the path would print it).
@@ -35,12 +35,12 @@ export function stateBase(env: Record<string, string | undefined>, home = homedi
 
 function stateReceiptDir(cwd: string, env: Record<string, string | undefined>, home?: string): string {
   const key = sha256(realpathSafe(repoRoot(cwd))).slice(0, 16);
-  return join(stateBase(env, home), "parley", key, "receipts");
+  return join(stateBase(env, home), "parley-vous", key, "receipts");
 }
 
 /** The bookkeeping a run may perform, declared ahead of time in the command line (§4.3). */
 export function bookkeepingFor(cwd: string, env: Record<string, string | undefined>, home?: string): Bookkeeping[] {
-  const repo = join(resolve(cwd), ".parley");
+  const repo = join(resolve(cwd), ".parley-vous");
   const state = stateReceiptDir(cwd, env, home);
   return [
     { op: "create", scope: `${join(repo, "receipts")}/` },
@@ -141,7 +141,7 @@ function globMatches(glob: readonly GlobToken[], ti: number, text: string, si: n
 }
 
 /**
- * §5.2: `.parley/.gitignore` containing `*`, create-if-absent and never overwrite. The file is
+ * §5.2: `.parley-vous/.gitignore` containing `*`, create-if-absent and never overwrite. The file is
  * written whole to a temporary name and linked into place, so no process can read it empty.
  * Null when the file is ours to rely on; otherwise why it is a user's file: no line `*`, or a
  * negation that can re-include `receipts/` (flyingrobots/parley#109).
@@ -173,14 +173,14 @@ export function chooseLocation(opts: { cwd: string; run: string; env: Record<str
   const cwd = resolve(opts.cwd);
   const secrets = opts.secrets ?? new Set<string>();
   let warning: Location["warning"];
-  const repoDir = join(cwd, ".parley", "receipts");
+  const repoDir = join(cwd, ".parley-vous", "receipts");
   if (carriesSecret(join(repoDir, `${opts.run}.jsonl`), secrets)) {
     warning = { code: "receipt.relocated", problem: "the receipt path under the working directory would carry a declared secret value, so the receipt went to the state directory", remedy: "run from a directory whose path does not contain the secret, or leave the receipt where it went" };
   } else {
     try {
-      const why = hygiene(join(cwd, ".parley"), opts.run);
+      const why = hygiene(join(cwd, ".parley-vous"), opts.run);
       if (why === null) return { where: "repo", receiptDir: repoDir, ...reserve(repoDir, opts.run) };
-      warning = { code: "receipt.relocated", problem: `${why}, so it is a user's file and was left alone; the receipt went to the state directory`, remedy: "make .parley/.gitignore a line consisting of * with no negation that can match receipts, or leave the receipt where it went" };
+      warning = { code: "receipt.relocated", problem: `${why}, so it is a user's file and was left alone; the receipt went to the state directory`, remedy: "make .parley-vous/.gitignore a line consisting of * with no negation that can match receipts, or leave the receipt where it went" };
     } catch {
       // The working directory is not usable; fall back silently (the bootstrap line says where).
     }
@@ -198,7 +198,7 @@ export function chooseLocation(opts: { cwd: string; run: string; env: Record<str
 }
 
 function unwritable(cwd: string): LocationFailure {
-  return { code: "startup.receipt_unwritable", problem: `No writable receipt location: ${join(cwd, ".parley")} is not usable and the state directory is not writable`, remedy: "make .parley writable or set XDG_STATE_HOME to a writable absolute path" };
+  return { code: "startup.receipt_unwritable", problem: `No writable receipt location: ${join(cwd, ".parley-vous")} is not usable and the state directory is not writable`, remedy: "make .parley-vous writable or set XDG_STATE_HOME to a writable absolute path" };
 }
 
 export function isLocationFailure(l: Location | LocationFailure): l is LocationFailure { return "code" in l; }

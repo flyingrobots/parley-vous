@@ -19,8 +19,9 @@ runs the suite on 3.9. The living reference is
 
 Every line on this page quoted as captured was captured before the rename to Parley-vous. Its
 `_schema` stamp has been rewritten to the `parley-vous.*` pair at `1.0.0` that this version
-writes, and nothing else in the line was changed, so a byte count or digest in one describes the
-line as it was captured (flyingrobots/parley-vous#212).
+writes (flyingrobots/parley-vous#212), and each path in it to the `.parley-vous` directory and the
+`parley-vous` state directory this version uses (flyingrobots/parley-vous#214). Nothing else in
+the line was changed, so a byte count or digest in one describes the line as it was captured.
 
 ## Vendor it
 
@@ -32,7 +33,7 @@ python3 path/to/your-tool/parley_emit.py --vendor-info
 ```
 
 `--vendor-info` prints one JSON line (schema: [`vendor-info.schema.json`](vendor-info.schema.json),
-`parley.tooling.vendor_info` 1.0.0) whose `sha256` is the SHA-256 of the file's bytes, whose
+`parley-vous.tooling.vendor_info` 1.0.0) whose `sha256` is the SHA-256 of the file's bytes, whose
 `schemas.commit` is the commit the embedded schemas were copied from, and whose `verify` is a
 `shasum -c` command that checks a copy against the digest. Record the digest beside the copy;
 re-run it after an upgrade, and in your own tests if you want a changed copy to fail them. Add
@@ -79,18 +80,18 @@ two regular files, with the streams redirected to files outside it and `XDG_STAT
 2026-11-23. stdout, three lines:
 
 ```jsonl
-{"event":"run","t":1795397578129,"seq":0,"run":"01M830HVCGFWQPW9PME4HKH6HA","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","paths":{"receipt":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley/receipts/01M830HVCGFWQPW9PME4HKH6HA.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"run","t":1795397578129,"seq":0,"run":"01M830HVCGFWQPW9PME4HKH6HA","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","paths":{"receipt":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/receipts/01M830HVCGFWQPW9PME4HKH6HA.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
 {"event":"result","t":1795397578130,"seq":3,"run":"01M830HVCGFWQPW9PME4HKH6HA","files":2,"_schema":{"id":"count.result","version":"1.0.0"}}
-{"event":"end","t":1795397578130,"seq":4,"run":"01M830HVCGFWQPW9PME4HKH6HA","status":0,"receipt":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley/receipts/01M830HVCGFWQPW9PME4HKH6HA.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"end","t":1795397578130,"seq":4,"run":"01M830HVCGFWQPW9PME4HKH6HA","status":0,"receipt":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/receipts/01M830HVCGFWQPW9PME4HKH6HA.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 ```
 
 The receipt the bootstrap line names:
 
 ```jsonl
-{"event":"receipt.head","t":1795397578129,"seq":1,"run":"01M830HVCGFWQPW9PME4HKH6HA","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley/receipts/"},{"op":"create","scope":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley/receipts/"},{"op":"create","scope":"/tmp/parley-emit-py-readme.eSFw/state/parley/d1219762df8e6057/receipts/"},{"op":"delete","scope":"/tmp/parley-emit-py-readme.eSFw/state/parley/d1219762df8e6057/receipts/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
+{"event":"receipt.head","t":1795397578129,"seq":1,"run":"01M830HVCGFWQPW9PME4HKH6HA","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/receipts/"},{"op":"create","scope":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/receipts/"},{"op":"create","scope":"/tmp/parley-emit-py-readme.eSFw/state/parley-vous/d1219762df8e6057/receipts/"},{"op":"delete","scope":"/tmp/parley-emit-py-readme.eSFw/state/parley-vous/d1219762df8e6057/receipts/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
 {"event":"receipt.step","t":1795397578130,"seq":2,"run":"01M830HVCGFWQPW9PME4HKH6HA","decision":"counted 2 regular file(s)","because":"directories and special files are not files; only regular files count","detail":{"names":["a.txt","b.txt"]},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
 {"event":"result","t":1795397578130,"seq":3,"run":"01M830HVCGFWQPW9PME4HKH6HA","files":2,"_schema":{"id":"count.result","version":"1.0.0"}}
-{"event":"end","t":1795397578130,"seq":4,"run":"01M830HVCGFWQPW9PME4HKH6HA","status":0,"receipt":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley/receipts/01M830HVCGFWQPW9PME4HKH6HA.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"end","t":1795397578130,"seq":4,"run":"01M830HVCGFWQPW9PME4HKH6HA","status":0,"receipt":"/private/tmp/parley-emit-py-readme.eSFw/work/.parley-vous/receipts/01M830HVCGFWQPW9PME4HKH6HA.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 ```
 
 stderr was empty and the exit status was 0. The repository doctor reported the run conforming
@@ -128,7 +129,7 @@ and `count files --human` printed `2 file(s)` and nothing else, exit 0.
 | Spec | Behaviour |
 | --- | --- |
 | §3.1 | Creates the receipt before announcing it; the bootstrap line is the first line on any stream, `seq: 0`, stdout only, before the handler runs |
-| §5, §5.2 | `.parley/receipts/<run>.jsonl` under the initial working directory, after `.parley/.gitignore` holds a line `*` (created whole under a temporary name and linked into place if absent, never overwritten). The receipt goes to `$XDG_STATE_HOME/parley/<repo-hash>/receipts/` instead, with a `receipt.relocated` warning, when the ignore file is a user's (without `*`, or with a negation that can re-include `receipts/`, such as `!receipts/` or `!*/`; a negation the writer cannot evaluate exactly counts as one: an inner `/`, a backslash, any character outside printable ASCII, a bracket expression that is unterminated or holds `[:`, `[=` or `[.` (so `![[:alpha:]]eceipts`), and any line holding a NUL byte; both writers apply the same rule) or when the working-directory path would carry a declared secret value; an unwritable working directory falls back silently (the bootstrap line says where). No writable location is `startup.receipt_unwritable`; a state path that would carry the secret too is `startup.secret_in_path`; both exit 3 |
+| §5, §5.2 | `.parley-vous/receipts/<run>.jsonl` under the initial working directory, after `.parley-vous/.gitignore` holds a line `*` (created whole under a temporary name and linked into place if absent, never overwritten). The receipt goes to `$XDG_STATE_HOME/parley-vous/<repo-hash>/receipts/` instead, with a `receipt.relocated` warning, when the ignore file is a user's (without `*`, or with a negation that can re-include `receipts/`, such as `!receipts/` or `!*/`; a negation the writer cannot evaluate exactly counts as one: an inner `/`, a backslash, any character outside printable ASCII, a bracket expression that is unterminated or holds `[:`, `[=` or `[.` (so `![[:alpha:]]eceipts`), and any line holding a NUL byte; both writers apply the same rule) or when the working-directory path would carry a declared secret value; an unwritable working directory falls back silently (the bootstrap line says where). No writable location is `startup.receipt_unwritable`; a state path that would carry the secret too is `startup.secret_in_path`; both exit 3 |
 | §1.3 | One counter per run, under a lock, so threads emitting at once cannot share or skip a `seq`. A record is serialised before it takes a `seq`, so one that is not JSON is raised to the tool and leaves no gap |
 | §2.2 | `inv` exactly as the TypeScript writer derives it (below) |
 | §5.3 | Declared flags, variables and sources replaced with `[redacted]` in `argv`, `resolved`, `inputs` and every later record before any copy leaves the process; longest secret first; a number or boolean whose JSON form is a secret becomes `[redacted]`; a key carrying one is renamed. The head's `redacted` says where; a later surfacing gets a `redaction` event; `end.redacted` aggregates. The envelope, the writer's own identity fields and the schema document a `schema` line publishes (the tool's static declaration, flyingrobots/parley#111) are never scrubbed. Nor are the protocol's own words in a writer-built record: its field names (`paths`, `status`, `op`), a bookkeeping entry's `op` (`create`, `append`, `delete`) and an input's `error` token (`input.unreadable`, `input.unread`). A declared secret that happens to equal one, such as `--token create`, coincides with a public word; replacing the word would publish a line its released schema rejects. Every other string in a writer-built record is scrubbed, an input's `path` and `role`, a command's `intent` and a bookkeeping `scope` included. The records the writer raises on its own account are writer-built as well (flyingrobots/parley#161): `uncaught.exception`, `uncaught.exit` and `uncaught.writer_failure`, the retention steps and the captured-output step. A declared secret equal to `code`, `problem`, `decision`, `because` or `detail` therefore neither renames a field of theirs nor has one withheld, and the text they carry from the tool (an exception's name and message, a traceback, a captured line, a file name) is scrubbed. A step, warning or error the tool emits is the tool's record: scrubbed in full, keys included, and checked. A run id or receipt path carrying a secret is never chosen, and a session carrying one is `startup.secret_in_identity`, exit 3. A record of the tool's that redaction made invalid under its declared schema is not published: one `redaction.schema_conflict` error replaces it and the run ends with status 4. A record redaction changed whose schema document the writer cannot evaluate is withheld the same way as `redaction.schema_unchecked` ([below](#a-record-redaction-made-invalid), flyingrobots/parley#131, flyingrobots/parley#144) |
@@ -162,7 +163,7 @@ order, a later one with a command's text included, so `edit --reason edit` gives
 which of the tool's flags take a value, so it never looks past the first position. A tool with
 one command may omit its name, and then nothing is removed. The TypeScript writer follows the
 same rule (flyingrobots/parley#101); the spec does not say how a command is selected.
-`PARLEY_SESSION`, or the `session` argument, is carried as `session`; the writer never invents one.
+`PARLEY_VOUS_SESSION`, or the `session` argument, is carried as `session`; the writer never invents one.
 
 The bootstrap line is the boundary for a usage error, as decided on flyingrobots/parley#91: where
 a tool checks its arguments decides which side of it a mistake falls on, and the tool documents
@@ -183,7 +184,7 @@ the same preimages: SHA-256, hex, over the canonical JSON (keys sorted, no white
 
 `resolved` and the input descriptors are the redacted ones, so a declared secret enters by name and
 never by value (spec §2.2). Each input's `sha256` is over its bytes; a `tree` input digests every
-regular file under it in sorted path order as `path NUL digest LF`, skipping `.parley` and the
+regular file under it in sorted path order as `path NUL digest LF`, skipping `.parley-vous` and the
 paths in its `exclude` list. The run id, receipt path, session and clock are not in the preimage.
 With no declared inputs, `inv` covers the tool, version, command and `resolved` only and is on the
 bootstrap line; with inputs it arrives in `receipt.inputs` before `end`, and an unreadable input
@@ -457,7 +458,7 @@ stale embedded schema fails the suite.
 
 What it omits:
 
-- **The shared history stream of spec §8** and everything built on it: `PARLEY_HISTORY`, the daily
+- **The shared history stream of spec §8** and everything built on it: `PARLEY_VOUS_HISTORY`, the daily
   segments and their retention, history transforms, `declaredProjection`, `refuseSuspectedSecrets`
   and `refuse`. §8 is informative and opt-in; a run of this writer is the run the TypeScript writer
   makes with no stream configured. `--schema` does not list `parley-vous.history.transform`, because this

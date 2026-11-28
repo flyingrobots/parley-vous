@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/tooling/parley.tooling.vendor_info/1.0.0",
+  "$id": "https://flyingrobots.dev/parley-vous/tooling/parley-vous.tooling.vendor_info/1.0.0",
   "title": "parley_emit.py vendoring output line",
   "description": "One line of output from `python3 parley_emit.py --vendor-info` (or `--help`, or a usage error). Tooling output, not a protocol message; lives beside the file rather than under schemas/.",
   "type": "object",
@@ -32,5 +32,5 @@
       "additionalProperties": false
     }
   ],
-  "$defs": { "stamp": { "type": "object", "required": ["id", "version"], "additionalProperties": false, "properties": { "id": { "const": "parley.tooling.vendor_info" }, "version": { "const": "1.0.0" } } } }
+  "$defs": { "stamp": { "type": "object", "required": ["id", "version"], "additionalProperties": false, "properties": { "id": { "const": "parley-vous.tooling.vendor_info" }, "version": { "const": "1.0.0" } } } }
 }

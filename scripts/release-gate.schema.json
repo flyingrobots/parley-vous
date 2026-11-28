@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/tooling/parley.tooling.release_gate/1.0.0",
+  "$id": "https://flyingrobots.dev/parley-vous/tooling/parley-vous.tooling.release_gate/1.0.0",
   "title": "release-gate output line",
-  "description": "One of the gate's own lines of output from scripts/release-gate.ts. The gate also passes through the lines of the checker it runs, which carry their own stamp, parley.tooling.release_check, and validate against scripts/release-check.schema.json. Tooling output, not a protocol message; lives beside the script rather than under schemas/.",
+  "description": "One of the gate's own lines of output from scripts/release-gate.ts. The gate also passes through the lines of the checker it runs, which carry their own stamp, parley-vous.tooling.release_check, and validate against scripts/release-check.schema.json. Tooling output, not a protocol message; lives beside the script rather than under schemas/.",
   "type": "object",
   "required": [
     "event",
@@ -473,7 +473,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "const": "parley.tooling.release_gate"
+          "const": "parley-vous.tooling.release_gate"
         },
         "version": {
           "const": "1.0.0"
