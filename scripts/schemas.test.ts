@@ -350,6 +350,13 @@ describe("schemas/", () => {
     });
   });
 
+  // The one-time reinvention as Parley-vous (docs/workflows/release-review, flyingrobots/parley-vous#213):
+  // the snapshots released under the old `parley.*` ids are deleted, and no snapshot under the old
+  // prefix comes back. Every released snapshot is one of the protocol's.
+  test("schemas/released/ holds no parley.* snapshot (flyingrobots/parley-vous#213)", () => {
+    expect(files.filter((f) => f.startsWith("released/") && !idOf(f).startsWith("parley-vous."))).toEqual([]);
+  });
+
   test("no two schema files claim the same (id, version) pair with different bytes (§4.5)", () => {
     expect(() => loadSchemas("schemas")).not.toThrow();
   });
