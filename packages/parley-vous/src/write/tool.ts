@@ -42,6 +42,9 @@ export interface ToolSpec {
    * Write what `human` returns exactly as it is: no newline is added, and `""` writes nothing.
    * `null` still means the default rendering. Defaults to `false`, where a returned string
    * without a final newline gains one.
+   * With it on, the tool owns every line break on stdout and stderr, and a tool that returns
+   * `""` for a failed `end` owns telling the human where the receipt is: that line carries
+   * `status`, `receipt` and `redacted`.
    */
   readonly humanVerbatim?: boolean;
 }

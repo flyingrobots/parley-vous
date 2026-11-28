@@ -15,7 +15,7 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 - **`ToolSpec.humanVerbatim`: `--human` can write exactly what a tool's renderer returns**
   (flyingrobots/parley-vous#235). With `humanVerbatim: true`, a string the `human` renderer returns
   is written as it is: no newline is added, and `""` writes nothing. A renderer that returns `""`
-  for a failed `end` drops the `end: status N; receipt at …` note. `null` is still the default
+  for a failed `end` drops the `end: status N; receipt at …` note, and takes on telling the human that the run failed and where its receipt is: the `end` line it is handed carries `status`, `receipt` and `redacted`. Nothing separates a returned string from the next line on that stream, stdout or stderr, so a string without a final newline runs into it. `null` is still the default
   rendering. The option defaults to `false`, and no existing tool's output changes.
 
 ### Changed

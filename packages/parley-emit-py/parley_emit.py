@@ -1997,9 +1997,11 @@ def define_tool(*, name: str, version: str, commands: Mapping[str, Mapping[str, 
     bundles of this tool beyond that count are deleted, oldest first (spec section 5.1).
     `sources` maps a declared logical credential source to a resolver returning whether a
     credential from it is present. `human` renders a line as prose for `--human`, or returns None
-    for the default rendering. With `human_verbatim`, a string `human` returns is written exactly
+    for the default rendering. With `human_verbatim=True`, a string `human` returns is written exactly
     as it is: no newline is added, and `""` writes nothing. Without it, a returned string without
-    a final newline gains one."""
+    a final newline gains one. With it, the tool owns every line break on stdout and stderr, and
+    a tool that returns `""` for a failed `end` owns telling the human where the receipt is: that
+    line carries `status`, `receipt` and `redacted`."""
     if not name:
         raise ValueError("tool name is never empty")
     if not version:
