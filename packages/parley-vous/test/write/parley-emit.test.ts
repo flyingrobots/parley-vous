@@ -882,6 +882,59 @@ describe("PE-12 one JSON object per line, always", () => {
   });
 });
 
+// flyingrobots/parley-vous#235: a tool moving from prose to the writer keeps its old prose byte
+// for byte. The expected bytes are the issue's acceptance, written from the requirement.
+describe("PE-12d --human verbatim (ToolSpec.humanVerbatim)", () => {
+  const PAIR = { id: "t.count", version: "1.0.0" };
+
+  test("with humanVerbatim a renderer's string is written with no newline added", async () => {
+    const { dir, env } = scratch();
+    const s = streams();
+    const status = await main(tool({ humanVerbatim: true, human: (line) => (line.event === "result" ? "a" : null) }), ["t", "count", "--human"], async (run) => { run.result({ event: "result", value: 1 }, PAIR); }, { cwd: dir, env, ...s });
+    expect(status).toBe(0);
+    expect(s.stdout.text).toBe("a");
+  });
+
+  test("with humanVerbatim a renderer's empty string writes nothing", async () => {
+    const { dir, env } = scratch();
+    const s = streams();
+    const status = await main(tool({ humanVerbatim: true, human: (line) => (line.event === "result" ? "" : null) }), ["t", "count", "--human"], async (run) => { run.result({ event: "result", value: 1 }, PAIR); }, { cwd: dir, env, ...s });
+    expect(status).toBe(0);
+    expect(s.stdout.lines).toEqual([]);
+  });
+
+  test("with humanVerbatim a renderer's empty string for a failed end writes no receipt note", async () => {
+    const { dir, env } = scratch();
+    const s = streams();
+    const human = (line: Record<string, unknown>) => (line.event === "result" ? "theme" : line.event === "end" ? "" : null);
+    const status = await main(tool({ humanVerbatim: true, human }), ["t", "count", "--human"], async (run) => { run.result({ event: "result", value: 1 }, PAIR); run.error({ code: "t.failed", problem: "the run failed after starting" }); }, { cwd: dir, env, ...s });
+    expect(status).toBe(2);
+    expect(s.stdout.text).toBe("theme");
+  });
+
+  test("with humanVerbatim a renderer's null still gives the default receipt note for a failed end", async () => {
+    const { dir, env } = scratch();
+    const s = streams();
+    const status = await main(tool({ humanVerbatim: true, human: () => null }), ["t", "count", "--human"], async (run) => { run.error({ code: "t.failed", problem: "the run failed after starting" }); }, { cwd: dir, env, ...s });
+    expect(status).toBe(2);
+    expect(s.stdout.text).toMatch(/^end: status 2; receipt at .+\n$/);
+  });
+
+  test("without humanVerbatim a renderer's string gains a final newline", async () => {
+    const { dir, env } = scratch();
+    const s = streams();
+    await main(tool({ human: (line) => (line.event === "result" ? "a" : null) }), ["t", "count", "--human"], async (run) => { run.result({ event: "result", value: 1 }, PAIR); }, { cwd: dir, env, ...s });
+    expect(s.stdout.text).toBe("a\n");
+  });
+
+  test("without humanVerbatim a renderer's empty string writes a lone newline", async () => {
+    const { dir, env } = scratch();
+    const s = streams();
+    await main(tool({ human: (line) => (line.event === "result" ? "" : null) }), ["t", "count", "--human"], async (run) => { run.result({ event: "result", value: 1 }, PAIR); }, { cwd: dir, env, ...s });
+    expect(s.stdout.text).toBe("\n");
+  });
+});
+
 describe("PE-13 shipped schemas", () => {
   test("shipped schemas match the drafts", () => {
     for (const [file, digest] of Object.entries(SCHEMA_SOURCE.files)) {

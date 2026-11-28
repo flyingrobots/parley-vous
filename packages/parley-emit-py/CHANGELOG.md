@@ -10,6 +10,15 @@ release's digest is recorded on its GitHub release (tag `parley-emit-py-vX.Y.Z`)
 
 ## [Unreleased]
 
+### Added
+
+- **`define_tool(human_verbatim=True)`: `--human` can write exactly what a tool's renderer
+  returns** (flyingrobots/parley-vous#235), the same rule as `parley-vous/write`'s
+  `ToolSpec.humanVerbatim`. A string the `human` renderer returns is written as it is: no newline
+  is added, and `""` writes nothing, so a renderer that returns `""` for a failed `end` drops the
+  receipt note, and takes on telling the human that the run failed and where its receipt is: the `end` line it is handed carries `status`, `receipt` and `redacted`. Nothing separates a returned string from the next line on that stream, stdout or stderr, so a string without a final newline runs into it. `None` is still the default rendering. The option defaults to `False`, and no
+  existing tool's output changes.
+
 ### Changed
 
 - **BREAKING: every line is stamped with a `parley-vous.*` id at `1.0.0`** (flyingrobots/parley-vous#212).

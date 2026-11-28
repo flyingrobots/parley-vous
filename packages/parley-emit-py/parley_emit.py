@@ -1425,7 +1425,7 @@ class Run:
                  receipt_fd: int, receipt_path: str, receipt_dir: str, secret_values: Set[str], now: Callable[[], int],
                  cwd: str, command: str, resolved: Any, inputs: List[Record], head_redacted: bool,
                  human: Optional[Callable[[Record], Optional[str]]],
-                 schemas: Optional[Mapping[Tuple[str, str], Any]] = None):
+                 schemas: Optional[Mapping[Tuple[str, str], Any]] = None, human_verbatim: bool = False):
         # Every schema document the writer holds, by `(id, version)`: the embedded ones and the
         # ones the tool declared. A record redaction changed is validated against its own pair's
         # document before it is written (spec section 5.3, flyingrobots/parley#131).
@@ -1438,6 +1438,8 @@ class Run:
         self._stdout, self._stderr, self._fd = stdout, stderr, receipt_fd
         self._secrets, self._now, self._command, self._resolved, self._inputs = secret_values, now, command, resolved, inputs
         self._human = human
+        # A string the renderer returns is written as it is: no newline added, "" writes nothing.
+        self._human_verbatim = human_verbatim
         self._seq = -1
         self._closed = False
         self._receipt_open = True
@@ -1535,7 +1537,7 @@ class Run:
                 self._renderer_failed = True
                 self._renderer_warning = str(e) or type(e).__name__
         if isinstance(custom, str):
-            return custom if custom.endswith("\n") else custom + "\n"
+            return custom if self._human_verbatim or custom.endswith("\n") else custom + "\n"
         ev = obj.get("event")
         if ev == "run":
             return ""
@@ -1979,14 +1981,15 @@ class Tool:
     """A tool's declaration: its commands, retention, credential-source resolvers and renderer."""
 
     def __init__(self, name: str, version: str, commands: Mapping[str, Mapping[str, Any]], retention: Mapping[str, int],
-                 sources: Optional[Mapping[str, Callable[[], bool]]] = None, human: Optional[Callable[[Record], Optional[str]]] = None):
+                 sources: Optional[Mapping[str, Callable[[], bool]]] = None, human: Optional[Callable[[Record], Optional[str]]] = None,
+                 human_verbatim: bool = False):
         self.name, self.version, self.commands, self.retention = name, version, dict(commands), dict(retention)
-        self.sources, self.human = dict(sources or {}), human
+        self.sources, self.human, self.human_verbatim = dict(sources or {}), human, human_verbatim
 
 
 def define_tool(*, name: str, version: str, commands: Mapping[str, Mapping[str, Any]], retention: Mapping[str, int],
                 sources: Optional[Mapping[str, Callable[[], bool]]] = None,
-                human: Optional[Callable[[Record], Optional[str]]] = None) -> Tool:
+                human: Optional[Callable[[Record], Optional[str]]] = None, human_verbatim: bool = False) -> Tool:
     """Check a tool's declaration for what the writer needs and return it.
 
     `commands` maps a command name to `{intent, effects: {reads, writes, network, idempotent},
@@ -1994,7 +1997,11 @@ def define_tool(*, name: str, version: str, commands: Mapping[str, Mapping[str, 
     bundles of this tool beyond that count are deleted, oldest first (spec section 5.1).
     `sources` maps a declared logical credential source to a resolver returning whether a
     credential from it is present. `human` renders a line as prose for `--human`, or returns None
-    for the default rendering."""
+    for the default rendering. With `human_verbatim=True`, a string `human` returns is written exactly
+    as it is: no newline is added, and `""` writes nothing. Without it, a returned string without
+    a final newline gains one. With it, the tool owns every line break on stdout and stderr, and
+    a tool that returns `""` for a failed `end` owns telling the human where the receipt is: that
+    line carries `status`, `receipt` and `redacted`."""
     if not name:
         raise ValueError("tool name is never empty")
     if not version:
@@ -2015,7 +2022,7 @@ def define_tool(*, name: str, version: str, commands: Mapping[str, Mapping[str, 
         for e in list(c.get("emits", [])) + list(c.get("errors", [])):
             if not e.get("id") or not _SEMVER.match(str(e.get("version", ""))):
                 raise ValueError(f"command {cname} emits an invalid type {e.get('id')}@{e.get('version')}")
-    return Tool(name, version, commands, retention, sources, human)
+    return Tool(name, version, commands, retention, sources, human, human_verbatim)
 
 
 def _schema_ref(t: Mapping[str, Any]) -> Dict[str, str]:
@@ -2227,7 +2234,7 @@ def _main(tool: Tool, argv: List[str], handler: Callable[[Run, List[str]], Any],
               receipt_fd=location.fd, receipt_path=location.receipt_path, receipt_dir=location.receipt_dir,
               secret_values=secret_values, now=now, cwd=cwd, command=command_name or discovery or "", resolved=resolved_v,
               inputs=decls, head_redacted=head_redacted, human=(tool.human or (lambda _l: None)) if human else None,
-              schemas=_declared_schemas(tool))
+              schemas=_declared_schemas(tool), human_verbatim=tool.human_verbatim is True)
     state["run"] = run
 
     run._bootstrap(inv)

@@ -38,6 +38,15 @@ export interface ToolSpec {
   readonly sources?: Readonly<Record<string, () => boolean | Promise<boolean>>>;
   /** Prose for `--human`: return a string for a line, or null for the default rendering. */
   readonly human?: (line: Record_) => string | null;
+  /**
+   * Write what `human` returns exactly as it is: no newline is added, and `""` writes nothing.
+   * `null` still means the default rendering. Defaults to `false`, where a returned string
+   * without a final newline gains one.
+   * With it on, the tool owns every line break on stdout and stderr, and a tool that returns
+   * `""` for a failed `end` owns telling the human where the receipt is: that line carries
+   * `status`, `receipt` and `redacted`.
+   */
+  readonly humanVerbatim?: boolean;
 }
 
 export function defineTool(spec: ToolSpec): ToolSpec {
@@ -248,7 +257,7 @@ export async function main(spec: ToolSpec, argv: readonly string[], handler: Han
 
   const run = new Run({
     tool: spec.name, v: spec.version, id, session, dryRun, stdout, stderr, receiptFd: location.fd, receiptPath: location.receiptPath, receiptDir: location.receiptDir,
-    secretValues, now, cwd, command: commandName ?? discovery!, resolved, inputs, headRedacted, human: human ? spec.human ?? (() => null) : undefined, history, projection, schemas,
+    secretValues, now, cwd, command: commandName ?? discovery!, resolved, inputs, headRedacted, human: human ? spec.human ?? (() => null) : undefined, humanVerbatim: spec.humanVerbatim === true, history, projection, schemas,
   });
 
   // From here the run has a receipt and, once the next call returns, a bootstrap line, so it
