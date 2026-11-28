@@ -39,7 +39,7 @@ version that is neither released nor named under `Unreleased`.
 
 Every message type the spec requires has a schema here and a validated example in the spec.
 `parley-vous.query` and `parley-vous.lens` are for the reader §9 describes, which is informative and is built
-in [`@flyingrobots/parley-read`](../packages/parley-read/README.md); their examples live in
+in [`parley-vous/read`](../packages/parley-vous/README.md#reading-parley-vousread); their examples live in
 [docs/topics/reader](../docs/topics/reader/README.md), and the representation they encode was
 decided in [flyingrobots/parley#46](https://github.com/flyingrobots/parley/issues/46).
 `parley-vous.history.transform` belongs to the history stream of §8, which is informative and whose

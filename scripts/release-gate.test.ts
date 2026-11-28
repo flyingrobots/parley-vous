@@ -12,14 +12,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkConsumer, type ConsumerResult } from "./clean-consumer.ts";
 import { runGate, stampGate, type Gate, type GateLine, type Report } from "./release-gate.ts";
-import { EMIT, PY, READ, REPO, SLOW, acceptOnMain, addDrafts, buildReleased, commit, edit, get, git, put, releaseDrafts, schemaDoc, snap, sync, text, top } from "./release-fixtures.ts";
+import { VOUS, PY, READ, REPO, SLOW, acceptOnMain, addDrafts, buildReleased, commit, edit, get, git, put, releaseDrafts, schemaDoc, snap, sync, text, top } from "./release-fixtures.ts";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "parley-release-gate-")));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 let made = 0;
 
 const PACKAGES = [
-  { dir: "parley-emit", name: EMIT, version: "0.4.0", previous: "parley-emit-v0.3.0", file: "flyingrobots-parley-emit-0.4.0.tgz" },
+  { dir: "parley-vous", name: VOUS, version: "0.4.0", previous: "parley-vous-v0.3.0", file: "parley-vous-0.4.0.tgz" },
   { dir: "parley-read", name: READ, version: "0.2.0", previous: "parley-read-v0.1.1", file: "flyingrobots-parley-read-0.2.0.tgz" },
   { dir: "parley-emit-py", name: PY, version: "0.3.0", previous: "parley-emit-py-v0.2.0", file: "parley_emit.py" },
 ] as const;
@@ -33,9 +33,10 @@ const BLOCKED = ["parley-vous.lens@1.1.0", "parley-vous.query@1.1.0"];
 const templates = { drafts: join(scratch, "template-drafts"), released: join(scratch, "template-released") };
 beforeAll(() => {
   buildReleased(templates.drafts);
-  // The reader depends on the writer by range, as the real one does: that is what --consumer proves.
+  // The second package depends on parley-vous by range, as the reader depended on the writer
+  // before flyingrobots/parley-vous#216: that is what --consumer proves.
   const reader = JSON.parse(get(templates.drafts, "packages/parley-read/package.json"));
-  put(templates.drafts, "packages/parley-read/package.json", text({ ...reader, dependencies: { [EMIT]: "^0.4.0" } }));
+  put(templates.drafts, "packages/parley-read/package.json", text({ ...reader, dependencies: { [VOUS]: "^0.4.0" } }));
   commit(templates.drafts, "the reader depends on the writer");
   acceptOnMain(templates.drafts);
   for (const p of PACKAGES) git(templates.drafts, "tag", p.previous);
@@ -186,7 +187,7 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     expect(derived(g)).toMatchObject({ ref: "parley-read-v0.1.10", how: "derived" });
     expect(g.passed).toBe(true);
     // Named by hand, it is used as given.
-    expect(derived(gate({ package: "parley-read", repo: dir, frozenSince: "parley-emit-v0.3.0" }))).toMatchObject({ ref: "parley-emit-v0.3.0", how: "given" });
+    expect(derived(gate({ package: "parley-read", repo: dir, frozenSince: "parley-vous-v0.3.0" }))).toMatchObject({ ref: "parley-vous-v0.3.0", how: "given" });
     // A package with no earlier release has none, and the gate says so rather than inventing one.
     const first = fixture("released");
     for (const t of ["parley-read-v0.1.1"]) git(first, "tag", "-d", t);
@@ -214,21 +215,21 @@ describe("the release gate (flyingrobots/parley#147)", () => {
 
   test("GATE-5: a tag that is not this version's, a version with no dated changelog heading, a commit off the default branch and a dirty tree are each refused", () => {
     const dir = fixture("released");
-    expect(refused(gate({ package: "parley-emit", repo: dir, tag: "parley-emit-v0.4.1" }))).toEqual(["gate.tag_mismatch"]);
-    expect(refused(gate({ package: "parley-emit", repo: dir, tag: "parley-read-v0.4.0" }))).toEqual(["gate.tag_mismatch"]);
+    expect(refused(gate({ package: "parley-vous", repo: dir, tag: "parley-vous-v0.4.1" }))).toEqual(["gate.tag_mismatch"]);
+    expect(refused(gate({ package: "parley-vous", repo: dir, tag: "parley-read-v0.4.0" }))).toEqual(["gate.tag_mismatch"]);
     expect(refused(gate({ package: "parley-emit-py", repo: dir, tag: "parley-emit-py-v0.3.0" }))).toEqual([]);
 
     put(dir, "notes.txt", "not committed\n");
-    const dirty = gate({ package: "parley-emit", repo: dir });
+    const dirty = gate({ package: "parley-vous", repo: dir });
     expect(refused(dirty)).toEqual(["gate.dirty_tree"]);
     expect(dirty.report.gate.refusals[0]?.problem).toContain("1 path(s) (notes.txt)");
     expect(dirty.report.source.clean).toBe(false);
     rmSync(join(dir, "notes.txt"));
 
-    edit(dir, "packages/parley-emit/CHANGELOG.md", "## [0.4.0] — 2026-11-24", "## [0.4.0]");
+    edit(dir, "packages/parley-vous/CHANGELOG.md", "## [0.4.0] — 2026-11-24", "## [0.4.0]");
     commit(dir, "an undated heading");
     acceptOnMain(dir);
-    expect(refused(gate({ package: "parley-emit", repo: dir }))).toEqual(["gate.changelog_heading_missing"]);
+    expect(refused(gate({ package: "parley-vous", repo: dir }))).toEqual(["gate.changelog_heading_missing"]);
     expect(refused(gate({ package: "parley-read", repo: dir }))).toEqual([]);
 
     const ahead = fixture("released");
@@ -246,14 +247,14 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     const good = join(out, "flyingrobots-parley-read-0.2.0.tgz");
     expect(gate({ package: "parley-read", repo: dir, artifact: good }).passed).toBe(true);
     // Another package's artifact is not this package's release.
-    expect(refused(gate({ package: "parley-emit", repo: dir, artifact: good }))).toEqual(["gate.artifact_mismatch"]);
+    expect(refused(gate({ package: "parley-vous", repo: dir, artifact: good }))).toEqual(["gate.artifact_mismatch"]);
     expect(refused(gate({ package: "parley-read", repo: dir, artifact: join(dir, "packages/parley-emit-py/parley_emit.py") }))).toEqual(["gate.artifact_mismatch"]);
     // A tarball whose manifest is not the repository's: the tree is right and the artifact is not.
     const stage = join(scratch, `stage-${++made}`);
     mkdirSync(stage, { recursive: true });
     expect(spawnSync("tar", ["-xzf", good, "-C", stage]).status).toBe(0);
     const manifest = JSON.parse(readFileSync(join(stage, "package/package.json"), "utf8"));
-    writeFileSync(join(stage, "package/package.json"), text({ ...manifest, dependencies: { "@flyingrobots/parley-emit": "workspace:*" } }));
+    writeFileSync(join(stage, "package/package.json"), text({ ...manifest, dependencies: { [VOUS]: "workspace:*" } }));
     const altered = join(scratch, `altered-${made}.tgz`);
     expect(spawnSync("tar", ["-czf", altered, "-C", stage, "package"]).status).toBe(0);
     expect(refused(gate({ package: "parley-read", repo: dir, artifact: altered }))).toEqual(["gate.manifest_differs", "gate.workspace_range"]);
@@ -265,14 +266,14 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     const asked: Parameters<typeof checkConsumer>[0][] = [];
     const answer = (refusals: ConsumerResult["refusals"]) => (o: Parameters<typeof checkConsumer>[0]): ConsumerResult => {
       asked.push(o);
-      return { event: "consumer.result", passed: refusals.length === 0, dir: join(scratch, "elsewhere"), installed: true, reader: { name: READ, version: "0.2.0", integrity: "sha512-reader" }, dependency: { name: EMIT, version: "0.4.0", resolved: "https://registry.npmjs.org/@flyingrobots/parley-emit/-/parley-emit-0.4.0.tgz", integrity: "sha512-writer" }, smoke: null, refusals };
+      return { event: "consumer.result", passed: refusals.length === 0, dir: join(scratch, "elsewhere"), installed: true, reader: { name: READ, version: "0.2.0", integrity: "sha512-reader" }, dependency: { name: VOUS, version: "0.4.0", resolved: "https://registry.npmjs.org/parley-vous/-/parley-vous-0.4.0.tgz", integrity: "sha512-writer" }, smoke: null, refusals };
     };
     const out = outDir();
     const ok = gate({ package: "parley-read", repo: dir, out, consumer: true, consumerCheck: answer([]) });
     expect(ok.passed).toBe(true);
     // It was asked about the one tarball, the writer the reader depends on, and this repository.
-    expect(asked).toEqual([{ tarball: join(out, "flyingrobots-parley-read-0.2.0.tgz"), dependency: EMIT, workspace: dir }]);
-    expect(ok.report.consumer?.dependency).toEqual({ name: EMIT, version: "0.4.0", resolved: "https://registry.npmjs.org/@flyingrobots/parley-emit/-/parley-emit-0.4.0.tgz", integrity: "sha512-writer" });
+    expect(asked).toEqual([{ tarball: join(out, "flyingrobots-parley-read-0.2.0.tgz"), dependency: VOUS, workspace: dir }]);
+    expect(ok.report.consumer?.dependency).toEqual({ name: VOUS, version: "0.4.0", resolved: "https://registry.npmjs.org/parley-vous/-/parley-vous-0.4.0.tgz", integrity: "sha512-writer" });
     expect(ok.lines.some((l) => l.event === "gate.consumer")).toBe(true);
     const linked = gate({ package: "parley-read", repo: dir, consumer: true, consumerCheck: answer([{ code: "consumer.dependency_linked", problem: "it resolved from the workspace" }]) });
     expect(linked.passed).toBe(false);
@@ -285,13 +286,13 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     expect(asked).toEqual([]);
     expect(draft.report.consumer).toBeNull();
     // A package that depends on no package here has nothing to prove that way.
-    expect(() => runGate({ package: "parley-emit", repo: dir, consumer: true })).toThrow(/depends on none/);
+    expect(() => runGate({ package: "parley-vous", repo: dir, consumer: true })).toThrow(/depends on none/);
     expect(() => runGate({ package: "parley-emit-py", repo: dir, consumer: true })).toThrow(/depends on none/);
   }, 2 * SLOW);
 
   test("GATE-7: a usage error is one schema'd line on stderr and exit 2; --help describes the command", () => {
     const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schemaOf("release-gate.schema.json"));
-    for (const args of [[], ["parley-nothing"], ["parley-read", "--frobnicate"], ["parley-read", "--out"], ["parley-read", "parley-emit"]]) {
+    for (const args of [[], ["parley-nothing"], ["parley-read", "--frobnicate"], ["parley-read", "--out"], ["parley-read", "parley-vous"]]) {
       const r = cli(args);
       expect(r.status, args.join(" ")).toBe(2);
       expect(r.stdout).toBe("");
@@ -316,8 +317,7 @@ describe("the workflows' own steps, run here (flyingrobots/parley#147)", () => {
   interface Step { name?: string; uses?: string; run?: string; if?: string; id?: string }
   interface Job { needs?: string | string[]; steps: Step[] }
   const WORKFLOWS = [
-    { file: "release-parley-emit.yml", pkg: PACKAGES[0], output: "tarball" },
-    { file: "release-parley-read.yml", pkg: PACKAGES[1], output: "tarball" },
+    { file: "release-parley-vous.yml", pkg: PACKAGES[0], output: "tarball" },
     { file: "release-parley-emit-py.yml", pkg: PACKAGES[2], output: "file" },
   ] as const;
   const jobs = (file: string) => (Bun.YAML.parse(readFileSync(join(REPO, ".github/workflows", file), "utf8")) as { jobs: Record<string, Job> }).jobs;
@@ -381,9 +381,9 @@ describe("the workflows' own steps, run here (flyingrobots/parley#147)", () => {
 
   test("GATE-10: once the schemas are released, the gate job's steps pass and hand on one digest, and the release job's check refuses any other file", () => {
     const dir = withScript("released");
-    // The reader's gate also installs from npm (--consumer), which a test does not do; its steps
-    // are the same as the writer's otherwise, and CONS-1 to CONS-3 hold the consumer check.
-    for (const { file, pkg, output } of WORKFLOWS.filter((w) => w.pkg.dir !== "parley-read")) {
+    // No workflow here runs the gate with --consumer, which installs from npm; CONS-1 to CONS-3
+    // hold the consumer check.
+    for (const { file, pkg, output } of WORKFLOWS) {
       const all = jobs(file), gate = all.gate!;
       const { temp, env } = runner();
       const r = runSteps(gate, gateAt(gate), dir, { ...env, GITHUB_REF_NAME: `${pkg.dir}-v${pkg.version}` }, { "runner.temp": temp });
@@ -409,33 +409,40 @@ describe("the workflows' own steps, run here (flyingrobots/parley#147)", () => {
 });
 
 describe("the clean consumer (flyingrobots/parley#147)", () => {
-  const WRITER = "@flyingrobots/parley-emit";
+  // The check proves a packed package against a dependency it names, as npm serves it. No package
+  // here depends on another since the writer and the reader became parley-vous
+  // (flyingrobots/parley-vous#216), so the consumer here is the fixtures' pair: a reader,
+  // `@flyingrobots/parley-read`, that depends on `parley-vous` by range.
+  const WRITER = VOUS;
+  const WRITER_URL = (v: string) => `https://registry.npmjs.org/${WRITER}/-/${WRITER}-${v}.tgz`;
+  const PACKAGE = join(REPO, "packages/parley-vous");
+  const writerVersion = () => JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8")).version as string;
   const tarball = join(scratch, "reader.tgz");
   const integrity = (file: string) => `sha512-${createHash("sha512").update(readFileSync(file)).digest("base64")}`;
   beforeAll(() => writeFileSync(tarball, "stands in for the packed reader: only its digest is read\n"));
 
   /**
    * A consumer directory as `npm install <tarball>` leaves it, built by hand so the case needs no
-   * registry: the real reader and writer of this tree as plain directories, and a lockfile.
-   * `mutate` turns it into the directory a refusal is for.
+   * registry: this tree's parley-vous as a plain directory, a reader beside it that is this tree's
+   * reader under the reader's former name, and a lockfile. `mutate` turns it into the directory a
+   * refusal is for.
    */
   function consumer(mutate?: (dir: string, lock: { packages: Record<string, Record<string, unknown>> }) => void, under = scratch): string {
     const dir = join(under, `consumer-${++made}`);
-    const scope = join(dir, "node_modules/@flyingrobots");
-    mkdirSync(scope, { recursive: true });
-    for (const p of ["parley-read", "parley-emit"]) {
-      mkdirSync(join(scope, p));
-      cpSync(join(REPO, "packages", p, "src"), join(scope, p, "src"), { recursive: true });
-      cpSync(join(REPO, "packages", p, "package.json"), join(scope, p, "package.json"));
+    const reader = join(dir, "node_modules", READ), writer = join(dir, "node_modules", WRITER);
+    for (const at of [reader, writer]) {
+      mkdirSync(at, { recursive: true });
+      cpSync(join(PACKAGE, "src"), join(at, "src"), { recursive: true });
     }
+    cpSync(join(PACKAGE, "package.json"), join(writer, "package.json"));
+    writeFileSync(join(reader, "package.json"), text({ name: READ, version: "0.2.0", type: "module", main: "./src/read/index.ts", exports: { ".": "./src/read/index.ts" }, dependencies: { [WRITER]: `^${writerVersion()}` } }));
     // Third-party dependencies are not what the check is about; link the ones this tree installed.
     for (const dep of ["ajv", "ajv-formats"]) symlinkSync(realpathSync(join(REPO, "node_modules", dep)), join(dir, "node_modules", dep));
     writeFileSync(join(dir, "package.json"), text({ name: "clean-consumer", private: true }));
-    const writer = JSON.parse(readFileSync(join(REPO, "packages/parley-emit/package.json"), "utf8")).version as string;
     const lock = { packages: {
       "": { name: "clean-consumer" },
-      "node_modules/@flyingrobots/parley-read": { version: "0.2.0", resolved: `file:${tarball}`, integrity: integrity(tarball) },
-      [`node_modules/${WRITER}`]: { version: writer, resolved: `https://registry.npmjs.org/@flyingrobots/parley-emit/-/parley-emit-${writer}.tgz`, integrity: "sha512-" + "A".repeat(86) + "==" },
+      [`node_modules/${READ}`]: { version: "0.2.0", resolved: `file:${tarball}`, integrity: integrity(tarball) },
+      [`node_modules/${WRITER}`]: { version: writerVersion(), resolved: WRITER_URL(writerVersion()), integrity: "sha512-" + "A".repeat(86) + "==" },
     } as Record<string, Record<string, unknown>> };
     mutate?.(dir, lock);
     writeFileSync(join(dir, "package-lock.json"), text({ name: "clean-consumer", lockfileVersion: 3, ...lock }));
@@ -450,32 +457,31 @@ describe("the clean consumer (flyingrobots/parley#147)", () => {
     const r = check(dir);
     expect(r.refusals).toEqual([]);
     expect(r.passed).toBe(true);
-    const writer = JSON.parse(readFileSync(join(REPO, "packages/parley-emit/package.json"), "utf8")).version as string;
-    expect(r.dependency).toMatchObject({ name: WRITER, version: writer, resolved: `https://registry.npmjs.org/@flyingrobots/parley-emit/-/parley-emit-${writer}.tgz`, integrity: "sha512-" + "A".repeat(86) + "==" });
+    expect(r.dependency).toMatchObject({ name: WRITER, version: writerVersion(), resolved: WRITER_URL(writerVersion()), integrity: "sha512-" + "A".repeat(86) + "==" });
     expect(r.reader).toMatchObject({ name: READ, version: "0.2.0", integrity: integrity(tarball) });
     // The smoke read ran there, with the reader's own import of the writer resolving inside it.
     expect(r.smoke).toMatchObject({ ran: true, bundles: 1, records: 2, validated: 2, invalid: 0 });
-    expect(r.smoke?.writer_path.startsWith(join(dir, "node_modules/@flyingrobots/parley-emit/"))).toBe(true);
+    expect(r.smoke?.writer_path.startsWith(join(dir, "node_modules", WRITER) + "/")).toBe(true);
   }, SLOW);
 
   test("CONS-2: a writer that resolved from the workspace is refused: a link in node_modules, a link in the lockfile, a file: resolution, or no entry", () => {
     // What `bun link` or a workspace install leaves: node_modules/<dep> is a link into the repository.
     const linked = consumer((dir) => {
       rmSync(join(dir, "node_modules", WRITER), { recursive: true });
-      symlinkSync(join(REPO, "packages/parley-emit"), join(dir, "node_modules", WRITER));
+      symlinkSync(PACKAGE, join(dir, "node_modules", WRITER));
     });
     const r = check(linked);
     expect(r.passed).toBe(false);
     expect(codes(r)).toEqual(["consumer.dependency_linked"]);
-    expect(r.refusals[0]?.problem).toContain(join(REPO, "packages/parley-emit"));
+    expect(r.refusals[0]?.problem).toContain(PACKAGE);
     // The same directory, by the command the workflow's script exposes: exit 1.
     const run = spawnSync("bun", ["run", join(REPO, "scripts/clean-consumer.ts"), "--tarball", tarball, "--dir", linked, "--dependency", WRITER, "--workspace", REPO, "--no-install"], { encoding: "utf8" });
     expect(run.status, run.stdout + run.stderr).toBe(1);
     expect(JSON.parse(run.stdout.trim().split("\n").pop() ?? "")).toMatchObject({ event: "consumer.result", passed: false, _schema: { id: "parley-vous.tooling.clean_consumer" } });
 
-    expect(codes(check(consumer((_d, lock) => { lock.packages[`node_modules/${WRITER}`] = { resolved: "../../packages/parley-emit", link: true }; })))).toEqual(["consumer.dependency_linked"]);
-    expect(codes(check(consumer((_d, lock) => { lock.packages[`node_modules/${WRITER}`] = { version: "0.4.0", resolved: "file:../parley-emit-0.4.0.tgz", integrity: "sha512-" + "B".repeat(86) + "==" }; })))).toEqual(["consumer.dependency_not_from_registry"]);
-    expect(codes(check(consumer((_d, lock) => { lock.packages[`node_modules/${WRITER}`] = { version: "0.4.0", resolved: "https://registry.npmjs.org/@flyingrobots/parley-emit/-/parley-emit-0.4.0.tgz" }; })))).toEqual(["consumer.dependency_not_from_registry"]);
+    expect(codes(check(consumer((_d, lock) => { lock.packages[`node_modules/${WRITER}`] = { resolved: "../../packages/parley-vous", link: true }; })))).toEqual(["consumer.dependency_linked"]);
+    expect(codes(check(consumer((_d, lock) => { lock.packages[`node_modules/${WRITER}`] = { version: "0.4.0", resolved: "file:../parley-vous-0.4.0.tgz", integrity: "sha512-" + "B".repeat(86) + "==" }; })))).toEqual(["consumer.dependency_not_from_registry"]);
+    expect(codes(check(consumer((_d, lock) => { lock.packages[`node_modules/${WRITER}`] = { version: "0.4.0", resolved: WRITER_URL("0.4.0") }; })))).toEqual(["consumer.dependency_not_from_registry"]);
     expect(codes(check(consumer((_d, lock) => { delete lock.packages[`node_modules/${WRITER}`]; })))).toEqual(["consumer.dependency_missing"]);
     // A lockfile that names one version over a directory holding another.
     expect(codes(check(consumer((_d, lock) => { lock.packages[`node_modules/${WRITER}`]!.version = "0.0.1"; })))).toEqual(["consumer.dependency_differs"]);
@@ -487,8 +493,8 @@ describe("the clean consumer (flyingrobots/parley#147)", () => {
     try {
       expect(codes(check(consumer(undefined, inside)))).toContain("consumer.inside_workspace");
     } finally { rmSync(inside, { recursive: true, force: true }); }
-    expect(codes(check(consumer((_d, lock) => { lock.packages["node_modules/@flyingrobots/parley-read"]!.integrity = "sha512-" + "C".repeat(86) + "=="; })))).toEqual(["consumer.reader_differs"]);
-    const broken = check(consumer((dir) => writeFileSync(join(dir, "node_modules/@flyingrobots/parley-read/src/index.ts"), "export const loadReceipts = () => ({ counts: { bundles: 0, records: 0, validated: 0, invalid: 0 } });\nexport const SCHEMAS = [];\n")));
+    expect(codes(check(consumer((_d, lock) => { lock.packages[`node_modules/${READ}`]!.integrity = "sha512-" + "C".repeat(86) + "=="; })))).toEqual(["consumer.reader_differs"]);
+    const broken = check(consumer((dir) => writeFileSync(join(dir, "node_modules", READ, "src/read/index.ts"), "export const loadReceipts = () => ({ counts: { bundles: 0, records: 0, validated: 0, invalid: 0 } });\nexport const SCHEMAS = [];\n")));
     expect(codes(broken)).toEqual(["consumer.smoke_failed"]);
     expect(broken.passed).toBe(false);
     expect(checkConsumer({ tarball, dir: join(scratch, "no-such-consumer"), dependency: WRITER, workspace: REPO, install: false }).passed).toBe(false);

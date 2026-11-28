@@ -1,6 +1,6 @@
 // The Bun side of the Python writer's gate (flyingrobots/parley#84). It runs the Python unittest
 // suite, and it holds the oracles that live in TypeScript: the repository doctor over real
-// captured runs of examples/count.py, parley-read's loader over the receipts those runs left, ajv
+// captured runs of examples/count.py, parley-vous/read's loader over the receipts those runs left, ajv
 // against the Python checker, and the TypeScript writer's inv derivation against the Python one.
 // `bun test` at the repository root runs this file, so the gate fails when the Python writer stops
 // conforming.
@@ -13,8 +13,8 @@ import { join, resolve } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { doctor } from "../../../scripts/doctor.ts";
-import { loadReceipts } from "../../parley-read/src/index.ts";
-import { computeInv, SCHEMAS } from "../../parley-emit/src/index.ts";
+import { loadReceipts } from "../../parley-vous/src/read/index.ts";
+import { computeInv, SCHEMAS } from "../../parley-vous/src/write/index.ts";
 
 const PKG = resolve(import.meta.dir, "..");
 const ROOT = resolve(PKG, "../..");
@@ -133,7 +133,7 @@ describe("parley-emit-py: the doctor over captured runs of examples/count.py", (
     // flyingrobots/parley#92: count.py and count.ts are the same tool; their discovery must agree.
     const c = example(["files", "--help"]);
     const at = scratch();
-    const t = spawnSync("bun", [join(ROOT, "packages", "parley-emit", "examples", "count.ts"), "files", "--help"], { cwd: at.dir, env: { ...process.env, ...at.env }, encoding: "utf8" });
+    const t = spawnSync("bun", [join(ROOT, "packages", "parley-vous", "examples", "count.ts"), "files", "--help"], { cwd: at.dir, env: { ...process.env, ...at.env }, encoding: "utf8" });
     expect(c.status).toBe(0); expect(t.status).toBe(0);
     const py = objs(c.stdout), ts = objs(t.stdout);
     const emits = (out: Record<string, unknown>[]) => out.filter((o) => o.event === "command").map((o) => o.emits);
@@ -338,7 +338,7 @@ describe("parley-emit-py: identity and vendoring", () => {
     ].join("\n"));
     const tsDecl = "{ intent: 'x', effects: { reads: [], writes: [], network: false, idempotent: true }, secrets: [], emits: [{ id: 'sel.args', version: '1.0.0' }] }";
     writeFileSync(join(dir, "sel.ts"), [
-      `import { defineTool, main } from ${JSON.stringify(join(ROOT, "packages", "parley-emit", "src", "index.ts"))};`,
+      `import { defineTool, main } from ${JSON.stringify(join(ROOT, "packages", "parley-vous", "src", "write", "index.ts"))};`,
       `const tool = defineTool({ name: 'sel', version: '0.0.1', commands: { plan: ${tsDecl}, edit: ${tsDecl} }, retention: { count: 50 } });`,
       "process.exitCode = await main(tool, ['sel', ...process.argv.slice(2)], (run, args) => { run.result({ event: 'result', args }, { id: 'sel.args', version: '1.0.0' }); }, { resolved: (args, command) => ({ command, args }) });",
       "",
@@ -380,7 +380,7 @@ describe("parley-emit-py: identity and vendoring", () => {
     ].join("\n"));
     const tsDecl = "{ intent: 'x', effects: { reads: [], writes: [], network: false, idempotent: true }, secrets: [], emits: [{ id: 'sel.args', version: '1.0.0' }] }";
     writeFileSync(join(dir, "sel.ts"), [
-      `import { defineTool, main } from ${JSON.stringify(join(ROOT, "packages", "parley-emit", "src", "index.ts"))};`,
+      `import { defineTool, main } from ${JSON.stringify(join(ROOT, "packages", "parley-vous", "src", "write", "index.ts"))};`,
       `const tool = defineTool({ name: 'sel', version: '0.0.1', commands: { plan: ${tsDecl}, edit: ${tsDecl} }, retention: { count: 50 } });`,
       "process.exitCode = await main(tool, ['sel', ...process.argv.slice(2)], (run, args) => { run.result({ event: 'result', args }, { id: 'sel.args', version: '1.0.0' }); }, { resolved: (args, command) => ({ command, args }) });",
       "",
@@ -446,7 +446,7 @@ describe("parley-emit-py: the two writers read a .gitignore negation alike, and 
   lines.push("!receipts", "!receipts/", "!/receipts", "!**/receipts", "!**/receipts/**", "!a/receipts", "!receipts ", "! receipts", "!Receipts", "!RECEIPTS", "!r*", "!*s", "!r*s", "!r**s", "!????????", "!?????????", "!???????", "!", "!!receipts", "receipts", "#!receipts", "\\!receipts", "!receipts\u0000", "!receipts\u0000x", "!rece\u0000ipts", "\u0000!receipts", "!keep", "!*.jsonl", "!receipts\r", "!receipt", "!receiptss");
 
   const tsVerdicts = async (): Promise<boolean[]> => {
-    const { negationReachesReceipts } = await import("../../parley-emit/src/location.ts") as { negationReachesReceipts?: (line: string) => boolean };
+    const { negationReachesReceipts } = await import("../../parley-vous/src/write/location.ts") as { negationReachesReceipts?: (line: string) => boolean };
     expect(typeof negationReachesReceipts).toBe("function");
     return lines.map((l) => negationReachesReceipts!(l));
   };
@@ -511,7 +511,7 @@ describe("parley-emit-py: the two checkers on patterns and malformed keywords", 
   ];
   const SHAPE_VALUES: unknown[] = ["abc", 1, 1.5, null, true, [], ["a"], {}, { a: 1 }];
 
-  const { checkRecord } = require("../../parley-emit/src/index.ts") as typeof import("../../parley-emit/src/index.ts");
+  const { checkRecord } = require("../../parley-vous/src/write/index.ts") as typeof import("../../parley-vous/src/write/index.ts");
   type Verdict = "ok" | "no" | "unsupported";
   const tsVerdict = (value: unknown, schema: unknown): Verdict => { const v = checkRecord(value, schema); return v.ok ? "ok" : "unsupported" in v ? "unsupported" : "no"; };
   const pyVerdicts = (cases: { value: unknown; schema: unknown }[]): Verdict[] => {

@@ -1,9 +1,10 @@
 # parley-emit
 
-The writer library: `@flyingrobots/parley-emit`, under `packages/parley-emit`. A tool conforms to
+The writer: `parley-vous/write`, under `packages/parley-vous/src/write`, the package that was
+`@flyingrobots/parley-emit` until flyingrobots/parley-vous#216. A tool conforms to
 the [specification](../../../spec/parley-vous-v0.3.md) by constructing a writer and emitting through
 it. This page is the reference for what the package does on `main`; the package
-[README](../../../packages/parley-emit/README.md) is the front door with a captured run, and the
+[README](../../../packages/parley-vous/README.md) is the front door with a captured run, and the
 [test plan](test-plan.md) beside this page is the contract ledger.
 
 ## Surface
@@ -100,7 +101,7 @@ it. This page is the reference for what the package does on `main`; the package
 declared path, resolved against the run's `cwd` when relative, returns the bytes, and records
 their SHA-256 at that moment. `receipt.inputs` carries that digest for the input, and `inv` is
 derived from it, whatever the file holds when the run ends. The package
-[README](../../../packages/parley-emit/README.md#read-a-declared-file-with-runreadinput) has a
+[README](../../../packages/parley-vous/README.md#read-a-declared-file-with-runreadinput) has a
 captured run of a tool that edits its input in place.
 
 A declared file that was not read through the writer, and whose bytes were not supplied with
@@ -143,7 +144,7 @@ stream configured is the program that existed before the sink did.
 
 Two decisions the issue (flyingrobots/parley#3) left to the owner are implemented behind a
 recommendation, stated in the package
-[README](../../../packages/parley-emit/README.md#two-decisions-the-owner-may-overrule): scope and
+[README](../../../packages/parley-vous/README.md#two-decisions-the-owner-may-overrule): scope and
 expiry (one stream per user per machine, dated daily segments, retention by whole segment), and
 redaction (none of the stream's own, because the stream is the receipt's bytes and a credential
 cannot reach it that did not reach the receipt; owner-only permissions, no sidecar bodies and no
@@ -214,7 +215,7 @@ one built in, for the common case of a declared list the caller already knows is
 shared timeline — a username in a path, a hostname, a private repository name:
 
 ```ts
-import { declaredProjection } from "parley-emit";
+import { declaredProjection } from "parley-vous/write";
 
 await main(tool, argv, handler, { history: { transform: declaredProjection(["db-prod-7"]) } });
 ```
@@ -261,7 +262,7 @@ code and still owns the namespace: a code that is not spec §6's shape, or an em
 `history.transform_failed`, and a code carrying a declared secret value is
 `history.transform_unredacted`, because a diagnostic's `code` is the one string §5.3 does not
 scrub. The package
-[README](../../../packages/parley-emit/README.md#five-decisions-the-owner-may-overrule) states the
+[README](../../../packages/parley-vous/README.md#five-decisions-the-owner-may-overrule) states the
 five decisions behind the built-in that the owner can overrule.
 
 ## A record redaction made invalid
@@ -323,10 +324,12 @@ The rules are pinned as data in the [numeric corpus](../../../conformance/number
 - Replay. `cache.hit` is not emitted; the writer never short-circuits on `inv` (spec §2.3 leaves
   that to the tool, and nothing here decides it).
 - Windows paths. v0.2 of the spec is POSIX-only.
-- Replay across tools. The package is on npm as `@flyingrobots/parley-emit` (name per
-  flyingrobots/parley#20); it is one writer, not a registry of receipts.
-- Reading. The doctor under `scripts/` checks a captured run; [parley-read](../parley-read/README.md)
-  loads a repository's receipt bundles. Neither is this package.
+- Replay across tools. It was on npm as `@flyingrobots/parley-emit` (name per
+  flyingrobots/parley#20) and is now `parley-vous/write`; it is one writer, not a registry of
+  receipts.
+- Reading. The doctor under `scripts/` checks a captured run; the reader,
+  [`parley-vous/read`](../parley-read/README.md), loads a repository's receipt bundles in the same
+  package. Neither is the writer.
 
 ## Checks
 

@@ -20,15 +20,15 @@ digest names ([#51](https://github.com/flyingrobots/parley/issues/51)).
 > renames the protocol to Parley-vous and changes nothing else in meaning. Its seventeen message
 > schemas are `parley-vous.*` at `1.0.0`, drafts under Unreleased until the next spec release
 > freezes them ([CHANGELOG.md](CHANGELOG.md), [schemas/](schemas/README.md)), and the libraries
-> below write and read them; their package names and runtime paths stay Parley until their own
-> renames land. Two writers implement it: the TypeScript library
-> [`@flyingrobots/parley-emit`](packages/parley-emit/README.md) 0.5.0, which
-> also appends to the shared history stream when one is configured, and
+> below write and read them. The TypeScript writer and reader are one package,
+> [`parley-vous`](packages/parley-vous/README.md), not yet released: `parley-vous/write` writes and
+> also appends to the shared history stream when one is configured, and `parley-vous/read` loads a
+> repository's receipt bundles and answers recorded reads. They were released as
+> `@flyingrobots/parley-emit` 0.5.0 and `@flyingrobots/parley-read` 0.3.0. The second writer is
 > [`parley_emit.py`](packages/parley-emit-py/README.md) 0.3.0, one vendorable Python file pinned
-> by its SHA-256. The reader library, [`@flyingrobots/parley-read`](packages/parley-read/README.md)
-> 0.3.0, loads a repository's receipt bundles and answers recorded
-> reads. Both libraries are released by tag: the workflow stages the version on npm, and it is
-> on npm once the owner approves it ([how](docs/workflows/release-parley-emit/README.md)).
+> by its SHA-256, whose own rename is still to come. `parley-vous` is released by tag: the
+> workflow stages the version on npm, and it is on npm once the owner approves it
+> ([how](docs/workflows/release-parley-vous/README.md)).
 > §8 and §9 of the spec stay informative. See the
 > [open issues](https://github.com/flyingrobots/parley/issues).
 
@@ -37,7 +37,7 @@ digest names ([#51](https://github.com/flyingrobots/parley/issues/51)).
 | Layer | What it is | Requires |
 | --- | --- | --- |
 | **The output contract** | How a program speaks: JSON Lines, published schemas, a bootstrap line, a durable receipt | **Nothing.** A conforming tool is useful on its own |
-| **The history stream** | An optional shared sink where receipt lines from every tool, agent and session collect into one timeline | Opt in by configuring a path: `PARLEY_VOUS_HISTORY`, or the state directory `parley-emit` looks for. `parley-read` reads it back (§9, informative) |
+| **The history stream** | An optional shared sink where receipt lines from every tool, agent and session collect into one timeline | Opt in by configuring a path: `PARLEY_VOUS_HISTORY`, or the state directory the writer looks for. The reader reads it back (§9, informative) |
 
 This order matters. A tool that conforms is fully useful with zero infrastructure — no daemon, no
 database, no setup. The stream is a *consumer* of the format, never a prerequisite for it. Invert
@@ -69,7 +69,7 @@ A query against history declares **who is asking and why**, and the answer is sh
 There is no view-from-nowhere: purpose is what makes relevance computable, and a reading carries
 the lens it came through so a later reader knows what it was.
 
-This is implemented in [`@flyingrobots/parley-read`](packages/parley-read/README.md): a query
+This is implemented in [`parley-vous/read`](packages/parley-vous/README.md#reading-parley-vousread): a query
 entry point, five preset views that order a result by purpose, a bounded digest that states its
 lens and what it excluded, and a drill-down that opens the records a digest names. Purpose selects
 a preset view; the asker's identity and free-text notes are recorded and do not change the ranking.

@@ -89,7 +89,7 @@ reads it.
 
 | Finding | Ruling | Where it is stated |
 | --- | --- | --- |
-| A declared secret that is JSON text (a credential blob) is written when the tool emits its parsed form: no single value in the record equals the secret (review case 2026-11-25) | The owner, 2026-11-26: outside spec §5.3, which replaces a declared value where it occurs. The parts are different values, and the tool declares them as secrets if they are. A search of the written line for the secret's text would catch only a serialisation that happens to match byte for byte | `packages/parley-emit/README.md`, "What a receipt can contain"; pinned by the test `a secret that is JSON text is not recognised in its parsed parts` |
+| A declared secret that is JSON text (a credential blob) is written when the tool emits its parsed form: no single value in the record equals the secret (review case 2026-11-25) | The owner, 2026-11-26: outside spec §5.3, which replaces a declared value where it occurs. The parts are different values, and the tool declares them as secrets if they are. A search of the written line for the secret's text would catch only a serialisation that happens to match byte for byte | `packages/parley-vous/README.md`, "What a receipt can contain"; pinned by the test `a secret that is JSON text is not recognised in its parsed parts` |
 
 ## Telling users of a published version
 

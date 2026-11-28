@@ -1,0 +1,42 @@
+{
+  "name": "parley-vous",
+  "version": "0.1.0",
+  "description": "A writer and a reader for the Parley-vous output protocol: bootstrap, receipt, sequence, redaction, end and exit status, and the reader rules over a repository's receipts.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./write": "./src/write/index.ts",
+    "./read": "./src/read/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "test": "bun test",
+    "sync-schemas": "bun run scripts/sync-schemas.ts"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flyingrobots/parley.git",
+    "directory": "packages/parley-vous"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "author": "James Ross",
+  "engines": {
+    "bun": ">=1.2"
+  }
+}

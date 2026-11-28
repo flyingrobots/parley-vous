@@ -1,13 +1,13 @@
 # parley-read — test plan
 
-Evidence lives in `packages/parley-read/test/parley-read.test.ts`, for the drill-down
-(RD-30 to RD-34, RD-60 and RD-74) in `packages/parley-read/test/open.test.ts`, and for exact
-numbers (RD-120 to RD-126) in `packages/parley-read/test/exact.test.ts`, whose fixtures are
+Evidence lives in `packages/parley-vous/test/read/parley-read.test.ts`, for the drill-down
+(RD-30 to RD-34, RD-60 and RD-74) in `packages/parley-vous/test/read/open.test.ts`, and for exact
+numbers (RD-120 to RD-126) in `packages/parley-vous/test/read/exact.test.ts`, whose fixtures are
 literal JSON text; RD-124 runs the shared corpus under `conformance/numbers`, and RD-125 runs
-`packages/parley-read/test/fixtures/big-tool.ts` as real processes. Cases about the reader rules
+`packages/parley-vous/test/read/fixtures/big-tool.ts` as real processes. Cases about the reader rules
 build a receipt bundle by hand, byte by byte, because the point of those rules is the bytes a
 conforming writer cannot promise; cases about what the loader returns for real output run the
-writer (`@flyingrobots/parley-emit`) and load what it left behind.
+writer (`parley-vous/write`) and load what it left behind.
 
 | ID | Requirement | Spec |
 | --- | --- | --- |

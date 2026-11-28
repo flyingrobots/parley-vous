@@ -33,9 +33,11 @@ example that is deliberately incomplete.
 
 ## The libraries
 
-`packages/` holds the conforming implementations as Bun workspace packages: `parley-emit` writes
-and `parley-read` reads. They are consumers of the spec and the schemas: `bun run sync-schemas` in a package copies
-the top-level schemas in, pinned by commit and digest, and a test fails when the copy is stale. The gate for
+`packages/` holds the conforming implementations as Bun workspace packages: `parley-vous` is the
+writer (`parley-vous/write`, `src/write/`) and the reader (`parley-vous/read`, `src/read/`) in one
+npm package, and `parley-emit-py` is the Python writer. They are consumers of the spec and the
+schemas: `bun run sync-schemas` in a package copies the schemas in, pinned by commit and digest,
+and a test fails when the copy is stale. `parley-vous` has one bundle, `src/schemas.ts`, for both. The gate for
 the whole repository is `bun test`, `bun run check` and `bun run typecheck`. `bun run typecheck` also type-checks `scripts/` and every package's `test/`
 through the root `tsconfig.json`, under the same strict options as the packages.
 

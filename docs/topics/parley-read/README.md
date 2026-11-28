@@ -1,12 +1,13 @@
 # parley-read
 
-The reader library: `@flyingrobots/parley-read`, under `packages/parley-read`. It opens the
+The reader: `parley-vous/read`, under `packages/parley-vous/src/read`, the package that was
+`@flyingrobots/parley-read` until flyingrobots/parley-vous#216. It opens the
 receipt bundles a repository has accumulated and returns every run's records, under the rules the
 [specification](../../../spec/parley-vous-v0.3.md) binds a reader to, and it answers a read over those
 records — refused unless it states who it is for and what it wants, recorded as a run of its own,
 ordered by the purpose it states, and bounded by the budget it states, with a digest that says
 what the bound left out — and it opens the records a digest names, by `(run, seq)`, in full. This page is the reference for what the package does on `main`; the
-package [README](../../../packages/parley-read/README.md) is the front door with a captured load,
+package [README](../../../packages/parley-vous/README.md) is the front door with a captured load,
 a captured read, a captured ranking and a captured digest, and the [test plan](test-plan.md)
 beside this page is the contract ledger.
 
@@ -42,7 +43,7 @@ suite and `bun run typecheck` checks it strictly, over `src`, `scripts` and `tes
 | `validator(schemas?)`, `schemaRef`, `envelopeGaps`, `ENVELOPE`, `PROTOCOL_PREFIX` | Exact-pair validation, and the version-independent core a partial check uses |
 | `SCHEMAS`, `SCHEMA_SOURCE` | The nineteen schemas the package ships: each message at its current released version, and the released 1.0.0 of `parley-vous.query` and `parley-vous.lens` beside their 1.0.0, with the commit and digest of each |
 | `QUARANTINE_CODES` | Which defect codes are a kept line rather than a judgement about a record |
-| `exactJson(value)`, `MAX_EXACT_DIGITS`, `ExactValue` | Re-exported from `@flyingrobots/parley-emit`. `JSON.stringify` for a value that may hold a `bigint`, written as the JSON number it is; the most digits an integer may have and still be held (4096); and the type of a value a returned record can hold: see [numbers](#numbers) |
+| `exactJson(value)`, `MAX_EXACT_DIGITS`, `ExactValue` | Re-exported from the writer, `parley-vous/write`. `JSON.stringify` for a value that may hold a `bigint`, written as the JSON number it is; the most digits an integer may have and still be held (4096); and the type of a value a returned record can hold: see [numbers](#numbers) |
 | `heldBackRuns(load)`, `NUMBER_UNREPRESENTABLE`, `UNREPRESENTABLE_WARNING` | The runs a load held a line back from, which a read hands to the fold; the defect code of such a line (`line.number_unrepresentable`); and the code of the warning a read reports for them (`read.number_unrepresentable`) |
 | `isDirectory`, `isFile` | The two existence questions the loader asks, exported because callers ask them too |
 
@@ -158,7 +159,7 @@ verbatim in the defect, with its file and line number.
 
 ### Writing a record back out
 
-The exact parser and serialiser are the writer's, `@flyingrobots/parley-emit`'s `parseExact`
+The exact parser and serialiser are the writer's, `parley-vous/write`'s `parseExact`
 and `exactJson`; this package has no copy of its own and re-exports `exactJson`, `ExactValue` and
 `MAX_EXACT_DIGITS`. The reader, both writers and the corpus under
 [conformance/numbers](../../../conformance/numbers/README.md) are held to one rule: every case of
@@ -185,7 +186,7 @@ digits survive only through a parser that keeps them, as this one does.
 | `end.status` | A status other than zero: the run `failed` and replay is unavailable for `end.status_nonzero`. `Bundle.status` is a `number` or null, and is null. Separately, the record is `invalid` against `parley-vous.end`, whose `maximum` is 255: schema validity and the run's outcome are two findings |
 | A `sidecar` event's `source` or `bytes` | The sidecar is `unreadable`: it does not name a usable `source` and `bytes` |
 | A run section's `resolved` | Carried whole and exact, like any other: the lens line that is written holds the integer's digits. The section's size, `digestLine` and the byte budget are measured on that text. It is left out only when the section is too large, and `dropped` means that and nothing else (RD-123) |
-| The lines a read writes | Written by the writer library (`@flyingrobots/parley-emit` 0.5.0 or later), which writes a `bigint` as exact digits. A lens names records by `(run, seq)`, `event`, `t` and `code`; the one field copied from a record is `resolved`, the row above. `answer.lines` are those lines parsed exactly, so a `bigint` the read wrote comes back as one |
+| The lines a read writes | Written by the writer (`parley-vous/write`; `@flyingrobots/parley-emit` 0.5.0 or later before it), which writes a `bigint` as exact digits. A lens names records by `(run, seq)`, `event`, `t` and `code`; the one field copied from a record is `resolved`, the row above. `answer.lines` are those lines parsed exactly, so a `bigint` the read wrote comes back as one |
 
 ### Validating a record that holds one
 
@@ -486,7 +487,7 @@ accepted before making it.
 ### An accepted read is recorded
 
 The `parley-vous.query` event goes through the writer
-([`@flyingrobots/parley-emit`](../parley-emit/README.md)), so a read is a run like any other
+([`parley-vous/write`](../parley-emit/README.md)), so a read is a run like any other
 parley program: a bootstrap line, a receipt under the working directory it read, three decisions
 recorded as `receipt.step`, the digest it answered with, and an `end` — or, for a read that
 [declines](#when-a-read-declines), the decline's step and error in place of the digest. The receipt lands beside
@@ -504,7 +505,7 @@ Three consequences worth stating:
   the read's own receipts never cost another tool a slot of its count; the read states no
   deletion because the only receipts it could expire are its own, and its policy is
   unchanged.
-- **The read's own identity is the reading program's**, `parley-read` at the package version by
+- **The read's own identity is the reading program's**, `parley-vous` at the package version by
   default, or whatever a host program embedding the reader names itself in `opts.tool`. That is
   not the asker: the asker is who the read is *for*, and `run` on a `parley-vous.query` line is the
   read's own run, never a run being read.
@@ -560,7 +561,7 @@ summary of the record it names
 {"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8","seq":4,"event":"error","t":1795326412380,"code":"contrast.unsatisfiable"}
 ```
 
-That entry is a fragment of a lens, not a message of its own; the [package README](../../../packages/parley-read/README.md#a-captured-digest)
+That entry is a fragment of a lens, not a message of its own; the [package README](../../../packages/parley-vous/README.md#a-captured-digest)
 holds a captured one.
 
 | Field | Is | Absent when |
@@ -585,7 +586,7 @@ in `runs`, rather than on each entry
 {"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8","tool":"theme-book","v":"0.2.1","argv":["theme-book","count","--format","css","--token","[redacted]"],"resolved":{"command":"count","format":"css","cwd":"/work/site","token":"[redacted]"},"outcome":"undetermined","reason":"no_end_in_window"}
 ```
 
-That section is a fragment of a lens, not a message of its own; the [package README](../../../packages/parley-read/README.md#a-captured-digest)
+That section is a fragment of a lens, not a message of its own; the [package README](../../../packages/parley-vous/README.md#a-captured-digest)
 holds a captured one.
 
 | Field | Is | Absent when |
@@ -641,7 +642,7 @@ runs, and a digest could not reach past the first burst. So before the bound is 
 ```
 
 That section is a fragment of the lens captured at 0.2.0 in the
-[package README](../../../packages/parley-read/README.md#a-captured-digest): two runs of one
+[package README](../../../packages/parley-vous/README.md#a-captured-digest): two runs of one
 invocation with one result, named by the later, which reads as this run plus one other like it and
 says which. A larger one, from footprint's own receipts and captured before a fold named its runs:
 

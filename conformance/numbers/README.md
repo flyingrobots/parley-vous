@@ -3,7 +3,7 @@
 `cases.jsonl` is a set of JSON texts, each with the exact value it states and the text an exact
 writer emits for it. It is what the writers and the reader are held to when a number does not fit
 a double: the TypeScript writer's suite runs every case through a real run
-(`packages/parley-emit/test/exact.test.ts`), and the Python writer's suite runs the same file
+(`packages/parley-vous/test/write/exact.test.ts`), and the Python writer's suite runs the same file
 (`packages/parley-emit-py/tests/test_parley_emit.py`, `TestNumericCorpus`).
 
 It is reference data for tests. It is not a message and no schema under `schemas/` describes it.

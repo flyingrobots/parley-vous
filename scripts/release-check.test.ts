@@ -11,7 +11,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { checkRelease, human, stamp, type Line, type PackageLine, type Phase, type Refusal } from "./release-check.ts";
-import { EMIT, PY, READ, REPO, SLOW, acceptOnMain, addDrafts, buildReleased, commit, edit, get, git, put, releaseDrafts, run, schemaDoc, snap, sync, text, top } from "./release-fixtures.ts";
+import { VOUS, PY, READ, REPO, SLOW, acceptOnMain, addDrafts, buildReleased, commit, edit, get, git, put, releaseDrafts, run, schemaDoc, snap, sync, text, top } from "./release-fixtures.ts";
 
 const PHASES: Phase[] = ["development", "candidate", "publication"];
 const scratch = mkdtempSync(join(tmpdir(), "parley-release-check-"));
@@ -64,7 +64,7 @@ describe("release eligibility: refusals (flyingrobots/parley#145)", () => {
       const lines = check({ phase, repo: dir });
       expect(summary(lines).passed).toBe(false);
       const named = refusals(lines).filter((r) => r.code === "schema.unreleased");
-      for (const name of [EMIT, READ, PY]) {
+      for (const name of [VOUS, READ, PY]) {
         expect(named.filter((r) => r.package === name).map((r) => `${r.id}@${r.version}`).sort(), `${phase} ${name}`).toEqual(["parley-vous.lens@1.1.0", "parley-vous.query@1.1.0"]);
         expect(pkg(lines, name).passed).toBe(false);
       }
@@ -118,11 +118,11 @@ describe("release eligibility: refusals (flyingrobots/parley#145)", () => {
   test("RLC-5a: a source pin with valid syntax whose commit holds different content: rejected", () => {
     const dir = fixture("released");
     // A well-formed digest that is not the digest of that file at the pinned commit.
-    edit(dir, "packages/parley-emit/src/schemas.ts", /("parley-vous\.error\.schema\.json": ")[0-9a-f]{64}/, `$1${"ab".repeat(32)}`);
+    edit(dir, "packages/parley-vous/src/schemas.ts", /("parley-vous\.error\.schema\.json": ")[0-9a-f]{64}/, `$1${"ab".repeat(32)}`);
     edit(dir, "packages/parley-emit-py/parley_emit.py", /("parley-vous\.error\.schema\.json": ")[0-9a-f]{64}/, `$1${"ab".repeat(32)}`);
     for (const phase of ["candidate", "publication"] as const) {
       const lines = check({ phase, repo: dir });
-      for (const name of [EMIT, PY]) {
+      for (const name of [VOUS, PY]) {
         const r = refusals(lines).filter((x) => x.package === name);
         expect(r.map((x) => x.code), `${phase} ${name}`).toContain("pin.content_differs");
         expect(r.find((x) => x.code === "pin.content_differs")?.path).toBe("schemas/parley-vous.error.schema.json");
@@ -137,7 +137,7 @@ describe("release eligibility: refusals (flyingrobots/parley#145)", () => {
     for (const phase of ["candidate", "publication"] as const) {
       const lines = check({ phase, repo: dir });
       expect(refusals(lines).filter((x) => x.package === READ).map((x) => x.code), phase).toEqual(["pin.commit_missing"]);
-      expect(pkg(lines, EMIT).passed).toBe(true);
+      expect(pkg(lines, VOUS).passed).toBe(true);
     }
   }, SLOW);
 
@@ -146,20 +146,20 @@ describe("release eligibility: refusals (flyingrobots/parley#145)", () => {
     const { p } = releaseDrafts(dir);
     acceptOnMain(dir, p);
     // The pin still names S, and S's digests are still recorded, but the bundled definition is another.
-    edit(dir, "packages/parley-emit/src/schemas.ts", '"title": "parley-vous.error"', '"title": "parley-vous.error, as nobody released it"');
+    edit(dir, "packages/parley-vous/src/schemas.ts", '"title": "parley-vous.error"', '"title": "parley-vous.error, as nobody released it"');
     const lines = check({ phase: "publication", repo: dir });
-    expect(refusals(lines).filter((x) => x.package === EMIT).map((x) => x.code).sort()).toEqual(["copy.stale", "definition.differs", "pin.bundle_differs"]);
+    expect(refusals(lines).filter((x) => x.package === VOUS).map((x) => x.code).sort()).toEqual(["copy.stale", "definition.differs", "pin.bundle_differs"]);
   }, SLOW);
 
   test("RLC-5d: a source pin that is not a commit id, or that covers other files than the bundle holds: rejected", () => {
     const dir = fixture("released");
     edit(dir, "packages/parley-read/src/schemas.ts", /commit: "[0-9a-f]{40}"/, 'commit: "main"');
     // A pin that vouches for two of the three schemas the package bundles.
-    edit(dir, "packages/parley-emit/src/schemas.ts", /\n  "parley-vous\.error\.schema\.json": "[0-9a-f]{64}",/, "");
+    edit(dir, "packages/parley-vous/src/schemas.ts", /\n  "parley-vous\.error\.schema\.json": "[0-9a-f]{64}",/, "");
     for (const phase of ["candidate", "publication"] as const) {
       const lines = check({ phase, repo: dir });
       expect(refusals(lines).filter((x) => x.package === READ).map((x) => x.code), phase).toEqual(["pin.malformed"]);
-      expect(refusals(lines).filter((x) => x.package === EMIT).map((x) => `${x.code} ${x.id}@${x.version}`), phase).toEqual(["pin.malformed parley-vous.error@2.0.0"]);
+      expect(refusals(lines).filter((x) => x.package === VOUS).map((x) => `${x.code} ${x.id}@${x.version}`), phase).toEqual(["pin.malformed parley-vous.error@2.0.0"]);
     }
     // A malformed pin is an inconsistency of the source, so development refuses it too.
     expect(codes(check({ phase: "development", repo: dir }))).toEqual(["pin.malformed"]);
@@ -199,18 +199,18 @@ describe("release eligibility: refusals (flyingrobots/parley#145)", () => {
 
   test("RLC-8a: an empty inventory is a failure with a code that says so, never a pass", () => {
     const dir = fixture("released");
-    put(dir, "packages/parley-emit/src/schemas.ts", [
+    put(dir, "packages/parley-vous/src/schemas.ts", [
       "// Generated by scripts/sync-schemas.ts. Do not edit; edit schemas/ at the repository root.",
       `export const SCHEMA_SOURCE = { commit: "${git(dir, "rev-parse", "HEAD")}", files: {} } as const;`,
       "export const SCHEMAS: ReadonlyArray<{ id: string; version: string; schema: Record<string, unknown> }> = [];",
       "",
     ].join("\n"));
-    put(dir, "packages/parley-emit/src/run.ts", "export const SCHEMA_IDS = {} as const;\n");
+    put(dir, "packages/parley-vous/src/run.ts", "export const SCHEMA_IDS = {} as const;\n");
     for (const phase of PHASES) {
       const lines = check({ phase, repo: dir });
-      expect(refusals(lines).filter((x) => x.package === EMIT).map((x) => x.code), phase).toEqual(["inventory.empty"]);
-      expect(pkg(lines, EMIT).passed).toBe(false);
-      expect(pkg(lines, EMIT).eligible).toBe(false);
+      expect(refusals(lines).filter((x) => x.package === VOUS).map((x) => x.code), phase).toEqual(["inventory.empty"]);
+      expect(pkg(lines, VOUS).passed).toBe(false);
+      expect(pkg(lines, VOUS).eligible).toBe(false);
       expect(summary(lines).passed).toBe(false);
     }
   }, SLOW);
@@ -219,10 +219,10 @@ describe("release eligibility: refusals (flyingrobots/parley#145)", () => {
     const dir = fixture("released");
     rmSync(join(dir, "packages/parley-read/src/schemas.ts"));
     edit(dir, "packages/parley-emit-py/parley_emit.py", "# BEGIN SCHEMAS", "# START SCHEMAS");
-    edit(dir, "packages/parley-emit/src/schemas.ts", "export const SCHEMAS:", "export const SCHEMATA:");
+    edit(dir, "packages/parley-vous/src/schemas.ts", "export const SCHEMAS:", "export const SCHEMATA:");
     for (const phase of PHASES) {
       const lines = check({ phase, repo: dir });
-      for (const name of [EMIT, READ, PY]) expect(refusals(lines).filter((x) => x.package === name).map((x) => x.code), `${phase} ${name}`).toEqual(["inventory.unreadable"]);
+      for (const name of [VOUS, READ, PY]) expect(refusals(lines).filter((x) => x.package === name).map((x) => x.code), `${phase} ${name}`).toEqual(["inventory.unreadable"]);
       expect(summary(lines).passed).toBe(false);
     }
   }, SLOW);
@@ -273,7 +273,7 @@ describe("release eligibility: refusals (flyingrobots/parley#145)", () => {
     acceptOnMain(dir);
     const lines = check({ phase: "publication", repo: dir });
     expect(codes(lines)).toEqual(["pin.unreachable"]);
-    expect(summary(lines).not_eligible.sort()).toEqual([EMIT, PY, READ].sort());
+    expect(summary(lines).not_eligible.sort()).toEqual([VOUS, PY, READ].sort());
   }, SLOW);
 });
 
@@ -283,8 +283,8 @@ describe("release eligibility: positive controls and edges (flyingrobots/parley#
     const lines = check({ phase: "development", repo: dir });
     expect(refusals(lines)).toEqual([]);
     expect(summary(lines)).toMatchObject({ phase: "development", passed: true, packages: 3, eligible: [], refusals: 0 });
-    expect(summary(lines).not_eligible.sort()).toEqual([EMIT, PY, READ].sort());
-    for (const name of [EMIT, READ, PY]) {
+    expect(summary(lines).not_eligible.sort()).toEqual([VOUS, PY, READ].sort());
+    for (const name of [VOUS, READ, PY]) {
       const p = pkg(lines, name);
       expect(p.passed).toBe(true);
       expect(p.eligible).toBe(false);
@@ -293,7 +293,9 @@ describe("release eligibility: positive controls and edges (flyingrobots/parley#
       expect(p.blockers).toEqual([]);
     }
     expect(pkg(lines, READ)).toMatchObject({ source: "tree", version: "0.2.0", bundled: 5, declared: 2 });
-    expect(pkg(lines, EMIT)).toMatchObject({ bundled: 3, declared: 1 });
+    // Both npm packages are synced by the one script, the reader's rule: the released 1.0.0 of each
+    // draft is bundled beside it (flyingrobots/parley-vous#216).
+    expect(pkg(lines, VOUS)).toMatchObject({ bundled: 5, declared: 1 });
     expect(pkg(lines, PY)).toMatchObject({ bundled: 3, declared: 1 });
   }, SLOW);
 
@@ -302,8 +304,8 @@ describe("release eligibility: positive controls and edges (flyingrobots/parley#
     const tree = check({ phase: "publication", repo: dir });
     expect(refusals(tree)).toEqual([]);
     expect(summary(tree)).toMatchObject({ passed: true, refusals: 0, not_eligible: [] });
-    expect(summary(tree).eligible.sort()).toEqual([EMIT, PY, READ].sort());
-    const tarballs = [pack(dir, "parley-emit"), pack(dir, "parley-read")];
+    expect(summary(tree).eligible.sort()).toEqual([VOUS, PY, READ].sort());
+    const tarballs = [pack(dir, "parley-vous"), pack(dir, "parley-read")];
     const file = join(dir, "packages/parley-emit-py/parley_emit.py");
     const lines = check({ phase: "publication", repo: dir, artifacts: [...tarballs, file] });
     expect(refusals(lines)).toEqual([]);
@@ -313,7 +315,7 @@ describe("release eligibility: positive controls and edges (flyingrobots/parley#
       expect(p.sha256).toMatch(/^[0-9a-f]{64}$/);
       expect(p.pin).toBe(git(dir, "rev-parse", "HEAD~1"));
     }
-    expect(packages(lines).map((p) => p.package)).toEqual([EMIT, READ, "parley_emit.py"]);
+    expect(packages(lines).map((p) => p.package)).toEqual([VOUS, READ, "parley_emit.py"]);
     expect(pkg(lines, "parley_emit.py").version).toBe("0.3.0");
   }, SLOW);
 
@@ -339,7 +341,7 @@ describe("release eligibility: positive controls and edges (flyingrobots/parley#
     acceptOnMain(dir);
     const after = check({ phase: "publication", repo: dir });
     expect(refusals(after)).toEqual([]);
-    expect(summary(after).eligible.sort()).toEqual([EMIT, PY, READ].sort());
+    expect(summary(after).eligible.sort()).toEqual([VOUS, PY, READ].sort());
     // Development on the merged tree now reports every package eligible.
     expect(summary(check({ phase: "development", repo: dir })).not_eligible).toEqual([]);
   }, SLOW);
@@ -420,7 +422,7 @@ describe("release eligibility: a backdated heading and the frozen-since referenc
     const lines = check({ phase: "candidate", repo: dir });
     expect(summary(lines).passed).toBe(false);
     expect(codes(lines)).toEqual(["release.heading_backdated"]);
-    for (const name of [EMIT, READ, PY]) {
+    for (const name of [VOUS, READ, PY]) {
       expect(refusals(lines).filter((r) => r.package === name).map((r) => `${r.id}@${r.version}`).sort(), name).toEqual(["parley-vous.lens@1.1.0", "parley-vous.query@1.1.0"]);
       expect(pkg(lines, name).passed).toBe(false);
     }
@@ -567,7 +569,7 @@ describe("release eligibility: output and the real tree (flyingrobots/parley#145
     const names = readdirSync(join(REPO, "packages")).filter((d) => existsSync(join(REPO, "packages", d, "package.json")))
       .map((d) => JSON.parse(readFileSync(join(REPO, "packages", d, "package.json"), "utf8")).name as string).sort();
     expect(packages(lines).map((p) => p.package).sort()).toEqual(names);
-    expect(names.length).toBeGreaterThanOrEqual(3);
+    expect(names).toEqual(["@flyingrobots/parley-emit-py", "parley-vous"]);
     expect([...s.eligible, ...s.not_eligible].sort()).toEqual(names);
     for (const p of packages(lines)) {
       expect(p.passed).toBe(true);
@@ -629,12 +631,12 @@ describe("release eligibility: output and the real tree (flyingrobots/parley#145
 
   test("RLC-21: a tarball packed from a real package here is read as that package's source tree is", () => {
     const out = mkdtempSync(join(scratch, "packed-"));
-    run("bun", ["pm", "pack", "--destination", out, "--quiet"], join(REPO, "packages/parley-read"));
+    run("bun", ["pm", "pack", "--destination", out, "--quiet"], join(REPO, "packages/parley-vous"));
     const tarball = join(out, readdirSync(out).find((f) => f.endsWith(".tgz")) ?? "missing.tgz");
     const lines = check({ phase: "development", repo: REPO, artifacts: [tarball, join(REPO, "packages/parley-emit-py/parley_emit.py")] });
     expect(refusals(lines)).toEqual([]);
     const tree = check({ phase: "development", repo: REPO });
-    for (const [artifact, source] of [[READ, READ], ["parley_emit.py", PY]] as const) {
+    for (const [artifact, source] of [[VOUS, VOUS], ["parley_emit.py", PY]] as const) {
       const a = pkg(lines, artifact), t = pkg(tree, source);
       expect(a.source).toBe("artifact");
       expect({ version: a.version, pin: a.pin, bundled: a.bundled, declared: a.declared, blocking: a.blocking }).toEqual({ version: t.version, pin: t.pin, bundled: t.bundled, declared: t.declared, blocking: t.blocking });

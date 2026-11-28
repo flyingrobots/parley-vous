@@ -82,6 +82,14 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
 
 ### Changed
 
+- **`@flyingrobots/parley-emit` and `@flyingrobots/parley-read` are one npm package, `parley-vous`**
+  (flyingrobots/parley-vous#216), under `packages/parley-vous`: the writer is `parley-vous/write`,
+  the reader `parley-vous/read`, and the root exports both, each subpath under the names its
+  former package used. It starts at 0.1.0 and is not released. Its changelog keeps both former
+  histories. The writer and the reader ship one schema bundle, written by one sync script.
+  `.github/workflows/release-parley-vous.yml` replaces the two release workflows, and the release
+  tests, the root `typecheck` script and the oldest-Bun job follow the one package. No schema and
+  nothing in the spec's meaning moved.
 - The checks workflow runs both packages' own suites on Bun 1.2.0, the oldest version their
   `engines` and READMEs promise, in a job of its own. The first run found one difference: on Bun
   1.2.0 a boxed `bigint` from another realm was not recognised, which parley-emit 0.5.0 now

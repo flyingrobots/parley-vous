@@ -1,11 +1,12 @@
 # Parley-vous v0.3 — specification
 
 **Status:** implemented under the protocol's former name (see [History](#history)). Two
-conforming writers ([`@flyingrobots/parley-emit`](../packages/parley-emit/README.md) in TypeScript
-and [`parley_emit.py`](../packages/parley-emit-py/README.md) in Python) and one reader
-([`@flyingrobots/parley-read`](../packages/parley-read/README.md)) implement spec `0.2.1` and are
-tested against it. They are being renamed to the npm package `parley-vous` and the PyPI package
-`parley-vous`, which will implement this version. §8 and §9 remain informative. Each release of the
+conforming writers (`@flyingrobots/parley-emit` in TypeScript and
+[`parley_emit.py`](../packages/parley-emit-py/README.md) in Python) and one reader
+(`@flyingrobots/parley-read`) implement spec `0.2.1` and are tested against it. The TypeScript
+writer and reader are now the one npm package [`parley-vous`](../packages/parley-vous/README.md),
+not yet released, and the Python writer is being renamed to the PyPI package `parley-vous`; they
+will implement this version. §8 and §9 remain informative. Each release of the
 schemas is a dated heading in `CHANGELOG.md` that names the schema versions it publishes.
 **Spec version:** `0.3.0`, versioned independently of any implementation.
 **Normative terms:** **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** and **MAY** are to be
@@ -867,10 +868,10 @@ unparseable at best and quietly wrong at worst.
 
 This section is informative. It describes a layer that consumes the format above. The writer
 side — the shared stream, its segments and retention, and the transform that projects a copy of
-it — has an implementation and tests in `packages/parley-emit`
+it — has an implementation and tests in `packages/parley-vous` (`src/write/`)
 ([flyingrobots/parley-vous#3](https://github.com/flyingrobots/parley-vous/issues/3),
 [flyingrobots/parley-vous#57](https://github.com/flyingrobots/parley-vous/issues/57)), and preferring the
-least-projected copy, below, has one in `packages/parley-read`
+least-projected copy, below, has one there too (`src/read/`)
 ([flyingrobots/parley-vous#58](https://github.com/flyingrobots/parley-vous/issues/58)). Nothing in it is a
 conformance requirement in v0.3, and it becomes normative only when an implementation and tests
 support its rules.

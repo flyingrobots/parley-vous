@@ -7,7 +7,11 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 export const REPO = resolve(import.meta.dir, "..");
-export const EMIT = "@flyingrobots/parley-emit", READ = "@flyingrobots/parley-read", PY = "@flyingrobots/parley-emit-py";
+// Two npm packages and the Python writer, so each check's verdict is seen per package: `parley-vous`,
+// shaped like the one here, and a second, `@flyingrobots/parley-read`, that depends on it by range,
+// as the reader depended on the writer until flyingrobots/parley-vous#216 (what --consumer proves).
+// Both are synced by the one real `packages/parley-vous/scripts/sync-schemas.ts`.
+export const VOUS = "parley-vous", READ = "@flyingrobots/parley-read", PY = "@flyingrobots/parley-emit-py";
 // A fixture test builds commits and runs three sync scripts; the default 5 s is too little under load.
 export const SLOW = 60_000;
 
@@ -50,7 +54,7 @@ export const snap = (id: string, version: string) => `schemas/released/${id}/${v
 
 /** Re-sync every package's copy from the tree, as `bun run sync-schemas` does in each package. */
 export function sync(dir: string): void {
-  run("bun", ["run", "scripts/sync-schemas.ts"], join(dir, "packages/parley-emit"));
+  run("bun", ["run", "scripts/sync-schemas.ts"], join(dir, "packages/parley-vous"));
   run("bun", ["run", "scripts/sync-schemas.ts"], join(dir, "packages/parley-read"));
   run("python3", ["scripts/sync_schemas.py"], join(dir, "packages/parley-emit-py"));
 }
@@ -76,13 +80,14 @@ export function buildReleased(dir: string): void {
   }
   put(dir, "CHANGELOG.md", CHANGELOG_RELEASED);
   const manifest = (name: string, version: string) => text({ name, version, type: "module", files: ["src"] });
-  put(dir, "packages/parley-emit/package.json", manifest(EMIT, "0.4.0"));
-  put(dir, "packages/parley-emit/src/run.ts", 'export const SCHEMA_IDS = {\n  error: { id: "parley-vous.error", version: "2.0.0" },\n} as const;\n');
-  put(dir, "packages/parley-emit/scripts/sync-schemas.ts", readFileSync(join(REPO, "packages/parley-emit/scripts/sync-schemas.ts"), "utf8"));
+  const SYNC = readFileSync(join(REPO, "packages/parley-vous/scripts/sync-schemas.ts"), "utf8");
+  put(dir, "packages/parley-vous/package.json", manifest(VOUS, "0.4.0"));
+  put(dir, "packages/parley-vous/src/run.ts", 'export const SCHEMA_IDS = {\n  error: { id: "parley-vous.error", version: "2.0.0" },\n} as const;\n');
+  put(dir, "packages/parley-vous/scripts/sync-schemas.ts", SYNC);
   put(dir, "packages/parley-read/package.json", manifest(READ, "0.2.0"));
   put(dir, "packages/parley-read/src/query.ts", 'export const QUERY_SCHEMA = { id: "parley-vous.query", version: "1.0.0" } as const;\n');
   put(dir, "packages/parley-read/src/digest.ts", 'export const LENS_SCHEMA = { id: "parley-vous.lens", version: "1.0.0" } as const;\n');
-  put(dir, "packages/parley-read/scripts/sync-schemas.ts", readFileSync(join(REPO, "packages/parley-read/scripts/sync-schemas.ts"), "utf8"));
+  put(dir, "packages/parley-read/scripts/sync-schemas.ts", SYNC);
   put(dir, "packages/parley-emit-py/package.json", text({ name: PY, version: "0.3.0", private: true }));
   put(dir, "packages/parley-emit-py/parley_emit.py", [
     '"""A stand-in for parley_emit.py: the embedded block and the identities it stamps."""',
