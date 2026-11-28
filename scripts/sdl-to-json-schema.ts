@@ -3,8 +3,8 @@
 //
 // Until then the hand-written JSON Schemas under schemas/ are the source of truth, and this module
 // only exists so a test can hold the SDL to them: it reads the IR `wesley schema lower --json`
-// produces from schemas/parley.graphql and derives, per message, the JSON Schema value the SDL and
-// its interim `parley_` directives state. It is a reading of the SDL, not a generator: nothing
+// produces from spec/parley-vous.graphql and derives, per message, the JSON Schema value the SDL and
+// its interim `parley_vous_` directives state. It is a reading of the SDL, not a generator: nothing
 // writes its output anywhere. Each interim directive stands for one Wesley issue
 // (INTERIM_DIRECTIVES); docs/topics/message-sdl/README.md says what each one renders as.
 
@@ -14,72 +14,72 @@ import { readFileSync } from "node:fs";
 export const WESLEY_IR_VERSION = "1.0.0";
 const DIALECT = "https://json-schema.org/draft/2020-12/schema";
 // The `$id` template flyingrobots/wesley#856 makes project configuration rather than SDL.
-const ID_BASE = "https://flyingrobots.dev/parley/schemas/";
+const ID_BASE = "https://flyingrobots.dev/parley-vous/schemas/";
 
 /** Every interim directive, and the Wesley issue whose canonical form will replace it. */
 export const INTERIM_DIRECTIVES: Record<string, string> = {
-  parley_message: "flyingrobots/wesley#856",
-  parley_int64: "flyingrobots/wesley#850",
-  parley_scalar: "flyingrobots/wesley#851",
-  parley_optional: "flyingrobots/wesley#852",
-  parley_const: "flyingrobots/wesley#853",
-  parley_message_ref: "flyingrobots/wesley#853",
-  parley_enum: "flyingrobots/wesley#854",
-  parley_open: "flyingrobots/wesley#855",
-  parley_closed: "flyingrobots/wesley#855",
-  parley_pattern: "flyingrobots/wesley#857",
-  parley_minLength: "flyingrobots/wesley#857",
-  parley_format: "flyingrobots/wesley#857",
-  parley_minimum: "flyingrobots/wesley#857",
-  parley_maximum: "flyingrobots/wesley#857",
-  parley_not_equal: "flyingrobots/wesley#857",
-  parley_minItems: "flyingrobots/wesley#857",
-  parley_maxItems: "flyingrobots/wesley#857",
-  parley_minProperties: "flyingrobots/wesley#857",
-  parley_exclusive: "flyingrobots/wesley#857",
-  parley_any_non_empty: "flyingrobots/wesley#857",
-  parley_when: "flyingrobots/wesley#857",
+  parley_vous_message: "flyingrobots/wesley#856",
+  parley_vous_int64: "flyingrobots/wesley#850",
+  parley_vous_scalar: "flyingrobots/wesley#851",
+  parley_vous_optional: "flyingrobots/wesley#852",
+  parley_vous_const: "flyingrobots/wesley#853",
+  parley_vous_message_ref: "flyingrobots/wesley#853",
+  parley_vous_enum: "flyingrobots/wesley#854",
+  parley_vous_open: "flyingrobots/wesley#855",
+  parley_vous_closed: "flyingrobots/wesley#855",
+  parley_vous_pattern: "flyingrobots/wesley#857",
+  parley_vous_minLength: "flyingrobots/wesley#857",
+  parley_vous_format: "flyingrobots/wesley#857",
+  parley_vous_minimum: "flyingrobots/wesley#857",
+  parley_vous_maximum: "flyingrobots/wesley#857",
+  parley_vous_not_equal: "flyingrobots/wesley#857",
+  parley_vous_minItems: "flyingrobots/wesley#857",
+  parley_vous_maxItems: "flyingrobots/wesley#857",
+  parley_vous_minProperties: "flyingrobots/wesley#857",
+  parley_vous_exclusive: "flyingrobots/wesley#857",
+  parley_vous_any_non_empty: "flyingrobots/wesley#857",
+  parley_vous_when: "flyingrobots/wesley#857",
 };
 
-/** The arguments each interim directive declares in schemas/parley.graphql; any other is refused. */
+/** The arguments each interim directive declares in spec/parley-vous.graphql; any other is refused. */
 export const DIRECTIVE_ARGS: Record<string, string[]> = {
-  parley_message: ["id", "version", "title"],
-  parley_int64: [],
-  parley_scalar: ["json"],
-  parley_optional: [],
-  parley_const: ["string", "int", "bool"],
-  parley_message_ref: [],
-  parley_enum: ["values"],
-  parley_open: [],
-  parley_closed: [],
-  parley_pattern: ["regex"],
-  parley_minLength: ["value"],
-  parley_format: ["name"],
-  parley_minimum: ["value"],
-  parley_maximum: ["value"],
-  parley_not_equal: ["int"],
-  parley_minItems: ["value"],
-  parley_maxItems: ["value"],
-  parley_minProperties: ["value"],
-  parley_exclusive: ["fields"],
-  parley_any_non_empty: ["fields"],
-  parley_when: ["path", "equals", "guarded", "require", "forbidOtherwise", "set"],
+  parley_vous_message: ["id", "version", "title"],
+  parley_vous_int64: [],
+  parley_vous_scalar: ["json"],
+  parley_vous_optional: [],
+  parley_vous_const: ["string", "int", "bool"],
+  parley_vous_message_ref: [],
+  parley_vous_enum: ["values"],
+  parley_vous_open: [],
+  parley_vous_closed: [],
+  parley_vous_pattern: ["regex"],
+  parley_vous_minLength: ["value"],
+  parley_vous_format: ["name"],
+  parley_vous_minimum: ["value"],
+  parley_vous_maximum: ["value"],
+  parley_vous_not_equal: ["int"],
+  parley_vous_minItems: ["value"],
+  parley_vous_maxItems: ["value"],
+  parley_vous_minProperties: ["value"],
+  parley_vous_exclusive: ["fields"],
+  parley_vous_any_non_empty: ["fields"],
+  parley_vous_when: ["path", "equals", "guarded", "require", "forbidOtherwise", "set"],
 };
 
-const ON_OBJECT = new Set(["parley_message", "parley_open", "parley_closed", "parley_exclusive", "parley_any_non_empty", "parley_when"]);
-const ON_SCALAR = new Set(["parley_int64", "parley_scalar"]);
+const ON_OBJECT = new Set(["parley_vous_message", "parley_vous_open", "parley_vous_closed", "parley_vous_exclusive", "parley_vous_any_non_empty", "parley_vous_when"]);
+const ON_SCALAR = new Set(["parley_vous_int64", "parley_vous_scalar"]);
 const STRING_CONSTRAINTS: Record<string, [keyword: string, arg: string]> = {
-  parley_pattern: ["pattern", "regex"],
-  parley_minLength: ["minLength", "value"],
-  parley_format: ["format", "name"],
+  parley_vous_pattern: ["pattern", "regex"],
+  parley_vous_minLength: ["minLength", "value"],
+  parley_vous_format: ["format", "name"],
 };
 const INTEGER_CONSTRAINTS: Record<string, [keyword: string, arg: string]> = {
-  parley_minimum: ["minimum", "value"],
-  parley_maximum: ["maximum", "value"],
+  parley_vous_minimum: ["minimum", "value"],
+  parley_vous_maximum: ["maximum", "value"],
 };
 const LIST_CONSTRAINTS: Record<string, [keyword: string, arg: string]> = {
-  parley_minItems: ["minItems", "value"],
-  parley_maxItems: ["maxItems", "value"],
+  parley_vous_minItems: ["minItems", "value"],
+  parley_vous_maxItems: ["maxItems", "value"],
 };
 
 export interface IRTypeRef { base: string; nullable: boolean; isList: boolean; listItemNullable?: boolean; listWrappers?: { nullable: boolean }[] }
@@ -114,7 +114,7 @@ function arg(directives: Record<string, unknown>, name: string, where: string): 
   return args;
 }
 
-/** Derive one JSON Schema value per `@parley_message` type, keyed by message id. */
+/** Derive one JSON Schema value per `@parley_vous_message` type, keyed by message id. */
 export function deriveSchemas(ir: IR): Map<string, Schema> {
   if (ir.version !== WESLEY_IR_VERSION) fail(`IR version ${ir.version}, but this scaffolding reads ${WESLEY_IR_VERSION}`);
   const types = new Map(ir.types.map((t) => [t.name, t]));
@@ -122,7 +122,7 @@ export function deriveSchemas(ir: IR): Map<string, Schema> {
 
   const out = new Map<string, Schema>();
   for (const t of ir.types) {
-    const msg = arg(t.directives, "parley_message", t.name);
+    const msg = arg(t.directives, "parley_vous_message", t.name);
     if (!msg) continue;
     const id = String(msg.id), version = String(msg.version);
     if (out.has(id)) fail(`${t.name}: message ${id} is declared twice`);
@@ -153,8 +153,8 @@ function checkPlacement(ir: IR) {
 interface Message { id: string; version: string }
 
 function objectSchema(t: IRType, types: Map<string, IRType>, message?: Message): Schema {
-  const open = arg(t.directives, "parley_open", t.name), closed = arg(t.directives, "parley_closed", t.name);
-  if (Boolean(open) === Boolean(closed)) fail(`${t.name}: an object type carries exactly one of @parley_open and @parley_closed`);
+  const open = arg(t.directives, "parley_vous_open", t.name), closed = arg(t.directives, "parley_vous_closed", t.name);
+  if (Boolean(open) === Boolean(closed)) fail(`${t.name}: an object type carries exactly one of @parley_vous_open and @parley_vous_closed`);
   const fields = t.fields ?? [];
   const s: Schema = { type: "object" };
   const required = fields.filter((f) => !f.type.nullable).map((f) => f.name);
@@ -173,36 +173,36 @@ function objectSchema(t: IRType, types: Map<string, IRType>, message?: Message):
   };
   const field = (name: string, rule: string) => fields.find((f) => f.name === name) ?? fail(`@${rule} names ${t.name}.${name}, which does not exist`);
 
-  const exclusive = arg(t.directives, "parley_exclusive", t.name);
+  const exclusive = arg(t.directives, "parley_vous_exclusive", t.name);
   if (exclusive) {
     // At most one of these fields: `not` of all of them present, each stated by its JSON type.
     const names = exclusive.fields as string[];
     // `not` of all of them present is "at most one" only for two names; for three it lets two through.
-    if (names.length !== 2) fail(`@parley_exclusive on ${t.name} names ${names.length} fields; the rendering is exactly two`);
+    if (names.length !== 2) fail(`@parley_vous_exclusive on ${t.name} names ${names.length} fields; the rendering is exactly two`);
     const props: Schema = {};
     for (const n of names) {
-      const p = properties[field(n, "parley_exclusive").name] as Schema;
-      if (typeof p.type !== "string") fail(`@parley_exclusive names ${t.name}.${n}, which has no single JSON type`);
+      const p = properties[field(n, "parley_vous_exclusive").name] as Schema;
+      if (typeof p.type !== "string") fail(`@parley_vous_exclusive names ${t.name}.${n}, which has no single JSON type`);
       props[n] = { type: p.type };
     }
-    set("not", { type: "object", required: names, properties: props }, "parley_exclusive");
+    set("not", { type: "object", required: names, properties: props }, "parley_vous_exclusive");
   }
 
-  const anyNonEmpty = arg(t.directives, "parley_any_non_empty", t.name);
+  const anyNonEmpty = arg(t.directives, "parley_vous_any_non_empty", t.name);
   if (anyNonEmpty) {
     // At least one of these list fields is present and non-empty.
     const names = anyNonEmpty.fields as string[];
-    for (const n of names) if (!field(n, "parley_any_non_empty").type.isList) fail(`@parley_any_non_empty names ${t.name}.${n}, which is not a list`);
-    set("anyOf", names.map((n) => ({ type: "object", required: [n], properties: { [n]: { type: "array", minItems: 1 } } })), "parley_any_non_empty");
+    for (const n of names) if (!field(n, "parley_vous_any_non_empty").type.isList) fail(`@parley_vous_any_non_empty names ${t.name}.${n}, which is not a list`);
+    set("anyOf", names.map((n) => ({ type: "object", required: [n], properties: { [n]: { type: "array", minItems: 1 } } })), "parley_vous_any_non_empty");
   }
 
-  const when = arg(t.directives, "parley_when", t.name);
-  if (when) for (const [k, v] of Object.entries(whenSchema(t, when, types, message))) set(k, v, "parley_when");
+  const when = arg(t.directives, "parley_vous_when", t.name);
+  if (when) for (const [k, v] of Object.entries(whenSchema(t, when, types, message))) set(k, v, "parley_vous_when");
   return s;
 }
 
 /**
- * `@parley_when(path, equals, guarded, require, forbidOtherwise, set)`: when the field at `path`
+ * `@parley_vous_when(path, equals, guarded, require, forbidOtherwise, set)`: when the field at `path`
  * equals the value, the named sibling fields are required (`require`), or hold the given values
  * (`set`); with `forbidOtherwise`, the required fields are forbidden when it does not. `guarded`
  * says whether the rule fires only when every field on the path is present (`if` lists them as
@@ -210,26 +210,26 @@ function objectSchema(t: IRType, types: Map<string, IRType>, message?: Message):
  */
 function whenSchema(t: IRType, a: Args, types: Map<string, IRType>, message?: Message): Schema {
   const path = a.path as string[];
-  if (!Array.isArray(path) || path.length === 0) fail(`${t.name}: @parley_when needs a non-empty path`);
-  if (typeof a.guarded !== "boolean") fail(`${t.name}: @parley_when needs guarded: true or false`);
+  if (!Array.isArray(path) || path.length === 0) fail(`${t.name}: @parley_vous_when needs a non-empty path`);
+  if (typeof a.guarded !== "boolean") fail(`${t.name}: @parley_vous_when needs guarded: true or false`);
   // Walk the path; the last step is the trigger, and its parent holds the fields the rule names.
   let owner = t;
   for (const [i, step] of path.entries()) {
-    const f = (owner.fields ?? []).find((x) => x.name === step) ?? fail(`@parley_when names ${owner.name}.${step}, which does not exist`);
+    const f = (owner.fields ?? []).find((x) => x.name === step) ?? fail(`@parley_vous_when names ${owner.name}.${step}, which does not exist`);
     if (i < path.length - 1) {
       const next = types.get(f.type.base);
-      if (!next || next.kind !== "OBJECT" || f.type.isList) fail(`@parley_when path ${path.join(".")}: ${owner.name}.${step} is not an object`);
+      if (!next || next.kind !== "OBJECT" || f.type.isList) fail(`@parley_vous_when path ${path.join(".")}: ${owner.name}.${step} is not an object`);
       owner = next;
     }
   }
   const parent = owner;
   const shape = (name: string): Schema => {
-    const f = (parent.fields ?? []).find((x) => x.name === name) ?? fail(`@parley_when names ${parent.name}.${name}, which does not exist`);
+    const f = (parent.fields ?? []).find((x) => x.name === name) ?? fail(`@parley_vous_when names ${parent.name}.${name}, which does not exist`);
     const { description: _, ...rest } = fieldSchema(parent, f, types, message);
     return rest;
   };
   const trigger = shape(path[path.length - 1]!);
-  checkValue(a.equals as Json, trigger, `@parley_when on ${t.name}: equals`);
+  checkValue(a.equals as Json, trigger, `@parley_vous_when on ${t.name}: equals`);
 
   let ifs: Schema = { const: a.equals as Json };
   for (let i = path.length - 1; i >= 0; i--) {
@@ -237,15 +237,15 @@ function whenSchema(t: IRType, a: Args, types: Map<string, IRType>, message?: Me
   }
 
   const require = (a.require ?? []) as string[];
-  if (a.forbidOtherwise === true && require.length !== 1) fail(`${t.name}: @parley_when forbidOtherwise forbids one required field; \`not\` of several would only forbid all of them together`);
+  if (a.forbidOtherwise === true && require.length !== 1) fail(`${t.name}: @parley_vous_when forbidOtherwise forbids one required field; \`not\` of several would only forbid all of them together`);
   const sets = (a.set ?? {}) as Record<string, Json>;
-  if (!require.length && !Object.keys(sets).length) fail(`${t.name}: @parley_when requires or sets nothing`);
+  if (!require.length && !Object.keys(sets).length) fail(`${t.name}: @parley_vous_when requires or sets nothing`);
   let then: Schema = { type: "object" };
   if (require.length) then.required = require;
   const props: Schema = {};
   for (const n of require) props[n] = shape(n);
   for (const [n, v] of Object.entries(sets)) {
-    checkValue(v, shape(n), `@parley_when on ${t.name}: set ${n}`);
+    checkValue(v, shape(n), `@parley_vous_when on ${t.name}: set ${n}`);
     props[n] = { const: v };
   }
   then.properties = props;
@@ -259,7 +259,7 @@ function whenSchema(t: IRType, a: Args, types: Map<string, IRType>, message?: Me
 
   const out: Schema = { if: ifs, then };
   if (a.forbidOtherwise === true) {
-    if (Object.keys(sets).length) fail(`${t.name}: @parley_when forbidOtherwise applies to required fields only`);
+    if (Object.keys(sets).length) fail(`${t.name}: @parley_vous_when forbidOtherwise applies to required fields only`);
     out.else = { not: forbidden };
   }
   return out;
@@ -281,29 +281,29 @@ function checkValue(v: Json, field: Schema, where: string) {
 function fieldSchema(t: IRType, f: IRField, types: Map<string, IRType>, message?: Message): Schema {
   const where = `${t.name}.${f.name}`;
   const d = f.directives;
-  const optional = arg(d, "parley_optional", where);
-  if (f.type.nullable && !optional) fail(`${where} is nullable but not marked @parley_optional; null is never a legal Parley value, so an optional field is absent when unset`);
-  if (!f.type.nullable && optional) fail(`${where} is non-null and marked @parley_optional`);
+  const optional = arg(d, "parley_vous_optional", where);
+  if (f.type.nullable && !optional) fail(`${where} is nullable but not marked @parley_vous_optional; null is never a legal Parley value, so an optional field is absent when unset`);
+  if (!f.type.nullable && optional) fail(`${where} is non-null and marked @parley_vous_optional`);
   if (f.type.isList && f.type.listItemNullable !== false) fail(`${where}: list items are never null`);
   if ((f.type.listWrappers?.length ?? 0) > 1) fail(`${where}: a nested list type has no JSON Schema rendering here`);
 
   let s: Schema;
-  const literal = arg(d, "parley_const", where);
-  const ref = arg(d, "parley_message_ref", where);
-  const enumValues = arg(d, "parley_enum", where);
+  const literal = arg(d, "parley_vous_const", where);
+  const ref = arg(d, "parley_vous_message_ref", where);
+  const enumValues = arg(d, "parley_vous_enum", where);
   if (literal) {
     const given = Object.entries(literal);
-    if (given.length !== 1) fail(`${where}: @parley_const takes exactly one of string, int, bool`);
+    if (given.length !== 1) fail(`${where}: @parley_vous_const takes exactly one of string, int, bool`);
     const [kind, value] = given[0]!;
     const base = { string: "String", int: "Int", bool: "Boolean" }[kind];
-    if (!base || f.type.base !== base || f.type.isList) fail(`${where}: @parley_const(${kind}:) does not fit ${f.type.base}`);
+    if (!base || f.type.base !== base || f.type.isList) fail(`${where}: @parley_vous_const(${kind}:) does not fit ${f.type.base}`);
     s = { const: value as Json };
   } else if (ref) {
-    if (!message) fail(`${where}: @parley_message_ref outside a message`);
-    if (f.type.isList) fail(`${where}: @parley_message_ref needs a single object, not a list`);
+    if (!message) fail(`${where}: @parley_vous_message_ref outside a message`);
+    if (f.type.isList) fail(`${where}: @parley_vous_message_ref needs a single object, not a list`);
     s = messageRef(where, types.get(f.type.base), types, message);
   } else if (enumValues) {
-    if (f.type.base !== "String" || f.type.isList) fail(`${where}: @parley_enum is for a String field whose values are not GraphQL names`);
+    if (f.type.base !== "String" || f.type.isList) fail(`${where}: @parley_vous_enum is for a String field whose values are not GraphQL names`);
     s = { enum: enumValues.values as Json[] };
   } else {
     const item = baseSchema(where, f.type.base, types);
@@ -324,9 +324,9 @@ function fieldSchema(t: IRType, f: IRField, types: Map<string, IRType>, message?
     if (target.type !== "integer") fail(`${where}: @${name} needs an integer`);
     target[keyword] = c[argName] as Json;
   }
-  const notEqual = arg(d, "parley_not_equal", where);
+  const notEqual = arg(d, "parley_vous_not_equal", where);
   if (notEqual) {
-    if (target.type !== "integer" || !Number.isInteger(notEqual.int)) fail(`${where}: @parley_not_equal(int:) needs an integer field`);
+    if (target.type !== "integer" || !Number.isInteger(notEqual.int)) fail(`${where}: @parley_vous_not_equal(int:) needs an integer field`);
     target.not = { const: notEqual.int as Json };
   }
   for (const [name, [keyword, argName]] of Object.entries(LIST_CONSTRAINTS)) {
@@ -335,9 +335,9 @@ function fieldSchema(t: IRType, f: IRField, types: Map<string, IRType>, message?
     if (!f.type.isList) fail(`${where}: @${name} needs a list`);
     s[keyword] = c[argName] as Json;
   }
-  const minProperties = arg(d, "parley_minProperties", where);
+  const minProperties = arg(d, "parley_vous_minProperties", where);
   if (minProperties) {
-    if (s.type !== "object" || f.type.isList) fail(`${where}: @parley_minProperties needs an object`);
+    if (s.type !== "object" || f.type.isList) fail(`${where}: @parley_vous_minProperties needs an object`);
     s.minProperties = minProperties.value as Json;
   }
   if (f.description !== undefined) s.description = f.description;
@@ -346,9 +346,9 @@ function fieldSchema(t: IRType, f: IRField, types: Map<string, IRType>, message?
 
 /** `_schema`: a closed `{id, version}` pinned by literal to the enclosing message's identity. */
 function messageRef(where: string, ref: IRType | undefined, types: Map<string, IRType>, message: Message): Schema {
-  if (!ref || ref.kind !== "OBJECT") fail(`${where}: @parley_message_ref needs an object type`);
+  if (!ref || ref.kind !== "OBJECT") fail(`${where}: @parley_vous_message_ref needs an object type`);
   const names = (ref.fields ?? []).map((f) => f.name).join(",");
-  if (names !== "id,version" || !arg(ref.directives, "parley_closed", ref.name)) fail(`${where}: @parley_message_ref needs a closed type of exactly id and version, not ${ref.name}(${names})`);
+  if (names !== "id,version" || !arg(ref.directives, "parley_vous_closed", ref.name)) fail(`${where}: @parley_vous_message_ref needs a closed type of exactly id and version, not ${ref.name}(${names})`);
   for (const f of ref.fields!) if (f.type.base !== "String" || f.type.isList || f.type.nullable || Object.keys(f.directives).length) fail(`${ref.name}.${f.name} must be a bare String!`);
   const s = objectSchema(ref, types);
   const props = s.properties as Record<string, Schema>;
@@ -366,16 +366,16 @@ function baseSchema(where: string, base: string, types: Map<string, IRType>): Sc
   const t = types.get(base) ?? fail(`${where}: unknown type ${base}`);
   if (t.kind === "ENUM") return { enum: t.enumValues ?? [] };
   if (t.kind === "OBJECT") {
-    if (t.directives.parley_message) fail(`${where}: a message type ${base} cannot be nested`);
+    if (t.directives.parley_vous_message) fail(`${where}: a message type ${base} cannot be nested`);
     if (t.description !== undefined) fail(`${base}: a nested type's description renders nowhere; describe the field that uses it`);
     return objectSchema(t, types);
   }
   if (t.kind === "SCALAR") {
-    if (arg(t.directives, "parley_int64", base)) return { type: "integer" };
-    const sc = arg(t.directives, "parley_scalar", base);
+    if (arg(t.directives, "parley_vous_int64", base)) return { type: "integer" };
+    const sc = arg(t.directives, "parley_vous_scalar", base);
     if (sc?.json === "any") return {};
     if (sc?.json === "object") return { type: "object" };
-    fail(`${where}: scalar ${base} declares no JSON kind (@parley_int64, or @parley_scalar(json: "any" | "object"))`);
+    fail(`${where}: scalar ${base} declares no JSON kind (@parley_vous_int64, or @parley_vous_scalar(json: "any" | "object"))`);
   }
   fail(`${where}: ${t.kind} ${base} has no JSON Schema rendering here`);
 }

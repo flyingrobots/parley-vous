@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/schemas/parley.receipt.inputs/1.0.0",
-  "title": "parley receipt inputs",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.receipt.inputs/1.0.0",
+  "title": "parley-vous receipt inputs",
   "description": "The metadata-finalisation record: late input digests and, when known, inv; emitted once inputs are settled and before end (spec \u00a72.2).",
   "type": "object",
   "required": [
@@ -89,7 +89,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "const": "parley.receipt.inputs"
+          "const": "parley-vous.receipt.inputs"
         },
         "version": {
           "const": "1.0.0",

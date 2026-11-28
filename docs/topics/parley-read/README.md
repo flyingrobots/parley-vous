@@ -18,13 +18,13 @@ suite and `bun run typecheck` checks it strictly, over `src`, `scripts` and `tes
 | Export | Job |
 | --- | --- |
 | `loadReceipts(opts)` | Every run in both receipt locations for a working directory, as bundles; `opts` takes `cwd`, `env`, `home`, `sidecars`, a `validate` validator and `history`, the stream segments to read beside the receipts |
-| `queryReceipts(request, opts)` | A read: refused without an asker, a view and a window, else recorded as a `parley.query` event through the writer and answered with a **digest** — the window's records ordered by the view, cut at the budget, and a `parley.lens` record saying what the cut left out — or, when the budget cannot be met, a **decline**; `opts` takes the loader's options plus `tool`, `stdout`, `stderr`, `session`, `now` and `clock` |
-| `openRecords(request, opts)` | A drill-down: refused without an asker, a view, a window and at least one `(run, seq)`, else recorded as a `parley.query` event naming the ids and answered with **one outcome per id** — the record in full, a sidecar's contents included, and the bundle's replay ruling; `opts` as for `queryReceipts` |
+| `queryReceipts(request, opts)` | A read: refused without an asker, a view and a window, else recorded as a `parley-vous.query` event through the writer and answered with a **digest** — the window's records ordered by the view, cut at the budget, and a `parley-vous.lens` record saying what the cut left out — or, when the budget cannot be met, a **decline**; `opts` takes the loader's options plus `tool`, `stdout`, `stderr`, `session`, `now` and `clock` |
+| `openRecords(request, opts)` | A drill-down: refused without an asker, a view, a window and at least one `(run, seq)`, else recorded as a `parley-vous.query` event naming the ids and answered with **one outcome per id** — the record in full, a sidecar's contents included, and the bundle's replay ruling; `opts` as for `queryReceipts` |
 | `planOpen(request)`, `openOne(id, bundles)` | The drill-down's refusal rules as a pure function, and one id resolved against loaded bundles, reading nothing further |
 | `planQuery(request)` | The refusal rules and the budget default, as a pure function: it reads nothing, writes nothing and records nothing |
-| `queryRecord(query)` | The `parley.query` payload for an accepted read, without the envelope the writer owns |
+| `queryRecord(query)` | The `parley-vous.query` payload for an accepted read, without the envelope the writer owns |
 | `rankRecords(query, records)` | The ranking, as a pure function from an accepted query and records to the same records in one stated order |
-| `digestFor(query, answers, ranked, envelope, outcomes?, heldBack?)` | The bound, as a pure function from an accepted query and a ranking to the digest's `parley.lens` payload, the records it names, the count it excluded and how many of those it `folded`, the bytes its line will take and whether it `fits` a stated byte bound at all; `outcomes` is the ranking's per-run verdict, which each run section carries and without which nothing [folds](#runs-of-one-invocation-are-named-once); nothing folds either when the query states `fold: false`, and a run named in `heldBack` never folds |
+| `digestFor(query, answers, ranked, envelope, outcomes?, heldBack?)` | The bound, as a pure function from an accepted query and a ranking to the digest's `parley-vous.lens` payload, the records it names, the count it excluded and how many of those it `folded`, the bytes its line will take and whether it `fits` a stated byte bound at all; `outcomes` is the ranking's per-run verdict, which each run section carries and without which nothing [folds](#runs-of-one-invocation-are-named-once); nothing folds either when the query states `fold: false`, and a run named in `heldBack` never folds |
 | `sufficientBytes(query, answers, total, envelope, folded?)` | The smallest `budget.bytes` that holds a digest naming no records (and so no run sections) over a ranking of `total` of which the fold left `folded` out, which is what a byte decline names |
 | `foldRuns(ranked, outcomes?, view?, heldBack?)` | The fold, as a pure function: the ranked records with every folded-away run's removed, each representative's `{others, records, stands_for}`, and the count left out. `view` decides whether decision records are compared; without it only results are; `heldBack` names runs that never fold — see [runs of one invocation](#runs-of-one-invocation-are-named-once) |
 | `Deadline`, `MONOTONIC`, `OVER_BUDGET`, `declineOnRun` | The deadline `budget.ms` is checked against, the default clock it is measured on, the one code a read declines with, and the step and error a decline reports on its run |
@@ -40,7 +40,7 @@ suite and `bun run typecheck` checks it strictly, over `src`, `scripts` and `tes
 | `receiptLocations(opts)`, `repoReceiptDir(cwd)`, `stateReceiptDir(opts)` | Where receipts are for a working directory, each location reported present or absent |
 | `LineBuffer`, `splitLines`, `readFileLines`, `CHUNK_BYTES` | Newline buffering: bytes in, complete lines out, the unterminated tail kept apart |
 | `validator(schemas?)`, `schemaRef`, `envelopeGaps`, `ENVELOPE`, `PROTOCOL_PREFIX` | Exact-pair validation, and the version-independent core a partial check uses |
-| `SCHEMAS`, `SCHEMA_SOURCE` | The nineteen schemas the package ships: each message at its current released version, and the released 1.0.0 of `parley.query` and `parley.lens` beside their 1.1.0, with the commit and digest of each |
+| `SCHEMAS`, `SCHEMA_SOURCE` | The nineteen schemas the package ships: each message at its current released version, and the released 1.0.0 of `parley-vous.query` and `parley-vous.lens` beside their 1.0.0, with the commit and digest of each |
 | `QUARANTINE_CODES` | Which defect codes are a kept line rather than a judgement about a record |
 | `exactJson(value)`, `MAX_EXACT_DIGITS`, `ExactValue` | Re-exported from `@flyingrobots/parley-emit`. `JSON.stringify` for a value that may hold a `bigint`, written as the JSON number it is; the most digits an integer may have and still be held (4096); and the type of a value a returned record can hold: see [numbers](#numbers) |
 | `heldBackRuns(load)`, `NUMBER_UNREPRESENTABLE`, `UNREPRESENTABLE_WARNING` | The runs a load held a line back from, which a read hands to the fold; the defect code of such a line (`line.number_unrepresentable`); and the code of the warning a read reports for them (`read.number_unrepresentable`) |
@@ -72,7 +72,7 @@ take one kind of evidence for another):
 | --- | --- |
 | `validated` | The line validated against the schema for its exact advertised `(id, version)` pair |
 | `invalid` | That schema rejected it; the validator's messages come with it |
-| `partial` | The `_schema.id` is `parley.*` but this reader ships no schema for that version. The §1.3 envelope was checked and the contract was not, and the §1.3 gaps are listed. With `why: "number_undecided"` the schema is shipped, the record holds an integer beyond the safe range, nothing was found to fail, and a constraint that applies to that integer [could not be decided](#validating-a-record-that-holds-one) |
+| `partial` | The `_schema.id` is `parley-vous.*` but this reader ships no schema for that version. The §1.3 envelope was checked and the contract was not, and the §1.3 gaps are listed. With `why: "number_undecided"` the schema is shipped, the record holds an integer beyond the safe range, nothing was found to fail, and a constraint that applies to that integer [could not be decided](#validating-a-record-that-holds-one) |
 | `unvalidated` | Not validated at all: `tool_owned` when the id belongs to a tool, `no_schema_ref` when the line advertises no pair |
 
 ## Locating receipts
@@ -179,10 +179,10 @@ digits survive only through a parser that keeps them, as this one does.
 | --- | --- |
 | Copies of one `(run, seq)`, the [least-projected copy](#the-least-projected-copy) and the [fold](#runs-of-one-invocation-are-named-once) | Compared through `exactJson`, by value: two different integers never compare equal, an integer equals the same integer written another way, and a number never equals a string of its digits |
 | The drill-down's [byte bound](#a-byte-bound) | `recordBytes` is the UTF-8 length of the record's `exactJson` text, so the integer counts by its digits |
-| Validation against a shipped schema | **Decided exactly, as far as it can be**: see [validating a record that holds one](#validating-a-record-that-holds-one). `invalid` on one conclusive failure, `validated` when every constraint that applies was decided, `partial` with `why: "number_undecided"` otherwise. Never a verdict from a rounded stand-in. A read's own `parley.lens` line whose section carries such a `resolved` loads `validated`: the schema says of `resolved` only that it is an object, and that is decided |
+| Validation against a shipped schema | **Decided exactly, as far as it can be**: see [validating a record that holds one](#validating-a-record-that-holds-one). `invalid` on one conclusive failure, `validated` when every constraint that applies was decided, `partial` with `why: "number_undecided"` otherwise. Never a verdict from a rounded stand-in. A read's own `parley-vous.lens` line whose section carries such a `resolved` loads `validated`: the schema says of `resolved` only that it is an object, and that is decided |
 | `seq` | **Rejected when out of range.** Every identity the reader hands out is a `number`, so the largest `seq` it places is 9007199254740991. A line whose `seq` is beyond it is [held back](#quarantine) whole and never placed at another `seq` |
 | `t` | Kept exact in the record. `LoadedRecord.t` is null, so the record is undated: it is in no window, `counts.undated` counts it, and it sorts last in its tier |
-| `end.status` | A status other than zero: the run `failed` and replay is unavailable for `end.status_nonzero`. `Bundle.status` is a `number` or null, and is null. Separately, the record is `invalid` against `parley.end`, whose `maximum` is 255: schema validity and the run's outcome are two findings |
+| `end.status` | A status other than zero: the run `failed` and replay is unavailable for `end.status_nonzero`. `Bundle.status` is a `number` or null, and is null. Separately, the record is `invalid` against `parley-vous.end`, whose `maximum` is 255: schema validity and the run's outcome are two findings |
 | A `sidecar` event's `source` or `bytes` | The sidecar is `unreadable`: it does not name a usable `source` and `bytes` |
 | A run section's `resolved` | Carried whole and exact, like any other: the lens line that is written holds the integer's digits. The section's size, `digestLine` and the byte budget are measured on that text. It is left out only when the section is too large, and `dropped` means that and nothing else (RD-123) |
 | The lines a read writes | Written by the writer library (`@flyingrobots/parley-emit` 0.5.0 or later), which writes a `bigint` as exact digits. A lens names records by `(run, seq)`, `event`, `t` and `code`; the one field copied from a record is `resolved`, the row above. `answer.lines` are those lines parsed exactly, so a `bigint` the read wrote comes back as one |
@@ -300,7 +300,7 @@ fault, and it is evidence of one thing more: its run has a record the reader cou
 a read never folds that run into another, or another into it; it counts such lines in
 `counts.unrepresentable`; and it reports one `warning` on its own run, code
 `read.number_unrepresentable`, naming how many lines and which runs (the first twenty), because
-`parley.lens` has no field that could say so. The drill-down answers that line's id
+`parley-vous.lens` has no field that could say so. The drill-down answers that line's id
 `seq_not_found`, saying that the line is there and where its bytes are.
 
 ## One event per `(run, seq)`
@@ -324,7 +324,7 @@ receipt can be wrong on a timeline other people and tools read — and asks a re
 same record in more than one copy to prefer the least-projected one, "because the receipt copy is
 the record and a projection is a view of it".
 
-A copy says it is a projection by opening with a `parley.history.transform` line naming the
+A copy says it is a projection by opening with a `parley-vous.history.transform` line naming the
 transform that wrote it and the SHA-256 of that transform's source text. That line names **one
 run**, and the loader reads it out of the source's own content: one segment can hold a projected
 copy of one run beside a whole copy of another, and which copy is preferred never depends on which
@@ -363,7 +363,7 @@ is a note beside it, one per source.
 | `sole` | No unprojected copy of this run was read, so the records returned are this projection's |
 
 The opening line is a record in its own right, at the one `seq` only the stream carries. It is
-validated against `parley.history.transform` 1.0.0 like any other `parley.*` line, and it is
+validated against `parley-vous.history.transform` 1.0.0 like any other `parley-vous.*` line, and it is
 marked `projected`, because no unprojected copy of it exists or could.
 
 ### Handing the loader a segment
@@ -444,7 +444,7 @@ the top-level file does not hold. A test fails when that copy goes stale. Nothin
 no other version's schema is ever run over a line and called validation.
 
 That is nineteen schemas. Fifteen messages are at the version released with spec `0.2.0` (the root
-`CHANGELOG.md`), each byte-identical to its snapshot (§4.6). `parley.query` and `parley.lens` are
+`CHANGELOG.md`), each byte-identical to its snapshot (§4.6). `parley-vous.query` and `parley-vous.lens` are
 at 1.1.0, released with spec `0.2.1` (flyingrobots/parley#133), and their released 1.0.0 snapshots are shipped beside
 them: a history holds the reads an earlier reader recorded, and those lines advertise 1.0.0, so
 without its schema they would load `partial`. The package records the commit and digests it
@@ -462,7 +462,7 @@ entry point, the refusal and the record.
 | `view` — one of `what-ran`, `what-failed`, `what-changed`, `how-it-decided`, `everything` | Refused `query.view_missing`, or `query.view_unknown` for a token outside the five: there is no privileged view, and a guessed view is a different answer to a different question |
 | `window` — `from` and `to`, POSIX milliseconds, inclusive at both ends | Refused `query.window_missing`, `query.window_invalid` for a bound that is not a non-negative integer, or `query.window_inverted` when `to` is below `from` |
 | `budget` — `records` required, `bytes` and `ms` optional | Defaulted to `{"records": 20}`, visibly: the answer carries `budgetDefaulted`, and the digest carries the budget that was actually applied. A bound that is not a positive integer is refused `query.budget_invalid`. A well-formed budget the read cannot meet is not refused: it is [declined](#when-a-read-declines), after the read has run |
-| `note` — free text, optional | Refused `query.note_empty` for an empty string, which `parley.query` does not carry |
+| `note` — free text, optional | Refused `query.note_empty` for an empty string, which `parley-vous.query` does not carry |
 | `fold` — a boolean, optional | Recorded and echoed by the lens only when stated. `false` turns [the fold](#runs-of-one-invocation-are-named-once) off. A value that is not a boolean is refused `query.fold_invalid` |
 
 A refusal carries `code`, `problem` and `remedy` — §6's fields, so a caller that is itself a
@@ -485,7 +485,7 @@ accepted before making it.
 
 ### An accepted read is recorded
 
-The `parley.query` event goes through the writer
+The `parley-vous.query` event goes through the writer
 ([`@flyingrobots/parley-emit`](../parley-emit/README.md)), so a read is a run like any other
 parley program: a bootstrap line, a receipt under the working directory it read, three decisions
 recorded as `receipt.step`, the digest it answered with, and an `end` — or, for a read that
@@ -506,7 +506,7 @@ Three consequences worth stating:
   unchanged.
 - **The read's own identity is the reading program's**, `parley-read` at the package version by
   default, or whatever a host program embedding the reader names itself in `opts.tool`. That is
-  not the asker: the asker is who the read is *for*, and `run` on a `parley.query` line is the
+  not the asker: the asker is who the read is *for*, and `run` on a `parley-vous.query` line is the
   read's own run, never a run being read.
 
 ### What the answer is, and what it is not
@@ -532,7 +532,7 @@ produced it — so a later reader knows what it is looking at and **cannot mista
 whole**", and to report "what it excluded, at least as a count, so a caller can widen deliberately
 rather than never learning what it missed". The first response to a read is that digest.
 
-It is a **`parley.lens` 1.1.0 record**, the message decided in
+It is a **`parley-vous.lens` 1.0.0 record**, the message decided in
 [flyingrobots/parley#46](https://github.com/flyingrobots/parley/issues/46) — not a new one. It
 goes through the writer onto the read's own stream and into the read's own receipt, so the digest
 is evidence rather than a return value, and the loader reads it back `validated` against that
@@ -540,7 +540,7 @@ exact pair. It carries:
 
 | Field | What it is |
 | --- | --- |
-| `query` | The recorded `parley.query` this digest answers, by `(run, seq)` |
+| `query` | The recorded `parley-vous.query` this digest answers, by `(run, seq)` |
 | `asker` | §9's observer: who the read was for |
 | `view` | §9's purpose: the shape of the answer, one of the five tokens |
 | `window` | The stretch of history the digest was drawn from, echoed verbatim |
@@ -702,7 +702,7 @@ distinct invocations a digest names from 6 to 11 under `what-ran`, and from 2 to
 | Budget field | What it bounds |
 | --- | --- |
 | `records` (required) | **The count.** The digest names at most this many records, and `records` in the answer holds exactly those |
-| `bytes` (optional) | **The line.** The `parley.lens` line as written — serialised JSON plus its newline, measured in UTF-8 — is at most this many bytes. Records are dropped from the tail of the ranking until it fits |
+| `bytes` (optional) | **The line.** The `parley-vous.lens` line as written — serialised JSON plus its newline, measured in UTF-8 — is at most this many bytes. Records are dropped from the tail of the ranking until it fits |
 | `ms` (optional) | **The whole read, as a deadline.** Measured from the call and checked between phases — after the load, after the ranking, and before the digest is written. A read past it at a check [declines](#when-a-read-declines) there ([flyingrobots/parley#71](https://github.com/flyingrobots/parley/issues/71)) |
 
 A `bytes` budget too small even for a digest naming no records cannot be met at all: the envelope
@@ -714,7 +714,7 @@ so that a `warning` the writer raises in between cannot push the line over a sta
 
 Two things the bound is **not**:
 
-- It is not in the schema. `parley.lens` says a digest names "never more than `budget.records`"
+- It is not in the schema. `parley-vous.lens` says a digest names "never more than `budget.records`"
   records, and JSON Schema cannot compare an array's length to a sibling value, so that is the
   library's invariant rather than a validator's — RD-21a and RD-22b are the gate on it.
 - It is not a refusal. A read whose budget holds a digest still answers, bounded, and says what it
@@ -733,22 +733,22 @@ bound", two numbers a count can state honestly, and `loss` states both.
 passes at a check, or when its `budget.bytes` cannot hold even a digest naming no records
 ([flyingrobots/parley#71](https://github.com/flyingrobots/parley/issues/71)). A declined read:
 
-- **is a recorded run.** Its `parley.query` was written before the load and stays in its receipt,
+- **is a recorded run.** Its `parley-vous.query` was written before the load and stays in its receipt,
   so the next read sees what was asked. That is what separates a decline from a
   [refusal](#a-refused-read-is-not-a-run): a refusal is pure and happens before anything is read,
   about a question nobody could state; a decline is a verdict about real history, and only a read
   that ran can give one.
-- **writes no `parley.lens`.** It never answers from a partial load: a digest drawn from part of
+- **writes no `parley-vous.lens`.** It never answers from a partial load: a digest drawn from part of
   the history would carry an excluded count of records the read saw, and say nothing of the ones
   it never reached. It never writes a line over a stated byte bound either.
-- **reports one `parley.error`**, code `query.over_budget`, after a `receipt.step` saying why. The
+- **reports one `parley-vous.error`**, code `query.over_budget`, after a `receipt.step` saying why. The
   error's `measured` and `limit` are the bound that declined; its `detail` states the rest:
 
 | `detail` field | Holds |
 | --- | --- |
 | `bound` | `ms` when the deadline passed, else `bytes`. When both fail at the last check, both are measured and `bound` is `ms` |
 | `phase` | The check the read stopped at: `load`, `rank` or `digest` (`open` for a drill-down) |
-| `given` | The budget the read was given, exactly as its `parley.query` recorded it |
+| `given` | The budget the read was given, exactly as its `parley-vous.query` recorded it |
 | `measured` | The elapsed milliseconds, rounded up, and the size in bytes of the smallest digest, for each bound that could not be met |
 | `sufficient` | A budget that would have been enough for this read over this history. For `bytes` it is exact: the smallest digest, naming no records, fits it and fits nothing one byte smaller. For `ms` it is the elapsed time, and only when the read stopped at its last check with nothing left but writing: this read would have passed every check under it. It is a measurement of one read, not a promise about the next, which takes its own time |
 | `at_least` | A budget known to be needed and not known to be enough: the elapsed time when the read stopped with phases still to run, which would have cost more |
@@ -773,16 +773,18 @@ a narrower window; an index that would make a time bound cheap to honour is
 phases cannot interrupt one: a load that takes a second under a 50 ms deadline still takes the
 second, and the read then declines rather than answers.
 
-Two `query.over_budget` lines, captured from real reads against an empty history (re-captured after flyingrobots/parley#83 added `runs` to the lens line, which an empty digest carries as `[]`): the first under
+Captured before the rename to Parley-vous, with the `_schema` stamps rewritten to the
+`parley-vous.*` pairs at `1.0.0` and nothing else changed, so the byte counts describe the lines
+as they were captured (flyingrobots/parley-vous#212). Two `query.over_budget` lines, captured from real reads against an empty history (re-captured after flyingrobots/parley#83 added `runs` to the lens line, which an empty digest carries as `[]`): the first under
 `{"records": 20, "bytes": 256}`, the second under `{"records": 20, "ms": 1}` with a scripted clock
 that put the end of the load 3 ms after the call.
 
 ```json
-{"event":"error","t":1795397872014,"seq":6,"run":"01M830TTA8KG15SEFX58PEJ69S","code":"query.over_budget","problem":"budget.bytes of 256 cannot hold even a digest naming no records, whose line is 521 bytes","remedy":"state budget.bytes of 521 or more for a digest naming no records; each record it names adds its entry, and its run's section the first time that run is named","measured":521,"limit":256,"retryable":true,"detail":{"bound":"bytes","phase":"digest","given":{"records":20,"bytes":256},"measured":{"bytes":521},"sufficient":{"bytes":521},"at_least":{}},"_schema":{"id":"parley.error","version":"2.0.0"}}
+{"event":"error","t":1795397872014,"seq":6,"run":"01M830TTA8KG15SEFX58PEJ69S","code":"query.over_budget","problem":"budget.bytes of 256 cannot hold even a digest naming no records, whose line is 521 bytes","remedy":"state budget.bytes of 521 or more for a digest naming no records; each record it names adds its entry, and its run's section the first time that run is named","measured":521,"limit":256,"retryable":true,"detail":{"bound":"bytes","phase":"digest","given":{"records":20,"bytes":256},"measured":{"bytes":521},"sufficient":{"bytes":521},"at_least":{}},"_schema":{"id":"parley-vous.error","version":"1.0.0"}}
 ```
 
 ```json
-{"event":"error","t":1795397872047,"seq":5,"run":"01M830TTCFS93Y0479RRGEPEF7","code":"query.over_budget","problem":"the read passed its 1 ms deadline: 3 ms had elapsed by the end of the load","remedy":"state budget.ms above 3: the read stopped with work still to do, so it needs more than that; the load reads every receipt in both locations whatever the window, so a narrower window does not shorten it","measured":3,"limit":1,"retryable":true,"detail":{"bound":"ms","phase":"load","given":{"records":20,"ms":1},"measured":{"ms":3},"sufficient":{},"at_least":{"ms":3}},"_schema":{"id":"parley.error","version":"2.0.0"}}
+{"event":"error","t":1795397872047,"seq":5,"run":"01M830TTCFS93Y0479RRGEPEF7","code":"query.over_budget","problem":"the read passed its 1 ms deadline: 3 ms had elapsed by the end of the load","remedy":"state budget.ms above 3: the read stopped with work still to do, so it needs more than that; the load reads every receipt in both locations whatever the window, so a narrower window does not shorten it","measured":3,"limit":1,"retryable":true,"detail":{"bound":"ms","phase":"load","given":{"records":20,"ms":1},"measured":{"ms":3},"sufficient":{},"at_least":{"ms":3}},"_schema":{"id":"parley-vous.error","version":"1.0.0"}}
 ```
 
 ### A digest never reads as complete
@@ -812,14 +814,14 @@ A digest names records and holds none of them: projecting down into a result is 
 expanding a result back up may be impossible within a budget, so the way back is stored as
 `(run, seq)` pairs rather than recomputed. `openRecords` is that way back
 ([flyingrobots/parley#51](https://github.com/flyingrobots/parley/issues/51)). It takes the pairs a
-`parley.lens` names, in any order and any number, and answers with each record in full.
+`parley-vous.lens` names, in any order and any number, and answers with each record in full.
 
 ### It is a recorded read
 
 Opening records reads history, so it is held to the same rules as a query
 ([flyingrobots/parley#48](https://github.com/flyingrobots/parley/issues/48)): it states an
 `asker`, a `view` and a `window`, is refused without them under the query's own codes, and is
-recorded through the writer as a run of its own. What it records is a **`parley.query` 1.1.0 event
+recorded through the writer as a run of its own. What it records is a **`parley-vous.query` 1.0.0 event
 with `records`** naming the ids asked, in the order asked — the same message a read records, so a
 later reader sees which records were opened as well as which questions were asked — followed by a
 `receipt.step` stating how many ids opened and how many did not.
@@ -832,7 +834,7 @@ later reader sees which records were opened as well as which questions were aske
 A refused drill-down writes nothing, like a refused read. The **view and window select nothing**:
 an id is opened by identity whatever its `t`, and the view is recorded as the purpose the records
 were opened for. The recorded budget is `{"records": n}` for `n` ids asked, which is the bound the ids already
-are, plus `bytes` when the caller states [a byte bound](#a-byte-bound) and `ms` when it states [a deadline](#a-deadline). A drill-down emits no `parley.lens`: it
+are, plus `bytes` when the caller states [a byte bound](#a-byte-bound) and `ms` when it states [a deadline](#a-deadline). A drill-down emits no `parley-vous.lens`: it
 answers with records, not a digest, and has no loss to state.
 
 ### One outcome per id
@@ -866,7 +868,7 @@ record, because a partial record read as whole is the §1.2a mistake. The rules:
 - **What costs nothing.** Only `opened` outcomes spend budget. `run_not_found`, `seq_not_found` and
   `sidecar_unavailable` return no contents (a broken sidecar returns the pointer, which is
   diagnosis, not contents) and keep their own outcome under any bound.
-- **Recorded.** The `parley.query` carries `{"records": n, "bytes": b}`, the budget actually
+- **Recorded.** The `parley-vous.query` carries `{"records": n, "bytes": b}`, the budget actually
   applied, the answer states it as `budget`, `counts.overBudget` counts the refused ids and the
   `receipt.step` carries `over_budget`. A caller who gets `over_budget` asks for that id again
   alone or under a larger bound.
@@ -887,7 +889,7 @@ that never terminated for one from a run that ended well.
 A drill-down may state `budget.ms`, and it means what it means on a read: a deadline for the whole
 drill-down, measured on `opts.clock` from the call and checked after the load and after the ids are
 opened ([flyingrobots/parley#71](https://github.com/flyingrobots/parley/issues/71)). A drill-down
-past it [declines](#when-a-read-declines) exactly as a read does — the recorded `parley.query`
+past it [declines](#when-a-read-declines) exactly as a read does — the recorded `parley-vous.query`
 carrying `ms`, one `query.over_budget` error, status 2, `{declined: true, decline, …}` — and
 returns **no records**. It does not open the ids it reached in time and mark the rest late: which
 ids opened would then depend on how busy the machine was, and that is not an outcome a caller can
@@ -927,7 +929,7 @@ inferring why a record is where it is.
 
 The surface of a view is read off the vocabulary's own definition of its token
 ([the reader representation](../reader/README.md#the-view-vocabulary)). Nothing here consults a
-field `parley.query` does not have:
+field `parley-vous.query` does not have:
 
 | `view` | On its surface |
 | --- | --- |
@@ -937,13 +939,13 @@ field `parley.query` does not have:
 | `how-it-decided` | `receipt.step`, the decision and its reason, and `cache.hit`, the decision not to run at all |
 | `everything` | Every record. It is the identity view, so the tier orders nothing and the answer is the `(t, run, seq)` order |
 
-A record of the tool's own is one whose `_schema.id` is outside `parley.` — or one that advertises
+A record of the tool's own is one whose `_schema.id` is outside `parley-vous.` — or one that advertises
 no pair at all and carries no protocol event token, since a reader that cannot attribute a line to
 the protocol must not reinterpret it (§4.6).
 
 ### Which purposes imply a change, and how that is derived
 
-`parley.query` carries **no field** saying "this purpose implies a change", and this library
+`parley-vous.query` carries **no field** saying "this purpose implies a change", and this library
 adds none: inventing one would be an implementation extending a decided message. It does not need
 one. Of the five tokens exactly one is an answer about a change — `what-changed`, "subject-matter
 writes, and the inputs they consumed" — and it is the view §9's own example asks for. `what-ran`,
@@ -952,7 +954,7 @@ left out deliberately: failure is already that view's whole surface, so promotin
 the surface rather than order the answer.
 
 `CHANGE_VIEWS` is that derivation, written down. Adding a token to the vocabulary moves
-`parley.query` and `parley.lens` (flyingrobots/parley#46) and has to decide the new token's surface
+`parley-vous.query` and `parley-vous.lens` (flyingrobots/parley#46) and has to decide the new token's surface
 and whether it implies a change.
 
 ### What a run's outcome is established from

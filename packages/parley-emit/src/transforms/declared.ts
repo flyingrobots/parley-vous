@@ -27,7 +27,7 @@ import { scrub } from "../redact.ts";
  * An empty declared set is the identity transform, and this returns `undefined` for it rather
  * than a function that merely behaves like one: `MainOptions.history.transform` is then itself
  * `undefined`, the writer never builds a projection for it, and the stream copy carries no
- * `parley.history.transform` opening line at all — the run that existed before the transform did
+ * `parley-vous.history.transform` opening line at all — the run that existed before the transform did
  * (§8, informative). The alternative, an identity function, would still open the stream with a
  * transform line; this package chooses no line over an inert one.
  *

@@ -9,6 +9,11 @@ exercise. The reference for the instruments is
 [flyingrobots/parley#2](https://github.com/flyingrobots/parley/issues/2) and
 [flyingrobots/parley#51](https://github.com/flyingrobots/parley/issues/51).
 
+The exercise ran before the protocol was renamed Parley-vous, and the captured lines are kept as
+they were: they carry the old `parley.*` ids and versions, which are not versions of any
+`parley-vous.*` message (spec v0.3, History). The example checker therefore treats them as a
+tool's lines and does not validate them (flyingrobots/parley-vous#212).
+
 ## The setup
 
 | | |
@@ -50,7 +55,8 @@ the outcome, which no parley schema covers:
 {"id":"01M82Q0M72VXTQ5RHMVVC2XYHX:4","outcome":"opened","bundle":{"terminated":true,"status":2,"replay":{"unavailable":true,"reasons":["end.status_nonzero"]}}}
 ```
 
-The second is the record it opened, which `bun run check` validates against `parley.error` 2.0.0:
+The second is the record it opened, stamped with the pre-rename `parley.error` 2.0.0, which `bun run check`
+validated before the rename:
 
 ```json
 {"event":"error","t":1795387576576,"seq":4,"run":"01M82Q0M72VXTQ5RHMVVC2XYHX","code":"git.diff_failed","problem":"git diff --numstat no-such-ref-9f8e7d..HEAD exited 128: fatal: ambiguous argument 'no-such-ref-9f8e7d..HEAD': unknown revision or path not in the working tree.\nUse '--' to separate paths from revisions, like this:\n'git <command> [<revision>...] -- [<file>...]'","remedy":"pass a range git can resolve","remedy_target":"no-such-ref-9f8e7d..HEAD","_schema":{"id":"parley.error","version":"2.0.0"}}

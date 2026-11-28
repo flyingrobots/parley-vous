@@ -9,7 +9,7 @@
 //   1. `asker.tool` and `view` are never inferred. §2.1 forbids inventing an identity, and there
 //      is no privileged view to fall back on, so a read that cannot state either is **refused**
 //      with a structured error rather than answered under a guess.
-//   2. An accepted read is **recorded**: the `parley.query` event is emitted through the writer,
+//   2. An accepted read is **recorded**: the `parley-vous.query` event is emitted through the writer,
 //      so the read is a run with a receipt like any other parley program and the next reader can
 //      see what was asked. A refused read is not a run and records nothing: §9 records a question
 //      that was asked, and there is nothing to attribute a question nobody could state to.
@@ -30,7 +30,7 @@
 //      `openRecords` in `open.ts` (flyingrobots/parley#51).
 //
 // What it **does** do with the budget is the digest (flyingrobots/parley#50): the first response
-// is a `parley.lens` record, bounded by `budget.records` and by `budget.bytes` when the query
+// is a `parley-vous.lens` record, bounded by `budget.records` and by `budget.bytes` when the query
 // states one, carrying the asker, the view, the window and the budget applied, and reporting the
 // records the ranking placed beyond the bound as a count — zero included, never absent. `digest.ts`
 // holds the bound and `docs/topics/parley-read/README.md` states it.
@@ -41,8 +41,8 @@
 // read past it at a check stops there. No read answers from a partial load, because a digest drawn
 // from part of the history would carry an excluded count of records it never saw. A `bytes` budget
 // too small even for a digest naming no records cannot be met either. In both cases the read is
-// still a recorded run — the `parley.query` is already in its receipt — and it ends with one
-// `parley.error`, code `query.over_budget`, stating the budget given, what was measured, and the
+// still a recorded run — the `parley-vous.query` is already in its receipt — and it ends with one
+// `parley-vous.error`, code `query.over_budget`, stating the budget given, what was measured, and the
 // budget that would have sufficed where that is known, then closes with status 2. A decline is not
 // a refusal: a refusal is pure and pre-load, about a question nobody could state; a decline is a
 // verdict about real history, and only a read that ran can give one.
@@ -54,8 +54,8 @@ import { repoReceiptDir, stateReceiptDir } from "./locate.ts";
 import { rankRecords, type Ranking } from "./rank.ts";
 import { SCHEMAS } from "./schemas.ts";
 
-/** The `parley.query` pair this reader emits; a change to the message moves this version. */
-export const QUERY_SCHEMA = { id: "parley.query", version: "1.1.0" } as const;
+/** The `parley-vous.query` pair this reader emits; a change to the message moves this version. */
+export const QUERY_SCHEMA = { id: "parley-vous.query", version: "1.0.0" } as const;
 
 /**
  * An emitted type with the schema document this package ships for it. The read declares its own
@@ -171,7 +171,7 @@ export interface QueryAnswer {
   readonly run: string;
   /** The receipt the read wrote, which is where the recorded query lives. */
   readonly receipt: string;
-  /** The recorded query, by `(run, seq)`: what a `parley.lens` will name once there is one. */
+  /** The recorded query, by `(run, seq)`: what a `parley-vous.lens` will name once there is one. */
   readonly query: { readonly run: string; readonly seq: number };
   readonly asker: Asker;
   readonly view: View;
@@ -192,7 +192,7 @@ export interface QueryAnswer {
    * cut is named nowhere, and reaching it is a wider or narrower read.
    */
   readonly records: readonly LoadedRecord[];
-  /** The digest this read answered with, exactly as the `parley.lens` record carries it. */
+  /** The digest this read answered with, exactly as the `parley-vous.lens` record carries it. */
   readonly digest: Digest;
   /** The digest's line in UTF-8 bytes, its newline included, as the read wrote it. */
   readonly digestBytes: number;
@@ -245,7 +245,7 @@ export const UNREPRESENTABLE_WARNING = "read.number_unrepresentable" as const;
 export const OVER_BUDGET = "query.over_budget" as const;
 
 /**
- * Why a read that ran could not answer within its budget, as the `parley.error` it reported states
+ * Why a read that ran could not answer within its budget, as the `parley-vous.error` it reported states
  * it (the error's `detail` carries `bound`, `phase`, `given`, `measured`, `sufficient` and
  * `at_least` in snake case).
  *
@@ -442,7 +442,7 @@ export function planQuery(request: QueryRequest): QueryPlan {
     refusals.push(refusal(
       "query.view_unknown", "view",
       `${JSON.stringify(request.view)} is not a view: the vocabulary is closed`,
-      `state one of: ${VIEWS.join(", ")}; extending the vocabulary moves the parley.query and parley.lens schema versions`,
+      `state one of: ${VIEWS.join(", ")}; extending the vocabulary moves the parley-vous.query and parley-vous.lens schema versions`,
       "§9",
     ));
   }
@@ -509,7 +509,7 @@ export function planQuery(request: QueryRequest): QueryPlan {
   if (request.asker?.task !== undefined && request.asker.task.length === 0) {
     refusals.push(refusal(
       "query.asker_invalid", "asker",
-      "asker.task is an empty string, which parley.query does not carry",
+      "asker.task is an empty string, which parley-vous.query does not carry",
       "omit the task, or give it the caller's task id",
       "§4.5",
     ));
@@ -518,7 +518,7 @@ export function planQuery(request: QueryRequest): QueryPlan {
   if (request.note !== undefined && request.note.length === 0) {
     refusals.push(refusal(
       "query.note_empty", "note",
-      "the note is an empty string, which parley.query does not carry",
+      "the note is an empty string, which parley-vous.query does not carry",
       "omit the note, or give it text; it is recorded and never parsed",
       "§4.5",
     ));
@@ -554,7 +554,7 @@ export function planQuery(request: QueryRequest): QueryPlan {
   };
 }
 
-/** The `parley.query` payload for an accepted read. The writer owns the envelope (§1.3). */
+/** The `parley-vous.query` payload for an accepted read. The writer owns the envelope (§1.3). */
 export function queryRecord(query: AcceptedQuery): Record<string, unknown> {
   return {
     event: "query",
@@ -575,13 +575,13 @@ function inWindow(record: LoadedRecord, window: QueryWindow): boolean {
  * Make a read: refuse it, or record it and answer it.
  *
  * A refused read returns its refusals and does nothing else — no run, no receipt, nothing written.
- * An accepted read is a run of its own: the `parley.query` event goes through the writer into a
+ * An accepted read is a run of its own: the `parley-vous.query` event goes through the writer into a
  * receipt beside the ones being read, so the loader finds it on the next read, and the answer
  * names it by `(run, seq)`.
  *
  * The answer is the window's records ordered by the view and **bounded by the budget**, excluding
  * the read's own run: a read does not answer itself, and the record of it is there for the next
- * one. The bound is the digest's (flyingrobots/parley#50): a second `parley.lens` record goes
+ * one. The bound is the digest's (flyingrobots/parley#50): a second `parley-vous.lens` record goes
  * through the writer naming the asker, the view, the window, the budget applied and the records
  * the digest holds, and reporting the rest of the ranking as a count. Nothing is dropped by the
  * ranking itself — it reorders and never filters — so the count is exactly the tail of one total

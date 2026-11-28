@@ -1,22 +1,22 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/schemas/parley.cache.hit/1.0.0",
-  "title": "parley cache hit",
-  "description": "Emitted when a program answers from a prior receipt instead of recomputing (spec \u00a72.3).",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.end/1.0.0",
+  "title": "parley-vous end",
+  "description": "The terminal event of a run that bootstrapped: written to stdout and to the receipt as one event. Its seq is the run's final sequence number (spec \u00a73.3).",
   "type": "object",
   "required": [
     "event",
     "t",
     "seq",
     "run",
-    "inv",
-    "served_run",
+    "status",
     "receipt",
+    "redacted",
     "_schema"
   ],
   "properties": {
     "event": {
-      "const": "cache.hit"
+      "const": "end"
     },
     "t": {
       "type": "integer",
@@ -33,19 +33,24 @@
       "minLength": 1,
       "description": "The execution this line belongs to (spec \u00a72.1)."
     },
-    "inv": {
-      "type": "string",
-      "minLength": 1
-    },
-    "served_run": {
-      "type": "string",
-      "minLength": 1,
-      "description": "The run whose receipt supplied the answer."
+    "status": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "not": {
+        "const": 3
+      },
+      "description": "The exit status the process is about to exit with (spec \u00a73.4); never 3, since a run that could not bootstrap has no end."
     },
     "receipt": {
       "type": "string",
-      "minLength": 1,
-      "description": "That receipt's path."
+      "pattern": "^/",
+      "minLength": 2,
+      "description": "The receipt path, absolute, as the bootstrap line declared it."
+    },
+    "redacted": {
+      "type": "boolean",
+      "description": "True exactly when the head carries redacted or any redaction event was emitted (spec \u00a73.3)."
     },
     "_schema": {
       "type": "object",
@@ -56,7 +61,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "const": "parley.cache.hit"
+          "const": "parley-vous.end"
         },
         "version": {
           "const": "1.0.0",

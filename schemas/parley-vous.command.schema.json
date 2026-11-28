@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/schemas/parley.command/1.0.0",
-  "title": "parley command",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.command/1.0.0",
+  "title": "parley-vous command",
   "description": "A command's description: name, intent, declared effects, declared secrets and the message types it can emit (spec \u00a74.1 to \u00a74.3). Emitted by --schema and --help.",
   "type": "object",
   "required": [
@@ -139,7 +139,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "const": "parley.command"
+          "const": "parley-vous.command"
         },
         "version": {
           "const": "1.0.0",

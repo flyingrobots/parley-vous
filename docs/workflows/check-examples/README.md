@@ -41,7 +41,7 @@ than silently passing.
 | ```` ```json abridged ```` | Contains `…` placeholders for brevity | Skipped entirely |
 | ```` ```json illustrative ```` | Shows a shape with no schema yet, or a fragment | Parsed only |
 
-A document whose `_schema.id` does not start with `parley.` is tool-owned (for example
+A document whose `_schema.id` does not start with `parley-vous.` is tool-owned (for example
 `theme-book.count`) and is parsed but not validated, since its schema lives with that tool.
 
 The checker resolves `_schema.version` by exact match against the version in each schema's `$id`.

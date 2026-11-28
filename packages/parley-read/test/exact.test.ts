@@ -400,7 +400,7 @@ describe("RD-121 a record holding such an integer is validated exactly: invalid 
   }
   const errors = (r: LoadedRecord) => (r.validation.state === "invalid" ? r.validation.errors.join("; ") : `(${r.validation.state})`);
 
-  test("a known parley.* schema: an end whose status is beyond the range is invalid under the shipped maximum, and the run still failed", async () => {
+  test("a known parley-vous.* schema: an end whose status is beyond the range is invalid under the shipped maximum, and the run still failed", async () => {
     const { dir, env, run, load, bundle, end } = ended((r, p) => endLine(r, T0 + 3, p, 3, "9007199254740993"));
     expect(exactJson(end.record.status)).toBe("9007199254740993");
     expect(end.validation.state).toBe("invalid");

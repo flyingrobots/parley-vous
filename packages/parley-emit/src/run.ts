@@ -29,11 +29,11 @@ const ENVELOPE_KEYS = ["t", "seq", "run", "_schema"] as const;
  * built.
  *
  * `op` is the same kind of thing: a bookkeeping entry's operation is one of the protocol's own
- * tokens (`create`, `append`, `delete`), which `parley.command` enumerates. A declared secret
+ * tokens (`create`, `append`, `delete`), which `parley-vous.command` enumerates. A declared secret
  * whose value is `create` is a coincidence with a public word, and replacing the word would
  * publish a line the released schema rejects.
  *
- * `error` is an input descriptor's diagnostic code, whose pattern `parley.receipt.inputs` states:
+ * `error` is an input descriptor's diagnostic code, whose pattern `parley-vous.receipt.inputs` states:
  * the writer's own `input.unreadable` or `input.unread`, or a code the tool gave
  * `inputUnreadable`, which is replaced by the writer's token there if it carries a declared
  * secret value. No other writer-built record has a field of that name.
@@ -48,20 +48,20 @@ export const DIGEST_KEYS = new Set(["sha256", "inv", "tool", "v", "name", "id", 
 const INPUT_UNREADABLE = "input.unreadable";
 
 export const SCHEMA_IDS = {
-  bootstrap: { id: "parley.run.bootstrap", version: "1.1.1" },
-  head: { id: "parley.receipt.head", version: "2.0.0" },
-  step: { id: "parley.receipt.step", version: "1.0.0" },
-  inputs: { id: "parley.receipt.inputs", version: "1.0.0" },
-  error: { id: "parley.error", version: "2.0.0" },
-  warning: { id: "parley.warning", version: "1.0.0" },
-  end: { id: "parley.end", version: "1.0.0" },
-  startupFailed: { id: "parley.startup.failed", version: "1.0.0" },
-  sidecar: { id: "parley.sidecar", version: "1.0.0" },
-  redaction: { id: "parley.redaction", version: "1.0.0" },
-  command: { id: "parley.command", version: "1.0.0" },
-  schema: { id: "parley.schema", version: "1.0.0" },
-  page: { id: "parley.page", version: "1.0.0" },
-  historyTransform: { id: "parley.history.transform", version: "1.0.0" },
+  bootstrap: { id: "parley-vous.run.bootstrap", version: "1.0.0" },
+  head: { id: "parley-vous.receipt.head", version: "1.0.0" },
+  step: { id: "parley-vous.receipt.step", version: "1.0.0" },
+  inputs: { id: "parley-vous.receipt.inputs", version: "1.0.0" },
+  error: { id: "parley-vous.error", version: "1.0.0" },
+  warning: { id: "parley-vous.warning", version: "1.0.0" },
+  end: { id: "parley-vous.end", version: "1.0.0" },
+  startupFailed: { id: "parley-vous.startup.failed", version: "1.0.0" },
+  sidecar: { id: "parley-vous.sidecar", version: "1.0.0" },
+  redaction: { id: "parley-vous.redaction", version: "1.0.0" },
+  command: { id: "parley-vous.command", version: "1.0.0" },
+  schema: { id: "parley-vous.schema", version: "1.0.0" },
+  page: { id: "parley-vous.page", version: "1.0.0" },
+  historyTransform: { id: "parley-vous.history.transform", version: "1.0.0" },
 } as const;
 
 export type SchemaRef = { readonly id: string; readonly version: string };
@@ -742,7 +742,7 @@ export class Run {
     if (p === undefined) return;
     if (this.projectionWarning !== null) { const d = this.projectionWarning; this.projectionWarning = null; this.writerWarning(d); }
     if (this.projectionSeq === null) return;
-    this.writerStep(`the shared stream's copy of this run is a projection by ${p.name}`, `a history transform is configured, so the stream copy is narrowed and says so: seq ${this.projectionSeq} is its parley.history.transform line, which reaches the stream alone and is why this receipt has no line at that seq. The transform's source digests to ${p.sha256}. The receipt is never projected (§8, informative)`);
+    this.writerStep(`the shared stream's copy of this run is a projection by ${p.name}`, `a history transform is configured, so the stream copy is narrowed and says so: seq ${this.projectionSeq} is its parley-vous.history.transform line, which reaches the stream alone and is why this receipt has no line at that seq. The transform's source digests to ${p.sha256}. The receipt is never projected (§8, informative)`);
   }
 
   /**

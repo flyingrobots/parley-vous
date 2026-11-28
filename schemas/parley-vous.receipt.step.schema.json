@@ -1,22 +1,21 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/schemas/parley.schema/1.0.0",
-  "title": "parley schema",
-  "description": "One message schema, carried by --schema and --help (spec \u00a74.1, \u00a74.2).",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.receipt.step/1.0.0",
+  "title": "parley-vous receipt step",
+  "description": "One decision the program made while working, with its reason; receipt only (spec \u00a75).",
   "type": "object",
   "required": [
     "event",
     "t",
     "seq",
     "run",
-    "id",
-    "version",
-    "schema",
+    "decision",
+    "because",
     "_schema"
   ],
   "properties": {
     "event": {
-      "const": "schema"
+      "const": "receipt.step"
     },
     "t": {
       "type": "integer",
@@ -33,17 +32,16 @@
       "minLength": 1,
       "description": "The execution this line belongs to (spec \u00a72.1)."
     },
-    "id": {
+    "decision": {
       "type": "string",
       "minLength": 1
     },
-    "version": {
+    "because": {
       "type": "string",
-      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+      "minLength": 1
     },
-    "schema": {
-      "type": "object",
-      "description": "The JSON Schema document for that exact (id, version)."
+    "detail": {
+      "type": "object"
     },
     "_schema": {
       "type": "object",
@@ -54,7 +52,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "const": "parley.schema"
+          "const": "parley-vous.receipt.step"
         },
         "version": {
           "const": "1.0.0",

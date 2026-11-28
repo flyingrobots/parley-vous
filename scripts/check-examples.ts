@@ -20,7 +20,7 @@ export type Verdict =
 type Stamped = Verdict & { _schema: typeof OUTPUT_SCHEMA };
 
 const DEFAULT_ROOTS = ["README.md", "spec", "docs", "packages"];
-const PROTOCOL_PREFIX = "parley.";
+const PROTOCOL_PREFIX = "parley-vous.";
 
 function walkMarkdown(root: string): string[] {
   const st = statSync(root);

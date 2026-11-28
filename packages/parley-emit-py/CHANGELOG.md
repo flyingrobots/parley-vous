@@ -10,6 +10,15 @@ release's digest is recorded on its GitHub release (tag `parley-emit-py-vX.Y.Z`)
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING: every line is stamped with a `parley-vous.*` id at `1.0.0`** (flyingrobots/parley-vous#212).
+  `SPEC_VERSION`, and so `--vendor-info`'s `spec`, is `0.3.0`. The embedded schemas are the
+  seventeen renamed ones, and `SCHEMA_IDS` stamps `parley-vous.<name>` 1.0.0 where it stamped
+  `parley.*`. The definitions are unchanged. The schemas are drafts, so this file cannot be
+  released as stable until the next spec release freezes them. The file name and the runtime
+  paths are unchanged (flyingrobots/parley-vous#214, flyingrobots/parley-vous#216).
+
 ## [0.3.0] — 2026-11-24
 
 The writer no longer publishes a record that redaction made invalid under its declared schema

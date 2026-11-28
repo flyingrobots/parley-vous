@@ -7,7 +7,7 @@
 // missed". The failure mode §9 names against is over-filtering: a result that reads as complete
 // when it is not.
 //
-// The digest is the `parley.lens` record (1.1.0) decided in flyingrobots/parley#46 — not a new
+// The digest is the `parley-vous.lens` record (1.0.0) decided in flyingrobots/parley#46 — not a new
 // message. That decision already gives a lens the asker, the view, the budget applied, the
 // window, the query it answers by `(run, seq)`, a `loss` bound with the excluded count beside it,
 // and the records it was built from by `(run, seq)`, which is the way back a drill-down takes
@@ -16,7 +16,7 @@
 //
 // **The bound, exactly.** `budget.records` is required and bounds the count: the digest names at
 // most that many records. `budget.bytes` is optional and bounds the line: when it is stated, the
-// `parley.lens` line the read writes — serialised JSON plus its newline, measured in UTF-8 bytes
+// `parley-vous.lens` line the read writes — serialised JSON plus its newline, measured in UTF-8 bytes
 // — is at most that many bytes, and records are dropped from the end of the ranking until it
 // fits. The envelope and the lens's own fields are not negotiable, because a lens that dropped
 // them would no longer say what it is, so a `bytes` budget too small even for a digest naming no
@@ -92,8 +92,8 @@ import type { LoadedRecord } from "./load.ts";
 import type { AcceptedQuery, Asker, Budget, QueryWindow, View } from "./query.ts";
 import type { Outcome } from "./rank.ts";
 
-/** The `parley.lens` pair a digest is emitted as; a change to the message moves this version. */
-export const LENS_SCHEMA = { id: "parley.lens", version: "1.1.0" } as const;
+/** The `parley-vous.lens` pair a digest is emitted as; a change to the message moves this version. */
+export const LENS_SCHEMA = { id: "parley-vous.lens", version: "1.0.0" } as const;
 
 /** What kind of statement the loss is. `none` is only ever paired with an excluded count of 0. */
 export type LossBound = "none" | "count-only";
@@ -186,7 +186,7 @@ export interface Loss {
   readonly folded: number;
 }
 
-/** The `parley.lens` payload. The writer owns the envelope (§1.3), so `t`, `seq` and `run` are not here. */
+/** The `parley-vous.lens` payload. The writer owns the envelope (§1.3), so `t`, `seq` and `run` are not here. */
 export interface Digest {
   readonly event: "lens";
   /** The recorded query this digest answers, by `(run, seq)`. */
@@ -229,7 +229,7 @@ export interface Digested {
   readonly fits: boolean;
 }
 
-/** Spec §6's code shape, the same pattern `parley.error` and `parley.warning` declare. */
+/** Spec §6's code shape, the same pattern `parley-vous.error` and `parley-vous.warning` declare. */
 const CODE = /^[a-z0-9_]+(\.[a-z0-9_]+)+$/;
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value.length > 0;

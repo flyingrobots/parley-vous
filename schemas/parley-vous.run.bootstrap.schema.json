@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/schemas/parley.run.bootstrap/1.1.1",
-  "title": "parley run bootstrap",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.run.bootstrap/1.0.0",
+  "title": "parley-vous run bootstrap",
   "description": "First line of stdout, emitted before work begins so a crashed run still names its receipt.",
   "type": "object",
   "required": [
@@ -75,10 +75,10 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "const": "parley.run.bootstrap"
+          "const": "parley-vous.run.bootstrap"
         },
         "version": {
-          "const": "1.1.1",
+          "const": "1.0.0",
           "description": "Full validation is against the schema for this exact id and version (spec \u00a74.5, \u00a74.6)."
         }
       }

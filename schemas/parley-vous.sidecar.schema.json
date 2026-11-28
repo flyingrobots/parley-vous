@@ -1,21 +1,23 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/schemas/parley.receipt.step/1.0.0",
-  "title": "parley receipt step",
-  "description": "One decision the program made while working, with its reason; receipt only (spec \u00a75).",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.sidecar/1.0.0",
+  "title": "parley-vous sidecar",
+  "description": "A receipt line standing in for a record stored beside the receipt because it exceeded the inline threshold (spec \u00a75).",
   "type": "object",
   "required": [
     "event",
     "t",
     "seq",
     "run",
-    "decision",
-    "because",
+    "source",
+    "path",
+    "bytes",
+    "sha256",
     "_schema"
   ],
   "properties": {
     "event": {
-      "const": "receipt.step"
+      "const": "sidecar"
     },
     "t": {
       "type": "integer",
@@ -32,16 +34,26 @@
       "minLength": 1,
       "description": "The execution this line belongs to (spec \u00a72.1)."
     },
-    "decision": {
-      "type": "string",
-      "minLength": 1
+    "source": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The seq of the record the sidecar holds."
     },
-    "because": {
+    "path": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$)).+$",
+      "description": "Relative to the receipt's directory; never absolute, never escaping it."
     },
-    "detail": {
-      "type": "object"
+    "bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Length of the stored bytes."
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 of the stored bytes; not the semantic digest of \u00a77.1."
     },
     "_schema": {
       "type": "object",
@@ -52,7 +64,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "const": "parley.receipt.step"
+          "const": "parley-vous.sidecar"
         },
         "version": {
           "const": "1.0.0",

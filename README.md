@@ -17,11 +17,11 @@ excluded, built and tested ([#48](https://github.com/flyingrobots/parley/issues/
 digest names ([#51](https://github.com/flyingrobots/parley/issues/51)).
 
 > **Status: implemented, second release.** The [specification](spec/) is at `0.3.0`, which
-> renames the protocol to Parley-vous and changes nothing else in meaning. The schemas and
-> libraries below keep their Parley names until their own renames land, and implement spec
-> `0.2.1`: its seventeen message schemas are released and immutable ([CHANGELOG.md](CHANGELOG.md),
-> [schemas/](schemas/README.md)); two of them, `parley.query` and `parley.lens`, are at 1.1.0, with
-> their 1.0.0 still released beside it. Two writers implement it: the TypeScript library
+> renames the protocol to Parley-vous and changes nothing else in meaning. Its seventeen message
+> schemas are `parley-vous.*` at `1.0.0`, drafts under Unreleased until the next spec release
+> freezes them ([CHANGELOG.md](CHANGELOG.md), [schemas/](schemas/README.md)), and the libraries
+> below write and read them; their package names and runtime paths stay Parley until their own
+> renames land. Two writers implement it: the TypeScript library
 > [`@flyingrobots/parley-emit`](packages/parley-emit/README.md) 0.5.0, which
 > also appends to the shared history stream when one is configured, and
 > [`parley_emit.py`](packages/parley-emit-py/README.md) 0.3.0, one vendorable Python file pinned
@@ -46,9 +46,9 @@ that and nobody can use these tools without adopting the whole system.
 ## What a conforming run looks like
 
 ```jsonl
-{"event":"run","t":1795326412345,"seq":0,"tool":"theme-book","v":"0.2.1","inv":"inv_7f3a9c1e","run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","session":"ses_9c4f","paths":{"receipt":"/work/site/.parley/receipts/01JD3KM4R7S2T9U1V6W3X8Y5Z0.jsonl"},"_schema":{"id":"parley.run.bootstrap","version":"1.1.1"}}
+{"event":"run","t":1795326412345,"seq":0,"tool":"theme-book","v":"0.2.1","inv":"inv_7f3a9c1e","run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","session":"ses_9c4f","paths":{"receipt":"/work/site/.parley/receipts/01JD3KM4R7S2T9U1V6W3X8Y5Z0.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
 {"event":"result","t":1795326412380,"seq":2,"run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","value":5,"_schema":{"id":"theme-book.count","version":"1.0.0"}}
-{"event":"end","t":1795326412381,"seq":3,"run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","status":0,"receipt":"/work/site/.parley/receipts/01JD3KM4R7S2T9U1V6W3X8Y5Z0.jsonl","redacted":false,"_schema":{"id":"parley.end","version":"1.0.0"}}
+{"event":"end","t":1795326412381,"seq":3,"run":"01JD3KM4R7S2T9U1V6W3X8Y5Z0","status":0,"receipt":"/work/site/.parley/receipts/01JD3KM4R7S2T9U1V6W3X8Y5Z0.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 ```
 
 Three small lines for a one-number answer: the run announces itself, answers, and closes. The result is `seq: 2` because `seq: 1` went to the

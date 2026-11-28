@@ -2,14 +2,14 @@
 //
 // A digest names records by identity and holds none of them, because §9 keeps a result small and
 // "projecting down is cheap, expanding back up may be impossible within a budget". This is the way
-// back up: a caller hands in the `(run, seq)` pairs a `parley.lens` names and gets each record in
+// back up: a caller hands in the `(run, seq)` pairs a `parley-vous.lens` names and gets each record in
 // full, with an outcome per id.
 //
 // Four rules, and the reasons for them:
 //
 //   1. **A drill-down is a recorded read.** It reads history, so by the reasoning of
 //      flyingrobots/parley#48 it states an asker, a view and a window, is refused without them,
-//      and is recorded through the writer as a `parley.query` event — the same message, with
+//      and is recorded through the writer as a `parley-vous.query` event — the same message, with
 //      `records` naming the ids it opens. The store then learns which records were opened as well
 //      as which questions were asked. The view and window are recorded and **select nothing**: the
 //      ids are opened by identity whatever their `t`, in the order asked.
@@ -66,7 +66,7 @@ export interface OpenRequest {
   readonly view?: string;
   readonly window?: QueryRequest["window"];
   readonly note?: string;
-  /** The records to open, by `(run, seq)`, as a `parley.lens` names them. */
+  /** The records to open, by `(run, seq)`, as a `parley-vous.lens` names them. */
   readonly records?: readonly { readonly run?: unknown; readonly seq?: unknown }[];
   /** Optional bounds: `bytes` on the size of what opens (whole records up to it, `over_budget` past it), `ms` on the whole drill-down. */
   readonly budget?: { readonly bytes?: number; readonly ms?: number };
@@ -113,7 +113,7 @@ export interface OpenAnswer {
   /** The drill-down's own run, never a run being read. */
   readonly run: string;
   readonly receipt: string;
-  /** The recorded `parley.query`, by `(run, seq)`. */
+  /** The recorded `parley-vous.query`, by `(run, seq)`. */
   readonly query: RecordRef;
   readonly asker: Asker;
   readonly view: View;
@@ -192,14 +192,14 @@ export function planOpen(request: OpenRequest): OpenPlan {
     refusals.push({
       code: "open.records_missing", field: "records",
       problem: "the drill-down names no records to open",
-      remedy: "name at least one record by (run, seq), as a parley.lens names them in its records",
+      remedy: "name at least one record by (run, seq), as a parley-vous.lens names them in its records",
       section: "§9",
     });
   } else if (!ids.every(isRef)) {
     refusals.push({
       code: "open.records_invalid", field: "records",
       problem: "a record is not named by a non-empty run and a non-negative integer seq",
-      remedy: "name each record as {run, seq}, exactly as a parley.lens carries it",
+      remedy: "name each record as {run, seq}, exactly as a parley-vous.lens carries it",
       section: "§1.3",
     });
   }
@@ -315,7 +315,7 @@ export function openOne(id: RecordRef, bundles: ReadonlyMap<string, Bundle>): Op
  * Open records by identity: refuse, or record the drill-down and answer it with one outcome per id.
  *
  * A refused drill-down writes nothing. An accepted one is a run of its own, like a query: its
- * `parley.query` record names the ids, a `receipt.step` states what it found, and its own records
+ * `parley-vous.query` record names the ids, a `receipt.step` states what it found, and its own records
  * are never in its answer.
  */
 export async function openRecords(request: OpenRequest, opts: OpenOptions = {}): Promise<OpenOutcome> {

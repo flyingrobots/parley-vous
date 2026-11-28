@@ -49,7 +49,7 @@ function violations(c: Captured) {
   return doctor({ stdout: c.stdout, stderr: c.stderr, receipt: text, receiptPresent: existsSync(path) }, SCHEMAS_DIR).filter((v) => v.event === "doctor.violation");
 }
 
-/** PY-1b: the loader reads every receipt this directory holds with no defect and every parley.* record validated. */
+/** PY-1b: the loader reads every receipt this directory holds with no defect and every parley-vous.* record validated. */
 function expectLoadsClean(c: Captured, runs: number) {
   const load = loadReceipts({ cwd: c.dir, env: c.env });
   expect(load.defects).toEqual([]);
