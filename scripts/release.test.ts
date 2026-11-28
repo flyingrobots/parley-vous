@@ -17,7 +17,7 @@ const byName = new Map(PACKAGES.map((d) => [manifest(d).name, manifest(d)]));
 describe("REL-2 publishable manifests", () => {
   test("a publishable manifest has its fields and no workspace range", () => {
     const publishable = PACKAGES.filter((d) => !manifest(d).private);
-    expect(publishable.sort()).toEqual(["parley-emit", "parley-read"]);
+    expect(publishable.sort()).toEqual(["parley-vous"]);
     for (const d of publishable) {
       const m = manifest(d);
       for (const f of ["name", "version", "description", "license", "repository", "files", "engines", "publishConfig"] as const) expect(m[f], `${d}: ${f}`).toBeTruthy();
@@ -29,25 +29,34 @@ describe("REL-2 publishable manifests", () => {
     }
   });
 
-  test("a dependency on a package here admits its own version", () => {
-    let seen = 0;
+  // The reader depended on the writer by range until they became one package
+  // (flyingrobots/parley-vous#216). No package here depends on another now; one that comes to must
+  // name a range its own version satisfies.
+  test("a dependency on a package here admits its own version, and parley-vous depends on none", () => {
+    const local: string[] = [];
     for (const d of PACKAGES) {
       for (const [dep, range] of Object.entries(manifest(d).dependencies ?? {})) {
-        const local = byName.get(dep);
-        if (!local) continue;
-        seen++;
-        expect(Bun.semver.satisfies(local.version, range), `${d}: ${dep}@${range} does not admit ${local.version}`).toBe(true);
+        const here = byName.get(dep);
+        if (!here) continue;
+        local.push(`${d} -> ${dep}`);
+        expect(Bun.semver.satisfies(here.version, range), `${d}: ${dep}@${range} does not admit ${here.version}`).toBe(true);
       }
     }
-    expect(seen).toBeGreaterThan(0);
+    expect(local.filter((l) => l.startsWith("parley-vous "))).toEqual([]);
+    expect(byName.has("@flyingrobots/parley-emit") || byName.has("@flyingrobots/parley-read")).toBe(false);
   });
 });
 
 describe("REL-3 versions and changelogs", () => {
-  test("every package version has a dated changelog heading", () => {
+  // A package's version is its latest release, and what has changed since waits under Unreleased.
+  // A package that has never been released (parley-vous, flyingrobots/parley-vous#216) has no
+  // dated heading of its own yet, and its version is the one its first release will carry.
+  test("every package version has a dated changelog heading, or the package is unreleased at 0.1.0", () => {
     for (const d of PACKAGES) {
       const { version } = manifest(d);
       const log = readFileSync(join("packages", d, "CHANGELOG.md"), "utf8");
+      const dated = /^## \[\d+\.\d+\.\d+\] — \d{4}-\d{2}-\d{2}$/m.test(log);
+      if (!dated) { expect(version, `${d}: never released, so its version is its first`).toBe("0.1.0"); continue; }
       expect(new RegExp(`^## \\[${version.replace(/\./g, "\\.")}\\] — \\d{4}-\\d{2}-\\d{2}$`, "m").test(log), `${d}: no dated heading for ${version}`).toBe(true);
     }
     const py = /^__version__ = "([^"]+)"$/m.exec(readFileSync("packages/parley-emit-py/parley_emit.py", "utf8"))?.[1];
@@ -95,8 +104,7 @@ interface Step { name?: string; uses?: string; run?: string; if?: string; with?:
 interface Job { needs?: string | string[]; if?: string; environment?: string; permissions?: Record<string, string>; steps: Step[]; outputs?: Record<string, string> }
 interface Workflow { on: { push?: { tags?: string[] }; workflow_dispatch?: unknown }; jobs: Record<string, Job> }
 const RELEASES = [
-  { file: "release-parley-emit.yml", pkg: "parley-emit", npm: true },
-  { file: "release-parley-read.yml", pkg: "parley-read", npm: true },
+  { file: "release-parley-vous.yml", pkg: "parley-vous", npm: true },
   { file: "release-parley-emit-py.yml", pkg: "parley-emit-py", npm: false },
 ] as const;
 const workflow = (file: string) => Bun.YAML.parse(readFileSync(join(".github/workflows", file), "utf8")) as Workflow;
@@ -206,7 +214,7 @@ describe("REL-8 the release workflows", () => {
     }
   });
 
-  test("the npm workflows pack nowhere but in the gate, stage the gate's tarball by path, and the reader's gate proves a clean consumer", () => {
+  test("the npm workflow packs nowhere but in the gate and stages the gate's tarball by path", () => {
     for (const { file } of RELEASES.filter((r) => r.npm)) {
       const w = workflow(file);
       for (const [name, j] of Object.entries(w.jobs)) for (const r of runs(j)) for (const line of r.split("\n")) {
@@ -225,8 +233,9 @@ describe("REL-8 the release workflows", () => {
       for (const r of runs(publish)) expect(/npm@?\S* publish\b/.test(r.replace(/stage publish/g, "")), `${file}: publish runs npm publish`).toBe(false);
     }
     const gateOf = (file: string) => runs(workflow(file).jobs.gate!).find((r) => /release-gate/.test(r)) ?? "";
-    expect(gateOf("release-parley-read.yml")).toContain("--consumer");
-    expect(gateOf("release-parley-emit.yml")).not.toContain("--consumer");
+    // parley-vous depends on no package here, so there is no writer to prove it against (--consumer).
+    expect(gateOf("release-parley-vous.yml")).not.toContain("--consumer");
+    expect(readdirSync(".github/workflows").filter((f) => f.startsWith("release-")).sort()).toEqual(["release-parley-emit-py.yml", "release-parley-vous.yml"]);
     // The Python file goes to no registry: beside its dry run, its only jobs are the gate and the release.
     expect(Object.keys(workflow("release-parley-emit-py.yml").jobs).filter((n) => !n.startsWith("dry-run")).sort()).toEqual(["gate", "release"]);
   });
