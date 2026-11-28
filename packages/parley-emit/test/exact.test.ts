@@ -56,7 +56,7 @@ async function go(body: (run: Run) => void | Promise<void>, o: { argv?: string[]
     receiptPath = run.receiptPath;
     try { await body(run); } catch (e) { thrown.push(e); throw e; }
   }, {
-    cwd, env: { XDG_STATE_HOME: state, ...(history ? { PARLEY_HISTORY: hist } : {}) }, home: state,
+    cwd, env: { XDG_STATE_HOME: state, ...(history ? { PARLEY_VOUS_HISTORY: hist } : {}) }, home: state,
     stdout: { write: (l) => { out.push(l); } }, stderr: { write: (l) => { err.push(l); } },
     ...(o.transform !== undefined ? { history: { transform: o.transform } } : history ? {} : { history: null }),
     ...o.extra,
@@ -1127,7 +1127,7 @@ async function clockRun(now: () => number, o: { stream?: boolean; fail?: boolean
   const hist = mkdtempSync(join(tmpdir(), "parley-clock-hist-"));
   const spec = tool({ retention: { count: 1 } });
   const opts = (clock: () => number, out: string[], err: string[], fail: boolean): MainOptions => ({
-    cwd, env: { XDG_STATE_HOME: state, ...(stream ? { PARLEY_HISTORY: hist } : {}) }, home: state, now: clock,
+    cwd, env: { XDG_STATE_HOME: state, ...(stream ? { PARLEY_VOUS_HISTORY: hist } : {}) }, home: state, now: clock,
     stdout: { write: (l) => { out.push(l); } }, stderr: { write: (l) => { err.push(l); } },
     ...(stream ? {} : { history: null }),
     ...(fail ? { resolved: () => { throw new Error("arguments refused on purpose"); } } : {}),

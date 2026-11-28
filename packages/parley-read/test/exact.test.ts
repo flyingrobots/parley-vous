@@ -24,7 +24,7 @@ const sha = (b: Uint8Array | string) => createHash("sha256").update(b).digest("h
 function scratch() {
   const dir = mkdtempSync(join(tmpdir(), "parley-exact-"));
   const state = mkdtempSync(join(tmpdir(), "parley-exact-state-"));
-  return { dir, receipts: join(dir, ".parley", "receipts"), env: { XDG_STATE_HOME: state } as Record<string, string> };
+  return { dir, receipts: join(dir, ".parley-vous", "receipts"), env: { XDG_STATE_HOME: state } as Record<string, string> };
 }
 
 const headLine = (run: string, at: number, resolved = `{"command":"count"}`) =>
@@ -965,7 +965,7 @@ describe("RD-125 a tool's integers beyond the safe range survive the writer, the
     });
     const out = new TextDecoder().decode(spawned.stdout);
     const run = /"run":"([^"]+)"/.exec(out)![1]!;
-    return { status: spawned.exitCode, run, out, receipt: readFileSync(join(dir, ".parley", "receipts", `${run}.jsonl`), "utf8") };
+    return { status: spawned.exitCode, run, out, receipt: readFileSync(join(dir, ".parley-vous", "receipts", `${run}.jsonl`), "utf8") };
   }
 
   test("two runs with adjacent ids do not fold, two with one id do, and every line the reader writes holds the exact digits", async () => {

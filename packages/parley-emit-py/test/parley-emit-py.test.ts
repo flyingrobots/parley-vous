@@ -19,7 +19,7 @@ import { computeInv, SCHEMAS } from "../../parley-emit/src/index.ts";
 const PKG = resolve(import.meta.dir, "..");
 const ROOT = resolve(PKG, "../..");
 const SCHEMAS_DIR = join(ROOT, "schemas");
-const PY = process.env.PARLEY_PYTHON ?? "python3";
+const PY = process.env.PARLEY_VOUS_PYTHON ?? "python3";
 const SLOW = 120_000;
 
 interface Captured { status: number | null; stdout: string; stderr: string; dir: string; env: Record<string, string> }
@@ -431,7 +431,7 @@ describe("parley-emit-py: identity and vendoring", () => {
 describe("parley-emit-py: the two writers read a .gitignore negation alike, and neither stays where git stages", () => {
   // PY-12f / PE-6g (spec §5.2). For each generated negation line: the TypeScript writer's verdict
   // and the Python writer's are the same, and wherever real git would stage a file under
-  // `.parley/receipts/` (with `*` in force and the files re-included), the verdict is "matches".
+  // `.parley-vous/receipts/` (with `*` in force and the files re-included), the verdict is "matches".
   const TARGET = "receipts";
   const classes = (c: string): string[] => {
     const up = c.toUpperCase(), before = String.fromCharCode(c.charCodeAt(0) - 2), after = String.fromCharCode(c.charCodeAt(0) + 2);
@@ -470,13 +470,13 @@ describe("parley-emit-py: the two writers read a .gitignore negation alike, and 
   test.skipIf(!hasGit)("PY-12g wherever real git would stage a receipt, both verdicts are 'matches'", async () => {
     const repo = mkdtempSync(join(tmpdir(), "parley-gitignore-oracle-"));
     expect(spawnSync("git", ["-C", repo, "init", "-q"], { env: GIT_ENV }).status).toBe(0);
-    mkdirSync(join(repo, ".parley", "receipts"), { recursive: true });
-    writeFileSync(join(repo, ".parley", "receipts", "01PROBE.jsonl"), "{}\n");
+    mkdirSync(join(repo, ".parley-vous", "receipts"), { recursive: true });
+    writeFileSync(join(repo, ".parley-vous", "receipts", "01PROBE.jsonl"), "{}\n");
     const ts = await tsVerdicts(), py = pyVerdicts();
     let staged = 0;
     lines.forEach((line, i) => {
       // A line break inside the generated line would be a different file; none is generated.
-      writeFileSync(join(repo, ".parley", ".gitignore"), `*\n${line}\n!*.jsonl\n`);
+      writeFileSync(join(repo, ".parley-vous", ".gitignore"), `*\n${line}\n!*.jsonl\n`);
       const p = spawnSync("git", ["-C", repo, "add", "-A", "-n", "."], { env: GIT_ENV, encoding: "utf8" });
       expect(p.status, p.stderr).toBe(0);
       if (!p.stdout.includes("receipts/01PROBE.jsonl")) return;

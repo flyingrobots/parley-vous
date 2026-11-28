@@ -545,7 +545,7 @@ class TestRedaction(unittest.TestCase):
         os.mkdir(zone)
         o = run_count(zone, env, ["count", "--token", "zone-x9"], lambda r: r.result({"event": "result", "value": 1, "note": "zone-x9 is in"}, T_COUNT))
         self.assertEqual(o.status, 0)
-        self.assertTrue(o.path.startswith(os.path.join(state, "parley")))
+        self.assertTrue(o.path.startswith(os.path.join(state, "parley-vous")))
         self.assertNotIn("zone-x9", o.everything)
         self.assertTrue(any(x["event"] == "warning" and x["code"] == "receipt.relocated" for x in o.stderr.objs))
         assert_valid(self, o)
@@ -806,7 +806,7 @@ class TestRedactionConflict(unittest.TestCase):
         o = run_count(d, env, ["count", "--human", "--token", "867530986753091"], lambda run: run.result({"event": "result", "value": 867530986753091}, T_COUNT))
         self.assertEqual(o.status, 4)
         self.assertTrue(o.stderr.text.startswith("error redaction.schema_conflict: "))
-        receipts = os.path.join(d, ".parley", "receipts")
+        receipts = os.path.join(d, ".parley-vous", "receipts")
         with open(os.path.join(receipts, next(f for f in os.listdir(receipts) if f.endswith(".jsonl"))), encoding="utf-8") as f:
             text = f.read()
         self.assertNotIn("867530986753091", o.stdout.text + o.stderr.text + text)
@@ -974,7 +974,7 @@ class TestRedactionUnchecked(unittest.TestCase):
         o = run_count(d, env, ["count", "--human", "--token", UNCHECKED_SECRET], lambda run: run.result({"event": "result", "value": 867530986753091}, T_COUNT), unchecked_tool(UNEVALUABLE["ref_into_defs"][0]))
         self.assertEqual(o.status, 4)
         self.assertTrue(o.stderr.text.startswith("error redaction.schema_unchecked: "))
-        receipts = os.path.join(d, ".parley", "receipts")
+        receipts = os.path.join(d, ".parley-vous", "receipts")
         with open(os.path.join(receipts, next(f for f in os.listdir(receipts) if f.endswith(".jsonl"))), encoding="utf-8") as f:
             text = f.read()
         self.assertNotIn(UNCHECKED_SECRET, o.stdout.text + o.stderr.text + text)
@@ -1520,7 +1520,7 @@ class TestStartupFailure(unittest.TestCase):
         finally:
             os.chmod(d, 0o755)
         self.assertEqual(o.status, 0)
-        self.assertTrue(o.path.startswith(os.path.join(state, "parley")))
+        self.assertTrue(o.path.startswith(os.path.join(state, "parley-vous")))
         self.assertEqual(os.path.dirname(o.path), pe.state_receipt_dir(d, env))
 
     def test_unknown_command(self):
@@ -1535,7 +1535,7 @@ class TestStartupFailure(unittest.TestCase):
             self.assertEqual(o.stdout.lines, [])
             self.assertEqual([x["code"] for x in o.stderr.objs], ["startup.unknown_command"])
             self.assertNotIn(SECRET, o.stderr.text)
-        self.assertFalse(os.path.exists(os.path.join(d, ".parley", "receipts")) and os.listdir(os.path.join(d, ".parley", "receipts")))
+        self.assertFalse(os.path.exists(os.path.join(d, ".parley-vous", "receipts")) and os.listdir(os.path.join(d, ".parley-vous", "receipts")))
 
     def test_a_raising_resolver_is_arguments_invalid(self):
         d, _, env = scratch()
@@ -1549,7 +1549,7 @@ class TestStartupFailure(unittest.TestCase):
         self.assertEqual([x["code"] for x in o.stderr.objs], ["startup.arguments_invalid"])
         self.assertIn("[redacted]", o.stderr.objs[0]["problem"])
         self.assertNotIn(SECRET, o.stderr.text)
-        self.assertEqual(os.listdir(os.path.join(d, ".parley", "receipts")), [])
+        self.assertEqual(os.listdir(os.path.join(d, ".parley-vous", "receipts")), [])
 
 
 class TestSinks(unittest.TestCase):
@@ -1568,7 +1568,7 @@ class TestSinks(unittest.TestCase):
         out, err = Capture(fail_on='"event":"run"'), Capture()
         status = pe.main(tool(), ["t", "count"], lambda run, a: None, cwd=d, env=env, stdout=out, stderr=err)
         self.assertEqual(status, 4)
-        rdir = os.path.join(d, ".parley", "receipts")
+        rdir = os.path.join(d, ".parley-vous", "receipts")
         o = Outcome(status, out, err, os.path.join(rdir, os.listdir(rdir)[0]))
         self.assertEqual(o.receipt_lines[0]["event"], "receipt.head")
         self.assertTrue(any(x["event"] == "error" for x in o.receipt_lines))
@@ -1588,7 +1588,7 @@ class TestSinks(unittest.TestCase):
         objs = [json.loads(line) for line in err_lines]
         self.assertEqual([x["code"] for x in objs], ["sink.write_failed"])
         self.assertNotIn("Traceback", err)
-        rdir = os.path.join(d, ".parley", "receipts")
+        rdir = os.path.join(d, ".parley-vous", "receipts")
         o = Outcome(4, Capture(), Capture(), os.path.join(rdir, [n for n in os.listdir(rdir) if n.endswith(".jsonl")][0]))
         self.assertEqual((o.receipt_lines[-1]["event"], o.receipt_lines[-1]["status"]), ("end", 4))
 
@@ -1783,7 +1783,7 @@ class TestTopLevelHandler(unittest.TestCase):
             pe.Run = saved
         self.assertEqual(o.status, 3)
         self.assertEqual([x["code"] for x in o.stderr.objs], ["startup.writer_failed"])
-        self.assertEqual(os.listdir(os.path.join(d, ".parley", "receipts")), [], "a startup failure leaves no receipt (spec section 3.2)")
+        self.assertEqual(os.listdir(os.path.join(d, ".parley-vous", "receipts")), [], "a startup failure leaves no receipt (spec section 3.2)")
 
     def test_system_exit_and_keyboard_interrupt(self):
         d, _, env = scratch()
@@ -2027,29 +2027,29 @@ class TestHygiene(unittest.TestCase):
     def test_the_ignore_file_is_created_whole(self):
         d, _, env = scratch()
         run_count(d, env, ["count"], lambda r: None)
-        with open(os.path.join(d, ".parley", ".gitignore")) as f:
+        with open(os.path.join(d, ".parley-vous", ".gitignore")) as f:
             self.assertEqual(f.read(), "*\n")
-        self.assertEqual(sorted(os.listdir(os.path.join(d, ".parley"))), [".gitignore", "receipts"])
+        self.assertEqual(sorted(os.listdir(os.path.join(d, ".parley-vous"))), [".gitignore", "receipts"])
 
     def test_an_existing_ignore_file_is_never_overwritten(self):
         d, _, env = scratch()
-        os.mkdir(os.path.join(d, ".parley"))
-        with open(os.path.join(d, ".parley", ".gitignore"), "w") as f:
+        os.mkdir(os.path.join(d, ".parley-vous"))
+        with open(os.path.join(d, ".parley-vous", ".gitignore"), "w") as f:
             f.write("# mine\n*\n!keep\n")
         o = run_count(d, env, ["count"], lambda r: None)
-        with open(os.path.join(d, ".parley", ".gitignore")) as f:
+        with open(os.path.join(d, ".parley-vous", ".gitignore")) as f:
             self.assertEqual(f.read(), "# mine\n*\n!keep\n")
-        self.assertTrue(o.path.startswith(os.path.join(d, ".parley")))
+        self.assertTrue(o.path.startswith(os.path.join(d, ".parley-vous")))
 
     def test_a_users_ignore_file_sends_the_receipt_to_the_fallback(self):
         d, state, env = scratch()
-        os.mkdir(os.path.join(d, ".parley"))
-        with open(os.path.join(d, ".parley", ".gitignore"), "w") as f:
+        os.mkdir(os.path.join(d, ".parley-vous"))
+        with open(os.path.join(d, ".parley-vous", ".gitignore"), "w") as f:
             f.write("receipts/\n")
         o = run_count(d, env, ["count"], lambda r: None)
-        with open(os.path.join(d, ".parley", ".gitignore")) as f:
+        with open(os.path.join(d, ".parley-vous", ".gitignore")) as f:
             self.assertEqual(f.read(), "receipts/\n")
-        self.assertTrue(o.path.startswith(os.path.join(state, "parley")))
+        self.assertTrue(o.path.startswith(os.path.join(state, "parley-vous")))
         self.assertTrue(any(x["code"] == "receipt.relocated" for x in o.stderr.objs))
         assert_valid(self, o)
 
@@ -2060,28 +2060,28 @@ class TestHygiene(unittest.TestCase):
                      "*\n!receipts/**\n", "*\n!/Receipts/\n", "*\n!r[e]ceipts\n"):
             with self.subTest(text=text):
                 d, state, env = scratch()
-                os.mkdir(os.path.join(d, ".parley"))
-                with open(os.path.join(d, ".parley", ".gitignore"), "w") as f:
+                os.mkdir(os.path.join(d, ".parley-vous"))
+                with open(os.path.join(d, ".parley-vous", ".gitignore"), "w") as f:
                     f.write(text)
                 o = run_count(d, env, ["count"], lambda r: None)
-                with open(os.path.join(d, ".parley", ".gitignore")) as f:
+                with open(os.path.join(d, ".parley-vous", ".gitignore")) as f:
                     self.assertEqual(f.read(), text)
-                self.assertTrue(o.path.startswith(os.path.join(state, "parley")), o.path)
+                self.assertTrue(o.path.startswith(os.path.join(state, "parley-vous")), o.path)
                 warn = next(x for x in o.stderr.objs if x.get("code") == "receipt.relocated")
                 self.assertIn("negation", warn["problem"])
                 assert_valid(self, o)
         for text in ("*\n!keep\n", "*\n# !receipts/\n", "*\n\\!receipts\n", "*\n"):
             with self.subTest(text=text):
                 d, _, env = scratch()
-                os.mkdir(os.path.join(d, ".parley"))
-                with open(os.path.join(d, ".parley", ".gitignore"), "w") as f:
+                os.mkdir(os.path.join(d, ".parley-vous"))
+                with open(os.path.join(d, ".parley-vous", ".gitignore"), "w") as f:
                     f.write(text)
                 o = run_count(d, env, ["count"], lambda r: None)
-                self.assertTrue(o.path.startswith(os.path.join(d, ".parley")), o.path)
+                self.assertTrue(o.path.startswith(os.path.join(d, ".parley-vous")), o.path)
 
     # PY-12e (spec section 5.2, "a program that cannot tell whether a negation matches MUST treat
     # it as one that does"): the oracle is real git. Each content is written to
-    # `.parley/.gitignore` in a fresh repository, the writer runs, and `git add -A -n` must not
+    # `.parley-vous/.gitignore` in a fresh repository, the writer runs, and `git add -A -n` must not
     # list the receipt the writer wrote. The two tables are the TypeScript writer's (PE-6f).
     F = "!*.jsonl\n"
     RELOCATED = {
@@ -2126,13 +2126,13 @@ class TestHygiene(unittest.TestCase):
         return p.stdout.decode("utf-8", "replace")
 
     def git_would_stage(self, text):
-        """Whether real git would stage a file at `.parley/receipts/` under this ignore file."""
+        """Whether real git would stage a file at `.parley-vous/receipts/` under this ignore file."""
         o = tempfile.mkdtemp(prefix="parley-py-oracle-")
         self.git(o, "init", "-q")
-        os.makedirs(os.path.join(o, ".parley", "receipts"))
-        with open(os.path.join(o, ".parley", ".gitignore"), "w", encoding="utf-8", newline="") as f:
+        os.makedirs(os.path.join(o, ".parley-vous", "receipts"))
+        with open(os.path.join(o, ".parley-vous", ".gitignore"), "w", encoding="utf-8", newline="") as f:
             f.write(text)
-        with open(os.path.join(o, ".parley", "receipts", "01PROBE.jsonl"), "w") as f:
+        with open(os.path.join(o, ".parley-vous", "receipts", "01PROBE.jsonl"), "w") as f:
             f.write("{}\n")
         return "receipts/01PROBE.jsonl" in self.git(o, "add", "-A", "-n", ".")
 
@@ -2140,23 +2140,23 @@ class TestHygiene(unittest.TestCase):
         d, state, env = scratch()
         if self.HAS_GIT:
             self.git(d, "init", "-q")
-        os.mkdir(os.path.join(d, ".parley"))
-        with open(os.path.join(d, ".parley", ".gitignore"), "w", encoding="utf-8", newline="") as f:
+        os.mkdir(os.path.join(d, ".parley-vous"))
+        with open(os.path.join(d, ".parley-vous", ".gitignore"), "w", encoding="utf-8", newline="") as f:
             f.write(text)
         o = run_count(d, env, ["count"], lambda r: None)
-        with open(os.path.join(d, ".parley", ".gitignore"), encoding="utf-8", newline="") as f:
+        with open(os.path.join(d, ".parley-vous", ".gitignore"), encoding="utf-8", newline="") as f:
             self.assertEqual(f.read(), text)
         self.assertEqual(o.status, 0)
         # The property itself: whatever the writer decided, git does not stage what it wrote.
         if self.HAS_GIT:
-            self.assertNotIn(".parley/receipts/", self.git(d, "add", "-A", "-n", "."))
+            self.assertNotIn(".parley-vous/receipts/", self.git(d, "add", "-A", "-n", "."))
         return o, d, state
 
     def test_a_negation_the_writer_cannot_evaluate_exactly_counts_as_one_that_matches(self):
         for name, text in self.RELOCATED.items():
             with self.subTest(name):
                 o, _, state = self.run_with(text)
-                self.assertTrue(o.path.startswith(os.path.join(state, "parley")), o.path)
+                self.assertTrue(o.path.startswith(os.path.join(state, "parley-vous")), o.path)
                 warn = next(x for x in o.stderr.objs if x.get("code") == "receipt.relocated")
                 self.assertIn("negation", warn["problem"])
                 assert_valid(self, o)
@@ -2167,7 +2167,7 @@ class TestHygiene(unittest.TestCase):
                 if self.HAS_GIT:
                     self.assertFalse(self.git_would_stage(text))
                 o, d, _ = self.run_with(text)
-                self.assertTrue(o.path.startswith(os.path.join(d, ".parley")), o.path)
+                self.assertTrue(o.path.startswith(os.path.join(d, ".parley-vous")), o.path)
                 self.assertEqual(o.stderr.objs, [])
 
     @unittest.skipUnless(HAS_GIT, "git is not installed")
@@ -2185,7 +2185,7 @@ class TestRetention(unittest.TestCase):
         for _ in range(5):
             paths.append(run_count(d, env, ["count"], lambda r: None, over={"retention": {"count": 3}}).path)
             time.sleep(0.01)
-        rdir = os.path.join(d, ".parley", "receipts")
+        rdir = os.path.join(d, ".parley-vous", "receipts")
         self.assertEqual(len([n for n in os.listdir(rdir) if n.endswith(".jsonl")]), 3)
         self.assertFalse(os.path.exists(paths[0]))
         self.assertFalse(os.path.exists(paths[1]))
@@ -2195,10 +2195,10 @@ class TestRetention(unittest.TestCase):
 
     def test_per_tool_another_tools_receipts_are_never_counted_or_deleted(self):
         d, _, env = scratch()
-        rdir = os.path.join(d, ".parley", "receipts")
+        rdir = os.path.join(d, ".parley-vous", "receipts")
         os.makedirs(rdir)
-        os.makedirs(os.path.join(d, ".parley"), exist_ok=True)
-        with open(os.path.join(d, ".parley", ".gitignore"), "w") as f:
+        os.makedirs(os.path.join(d, ".parley-vous"), exist_ok=True)
+        with open(os.path.join(d, ".parley-vous", ".gitignore"), "w") as f:
             f.write("*\n")
         others = []
         for i in range(6):
@@ -2218,10 +2218,10 @@ class TestRetention(unittest.TestCase):
         d, _, env = scratch()
         rows = [{"i": i, "text": "x" * 30} for i in range(3000)]
         big = run_count(d, env, ["count"], lambda r: r.result({"event": "result", "value": 1}, T_COUNT, {"rows": rows}), over={"retention": {"count": 1}})
-        side = os.path.join(d, ".parley", "receipts", big.stdout.objs[0]["run"])
+        side = os.path.join(d, ".parley-vous", "receipts", big.stdout.objs[0]["run"])
         self.assertTrue(os.path.isdir(side))
         # A receipt of this tool with no end, younger than a day: in flight.
-        rdir = os.path.join(d, ".parley", "receipts")
+        rdir = os.path.join(d, ".parley-vous", "receipts")
         flight = os.path.join(rdir, pe.ulid(5) + ".jsonl")
         with open(flight, "w") as f:
             f.write(json.dumps({"event": "receipt.head", "t": 1, "seq": 1, "run": os.path.basename(flight)[:-6], "tool": "t", "v": "0.0.1", "argv": [], "resolved": {}, "inputs": [], "_schema": pe.SCHEMA_IDS["head"]}) + "\n")
@@ -2235,7 +2235,7 @@ class TestRetention(unittest.TestCase):
         d, _, env = scratch()
         for _ in range(3):
             run_count(d, env, ["count"], lambda r: None, over={"retention": {"count": 2}})
-        rdir = os.path.join(d, ".parley", "receipts")
+        rdir = os.path.join(d, ".parley-vous", "receipts")
         before = len(os.listdir(rdir))
         o = run_count(d, env, ["count", "--dry-run"], lambda r: None, over={"retention": {"count": 1}})
         self.assertEqual(len(os.listdir(rdir)), before + 1)
@@ -2250,7 +2250,7 @@ class TestRetention(unittest.TestCase):
         # is not deleted.
         d, _, env = scratch()
         run_count(d, env, ["count"], lambda r: None, over={"retention": {"count": 100}})
-        rdir = os.path.join(d, ".parley", "receipts")
+        rdir = os.path.join(d, ".parley-vous", "receipts")
         stale = os.path.join(rdir, pe.ulid(5) + ".jsonl")
         with open(stale, "w") as f:
             f.write(json.dumps({"event": "receipt.head", "t": 1, "seq": 1, "run": os.path.basename(stale)[:-6], "tool": "t", "v": "0.0.1", "argv": [], "resolved": {}, "inputs": [], "_schema": pe.SCHEMA_IDS["head"]}) + "\n")
@@ -2296,7 +2296,7 @@ class TestRetention(unittest.TestCase):
     def test_an_incomplete_receipt_within_the_grace_period_survives(self):
         d, _, env = scratch()
         run_count(d, env, ["count"], lambda r: None)
-        rdir = os.path.join(d, ".parley", "receipts")
+        rdir = os.path.join(d, ".parley-vous", "receipts")
         written = self._whole_second(time.time() * 1000 - 2 * self.HOUR)
         flight = self._plant(rdir, 5, False, written)
         o = run_count(d, env, ["count"], lambda r: pe._retain(r, "t", r.receipt_dir, 1, False, written + self.HOUR))
@@ -2308,7 +2308,7 @@ class TestRetention(unittest.TestCase):
     def test_a_complete_receipt_beyond_the_count_is_deleted_whatever_its_age(self):
         d, _, env = scratch()
         run_count(d, env, ["count"], lambda r: None)
-        rdir = os.path.join(d, ".parley", "receipts")
+        rdir = os.path.join(d, ".parley-vous", "receipts")
         written = self._whole_second(time.time() * 1000 - 2 * self.HOUR)
         done = self._plant(rdir, 5, True, written)
         side = done[: -len(".jsonl")]
@@ -2325,7 +2325,7 @@ class TestRetention(unittest.TestCase):
     def test_an_incomplete_receipt_past_the_grace_period_is_deleted(self):
         d, _, env = scratch()
         run_count(d, env, ["count"], lambda r: None, over={"name": "other"})
-        rdir = os.path.join(d, ".parley", "receipts")
+        rdir = os.path.join(d, ".parley-vous", "receipts")
         written = self._whole_second(time.time() * 1000 - 72 * self.HOUR)
         crashed = self._plant(rdir, 5, False, written)
         at_grace = run_count(d, env, ["count"], lambda r: pe._retain(r, "t", r.receipt_dir, 1, False, written + 24 * self.HOUR))
@@ -2418,7 +2418,7 @@ class TestHuman(unittest.TestCase):
         status = pe.main(t, ["t", "count", "--human"], lambda run, a: run.result({"event": "result", "value": 9}, T_COUNT), cwd=d, env=env, stdout=out, stderr=err)
         self.assertEqual(status, 0)
         self.assertEqual(out.lines, ["counted 9\n"])
-        rdir = os.path.join(d, ".parley", "receipts")
+        rdir = os.path.join(d, ".parley-vous", "receipts")
         with open(os.path.join(rdir, os.listdir(rdir)[0])) as f:
             lines = [json.loads(line) for line in f]
         self.assertEqual(lines[0]["event"], "receipt.head")
@@ -2479,7 +2479,7 @@ class TestPortability(unittest.TestCase):
         info = json.loads(lines[0])
         with open(os.path.join(PACKAGE, "parley_emit.py"), "rb") as f:
             self.assertEqual(info["sha256"], hashlib.sha256(f.read()).hexdigest())
-        self.assertEqual(info["_schema"], {"id": "parley.tooling.vendor_info", "version": "1.0.0"})
+        self.assertEqual(info["_schema"], {"id": "parley-vous.tooling.vendor_info", "version": "1.0.0"})
         bad = subprocess.run([sys.executable, os.path.join(PACKAGE, "parley_emit.py"), "--nope"], capture_output=True)
         self.assertEqual(bad.returncode, 2)
         self.assertEqual(json.loads(bad.stderr)["code"], "vendor.usage")
@@ -2604,6 +2604,44 @@ class TestNumericCorpus(unittest.TestCase):
             if c["outcome"] != "exact" or got != c["emit"]:
                 differing[c["id"]] = got
         self.assertEqual(differing, self.STANDARD_PARSE)
+
+
+class TestParleyVousNames(unittest.TestCase):
+    """PY-30: the Parley-vous names (spec v0.3 History, flyingrobots/parley-vous#214). The writer's
+    own directory is `.parley-vous` and its environment variables say `PARLEY_VOUS`; the old
+    names are an ordinary directory and an unrelated variable."""
+
+    @staticmethod
+    def tree(d):
+        with open(os.path.join(d, "a.txt"), "w") as f:
+            f.write("one")
+        return pe.digest_tree(d)
+
+    def test_a_tree_digest_skips_a_parley_vous_directory(self):
+        d = tempfile.mkdtemp(prefix="parley-py-tree-")
+        before = self.tree(d)
+        os.makedirs(os.path.join(d, ".parley-vous", "receipts"))
+        with open(os.path.join(d, ".parley-vous", "receipts", "01PROBE.jsonl"), "w") as f:
+            f.write("{}\n")
+        self.assertEqual(pe.digest_tree(d), before)
+
+    def test_a_tree_digest_counts_a_parley_directory_as_content(self):
+        d = tempfile.mkdtemp(prefix="parley-py-tree-")
+        before = self.tree(d)
+        os.mkdir(os.path.join(d, ".parley"))
+        with open(os.path.join(d, ".parley", "note.txt"), "w") as f:
+            f.write("content")
+        self.assertNotEqual(pe.digest_tree(d), before)
+
+    def test_the_session_comes_from_parley_vous_session(self):
+        d, _, env = scratch()
+        o = run_count(d, {**env, "PARLEY_VOUS_SESSION": "ses_vous"}, ["count"], lambda r: None)
+        self.assertEqual(o.stdout.objs[0].get("session"), "ses_vous")
+
+    def test_parley_session_is_not_read(self):
+        d, _, env = scratch()
+        o = run_count(d, {**env, "PARLEY_SESSION": "ses_old"}, ["count"], lambda r: None)
+        self.assertNotIn("session", o.stdout.objs[0])
 
 
 if __name__ == "__main__":

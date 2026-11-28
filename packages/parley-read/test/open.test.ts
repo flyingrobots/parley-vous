@@ -36,7 +36,7 @@ function scratch() {
 }
 
 const sha = (b: Uint8Array | string) => createHash("sha256").update(b).digest("hex");
-const repoReceipts = (cwd: string) => join(cwd, ".parley", "receipts");
+const repoReceipts = (cwd: string) => join(cwd, ".parley-vous", "receipts");
 
 function head(run: string) {
   return {
@@ -311,7 +311,7 @@ describe("RD-33 a drill-down is a recorded read", () => {
     expect(await codes({ asker: ASKER, view: "everything", window: WIDE, records: [{ run: RUN_A, seq: -1 }] })).toEqual(["open.records_invalid"]);
     expect(await codes({ asker: ASKER, view: "everything", window: WIDE, records: [{ run: RUN_A, seq: 1.5 }] })).toEqual(["open.records_invalid"]);
     expect(await codes({})).toEqual(["open.records_missing", "query.asker_unnamed", "query.view_missing", "query.window_missing"]);
-    expect(existsSync(join(dir, ".parley"))).toBe(false);
+    expect(existsSync(join(dir, ".parley-vous"))).toBe(false);
     expect(readdirSync(state)).toEqual([]);
   });
 
@@ -546,7 +546,7 @@ describe("RD-60 a byte budget on the drill-down: whole records up to the bound, 
       if (outcome.refused) expect(outcome.refusals.map((r) => r.code)).toContain("query.budget_invalid");
     }
     expect(readdirSync(repoReceipts(dir)).sort()).toEqual(before);
-    expect(existsSync(join(env.XDG_STATE_HOME!, "parley"))).toBe(false);
+    expect(existsSync(join(env.XDG_STATE_HOME!, "parley-vous"))).toBe(false);
   });
 });
 

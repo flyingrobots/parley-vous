@@ -94,7 +94,7 @@ describe("the release gate (flyingrobots/parley#147)", () => {
       expect(r.status, `${p.dir}: ${r.stderr}`).toBe(1);
       expect(r.stderr).toBe("");
       const last = parse(r.stdout).pop();
-      expect(last).toMatchObject({ event: "gate.result", passed: false, _schema: { id: "parley.tooling.release_gate" } });
+      expect(last).toMatchObject({ event: "gate.result", passed: false, _schema: { id: "parley-vous.tooling.release_gate" } });
       expect(r.stdout).toContain('"id":"parley-vous.query","version":"1.1.0"');
       expect(r.stdout).toContain('"id":"parley-vous.lens","version":"1.1.0"');
     }
@@ -471,7 +471,7 @@ describe("the clean consumer (flyingrobots/parley#147)", () => {
     // The same directory, by the command the workflow's script exposes: exit 1.
     const run = spawnSync("bun", ["run", join(REPO, "scripts/clean-consumer.ts"), "--tarball", tarball, "--dir", linked, "--dependency", WRITER, "--workspace", REPO, "--no-install"], { encoding: "utf8" });
     expect(run.status, run.stdout + run.stderr).toBe(1);
-    expect(JSON.parse(run.stdout.trim().split("\n").pop() ?? "")).toMatchObject({ event: "consumer.result", passed: false, _schema: { id: "parley.tooling.clean_consumer" } });
+    expect(JSON.parse(run.stdout.trim().split("\n").pop() ?? "")).toMatchObject({ event: "consumer.result", passed: false, _schema: { id: "parley-vous.tooling.clean_consumer" } });
 
     expect(codes(check(consumer((_d, lock) => { lock.packages[`node_modules/${WRITER}`] = { resolved: "../../packages/parley-emit", link: true }; })))).toEqual(["consumer.dependency_linked"]);
     expect(codes(check(consumer((_d, lock) => { lock.packages[`node_modules/${WRITER}`] = { version: "0.4.0", resolved: "file:../parley-emit-0.4.0.tgz", integrity: "sha512-" + "B".repeat(86) + "==" }; })))).toEqual(["consumer.dependency_not_from_registry"]);
@@ -497,7 +497,7 @@ describe("the clean consumer (flyingrobots/parley#147)", () => {
   test("CONS-4: every consumer result validates against its schema, and the command's usage error is a schema'd line", () => {
     const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schemaOf("clean-consumer.schema.json"));
     expect(everyResult.length).toBeGreaterThan(8);
-    for (const r of everyResult) expect(validate({ ...r, _schema: { id: "parley.tooling.clean_consumer", version: "1.0.0" } }), JSON.stringify(validate.errors) + " for " + JSON.stringify(r)).toBe(true);
+    for (const r of everyResult) expect(validate({ ...r, _schema: { id: "parley-vous.tooling.clean_consumer", version: "1.0.0" } }), JSON.stringify(validate.errors) + " for " + JSON.stringify(r)).toBe(true);
     const usage = spawnSync("bun", ["run", join(REPO, "scripts/clean-consumer.ts"), "--frobnicate"], { encoding: "utf8" });
     expect(usage.status).toBe(2);
     const line = JSON.parse(usage.stderr.trim());
@@ -515,7 +515,7 @@ describe("the gate's output (flyingrobots/parley#147)", () => {
     const seen = new Set<string>();
     for (const l of everyLine) {
       const line = stampGate(l);
-      const validate = line._schema.id === "parley.tooling.release_check" ? checker : own;
+      const validate = line._schema.id === "parley-vous.tooling.release_check" ? checker : own;
       expect(validate(line), JSON.stringify(validate.errors) + " for " + JSON.stringify(line)).toBe(true);
       seen.add(l.event === "gate.refusal" ? `refusal:${l.code}` : l.event);
     }

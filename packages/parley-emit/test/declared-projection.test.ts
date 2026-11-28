@@ -48,7 +48,7 @@ function historyScratch() {
   const dir = mkdtempSync(join(tmpdir(), "parley-dp-"));
   const state = mkdtempSync(join(tmpdir(), "parley-dp-state-"));
   const hist = mkdtempSync(join(tmpdir(), "parley-dp-hist-"));
-  return { dir, env: { XDG_STATE_HOME: state, PARLEY_HISTORY: hist } as Record<string, string>, hist };
+  return { dir, env: { XDG_STATE_HOME: state, PARLEY_VOUS_HISTORY: hist } as Record<string, string>, hist };
 }
 
 function segmentPath(hist: string): string {

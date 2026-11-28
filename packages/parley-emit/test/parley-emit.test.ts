@@ -9,6 +9,7 @@ import { doctor } from "../../../scripts/doctor.ts";
 import { checkRecord, defineTool, main, ParleyRedactionConflict, ParleyRedactionUnchecked, schemaSubsetGap, SCHEMA_SOURCE, SCHEMAS, transformDigest, ulid, writeWholeLine, historyDays, declaredProjection, findSuspectedSecret, isHistoryRefusal, refuse, refuseSuspectedSecrets, SECRET_PATTERNS, HISTORY_DEFAULT_DAYS, HISTORY_MAX_DAYS, type HistoryTransform, type MainOptions, type Run, type Sink, type ToolSpec } from "../src/index.ts";
 import { inspectSegment } from "../../../scripts/doctor.ts";
 import { retain } from "../src/tool.ts";
+import { digestTree } from "../src/inv.ts";
 import { Run as RunClass } from "../src/run.ts";
 
 const SCHEMAS_DIR = resolve(import.meta.dir, "../../../schemas");
@@ -307,7 +308,7 @@ describe("PE-5 retention", () => {
     const { dir, env } = scratch();
     const paths: string[] = [];
     for (let i = 0; i < 5; i++) { const r = await runCount(dir, env, ["count"], body, { retention: { count: 3 } }); paths.push(r.path!); }
-    const dirPath = join(dir, ".parley", "receipts");
+    const dirPath = join(dir, ".parley-vous", "receipts");
     const kept = readdirSync(dirPath).filter((f) => f.endsWith(".jsonl")).sort();
     expect(kept.length).toBe(3);
     expect(existsSync(paths[0]!)).toBe(false); expect(existsSync(paths[1]!)).toBe(false); expect(existsSync(paths[4]!)).toBe(true);
@@ -318,9 +319,9 @@ describe("PE-5 retention", () => {
   test("a dry run deletes nothing and says so", async () => {
     const { dir, env } = scratch();
     for (let i = 0; i < 4; i++) await runCount(dir, env, ["count"], body, { retention: { count: 2 } });
-    const before = readdirSync(join(dir, ".parley", "receipts")).length;
+    const before = readdirSync(join(dir, ".parley-vous", "receipts")).length;
     const r = await runCount(dir, env, ["count", "--dry-run"], body, { retention: { count: 2 } });
-    expect(readdirSync(join(dir, ".parley", "receipts")).length).toBe(before + 1);
+    expect(readdirSync(join(dir, ".parley-vous", "receipts")).length).toBe(before + 1);
     expect(r.stdout.objs[0]!.dry_run).toBe(true); expect(r.receiptLines[0]!.dry_run).toBe(true);
     expect(r.violations).toEqual([]);
   });
@@ -342,7 +343,7 @@ describe("PE-26 retention is per tool", () => {
     const last = await runCount(dir, env, ["count"], body, { retention: { count: 50 } });
     expect([...own, last.path!].every((p) => existsSync(p))).toBe(true);
     expect(other.every((p) => existsSync(p))).toBe(true);
-    expect(names(join(dir, ".parley", "receipts")).length).toBe(64);
+    expect(names(join(dir, ".parley-vous", "receipts")).length).toBe(64);
     expect(last.receiptLines.some((o) => o.event === "receipt.step" && /retention/.test(String(o.decision)))).toBe(false);
   }, 60_000);
 
@@ -354,14 +355,14 @@ describe("PE-26 retention is per tool", () => {
     expect(existsSync(own[0]!)).toBe(false);
     expect(own.slice(1).every((p) => existsSync(p))).toBe(true);
     expect(other.every((p) => existsSync(p))).toBe(true);
-    expect(names(join(dir, ".parley", "receipts")).length).toBe(64);
+    expect(names(join(dir, ".parley-vous", "receipts")).length).toBe(64);
     expect(next.violations).toEqual([]);
   }, 60_000);
 
   test("a file whose head cannot be read is not the tool's and is left alone", async () => {
     const { dir, env } = scratch();
     for (let i = 0; i < 2; i++) await runCount(dir, env, ["count"], body, { retention: { count: 2 } });
-    const rd = join(dir, ".parley", "receipts");
+    const rd = join(dir, ".parley-vous", "receipts");
     writeFileSync(join(rd, "a-empty.jsonl"), "");
     writeFileSync(join(rd, "b-garbage.jsonl"), "not json\n{\"event\":\"end\"}\n");
     writeFileSync(join(rd, "c-nohead.jsonl"), JSON.stringify({ event: "receipt.step", tool: "t" }) + "\n" + JSON.stringify({ event: "end" }) + "\n");
@@ -500,23 +501,23 @@ describe("PE-6 repository hygiene", () => {
   test("first write creates the ignore file", async () => {
     const { dir, env } = scratch();
     await runCount(dir, env, ["count"], () => {});
-    expect(readFileSync(join(dir, ".parley", ".gitignore"), "utf8").split("\n")).toContain("*");
+    expect(readFileSync(join(dir, ".parley-vous", ".gitignore"), "utf8").split("\n")).toContain("*");
   });
 
   test("an existing ignore file is never overwritten", async () => {
     const { dir, env } = scratch();
-    mkdirSync(join(dir, ".parley")); writeFileSync(join(dir, ".parley", ".gitignore"), "# mine\n*\n!keep\n");
+    mkdirSync(join(dir, ".parley-vous")); writeFileSync(join(dir, ".parley-vous", ".gitignore"), "# mine\n*\n!keep\n");
     const r = await runCount(dir, env, ["count"], () => {});
-    expect(readFileSync(join(dir, ".parley", ".gitignore"), "utf8")).toBe("# mine\n*\n!keep\n");
-    expect(r.path!.startsWith(join(dir, ".parley"))).toBe(true);
+    expect(readFileSync(join(dir, ".parley-vous", ".gitignore"), "utf8")).toBe("# mine\n*\n!keep\n");
+    expect(r.path!.startsWith(join(dir, ".parley-vous"))).toBe(true);
   });
 
   test("a user's ignore file sends the receipt to the fallback", async () => {
     const { dir, env, state } = scratch();
-    mkdirSync(join(dir, ".parley")); writeFileSync(join(dir, ".parley", ".gitignore"), "receipts/\n");
+    mkdirSync(join(dir, ".parley-vous")); writeFileSync(join(dir, ".parley-vous", ".gitignore"), "receipts/\n");
     const r = await runCount(dir, env, ["count"], () => {});
-    expect(readFileSync(join(dir, ".parley", ".gitignore"), "utf8")).toBe("receipts/\n");
-    expect(r.path!.startsWith(join(state, "parley"))).toBe(true);
+    expect(readFileSync(join(dir, ".parley-vous", ".gitignore"), "utf8")).toBe("receipts/\n");
+    expect(r.path!.startsWith(join(state, "parley-vous"))).toBe(true);
     expect(r.stderr.objs.some((o) => o.event === "warning" && (o.code as string).startsWith("receipt."))).toBe(true);
     expect(r.violations).toEqual([]);
   });
@@ -526,7 +527,7 @@ describe("PE-6 repository hygiene", () => {
     const rs = await Promise.all(Array.from({ length: 8 }, () => runCount(dir, env, ["count"], async () => { await new Promise((r) => setTimeout(r, 5)); })));
     expect(new Set(rs.map((r) => r.path)).size).toBe(8);
     for (const r of rs) expect(r.violations).toEqual([]);
-    expect(readFileSync(join(dir, ".parley", ".gitignore"), "utf8").split("\n")).toContain("*");
+    expect(readFileSync(join(dir, ".parley-vous", ".gitignore"), "utf8").split("\n")).toContain("*");
   });
 
   test("a negation that can re-include receipts/ sends the receipt to the fallback", async () => {
@@ -534,24 +535,24 @@ describe("PE-6 repository hygiene", () => {
     // negation re-includes the directory itself; a writer that cannot tell treats it as one.
     for (const text of ["*\n!receipts/\n!receipts/**\n", "*\n!rec*\n", "*\n!*/\n", "*\n!**/receipts\n", "*\n!receipts/**\n", "*\n!/Receipts/\n", "*\n!r[e]ceipts\n"]) {
       const { dir, env, state } = scratch();
-      mkdirSync(join(dir, ".parley")); writeFileSync(join(dir, ".parley", ".gitignore"), text);
+      mkdirSync(join(dir, ".parley-vous")); writeFileSync(join(dir, ".parley-vous", ".gitignore"), text);
       const r = await runCount(dir, env, ["count"], () => {});
-      expect(readFileSync(join(dir, ".parley", ".gitignore"), "utf8")).toBe(text);
-      expect([text, r.path!.startsWith(join(state, "parley"))]).toEqual([text, true]);
+      expect(readFileSync(join(dir, ".parley-vous", ".gitignore"), "utf8")).toBe(text);
+      expect([text, r.path!.startsWith(join(state, "parley-vous"))]).toEqual([text, true]);
       const warning = r.stderr.objs.find((o) => o.code === "receipt.relocated") as { problem: string } | undefined;
       expect(warning?.problem).toContain("negation");
       expect(r.violations).toEqual([]);
     }
     for (const text of ["*\n!keep\n", "*\n# !receipts/\n", "*\n\\!receipts\n", "*\n"]) {
       const { dir, env } = scratch();
-      mkdirSync(join(dir, ".parley")); writeFileSync(join(dir, ".parley", ".gitignore"), text);
+      mkdirSync(join(dir, ".parley-vous")); writeFileSync(join(dir, ".parley-vous", ".gitignore"), text);
       const r = await runCount(dir, env, ["count"], () => {});
-      expect([text, r.path!.startsWith(join(dir, ".parley"))]).toEqual([text, true]);
+      expect([text, r.path!.startsWith(join(dir, ".parley-vous"))]).toEqual([text, true]);
     }
   });
 
   // PE-6f (spec §5.2, "a program that cannot tell whether a negation matches MUST treat it as one
-  // that does"): the oracle is real git. Each content is written to `.parley/.gitignore` in a fresh
+  // that does"): the oracle is real git. Each content is written to `.parley-vous/.gitignore` in a fresh
   // repository, the writer runs, and `git add -A -n` must not list the receipt the writer wrote.
   const F = "!*.jsonl\n";
   /** Contents whose negation the writer cannot evaluate exactly, or that match: the receipt must leave the repository. */
@@ -596,31 +597,31 @@ describe("PE-6 repository hygiene", () => {
     if (p.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${p.stderr.toString()}`);
     return p.stdout.toString();
   };
-  /** Whether real git would stage a file at `.parley/receipts/` under this ignore file, in a repository of its own. */
+  /** Whether real git would stage a file at `.parley-vous/receipts/` under this ignore file, in a repository of its own. */
   const gitWouldStage = (text: string): boolean => {
     const o = mkdtempSync(join(tmpdir(), "parley-emit-oracle-"));
     git(o, "init", "-q");
-    mkdirSync(join(o, ".parley", "receipts"), { recursive: true });
-    writeFileSync(join(o, ".parley", ".gitignore"), text);
-    writeFileSync(join(o, ".parley", "receipts", "01PROBE.jsonl"), "{}\n");
+    mkdirSync(join(o, ".parley-vous", "receipts"), { recursive: true });
+    writeFileSync(join(o, ".parley-vous", ".gitignore"), text);
+    writeFileSync(join(o, ".parley-vous", "receipts", "01PROBE.jsonl"), "{}\n");
     return git(o, "add", "-A", "-n", ".").includes("receipts/01PROBE.jsonl");
   };
   const runWith = async (text: string) => {
     const { dir, env, state } = scratch();
     if (HAS_GIT) git(dir, "init", "-q");
-    mkdirSync(join(dir, ".parley")); writeFileSync(join(dir, ".parley", ".gitignore"), text);
+    mkdirSync(join(dir, ".parley-vous")); writeFileSync(join(dir, ".parley-vous", ".gitignore"), text);
     const r = await runCount(dir, env, ["count"], () => {});
-    expect(readFileSync(join(dir, ".parley", ".gitignore"), "utf8")).toBe(text);
+    expect(readFileSync(join(dir, ".parley-vous", ".gitignore"), "utf8")).toBe(text);
     expect(r.status).toBe(0);
     // The property itself: whatever the writer decided, git does not stage what it wrote.
-    if (HAS_GIT) expect(git(dir, "add", "-A", "-n", ".")).not.toContain(".parley/receipts/");
+    if (HAS_GIT) expect(git(dir, "add", "-A", "-n", ".")).not.toContain(".parley-vous/receipts/");
     return { r, dir, state };
   };
 
   for (const [name, text] of Object.entries(RELOCATED)) {
     test(`a negation the writer cannot evaluate exactly counts as one that matches: ${name}`, async () => {
       const { r, state } = await runWith(text);
-      expect([name, r.path!.startsWith(join(state, "parley"))]).toEqual([name, true]);
+      expect([name, r.path!.startsWith(join(state, "parley-vous"))]).toEqual([name, true]);
       const warning = r.stderr.objs.find((o) => o.code === "receipt.relocated") as { problem: string } | undefined;
       expect(warning?.problem).toContain("negation");
       expect(r.violations).toEqual([]);
@@ -631,7 +632,7 @@ describe("PE-6 repository hygiene", () => {
     test(`a negation that cannot match receipts leaves the receipt in the repository, where git does not stage it: ${name}`, async () => {
       if (HAS_GIT) expect([name, gitWouldStage(text)]).toEqual([name, false]);
       const { r, dir } = await runWith(text);
-      expect([name, r.path!.startsWith(join(dir, ".parley"))]).toEqual([name, true]);
+      expect([name, r.path!.startsWith(join(dir, ".parley-vous"))]).toEqual([name, true]);
       expect(r.stderr.objs).toEqual([]);
     });
   }
@@ -712,7 +713,7 @@ describe("PE-8 locations and startup failure", () => {
     chmodSync(dir, 0o555);
     try {
       const r = await runCount(dir, env, ["count"], () => {});
-      expect(r.path!.startsWith(join(state, "parley"))).toBe(true);
+      expect(r.path!.startsWith(join(state, "parley-vous"))).toBe(true);
       expect(r.violations).toEqual([]);
     } finally { chmodSync(dir, 0o755); }
   });
@@ -876,7 +877,7 @@ describe("PE-12 one JSON object per line, always", () => {
     const status = await main(tool({ human: (line) => (line.event === "result" ? `counted ${String(line.value)}` : null) }), ["t", "count", "--human"], async (run) => { run.result({ event: "result", value: 9 }, { id: "t.count", version: "1.0.0" }); }, { cwd: dir, env, ...s });
     expect(status).toBe(0);
     expect(s.stdout.lines).toEqual(["counted 9\n"]);
-    const boot = JSON.parse(readFileSync(join(dir, ".parley", "receipts", readdirSync(join(dir, ".parley", "receipts")).find((f) => f.endsWith(".jsonl"))!), "utf8").split("\n")[0]!) as { event: string };
+    const boot = JSON.parse(readFileSync(join(dir, ".parley-vous", "receipts", readdirSync(join(dir, ".parley-vous", "receipts")).find((f) => f.endsWith(".jsonl"))!), "utf8").split("\n")[0]!) as { event: string };
     expect(boot.event).toBe("receipt.head");
   });
 });
@@ -924,7 +925,7 @@ describe("PE-14 secrets never reach a stream (F-1, F-2, F-3)", () => {
     expect(s.stderr.objs.length).toBe(1);
     expect(s.stderr.objs[0]!.event).toBe("startup.failed");
     expect(s.stderr.text.includes(SECRET2)).toBe(false);
-    expect(existsSync(join(dir, ".parley", "receipts")) ? readdirSync(join(dir, ".parley", "receipts")).length : 0).toBe(0);
+    expect(existsSync(join(dir, ".parley-vous", "receipts")) ? readdirSync(join(dir, ".parley-vous", "receipts")).length : 0).toBe(0);
   });
 
   test("discovery with a secret on the command line redacts it in the head", async () => {
@@ -944,7 +945,7 @@ describe("PE-14 secrets never reach a stream (F-1, F-2, F-3)", () => {
     expect(status).toBe(0);
     const boot = s.stdout.objs[0] as { paths: { receipt: string }; event: string; _schema: { id: string } };
     expect(boot.event).toBe("run"); expect(boot._schema.id).toBe("parley-vous.run.bootstrap");
-    expect(boot.paths.receipt.startsWith(join(state, "parley"))).toBe(true);
+    expect(boot.paths.receipt.startsWith(join(state, "parley-vous"))).toBe(true);
     const all = s.stdout.text + s.stderr.text + readFileSync(boot.paths.receipt, "utf8");
     expect(all.includes("zone-x9")).toBe(false);
     expect((s.stdout.objs.find((o) => o.event === "result") as { note: string }).note).toBe("[redacted] is in");
@@ -960,7 +961,7 @@ describe("PE-14 secrets never reach a stream (F-1, F-2, F-3)", () => {
     expect(s.stdout.lines).toEqual([]);
     expect(s.stderr.objs).toEqual([expect.objectContaining({ event: "startup.failed", code: "startup.secret_in_path" })]);
     expect(s.stderr.text.includes("receipts")).toBe(false);
-    expect(existsSync(join(dir, ".parley", "receipts")) ? readdirSync(join(dir, ".parley", "receipts")).length : 0).toBe(0);
+    expect(existsSync(join(dir, ".parley-vous", "receipts")) ? readdirSync(join(dir, ".parley-vous", "receipts")).length : 0).toBe(0);
   });
 
   test("a secret that collides with an envelope word redacts payload values only", async () => {
@@ -994,7 +995,7 @@ describe("PE-15 throws outside the handler (F-4)", () => {
     expect(s.stdout.lines).toEqual([]);
     expect(s.stderr.objs).toEqual([expect.objectContaining({ event: "startup.failed", seq: 0, code: "startup.arguments_invalid" })]);
     expect(s.stderr.objs[0]!.problem).toContain("bad flag");
-    expect(readdirSync(join(dir, ".parley", "receipts")).length).toBe(0);
+    expect(readdirSync(join(dir, ".parley-vous", "receipts")).length).toBe(0);
   });
 
   test("the example checks its arguments before the bootstrap line, so a usage error is a startup failure", () => {
@@ -1007,7 +1008,7 @@ describe("PE-15 throws outside the handler (F-4)", () => {
     expect(stdout).toBe("");
     const lines = stderr.trimEnd().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
     expect(lines).toEqual([expect.objectContaining({ event: "startup.failed", seq: 0, code: "startup.arguments_invalid" })]);
-    expect(readdirSync(join(dir, ".parley", "receipts")).length).toBe(0);
+    expect(readdirSync(join(dir, ".parley-vous", "receipts")).length).toBe(0);
     expect(doctor({ stdout, stderr }, SCHEMAS_DIR).filter((v) => v.event === "doctor.violation")).toEqual([]);
   });
 
@@ -1017,8 +1018,8 @@ describe("PE-15 throws outside the handler (F-4)", () => {
     const status = await main(tool({ human: () => { throw new Error("renderer broke"); } }), ["t", "count", "--human"], async (run) => { run.result({ event: "result", value: 2 }, { id: "t.count", version: "1.0.0" }); }, { cwd: dir, env, ...s });
     expect(status).toBe(0);
     expect(s.stdout.text).toContain("result:");
-    const file = readdirSync(join(dir, ".parley", "receipts")).find((f) => f.endsWith(".jsonl"))!;
-    const lines = readFileSync(join(dir, ".parley", "receipts", file), "utf8").trimEnd().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+    const file = readdirSync(join(dir, ".parley-vous", "receipts")).find((f) => f.endsWith(".jsonl"))!;
+    const lines = readFileSync(join(dir, ".parley-vous", "receipts", file), "utf8").trimEnd().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
     expect(lines.at(-1)).toMatchObject({ event: "end", status: 0 });
   });
 });
@@ -1044,7 +1045,7 @@ describe("PE-16 retention and in-flight runs (F-5)", () => {
     const { dir, env } = scratch();
     const rows = Array.from({ length: 3000 }, (_, i) => ({ i, text: "x".repeat(30) }));
     const big = await runCount(dir, env, ["count"], (run) => { run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }, { rows }); }, { retention: { count: 1 } });
-    const sidecarDir = join(dir, ".parley", "receipts", (big.stdout.objs[0] as { run: string }).run);
+    const sidecarDir = join(dir, ".parley-vous", "receipts", (big.stdout.objs[0] as { run: string }).run);
     expect(existsSync(sidecarDir)).toBe(true);
     await runCount(dir, env, ["count"], () => {}, { retention: { count: 1 } });
     expect(existsSync(big.path!)).toBe(false);
@@ -1056,7 +1057,7 @@ describe("PE-16 retention and in-flight runs (F-5)", () => {
     // appends after the scan must not be judged by the scan's mtime.
     const { dir, env } = scratch();
     await runCount(dir, env, ["count"], () => {});
-    const rdir = join(dir, ".parley", "receipts");
+    const rdir = join(dir, ".parley-vous", "receipts");
     const id = ulid(5);
     const stale = join(rdir, `${id}.jsonl`);
     writeFileSync(stale, JSON.stringify({ event: "receipt.head", t: 1, seq: 1, run: id, tool: "t", v: "0.0.1", argv: [], resolved: {}, inputs: [], _schema: { id: "parley-vous.receipt.head", version: "1.0.0" } }) + "\n");
@@ -1092,7 +1093,7 @@ describe("PE-16 retention and in-flight runs (F-5)", () => {
   test("retention spares an incomplete receipt written within the grace period", async () => {
     const { dir, env } = scratch();
     await runCount(dir, env, ["count"], () => {});
-    const rdir = join(dir, ".parley", "receipts");
+    const rdir = join(dir, ".parley-vous", "receipts");
     const written = wholeSecond(Date.now() - 2 * HOUR);
     const flight = plant(rdir, 5, false, written);
     const r = await runCount(dir, env, ["count"], (run) => { retain(run, run.receiptDir, 1, false, written + HOUR); });
@@ -1104,7 +1105,7 @@ describe("PE-16 retention and in-flight runs (F-5)", () => {
 
   test("retention deletes a complete receipt beyond the count whatever its age", async () => {
     const { dir, env } = scratch();
-    const rdir = join(dir, ".parley", "receipts");
+    const rdir = join(dir, ".parley-vous", "receipts");
     await runCount(dir, env, ["count"], () => {});
     const written = wholeSecond(Date.now() - 2 * HOUR);
     const done = plant(rdir, 5, true, written);
@@ -1121,7 +1122,7 @@ describe("PE-16 retention and in-flight runs (F-5)", () => {
   test("retention deletes an incomplete receipt once it is unmodified past the grace period", async () => {
     const { dir, env } = scratch();
     await runCount(dir, env, ["count"], () => {}, { name: "other" });
-    const rdir = join(dir, ".parley", "receipts");
+    const rdir = join(dir, ".parley-vous", "receipts");
     const written = wholeSecond(Date.now() - 3 * 24 * HOUR);
     const crashed = plant(rdir, 5, false, written);
     const atGrace = await runCount(dir, env, ["count"], (run) => { retain(run, run.receiptDir, 1, false, written + 24 * HOUR); });
@@ -1150,8 +1151,8 @@ describe("PE-17 the head is first and sinks fail gracefully (F-6, F-7, F-8)", ()
     s.stdout.onWrite = (l) => { if (l.includes('"event":"run"')) throw new Error("EPIPE"); };
     const status = await main(tool(), ["t", "count"], async () => {}, { cwd: dir, env, ...s });
     expect(status).toBe(4);
-    const file = readdirSync(join(dir, ".parley", "receipts")).find((f) => f.endsWith(".jsonl"))!;
-    const { receiptLines } = check(dir, s, join(dir, ".parley", "receipts", file));
+    const file = readdirSync(join(dir, ".parley-vous", "receipts")).find((f) => f.endsWith(".jsonl"))!;
+    const { receiptLines } = check(dir, s, join(dir, ".parley-vous", "receipts", file));
     expect(receiptLines[0]!.event).toBe("receipt.head");
     expect(receiptLines.some((o) => o.event === "error")).toBe(true);
     expect(receiptLines.at(-1)).toMatchObject({ event: "end", status: 4 });
@@ -1280,7 +1281,7 @@ process.exit(await main(tool, ["t", "count"], (run) => { console.table([{ a: 1 }
 });
 
 describe("PE-19 inputs (F-11, F-13, F-14)", () => {
-  test("a tree input skips .parley and honours exclude, and its digest follows content", async () => {
+  test("a tree input skips .parley-vous and honours exclude, and its digest follows content", async () => {
     const { dir, env } = scratch();
     mkdirSync(join(dir, "src")); writeFileSync(join(dir, "src", "a.txt"), "one"); writeFileSync(join(dir, "src", "secret.pem"), "key-1");
     const invOf = (r: { receiptLines: Record<string, unknown>[] }) => (r.receiptLines.find((o) => o.event === "receipt.inputs") as { inv?: string } | undefined)?.inv;
@@ -1335,7 +1336,7 @@ describe("PE-20 smaller contract gaps (F-13)", () => {
     const { dir, env } = scratch();
     const r = await runCount(dir, env, ["count", "--token", ""], () => {});
     const head = r.receiptLines[0] as { effects: { bookkeeping: { op: string; scope: string }[] }; redacted?: { argv?: number[] } };
-    expect(head.effects.bookkeeping.some((b) => b.op === "delete" && b.scope.includes("parley") && !b.scope.includes(".parley"))).toBe(true);
+    expect(head.effects.bookkeeping.some((b) => b.op === "delete" && b.scope.includes("parley-vous") && !b.scope.includes(".parley-vous"))).toBe(true);
     expect(head.redacted?.argv).toEqual([3]);
     const cmd = (await (async () => { const s = streams(); await main(tool(), ["t", "--schema"], async () => {}, { cwd: dir, env, ...s }); return s.stdout.objs.find((o) => o.event === "command") as { effects: { bookkeeping: { op: string; scope: string }[] } }; })());
     expect(cmd.effects.bookkeeping.filter((b) => b.op === "delete").length).toBe(2);
@@ -1344,8 +1345,8 @@ describe("PE-20 smaller contract gaps (F-13)", () => {
   test("the ignore file is created whole", async () => {
     const { dir, env } = scratch();
     await runCount(dir, env, ["count"], () => {});
-    expect(readFileSync(join(dir, ".parley", ".gitignore"), "utf8")).toBe("*\n");
-    expect(readdirSync(join(dir, ".parley")).sort()).toEqual([".gitignore", "receipts"]);
+    expect(readFileSync(join(dir, ".parley-vous", ".gitignore"), "utf8")).toBe("*\n");
+    expect(readdirSync(join(dir, ".parley-vous")).sort()).toEqual([".gitignore", "receipts"]);
   });
 });
 
@@ -1498,12 +1499,12 @@ describe("PE-22 the shared history stream", () => {
     expect(bookkeepingOf(r.receiptLines[0]!).some((b) => b.scope.includes("history"))).toBe(false);
     expect(bookkeepingOf(r.receiptLines[0]!).length).toBe(5);
     expect(r.stderr.lines).toEqual([]);
-    expect(existsSync(join(env.XDG_STATE_HOME!, "parley", "history"))).toBe(false);
+    expect(existsSync(join(env.XDG_STATE_HOME!, "parley-vous", "history"))).toBe(false);
   });
 
   test("the stream receives the receipt's bytes exactly", async () => {
     const { dir, env, hist } = historyScratch();
-    const r = await runCount(dir, { ...env, PARLEY_HISTORY: hist }, ["count"], (run) => {
+    const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist }, ["count"], (run) => {
       run.step("counted the things", "the stream carries reasoning as well as results");
       run.warning({ code: "input.encoding_guessed", problem: "no charset declared", remedy: "declare it" });
       run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" });
@@ -1521,23 +1522,23 @@ describe("PE-22 the shared history stream", () => {
 
   test("an existing state directory enables the stream and a created one is owner-only", async () => {
     const { dir, env } = scratch();
-    const hist = join(env.XDG_STATE_HOME!, "parley", "history");
+    const hist = join(env.XDG_STATE_HOME!, "parley-vous", "history");
     mkdirSync(hist, { recursive: true });
     const r = await runCount(dir, env, ["count"], (run) => { run.result({ event: "result", value: 2 }, { id: "t.count", version: "1.0.0" }); });
     expect(r.violations).toEqual([]);
     expect(segmentText(hist)).toBe(r.receipt);
 
     const made = join(env.XDG_STATE_HOME!, "elsewhere", "history");
-    const r2 = await runCount(dir, { ...env, PARLEY_HISTORY: made }, ["count"], () => {});
+    const r2 = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: made }, ["count"], () => {});
     expect(r2.violations).toEqual([]);
     expect(statSync(made).mode & 0o777).toBe(0o700);
   });
 
   test("the stream can be switched off explicitly", async () => {
     const { dir, env } = scratch();
-    const hist = join(env.XDG_STATE_HOME!, "parley", "history");
+    const hist = join(env.XDG_STATE_HOME!, "parley-vous", "history");
     mkdirSync(hist, { recursive: true });
-    const r = await runCount(dir, { ...env, PARLEY_HISTORY: "off" }, ["count"], () => {});
+    const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: "off" }, ["count"], () => {});
     expect(r.violations).toEqual([]);
     expect(readdirSync(hist)).toEqual([]);
     expect(pathsOf(r.stdout.objs[0]!).history).toBeUndefined();
@@ -1552,7 +1553,7 @@ describe("PE-22 the shared history stream", () => {
       const status = await main(tool({ name }), [name, "count"], async (run) => {
         run.step(`${name} worked here`, "two tools, two repositories, one timeline");
         run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" });
-      }, { cwd: s.dir, env: { ...s.env, PARLEY_HISTORY: hist, PARLEY_SESSION: session }, ...cap, resolved: (args) => ({ command: "count", args }) });
+      }, { cwd: s.dir, env: { ...s.env, PARLEY_VOUS_HISTORY: hist, PARLEY_VOUS_SESSION: session }, ...cap, resolved: (args) => ({ command: "count", args }) });
       expect(status).toBe(0);
       const checked = check(s.dir, cap);
       expect(checked.violations).toEqual([]);
@@ -1589,7 +1590,7 @@ describe("PE-22 the shared history stream", () => {
     const blocked = join(dir, "blocked");
     mkdirSync(blocked); chmodSync(blocked, 0o500);
     try {
-      const r = await runCount(dir, { ...env, PARLEY_HISTORY: join(blocked, "history") }, ["count"], (run) => { run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }); });
+      const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: join(blocked, "history") }, ["count"], (run) => { run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }); });
       expect(r.status).toBe(0);
       expect(r.violations).toEqual([]);
       expect(r.stderr.objs.filter((o) => o.event === "warning" && o.code === "history.unavailable").length).toBe(1);
@@ -1597,7 +1598,7 @@ describe("PE-22 the shared history stream", () => {
       expect(bookkeepingOf(r.receiptLines[0]!).length).toBe(5);
     } finally { chmodSync(blocked, 0o700); }
 
-    const rel = await runCount(dir, { ...env, PARLEY_HISTORY: "history" }, ["count"], () => {});
+    const rel = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: "history" }, ["count"], () => {});
     expect(rel.status).toBe(0);
     expect(rel.violations).toEqual([]);
     expect(rel.stderr.objs.filter((o) => o.event === "warning" && o.code === "history.unavailable").length).toBe(1);
@@ -1639,7 +1640,7 @@ describe("PE-22 the shared history stream", () => {
     const keep = [segmentFor(Date.now() - DAY_MS)];
     for (const name of [...stale, ...keep]) writeFileSync(join(hist, name), "{}\n");
     writeFileSync(join(hist, "notes.txt"), "not a segment");
-    const r = await runCount(dir, { ...env, PARLEY_HISTORY: hist, PARLEY_HISTORY_DAYS: "2" }, ["count"], () => {});
+    const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist, PARLEY_VOUS_HISTORY_DAYS: "2" }, ["count"], () => {});
     expect(r.violations).toEqual([]);
     expect(readdirSync(hist).sort()).toEqual([segmentFor(Date.now()), ...keep, "notes.txt"].sort());
     const step = r.receiptLines.find((o) => o.event === "receipt.step" && String(o.decision).startsWith("history retention")) as { decision: string; detail: { segments: string[] } };
@@ -1647,7 +1648,7 @@ describe("PE-22 the shared history stream", () => {
 
     const dry = historyScratch();
     for (const name of stale) writeFileSync(join(dry.hist, name), "{}\n");
-    const d = await runCount(dry.dir, { ...dry.env, PARLEY_HISTORY: dry.hist, PARLEY_HISTORY_DAYS: "2" }, ["count", "--dry-run"], () => {});
+    const d = await runCount(dry.dir, { ...dry.env, PARLEY_VOUS_HISTORY: dry.hist, PARLEY_VOUS_HISTORY_DAYS: "2" }, ["count", "--dry-run"], () => {});
     expect(d.violations).toEqual([]);
     expect(readdirSync(dry.hist).filter((f) => stale.includes(f)).sort()).toEqual(stale.sort());
     expect(d.receiptLines.some((o) => o.event === "receipt.step" && String(o.decision).startsWith("history retention: would delete"))).toBe(true);
@@ -1662,7 +1663,7 @@ process.exit(await main(tool, ["t", "count"], (run) => {
   for (let i = 0; i < 60; i++) run.step("step " + i, "hammering the shared stream", { pad: "z".repeat(900) });
   run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" });
 }));`);
-    const procs = Array.from({ length: 8 }, (_, i) => Bun.spawn(["bun", script, String(i)], { cwd: dir, env: { ...process.env, ...env, PARLEY_HISTORY: hist }, stdout: "pipe", stderr: "pipe" }));
+    const procs = Array.from({ length: 8 }, (_, i) => Bun.spawn(["bun", script, String(i)], { cwd: dir, env: { ...process.env, ...env, PARLEY_VOUS_HISTORY: hist }, stdout: "pipe", stderr: "pipe" }));
     const results = await Promise.all(procs.map(async (p) => {
       const [out, err, status] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
       return { out, err, status };
@@ -1693,7 +1694,7 @@ process.exit(await main(tool, ["t", "count"], (run) => {
     const s = streams();
     const status = await main(tool(), ["t", "count"], async (run) => {
       run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }, { rows });
-    }, { cwd: dir, env: { ...env, PARLEY_HISTORY: hist }, ...s, resolved: () => ({ command: "count", pad: "y".repeat(70_000) }) });
+    }, { cwd: dir, env: { ...env, PARLEY_VOUS_HISTORY: hist }, ...s, resolved: () => ({ command: "count", pad: "y".repeat(70_000) }) });
     expect(status).toBe(0);
     const r = check(dir, s);
     expect(r.violations).toEqual([]);
@@ -1711,7 +1712,7 @@ process.exit(await main(tool, ["t", "count"], (run) => {
     const status = await main(tool(), ["t", "count", "--token", SECRET2], async (run) => {
       run.step("used the token", "the value must not reach the stream", { url: `https://x.invalid/?k=${SECRET2}` });
       run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" });
-    }, { cwd: dir, env: { ...env, PARLEY_HISTORY: hist }, ...s, resolved: (args) => ({ command: "count", args }) });
+    }, { cwd: dir, env: { ...env, PARLEY_VOUS_HISTORY: hist }, ...s, resolved: (args) => ({ command: "count", args }) });
     expect(status).toBe(0);
     const r = check(dir, s);
     expect(r.violations).toEqual([]);
@@ -1731,7 +1732,7 @@ describe("PE-22 a secret the stream's path or field name would carry", () => {
     const s = streams();
     const status = await main(tool(), ["t", "count", "--token", secret], async (run) => {
       run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" });
-    }, { cwd: dir, env: { ...env, PARLEY_HISTORY: hist }, ...s, resolved: () => ({ command: "count" }) });
+    }, { cwd: dir, env: { ...env, PARLEY_VOUS_HISTORY: hist }, ...s, resolved: () => ({ command: "count" }) });
     expect(status).toBe(0);
     const r = check(dir, s);
     expect(r.violations).toEqual([]);
@@ -1747,7 +1748,7 @@ describe("PE-22 a secret the stream's path or field name would carry", () => {
     const { dir, env } = scratch();
     const hist = mkdtempSync(join(tmpdir(), "parley-h-"));
     const s = streams();
-    const status = await main(tool(), ["t", "count", "--token", "hist"], async () => {}, { cwd: dir, env: { ...env, PARLEY_HISTORY: hist }, ...s, resolved: () => ({ command: "count" }) });
+    const status = await main(tool(), ["t", "count", "--token", "hist"], async () => {}, { cwd: dir, env: { ...env, PARLEY_VOUS_HISTORY: hist }, ...s, resolved: () => ({ command: "count" }) });
     expect(status).toBe(0);
     const r = check(dir, s);
     expect(r.violations).toEqual([]);
@@ -1758,13 +1759,13 @@ describe("PE-22 a secret the stream's path or field name would carry", () => {
 });
 
 describe("PE-22 the retention window", () => {
-  test("an unusable PARLEY_HISTORY_DAYS falls back to the default rather than failing the run", async () => {
+  test("an unusable PARLEY_VOUS_HISTORY_DAYS falls back to the default rather than failing the run", async () => {
     for (const raw of ["0", "-3", "2.5", "many", "", "1e400", String(Number.MAX_SAFE_INTEGER)]) {
-      expect(historyDays({ PARLEY_HISTORY_DAYS: raw })).toBe(HISTORY_DEFAULT_DAYS);
+      expect(historyDays({ PARLEY_VOUS_HISTORY_DAYS: raw })).toBe(HISTORY_DEFAULT_DAYS);
     }
     expect(historyDays({})).toBe(HISTORY_DEFAULT_DAYS);
-    expect(historyDays({ PARLEY_HISTORY_DAYS: " 3 " })).toBe(3);
-    expect(historyDays({ PARLEY_HISTORY_DAYS: String(HISTORY_MAX_DAYS) })).toBe(HISTORY_MAX_DAYS);
+    expect(historyDays({ PARLEY_VOUS_HISTORY_DAYS: " 3 " })).toBe(3);
+    expect(historyDays({ PARLEY_VOUS_HISTORY_DAYS: String(HISTORY_MAX_DAYS) })).toBe(HISTORY_MAX_DAYS);
 
     // A window so wide that its own start date is not a date would throw where nothing catches
     // it. The run completes, and the default window is applied: five days old survives, four
@@ -1774,7 +1775,7 @@ describe("PE-22 the retention window", () => {
     const ancient = segmentFor(Date.now() - 400 * DAY_MS);
     writeFileSync(join(hist, recent), "{}\n");
     writeFileSync(join(hist, ancient), "{}\n");
-    const r = await runCount(dir, { ...env, PARLEY_HISTORY: hist, PARLEY_HISTORY_DAYS: String(Number.MAX_SAFE_INTEGER) }, ["count"], () => {});
+    const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist, PARLEY_VOUS_HISTORY_DAYS: String(Number.MAX_SAFE_INTEGER) }, ["count"], () => {});
     expect(r.status).toBe(0);
     expect(r.violations).toEqual([]);
     expect(readdirSync(hist).sort()).toEqual([recent, segmentFor(Date.now())].sort());
@@ -1795,7 +1796,7 @@ const projectedLines = (hist: string) => segmentText(hist).trimEnd().split("\n")
 
 async function projected(transform: HistoryTransform, body: (run: Run) => void, opts: { argv?: string[]; name?: string; over?: Partial<ToolSpec> } = {}) {
   const { dir, env, hist } = historyScratch();
-  const r = await runCount(dir, { ...env, PARLEY_HISTORY: hist }, opts.argv ?? ["count"], body, opts.over ?? {}, [], { history: { transform, ...(opts.name ? { name: opts.name } : {}) } });
+  const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist }, opts.argv ?? ["count"], body, opts.over ?? {}, [], { history: { transform, ...(opts.name ? { name: opts.name } : {}) } });
   return { ...r, hist, objs: segmentObjs(hist), text: segmentText(hist) };
 }
 
@@ -1926,7 +1927,7 @@ describe("PE-23 the history sink's transform", () => {
 
   test("a run with no transform is the run that existed before the transform did", async () => {
     const { dir, env, hist } = historyScratch();
-    const r = await runCount(dir, { ...env, PARLEY_HISTORY: hist }, ["count"], (run) => {
+    const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist }, ["count"], (run) => {
       run.step("counted the things", "no transform, no projection");
       run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" });
     });
@@ -2017,7 +2018,7 @@ describe("PE-23 the history sink's transform", () => {
     const seen: string[] = [];
     const restore: HistoryTransform = (rec) => { seen.push(JSON.stringify(rec)); return rec.decision === "called the api" ? { ...rec, detail: { url: `https://api/${secret}` } } : rec; };
     const { dir, env, hist } = historyScratch();
-    const r = await runCount(dir, { ...env, PARLEY_HISTORY: hist }, ["count", "--token", secret], (run) => {
+    const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist }, ["count", "--token", secret], (run) => {
       run.step("called the api", "the step surfaces the token", { url: `https://api/${secret}` });
       run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" });
     }, {}, [], { history: { transform: restore } });
@@ -2104,7 +2105,7 @@ describe("PE-23 the history sink's transform", () => {
     expect(summary.gaps).toBe(gaps.length);
 
     const { dir, env, hist } = historyScratch();
-    const plain = await runCount(dir, { ...env, PARLEY_HISTORY: hist }, ["count"], (run) => { run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }); });
+    const plain = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist }, ["count"], (run) => { run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }); });
     expect(plain.violations).toEqual([]);
     const plainVs = inspectSegment(segmentText(hist));
     expect(plainVs.filter((v) => v.event === "doctor.projection")).toEqual([]);
@@ -2281,7 +2282,7 @@ describe("PE-25 refuseSuspectedSecrets", () => {
     // And a refusal whose code carries a declared secret value is itself refused: a diagnostic's
     // code is the one string the writer does not scrub (§5.3).
     const { dir, env, hist } = historyScratch();
-    const leak = await runCount(dir, { ...env, PARLEY_HISTORY: hist }, ["count", "--token", "abcdef"], (run) => {
+    const leak = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist }, ["count", "--token", "abcdef"], (run) => {
       run.step("counted the things", "the stream need not carry this");
     }, {}, [], { history: { transform: (rec) => (rec.event === "receipt.step" ? refuse("policy.abcdef", "a code that carries the token") : rec) } });
     expect(leak.status).toBe(0);
@@ -2323,7 +2324,7 @@ describe("PE-25 refuseSuspectedSecrets", () => {
     // the run has no head at all. The receipt is complete, the doctor reports the gap, and the
     // status does not move — which is the trade this built-in makes, stated rather than hidden.
     const { dir, env, hist } = historyScratch();
-    const r = await runCount(dir, { ...env, PARLEY_HISTORY: hist }, ["count", "--planted", PLANTED], (run) => {
+    const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist }, ["count", "--planted", PLANTED], (run) => {
       run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" });
     }, {}, [], { history: { transform: refuseSuspectedSecrets() } });
     expect(r.status).toBe(0);
@@ -2623,7 +2624,7 @@ process.exit(await main(tool, ["t", ...process.argv.slice(2)], (run) => { run.re
     expect(status).toBe(4);
     expect(s.stderr.text).toStartWith("error redaction.schema_conflict: ");
     expect(s.stdout.text + s.stderr.text).not.toContain("867530986753091");
-    const receipts = join(dir, ".parley", "receipts");
+    const receipts = join(dir, ".parley-vous", "receipts");
     const text = readFileSync(join(receipts, readdirSync(receipts).find((f) => f.endsWith(".jsonl"))!), "utf8");
     expect(text).not.toContain("867530986753091");
     const lines = text.trimEnd().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
@@ -2810,7 +2811,7 @@ process.exit(await main(tool, ["t", ...process.argv.slice(2)], (run) => { run.re
     expect(status).toBe(4);
     expect(s.stderr.text).toStartWith("error redaction.schema_unchecked: ");
     expect(s.stdout.text + s.stderr.text).not.toContain(SECRET);
-    const receipts = join(dir, ".parley", "receipts");
+    const receipts = join(dir, ".parley-vous", "receipts");
     const text = readFileSync(join(receipts, readdirSync(receipts).find((f) => f.endsWith(".jsonl"))!), "utf8");
     expect(text).not.toContain(SECRET);
     const lines = text.trimEnd().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
@@ -3233,7 +3234,7 @@ describe("PE-34 a record the writer raises on its own account is writer-built, a
       const day = (ms: number) => new Date(ms).toISOString().slice(0, 10) + ".jsonl";
       const stale = day(Date.now() - 400 * 86_400_000);
       writeFileSync(join(hist, stale), "{}\n");
-      const r = await runCount(dir, { ...env, PARLEY_HISTORY: hist, PARLEY_HISTORY_DAYS: "2" }, ["count", "--token", secret], () => {}, {}, [], { history: { transform: (rec) => rec, name: "identity" } });
+      const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist, PARLEY_VOUS_HISTORY_DAYS: "2" }, ["count", "--token", secret], () => {}, {}, [], { history: { transform: (rec) => rec, name: "identity" } });
       settled(r, secret, 0);
       // The stream copy is the same: an identity transform returns every member of the line
       // unchanged, and a field name equal to the secret is the line's own, not something the
@@ -3304,5 +3305,48 @@ describe("PE-34 a record the writer raises on its own account is writer-built, a
     expect(r.stderr.objs.map((o) => [o.code, o.problem])).toEqual([["uncaught.writer_failure", "the writer itself failed: Error: the sink broke"]]);
     expect(everyLine(r).map(invalid).filter((x) => x !== null)).toEqual([]);
     expect(r.violations).toEqual([]);
+  });
+});
+
+// The Parley-vous names (spec v0.3 History, flyingrobots/parley-vous#214): the writer's own
+// directory is `.parley-vous`, and its environment variables say `PARLEY_VOUS`. The old names are
+// an ordinary directory and an unrelated variable.
+describe("PE-40 Parley-vous names", () => {
+  test("a tree digest skips a .parley-vous directory", () => {
+    const dir = mkdtempSync(join(tmpdir(), "parley-emit-tree-"));
+    writeFileSync(join(dir, "a.txt"), "one");
+    const before = digestTree(dir);
+    mkdirSync(join(dir, ".parley-vous", "receipts"), { recursive: true });
+    writeFileSync(join(dir, ".parley-vous", "receipts", "01PROBE.jsonl"), "{}\n");
+    expect(digestTree(dir)).toBe(before);
+  });
+
+  test("a tree digest counts a .parley directory as content", () => {
+    const dir = mkdtempSync(join(tmpdir(), "parley-emit-tree-"));
+    writeFileSync(join(dir, "a.txt"), "one");
+    const before = digestTree(dir);
+    mkdirSync(join(dir, ".parley"));
+    writeFileSync(join(dir, ".parley", "note.txt"), "content");
+    expect(digestTree(dir)).not.toBe(before);
+  });
+
+  test("the session comes from PARLEY_VOUS_SESSION", async () => {
+    const { dir, env } = scratch();
+    const r = await runCount(dir, { ...env, PARLEY_VOUS_SESSION: "ses_vous" }, ["count"], () => {});
+    expect((r.stdout.objs[0] as { session?: string }).session).toBe("ses_vous");
+  });
+
+  test("PARLEY_SESSION is not read", async () => {
+    const { dir, env } = scratch();
+    const r = await runCount(dir, { ...env, PARLEY_SESSION: "ses_old" }, ["count"], () => {});
+    expect(r.stdout.objs[0]).not.toHaveProperty("session");
+  });
+
+  test("PARLEY_HISTORY is not read", async () => {
+    const { dir, env } = scratch();
+    const hist = mkdtempSync(join(tmpdir(), "parley-emit-hist-"));
+    const r = await runCount(dir, { ...env, PARLEY_HISTORY: hist }, ["count"], () => {});
+    expect(r.status).toBe(0);
+    expect(readdirSync(hist)).toEqual([]);
   });
 });

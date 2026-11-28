@@ -92,7 +92,7 @@ function writeReceipt(dir: string, run: string, lines: (object | string)[], opts
   return path;
 }
 
-function repoReceipts(cwd: string) { return join(cwd, ".parley", "receipts"); }
+function repoReceipts(cwd: string) { return join(cwd, ".parley-vous", "receipts"); }
 
 /** A complete, conforming bundle by hand: head, step, end. Returns its receipt path. */
 function plainReceipt(dir: string, run = RUN_A, endOver: Record<string, unknown> = {}): string {
@@ -170,9 +170,9 @@ describe("RD-1 locations", () => {
     expect(locs.map((l) => l.where)).toEqual(["repo", "state"]);
     expect(locs[0]!.dir).toBe(repoReceipts(dir));
     expect(locs[0]!.present).toBe(false);
-    expect(locs[1]!.dir.startsWith(join(state, "parley"))).toBe(true);
+    expect(locs[1]!.dir.startsWith(join(state, "parley-vous"))).toBe(true);
     expect(locs[1]!.present).toBe(false);
-    expect(existsSync(join(dir, ".parley"))).toBe(false);
+    expect(existsSync(join(dir, ".parley-vous"))).toBe(false);
     expect(existsSync(locs[1]!.dir)).toBe(false);
   });
 
@@ -181,7 +181,7 @@ describe("RD-1 locations", () => {
     chmodSync(dir, 0o555);
     const written = await writerRun(dir, env, ["count"], (run) => { run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }); })
       .finally(() => chmodSync(dir, 0o755));
-    expect(written.receipt!.startsWith(join(state, "parley"))).toBe(true);
+    expect(written.receipt!.startsWith(join(state, "parley-vous"))).toBe(true);
     const load = loadReceipts({ cwd: dir, env });
     const bundle = load.bundles.find((b) => b.run === written.run);
     expect(bundle).toBeDefined();
@@ -835,7 +835,7 @@ describe("RD-14 a query without an asker, a view or a window is refused", () => 
     expect(codes(emptyTask)).toEqual(["query.asker_invalid"]);
     const emptyNote = await queryReceipts({ asker: { tool: "t" }, view: "everything", window: WIDE, note: "" }, { cwd: dir, env });
     expect(codes(emptyNote)).toEqual(["query.note_empty"]);
-    expect(existsSync(join(dir, ".parley"))).toBe(false);
+    expect(existsSync(join(dir, ".parley-vous"))).toBe(false);
   });
 
   test("a refusal is structured, and a refused query records nothing", async () => {
@@ -849,7 +849,7 @@ describe("RD-14 a query without an asker, a view or a window is refused", () => 
       expect(r.remedy.length).toBeGreaterThan(0);
       expect(r.section.length).toBeGreaterThan(0);
     }
-    expect(existsSync(join(dir, ".parley"))).toBe(false);
+    expect(existsSync(join(dir, ".parley-vous"))).toBe(false);
     const load = loadReceipts({ cwd: dir, env });
     expect(load.bundles).toEqual([]);
     expect(load.counts.records).toBe(0);
@@ -969,9 +969,9 @@ describe("RD-15 an accepted query is recorded and reads back", () => {
     expect(answer.load.bundles.length).toBe(60 + 1);
   });
 
-  test("a read with PARLEY_TASK set and no stated task records no asker.task", async () => {
+  test("a read with PARLEY_VOUS_TASK set and no stated task records no asker.task", async () => {
     const { dir, env } = scratch();
-    const withTask = { ...env, PARLEY_TASK: "flyingrobots/parley#999" };
+    const withTask = { ...env, PARLEY_VOUS_TASK: "flyingrobots/parley#999" };
     const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window: WIDE }, { cwd: dir, env: withTask }));
     // flyingrobots/parley#61: a task id is always supplied by the caller, never inferred. Nothing
     // reads an environment variable for it, so a stated environment value must not leak in.
@@ -2120,7 +2120,7 @@ describe("RD-23 the least-projected copy", () => {
       const { detail: _detail, ...rest } = rec;
       return rest;
     };
-    const written = await writerRun(dir, { ...env, PARLEY_HISTORY: hist }, ["count"], (run) => {
+    const written = await writerRun(dir, { ...env, PARLEY_VOUS_HISTORY: hist }, ["count"], (run) => {
       run.step("counted the things", "the stream need not carry the rows", NAMES);
       run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" });
     }, { history: { transform: dropDetail, name: "drop-detail" } });

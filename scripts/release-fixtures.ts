@@ -92,7 +92,7 @@ export function buildReleased(dir: string): void {
     '    "error": {"id": "parley-vous.error", "version": "2.0.0"},',
     "}",
     '# A tool-owned identity, which the rule does not govern.',
-    'VENDOR_SCHEMA = {"id": "parley.tooling.vendor_info", "version": "1.0.0"}',
+    'VENDOR_SCHEMA = {"id": "parley-vous.tooling.vendor_info", "version": "1.0.0"}',
     "# BEGIN SCHEMAS", "# END SCHEMAS", "",
     "# What the real file answers to --vendor-info: the digest of its own bytes.",
     'if __name__ == "__main__":',
