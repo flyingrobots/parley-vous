@@ -634,17 +634,17 @@ describe("RD-10 shipped schemas", () => {
 // top-level files and nothing else.
 describe("RD-10 the sync with no released snapshot", () => {
   test("the sync runs on a tree with no schemas/released/ and copies only the top-level files", () => {
-    const root = mkdtempSync(join(tmpdir(), "parley-read-sync-"));
+    const root = mkdtempSync(join(tmpdir(), "parley-vous-sync-"));
     try {
       mkdirSync(join(root, "schemas"));
       writeFileSync(join(root, "schemas", "parley-vous.error.schema.json"), readFileSync(join(SCHEMAS_DIR, "parley-vous.error.schema.json")));
-      mkdirSync(join(root, "packages", "parley-read", "scripts"), { recursive: true });
-      mkdirSync(join(root, "packages", "parley-read", "src"));
-      writeFileSync(join(root, "packages", "parley-read", "scripts", "sync-schemas.ts"), readFileSync(resolve(import.meta.dir, "../scripts/sync-schemas.ts")));
-      const r = Bun.spawnSync({ cmd: ["bun", "run", "scripts/sync-schemas.ts"], cwd: join(root, "packages", "parley-read"), stdout: "pipe", stderr: "pipe" });
+      mkdirSync(join(root, "packages", "parley-vous", "scripts"), { recursive: true });
+      mkdirSync(join(root, "packages", "parley-vous", "src"));
+      writeFileSync(join(root, "packages", "parley-vous", "scripts", "sync-schemas.ts"), readFileSync(resolve(import.meta.dir, "../../scripts/sync-schemas.ts")));
+      const r = Bun.spawnSync({ cmd: ["bun", "run", "scripts/sync-schemas.ts"], cwd: join(root, "packages", "parley-vous"), stdout: "pipe", stderr: "pipe" });
       expect([r.exitCode, r.stderr.toString()]).toEqual([0, ""]);
       expect(JSON.parse(r.stdout.toString())).toMatchObject({ event: "sync-schemas", files: 1 });
-      const copy = readFileSync(join(root, "packages", "parley-read", "src", "schemas.ts"), "utf8");
+      const copy = readFileSync(join(root, "packages", "parley-vous", "src", "schemas.ts"), "utf8");
       expect(copy).toContain('"parley-vous.error.schema.json"');
       expect(copy).not.toContain("released/");
     } finally {
