@@ -254,7 +254,7 @@ export async function main(spec: ToolSpec, argv: readonly string[], handler: Han
 
   const run = new Run({
     tool: spec.name, v: spec.version, id, session, dryRun, stdout, stderr, receiptFd: location.fd, receiptPath: location.receiptPath, receiptDir: location.receiptDir,
-    secretValues, now, cwd, command: commandName ?? discovery!, resolved, inputs, headRedacted, human: human ? spec.human ?? (() => null) : undefined, history, projection, schemas,
+    secretValues, now, cwd, command: commandName ?? discovery!, resolved, inputs, headRedacted, human: human ? spec.human ?? (() => null) : undefined, humanVerbatim: spec.humanVerbatim === true, history, projection, schemas,
   });
 
   // From here the run has a receipt and, once the next call returns, a bootstrap line, so it

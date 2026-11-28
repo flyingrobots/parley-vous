@@ -884,7 +884,7 @@ describe("PE-12 one JSON object per line, always", () => {
 
 // flyingrobots/parley-vous#235: a tool moving from prose to the writer keeps its old prose byte
 // for byte. The expected bytes are the issue's acceptance, written from the requirement.
-describe("PE-12a --human verbatim (ToolSpec.humanVerbatim)", () => {
+describe("PE-12d --human verbatim (ToolSpec.humanVerbatim)", () => {
   const PAIR = { id: "t.count", version: "1.0.0" };
 
   test("with humanVerbatim a renderer's string is written with no newline added", async () => {

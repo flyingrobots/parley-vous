@@ -145,6 +145,8 @@ export interface RunInit {
   secretValues: Set<string>; now: () => number; cwd: string;
   command: string; resolved: unknown; inputs: InputDecl[];
   headRedacted: boolean; human?: (line: Record_) => string | null;
+  /** Write a string `human` returns exactly as it is: no newline added, and `""` writes nothing. */
+  humanVerbatim?: boolean;
   /** The shared history stream of §8, when one is configured: it receives the receipt's bytes. */
   history?: HistorySink;
   /** The projection applied to the stream copy, when a transform is configured (§8, informative). */
@@ -492,7 +494,7 @@ export class Run {
         queueMicrotask(() => { try { if (!this.closed) this.writerWarning({ code: "human.renderer_failed", problem: `the tool's --human renderer threw: ${msg}; the default rendering is used for the rest of the run`, remedy: "fix the renderer; the receipt is complete regardless" }); } catch { /* the run ended first */ } });
       }
     }
-    if (typeof custom === "string") return custom.endsWith("\n") ? custom : custom + "\n";
+    if (typeof custom === "string") return this.init.humanVerbatim === true || custom.endsWith("\n") ? custom : custom + "\n";
     switch (obj.event) {
       // Prose is for a person or a pipe into something like a pull-request comment; the bootstrap
       // line and a successful end say nothing there, so the tool's rendering stands alone. The

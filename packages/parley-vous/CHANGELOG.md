@@ -10,6 +10,14 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ## [Unreleased]
 
+### Added
+
+- **`ToolSpec.humanVerbatim`: `--human` can write exactly what a tool's renderer returns**
+  (flyingrobots/parley-vous#235). With `humanVerbatim: true`, a string the `human` renderer returns
+  is written as it is: no newline is added, and `""` writes nothing. A renderer that returns `""`
+  for a failed `end` drops the `end: status N; receipt at …` note. `null` is still the default
+  rendering. The option defaults to `false`, and no existing tool's output changes.
+
 ### Changed
 
 - **BREAKING: the writer and the reader are one package, `parley-vous`**

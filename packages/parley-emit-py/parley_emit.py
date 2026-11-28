@@ -1425,7 +1425,7 @@ class Run:
                  receipt_fd: int, receipt_path: str, receipt_dir: str, secret_values: Set[str], now: Callable[[], int],
                  cwd: str, command: str, resolved: Any, inputs: List[Record], head_redacted: bool,
                  human: Optional[Callable[[Record], Optional[str]]],
-                 schemas: Optional[Mapping[Tuple[str, str], Any]] = None):
+                 schemas: Optional[Mapping[Tuple[str, str], Any]] = None, human_verbatim: bool = False):
         # Every schema document the writer holds, by `(id, version)`: the embedded ones and the
         # ones the tool declared. A record redaction changed is validated against its own pair's
         # document before it is written (spec section 5.3, flyingrobots/parley#131).
@@ -1438,6 +1438,8 @@ class Run:
         self._stdout, self._stderr, self._fd = stdout, stderr, receipt_fd
         self._secrets, self._now, self._command, self._resolved, self._inputs = secret_values, now, command, resolved, inputs
         self._human = human
+        # A string the renderer returns is written as it is: no newline added, "" writes nothing.
+        self._human_verbatim = human_verbatim
         self._seq = -1
         self._closed = False
         self._receipt_open = True
@@ -1535,7 +1537,7 @@ class Run:
                 self._renderer_failed = True
                 self._renderer_warning = str(e) or type(e).__name__
         if isinstance(custom, str):
-            return custom if custom.endswith("\n") else custom + "\n"
+            return custom if self._human_verbatim or custom.endswith("\n") else custom + "\n"
         ev = obj.get("event")
         if ev == "run":
             return ""
@@ -2230,7 +2232,7 @@ def _main(tool: Tool, argv: List[str], handler: Callable[[Run, List[str]], Any],
               receipt_fd=location.fd, receipt_path=location.receipt_path, receipt_dir=location.receipt_dir,
               secret_values=secret_values, now=now, cwd=cwd, command=command_name or discovery or "", resolved=resolved_v,
               inputs=decls, head_redacted=head_redacted, human=(tool.human or (lambda _l: None)) if human else None,
-              schemas=_declared_schemas(tool))
+              schemas=_declared_schemas(tool), human_verbatim=tool.human_verbatim is True)
     state["run"] = run
 
     run._bootstrap(inv)

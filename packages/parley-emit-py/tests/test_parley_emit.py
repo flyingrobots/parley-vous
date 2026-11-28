@@ -2440,7 +2440,7 @@ def fail_after_starting(run, _a):
 
 
 class TestHumanVerbatim(unittest.TestCase):
-    """flyingrobots/parley-vous#235, the same rule as the TypeScript writer's PE-12a: a tool moving
+    """flyingrobots/parley-vous#235, the same rule as the TypeScript writer's PE-12d: a tool moving
     from prose to the writer keeps its old prose byte for byte. The expected bytes are the issue's
     acceptance, written from the requirement."""
 
