@@ -20,7 +20,7 @@
 //   each `sidecar`'s `bytes` and `sha256` and a read's own `lens`, in `seq` order, compared as canonical JSON without the
 //   envelope's `t`, `seq` and `run`, and a read's own `lens` also without its `session` and the
 //   `query` it names. `session` is identity on the protocol lines whose schemas define it (§2.1),
-//   and `parley.lens` is the only one of those the fold compares. On a record of the tool's own,
+//   and `parley-vous.lens` is the only one of those the fold compares. On a record of the tool's own,
 //   a `page` or a decision record, no schema of the protocol defines a top-level `session`
 //   (a `sidecar` is compared by `bytes` and `sha256` alone), so one found there is that record's own content, and two results that differ
 //   only in it are two results (flyingrobots/parley#146). Until 0.2.0 no result entered the key, so two
@@ -85,7 +85,7 @@ export interface RunFold {
   /**
    * The ids of those other runs, most recent first by the rule that picks the representative:
    * the later latest dated record, ties to the greater run id. As long as `others`. Named as the
-   * lens carries it (`parley.lens` 1.1.0), so the fold is the wire shape.
+   * lens carries it (`parley-vous.lens` 1.0.0), so the fold is the wire shape.
    */
   readonly stands_for: readonly string[];
 }
@@ -114,10 +114,10 @@ const ENVELOPE_ONLY: ReadonlySet<string> = new Set(["t", "seq", "run"]);
 
 /**
  * What a read's own `lens` carries that is the read's identity and not its result: the `query`
- * it names by that read's `(run, seq)`, and the `session` `parley.lens` defines (§2.1), so two
+ * it names by that read's `(run, seq)`, and the `session` `parley-vous.lens` defines (§2.1), so two
  * reads made in different working periods can still fold. Of the protocol's messages that define
- * a top-level `session` (`parley.run.bootstrap`, `parley.receipt.head`, `parley.query`,
- * `parley.lens`), the lens is the only one the fold compares.
+ * a top-level `session` (`parley-vous.run.bootstrap`, `parley-vous.receipt.head`, `parley-vous.query`,
+ * `parley-vous.lens`), the lens is the only one the fold compares.
  */
 const LENS_IDENTITY: ReadonlySet<string> = new Set(["query", "session"]);
 

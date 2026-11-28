@@ -20,7 +20,12 @@ const pairOf = (f: string) => {
   return `${s.properties._schema.properties.id.const}@${s.properties._schema.properties.version.const}`;
 };
 const current = new Set(top.map(pairOf));
+// A snapshot is another version of a message only when it is released under that message's id: a
+// schema released under a `parley.*` id is not a version of any `parley-vous.*` message (spec
+// v0.3, History; flyingrobots/parley-vous#212).
+const messages = new Set(top.map((f) => pairOf(f).split("@")[0]));
 const released = readdirSync(join(dir, "released")).sort()
+  .filter((id) => messages.has(id))
   .flatMap((id) => readdirSync(join(dir, "released", id)).filter((f) => f.endsWith(".schema.json")).sort().map((f) => `released/${id}/${f}`))
   .filter((f) => !current.has(pairOf(f)));
 const files = [...top, ...released];

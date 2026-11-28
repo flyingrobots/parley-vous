@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/schemas/parley.warning/1.0.0",
-  "title": "parley warning",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.warning/1.0.0",
+  "title": "parley-vous warning",
   "description": "A recovered condition: the same shape as an error, on stderr and in the receipt, never changing the exit status (spec \u00a76.1).",
   "type": "object",
   "required": [
@@ -65,7 +65,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "const": "parley.warning"
+          "const": "parley-vous.warning"
         },
         "version": {
           "const": "1.0.0",

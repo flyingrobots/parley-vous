@@ -75,11 +75,11 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
     if (sch && (typeof sch.id !== "string" || typeof sch.version !== "string")) V("R2.schema_shape", "§1.3", l.stream, l.n, "_schema needs string id and version");
   }
 
-  // R3 exact-pair validation for parley.* ids; tool-owned ids are partial
+  // R3 exact-pair validation for parley-vous.* ids; tool-owned ids are partial
   for (const l of all) {
     const o = l.obj!; const sch = o._schema as { id?: string; version?: string } | undefined;
     if (!sch || typeof sch.id !== "string" || typeof sch.version !== "string") continue;
-    if (!sch.id.startsWith("parley.")) { partial++; continue; }
+    if (!sch.id.startsWith("parley-vous.")) { partial++; continue; }
     const key = `${sch.id}@${sch.version}`;
     if (!index.byKey.has(key)) { V("R3.unknown_pair", "§4.5", l.stream, l.n, `no schema for ${key}; reported as unvalidated, never as validated`); partial++; continue; }
     const err = validateExact(key, o); if (err) V("R3.invalid", "§4.5", l.stream, l.n, `${key}: ${err}`);
@@ -183,7 +183,7 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
   // flyingrobots/parley#92): every command can produce one, so `--help` lists its schema, and
   // `--schema` lists every schema. A discovery run that failed part-way owes no complete list.
   const firstCommand = stdout.find((l) => l.obj!.event === "command");
-  if (firstCommand && status === 0 && !stdout.some((l) => l.obj!.event === "schema" && l.obj!.id === "parley.startup.failed")) V("R10.help_startup_failed", "§4.2", "stdout", firstCommand.n, "a discovery run has no schema line for parley.startup.failed, an error type every command can produce");
+  if (firstCommand && status === 0 && !stdout.some((l) => l.obj!.event === "schema" && l.obj!.id === "parley-vous.startup.failed")) V("R10.help_startup_failed", "§4.2", "stdout", firstCommand.n, "a discovery run has no schema line for parley-vous.startup.failed, an error type every command can produce");
 
   const summary: Summary = { event: "doctor.summary", passed: out.length === 0, violations: out.length, lines: counts, run, status, partial };
   return [...out, summary];

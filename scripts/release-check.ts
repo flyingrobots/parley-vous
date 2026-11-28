@@ -206,16 +206,17 @@ interface Inventory {
 }
 
 /**
- * The identities a source file stamps: every literal `{ id: "parley.…", version: "X.Y.Z" }`, in
- * TypeScript or Python spelling. A `parley.tooling.*` id is a tool-owned schema, which the rule
- * does not govern.
+ * The identities a source file stamps: every literal `{ id: "parley-vous.…", version: "X.Y.Z" }`,
+ * in TypeScript or Python spelling: the protocol's reserved prefix (spec §4.6). A
+ * `parley-vous.tooling.*` id is a tool-owned schema, which the rule does not govern; the
+ * repository's `parley.tooling.*` ids are outside the prefix (flyingrobots/parley-vous#214).
  */
-const DECLARED = /\{\s*"?id"?\s*:\s*"(parley\.[a-z0-9_.]+)"\s*,\s*"?version"?\s*:\s*"(\d+\.\d+\.\d+)"\s*\}/g;
+const DECLARED = /\{\s*"?id"?\s*:\s*"(parley-vous\.[a-z0-9_.]+)"\s*,\s*"?version"?\s*:\s*"(\d+\.\d+\.\d+)"\s*\}/g;
 function declaredIn(source: string): Pair[] {
   const out = new Map<string, Pair>();
   for (const m of source.matchAll(DECLARED)) {
     const p = { id: m[1] ?? "", version: m[2] ?? "" };
-    if (!p.id.startsWith("parley.tooling.")) out.set(key(p), p);
+    if (!p.id.startsWith("parley-vous.tooling.")) out.set(key(p), p);
   }
   return [...out.values()];
 }

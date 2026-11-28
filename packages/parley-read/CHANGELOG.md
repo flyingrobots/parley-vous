@@ -5,6 +5,19 @@ on its own; the spec and each message schema move separately (spec §4.4).
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING: the reader validates `parley-vous.*` lines, and a `parley.*` line is a tool's**
+  (flyingrobots/parley-vous#212, spec `0.3.0`). The protocol prefix, `PROTOCOL_PREFIX`, is
+  `parley-vous.`. A read records `parley-vous.query` 1.0.0 and answers with `parley-vous.lens`
+  1.0.0. The bundled `src/schemas.ts` holds the seventeen renamed schemas and no longer the old
+  `parley.query` and `parley.lens` 1.0.0 snapshots: a schema released under a `parley.*` id is not
+  a version of any `parley-vous.*` message, so `scripts/sync-schemas.ts` copies a released
+  snapshot only under a current message's id. A line a pre-rename writer stamped loads
+  `unvalidated`. The schemas are drafts, so this version cannot be released as stable until the
+  next spec release freezes them. The package name and runtime paths are unchanged
+  (flyingrobots/parley-vous#214, flyingrobots/parley-vous#216).
+
 ## [0.3.0] — 2026-11-24
 
 A breaking change to what a load returns: an integer beyond JavaScript's safe-integer range is a

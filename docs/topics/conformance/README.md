@@ -1,6 +1,6 @@
 # Conformance checking
 
-How to check that a program's output conforms to the [specification](../../../spec/parley-v0.2.md),
+How to check that a program's output conforms to the [specification](../../../spec/parley-vous-v0.3.md),
 and what the checker can and cannot establish. This is a reference for tool authors and for
 anyone reviewing a parley-emitting tool.
 
@@ -21,14 +21,14 @@ Capture stdout and stderr separately and pass the receipt the bootstrap line ann
 | --- | --- | --- |
 | R1 | §1, §1.4, §5.4 | Every line is a JSON object. A stray line on stdout is the writer's contract failure; on stderr it is quarantined and reported; an unterminated final line is ignored and reported. |
 | R2 | §1.3 | Every protocol line carries `event`, `t`, `seq`, `run`, `_schema` with the right types. |
-| R3 | §4.5 | Every `parley.*` line validates against the schema for its exact `(id, version)`. A pair the doctor has no schema for is reported as unvalidated, never as validated; tool-owned ids are counted as partial. |
+| R3 | §4.5 | Every `parley-vous.*` line validates against the schema for its exact `(id, version)`. A pair the doctor has no schema for is reported as unvalidated, never as validated; tool-owned ids are counted as partial. |
 | R4 | §3.1, §3.2 | The first stdout line is the bootstrap at `seq: 0`, or the run's only line is a `startup.failed` on stderr. The bootstrap is not mirrored into the receipt. |
 | R5 | §5 | The receipt's first line is the head, for the same run, tool and version. |
 | R6 | §1.3 | One run, one counter: every line names the run; copies of one event agree on `event`, `t` and every shared field; no stream carries a `seq` twice. |
 | R7 | §3.3, §3.4 | The last line on stdout and in the receipt is `end`, with the run's final `seq`; nothing follows it; status 2 has a structured error and status 0 has none. |
 | R8 | §3.3 | `end.redacted` matches the receipt: the head's `redacted` or any `redaction` event. |
 | R9 | §5 | Every result, error and warning has a copy or a sidecar in the receipt. |
-| R10 | §4.2 | A discovery run (stdout carries a `command` line) that ends with status 0 carries a `schema` line for `parley.startup.failed`, an error type every command can produce. A discovery run that failed part-way is not checked. |
+| R10 | §4.2 | A discovery run (stdout carries a `command` line) that ends with status 0 carries a `schema` line for `parley-vous.startup.failed`, an error type every command can produce. A discovery run that failed part-way is not checked. |
 
 ## Checking a receipt alone
 
@@ -60,7 +60,7 @@ doctor answers those instead of the rules above:
 
 | Line | What it says |
 | --- | --- |
-| `doctor.projection` | This run's copy is a projection, by the named transform, whose source digests to `sha256`. Read off the run's `parley.history.transform` line |
+| `doctor.projection` | This run's copy is a projection, by the named transform, whose source digests to `sha256`. Read off the run's `parley-vous.history.transform` line |
 | `doctor.gap` | This run's copy does not carry this `seq`. A line withheld by a transform, or a record the writer stored beside the receipt — a `sidecar` event's `source` is accounted for and is not reported |
 | `doctor.segment` | The totals: lines, runs, projected runs, gaps, copies with no `end`, and lines that could not be parsed |
 

@@ -1,6 +1,6 @@
 # @flyingrobots/parley-read
 
-A reader for the [Parley output protocol](../../spec/parley-v0.2.md). It opens the receipt bundles
+A reader for the [Parley output protocol](../../spec/parley-vous-v0.3.md). It opens the receipt bundles
 a repository has accumulated and hands back every run's records, each labelled by how well it is
 established: validated against the schema for its exact pair, partially checked, or passed through
 unvalidated because its type is not ours to validate.
@@ -19,12 +19,18 @@ quarantine, §5.4's unterminated tail, §1.3's `(run, seq)`, §4.5 and §4.6 on 
 and §5 on sidecars — because the cases §6 calls unconstrainable will happen, and a reader that
 aborts on the first stray byte is broken by exactly the case the spec admits.
 
-Spec version `0.2.1`. The package version moves with this code; each message schema moves on its
+Spec version `0.3.0`. The package version moves with this code; each message schema moves on its
 own (spec §4.4). The schemas it ships are the repository's top-level files and every released
-snapshot of another version, copied from `schemas/` at the commit recorded in `src/schemas.ts`,
-byte-identical by test (spec §4.5). Fifteen are the versions released with spec `0.2.0`;
-`parley.query` and `parley.lens` are at 1.1.0, released with spec `0.2.1`, with their released 1.0.0 shipped beside them
-so lines an earlier reader wrote still validate (flyingrobots/parley#133).
+snapshot of another version of the same message, copied from `schemas/` at the commit recorded in
+`src/schemas.ts`, byte-identical by test (spec §4.5). Today that is the seventeen `parley-vous.*`
+messages at `1.0.0`, drafts until the next spec release. A schema released under a `parley.*` id is
+not a version of any of them (spec v0.3, History), so a line a pre-rename writer stamped
+`parley.*` is a tool's line to this reader, passed through `unvalidated` (flyingrobots/parley-vous#212).
+
+Every line on this page quoted as captured was captured before the rename to Parley-vous. Its
+`_schema` stamp has been rewritten to the `parley-vous.*` pair at `1.0.0` that this version
+writes, and nothing else in the line was changed, so a byte count or digest in one describes the
+line as it was captured (flyingrobots/parley-vous#212).
 
 This is a library with no command, for Bun 1.2 or later. This is version 0.3.0 (tag
 `parley-read-v0.3.0`), on npm once the owner releases and approves it
@@ -65,7 +71,7 @@ const load = loadReceipts({ cwd: "/work/site", history: ["/var/lib/parley/histor
 
 A copy of a run on that stream may be a **projection** of the receipt copy, so where two copies of
 one `(run, seq)` differ the loader returns the one from the source that carries no
-`parley.history.transform` line for that run and records the other as a projection — by name, by
+`parley-vous.history.transform` line for that run and records the other as a projection — by name, by
 the digest of the transform's source text, and by which `seq` values it superseded or withheld.
 `readHistorySegment(path)` reads one segment on its own. The rule, and the two edges it has, are
 [the living reference](../../docs/topics/parley-read/README.md#the-least-projected-copy).
@@ -76,11 +82,11 @@ Two runs of the writer's own `count` example in one directory, then one `loadRec
 2026-11-22. The first run's receipt, five lines:
 
 ```jsonl
-{"event":"receipt.head","t":1795387199029,"seq":1,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[{"path":"a.txt"}],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley/receipts/"},{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley/receipts/"},{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/state/parley/07576214773c1613/receipts/"},{"op":"delete","scope":"/private/tmp/parley-read-readme.nJpgGP/state/parley/07576214773c1613/receipts/"}]},"_schema":{"id":"parley.receipt.head","version":"2.0.0"}}
-{"event":"receipt.step","t":1795387199030,"seq":2,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","decision":"counted 2 regular file(s)","because":"only regular files count","detail":{"n":1},"_schema":{"id":"parley.receipt.step","version":"1.0.0"}}
+{"event":"receipt.head","t":1795387199029,"seq":1,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inputs":[{"path":"a.txt"}],"effects":{"reads":["<cwd>/*"],"writes":[],"network":false,"idempotent":true,"bookkeeping":[{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley/receipts/"},{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley/.gitignore"},{"op":"delete","scope":"/private/tmp/parley-read-readme.nJpgGP/work/.parley/receipts/"},{"op":"create","scope":"/private/tmp/parley-read-readme.nJpgGP/state/parley/07576214773c1613/receipts/"},{"op":"delete","scope":"/private/tmp/parley-read-readme.nJpgGP/state/parley/07576214773c1613/receipts/"}]},"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}
+{"event":"receipt.step","t":1795387199030,"seq":2,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","decision":"counted 2 regular file(s)","because":"only regular files count","detail":{"n":1},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
 {"event":"result","t":1795387199030,"seq":3,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","files":2,"_schema":{"id":"count.result","version":"1.0.0"}}
-{"event":"receipt.inputs","t":1795387199030,"seq":4,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","inputs":[{"path":"a.txt","sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}],"inv":"e6b8b0500dd5cf505567fdb26762bfad915e9dd5ac097d5c994814a6ebff4301","_schema":{"id":"parley.receipt.inputs","version":"1.0.0"}}
-{"event":"end","t":1795387199030,"seq":5,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","status":0,"receipt":"/private/tmp/parley-read-readme.nJpgGP/work/.parley/receipts/01M82PN3HG54ZAZJSXV18T9Y8G.jsonl","redacted":false,"_schema":{"id":"parley.end","version":"1.0.0"}}
+{"event":"receipt.inputs","t":1795387199030,"seq":4,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","inputs":[{"path":"a.txt","sha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}],"inv":"e6b8b0500dd5cf505567fdb26762bfad915e9dd5ac097d5c994814a6ebff4301","_schema":{"id":"parley-vous.receipt.inputs","version":"1.0.0"}}
+{"event":"end","t":1795387199030,"seq":5,"run":"01M82PN3HG54ZAZJSXV18T9Y8G","status":0,"receipt":"/private/tmp/parley-read-readme.nJpgGP/work/.parley/receipts/01M82PN3HG54ZAZJSXV18T9Y8G.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 ```
 
 What the load returned. These blocks are fragments of a JavaScript value, not protocol messages,
@@ -124,7 +130,7 @@ And `load.counts` over both runs:
 
 The `result` at `seq: 3` is `count.result`, a type this reader ships no schema for and must not
 validate against another (§4.6), so it is returned and reported as unvalidated — two of them
-across the two runs, which is where `counts.unvalidated` comes from. The four `parley.*` lines in
+across the two runs, which is where `counts.unvalidated` comes from. The four `parley-vous.*` lines in
 each receipt were validated against the schema for their exact advertised pair.
 
 ## A captured projection
@@ -135,15 +141,15 @@ not what the run looked at. The segment it appended to is named for the UTC day,
 `2026-11-23.jsonl`. The receipt is untouched, and the stream copy opens by saying what it is:
 
 ```jsonl
-{"event":"history.transform","t":1795392112424,"seq":1,"run":"01M82VB1S1W9PX56H9N0XZ4RTC","name":"what-ran","sha256":"1e40e80ba99445be0f933b8628c34eeef8883a28037a9998161af8b91dfcc00a","_schema":{"id":"parley.history.transform","version":"1.0.0"}}
+{"event":"history.transform","t":1795392112424,"seq":1,"run":"01M82VB1S1W9PX56H9N0XZ4RTC","name":"what-ran","sha256":"1e40e80ba99445be0f933b8628c34eeef8883a28037a9998161af8b91dfcc00a","_schema":{"id":"parley-vous.history.transform","version":"1.0.0"}}
 ```
 
 That line's `seq: 1` is the stream's alone, which is why this run's receipt starts at `seq: 2`. The
 step at `seq: 4` is where the two copies part — the receipt's first, then the stream's:
 
 ```jsonl
-{"event":"receipt.step","t":1795392112425,"seq":4,"run":"01M82VB1S1W9PX56H9N0XZ4RTC","decision":"counted 2 regular file(s)","because":"only regular files count","detail":{"names":["a.txt","b.txt"]},"_schema":{"id":"parley.receipt.step","version":"1.0.0"}}
-{"event":"receipt.step","t":1795392112425,"seq":4,"run":"01M82VB1S1W9PX56H9N0XZ4RTC","decision":"counted 2 regular file(s)","because":"only regular files count","_schema":{"id":"parley.receipt.step","version":"1.0.0"}}
+{"event":"receipt.step","t":1795392112425,"seq":4,"run":"01M82VB1S1W9PX56H9N0XZ4RTC","decision":"counted 2 regular file(s)","because":"only regular files count","detail":{"names":["a.txt","b.txt"]},"_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
+{"event":"receipt.step","t":1795392112425,"seq":4,"run":"01M82VB1S1W9PX56H9N0XZ4RTC","decision":"counted 2 regular file(s)","because":"only regular files count","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}
 ```
 
 One `loadReceipts` over the working directory, handed that segment, returns the receipt's bodies
@@ -167,7 +173,7 @@ The six records it came back with, projected to what this page is about:
 
 | `seq` | `event` | `copies` | `projected` | |
 | --- | --- | --- | --- | --- |
-| 1 | `history.transform` | 1 | yes | the stream's opening line, a record of its own, validated against `parley.history.transform` 1.0.0 |
+| 1 | `history.transform` | 1 | yes | the stream's opening line, a record of its own, validated against `parley-vous.history.transform` 1.0.0 |
 | 2 | `receipt.head` | 2 | no | identical in both copies |
 | 3 | `receipt.step` | 2 | no | the writer's own note that the stream copy is a projection, and which `seq` its opening line took |
 | 4 | `receipt.step` | 2 | no | **the receipt's body, with its `detail`.** The stream's narrowed copy is superseded |
@@ -204,7 +210,7 @@ and `asker.task` comes from the request; everything else is refused rather than 
 that is not absolute, an empty `task` and an empty `note` are refused too, rather than emitted as
 a line that fails its own schema.
 
-An accepted read is a run: it emits `parley.query` through
+An accepted read is a run: it emits `parley-vous.query` through
 [`@flyingrobots/parley-emit`](../parley-emit/README.md) into a receipt beside the ones it read, so
 the loader finds the question on the next read and a result can name the query it answers by
 `(run, seq)`. A **refused** read is not a run and records nothing — no receipt, no `.parley`
@@ -235,7 +241,7 @@ itself a parley tool can hand one straight to `run.error`:
 
 ### The digest, and what it left out
 
-The first response is a **`parley.lens` 1.1.0 record** — the message decided in
+The first response is a **`parley-vous.lens` 1.0.0 record** — the message decided in
 [flyingrobots/parley#46](https://github.com/flyingrobots/parley/issues/46), not a new one. It goes
 through the writer onto the read's stream and into the read's receipt, so the digest is evidence
 and the loader reads it back `validated` against that exact pair. It names the query it answers by
@@ -259,9 +265,9 @@ can see it is not the whole without being handed what it cut.
 ### A budget the read cannot meet
 
 A read whose deadline passes at a check, or whose `budget.bytes` cannot hold even a digest naming
-no records, **declines** (flyingrobots/parley#71). It is still a recorded run — its `parley.query`
+no records, **declines** (flyingrobots/parley#71). It is still a recorded run — its `parley-vous.query`
 is in its receipt — but it writes no lens: it never answers from a partial load, and never writes
-a line over a stated bound. It reports one `parley.error`, code `query.over_budget`, whose
+a line over a stated bound. It reports one `parley-vous.error`, code `query.over_budget`, whose
 `detail` states the `bound` that declined, the `phase` it stopped at, the budget `given`, what was
 `measured`, a budget that would have been `sufficient` where that is known (exactly, for bytes:
 the size of the smallest digest) and the elapsed time as `at_least` when phases were still to run.
@@ -305,14 +311,14 @@ each named record's `rank`, `tier`, `outcome` and the `why` behind them, and its
 and tier counts are over the whole window the digest was drawn from.
 
 Which token implies a change is derived from the vocabulary rather than read from a field —
-`parley.query` has none — and the surface each token names, the outcome rules and the whole
+`parley-vous.query` has none — and the surface each token names, the outcome rules and the whole
 statement of the order are in
 [the living reference](../../docs/topics/parley-read/README.md#how-the-purpose-orders-the-answer).
 
 ## A captured read
 
 This capture and the ranking after it were made on 2026-11-22 with the library as it then was,
-which stamped `parley.query` 1.0.0; 0.2.0 stamps 1.1.0 and reads these lines as they are, against the
+which stamped `parley-vous.query` 1.0.0; 0.2.0 stamps 1.0.0 and reads these lines as they are, against the
 released 1.0.0 schema it still ships. The digest further down was captured again at 0.2.0.
 
 Two runs of the writer's own `count` example in one directory, then one `queryReceipts` over it
@@ -320,7 +326,7 @@ asking what ran in the last day, on 2026-11-22. The read's own receipt holds fiv
 the `query` event it recorded at `seq: 2`, as the receipt holds it:
 
 ```jsonl
-{"event":"query","t":1795388936981,"seq":2,"run":"01M82RA4RCSBF4F4P9NHM8650K","asker":{"tool":"claude-code","cwd":"/tmp/parley-query-readme.4xkfaK/work","task":"flyingrobots/parley#48"},"view":"what-ran","budget":{"records":20},"window":{"from":1795302536970,"to":1795388936970},"note":"what has run in this directory today","_schema":{"id":"parley.query","version":"1.0.0"}}
+{"event":"query","t":1795388936981,"seq":2,"run":"01M82RA4RCSBF4F4P9NHM8650K","asker":{"tool":"claude-code","cwd":"/tmp/parley-query-readme.4xkfaK/work","task":"flyingrobots/parley#48"},"view":"what-ran","budget":{"records":20},"window":{"from":1795302536970,"to":1795388936970},"note":"what has run in this directory today","_schema":{"id":"parley-vous.query","version":"1.0.0"}}
 ```
 
 What the read returned, whole. It is a fragment of a JavaScript value and not a protocol message,
@@ -359,7 +365,7 @@ loaded. They are not in the answer, because **a read does not answer itself**. T
 there for the next read, which loads it as validated against the exact pair:
 
 ```json illustrative
-{ "run": "01M82RA4RCSBF4F4P9NHM8650K", "seq": 2, "event": "query", "validation": { "state": "validated", "schema": { "id": "parley.query", "version": "1.0.0" } } }
+{ "run": "01M82RA4RCSBF4F4P9NHM8650K", "seq": 2, "event": "query", "validation": { "state": "validated", "schema": { "id": "parley-vous.query", "version": "1.0.0" } } }
 ```
 
 ## A captured ranking
@@ -370,7 +376,7 @@ read with `view: "what-changed"` — a purpose that implies a change — over th
 `query` event the read recorded, as its receipt holds it:
 
 ```jsonl
-{"event":"query","t":1795390386268,"seq":2,"run":"01M82SPC2NKT5APEFXTY9TM1TN","asker":{"tool":"claude-code","cwd":"/tmp/parley-rank-readme.mHfg3V/work","task":"flyingrobots/parley#49"},"view":"what-changed","budget":{"records":20},"window":{"from":1795303986259,"to":1795390386259},"note":"about to change the counter; what has it done here","_schema":{"id":"parley.query","version":"1.0.0"}}
+{"event":"query","t":1795390386268,"seq":2,"run":"01M82SPC2NKT5APEFXTY9TM1TN","asker":{"tool":"claude-code","cwd":"/tmp/parley-rank-readme.mHfg3V/work","task":"flyingrobots/parley#49"},"view":"what-changed","budget":{"records":20},"window":{"from":1795303986259,"to":1795390386259},"note":"about to change the counter; what has it done here","_schema":{"id":"parley-vous.query","version":"1.0.0"}}
 ```
 
 What came back, projected to the key each record was placed by. The ranks, runs, events,
@@ -424,8 +430,8 @@ run's. These are the two lines that read's own receipt holds, captured byte for 
 validates both against the shipped schemas:
 
 ```jsonl
-{"event":"query","t":1795528464056,"seq":2,"run":"01M86XC5NMR9X2V680WDVN2SMY","asker":{"tool":"claude-code","cwd":"/var/folders/wt/s8clst9955x1l0qblsl4925w0000gn/T/parley-digest-readme.u7t50l/work","task":"flyingrobots/parley#133"},"view":"what-changed","budget":{"records":4},"window":{"from":1795442064050,"to":1795528464050},"note":"about to change the counter; what has it done here","_schema":{"id":"parley.query","version":"1.1.0"}}
-{"event":"lens","t":1795528464084,"seq":6,"run":"01M86XC5NMR9X2V680WDVN2SMY","query":{"run":"01M86XC5NMR9X2V680WDVN2SMY","seq":2},"asker":{"tool":"claude-code","cwd":"/var/folders/wt/s8clst9955x1l0qblsl4925w0000gn/T/parley-digest-readme.u7t50l/work","task":"flyingrobots/parley#133"},"view":"what-changed","budget":{"records":4},"window":{"from":1795442064050,"to":1795528464050},"loss":{"bound":"count-only","excluded":7,"folded":4},"runs":[{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"failed"},{"run":"01M86XC5NDPD38JFMHZNVEA30A","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"succeeded","folded":{"others":1,"records":4,"stands_for":["01M86XC5FZQZY4F1EW9HNJKD7M"]}}],"records":[{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":2,"event":"error","t":1795528463963,"code":"uncaught.exception"},{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":3,"event":"end","t":1795528463963},{"run":"01M86XC5NDPD38JFMHZNVEA30A","seq":3,"event":"result","t":1795528464049},{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":1,"event":"receipt.head","t":1795528463962}],"_schema":{"id":"parley.lens","version":"1.1.0"}}
+{"event":"query","t":1795528464056,"seq":2,"run":"01M86XC5NMR9X2V680WDVN2SMY","asker":{"tool":"claude-code","cwd":"/var/folders/wt/s8clst9955x1l0qblsl4925w0000gn/T/parley-digest-readme.u7t50l/work","task":"flyingrobots/parley#133"},"view":"what-changed","budget":{"records":4},"window":{"from":1795442064050,"to":1795528464050},"note":"about to change the counter; what has it done here","_schema":{"id":"parley-vous.query","version":"1.0.0"}}
+{"event":"lens","t":1795528464084,"seq":6,"run":"01M86XC5NMR9X2V680WDVN2SMY","query":{"run":"01M86XC5NMR9X2V680WDVN2SMY","seq":2},"asker":{"tool":"claude-code","cwd":"/var/folders/wt/s8clst9955x1l0qblsl4925w0000gn/T/parley-digest-readme.u7t50l/work","task":"flyingrobots/parley#133"},"view":"what-changed","budget":{"records":4},"window":{"from":1795442064050,"to":1795528464050},"loss":{"bound":"count-only","excluded":7,"folded":4},"runs":[{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"failed"},{"run":"01M86XC5NDPD38JFMHZNVEA30A","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"succeeded","folded":{"others":1,"records":4,"stands_for":["01M86XC5FZQZY4F1EW9HNJKD7M"]}}],"records":[{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":2,"event":"error","t":1795528463963,"code":"uncaught.exception"},{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":3,"event":"end","t":1795528463963},{"run":"01M86XC5NDPD38JFMHZNVEA30A","seq":3,"event":"result","t":1795528464049},{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":1,"event":"receipt.head","t":1795528463962}],"_schema":{"id":"parley-vous.lens","version":"1.0.0"}}
 ```
 
 That line is 1,380 bytes. Eight things in it are the whole feature:
@@ -469,8 +475,8 @@ field and the lens echoes it; `loss.folded` is 0, all three runs have a section 
 `folded`, and the four records the budget allows now include both successful runs' results:
 
 ```jsonl
-{"event":"query","t":1795528464085,"seq":2,"run":"01M86XC5PN3Y97HR6XMT944C41","asker":{"tool":"claude-code","cwd":"/var/folders/wt/s8clst9955x1l0qblsl4925w0000gn/T/parley-digest-readme.u7t50l/work","task":"flyingrobots/parley#133"},"view":"what-changed","budget":{"records":4},"window":{"from":1795442064050,"to":1795528464050},"note":"the same read with the fold off","fold":false,"_schema":{"id":"parley.query","version":"1.1.0"}}
-{"event":"lens","t":1795528464104,"seq":6,"run":"01M86XC5PN3Y97HR6XMT944C41","query":{"run":"01M86XC5PN3Y97HR6XMT944C41","seq":2},"asker":{"tool":"claude-code","cwd":"/var/folders/wt/s8clst9955x1l0qblsl4925w0000gn/T/parley-digest-readme.u7t50l/work","task":"flyingrobots/parley#133"},"view":"what-changed","budget":{"records":4},"window":{"from":1795442064050,"to":1795528464050},"fold":false,"loss":{"bound":"count-only","excluded":7,"folded":0},"runs":[{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"failed"},{"run":"01M86XC5FZQZY4F1EW9HNJKD7M","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"succeeded"},{"run":"01M86XC5NDPD38JFMHZNVEA30A","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"succeeded"}],"records":[{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":2,"event":"error","t":1795528463963,"code":"uncaught.exception"},{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":3,"event":"end","t":1795528463963},{"run":"01M86XC5FZQZY4F1EW9HNJKD7M","seq":3,"event":"result","t":1795528463876},{"run":"01M86XC5NDPD38JFMHZNVEA30A","seq":3,"event":"result","t":1795528464049}],"_schema":{"id":"parley.lens","version":"1.1.0"}}
+{"event":"query","t":1795528464085,"seq":2,"run":"01M86XC5PN3Y97HR6XMT944C41","asker":{"tool":"claude-code","cwd":"/var/folders/wt/s8clst9955x1l0qblsl4925w0000gn/T/parley-digest-readme.u7t50l/work","task":"flyingrobots/parley#133"},"view":"what-changed","budget":{"records":4},"window":{"from":1795442064050,"to":1795528464050},"note":"the same read with the fold off","fold":false,"_schema":{"id":"parley-vous.query","version":"1.0.0"}}
+{"event":"lens","t":1795528464104,"seq":6,"run":"01M86XC5PN3Y97HR6XMT944C41","query":{"run":"01M86XC5PN3Y97HR6XMT944C41","seq":2},"asker":{"tool":"claude-code","cwd":"/var/folders/wt/s8clst9955x1l0qblsl4925w0000gn/T/parley-digest-readme.u7t50l/work","task":"flyingrobots/parley#133"},"view":"what-changed","budget":{"records":4},"window":{"from":1795442064050,"to":1795528464050},"fold":false,"loss":{"bound":"count-only","excluded":7,"folded":0},"runs":[{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"failed"},{"run":"01M86XC5FZQZY4F1EW9HNJKD7M","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"succeeded"},{"run":"01M86XC5NDPD38JFMHZNVEA30A","tool":"count","v":"0.1.0","argv":["count","files"],"resolved":{"command":"files","args":[]},"inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","outcome":"succeeded"}],"records":[{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":2,"event":"error","t":1795528463963,"code":"uncaught.exception"},{"run":"01M86XC5JPS28JG7Z8KSMDD3YM","seq":3,"event":"end","t":1795528463963},{"run":"01M86XC5FZQZY4F1EW9HNJKD7M","seq":3,"event":"result","t":1795528463876},{"run":"01M86XC5NDPD38JFMHZNVEA30A","seq":3,"event":"result","t":1795528464049}],"_schema":{"id":"parley-vous.lens","version":"1.0.0"}}
 ```
 
 ## Opening what a digest names
@@ -497,7 +503,7 @@ for (const o of opened.opened) console.log(o.outcome, o.record?.record, o.bundle
 | `run_not_found`, `seq_not_found` | Which half of the id did not resolve, with a remedy |
 
 Every id whose run resolved carries the loader's replay ruling, so the `error` of a failed run
-opens and says its bundle is unavailable for replay. A drill-down is recorded as a `parley.query`
+opens and says its bundle is unavailable for replay. A drill-down is recorded as a `parley-vous.query`
 carrying `records`, so the next reader can see what was opened; it is refused without an asker, a
 view, a window and at least one id, and then writes nothing.
 
@@ -506,7 +512,7 @@ summed size (UTF-8 bytes of each record's JSON as returned, sidecar contents inc
 the bound; each later id is judged against what remains, so a small record after an over-budget one
 may still open. Every id past the bound is `over_budget` with its size and no contents, never a
 truncated record. Not-found and `sidecar_unavailable` outcomes cost nothing. The recorded
-`parley.query` carries the bound applied. The full rules are in
+`parley-vous.query` carries the bound applied. The full rules are in
 [the reader page](../../docs/topics/parley-read/README.md#a-byte-bound).
 
 It may also state `budget: { ms }`, the same deadline a read has, checked after the load and after
@@ -518,8 +524,8 @@ the ids are opened; a drill-down past it declines as a read does and opens nothi
 | Export | Job |
 | --- | --- |
 | `loadReceipts(opts)` | Every run in both receipt locations for a working directory, as bundles |
-| `queryReceipts(request, opts)` | A read: refused without an asker, a view and a window, else recorded as a `parley.query` event and answered with a `parley.lens` digest — the window's records ordered by the view, cut at the budget, and the count the cut left out — or declined with `query.over_budget` when the budget cannot be met |
-| `openRecords(request, opts)`, `planOpen(request)`, `openOne(id, bundles)` | The drill-down: records by `(run, seq)`, one outcome per id, recorded as a `parley.query` carrying `records`; its refusal rules as a pure function; one id resolved against loaded bundles |
+| `queryReceipts(request, opts)` | A read: refused without an asker, a view and a window, else recorded as a `parley-vous.query` event and answered with a `parley-vous.lens` digest — the window's records ordered by the view, cut at the budget, and the count the cut left out — or declined with `query.over_budget` when the budget cannot be met |
+| `openRecords(request, opts)`, `planOpen(request)`, `openOne(id, bundles)` | The drill-down: records by `(run, seq)`, one outcome per id, recorded as a `parley-vous.query` carrying `records`; its refusal rules as a pure function; one id resolved against loaded bundles |
 | `planQuery(request)`, `queryRecord(query)` | The refusal rules and the recorded payload, without any reading or writing |
 | `rankRecords(query, records)` | The view's order over records, pure: the same records reordered, never a subset |
 | `digestFor(query, answers, ranked, envelope, outcomes?, heldBack?)` | The bound over that order, pure: the digest's payload, the records it names, the count it excluded and how many of those it `folded`, the bytes its line takes and whether it `fits` a stated byte bound at all |
@@ -534,7 +540,7 @@ the ids are opened; a drill-down past it declines as a read does and opens nothi
 | `receiptLocations(opts)`, `repoReceiptDir`, `stateReceiptDir` | Where receipts are, present or absent; creates nothing |
 | `LineBuffer`, `splitLines`, `readFileLines` | Newline buffering: bytes in, complete lines out, the unterminated tail kept apart (§1.4, §5.4) |
 | `validator(schemas?)`, `schemaRef`, `envelopeGaps` | Exact-pair validation and the version-independent core (§4.5, §4.6) |
-| `SCHEMAS`, `SCHEMA_SOURCE` | The nineteen schemas this reader ships: each of the seventeen messages at its current released version, and the released 1.0.0 of `parley.query` and `parley.lens` beside their 1.1.0, with the commit and digest of each |
+| `SCHEMAS`, `SCHEMA_SOURCE` | The nineteen schemas this reader ships: each of the seventeen messages at its current released version, and the released 1.0.0 of `parley-vous.query` and `parley-vous.lens` beside their 1.0.0, with the commit and digest of each |
 | `QUARANTINE_CODES` | Which defect codes are a kept line rather than a judgement about a record |
 | `exactText(value)` | The writer's, re-exported: the JSON text of a record the reader returned, with no `toJSON` hook asked, which is what the reader itself compares and measures with |
 | `exactJson(value)`, `MAX_EXACT_DIGITS`, `ExactValue` | The writer's, re-exported. `JSON.stringify` for a record that may hold a `bigint`, which it writes as the JSON number it is; the most digits an integer may have and still be held exactly (4096); the type of a value a record can hold |
@@ -593,11 +599,11 @@ if (typeof record.value === "bigint") { /* arithmetic on it is bigint arithmetic
 
 A consumer that parses that text with an ordinary `JSON.parse` loses the precision again.
 
-A read's own `parley.lens` line carries such an integer exactly when a head's `resolved` holds
+A read's own `parley-vous.lens` line carries such an integer exactly when a head's `resolved` holds
 one: the section is measured by the text written, and `dropped` still means left out for size and
 nothing else.
 
-A record of a `parley.*` schema that holds a `bigint` is validated with the integer's exact
+A record of a `parley-vous.*` schema that holds a `bigint` is validated with the integer's exact
 value: `invalid` on one conclusive failure (an `end.status` of `9007199254740993` is over the
 schema's maximum), `validated` when every constraint that applies was decided, and `partial` with
 `why: "number_undecided"` when one could not be. Never on a rounded value. A `seq` beyond the

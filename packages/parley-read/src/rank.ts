@@ -12,7 +12,7 @@
 // What the purpose is as data was decided in flyingrobots/parley#46: a read states a `view`, one
 // token from a closed set of five, and `docs/topics/reader/README.md` says what each one is an
 // answer to. Those five definitions are the whole source of the rules below. Nothing here reads a
-// field `parley.query` does not have, and no schema moves.
+// field `parley-vous.query` does not have, and no schema moves.
 //
 // The order is one total order on a key per record, compared left to right:
 //
@@ -55,7 +55,7 @@ export type Outcome = (typeof OUTCOMES)[number];
 /**
  * The views that imply a change, derived from the vocabulary rather than from a field.
  *
- * `parley.query` 1.0.0 carries no field saying "this purpose implies a change", and inventing one
+ * `parley-vous.query` 1.0.0 carries no field saying "this purpose implies a change", and inventing one
  * would be this library extending a decided message. It does not need one: of the five tokens,
  * exactly one is an answer about a change — `what-changed`, "subject-matter writes, and the inputs
  * they consumed" — and it is the view §9's own example asks for. `what-ran`, `how-it-decided` and
@@ -63,7 +63,7 @@ export type Outcome = (typeof OUTCOMES)[number];
  * deliberately: failure is already that view's whole surface, so promoting it would restate the
  * surface rather than order the answer.
  *
- * Adding a token to the vocabulary moves `parley.query` and `parley.lens` (flyingrobots/parley#46)
+ * Adding a token to the vocabulary moves `parley-vous.query` and `parley-vous.lens` (flyingrobots/parley#46)
  * and must decide the new token's surface and whether it implies a change.
  */
 export const CHANGE_VIEWS: ReadonlySet<View> = new Set<View>(["what-changed"]);

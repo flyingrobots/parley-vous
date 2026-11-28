@@ -2,14 +2,14 @@
 
 | Page | Job |
 | --- | --- |
-| [The specification](../spec/parley-v0.2.md) | Normative. What a conforming program must do. |
+| [The specification](../spec/parley-vous-v0.3.md) | Normative. What a conforming program must do. |
 | [Schemas](../schemas/README.md) | JSON Schema per message type, versioned independently; the table lists each schema and its current version |
 | [Message SDL](topics/message-sdl/README.md) | The Wesley SDL that states the same 17 messages and is not yet their source: its interim directives and the Wesley issue that retires each, and what the agreement test holding it to the schemas establishes; its [test plan](topics/message-sdl/test-plan.md) is the contract ledger |
 | [Output contract](topics/output-contract/README.md) | Why the rules are what they are |
 | [Related work](topics/related-work/README.md) | The neighbouring specifications and formats, what parley borrows from each, and what is its own |
 | [Observer geometry and spec §9](topics/related-work/observer-geometry.md) | What §9 takes from the observer-geometry treatment it cites, where it departs, and a proposed revision of its bullet list |
-| [The reader: asker, view and budget](topics/reader/README.md) | How a read states what it wants and what a result says about itself: the `parley.query` and `parley.lens` messages |
-| [Pre-freeze review of `parley.query` and `parley.lens` 1.1.0](topics/reader/freeze-review-1.1.0.md) | A dated review record: every difference between the two draft schemas and their released 1.0.0, classified, with the recommendation on freezing them and the compatibility statement for the release |
+| [The reader: asker, view and budget](topics/reader/README.md) | How a read states what it wants and what a result says about itself: the `parley-vous.query` and `parley-vous.lens` messages |
+| [Pre-freeze review of `parley.query` and `parley.lens` 1.1.0](topics/reader/freeze-review-1.1.0.md) | A dated review record, from before the rename to Parley-vous: every difference between the two draft schemas and their released 1.0.0, classified, with the recommendation on freezing them and the compatibility statement for the release |
 | [A cold resume on real history](topics/reader/cold-resume.md) | What an agent with no other context reconstructed from footprint's real receipts using the digest and the drill-down, checked against `git log`, and what it missed |
 | [parley-emit](topics/parley-emit/README.md) | The writer library: what it does for a tool, lifecycle by lifecycle; its [test plan](topics/parley-emit/test-plan.md) is the contract ledger |
 | [parley-emit-py](topics/parley-emit-py/README.md) | The Python writer, one vendorable file: its lifecycle, exit statuses, discovery, per-tool retention and what its stray-output capture cannot hold; its [test plan](topics/parley-emit-py/test-plan.md) is the contract ledger |

@@ -1,20 +1,22 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/schemas/parley.page/1.0.0",
-  "title": "parley page",
-  "description": "One page of unbounded output; cursor required when has_more is true (spec \u00a77.2).",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.cache.hit/1.0.0",
+  "title": "parley-vous cache hit",
+  "description": "Emitted when a program answers from a prior receipt instead of recomputing (spec \u00a72.3).",
   "type": "object",
   "required": [
     "event",
     "t",
     "seq",
     "run",
-    "has_more",
+    "inv",
+    "served_run",
+    "receipt",
     "_schema"
   ],
   "properties": {
     "event": {
-      "const": "page"
+      "const": "cache.hit"
     },
     "t": {
       "type": "integer",
@@ -31,13 +33,19 @@
       "minLength": 1,
       "description": "The execution this line belongs to (spec \u00a72.1)."
     },
-    "cursor": {
+    "inv": {
+      "type": "string",
+      "minLength": 1
+    },
+    "served_run": {
       "type": "string",
       "minLength": 1,
-      "description": "Opaque to the caller."
+      "description": "The run whose receipt supplied the answer."
     },
-    "has_more": {
-      "type": "boolean"
+    "receipt": {
+      "type": "string",
+      "minLength": 1,
+      "description": "That receipt's path."
     },
     "_schema": {
       "type": "object",
@@ -48,32 +56,12 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "const": "parley.page"
+          "const": "parley-vous.cache.hit"
         },
         "version": {
           "const": "1.0.0",
           "description": "Full validation is against the schema for this exact id and version (spec \u00a74.5, \u00a74.6)."
         }
-      }
-    }
-  },
-  "if": {
-    "type": "object",
-    "properties": {
-      "has_more": {
-        "const": true
-      }
-    }
-  },
-  "then": {
-    "type": "object",
-    "required": [
-      "cursor"
-    ],
-    "properties": {
-      "cursor": {
-        "type": "string",
-        "minLength": 1
       }
     }
   }

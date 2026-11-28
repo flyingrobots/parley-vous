@@ -74,8 +74,8 @@ const run = "01M87N8BQ48B1W8EGNWJQ1JNFB";
 const dir = join(root, ".parley", "receipts");
 mkdirSync(dir, { recursive: true });
 const lines = [
-  { event: "receipt.step", t: 1795553506068, seq: 1, run, decision: "smoke", because: "a clean consumer reads one bundle", _schema: { id: "parley.receipt.step", version: "1.0.0" } },
-  { event: "end", t: 1795553507050, seq: 2, run, status: 0, receipt: join(dir, run + ".jsonl"), redacted: false, _schema: { id: "parley.end", version: "1.0.0" } },
+  { event: "receipt.step", t: 1795553506068, seq: 1, run, decision: "smoke", because: "a clean consumer reads one bundle", _schema: { id: "parley-vous.receipt.step", version: "1.0.0" } },
+  { event: "end", t: 1795553507050, seq: 2, run, status: 0, receipt: join(dir, run + ".jsonl"), redacted: false, _schema: { id: "parley-vous.end", version: "1.0.0" } },
 ];
 writeFileSync(join(dir, run + ".jsonl"), lines.map((l) => JSON.stringify(l)).join("\\n") + "\\n");
 const load = loadReceipts({ cwd: root, env: {}, home: root });

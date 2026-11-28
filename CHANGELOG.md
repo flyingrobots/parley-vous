@@ -7,6 +7,40 @@ the entry under it names each schema version it releases, and those are separate
 
 ## [Unreleased]
 
+### Changed in the schemas
+
+- **Every message is `parley-vous.*` at `1.0.0`** (flyingrobots/parley-vous#212). The seventeen
+  top-level schemas move from `schemas/parley.<name>.schema.json` to
+  `schemas/parley-vous.<name>.schema.json`, with `$id`
+  `https://flyingrobots.dev/parley-vous/schemas/<id>/1.0.0`, title `parley-vous <name>` and a
+  `_schema` const of the new pair. Five version numbers restart: `parley.run.bootstrap` at 1.1.1,
+  `parley.receipt.head` and `parley.error` at 2.0.0, and `parley.query` and `parley.lens` at 1.1.0
+  each become 1.0.0 of the renamed message, with the same definition. Each is a draft, which a
+  stable release may not carry until a release freezes it: `parley-vous.run.bootstrap` 1.0.0, `parley-vous.receipt.head` 1.0.0, `parley-vous.error` 1.0.0, `parley-vous.warning` 1.0.0, `parley-vous.startup.failed` 1.0.0, `parley-vous.end` 1.0.0, `parley-vous.sidecar` 1.0.0, `parley-vous.redaction` 1.0.0, `parley-vous.receipt.step` 1.0.0, `parley-vous.receipt.inputs` 1.0.0, `parley-vous.cache.hit` 1.0.0, `parley-vous.page` 1.0.0, `parley-vous.command` 1.0.0, `parley-vous.schema` 1.0.0, `parley-vous.query` 1.0.0, `parley-vous.lens` 1.0.0, `parley-vous.history.transform` 1.0.0.
+  The Wesley SDL moves from `schemas/parley.graphql` to `spec/parley-vous.graphql`, and its interim
+  directives are renamed `@parley_vous_*`. The old snapshots under `schemas/released/parley.*`
+  stay until flyingrobots/parley-vous#213 deletes them; they are not versions of any
+  `parley-vous.*` message.
+- The repository's tooling follows the reserved prefix: the example checker, the doctor and the
+  release-eligibility checker validate and count `parley-vous.*` ids as the protocol's, and treat
+  any other id, `parley.*` included, as a tool's. The repository's own `parley.tooling.*` output
+  ids are unchanged until flyingrobots/parley-vous#214.
+
+### Changed in the spec
+
+The protocol is renamed, which is why the spec version moves to `0.3.0`.
+
+- **Spec `0.2.1` → `0.3.0`: Parley becomes Parley-vous.** The spec moves from
+  `spec/parley-v0.2.md` to [`spec/parley-vous-v0.3.md`](spec/parley-vous-v0.3.md) and names every
+  protocol identity Parley-vous: the reserved message-id prefix `parley-vous.`, the schema `$id`
+  base `https://flyingrobots.dev/parley-vous/schemas/<id>/<version>`, and the runtime paths
+  `.parley-vous/receipts/` and `$XDG_STATE_HOME/parley-vous/`. Every message in its examples is at
+  `1.0.0`, and §4.5 says every message type starts there. A new History section records the rename
+  and says nothing else changes in meaning. Still to follow: the runtime paths, the `PARLEY_*`
+  variables and the repository's tooling ids (flyingrobots/parley-vous#214), the package names
+  (flyingrobots/parley-vous#216), and deleting the released snapshots under the former name
+  (flyingrobots/parley-vous#213) (flyingrobots/parley-vous#211).
+
 ### Added
 
 - The owner's one-time decision to rename Parley to Parley-vous, recorded in

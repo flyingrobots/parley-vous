@@ -100,7 +100,7 @@ export interface SidecarResolution {
 
 /**
  * A copy of this run that says it is a **projection** of the receipt copy (§8): the source it came
- * from opened that run with a `parley.history.transform` line naming the transform that wrote it.
+ * from opened that run with a `parley-vous.history.transform` line naming the transform that wrote it.
  * One note per source, whether or not any body differed — that a copy you read is a view of the
  * record is worth knowing either way.
  */
@@ -108,7 +108,7 @@ export interface Projection {
   /** The file whose copy of this run is a projection. */
   readonly file: string;
   readonly where: Where;
-  /** What the transform is called, as its `parley.history.transform` line states it. */
+  /** What the transform is called, as its `parley-vous.history.transform` line states it. */
   readonly name: string;
   /** SHA-256 of the transform's source text, as that line states it. */
   readonly sha256: string;
@@ -141,7 +141,7 @@ export interface LoadedRecord {
   /** True when the record was stored beside the receipt and restored from there (§5). */
   readonly fromSidecar: boolean;
   /**
-   * True when every copy of this event came from a source carrying a `parley.history.transform`
+   * True when every copy of this event came from a source carrying a `parley-vous.history.transform`
    * line for this run, so the body is a projection's and no whole copy was read (§8).
    */
   readonly projected: boolean;
@@ -268,7 +268,7 @@ interface Raw {
   readonly projection?: Transform;
 }
 
-/** What a source's `parley.history.transform` line says about one run's copy in it (§8). */
+/** What a source's `parley-vous.history.transform` line says about one run's copy in it (§8). */
 type Transform = Pick<Projection, "file" | "where" | "name" | "sha256" | "seq">;
 
 interface Note extends Transform { superseded: number[]; withheld: number[]; sole: boolean }
@@ -344,7 +344,7 @@ const text = (v: unknown): string => (typeof v === "string" ? v : "");
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
- * Mark the lines of every run this source opened with a `parley.history.transform` line (§8).
+ * Mark the lines of every run this source opened with a `parley-vous.history.transform` line (§8).
  *
  * The line is **per run**, so one segment can hold a projected copy of one run beside a whole copy
  * of another, and the mark is read out of the source's own content rather than from where the file
