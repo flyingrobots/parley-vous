@@ -23,11 +23,12 @@ digest names ([#51](https://github.com/flyingrobots/parley/issues/51)).
 > below write and read them. The TypeScript writer and reader are one package,
 > [`parley-vous`](packages/parley-vous/README.md), not yet released: `parley-vous/write` writes and
 > also appends to the shared history stream when one is configured, and `parley-vous/read` loads a
-> repository's receipt bundles and answers recorded reads. They were released as
-> `@flyingrobots/parley-emit` 0.5.0 and `@flyingrobots/parley-read` 0.3.0. The second writer is
-> [`parley_emit.py`](packages/parley-emit-py/README.md) 0.3.0, one vendorable Python file pinned
-> by its SHA-256, whose own rename is still to come. `parley-vous` is released by tag: the
-> workflow stages the version on npm, and it is on npm once the owner approves it
+> repository's receipt bundles and answers recorded reads. Their last releases were
+> `@flyingrobots/parley-emit` 0.4.0 and `@flyingrobots/parley-read` 0.2.0; the 0.5.0 and 0.3.0
+> their changelog records were never tagged or published, and their changes are in `parley-vous`.
+> The second writer is [`parley_emit.py`](packages/parley-emit-py/README.md) 0.3.0, one vendorable
+> Python file pinned by its SHA-256, whose own rename is still to come. `parley-vous` is released
+> by tag: the workflow stages the version on npm, and it is on npm once the owner approves it
 > ([how](docs/workflows/release-parley-vous/README.md)).
 > §8 and §9 of the spec stay informative. See the
 > [open issues](https://github.com/flyingrobots/parley/issues).

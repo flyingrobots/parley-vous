@@ -27,9 +27,9 @@ the entry under it names each schema version it releases, and those are separate
   absent and every message is a draft. The release-eligibility checker does not refuse the
   deletion of those 19 exact paths, against the baseline or a frozen-since reference
   (`RETIRED_SNAPSHOTS` in `scripts/release-check.ts`); an edit to one of them, and the deletion
-  or edit of any other released snapshot, is refused as before. `packages/parley-read`'s schema
-  sync runs on a tree with no `schemas/released/`; its copy is unchanged, since it held no
-  `parley.*` snapshot.
+  or edit of any other released snapshot, is refused as before. `packages/parley-vous`'s schema
+  sync (the reader's rule, `scripts/sync-schemas.ts`) runs on a tree with no `schemas/released/`;
+  its copy is unchanged, since it held no `parley.*` snapshot.
 - The repository's tooling follows the reserved prefix: the example checker, the doctor and the
   release-eligibility checker validate and count `parley-vous.*` ids as the protocol's, and treat
   any other id, `parley.*` included, as a tool's.

@@ -155,7 +155,7 @@ Then, on npmjs.com, in the settings of `parley-vous`, add a trusted publisher wi
 | --- | --- |
 | Publisher | GitHub Actions |
 | Owner | `flyingrobots` |
-| Repository | `parley` |
+| Repository | `parley-vous` |
 | Workflow | `release-parley-vous.yml` |
 | Environment | `npm` |
 | Allow `npm publish` | unchecked |
@@ -176,8 +176,11 @@ no provenance statement; that is the one version without it.
 `release-parley-emit.yml`, and `@flyingrobots/parley-read` by tags `parley-read-vX.Y.Z` through
 `release-parley-read.yml`, which also proved the packed reader against the writer from npm
 (`--consumer`, `scripts/clean-consumer.ts`). Both workflows are gone; their tags and GitHub releases
-stay. The last releases were `@flyingrobots/parley-emit` 0.5.0 and `@flyingrobots/parley-read`
-0.3.0, both on 2026-11-24. Deprecating them on npm is flyingrobots/parley-vous#225.
+stay. The last releases were `@flyingrobots/parley-emit` 0.4.0 and `@flyingrobots/parley-read`
+0.2.0. Their 0.5.0 and 0.3.0, recorded in
+[the changelog](../../../packages/parley-vous/CHANGELOG.md#the-former-packages), were never tagged
+or published; their changes are in `parley-vous`. Deprecating them on npm is
+flyingrobots/parley-vous#225.
 
 `@flyingrobots/parley-emit` 0.1.0 (2026-11-22) was published by hand before its workflow existed.
 0.2.0, 0.2.1 and 0.2.2 were tagged and released on GitHub but never reached npm: their workflow

@@ -25,7 +25,8 @@ release's digest is recorded on its GitHub release (tag `parley-emit-py-vX.Y.Z`)
   `$XDG_STATE_HOME/parley/`. The session comes from `PARLEY_VOUS_SESSION`; `PARLEY_SESSION` is
   not read. A tree input's digest skips `.parley-vous` directories, so a `.parley` directory is
   now content. `--vendor-info` stamps `parley-vous.tooling.vendor_info` 1.0.0 where it stamped
-  `parley.tooling.vendor_info`, and `vendor-info.schema.json` has the new id.
+  `parley.tooling.vendor_info`, and `vendor-info.schema.json` has the new id. Receipts an earlier
+  version wrote stay where they are: move them, or read them with an earlier reader.
 
 ## [0.3.0] — 2026-11-24
 

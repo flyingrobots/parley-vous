@@ -78,8 +78,11 @@ schema `$id`, the runtime paths and the packages from Parley to Parley-vous (`pa
 
 The rename is carried out by flyingrobots/parley-vous#211 (the spec), #212 (the message ids and
 schemas), #213 (deleting the old snapshots) and #214 (runtime paths and tooling ids), and the
-package tasks that follow them. Once they land, the rule holds again without exception, for the
-`parley-vous.*` snapshots as for any other.
+package tasks that follow them. Once they land, the rule holds again, for the `parley-vous.*`
+snapshots as for any other, with one standing carve-out in the checker: the deletion of the 19
+retired paths named in `RETIRED_SNAPSHOTS` (`scripts/release-check.ts`) is never refused, because a
+release compared with a reference from before the deletion, such as the tag `parley-emit-py-v0.3.0`,
+still sees them deleted. An edit to one of those paths is refused, and no other path is exempt.
 
 ## Ruled outside the contract
 

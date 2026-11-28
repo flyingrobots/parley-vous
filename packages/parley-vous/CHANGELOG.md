@@ -51,7 +51,12 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
   `PARLEY_SESSION`, `PARLEY_HISTORY` and `PARLEY_HISTORY_DAYS` are not read. A tree input's
   digest skips `.parley-vous` directories, so a `.parley` directory is now content and a tree
   holding one has a different `inv`. Receipts an earlier version wrote stay where they are: move
-  them, or read them with an earlier reader.
+  them, or read them with an earlier reader. The writer no longer appends to
+  `$XDG_STATE_HOME/parley/history` or to a directory `PARLEY_HISTORY` names, and says nothing about
+  either: a run with only the old configuration writes no stream. To keep one timeline, set
+  `PARLEY_VOUS_HISTORY_DAYS` first if `PARLEY_HISTORY_DAYS` was set, since retention otherwise falls
+  back to 14 daily segments and the next run deletes older ones; then set `PARLEY_VOUS_HISTORY` to
+  the old directory, or move its segments to `$XDG_STATE_HOME/parley-vous/history`.
 
 #### Since `@flyingrobots/parley-read` 0.3.0
 

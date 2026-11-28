@@ -235,10 +235,9 @@ references:
 commit, on the artifact that would be released, before anything public exists:
 
 ```text
-bun run release-gate -- parley-emit
-bun run release-gate -- parley-read
+bun run release-gate -- parley-vous
 bun run release-gate -- parley-emit-py
-bun run release-gate -- parley-read --tag parley-read-v0.2.0 --out <dir> --consumer
+bun run release-gate -- parley-vous --tag parley-vous-v0.1.0 --out <dir>
 ```
 
 It has two callers. The person tagging runs it on `main` at the merge commit and **pushes the tag

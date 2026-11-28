@@ -30,7 +30,7 @@ derivation, and the README's last section names every place it differs.
    expression that is unterminated or holds `[:`, `[=` or `[.`, or a line holding a NUL byte),
    created whole if absent and never
    overwritten, then `.parley-vous/receipts/<run>.jsonl` opened exclusively; otherwise the
-   state directory `$XDG_STATE_HOME/parley-vous/<repo-hash>/receipts/`, keyed as `parley-read` looks for
+   state directory `$XDG_STATE_HOME/parley-vous/<repo-hash>/receipts/`, keyed as `parley-vous/read` looks for
    it. With neither, `startup.receipt_unwritable` or `startup.secret_in_path`, exit 3.
 5. Call the tool's `resolved` and `inputs` callbacks. A raise is `startup.arguments_invalid`,
    exit 3, and the reserved receipt is removed.

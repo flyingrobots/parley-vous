@@ -40,7 +40,7 @@ it. This page is the reference for what the package does on `main`; the package
    place if absent; then `.parley-vous/receipts/<run>.jsonl` opened exclusively. On a user's ignore
    file (one without `*`, or with a negation that can re-include `receipts/`,
    flyingrobots/parley#109; a negation the writer cannot evaluate exactly counts as one, as
-   `negationReachesReceipts` in `src/location.ts` states: an inner `/`, a backslash, a character
+   `negationReachesReceipts` in `src/write/location.ts` states: an inner `/`, a backslash, a character
    outside printable ASCII, a bracket expression that is unterminated or holds `[:`, `[=` or
    `[.`, or a line holding a NUL byte), a working-directory path carrying a secret value, an unwritable directory or
    a failed reservation, the state directory keyed by a digest of the repository root. With
@@ -220,11 +220,11 @@ import { declaredProjection } from "parley-vous/write";
 await main(tool, argv, handler, { history: { transform: declaredProjection(["db-prod-7"]) } });
 ```
 
-It is the **same** scrubber `src/redact.ts` uses for a declared secret (§5.3), applied to the
+It is the **same** scrubber `src/write/redact.ts` uses for a declared secret (§5.3), applied to the
 stream copy's body with `values` as a second declared set: longest value first, so one value that
 contains another is replaced whole, and a key that carries a declared value is renamed. It never
 touches the envelope the writer reattaches regardless, nor the writer's own identity scalars
-(`tool`, `v`, `inv`, `sha256`, `name`, `id`, `version`, `code` — `DIGEST_KEYS` in `src/run.ts`) on
+(`tool`, `v`, `inv`, `sha256`, `name`, `id`, `version`, `code` — `DIGEST_KEYS` in `src/write/run.ts`) on
 a writer-built record it might also be handed, since those carry no pattern a validator would
 reject a corrupted value by. `argv` is not one of them, and scrubs normally.
 
@@ -246,7 +246,7 @@ the withheld `seq`, the shape and a JSON Pointer — never the matched text.
 | | |
 | --- | --- |
 | Configure | `{ history: { transform: refuseSuspectedSecrets() } }`; a caller's list replaces the default, `[...SECRET_PATTERNS, ...mine]` extends it, `[]` is the identity |
-| The shapes | `src/transforms/secret-patterns.ts`, as data: a name, a regex source and one line of rationale each, covering AWS access key ids, GitHub tokens of six prefixes and fine-grained PATs, Slack tokens, Google API keys, PEM private-key headers, JWTs, `Bearer` values, npm tokens and Stripe live keys. Each is anchored and length-bounded, and each has a positive and a negative sample in the suite |
+| The shapes | `src/write/transforms/secret-patterns.ts`, as data: a name, a regex source and one line of rationale each, covering AWS access key ids, GitHub tokens of six prefixes and fine-grained PATs, Slack tokens, Google API keys, PEM private-key headers, JWTs, `Bearer` values, npm tokens and Stripe live keys. Each is anchored and length-bounded, and each has a positive and a negative sample in the suite |
 | It refuses | It never rewrites: a heuristic must not claim the certainty rewriting implies, so a false positive costs one withheld stream line and never a changed value in the receipt |
 | Scanned | String values, recursively, through objects and arrays. Not the five envelope fields, which are the writer's (§1.3), and not object keys |
 | Limits | An unlisted shape passes; a token split across two values passes; a token used as a key passes; a legitimate value that matches is withheld. Declaring the value as a secret (§5.3) remains the real protection, which the warning's `remedy` says |

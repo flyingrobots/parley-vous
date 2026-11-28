@@ -192,7 +192,7 @@ digits survive only through a parser that keeps them, as this one does.
 
 The schema validator checks `integer` and `number` by JavaScript type and holds every number as a
 double, so it is never handed a `bigint` and never a rounded stand-in for one. A record that
-holds a `bigint` is decided in two parts (`src/decide.ts`):
+holds a `bigint` is decided in two parts (`src/read/decide.ts`):
 
 - **Every part of the record that holds no `bigint` goes to the schema validator**, with the
   subschema that applies to it, unchanged. An ordinary `status: 256`, a wrong type or a missing

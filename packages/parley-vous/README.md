@@ -992,7 +992,7 @@ These are the recommendations, implemented:
    what makes the timeline worth reading — every tool, repository, agent and session on the
    machine in one place. Expiry is by age in whole files because an append-only file with
    concurrent writers can be expired by unlinking and not by rewriting. Overrule by changing
-   `HISTORY_DEFAULT_DAYS` in `src/history.ts`, or `resolveHistory`'s state path for a different
+   `HISTORY_DEFAULT_DAYS` in `src/write/history.ts`, or `resolveHistory`'s state path for a different
    scope; nothing else depends on either.
 2. **Redaction: none of the stream's own, with owner-only permissions, no sidecar bodies and no
    network instead.** The reasoning is the section above. Overrule by filtering in `Run`'s mirror
