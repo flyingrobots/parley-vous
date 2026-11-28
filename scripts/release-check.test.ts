@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { checkRelease, human, stamp, type Line, type PackageLine, type Phase, type Refusal } from "./release-check.ts";
+import { RETIRED_SNAPSHOTS, checkRelease, human, stamp, type Line, type PackageLine, type Phase, type Refusal } from "./release-check.ts";
 import { VOUS, PY, READ, REPO, SLOW, acceptOnMain, addDrafts, buildReleased, commit, edit, get, git, put, releaseDrafts, run, schemaDoc, snap, sync, text, top } from "./release-fixtures.ts";
 
 const PHASES: Phase[] = ["development", "candidate", "publication"];
@@ -553,6 +553,70 @@ describe("release eligibility: a backdated heading and the frozen-since referenc
     const usage = cli(["--phase", "publication", "--frozen-since"]);
     expect(usage.status).toBe(2);
     expect(JSON.parse(usage.stderr)).toMatchObject({ event: "error", code: "release_check.usage" });
+  }, SLOW);
+});
+
+describe("release eligibility: the one-time reinvention as Parley-vous (flyingrobots/parley-vous#213)", () => {
+  // The owner's one exception to the immutability of a released snapshot
+  // (docs/workflows/release-review, "The one-time reinvention as Parley-vous"): the 19 snapshots
+  // released under the old `parley.*` ids are deleted. Two of those exact paths stand in for the
+  // 19 here, beside `parley.error` 1.0.0, which is a `parley.*` path that was never one of them.
+  const retired = [snap("parley.error", "2.0.0"), snap("parley.lens", "1.1.0")];
+  const unlisted = snap("parley.error", "1.0.0");
+  /** The released tree with the old snapshots beside the new ones, merged and tagged: the baseline and the frozen-since reference. */
+  function beforeReinvention(): string {
+    const dir = fixture("released");
+    put(dir, retired[0]!, text(schemaDoc("parley.error", "2.0.0")));
+    put(dir, retired[1]!, text(schemaDoc("parley.lens", "1.1.0")));
+    put(dir, unlisted, text(schemaDoc("parley.error", "1.0.0")));
+    commit(dir, "the snapshots released under the old ids");
+    acceptOnMain(dir);
+    git(dir, "tag", "before-reinvention");
+    return dir;
+  }
+  const judged = (dir: string, phase: Phase) => check({ phase, repo: dir, base: "origin/main", frozenSince: "before-reinvention" });
+  const repository = (lines: Line[]) => refusals(lines).filter((r) => r.package === null).map((r) => `${r.code} ${r.path}`).sort();
+
+  test("RLC-30: deleting the retired parley.* snapshots is not refused, against the baseline or the frozen-since reference", () => {
+    // The exception names the 19 deleted paths one by one, every one under the old prefix, and no other.
+    expect(RETIRED_SNAPSHOTS.size).toBe(19);
+    for (const path of RETIRED_SNAPSHOTS) expect(path).toMatch(/^schemas\/released\/parley\.[a-z.]+\/\d+\.\d+\.\d+\.schema\.json$/);
+    for (const path of retired) expect(RETIRED_SNAPSHOTS.has(path)).toBe(true);
+    expect(RETIRED_SNAPSHOTS.has(unlisted)).toBe(false);
+    const dir = beforeReinvention();
+    for (const path of retired) rmSync(join(dir, path));
+    commit(dir, "delete the retired snapshots");
+    for (const phase of PHASES) {
+      const lines = judged(dir, phase);
+      expect(refusals(lines), phase).toEqual([]);
+      expect(summary(lines).passed, phase).toBe(true);
+    }
+    // Merged, the deletion is the default branch's own history, and a tag from before it still agrees.
+    acceptOnMain(dir);
+    expect(refusals(check({ phase: "publication", repo: dir, frozenSince: "before-reinvention" }))).toEqual([]);
+  }, SLOW);
+
+  test("RLC-31: every other released path stays frozen beside the deletion: a deleted or edited snapshot is refused, and so is an edited retired one", () => {
+    const dir = beforeReinvention();
+    for (const path of retired) rmSync(join(dir, path));
+    rmSync(join(dir, unlisted));
+    rmSync(join(dir, snap("parley-vous.lens", "1.0.0")));
+    edit(dir, snap("parley-vous.query", "1.0.0"), '"title": "parley-vous.query"', '"title": "parley-vous.query, edited in place"');
+    commit(dir, "delete the retired snapshots, and three others with them");
+    for (const phase of PHASES) {
+      const lines = judged(dir, phase);
+      expect(repository(lines), phase).toEqual([
+        `snapshot.deleted ${unlisted}`, `snapshot.deleted ${snap("parley-vous.lens", "1.0.0")}`, `snapshot.modified ${snap("parley-vous.query", "1.0.0")}`,
+        // The top-level file still holds the definition the snapshot was released with.
+        `toplevel.differs ${top("parley-vous.query")}`,
+      ].sort());
+      expect(summary(lines).passed, phase).toBe(false);
+    }
+    // The exception is to delete them, not to change them: a retired snapshot that is edited is refused.
+    const edited = beforeReinvention();
+    edit(edited, retired[0]!, '"title": "parley.error"', '"title": "parley.error, edited in place"');
+    commit(edited, "edit a retired snapshot");
+    for (const phase of PHASES) expect(repository(judged(edited, phase)), phase).toEqual([`snapshot.modified ${retired[0]}`]);
   }, SLOW);
 });
 

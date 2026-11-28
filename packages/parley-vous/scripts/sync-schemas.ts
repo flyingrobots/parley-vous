@@ -11,7 +11,7 @@
 // It is the package's one bundle: the writer (`src/write/`) and the reader (`src/read/`) import
 // the same `src/schemas.ts` (flyingrobots/parley-vous#216). The writer looks schemas up by exact
 // pair, so the released snapshots beside the top-level files change nothing it stamps.
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -26,9 +26,10 @@ const pairOf = (f: string) => {
 const current = new Set(top.map(pairOf));
 // A snapshot is another version of a message only when it is released under that message's id: a
 // schema released under a `parley.*` id is not a version of any `parley-vous.*` message (spec
-// v0.3, History; flyingrobots/parley-vous#212).
+// v0.3, History; flyingrobots/parley-vous#212). Until the first Parley-vous release there is no
+// snapshot, and git keeps no empty directory, so `released/` may be absent (flyingrobots/parley-vous#213).
 const messages = new Set(top.map((f) => pairOf(f).split("@")[0]));
-const released = readdirSync(join(dir, "released")).sort()
+const released = (existsSync(join(dir, "released")) ? readdirSync(join(dir, "released")) : []).sort()
   .filter((id) => messages.has(id))
   .flatMap((id) => readdirSync(join(dir, "released", id)).filter((f) => f.endsWith(".schema.json")).sort().map((f) => `released/${id}/${f}`))
   .filter((f) => !current.has(pairOf(f)));

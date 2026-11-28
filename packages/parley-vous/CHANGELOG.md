@@ -73,6 +73,20 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
   `$XDG_STATE_HOME/parley/<repo-hash>/receipts/`. Receipts an earlier writer left in the old
   directories are not found.
 
+### Fixed
+
+- `scripts/sync-schemas.ts` runs on a repository with no `schemas/released/`, which is every
+  checkout once the `parley.*` snapshots are deleted and until the first Parley-vous release
+  (flyingrobots/parley-vous#213). It copies the top-level schemas; the bundled copy is unchanged.
+
+### Known consequences of the rename
+
+- A receipt written before the rename stamps `parley.*` ids, which are no longer the protocol's
+  prefix, so the reader treats those records as a tool's: they load `unvalidated`, appear among a
+  window's changes in `what-changed`, and a fold compares them as results. Receipts under the old
+  `.parley/` directory are not found at all, since the reader looks under `.parley-vous/`. Nothing
+  migrates them (Baker Street case 2026-11-28-parley-vous-pr228, F-6).
+
 ## The former packages
 
 ### `@flyingrobots/parley-emit`

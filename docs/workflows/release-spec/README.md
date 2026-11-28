@@ -118,6 +118,13 @@ And for the inventory and the repository:
 
 An empty or unreadable inventory is a failure, never a pass, and so is a run that found no package.
 
+One deletion is not refused: the 19 snapshots released under the old `parley.*` ids, deleted under
+the owner's one-time exception
+([the reinvention as Parley-vous](../release-review/README.md#the-one-time-reinvention-as-parley-vous)).
+`RETIRED_SNAPSHOTS` in `scripts/release-check.ts` names them path by path, and the exemption covers
+only their deletion, against the baseline or the frozen-since reference: an edit to one of them is
+still `snapshot.modified`, and every other released path is frozen as before.
+
 `development` refuses only what makes the source inconsistent: `artifact.unreadable`, the three
 `inventory.*` codes, `copy.stale`, `toplevel.differs`, the three `snapshot.*` codes,
 `pin.malformed` and the two `frozen_since.*` codes, since a reference the caller named and the
