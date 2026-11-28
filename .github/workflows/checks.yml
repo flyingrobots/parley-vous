@@ -44,8 +44,8 @@ jobs:
       - run: bun test
       - run: bun run check
       - run: bun run typecheck
-  # Both packages promise Bun 1.2 or later (`engines` and their READMEs), so their own suites run
-  # on the oldest version they promise. The repository's tooling under scripts/ is not part of
+  # parley-vous promises Bun 1.2 or later (`engines` and its README), so its own suite runs
+  # on the oldest version it promises. The repository's tooling under scripts/ is not part of
   # that promise and needs a newer Bun (its tests use Bun.YAML), so it is not run here.
   oldest-bun:
     runs-on: ubuntu-latest
@@ -61,4 +61,4 @@ jobs:
         with:
           bun-version: 1.2.0
       - run: bun --version && test "$(bun --version)" = "1.2.0"
-      - run: bun test packages/parley-emit/test packages/parley-read/test
+      - run: bun test packages/parley-vous/test

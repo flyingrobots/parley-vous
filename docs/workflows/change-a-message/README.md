@@ -19,7 +19,7 @@ the source, every change is made in both, in the same commit.
    version (spec §4.5). Change the version everywhere it is held: the schema's `$id`, its
    `_schema.version` `const`, the `version:` of the message's `@parley_vous_message` in the SDL, and
    the pair each writer stamps on emitted lines, which is a hand-kept table in
-   `packages/parley-emit/src/run.ts` and another in `packages/parley-emit-py/parley_emit.py`
+   `packages/parley-vous/src/write/run.ts` and another in `packages/parley-emit-py/parley_emit.py`
    (search for the message id).
 2. **Edit the JSON Schema.**
 3. **Make the same edit in the SDL**, using the directive the page above lists for the keyword. A
@@ -32,8 +32,8 @@ the source, every change is made in both, in the same commit.
 
    If the two files disagree, it names the message and the JSON Pointer that differs.
 5. **Sync the packages**, because they ship copies of the schemas: `bun run sync-schemas` in
-   `packages/parley-emit`, `packages/parley-read` and `packages/parley-emit-py`. A test in each
-   fails while its copy is stale.
+   `packages/parley-vous` and `packages/parley-emit-py`. A test in each fails while its copy is
+   stale.
 6. **Run the gate**: `bun test`, `bun run check` and `bun run typecheck`.
 
 If the change needs a construct that neither the SDL nor the interim directives can state, the

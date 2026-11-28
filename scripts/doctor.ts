@@ -11,7 +11,7 @@ import addFormats from "ajv-formats";
 import { readFileSync, existsSync } from "node:fs";
 import { loadSchemas } from "./check-examples.ts";
 
-export const OUTPUT_SCHEMA = { id: "parley.tooling.doctor", version: "1.1.0" } as const;
+export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.doctor", version: "1.1.0" } as const;
 export type Stream = "stdout" | "stderr" | "receipt";
 /** A segment of the shared history stream (spec §8) is a fourth thing a line can come from. */
 export type Source = Stream | "history";

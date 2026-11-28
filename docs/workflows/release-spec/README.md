@@ -13,7 +13,7 @@ This is a contributor operation. What a release is, and why a released schema is
 > bound to the checked candidate.**
 
 It governs Parley-vous's own protocol schemas, the `parley-vous.*` messages under `schemas/`. It does not
-govern a tool-owned schema that a writer can emit for a tool, nor the `parley.tooling.*` output of
+govern a tool-owned schema that a writer can emit for a tool, nor the `parley-vous.tooling.*` output of
 this repository's scripts. The three version spaces stay separate (spec §4.4): a package version
 cannot confer release status on a schema.
 
@@ -118,6 +118,13 @@ And for the inventory and the repository:
 
 An empty or unreadable inventory is a failure, never a pass, and so is a run that found no package.
 
+One deletion is not refused: the 19 snapshots released under the old `parley.*` ids, deleted under
+the owner's one-time exception
+([the reinvention as Parley-vous](../release-review/README.md#the-one-time-reinvention-as-parley-vous)).
+`RETIRED_SNAPSHOTS` in `scripts/release-check.ts` names them path by path, and the exemption covers
+only their deletion, against the baseline or the frozen-since reference: an edit to one of them is
+still `snapshot.modified`, and every other released path is frozen as before.
+
 `development` refuses only what makes the source inconsistent: `artifact.unreadable`, the three
 `inventory.*` codes, `copy.stale`, `toplevel.differs`, the three `snapshot.*` codes,
 `pin.malformed` and the two `frozen_since.*` codes, since a reference the caller named and the
@@ -182,7 +189,7 @@ checks workflow fetches full history.
 
 ### Output
 
-JSON Lines, each stamped `_schema: {id: "parley.tooling.release_check", version: "1.1.0"}`. The
+JSON Lines, each stamped `_schema: {id: "parley-vous.tooling.release_check", version: "1.1.0"}`. The
 schema is `scripts/release-check.schema.json`, and a test asserts that every line the checker
 emitted across its cases validates against it. Like the other scripts here it is repository
 tooling, not a parley program: its lines carry no `t`, `seq` or `run`.
@@ -228,16 +235,15 @@ references:
 commit, on the artifact that would be released, before anything public exists:
 
 ```text
-bun run release-gate -- parley-emit
-bun run release-gate -- parley-read
+bun run release-gate -- parley-vous
 bun run release-gate -- parley-emit-py
-bun run release-gate -- parley-read --tag parley-read-v0.2.0 --out <dir> --consumer
+bun run release-gate -- parley-vous --tag parley-vous-v0.1.0 --out <dir>
 ```
 
 It has two callers. The person tagging runs it on `main` at the merge commit and **pushes the tag
 only after it exits `0`**, because a pushed tag cannot be taken back. Each release workflow runs it
 as its `gate` job, and every job that creates a GitHub release or stages on npm needs that job
-([parley-emit](../release-parley-emit/README.md), [parley-read](../release-parley-read/README.md),
+([parley-vous](../release-parley-vous/README.md),
 [parley-emit-py](../release-parley-emit-py/README.md)).
 
 | Flag | Meaning |
@@ -247,7 +253,7 @@ as its `gate` job, and every job that creates a GitHub release or stages on npm 
 | `--out DIR` | Leave the artifact, `SHA256SUMS` and `release-report.json` in this directory |
 | `--artifact FILE` | Judge this file in place of building one |
 | `--frozen-since REF` | Use this reference in place of the derived one |
-| `--consumer` | After everything else passes, prove the packed package against the packages here it depends on, as npm serves them ([the clean consumer](../release-parley-read/README.md#the-clean-consumer)) |
+| `--consumer` | After everything else passes, prove the packed package against the packages here it depends on, as npm serves them (`scripts/clean-consumer.ts`). No package here depends on another today, so no workflow passes it |
 | `--repo DIR` | The repository. Default: the working directory |
 | `--human` | Prose in place of JSON Lines |
 | `--help` | One `gate.help` line |
@@ -284,7 +290,7 @@ failed).
 
 5. **Writes the release report**, with `--out`, whatever the verdict.
 
-Its own lines are stamped `parley.tooling.release_gate` 1.0.0 (`scripts/release-gate.schema.json`):
+Its own lines are stamped `parley-vous.tooling.release_gate` 1.0.0 (`scripts/release-gate.schema.json`):
 `gate.artifact`, `gate.frozen_since`, `gate.refusal`, `gate.consumer`, `gate.result`, `gate.help`,
 and `error` on stderr. `gate.result` is the last line: `passed`, the artifact's SHA-256, and the
 `blocking` schema identities.
@@ -304,7 +310,7 @@ The same run for `parley-emit` and `parley-read` exited `1` with the same two bl
 
 ### The release report
 
-One JSON document, `release-report.json`, stamped `parley.tooling.release_report` 1.0.0
+One JSON document, `release-report.json`, stamped `parley-vous.tooling.release_report` 1.0.0
 (`scripts/release-report.schema.json`). It is written beside the artifact and attached to the
 GitHub release; it is never inside the artifact it describes.
 
@@ -322,7 +328,7 @@ GitHub release; it is never inside the artifact it describes.
 
 It does not carry a stage id. The job that stages on npm authenticates by OIDC, and that token
 cannot list or view what it staged, so the id is read by the owner with `npm stage list`
-([what the owner approves](../release-parley-emit/README.md#what-the-owner-approves)).
+([what the owner approves](../release-parley-vous/README.md#what-the-owner-approves)).
 
 ## The dry run of a release workflow
 
@@ -357,8 +363,8 @@ schema versions is one pull request with two commits, in this order.
    that were under `## [Unreleased]`, so that the heading names every schema version it releases
    in the form `` `<id>` <version> ``. Update the table in `schemas/README.md`. Change no package
    file. Commit.
-2. **Commit P, the package copies.** Run `bun run sync-schemas` in `packages/parley-emit`,
-   `packages/parley-read` and `packages/parley-emit-py`, and commit the result. Each copy's pin now
+2. **Commit P, the package copies.** Run `bun run sync-schemas` in `packages/parley-vous` and
+   `packages/parley-emit-py`, and commit the result. Each copy's pin now
    names S, and every digest it records is the digest of a file as S holds it.
 
    The order is what makes the pin true. The sync scripts record `HEAD` as the pin's commit, so a
@@ -379,7 +385,7 @@ schema versions is one pull request with two commits, in this order.
    and the steps in [`RELEASE.md`](../../../RELEASE.md) apply. A package version that carries the
    newly released schemas is then released by its own workflow, once its
    [release gate](#the-release-gate) exits `0`
-   ([parley-emit](../release-parley-emit/README.md), [parley-read](../release-parley-read/README.md),
+   ([parley-vous](../release-parley-vous/README.md),
    [parley-emit-py](../release-parley-emit-py/README.md)).
 
 A change to a message that is not a release follows [Changing a message](../change-a-message/README.md).

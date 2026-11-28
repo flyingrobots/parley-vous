@@ -32,7 +32,7 @@ describe("parley doctor", () => {
   // fixture, so the paths in it are this machine's scratch directory and never a contributor's.
   const helpRun = () => {
     const dir = mkdtempSync(join(tmpdir(), "parley-doctor-help-"));
-    const p = spawnSync(process.env.PARLEY_PYTHON ?? "python3", [join(import.meta.dir, "..", "packages", "parley-emit-py", "examples", "count.py"), "files", "--help"], { cwd: dir, env: { ...process.env, XDG_STATE_HOME: join(dir, "state") }, encoding: "utf8" });
+    const p = spawnSync(process.env.PARLEY_VOUS_PYTHON ?? "python3", [join(import.meta.dir, "..", "packages", "parley-emit-py", "examples", "count.py"), "files", "--help"], { cwd: dir, env: { ...process.env, XDG_STATE_HOME: join(dir, "state") }, encoding: "utf8" });
     const receipt = JSON.parse(lines(p.stdout)[0] ?? "{}").paths.receipt as string;
     return { stdout: p.stdout, stderr: p.stderr, receipt: readFileSync(receipt, "utf8") };
   };

@@ -1,9 +1,10 @@
 # parley-emit
 
-The writer library: `@flyingrobots/parley-emit`, under `packages/parley-emit`. A tool conforms to
+The writer: `parley-vous/write`, under `packages/parley-vous/src/write`, the package that was
+`@flyingrobots/parley-emit` until flyingrobots/parley-vous#216. A tool conforms to
 the [specification](../../../spec/parley-vous-v0.3.md) by constructing a writer and emitting through
 it. This page is the reference for what the package does on `main`; the package
-[README](../../../packages/parley-emit/README.md) is the front door with a captured run, and the
+[README](../../../packages/parley-vous/README.md) is the front door with a captured run, and the
 [test plan](test-plan.md) beside this page is the contract ledger.
 
 ## Surface
@@ -35,11 +36,11 @@ it. This page is the reference for what the package does on `main`; the package
    id that carries none of those values; a session that carries one is
    `startup.secret_in_identity`, exit 3; the tool's name and version are public and printed as
    they are.
-2. Reserve the receipt: `.parley/.gitignore` with a line `*`, created whole and linked into
-   place if absent; then `.parley/receipts/<run>.jsonl` opened exclusively. On a user's ignore
+2. Reserve the receipt: `.parley-vous/.gitignore` with a line `*`, created whole and linked into
+   place if absent; then `.parley-vous/receipts/<run>.jsonl` opened exclusively. On a user's ignore
    file (one without `*`, or with a negation that can re-include `receipts/`,
    flyingrobots/parley#109; a negation the writer cannot evaluate exactly counts as one, as
-   `negationReachesReceipts` in `src/location.ts` states: an inner `/`, a backslash, a character
+   `negationReachesReceipts` in `src/write/location.ts` states: an inner `/`, a backslash, a character
    outside printable ASCII, a bracket expression that is unterminated or holds `[:`, `[=` or
    `[.`, or a line holding a NUL byte), a working-directory path carrying a secret value, an unwritable directory or
    a failed reservation, the state directory keyed by a digest of the repository root. With
@@ -51,9 +52,9 @@ it. This page is the reference for what the package does on `main`; the package
    reports a bad argument from the handler with `run.error` makes it a command error, exit 2,
    with a complete failed receipt (flyingrobots/parley#91). `examples/count.ts` checks in
    `resolved`.
-3. Resolve the shared history stream (§8): the directory `PARLEY_HISTORY` names, or the known
-   state path `$XDG_STATE_HOME/parley/history` when it already exists, and open the day's
-   segment for appending. With neither, or with `PARLEY_HISTORY` switched off, there is no
+3. Resolve the shared history stream (§8): the directory `PARLEY_VOUS_HISTORY` names, or the known
+   state path `$XDG_STATE_HOME/parley-vous/history` when it already exists, and open the day's
+   segment for appending. With neither, or with `PARLEY_VOUS_HISTORY` switched off, there is no
    stream and nothing below mentions one.
 4. Emit the bootstrap line to stdout at `seq: 0`, carrying `inv` only when no inputs are
    declared and `paths.history` only when a stream was opened, then the head to the receipt at
@@ -100,7 +101,7 @@ it. This page is the reference for what the package does on `main`; the package
 declared path, resolved against the run's `cwd` when relative, returns the bytes, and records
 their SHA-256 at that moment. `receipt.inputs` carries that digest for the input, and `inv` is
 derived from it, whatever the file holds when the run ends. The package
-[README](../../../packages/parley-emit/README.md#read-a-declared-file-with-runreadinput) has a
+[README](../../../packages/parley-vous/README.md#read-a-declared-file-with-runreadinput) has a
 captured run of a tool that edits its input in place.
 
 A declared file that was not read through the writer, and whose bytes were not supplied with
@@ -130,12 +131,12 @@ stream configured is the program that existed before the sink did.
 
 | | |
 | --- | --- |
-| Opt in | `PARLEY_HISTORY=/abs/dir`, created if absent; or `$XDG_STATE_HOME/parley/history` already existing, which is checked only when `PARLEY_HISTORY` is unset |
-| Opt out | `PARLEY_HISTORY` set to `off`, `0`, `false`, `no`, `none` or empty, even when the state directory exists |
+| Opt in | `PARLEY_VOUS_HISTORY=/abs/dir`, created if absent; or `$XDG_STATE_HOME/parley-vous/history` already existing, which is checked only when `PARLEY_VOUS_HISTORY` is unset |
+| Opt out | `PARLEY_VOUS_HISTORY` set to `off`, `0`, `false`, `no`, `none` or empty, even when the state directory exists |
 | Where | One file per UTC day in that directory, `YYYY-MM-DD.jsonl`, mode `0600`; a directory the writer creates is `0700` |
 | What | Every line the receipt took, in the order it took them: the head, each `receipt.step`, each `redaction` and `sidecar` event, every copy of a result, error and warning, and `end`. Not a sidecar's stored bytes |
 | Announced | `paths.history` on the bootstrap line beside `paths.receipt`, and `create`, `append` and `delete` scopes in the head's `effects.bookkeeping` |
-| Retention | `PARLEY_HISTORY_DAYS` daily segments, today's included, default 14; older segments are unlinked whole and the deletion is a `receipt.step`. The segment the run itself holds open is never deleted, whatever the clock read when retention ran. Never on `--dry-run`, which records what it would delete |
+| Retention | `PARLEY_VOUS_HISTORY_DAYS` daily segments, today's included, default 14; older segments are unlinked whole and the deletion is a `receipt.step`. The segment the run itself holds open is never deleted, whatever the clock read when retention ran. Never on `--dry-run`, which records what it would delete |
 | Appending | `O_APPEND`, one whole line per write, so concurrent writers cannot split each other's lines. A short write is abandoned rather than continued and the stream is dropped for the rest of the run |
 | Failing | An unopenable path is one `history.unavailable` warning; a failed append is one `history.write_failed` warning. Neither is an error, a sink failure or a change of exit status |
 | Injecting | `MainOptions.history` takes a sink, `null`, or `{ sink?, transform?, name? }`, beside `stdout`, `stderr`, `now` and `home`. A reading of `now` that is not an integer from 0 to 2^48-1 milliseconds, or a throw, is replaced by the system clock's reading for that reading alone, without notice; the readings choose the day file and decide retention |
@@ -143,7 +144,7 @@ stream configured is the program that existed before the sink did.
 
 Two decisions the issue (flyingrobots/parley#3) left to the owner are implemented behind a
 recommendation, stated in the package
-[README](../../../packages/parley-emit/README.md#two-decisions-the-owner-may-overrule): scope and
+[README](../../../packages/parley-vous/README.md#two-decisions-the-owner-may-overrule): scope and
 expiry (one stream per user per machine, dated daily segments, retention by whole segment), and
 redaction (none of the stream's own, because the stream is the receipt's bytes and a credential
 cannot reach it that did not reach the receipt; owner-only permissions, no sidecar bodies and no
@@ -214,16 +215,16 @@ one built in, for the common case of a declared list the caller already knows is
 shared timeline — a username in a path, a hostname, a private repository name:
 
 ```ts
-import { declaredProjection } from "parley-emit";
+import { declaredProjection } from "parley-vous/write";
 
 await main(tool, argv, handler, { history: { transform: declaredProjection(["db-prod-7"]) } });
 ```
 
-It is the **same** scrubber `src/redact.ts` uses for a declared secret (§5.3), applied to the
+It is the **same** scrubber `src/write/redact.ts` uses for a declared secret (§5.3), applied to the
 stream copy's body with `values` as a second declared set: longest value first, so one value that
 contains another is replaced whole, and a key that carries a declared value is renamed. It never
 touches the envelope the writer reattaches regardless, nor the writer's own identity scalars
-(`tool`, `v`, `inv`, `sha256`, `name`, `id`, `version`, `code` — `DIGEST_KEYS` in `src/run.ts`) on
+(`tool`, `v`, `inv`, `sha256`, `name`, `id`, `version`, `code` — `DIGEST_KEYS` in `src/write/run.ts`) on
 a writer-built record it might also be handed, since those carry no pattern a validator would
 reject a corrupted value by. `argv` is not one of them, and scrubs normally.
 
@@ -245,7 +246,7 @@ the withheld `seq`, the shape and a JSON Pointer — never the matched text.
 | | |
 | --- | --- |
 | Configure | `{ history: { transform: refuseSuspectedSecrets() } }`; a caller's list replaces the default, `[...SECRET_PATTERNS, ...mine]` extends it, `[]` is the identity |
-| The shapes | `src/transforms/secret-patterns.ts`, as data: a name, a regex source and one line of rationale each, covering AWS access key ids, GitHub tokens of six prefixes and fine-grained PATs, Slack tokens, Google API keys, PEM private-key headers, JWTs, `Bearer` values, npm tokens and Stripe live keys. Each is anchored and length-bounded, and each has a positive and a negative sample in the suite |
+| The shapes | `src/write/transforms/secret-patterns.ts`, as data: a name, a regex source and one line of rationale each, covering AWS access key ids, GitHub tokens of six prefixes and fine-grained PATs, Slack tokens, Google API keys, PEM private-key headers, JWTs, `Bearer` values, npm tokens and Stripe live keys. Each is anchored and length-bounded, and each has a positive and a negative sample in the suite |
 | It refuses | It never rewrites: a heuristic must not claim the certainty rewriting implies, so a false positive costs one withheld stream line and never a changed value in the receipt |
 | Scanned | String values, recursively, through objects and arrays. Not the five envelope fields, which are the writer's (§1.3), and not object keys |
 | Limits | An unlisted shape passes; a token split across two values passes; a token used as a key passes; a legitimate value that matches is withheld. Declaring the value as a secret (§5.3) remains the real protection, which the warning's `remedy` says |
@@ -261,7 +262,7 @@ code and still owns the namespace: a code that is not spec §6's shape, or an em
 `history.transform_failed`, and a code carrying a declared secret value is
 `history.transform_unredacted`, because a diagnostic's `code` is the one string §5.3 does not
 scrub. The package
-[README](../../../packages/parley-emit/README.md#five-decisions-the-owner-may-overrule) states the
+[README](../../../packages/parley-vous/README.md#five-decisions-the-owner-may-overrule) states the
 five decisions behind the built-in that the owner can overrule.
 
 ## A record redaction made invalid
@@ -323,10 +324,12 @@ The rules are pinned as data in the [numeric corpus](../../../conformance/number
 - Replay. `cache.hit` is not emitted; the writer never short-circuits on `inv` (spec §2.3 leaves
   that to the tool, and nothing here decides it).
 - Windows paths. v0.2 of the spec is POSIX-only.
-- Replay across tools. The package is on npm as `@flyingrobots/parley-emit` (name per
-  flyingrobots/parley#20); it is one writer, not a registry of receipts.
-- Reading. The doctor under `scripts/` checks a captured run; [parley-read](../parley-read/README.md)
-  loads a repository's receipt bundles. Neither is this package.
+- Replay across tools. It was on npm as `@flyingrobots/parley-emit` (name per
+  flyingrobots/parley#20) and is now `parley-vous/write`; it is one writer, not a registry of
+  receipts.
+- Reading. The doctor under `scripts/` checks a captured run; the reader,
+  [`parley-vous/read`](../parley-read/README.md), loads a repository's receipt bundles in the same
+  package. Neither is the writer.
 
 ## Checks
 

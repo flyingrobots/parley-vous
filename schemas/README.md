@@ -9,9 +9,12 @@ Every version in the table is a **draft**: spec v0.3 renamed every message to `p
 restarted it at `1.0.0` (flyingrobots/parley-vous#212), and each is named under `Unreleased` in
 [`CHANGELOG.md`](../CHANGELOG.md) until a release freezes it. A released version is immutable: its
 snapshot is at `released/<id>/<version>.schema.json` (spec §4.6), and a top-level file holds a
-released version only with the snapshot's exact bytes. The snapshots under `released/` today are
-the old `parley.*` ids, which are not versions of any `parley-vous.*` message (spec v0.3, History)
-and are deleted by flyingrobots/parley-vous#213.
+released version only with the snapshot's exact bytes. No snapshot exists until the first
+Parley-vous release, so `released/` is absent: the snapshots released under the old `parley.*` ids,
+which are not versions of any `parley-vous.*` message (spec v0.3, History), were deleted under the
+owner's one-time exception
+([the reinvention as Parley-vous](../docs/workflows/release-review/README.md#the-one-time-reinvention-as-parley-vous);
+flyingrobots/parley-vous#213).
 The first change after a release, a description included, moves it to a new version; that version is a draft,
 which may change in place, while its changelog entry is under `Unreleased` (spec §4.5).
 `scripts/schemas.test.ts` fails if a top-level file changes a released pair's bytes, or carries a
@@ -39,7 +42,7 @@ version that is neither released nor named under `Unreleased`.
 
 Every message type the spec requires has a schema here and a validated example in the spec.
 `parley-vous.query` and `parley-vous.lens` are for the reader §9 describes, which is informative and is built
-in [`@flyingrobots/parley-read`](../packages/parley-read/README.md); their examples live in
+in [`parley-vous/read`](../packages/parley-vous/README.md#reading-parley-vousread); their examples live in
 [docs/topics/reader](../docs/topics/reader/README.md), and the representation they encode was
 decided in [flyingrobots/parley#46](https://github.com/flyingrobots/parley/issues/46).
 `parley-vous.history.transform` belongs to the history stream of §8, which is informative and whose

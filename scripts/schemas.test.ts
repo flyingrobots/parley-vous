@@ -350,6 +350,13 @@ describe("schemas/", () => {
     });
   });
 
+  // The one-time reinvention as Parley-vous (docs/workflows/release-review, flyingrobots/parley-vous#213):
+  // the snapshots released under the old `parley.*` ids are deleted, and no snapshot under the old
+  // prefix comes back. Every released snapshot is one of the protocol's.
+  test("schemas/released/ holds no parley.* snapshot (flyingrobots/parley-vous#213)", () => {
+    expect(files.filter((f) => f.startsWith("released/") && !idOf(f).startsWith("parley-vous."))).toEqual([]);
+  });
+
   test("no two schema files claim the same (id, version) pair with different bytes (§4.5)", () => {
     expect(() => loadSchemas("schemas")).not.toThrow();
   });
@@ -423,9 +430,7 @@ describe("schemas/", () => {
         .filter((v) => v.event === "example.ok")
         .map((v) => (v as { schema: string }).schema),
     );
-    // A snapshot released under a `parley.*` id is not a version of any `parley-vous.*` message
-    // (spec v0.3, History), so no example can be one of the protocol's; flyingrobots/parley-vous#213
-    // deletes them. Every file under the protocol's prefix, every top-level file among them, needs one.
+    // Every file under the protocol's prefix, every top-level file among them, needs one.
     const protocol = files.filter((f) => idOf(f).startsWith("parley-vous."));
     expect(protocol.filter((f) => !f.startsWith("released/")).length).toBe(17);
     for (const f of protocol) expect([f, ok.has(idOf(f))]).toEqual([f, true]);

@@ -1,13 +1,13 @@
 # parley-read — test plan
 
-Evidence lives in `packages/parley-read/test/parley-read.test.ts`, for the drill-down
-(RD-30 to RD-34, RD-60 and RD-74) in `packages/parley-read/test/open.test.ts`, and for exact
-numbers (RD-120 to RD-126) in `packages/parley-read/test/exact.test.ts`, whose fixtures are
+Evidence lives in `packages/parley-vous/test/read/parley-read.test.ts`, for the drill-down
+(RD-30 to RD-34, RD-60 and RD-74) in `packages/parley-vous/test/read/open.test.ts`, and for exact
+numbers (RD-120 to RD-126) in `packages/parley-vous/test/read/exact.test.ts`, whose fixtures are
 literal JSON text; RD-124 runs the shared corpus under `conformance/numbers`, and RD-125 runs
-`packages/parley-read/test/fixtures/big-tool.ts` as real processes. Cases about the reader rules
+`packages/parley-vous/test/read/fixtures/big-tool.ts` as real processes. Cases about the reader rules
 build a receipt bundle by hand, byte by byte, because the point of those rules is the bytes a
 conforming writer cannot promise; cases about what the loader returns for real output run the
-writer (`@flyingrobots/parley-emit`) and load what it left behind.
+writer (`parley-vous/write`) and load what it left behind.
 
 | ID | Requirement | Spec |
 | --- | --- | --- |
@@ -62,14 +62,14 @@ writer (`@flyingrobots/parley-emit`) and load what it left behind.
 
 | ID | Case | Oracle | Evidence | Status |
 | --- | --- | --- | --- | --- |
-| RD-1a | A working directory with no `.parley` | two locations, repo first, both reported absent; no `.parley` and no state directory exist afterwards | `both receipt locations are listed and nothing is created` | implemented |
+| RD-1a | A working directory with no `.parley-vous` | two locations, repo first, both reported absent; no `.parley-vous` and no state directory exist afterwards | `both receipt locations are listed and nothing is created` | implemented |
 | RD-1b | The writer falls back to the state directory (read-only working directory) | the loader finds that run under the `state` location at the path the bootstrap line declared | `a receipt the writer put in the state directory is found there` | implemented |
 | RD-1c | A location directory that does not exist | reported `present: false`; no throw; no bundles from it | `a missing location is reported as absent` | implemented |
-| RD-2a | Two receipts under `.parley/receipts`, one under the state directory | three bundles, each record list ascending in `seq`, each bundle naming the location it came from | `every run under both locations is returned with its records in seq order` | implemented |
+| RD-2a | Two receipts under `.parley-vous/receipts`, one under the state directory | three bundles, each record list ascending in `seq`, each bundle naming the location it came from | `every run under both locations is returned with its records in seq order` | implemented |
 | RD-2b | A receipt whose lines are written out of `seq` order | records come back ascending in `seq` | `records out of order in the file come back in seq order` | implemented |
 | RD-2c | A `notes.txt` beside the receipts | ignored; the bundle count is unchanged | `a non-jsonl file in a receipt directory is ignored` | implemented |
 | RD-2e | A receipt file at mode `000` beside a readable one | the readable run loads; the unreadable file is a `receipt.unreadable` defect attributed to its named run, and the load does not throw | `an unreadable receipt is reported, not thrown, and the rest of the directory loads` | implemented |
-| RD-2d | An empty `.parley/receipts` | no bundles, no defects, the location present | `an empty directory yields no bundles` | implemented |
+| RD-2d | An empty `.parley-vous/receipts` | no bundles, no defects, the location present | `an empty directory yields no bundles` | implemented |
 | RD-3a | One JSON object pushed as two chunks split mid-object | nothing until the newline arrives, then exactly one line | `a line split across two reads is one line` | implemented |
 | RD-3b | A multi-byte character split across the chunk boundary | the line decodes to the whole character | `a multi-byte character split across two reads is decoded whole` | implemented |
 | RD-3c | A carriage return and a form feed inside the buffer | neither ends a line | `only a newline ends a line` | implemented |
@@ -109,7 +109,7 @@ writer (`@flyingrobots/parley-emit`) and load what it left behind.
 | RD-14c | A request whose view is not one of the five tokens | refused with `query.view_unknown`, naming the vocabulary | `a view outside the five tokens is refused and the vocabulary is named` | implemented |
 | RD-14d | A request with no window, with one bound only, with a fractional or negative bound, and with `to` below `from` | refused with `query.window_missing`, `query.window_invalid` and `query.window_inverted` respectively | `a missing, half-stated, malformed or inverted window is refused` | implemented |
 | RD-14e | A request with `budget.records` of 0 | refused with `query.budget_invalid`: a bound that admits nothing is not a bound | `a budget that admits no records is refused` | implemented |
-| RD-14f | A request missing all three, over a directory with no `.parley` | all three refusals, each carrying a code, a problem, a remedy and a section; nothing is written, no `.parley` directory exists afterwards, and no record is anywhere | `a refusal is structured, and a refused query records nothing` | implemented |
+| RD-14f | A request missing all three, over a directory with no `.parley-vous` | all three refusals, each carrying a code, a problem, a remedy and a section; nothing is written, no `.parley-vous` directory exists afterwards, and no record is anywhere | `a refusal is structured, and a refused query records nothing` | implemented |
 | RD-14g | `planQuery` on an incomplete and on a complete request | the same verdicts with no reading, writing or recording, and the budget default filled in and flagged | `planQuery refuses and accepts without reading or writing anything` | implemented |
 | RD-14h | A request whose `asker.cwd` is relative, whose `task` is empty, and whose `note` is empty | refused `query.asker_invalid`, `query.asker_invalid` and `query.note_empty`: a value `parley-vous.query` could not carry is refused, not emitted as a line that fails its own schema | `an asker that parley-vous.query could not carry is refused` | implemented |
 | RD-15a | A complete query over a directory holding three runs | exactly one `parley-vous.query` record exists afterwards, carried by the read's own run, with the asker, view, window and note as stated, and the answer names it by `(run, seq)` | `an accepted query leaves exactly one query record, carried by the read's own run` | implemented |
@@ -119,7 +119,7 @@ writer (`@flyingrobots/parley-emit`) and load what it left behind.
 | RD-15e | A query over a directory holding 60 receipts, more than the retention count the writer's own example states | all 60 are still there afterwards, and the read's own makes 61: a read never expires the history it reads | `a read never expires the history it reads` | implemented |
 | RD-15f | A read that states no `asker.cwd` | the directory the read was made against is inferred and recorded, and the record still validates | `a read that states no cwd records the directory it read` | implemented |
 | RD-15g | The read's own `receipt.head` against `package.json` | the run's `tool` and `v` are this package's name and version, so the identity a read records cannot drift from its manifest | `a read records its own identity at this package's name and version` | implemented |
-| RD-15h | A read with `PARLEY_TASK` set in the environment and no stated task (flyingrobots/parley#61: a task id is always caller-supplied, never inferred — there is no environment variable for it) | the recorded `asker` carries no `task` field; the environment value is nowhere in the record | `a read with PARLEY_TASK set and no stated task records no asker.task` | implemented |
+| RD-15h | A read with `PARLEY_VOUS_TASK` set in the environment and no stated task (flyingrobots/parley#61: a task id is always caller-supplied, never inferred — there is no environment variable for it) | the recorded `asker` carries no `task` field; the environment value is nowhere in the record | `a read with PARLEY_VOUS_TASK set and no stated task records no asker.task` | implemented |
 | RD-16a | Five runs spread over a month, with a window covering two of them | only those runs' records come back, ascending by `t`, and the answer echoes the window verbatim | `a window returns the records inside it, ascending by t, and is echoed verbatim` | implemented |
 | RD-16b | A query over an empty directory | no records, and the query is recorded all the same | `a query over an empty directory answers with no records and is still recorded` | implemented |
 | RD-16c | A window that no record falls in | no records, the window echoed, the query recorded, and records were scanned | `a window no record falls in answers with no records` | implemented |
@@ -180,7 +180,7 @@ writer (`@flyingrobots/parley-emit`) and load what it left behind.
 | RD-31e | An intact sidecar opened with resolution switched off | `sidecar_unavailable` with state `unchecked`: unread bytes are not called intact | `with resolution off a sidecar is unchecked, never intact` | implemented |
 | RD-32a | An id naming a run that is not in the load, and one naming a `seq` its run does not hold | `run_not_found` and `seq_not_found` respectively, each with a problem and a remedy, beside an opened id in the same answer | `an id that does not resolve says which half did not` | implemented |
 | RD-32b | An id in a bundle that never terminated, and one in a run that ended with status 2 | both `opened` with the record in full, and each carries `replay.unavailable` true with `receipt.no_end` and `end.status_nonzero` respectively | `a record whose bundle is unavailable for replay still opens and says so` | implemented |
-| RD-33a | Requests missing the asker, the view, the window or the ids, or naming an id with no run or a negative `seq` | refused with the query's own codes plus `open.records_missing` and `open.records_invalid`; no `.parley` directory and no state directory afterwards | `a drill-down that cannot state its question is refused and writes nothing` | implemented |
+| RD-33a | Requests missing the asker, the view, the window or the ids, or naming an id with no run or a negative `seq` | refused with the query's own codes plus `open.records_missing` and `open.records_invalid`; no `.parley-vous` directory and no state directory afterwards | `a drill-down that cannot state its question is refused and writes nothing` | implemented |
 | RD-33b | An accepted drill-down, then the directory loaded again | one `parley-vous.query` record in the drill-down's own run naming the ids asked in `records`, validated against `parley-vous.query@1.0.0`, its bundle terminated with status 0 and no defects, and a `receipt.step` stating the outcome counts | `a drill-down is recorded as a query naming the ids it opens` | implemented |
 | RD-33c | A second drill-down opening the first one's recorded `parley-vous.query` by its `(run, seq)` | `opened`, with the ids the first one asked for in its `records`: a read is history like any other, and the next reader can open it | `a drill-down's own record can be opened by the next one` | implemented |
 | RD-34a | Three runs of the writer's own `count` example as real processes, one of them failing, then a read under `budget.records` of 4, then a drill-down into every id the lens names as the loader reads that lens back from the receipt | every id `opened`; the first is the failing run's `error`, carrying `replay.unavailable` with `end.status_nonzero`; every record validates as it did in the load | `every id a real digest names opens` | implemented |

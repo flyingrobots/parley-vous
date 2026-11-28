@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/tooling/parley.tooling.clean_consumer/1.0.0",
+  "$id": "https://flyingrobots.dev/parley-vous/tooling/parley-vous.tooling.clean_consumer/1.0.0",
   "title": "clean-consumer output line",
   "description": "One line of output from scripts/clean-consumer.ts. Tooling output, not a protocol message; lives beside the script rather than under schemas/.",
   "type": "object",
@@ -262,7 +262,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "const": "parley.tooling.clean_consumer"
+          "const": "parley-vous.tooling.clean_consumer"
         },
         "version": {
           "const": "1.0.0"

@@ -14,7 +14,7 @@
 // with it, never only with the tree under test. On the default branch that merge base is HEAD, so
 // `--frozen-since` names a second, earlier ref for the same comparison (flyingrobots/parley#153).
 //
-// This is repository tooling (see AGENTS.md): JSON Lines stamped `parley.tooling.release_check`,
+// This is repository tooling (see AGENTS.md): JSON Lines stamped `parley-vous.tooling.release_check`,
 // schema beside the script, no run identity and no claim to the protocol. `--human` prints prose.
 // Exit: 0 passed, 1 refused, 2 the check could not run.
 
@@ -24,7 +24,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 
-export const OUTPUT_SCHEMA = { id: "parley.tooling.release_check", version: "1.1.0" } as const;
+export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.release_check", version: "1.1.0" } as const;
 
 export type Phase = "development" | "candidate" | "publication";
 export const PHASES: readonly Phase[] = ["development", "candidate", "publication"];
@@ -119,6 +119,35 @@ export function names(entry: string, id: string, version: string): boolean {
 export const snapshotPath = (id: string, version: string) => `schemas/released/${id}/${version}.schema.json`;
 const SNAPSHOT = /^schemas\/released\/([^/]+)\/(\d+\.\d+\.\d+)\.schema\.json$/;
 
+/**
+ * The 19 snapshots released under the old `parley.*` ids, deleted by the owner's one-time exception
+ * to the immutability of a released snapshot (docs/workflows/release-review, "The one-time
+ * reinvention as Parley-vous"; flyingrobots/parley-vous#213). Their deletion is not refused, against
+ * the baseline or the frozen-since reference. Only these exact paths, and only their deletion: an
+ * edit to one is still `snapshot.modified`, and every other released path stays frozen.
+ */
+export const RETIRED_SNAPSHOTS: ReadonlySet<string> = new Set([
+  "schemas/released/parley.cache.hit/1.0.0.schema.json",
+  "schemas/released/parley.command/1.0.0.schema.json",
+  "schemas/released/parley.end/1.0.0.schema.json",
+  "schemas/released/parley.error/2.0.0.schema.json",
+  "schemas/released/parley.history.transform/1.0.0.schema.json",
+  "schemas/released/parley.lens/1.0.0.schema.json",
+  "schemas/released/parley.lens/1.1.0.schema.json",
+  "schemas/released/parley.page/1.0.0.schema.json",
+  "schemas/released/parley.query/1.0.0.schema.json",
+  "schemas/released/parley.query/1.1.0.schema.json",
+  "schemas/released/parley.receipt.head/2.0.0.schema.json",
+  "schemas/released/parley.receipt.inputs/1.0.0.schema.json",
+  "schemas/released/parley.receipt.step/1.0.0.schema.json",
+  "schemas/released/parley.redaction/1.0.0.schema.json",
+  "schemas/released/parley.run.bootstrap/1.1.1.schema.json",
+  "schemas/released/parley.schema/1.0.0.schema.json",
+  "schemas/released/parley.sidecar/1.0.0.schema.json",
+  "schemas/released/parley.startup.failed/1.0.0.schema.json",
+  "schemas/released/parley.warning/1.0.0.schema.json",
+]);
+
 // ---- small tools ----------------------------------------------------------------------------
 
 const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
@@ -208,8 +237,8 @@ interface Inventory {
 /**
  * The identities a source file stamps: every literal `{ id: "parley-vous.…", version: "X.Y.Z" }`,
  * in TypeScript or Python spelling: the protocol's reserved prefix (spec §4.6). A
- * `parley-vous.tooling.*` id is a tool-owned schema, which the rule does not govern; the
- * repository's `parley.tooling.*` ids are outside the prefix (flyingrobots/parley-vous#214).
+ * `parley-vous.tooling.*` id is a tool-owned schema, which the rule does not govern: the
+ * repository's own tooling stamps those ids (flyingrobots/parley-vous#214).
  */
 const DECLARED = /\{\s*"?id"?\s*:\s*"(parley-vous\.[a-z0-9_.]+)"\s*,\s*"?version"?\s*:\s*"(\d+\.\d+\.\d+)"\s*\}/g;
 function declaredIn(source: string): Pair[] {
@@ -365,7 +394,7 @@ function repositoryFindings(w: World, repo: string, baseLabel: string): Finding[
       const was = then?.read(path), now = w.tree.read(path);
       if (!was) continue;
       const code: Code | null = !now ? "snapshot.deleted" : !was.equals(now) ? "snapshot.modified" : null;
-      if (!code || told.has(`${code} ${path}`)) continue;
+      if (!code || told.has(`${code} ${path}`) || (code === "snapshot.deleted" && RETIRED_SNAPSHOTS.has(path))) continue;
       told.add(`${code} ${path}`);
       if (code === "snapshot.deleted") out.push({ code, path, problem: `${path} is a released snapshot at ${at} and is gone; a released version is immutable (spec §4.5)` });
       else out.push({ code, path, problem: `${path} is a released snapshot whose bytes differ from ${whose}; a released version is immutable, so a change needs a new version (spec §4.5)` });

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/tooling/parley.tooling.release_report/1.0.0",
+  "$id": "https://flyingrobots.dev/parley-vous/tooling/parley-vous.tooling.release_report/1.0.0",
   "title": "release report",
   "description": "What one release of one package is, written by scripts/release-gate.ts beside the artifact and attached to the GitHub release: a JSON document, not a line. It is never inside the artifact it describes. Tooling output, not a protocol message.",
   "type": "object",
@@ -27,7 +27,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "const": "parley.tooling.release_report"
+          "const": "parley-vous.tooling.release_report"
         },
         "version": {
           "const": "1.0.0"
@@ -265,7 +265,7 @@
           "additionalProperties": false,
           "properties": {
             "id": {
-              "const": "parley.tooling.release_check"
+              "const": "parley-vous.tooling.release_check"
             },
             "version": {
               "type": "string"

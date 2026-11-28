@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/tooling/parley.tooling.doctor/1.1.0",
+  "$id": "https://flyingrobots.dev/parley-vous/tooling/parley-vous.tooling.doctor/1.1.0",
   "title": "doctor output line",
   "description": "One line of output from scripts/doctor.ts. Tooling output, not a protocol message; lives beside the script rather than under schemas/.",
   "type": "object",
@@ -14,5 +14,5 @@
     { "properties": { "event": { "const": "doctor.segment" }, "passed": { "type": "boolean" }, "lines": { "type": "integer", "minimum": 0 }, "runs": { "type": "integer", "minimum": 0 }, "projected": { "type": "integer", "minimum": 0 }, "gaps": { "type": "integer", "minimum": 0 }, "torn": { "type": "integer", "minimum": 0 }, "incomplete": { "type": "integer", "minimum": 0 }, "_schema": { "$ref": "#/$defs/stamp" } }, "required": ["passed", "lines", "runs", "projected", "gaps", "torn", "incomplete"], "additionalProperties": false },
     { "properties": { "event": { "const": "error" }, "code": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$" }, "problem": { "type": "string", "minLength": 1 }, "_schema": { "$ref": "#/$defs/stamp" } }, "required": ["code", "problem"], "additionalProperties": false }
   ],
-  "$defs": { "stamp": { "type": "object", "required": ["id", "version"], "additionalProperties": false, "properties": { "id": { "const": "parley.tooling.doctor" }, "version": { "const": "1.1.0" } } } }
+  "$defs": { "stamp": { "type": "object", "required": ["id", "version"], "additionalProperties": false, "properties": { "id": { "const": "parley-vous.tooling.doctor" }, "version": { "const": "1.1.0" } } } }
 }

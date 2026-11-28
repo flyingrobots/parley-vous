@@ -19,12 +19,27 @@ the entry under it names each schema version it releases, and those are separate
   stable release may not carry until a release freezes it: `parley-vous.run.bootstrap` 1.0.0, `parley-vous.receipt.head` 1.0.0, `parley-vous.error` 1.0.0, `parley-vous.warning` 1.0.0, `parley-vous.startup.failed` 1.0.0, `parley-vous.end` 1.0.0, `parley-vous.sidecar` 1.0.0, `parley-vous.redaction` 1.0.0, `parley-vous.receipt.step` 1.0.0, `parley-vous.receipt.inputs` 1.0.0, `parley-vous.cache.hit` 1.0.0, `parley-vous.page` 1.0.0, `parley-vous.command` 1.0.0, `parley-vous.schema` 1.0.0, `parley-vous.query` 1.0.0, `parley-vous.lens` 1.0.0, `parley-vous.history.transform` 1.0.0.
   The Wesley SDL moves from `schemas/parley.graphql` to `spec/parley-vous.graphql`, and its interim
   directives are renamed `@parley_vous_*`. The old snapshots under `schemas/released/parley.*`
-  stay until flyingrobots/parley-vous#213 deletes them; they are not versions of any
-  `parley-vous.*` message.
+  are not versions of any `parley-vous.*` message, and are deleted (below).
+- **The 19 released `parley.*` snapshots are deleted** (flyingrobots/parley-vous#213), under the
+  owner's one-time exception to the immutability of a released snapshot
+  ([the reinvention as Parley-vous](docs/workflows/release-review/README.md#the-one-time-reinvention-as-parley-vous)).
+  No released snapshot exists until the first Parley-vous release, so `schemas/released/` is
+  absent and every message is a draft. The release-eligibility checker does not refuse the
+  deletion of those 19 exact paths, against the baseline or a frozen-since reference
+  (`RETIRED_SNAPSHOTS` in `scripts/release-check.ts`); an edit to one of them, and the deletion
+  or edit of any other released snapshot, is refused as before. `packages/parley-vous`'s schema
+  sync (the reader's rule, `scripts/sync-schemas.ts`) runs on a tree with no `schemas/released/`;
+  its copy is unchanged, since it held no `parley.*` snapshot.
 - The repository's tooling follows the reserved prefix: the example checker, the doctor and the
   release-eligibility checker validate and count `parley-vous.*` ids as the protocol's, and treat
-  any other id, `parley.*` included, as a tool's. The repository's own `parley.tooling.*` output
-  ids are unchanged until flyingrobots/parley-vous#214.
+  any other id, `parley.*` included, as a tool's.
+- **The repository's tooling output is `parley-vous.tooling.*`** (flyingrobots/parley-vous#214).
+  The example checker, the doctor, the release-eligibility checker, the release gate, its report
+  and the clean consumer stamp `parley-vous.tooling.<name>` where they stamped
+  `parley.tooling.<name>`, at the same versions, and each schema beside its script has the new
+  `_schema` const and the `$id` `https://flyingrobots.dev/parley-vous/tooling/<id>/<version>`.
+  They are tool-owned ids, which the release rule does not govern. The repository's `.gitignore`
+  ignores `.parley-vous/`.
 
 ### Changed in the spec
 
@@ -36,10 +51,11 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   base `https://flyingrobots.dev/parley-vous/schemas/<id>/<version>`, and the runtime paths
   `.parley-vous/receipts/` and `$XDG_STATE_HOME/parley-vous/`. Every message in its examples is at
   `1.0.0`, and §4.5 says every message type starts there. A new History section records the rename
-  and says nothing else changes in meaning. Still to follow: the runtime paths, the `PARLEY_*`
-  variables and the repository's tooling ids (flyingrobots/parley-vous#214), the package names
-  (flyingrobots/parley-vous#216), and deleting the released snapshots under the former name
-  (flyingrobots/parley-vous#213) (flyingrobots/parley-vous#211).
+  and says nothing else changes in meaning. The runtime paths, the `PARLEY_*` variables and the
+  repository's tooling ids (flyingrobots/parley-vous#214), the npm package name
+  (flyingrobots/parley-vous#216) and the deletion of the released snapshots under the former name
+  (flyingrobots/parley-vous#213) follow in their own entries; the PyPI name follows in
+  flyingrobots/parley-vous#218 (flyingrobots/parley-vous#211).
 
 ### Added
 
@@ -76,6 +92,14 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
 
 ### Changed
 
+- **`@flyingrobots/parley-emit` and `@flyingrobots/parley-read` are one npm package, `parley-vous`**
+  (flyingrobots/parley-vous#216), under `packages/parley-vous`: the writer is `parley-vous/write`,
+  the reader `parley-vous/read`, and the root exports both, each subpath under the names its
+  former package used. It starts at 0.1.0 and is not released. Its changelog keeps both former
+  histories. The writer and the reader ship one schema bundle, written by one sync script.
+  `.github/workflows/release-parley-vous.yml` replaces the two release workflows, and the release
+  tests, the root `typecheck` script and the oldest-Bun job follow the one package. No schema and
+  nothing in the spec's meaning moved.
 - The checks workflow runs both packages' own suites on Bun 1.2.0, the oldest version their
   `engines` and READMEs promise, in a job of its own. The first run found one difference: on Bun
   1.2.0 a boxed `bigint` from another realm was not recognised, which parley-emit 0.5.0 now

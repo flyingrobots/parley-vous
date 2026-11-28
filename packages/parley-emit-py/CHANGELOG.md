@@ -16,8 +16,17 @@ release's digest is recorded on its GitHub release (tag `parley-emit-py-vX.Y.Z`)
   `SPEC_VERSION`, and so `--vendor-info`'s `spec`, is `0.3.0`. The embedded schemas are the
   seventeen renamed ones, and `SCHEMA_IDS` stamps `parley-vous.<name>` 1.0.0 where it stamped
   `parley.*`. The definitions are unchanged. The schemas are drafts, so this file cannot be
-  released as stable until the next spec release freezes them. The file name and the runtime
-  paths are unchanged (flyingrobots/parley-vous#214, flyingrobots/parley-vous#216).
+  released as stable until the next spec release freezes them. The file name is unchanged
+  (flyingrobots/parley-vous#216).
+- **BREAKING: receipts, the state directory, the session variable and the tooling id are
+  Parley-vous's** (flyingrobots/parley-vous#214, spec `0.3.0` §5, §5.2). The writer puts a receipt
+  under `.parley-vous/receipts/`, guarded by `.parley-vous/.gitignore`, and falls back to
+  `$XDG_STATE_HOME/parley-vous/<repo-hash>/receipts/`, where it used `.parley/` and
+  `$XDG_STATE_HOME/parley/`. The session comes from `PARLEY_VOUS_SESSION`; `PARLEY_SESSION` is
+  not read. A tree input's digest skips `.parley-vous` directories, so a `.parley` directory is
+  now content. `--vendor-info` stamps `parley-vous.tooling.vendor_info` 1.0.0 where it stamped
+  `parley.tooling.vendor_info`, and `vendor-info.schema.json` has the new id. Receipts an earlier
+  version wrote stay where they are: move them, or read them with an earlier reader.
 
 ## [0.3.0] — 2026-11-24
 
