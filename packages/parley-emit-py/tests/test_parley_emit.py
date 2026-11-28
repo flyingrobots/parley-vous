@@ -2425,6 +2425,60 @@ class TestHuman(unittest.TestCase):
         self.assertEqual(lines[-1]["event"], "end")
 
 
+
+def run_human(t, body):
+    """Run `t count --human` with `body` as the handler; return the status and captured stdout."""
+    d, _, env = scratch()
+    out, err = Capture(), Capture()
+    status = pe.main(t, ["t", "count", "--human"], body, cwd=d, env=env, stdout=out, stderr=err)
+    return status, out
+
+
+def fail_after_starting(run, _a):
+    run.result({"event": "result", "value": 1}, T_COUNT)
+    run.error("t.failed", "the run failed after starting")
+
+
+class TestHumanVerbatim(unittest.TestCase):
+    """flyingrobots/parley-vous#235, the same rule as the TypeScript writer's PE-12a: a tool moving
+    from prose to the writer keeps its old prose byte for byte. The expected bytes are the issue's
+    acceptance, written from the requirement."""
+
+    def test_with_human_verbatim_a_renderers_string_is_written_with_no_newline_added(self):
+        t = tool(human_verbatim=True, human=lambda line: "a" if line["event"] == "result" else None)
+        status, out = run_human(t, lambda run, a: run.result({"event": "result", "value": 1}, T_COUNT))
+        self.assertEqual(status, 0)
+        self.assertEqual(out.text, "a")
+
+    def test_with_human_verbatim_a_renderers_empty_string_writes_nothing(self):
+        t = tool(human_verbatim=True, human=lambda line: "" if line["event"] == "result" else None)
+        status, out = run_human(t, lambda run, a: run.result({"event": "result", "value": 1}, T_COUNT))
+        self.assertEqual(status, 0)
+        self.assertEqual(out.lines, [])
+
+    def test_with_human_verbatim_a_renderers_empty_string_for_a_failed_end_writes_no_receipt_note(self):
+        t = tool(human_verbatim=True, human=lambda line: "theme" if line["event"] == "result" else "" if line["event"] == "end" else None)
+        status, out = run_human(t, fail_after_starting)
+        self.assertEqual(status, 2)
+        self.assertEqual(out.text, "theme")
+
+    def test_with_human_verbatim_a_renderers_none_still_gives_the_default_receipt_note_for_a_failed_end(self):
+        t = tool(human_verbatim=True, human=lambda line: None)
+        status, out = run_human(t, lambda run, a: run.error("t.failed", "the run failed after starting"))
+        self.assertEqual(status, 2)
+        self.assertRegex(out.text, r"^end: status 2; receipt at .+\n$")
+
+    def test_without_human_verbatim_a_renderers_string_gains_a_final_newline(self):
+        t = tool(human=lambda line: "a" if line["event"] == "result" else None)
+        _, out = run_human(t, lambda run, a: run.result({"event": "result", "value": 1}, T_COUNT))
+        self.assertEqual(out.text, "a\n")
+
+    def test_without_human_verbatim_a_renderers_empty_string_writes_a_lone_newline(self):
+        t = tool(human=lambda line: "" if line["event"] == "result" else None)
+        _, out = run_human(t, lambda run, a: run.result({"event": "result", "value": 1}, T_COUNT))
+        self.assertEqual(out.text, "\n")
+
+
 class TestShippedSchemas(unittest.TestCase):
     def test_embedded_schemas_are_the_drafts(self):
         self.assertRegex(pe.SCHEMA_SOURCE["commit"], r"^[0-9a-f]{40}$")

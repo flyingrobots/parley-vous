@@ -1979,14 +1979,15 @@ class Tool:
     """A tool's declaration: its commands, retention, credential-source resolvers and renderer."""
 
     def __init__(self, name: str, version: str, commands: Mapping[str, Mapping[str, Any]], retention: Mapping[str, int],
-                 sources: Optional[Mapping[str, Callable[[], bool]]] = None, human: Optional[Callable[[Record], Optional[str]]] = None):
+                 sources: Optional[Mapping[str, Callable[[], bool]]] = None, human: Optional[Callable[[Record], Optional[str]]] = None,
+                 human_verbatim: bool = False):
         self.name, self.version, self.commands, self.retention = name, version, dict(commands), dict(retention)
-        self.sources, self.human = dict(sources or {}), human
+        self.sources, self.human, self.human_verbatim = dict(sources or {}), human, human_verbatim
 
 
 def define_tool(*, name: str, version: str, commands: Mapping[str, Mapping[str, Any]], retention: Mapping[str, int],
                 sources: Optional[Mapping[str, Callable[[], bool]]] = None,
-                human: Optional[Callable[[Record], Optional[str]]] = None) -> Tool:
+                human: Optional[Callable[[Record], Optional[str]]] = None, human_verbatim: bool = False) -> Tool:
     """Check a tool's declaration for what the writer needs and return it.
 
     `commands` maps a command name to `{intent, effects: {reads, writes, network, idempotent},
@@ -1994,7 +1995,9 @@ def define_tool(*, name: str, version: str, commands: Mapping[str, Mapping[str, 
     bundles of this tool beyond that count are deleted, oldest first (spec section 5.1).
     `sources` maps a declared logical credential source to a resolver returning whether a
     credential from it is present. `human` renders a line as prose for `--human`, or returns None
-    for the default rendering."""
+    for the default rendering. With `human_verbatim`, a string `human` returns is written exactly
+    as it is: no newline is added, and `""` writes nothing. Without it, a returned string without
+    a final newline gains one."""
     if not name:
         raise ValueError("tool name is never empty")
     if not version:
@@ -2015,7 +2018,7 @@ def define_tool(*, name: str, version: str, commands: Mapping[str, Mapping[str, 
         for e in list(c.get("emits", [])) + list(c.get("errors", [])):
             if not e.get("id") or not _SEMVER.match(str(e.get("version", ""))):
                 raise ValueError(f"command {cname} emits an invalid type {e.get('id')}@{e.get('version')}")
-    return Tool(name, version, commands, retention, sources, human)
+    return Tool(name, version, commands, retention, sources, human, human_verbatim)
 
 
 def _schema_ref(t: Mapping[str, Any]) -> Dict[str, str]:

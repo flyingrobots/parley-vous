@@ -38,6 +38,12 @@ export interface ToolSpec {
   readonly sources?: Readonly<Record<string, () => boolean | Promise<boolean>>>;
   /** Prose for `--human`: return a string for a line, or null for the default rendering. */
   readonly human?: (line: Record_) => string | null;
+  /**
+   * Write what `human` returns exactly as it is: no newline is added, and `""` writes nothing.
+   * `null` still means the default rendering. Defaults to `false`, where a returned string
+   * without a final newline gains one.
+   */
+  readonly humanVerbatim?: boolean;
 }
 
 export function defineTool(spec: ToolSpec): ToolSpec {
