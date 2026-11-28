@@ -1685,7 +1685,7 @@ process.exit(await main(tool, ["t", "count"], (run) => {
       total += mine.length;
     }
     expect(total).toBe(objs.length);
-  });
+  }, 60_000); // eight processes, each a cold bun start; bun's default 5000 ms is not enough on a loaded machine (flyingrobots/parley-vous#230)
 
   test("a large record reaches the stream as its receipt line", async () => {
     const { dir, env, hist } = historyScratch();
