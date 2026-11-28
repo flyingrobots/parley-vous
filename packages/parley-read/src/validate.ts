@@ -21,7 +21,7 @@ export interface SchemaRef { readonly id: string; readonly version: string }
 /** The fields §1.3 puts on every line. */
 export const ENVELOPE = ["event", "t", "seq", "run", "_schema"] as const;
 /** A `_schema.id` outside this prefix belongs to a tool, not to the protocol (§4.6). */
-export const PROTOCOL_PREFIX = "parley.";
+export const PROTOCOL_PREFIX = "parley-vous.";
 
 export type Validation =
   /** Validated against the schema for this exact pair. */
@@ -29,7 +29,7 @@ export type Validation =
   /** The exact pair's schema rejected the line. */
   | { readonly state: "invalid"; readonly schema: SchemaRef; readonly errors: readonly string[] }
   /**
-   * The core was checked and the contract was not (§4.5). Without `why`: a `parley.*` pair this
+   * The core was checked and the contract was not (§4.5). Without `why`: a `parley-vous.*` pair this
    * reader ships no schema for. With `why: "number_undecided"`: the schema is shipped, the record
    * holds an integer beyond the safe range (a `bigint`), no constraint was found to fail, and at
    * least one that applies to such an integer could not be decided exactly (`decide.ts`). It is

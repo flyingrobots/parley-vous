@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/schemas/parley.startup.failed/1.0.0",
-  "title": "parley startup failed",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.startup.failed/1.0.0",
+  "title": "parley-vous startup failed",
   "description": "The single line a run emits, on stderr, when it cannot reach the bootstrap line; exit status 3 (spec \u00a73.2).",
   "type": "object",
   "required": [
@@ -63,7 +63,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "const": "parley.startup.failed"
+          "const": "parley-vous.startup.failed"
         },
         "version": {
           "const": "1.0.0",

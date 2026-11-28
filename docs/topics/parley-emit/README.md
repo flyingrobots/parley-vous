@@ -67,7 +67,7 @@ it. This page is the reference for what the package does on `main`; the package
    and expire the stream's segments by age; record each decision as a step
    (§5, §5.1, §4.3, §8).
 6. Discovery: emit `command` lines and `schema` lines, then `end` (§4.1, §4.2); a command that
-   declares no `errors` lists `parley.error` and `parley.startup.failed` (flyingrobots/parley#92);
+   declares no `errors` lists `parley-vous.error` and `parley-vous.startup.failed` (flyingrobots/parley#92);
    a throw while emitting them is an `error` line and the run still ends. Otherwise run the handler. Every
    `console` function is captured into the receipt from the start of `main`, buffered until the
    head exists; direct descriptor writes and timers after `end` are the named exceptions.
@@ -175,12 +175,12 @@ it does can put an invalid line or a changed envelope on the shared timeline:
 | No declared secret comes back | Each member of the returned body is compared with the receipt line's member at the same place: object members by name, array elements by index. A leaf with the same JSON text as the line's leaf there, and a member name the line's object there also has, is the line's own. The whole JSON text of the line as it would be written, envelope included, is searched for every declared value, in every spelling the writer recognises (JSON-escaped included), structure included, and an occurrence is excused only when it lies wholly inside one such leaf or name. So a field name or writer scalar equal to a secret, or a `[redacted]`, left where it was never withholds the line, and a place that held a declared value may hold only that value afterwards. Anything else withholds it: a declared value in a changed or added leaf, member or element, across several of them, across a changed piece and the text beside it, or at a joint that a dropped member or a new order made. An array element shifted to another index by an earlier one dropped counts as changed (flyingrobots/parley#205) |
 | Failure is a warning, never an error | A throw is `history.transform_failed`, a body that no longer validates is `history.transform_invalid`, a body that carries a declared secret value outside the leaves and member names the transform left as the receipt line had them is `history.transform_unredacted`. Each names the withheld `seq`, goes to stderr and the receipt, and leaves the exit status alone (§6.1) |
 
-The stream copy of a projected run **opens with a `parley.history.transform` line** naming the
+The stream copy of a projected run **opens with a `parley-vous.history.transform` line** naming the
 projection and the SHA-256 of the transform's source text as the runtime renders it, so a reader
 can tell a projected copy from a whole one and by what:
 
 ```jsonl
-{"event":"history.transform","t":1795390370293,"seq":1,"run":"01M82SNWFCYTA4NZ7K43TESPAT","name":"drop-step-detail","sha256":"3d6f8595191136c54884fe832e0fb0242116bf967441074e7c0cf577108319f3","_schema":{"id":"parley.history.transform","version":"1.0.0"}}
+{"event":"history.transform","t":1795390370293,"seq":1,"run":"01M82SNWFCYTA4NZ7K43TESPAT","name":"drop-step-detail","sha256":"3d6f8595191136c54884fe832e0fb0242116bf967441074e7c0cf577108319f3","_schema":{"id":"parley-vous.history.transform","version":"1.0.0"}}
 ```
 
 That line reaches the stream and no other sink, so it takes a `seq` the receipt has no line at,
@@ -229,7 +229,7 @@ reject a corrupted value by. `argv` is not one of them, and scrubs normally.
 
 An empty `values` returns `undefined`, not an identity function, so `MainOptions.history.transform`
 is itself `undefined`: the writer never builds a projection for it and the stream copy carries no
-`parley.history.transform` opening line at all. The function returned is declared with a literal
+`parley-vous.history.transform` opening line at all. The function returned is declared with a literal
 name, so that line's `name` is always `declaredProjection` and its `sha256` — a digest of the
 function's *source text* — never discloses `values`, which only ever reaches it as a variable the
 function closes over.

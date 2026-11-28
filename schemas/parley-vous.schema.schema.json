@@ -1,21 +1,22 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/schemas/parley.redaction/1.0.0",
-  "title": "parley redaction",
-  "description": "A receipt line recording a redaction not covered by the head's redacted field: in the head itself (in: 1) or in any later record or sidecar (spec \u00a75.3).",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.schema/1.0.0",
+  "title": "parley-vous schema",
+  "description": "One message schema, carried by --schema and --help (spec \u00a74.1, \u00a74.2).",
   "type": "object",
   "required": [
     "event",
     "t",
     "seq",
     "run",
-    "in",
-    "at",
+    "id",
+    "version",
+    "schema",
     "_schema"
   ],
   "properties": {
     "event": {
-      "const": "redaction"
+      "const": "schema"
     },
     "t": {
       "type": "integer",
@@ -32,16 +33,17 @@
       "minLength": 1,
       "description": "The execution this line belongs to (spec \u00a72.1)."
     },
-    "in": {
-      "type": "integer",
-      "minimum": 1,
-      "description": "The seq of the affected record: the head, a result, an error, a reasoning line, or the stored record a sidecar holds (its source)."
-    },
-    "at": {
+    "id": {
       "type": "string",
-      "format": "json-pointer",
-      "minLength": 1,
-      "description": "JSON Pointer (RFC 6901) within that record."
+      "minLength": 1
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "schema": {
+      "type": "object",
+      "description": "The JSON Schema document for that exact (id, version)."
     },
     "_schema": {
       "type": "object",
@@ -52,7 +54,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "const": "parley.redaction"
+          "const": "parley-vous.schema"
         },
         "version": {
           "const": "1.0.0",

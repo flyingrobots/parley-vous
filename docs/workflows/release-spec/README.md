@@ -12,7 +12,7 @@ This is a contributor operation. What a release is, and why a released schema is
 > definition. Release checks MUST inspect the distributable artifact, and publication MUST be
 > bound to the checked candidate.**
 
-It governs Parley's own protocol schemas, the `parley.*` messages under `schemas/`. It does not
+It governs Parley-vous's own protocol schemas, the `parley-vous.*` messages under `schemas/`. It does not
 govern a tool-owned schema that a writer can emit for a tool, nor the `parley.tooling.*` output of
 this repository's scripts. The three version spaces stay separate (spec §4.4): a package version
 cannot confer release status on a schema.
@@ -125,7 +125,7 @@ check cannot use is never passed over. Everything else it reports, per package, 
 stable release.
 
 A release pull request releases a version by adding a heading. `candidate` therefore asks of each
-newly snapshotted version whether a heading that names it is new: adding `` `parley.query` 1.1.0 ``
+newly snapshotted version whether a heading that names it is new: adding `` `parley-vous.query` 1.1.0 ``
 to an entry the baseline already has would put the version in a release that was cut before it
 existed, and is `release.heading_backdated`. A heading is identified by its version, `[X.Y.Z]`.
 Its date and its text are not compared, so a typo fixed in an old entry is not a refusal, and an
@@ -200,7 +200,7 @@ tooling, not a parley program: its lines carry no `t`, `seq` or `run`.
 feature branch says what a release would be refused for today.
 
 Captured from `bun run release-check --phase development` on this repository at commit `b4ac760`,
-when `parley.query` 1.1.0 and `parley.lens` 1.1.0 were drafts; the baseline line, the first
+before the rename to Parley-vous, so with the old `parley.*` ids, when `parley.query` 1.1.0 and `parley.lens` 1.1.0 were drafts; the baseline line, the first
 package line and the summary, of five lines:
 
 ```jsonl illustrative
@@ -289,7 +289,8 @@ Its own lines are stamped `parley.tooling.release_gate` 1.0.0 (`scripts/release-
 and `error` on stderr. `gate.result` is the last line: `passed`, the artifact's SHA-256, and the
 `blocking` schema identities.
 
-Captured from `bun run scripts/release-gate.ts parley-emit-py` on `main` at commit `29e95b9`, when
+Captured from `bun run scripts/release-gate.ts parley-emit-py` on `main` at commit `29e95b9`,
+before the rename to Parley-vous, when
 `parley.query` 1.1.0 and `parley.lens` 1.1.0 were drafts; it exited `1`. The first two lines and
 the last, of eight:
 

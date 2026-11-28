@@ -1,17 +1,17 @@
 # The reader: asker, view and budget
 
 How a read against parley history states what it wants, and what a result says about itself. This
-page is a reference for the two message types that exist today, `parley.query` and `parley.lens`.
+page is a reference for the two message types that exist today, `parley-vous.query` and `parley-vous.lens`.
 
 **Both messages are now written by something.** What is on `main` is this representation, its two
 schemas under [`schemas/`](../../../schemas/README.md), the examples below, and a read in
 the reader library that states these fields, is refused without them, is recorded as a
-`parley.query` event, comes back **ordered by its view**, and answers with a **`parley.lens`
+`parley-vous.query` event, comes back **ordered by its view**, and answers with a **`parley-vous.lens`
 digest bounded by its budget** that states what the bound left out —
 [parley-read](../parley-read/README.md#making-a-read),
 [how the purpose orders the answer](../parley-read/README.md#how-the-purpose-orders-the-answer)
 and [the digest](../parley-read/README.md#the-digest-and-what-it-left-out) — and a **drill-down**
-that opens the records a digest names, recorded as a `parley.query` carrying `records`
+that opens the records a digest names, recorded as a `parley-vous.query` carrying `records`
 ([opening records by identity](../parley-read/README.md#opening-records-by-identity)). What is
 read nowhere is what a digest excluded: it is a count, named by no id, and a caller reaches it by
 reading again under a wider budget. [A cold resume on real history](cold-resume.md) is what this
@@ -50,7 +50,7 @@ distinct families, and the fifth is the identity.
 | `how-it-decided` | The decisions and their reasons — the `receipt.step` records | no |
 | `everything` | Every record in the window, in `(run, seq)` order | no — it is the identity |
 
-The third column is a **derivation from this vocabulary, not a field**. `parley.query` carries
+The third column is a **derivation from this vocabulary, not a field**. `parley-vous.query` carries
 nothing saying "this purpose implies a change"; of the five tokens exactly one is an answer about a
 change, and that is the one §9's own example — "I am about to change this program's audit path" —
 asks for. A read under that view puts what failed above what succeeded, because a read made in
@@ -65,7 +65,7 @@ cannot be refused, cannot be compared with another view, and cannot be stated in
 about what the result is. `everything` is in the set because a caller who suspects the view hid
 what they needed has to be able to widen deliberately without learning a second interface.
 
-Adding or removing a token changes `parley.query` and `parley.lens`, and so moves their schema
+Adding or removing a token changes `parley-vous.query` and `parley-vous.lens`, and so moves their schema
 versions. The vocabulary is not extensible by a caller.
 
 ## Inference, and what is refused instead
@@ -103,7 +103,7 @@ command line.
 
 ## What a result carries
 
-A result is preceded by one `parley.lens` line. It names the view, the asker, the budget and the
+A result is preceded by one `parley-vous.lens` line. It names the view, the asker, the budget and the
 window that produced it — the four together, because a lens missing the budget does not identify
 the view, and results computed under different budgets are not comparable. It also names:
 
@@ -146,7 +146,7 @@ not restricted to the identity view: a view orders a result and filters none of 
 result reached the end of its order lost nothing. The count is a proxy and the schema says so:
 what a view loses is worst-case, and one withheld record can matter more than fifty, so a
 cardinality cannot bound it even in principle. A bound measured from a real translator is a later
-version of `parley.lens`, written when something exists to measure it.
+version of `parley-vous.lens`, written when something exists to measure it.
 
 Which budget field bounds what, and how the count is arrived at, is
 [the digest](../parley-read/README.md#the-digest-and-what-it-left-out) on the library's page.
@@ -155,7 +155,7 @@ Which budget field bounds what, and how the count is arrived at, is
 
 Both were released at 1.0.0 with spec `0.2.0`, and both are at **1.1.0**, released with spec
 `0.2.1`, which adds optional fields, removes none and narrows no constraint. Spec §4.5 also asks a
-minor to preserve the meaning of every field, and `parley.lens` 1.1.0 is a decided exception to
+minor to preserve the meaning of every field, and `parley-vous.lens` 1.0.0 is a decided exception to
 that for one sentence, `loss.folded` depending on the window alone, and for what a fold is: the
 owner chose 1.1.0 over 2.0.0 on 2026-11-24 with that sentence in view (flyingrobots/parley#146,
 flyingrobots/parley#160)
@@ -168,8 +168,8 @@ govern a release and a draft.
 
 | Schema | Version | Message |
 | --- | --- | --- |
-| `parley.query` | 1.1.0 | A read, recorded as an event; with `records`, a drill-down naming the records it opens |
-| `parley.lens` | 1.1.0 | The lens a result carries |
+| `parley-vous.query` | 1.0.0 | A read, recorded as an event; with `records`, a drill-down naming the records it opens |
+| `parley-vous.lens` | 1.0.0 | The lens a result carries |
 
 A read is a run, so both lines carry the §1.3 envelope. `run` on these lines is the read's own run,
 not the run being read: the read writes its own receipt like any other parley program, and `asker`
@@ -184,7 +184,7 @@ A query, asking what failed in the last day:
  "budget":{"records":20},
  "window":{"from":1795240100000,"to":1795326500000},
  "note":"resuming after a crash; which run broke the audit path",
- "_schema":{"id":"parley.query","version":"1.1.0"}}
+ "_schema":{"id":"parley-vous.query","version":"1.0.0"}}
 ```
 
 The lens of the result that answers it, naming the failed run of this specification's examples:
@@ -201,10 +201,10 @@ The lens of the result that answers it, naming the failed run of this specificat
           "argv":["theme-book","count","--format","css","--token","[redacted]"],"outcome":"failed"}],
  "records":[{"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8","seq":4,"event":"error","t":1795326412380,"code":"contrast.unsatisfiable"},
             {"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8","seq":9,"event":"end","t":1795326412401}],
- "_schema":{"id":"parley.lens","version":"1.1.0"}}
+ "_schema":{"id":"parley-vous.lens","version":"1.0.0"}}
 ```
 
-A drill-down is the same `parley.query` message with `records` naming what it opens, by the
+A drill-down is the same `parley-vous.query` message with `records` naming what it opens, by the
 `(run, seq)` pairs a lens carries, in the order asked. The view and window are the purpose and the
 stretch of history the records were named from, and select nothing; `budget.records` is the number
 of ids asked, and `budget.bytes`, when stated, bounds the records that open: the rest come back
@@ -218,7 +218,7 @@ of ids asked, and `budget.bytes`, when stated, bounds the records that open: the
  "window":{"from":1795240100000,"to":1795326500000},
  "records":[{"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8","seq":4},
             {"run":"01JD3KQ8Z6V9X2M4N7P1R3T5W8","seq":9}],
- "_schema":{"id":"parley.query","version":"1.1.0"}}
+ "_schema":{"id":"parley-vous.query","version":"1.0.0"}}
 ```
 
 `bun run check` validates all three of these against the schemas on every push, and
@@ -234,10 +234,10 @@ of ids asked, and `budget.bytes`, when stated, bounds the records that open: the
   has finished. Making a time bound cheap to honour needs an index
   ([flyingrobots/parley#2](https://github.com/flyingrobots/parley/issues/2)).
 - `loss.bound` has two values and only one of them is a measurement. A distortion bound measured
-  from a real translator is a later version of `parley.lens`, and nothing exists to measure it
+  from a real translator is a later version of `parley-vous.lens`, and nothing exists to measure it
   yet, so a caller who needs to know *what* a digest lost still has to widen the budget and read
   again.
 - Whether the view vocabulary is the right five is a question for the first reader built on it.
-  It is five tokens in a released schema, so adding a sixth is a minor version of `parley.query` and
-  `parley.lens`, not an edit in place. All five now rank an answer, so each has
+  It is five tokens in a released schema, so adding a sixth is a minor version of `parley-vous.query` and
+  `parley-vous.lens`, not an edit in place. All five now rank an answer, so each has
   a surface and a test behind it, but no caller outside this repository has asked for one yet.

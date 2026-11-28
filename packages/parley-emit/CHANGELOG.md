@@ -5,6 +5,17 @@ on its own; the spec and each message schema move separately (spec §4.4).
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING: every line is stamped with a `parley-vous.*` id at `1.0.0`** (flyingrobots/parley-vous#212,
+  spec `0.3.0`). The writer stamps `parley-vous.run.bootstrap`, `parley-vous.receipt.head`,
+  `parley-vous.error` and every other message it writes at 1.0.0 where it stamped `parley.*`, and
+  the bundled `src/schemas.ts` holds the seventeen renamed schemas. A reader that matches on the
+  old ids or versions no longer recognises the lines. The definitions are unchanged. The schemas
+  are drafts, so this version cannot be released as stable until the next spec release freezes
+  them. The package name and the runtime paths are unchanged (flyingrobots/parley-vous#214,
+  flyingrobots/parley-vous#216).
+
 ## [0.5.0] — 2026-11-24
 
 This version is in the repository only: it is not tagged and not published. The heading is dated

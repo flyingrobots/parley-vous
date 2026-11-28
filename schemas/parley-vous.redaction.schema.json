@@ -1,22 +1,21 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley/schemas/parley.end/1.0.0",
-  "title": "parley end",
-  "description": "The terminal event of a run that bootstrapped: written to stdout and to the receipt as one event. Its seq is the run's final sequence number (spec \u00a73.3).",
+  "$id": "https://flyingrobots.dev/parley-vous/schemas/parley-vous.redaction/1.0.0",
+  "title": "parley-vous redaction",
+  "description": "A receipt line recording a redaction not covered by the head's redacted field: in the head itself (in: 1) or in any later record or sidecar (spec \u00a75.3).",
   "type": "object",
   "required": [
     "event",
     "t",
     "seq",
     "run",
-    "status",
-    "receipt",
-    "redacted",
+    "in",
+    "at",
     "_schema"
   ],
   "properties": {
     "event": {
-      "const": "end"
+      "const": "redaction"
     },
     "t": {
       "type": "integer",
@@ -33,24 +32,16 @@
       "minLength": 1,
       "description": "The execution this line belongs to (spec \u00a72.1)."
     },
-    "status": {
+    "in": {
       "type": "integer",
-      "minimum": 0,
-      "maximum": 255,
-      "not": {
-        "const": 3
-      },
-      "description": "The exit status the process is about to exit with (spec \u00a73.4); never 3, since a run that could not bootstrap has no end."
+      "minimum": 1,
+      "description": "The seq of the affected record: the head, a result, an error, a reasoning line, or the stored record a sidecar holds (its source)."
     },
-    "receipt": {
+    "at": {
       "type": "string",
-      "pattern": "^/",
-      "minLength": 2,
-      "description": "The receipt path, absolute, as the bootstrap line declared it."
-    },
-    "redacted": {
-      "type": "boolean",
-      "description": "True exactly when the head carries redacted or any redaction event was emitted (spec \u00a73.3)."
+      "format": "json-pointer",
+      "minLength": 1,
+      "description": "JSON Pointer (RFC 6901) within that record."
     },
     "_schema": {
       "type": "object",
@@ -61,7 +52,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "const": "parley.end"
+          "const": "parley-vous.redaction"
         },
         "version": {
           "const": "1.0.0",

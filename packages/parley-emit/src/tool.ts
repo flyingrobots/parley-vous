@@ -22,8 +22,8 @@ export interface CommandSpec {
   /** The result types the command can emit; a tool-owned type carries its JSON Schema for discovery. */
   readonly emits: readonly EmittedType[];
   /**
-   * The error types the command can produce. Defaults to `parley.error` and
-   * `parley.startup.failed`, since every command can produce a startup failure (§3.2, §4.2,
+   * The error types the command can produce. Defaults to `parley-vous.error` and
+   * `parley-vous.startup.failed`, since every command can produce a startup failure (§3.2, §4.2,
    * flyingrobots/parley#92); a list given here replaces the default, so name both in it.
    */
   readonly errors?: readonly EmittedType[];

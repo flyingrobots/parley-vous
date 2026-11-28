@@ -107,8 +107,8 @@ pair: the ones it ships and the ones the tool declared on its emitted and error 
 `--schema` emits one `command` line per command and one `schema` line for each type the commands
 emit, each error type they can produce and every message type this writer emits, then `end` with
 status 0. `<command> --help` emits that command's `command` line and the schemas of its success
-types and its error types. A command's error types default to `parley.error` and
-`parley.startup.failed`, the reading of §4.2 decided on flyingrobots/parley#92, and the TypeScript
+types and its error types. A command's error types default to `parley-vous.error` and
+`parley-vous.startup.failed`, the reading of §4.2 decided on flyingrobots/parley#92, and the TypeScript
 writer agrees. A type with no schema document is a
 `schema.unavailable` warning, not a missing line.
 
