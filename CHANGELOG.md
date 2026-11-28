@@ -19,8 +19,17 @@ the entry under it names each schema version it releases, and those are separate
   stable release may not carry until a release freezes it: `parley-vous.run.bootstrap` 1.0.0, `parley-vous.receipt.head` 1.0.0, `parley-vous.error` 1.0.0, `parley-vous.warning` 1.0.0, `parley-vous.startup.failed` 1.0.0, `parley-vous.end` 1.0.0, `parley-vous.sidecar` 1.0.0, `parley-vous.redaction` 1.0.0, `parley-vous.receipt.step` 1.0.0, `parley-vous.receipt.inputs` 1.0.0, `parley-vous.cache.hit` 1.0.0, `parley-vous.page` 1.0.0, `parley-vous.command` 1.0.0, `parley-vous.schema` 1.0.0, `parley-vous.query` 1.0.0, `parley-vous.lens` 1.0.0, `parley-vous.history.transform` 1.0.0.
   The Wesley SDL moves from `schemas/parley.graphql` to `spec/parley-vous.graphql`, and its interim
   directives are renamed `@parley_vous_*`. The old snapshots under `schemas/released/parley.*`
-  stay until flyingrobots/parley-vous#213 deletes them; they are not versions of any
-  `parley-vous.*` message.
+  are not versions of any `parley-vous.*` message, and are deleted (below).
+- **The 19 released `parley.*` snapshots are deleted** (flyingrobots/parley-vous#213), under the
+  owner's one-time exception to the immutability of a released snapshot
+  ([the reinvention as Parley-vous](docs/workflows/release-review/README.md#the-one-time-reinvention-as-parley-vous)).
+  No released snapshot exists until the first Parley-vous release, so `schemas/released/` is
+  absent and every message is a draft. The release-eligibility checker does not refuse the
+  deletion of those 19 exact paths, against the baseline or a frozen-since reference
+  (`RETIRED_SNAPSHOTS` in `scripts/release-check.ts`); an edit to one of them, and the deletion
+  or edit of any other released snapshot, is refused as before. `packages/parley-read`'s schema
+  sync runs on a tree with no `schemas/released/`; its copy is unchanged, since it held no
+  `parley.*` snapshot.
 - The repository's tooling follows the reserved prefix: the example checker, the doctor and the
   release-eligibility checker validate and count `parley-vous.*` ids as the protocol's, and treat
   any other id, `parley.*` included, as a tool's. The repository's own `parley.tooling.*` output

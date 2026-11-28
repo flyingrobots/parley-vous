@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { checkRelease, human, stamp, type Line, type PackageLine, type Phase, type Refusal } from "./release-check.ts";
+import { RETIRED_SNAPSHOTS, checkRelease, human, stamp, type Line, type PackageLine, type Phase, type Refusal } from "./release-check.ts";
 import { EMIT, PY, READ, REPO, SLOW, acceptOnMain, addDrafts, buildReleased, commit, edit, get, git, put, releaseDrafts, run, schemaDoc, snap, sync, text, top } from "./release-fixtures.ts";
 
 const PHASES: Phase[] = ["development", "candidate", "publication"];
@@ -576,6 +576,11 @@ describe("release eligibility: the one-time reinvention as Parley-vous (flyingro
   const repository = (lines: Line[]) => refusals(lines).filter((r) => r.package === null).map((r) => `${r.code} ${r.path}`).sort();
 
   test("RLC-30: deleting the retired parley.* snapshots is not refused, against the baseline or the frozen-since reference", () => {
+    // The exception names the 19 deleted paths one by one, every one under the old prefix, and no other.
+    expect(RETIRED_SNAPSHOTS.size).toBe(19);
+    for (const path of RETIRED_SNAPSHOTS) expect(path).toMatch(/^schemas\/released\/parley\.[a-z.]+\/\d+\.\d+\.\d+\.schema\.json$/);
+    for (const path of retired) expect(RETIRED_SNAPSHOTS.has(path)).toBe(true);
+    expect(RETIRED_SNAPSHOTS.has(unlisted)).toBe(false);
     const dir = beforeReinvention();
     for (const path of retired) rmSync(join(dir, path));
     commit(dir, "delete the retired snapshots");

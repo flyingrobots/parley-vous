@@ -18,6 +18,12 @@ on its own; the spec and each message schema move separately (spec §4.4).
   next spec release freezes them. The package name and runtime paths are unchanged
   (flyingrobots/parley-vous#214, flyingrobots/parley-vous#216).
 
+### Fixed
+
+- `scripts/sync-schemas.ts` runs on a repository with no `schemas/released/`, which is every
+  checkout once the `parley.*` snapshots are deleted and until the first Parley-vous release
+  (flyingrobots/parley-vous#213). It copies the top-level schemas; the bundled copy is unchanged.
+
 ## [0.3.0] — 2026-11-24
 
 A breaking change to what a load returns: an integer beyond JavaScript's safe-integer range is a

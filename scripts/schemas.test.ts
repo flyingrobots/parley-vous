@@ -430,9 +430,7 @@ describe("schemas/", () => {
         .filter((v) => v.event === "example.ok")
         .map((v) => (v as { schema: string }).schema),
     );
-    // A snapshot released under a `parley.*` id is not a version of any `parley-vous.*` message
-    // (spec v0.3, History), so no example can be one of the protocol's; flyingrobots/parley-vous#213
-    // deletes them. Every file under the protocol's prefix, every top-level file among them, needs one.
+    // Every file under the protocol's prefix, every top-level file among them, needs one.
     const protocol = files.filter((f) => idOf(f).startsWith("parley-vous."));
     expect(protocol.filter((f) => !f.startsWith("released/")).length).toBe(17);
     for (const f of protocol) expect([f, ok.has(idOf(f))]).toEqual([f, true]);
