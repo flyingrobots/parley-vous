@@ -4,7 +4,7 @@ Parley-vous is an output protocol for command-line programs: what a program writ
 
 ## The protocol
 
-**Parley-vous**: The protocol defined by the specification in `spec/`. It is also the name the packages implementing it take: `parley-vous` on npm today, and the Python and Rust packages once they exist. _Avoid_: Parley (the name before the one-time reinvention)
+**Parley-vous**: The protocol defined by the specification in `spec/`. It is also the name its packages are to be published under: the TypeScript package is named `parley-vous` but not yet published, and the Python and Rust packages will take the name when they exist. _Avoid_: Parley (the name before the one-time reinvention)
 
 **Specification**: The normative document that defines the protocol. Libraries conform to it; they never define it. _Avoid_: the docs, the standard
 
@@ -36,7 +36,7 @@ Parley-vous is an output protocol for command-line programs: what a program writ
 
 **End event**: The line that closes a run that started, and states its exit status. _Avoid_: terminal line, footer
 
-**Startup failure**: A run that cannot reach its bootstrap line, and so writes one diagnostic line and no receipt. A failure while writing the bootstrap line is not one: that run has a receipt and ends normally.
+**Startup failure**: A run that cannot reach its bootstrap line, and so writes one diagnostic line and no receipt. A failure while writing the bootstrap line is not one: that run has a receipt, which closes with an end event carrying status 4.
 
 **Quarantined line**: A complete line on stderr that is not a JSON object, or an unterminated fragment at the end of any stream, kept and reported but never treated as evidence of anything beyond its existence. A non-JSON line on stdout is not quarantined: it is a contract failure of the writer.
 
