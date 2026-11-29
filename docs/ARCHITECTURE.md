@@ -51,8 +51,8 @@ Most of the protocol's logic exists today, but as rewrites rather than as a core
 | Generated message types | Not built | | flyingrobots/parley-vous#120, flyingrobots/parley-vous#121, flyingrobots/parley-vous#123 |
 | Core | Not built | | |
 | Ports | Not defined | | |
-| TypeScript writer and reader | Built, as a rewrite: rules and Bun I/O together, about 7,200 lines; not published | [`packages/parley-vous`](../packages/parley-vous/README.md) | flyingrobots/parley-vous#224 |
-| Python writer | Built, as a rewrite: one standard-library file, about 2,500 lines; released as a GitHub file, not on PyPI | [`packages/parley-emit-py`](../packages/parley-emit-py/README.md) | flyingrobots/parley-vous#218 |
+| TypeScript writer and reader | Built, as a rewrite: rules and Bun I/O together, about 7,200 lines excluding the generated schema bundle; not published as `parley-vous`, while its predecessors `@flyingrobots/parley-emit` and `@flyingrobots/parley-read` are still on npm and not deprecated | [`packages/parley-vous`](../packages/parley-vous/README.md) | flyingrobots/parley-vous#224, flyingrobots/parley-vous#225 |
+| Python writer | Built, as a rewrite: one standard-library file, about 2,500 lines including its embedded schemas; not on PyPI. Its latest GitHub release, 0.3.0, predates the rename to Parley-vous; the file on `main` is unreleased | [`packages/parley-emit-py`](../packages/parley-emit-py/README.md) | flyingrobots/parley-vous#218 |
 | Python reader | Not built | | flyingrobots/parley-vous#220 |
 | TypeScript adapter | Not built | | |
 | Python adapter | Not built | | |
@@ -60,7 +60,7 @@ Most of the protocol's logic exists today, but as rewrites rather than as a core
 | Doctor | Built; repository tooling, not a conforming program | [`scripts/doctor.ts`](../scripts/doctor.ts), [Conformance checking](topics/conformance/README.md) | |
 | Numeric corpus | Built: 50 cases | [`conformance/numbers`](../conformance/numbers/README.md) | |
 | Conformance suite for every package | Not built | | flyingrobots/parley-vous#226 |
-| Release eligibility checker and gate | Built; refuses `parley-vous` today because its 17 schemas are drafts | [`scripts/release-check.ts`](../scripts/release-check.ts), [`scripts/release-gate.ts`](../scripts/release-gate.ts) | |
+| Release eligibility checker and gate | Built; refuses both `parley-vous` and `parley-emit-py` today, because the 17 schemas they carry are drafts | [`scripts/release-check.ts`](../scripts/release-check.ts), [`scripts/release-gate.ts`](../scripts/release-gate.ts) | |
 | Release workflows | Built for `parley-vous` on npm and for the Python file | [`.github/workflows/`](../.github/workflows/) | flyingrobots/parley-vous#224 |
 | Schemas served at their `$id` | Not built | | flyingrobots/parley-vous#215 |
 
@@ -78,7 +78,8 @@ The open issues were written for a rewrite in each language, so several of them 
 | flyingrobots/parley-vous#222, flyingrobots/parley-vous#223 | A Rust crate equivalent to the npm writer and reader | The core, plus the Rust adapter |
 | flyingrobots/parley-vous#218 | `parley_emit.py` becomes the PyPI package, still one vendorable standard-library file | The Python adapter; whether a standard-library-only file survives depends on how adapters reach the core |
 | flyingrobots/parley-vous#224 | One workflow publishes npm, PyPI and crates.io in lockstep | Unchanged in aim; each package's version still moves on its own |
+| flyingrobots/parley-vous#226 | A conformance suite with "a thin adapter per package" that runs a case | Unchanged in aim, but its per-package runner is a test harness, not an adapter in this page's sense; the issue should use another word |
 
 _Table 3. Open issues the design changes. Until they are rewritten, they describe rewrites the design is meant to avoid._
 
-The existing packages keep working while the core is built; replacing a rewrite with an adapter changes no message and no public API.
+The existing packages keep working while the core is built. The aim is that replacing a rewrite with an adapter changes no message and no public API; that is a goal to test, not a guarantee, and the Python distribution may change if the standard-library-only file cannot reach the core.

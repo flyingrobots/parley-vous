@@ -4,13 +4,13 @@ Parley-vous is an output protocol for command-line programs: what a program writ
 
 ## The protocol
 
-**Parley-vous**: The protocol defined by the specification in `spec/`, and the name of every package that implements it. _Avoid_: Parley (the name before the one-time reinvention)
+**Parley-vous**: The protocol defined by the specification in `spec/`. It is also the name the packages implementing it take: `parley-vous` on npm today, and the Python and Rust packages once they exist. _Avoid_: Parley (the name before the one-time reinvention)
 
 **Specification**: The normative document that defines the protocol. Libraries conform to it; they never define it. _Avoid_: the docs, the standard
 
 **Conforming program**: A program whose output meets every requirement of the specification. _Avoid_: compliant tool, Parley tool
 
-**Writer**: An implementation that a conforming program emits its output through. _Avoid_: emitter
+**Writer**: Whatever emits a conforming program's output. The specification uses the word for the program itself ("a contract failure of the writer"); in this repository it also names the libraries a program emits through. Say which one you mean when it matters. _Avoid_: emitter
 
 **Reader**: An implementation that consumes what writers left behind and answers questions over it. _Avoid_: parser, consumer (when the implementation is meant)
 
@@ -36,9 +36,9 @@ Parley-vous is an output protocol for command-line programs: what a program writ
 
 **End event**: The line that closes a run that started, and states its exit status. _Avoid_: terminal line, footer
 
-**Startup failure**: A run that fails before it can write its bootstrap line.
+**Startup failure**: A run that cannot reach its bootstrap line, and so writes one diagnostic line and no receipt. A failure while writing the bootstrap line is not one: that run has a receipt and ends normally.
 
-**Quarantined line**: A complete line on a stream that is not a JSON object, kept and reported but never treated as evidence of anything beyond its existence.
+**Quarantined line**: A complete line on stderr that is not a JSON object, or an unterminated fragment at the end of any stream, kept and reported but never treated as evidence of anything beyond its existence. A non-JSON line on stdout is not quarantined: it is a contract failure of the writer.
 
 ## Receipts
 
@@ -50,15 +50,15 @@ Parley-vous is an output protocol for command-line programs: what a program writ
 
 **Bundle**: A receipt and its sidecars, which are copied and retained together.
 
-**Retention**: The removal of a tool's oldest completed bundles beyond a stated count.
+**Retention**: The removal of a tool's own receipts under the policy it states, by count, age or total size. A receipt that is still incomplete is spared until it has gone unmodified for a day.
 
-**Declared input**: A file or tree a program states it reads, whose bytes enter its inv.
+**Declared input**: A file, tree or stdin a program states it reads, whose bytes enter its inv.
 
 **Declared effects**: A program's own claim about what it reads, writes and whether it uses the network. It is a claim, not a permission.
 
-**Declared secret**: A value a program states is sensitive, which is redacted wherever it would leave the process, apart from the exemptions the specification lists.
+**Declared secret**: A value a program states is sensitive, which is redacted wherever it would leave the process.
 
-**Redaction**: The replacement of a declared secret's value with `[redacted]` before a line leaves the process. The specification exempts a few things whose change would break the contract, such as the envelope, a tool's public identity and the static schema document a schema line publishes. _Avoid_: masking, scrubbing (as the protocol term)
+**Redaction**: The replacement of a declared secret's value with `[redacted]` before a line leaves the process. The specification makes one exception, the static schema document a schema line publishes; any further exemption a writer library applies is that library's rule, not the protocol's. _Avoid_: masking, scrubbing (as the protocol term)
 
 **Discovery**: A run that describes the program itself, its commands and its schemas, instead of doing its work.
 
