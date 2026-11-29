@@ -17,7 +17,7 @@ flowchart TB
     ts["TypeScript adapter<br/>(npm parley-vous)"]
     py["Python adapter<br/>(PyPI parley-vous)"]
     rs["Rust API and CLI<br/>(crate parley-vous)"]
-    spec -->|conforms to| core
+    core -->|conforms to| spec
     ts -->|implements ports, calls core| core
     py -->|implements ports, calls core| core
     rs -->|implements ports, calls core| core
@@ -41,7 +41,7 @@ The design exists so that supporting another language costs one adapter, not ano
 
 ## What is built
 
-Most of the protocol's logic exists today, but as two rewrites in TypeScript and Python rather than as a core. No Rust code exists. Table 2 lists each part and its state on `main`, checked on 2026-11-29.
+Most of the protocol's logic exists today, but as rewrites rather than as a core: the writer's rules in both TypeScript and Python, the reader's in TypeScript only. No Rust code exists. Table 2 lists each part and its state on `main`, checked on 2026-11-29.
 
 | Part | State | Where | Tracking |
 | --- | --- | --- | --- |
@@ -64,9 +64,9 @@ Most of the protocol's logic exists today, but as two rewrites in TypeScript and
 | Release workflows | Built for `parley-vous` on npm and for the Python file | [`.github/workflows/`](../.github/workflows/) | flyingrobots/parley-vous#224 |
 | Schemas served at their `$id` | Not built | | flyingrobots/parley-vous#215 |
 
-_Table 2. Each part and its state on `main`. The rules exist twice, in the TypeScript and Python rewrites, and the core that would hold them once does not exist yet._
+_Table 2. Each part and its state on `main`. The writer's rules exist twice, in the TypeScript and Python rewrites, the reader's once, and the core that would hold them all once does not exist yet._
 
-The two rewrites are the reference for the core: their test plans ([writer](topics/parley-emit/test-plan.md), [Python writer](topics/parley-emit-py/test-plan.md), [reader](topics/parley-read/test-plan.md)) state what the core must do, and their tests are the oracle it must pass.
+The specification is what the core must conform to, not the rewrites. Their test plans ([writer](topics/parley-emit/test-plan.md), [Python writer](topics/parley-emit-py/test-plan.md), [reader](topics/parley-read/test-plan.md)) and tests are evidence of how the specification has been read so far, and a useful starting suite for the core. Where a rewrite and the specification disagree, the specification wins, or is changed deliberately and versioned.
 
 ## What the design changes in the existing plan
 

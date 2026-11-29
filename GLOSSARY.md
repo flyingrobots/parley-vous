@@ -18,11 +18,11 @@ Parley-vous is an output protocol for command-line programs: what a program writ
 
 ## Runs and identity
 
-**Run**: One execution of a conforming program, from its bootstrap line to its end event. _Avoid_: invocation, execution (as nouns for the protocol concept)
+**Run**: One execution of a conforming program: from its bootstrap line to its end event, or, for a startup failure, a single diagnostic line and nothing else. _Avoid_: invocation, execution (as nouns for the protocol concept)
 
 **Run id**: The identifier unique to one run.
 
-**Inv**: The content-addressed identifier of the question a run answered: the same program, arguments and input bytes give the same inv. _Avoid_: invocation id, cache key
+**Inv**: The content-addressed identifier of the question a run answered: the same program, arguments and input bytes give the same inv. It is optional, its derivation is defined by each tool, and a run whose declared input could not be read carries none. _Avoid_: invocation id, cache key
 
 **Session**: A working period spanning runs, supplied by the caller and never invented by the program.
 
@@ -32,9 +32,9 @@ Parley-vous is an output protocol for command-line programs: what a program writ
 
 **Event**: One occurrence in a run, identified by its run id and sequence number; one event can have a copy on several streams.
 
-**Bootstrap line**: The first line of every run, which names where its receipt is.
+**Bootstrap line**: The first line of every run that starts, which names where its receipt is.
 
-**End event**: The line that closes a run and states its exit status. _Avoid_: terminal line, footer
+**End event**: The line that closes a run that started, and states its exit status. _Avoid_: terminal line, footer
 
 **Startup failure**: A run that fails before it can write its bootstrap line.
 
@@ -42,7 +42,7 @@ Parley-vous is an output protocol for command-line programs: what a program writ
 
 ## Receipts
 
-**Receipt**: The file a run writes for every execution, holding its full record: arguments, interpretation, input digests, reasoning and a copy of every result, error and warning. It is what the producer reports it did, not a proof. _Avoid_: log, trace, audit file
+**Receipt**: The file every run that starts writes, holding its full record: arguments, interpretation, input digests, reasoning and a copy of every result, error and warning. It is what the producer reports it did, not a proof. _Avoid_: log, trace, audit file
 
 **Receipt head**: The first line of a receipt.
 
@@ -56,9 +56,9 @@ Parley-vous is an output protocol for command-line programs: what a program writ
 
 **Declared effects**: A program's own claim about what it reads, writes and whether it uses the network. It is a claim, not a permission.
 
-**Declared secret**: A value a program states is sensitive, which never leaves the process unredacted.
+**Declared secret**: A value a program states is sensitive, which is redacted wherever it would leave the process, apart from the exemptions the specification lists.
 
-**Redaction**: The replacement of a declared secret's value with `[redacted]` before any line leaves the process. _Avoid_: masking, scrubbing (as the protocol term)
+**Redaction**: The replacement of a declared secret's value with `[redacted]` before a line leaves the process. The specification exempts a few things whose change would break the contract, such as the envelope, a tool's public identity and the static schema document a schema line publishes. _Avoid_: masking, scrubbing (as the protocol term)
 
 **Discovery**: A run that describes the program itself, its commands and its schemas, instead of doing its work.
 
