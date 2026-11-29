@@ -40,11 +40,11 @@ Adapters other than Rust's reach the core through one WebAssembly build, decided
 | Option | For | Against | Outcome |
 | --- | --- | --- | --- |
 | One WebAssembly build | One artifact for every runtime and no per-platform build matrix. Bun loads WebAssembly with no dependency. The core does no I/O of its own, so every port becomes a host import and nothing in the core needs a system interface | A call into the core crosses the WebAssembly boundary, and data is copied across it. Python needs a WebAssembly runtime, in practice a compiled package such as `wasmtime` | Chosen |
-| A native library per platform | The fastest calls, and the adapter can hand the core native handles | A build and a published artifact per platform and per runtime (napi for Bun and Node, PyO3 for Python), and every new platform is a new release artifact | Rejected: the build and release matrix costs more than the call overhead saves, for a writer that emits a handful of lines per run |
+| A native library per platform | The fastest calls, and the adapter can hand the core native handles | A build and a published artifact per platform and per runtime (napi for Bun and Node, PyO3 for Python), and every new platform is a new release artifact | Rejected: the build and release matrix costs more than the call overhead saves, for a writer that emits a handful of lines per run, and for a reader whose cost is dominated by reading receipt files, which the adapter does outside the core |
 
 _Table 1a. How adapters reach the core. Either way the core and its ports are the same, so the choice can be revisited by rebuilding the adapters, not the core._
 
-Neither option keeps a Python writer that runs on the standard library alone: a WebAssembly runtime is a dependency too. Whether `parley_emit.py` survives as a separate standard-library distribution is settled in flyingrobots/parley-vous#218. The exact list of ports is still open, and is settled when the core is written against them (flyingrobots/parley-vous#241).
+Neither option keeps a Python writer that runs on the standard library alone: a WebAssembly runtime is a dependency too. So `parley_emit.py` is retired once the Python adapter passes its suite (flyingrobots/parley-vous#218); keeping it as a separate distribution would be a rewrite, and would need the owner's decision. The exact list of ports is still open, and is settled when the core is written against them (flyingrobots/parley-vous#241).
 
 The design exists so that supporting another language costs one adapter, not another implementation of the protocol.
 
@@ -86,7 +86,7 @@ The work is tracked in issues that follow this design, rewritten to it on 2026-1
 | Decision | flyingrobots/parley-vous#240: adapters reach the core through WebAssembly (decided above) |
 | Core | flyingrobots/parley-vous#241 the ports; flyingrobots/parley-vous#222 the writer's rules; flyingrobots/parley-vous#223 the reader's rules |
 | Adapters | flyingrobots/parley-vous#242 Rust; flyingrobots/parley-vous#243 TypeScript; flyingrobots/parley-vous#218 and flyingrobots/parley-vous#220 Python |
-| Release | flyingrobots/parley-vous#224: one tag publishes npm, PyPI and crates.io, each at its own package version |
+| Release | flyingrobots/parley-vous#224: one tag publishes npm, PyPI and crates.io in lockstep, all three at one package version; the package version still moves apart from the spec and schema versions |
 | Conformance | flyingrobots/parley-vous#226: one corpus run against every package, through a thin per-package runner, which is a test harness and not an adapter |
 
 _Table 3. The plan by layer. Every rule lands in a core issue; an adapter issue that finds a missing rule adds it to the core._
