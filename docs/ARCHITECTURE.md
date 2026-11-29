@@ -35,7 +35,16 @@ The line between core and adapter is drawn at bytes. An adapter reads and writes
 
 _Table 1. What each part owns. A rule lives in exactly one place, the core, so a fix to it reaches every language at once._
 
-Two questions are open and are not decided by this page. The first is how an adapter reaches the core: a native library per platform, or one WebAssembly build that every runtime loads. The second is the exact list of ports, which is settled when the core is written against them.
+Adapters other than Rust's reach the core through one WebAssembly build, decided by the owner on 2026-11-29 (flyingrobots/parley-vous#240). The Rust adapter links the core as an ordinary Rust library. Table 1a records the choice and the option rejected.
+
+| Option | For | Against | Outcome |
+| --- | --- | --- | --- |
+| One WebAssembly build | One artifact for every runtime and no per-platform build matrix. Bun loads WebAssembly with no dependency. The core does no I/O of its own, so every port becomes a host import and nothing in the core needs a system interface | A call into the core crosses the WebAssembly boundary, and data is copied across it. Python needs a WebAssembly runtime, in practice a compiled package such as `wasmtime` | Chosen |
+| A native library per platform | The fastest calls, and the adapter can hand the core native handles | A build and a published artifact per platform and per runtime (napi for Bun and Node, PyO3 for Python), and every new platform is a new release artifact | Rejected: the build and release matrix costs more than the call overhead saves, for a writer that emits a handful of lines per run |
+
+_Table 1a. How adapters reach the core. Either way the core and its ports are the same, so the choice can be revisited by rebuilding the adapters, not the core._
+
+Neither option keeps a Python writer that runs on the standard library alone: a WebAssembly runtime is a dependency too. Whether `parley_emit.py` survives as a separate standard-library distribution is settled in flyingrobots/parley-vous#218. The exact list of ports is still open, and is settled when the core is written against them (flyingrobots/parley-vous#241).
 
 The design exists so that supporting another language costs one adapter, not another implementation of the protocol.
 
@@ -49,14 +58,14 @@ Most of the protocol's logic exists today, but as rewrites rather than as a core
 | Message schemas | Built as 17 drafts at `1.0.0`; none released, so `schemas/released/` does not exist | [`schemas/`](../schemas/README.md) | [Releasing the spec](workflows/release-spec/README.md) |
 | Message SDL | Built, checked against the schemas, not yet their source | [`spec/parley-vous.graphql`](../spec/parley-vous.graphql) | flyingrobots/parley-vous#116 |
 | Generated message types | Not built | | flyingrobots/parley-vous#120, flyingrobots/parley-vous#121, flyingrobots/parley-vous#123 |
-| Core | Not built | | |
-| Ports | Not defined | | |
+| Core | Not built | | flyingrobots/parley-vous#222, flyingrobots/parley-vous#223 |
+| Ports | Not defined | | flyingrobots/parley-vous#241 |
 | TypeScript writer and reader | Built, as a rewrite: rules and Bun I/O together, about 7,200 lines excluding the generated schema bundle; not published as `parley-vous`, while its predecessors `@flyingrobots/parley-emit` and `@flyingrobots/parley-read` are still on npm and not deprecated | [`packages/parley-vous`](../packages/parley-vous/README.md) | flyingrobots/parley-vous#224, flyingrobots/parley-vous#225 |
 | Python writer | Built, as a rewrite: one standard-library file, about 2,500 lines including its embedded schemas; not on PyPI. Its latest GitHub release, 0.3.0, predates the rename to Parley-vous; the file on `main` is unreleased | [`packages/parley-emit-py`](../packages/parley-emit-py/README.md) | flyingrobots/parley-vous#218 |
 | Python reader | Not built | | flyingrobots/parley-vous#220 |
-| TypeScript adapter | Not built | | |
-| Python adapter | Not built | | |
-| Rust API and CLI | Not built | | flyingrobots/parley-vous#222, flyingrobots/parley-vous#223, flyingrobots/parley-vous#138 |
+| TypeScript adapter | Not built | | flyingrobots/parley-vous#243 |
+| Python adapter | Not built | | flyingrobots/parley-vous#218 |
+| Rust API and CLI | Not built | | flyingrobots/parley-vous#242, flyingrobots/parley-vous#138 |
 | Doctor | Built; repository tooling, not a conforming program | [`scripts/doctor.ts`](../scripts/doctor.ts), [Conformance checking](topics/conformance/README.md) | |
 | Numeric corpus | Built: 50 cases | [`conformance/numbers`](../conformance/numbers/README.md) | |
 | Conformance suite for every package | Not built | | flyingrobots/parley-vous#226 |
@@ -68,18 +77,18 @@ _Table 2. Each part and its state on `main`. The writer's rules exist twice, in 
 
 The specification is what the core must conform to, not the rewrites. Their test plans ([writer](topics/parley-emit/test-plan.md), [Python writer](topics/parley-emit-py/test-plan.md), [reader](topics/parley-read/test-plan.md)) and tests are evidence of how the specification has been read so far, and a useful starting suite for the core. Where a rewrite and the specification disagree, the specification wins, or is changed deliberately and versioned.
 
-## What the design changes in the existing plan
+## The plan
 
-The open issues were written for a rewrite in each language, so several of them describe work this design replaces. Table 3 names them; each is to be rewritten to match, and none has been yet.
+The work is tracked in issues that follow this design, rewritten to it on 2026-11-29. The npm package is not published on its TypeScript rules: it ships once it runs on the core, so that every package carries one implementation of the rules (owner's decision, 2026-11-29). Table 3 lists the issues by layer.
 
-| Issue | As written | Under this design |
-| --- | --- | --- |
-| flyingrobots/parley-vous#220 | A Python reader ported from the TypeScript reader | The read side of the Python adapter |
-| flyingrobots/parley-vous#222, flyingrobots/parley-vous#223 | A Rust crate equivalent to the npm writer and reader | The core, plus the Rust adapter |
-| flyingrobots/parley-vous#218 | `parley_emit.py` becomes the PyPI package, still one vendorable standard-library file | The Python adapter; whether a standard-library-only file survives depends on how adapters reach the core |
-| flyingrobots/parley-vous#224 | One workflow publishes npm, PyPI and crates.io in lockstep | Unchanged in aim; each package's version still moves on its own |
-| flyingrobots/parley-vous#226 | A conformance suite with "a thin adapter per package" that runs a case | Unchanged in aim, but its per-package runner is a test harness, not an adapter in this page's sense; the issue should use another word |
+| Layer | Issues |
+| --- | --- |
+| Decision | flyingrobots/parley-vous#240: adapters reach the core through WebAssembly (decided above) |
+| Core | flyingrobots/parley-vous#241 the ports; flyingrobots/parley-vous#222 the writer's rules; flyingrobots/parley-vous#223 the reader's rules |
+| Adapters | flyingrobots/parley-vous#242 Rust; flyingrobots/parley-vous#243 TypeScript; flyingrobots/parley-vous#218 and flyingrobots/parley-vous#220 Python |
+| Release | flyingrobots/parley-vous#224: one tag publishes npm, PyPI and crates.io, each at its own package version |
+| Conformance | flyingrobots/parley-vous#226: one corpus run against every package, through a thin per-package runner, which is a test harness and not an adapter |
 
-_Table 3. Open issues the design changes. Until they are rewritten, they describe rewrites the design is meant to avoid._
+_Table 3. The plan by layer. Every rule lands in a core issue; an adapter issue that finds a missing rule adds it to the core._
 
-The existing packages keep working while the core is built. The aim is that replacing a rewrite with an adapter changes no message and no public API; that is a goal to test, not a guarantee, and the Python distribution may change if the standard-library-only file cannot reach the core.
+The defects and test gaps found in the TypeScript and Python rewrites are carried into the core and adapter issues as cases that need a test, failing first, before those issues close. The aim is that replacing a rewrite with an adapter changes no message and no public API; that is a goal to test, not a guarantee.
