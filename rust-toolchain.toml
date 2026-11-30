@@ -1,0 +1,8 @@
+# The toolchain the core is built and checked with. rustup reads this file; CI installs it, with
+# the WebAssembly target the adapters other than Rust's load the core through
+# (flyingrobots/parley-vous#240).
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

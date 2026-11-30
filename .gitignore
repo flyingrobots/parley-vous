@@ -8,3 +8,4 @@ dist/
 .parley-vous/
 __pycache__/
 *.pyc
+/target/

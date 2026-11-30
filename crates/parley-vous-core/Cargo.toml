@@ -1,0 +1,12 @@
+[package]
+name = "parley-vous-core"
+version = "0.0.0"
+description = "The Parley-vous core: every protocol rule, written once; it reaches the outside world only through its ports."
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
