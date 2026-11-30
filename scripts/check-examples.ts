@@ -70,25 +70,38 @@ export function schemaFiles(dir: string): string[] {
   return out.sort();
 }
 
+/**
+ * Whether two parsed JSON values are one value: objects equal member for member whatever their
+ * order, arrays equal item for item in order, and scalars equal. Rule (A) of spec §4.5.
+ */
+export function sameJsonValue(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => sameJsonValue(x, b[i]));
+  }
+  if (a !== null && b !== null && typeof a === "object" && typeof b === "object") {
+    const ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && sameJsonValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+  }
+  return a === b;
+}
+
 export function loadSchemas(dir: string): SchemaIndex {
   const byKey = new Map<string, object>();
-  const textOf = new Map<string, string>();
   for (const file of schemaFiles(dir)) {
-    const text = readFileSync(file, "utf8");
-    const schema = JSON.parse(text);
+    const schema = JSON.parse(readFileSync(file, "utf8"));
     const id = String(schema.$id ?? "");
     const m = /\/schemas\/([^/]+)\/([^/]+)$/.exec(id);
     if (!m) throw new Error(`${file}: $id does not end in /schemas/<id>/<version>: ${id}`);
     const key = `${m[1]}@${m[2]}`;
-    // A top-level file may carry a released pair only with the snapshot's exact bytes: it is then
-    // the released version, current until a change moves it to a new draft version. Any other
-    // byte under a released pair is a change to an immutable version (spec §4.5).
-    if (byKey.has(key)) {
-      if (textOf.get(key) === text) continue;
-      throw new Error(`${file}: two files claim ${key} with different bytes; a released version is immutable, so a change to it needs a new version (spec §4.5)`);
+    // Rule (A): a top-level file may carry a released pair only when it parses to the snapshot's
+    // JSON value. It is then the released version, current until a change moves it to a new draft
+    // version. Any other value under a released pair is a change to an immutable version (spec §4.5).
+    const held = byKey.get(key);
+    if (held !== undefined) {
+      if (sameJsonValue(held, schema)) continue;
+      throw new Error(`${file}: two files claim ${key} with different JSON values; a released version is immutable, so a change to it needs a new version (spec §4.5)`);
     }
     byKey.set(key, schema);
-    textOf.set(key, text);
   }
   return { byKey };
 }

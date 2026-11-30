@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { check } from "./check-examples.ts";
 import { changelogEntries, names as named, snapshotPath } from "./release-check.ts";
 
-import { schemaFiles, loadSchemas } from "./check-examples.ts";
+import { schemaFiles, loadSchemas, sameJsonValue } from "./check-examples.ts";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -357,7 +357,7 @@ describe("schemas/", () => {
     expect(files.filter((f) => f.startsWith("released/") && !idOf(f).startsWith("parley-vous."))).toEqual([]);
   });
 
-  test("no two schema files claim the same (id, version) pair with different bytes (§4.5)", () => {
+  test("no two schema files claim the same (id, version) pair with different JSON values (§4.5)", () => {
     expect(() => loadSchemas("schemas")).not.toThrow();
   });
 
@@ -379,7 +379,7 @@ describe("schemas/", () => {
   });
 
   // REL-1 (flyingrobots/parley#85): a released version is immutable (§4.5). A top-level file may
-  // carry a released pair only with the snapshot's exact bytes; any other change needs a version.
+  // carry a released pair only with the snapshot's JSON value; any other change needs a version.
   test("a top-level file may carry a released pair with the snapshot's exact bytes", () => {
     const dir = mkdtempSync(join(tmpdir(), "parley-schemas-"));
     const text = readFileSync("schemas/parley-vous.error.schema.json", "utf8");
@@ -432,13 +432,14 @@ describe("schemas/", () => {
   // (scripts/release-check.ts), so the two cannot come to read a release differently.
   const { unreleased, dated } = changelogEntries(readFileSync("CHANGELOG.md", "utf8"));
 
-  test("every top-level schema is released byte for byte or is a draft under Unreleased", () => {
+  test("every top-level schema is a released version's JSON value or is a draft under Unreleased", () => {
     for (const f of files.filter((x) => !x.startsWith("released/"))) {
       const id = idOf(f), version = String(load(f)._schema?.version ?? load(f).properties._schema.properties.version.const);
       const snap = snapshotPath(id, version);
       let snapText: string | undefined;
       try { snapText = readFileSync(snap, "utf8"); } catch { snapText = undefined; }
-      if (snapText !== undefined) expect(readFileSync(`schemas/${f}`, "utf8"), f).toBe(snapText);
+      // Rule (A) (spec §4.5): equal as parsed JSON values, so a re-serialised file is the version.
+      if (snapText !== undefined) expect(sameJsonValue(load(f), JSON.parse(snapText)), `${f} claims ${id} ${version}, which is released, and is not its snapshot's JSON value`).toBe(true);
       else expect(named(unreleased, id, version), `${id} ${version} has no snapshot, so it is a draft and must be named under Unreleased`).toBe(true);
     }
   });
