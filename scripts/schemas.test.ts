@@ -390,12 +390,40 @@ describe("schemas/", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("a top-level file that changes a released pair is refused", () => {
+  // Rule (A) (spec §4.5, flyingrobots/parley-vous#116): a top-level file holds a released version
+  // when it parses to the snapshot's JSON value. Member order, whitespace and string escapes are
+  // serialisation, not value; array order and every member's value are the definition.
+  test("REL-1e: a top-level file that re-serialises a released pair is that released version", () => {
     const dir = mkdtempSync(join(tmpdir(), "parley-schemas-"));
     const text = readFileSync("schemas/parley-vous.error.schema.json", "utf8");
     mkdirSync(join(dir, "released", "parley-vous.error"), { recursive: true });
     writeFileSync(join(dir, "released", "parley-vous.error", "1.0.0.schema.json"), text);
-    writeFileSync(join(dir, "parley-vous.error.schema.json"), text.replace("\n}", " \n}"));
+    // Every object's members reversed, four-space indentation, and one letter as a \u escape.
+    const reverse = (v: unknown): unknown =>
+      Array.isArray(v) ? v.map(reverse) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, reverse(x)])) : v;
+    const reserialised = JSON.stringify(reverse(JSON.parse(text)), null, 4).replace('"object"', '"\\u006fbject"');
+    // The oracle that the two are one value, independent of the loader: bun's deep equality.
+    expect(reserialised).not.toBe(text);
+    expect(JSON.parse(reserialised)).toEqual(JSON.parse(text));
+    writeFileSync(join(dir, "parley-vous.error.schema.json"), reserialised);
+    expect([...loadSchemas(dir).byKey.keys()]).toEqual(["parley-vous.error@1.0.0"]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const changes: [string, (s: Record<string, unknown>) => void][] = [
+    ["a description changed", (s) => { s.description = `${String(s.description)} (changed)`; }],
+    ["the order of required changed", (s) => { s.required = [...(s.required as unknown[])].reverse(); }],
+    ["a member added", (s) => { s.$comment = "added"; }],
+    ["a const retyped", (s) => { (s.properties as { _schema: { properties: { version: { const: unknown } } } })._schema.properties.version.const = 1; }],
+  ];
+  test.each(changes)("REL-1b: a top-level file that changes a released pair's value is refused: %s", (_name, change) => {
+    const dir = mkdtempSync(join(tmpdir(), "parley-schemas-"));
+    const text = readFileSync("schemas/parley-vous.error.schema.json", "utf8");
+    mkdirSync(join(dir, "released", "parley-vous.error"), { recursive: true });
+    writeFileSync(join(dir, "released", "parley-vous.error", "1.0.0.schema.json"), text);
+    const changed = JSON.parse(text) as Record<string, unknown>;
+    change(changed);
+    writeFileSync(join(dir, "parley-vous.error.schema.json"), JSON.stringify(changed, null, 2));
     expect(() => loadSchemas(dir)).toThrow(/parley-vous.error@1.0.0.*immutable/);
     rmSync(dir, { recursive: true, force: true });
   });
