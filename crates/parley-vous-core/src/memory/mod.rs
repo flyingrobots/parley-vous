@@ -8,6 +8,7 @@
 mod clock;
 mod environment;
 mod filesystem;
+mod path;
 mod randomness;
 mod streams;
 

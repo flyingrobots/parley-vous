@@ -17,22 +17,22 @@ impl MemoryClock {
 
     /// Sets what the wall clock reads from now on.
     pub fn set_wall(&mut self, wall: UnixMillis) {
-        let _ = wall;
+        self.wall = wall;
     }
 
-    /// Sets what the monotonic clock reads from now on.
+    /// Sets what the monotonic clock reads from now on. Setting it earlier than a reading already
+    /// taken breaks the port's promise, and is the test's to avoid.
     pub fn set_monotonic(&mut self, monotonic: MonotonicNanos) {
-        let _ = monotonic;
+        self.monotonic = monotonic;
     }
 }
 
 impl Clock for MemoryClock {
     fn wall(&mut self) -> UnixMillis {
-        let _ = (self.wall, self.monotonic);
-        UnixMillis::new(0)
+        self.wall
     }
 
     fn monotonic(&mut self) -> MonotonicNanos {
-        MonotonicNanos::new(0)
+        self.monotonic
     }
 }

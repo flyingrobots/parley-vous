@@ -24,52 +24,58 @@ impl MemoryEnvironment {
     /// An environment with no variables and no home directory, whose working directory is
     /// `current_dir`.
     pub fn new(current_dir: &str) -> Self {
-        let _ = current_dir;
         Self {
             vars: BTreeMap::new(),
-            current_dir: None,
+            current_dir: Some(String::from(current_dir)),
             home_dir: None,
         }
     }
 
     /// Sets the variable `name` to `value`.
     pub fn set_var(&mut self, name: &str, value: &str) {
-        let _ = (name, Value::Text(value.into()));
+        self.vars
+            .insert(String::from(name), Value::Text(String::from(value)));
     }
 
     /// Sets the variable `name` to bytes that are not UTF-8.
     pub fn set_var_not_unicode(&mut self, name: &str) {
-        let _ = (name, Value::NotUnicode);
+        self.vars.insert(String::from(name), Value::NotUnicode);
     }
 
     /// Sets the home directory; `None` means the host knows of none.
     pub fn set_home_dir(&mut self, home_dir: Option<&str>) {
-        let _ = home_dir;
+        self.home_dir = home_dir.map(String::from);
     }
 
     /// Makes the working directory unreadable, as when it was deleted.
-    pub fn lose_current_dir(&mut self) {}
+    pub fn lose_current_dir(&mut self) {
+        self.current_dir = None;
+    }
 }
 
 impl Environment for MemoryEnvironment {
     fn var(&self, name: &str) -> Result<Option<String>, EnvError> {
-        let _ = (name, &self.vars);
-        if let Some(Value::Text(text)) = self.vars.get(name) {
-            let _ = text;
+        match self.vars.get(name) {
+            None => Ok(None),
+            Some(Value::Text(text)) => Ok(Some(text.clone())),
+            Some(Value::NotUnicode) => {
+                let mut message = String::from(name);
+                message.push_str(" is not UTF-8");
+                Err(EnvError::new(EnvErrorKind::NotUnicode, message))
+            }
         }
-        Ok(None)
     }
 
     fn current_dir(&self) -> Result<String, EnvError> {
-        let _ = &self.current_dir;
-        Err(EnvError::new(
-            EnvErrorKind::Unavailable,
-            "not implemented".into(),
-        ))
+        self.current_dir.clone().ok_or_else(|| {
+            EnvError::new(
+                EnvErrorKind::Unavailable,
+                String::from("the working directory was lost"),
+            )
+        })
     }
 
     fn home_dir(&self) -> Result<Option<String>, EnvError> {
-        let _ = &self.home_dir;
-        Ok(None)
+        Ok(self.home_dir.clone())
     }
 }

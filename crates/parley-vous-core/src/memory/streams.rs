@@ -1,5 +1,6 @@
 //! This module owns the in-memory stdout and stderr.
 
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::port::{StreamError, StreamName, Streams};
@@ -21,25 +22,34 @@ impl MemoryStreams {
 
     /// Everything written to `stream` so far, in order.
     pub fn written(&self, stream: StreamName) -> &[u8] {
-        let _ = stream;
-        &[]
+        match stream {
+            StreamName::Stdout => &self.stdout,
+            StreamName::Stderr => &self.stderr,
+        }
     }
 
     /// Makes every later write to `stream` fail, as a closed pipe does.
     pub fn refuse(&mut self, stream: StreamName) {
-        let _ = stream;
+        match stream {
+            StreamName::Stdout => self.stdout_refused = true,
+            StreamName::Stderr => self.stderr_refused = true,
+        }
     }
 }
 
 impl Streams for MemoryStreams {
     fn write(&mut self, stream: StreamName, bytes: &[u8]) -> Result<(), StreamError> {
-        let _ = (
-            bytes,
-            &self.stdout,
-            &self.stderr,
-            self.stdout_refused,
-            self.stderr_refused,
-        );
-        Err(StreamError::new(stream, "not implemented".into()))
+        let (sink, refused) = match stream {
+            StreamName::Stdout => (&mut self.stdout, self.stdout_refused),
+            StreamName::Stderr => (&mut self.stderr, self.stderr_refused),
+        };
+        if refused {
+            return Err(StreamError::new(
+                stream,
+                String::from("the stream refuses writes"),
+            ));
+        }
+        sink.extend_from_slice(bytes);
+        Ok(())
     }
 }
