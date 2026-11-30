@@ -1,0 +1,432 @@
+//! The in-memory filesystem against the filesystem port's contract, one operation at a time.
+//! Oracle: the contract each `Filesystem` method's documentation states (src/port/filesystem.rs).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test code fails loudly"
+)]
+
+use parley_vous_core::memory::MemoryFilesystem;
+use parley_vous_core::port::{
+    Access, ByteWindow, EntryKind, Filesystem, FsErrorKind, IfAbsent, Metadata, UnixNanos,
+};
+
+/// A filesystem with the directory `/work`, created with the default access.
+fn with_work_dir() -> MemoryFilesystem {
+    let mut fs = MemoryFilesystem::new();
+    fs.create_dir_all("/work", Access::Default).unwrap();
+    fs
+}
+
+#[test]
+fn read_returns_the_bytes_the_file_was_created_with() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/a.jsonl", b"{\"seq\":0}\n", Access::Default)
+        .unwrap();
+    assert_eq!(fs.read("/work/a.jsonl").unwrap(), b"{\"seq\":0}\n");
+}
+
+#[test]
+fn read_of_a_missing_file_is_not_found() {
+    let fs = with_work_dir();
+    assert_eq!(
+        fs.read("/work/absent").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+}
+
+#[test]
+fn read_of_a_directory_is_refused() {
+    let fs = with_work_dir();
+    assert_eq!(fs.read("/work").unwrap_err().kind(), FsErrorKind::Other);
+}
+
+#[test]
+fn read_of_a_relative_path_is_refused() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/a", b"x", Access::Default).unwrap();
+    assert_eq!(fs.read("work/a").unwrap_err().kind(), FsErrorKind::Other);
+}
+
+#[test]
+fn read_at_returns_the_bytes_inside_the_window() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/a", b"0123456789", Access::Default)
+        .unwrap();
+    assert_eq!(
+        fs.read_at("/work/a", ByteWindow::new(2, 3)).unwrap(),
+        b"234"
+    );
+}
+
+#[test]
+fn read_at_stops_where_the_file_ends() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/a", b"0123456789", Access::Default)
+        .unwrap();
+    assert_eq!(
+        fs.read_at("/work/a", ByteWindow::new(7, 100)).unwrap(),
+        b"789"
+    );
+}
+
+#[test]
+fn read_at_past_the_end_returns_no_bytes() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/a", b"0123456789", Access::Default)
+        .unwrap();
+    assert_eq!(
+        fs.read_at("/work/a", ByteWindow::new(u64::MAX, 4)).unwrap(),
+        b""
+    );
+}
+
+#[test]
+fn metadata_reports_a_file_its_length_and_when_it_was_written() {
+    let mut fs = with_work_dir();
+    fs.set_time(UnixNanos::new(1_795_326_412_346_000_001));
+    fs.create_new("/work/a", b"12345", Access::Default).unwrap();
+    assert_eq!(
+        fs.metadata("/work/a").unwrap(),
+        Metadata::new(
+            EntryKind::File,
+            5,
+            UnixNanos::new(1_795_326_412_346_000_001)
+        )
+    );
+}
+
+#[test]
+fn metadata_reports_a_directory() {
+    let fs = with_work_dir();
+    assert_eq!(fs.metadata("/work").unwrap().kind(), EntryKind::Directory);
+}
+
+#[test]
+fn metadata_of_a_missing_path_is_not_found() {
+    let fs = with_work_dir();
+    assert_eq!(
+        fs.metadata("/work/absent").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+}
+
+#[test]
+fn list_dir_names_each_entry_once_and_no_descendant() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/receipts/01J/deep", Access::Default)
+        .unwrap();
+    fs.create_new("/work/a.jsonl", b"", Access::Default)
+        .unwrap();
+    fs.create_new("/work/receipts/b.jsonl", b"", Access::Default)
+        .unwrap();
+    let mut names = fs.list_dir("/work").unwrap();
+    names.sort();
+    assert_eq!(names, ["a.jsonl", "receipts"]);
+}
+
+#[test]
+fn list_dir_of_a_file_is_refused() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/a", b"", Access::Default).unwrap();
+    assert_eq!(
+        fs.list_dir("/work/a").unwrap_err().kind(),
+        FsErrorKind::Other
+    );
+}
+
+#[test]
+fn list_dir_of_a_missing_directory_is_not_found() {
+    let fs = with_work_dir();
+    assert_eq!(
+        fs.list_dir("/work/absent").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+}
+
+#[test]
+fn canonicalize_resolves_dot_dot_and_a_symbolic_link() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/real/repo", Access::Default).unwrap();
+    fs.symlink("/work/repo", "../real/repo").unwrap();
+    assert_eq!(
+        fs.canonicalize("/work/./repo/../repo").unwrap(),
+        "/real/repo"
+    );
+}
+
+#[test]
+fn canonicalize_of_a_missing_path_is_not_found() {
+    let fs = with_work_dir();
+    assert_eq!(
+        fs.canonicalize("/work/absent").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+}
+
+#[test]
+fn create_dir_all_creates_every_missing_directory_with_the_access_asked() {
+    let mut fs = MemoryFilesystem::new();
+    fs.create_dir_all("/state/parley-vous/history", Access::OwnerOnly)
+        .unwrap();
+    assert_eq!(
+        [
+            fs.access("/state"),
+            fs.access("/state/parley-vous"),
+            fs.access("/state/parley-vous/history")
+        ],
+        [Some(Access::OwnerOnly); 3]
+    );
+}
+
+#[test]
+fn create_dir_all_leaves_an_existing_directory_as_it_was() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work", Access::OwnerOnly).unwrap();
+    assert_eq!(fs.access("/work"), Some(Access::Default));
+}
+
+#[test]
+fn create_dir_all_through_a_file_is_refused() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/a", b"", Access::Default).unwrap();
+    assert_eq!(
+        fs.create_dir_all("/work/a/b", Access::Default)
+            .unwrap_err()
+            .kind(),
+        FsErrorKind::Other
+    );
+}
+
+#[test]
+fn create_new_gives_the_file_the_access_asked() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/a", b"", Access::OwnerOnly).unwrap();
+    assert_eq!(fs.access("/work/a"), Some(Access::OwnerOnly));
+}
+
+#[test]
+fn create_new_refuses_a_path_that_exists_and_keeps_its_content() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/.gitignore", b"!receipts/\n", Access::Default)
+        .unwrap();
+    let err = fs
+        .create_new("/work/.gitignore", b"*\n", Access::Default)
+        .unwrap_err();
+    assert_eq!(
+        (err.kind(), fs.read("/work/.gitignore").unwrap()),
+        (FsErrorKind::AlreadyExists, b"!receipts/\n".to_vec())
+    );
+}
+
+#[test]
+fn create_new_refuses_a_dangling_symbolic_link() {
+    let mut fs = with_work_dir();
+    fs.symlink("/work/a", "/nowhere").unwrap();
+    assert_eq!(
+        fs.create_new("/work/a", b"", Access::Default)
+            .unwrap_err()
+            .kind(),
+        FsErrorKind::AlreadyExists
+    );
+}
+
+#[test]
+fn create_new_in_a_missing_directory_is_not_found() {
+    let mut fs = with_work_dir();
+    assert_eq!(
+        fs.create_new("/work/absent/a", b"", Access::Default)
+            .unwrap_err()
+            .kind(),
+        FsErrorKind::NotFound
+    );
+}
+
+#[test]
+fn append_adds_the_bytes_after_the_existing_content() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/r.jsonl", b"one\n", Access::Default)
+        .unwrap();
+    fs.append("/work/r.jsonl", b"two\n", IfAbsent::Fail)
+        .unwrap();
+    assert_eq!(fs.read("/work/r.jsonl").unwrap(), b"one\ntwo\n");
+}
+
+#[test]
+fn append_stamps_the_time_of_the_change() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/r.jsonl", b"one\n", Access::Default)
+        .unwrap();
+    fs.set_time(UnixNanos::new(86_400_000_000_000));
+    fs.append("/work/r.jsonl", b"two\n", IfAbsent::Fail)
+        .unwrap();
+    assert_eq!(
+        fs.metadata("/work/r.jsonl").unwrap().modified(),
+        UnixNanos::new(86_400_000_000_000)
+    );
+}
+
+#[test]
+fn append_under_if_absent_fail_does_not_create_the_file() {
+    let mut fs = with_work_dir();
+    let err = fs
+        .append("/work/r.jsonl", b"line\n", IfAbsent::Fail)
+        .unwrap_err();
+    assert_eq!(
+        (err.kind(), fs.metadata("/work/r.jsonl").unwrap_err().kind()),
+        (FsErrorKind::NotFound, FsErrorKind::NotFound)
+    );
+}
+
+#[test]
+fn append_under_if_absent_create_creates_the_file_with_the_access_asked() {
+    let mut fs = with_work_dir();
+    fs.append(
+        "/work/2026-11-30.jsonl",
+        b"line\n",
+        IfAbsent::Create(Access::OwnerOnly),
+    )
+    .unwrap();
+    assert_eq!(
+        (
+            fs.read("/work/2026-11-30.jsonl").unwrap(),
+            fs.access("/work/2026-11-30.jsonl")
+        ),
+        (b"line\n".to_vec(), Some(Access::OwnerOnly))
+    );
+}
+
+#[test]
+fn append_to_a_directory_is_refused() {
+    let mut fs = with_work_dir();
+    assert_eq!(
+        fs.append("/work", b"x", IfAbsent::Fail).unwrap_err().kind(),
+        FsErrorKind::Other
+    );
+}
+
+#[test]
+fn hard_link_makes_one_file_visible_under_a_second_name() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/.gitignore.01J.tmp", b"*\n", Access::Default)
+        .unwrap();
+    fs.hard_link("/work/.gitignore.01J.tmp", "/work/.gitignore")
+        .unwrap();
+    fs.append("/work/.gitignore.01J.tmp", b"x\n", IfAbsent::Fail)
+        .unwrap();
+    assert_eq!(fs.read("/work/.gitignore").unwrap(), b"*\nx\n");
+}
+
+#[test]
+fn hard_link_refuses_a_name_that_exists_and_keeps_its_content() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/tmp", b"*\n", Access::Default).unwrap();
+    fs.create_new("/work/.gitignore", b"user\n", Access::Default)
+        .unwrap();
+    let err = fs.hard_link("/work/tmp", "/work/.gitignore").unwrap_err();
+    assert_eq!(
+        (err.kind(), fs.read("/work/.gitignore").unwrap()),
+        (FsErrorKind::AlreadyExists, b"user\n".to_vec())
+    );
+}
+
+#[test]
+fn hard_link_of_a_missing_file_is_not_found() {
+    let mut fs = with_work_dir();
+    assert_eq!(
+        fs.hard_link("/work/absent", "/work/b").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+}
+
+#[test]
+fn hard_link_of_a_directory_is_refused() {
+    let mut fs = with_work_dir();
+    assert_eq!(
+        fs.hard_link("/work", "/w2").unwrap_err().kind(),
+        FsErrorKind::Other
+    );
+}
+
+#[test]
+fn remove_file_removes_one_name_and_the_file_keeps_its_other() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/tmp", b"*\n", Access::Default).unwrap();
+    fs.hard_link("/work/tmp", "/work/.gitignore").unwrap();
+    fs.remove_file("/work/tmp").unwrap();
+    assert_eq!(
+        (
+            fs.metadata("/work/tmp").unwrap_err().kind(),
+            fs.read("/work/.gitignore").unwrap()
+        ),
+        (FsErrorKind::NotFound, b"*\n".to_vec())
+    );
+}
+
+#[test]
+fn remove_file_removes_a_symbolic_link_and_not_its_target() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/a", b"kept", Access::Default).unwrap();
+    fs.symlink("/work/link", "/work/a").unwrap();
+    fs.remove_file("/work/link").unwrap();
+    assert_eq!(
+        (fs.list_dir("/work").unwrap(), fs.read("/work/a").unwrap()),
+        (vec!["a".to_owned()], b"kept".to_vec())
+    );
+}
+
+#[test]
+fn remove_file_of_a_missing_path_is_not_found() {
+    let mut fs = with_work_dir();
+    assert_eq!(
+        fs.remove_file("/work/absent").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+}
+
+#[test]
+fn remove_file_of_a_directory_is_refused() {
+    let mut fs = with_work_dir();
+    assert_eq!(
+        fs.remove_file("/work").unwrap_err().kind(),
+        FsErrorKind::Other
+    );
+}
+
+#[test]
+fn remove_dir_all_removes_the_directory_and_everything_under_it_and_nothing_else() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/01J/nested", Access::Default)
+        .unwrap();
+    fs.create_new("/work/01J/7.json", b"{}", Access::Default)
+        .unwrap();
+    fs.create_new("/work/01J/nested/8.json", b"{}", Access::Default)
+        .unwrap();
+    fs.create_new("/work/01J.jsonl", b"", Access::Default)
+        .unwrap();
+    fs.create_new("/work/01JX", b"", Access::Default).unwrap();
+    fs.remove_dir_all("/work/01J").unwrap();
+    let mut names = fs.list_dir("/work").unwrap();
+    names.sort();
+    assert_eq!(names, ["01J.jsonl", "01JX"]);
+}
+
+#[test]
+fn remove_dir_all_of_a_missing_path_is_not_found() {
+    let mut fs = with_work_dir();
+    assert_eq!(
+        fs.remove_dir_all("/work/absent").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+}
+
+#[test]
+fn remove_dir_all_of_a_file_is_refused() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/a", b"", Access::Default).unwrap();
+    assert_eq!(
+        fs.remove_dir_all("/work/a").unwrap_err().kind(),
+        FsErrorKind::Other
+    );
+}

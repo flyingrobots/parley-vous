@@ -1,0 +1,265 @@
+//! This module owns the filesystem port: receipts, sidecars, the `.gitignore` of §5.2, the
+//! history stream, declared inputs and the directories that hold them.
+//!
+//! Every operation names its file by path and completes before it returns; no handle outlives a
+//! call. A path is absolute; a relative one is refused with [`FsErrorKind::Other`]. Paths are
+//! followed through symbolic links except where an operation says otherwise.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
+
+use super::clock::UnixNanos;
+
+/// What a path names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EntryKind {
+    /// A regular file.
+    File,
+    /// A directory.
+    Directory,
+    /// Anything else: a device, a socket, a pipe.
+    Other,
+}
+
+/// What [`Filesystem::metadata`] reports about a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Metadata {
+    kind: EntryKind,
+    len: u64,
+    modified: UnixNanos,
+}
+
+impl Metadata {
+    /// A path of `kind`, `len` bytes long, last modified at `modified`.
+    pub const fn new(kind: EntryKind, len: u64, modified: UnixNanos) -> Self {
+        Self {
+            kind,
+            len,
+            modified,
+        }
+    }
+
+    /// What the path names.
+    pub const fn kind(&self) -> EntryKind {
+        self.kind
+    }
+
+    /// Its length in bytes. Meaningful for a file only.
+    pub const fn byte_len(&self) -> u64 {
+        self.len
+    }
+
+    /// When its content last changed. Retention compares it, to the nanosecond, before deleting
+    /// a receipt another run may still be writing (§5.1).
+    pub const fn modified(&self) -> UnixNanos {
+        self.modified
+    }
+}
+
+/// The permissions a created file or directory gets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Access {
+    /// The host's default for a new file or directory (on POSIX, the mode less the umask).
+    Default,
+    /// Readable and writable by the owner only (on POSIX, `0o600` for a file and `0o700` for a
+    /// directory). The history stream, which spans tools and repositories, is created this way.
+    OwnerOnly,
+}
+
+/// What [`Filesystem::append`] does when the file does not exist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IfAbsent {
+    /// Fail with [`FsErrorKind::NotFound`]. A receipt is appended to this way: one that retention
+    /// deleted is not created again.
+    Fail,
+    /// Create it with this access. A history segment is appended to this way.
+    Create(Access),
+}
+
+/// A range of a file to read: up to `max_len` bytes starting `offset` bytes in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ByteWindow {
+    offset: u64,
+    max_len: u32,
+}
+
+impl ByteWindow {
+    /// Up to `max_len` bytes starting `offset` bytes into the file. `max_len` is a `u32`, so one
+    /// read allocates at most 4 GiB.
+    pub const fn new(offset: u64, max_len: u32) -> Self {
+        Self { offset, max_len }
+    }
+
+    /// Where the window starts, in bytes from the start of the file.
+    pub const fn offset(&self) -> u64 {
+        self.offset
+    }
+
+    /// The most bytes the window covers.
+    pub const fn max_len(&self) -> u32 {
+        self.max_len
+    }
+}
+
+/// Why a filesystem operation failed. The core decides what each kind means for the run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FsErrorKind {
+    /// The path, or a directory on the way to it, does not exist.
+    NotFound,
+    /// The path already exists, and the operation creates only.
+    AlreadyExists,
+    /// An append wrote `written` bytes of the line and stopped. The host does not continue it,
+    /// because continuing could interleave with another writer's append.
+    ShortWrite {
+        /// How many bytes reached the file.
+        written: u64,
+    },
+    /// A name the host found is not valid UTF-8.
+    NotUnicode,
+    /// Anything else: permission denied, not a directory, a full disk, a relative path.
+    Other,
+}
+
+/// A filesystem operation failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FsError {
+    kind: FsErrorKind,
+    message: String,
+}
+
+impl FsError {
+    /// An error of `kind`, as the host describes it.
+    pub fn new(kind: FsErrorKind, message: String) -> Self {
+        Self { kind, message }
+    }
+
+    /// Why the operation failed.
+    pub fn kind(&self) -> FsErrorKind {
+        self.kind
+    }
+
+    /// The host's description of the failure. It may name a path, so the core never prints it
+    /// without the redaction a line gets (§5.3).
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl fmt::Display for FsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.kind {
+            FsErrorKind::NotFound => write!(f, "not found: {}", self.message),
+            FsErrorKind::AlreadyExists => write!(f, "already exists: {}", self.message),
+            FsErrorKind::ShortWrite { written } => {
+                write!(f, "short write after {written} bytes: {}", self.message)
+            }
+            FsErrorKind::NotUnicode => write!(f, "not valid UTF-8: {}", self.message),
+            FsErrorKind::Other => f.write_str(&self.message),
+        }
+    }
+}
+
+impl core::error::Error for FsError {}
+
+/// The filesystem port.
+///
+/// Every operation may block. Reads allocate in proportion to what they return. None of them
+/// syncs to disk: §5.4 makes no `fsync` promise.
+pub trait Filesystem {
+    /// The whole content of the file at `path`.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when it does not exist; [`FsErrorKind::Other`] when it is a
+    /// directory or cannot be read.
+    fn read(&self, path: &str) -> Result<Vec<u8>, FsError>;
+
+    /// The bytes of the file at `path` inside `window`: fewer than its `max_len` when the file
+    /// ends first, and none when the window starts at or past the end.
+    ///
+    /// # Errors
+    ///
+    /// As [`Filesystem::read`].
+    fn read_at(&self, path: &str, window: ByteWindow) -> Result<Vec<u8>, FsError>;
+
+    /// What `path` names, its length and when it last changed.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when it does not exist.
+    fn metadata(&self, path: &str) -> Result<Metadata, FsError>;
+
+    /// The names of the entries of the directory at `path`, each once, without `.` or `..`, in no
+    /// particular order: the core sorts them where order matters.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when it does not exist; [`FsErrorKind::NotUnicode`] when a name
+    /// is not UTF-8; [`FsErrorKind::Other`] when it is not a directory.
+    fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError>;
+
+    /// The canonical form of `path`: absolute, with every symbolic link, `.` and `..` resolved.
+    /// The receipt's state directory is keyed by the canonical path of the repository (§5).
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when it does not exist.
+    fn canonicalize(&self, path: &str) -> Result<String, FsError>;
+
+    /// Creates the directory at `path` and every missing directory above it, each with `access`.
+    /// Succeeds when it is already a directory.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::Other`] when it, or a path above it, exists and is not a directory.
+    fn create_dir_all(&mut self, path: &str, access: Access) -> Result<(), FsError>;
+
+    /// Creates the file at `path` with `access` and writes `bytes` to it, only if nothing is
+    /// there, including a dangling symbolic link. The creation is exclusive; the write is not
+    /// atomic, so another process may read the file before it is whole.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::AlreadyExists`] when something is at `path`; [`FsErrorKind::NotFound`]
+    /// when its directory does not exist.
+    fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError>;
+
+    /// Appends all of `bytes` to the file at `path` in one write, so the append cannot be split
+    /// by another writer's whole append. `if_absent` says what happens when there is no file.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when the file is absent under [`IfAbsent::Fail`], or its
+    /// directory is absent; [`FsErrorKind::ShortWrite`] when fewer than all the bytes were
+    /// written.
+    fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError>;
+
+    /// Makes `new` a second name for the file at `existing`. Linking a whole file into place is
+    /// how the core creates a file no other process can read before it is whole (§5.2).
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::AlreadyExists`] when something is at `new`; [`FsErrorKind::NotFound`] when
+    /// `existing` or `new`'s directory does not exist; [`FsErrorKind::Other`] when `existing` is
+    /// a directory.
+    fn hard_link(&mut self, existing: &str, new: &str) -> Result<(), FsError>;
+
+    /// Removes the name `path`. The file itself goes when it has no other name. A symbolic link
+    /// is removed, not followed.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when it does not exist; [`FsErrorKind::Other`] when it is a
+    /// directory.
+    fn remove_file(&mut self, path: &str) -> Result<(), FsError>;
+
+    /// Removes the directory at `path` and everything under it: a receipt's sidecars go with it
+    /// (§5).
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when it does not exist; [`FsErrorKind::Other`] when it is not a
+    /// directory.
+    fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError>;
+}
