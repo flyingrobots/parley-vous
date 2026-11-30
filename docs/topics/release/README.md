@@ -19,13 +19,15 @@ release moves no package version (spec §4.4, §4.5).
 ## A released schema is immutable
 
 A schema version named by a dated root changelog entry is released (spec §4.5). Its bytes are
-snapshotted at `schemas/released/<id>/<version>.schema.json` (§4.6), and the top-level file
-`schemas/<id>.schema.json` may hold a released version only with the snapshot's exact bytes. The
+snapshotted at `schemas/released/<id>/<version>.schema.json` (§4.6) and frozen byte for byte, and
+the top-level file `schemas/<id>.schema.json` may hold a released version only when it parses to
+the snapshot's JSON value (rule (A) of §4.5: member order, whitespace and string escapes are free;
+array order and every value are not). The
 first change after a release, a description included, moves the top-level file to a new version; that version is a draft, recorded
 under `## [Unreleased]`, and may change in place until the next release snapshots it.
 
 The loader every check uses (`scripts/check-examples.ts`, `loadSchemas`) refuses two files that
-claim one pair with different bytes, and `scripts/schemas.test.ts` refuses a top-level version that
+claim one pair with different JSON values, and `scripts/schemas.test.ts` refuses a top-level version that
 is neither snapshotted nor named under `Unreleased`. So editing a released schema without moving
 its version fails `bun test`.
 

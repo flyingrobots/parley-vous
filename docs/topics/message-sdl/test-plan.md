@@ -3,8 +3,8 @@
 Evidence lives in `scripts/sdl-agreement.test.ts`. The cases that need Wesley lower
 `spec/parley-vous.graphql` with the pinned `wesley` binary; the cases that do not (the derivation's
 refusals) run on hand-built IR and need nothing but Bun. This whole ledger is transitional: it
-holds while the hand-written JSON Schemas are the source, and flyingrobots/parley#119 replaces it
-with a freshness test once Wesley generates them.
+holds while the JSON Schemas the SDL is the source of (spec §4.4) are still written by hand, and
+flyingrobots/parley-vous#119 replaces it with a freshness test once they are generated.
 
 | ID | Requirement | Spec |
 | --- | --- | --- |

@@ -8,8 +8,9 @@ validation is against the schema for the exact advertised pair (spec §4.5).
 Every version in the table is a **draft**: spec v0.3 renamed every message to `parley-vous.*` and
 restarted it at `1.0.0` (flyingrobots/parley-vous#212), and each is named under `Unreleased` in
 [`CHANGELOG.md`](../CHANGELOG.md) until a release freezes it. A released version is immutable: its
-snapshot is at `released/<id>/<version>.schema.json` (spec §4.6), and a top-level file holds a
-released version only with the snapshot's exact bytes. No snapshot exists until the first
+snapshot is at `released/<id>/<version>.schema.json` (spec §4.6), frozen byte for byte, and a
+top-level file holds a released version only when it parses to the snapshot's JSON value (spec
+§4.5, rule (A)). No snapshot exists until the first
 Parley-vous release, so `released/` is absent: the snapshots released under the old `parley.*` ids,
 which are not versions of any `parley-vous.*` message (spec v0.3, History), were deleted under the
 owner's one-time exception
@@ -17,7 +18,7 @@ owner's one-time exception
 flyingrobots/parley-vous#213).
 The first change after a release, a description included, moves it to a new version; that version is a draft,
 which may change in place, while its changelog entry is under `Unreleased` (spec §4.5).
-`scripts/schemas.test.ts` fails if a top-level file changes a released pair's bytes, or carries a
+`scripts/schemas.test.ts` fails if a top-level file changes a released pair's JSON value, or carries a
 version that is neither released nor named under `Unreleased`.
 
 | Schema | Current version | Message | Spec |

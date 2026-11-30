@@ -1,8 +1,8 @@
 // TRANSITIONAL SCAFFOLDING, deleted by flyingrobots/parley#119 once Wesley emits JSON Schema
-// (flyingrobots/wesley#856) and the SDL becomes the source.
+// (flyingrobots/wesley#856).
 //
-// Until then the hand-written JSON Schemas under schemas/ are the source of truth, and this module
-// only exists so a test can hold the SDL to them: it reads the IR `wesley schema lower --json`
+// The SDL is the source (spec §4.4), but until then the JSON Schemas under schemas/ are written by
+// hand, and this module only exists so a test can hold the SDL to them: it reads the IR `wesley schema lower --json`
 // produces from spec/parley-vous.graphql and derives, per message, the JSON Schema value the SDL and
 // its interim `parley_vous_` directives state. It is a reading of the SDL, not a generator: nothing
 // writes its output anywhere. Each interim directive stands for one Wesley issue

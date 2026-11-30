@@ -1,7 +1,7 @@
 // TRANSITIONAL SCAFFOLDING, deleted by flyingrobots/parley#119.
 //
-// The hand-written JSON Schemas under schemas/ are the source of truth today. This test holds the
-// Wesley SDL in spec/parley-vous.graphql to them, so the SDL cannot drift while both exist: it lowers
+// The SDL in spec/parley-vous.graphql is the source (spec §4.4), but the JSON Schemas under schemas/
+// are still written by hand. This test holds the two together, so neither drifts while both exist: it lowers
 // the SDL with the pinned Wesley, derives a JSON Schema value per message from the IR and the
 // interim `parley_vous_` directives (scripts/sdl-to-json-schema.ts), and compares that with each
 // top-level schema as parsed JSON. Ledger: docs/topics/message-sdl/test-plan.md.

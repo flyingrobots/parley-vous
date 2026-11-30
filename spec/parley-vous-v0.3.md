@@ -7,7 +7,9 @@ messages at `1.0.0`, write and read under `.parley-vous/` and `$XDG_STATE_HOME/p
 state this version. The latest releases, under the former names (`@flyingrobots/parley-emit` 0.4.0,
 `@flyingrobots/parley-read` 0.2.0, `parley_emit.py` 0.3.0), state spec `0.2.1` and stamp the former
 ids (see [History](#history)). The Python writer is still to be renamed to the PyPI package
-`parley-vous` (flyingrobots/parley-vous#218). §8 and §9 remain informative. Each release of the
+`parley-vous` (flyingrobots/parley-vous#218). The schemas are not yet generated from the message
+SDL as §4.4 requires (flyingrobots/parley-vous#119): they are written by hand and a test holds each
+to the SDL. §8 and §9 remain informative. Each release of the
 schemas is a dated heading in `CHANGELOG.md` that names the schema versions it publishes.
 **Spec version:** `0.3.0`, versioned independently of any implementation.
 **Normative terms:** **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** and **MAY** are to be
@@ -478,12 +480,27 @@ other.
 ### 4.4 Schema versioning
 
 - Every message type has a JSON Schema published in the repository under `schemas/`.
+- **The message SDL is the source of every Parley-vous message shape.** The shape of each
+  `parley-vous.*` message is stated once, in [`spec/parley-vous.graphql`](parley-vous.graphql):
+  GraphQL SDL as Wesley reads it, with Parley-vous's own `@parley_vous_*` directives. A change to a
+  message's shape is a change to the SDL.
+- **The JSON Schema is generated from the SDL, committed, and is the contract.** Each committed
+  `schemas/<id>.schema.json` **MUST** equal, as a JSON value (§4.5), the schema generated from
+  the SDL at the same commit. The JSON Schema, not the SDL, is what a `schema` line carries
+  (§4.1), what §4.5 and §4.6 version and resolve, and what a reader validates against. A reader
+  **MUST NOT** need the SDL, or the program that generates from it, to validate a line.
 - **Each message type is versioned separately from the program's own version.** They change for
   unrelated reasons; coupling them forces false breaking changes on every release and hides real
   ones inside a patch bump.
 - Schemas **MUST** be validated against real output in the program's own tests, line by line. A
   schema nothing checks drifts from what it describes, and is then worse than no schema because it
   is believed.
+
+Generation is not wired into this repository yet (flyingrobots/parley-vous#119). Until it is, each
+file under `schemas/` is written by hand, and a test derives a JSON Schema value from the SDL for
+every message and requires it to equal that file as a JSON value. That test is the form the
+generation rule above takes until a generator, and a test that fails when a generated file is
+stale, replace it. A change to a message is made in both files meanwhile.
 
 ### 4.5 Compatibility
 
@@ -516,10 +533,19 @@ A schema version whose changelog entry is still under `Unreleased` is a draft an
 in place; a draft change is recorded in that entry rather than as a bump. A release is a version
 heading in `CHANGELOG.md` that names the schema versions it publishes. A released schema version
 is immutable: the release snapshots it, and the snapshot is what the pair resolves to from then
-on (§4.6). A top-level schema file may hold a released version only with the snapshot's exact bytes, and
-the first change after a release moves it to a new draft version. A draft's version string does not identify exact bytes, so a fixture
-or test outside
-the repository that holds the draft **MUST** pin a source commit or the schema's digest, and a
+on (§4.6). The snapshot is frozen byte for byte: no byte of it changes after the release.
+
+**Rule (A).** A top-level schema file holds a released version when it parses to the same JSON
+value as that version's snapshot. Two JSON texts are the same value when their parsed values are
+equal as JSON Schema 2020-12 defines equality (core §4.2.2): objects with the same member names
+and equal values, whatever the order of the members; arrays with equal items in the same order;
+and strings, numbers, booleans and `null` that are the same value. Whitespace, member order and
+how a string is escaped are not part of a schema version, so generating a released version's file
+again does not move its version for them. Any other difference is a change: a top-level file
+**MUST NOT** hold a released version with a value that differs from its snapshot, and the first
+change after a release moves it to a new draft version.
+
+A draft's version string does not identify exact bytes, so a fixture or test outside the repository that holds the draft **MUST** pin a source commit or the schema's digest, and a
 reader built from a draft holds whichever bytes it shipped and **SHOULD** state their commit or
 digest until a release exists.
 
@@ -534,9 +560,11 @@ pair to the schema it ships with for exactly that id and version, and applies §
 none. The `$id` inside each published schema is
 `https://flyingrobots.dev/parley-vous/schemas/<id>/<version>` and is likewise an identifier; it is
 not required to be served. The current version of each schema lives at `schemas/<id>.schema.json`
-in this repository, and is a draft while its changelog entry is under `Unreleased`. Each released version is snapshotted, immutable, at
+in this repository, generated from the SDL (§4.4), and is a draft while its changelog entry is
+under `Unreleased`. Each released version is snapshotted, immutable and frozen byte for byte, at
 `schemas/released/<id>/<version>.schema.json`; the `CHANGELOG.md` entry for the release that
-published it is the pointer. A reader ships the snapshots it supports.
+published it is the pointer. A pair resolves to its snapshot; a top-level file that holds the same
+released version is the same JSON value (§4.5, rule (A)). A reader ships the snapshots it supports.
 
 A reader that ships no schema for a line's `_schema.id`, for example a tool-owned result such as
 `theme-book.count`, **MUST NOT** validate that line against any other schema. It **MAY** parse the

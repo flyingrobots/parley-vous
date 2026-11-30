@@ -56,7 +56,7 @@ Most of the protocol's logic exists today, but as rewrites rather than as a core
 | --- | --- | --- | --- |
 | Specification v0.3 | Built | [`spec/parley-vous-v0.3.md`](../spec/parley-vous-v0.3.md) | |
 | Message schemas | Built as 17 drafts at `1.0.0`; none released, so `schemas/released/` does not exist | [`schemas/`](../schemas/README.md) | [Releasing the spec](workflows/release-spec/README.md) |
-| Message SDL | Built, checked against the schemas, not yet their source | [`spec/parley-vous.graphql`](../spec/parley-vous.graphql) | flyingrobots/parley-vous#116 |
+| Message SDL | Built; the source of every message shape by spec §4.4, but nothing is generated from it yet (flyingrobots/parley-vous#119): the schemas are hand-written and a test holds them to it | [`spec/parley-vous.graphql`](../spec/parley-vous.graphql) | flyingrobots/parley-vous#116 |
 | Generated message types | Not built | | flyingrobots/parley-vous#120, flyingrobots/parley-vous#121, flyingrobots/parley-vous#123 |
 | Core | Not built | | flyingrobots/parley-vous#222, flyingrobots/parley-vous#223 |
 | Ports | Not defined | | flyingrobots/parley-vous#241 |

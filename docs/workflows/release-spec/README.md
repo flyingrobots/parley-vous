@@ -142,9 +142,9 @@ repeated under an old one is released by the new one.
 Two identities are compared two ways, as decided on flyingrobots/parley#116. A **snapshot is
 byte-frozen**: any byte that differs from the baseline is `snapshot.modified`. A **top-level file
 or a bundled copy** holds a released version when it equals the snapshot as a parsed JSON value,
-so key order and whitespace are free. `scripts/schemas.test.ts` still asks the top-level files of
-this repository for the snapshot's exact bytes, which is stricter and stays until spec §4.5
-changes.
+so key order and whitespace are free. This is rule (A) of spec §4.5, and the repository's own
+loader (`loadSchemas` in `scripts/check-examples.ts`) and `scripts/schemas.test.ts` compare a
+top-level file with its snapshot the same way.
 
 ### The baseline
 

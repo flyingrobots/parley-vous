@@ -56,6 +56,21 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   (flyingrobots/parley-vous#216) and the deletion of the released snapshots under the former name
   (flyingrobots/parley-vous#213) follow in their own entries; the PyPI name follows in
   flyingrobots/parley-vous#218 (flyingrobots/parley-vous#211).
+- **§4.4–§4.6: the message SDL is the source, and a released version is its snapshot as a JSON
+  value** (flyingrobots/parley-vous#117, deciding flyingrobots/parley-vous#116). §4.4 says
+  `spec/parley-vous.graphql` is the source of every `parley-vous.*` message shape, and each
+  `schemas/<id>.schema.json` is generated from it, committed, and **MUST** equal the generated
+  schema as a JSON value; the JSON Schema, not the SDL, is the contract a reader validates
+  against, and a reader **MUST NOT** need the SDL. §4.5 replaces "only with the snapshot's exact
+  bytes" with rule (A): a top-level file holds a released version when it parses to the same JSON
+  value as the snapshot (JSON Schema 2020-12 equality), while the snapshot stays frozen byte for
+  byte. §4.6 says the same of resolution. Generation is not wired yet
+  (flyingrobots/parley-vous#119): the files under `schemas/` are still hand-written and
+  `scripts/sdl-agreement.test.ts` holds them to the SDL, as §4.4 and the status line say. This
+  changes the draft spec `0.3.0`, which is still under Unreleased, so its version does not move.
+  The repository's schema loader (`loadSchemas` in `scripts/check-examples.ts`) and
+  `scripts/schemas.test.ts` now compare a top-level file with its snapshot as JSON values, as
+  `scripts/release-check.ts` already did. No schema, schema version or package changes.
 
 ### Added
 
