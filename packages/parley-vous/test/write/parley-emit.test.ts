@@ -1481,7 +1481,7 @@ process.exit(await main(tool, ["t", "count"], (run) => { console.log("touch cons
   test("a secret equal to false or a small number leaves the writer's own scalars alone", async () => {
     const { dir, env } = scratch();
     const s = streams();
-    const status = await main(tool(), ["t", "count", "--token", "false", "--dry-run"], async (run) => { run.step("s", "b", { flag: false, n: 4729 }); }, { cwd: dir, env: { ...env, T_TOKEN: "4729" }, ...s });
+    const status = await main(tool(), ["t", "count", "--token", "false", "--dry-run"], async (run) => { run.step("s", "b", { flag: false, n: 4729 }); }, { cwd: dir, env: { ...env, T_TOKEN: "4729" }, ...s, now: () => clockFree("4729") });
     expect(status).toBe(0);
     expect(s.stdout.objs[0]!.dry_run).toBe(true);
     const { receiptLines, violations } = check(dir, s);
