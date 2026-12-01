@@ -63,11 +63,13 @@ jobs:
       - run: bun --version && test "$(bun --version)" = "1.2.0"
       - run: bun test packages/parley-vous/test
   # The Rust workspace (crates/): the core and its ports. `rustup toolchain install` reads
-  # rust-toolchain.toml and installs the pinned toolchain with clippy, rustfmt and the
-  # wasm32-unknown-unknown target. The last step builds the core for that target, the one the
-  # adapters other than Rust's load it through (flyingrobots/parley-vous#240). The core is
-  # `no_std`, so code that reaches for the operating system instead of a port does not compile on
-  # any target (flyingrobots/parley-vous#241).
+  # rust-toolchain.toml and installs the pinned toolchain with clippy, rustfmt and two targets.
+  # wasm32-unknown-unknown is the one the adapters other than Rust's load the core through
+  # (flyingrobots/parley-vous#240); building for it is a compile check of the library, not the
+  # loadable module, which flyingrobots/parley-vous#249 builds. That target ships a std whose
+  # filesystem calls compile, so it cannot show the core is `no_std`. wasm32v1-none has no std at
+  # all: `extern crate std` in the core, which would reach the operating system without a port,
+  # fails to build there (flyingrobots/parley-vous#241).
   cargo:
     runs-on: ubuntu-latest
     steps:
@@ -78,3 +80,4 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo test --workspace --all-features --locked
       - run: cargo build -p parley-vous-core --target wasm32-unknown-unknown --locked
+      - run: cargo build -p parley-vous-core --target wasm32v1-none --locked

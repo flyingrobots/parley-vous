@@ -1,8 +1,9 @@
 # The toolchain the core is built and checked with. rustup reads this file; CI installs it, with
 # the WebAssembly target the adapters other than Rust's load the core through
-# (flyingrobots/parley-vous#240).
+# (flyingrobots/parley-vous#240), and wasm32v1-none, a target with no std at all, which proves the
+# core is no_std.
 [toolchain]
 channel = "1.100.1"
 components = ["clippy", "rustfmt"]
-targets = ["wasm32-unknown-unknown"]
+targets = ["wasm32-unknown-unknown", "wasm32v1-none"]
 profile = "minimal"

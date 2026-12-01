@@ -60,15 +60,18 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
 ### Added
 
 - **The core's ports** (flyingrobots/parley-vous#241). A Cargo workspace at the repository root
-  holds `crates/parley-vous-core`, the crate the core's rules will live in, `no_std` and built
-  in CI for `wasm32-unknown-unknown`. It declares five ports as Rust traits: the filesystem,
-  stdout and stderr, the clock, the environment and randomness, each operation taking and
-  returning bytes or plain values so a WebAssembly host can provide it as an import
-  (flyingrobots/parley-vous#240). An in-memory implementation of every port passes a test of
-  each operation. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-ports) lists the ports, their
-  operations and what is not a port. A `cargo` job in `.github/workflows/checks.yml` runs
-  `cargo fmt`, `cargo clippy -D warnings`, `cargo test` and the WebAssembly build. Nothing calls
-  the ports yet; no spec text, schema or package changes.
+  holds `crates/parley-vous-core`, the crate the core's rules will live in, `no_std` (built in
+  CI for `wasm32v1-none`, which has no std) and compiled in CI for `wasm32-unknown-unknown`. It
+  declares five ports as Rust traits: the filesystem, stdout and stderr, the clock, the
+  environment and randomness, each operation taking and returning bytes or plain values so a
+  WebAssembly host can provide it as an import, through an interface defined in
+  flyingrobots/parley-vous#249 (flyingrobots/parley-vous#240). A writing operation's close or
+  flush failure is that operation's error (§5.4). An in-memory implementation of every port
+  passes a test of each operation, and a test can make any filesystem operation fail
+  (`MemoryFilesystem::inject`, `make_read_only`). [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-ports)
+  lists the ports, their operations and what is not a port. A `cargo` job in
+  `.github/workflows/checks.yml` runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` and
+  both target builds. Nothing calls the ports yet; no spec text, schema or package changes.
 - The owner's one-time decision to rename Parley to Parley-vous, recorded in
   [docs/workflows/release-review](docs/workflows/release-review/README.md#the-one-time-reinvention-as-parley-vous):
   the project, protocol, message ids, schema `$id`s, runtime paths and packages are renamed, the
