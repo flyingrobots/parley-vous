@@ -1,11 +1,14 @@
 """The core module's WebAssembly boundary (flyingrobots/parley-vous#249), seen from wasmtime-py.
 
-The module imports exactly the port operations docs/ARCHITECTURE.md lists, and every port
-operation round-trips through the probe, the core's port trait and a stub host, including each
-error kind and an empty, a large and a non-ASCII value.
+The module imports and exports exactly what docs/ARCHITECTURE.md Tables 1d and 1e list, with
+those core signatures, and every port operation round-trips through the probe, the core's port
+trait and a stub host, including each error kind and an empty, a large and a non-ASCII value. A
+round trip proves transport and ownership, not codes or field order; test_conformance.py and
+test_layout.py check those.
 
 Build the module with ``cargo build -p parley-vous-wasm --target wasm32-unknown-unknown --profile
-wasm``, then run, with wasmtime installed::
+wasm``, then run, with wasmtime installed (without PARLEY_VOUS_WASM_MODULE the module's tests
+skip)::
 
     PARLEY_VOUS_WASM_MODULE=target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm \\
         python3 -m unittest discover -s crates/parley-vous-wasm/test -p 'test_*.py'
@@ -14,11 +17,12 @@ wasm``, then run, with wasmtime installed::
 from __future__ import annotations
 
 import os
+import re
 import unittest
 from pathlib import Path
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Tuple
 
-from wasmtime import Module, Trap, WasmtimeError
+from wasmtime import MemoryType, Module, Trap, WasmtimeError
 
 from stub_host import (
     ByteWindow,
@@ -35,7 +39,7 @@ from stub_host import (
 
 MODULE_PATH = os.environ.get("PARLEY_VOUS_WASM_MODULE")
 if not MODULE_PATH:
-    raise RuntimeError("set PARLEY_VOUS_WASM_MODULE to the built module (see this file's docstring)")
+    raise unittest.SkipTest("PARLEY_VOUS_WASM_MODULE does not name the built module (see the docstring)")
 
 ARCHITECTURE = Path(__file__).resolve().parents[3] / "docs" / "ARCHITECTURE.md"
 ENGINE = engine()
@@ -120,12 +124,52 @@ FS_OPERATIONS: Dict[str, Callable[[Probe], Any]] = {
 }
 
 
+def core_signature(text: str) -> Tuple[List[str], List[str]]:
+    """A core signature as Tables 1d and 1e write it: ``(a, b: i64) -> ret``. A parameter or
+    result is an i32 unless it is marked i64."""
+    match = re.fullmatch(r"\((.*)\)(?:\s*->\s*(\w+))?", text)
+    if match is None:
+        raise ValueError(f"not a core signature: {text}")
+    params = [p.strip() for p in match.group(1).split(",") if p.strip()]
+    result = match.group(2)
+    return ([("i64" if p.endswith(": i64") else "i32") for p in params],
+            [] if result is None else ["i64" if result == "i64" else "i32"])
+
+
+def func_signature(func_type: Any) -> Tuple[List[str], List[str]]:
+    return [str(t) for t in func_type.params], [str(t) for t in func_type.results]
+
+
 class ImportsTest(unittest.TestCase):
     def test_imports_exactly_the_18_documented_port_operations(self) -> None:
         documented = sorted(f"{row[0]}#{row[1]}" for row in table_rows("| Import module |"))
         actual = sorted(f"{i.module}#{i.name}" for i in MODULE.imports)
         self.assertEqual(len(documented), 18)
         self.assertEqual(actual, documented)
+
+    def test_each_import_has_its_documented_core_signature(self) -> None:
+        documented = {f"{row[0]}#{row[1]}": core_signature(row[2]) for row in table_rows("| Import module |")}
+        for item in MODULE.imports:
+            with self.subTest(f"{item.module}#{item.name}"):
+                self.assertEqual(func_signature(item.type), documented[f"{item.module}#{item.name}"])
+
+
+class ExportsTest(unittest.TestCase):
+    def test_exports_exactly_the_documented_names(self) -> None:
+        rows = table_rows("| Export |")
+        documented = sorted([row[0] for row in rows] + [row[2] for row in rows if row[2] != "none"])
+        self.assertEqual(sorted(e.name for e in MODULE.exports), documented)
+
+    def test_each_export_has_its_documented_core_signature(self) -> None:
+        exports = {e.name: e.type for e in MODULE.exports}
+        for name, signature, post in table_rows("| Export |"):
+            with self.subTest(name):
+                if signature == "memory":
+                    self.assertIsInstance(exports[name], MemoryType)
+                    continue
+                self.assertEqual(func_signature(exports[name]), core_signature(signature))
+                if post != "none":
+                    self.assertEqual(func_signature(exports[post]), (["i32"], []))
 
 
 class FilesystemTest(unittest.TestCase):

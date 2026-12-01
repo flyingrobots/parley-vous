@@ -17,6 +17,6 @@
 
 wit_bindgen::generate!({ world: "core", path: "../../wit" });
 
-use crate::probe::Probe;
+use crate::Exports;
 
-export!(Probe with_types_in self);
+export!(Exports with_types_in self);

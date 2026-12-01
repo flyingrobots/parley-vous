@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 
 use parley_vous_core::port::{Clock, Environment, Filesystem, Randomness, Streams};
 
+use crate::Exports;
 use crate::bindings::exports::parley_vous::core::probe::Guest;
 use crate::bindings::parley_vous::core::types::{
     Access, ByteWindow, EnvError, FileMetadata, FsError, IfAbsent, StreamError, StreamName,
@@ -19,10 +20,7 @@ use crate::convert::{
 use crate::ports::ImportedPorts;
 use crate::runtime::trap;
 
-/// The probe: the exported interface `parley-vous:core/probe`.
-pub(crate) struct Probe;
-
-impl Guest for Probe {
+impl Guest for Exports {
     fn read(path: String) -> Result<Vec<u8>, FsError> {
         ImportedPorts.read(&path).map_err(|e| fs_error_to_wit(&e))
     }

@@ -1,8 +1,13 @@
 """A wasmtime host for the core module built from wit/parley-vous.wit, for tests.
 
-It provides the 18 port imports from a ``Ports`` object, calls the probe exports, and lifts and
-lowers the canonical ABI by hand, as an adapter does (flyingrobots/parley-vous#249). The layouts
-it uses are the ones docs/ARCHITECTURE.md lists; a wrong offset here fails a round trip.
+It provides the 18 port imports from a ``Ports`` object, calls the probe and conformance
+exports, and lifts and lowers the canonical ABI by hand, as an adapter does
+(flyingrobots/parley-vous#249). Its layouts and codes are Table 1f's and Table 1g's in
+docs/ARCHITECTURE.md. Three checks hold them: test_layout.py compares each lowering and lifting
+with byte images transcribed from those tables; the conformance exports compare what crosses with
+values fixed in the core by name; and the probe round trips check transport and ownership. A
+round trip alone cannot catch a wrong code or two swapped fields, because the same wrong table
+lowers and lifts.
 """
 
 from __future__ import annotations
@@ -93,27 +98,26 @@ def _i64(value: int) -> int:
 
 
 class GuestMemory:
-    """The module's memory and allocator; every access goes through the live export."""
+    """The module's memory and allocator, reached through three functions.
 
-    def __init__(self, store: Store) -> None:
-        self.store = store
-        self.exports: Any = None
+    ``read(at, length)`` and ``write(at, data)`` access the memory; ``realloc(align, size)`` is
+    ``cabi_realloc(0, 0, align, size)``, which returns a non-null pointer even for size 0.
+    """
 
-    def _memory(self) -> Memory:
-        memory = self.exports["memory"]
-        if not isinstance(memory, Memory):
-            raise TypeError("the module exports no memory")
-        return memory
+    def __init__(self, read: Callable[[int, int], bytes], write: Callable[[int, bytes], None],
+                 realloc: Callable[[int, int], int]) -> None:
+        self._read = read
+        self._write = write
+        self._realloc = realloc
 
     def alloc(self, size: int, align: int) -> int:
-        """Allocates in the module through cabi_realloc; size 0 returns a non-null pointer."""
-        return _u32(self.exports["cabi_realloc"](self.store, 0, 0, align, size))
+        return _u32(self._realloc(align, size))
 
     def write(self, at: int, data: bytes) -> None:
-        self._memory().write(self.store, data, at)
+        self._write(at, data)
 
     def read(self, at: int, length: int) -> bytes:
-        return bytes(self._memory().read(self.store, at, at + length))
+        return self._read(at, length)
 
     def u8(self, at: int) -> int:
         return self.read(at, 1)[0]
@@ -197,6 +201,27 @@ def _lift_option_string(mem: GuestMemory, at: int) -> Optional[str]:
     return None if mem.u8(at) == 0 else mem.string_at(at + 4)
 
 
+def _lower_metadata(mem: GuestMemory, at: int, ok: FileMetadata) -> None:
+    mem.write(at, struct.pack("<B7xQq", ENTRY_KINDS.index(ok.kind), ok.len, ok.modified))
+
+
+# result<_, string>: discriminant at 0, the message at 4.
+def _lower_string_error_result(mem: GuestMemory, ret: int, result: Any) -> None:
+    if isinstance(result, Ok):
+        mem.write(ret, b"\x00")
+        return
+    message = mem.put_string(result.error)
+    mem.write(ret, b"\x01\x00\x00\x00")
+    mem.set_pair(ret + 4, message)
+
+
+# result<_, stream-error>: discriminant at 0, the stream's code at 4, the message at 8.
+def _lift_stream_result(mem: GuestMemory, ret: int) -> Any:
+    if mem.u8(ret) == 0:
+        return Ok(None)
+    return Err(StreamError(STREAM_NAMES[mem.u8(ret + 4)], mem.string_at(ret + 8)))
+
+
 def _lift_metadata(mem: GuestMemory, at: int) -> FileMetadata:
     kind, length, modified = struct.unpack("<B7xQq", mem.read(at, 24))
     return FileMetadata(ENTRY_KINDS[kind], length, modified)
@@ -234,19 +259,10 @@ def _define_imports(linker: Linker, mem: GuestMemory, ports: Any) -> None:
         _lower_fs(mem, _u32(ret), result, lambda at, ok: mem.set_pair(at, mem.put_bytes(ok)))
 
     def metadata(p: int, n: int, ret: int) -> None:
-        def lower(at: int, ok: FileMetadata) -> None:
-            mem.write(at, struct.pack("<B7xQq", ENTRY_KINDS.index(ok.kind), ok.len, ok.modified))
-
-        _lower_fs(mem, _u32(ret), ports.metadata(text(p, n)), lower)
+        _lower_fs(mem, _u32(ret), ports.metadata(text(p, n)), lambda at, ok: _lower_metadata(mem, at, ok))
 
     def write(stream: int, bp: int, bn: int, ret: int) -> None:
-        result = ports.write(STREAM_NAMES[stream], raw(bp, bn))
-        if isinstance(result, Ok):
-            mem.write(_u32(ret), b"\x00")
-            return
-        message = mem.put_string(result.error)
-        mem.write(_u32(ret), b"\x01\x00\x00\x00")
-        mem.set_pair(_u32(ret) + 4, message)
+        _lower_string_error_result(mem, _u32(ret), ports.write(STREAM_NAMES[stream], raw(bp, bn)))
 
     fs = "filesystem"
     define(fs, "read", [i32, i32, i32], [], lambda p, n, ret: fs_bytes(ret, ports.read(text(p, n))))
@@ -288,17 +304,30 @@ class Probe:
 
     def __init__(self, engine_: Engine, module: Module, ports: Any) -> None:
         self.store = Store(engine_)
-        self.mem = GuestMemory(self.store)
+        self.exports: Any = None
+
+        def memory() -> Memory:
+            value = self.exports["memory"]
+            if not isinstance(value, Memory):
+                raise TypeError("the module exports no memory")
+            return value
+
+        self.mem = GuestMemory(
+            lambda at, length: bytes(memory().read(self.store, at, at + length)),
+            lambda at, data: memory().write(self.store, data, at),
+            lambda align, size: self.exports["cabi_realloc"](self.store, 0, 0, align, size),
+        )
         linker = Linker(engine_)
         _define_imports(linker, self.mem, ports)
         instance: Instance = linker.instantiate(self.store, module)
         self.exports = instance.exports(self.store)
-        self.mem.exports = self.exports
 
-    def _via_return_area(self, name: str, args: list, lift: Callable[[int], Any]) -> Any:
-        ret = _u32(self.exports[f"{PREFIX}probe#{name}"](self.store, *[_i32(a) for a in args]))
+    def _via_return_area(self, name: str, args: list, lift: Callable[[int], Any], interface: str = "probe") -> Any:
+        """Calls an export that returns through a return area, lifts its result, then lets the
+        guest free what the result owns: post-return, exactly once, before any other call."""
+        ret = _u32(self.exports[f"{PREFIX}{interface}#{name}"](self.store, *[_i32(a) for a in args]))
         value = lift(ret)
-        self.exports[f"cabi_post_{PREFIX}probe#{name}"](self.store, ret)
+        self.exports[f"cabi_post_{PREFIX}{interface}#{name}"](self.store, ret)
         return value
 
     def _fs(self, name: str, args: list, lift_ok: Callable[[int], Any]) -> Any:
@@ -346,13 +375,8 @@ class Probe:
         return self._done("remove-dir-all", [*self.mem.put_string(path)])
 
     def write(self, stream: str, data: bytes) -> Any:
-        # result<_, stream-error>: discriminant at 0, the stream's code at 4, the message at 8.
-        def lift(ret: int) -> Any:
-            if self.mem.u8(ret) == 0:
-                return Ok(None)
-            return Err(StreamError(STREAM_NAMES[self.mem.u8(ret + 4)], self.mem.string_at(ret + 8)))
-
-        return self._via_return_area("write", [STREAM_NAMES.index(stream), *self.mem.put_bytes(data)], lift)
+        return self._via_return_area("write", [STREAM_NAMES.index(stream), *self.mem.put_bytes(data)],
+                                     lambda ret: _lift_stream_result(self.mem, ret))
 
     def wall(self) -> int:
         return self.exports[f"{PREFIX}probe#wall"](self.store)
@@ -373,3 +397,29 @@ class Probe:
 
     def fill(self, length: int) -> bytes:
         return self._via_return_area("fill", [length], self.mem.bytes_at)
+
+    # The conformance exports (docs/ARCHITECTURE.md Tables 1h to 1j).
+
+    def send_known(self) -> None:
+        self.exports[f"{PREFIX}conformance#send-known"](self.store)
+
+    def expect_known(self) -> List[str]:
+        return self._via_return_area("expect-known", [], lambda ret: _lift_string_list(self.mem, ret), "conformance")
+
+    def known_fs_error(self, kind: str) -> Any:
+        return self._via_return_area("known-fs-error", [*self.mem.put_string(kind)],
+                                     lambda ret: _lift_fs(self.mem, ret, lambda at: None), "conformance")
+
+    def known_metadata(self, kind: str) -> Any:
+        return self._via_return_area("known-metadata", [*self.mem.put_string(kind)],
+                                     lambda ret: _lift_fs(self.mem, ret, lambda at: _lift_metadata(self.mem, at)),
+                                     "conformance")
+
+    def known_var(self, name: str) -> Any:
+        return self._via_return_area("known-var", [*self.mem.put_string(name)],
+                                     lambda ret: _lift_env(self.mem, ret, lambda at: _lift_option_string(self.mem, at)),
+                                     "conformance")
+
+    def known_stream_error(self, stream: str) -> Any:
+        return self._via_return_area("known-stream-error", [*self.mem.put_string(stream)],
+                                     lambda ret: _lift_stream_result(self.mem, ret), "conformance")

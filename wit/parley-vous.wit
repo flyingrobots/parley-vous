@@ -95,10 +95,11 @@ interface randomness {
   fill: func(len: u32) -> list<u8>;
 }
 
-/// Until the core has rules (flyingrobots/parley-vous#222, flyingrobots/parley-vous#223), its
-/// one export is this probe: each function calls the port operation of the same name through
-/// the core's port trait, over the imports, and returns what the trait returned. An adapter
-/// tests its host against it. The core's API is added as another exported interface.
+/// Until the core has rules (flyingrobots/parley-vous#222, flyingrobots/parley-vous#223), the
+/// module exports this probe and `conformance`. Each probe function calls the port operation of
+/// the same name through the core's port trait, over the imports, and returns what the trait
+/// returned. An echo proves transport and ownership, not codes or field order: a host that lowers
+/// and lifts with the same wrong table gets its own value back. `conformance` checks those.
 interface probe {
   use types.{stream-name, access, if-absent, file-metadata, byte-window, fs-error, env-error, stream-error};
 
@@ -122,6 +123,30 @@ interface probe {
   fill: func(len: u32) -> list<u8>;
 }
 
+/// Known answers, fixed in the core by Rust variant and field name rather than by code, so a host
+/// whose codes or field order are wrong fails them even when it agrees with itself. Every adapter
+/// runs them through its own lifting and lowering, with a recording implementation of the ports
+/// in place of its real one. `docs/ARCHITECTURE.md` lists every call and every answer.
+interface conformance {
+  use types.{file-metadata, fs-error, env-error, stream-error};
+
+  /// Calls imports with fixed arguments, each path naming the value it carries; ignores the
+  /// results. The host records what it received and compares it with the documented list.
+  send-known: func();
+  /// Calls imports whose answers the host gives from the documented fixture, and compares each
+  /// answer with the core's own value. Returns one line per mismatch; empty when all match.
+  expect-known: func() -> list<string>;
+  /// An error of the `fs-error-kind` case named `kind`, with the message `known <kind>`;
+  /// `short-write`'s `written` is 0x1122334455667788.
+  known-fs-error: func(kind: string) -> result<_, fs-error>;
+  /// The metadata of the `entry-kind` named `kind`, with documented `len` and `modified`.
+  known-metadata: func(kind: string) -> result<file-metadata, fs-error>;
+  /// `unset` is none, `set` is some, and `not-unicode` and `unavailable` are those errors.
+  known-var: func(name: string) -> result<option<string>, env-error>;
+  /// A write to the stream named `stream`, refused with the message `known <stream>`.
+  known-stream-error: func(%stream: string) -> result<_, stream-error>;
+}
+
 /// The core module: the five ports imported, the core's API exported.
 world core {
   import filesystem;
@@ -131,4 +156,5 @@ world core {
   import randomness;
 
   export probe;
+  export conformance;
 }

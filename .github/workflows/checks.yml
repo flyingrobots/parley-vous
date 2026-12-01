@@ -86,9 +86,11 @@ jobs:
       # linted there too.
       - run: cargo clippy -p parley-vous-wasm --target wasm32-unknown-unknown --locked -- -D warnings
       - run: cargo build -p parley-vous-wasm --target wasm32-unknown-unknown --profile wasm --locked
-      # wasm-tools checks the module against the WIT: `component new` refuses an import or export
-      # the module's embedded world does not declare, `component targets` refuses types that
-      # differ from the checked-in world, and the embedded world must be the checked-in one.
+      # wasm-tools checks the module against the WIT. `component new` refuses an import the
+      # module's embedded world does not declare, a missing export and a wrong core signature,
+      # but not an extra export (the export tests refuse that); `component targets` refuses
+      # types that differ from the checked-in world. The WIT as JSON lets the tests hold
+      # docs/ARCHITECTURE.md's Tables 1f and 1g to it.
       - name: Install wasm-tools
         run: |
           curl -sSfL -o "$RUNNER_TEMP/wasm-tools.tar.gz" https://github.com/bytecodealliance/wasm-tools/releases/download/v1.263.0/wasm-tools-1.263.0-x86_64-linux.tar.gz
@@ -101,17 +103,17 @@ jobs:
         run: |
           wasm-tools component new "$MODULE" -o "$RUNNER_TEMP/parley-vous.component.wasm"
           wasm-tools component targets wit/ "$RUNNER_TEMP/parley-vous.component.wasm" --world core
-          wasm-tools component wit wit/ --no-docs | sed '1,2d' | grep -v '^$' > "$RUNNER_TEMP/declared.wit"
-          wasm-tools component wit "$MODULE" --no-docs | sed -n '/^package parley-vous:core {$/,/^}$/p' | sed '1d;$d' | sed 's/^  //' | grep -v '^$' > "$RUNNER_TEMP/embedded.wit"
-          diff -u "$RUNNER_TEMP/declared.wit" "$RUNNER_TEMP/embedded.wit"
-      # Each host round-trips every port operation through the module: Bun, and Python on the
-      # oldest version the Python adapter will promise, under wasmtime.
+          wasm-tools component wit wit/ --json > "$RUNNER_TEMP/parley-vous.wit.json"
+      # Each host runs the boundary suites against the module: Bun, pinned to the version they
+      # were written on, and Python on the oldest version the Python adapter will promise, under
+      # wasmtime.
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.4.5
       - run: bun test crates/parley-vous-wasm/test
         env:
           PARLEY_VOUS_WASM_MODULE: ${{ github.workspace }}/target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
+          PARLEY_VOUS_WIT_JSON: ${{ runner.temp }}/parley-vous.wit.json
       - uses: astral-sh/setup-uv@v6
       - run: uv run --no-project --python 3.9 --with wasmtime==50.0.1 python -m unittest discover -s crates/parley-vous-wasm/test -p 'test_*.py'
         env:

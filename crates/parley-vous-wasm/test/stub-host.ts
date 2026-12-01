@@ -1,7 +1,11 @@
 // A host for the core module built from wit/parley-vous.wit, for tests: it provides the 18
-// port imports from a `Ports` object, calls the probe exports, and lifts and lowers the
-// canonical ABI by hand, as an adapter does (flyingrobots/parley-vous#249). The layouts it uses
-// are the ones docs/ARCHITECTURE.md lists; a wrong offset here fails a round trip.
+// port imports from a `Ports` object, calls the probe and conformance exports, and lifts and
+// lowers the canonical ABI by hand, as an adapter does (flyingrobots/parley-vous#249). Its
+// layouts and codes are Table 1f's and Table 1g's in docs/ARCHITECTURE.md. Three checks hold
+// them: layout.test.ts compares each lowering and lifting with byte images transcribed from
+// those tables; the conformance exports compare what crosses with values fixed in the core by
+// name; and the probe round trips check transport and ownership. A round trip alone cannot
+// catch a wrong code or two swapped fields, because the same wrong table lowers and lifts.
 
 export type FsErrorKind =
   | { tag: "not-found" }
@@ -67,12 +71,29 @@ export interface Probe {
   fill(len: number): Uint8Array;
 }
 
+/** The conformance exports, lifted. */
+export interface Conformance {
+  sendKnown(): void;
+  expectKnown(): string[];
+  knownFsError(kind: string): Done;
+  knownMetadata(kind: string): Result<FileMetadata, FsError>;
+  knownVar(name: string): Result<string | null, EnvError>;
+  knownStreamError(stream: string): Result<null, StreamError>;
+}
+
+/** An instance of the module: its two exported interfaces and the size of its memory. */
+export interface Core {
+  probe: Probe;
+  conformance: Conformance;
+  memoryBytes(): number;
+}
+
 // Integer codes: a case's position in its WIT enum or variant.
-const FS_ERROR_TAGS = ["not-found", "already-exists", "short-write", "not-unicode", "invalid-path", "other"] as const;
-const ENV_ERROR_KINDS: readonly EnvErrorKind[] = ["not-unicode", "unavailable"];
-const STREAM_NAMES: readonly StreamName[] = ["stdout", "stderr"];
-const ACCESSES: readonly Access[] = ["default", "owner-only"];
-const ENTRY_KINDS: readonly EntryKind[] = ["file", "directory", "other"];
+export const FS_ERROR_TAGS = ["not-found", "already-exists", "short-write", "not-unicode", "invalid-path", "other"] as const;
+export const ENV_ERROR_KINDS: readonly EnvErrorKind[] = ["not-unicode", "unavailable"];
+export const STREAM_NAMES: readonly StreamName[] = ["stdout", "stderr"];
+export const ACCESSES: readonly Access[] = ["default", "owner-only"];
+export const ENTRY_KINDS: readonly EntryKind[] = ["file", "directory", "other"];
 
 const PREFIX = "parley-vous:core/";
 const utf8 = new TextEncoder();
@@ -96,20 +117,20 @@ function i64(value: unknown, what: string): bigint {
   return value;
 }
 
-function code<T>(cases: readonly T[], value: T, what: string): number {
+export function code<T>(cases: readonly T[], value: T, what: string): number {
   const index = cases.indexOf(value);
   if (index < 0) throw new Error(`${String(value)} is not a ${what}`);
   return index;
 }
 
-function caseAt<T>(cases: readonly T[], index: number, what: string): T {
+export function caseAt<T>(cases: readonly T[], index: number, what: string): T {
   const value = cases[index];
   if (value === undefined) throw new Error(`${index} is not a ${what} code`);
   return value;
 }
 
 /** The guest's linear memory, re-read on every access because a call may grow it. */
-class GuestMemory {
+export class GuestMemory {
   constructor(
     private readonly memory: () => WebAssembly.Memory,
     private readonly realloc: () => WasmFunction,
@@ -172,7 +193,7 @@ class GuestMemory {
 
 // result<T, fs-error>: 32 bytes, align 8. Discriminant at 0; the ok payload at 8; the error's
 // kind code at 8, short-write's u64 at 16 and the message's pointer and length at 24 and 28.
-function lowerFsResult<T>(mem: GuestMemory, ret: number, result: Result<T, FsError>, lowerOk: (at: number, ok: T) => void): void {
+export function lowerFsResult<T>(mem: GuestMemory, ret: number, result: Result<T, FsError>, lowerOk: (at: number, ok: T) => void): void {
   if ("ok" in result) {
     mem.view().setUint8(ret, 0);
     lowerOk(ret + 8, result.ok);
@@ -186,7 +207,7 @@ function lowerFsResult<T>(mem: GuestMemory, ret: number, result: Result<T, FsErr
   mem.setPair(ret + 24, message);
 }
 
-function liftFsResult<T>(mem: GuestMemory, ret: number, liftOk: (at: number) => T): Result<T, FsError> {
+export function liftFsResult<T>(mem: GuestMemory, ret: number, liftOk: (at: number) => T): Result<T, FsError> {
   const v = mem.view();
   if (v.getUint8(ret) === 0) return { ok: liftOk(ret + 8) };
   const tag = caseAt(FS_ERROR_TAGS, v.getUint8(ret + 8), "fs-error-kind");
@@ -196,7 +217,7 @@ function liftFsResult<T>(mem: GuestMemory, ret: number, liftOk: (at: number) => 
 
 // result<T, env-error> and result<_, string>-like results: align 4. Discriminant at 0; the ok
 // payload at 4; env-error's kind code at 4 and its message at 8.
-function lowerEnvResult<T>(mem: GuestMemory, ret: number, result: Result<T, EnvError>, lowerOk: (at: number, ok: T) => void): void {
+export function lowerEnvResult<T>(mem: GuestMemory, ret: number, result: Result<T, EnvError>, lowerOk: (at: number, ok: T) => void): void {
   if ("ok" in result) {
     mem.view().setUint8(ret, 0);
     lowerOk(ret + 4, result.ok);
@@ -209,14 +230,14 @@ function lowerEnvResult<T>(mem: GuestMemory, ret: number, result: Result<T, EnvE
   mem.setPair(ret + 8, message);
 }
 
-function liftEnvResult<T>(mem: GuestMemory, ret: number, liftOk: (at: number) => T): Result<T, EnvError> {
+export function liftEnvResult<T>(mem: GuestMemory, ret: number, liftOk: (at: number) => T): Result<T, EnvError> {
   const v = mem.view();
   if (v.getUint8(ret) === 0) return { ok: liftOk(ret + 4) };
   return { err: { kind: caseAt(ENV_ERROR_KINDS, v.getUint8(ret + 4), "env-error-kind"), message: mem.stringAt(ret + 8) } };
 }
 
 // option<string>: discriminant at 0, the string at 4.
-function lowerOptionString(mem: GuestMemory, at: number, value: string | null): void {
+export function lowerOptionString(mem: GuestMemory, at: number, value: string | null): void {
   if (value === null) {
     mem.view().setUint8(at, 0);
     return;
@@ -226,11 +247,18 @@ function lowerOptionString(mem: GuestMemory, at: number, value: string | null): 
   mem.setPair(at + 4, pair);
 }
 
-function liftOptionString(mem: GuestMemory, at: number): string | null {
+export function liftOptionString(mem: GuestMemory, at: number): string | null {
   return mem.view().getUint8(at) === 0 ? null : mem.stringAt(at + 4);
 }
 
-function liftMetadata(mem: GuestMemory, at: number): FileMetadata {
+export function lowerMetadata(mem: GuestMemory, at: number, ok: FileMetadata): void {
+  const v = mem.view();
+  v.setUint8(at, code(ENTRY_KINDS, ok.kind, "entry-kind"));
+  v.setBigUint64(at + 8, ok.len, true);
+  v.setBigInt64(at + 16, ok.modified, true);
+}
+
+export function liftMetadata(mem: GuestMemory, at: number): FileMetadata {
   const v = mem.view();
   return {
     kind: caseAt(ENTRY_KINDS, v.getUint8(at), "entry-kind"),
@@ -239,16 +267,34 @@ function liftMetadata(mem: GuestMemory, at: number): FileMetadata {
   };
 }
 
-function liftStringList(mem: GuestMemory, at: number): string[] {
+export function liftStringList(mem: GuestMemory, at: number): string[] {
   const v = mem.view();
   const ptr = v.getUint32(at, true);
   const len = v.getUint32(at + 4, true);
   return Array.from({ length: len }, (_, i) => mem.stringAt(ptr + i * 8));
 }
 
+// result<_, string>: discriminant at 0, the message at 4.
+export function lowerStringErrorResult(mem: GuestMemory, ret: number, result: Result<null, string>): void {
+  if ("ok" in result) {
+    mem.view().setUint8(ret, 0);
+    return;
+  }
+  const message = mem.putString(result.err);
+  mem.view().setUint8(ret, 1);
+  mem.setPair(ret + 4, message);
+}
+
+// result<_, stream-error>: discriminant at 0, the stream's code at 4, the message at 8.
+export function liftStreamResult(mem: GuestMemory, ret: number): Result<null, StreamError> {
+  const v = mem.view();
+  if (v.getUint8(ret) === 0) return { ok: null };
+  return { err: { stream: caseAt(STREAM_NAMES, v.getUint8(ret + 4), "stream-name"), message: mem.stringAt(ret + 8) } };
+}
+
 const lowerNothing = (): void => {};
 
-function ifAbsentFrom(tag: number, payload: number): IfAbsent {
+export function ifAbsentFrom(tag: number, payload: number): IfAbsent {
   if (tag === 0) return { tag: "fail" };
   if (tag === 1) return { tag: "create", access: caseAt(ACCESSES, payload, "access") };
   throw new Error(`${tag} is not an if-absent code`);
@@ -265,12 +311,7 @@ function hostImports(mem: GuestMemory, ports: Ports): WebAssembly.Imports {
       "read-at": (p: number, n: number, offset: bigint, maxLen: number, ret: number) =>
         fsBytes(ret, ports.readAt(str(p, n), { offset: BigInt.asUintN(64, offset), maxLen: maxLen >>> 0 })),
       metadata: (p: number, n: number, ret: number) =>
-        lowerFsResult(mem, ret, ports.metadata(str(p, n)), (at, ok) => {
-          const v = mem.view();
-          v.setUint8(at, code(ENTRY_KINDS, ok.kind, "entry-kind"));
-          v.setBigUint64(at + 8, ok.len, true);
-          v.setBigInt64(at + 16, ok.modified, true);
-        }),
+        lowerFsResult(mem, ret, ports.metadata(str(p, n)), (at, ok) => lowerMetadata(mem, at, ok)),
       "list-dir": (p: number, n: number, ret: number) =>
         lowerFsResult(mem, ret, ports.listDir(str(p, n)), (at, ok) => mem.setPair(at, mem.putStringList(ok))),
       canonicalize: (p: number, n: number, ret: number) =>
@@ -288,16 +329,8 @@ function hostImports(mem: GuestMemory, ports: Ports): WebAssembly.Imports {
     },
     [`${PREFIX}streams`]: {
       // result<_, string>: discriminant at 0, the message at 4.
-      write: (stream: number, bp: number, bn: number, ret: number) => {
-        const result = ports.write(caseAt(STREAM_NAMES, stream, "stream-name"), mem.bytes(bp, bn));
-        if ("ok" in result) {
-          mem.view().setUint8(ret, 0);
-          return;
-        }
-        const message = mem.putString(result.err);
-        mem.view().setUint8(ret, 1);
-        mem.setPair(ret + 4, message);
-      },
+      write: (stream: number, bp: number, bn: number, ret: number) =>
+        lowerStringErrorResult(mem, ret, ports.write(caseAt(STREAM_NAMES, stream, "stream-name"), mem.bytes(bp, bn))),
     },
     [`${PREFIX}clock`]: {
       wall: () => BigInt.asIntN(64, ports.wall()),
@@ -318,10 +351,10 @@ function hostImports(mem: GuestMemory, ports: Ports): WebAssembly.Imports {
 }
 
 /**
- * Instantiates `module` with `ports` as its imports and returns its probe. A trap, or a throw
- * out of a port, leaves the instance unusable: instantiate again.
+ * Instantiates `module` with `ports` as its imports. A trap, or a throw out of a port, leaves the
+ * instance unusable: instantiate again.
  */
-export function instantiate(module: WebAssembly.Module, ports: Ports): Probe {
+export function instantiate(module: WebAssembly.Module, ports: Ports): Core {
   let exports: WebAssembly.Exports | undefined;
   const live = (): WebAssembly.Exports => {
     if (exports === undefined) throw new Error("the instance is not ready");
@@ -335,19 +368,22 @@ export function instantiate(module: WebAssembly.Module, ports: Ports): Probe {
   const mem = new GuestMemory(memory, () => exportedFunction(live(), "cabi_realloc"));
   exports = new WebAssembly.Instance(module, hostImports(mem, ports)).exports;
 
-  const fn = (name: string): WasmFunction => exportedFunction(live(), `${PREFIX}probe#${name}`);
-  // Calls a probe export that returns through a return area, lifts its result, then lets the
-  // guest free what the result owns.
-  const viaReturnArea = <T>(name: string, args: (number | bigint)[], lift: (ret: number) => T): T => {
-    const ret = i32(fn(name)(...args), name);
+  const fn = (name: string, iface = "probe"): WasmFunction => exportedFunction(live(), `${PREFIX}${iface}#${name}`);
+  // Calls an export that returns through a return area, lifts its result, then lets the guest
+  // free what the result owns: post-return, exactly once, before any other call.
+  const call = <T>(iface: string, name: string, args: (number | bigint)[], lift: (ret: number) => T): T => {
+    const ret = i32(fn(name, iface)(...args), name);
     const value = lift(ret);
-    exportedFunction(live(), `cabi_post_${PREFIX}probe#${name}`)(ret);
+    exportedFunction(live(), `cabi_post_${PREFIX}${iface}#${name}`)(ret);
     return value;
   };
+  const viaReturnArea = <T>(name: string, args: (number | bigint)[], lift: (ret: number) => T): T => call("probe", name, args, lift);
+  const known = <T>(name: string, args: (number | bigint)[], lift: (ret: number) => T): T => call("conformance", name, args, lift);
   const fsBytes = (ret: number): Result<Uint8Array, FsError> => liftFsResult(mem, ret, (at) => mem.bytesAt(at));
   const fsDone = (ret: number): Done => liftFsResult(mem, ret, () => null);
+  const envOption = (ret: number): Result<string | null, EnvError> => liftEnvResult(mem, ret, (at) => liftOptionString(mem, at));
 
-  return {
+  const probe: Probe = {
     read: (path) => viaReturnArea("read", mem.putString(path), fsBytes),
     readAt: (path, window) =>
       viaReturnArea("read-at", [...mem.putString(path), BigInt.asIntN(64, window.offset), window.maxLen | 0], fsBytes),
@@ -366,18 +402,24 @@ export function instantiate(module: WebAssembly.Module, ports: Ports): Probe {
       viaReturnArea("hard-link", [...mem.putString(existing), ...mem.putString(created)], fsDone),
     removeFile: (path) => viaReturnArea("remove-file", mem.putString(path), fsDone),
     removeDirAll: (path) => viaReturnArea("remove-dir-all", mem.putString(path), fsDone),
-    // result<_, stream-error>: discriminant at 0, the stream's code at 4, the message at 8.
     write: (stream, bytes) =>
-      viaReturnArea("write", [code(STREAM_NAMES, stream, "stream-name"), ...mem.putBytes(bytes)], (ret) => {
-        const v = mem.view();
-        if (v.getUint8(ret) === 0) return { ok: null };
-        return { err: { stream: caseAt(STREAM_NAMES, v.getUint8(ret + 4), "stream-name"), message: mem.stringAt(ret + 8) } };
-      }),
+      viaReturnArea("write", [code(STREAM_NAMES, stream, "stream-name"), ...mem.putBytes(bytes)], (ret) => liftStreamResult(mem, ret)),
     wall: () => i64(fn("wall")(), "wall"),
     monotonic: () => BigInt.asUintN(64, i64(fn("monotonic")(), "monotonic")),
-    var: (name) => viaReturnArea("var", mem.putString(name), (ret) => liftEnvResult(mem, ret, (at) => liftOptionString(mem, at))),
+    var: (name) => viaReturnArea("var", mem.putString(name), envOption),
     currentDir: () => viaReturnArea("current-dir", [], (ret) => liftEnvResult(mem, ret, (at) => mem.stringAt(at))),
-    homeDir: () => viaReturnArea("home-dir", [], (ret) => liftEnvResult(mem, ret, (at) => liftOptionString(mem, at))),
+    homeDir: () => viaReturnArea("home-dir", [], envOption),
     fill: (len) => viaReturnArea("fill", [len | 0], (ret) => mem.bytesAt(ret)),
   };
+  const conformance: Conformance = {
+    sendKnown: () => {
+      fn("send-known", "conformance")();
+    },
+    expectKnown: () => known("expect-known", [], (ret) => liftStringList(mem, ret)),
+    knownFsError: (kind) => known("known-fs-error", mem.putString(kind), fsDone),
+    knownMetadata: (kind) => known("known-metadata", mem.putString(kind), (ret) => liftFsResult(mem, ret, (at) => liftMetadata(mem, at))),
+    knownVar: (name) => known("known-var", mem.putString(name), envOption),
+    knownStreamError: (stream) => known("known-stream-error", mem.putString(stream), (ret) => liftStreamResult(mem, ret)),
+  };
+  return { probe, conformance, memoryBytes: () => memory().buffer.byteLength };
 }

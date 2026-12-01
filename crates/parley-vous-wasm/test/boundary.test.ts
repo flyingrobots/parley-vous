@@ -1,7 +1,11 @@
 // The core module's WebAssembly boundary (flyingrobots/parley-vous#249), seen from Bun: the
 // module imports exactly the port operations docs/ARCHITECTURE.md lists and exports exactly what
 // it lists, and every port operation round-trips through the probe, the core's port trait and a
-// stub host, including each error kind and an empty, a large and a non-ASCII value.
+// stub host, including each error kind and an empty, a large and a non-ASCII value. A round trip
+// proves transport and ownership, not codes or field order: the stub lowers the import's answer
+// and lifts the probe's result with the same tables, so a wrong code cancels out. The codes and
+// layouts are held by conformance.test.ts (values fixed in the core) and layout.test.ts (byte
+// images from docs/ARCHITECTURE.md).
 //
 // The module is built by `cargo build -p parley-vous-wasm --target wasm32-unknown-unknown
 // --profile wasm`, and this suite runs only when PARLEY_VOUS_WASM_MODULE names it: the cargo
@@ -112,7 +116,7 @@ if (modulePath === undefined) {
   const module = new WebAssembly.Module(readFileSync(modulePath));
   const probeOf = (overrides: Partial<Ports>) => {
     const host = stubHost(overrides);
-    return { probe: instantiate(module, host.ports), calls: host.calls };
+    return { probe: instantiate(module, host.ports).probe, calls: host.calls };
   };
 
   describe("the module's imports and exports", () => {
@@ -318,6 +322,19 @@ if (modulePath === undefined) {
     test.each(ENV_ERRORS)("each operation returns the host's $kind error", (err) => {
       const { probe } = probeOf({ var: () => ({ err }), currentDir: () => ({ err }), homeDir: () => ({ err }) });
       expect([probe.var("X"), probe.currentDir(), probe.homeDir()]).toEqual([{ err }, { err }, { err }]);
+    });
+  });
+
+  describe("post-return", () => {
+    test("64 reads of 1 MiB leave memory no larger than one read did, plus a page: each result is freed", () => {
+      const bytes = pattern(1 << 20);
+      const host = stubHost({ read: () => ({ ok: bytes }) });
+      const core = instantiate(module, host.ports);
+      core.probe.read("/a");
+      const afterOne = core.memoryBytes();
+      for (let i = 0; i < 63; i++) core.probe.read("/a");
+      // Without post-return each read would keep its 1 MiB: 63 MiB more.
+      expect(core.memoryBytes()).toBeLessThanOrEqual(afterOne + 65536);
     });
   });
 

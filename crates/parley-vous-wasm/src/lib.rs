@@ -14,6 +14,8 @@ extern crate alloc;
 #[cfg(target_family = "wasm")]
 mod bindings;
 #[cfg(target_family = "wasm")]
+mod conformance;
+#[cfg(target_family = "wasm")]
 mod convert;
 #[cfg(target_family = "wasm")]
 mod ports;
@@ -21,3 +23,8 @@ mod ports;
 mod probe;
 #[cfg(target_family = "wasm")]
 mod runtime;
+
+/// The type the module's exported interfaces are implemented on: `probe` in [`probe`] and
+/// `conformance` in [`conformance`].
+#[cfg(target_family = "wasm")]
+pub(crate) struct Exports;
