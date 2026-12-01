@@ -66,7 +66,9 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   environment and randomness, each operation taking and returning bytes or plain values so a
   WebAssembly host can provide it as an import, through an interface defined in
   flyingrobots/parley-vous#249 (flyingrobots/parley-vous#240). A writing operation's close or
-  flush failure is that operation's error (§5.4). An in-memory implementation of every port
+  flush failure is that operation's error (§5.4). Every path the core passes is normalised and
+  a host refuses any other (`FsErrorKind::InvalidPath`), and no operation creates through a
+  final symbolic link. An in-memory implementation of every port
   passes a test of each operation, and a test can make any filesystem operation fail
   (`MemoryFilesystem::inject`, `make_read_only`). [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-ports)
   lists the ports, their operations and what is not a port. A `cargo` job in
