@@ -4,6 +4,12 @@
 //! Every operation names its file by path and completes before it returns; no handle outlives a
 //! call. A path is absolute; a relative one is refused with [`FsErrorKind::Other`]. Paths are
 //! followed through symbolic links except where an operation says otherwise.
+//!
+//! An operation that writes opens, writes and closes the file within the call, and returns an
+//! error if any of the three fails: a failure the host learns of only when it flushes or closes
+//! the file is that operation's failure, reported as [`FsErrorKind::Other`] (§5.4: a write or
+//! close error is exit status 4). A host whose language discards close errors (Rust's `File` on
+//! drop) closes explicitly and observes the result.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -208,11 +214,19 @@ pub trait Filesystem {
     fn canonicalize(&self, path: &str) -> Result<String, FsError>;
 
     /// Creates the directory at `path` and every missing directory above it, each with `access`.
-    /// Succeeds when it is already a directory.
+    /// Succeeds when it is already a directory. A symbolic link to a directory is followed.
+    ///
+    /// Creates nothing through a symbolic link that does not resolve to a directory: when
+    /// `path`, or a component above it, is such a link, the call fails and creates nothing at or
+    /// below that component. A dangling link is not a missing directory, so the core's §5
+    /// fallback applies instead of creating the link's target.
     ///
     /// # Errors
     ///
-    /// [`FsErrorKind::Other`] when it, or a path above it, exists and is not a directory.
+    /// [`FsErrorKind::Other`] when it, or a path above it, exists and is not a directory,
+    /// including a symbolic link that does not resolve to a directory. A host maps its own report
+    /// of this (EEXIST, ENOENT, ENOTDIR; Rust's `AlreadyExists`) to `Other`, because
+    /// [`FsErrorKind::AlreadyExists`] here would read as "already a directory", which is success.
     fn create_dir_all(&mut self, path: &str, access: Access) -> Result<(), FsError>;
 
     /// Creates the file at `path` with `access` and writes `bytes` to it, only if nothing is
@@ -222,7 +236,8 @@ pub trait Filesystem {
     /// # Errors
     ///
     /// [`FsErrorKind::AlreadyExists`] when something is at `path`; [`FsErrorKind::NotFound`]
-    /// when its directory does not exist.
+    /// when its directory does not exist; [`FsErrorKind::Other`] when the file could not be
+    /// written, flushed or closed, in which case it may exist and hold some or all of `bytes`.
     fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError>;
 
     /// Appends all of `bytes` to the file at `path` in one write, so the append cannot be split
@@ -232,11 +247,14 @@ pub trait Filesystem {
     ///
     /// [`FsErrorKind::NotFound`] when the file is absent under [`IfAbsent::Fail`], or its
     /// directory is absent; [`FsErrorKind::ShortWrite`] when fewer than all the bytes were
-    /// written.
+    /// written; [`FsErrorKind::Other`] when the file could not be flushed or closed, in which
+    /// case the bytes may or may not have reached it.
     fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError>;
 
     /// Makes `new` a second name for the file at `existing`. Linking a whole file into place is
-    /// how the core creates a file no other process can read before it is whole (§5.2).
+    /// how the core creates a file no other process can read before it is whole (§5.2). The core
+    /// links only a regular file it created; what a host does when `existing` is a symbolic link
+    /// is unspecified.
     ///
     /// # Errors
     ///
@@ -255,11 +273,13 @@ pub trait Filesystem {
     fn remove_file(&mut self, path: &str) -> Result<(), FsError>;
 
     /// Removes the directory at `path` and everything under it: a receipt's sidecars go with it
-    /// (§5).
+    /// (§5). A symbolic link at `path` is removed, not followed, as
+    /// [`Filesystem::remove_file`] removes one; a symbolic link inside the directory is removed,
+    /// not followed. So nothing outside `path` is touched, whatever a link points to.
     ///
     /// # Errors
     ///
-    /// [`FsErrorKind::NotFound`] when it does not exist; [`FsErrorKind::Other`] when it is not a
-    /// directory.
+    /// [`FsErrorKind::NotFound`] when it does not exist; [`FsErrorKind::Other`] when it is a
+    /// file or another entry that is not a directory, or when it is the root `/`.
     fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError>;
 }

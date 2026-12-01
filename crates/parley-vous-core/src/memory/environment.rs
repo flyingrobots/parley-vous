@@ -16,8 +16,9 @@ enum Value {
 #[derive(Debug, Clone)]
 pub struct MemoryEnvironment {
     vars: BTreeMap<String, Value>,
-    current_dir: Option<String>,
-    home_dir: Option<String>,
+    /// `None` once the working directory was lost.
+    current_dir: Option<Value>,
+    home_dir: Option<Value>,
 }
 
 impl MemoryEnvironment {
@@ -26,7 +27,7 @@ impl MemoryEnvironment {
     pub fn new(current_dir: &str) -> Self {
         Self {
             vars: BTreeMap::new(),
-            current_dir: Some(String::from(current_dir)),
+            current_dir: Some(Value::Text(String::from(current_dir))),
             home_dir: None,
         }
     }
@@ -44,14 +45,18 @@ impl MemoryEnvironment {
 
     /// Sets the home directory; `None` means the host knows of none.
     pub fn set_home_dir(&mut self, home_dir: Option<&str>) {
-        self.home_dir = home_dir.map(String::from);
+        self.home_dir = home_dir.map(|dir| Value::Text(String::from(dir)));
     }
 
     /// Makes the working directory one whose path is not UTF-8.
-    pub fn set_current_dir_not_unicode(&mut self) {}
+    pub fn set_current_dir_not_unicode(&mut self) {
+        self.current_dir = Some(Value::NotUnicode);
+    }
 
     /// Makes the home directory one whose path is not UTF-8.
-    pub fn set_home_dir_not_unicode(&mut self) {}
+    pub fn set_home_dir_not_unicode(&mut self) {
+        self.home_dir = Some(Value::NotUnicode);
+    }
 
     /// Makes the working directory unreadable, as when it was deleted.
     pub fn lose_current_dir(&mut self) {
@@ -73,15 +78,27 @@ impl Environment for MemoryEnvironment {
     }
 
     fn current_dir(&self) -> Result<String, EnvError> {
-        self.current_dir.clone().ok_or_else(|| {
-            EnvError::new(
+        match &self.current_dir {
+            Some(Value::Text(dir)) => Ok(dir.clone()),
+            Some(Value::NotUnicode) => Err(EnvError::new(
+                EnvErrorKind::NotUnicode,
+                String::from("the working directory is not UTF-8"),
+            )),
+            None => Err(EnvError::new(
                 EnvErrorKind::Unavailable,
                 String::from("the working directory was lost"),
-            )
-        })
+            )),
+        }
     }
 
     fn home_dir(&self) -> Result<Option<String>, EnvError> {
-        Ok(self.home_dir.clone())
+        match &self.home_dir {
+            Some(Value::Text(dir)) => Ok(Some(dir.clone())),
+            Some(Value::NotUnicode) => Err(EnvError::new(
+                EnvErrorKind::NotUnicode,
+                String::from("the home directory is not UTF-8"),
+            )),
+            None => Ok(None),
+        }
     }
 }

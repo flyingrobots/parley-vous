@@ -63,7 +63,7 @@ pub(super) fn resolve(
                 expanded.extend(pending.drain(..));
                 pending = expanded;
             }
-            Some(Node::File { .. }) if more => {
+            Some(Node::File { .. } | Node::Other { .. }) if more => {
                 return Err(FsError::new(
                     FsErrorKind::Other,
                     format_owned("not a directory: ", &key),
@@ -92,6 +92,13 @@ pub(super) fn child_prefix(key: &str) -> String {
         prefix.push('/');
         prefix
     }
+}
+
+/// The key of the entry `name` in the directory `key`.
+pub(super) fn child(key: &str, name: &str) -> String {
+    let mut path = child_prefix(key);
+    path.push_str(name);
+    path
 }
 
 /// The components of `path`, without empty ones or `.`; `..` is kept for the caller.

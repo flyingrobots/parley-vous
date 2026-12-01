@@ -56,6 +56,11 @@ pub trait Streams {
     /// wait for a full pipe, continues until every byte is written; it never reports success for
     /// fewer. May block.
     ///
+    /// It returns only after the bytes have left every buffer the host holds and been handed to
+    /// the operating system: a failure the host would learn of at a later flush is this call's
+    /// failure (§5.4), and the lines reach a reader as they happen. A host does not buffer a
+    /// stream between calls.
+    ///
     /// # Errors
     ///
     /// [`StreamError`] when the stream refuses the bytes, for example because it is closed.

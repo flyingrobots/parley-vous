@@ -69,6 +69,28 @@ pub enum Fault {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FaultId(u64);
 
+/// The paths a fault covers, owned.
+#[derive(Debug, Clone)]
+enum Scope {
+    Exactly(String),
+    Under(String),
+}
+
+impl Scope {
+    fn covers(&self, key: &str) -> bool {
+        match self {
+            Scope::Exactly(path) => key == path,
+            Scope::Under(dir) => {
+                dir == "/"
+                    || key == dir
+                    || key
+                        .strip_prefix(dir.as_str())
+                        .is_some_and(|rest| rest.starts_with('/'))
+            }
+        }
+    }
+}
+
 /// The faults attached to one in-memory filesystem, in the order they were added.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Faults {
@@ -79,6 +101,13 @@ pub(super) struct Faults {
 #[derive(Debug, Clone)]
 struct Entry {
     id: FaultId,
+    ops: Vec<Op>,
+    scope: Scope,
+    fault: Fault,
+    /// Matching calls still to let through.
+    skip: u32,
+    /// Matching calls still to fail; `None` is every one.
+    remaining: Option<u32>,
 }
 
 impl Faults {
@@ -90,25 +119,44 @@ impl Faults {
         skip: u32,
         times: Option<u32>,
     ) -> FaultId {
-        let _ = (ops, paths, fault, skip, times);
         let id = FaultId(self.next_id);
-        self.entries.push(Entry { id });
+        self.next_id = self.next_id.saturating_add(1);
+        let scope = match paths {
+            Paths::Exactly(path) => Scope::Exactly(String::from(path)),
+            Paths::Under(dir) => Scope::Under(String::from(dir)),
+        };
+        self.entries.push(Entry {
+            id,
+            ops: ops.to_vec(),
+            scope,
+            fault,
+            skip,
+            remaining: times,
+        });
         id
     }
 
     pub(super) fn clear(&mut self, id: FaultId) {
-        self.entries
-            .retain(|entry| entry.id == id || entry.id != id);
+        self.entries.retain(|entry| entry.id != id);
     }
 
     pub(super) fn clear_all(&mut self) {
-        self.entries.truncate(self.entries.len());
+        self.entries.clear();
     }
 
     /// The fault the next `op` on `key` meets, if any; counts the call against the fault that
     /// decides it.
     pub(super) fn meet(&mut self, op: Op, key: &str) -> Option<Fault> {
-        let _ = (op, key, self.entries.first().map(|e| e.id));
-        None
+        let entry = self.entries.iter_mut().find(|entry| {
+            entry.ops.contains(&op) && entry.scope.covers(key) && entry.remaining != Some(0)
+        })?;
+        if entry.skip > 0 {
+            entry.skip -= 1;
+            return None;
+        }
+        if let Some(remaining) = entry.remaining.as_mut() {
+            *remaining = remaining.saturating_sub(1);
+        }
+        Some(entry.fault.clone())
     }
 }
