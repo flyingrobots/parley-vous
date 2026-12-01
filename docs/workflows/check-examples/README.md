@@ -49,9 +49,21 @@ That is the same rule a reader follows under spec §4.5 and §4.6: full validati
 schema for the exact advertised `(id, version)` pair, so an example stamped `2.1.0` while the
 only schema is `2.0.0` is reported as `unknown_schema`. The loader reads `schemas/` and `schemas/released/<id>/`,
 so a released snapshot at `schemas/released/<id>/<version>.schema.json` resolves by the same exact
-pair once one exists; a top-level file may claim a released pair only with the snapshot's exact bytes (it is then that
-released version, current until a change moves it on), and two files that claim one pair with
-different bytes are a configuration error that fails the invariant test, because a released
+pair once one exists; a top-level file may claim a released pair only when it states the
+snapshot's JSON value (it is then that released version, current until a change moves it on; spec
+§4.5, rule (A)). The loader compares through `scripts/json-value.ts`, the module the
+release-eligibility checker uses too: numbers by mathematical value, read exactly by the rules of
+[`conformance/numbers`](../../../conformance/numbers/README.md). A schema holding a number those
+rules cannot hold, or repeating a member name within one object, is refused as it is loaded.
+A second limit is narrower and belongs to the TypeScript package: its bundle,
+`packages/parley-vous/src/schemas.ts`, is written through `JSON.parse`, so it holds every number
+as a double. An integer that a double does not hold exactly (`9007199254740993`, or anything past a
+double's range, such as `1e400`, which it writes as `null`) passes the loader, but the bundle
+carries another value, and the release-eligibility checker refuses the package with
+`copy.inexact`, naming the number and what the bundle holds; syncing again cannot help. The
+Python writer embeds each schema's text and carries such a number exactly. No schema holds one
+today. Two
+files that claim one pair with different JSON values are a configuration error that fails the invariant test, because a released
 version is immutable (§4.5).
 
 The checker's own output lines carry a `parley-vous.tooling.*` schema id but no `t`, `seq` or `run`.

@@ -5,7 +5,8 @@
 // others (§4.6), and a history holds lines written under every version there has been, so the
 // copy is the top-level file of each message **and** every released snapshot of another version
 // of it (`schemas/released/<id>/<version>.schema.json`). A snapshot of the version the top-level
-// file already holds is the same bytes and is not copied twice. Run from the package directory. A
+// file already holds is the same JSON value (spec §4.5, rule (A)), so the top-level file's bytes are
+// shipped for that pair and the snapshot is not copied twice. Run from the package directory. A
 // test fails when the copy is stale.
 //
 // It is the package's one bundle: the writer (`src/write/`) and the reader (`src/read/`) import

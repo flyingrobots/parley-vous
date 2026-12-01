@@ -6,13 +6,17 @@ description. This is a contributor operation. What a message must say is in the
 
 ## Today: two files, one commit
 
-The hand-written JSON Schema `schemas/<id>.schema.json` is the source of truth. The Wesley SDL in
-`spec/parley-vous.graphql` states the same shape and is held to it
-([Message SDL](../../topics/message-sdl/README.md)). Until flyingrobots/parley#119 makes the SDL
-the source, every change is made in both, in the same commit.
+The Wesley SDL in `spec/parley-vous.graphql` is the source of every message shape, and
+`schemas/<id>.schema.json` is the JSON Schema generated from it (spec §4.4). Generation is not
+wired yet (flyingrobots/parley-vous#119), so today the JSON Schema file is written by hand and
+`scripts/sdl-agreement.test.ts` holds it to the SDL as a JSON value
+([Message SDL](../../topics/message-sdl/README.md)). Until a generator writes the file, every
+change is made in both, in the same commit.
 
-1. **Move the version first, if the message is released.** Every version in the
-   [schemas table](../../../schemas/README.md) is released and immutable. The first change after a
+1. **Move the version first, if the message is released.** A version is released once a dated
+   heading in `CHANGELOG.md` names it and its snapshot is under `schemas/released/`; today none is,
+   and every version in the [schemas table](../../../schemas/README.md) is a draft that may change
+   in place, recorded in its `Unreleased` entry. A released version is immutable. The first change after a
    release moves the top-level file to a new draft version and names it under `## [Unreleased]`
    in `CHANGELOG.md`. A description-only change is a patch, an optional field added is a minor
    version, and a required field added, a field removed or a constraint narrowed is a major
@@ -21,9 +25,11 @@ the source, every change is made in both, in the same commit.
    the pair each writer stamps on emitted lines, which is a hand-kept table in
    `packages/parley-vous/src/write/run.ts` and another in `packages/parley-emit-py/parley_emit.py`
    (search for the message id).
-2. **Edit the JSON Schema.**
-3. **Make the same edit in the SDL**, using the directive the page above lists for the keyword. A
-   required field has `!`, and an optional one has no `!` and carries `@parley_vous_optional`.
+2. **Edit the SDL**, the source (spec §4.4), using the directive the
+   [Message SDL](../../topics/message-sdl/README.md) page lists for the keyword. A required field
+   has `!`, and an optional one has no `!` and carries `@parley_vous_optional`.
+3. **Make the same edit in the JSON Schema**, which nothing generates yet
+   (flyingrobots/parley-vous#119).
 4. **Run the agreement test** with the pinned Wesley installed:
 
    ```text

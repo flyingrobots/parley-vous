@@ -1,8 +1,9 @@
 # Parley-vous's 17 messages in Wesley SDL.
 #
-# NOT YET THE SOURCE. The hand-written JSON Schemas in schemas/ (schemas/<id>.schema.json)
-# are the source of truth until flyingrobots/parley#119 generates them from this file. Until then
-# scripts/sdl-agreement.test.ts holds this file to them: it lowers it with the pinned Wesley
+# THE SOURCE of every message shape (spec section 4.4); the JSON Schemas in schemas/
+# (schemas/<id>.schema.json) are generated from it and are the contract readers validate against.
+# Generation is not wired yet (flyingrobots/parley-vous#119): until it is, those files are written
+# by hand and scripts/sdl-agreement.test.ts holds this file to them: it lowers it with the pinned Wesley
 # (package.json config.wesley), derives each message's JSON Schema value from the IR and the
 # interim directives below, and fails on any difference. A change to a message changes both, in
 # the same commit (docs/workflows/change-a-message).

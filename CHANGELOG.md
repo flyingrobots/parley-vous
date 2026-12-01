@@ -56,6 +56,51 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   (flyingrobots/parley-vous#216) and the deletion of the released snapshots under the former name
   (flyingrobots/parley-vous#213) follow in their own entries; the PyPI name follows in
   flyingrobots/parley-vous#218 (flyingrobots/parley-vous#211).
+- **§4.4–§4.6: the message SDL is the source, and a released version is its snapshot as a JSON
+  value** (flyingrobots/parley-vous#117, deciding flyingrobots/parley-vous#116). §4.4 says
+  `spec/parley-vous.graphql` defines every `parley-vous.*` message shape, and each committed
+  `schemas/<id>.schema.json` **MUST** equal, as a JSON value, the schema generated from it; the
+  JSON Schema, not the SDL, is the contract a reader validates against, and a reader **MUST NOT**
+  need the SDL. Generation is not wired yet (flyingrobots/parley-vous#119): the files under
+  `schemas/` are hand-written and `scripts/sdl-agreement.test.ts` holds them to the SDL, which §4.4
+  and the status line say is how the repository conforms meanwhile. §4.5 replaces "only with the
+  snapshot's exact bytes" with rule (A): a top-level file holds a released version when it states
+  the same JSON value as the snapshot, by JSON Schema 2020-12 equality, numbers by the mathematical
+  value their text states (`1`, `1.0` and `1e0` are one value; `9007199254740992` and
+  `9007199254740993` are two); the snapshot stays frozen byte for byte. A schema file **MUST NOT**
+  repeat a member name within one object. §4.6 says the same of resolution. This changes the draft
+  spec `0.3.0`, which is still under Unreleased, so its version does not move. No schema or schema
+  version changes.
+
+### Changed in the repository's checks
+
+- **One exact comparator for rule (A)** (flyingrobots/parley-vous#117). The schema loader
+  (`loadSchemas` in `scripts/check-examples.ts`), `scripts/schemas.test.ts` and
+  `scripts/release-check.ts` compare definitions through `scripts/json-value.ts`, which reads
+  numbers exactly by the rules of `conformance/numbers` (the writer's `parseExact`) and refuses a
+  member name repeated within one object. Before, the loader compared bytes, and the
+  release-eligibility checker compared numbers as doubles and equated an overflowing number such as
+  `1e400` with `null`; both would have accepted a value rule (A) calls different. A schema holding
+  a number those rules cannot hold (a decimal no double states, an underflow, an integer of more
+  than 4,096 digits) is refused while it is a draft. The release-eligibility checker reports such
+  a text as the new refusal `definition.unreadable`, which `development` refuses, so its output
+  schema moves to `parley-vous.tooling.release_check` 1.2.0, a tool-owned id the release rule does
+  not govern. No package version moves.
+- **The TypeScript bundle's limit is named, and the remaining checks compare by rule (A)**
+  (flyingrobots/parley-vous#117, round 2 of its review). A TypeScript bundle is written through
+  `JSON.parse`, so an integer a double does not hold (`9007199254740993`, or `1e400`, written as
+  `null`) passes the loader but cannot ship in `parley-vous`: release-check now refuses it as
+  `copy.inexact`, naming the number and what the bundle holds, where it said `copy.stale`,
+  "re-sync the package", which cannot help; `definition.differs` says the same cause.
+  `schemas/README.md` and the check-examples workflow state the limit. The SDL agreement test reads
+  each hand-written file through `scripts/json-value.ts` and compares by rule (A), where it compared
+  doubles, and reads Wesley's IR the same way, so an SDL bound past 2^53 is not rounded before
+  it is compared. A bundle that nests too deeply to be checked as a whole is refused for each of its
+  entries, where the refusal reached none. The release report says per schema how the bundled
+  definition compared with the snapshot (`definition`: `same_json_value`, `differs` or
+  `unreadable`), since `snapshot_sha256` is the snapshot file's digest and the bundled bytes may
+  differ; it moves to `parley-vous.tooling.release_report` 1.1.0. The parley-read and parley-emit
+  test plans no longer say the shipped schemas are byte-identical to the files.
 
 ### Added
 

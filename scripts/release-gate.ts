@@ -24,7 +24,7 @@ import { checkConsumer, type ConsumerCode, type ConsumerResult } from "./clean-c
 import { OUTPUT_SCHEMA as CHECK_SCHEMA, artifactInventory, changelogEntries, checkRelease, human as humanCheck, names, snapshotPath, type Line as CheckLine, type Refusal } from "./release-check.ts";
 
 export const GATE_SCHEMA = { id: "parley-vous.tooling.release_gate", version: "1.0.0" } as const;
-export const REPORT_SCHEMA = { id: "parley-vous.tooling.release_report", version: "1.0.0" } as const;
+export const REPORT_SCHEMA = { id: "parley-vous.tooling.release_report", version: "1.1.0" } as const;
 
 export type GateCode =
   | "gate.tag_mismatch" | "gate.changelog_heading_missing" | "gate.not_on_default_branch" | "gate.dirty_tree"
@@ -73,7 +73,9 @@ export interface Report {
   /** The commit the artifact's bundled schemas were copied from, as the artifact states it. */
   schema_source: string | null;
   /** Every schema the artifact bundles, with the digest of its released snapshot in this tree; null for a draft. */
-  schemas: { id: string; version: string; declared: boolean; snapshot: string; snapshot_sha256: string | null; released_in: string | null }[];
+  schemas: { id: string; version: string; declared: boolean; snapshot: string; snapshot_sha256: string | null; released_in: string | null;
+    /** What the gate found comparing the bundled definition with the snapshot, as a JSON value (spec §4.5, rule (A)); null for a draft. */
+    definition: "same_json_value" | "differs" | "unreadable" | null }[];
   artifact: {
     file: string; bytes: number; sha256: string;
     /** What npm prints as `shasum`, and what a lockfile and `npm stage view` record as `integrity`. */
@@ -251,6 +253,7 @@ export function runGate(o: GateOptions): Gate {
     const judged = checked.find((l) => l.event === "release.package");
     const summary = checked.find((l) => l.event === "release.summary");
     const refusals = checked.filter((l): l is Refusal => l.event === "release.refusal");
+    const judgedName = judged?.event === "release.package" ? judged.package : null;
 
     // ---- the clean consumer: only for an artifact that is otherwise releasable --------------------
     let consumer: Omit<ConsumerResult, "event"> | null = null;
@@ -276,7 +279,14 @@ export function runGate(o: GateOptions): Gate {
         const snapshot = snapshotPath(p.id, p.version);
         const held = (() => { try { return readFileSync(join(repo, snapshot)); } catch { return null; } })();
         const naming = treeChangelog.releases.filter((r) => names(r.entry, p.id, p.version));
-        return { id: p.id, version: p.version, declared: declared.has(`${p.id}@${p.version}`), snapshot, snapshot_sha256: held ? digest("sha256", held) : null, released_in: naming[naming.length - 1]?.version ?? null };
+        // What the checker found comparing the bundled definition with the snapshot, as a JSON value:
+        // the digest above is the snapshot file's, and under rule (A) the bundled bytes may differ.
+        const codes = new Set(refusals.filter((r) => (r.package === judgedName && r.id === p.id && r.version === p.version) || (r.package === null && r.path === snapshot)).map((r) => r.code));
+        const definition = codes.has("definition.unreadable") ? "unreadable" as const
+          : codes.has("definition.differs") ? "differs" as const
+          : codes.has("schema.unreleased") || codes.has("release.not_accepted") || !held ? null // no released snapshot was compared
+          : "same_json_value" as const;
+        return { id: p.id, version: p.version, declared: declared.has(`${p.id}@${p.version}`), snapshot, snapshot_sha256: held ? digest("sha256", held) : null, released_in: naming[naming.length - 1]?.version ?? null, definition };
       }),
       artifact: bytes && sha256 ? { file: basename(path), bytes: bytes.length, sha256, sha1: digest("sha1", bytes), integrity: `sha512-${digest("sha512", bytes, "base64")}`, files } : null,
       gate: {

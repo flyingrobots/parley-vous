@@ -19,15 +19,32 @@ release moves no package version (spec §4.4, §4.5).
 ## A released schema is immutable
 
 A schema version named by a dated root changelog entry is released (spec §4.5). Its bytes are
-snapshotted at `schemas/released/<id>/<version>.schema.json` (§4.6), and the top-level file
-`schemas/<id>.schema.json` may hold a released version only with the snapshot's exact bytes. The
+snapshotted at `schemas/released/<id>/<version>.schema.json` (§4.6) and frozen byte for byte, and
+the top-level file `schemas/<id>.schema.json` may hold a released version only when it states
+the snapshot's JSON value (rule (A) of §4.5: member order, whitespace, string escapes and how a
+number is written are free; array order and every value are not). The
 first change after a release, a description included, moves the top-level file to a new version; that version is a draft, recorded
 under `## [Unreleased]`, and may change in place until the next release snapshots it.
 
 The loader every check uses (`scripts/check-examples.ts`, `loadSchemas`) refuses two files that
-claim one pair with different bytes, and `scripts/schemas.test.ts` refuses a top-level version that
+claim one pair with different JSON values, and `scripts/schemas.test.ts` refuses a top-level version that
 is neither snapshotted nor named under `Unreleased`. So editing a released schema without moving
-its version fails `bun test`.
+its version fails `bun test`. The loader, `scripts/schemas.test.ts` and the release-eligibility
+checker compare through one module, `scripts/json-value.ts`.
+
+The repository's checks read every number in a schema exactly, by the rules in
+[`conformance/numbers`](../../../conformance/numbers/README.md), and refuse a member name repeated
+within one object, as spec §4.5 does. A schema that holds a number those rules cannot hold (a
+decimal no double states, an underflow, an integer of more than 4,096 digits) is refused while it
+is a draft, so it never reaches a release. That limit is the repository's, not the spec's.
+A second limit is narrower and belongs to the TypeScript package: its bundle,
+`packages/parley-vous/src/schemas.ts`, is written through `JSON.parse`, so it holds every number
+as a double. An integer that a double does not hold exactly (`9007199254740993`, or anything past a
+double's range, such as `1e400`, which it writes as `null`) passes the loader, but the bundle
+carries another value, and the release-eligibility checker refuses the package with
+`copy.inexact`, naming the number and what the bundle holds; syncing again cannot help. The
+Python writer embeds each schema's text and carries such a number exactly. No schema holds one
+today.
 
 The first release, `0.2.0` in the root changelog, released all seventeen schemas at once.
 

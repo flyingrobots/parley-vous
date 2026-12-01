@@ -20,7 +20,7 @@ writer (`parley-vous/write`) and load what it left behind.
 | RD-7 | A `parley-vous.*` line is validated against the schema for its exact pair; an unshipped `parley-vous.*` pair is partial; a tool-owned line is passed through as unvalidated | §4.5, §4.6 |
 | RD-8 | A sidecar is resolved relative to its receipt, its stored bytes checked against `bytes` and `sha256`, and the record it holds returned in its place; with resolution off, nothing about it is claimed either way | §5, §1.2a |
 | RD-9 | A bundle is unavailable for replay when a sidecar is missing, mismatched or escaping, when no newline-terminated `end` closes it, when its status is non-zero, or when it is redacted | §5, §5.3, §5.4 |
-| RD-10 | The shipped schemas are byte-identical to the repository's top-level schemas, and to the released snapshot of every other version of the same message id, and pinned by commit | §4.5, §4.6 |
+| RD-10 | The shipped schemas are the repository's top-level schemas, and the released snapshot of every other version of the same message id, re-serialised into `src/schemas.ts` through `JSON.parse`: the same JSON value up to a double's precision, pinned by commit and by each file's digest. They are not the files' bytes; the release-eligibility checker compares them with the files as JSON values (`copy.stale`, `copy.inexact`) | §4.5, §4.6 |
 | RD-11 | A quarantined line is never evidence: not a record, not termination, not a validation result | §1.4 |
 | RD-12 | The receipts the writer leaves behind load with zero quarantines and every `parley-vous.*` record validates | §1, §4.4 |
 | RD-13 | A thousand small receipts load in one bounded pass | — |

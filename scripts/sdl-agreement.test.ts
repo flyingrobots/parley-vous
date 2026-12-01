@@ -1,10 +1,11 @@
 // TRANSITIONAL SCAFFOLDING, deleted by flyingrobots/parley#119.
 //
-// The hand-written JSON Schemas under schemas/ are the source of truth today. This test holds the
-// Wesley SDL in spec/parley-vous.graphql to them, so the SDL cannot drift while both exist: it lowers
+// The SDL in spec/parley-vous.graphql is the source (spec §4.4), but the JSON Schemas under schemas/
+// are still written by hand. This test holds the two together, so neither drifts while both exist: it lowers
 // the SDL with the pinned Wesley, derives a JSON Schema value per message from the IR and the
 // interim `parley_vous_` directives (scripts/sdl-to-json-schema.ts), and compares that with each
-// top-level schema as parsed JSON. Ledger: docs/topics/message-sdl/test-plan.md.
+// top-level schema as a JSON value by rule (A) of spec §4.5, both sides read exactly by
+// scripts/json-value.ts. Ledger: docs/topics/message-sdl/test-plan.md.
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,6 +17,8 @@ import {
   INTERIM_DIRECTIVES,
   WESLEY_IR_VERSION,
   agreement,
+  handWrittenValue,
+  readIr,
   deriveSchemas,
   assertUniqueTypes,
   findWesley,
@@ -29,7 +32,7 @@ const SDL_PATH = "spec/parley-vous.graphql";
 const pin: string = JSON.parse(readFileSync("package.json", "utf8")).config.wesley;
 const topLevel = schemaFiles("schemas").filter((p) => !p.startsWith("schemas/released/"));
 const handWritten = new Map(topLevel.map((p) => {
-  const s = JSON.parse(readFileSync(p, "utf8"));
+  const s = handWrittenValue(readFileSync(p, "utf8")) as any;
   return [p.replace(/^schemas\//, "").replace(/\.schema\.json$/, ""), s] as const;
 }));
 
@@ -175,6 +178,55 @@ describe("SDL derivation refuses what it cannot translate faithfully (SDL-6)", (
     expect(() => deriveSchemas(ir)).toThrow(/set n.*-1.*cannot hold/);
     (typeOf(ir, "Tiny").directives.parley_vous_when as any).set = { n: 0 };
     expect(() => deriveSchemas(ir)).not.toThrow();
+  });
+});
+
+// Rule (A) of spec §4.5, which the agreement test stands in for until flyingrobots/parley-vous#119:
+// the hand-written file is read exactly and compared as a JSON value, numbers by the value their
+// text states. Oracle: each token's decimal value, decided by hand. Needs no Wesley.
+describe("the agreement compares as rule (A) says (SDL-2b)", () => {
+  test("SDL-2b: a file whose number differs from the SDL's only beyond a double's precision disagrees", () => {
+    const diffs = agreement("m", JSON.parse('{"maximum":9007199254740992}'), handWrittenValue('{"maximum":9007199254740993}'));
+    expect(diffs.some((d) => d.startsWith("m: /maximum:"))).toBe(true);
+  });
+
+  test("SDL-2b: a file holding a number the repository cannot hold is refused, not rounded to agree", () => {
+    expect(() => handWrittenValue('{"maximum":0.10000000000000001}')).toThrow("0.10000000000000001");
+  });
+
+  test("SDL-2b: a number spelt another way, or one past 2^53 that both sides state, agrees", () => {
+    expect(agreement("m", JSON.parse('{"maximum":1}'), handWrittenValue('{"maximum":1.0}'))).toEqual([]);
+    expect(agreement("m", JSON.parse('{"maximum":9007199254740992}'), handWrittenValue('{"maximum":9007199254740992}'))).toEqual([]);
+  });
+});
+
+// The SDL side too (C-H-1 of the review of PR 247): the IR is read exactly, so a bound the SDL
+// states past 2^53 is not rounded before it is compared. An IR fixture, as text, needs no Wesley.
+describe("the IR is read as exactly as the file (SDL-2c)", () => {
+  // The tiny IR with an optional integer field bounded by `bound`, written into the text as given.
+  const irText = (bound: string) => {
+    const ir = tinyIr();
+    typeOf(ir, "Tiny").fields!.splice(2, 0, { name: "n", type: { base: "Int", nullable: true, isList: false }, directives: { parley_vous_optional: true, parley_vous_maximum: { value: 12345678 } } });
+    const text = JSON.stringify(ir);
+    if (!text.includes('"value":12345678')) throw new Error("setup: the placeholder bound is not in the IR text");
+    return text.replace('"value":12345678', `"value":${bound}`);
+  };
+  // The hand-written file: what the SDL derives from the placeholder, with the bound written as given.
+  const fileText = (bound: string) => {
+    const s = JSON.stringify(deriveSchemas(readIr(irText("12345678"))).get("parley-vous.tiny"));
+    if (!s.includes("12345678")) throw new Error("setup: the derived schema holds no bound");
+    return s.replace("12345678", bound);
+  };
+
+  test("SDL-2c: an SDL bound of 2^53+1 disagrees with a file holding 2^53", () => {
+    const derived = deriveSchemas(readIr(irText("9007199254740993"))).get("parley-vous.tiny");
+    const diffs = agreement("parley-vous.tiny", derived, handWrittenValue(fileText("9007199254740992")));
+    expect(diffs.some((d) => d.startsWith("parley-vous.tiny: /properties/n/maximum:"))).toBe(true);
+  });
+
+  test("SDL-2c: an SDL bound of 2^53+1 agrees with a file holding 2^53+1", () => {
+    const derived = deriveSchemas(readIr(irText("9007199254740993"))).get("parley-vous.tiny");
+    expect(agreement("parley-vous.tiny", derived, handWrittenValue(fileText("9007199254740993")))).toEqual([]);
   });
 });
 
