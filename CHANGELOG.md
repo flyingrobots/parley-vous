@@ -58,19 +58,34 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   flyingrobots/parley-vous#218 (flyingrobots/parley-vous#211).
 - **§4.4–§4.6: the message SDL is the source, and a released version is its snapshot as a JSON
   value** (flyingrobots/parley-vous#117, deciding flyingrobots/parley-vous#116). §4.4 says
-  `spec/parley-vous.graphql` is the source of every `parley-vous.*` message shape, and each
-  `schemas/<id>.schema.json` is generated from it, committed, and **MUST** equal the generated
-  schema as a JSON value; the JSON Schema, not the SDL, is the contract a reader validates
-  against, and a reader **MUST NOT** need the SDL. §4.5 replaces "only with the snapshot's exact
-  bytes" with rule (A): a top-level file holds a released version when it parses to the same JSON
-  value as the snapshot (JSON Schema 2020-12 equality), while the snapshot stays frozen byte for
-  byte. §4.6 says the same of resolution. Generation is not wired yet
-  (flyingrobots/parley-vous#119): the files under `schemas/` are still hand-written and
-  `scripts/sdl-agreement.test.ts` holds them to the SDL, as §4.4 and the status line say. This
-  changes the draft spec `0.3.0`, which is still under Unreleased, so its version does not move.
-  The repository's schema loader (`loadSchemas` in `scripts/check-examples.ts`) and
-  `scripts/schemas.test.ts` now compare a top-level file with its snapshot as JSON values, as
-  `scripts/release-check.ts` already did. No schema, schema version or package changes.
+  `spec/parley-vous.graphql` defines every `parley-vous.*` message shape, and each committed
+  `schemas/<id>.schema.json` **MUST** equal, as a JSON value, the schema generated from it; the
+  JSON Schema, not the SDL, is the contract a reader validates against, and a reader **MUST NOT**
+  need the SDL. Generation is not wired yet (flyingrobots/parley-vous#119): the files under
+  `schemas/` are hand-written and `scripts/sdl-agreement.test.ts` holds them to the SDL, which §4.4
+  and the status line say is how the repository conforms meanwhile. §4.5 replaces "only with the
+  snapshot's exact bytes" with rule (A): a top-level file holds a released version when it states
+  the same JSON value as the snapshot, by JSON Schema 2020-12 equality, numbers by the mathematical
+  value their text states (`1`, `1.0` and `1e0` are one value; `9007199254740992` and
+  `9007199254740993` are two); the snapshot stays frozen byte for byte. A schema file **MUST NOT**
+  repeat a member name within one object. §4.6 says the same of resolution. This changes the draft
+  spec `0.3.0`, which is still under Unreleased, so its version does not move. No schema or schema
+  version changes.
+
+### Changed in the repository's checks
+
+- **One exact comparator for rule (A)** (flyingrobots/parley-vous#117). The schema loader
+  (`loadSchemas` in `scripts/check-examples.ts`), `scripts/schemas.test.ts` and
+  `scripts/release-check.ts` compare definitions through `scripts/json-value.ts`, which reads
+  numbers exactly by the rules of `conformance/numbers` (the writer's `parseExact`) and refuses a
+  member name repeated within one object. Before, the loader compared bytes, and the
+  release-eligibility checker compared numbers as doubles and equated an overflowing number such as
+  `1e400` with `null`; both would have accepted a value rule (A) calls different. A schema holding
+  a number those rules cannot hold (a decimal no double states, an underflow, an integer of more
+  than 4,096 digits) is refused while it is a draft. The release-eligibility checker reports such
+  a text as the new refusal `definition.unreadable`, which `development` refuses, so its output
+  schema moves to `parley-vous.tooling.release_check` 1.2.0, a tool-owned id the release rule does
+  not govern. No package version moves.
 
 ### Added
 

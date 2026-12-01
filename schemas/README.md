@@ -9,8 +9,12 @@ Every version in the table is a **draft**: spec v0.3 renamed every message to `p
 restarted it at `1.0.0` (flyingrobots/parley-vous#212), and each is named under `Unreleased` in
 [`CHANGELOG.md`](../CHANGELOG.md) until a release freezes it. A released version is immutable: its
 snapshot is at `released/<id>/<version>.schema.json` (spec §4.6), frozen byte for byte, and a
-top-level file holds a released version only when it parses to the snapshot's JSON value (spec
-§4.5, rule (A)). No snapshot exists until the first
+top-level file holds a released version only when it states the snapshot's JSON value (spec
+§4.5, rule (A)). The repository's checks read every number here exactly, by the rules in
+[`conformance/numbers`](../conformance/numbers/README.md): a schema that holds a number those rules
+cannot hold (a decimal no double states, an underflow, an integer of more than 4,096 digits), or
+that repeats a member name within one object, is refused while it is a draft, so it never reaches
+a release. No snapshot exists until the first
 Parley-vous release, so `released/` is absent: the snapshots released under the old `parley.*` ids,
 which are not versions of any `parley-vous.*` message (spec v0.3, History), were deleted under the
 owner's one-time exception
@@ -52,7 +56,4 @@ writer side exists; its example lives in [docs/topics/parley-emit](../docs/topic
 `scripts/schemas.test.ts` holds the invariants every file here must satisfy, and
 `bun run check` validates every example in the repository against these files.
 
-[`spec/parley-vous.graphql`](../spec/parley-vous.graphql) states the same 17 messages in Wesley SDL. **It is not their source:** the JSON
-Schemas here are, until flyingrobots/parley#119 generates them from it. `scripts/sdl-agreement.test.ts`
-holds the SDL to these files, so a change to a message is made in both
-([Message SDL](../docs/topics/message-sdl/README.md), [Changing a message](../docs/workflows/change-a-message/README.md)).
+[`spec/parley-vous.graphql`](../spec/parley-vous.graphql) is the source of these 17 messages (spec §4.4), and each file here is the JSON Schema that readers validate against. Generation is not wired yet (flyingrobots/parley-vous#119): these files are written by hand, and `scripts/sdl-agreement.test.ts` holds each to the SDL as a JSON value, so a change to a message is made in both ([Message SDL](../docs/topics/message-sdl/README.md), [Changing a message](../docs/workflows/change-a-message/README.md)).

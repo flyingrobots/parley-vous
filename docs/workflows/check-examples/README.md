@@ -49,9 +49,13 @@ That is the same rule a reader follows under spec §4.5 and §4.6: full validati
 schema for the exact advertised `(id, version)` pair, so an example stamped `2.1.0` while the
 only schema is `2.0.0` is reported as `unknown_schema`. The loader reads `schemas/` and `schemas/released/<id>/`,
 so a released snapshot at `schemas/released/<id>/<version>.schema.json` resolves by the same exact
-pair once one exists; a top-level file may claim a released pair only when it parses to the
+pair once one exists; a top-level file may claim a released pair only when it states the
 snapshot's JSON value (it is then that released version, current until a change moves it on; spec
-§4.5, rule (A)), and two files that claim one pair with different JSON values are a configuration error that fails the invariant test, because a released
+§4.5, rule (A)). The loader compares through `scripts/json-value.ts`, the module the
+release-eligibility checker uses too: numbers by mathematical value, read exactly by the rules of
+[`conformance/numbers`](../../../conformance/numbers/README.md). A schema holding a number those
+rules cannot hold, or repeating a member name within one object, is refused as it is loaded. Two
+files that claim one pair with different JSON values are a configuration error that fails the invariant test, because a released
 version is immutable (§4.5).
 
 The checker's own output lines carry a `parley-vous.tooling.*` schema id but no `t`, `seq` or `run`.

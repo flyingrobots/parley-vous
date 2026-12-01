@@ -86,7 +86,7 @@ For every identity a package bundles or declares:
 | A dated release heading in the root `CHANGELOG.md` that names it | `release.heading_missing` |
 | In `candidate`, for a version with no snapshot at the baseline, a naming heading that is new too: one whose version the baseline's changelog does not have | `release.heading_backdated` |
 | In `publication`, both of those at the baseline, not only in the candidate | `release.not_accepted` |
-| The bundled definition equal to the snapshot's, as a parsed JSON value | `definition.differs` |
+| The bundled definition equal to the snapshot's, as a JSON value (spec §4.5, rule (A)) | `definition.differs` |
 | Every declared identity present in the bundle | `inventory.declared_not_bundled` |
 
 For the source pin, verified by content, since a commit-shaped string proves nothing:
@@ -111,6 +111,7 @@ And for the inventory and the repository:
 | A released snapshot at the baseline is gone | `snapshot.deleted` |
 | A snapshot's content names another `(id, version)` than its path | `snapshot.mismatched` |
 | A top-level schema file claims a released pair and is not its snapshot's definition | `toplevel.differs` |
+| A schema text the checker compares (a top-level file, a snapshot, a bundled definition, or a file at the source pin) states no single exact value: it holds a number the repository cannot hold exactly, or repeats a member name within one object | `definition.unreadable` |
 | A snapshot at the frozen-since reference has other bytes in the candidate, or is gone | `snapshot.modified`, `snapshot.deleted` |
 | The baseline names no commit | `baseline.unresolved` |
 | `--frozen-since` names no commit | `frozen_since.unresolved` |
@@ -127,7 +128,7 @@ still `snapshot.modified`, and every other released path is frozen as before.
 
 `development` refuses only what makes the source inconsistent: `artifact.unreadable`, the three
 `inventory.*` codes, `copy.stale`, `toplevel.differs`, the three `snapshot.*` codes,
-`pin.malformed` and the two `frozen_since.*` codes, since a reference the caller named and the
+`pin.malformed`, `definition.unreadable` and the two `frozen_since.*` codes, since a reference the caller named and the
 check cannot use is never passed over. Everything else it reports, per package, as what blocks a
 stable release.
 
@@ -141,10 +142,15 @@ repeated under an old one is released by the new one.
 
 Two identities are compared two ways, as decided on flyingrobots/parley#116. A **snapshot is
 byte-frozen**: any byte that differs from the baseline is `snapshot.modified`. A **top-level file
-or a bundled copy** holds a released version when it equals the snapshot as a parsed JSON value,
-so key order and whitespace are free. This is rule (A) of spec §4.5, and the repository's own
-loader (`loadSchemas` in `scripts/check-examples.ts`) and `scripts/schemas.test.ts` compare a
-top-level file with its snapshot the same way.
+or a bundled copy** holds a released version when it states the snapshot's JSON value, so key
+order, whitespace, string escapes and how a number is written are free. This is rule (A) of spec
+§4.5. Every definition the checker compares is read by `scripts/json-value.ts`, the module the
+repository's own loader (`loadSchemas` in `scripts/check-examples.ts`) and `scripts/schemas.test.ts`
+use too: numbers by mathematical value, read exactly by the rules of
+[`conformance/numbers`](../../../conformance/numbers/README.md), and a text that states no single
+value refused as `definition.unreadable`. A TypeScript bundle is written through `JSON.parse`, so a
+number a double cannot hold reaches it rounded, and the bundle is then not the snapshot's
+definition.
 
 ### The baseline
 
@@ -189,7 +195,7 @@ checks workflow fetches full history.
 
 ### Output
 
-JSON Lines, each stamped `_schema: {id: "parley-vous.tooling.release_check", version: "1.1.0"}`. The
+JSON Lines, each stamped `_schema: {id: "parley-vous.tooling.release_check", version: "1.2.0"}`. The
 schema is `scripts/release-check.schema.json`, and a test asserts that every line the checker
 emitted across its cases validates against it. Like the other scripts here it is repository
 tooling, not a parley program: its lines carry no `t`, `seq` or `run`.
