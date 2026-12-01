@@ -325,3 +325,19 @@ fn append_under_create_through_a_symbolic_link_to_a_directory_is_refused_with_ot
         FsErrorKind::Other
     );
 }
+
+// Round 4, C-F-4: under IfAbsent::Create, a directory that is absent is NotFound, as the Errors
+// section and the host recipe's step 1 say; the history directory is created only when the
+// environment names it, so this is an ordinary state.
+#[test]
+fn append_under_create_in_a_missing_directory_is_not_found() {
+    let mut fs = world();
+    let err = fs
+        .append(
+            "/work/absent/2026-12-01.jsonl",
+            b"x",
+            IfAbsent::Create(Access::OwnerOnly),
+        )
+        .unwrap_err();
+    assert_eq!(err.kind(), FsErrorKind::NotFound);
+}

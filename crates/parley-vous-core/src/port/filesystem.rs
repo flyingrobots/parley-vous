@@ -270,15 +270,17 @@ pub trait Filesystem {
     /// another writer created first:
     ///
     /// 1. Open `path` with `O_WRONLY | O_APPEND | O_CREAT | O_EXCL | O_NOFOLLOW` and the access's
-    ///    mode. On success the file is new: write.
+    ///    mode. On success the file is new: write. `ENOENT` here means the directory is absent:
+    ///    report [`FsErrorKind::NotFound`].
     /// 2. On `EEXIST`, something is at the name: a file, perhaps created by another writer an
     ///    instant ago, or a link. Open it with `O_WRONLY | O_APPEND` and no `O_CREAT`, which
     ///    follows a link to an existing file. On success, write.
     /// 3. If that open fails with `ENOENT`, `lstat` the name. A symbolic link is a dangling link:
     ///    report [`FsErrorKind::AlreadyExists`]. Nothing there means the file was removed between
-    ///    the two opens (retention deletes old segments): start again at step 1, once.
-    /// 4. Any other failure (`EISDIR` for a link to a directory, `EACCES`) is
-    ///    [`FsErrorKind::Other`].
+    ///    the two opens (retention deletes old segments): start again at step 1, once. Anything
+    ///    else at the name (it changed again): start again at step 1, once.
+    /// 4. Any other failure of steps 2 and 3 (`EISDIR` for a link to a directory, `EACCES`), or
+    ///    of step 1 other than `EEXIST` and `ENOENT`, is [`FsErrorKind::Other`].
     ///
     /// Under [`IfAbsent::Fail`] the host opens with `O_WRONLY | O_APPEND` only.
     ///
