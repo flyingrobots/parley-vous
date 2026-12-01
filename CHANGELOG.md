@@ -119,6 +119,26 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   lists the ports, their operations and what is not a port. A `cargo` job in
   `.github/workflows/checks.yml` runs `cargo fmt`, `cargo clippy -D warnings`, `cargo test` and
   both target builds. Nothing calls the ports yet; no spec text, schema or package changes.
+- **The core's WebAssembly interface, defined once** (flyingrobots/parley-vous#249). The owner
+  decided on 2026-12-01 to define the boundary in WIT, build it with `wit-bindgen`, and ship the
+  plain core module, which each adapter lifts and lowers by hand; a hand-written ABI and a shipped
+  component were rejected ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-design), Table 1a).
+  [`wit/parley-vous.wit`](wit/parley-vous.wit) imports the five ports as 18 operations, with the
+  port enums, `IfAbsent`, `FsErrorKind` (`InvalidPath` and `ShortWrite`'s `written` included) and
+  each port's error; until the core has rules, its one export is a `probe` that calls each
+  operation through its port trait. `crates/parley-vous-wasm` holds the generated `unsafe`
+  bindings and implements every port trait over the imports, so `parley-vous-core` keeps
+  `forbid(unsafe_code)`; it builds a `no_std` cdylib for `wasm32-unknown-unknown` (dlmalloc, a
+  panic that traps, a `wasm` profile with `panic = "abort"`). A clock or randomness failure, and
+  any host fault, is a trap, and the adapter discards the instance.
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-webassembly-boundary) lists every import and
+  export with its core signature, the return-area layouts and the integer codes. The `cargo` CI
+  job lints and builds the module, checks it against the WIT with `wasm-tools` 1.263.0, and runs
+  a Bun test and a Python 3.9 test (wasmtime 50.0.1) that round-trip every operation through a
+  stub host, each error kind and empty, 16 MiB and non-ASCII values included. One port's
+  documentation changes: `Randomness::fill` may now allocate a buffer of `dest`'s length, which
+  the WebAssembly implementation does because its import returns the bytes; its signature is
+  unchanged. No adapter loads the module yet; no spec text, schema or package changes.
 - The owner's one-time decision to rename Parley to Parley-vous, recorded in
   [docs/workflows/release-review](docs/workflows/release-review/README.md#the-one-time-reinvention-as-parley-vous):
   the project, protocol, message ids, schema `$id`s, runtime paths and packages are renamed, the

@@ -14,6 +14,10 @@ extern crate alloc;
 #[cfg(target_family = "wasm")]
 mod bindings;
 #[cfg(target_family = "wasm")]
+mod convert;
+#[cfg(target_family = "wasm")]
+mod ports;
+#[cfg(target_family = "wasm")]
 mod probe;
 #[cfg(target_family = "wasm")]
 mod runtime;
