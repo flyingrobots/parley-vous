@@ -2,8 +2,19 @@
 //! history stream, declared inputs and the directories that hold them.
 //!
 //! Every operation names its file by path and completes before it returns; no handle outlives a
-//! call. A path is absolute; a relative one is refused with [`FsErrorKind::Other`]. Paths are
-//! followed through symbolic links except where an operation says otherwise.
+//! call.
+//!
+//! Every path the core passes is normalised: absolute, and either `/` or `/` followed by
+//! components none of which is empty, `.` or `..`, with no trailing `/` and no NUL. A host MUST
+//! refuse any other path with [`FsErrorKind::InvalidPath`] before it acts. This is a safety
+//! rule, not tidiness: on POSIX a trailing `/` or a final `/.` follows a symbolic link, so
+//! `std::fs::remove_dir_all("bundle/link/")` deletes the directory the link points to, outside
+//! the path the core named.
+//!
+//! Paths are followed through symbolic links except where an operation says otherwise; a final
+//! link is never followed to create something. A link loop (more than 40 links in one
+//! resolution, Linux's limit) and a path through something that is not a directory are refused
+//! with [`FsErrorKind::Other`].
 //!
 //! An operation that writes opens, writes and closes the file within the call, and returns an
 //! error if any of the three fails: a failure the host learns of only when it flushes or closes
@@ -126,7 +137,7 @@ pub enum FsErrorKind {
     /// The path is not normalised: it is not absolute, or it has an empty, `.` or `..`
     /// component, a trailing `/`, or a NUL. The host refuses it before acting.
     InvalidPath,
-    /// Anything else: permission denied, not a directory, a full disk, a relative path.
+    /// Anything else: permission denied, not a directory, a symbolic link loop, a full disk.
     Other,
 }
 
@@ -247,10 +258,19 @@ pub trait Filesystem {
     /// Appends all of `bytes` to the file at `path` in one write, so the append cannot be split
     /// by another writer's whole append. `if_absent` says what happens when there is no file.
     ///
+    /// A symbolic link at `path` to an existing file is followed, and the file is appended to.
+    /// Creation never follows a final link: under [`IfAbsent::Create`], a link at `path` that does
+    /// not resolve to a file is refused and nothing is created, so a link planted at a history
+    /// segment's name cannot make the core create a file elsewhere. A host gets this with
+    /// `O_NOFOLLOW` on the creating open, or by opening without creating and, when the file is
+    /// absent, creating it exclusively (`O_CREAT | O_EXCL`, which never follows a link) before the
+    /// write. (The TypeScript writer's `openSync(path, "a")` follows such a link today.)
+    ///
     /// # Errors
     ///
-    /// [`FsErrorKind::NotFound`] when the file is absent under [`IfAbsent::Fail`], or its
-    /// directory is absent; [`FsErrorKind::ShortWrite`] when fewer than all the bytes were
+    /// [`FsErrorKind::AlreadyExists`] under [`IfAbsent::Create`] when `path` is a symbolic link
+    /// that does not resolve to a file; [`FsErrorKind::NotFound`] when the file is absent under
+    /// [`IfAbsent::Fail`], or its directory is absent; [`FsErrorKind::ShortWrite`] when fewer than all the bytes were
     /// written; [`FsErrorKind::Other`] when the file could not be flushed or closed, in which
     /// case the bytes may or may not have reached it.
     fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError>;
@@ -279,11 +299,17 @@ pub trait Filesystem {
     /// Removes the directory at `path` and everything under it: a receipt's sidecars go with it
     /// (§5). A symbolic link at `path` is removed, not followed, as
     /// [`Filesystem::remove_file`] removes one; a symbolic link inside the directory is removed,
-    /// not followed. So nothing outside `path` is touched, whatever a link points to.
+    /// not followed. So nothing outside `path` is touched, whatever a link points to; the
+    /// normalised path (see the module documentation) is what makes that hold on a real host.
+    /// The root `/` is never removed.
+    ///
+    /// The removal is not atomic. When it fails partway, some entries under `path` may already
+    /// be gone and the rest remain; the core treats the bundle as damaged, not as removed.
     ///
     /// # Errors
     ///
     /// [`FsErrorKind::NotFound`] when it does not exist; [`FsErrorKind::Other`] when it is a
-    /// file or another entry that is not a directory, or when it is the root `/`.
+    /// file or another entry that is not a directory, when it is the root `/`, or when an entry
+    /// could not be removed (some may already be gone).
     fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError>;
 }

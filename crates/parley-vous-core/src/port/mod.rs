@@ -4,8 +4,9 @@
 //! Each port is expressible both as a Rust trait, which the Rust adapter implements, and as a
 //! host import, which a WebAssembly host provides. So every operation takes and returns bytes or
 //! plain values: no file handles, no callbacks and no async runtime. Parsing stays in the core,
-//! so exact numbers come out the same in every language. A path is an absolute POSIX path as UTF-8
-//! text, as the specification's paths are (§5); the core builds every path it passes.
+//! so exact numbers come out the same in every language. A path is an absolute, normalised POSIX
+//! path as UTF-8 text, as the specification's paths are (§5); the core builds every path it
+//! passes, and a host refuses any other (see the filesystem port).
 //!
 //! What is not a port, and why, is recorded in `docs/ARCHITECTURE.md`.
 

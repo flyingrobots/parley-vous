@@ -1,5 +1,6 @@
-//! This module owns path resolution for the in-memory filesystem: from a path as the core passes
-//! it to the key of the node it names, through `.`, `..` and symbolic links.
+//! This module owns path resolution for the in-memory filesystem: from a normalised path as the
+//! core passes it to the key of the node it names, through symbolic links, whose targets may hold
+//! `.` and `..`.
 
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::string::String;
@@ -21,20 +22,40 @@ pub(super) enum Last {
     NoFollow,
 }
 
-/// The key of the node `path` names: `/` and the components joined by `/`, with every `.` and
-/// `..` and every symbolic link before the last component resolved. A component that does not
-/// exist is kept as written, so the key of something not yet created can be found.
+/// Whether `path` is normalised as the port requires: `/`, or `/` followed by components that
+/// are not empty, `.` or `..`, with no trailing `/` and no NUL.
+pub(super) fn normalised(path: &str) -> Result<(), FsError> {
+    let valid = path == "/"
+        || path.strip_prefix('/').is_some_and(|rest| {
+            !rest.contains('\0')
+                && rest
+                    .split('/')
+                    .all(|component| !component.is_empty() && component != "." && component != "..")
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err(FsError::new(
+            FsErrorKind::InvalidPath,
+            format_owned("not a normalised path: ", path),
+        ))
+    }
+}
+
+/// The key of the node `path` names: `/` and the components joined by `/`, with every symbolic
+/// link before the last component resolved, and the `.` and `..` in their targets. A component
+/// that does not exist is kept as written, so the key of something not yet created can be found.
+///
+/// # Errors
+///
+/// [`FsErrorKind::InvalidPath`] when `path` is not normalised; [`FsErrorKind::Other`] for a link
+/// loop (more than 40 expansions) or a path through something that is not a directory.
 pub(super) fn resolve(
     nodes: &BTreeMap<String, Node>,
     path: &str,
     last: Last,
 ) -> Result<String, FsError> {
-    if !path.starts_with('/') {
-        return Err(FsError::new(
-            FsErrorKind::Other,
-            format_owned("not an absolute path: ", path),
-        ));
-    }
+    normalised(path)?;
     let mut pending: VecDeque<String> = components(path);
     let mut resolved: Vec<String> = Vec::new();
     let mut expansions = 0u32;

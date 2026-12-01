@@ -35,8 +35,10 @@ pub enum Op {
     RemoveDirAll,
 }
 
-/// Which paths a fault applies to. A path here is absolute, with no `.`, `..` or symbolic link:
-/// it is compared with the path the operation acts on after the in-memory filesystem resolved it.
+/// Which paths a fault applies to. A path here is normalised, as every path the core passes is
+/// ([`MemoryFilesystem::inject`](super::MemoryFilesystem::inject) refuses any other), and holds
+/// no symbolic link: it is compared with the path the operation acts on after the in-memory
+/// filesystem resolved it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Paths<'a> {
     /// This path only.
@@ -50,6 +52,9 @@ pub enum Paths<'a> {
 pub enum Fault {
     /// The operation fails before any effect, with this kind and message. Permission denied, a
     /// read-only directory, a full disk and an I/O error are `Refuse(FsErrorKind::Other, ..)`.
+    /// The kind is one the operation can report: `NotFound` and `Other` on any operation,
+    /// `AlreadyExists` on `CreateNew`, `Append` and `HardLink`, `NotUnicode` on `ListDir`. A
+    /// short write is [`Fault::ShortWrite`], and `InvalidPath` is decided before any fault.
     Refuse(FsErrorKind, String),
     /// [`Op::Append`] only: the first `written` bytes reach the file, then the call fails with
     /// [`FsErrorKind::ShortWrite`]. `written` is clamped below the length of the bytes, so a

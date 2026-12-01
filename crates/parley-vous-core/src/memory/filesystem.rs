@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 
 use super::fault::{Fault, FaultId, Faults, Op, Paths};
-use super::path::{Last, format_owned, parent, resolve};
+use super::path::{Last, format_owned, normalised, parent, resolve};
 use crate::port::{Access, FsError, FsErrorKind, UnixNanos};
 
 /// What one path names, keyed by its resolved path.
@@ -55,6 +55,11 @@ struct FileData {
 /// [`MemoryFilesystem::make_read_only`], [`MemoryFilesystem::add_name_not_unicode`] and
 /// [`MemoryFilesystem::add_other`]. [`Access`] is recorded, never enforced: a directory the
 /// process may not write is arranged with `make_read_only`.
+///
+/// Every operation refuses a path that is not normalised with
+/// [`FsErrorKind::InvalidPath`], as the port requires of a host. A directory's modification time
+/// is when it was created and never changes; no rule reads it (retention reads a receipt file's
+/// time).
 #[derive(Debug, Clone)]
 pub struct MemoryFilesystem {
     nodes: BTreeMap<String, Node>,
@@ -69,6 +74,25 @@ pub struct MemoryFilesystem {
 
 fn error(kind: FsErrorKind, what: &str, path: &str) -> FsError {
     FsError::new(kind, format_owned(what, path))
+}
+
+/// Whether `op` can report an error of `kind` under the port's contract. A short write is the
+/// [`Fault::ShortWrite`] fault, never a refusal, and a path that is not normalised is refused
+/// before any fault is met.
+fn reports(op: Op, kind: FsErrorKind) -> bool {
+    match kind {
+        FsErrorKind::NotFound | FsErrorKind::Other => true,
+        FsErrorKind::AlreadyExists => matches!(op, Op::CreateNew | Op::Append | Op::HardLink),
+        FsErrorKind::NotUnicode => op == Op::ListDir,
+        FsErrorKind::ShortWrite { .. } | FsErrorKind::InvalidPath => false,
+    }
+}
+
+/// A fault's scope is a normalised path, as every path the core passes is.
+fn scope_is_normalised(paths: Paths<'_>) -> Result<(), FsError> {
+    match paths {
+        Paths::Exactly(path) | Paths::Under(path) => normalised(path),
+    }
 }
 
 /// The operations a read-only directory refuses.
@@ -132,12 +156,17 @@ impl MemoryFilesystem {
     /// A fault is checked after the operation resolved its path and before any effect. On
     /// `create_dir_all` it is checked for each directory the call would create, so it never
     /// fails on directories that already exist; on `hard_link` it is checked for the new name.
+    /// On `remove_dir_all` it is checked for each entry as it is removed, children before their
+    /// directory in descending byte order, so a fault on an entry inside stops the removal
+    /// partway and leaves that entry and everything not yet removed.
     ///
     /// # Errors
     ///
+    /// [`FsErrorKind::InvalidPath`] when the scope is not a normalised path.
     /// [`FsErrorKind::Other`] when `fault` cannot happen on `op`: a short write on anything but
-    /// [`Op::Append`], or a failure after the effect on anything but [`Op::CreateNew`] and
-    /// [`Op::Append`].
+    /// [`Op::Append`]; a failure after the effect or a partial write on anything but
+    /// [`Op::CreateNew`] and [`Op::Append`]; or a refusal with a kind `op` never reports (see
+    /// [`Fault::Refuse`]).
     pub fn inject(
         &mut self,
         op: Op,
@@ -146,8 +175,8 @@ impl MemoryFilesystem {
         skip: u32,
         times: Option<u32>,
     ) -> Result<FaultId, FsError> {
-        let possible = match fault {
-            Fault::Refuse(..) => true,
+        let possible = match &fault {
+            Fault::Refuse(kind, _) => reports(op, *kind),
             Fault::ShortWrite { .. } => op == Op::Append,
             Fault::FailAfterEffect(_) | Fault::PartialWrite { .. } => {
                 matches!(op, Op::CreateNew | Op::Append)
@@ -159,6 +188,7 @@ impl MemoryFilesystem {
                 String::from("this fault cannot happen on this operation"),
             ));
         }
+        scope_is_normalised(paths)?;
         Ok(self.faults.get_mut().add(&[op], paths, fault, skip, times))
     }
 
@@ -182,6 +212,7 @@ impl MemoryFilesystem {
     ///
     /// As [`MemoryFilesystem::inject`] for a scope that is not a normalised path.
     pub fn make_read_only(&mut self, dir: &str) -> Result<FaultId, FsError> {
+        scope_is_normalised(Paths::Under(dir))?;
         let denied = Fault::Refuse(FsErrorKind::Other, String::from("permission denied"));
         Ok(self
             .faults

@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use super::{MemoryFilesystem, Node, error};
 use crate::memory::fault::{Fault, Op};
-use crate::memory::path::{Last, child, child_prefix, parent, resolve};
+use crate::memory::path::{Last, child, child_prefix, normalised, resolve};
 use crate::port::{
     Access, ByteWindow, EntryKind, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata,
 };
@@ -33,24 +33,37 @@ impl MemoryFilesystem {
     }
 }
 
+/// The first `written` bytes, clamped below the length so a short write is always short, and
+/// how many that is.
+fn short(bytes: &[u8], written: u64) -> (&[u8], u64) {
+    let below = bytes.len().saturating_sub(1);
+    let landed = usize::try_from(written).map_or(below, |w| w.min(below));
+    (
+        bytes.get(..landed).unwrap_or_default(),
+        u64::try_from(landed).unwrap_or(u64::MAX),
+    )
+}
+
 /// The bytes a write lands under `fault`, and what the call then returns.
 fn after_fault(bytes: &[u8], fault: Option<Fault>) -> (&[u8], Result<(), FsError>) {
     match fault {
         Some(Fault::ShortWrite { written }) => {
-            let short = bytes.len().saturating_sub(1);
-            let landed = usize::try_from(written).map_or(short, |w| w.min(short));
-            let written = u64::try_from(landed).unwrap_or(u64::MAX);
+            let (landed, written) = short(bytes, written);
             let err = FsError::new(
                 FsErrorKind::ShortWrite { written },
                 String::from("the append was cut short"),
             );
-            (bytes.get(..landed).unwrap_or_default(), Err(err))
+            (landed, Err(err))
+        }
+        Some(Fault::PartialWrite { written, message }) => {
+            let (landed, _) = short(bytes, written);
+            (landed, Err(FsError::new(FsErrorKind::Other, message)))
         }
         Some(Fault::FailAfterEffect(message)) => {
             (bytes, Err(FsError::new(FsErrorKind::Other, message)))
         }
         Some(Fault::Refuse(kind, message)) => (&[], Err(FsError::new(kind, message))),
-        Some(Fault::PartialWrite { .. }) | None => (bytes, Ok(())),
+        None => (bytes, Ok(())),
     }
 }
 
@@ -135,17 +148,11 @@ impl Filesystem for MemoryFilesystem {
     }
 
     fn create_dir_all(&mut self, path: &str, access: Access) -> Result<(), FsError> {
-        if !path.starts_with('/') {
-            return Err(error(FsErrorKind::Other, "not an absolute path: ", path));
-        }
+        normalised(path)?;
         // One component at a time, so a link that does not resolve to a directory stops the
         // walk before anything is created at or below it.
         let mut current = String::from("/");
-        for component in path.split('/').filter(|c| !c.is_empty() && *c != ".") {
-            if component == ".." {
-                current = String::from(parent(&current));
-                continue;
-            }
+        for component in path.split('/').filter(|c| !c.is_empty()) {
             let candidate = child(&current, component);
             match self.nodes.get(&candidate) {
                 Some(Node::Directory { .. }) => current = candidate,
@@ -180,11 +187,15 @@ impl Filesystem for MemoryFilesystem {
     fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
         let key = self.vacant(path)?;
         let fault = self.fault(Op::CreateNew, &key)?;
-        self.insert_file(key, bytes, access)?;
-        after_fault(bytes, fault).1
+        let (landed, outcome) = after_fault(bytes, fault);
+        self.insert_file(key, landed, access)?;
+        outcome
     }
 
     fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
+        // The name itself, and what it names once a final link is followed: creation never
+        // follows a final link, appending to an existing file does.
+        let own = resolve(&self.nodes, path, Last::NoFollow)?;
         let key = resolve(&self.nodes, path, Last::Follow)?;
         match (self.nodes.get(&key), if_absent) {
             (Some(Node::File { .. }), _) => {
@@ -201,7 +212,14 @@ impl Filesystem for MemoryFilesystem {
                 Err(error(FsErrorKind::NotFound, "no such file: ", path))
             }
             (Some(Node::Symlink { .. }) | None, IfAbsent::Create(access)) => {
-                let key = self.vacant(&key)?;
+                if matches!(self.nodes.get(&own), Some(Node::Symlink { .. })) {
+                    return Err(error(
+                        FsErrorKind::AlreadyExists,
+                        "a symbolic link that does not resolve to a file: ",
+                        path,
+                    ));
+                }
+                let key = self.vacant(&own)?;
                 let fault = self.fault(Op::Append, &key)?;
                 let (landed, outcome) = after_fault(bytes, fault);
                 self.insert_file(key, landed, access)?;
@@ -265,12 +283,26 @@ impl Filesystem for MemoryFilesystem {
             Some(_) => return Err(error(FsErrorKind::Other, "not a directory: ", path)),
             None => return Err(error(FsErrorKind::NotFound, "no such directory: ", path)),
         }
-        self.fault(Op::RemoveDirAll, &key)?;
+        // Children before their directory: in descending byte order, an entry comes before the
+        // directory holding it. Each removal meets its own fault, so a removal can stop partway.
         let prefix = child_prefix(&key);
-        let inside = |other: &String| *other == key || other.starts_with(&prefix);
-        self.nodes.retain(|other, _| !inside(other));
-        self.not_unicode.retain(|other| !inside(other));
+        let mut doomed: Vec<String> = self
+            .nodes
+            .keys()
+            .filter(|other| **other == key || other.starts_with(&prefix))
+            .cloned()
+            .collect();
+        doomed.reverse();
+        let mut outcome = Ok(());
+        for entry in doomed {
+            if let Err(err) = self.fault(Op::RemoveDirAll, &entry) {
+                outcome = Err(err);
+                break;
+            }
+            self.nodes.remove(&entry);
+            self.not_unicode.remove(&entry);
+        }
         self.collect_unnamed();
-        Ok(())
+        outcome
     }
 }
