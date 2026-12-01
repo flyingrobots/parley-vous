@@ -36,3 +36,13 @@ as_conversions = "deny"
 mem_forget = "deny"
 clone_on_ref_ptr = "deny"
 str_to_string = "deny"
+
+# The loadable WebAssembly module (crates/parley-vous-wasm). A panic traps rather than unwinds,
+# since nothing outside the module could catch it; small and whole-program optimised, since
+# every adapter loads it.
+[profile.wasm]
+inherits = "release"
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1

@@ -1,0 +1,291 @@
+"""The core module's WebAssembly boundary (flyingrobots/parley-vous#249), seen from wasmtime-py.
+
+The module imports exactly the port operations docs/ARCHITECTURE.md lists, and every port
+operation round-trips through the probe, the core's port trait and a stub host, including each
+error kind and an empty, a large and a non-ASCII value.
+
+Build the module with ``cargo build -p parley-vous-wasm --target wasm32-unknown-unknown --profile
+wasm``, then run, with wasmtime installed::
+
+    PARLEY_VOUS_WASM_MODULE=target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm \\
+        python3 -m unittest discover -s crates/parley-vous-wasm/test -p 'test_*.py'
+"""
+
+from __future__ import annotations
+
+import os
+import unittest
+from pathlib import Path
+from typing import Any, Callable, Dict, List
+
+from wasmtime import Module, Trap, WasmtimeError
+
+from stub_host import (
+    ByteWindow,
+    EnvError,
+    Err,
+    FileMetadata,
+    FsError,
+    IfAbsent,
+    Ok,
+    Probe,
+    StreamError,
+    engine,
+)
+
+MODULE_PATH = os.environ.get("PARLEY_VOUS_WASM_MODULE")
+if not MODULE_PATH:
+    raise RuntimeError("set PARLEY_VOUS_WASM_MODULE to the built module (see this file's docstring)")
+
+ARCHITECTURE = Path(__file__).resolve().parents[3] / "docs" / "ARCHITECTURE.md"
+ENGINE = engine()
+MODULE = Module.from_file(ENGINE, MODULE_PATH)
+
+NON_ASCII = "/tmp/réçu — 日本語 🎉"
+LARGE = 16 << 20
+U64_MAX = (1 << 64) - 1
+I64_MIN = -(1 << 63)
+I64_MAX = (1 << 63) - 1
+PORT_NAMES = (
+    "read", "read_at", "metadata", "list_dir", "canonicalize", "create_dir_all", "create_new",
+    "append", "hard_link", "remove_file", "remove_dir_all", "write", "wall", "monotonic", "var",
+    "current_dir", "home_dir", "fill",
+)
+
+
+def pattern(length: int) -> bytes:
+    """``length`` bytes that are not all alike, fast enough for 16 MiB."""
+    return (bytes((i * 31 + 7) & 255 for i in range(256)) * (length // 256 + 1))[:length]
+
+
+class StubHost:
+    """A host whose every operation fails the test unless the test gives it one; it records calls."""
+
+    def __init__(self, **answers: Callable[..., Any]) -> None:
+        self.calls: List[tuple] = []
+        self._answers: Dict[str, Callable[..., Any]] = answers
+
+    def __getattr__(self, name: str) -> Callable[..., Any]:
+        if name not in PORT_NAMES:
+            raise AttributeError(name)
+
+        def operation(*args: Any) -> Any:
+            self.calls.append((name, *args))
+            if name not in self._answers:
+                raise AssertionError(f"the stub host was not given {name}")
+            return self._answers[name](*args)
+
+        return operation
+
+
+def probe_of(**answers: Callable[..., Any]) -> tuple:
+    host = StubHost(**answers)
+    return Probe(ENGINE, MODULE, host), host.calls
+
+
+def table_rows(header: str) -> List[List[str]]:
+    """Rows of the docs/ARCHITECTURE.md table whose header starts with ``header``."""
+    lines = ARCHITECTURE.read_text(encoding="utf-8").split("\n")
+    start = next(i for i, line in enumerate(lines) if line.startswith(header))
+    rows = []
+    for line in lines[start + 2:]:
+        if not line.startswith("|"):
+            break
+        rows.append([cell.strip().replace("`", "") for cell in line.split("|")[1:-1]])
+    return rows
+
+
+FS_ERRORS = [
+    FsError("not-found", "réçu not found"),
+    FsError("already-exists", "exists"),
+    FsError("short-write", "disk full — ü", U64_MAX),
+    FsError("short-write", "", 0),
+    FsError("not-unicode", "名前"),
+    FsError("invalid-path", "/a/../b"),
+    FsError("other", "permission denied"),
+]
+
+FS_OPERATIONS: Dict[str, Callable[[Probe], Any]] = {
+    "read": lambda p: p.read("/a"),
+    "read_at": lambda p: p.read_at("/a", ByteWindow(1, 2)),
+    "metadata": lambda p: p.metadata("/a"),
+    "list_dir": lambda p: p.list_dir("/a"),
+    "canonicalize": lambda p: p.canonicalize("/a"),
+    "create_dir_all": lambda p: p.create_dir_all("/a", "default"),
+    "create_new": lambda p: p.create_new("/a", b"\x01", "default"),
+    "append": lambda p: p.append("/a", b"\x01", IfAbsent("fail")),
+    "hard_link": lambda p: p.hard_link("/a", "/b"),
+    "remove_file": lambda p: p.remove_file("/a"),
+    "remove_dir_all": lambda p: p.remove_dir_all("/a"),
+}
+
+
+class ImportsTest(unittest.TestCase):
+    def test_imports_exactly_the_18_documented_port_operations(self) -> None:
+        documented = sorted(f"{row[0]}#{row[1]}" for row in table_rows("| Import module |"))
+        actual = sorted(f"{i.module}#{i.name}" for i in MODULE.imports)
+        self.assertEqual(len(documented), 18)
+        self.assertEqual(actual, documented)
+
+
+class FilesystemTest(unittest.TestCase):
+    def test_read_returns_the_hosts_bytes(self) -> None:
+        for label, data in (("empty", b""), ("binary", b"\x00\x01\xff\n\x00"), ("16 MiB", pattern(LARGE))):
+            with self.subTest(label):
+                probe, calls = probe_of(read=lambda path, d=data: Ok(d))
+                self.assertEqual(probe.read(NON_ASCII), Ok(data))
+                self.assertEqual(calls, [("read", NON_ASCII)])
+
+    def test_read_at_passes_the_window_unchanged(self) -> None:
+        for window in (ByteWindow(0, 0), ByteWindow(U64_MAX, 0xFFFF_FFFF), ByteWindow(4096, 512)):
+            with self.subTest(window):
+                probe, calls = probe_of(read_at=lambda path, w: Ok("ü".encode()))
+                self.assertEqual(probe.read_at("/r", window), Ok("ü".encode()))
+                self.assertEqual(calls, [("read_at", "/r", window)])
+
+    def test_metadata_returns_each_entry_kind_and_extreme_values(self) -> None:
+        for metadata in (FileMetadata("file", U64_MAX, I64_MIN), FileMetadata("directory", 0, I64_MAX),
+                         FileMetadata("other", 7, -1)):
+            with self.subTest(metadata):
+                probe, calls = probe_of(metadata=lambda path, m=metadata: Ok(m))
+                self.assertEqual(probe.metadata(NON_ASCII), Ok(metadata))
+                self.assertEqual(calls, [("metadata", NON_ASCII)])
+
+    def test_list_dir_returns_the_hosts_names(self) -> None:
+        for label, names in (("none", []), ("non-ASCII and empty", ["", "réçu", "日本語", "🎉"]),
+                             ("10,000", [f"entry-{i}" for i in range(10_000)])):
+            with self.subTest(label):
+                probe, calls = probe_of(list_dir=lambda path, n=names: Ok(n))
+                self.assertEqual(probe.list_dir("/d"), Ok(names))
+                self.assertEqual(calls, [("list_dir", "/d")])
+
+    def test_canonicalize_returns_the_hosts_path(self) -> None:
+        for path in ("/", NON_ASCII, "/" + "x" * LARGE):
+            with self.subTest(len(path)):
+                probe, calls = probe_of(canonicalize=lambda p, c=path: Ok(c))
+                self.assertEqual(probe.canonicalize("/c"), Ok(path))
+                self.assertEqual(calls, [("canonicalize", "/c")])
+
+    def test_create_dir_all_passes_each_access(self) -> None:
+        for access in ("default", "owner-only"):
+            with self.subTest(access):
+                probe, calls = probe_of(create_dir_all=lambda path, a: Ok(None))
+                self.assertEqual(probe.create_dir_all(NON_ASCII, access), Ok(None))
+                self.assertEqual(calls, [("create_dir_all", NON_ASCII, access)])
+
+    def test_create_new_passes_the_bytes_and_access(self) -> None:
+        for label, data, access in (("empty", b"", "default"), ("16 MiB", pattern(LARGE), "owner-only")):
+            with self.subTest(label):
+                probe, calls = probe_of(create_new=lambda path, d, a: Ok(None))
+                self.assertEqual(probe.create_new(NON_ASCII, data, access), Ok(None))
+                self.assertEqual(calls, [("create_new", NON_ASCII, data, access)])
+
+    def test_append_passes_each_if_absent_and_the_bytes(self) -> None:
+        line = '{"t":"ü"}\n'.encode()
+        for if_absent, data in ((IfAbsent("fail"), line), (IfAbsent("create", "default"), line),
+                                (IfAbsent("create", "owner-only"), line), (IfAbsent("fail"), b"")):
+            with self.subTest(if_absent=if_absent, empty=not data):
+                probe, calls = probe_of(append=lambda path, d, i: Ok(None))
+                self.assertEqual(probe.append("/h", data, if_absent), Ok(None))
+                self.assertEqual(calls, [("append", "/h", data, if_absent)])
+
+    def test_hard_link_passes_existing_then_new(self) -> None:
+        probe, calls = probe_of(hard_link=lambda existing, new: Ok(None))
+        self.assertEqual(probe.hard_link(NON_ASCII, "/new"), Ok(None))
+        self.assertEqual(calls, [("hard_link", NON_ASCII, "/new")])
+
+    def test_removals_pass_the_path(self) -> None:
+        for op in ("remove_file", "remove_dir_all"):
+            with self.subTest(op):
+                probe, calls = probe_of(**{op: lambda path: Ok(None)})
+                self.assertEqual(getattr(probe, op)(NON_ASCII), Ok(None))
+                self.assertEqual(calls, [(op, NON_ASCII)])
+
+    def test_every_operation_returns_every_error_kind(self) -> None:
+        for op, call in FS_OPERATIONS.items():
+            for error in FS_ERRORS:
+                with self.subTest(op=op, error=error.tag, written=error.written):
+                    probe, _ = probe_of(**{op: lambda *args, e=error: Err(e)})
+                    self.assertEqual(call(probe), Err(error))
+
+
+class StreamsTest(unittest.TestCase):
+    def test_write_passes_the_stream_and_bytes(self) -> None:
+        for stream, data in (("stdout", b""), ("stderr", '{"msg":"ü"}\n'.encode()), ("stdout", pattern(LARGE))):
+            with self.subTest(stream=stream, size=len(data)):
+                probe, calls = probe_of(write=lambda s, d: Ok(None))
+                self.assertEqual(probe.write(stream, data), Ok(None))
+                self.assertEqual(calls, [("write", stream, data)])
+
+    def test_a_refused_write_is_a_stream_error_naming_the_stream(self) -> None:
+        for stream in ("stdout", "stderr"):
+            with self.subTest(stream):
+                probe, _ = probe_of(write=lambda s, d: Err("broken pipe — ü"))
+                self.assertEqual(probe.write(stream, b"x"), Err(StreamError(stream, "broken pipe — ü")))
+
+
+class ClockTest(unittest.TestCase):
+    def test_wall_returns_the_hosts_reading(self) -> None:
+        for millis in (0, 1_764_547_200_000, -1, I64_MIN, I64_MAX):
+            with self.subTest(millis):
+                probe, _ = probe_of(wall=lambda m=millis: m)
+                self.assertEqual(probe.wall(), millis)
+
+    def test_monotonic_returns_the_hosts_reading(self) -> None:
+        for nanos in (0, 123_456_789, U64_MAX):
+            with self.subTest(nanos):
+                probe, _ = probe_of(monotonic=lambda n=nanos: n)
+                self.assertEqual(probe.monotonic(), nanos)
+
+    def test_a_clock_that_raises_fails_the_call_with_its_error(self) -> None:
+        def broken() -> int:
+            raise RuntimeError("clock unavailable")
+
+        probe, _ = probe_of(wall=broken)
+        with self.assertRaisesRegex(Exception, "clock unavailable"):
+            probe.wall()
+
+
+class EnvironmentTest(unittest.TestCase):
+    def test_var_returns_set_empty_and_unset(self) -> None:
+        for value in ("value — ü", "", None):
+            with self.subTest(value):
+                probe, calls = probe_of(var=lambda name, v=value: Ok(v))
+                self.assertEqual(probe.var("PARLEY_VOUS_ü"), Ok(value))
+                self.assertEqual(calls, [("var", "PARLEY_VOUS_ü")])
+
+    def test_current_dir_returns_the_hosts_directory(self) -> None:
+        probe, _ = probe_of(current_dir=lambda: Ok(NON_ASCII))
+        self.assertEqual(probe.current_dir(), Ok(NON_ASCII))
+
+    def test_home_dir_returns_some_or_none(self) -> None:
+        for home in ("/home/ü", None):
+            with self.subTest(home):
+                probe, _ = probe_of(home_dir=lambda h=home: Ok(h))
+                self.assertEqual(probe.home_dir(), Ok(home))
+
+    def test_every_operation_returns_every_error_kind(self) -> None:
+        for error in (EnvError("not-unicode", "名前 is not UTF-8"), EnvError("unavailable", "")):
+            with self.subTest(error.kind):
+                fail = lambda *args, e=error: Err(e)  # noqa: E731
+                probe, _ = probe_of(var=fail, current_dir=fail, home_dir=fail)
+                self.assertEqual([probe.var("X"), probe.current_dir(), probe.home_dir()], [Err(error)] * 3)
+
+
+class RandomnessTest(unittest.TestCase):
+    def test_fill_returns_the_hosts_bytes(self) -> None:
+        for length in (0, 32, 1 << 20):
+            with self.subTest(length):
+                data = pattern(length)
+                probe, calls = probe_of(fill=lambda n, d=data: d)
+                self.assertEqual(probe.fill(length), data)
+                self.assertEqual(calls, [("fill", length)])
+
+    def test_a_host_that_returns_the_wrong_length_traps(self) -> None:
+        probe, _ = probe_of(fill=lambda n: b"\x00" * 3)
+        with self.assertRaises((Trap, WasmtimeError)):
+            probe.fill(4)
+
+
+if __name__ == "__main__":
+    unittest.main()

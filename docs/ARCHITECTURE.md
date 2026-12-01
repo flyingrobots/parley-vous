@@ -76,6 +76,100 @@ _Table 1c. What crosses no port. Each item is either the core's own computation 
 
 A port is added only when a rule in the specification needs something none of these give, and removed when no rule needs it. The core crate is `no_std`, so it cannot reach the operating system except through a port. CI checks that by building it for `wasm32v1-none`, a target with no `std` at all, and compiles it for `wasm32-unknown-unknown`, the adapters' target. That is a compile check of the library; the loadable module the adapters will instantiate is built under flyingrobots/parley-vous#249.
 
+## The WebAssembly boundary
+
+The boundary between the WebAssembly build of the core and a host is defined once, in [`wit/parley-vous.wit`](../wit/parley-vous.wit), and every adapter other than Rust's implements that one definition (flyingrobots/parley-vous#249). Each port is an imported interface with one function per trait method, 18 in all; the trait method's documentation stays the operation's contract, and the WIT fixes only how its values cross. The crate [`crates/parley-vous-wasm`](../crates/parley-vous-wasm/src/lib.rs) builds the WIT with `wit-bindgen` into a plain core module, not a component, and implements each port trait over the imports, so `wit-bindgen`'s `unsafe` code stays out of `parley-vous-core`. An adapter instantiates the module with its runtime's core-module API (`WebAssembly.Instance` in Bun, `wasmtime.Linker` in Python) and lifts and lowers the [canonical ABI](https://github.com/WebAssembly/component-model/blob/main/design/mvp/CanonicalABI.md) by hand. Table 1d lists the imports.
+
+| Import module | Function | Core signature | WIT signature |
+| --- | --- | --- | --- |
+| `parley-vous:core/filesystem` | `read` | `(path, path_len, ret)` | `func(path: string) -> result<list<u8>, fs-error>` |
+| `parley-vous:core/filesystem` | `read-at` | `(path, path_len, offset: i64, max_len, ret)` | `func(path: string, window: byte-window) -> result<list<u8>, fs-error>` |
+| `parley-vous:core/filesystem` | `metadata` | `(path, path_len, ret)` | `func(path: string) -> result<file-metadata, fs-error>` |
+| `parley-vous:core/filesystem` | `list-dir` | `(path, path_len, ret)` | `func(path: string) -> result<list<string>, fs-error>` |
+| `parley-vous:core/filesystem` | `canonicalize` | `(path, path_len, ret)` | `func(path: string) -> result<string, fs-error>` |
+| `parley-vous:core/filesystem` | `create-dir-all` | `(path, path_len, access, ret)` | `func(path: string, access: access) -> result<_, fs-error>` |
+| `parley-vous:core/filesystem` | `create-new` | `(path, path_len, bytes, bytes_len, access, ret)` | `func(path: string, bytes: list<u8>, access: access) -> result<_, fs-error>` |
+| `parley-vous:core/filesystem` | `append` | `(path, path_len, bytes, bytes_len, if_absent, if_absent_access, ret)` | `func(path: string, bytes: list<u8>, if-absent: if-absent) -> result<_, fs-error>` |
+| `parley-vous:core/filesystem` | `hard-link` | `(existing, existing_len, new, new_len, ret)` | `func(existing: string, new: string) -> result<_, fs-error>` |
+| `parley-vous:core/filesystem` | `remove-file` | `(path, path_len, ret)` | `func(path: string) -> result<_, fs-error>` |
+| `parley-vous:core/filesystem` | `remove-dir-all` | `(path, path_len, ret)` | `func(path: string) -> result<_, fs-error>` |
+| `parley-vous:core/streams` | `write` | `(stream, bytes, bytes_len, ret)` | `func(stream: stream-name, bytes: list<u8>) -> result<_, string>` |
+| `parley-vous:core/clock` | `wall` | `() -> i64` | `func() -> s64` |
+| `parley-vous:core/clock` | `monotonic` | `() -> i64` | `func() -> u64` |
+| `parley-vous:core/environment` | `var` | `(name, name_len, ret)` | `func(name: string) -> result<option<string>, env-error>` |
+| `parley-vous:core/environment` | `current-dir` | `(ret)` | `func() -> result<string, env-error>` |
+| `parley-vous:core/environment` | `home-dir` | `(ret)` | `func() -> result<option<string>, env-error>` |
+| `parley-vous:core/randomness` | `fill` | `(len, ret)` | `func(len: u32) -> list<u8>` |
+
+_Table 1d. The module's imports, one per port operation. Every core parameter is an `i32` unless marked; a string or list is a pointer and a byte or element count; `ret` is a return area the core provides and the host fills, laid out as Table 1f says. A test checks the module imports exactly these._
+
+A value crosses by these rules, which are the canonical ABI's:
+
+- **Memory:** little-endian. A host re-reads the memory's buffer after every call into the module, `cabi_realloc` included, because a call may grow it.
+- **Strings and lists:** a pointer and a count, never NUL-terminated; strings are UTF-8. A string or list the host returns, and each string inside a `list<string>`, is allocated in the module by `cabi_realloc(0, 0, align, size)`, with align 1 for bytes and strings and 4 for the array of a `list<string>`; the core owns it from then on and frees it. An empty one is still allocated that way: `cabi_realloc` returns a non-null, aligned pointer for size 0, and a null pointer is not allowed. What the core passes to an import is lent for the call only.
+- **Codes:** an enum, a variant's case and a `result` or `option` discriminant are one byte in memory and an `i32` as a parameter, numbered by position, as Table 1g lists. A `u64` crosses as the `i64` with the same bits.
+- **Trust:** the core does not check what a host lowers. `wit-bindgen` lifts a string without checking it is UTF-8, and a code without checking its range, so an adapter lowers only valid values; it is trusted as fully as the memory it can write.
+- **A failure no port reports:** a clock or randomness source that fails, a host fault, and a `fill` that returns other than `len` bytes are traps. The host throws out of the import; the call into the module fails with that error, or with a WebAssembly trap; the adapter discards the instance, whose heap may be inconsistent, and reports the failure to its caller as an error of its own language, not as a protocol message.
+
+Table 1e lists the exports. The core has no rules yet (flyingrobots/parley-vous#222, flyingrobots/parley-vous#223), so its one exported interface is `probe`: each function calls the port operation of the same name through the core's port trait, over the imports, and returns what the trait returned. That proves the whole path, from the host's value through the trait to the host again, and lets each adapter test its own port implementations against the real module. A probe function's parameters cross as the import's do, except that a string or list the host passes is allocated with `cabi_realloc` and owned by the core from then on. A function that returns through a return area returns its address; once the host has lifted the result, it calls the function's post-return export with that address, which frees what the result owns.
+
+| Export | Core signature | Post-return |
+| --- | --- | --- |
+| `memory` | The module's linear memory | none |
+| `cabi_realloc` | `(old, old_size, align, new_size) -> ptr`: allocates in the module | none |
+| `cabi_realloc_wit_bindgen_0_63_0` | The same allocator under `wit-bindgen`'s versioned name; an adapter does not call it | none |
+| `parley-vous:core/probe#read` | `(path, path_len) -> ret` | `cabi_post_parley-vous:core/probe#read` |
+| `parley-vous:core/probe#read-at` | `(path, path_len, offset: i64, max_len) -> ret` | `cabi_post_parley-vous:core/probe#read-at` |
+| `parley-vous:core/probe#metadata` | `(path, path_len) -> ret` | `cabi_post_parley-vous:core/probe#metadata` |
+| `parley-vous:core/probe#list-dir` | `(path, path_len) -> ret` | `cabi_post_parley-vous:core/probe#list-dir` |
+| `parley-vous:core/probe#canonicalize` | `(path, path_len) -> ret` | `cabi_post_parley-vous:core/probe#canonicalize` |
+| `parley-vous:core/probe#create-dir-all` | `(path, path_len, access) -> ret` | `cabi_post_parley-vous:core/probe#create-dir-all` |
+| `parley-vous:core/probe#create-new` | `(path, path_len, bytes, bytes_len, access) -> ret` | `cabi_post_parley-vous:core/probe#create-new` |
+| `parley-vous:core/probe#append` | `(path, path_len, bytes, bytes_len, if_absent, if_absent_access) -> ret` | `cabi_post_parley-vous:core/probe#append` |
+| `parley-vous:core/probe#hard-link` | `(existing, existing_len, new, new_len) -> ret` | `cabi_post_parley-vous:core/probe#hard-link` |
+| `parley-vous:core/probe#remove-file` | `(path, path_len) -> ret` | `cabi_post_parley-vous:core/probe#remove-file` |
+| `parley-vous:core/probe#remove-dir-all` | `(path, path_len) -> ret` | `cabi_post_parley-vous:core/probe#remove-dir-all` |
+| `parley-vous:core/probe#write` | `(stream, bytes, bytes_len) -> ret`, returning `result<_, stream-error>` | `cabi_post_parley-vous:core/probe#write` |
+| `parley-vous:core/probe#wall` | `() -> i64` | none |
+| `parley-vous:core/probe#monotonic` | `() -> i64` | none |
+| `parley-vous:core/probe#var` | `(name, name_len) -> ret` | `cabi_post_parley-vous:core/probe#var` |
+| `parley-vous:core/probe#current-dir` | `() -> ret` | `cabi_post_parley-vous:core/probe#current-dir` |
+| `parley-vous:core/probe#home-dir` | `() -> ret` | `cabi_post_parley-vous:core/probe#home-dir` |
+| `parley-vous:core/probe#fill` | `(len) -> ret` | `cabi_post_parley-vous:core/probe#fill` |
+
+_Table 1e. The module's exports. Each probe function returns what the import of the same name returned, through the port trait, with the same layout (Table 1f); `write` alone returns the trait's `StreamError`, which names the stream. A test checks the module exports exactly these._
+
+The core's API will be added beside the probe as another exported interface of the same world, by the issues that add the rules: what crosses it (argv, the bytes of stdin, a declared secret's value, captured console text and the exit status) is decided there, and so is how an asynchronous JavaScript handler is awaited between calls into the core, which may split the API into steps. Whether the probe stays in the shipped module, as each adapter's test of its ports, is decided then too. Table 1f gives the layout of every value that crosses through a return area.
+
+| Type | Size, align | Layout from the return area's address |
+| --- | --- | --- |
+| `result<list<u8>, fs-error>`, `result<string, fs-error>` | 32, 8 | Byte 0: 0 for ok, 1 for an error. Ok: the pointer at 8, the length at 12. Error: the `fs-error-kind` code at 8; `short-write`'s `written`, a `u64`, at 16 (unused otherwise); the message's pointer at 24 and length at 28 |
+| `result<file-metadata, fs-error>` | 32, 8 | Ok: the `entry-kind` code at 8, `len` (`u64`) at 16, `modified` (`s64`, nanoseconds since the Unix epoch) at 24. Error: as above |
+| `result<list<string>, fs-error>` | 32, 8 | Ok: at 8 a pointer to the strings, each a pointer and a length (8 bytes, align 4), and at 12 their count. Error: as above |
+| `result<_, fs-error>` | 32, 8 | Ok: nothing more. Error: as above |
+| `result<_, string>` | 12, 4 | Byte 0 as above. Error: the message's pointer at 4 and length at 8 |
+| `result<_, stream-error>` | 16, 4 | Error: the `stream-name` code at 4, the message's pointer at 8 and length at 12 |
+| `result<option<string>, env-error>` | 16, 4 | Ok: at 4, 0 for none and 1 for some, and the string's pointer at 8 and length at 12. Error: the `env-error-kind` code at 4, the message's pointer at 8 and length at 12 |
+| `result<string, env-error>` | 16, 4 | Ok: the string's pointer at 4 and length at 8. Error: as above |
+| `list<u8>` | 8, 4 | The pointer at 0, the length at 4 |
+
+_Table 1f. The return areas. They follow from the canonical ABI's layout rules; a wrong offset in a host fails the round-trip tests._
+
+The integer codes are fixed by the order of the cases in the WIT, so reordering a case is a breaking change to every adapter. Table 1g lists them.
+
+| WIT type | Port type | Codes |
+| --- | --- | --- |
+| `stream-name` | `StreamName` | 0 `stdout`, 1 `stderr` |
+| `access` | `Access` | 0 `default`, 1 `owner-only` |
+| `if-absent` | `IfAbsent` | 0 `fail`, 1 `create`, whose `access` code is the next parameter |
+| `entry-kind` | `EntryKind` | 0 `file`, 1 `directory`, 2 `other` |
+| `fs-error-kind` | `FsErrorKind` | 0 `not-found`, 1 `already-exists`, 2 `short-write` (with `written`), 3 `not-unicode`, 4 `invalid-path`, 5 `other` |
+| `env-error-kind` | `EnvErrorKind` | 0 `not-unicode`, 1 `unavailable` |
+
+_Table 1g. The integer codes of the enums and variants that cross. They are the cases' positions in the WIT._
+
+CI builds the module with `cargo build -p parley-vous-wasm --target wasm32-unknown-unknown --profile wasm` and checks it against the WIT two ways: `wasm-tools component new` wraps it as a component, which refuses an import or export the module's embedded world does not declare, and `wasm-tools component targets` refuses a component whose types differ from the checked-in world; the WIT the module embeds is also compared with the checked-in file. A Bun test ([`crates/parley-vous-wasm/test/boundary.test.ts`](../crates/parley-vous-wasm/test/boundary.test.ts)) and a Python test under `wasmtime` ([`crates/parley-vous-wasm/test/test_boundary.py`](../crates/parley-vous-wasm/test/test_boundary.py)) instantiate it with a stub host and round-trip every operation, each error kind, and an empty, a large and a non-ASCII value. So every adapter implements one boundary, and a change to it fails CI before it reaches one.
+
 ## What is built
 
 Most of the protocol's logic exists today, but as rewrites rather than as a core: the writer's rules in both TypeScript and Python, the reader's in TypeScript only. The only Rust code is the core crate's ports and their in-memory implementation. Table 2 lists each part and its state on `main`, checked on 2026-11-30.

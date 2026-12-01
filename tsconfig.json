@@ -11,5 +11,5 @@
     "types": ["bun-types"],
     "skipLibCheck": true
   },
-  "include": ["scripts", "packages/*/test"]
+  "include": ["scripts", "packages/*/test", "crates/*/test"]
 }
