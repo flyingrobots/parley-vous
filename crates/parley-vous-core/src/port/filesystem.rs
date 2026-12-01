@@ -12,9 +12,10 @@
 //! the path the core named.
 //!
 //! Paths are followed through symbolic links except where an operation says otherwise; a final
-//! link is never followed to create something. A link loop (more than 40 links in one
-//! resolution, Linux's limit) and a path through something that is not a directory are refused
-//! with [`FsErrorKind::Other`].
+//! link is never followed to create something. A link loop and a path through something that
+//! is not a directory are refused with [`FsErrorKind::Other`]. Hosts bound link expansion
+//! differently (macOS allows 32 links in one resolution, Linux 40); a chain longer than the
+//! host's bound is a loop. The core never relies on more than 32.
 //!
 //! An operation that writes opens, writes and closes the file within the call, and returns an
 //! error if any of the three fails: a failure the host learns of only when it flushes or closes
@@ -259,18 +260,34 @@ pub trait Filesystem {
     /// by another writer's whole append. `if_absent` says what happens when there is no file.
     ///
     /// A symbolic link at `path` to an existing file is followed, and the file is appended to.
-    /// Creation never follows a final link: under [`IfAbsent::Create`], a link at `path` that does
-    /// not resolve to a file is refused and nothing is created, so a link planted at a history
-    /// segment's name cannot make the core create a file elsewhere. A host gets this with
-    /// `O_NOFOLLOW` on the creating open, or by opening without creating and, when the file is
-    /// absent, creating it exclusively (`O_CREAT | O_EXCL`, which never follows a link) before the
-    /// write. (The TypeScript writer's `openSync(path, "a")` follows such a link today.)
+    /// Creation never follows a final link: under [`IfAbsent::Create`], a dangling link at `path`
+    /// is refused and nothing is created, so a link planted at a history segment's name cannot
+    /// make the core create a file elsewhere. (The TypeScript writer's `openSync(path, "a")`
+    /// follows such a link today.)
+    ///
+    /// Several writers may append to one file, and create it, at once (the history stream).
+    /// A POSIX host implements [`IfAbsent::Create`] this way, which never refuses a regular file
+    /// another writer created first:
+    ///
+    /// 1. Open `path` with `O_WRONLY | O_APPEND | O_CREAT | O_EXCL | O_NOFOLLOW` and the access's
+    ///    mode. On success the file is new: write.
+    /// 2. On `EEXIST`, something is at the name: a file, perhaps created by another writer an
+    ///    instant ago, or a link. Open it with `O_WRONLY | O_APPEND` and no `O_CREAT`, which
+    ///    follows a link to an existing file. On success, write.
+    /// 3. If that open fails with `ENOENT`, `lstat` the name. A symbolic link is a dangling link:
+    ///    report [`FsErrorKind::AlreadyExists`]. Nothing there means the file was removed between
+    ///    the two opens (retention deletes old segments): start again at step 1, once.
+    /// 4. Any other failure (`EISDIR` for a link to a directory, `EACCES`) is
+    ///    [`FsErrorKind::Other`].
+    ///
+    /// Under [`IfAbsent::Fail`] the host opens with `O_WRONLY | O_APPEND` only.
     ///
     /// # Errors
     ///
-    /// [`FsErrorKind::AlreadyExists`] under [`IfAbsent::Create`] when `path` is a symbolic link
-    /// that does not resolve to a file; [`FsErrorKind::NotFound`] when the file is absent under
-    /// [`IfAbsent::Fail`], or its directory is absent; [`FsErrorKind::ShortWrite`] when fewer than all the bytes were
+    /// [`FsErrorKind::AlreadyExists`] under [`IfAbsent::Create`] when `path` is a dangling
+    /// symbolic link; [`FsErrorKind::NotFound`] when the file is absent under
+    /// [`IfAbsent::Fail`], or its directory is absent; [`FsErrorKind::Other`] when `path` is a
+    /// directory or a link to one; [`FsErrorKind::ShortWrite`] when fewer than all the bytes were
     /// written; [`FsErrorKind::Other`] when the file could not be flushed or closed, in which
     /// case the bytes may or may not have reached it.
     fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError>;
@@ -304,7 +321,7 @@ pub trait Filesystem {
     /// The root `/` is never removed.
     ///
     /// The removal is not atomic. When it fails partway, some entries under `path` may already
-    /// be gone and the rest remain; the core treats the bundle as damaged, not as removed.
+    /// be gone and the rest remain.
     ///
     /// # Errors
     ///

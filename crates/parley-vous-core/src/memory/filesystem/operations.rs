@@ -212,7 +212,8 @@ impl Filesystem for MemoryFilesystem {
                 Err(error(FsErrorKind::NotFound, "no such file: ", path))
             }
             (Some(Node::Symlink { .. }) | None, IfAbsent::Create(access)) => {
-                // `own` is the name itself, so a link there, dangling or not, is AlreadyExists.
+                // The name is absent or a dangling link (a link to a file or directory was matched
+                // above); vacant() refuses a link at the name itself with AlreadyExists.
                 let key = self.vacant(&own)?;
                 let fault = self.fault(Op::Append, &key)?;
                 let (landed, outcome) = after_fault(bytes, fault);

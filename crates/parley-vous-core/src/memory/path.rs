@@ -9,9 +9,10 @@ use alloc::vec::Vec;
 use super::filesystem::Node;
 use crate::port::{FsError, FsErrorKind};
 
-/// How many symbolic links one resolution may expand before it is refused as a loop (Linux's
-/// limit).
-const MAX_EXPANSIONS: u32 = 40;
+/// How many symbolic links one resolution may expand; one more is refused as a loop. 32 is the
+/// smaller of the common limits (macOS's MAXSYMLINKS is 32, Linux's is 40), so a chain this
+/// filesystem resolves resolves on both.
+const MAX_EXPANSIONS: u32 = 32;
 
 /// Whether a symbolic link named by the last component is followed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,8 +49,9 @@ pub(super) fn normalised(path: &str) -> Result<(), FsError> {
 ///
 /// # Errors
 ///
-/// [`FsErrorKind::InvalidPath`] when `path` is not normalised; [`FsErrorKind::Other`] for a link
-/// loop (more than 40 expansions) or a path through something that is not a directory.
+/// [`FsErrorKind::InvalidPath`] when `path` is not normalised; [`FsErrorKind::NotFound`] when a
+/// link target's `..` follows a component that does not exist; [`FsErrorKind::Other`] for a link
+/// loop (more than 32 expansions) or a path through something that is not a directory.
 pub(super) fn resolve(
     nodes: &BTreeMap<String, Node>,
     path: &str,
@@ -61,6 +63,25 @@ pub(super) fn resolve(
     let mut expansions = 0u32;
     while let Some(component) = pending.pop_front() {
         if component == ".." {
+            // Physical, as POSIX: `..` climbs out of a directory that exists, and nothing else.
+            if !resolved.is_empty() {
+                let here = join(&resolved);
+                match nodes.get(&here) {
+                    Some(Node::Directory { .. }) => {}
+                    None => {
+                        return Err(FsError::new(
+                            FsErrorKind::NotFound,
+                            format_owned("no such directory before ..: ", &here),
+                        ));
+                    }
+                    Some(_) => {
+                        return Err(FsError::new(
+                            FsErrorKind::Other,
+                            format_owned("not a directory before ..: ", &here),
+                        ));
+                    }
+                }
+            }
             resolved.pop();
             continue;
         }
