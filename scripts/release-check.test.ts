@@ -620,6 +620,51 @@ describe("release eligibility: the one-time reinvention as Parley-vous (flyingro
   }, SLOW);
 });
 
+describe("release eligibility: rule (A) reads numbers exactly (flyingrobots/parley-vous#117)", () => {
+  // A released `parley-vous.error` 2.0.0 whose top-level file and snapshot hold a top-level
+  // `maximum`, written as text so the number is exactly the token given; then the packages synced
+  // from it and the whole accepted on main. Oracle: each token's decimal value, decided by hand.
+  function releasedWithBound(n: string): string {
+    const dir = fixture("released");
+    const doc = text(schemaDoc("parley-vous.error", "2.0.0")).replace(/^\{/, `{\n  "maximum": ${n},`);
+    put(dir, top("parley-vous.error"), doc);
+    put(dir, snap("parley-vous.error", "2.0.0"), doc);
+    commit(dir, `the released error schema holds the bound ${n}`);
+    sync(dir);
+    commit(dir, "package copies synced from it");
+    acceptOnMain(dir);
+    return dir;
+  }
+
+  test("RLC-32: a top-level file whose number shares a double with its snapshot's is not that version: toplevel.differs", () => {
+    const dir = releasedWithBound("9007199254740992");
+    edit(dir, top("parley-vous.error"), "9007199254740992", "9007199254740993");
+    const lines = check({ phase: "development", repo: dir });
+    expect(refusals(lines).filter((r) => r.code === "toplevel.differs").map((r) => [r.package, r.id, r.version, r.path])).toEqual([[null, "parley-vous.error", "2.0.0", top("parley-vous.error")]]);
+  }, SLOW);
+
+  test("RLC-33: a bundle that holds null where the snapshot holds 1e400 is not its definition: definition.differs", () => {
+    // The TypeScript sync writes the bundle through JSON.parse, so 1e400 reaches it as null; the
+    // Python sync embeds the text, so the Python bundle holds 1e400 as written.
+    const dir = releasedWithBound("1e400");
+    expect(get(dir, "packages/parley-vous/src/schemas.ts")).toContain('"maximum": null');
+    const lines = check({ phase: "publication", repo: dir });
+    const differs = refusals(lines).filter((r) => r.code === "definition.differs").map((r) => `${r.package} ${r.id}@${r.version}`).sort();
+    expect(differs).toEqual([`${READ} parley-vous.error@2.0.0`, `${VOUS} parley-vous.error@2.0.0`].sort());
+  }, SLOW);
+
+  test("RLC-34: a schema text holding a number the repository cannot hold is refused wherever it is read: definition.unreadable", () => {
+    const dir = releasedWithBound("0.10000000000000001");
+    const lines = check({ phase: "development", repo: dir });
+    const unreadable = refusals(lines).filter((r) => r.code === "definition.unreadable");
+    // The top-level file and the snapshot, by path; the Python bundle, which embeds the text.
+    expect(unreadable.filter((r) => r.package === null).map((r) => r.path).sort()).toEqual([snap("parley-vous.error", "2.0.0"), top("parley-vous.error")].sort());
+    expect(unreadable.filter((r) => r.package === PY).map((r) => `${r.id}@${r.version}`)).toEqual(["parley-vous.error@2.0.0"]);
+    for (const r of unreadable) expect(r.problem).toContain("0.10000000000000001");
+    expect(summary(lines).passed).toBe(false);
+  }, SLOW);
+});
+
 describe("release eligibility: output and the real tree (flyingrobots/parley#145)", () => {
   const cli = (args: string[], cwd = REPO) => spawnSync("bun", ["run", join(REPO, "scripts/release-check.ts"), ...args], { cwd, encoding: "utf8" });
   const parse = (out: string) => out.split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);

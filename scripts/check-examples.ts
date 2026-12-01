@@ -7,6 +7,9 @@ import Ajv2020, { type ErrorObject } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { sameJsonValue } from "./json-value.ts";
+
+export { sameJsonValue };
 
 export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.check_examples", version: "1.0.0" } as const;
 
@@ -68,21 +71,6 @@ export function schemaFiles(dir: string): string[] {
     else if (name.endsWith(".schema.json")) out.push(p);
   }
   return out.sort();
-}
-
-/**
- * Whether two parsed JSON values are one value: objects equal member for member whatever their
- * order, arrays equal item for item in order, and scalars equal. Rule (A) of spec §4.5.
- */
-export function sameJsonValue(a: unknown, b: unknown): boolean {
-  if (Array.isArray(a) || Array.isArray(b)) {
-    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => sameJsonValue(x, b[i]));
-  }
-  if (a !== null && b !== null && typeof a === "object" && typeof b === "object") {
-    const ka = Object.keys(a), kb = Object.keys(b);
-    return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && sameJsonValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
-  }
-  return a === b;
 }
 
 export function loadSchemas(dir: string): SchemaIndex {
