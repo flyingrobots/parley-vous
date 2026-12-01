@@ -9,10 +9,11 @@
 
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { envPath, missingInput } from "./required.ts";
 import { EXPECTED, FIXTURE_CANONICAL, FIXTURE_CURRENT_DIR, FIXTURE_HOME_DIR, FIXTURE_LIST, FIXTURE_METADATA, FIXTURE_MONOTONIC, FIXTURE_READ_BYTES, FIXTURE_VAR_SET, FIXTURE_WALL, KNOWN_METADATA, KNOWN_VAR_SET, SENT, WRITTEN } from "./known.ts";
 import { instantiate, type FsError, type FsErrorKind, type Ports } from "./stub-host.ts";
 
-const modulePath = process.env.PARLEY_VOUS_WASM_MODULE;
+const modulePath = envPath("PARLEY_VOUS_WASM_MODULE");
 /** A host that records every call and answers the expect-known fixture of Table 1i. */
 function knownHost(): { ports: Ports; calls: unknown[][] } {
   const calls: unknown[][] = [];
@@ -85,7 +86,7 @@ function knownHost(): { ports: Ports; calls: unknown[][] } {
 }
 
 if (modulePath === undefined) {
-  test.skip("the conformance exports: PARLEY_VOUS_WASM_MODULE is not set", () => {});
+  missingInput("PARLEY_VOUS_WASM_MODULE", "the conformance exports");
 } else {
   const module = new WebAssembly.Module(readFileSync(modulePath));
   const core = () => {

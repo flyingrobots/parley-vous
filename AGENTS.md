@@ -33,6 +33,8 @@ label an example that is deliberately incomplete.
 
 `bun test` does not run the Rust workspace, and it skips the WebAssembly boundary's suites
 unless `PARLEY_VOUS_WASM_MODULE` names a built module and `PARLEY_VOUS_WIT_JSON` the WIT as JSON.
+With `PARLEY_VOUS_REQUIRE_WASM=1`, which the `cargo` job sets, a missing or empty variable fails
+the suites instead (`CI=true` is not the switch: the `checks` job's `bun test` has no module).
 The `cargo` CI job runs all of it: `cargo fmt`, clippy (on the host and on
 `wasm32-unknown-unknown`), `cargo test`, the module build, the `wasm-tools` checks, the Bun
 boundary suites, and the Python ones on 3.9 under wasmtime. Locally, with the pinned toolchain

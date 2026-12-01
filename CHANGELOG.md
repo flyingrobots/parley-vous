@@ -141,7 +141,11 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   1.4.5 and Python 3.9 (wasmtime 50.0.1) suites: the known answers, a round trip of every
   operation through a stub host (each error kind and empty, 16 MiB and non-ASCII values
   included), each stub's lowering against byte images from the tables, the tables against the
-  WIT and the module, and post-return. One port's
+  WIT, the known-answer values and the module, and post-return. The known answers call all 18
+  imports and ask every result shape for its error branch, so a swapped `hard-link` argument, a
+  removal bound to the wrong import, a `home-dir` that never answers and an error lowered at the
+  wrong offsets each fail them alone. Under `CI` or `PARLEY_VOUS_REQUIRE_WASM=1`, a missing
+  `PARLEY_VOUS_WASM_MODULE` or `PARLEY_VOUS_WIT_JSON` fails the suites rather than skipping them. One port's
   documentation changes: `Randomness::fill` may now allocate a buffer of `dest`'s length, which
   the WebAssembly implementation does because its import returns the bytes; its signature is
   unchanged. No adapter loads the module yet; no spec text, schema or package changes.

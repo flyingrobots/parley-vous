@@ -8,17 +8,15 @@ host. Skips without PARLEY_VOUS_WASM_MODULE (see test_boundary.py).
 
 from __future__ import annotations
 
-import os
 import unittest
 from typing import Any, List
 
 from wasmtime import Module
 
+from required import module_path
 from stub_host import ByteWindow, EnvError, Err, FileMetadata, FsError, IfAbsent, Ok, Probe, StreamError, engine
 
-MODULE_PATH = os.environ.get("PARLEY_VOUS_WASM_MODULE")
-if not MODULE_PATH:
-    raise unittest.SkipTest("PARLEY_VOUS_WASM_MODULE does not name the built module")
+MODULE_PATH = module_path()
 
 ENGINE = engine()
 MODULE = Module.from_file(ENGINE, MODULE_PATH)

@@ -9,10 +9,12 @@
 //
 // The module is built by `cargo build -p parley-vous-wasm --target wasm32-unknown-unknown
 // --profile wasm`, and this suite runs only when PARLEY_VOUS_WASM_MODULE names it: the cargo
-// job in CI sets it; the repository-wide `bun test` has no Rust toolchain and skips the suite.
+// job in CI sets it, with PARLEY_VOUS_REQUIRE_WASM=1, which makes a missing variable a failure; the
+// repository-wide `bun test` has no Rust toolchain and skips the suite.
 
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { envPath, missingInput } from "./required.ts";
 import {
   instantiate,
   type EnvError,
@@ -23,7 +25,7 @@ import {
   type Result,
 } from "./stub-host.ts";
 
-const modulePath = process.env.PARLEY_VOUS_WASM_MODULE;
+const modulePath = envPath("PARLEY_VOUS_WASM_MODULE");
 const architecture = new URL("../../../docs/ARCHITECTURE.md", import.meta.url);
 
 const utf8 = new TextEncoder();
@@ -109,9 +111,7 @@ const ENV_ERRORS: EnvError[] = [
 ];
 
 if (modulePath === undefined) {
-  // bun test prints only a count of skipped tests, so the reason is printed where it is seen.
-  console.log("skip: the WebAssembly boundary suite needs PARLEY_VOUS_WASM_MODULE (see the file's header)");
-  test.skip("the core module's WebAssembly boundary: PARLEY_VOUS_WASM_MODULE is not set", () => {});
+  missingInput("PARLEY_VOUS_WASM_MODULE", "the core module's WebAssembly boundary");
 } else {
   const module = new WebAssembly.Module(readFileSync(modulePath));
   const probeOf = (overrides: Partial<Ports>) => {

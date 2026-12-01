@@ -115,11 +115,17 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+      # PARLEY_VOUS_REQUIRE_WASM=1 turns a missing or empty variable into a failure: without it the
+      # suites skip, and a renamed variable or an unset expression would leave this job green with
+      # nothing run. CI=true is not the switch: the checks job's root `bun test` runs these files
+      # with no module and skips them.
       - run: bun test crates/parley-vous-wasm/test
         env:
+          PARLEY_VOUS_REQUIRE_WASM: "1"
           PARLEY_VOUS_WASM_MODULE: ${{ github.workspace }}/target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
           PARLEY_VOUS_WIT_JSON: ${{ runner.temp }}/parley-vous.wit.json
       - uses: astral-sh/setup-uv@v6
       - run: uv run --no-project --python 3.9 --with wasmtime==50.0.1 python -m unittest discover -s crates/parley-vous-wasm/test -p 'test_*.py'
         env:
+          PARLEY_VOUS_REQUIRE_WASM: "1"
           PARLEY_VOUS_WASM_MODULE: ${{ github.workspace }}/target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm

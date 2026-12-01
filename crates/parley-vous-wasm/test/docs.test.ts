@@ -8,13 +8,15 @@
 // names of their imports and exports are held to the WIT. The core signatures' types of Tables 1d
 // and 1e are checked against the module by the Python test, whose runtime reports them.
 //
-// Runs only when PARLEY_VOUS_WIT_JSON names that JSON: the cargo job in CI writes it.
+// Runs only when PARLEY_VOUS_WIT_JSON names that JSON: the cargo job in CI writes it, and with
+// PARLEY_VOUS_REQUIRE_WASM=1 a missing variable is a failure, not a skip (required.test.ts).
 
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { envPath, missingInput } from "./required.ts";
 import { FIXTURE_CANONICAL, FIXTURE_CURRENT_DIR, FIXTURE_FILL, FIXTURE_HOME_DIR, FIXTURE_LIST, FIXTURE_METADATA, FIXTURE_MONOTONIC, FIXTURE_READ_BYTES, FIXTURE_VAR_SET, FIXTURE_WALL, FS_ERROR_NAMES, KNOWN_METADATA, KNOWN_VAR_SET, SENT, WRITTEN } from "./known.ts";
 
-const witJson = process.env.PARLEY_VOUS_WIT_JSON;
+const witJson = envPath("PARLEY_VOUS_WIT_JSON");
 const architecture = new URL("../../../docs/ARCHITECTURE.md", import.meta.url);
 
 type TypeRef = string | number;
@@ -50,7 +52,7 @@ function rawRows(header: string): string[][] {
 }
 
 if (witJson === undefined) {
-  test.skip("docs tables against the WIT: PARLEY_VOUS_WIT_JSON is not set", () => {});
+  missingInput("PARLEY_VOUS_WIT_JSON", "docs tables against the WIT");
 } else {
   const resolve: Resolve = JSON.parse(readFileSync(witJson, "utf8"));
   const typesInterface = resolve.interfaces.find((i) => i.name === "types");

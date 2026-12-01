@@ -8,7 +8,7 @@ test_layout.py check those.
 
 Build the module with ``cargo build -p parley-vous-wasm --target wasm32-unknown-unknown --profile
 wasm``, then run, with wasmtime installed (without PARLEY_VOUS_WASM_MODULE the module's tests
-skip)::
+skip, or fail when PARLEY_VOUS_REQUIRE_WASM=1, as CI sets it)::
 
     PARLEY_VOUS_WASM_MODULE=target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm \\
         python3 -m unittest discover -s crates/parley-vous-wasm/test -p 'test_*.py'
@@ -16,7 +16,6 @@ skip)::
 
 from __future__ import annotations
 
-import os
 import re
 import unittest
 from pathlib import Path
@@ -24,6 +23,7 @@ from typing import Any, Callable, Dict, List, Tuple
 
 from wasmtime import MemoryType, Module, Trap, WasmtimeError
 
+from required import module_path
 from stub_host import (
     ByteWindow,
     EnvError,
@@ -37,9 +37,7 @@ from stub_host import (
     engine,
 )
 
-MODULE_PATH = os.environ.get("PARLEY_VOUS_WASM_MODULE")
-if not MODULE_PATH:
-    raise unittest.SkipTest("PARLEY_VOUS_WASM_MODULE does not name the built module (see the docstring)")
+MODULE_PATH = module_path()
 
 ARCHITECTURE = Path(__file__).resolve().parents[3] / "docs" / "ARCHITECTURE.md"
 ENGINE = engine()
