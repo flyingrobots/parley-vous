@@ -12,9 +12,10 @@ use parley_vous_core::port::{
     Access, ByteWindow, EntryKind, Filesystem, FsErrorKind, IfAbsent, Metadata, UnixNanos,
 };
 
-/// A filesystem with the directory `/work`, created with the default access.
+/// A filesystem with the directory `/work`, created with the default access, whose time is the
+/// epoch.
 fn with_work_dir() -> MemoryFilesystem {
-    let mut fs = MemoryFilesystem::new();
+    let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
     fs.create_dir_all("/work", Access::Default).unwrap();
     fs
 }
@@ -167,7 +168,7 @@ fn canonicalize_of_a_missing_path_is_not_found() {
 
 #[test]
 fn create_dir_all_creates_every_missing_directory_with_the_access_asked() {
-    let mut fs = MemoryFilesystem::new();
+    let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
     fs.create_dir_all("/state/parley-vous/history", Access::OwnerOnly)
         .unwrap();
     assert_eq!(

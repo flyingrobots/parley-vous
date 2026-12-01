@@ -35,8 +35,10 @@ struct FileData {
 /// A filesystem held in memory: directories, files with more than one name, and symbolic links.
 /// It starts with the root directory `/` only.
 ///
-/// It stamps each change with a time a test sets, not with a clock, so modification times are
-/// what the test says.
+/// It stamps each change with a time the test sets, given to [`MemoryFilesystem::new`] and moved
+/// with [`MemoryFilesystem::set_time`], so modification times are what the test says. That time
+/// is separate from any [`MemoryClock`](super::MemoryClock): a test of a rule that compares a
+/// file's time with the clock (retention by age, §5.1) sets both.
 #[derive(Debug, Clone)]
 pub struct MemoryFilesystem {
     nodes: BTreeMap<String, Node>,
@@ -45,30 +47,26 @@ pub struct MemoryFilesystem {
     now: UnixNanos,
 }
 
-impl Default for MemoryFilesystem {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 fn error(kind: FsErrorKind, what: &str, path: &str) -> FsError {
     FsError::new(kind, format_owned(what, path))
 }
 
 impl MemoryFilesystem {
-    /// A filesystem holding only the root directory, whose changes are stamped with the epoch.
-    pub fn new() -> Self {
+    /// A filesystem holding only the root directory, created at `now`, whose changes are stamped
+    /// with `now` until [`MemoryFilesystem::set_time`] moves it. There is no default time, so no
+    /// test compares a file's age with a clock it never set.
+    pub fn new(now: UnixNanos) -> Self {
         let mut nodes = BTreeMap::new();
         let root = Node::Directory {
             access: Access::Default,
-            modified: UnixNanos::new(0),
+            modified: now,
         };
         nodes.insert(String::from("/"), root);
         Self {
             nodes,
             files: BTreeMap::new(),
             next_inode: 0,
-            now: UnixNanos::new(0),
+            now,
         }
     }
 
