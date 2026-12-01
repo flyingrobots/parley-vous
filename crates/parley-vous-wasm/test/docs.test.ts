@@ -3,7 +3,8 @@
 // `wasm-tools component wit wit/ --json` by the canonical ABI's size, alignment and discriminant
 // rules, and the codes are the cases' positions; a table that disagrees, or a WIT change the
 // tables do not follow, fails. Table 1d's WIT-signature column and its core signatures' parameter
-// names and order are computed from the WIT too. Tables 1h, 1i and 1j, whose values the WIT does
+// names and order are computed from the WIT too, and so are Table 1e's interface exports: their
+// parameter names and order, their result and their post-return function. Tables 1h, 1i and 1j, whose values the WIT does
 // not carry, are held to known.ts, the values conformance.test.ts runs the module against; the
 // names of their imports and exports are held to the WIT. The core signatures' types of Tables 1d
 // and 1e are checked against the module by the Python test, whose runtime reports them.
@@ -298,6 +299,36 @@ if (witJson === undefined) {
       const needsReturnArea = def.result !== undefined && def.result !== null && !scalar;
       const names = [...def.params.flatMap((p) => flatten(p.name, p.type)), ...(needsReturnArea ? ["ret"] : [])];
       expect(row?.core).toBe(`(${names.join(", ")})${scalar ? " -> i64" : ""}`);
+    });
+  });
+
+  // ---- Table 1e: the probe and conformance exports' parameter names, results and post-return ----
+
+  const table1e = rawRows("| Export | Core signature | Post-return |").map(([name = "", core = "", post = ""]) => ({
+    name: name.replaceAll("`", ""),
+    core: core.replaceAll("`", ""),
+    post: post.replaceAll("`", ""),
+  }));
+
+  describe("Table 1e's interface exports are the WIT's, with their parameter names, results and post-return", () => {
+    const exports = ["probe", "conformance"].flatMap((name) => {
+      const iface = resolve.interfaces.find((i) => i.name === name);
+      if (iface === undefined) throw new Error(`the WIT has no ${name} interface`);
+      return Object.entries(iface.functions).map(([fn, def]) => ({ name: `parley-vous:core/${name}#${fn}`, def }));
+    });
+
+    test("it lists exactly the WIT's interface exports, in the WIT's order", () => {
+      expect(table1e.filter((row) => row.name.includes("#")).map((row) => row.name)).toEqual(exports.map((e) => e.name));
+    });
+
+    test.each(exports)("$name", ({ name, def }) => {
+      const row = table1e.find((r) => r.name === name);
+      expect(row).toBeDefined();
+      const none = def.result === undefined || def.result === null;
+      const scalar = def.result === "s64" || def.result === "u64";
+      const names = def.params.flatMap((p) => flatten(p.name, p.type));
+      expect(row?.core).toBe(`(${names.join(", ")})${none ? "" : scalar ? " -> i64" : " -> ret"}`);
+      expect(row?.post).toBe(none || scalar ? "none" : `cabi_post_${name}`);
     });
   });
 
