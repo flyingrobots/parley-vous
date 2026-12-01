@@ -114,7 +114,7 @@ A value crosses by these rules, which are the canonical ABI's, and an adapter ke
 - **Codes:** an enum, a variant's case and a `result` or `option` discriminant are one byte in memory and an `i32` as a parameter, numbered by position, as Table 1g lists. When `append`'s `if-absent` is 0 `fail`, the core passes 0 as the access parameter, and the host ignores it.
 - **Return areas and post-return:** an export that returns through a return area returns the address of one static buffer in the module, which the next such call overwrites. The host lifts the result, then calls that function's post-return export with the address, exactly once, before it calls any other export; a second call frees twice, and the module does not detect it.
 - **Re-entry:** while an import is running, the host calls no export except `cabi_realloc`. Calling another works today, but it is not part of the contract, and the core may hold state across an import once it has rules (flyingrobots/parley-vous#222).
-- **Trust:** the core does not check what a host lowers. In the shipped build, `wit-bindgen` lifts a string without checking it is UTF-8, and a code or discriminant without checking its range, so an invalid value is undefined behaviour: it is silently misread, not trapped (an `entry-kind` of 7 is accepted; an option discriminant of 2 reads as some). An adapter validates every value before it lowers it; it is trusted as fully as the memory it can write. Only the failures in the next rule trap.
+- **Trust:** the core does not check what a host lowers. In the shipped build, `wit-bindgen` lifts a string without checking it is UTF-8, and a code or discriminant without checking its range, so an invalid value is undefined behaviour: it is silently misread, not trapped (an `entry-kind` of 7 is accepted; an option discriminant of 2 reads as some). An adapter validates every value before it lowers it, and it is trusted as fully as the memory it can write, since a host that can write the module's memory can corrupt it anyway. A host that holds a name that is not UTF-8, such as a directory entry for `list-dir` or the value of an environment variable (in Python, a `str` decoded with `surrogateescape`), must return the `not-unicode` error of that operation (`fs-error-kind` or `env-error-kind`) and must not lower the bytes; the core defines no other result for it. An error message is lowered as text, with any invalid byte replaced. Stated plainly: a code out of range, an option discriminant other than 0 or 1, and invalid UTF-8 from a host are undefined, and are silently misread, not trapped. Only the failures in the next rule trap.
 - **A failure no port reports:** a clock or randomness source that fails, a host fault, and a `fill` that returns other than `len` bytes are traps. The host throws out of the import; the call into the module fails with that error, or with a WebAssembly trap; the adapter reports the failure to its caller as an error of its own language, not as a protocol message. The module does not refuse calls after a failure, and its heap may be inconsistent, so the adapter itself stops using the instance and creates a new one.
 
 Two runtime notes are for the adapters to keep. A wasmtime-py host sets `Config().macos_use_mach_ports = False` on its engine, as [`stub_host.py`](../crates/parley-vous-wasm/test/stub_host.py) does: without it, Apple's Python 3.9.6 is killed on the first call into the module (the owner's decision on flyingrobots/parley-vous#249). What else the setting changes for the host process is for the Python adapter (flyingrobots/parley-vous#218) to establish. Where the boundary has run: macOS arm64, in the spike and locally, and Linux only on CI's ubuntu runner; Windows is untested. The owner left Linux and Windows behaviour open.
@@ -183,35 +183,42 @@ The integer codes are fixed by the order of the cases in the WIT, so reordering 
 
 _Table 1g. The integer codes of the enums and variants that cross. They are the cases' positions in the WIT, and a test holds this table to them._
 
-Every adapter runs the conformance exports through its own lifting and lowering code, with a recording implementation of the ports in place of its operating-system one, never its real filesystem: `send-known` names paths under `/known`. Each check compares with a value fixed somewhere other than the host's own tables: the core matches by Rust variant and field name, and the host by literals from Tables 1h to 1j. So a host whose codes are permuted, or whose same-sized fields are swapped, fails, even when it lowers and lifts with the same wrong table. `send-known` calls imports with the arguments of Table 1h, each path naming the value it carries; the host records them and compares.
+Every adapter runs the conformance exports through its own lifting and lowering code, with a recording implementation of the ports in place of its operating-system one, never its real filesystem: `send-known` names paths under `/known`. Each check compares with a value fixed somewhere other than the host's own tables: the core matches by Rust variant and field name, and the host by literals from Tables 1h to 1j. It fails even when it lowers and lifts with the same wrong table. The checks call all 18 imports, so a host that fails them is one that does any of these: permutes the codes of an enum, a variant or an option's or result's discriminant (Table 1g); swaps two same-sized fields, such as `file-metadata`'s `len` and `modified`; passes `hard-link`'s `existing` and `new` the wrong way round; binds an import to another import, such as `remove-file` to the recursive removal; never returns a value from `home-dir`; reads `max-len`, `wall` or `monotonic` with the wrong signedness; or lowers the ok or the error branch of any result shape at the wrong offsets (Table 1f). The checks do not show that a host acts on its filesystem as the trait documents, that it returns every error kind from every operation, or that it refuses an invalid value, which is why an adapter also tests each operation with its own recording host. `send-known` calls imports with the arguments of Table 1h, each path naming the value it carries; the host records them and compares.
 
 | Import called | Arguments, in order |
 | --- | --- |
 | `create-dir-all` | `/known/access/default`, `default`; then `/known/access/owner-only`, `owner-only` |
 | `create-new` | `/known/access/default`, the bytes `default`, `default`; then `/known/access/owner-only`, the bytes `owner-only`, `owner-only` |
 | `append` | `/known/if-absent/fail`, the bytes `fail`, `fail`; then `/known/if-absent/create-default`, the bytes `create-default`, `create(default)`; then `/known/if-absent/create-owner-only`, the bytes `create-owner-only`, `create(owner-only)` |
+| `hard-link` | `/known/link/existing`, `/known/link/new` |
+| `remove-file` | `/known/remove/file` |
+| `remove-dir-all` | `/known/remove/dir-all` |
 | `write` | `stdout`, the bytes `stdout`; then `stderr`, the bytes `stderr` |
 | `read-at` | `/known/window`, offset 0x0102030405060708, max-len 0x80000001 |
 | `fill` | 33; the host returns 33 bytes |
 
-_Table 1h. What `send-known` sends, in this order; it ignores the answers, so a host answers ok. The max-len is above 2^31, so it also checks that the host reads a `u32` unsigned._
+_Table 1h. What `send-known` sends, in this order; it ignores the answers, so a host answers ok. The max-len is above 2^31, so it also checks that the host reads a `u32` unsigned. `hard-link`'s two names are the same type and size, so the order shows only in what they name; `remove-file` and `remove-dir-all` take one path each, so the import they land on is what the recording shows._
 
-`expect-known` calls imports and compares each answer with the core's own value. The host answers from the fixture of Table 1i; the core returns one line per mismatch, naming the call and the field (`metadata /known/file: len`), and an empty list when every answer matched.
+`expect-known` calls imports and compares each answer with the core's own value. The host answers from the fixture of Table 1i; the core returns one line per mismatch, naming the call and the field (`metadata /known/file: len`), and an empty list when every answer matched. It asks every import that has an error branch for that branch, once for each result shape the host lowers (`result<_, fs-error>`, `result<list<u8>, fs-error>`, `result<file-metadata, fs-error>`, `result<list<string>, fs-error>`, `result<string, fs-error>`, `result<_, string>`, `result<option<string>, env-error>` and `result<string, env-error>`), so a host that lowers an error at the wrong offsets fails. It makes its calls in the order of Table 1i, row by row and left to right, and a test holds the core to that order, because `current-dir` and `home-dir` take no argument: the host answers them by the position of the call.
 
 | Import called | With | The host answers |
 | --- | --- | --- |
 | `metadata` | `/known/file`; `/known/directory`; `/known/other` | `file`, len 0x0102030405060708, modified -2; `directory`, len 0x1112131415161718, modified -3; `other`, len 7, modified 9 |
 | `read` | `/known/bytes` | The bytes 00 01 02 ff |
-| `read` | `/known/err/<kind>`, for each `fs-error-kind` in Table 1g's order | An error of that kind with the message `<kind>`; `short-write`'s `written` is 0x1122334455667788 |
+| `read` | `/known/err/<kind>`, for each kind in Table 1g's order | An error of that kind with the message `<kind>`; `short-write`'s `written` is 0x1122334455667788 |
+| `create-dir-all`, `create-new`, `append`, `hard-link`, `remove-file`, `remove-dir-all` | `/known/ok` | Ok |
 | `list-dir` | `/known/names` | `a`, the empty string, `é` |
 | `canonicalize` | `/known/canonical` | `/canonical/é` |
 | `var` | `UNSET`; `SET`; `NOT-UNICODE`; `UNAVAILABLE` | none; some `v — é`; a `not-unicode` error with the message `not-unicode`; an `unavailable` error with the message `unavailable` |
-| `current-dir`, `home-dir` | Nothing | `/cwd/é`; none |
+| `read-at`, `metadata`, `list-dir`, `canonicalize`, `create-dir-all`, `create-new`, `append`, `hard-link` (this path is its `existing`), `remove-dir-all` | `/known/err/short-write` | An error of kind `short-write` with the message `short-write`; `written` is 0x1122334455667788 |
+| `remove-file` | `/known/err/<kind>`, for each kind in Table 1g's order | An error of that kind with the message `<kind>`; `short-write`'s `written` is 0x1122334455667788 |
+| `current-dir`, called three times | Nothing | `/cwd/é`; then a `not-unicode` error with the message `not-unicode`; then an `unavailable` error with the message `unavailable` |
+| `home-dir`, called four times | Nothing | none; then some `/home/é`; then a `not-unicode` error with the message `not-unicode`; then an `unavailable` error with the message `unavailable` |
 | `write` | `stdout` with the bytes `accept`; `stderr` with the bytes `refuse` | Ok; refused with the message `refused` |
-| `wall`, `monotonic` | Nothing | -9223372036854775807 (i64's minimum plus 1); 18446744073709551614 (u64's maximum less 1) |
+| `wall`, `monotonic` | Nothing | -9223372036854775807 (i64's minimum plus one); 18446744073709551614 (u64's maximum less one) |
 | `fill` | 4 | The bytes 01 02 03 04 |
 
-_Table 1i. The fixture a host gives `expect-known`. Every same-sized field holds a different value, so two swapped fields show as a mismatch._
+_Table 1i. The fixture a host gives `expect-known`: a path under `/known/err/` is answered by every filesystem operation with an error of the kind it names, and a path under `/known/ok` with ok. Every same-sized field holds a different value, so two swapped fields show as a mismatch._
 
 The `known-*` exports go the other way: each returns a value the core builds by name, and the host lifts it and compares with Table 1j.
 
@@ -228,7 +235,7 @@ CI's `cargo` job builds the module with `cargo build -p parley-vous-wasm --targe
 
 ## What is built
 
-Most of the protocol's logic exists today, but as rewrites rather than as a core: the writer's rules in both TypeScript and Python, the reader's in TypeScript only. The only Rust code is the core crate's ports, their in-memory implementation, and the WebAssembly module that carries the ports to a host. Table 2 lists each part and its state on `main`, checked on 2026-11-30.
+Most of the protocol's logic exists today, but as rewrites rather than as a core: the writer's rules in both TypeScript and Python, the reader's in TypeScript only. The only Rust code is the core crate's ports, their in-memory implementation, and the WebAssembly module that carries the ports to a host. Table 2 lists each part and its state on `main`, checked on 2026-12-01.
 
 | Part | State | Where | Tracking |
 | --- | --- | --- | --- |
@@ -238,7 +245,7 @@ Most of the protocol's logic exists today, but as rewrites rather than as a core
 | Generated message types | Not built | | flyingrobots/parley-vous#120, flyingrobots/parley-vous#121, flyingrobots/parley-vous#123 |
 | Core | Not built: the crate exists and holds the ports, but no rule | [`crates/parley-vous-core`](../crates/parley-vous-core/src/lib.rs) | flyingrobots/parley-vous#222, flyingrobots/parley-vous#223 |
 | Ports | Built: five ports as Rust traits, each with an in-memory implementation, a test of each operation, and failure injection for every documented error; nothing calls them yet | [`crates/parley-vous-core/src/port`](../crates/parley-vous-core/src/port/mod.rs), [The ports](#the-ports) | flyingrobots/parley-vous#241 |
-| WebAssembly interface | Built: the ports as 18 imports of one WIT world and a probe as the only export, in a module CI builds and checks against the WIT; a Bun and a Python stub host round-trip every operation through it. No adapter loads it yet, and the core's API is not in it | [`wit/parley-vous.wit`](../wit/parley-vous.wit), [`crates/parley-vous-wasm`](../crates/parley-vous-wasm/src/lib.rs), [The WebAssembly boundary](#the-webassembly-boundary) | flyingrobots/parley-vous#249 |
+| WebAssembly interface | Built: the ports as 18 imports of one WIT world and a probe and the known-answer conformance checks as its two exports, in a module CI builds and checks against the WIT; a Bun and a Python stub host round-trip every operation through it. No adapter loads it yet, and the core's API is not in it | [`wit/parley-vous.wit`](../wit/parley-vous.wit), [`crates/parley-vous-wasm`](../crates/parley-vous-wasm/src/lib.rs), [The WebAssembly boundary](#the-webassembly-boundary) | flyingrobots/parley-vous#249 |
 | TypeScript writer and reader | Built, as a rewrite: rules and Bun I/O together, about 7,200 lines excluding the generated schema bundle; not published as `parley-vous`, while its predecessors `@flyingrobots/parley-emit` and `@flyingrobots/parley-read` are still on npm and not deprecated | [`packages/parley-vous`](../packages/parley-vous/README.md) | flyingrobots/parley-vous#224, flyingrobots/parley-vous#225 |
 | Python writer | Built, as a rewrite: one standard-library file, about 2,500 lines including its embedded schemas; not on PyPI. Its latest GitHub release, 0.3.0, predates the rename to Parley-vous; the file on `main` is unreleased | [`packages/parley-emit-py`](../packages/parley-emit-py/README.md) | flyingrobots/parley-vous#218 |
 | Python reader | Not built | | flyingrobots/parley-vous#220 |

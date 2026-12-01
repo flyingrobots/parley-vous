@@ -62,6 +62,9 @@ impl Guest for Exports {
             b"create-owner-only",
             IfAbsent::Create(Access::OwnerOnly),
         );
+        let _ = ports.hard_link("/known/link/existing", "/known/link/new");
+        let _ = ports.remove_file("/known/remove/file");
+        let _ = ports.remove_dir_all("/known/remove/dir-all");
         let _ = ports.write(StreamName::Stdout, b"stdout");
         let _ = ports.write(StreamName::Stderr, b"stderr");
         let _ = ports.read_at(
@@ -76,6 +79,7 @@ impl Guest for Exports {
         let mut m = Mismatches(Vec::new());
         expect_metadata(&mut m);
         expect_files(&mut m);
+        expect_fs_results(&mut m);
         expect_environment(&mut m);
         expect_streams_clock_randomness(&mut m);
         m.0
@@ -194,6 +198,120 @@ fn expect_files(m: &mut Mismatches) {
     );
 }
 
+/// Records `result` as a mismatch unless it is the error of the kind named `name`, with the
+/// message `name` (Table 1i: a path under `/known/err/` is answered so).
+fn expect_fs_error<T>(
+    m: &mut Mismatches,
+    call: &str,
+    result: Result<T, FsError>,
+    name: &str,
+    kind: FsErrorKind,
+) {
+    match result {
+        Err(error) => {
+            m.check(error.kind() == kind, &format!("{call}: kind"));
+            m.check(error.message() == name, &format!("{call}: message"));
+        }
+        Ok(_) => m.check(false, &format!("{call}: ok")),
+    }
+}
+
+/// Table 1i's rows for the other result shapes of the filesystem: the ok answer of every
+/// `result<_, fs-error>` operation, and the error branch of every shape the host lowers, so a
+/// host that lowers an error at the wrong offsets fails here whichever operation it is lowered for.
+fn expect_fs_results(m: &mut Mismatches) {
+    let mut ports = ImportedPorts;
+    let ok = "/known/ok";
+    m.check(
+        ports.create_dir_all(ok, Access::Default).is_ok(),
+        "create-dir-all /known/ok",
+    );
+    m.check(
+        ports.create_new(ok, b"", Access::Default).is_ok(),
+        "create-new /known/ok",
+    );
+    m.check(
+        ports.append(ok, b"", IfAbsent::Fail).is_ok(),
+        "append /known/ok",
+    );
+    m.check(ports.hard_link(ok, ok).is_ok(), "hard-link /known/ok");
+    m.check(ports.remove_file(ok).is_ok(), "remove-file /known/ok");
+    m.check(ports.remove_dir_all(ok).is_ok(), "remove-dir-all /known/ok");
+    // short-write carries a payload at its own offset, so it is the kind each shape is asked for.
+    let path = "/known/err/short-write";
+    let kind = FsErrorKind::ShortWrite { written: WRITTEN };
+    let name = "short-write";
+    expect_fs_error(
+        m,
+        "read-at /known/err/short-write",
+        ports.read_at(path, ByteWindow::new(0, 1)),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "metadata /known/err/short-write",
+        ports.metadata(path),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "list-dir /known/err/short-write",
+        ports.list_dir(path),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "canonicalize /known/err/short-write",
+        ports.canonicalize(path),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "create-dir-all /known/err/short-write",
+        ports.create_dir_all(path, Access::Default),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "create-new /known/err/short-write",
+        ports.create_new(path, b"", Access::Default),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "append /known/err/short-write",
+        ports.append(path, b"", IfAbsent::Fail),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "hard-link /known/err/short-write",
+        ports.hard_link(path, "/known/link/new"),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "remove-dir-all /known/err/short-write",
+        ports.remove_dir_all(path),
+        name,
+        kind,
+    );
+    // Every kind through one `result<_, fs-error>`.
+    for (name, kind) in FS_ERROR_KINDS {
+        let path = format!("/known/err/{name}");
+        let call = format!("remove-file {path}");
+        expect_fs_error(m, &call, ports.remove_file(&path), name, kind);
+    }
+}
+
 /// Table 1i's `var`, `current-dir` and `home-dir` rows.
 fn expect_environment(m: &mut Mismatches) {
     let ports = ImportedPorts;
@@ -214,11 +332,61 @@ fn expect_environment(m: &mut Mismatches) {
             Ok(_) => m.check(false, &format!("var {name}: ok")),
         }
     }
+    // Neither takes an argument, so the host answers by the order of the calls.
     m.check(
         ports.current_dir().as_deref() == Ok("/cwd/é"),
         "current-dir",
     );
+    expect_env_error(
+        m,
+        "current-dir 2",
+        ports.current_dir(),
+        EnvErrorKind::NotUnicode,
+        "not-unicode",
+    );
+    expect_env_error(
+        m,
+        "current-dir 3",
+        ports.current_dir(),
+        EnvErrorKind::Unavailable,
+        "unavailable",
+    );
     m.check(ports.home_dir() == Ok(None), "home-dir");
+    m.check(
+        ports.home_dir().as_ref().map(|home| home.as_deref()) == Ok(Some("/home/é")),
+        "home-dir 2",
+    );
+    expect_env_error(
+        m,
+        "home-dir 3",
+        ports.home_dir(),
+        EnvErrorKind::NotUnicode,
+        "not-unicode",
+    );
+    expect_env_error(
+        m,
+        "home-dir 4",
+        ports.home_dir(),
+        EnvErrorKind::Unavailable,
+        "unavailable",
+    );
+}
+
+/// Records `result` as a mismatch unless it is an environment error of this kind and message.
+fn expect_env_error<T>(
+    m: &mut Mismatches,
+    call: &str,
+    result: Result<T, EnvError>,
+    kind: EnvErrorKind,
+    message: &str,
+) {
+    match result {
+        Err(error) => {
+            m.check(error.kind() == kind, &format!("{call}: kind"));
+            m.check(error.message() == message, &format!("{call}: message"));
+        }
+        Ok(_) => m.check(false, &format!("{call}: ok")),
+    }
 }
 
 /// Table 1i's `write`, `wall`, `monotonic` and `fill` rows.
