@@ -111,7 +111,9 @@ both.
 `scripts/sdl-agreement.test.ts` lowers the SDL with the pinned Wesley
 (`wesley schema lower --json`). `scripts/sdl-to-json-schema.ts` then derives each message's JSON
 Schema value from the IR and the directives, and the test compares that value with the
-top-level schema as parsed JSON, key by key. Descriptions, `$id`, `title`, the order of
+top-level schema as a JSON value, key by key, by rule (A) of spec §4.5: the file is read exactly by
+`scripts/json-value.ts`, so numbers compare by the value their text states, and a file that states
+no single value is refused (SDL-2b). Descriptions, `$id`, `title`, the order of
 `required` and the order of `enum` values are all compared. Key order is not, since the schemas'
 key order varies node to node (flyingrobots/parley#116).
 

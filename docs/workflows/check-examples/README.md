@@ -54,7 +54,15 @@ snapshot's JSON value (it is then that released version, current until a change 
 §4.5, rule (A)). The loader compares through `scripts/json-value.ts`, the module the
 release-eligibility checker uses too: numbers by mathematical value, read exactly by the rules of
 [`conformance/numbers`](../../../conformance/numbers/README.md). A schema holding a number those
-rules cannot hold, or repeating a member name within one object, is refused as it is loaded. Two
+rules cannot hold, or repeating a member name within one object, is refused as it is loaded.
+A second limit is narrower and belongs to the TypeScript package: its bundle,
+`packages/parley-vous/src/schemas.ts`, is written through `JSON.parse`, so it holds every number
+as a double. An integer that a double does not hold exactly (`9007199254740993`, or anything past a
+double's range, such as `1e400`, which it writes as `null`) passes the loader, but the bundle
+carries another value, and the release-eligibility checker refuses the package with
+`copy.inexact`, naming the number and what the bundle holds; syncing again cannot help. The
+Python writer embeds each schema's text and carries such a number exactly. No schema holds one
+today. Two
 files that claim one pair with different JSON values are a configuration error that fails the invariant test, because a released
 version is immutable (§4.5).
 

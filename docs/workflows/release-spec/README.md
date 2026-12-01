@@ -107,6 +107,7 @@ And for the inventory and the repository:
 | The bundle is missing or is not in the form the sync script writes | `inventory.unreadable` |
 | The bundle holds no schema | `inventory.empty` |
 | A source package's bundled definition is not the tree's schema of that pair | `copy.stale` |
+| A TypeScript bundle cannot carry the tree's schema of that pair exactly: it holds an integer a double does not hold, which the bundle, written through `JSON.parse`, holds as another value; syncing again cannot help | `copy.inexact` |
 | A released snapshot at the baseline has other bytes in the candidate | `snapshot.modified` |
 | A released snapshot at the baseline is gone | `snapshot.deleted` |
 | A snapshot's content names another `(id, version)` than its path | `snapshot.mismatched` |
@@ -127,7 +128,7 @@ only their deletion, against the baseline or the frozen-since reference: an edit
 still `snapshot.modified`, and every other released path is frozen as before.
 
 `development` refuses only what makes the source inconsistent: `artifact.unreadable`, the three
-`inventory.*` codes, `copy.stale`, `toplevel.differs`, the three `snapshot.*` codes,
+`inventory.*` codes, `copy.stale`, `copy.inexact`, `toplevel.differs`, the three `snapshot.*` codes,
 `pin.malformed`, `definition.unreadable` and the two `frozen_since.*` codes, since a reference the caller named and the
 check cannot use is never passed over. Everything else it reports, per package, as what blocks a
 stable release.
@@ -316,7 +317,7 @@ The same run for `parley-emit` and `parley-read` exited `1` with the same two bl
 
 ### The release report
 
-One JSON document, `release-report.json`, stamped `parley-vous.tooling.release_report` 1.0.0
+One JSON document, `release-report.json`, stamped `parley-vous.tooling.release_report` 1.1.0
 (`scripts/release-report.schema.json`). It is written beside the artifact and attached to the
 GitHub release; it is never inside the artifact it describes.
 
@@ -327,7 +328,7 @@ GitHub release; it is never inside the artifact it describes.
 | `source` | The commit and its tree, whether the commit is on the default branch, and whether the working tree was clean |
 | `spec_release` | The latest dated heading of the root `CHANGELOG.md` at the commit: version and date |
 | `schema_source` | The commit the artifact's bundled schemas were copied from, as the artifact states it |
-| `schemas` | Every schema the artifact bundles: the pair, whether the artifact's code stamps it, its snapshot path, the SHA-256 of that snapshot file (null for a draft) and the release that names it |
+| `schemas` | Every schema the artifact bundles: the pair, whether the artifact's code stamps it, its snapshot path, the SHA-256 of that snapshot file (null for a draft), the release that names it, and `definition`: what the gate found comparing the bundled definition with the snapshot as a JSON value, `same_json_value`, `differs` or `unreadable` (null when no released snapshot was compared). The digest is the snapshot's, not the bundle's: under rule (A) the bundled bytes need not be the snapshot's |
 | `artifact` | File name, size, SHA-256, SHA-1 (what npm prints as `shasum`), `integrity` (what a lockfile records), and every file inside by digest |
 | `gate` | The phase, the verdict, the checker's schema version, both references with their commits, how the frozen-since reference was chosen, and every refusal |
 | `consumer` | With `--consumer`: the directory, the reader as installed, the dependency's exact version, resolution and integrity, and the smoke read's counts; otherwise null |

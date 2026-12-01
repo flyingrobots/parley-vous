@@ -86,6 +86,20 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   a text as the new refusal `definition.unreadable`, which `development` refuses, so its output
   schema moves to `parley-vous.tooling.release_check` 1.2.0, a tool-owned id the release rule does
   not govern. No package version moves.
+- **The TypeScript bundle's limit is named, and the remaining checks compare by rule (A)**
+  (flyingrobots/parley-vous#117, round 2 of its review). A TypeScript bundle is written through
+  `JSON.parse`, so an integer a double does not hold (`9007199254740993`, or `1e400`, written as
+  `null`) passes the loader but cannot ship in `parley-vous`: release-check now refuses it as
+  `copy.inexact`, naming the number and what the bundle holds, where it said `copy.stale`,
+  "re-sync the package", which cannot help; `definition.differs` says the same cause.
+  `schemas/README.md` and the check-examples workflow state the limit. The SDL agreement test reads
+  each hand-written file through `scripts/json-value.ts` and compares by rule (A), where it compared
+  doubles. A bundle that nests too deeply to be checked as a whole is refused for each of its
+  entries, where the refusal reached none. The release report says per schema how the bundled
+  definition compared with the snapshot (`definition`: `same_json_value`, `differs` or
+  `unreadable`), since `snapshot_sha256` is the snapshot file's digest and the bundled bytes may
+  differ; it moves to `parley-vous.tooling.release_report` 1.1.0. The parley-read and parley-emit
+  test plans no longer say the shipped schemas are byte-identical to the files.
 
 ### Added
 

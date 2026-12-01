@@ -9,7 +9,7 @@ flyingrobots/parley-vous#119 replaces it with a freshness test once they are gen
 | ID | Requirement | Spec |
 | --- | --- | --- |
 | SDL-1 | Every top-level message schema has a message type in the SDL, and the SDL declares no message the schemas lack | §4.4 |
-| SDL-2 | For every message, the JSON Schema value derived from the SDL and its interim directives equals the hand-written top-level schema as a parsed JSON value: every keyword, every description, `$id` and `title` included | §4.4, §4.5 |
+| SDL-2 | For every message, the JSON Schema value derived from the SDL and its interim directives equals the hand-written top-level schema as a JSON value by rule (A) of spec §4.5 (the file read exactly by `scripts/json-value.ts`, numbers by the value their text states, a file that states no single value refused): every keyword, every description, `$id` and `title` included | §4.4, §4.5 |
 | SDL-3 | The agreement is a real oracle: a change on either side alone fails, and the failure names the message and the JSON Pointer of the field | — |
 | SDL-4 | Wesley is pinned exactly in one place; the test runs only that version and fails with a clear message on any other; without the binary it skips visibly on a workstation and fails in CI | — |
 | SDL-5 | Every interim directive is declared in the SDL with the Wesley issue that will replace it, the derivation knows exactly that set, and the docs list the same directives with the same issues | — |
@@ -19,6 +19,7 @@ flyingrobots/parley-vous#119 replaces it with a freshness test once they are gen
 | --- | --- | --- | --- | --- |
 | SDL-1a | The `@parley_vous_message` ids in `spec/parley-vous.graphql` against the `schemas/*.schema.json` files | the two sets are equal (17 each) | `sdl-agreement.test.ts` `SDL-1a: the SDL declares exactly the messages schemas/ has` | implemented |
 | SDL-2a | Each of the 17 messages, derived from the lowered SDL | deep-equal to the parsed top-level schema; zero differences | `sdl-agreement.test.ts` `SDL-2a: <id> derived from the SDL equals the hand-written schema` (one test per message) | implemented |
+| SDL-2b | `agreement` and `handWrittenValue` directly, without Wesley: a file holding 9007199254740993 against an SDL value of 9007199254740992; a file holding 0.10000000000000001; `1` against `1.0`, and 9007199254740992 on both sides | the first disagrees at `/maximum`; the second is refused naming the number; the last two agree | `sdl-agreement.test.ts` `SDL-2b: …` (three cases) | implemented |
 | SDL-3a | One field's `minLength` changed in the SDL only (`parley-vous.end` `run`) | the test reports a difference naming `parley-vous.end` and `/properties/run/minLength` | `sdl-agreement.test.ts` `SDL-3a: a minLength changed in the SDL only` | implemented |
 | SDL-3b | A required field made optional in the SDL only (`parley-vous.end` `redacted`) | a difference naming `parley-vous.end` and `/required` | `sdl-agreement.test.ts` `SDL-3b: a required field made optional in the SDL only` | implemented |
 | SDL-3c | An enum value changed in the SDL only (`parley-vous.query` `view`) | a difference naming `parley-vous.query` and `/properties/view/enum/0` | `sdl-agreement.test.ts` `SDL-3c: an enum value changed in the SDL only` | implemented |

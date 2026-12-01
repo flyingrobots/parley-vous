@@ -36,8 +36,15 @@ The repository's checks read every number in a schema exactly, by the rules in
 [`conformance/numbers`](../../../conformance/numbers/README.md), and refuse a member name repeated
 within one object, as spec §4.5 does. A schema that holds a number those rules cannot hold (a
 decimal no double states, an underflow, an integer of more than 4,096 digits) is refused while it
-is a draft, so it never reaches a release. That limit is the repository's, not the spec's: the
-TypeScript package could not ship such a number exactly either.
+is a draft, so it never reaches a release. That limit is the repository's, not the spec's.
+A second limit is narrower and belongs to the TypeScript package: its bundle,
+`packages/parley-vous/src/schemas.ts`, is written through `JSON.parse`, so it holds every number
+as a double. An integer that a double does not hold exactly (`9007199254740993`, or anything past a
+double's range, such as `1e400`, which it writes as `null`) passes the loader, but the bundle
+carries another value, and the release-eligibility checker refuses the package with
+`copy.inexact`, naming the number and what the bundle holds; syncing again cannot help. The
+Python writer embeds each schema's text and carries such a number exactly. No schema holds one
+today.
 
 The first release, `0.2.0` in the root changelog, released all seventeen schemas at once.
 

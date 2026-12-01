@@ -14,7 +14,14 @@ top-level file holds a released version only when it states the snapshot's JSON 
 [`conformance/numbers`](../conformance/numbers/README.md): a schema that holds a number those rules
 cannot hold (a decimal no double states, an underflow, an integer of more than 4,096 digits), or
 that repeats a member name within one object, is refused while it is a draft, so it never reaches
-a release. No snapshot exists until the first
+a release. A second limit is narrower and belongs to the TypeScript package: its bundle,
+`packages/parley-vous/src/schemas.ts`, is written through `JSON.parse`, so it holds every number
+as a double. An integer that a double does not hold exactly (`9007199254740993`, or anything past a
+double's range, such as `1e400`, which it writes as `null`) passes the loader, but the bundle
+carries another value, and the release-eligibility checker refuses the package with
+`copy.inexact`, naming the number and what the bundle holds; syncing again cannot help. The
+Python writer embeds each schema's text and carries such a number exactly. No schema holds one
+today. No snapshot exists until the first
 Parley-vous release, so `released/` is absent: the snapshots released under the old `parley.*` ids,
 which are not versions of any `parley-vous.*` message (spec v0.3, History), were deleted under the
 owner's one-time exception
