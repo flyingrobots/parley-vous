@@ -94,7 +94,8 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   "re-sync the package", which cannot help; `definition.differs` says the same cause.
   `schemas/README.md` and the check-examples workflow state the limit. The SDL agreement test reads
   each hand-written file through `scripts/json-value.ts` and compares by rule (A), where it compared
-  doubles. A bundle that nests too deeply to be checked as a whole is refused for each of its
+  doubles, and reads Wesley's IR the same way, so an SDL bound past 2^53 is not rounded before
+  it is compared. A bundle that nests too deeply to be checked as a whole is refused for each of its
   entries, where the refusal reached none. The release report says per schema how the bundled
   definition compared with the snapshot (`definition`: `same_json_value`, `differs` or
   `unreadable`), since `snapshot_sha256` is the snapshot file's digest and the bundled bytes may
