@@ -25,9 +25,11 @@ change is made in both, in the same commit.
    the pair each writer stamps on emitted lines, which is a hand-kept table in
    `packages/parley-vous/src/write/run.ts` and another in `packages/parley-emit-py/parley_emit.py`
    (search for the message id).
-2. **Edit the JSON Schema.**
-3. **Make the same edit in the SDL**, using the directive the page above lists for the keyword. A
-   required field has `!`, and an optional one has no `!` and carries `@parley_vous_optional`.
+2. **Edit the SDL**, the source (spec §4.4), using the directive the
+   [Message SDL](../../topics/message-sdl/README.md) page lists for the keyword. A required field
+   has `!`, and an optional one has no `!` and carries `@parley_vous_optional`.
+3. **Make the same edit in the JSON Schema**, which nothing generates yet
+   (flyingrobots/parley-vous#119).
 4. **Run the agreement test** with the pinned Wesley installed:
 
    ```text

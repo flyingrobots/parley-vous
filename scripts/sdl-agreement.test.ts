@@ -4,7 +4,8 @@
 // are still written by hand. This test holds the two together, so neither drifts while both exist: it lowers
 // the SDL with the pinned Wesley, derives a JSON Schema value per message from the IR and the
 // interim `parley_vous_` directives (scripts/sdl-to-json-schema.ts), and compares that with each
-// top-level schema as parsed JSON. Ledger: docs/topics/message-sdl/test-plan.md.
+// top-level schema as a JSON value by rule (A) of spec §4.5, both sides read exactly by
+// scripts/json-value.ts. Ledger: docs/topics/message-sdl/test-plan.md.
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
