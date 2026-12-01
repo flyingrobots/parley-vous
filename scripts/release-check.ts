@@ -23,6 +23,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
+import { exactJson } from "../packages/parley-vous/src/write/exact.ts";
 import { readSchemaText, sameJsonValue } from "./json-value.ts";
 
 export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.release_check", version: "1.2.0" } as const;
@@ -41,7 +42,7 @@ export type Code =
 /** What `development` refuses: an inconsistent source. Everything else it reports as a blocker. */
 const INCONSISTENT: ReadonlySet<Code> = new Set<Code>([
   "artifact.unreadable", "inventory.unreadable", "inventory.empty", "inventory.declared_not_bundled",
-  "copy.stale", "toplevel.differs", "snapshot.modified", "snapshot.deleted", "snapshot.mismatched", "pin.malformed",
+  "copy.stale", "copy.inexact", "toplevel.differs", "snapshot.modified", "snapshot.deleted", "snapshot.mismatched", "pin.malformed",
   // A schema text that states no single exact value cannot be compared with anything (spec §4.5).
   "definition.unreadable",
   // A reference the caller named and the check cannot use is never passed over, whatever the phase.
@@ -167,6 +168,30 @@ function readDef(text: string | Uint8Array): { value: unknown; problem: string |
     return r.ok ? { value: r.value, problem: null } : { value: r.partial, problem: r.problem };
   } catch { return { value: undefined, problem: null }; }
 }
+/**
+ * Where a definition, read exactly, holds a number that a bundle written through `JSON.parse` (the
+ * TypeScript sync, packages/parley-vous/scripts/sync-schemas.ts) cannot carry: an integer past
+ * 2^53 that is not a double's, or one past a double's range, which `JSON.stringify` writes as
+ * `null`. Null when the bundle can carry the whole definition.
+ */
+function inexactInBundle(value: unknown): { at: string; states: string; holds: string } | null {
+  const asDouble = (v: unknown): unknown =>
+    typeof v === "bigint" ? Number(v) : Array.isArray(v) ? v.map(asDouble) : v !== null && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, asDouble(x)])) : v;
+  const held = readSchemaText(JSON.stringify(asDouble(value)));
+  if (!held.ok) return null;
+  const find = (a: unknown, b: unknown, at: string): { at: string; states: string; holds: string } | null => {
+    if (Array.isArray(a) && Array.isArray(b)) { for (const [i, x] of a.entries()) { const d = find(x, b[i], `${at}/${i}`); if (d) return d; } return null; }
+    if (a !== null && b !== null && typeof a === "object" && typeof b === "object") {
+      for (const [k, x] of Object.entries(a)) { const d = find(x, (b as Record<string, unknown>)[k], `${at}/${k.replace(/~/g, "~0").replace(/\//g, "~1")}`); if (d) return d; }
+      return null;
+    }
+    return sameJsonValue(a, b) ? null : { at: at || "/", states: exactJson(a), holds: b === undefined ? "nothing" : exactJson(b) };
+  };
+  return find(value, held.value, "");
+}
+const inexactClause = (where: string, k: string, why: { at: string; states: string; holds: string }) =>
+  `${where} states ${why.states} at ${why.at} in ${k}, which the package's bundle, written through JSON.parse by scripts/sync-schemas.ts, can only hold as ${why.holds}; syncing again cannot change that: the TypeScript package cannot carry this number exactly (schemas/README.md)`;
+
 function parseJson(text: string | Uint8Array): unknown {
   try { return JSON.parse(typeof text === "string" ? text : Buffer.from(text).toString("utf8")); } catch { return undefined; }
 }
@@ -285,8 +310,12 @@ function parseTsBundle(source: string): Pick<Inventory, "pin" | "bundled"> | nul
   const bundled: Bundled[] = [];
   for (const [i, s] of (schemas as { id?: unknown; version?: unknown; schema?: unknown }[]).entries()) {
     if (typeof s?.id !== "string" || typeof s.version !== "string" || !s.schema || typeof s.schema !== "object") return null;
+    // A place outside every entry (the pointer "" when the text as a whole could not be checked) is
+    // charged to every entry, so no refusal falls between them.
+    const whole = read && !read.ok ? read.at.filter((p) => !/^\/\d+(?:\/|$)/.test(p)) : [];
     const at = read && !read.ok ? read.at.filter((p) => p === `/${i}` || p.startsWith(`/${i}/`)) : [];
-    const problem = read && !read.ok && at.length > 0 ? `src/schemas.ts states no single value for it at ${at.join(", ")}: ${read.problem}` : null;
+    const problem = read && !read.ok && whole.length > 0 ? `src/schemas.ts as a whole states no single value: ${read.problem}`
+      : read && !read.ok && at.length > 0 ? `src/schemas.ts states no single value for it at ${at.join(", ")}: ${read.problem}` : null;
     bundled.push({ id: s.id, version: s.version, schema: s.schema, file: null, text: null, problem });
   }
   return { pin: { commit, files: files as Record<string, string> }, bundled };
@@ -473,7 +502,10 @@ function releaseStatus(w: World, rules: "tree" | "base", pair: Pair, bundled: Bu
   }
   const released = readDef(bytes);
   // An unreadable side is refused where it is read, as definition.unreadable, not compared here.
-  if (bundled && !bundled.problem && !released.problem && !sameJsonValue(released.value, bundled.schema)) out.push({ code: "definition.differs", ...pair, problem: `the definition bundled for ${k} is not its released snapshot's, as a JSON value` });
+  if (bundled && !bundled.problem && !released.problem && !sameJsonValue(released.value, bundled.schema)) {
+    const why = bundled.text === null ? inexactInBundle(released.value) : null;
+    out.push({ code: "definition.differs", ...pair, problem: `the definition bundled for ${k} is not its released snapshot's, as a JSON value${why ? `: ${inexactClause("the snapshot", k, why)}` : ""}` });
+  }
   return out;
 }
 
@@ -505,6 +537,11 @@ function pinFindings(w: World, rules: "tree" | "base", inv: Inventory): Finding[
     if (!b) { out.push({ code: "pin.malformed", path, problem: `the source pin records ${file}, which at the pinned commit defines ${pair ? key(pair) : "no pair"}; the package bundles no such schema` }); continue; }
     covered.add(b);
     if (problem) out.push({ code: "definition.unreadable", id: b.id, version: b.version, path, problem: `${path} at the pinned commit ${pin.commit}, which the package's definition of ${key(b)} was copied from, states no single exact value: ${problem} (spec §4.5)` });
+    else if (!b.problem && !sameJsonValue(value, b.schema) && inexactInBundle(value)) {
+      // A source tree's copy site reports it; an artifact has no tree copy to compare, so here.
+      const why = inexactInBundle(value)!;
+      if (inv.source !== "tree") out.push({ code: "copy.inexact", id: b.id, version: b.version, path, problem: inexactClause(`${path} at the pinned commit ${pin.commit}`, key(b), why) });
+    }
     else if (!b.problem && !sameJsonValue(value, b.schema)) out.push({ code: "pin.bundle_differs", id: b.id, version: b.version, path, problem: `the definition bundled for ${key(b)} is not ${path} at the pinned commit ${pin.commit}, as a JSON value` });
   }
   if (!byFile && resolvedAll) for (const b of inv.bundled) if (!covered.has(b)) out.push({ code: "pin.malformed", id: b.id, version: b.version, problem: `the source pin records no file that defines ${key(b)}, which the package bundles` });
@@ -522,6 +559,8 @@ function packageFindings(w: World, rules: "tree" | "base", inv: Inventory): Find
   if (inv.source === "tree") for (const b of inv.bundled) {
     const held = w.treeIndex.get(key(b));
     if (!held) out.push({ code: "copy.stale", id: b.id, version: b.version, problem: `the package bundles ${key(b)}, which no schema file in this tree defines; re-sync the package` });
+    else if (!held.problem && !b.problem && !sameJsonValue(held.value, b.schema) && b.text === null && inexactInBundle(held.value))
+      out.push({ code: "copy.inexact", id: b.id, version: b.version, path: held.path, problem: inexactClause(held.path, key(b), inexactInBundle(held.value)!) });
     else if (!held.problem && !b.problem && !sameJsonValue(held.value, b.schema)) out.push({ code: "copy.stale", id: b.id, version: b.version, path: held.path, problem: `the definition bundled for ${key(b)} is not ${held.path}'s, as a JSON value; re-sync the package` });
   }
   const identities = new Map<string, Pair>([...inv.bundled, ...inv.declared].map((p) => [key(p), { id: p.id, version: p.version }]));

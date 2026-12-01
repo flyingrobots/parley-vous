@@ -9,6 +9,8 @@
 // (INTERIM_DIRECTIVES); docs/topics/message-sdl/README.md says what each one renders as.
 
 import { readFileSync } from "node:fs";
+import { exactJson } from "../packages/parley-vous/src/write/exact.ts";
+import { readSchemaText, sameJsonValue } from "./json-value.ts";
 
 /** The Wesley IR shape this module reads (the `version` field of `wesley schema lower --json`). */
 export const WESLEY_IR_VERSION = "1.0.0";
@@ -380,16 +382,26 @@ function baseSchema(where: string, base: string, types: Map<string, IRType>): Sc
   fail(`${where}: ${t.kind} ${base} has no JSON Schema rendering here`);
 }
 
-/** A hand-written schema text as `agreement` compares it. */
+/**
+ * A hand-written schema text as `agreement` compares it: read exactly (scripts/json-value.ts), as
+ * rule (A) of spec §4.5 reads a schema. A text that states no single value is refused, never
+ * rounded into agreement.
+ */
 export function handWrittenValue(text: string): unknown {
-  return JSON.parse(text) as unknown;
+  const r = readSchemaText(text);
+  if (!r.ok) throw new Error(`the hand-written schema states no single exact value: ${r.problem}`);
+  return r.value;
 }
 
 /** Differences between the SDL's derived value and the hand-written schema, as JSON Pointers. */
-export function agreement(id: string, sdl: unknown, schema: unknown): string[] {
-  if (sdl === undefined) return [`${id}: the SDL declares no such message`];
+export function agreement(id: string, derived: unknown, schema: unknown): string[] {
+  if (derived === undefined) return [`${id}: the SDL declares no such message`];
+  // The derived value is built from the IR, which arrives through JSON.parse; read it again the way
+  // the hand-written file is read, so one number is one value of one type on both sides.
+  const again = readSchemaText(JSON.stringify(derived));
+  const sdl = again.ok ? again.value : derived;
   const out: string[] = [];
-  const show = (v: unknown) => v === undefined ? "absent" : JSON.stringify(v);
+  const show = (v: unknown) => v === undefined ? "absent" : exactJson(v);
   const esc = (k: string) => k.replace(/~/g, "~0").replace(/\//g, "~1");
   const walk = (a: unknown, b: unknown, at: string) => {
     const isObj = (v: unknown) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -398,7 +410,7 @@ export function agreement(id: string, sdl: unknown, schema: unknown): string[] {
       for (const k of new Set([...Object.keys(ao), ...Object.keys(bo)])) walk(ao[k], bo[k], `${at}/${esc(k)}`);
     } else if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) {
       a.forEach((x, i) => walk(x, b[i], `${at}/${i}`));
-    } else if (JSON.stringify(a) !== JSON.stringify(b) || typeof a !== typeof b) {
+    } else if (!sameJsonValue(a, b)) {
       out.push(`${id}: ${at || "/"}: SDL derives ${show(a)}, the schema has ${show(b)}`);
     }
   };
