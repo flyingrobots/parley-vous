@@ -240,3 +240,88 @@ fn a_relative_link_target_resolves_against_the_links_directory() {
     fs.symlink("/a/b/l", "../c").unwrap();
     assert_eq!(fs.canonicalize("/a/b/l").unwrap(), "/a/c");
 }
+
+// Baker Street round 3, C-F-1 (the checker's residue probe, and APFS probes E1 and E2): `..` in
+// a link target climbs out of a real directory only. Oracle: POSIX, ENOENT for `..` after a
+// component that does not exist, ENOTDIR (Other) after a file.
+
+#[test]
+fn a_link_target_climbing_out_of_a_missing_component_is_not_found_and_removes_nothing() {
+    let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+    fs.create_dir_all("/w/bundle", Access::Default).unwrap();
+    fs.create_dir_all("/w/outside/sub", Access::Default)
+        .unwrap();
+    fs.symlink("/w/bundle/l", "missing/../../outside").unwrap();
+    let err = fs.remove_dir_all("/w/bundle/l/sub").unwrap_err();
+    assert_eq!(
+        (err.kind(), fs.metadata("/w/outside/sub").unwrap().kind()),
+        (FsErrorKind::NotFound, EntryKind::Directory)
+    );
+}
+
+#[test]
+fn canonicalize_of_a_link_climbing_out_of_a_missing_component_is_not_found() {
+    let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+    fs.create_dir_all("/w/outside", Access::Default).unwrap();
+    fs.symlink("/w/l", "missing/../outside").unwrap();
+    assert_eq!(
+        fs.canonicalize("/w/l").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+}
+
+#[test]
+fn a_link_target_climbing_out_of_a_file_is_refused_with_other() {
+    let mut fs = world();
+    fs.symlink("/work/l", "f/../d").unwrap();
+    assert_eq!(
+        fs.canonicalize("/work/l").unwrap_err().kind(),
+        FsErrorKind::Other
+    );
+}
+
+// Round 3, N-H-2: the link bound is 32 expansions, the smaller of Linux's 40 and macOS's
+// MAXSYMLINKS of 32 (sys/param.h; a 33-link chain fails with ELOOP on APFS), so a chain the
+// in-memory filesystem resolves resolves on both.
+
+/// `/c/f` and a chain of `links` links ending at it; returns the name at the head of the chain.
+fn chain(fs: &mut MemoryFilesystem, links: u32) -> String {
+    fs.create_dir_all("/c", Access::Default).unwrap();
+    fs.create_new("/c/f", b"x", Access::Default).unwrap();
+    let mut previous = "f".to_owned();
+    for i in 0..links {
+        let name = format!("l{i}");
+        fs.symlink(&format!("/c/{name}"), &previous).unwrap();
+        previous = name;
+    }
+    format!("/c/{previous}")
+}
+
+#[test]
+fn a_chain_of_32_links_resolves() {
+    let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+    let head = chain(&mut fs, 32);
+    assert_eq!(fs.read(&head).unwrap(), b"x");
+}
+
+#[test]
+fn a_chain_of_33_links_is_refused_with_other() {
+    let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+    let head = chain(&mut fs, 33);
+    assert_eq!(fs.read(&head).unwrap_err().kind(), FsErrorKind::Other);
+}
+
+// Round 3, C-F-2: under IfAbsent::Create, a link to a directory is Other (EISDIR), not
+// AlreadyExists, which is kept for a dangling link.
+
+#[test]
+fn append_under_create_through_a_symbolic_link_to_a_directory_is_refused_with_other() {
+    let mut fs = world();
+    fs.symlink("/work/ld", "/work/d").unwrap();
+    assert_eq!(
+        fs.append("/work/ld", b"x", IfAbsent::Create(Access::Default))
+            .unwrap_err()
+            .kind(),
+        FsErrorKind::Other
+    );
+}
