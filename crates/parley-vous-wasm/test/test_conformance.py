@@ -22,6 +22,9 @@ if not MODULE_PATH:
 
 ENGINE = engine()
 MODULE = Module.from_file(ENGINE, MODULE_PATH)
+WRITTEN = 0x1122334455667788
+ERR = "/known/err/"
+FS_ERROR_NAMES = ("not-found", "already-exists", "short-write", "not-unicode", "invalid-path", "other")
 
 
 class KnownHost:
@@ -29,23 +32,34 @@ class KnownHost:
 
     def __init__(self) -> None:
         self.calls: List[tuple] = []
+        self.current_dir_calls = 0
+        self.home_dir_calls = 0
 
     def _record(self, *call: Any) -> None:
         self.calls.append(call)
+
+    def _failing(self, path: str) -> Any:
+        """Table 1i: a path under /known/err/ is answered with an error of the kind it names, by
+        every filesystem operation; any other path is answered ok."""
+        if not path.startswith("/known/err/"):
+            return None
+        tag = path[len("/known/err/"):]
+        return Err(FsError(tag, tag, WRITTEN if tag == "short-write" else None))
 
     def read(self, path: str) -> Any:
         self._record("read", path)
         if path == "/known/bytes":
             return Ok(b"\x00\x01\x02\xff")
-        tag = path.replace("/known/err/", "")
-        return Err(FsError(tag, tag, 0x1122334455667788 if tag == "short-write" else None))
+        return self._failing(path) or Ok(b"")
 
     def read_at(self, path: str, window: ByteWindow) -> Any:
         self._record("read_at", path, window)
-        return Ok(b"")
+        return self._failing(path) or Ok(b"")
 
     def metadata(self, path: str) -> Any:
         self._record("metadata", path)
+        if self._failing(path):
+            return self._failing(path)
         if path == "/known/file":
             return Ok(FileMetadata("file", 0x0102030405060708, -2))
         if path == "/known/directory":
@@ -54,35 +68,35 @@ class KnownHost:
 
     def list_dir(self, path: str) -> Any:
         self._record("list_dir", path)
-        return Ok(["a", "", "é"])
+        return self._failing(path) or Ok(["a", "", "é"])
 
     def canonicalize(self, path: str) -> Any:
         self._record("canonicalize", path)
-        return Ok("/canonical/é")
+        return self._failing(path) or Ok("/canonical/é")
 
     def create_dir_all(self, path: str, access: str) -> Any:
         self._record("create_dir_all", path, access)
-        return Ok(None)
+        return self._failing(path) or Ok(None)
 
     def create_new(self, path: str, data: bytes, access: str) -> Any:
         self._record("create_new", path, data, access)
-        return Ok(None)
+        return self._failing(path) or Ok(None)
 
     def append(self, path: str, data: bytes, if_absent: IfAbsent) -> Any:
         self._record("append", path, data, if_absent)
-        return Ok(None)
+        return self._failing(path) or Ok(None)
 
     def hard_link(self, existing: str, new: str) -> Any:
         self._record("hard_link", existing, new)
-        return Ok(None)
+        return self._failing(existing) or Ok(None)
 
     def remove_file(self, path: str) -> Any:
         self._record("remove_file", path)
-        return Ok(None)
+        return self._failing(path) or Ok(None)
 
     def remove_dir_all(self, path: str) -> Any:
         self._record("remove_dir_all", path)
-        return Ok(None)
+        return self._failing(path) or Ok(None)
 
     def write(self, stream: str, data: bytes) -> Any:
         self._record("write", stream, data)
@@ -106,13 +120,26 @@ class KnownHost:
             return Err(EnvError("unavailable", "unavailable"))
         return Ok(None)
 
+    # Table 1i: no argument tells these apart, so the answer follows the order of the calls.
     def current_dir(self) -> Any:
         self._record("current_dir")
-        return Ok("/cwd/é")
+        self.current_dir_calls += 1
+        if self.current_dir_calls == 1:
+            return Ok("/cwd/é")
+        if self.current_dir_calls == 2:
+            return Err(EnvError("not-unicode", "not-unicode"))
+        return Err(EnvError("unavailable", "unavailable"))
 
     def home_dir(self) -> Any:
         self._record("home_dir")
-        return Ok(None)
+        self.home_dir_calls += 1
+        if self.home_dir_calls == 1:
+            return Ok(None)
+        if self.home_dir_calls == 2:
+            return Ok("/home/é")
+        if self.home_dir_calls == 3:
+            return Err(EnvError("not-unicode", "not-unicode"))
+        return Err(EnvError("unavailable", "unavailable"))
 
     def fill(self, length: int) -> bytes:
         self._record("fill", length)
@@ -137,6 +164,9 @@ class SendKnownTest(unittest.TestCase):
             ("append", "/known/if-absent/fail", b"fail", IfAbsent("fail")),
             ("append", "/known/if-absent/create-default", b"create-default", IfAbsent("create", "default")),
             ("append", "/known/if-absent/create-owner-only", b"create-owner-only", IfAbsent("create", "owner-only")),
+            ("hard_link", "/known/link/existing", "/known/link/new"),
+            ("remove_file", "/known/remove/file"),
+            ("remove_dir_all", "/known/remove/dir-all"),
             ("write", "stdout", b"stdout"),
             ("write", "stderr", b"stderr"),
             ("read_at", "/known/window", ByteWindow(0x0102030405060708, 0x80000001)),
@@ -148,6 +178,26 @@ class ExpectKnownTest(unittest.TestCase):
     def test_the_core_reports_no_mismatch(self) -> None:
         probe, _ = core()
         self.assertEqual(probe.expect_known(), [])
+
+    def test_it_asks_the_documented_questions_error_branches_included_in_order(self) -> None:
+        probe, calls = core()
+        probe.expect_known()
+        unit = ["create_dir_all", "create_new", "append", "hard_link", "remove_file", "remove_dir_all"]
+        expected = (
+            [("metadata", p) for p in ("/known/file", "/known/directory", "/known/other")]
+            + [("read", "/known/bytes")]
+            + [("read", ERR + n) for n in FS_ERROR_NAMES]
+            + [("list_dir", "/known/names"), ("canonicalize", "/known/canonical")]
+            + [(op, "/known/ok") for op in unit]
+            + [(op, ERR + "short-write") for op in
+               ("read_at", "metadata", "list_dir", "canonicalize", "create_dir_all", "create_new", "append",
+                "hard_link", "remove_dir_all")]
+            + [("remove_file", ERR + n) for n in FS_ERROR_NAMES]
+            + [("var", n) for n in ("UNSET", "SET", "NOT-UNICODE", "UNAVAILABLE")]
+            + [("current_dir",)] * 3 + [("home_dir",)] * 4
+            + [("write", "stdout"), ("write", "stderr"), ("wall",), ("monotonic",), ("fill", 4)]
+        )
+        self.assertEqual([call[:2] for call in calls], expected)
 
 
 class KnownExportsTest(unittest.TestCase):
