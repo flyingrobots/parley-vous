@@ -380,6 +380,11 @@ function baseSchema(where: string, base: string, types: Map<string, IRType>): Sc
   fail(`${where}: ${t.kind} ${base} has no JSON Schema rendering here`);
 }
 
+/** A hand-written schema text as `agreement` compares it. */
+export function handWrittenValue(text: string): unknown {
+  return JSON.parse(text) as unknown;
+}
+
 /** Differences between the SDL's derived value and the hand-written schema, as JSON Pointers. */
 export function agreement(id: string, sdl: unknown, schema: unknown): string[] {
   if (sdl === undefined) return [`${id}: the SDL declares no such message`];

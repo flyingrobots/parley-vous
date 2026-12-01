@@ -32,7 +32,7 @@ export const PHASES: readonly Phase[] = ["development", "candidate", "publicatio
 
 export type Code =
   | "artifact.unreadable" | "inventory.unreadable" | "inventory.empty" | "inventory.declared_not_bundled"
-  | "copy.stale" | "toplevel.differs"
+  | "copy.stale" | "copy.inexact" | "toplevel.differs"
   | "schema.unreleased" | "release.heading_missing" | "release.heading_backdated" | "release.not_accepted" | "definition.differs" | "definition.unreadable"
   | "snapshot.modified" | "snapshot.deleted" | "snapshot.mismatched" | "baseline.unresolved"
   | "frozen_since.unresolved" | "frozen_since.not_ancestor"

@@ -73,7 +73,9 @@ export interface Report {
   /** The commit the artifact's bundled schemas were copied from, as the artifact states it. */
   schema_source: string | null;
   /** Every schema the artifact bundles, with the digest of its released snapshot in this tree; null for a draft. */
-  schemas: { id: string; version: string; declared: boolean; snapshot: string; snapshot_sha256: string | null; released_in: string | null }[];
+  schemas: { id: string; version: string; declared: boolean; snapshot: string; snapshot_sha256: string | null; released_in: string | null;
+    /** What the gate found comparing the bundled definition with the snapshot, as a JSON value (spec §4.5, rule (A)); null for a draft. */
+    definition: "same_json_value" | "differs" | "unreadable" | null }[];
   artifact: {
     file: string; bytes: number; sha256: string;
     /** What npm prints as `shasum`, and what a lockfile and `npm stage view` record as `integrity`. */
@@ -276,7 +278,7 @@ export function runGate(o: GateOptions): Gate {
         const snapshot = snapshotPath(p.id, p.version);
         const held = (() => { try { return readFileSync(join(repo, snapshot)); } catch { return null; } })();
         const naming = treeChangelog.releases.filter((r) => names(r.entry, p.id, p.version));
-        return { id: p.id, version: p.version, declared: declared.has(`${p.id}@${p.version}`), snapshot, snapshot_sha256: held ? digest("sha256", held) : null, released_in: naming[naming.length - 1]?.version ?? null };
+        return { id: p.id, version: p.version, declared: declared.has(`${p.id}@${p.version}`), snapshot, snapshot_sha256: held ? digest("sha256", held) : null, released_in: naming[naming.length - 1]?.version ?? null, definition: null };
       }),
       artifact: bytes && sha256 ? { file: basename(path), bytes: bytes.length, sha256, sha1: digest("sha1", bytes), integrity: `sha512-${digest("sha512", bytes, "base64")}`, files } : null,
       gate: {

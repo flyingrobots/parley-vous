@@ -136,7 +136,8 @@
           "declared",
           "snapshot",
           "snapshot_sha256",
-          "released_in"
+          "released_in",
+          "definition"
         ],
         "additionalProperties": false,
         "properties": {
@@ -170,6 +171,10 @@
               "null"
             ],
             "description": "The root changelog release whose dated entry names the pair; null for a draft."
+          },
+          "definition": {
+            "enum": ["same_json_value", "differs", "unreadable", null],
+            "description": "What the gate found comparing the bundled definition with the released snapshot as a JSON value (spec §4.5, rule (A)): the bundled bytes are not compared, and need not be the snapshot's. null for a draft."
           }
         }
       }

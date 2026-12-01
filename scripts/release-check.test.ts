@@ -667,6 +667,46 @@ describe("release eligibility: rule (A) reads numbers exactly (flyingrobots/parl
   }, SLOW);
 });
 
+describe("release eligibility: what a TypeScript bundle can carry (flyingrobots/parley-vous#117, round 2)", () => {
+  test("RLC-35: a draft holding an integer a double cannot hold is copy.inexact for the TypeScript packages, naming the number, never 're-sync'", () => {
+    // The blind pass's reproduction: a holdable integer past 2^53 in a draft. The TypeScript sync
+    // writes it through JSON.parse as 9007199254740992; re-syncing writes the same again.
+    const dir = fixture("drafts");
+    edit(dir, top("parley-vous.query"), /^\{/, '{\n  "maximum": 9007199254740993,');
+    commit(dir, "a draft bound past 2^53");
+    sync(dir);
+    commit(dir, "package copies synced from it");
+    const lines = check({ phase: "development", repo: dir });
+    const mine = refusals(lines).filter((r) => r.id === "parley-vous.query" && r.version === "1.1.0");
+    expect(mine.filter((r) => ["copy.stale", "pin.bundle_differs"].includes(r.code))).toEqual([]);
+    const inexact = mine.filter((r) => r.code === "copy.inexact");
+    expect(inexact.map((r) => r.package).sort()).toEqual([READ, VOUS].sort());
+    for (const r of inexact) {
+      expect(r.problem).toContain("9007199254740993");
+      expect(r.problem).toContain("9007199254740992");
+      expect(r.problem).not.toContain("re-sync the package");
+    }
+  }, SLOW);
+
+  test("RLC-36: a bundle that nests too deeply to be checked for repeated names is charged to its entries", () => {
+    // The scan's refusal has the JSON Pointer "" (the whole text): it must reach every entry of
+    // the bundle, not fall between them.
+    const dir = fixture("released");
+    const depth = 80_000;
+    const tarball = pack(dir, "parley-vous", (staged) => {
+      const file = join(staged, "src/schemas.ts");
+      const before = readFileSync(file, "utf8");
+      const after = before.replace('"title": "parley-vous.error",', `"title": "parley-vous.error", "x": ${"[".repeat(depth)}1${"]".repeat(depth)},`);
+      if (after === before) throw new Error("setup: no error schema title in the bundle");
+      writeFileSync(file, after);
+    });
+    const lines = check({ phase: "development", repo: dir, artifacts: [tarball] });
+    const unreadable = refusals(lines).filter((r) => r.package === VOUS && r.code === "definition.unreadable");
+    expect(unreadable.map((r) => `${r.id}@${r.version}`).sort()).toEqual(["parley-vous.error@2.0.0", "parley-vous.lens@1.0.0", "parley-vous.query@1.0.0"]);
+    for (const r of unreadable) expect(r.problem).toContain("nests too deeply");
+  }, SLOW);
+});
+
 describe("release eligibility: output and the real tree (flyingrobots/parley#145)", () => {
   const cli = (args: string[], cwd = REPO) => spawnSync("bun", ["run", join(REPO, "scripts/release-check.ts"), ...args], { cwd, encoding: "utf8" });
   const parse = (out: string) => out.split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);

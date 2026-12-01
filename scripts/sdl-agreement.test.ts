@@ -16,6 +16,7 @@ import {
   INTERIM_DIRECTIVES,
   WESLEY_IR_VERSION,
   agreement,
+  handWrittenValue,
   deriveSchemas,
   assertUniqueTypes,
   findWesley,
@@ -29,7 +30,7 @@ const SDL_PATH = "spec/parley-vous.graphql";
 const pin: string = JSON.parse(readFileSync("package.json", "utf8")).config.wesley;
 const topLevel = schemaFiles("schemas").filter((p) => !p.startsWith("schemas/released/"));
 const handWritten = new Map(topLevel.map((p) => {
-  const s = JSON.parse(readFileSync(p, "utf8"));
+  const s = handWrittenValue(readFileSync(p, "utf8")) as any;
   return [p.replace(/^schemas\//, "").replace(/\.schema\.json$/, ""), s] as const;
 }));
 
@@ -175,6 +176,25 @@ describe("SDL derivation refuses what it cannot translate faithfully (SDL-6)", (
     expect(() => deriveSchemas(ir)).toThrow(/set n.*-1.*cannot hold/);
     (typeOf(ir, "Tiny").directives.parley_vous_when as any).set = { n: 0 };
     expect(() => deriveSchemas(ir)).not.toThrow();
+  });
+});
+
+// Rule (A) of spec §4.5, which the agreement test stands in for until flyingrobots/parley-vous#119:
+// the hand-written file is read exactly and compared as a JSON value, numbers by the value their
+// text states. Oracle: each token's decimal value, decided by hand. Needs no Wesley.
+describe("the agreement compares as rule (A) says (SDL-2b)", () => {
+  test("SDL-2b: a file whose number differs from the SDL's only beyond a double's precision disagrees", () => {
+    const diffs = agreement("m", JSON.parse('{"maximum":9007199254740992}'), handWrittenValue('{"maximum":9007199254740993}'));
+    expect(diffs.some((d) => d.startsWith("m: /maximum:"))).toBe(true);
+  });
+
+  test("SDL-2b: a file holding a number the repository cannot hold is refused, not rounded to agree", () => {
+    expect(() => handWrittenValue('{"maximum":0.10000000000000001}')).toThrow("0.10000000000000001");
+  });
+
+  test("SDL-2b: a number spelt another way, or one past 2^53 that both sides state, agrees", () => {
+    expect(agreement("m", JSON.parse('{"maximum":1}'), handWrittenValue('{"maximum":1.0}'))).toEqual([]);
+    expect(agreement("m", JSON.parse('{"maximum":9007199254740992}'), handWrittenValue('{"maximum":9007199254740992}'))).toEqual([]);
   });
 });
 
