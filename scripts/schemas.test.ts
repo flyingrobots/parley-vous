@@ -512,8 +512,10 @@ describe("schemas/", () => {
       const snap = snapshotPath(id, version);
       let snapText: string | undefined;
       try { snapText = readFileSync(snap, "utf8"); } catch { snapText = undefined; }
-      // Rule (A) (spec §4.5): equal as parsed JSON values, so a re-serialised file is the version.
-      if (snapText !== undefined) expect(sameJsonValue(load(f), JSON.parse(snapText)), `${f} claims ${id} ${version}, which is released, and is not its snapshot's JSON value`).toBe(true);
+      // Rule (A) (spec §4.5): equal as JSON values, numbers read exactly, so a re-serialised file
+      // is the version. A text that states no single value is the invariant above's failure.
+      const exact = (t: string) => { const r = readSchemaText(t); return r.ok ? r.value : r.partial; };
+      if (snapText !== undefined) expect(sameJsonValue(exact(readFileSync(`schemas/${f}`, "utf8")), exact(snapText)), `${f} claims ${id} ${version}, which is released, and is not its snapshot's JSON value`).toBe(true);
       else expect(named(unreleased, id, version), `${id} ${version} has no snapshot, so it is a draft and must be named under Unreleased`).toBe(true);
     }
   });

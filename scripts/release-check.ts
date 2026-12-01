@@ -23,8 +23,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
+import { readSchemaText, sameJsonValue } from "./json-value.ts";
 
-export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.release_check", version: "1.1.0" } as const;
+export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.release_check", version: "1.2.0" } as const;
 
 export type Phase = "development" | "candidate" | "publication";
 export const PHASES: readonly Phase[] = ["development", "candidate", "publication"];
@@ -41,6 +42,8 @@ export type Code =
 const INCONSISTENT: ReadonlySet<Code> = new Set<Code>([
   "artifact.unreadable", "inventory.unreadable", "inventory.empty", "inventory.declared_not_bundled",
   "copy.stale", "toplevel.differs", "snapshot.modified", "snapshot.deleted", "snapshot.mismatched", "pin.malformed",
+  // A schema text that states no single exact value cannot be compared with anything (spec §4.5).
+  "definition.unreadable",
   // A reference the caller named and the check cannot use is never passed over, whatever the phase.
   "frozen_since.unresolved", "frozen_since.not_ancestor",
 ]);
@@ -151,11 +154,18 @@ export const RETIRED_SNAPSHOTS: ReadonlySet<string> = new Set([
 // ---- small tools ----------------------------------------------------------------------------
 
 const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
-/** A JSON value with every object's keys sorted: two schemas are one definition when these are equal (flyingrobots/parley#116). */
-function canon(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(canon).join(",")}]`;
-  if (v && typeof v === "object") return `{${Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, x]) => `${JSON.stringify(k)}:${canon(x)}`).join(",")}}`;
-  return JSON.stringify(v);
+/**
+ * A schema text read exactly (scripts/json-value.ts), for comparing definitions by rule (A) of
+ * spec §4.5: numbers by the value their text states, a repeated member name refused. `problem` says
+ * why a text states no single value, and `value` is then only good for finding its pair. Text that
+ * is not JSON at all has value `undefined`, as `parseJson` gives it.
+ */
+function readDef(text: string | Uint8Array): { value: unknown; problem: string | null } {
+  const s = typeof text === "string" ? text : Buffer.from(text).toString("utf8");
+  try {
+    const r = readSchemaText(s);
+    return r.ok ? { value: r.value, problem: null } : { value: r.partial, problem: r.problem };
+  } catch { return { value: undefined, problem: null }; }
 }
 function parseJson(text: string | Uint8Array): unknown {
   try { return JSON.parse(typeof text === "string" ? text : Buffer.from(text).toString("utf8")); } catch { return undefined; }
@@ -225,7 +235,10 @@ function atCommit(git: Git, commit: string): State {
 
 // ---- the inventory: what a package bundles and what it declares -------------------------------
 
-interface Bundled extends Pair { schema: unknown; /** The pinned file it was copied from, when the bundle says. */ file: string | null; /** Its exact text, when the bundle keeps it. */ text: string | null }
+interface Bundled extends Pair {
+  schema: unknown; /** The pinned file it was copied from, when the bundle says. */ file: string | null; /** Its exact text, when the bundle keeps it. */ text: string | null;
+  /** Why the bundled definition states no single exact value, or null when it does. */ problem: string | null;
+}
 interface Inventory {
   name: string; version: string | null; source: "tree" | "artifact"; path: string; sha256: string | null;
   pin: { commit: string; files: Record<string, string> } | null;
@@ -261,13 +274,20 @@ function parseTsBundle(source: string): Pick<Inventory, "pin" | "bundled"> | nul
   const pin = /^export const SCHEMA_SOURCE = \{ commit: ("(?:[^"\\]|\\.)*"), files: (\{[\s\S]*?\}) \} as const;$/m.exec(source);
   const all = /^export const SCHEMAS: ReadonlyArray<[^\n]*> = (\[[\s\S]*\]);$/m.exec(source);
   if (!pin || !all) return null;
-  const commit = parseJson(pin[1] ?? ""), files = parseJson(pin[2] ?? ""), schemas = parseJson(all[1] ?? "");
+  const commit = parseJson(pin[1] ?? ""), files = parseJson(pin[2] ?? "");
+  // The definitions are read exactly, all at once; a place that states no single value is charged
+  // to the entry it lies in, by the index that begins its JSON Pointer.
+  let read: ReturnType<typeof readSchemaText> | undefined;
+  try { read = readSchemaText(all[1] ?? ""); } catch { read = undefined; }
+  const schemas = read === undefined ? undefined : read.ok ? read.value : read.partial;
   if (typeof commit !== "string" || !files || typeof files !== "object" || Array.isArray(files) || !Array.isArray(schemas)) return null;
   if (Object.values(files).some((d) => typeof d !== "string")) return null;
   const bundled: Bundled[] = [];
-  for (const s of schemas as { id?: unknown; version?: unknown; schema?: unknown }[]) {
+  for (const [i, s] of (schemas as { id?: unknown; version?: unknown; schema?: unknown }[]).entries()) {
     if (typeof s?.id !== "string" || typeof s.version !== "string" || !s.schema || typeof s.schema !== "object") return null;
-    bundled.push({ id: s.id, version: s.version, schema: s.schema, file: null, text: null });
+    const at = read && !read.ok ? read.at.filter((p) => p === `/${i}` || p.startsWith(`/${i}/`)) : [];
+    const problem = read && !read.ok && at.length > 0 ? `src/schemas.ts states no single value for it at ${at.join(", ")}: ${read.problem}` : null;
+    bundled.push({ id: s.id, version: s.version, schema: s.schema, file: null, text: null, problem });
   }
   return { pin: { commit, files: files as Record<string, string> }, bundled };
 }
@@ -293,9 +313,9 @@ function parsePyBundle(source: string): (Pick<Inventory, "pin" | "bundled"> & { 
   }
   const bundled: Bundled[] = [];
   for (const [file, text] of Object.entries(texts)) {
-    const doc = parseJson(text), pair = pairOf(doc);
+    const doc = readDef(text), pair = pairOf(doc.value);
     if (!pair) return null;
-    bundled.push({ ...pair, schema: doc, file, text });
+    bundled.push({ ...pair, schema: doc.value, file, text, problem: doc.problem });
   }
   return { pin: { commit, files }, bundled, rest: source.slice(0, start) + source.slice(stop + PY_END.length) };
 }
@@ -369,16 +389,16 @@ export function artifactInventory(path: string): ArtifactInventory {
 interface Finding { code: Code; problem: string; id?: string; version?: string; path?: string }
 /** The frozen-since reference: as asked for, the commit it names, and the repository there when it is usable. */
 interface Frozen { label: string; commit: string | null; state: State | null }
-interface World { git: Git; head: string | null; tree: State; base: State | null; baseCommit: string | null; frozen: Frozen | null; treeIndex: Map<string, { path: string; value: unknown }> }
+interface World { git: Git; head: string | null; tree: State; base: State | null; baseCommit: string | null; frozen: Frozen | null; treeIndex: Map<string, { path: string; value: unknown; problem: string | null }> }
 
 /** Every schema the working tree holds, by pair: the top-level file where there is one, else the snapshot. */
 function indexTree(repo: string, tree: State): World["treeIndex"] {
-  const out = new Map<string, { path: string; value: unknown }>();
+  const out = new Map<string, { path: string; value: unknown; problem: string | null }>();
   const dir = join(repo, "schemas");
   const top = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".schema.json")).sort().map((f) => `schemas/${f}`) : [];
   for (const path of [...top, ...tree.snapshots()]) {
-    const value = parseJson(tree.read(path) ?? ""), pair = pairOf(value);
-    if (pair && !out.has(key(pair))) out.set(key(pair), { path, value });
+    const { value, problem } = readDef(tree.read(path) ?? ""), pair = pairOf(value);
+    if (pair && !out.has(key(pair))) out.set(key(pair), { path, value, problem });
   }
   return out;
 }
@@ -412,12 +432,16 @@ function repositoryFindings(w: World, repo: string, baseLabel: string): Finding[
     const want = `${m?.[1]}@${m?.[2]}`;
     if (!pair || key(pair) !== want || !String(doc?.$id ?? "").endsWith(`/schemas/${m?.[1]}/${m?.[2]}`))
       out.push({ code: "snapshot.mismatched", path, problem: `${path} does not hold the definition of ${want}: its $id and _schema name ${pair ? key(pair) : "no pair"}` });
+    const unreadable = readDef(w.tree.read(path) ?? "").problem;
+    if (unreadable) out.push({ code: "definition.unreadable", path, problem: `${path} states no single exact value, so it cannot be compared with anything: ${unreadable} (spec §4.5)` });
   }
   const dir = join(repo, "schemas");
   for (const f of existsSync(dir) ? readdirSync(dir).filter((x) => x.endsWith(".schema.json")).sort() : []) {
-    const path = `schemas/${f}`, value = parseJson(w.tree.read(path) ?? ""), pair = pairOf(value);
-    const snap = pair ? w.tree.snapshot(pair.id, pair.version) : null;
-    if (pair && snap && canon(parseJson(snap)) !== canon(value))
+    const path = `schemas/${f}`, { value, problem } = readDef(w.tree.read(path) ?? ""), pair = pairOf(value);
+    if (problem) { out.push({ code: "definition.unreadable", ...(pair ?? {}), path, problem: `${path} states no single exact value, so it cannot be compared with anything: ${problem} (spec §4.5)` }); continue; }
+    const snap = pair ? readDef(w.tree.snapshot(pair.id, pair.version) ?? "") : null;
+    // Rule (A): the top-level file holds the released version when it states the snapshot's value.
+    if (pair && snap?.value !== undefined && !snap.problem && !sameJsonValue(snap.value, value))
       out.push({ code: "toplevel.differs", ...pair, path, problem: `${path} claims ${key(pair)}, which is released, and is not its snapshot's definition as a JSON value; the first change after a release moves to a new version (spec §4.5)` });
   }
   return out;
@@ -447,7 +471,9 @@ function releaseStatus(w: World, rules: "tree" | "base", pair: Pair, bundled: Bu
     if (naming.length > 0 && naming.every((r) => had.has(r.version)))
       out.push({ code: "release.heading_backdated", ...pair, problem: `${k} has a snapshot the baseline does not, and the only dated heading naming it is ${naming.map((r) => `[${r.version}]`).join(", ")}, which the baseline already has; a new version is released by a new heading, not by adding it to a release that was already cut` });
   }
-  if (bundled && canon(parseJson(bytes)) !== canon(bundled.schema)) out.push({ code: "definition.differs", ...pair, problem: `the definition bundled for ${k} is not its released snapshot's, as a JSON value` });
+  const released = readDef(bytes);
+  // An unreadable side is refused where it is read, as definition.unreadable, not compared here.
+  if (bundled && !bundled.problem && !released.problem && !sameJsonValue(released.value, bundled.schema)) out.push({ code: "definition.differs", ...pair, problem: `the definition bundled for ${k} is not its released snapshot's, as a JSON value` });
   return out;
 }
 
@@ -474,11 +500,12 @@ function pinFindings(w: World, rules: "tree" | "base", inv: Inventory): Finding[
     if (!bytes) { resolvedAll = false; out.push({ code: "pin.content_differs", path, problem: `${path} does not exist at the pinned commit ${pin.commit}` }); continue; }
     if (sha256(bytes) !== digest) out.push({ code: "pin.content_differs", path, problem: `${path} at the pinned commit ${pin.commit} has digest ${sha256(bytes)}, and the pin records ${digest}` });
     if (byFile) continue;
-    const value = parseJson(bytes), pair = pairOf(value);
+    const { value, problem } = readDef(bytes), pair = pairOf(value);
     const b = pair ? inv.bundled.find((x) => key(x) === key(pair)) : undefined;
     if (!b) { out.push({ code: "pin.malformed", path, problem: `the source pin records ${file}, which at the pinned commit defines ${pair ? key(pair) : "no pair"}; the package bundles no such schema` }); continue; }
     covered.add(b);
-    if (canon(value) !== canon(b.schema)) out.push({ code: "pin.bundle_differs", id: b.id, version: b.version, path, problem: `the definition bundled for ${key(b)} is not ${path} at the pinned commit ${pin.commit}, as a JSON value` });
+    if (problem) out.push({ code: "definition.unreadable", id: b.id, version: b.version, path, problem: `${path} at the pinned commit ${pin.commit}, which the package's definition of ${key(b)} was copied from, states no single exact value: ${problem} (spec §4.5)` });
+    else if (!b.problem && !sameJsonValue(value, b.schema)) out.push({ code: "pin.bundle_differs", id: b.id, version: b.version, path, problem: `the definition bundled for ${key(b)} is not ${path} at the pinned commit ${pin.commit}, as a JSON value` });
   }
   if (!byFile && resolvedAll) for (const b of inv.bundled) if (!covered.has(b)) out.push({ code: "pin.malformed", id: b.id, version: b.version, problem: `the source pin records no file that defines ${key(b)}, which the package bundles` });
   return out;
@@ -491,10 +518,11 @@ function packageFindings(w: World, rules: "tree" | "base", inv: Inventory): Find
   const out: Finding[] = [];
   const bundled = new Map(inv.bundled.map((b) => [key(b), b]));
   for (const d of inv.declared) if (!bundled.has(key(d))) out.push({ code: "inventory.declared_not_bundled", ...d, problem: `the package's source stamps ${key(d)} and its bundle holds no schema for that pair` });
+  for (const b of inv.bundled) if (b.problem) out.push({ code: "definition.unreadable", id: b.id, version: b.version, problem: `the definition bundled for ${key(b)} states no single exact value: ${b.problem} (spec §4.5)` });
   if (inv.source === "tree") for (const b of inv.bundled) {
     const held = w.treeIndex.get(key(b));
     if (!held) out.push({ code: "copy.stale", id: b.id, version: b.version, problem: `the package bundles ${key(b)}, which no schema file in this tree defines; re-sync the package` });
-    else if (canon(held.value) !== canon(b.schema)) out.push({ code: "copy.stale", id: b.id, version: b.version, path: held.path, problem: `the definition bundled for ${key(b)} is not ${held.path}'s, as a JSON value; re-sync the package` });
+    else if (!held.problem && !b.problem && !sameJsonValue(held.value, b.schema)) out.push({ code: "copy.stale", id: b.id, version: b.version, path: held.path, problem: `the definition bundled for ${key(b)} is not ${held.path}'s, as a JSON value; re-sync the package` });
   }
   const identities = new Map<string, Pair>([...inv.bundled, ...inv.declared].map((p) => [key(p), { id: p.id, version: p.version }]));
   for (const [k, pair] of identities) out.push(...releaseStatus(w, rules, pair, bundled.get(k)));

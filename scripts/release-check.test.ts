@@ -546,7 +546,7 @@ describe("release eligibility: a backdated heading and the frozen-since referenc
     const refused = cli(["--phase", "publication", "--repo", dir, "--frozen-since", "spec-v0.2.0"]);
     expect(refused.status).toBe(1);
     const lines = refused.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
-    expect(lines[0]).toMatchObject({ event: "release.baseline", frozen_since: "spec-v0.2.0", frozen_since_commit: before, _schema: { id: "parley-vous.tooling.release_check", version: "1.1.0" } });
+    expect(lines[0]).toMatchObject({ event: "release.baseline", frozen_since: "spec-v0.2.0", frozen_since_commit: before, _schema: { id: "parley-vous.tooling.release_check", version: "1.2.0" } });
     expect(lines.filter((l) => l.event === "release.refusal").map((l) => l.code)).toEqual(["snapshot.modified"]);
     const prose = cli(["--phase", "publication", "--repo", dir, "--frozen-since", "spec-v0.2.0", "--human"]);
     expect(prose.stdout.split("\n")[0]).toContain(`frozen since spec-v0.2.0 = ${before}`);
@@ -659,7 +659,9 @@ describe("release eligibility: rule (A) reads numbers exactly (flyingrobots/parl
     const unreadable = refusals(lines).filter((r) => r.code === "definition.unreadable");
     // The top-level file and the snapshot, by path; the Python bundle, which embeds the text.
     expect(unreadable.filter((r) => r.package === null).map((r) => r.path).sort()).toEqual([snap("parley-vous.error", "2.0.0"), top("parley-vous.error")].sort());
-    expect(unreadable.filter((r) => r.package === PY).map((r) => `${r.id}@${r.version}`)).toEqual(["parley-vous.error@2.0.0"]);
+    // Each package once: the Python bundle embeds the text; the TypeScript bundles hold a double,
+    // and the file at their source pin is refused instead.
+    for (const name of [PY, VOUS, READ]) expect([...new Set(unreadable.filter((r) => r.package === name).map((r) => `${r.id}@${r.version}`))], name).toEqual(["parley-vous.error@2.0.0"]);
     for (const r of unreadable) expect(r.problem).toContain("0.10000000000000001");
     expect(summary(lines).passed).toBe(false);
   }, SLOW);
