@@ -44,13 +44,41 @@ Adapters other than Rust's reach the core through one WebAssembly build, decided
 
 _Table 1a. How adapters reach the core. Either way the core's source and its ports are the same, so the choice can be revisited without rewriting the core: its source is rebuilt for the other target, once per platform for native libraries, and the adapters are rebuilt._
 
-Neither option keeps a Python writer that runs on the standard library alone: a WebAssembly runtime is a dependency too. So `parley_emit.py` is retired once the Python adapter passes its suite (flyingrobots/parley-vous#218); keeping it as a separate distribution would be a rewrite, and would need the owner's decision. The exact list of ports is still open, and is settled when the core is written against them (flyingrobots/parley-vous#241).
+Neither option keeps a Python writer that runs on the standard library alone: a WebAssembly runtime is a dependency too. So `parley_emit.py` is retired once the Python adapter passes its suite (flyingrobots/parley-vous#218); keeping it as a separate distribution would be a rewrite, and would need the owner's decision.
 
 The design exists so that supporting another language costs one adapter, not another implementation of the protocol.
 
+## The ports
+
+The core declares five ports, as Rust traits in [`crates/parley-vous-core/src/port/`](../crates/parley-vous-core/src/port/mod.rs): the filesystem, stdout and stderr, the clock, the environment, and randomness. The traits are the ports' definition. Each is shaped so that the Rust adapter can implement it and a WebAssembly host can provide it as an import: every operation is synchronous, takes and returns bytes or plain values, completes before it returns, and holds no file handle, callback or async runtime. A file is opened and closed inside the operation that writes it, so a close error is reported as that operation's error, and a stream write returns only once the bytes have left the host's buffers (§5.4). How each operation crosses the WebAssembly boundary is not defined yet: the import names, the encoding of strings, lists, options and errors, who allocates a returned buffer, and what a host does with a failure it cannot report. flyingrobots/parley-vous#249 defines it once for every adapter, before the TypeScript and Python adapters implement it. A path is an absolute POSIX path as UTF-8 text, as the specification's paths are (§5), and the core builds every path it passes, normalised: no empty, `.` or `..` component, no trailing `/`, no NUL. A host refuses any other path before it acts, because on POSIX a trailing `/` follows a symbolic link, and a removal named that way would delete outside the path the core named. No operation follows a final symbolic link to create a file or directory: `append` creates a file only by an exclusive create, appends to an existing file a link points to, refuses a dangling link, and never refuses a file another writer created first; its documentation gives the host's steps. Table 1b lists each port and its operations.
+
+| Port | Trait | Operations | What the core asks it for |
+| --- | --- | --- | --- |
+| Filesystem | `Filesystem` | `read`, `read_at`, `metadata`, `list_dir`, `canonicalize`, `create_dir_all`, `create_new`, `append`, `hard_link`, `remove_file`, `remove_dir_all` | Receipts, sidecars and the history stream; the `.gitignore` of §5.2, created whole by linking a temporary file into place; declared inputs and trees to digest; the receipt directories a reader lists; the canonical repository path the state directory is keyed by; retention's deletions, and the modification times it compares |
+| Streams | `Streams` | `write` to stdout or stderr | Every protocol line on stdout and stderr; a write delivers all its bytes or fails |
+| Clock | `Clock` | `wall`, `monotonic` | The run id's time, every line's `t`, the history stream's day file and retention by age; a read's time budget, on the monotonic clock |
+| Environment | `Environment` | `var`, `current_dir`, `home_dir` | Variables by name (`XDG_STATE_HOME`, `PARLEY_VOUS_SESSION`, `PARLEY_VOUS_HISTORY`, `PARLEY_VOUS_HISTORY_DAYS` and declared secrets named by an environment variable); the initial working directory; the home directory under which `~/.local/state` lies |
+| Randomness | `Randomness` | `fill` | The random part of a run id |
+
+_Table 1b. The core's ports. Each operation's contract, and every error it can report, is documented on its trait method; the in-memory implementation in [`crates/parley-vous-core/src/memory/`](../crates/parley-vous-core/src/memory/mod.rs) passes a test of each, and a test can make any operation fail in each documented way._
+
+Some of what the TypeScript writer and reader do outside their rules is not a port, because the core does it itself or because it is a value rather than a request to the outside world. Table 1c lists them, so that a reader who looks for a port that is not there finds why.
+
+| Not a port | Why |
+| --- | --- |
+| SHA-256, JSON parsing, path joining and lexical resolution (`.` and `..`; resolving symbolic links is the filesystem port's `canonicalize`), date formatting | Computation, which the core does itself, so the result is the same in every language |
+| `argv`, the bytes of stdin, a declared secret's value, the exit status | Values that pass between the program and the core through the core's API, not requests the core makes |
+| Capturing what a library prints to the console | An adapter's job (Table 1): the adapter hands the captured text to the core as a value |
+| Telling whether a stream is a terminal | Forbidden: a program must not change its output contract on a TTY (§1.1) |
+| Locks between runs | None is defined: retention's window is accepted (§5.1), and an append to the history stream is one write, so a concurrent writer cannot split a line |
+
+_Table 1c. What crosses no port. Each item is either the core's own computation or a value passed through its API, so no adapter can make it differ._
+
+A port is added only when a rule in the specification needs something none of these give, and removed when no rule needs it. The core crate is `no_std`, so it cannot reach the operating system except through a port. CI checks that by building it for `wasm32v1-none`, a target with no `std` at all, and compiles it for `wasm32-unknown-unknown`, the adapters' target. That is a compile check of the library; the loadable module the adapters will instantiate is built under flyingrobots/parley-vous#249.
+
 ## What is built
 
-Most of the protocol's logic exists today, but as rewrites rather than as a core: the writer's rules in both TypeScript and Python, the reader's in TypeScript only. No Rust code exists. Table 2 lists each part and its state on `main`, checked on 2026-11-29.
+Most of the protocol's logic exists today, but as rewrites rather than as a core: the writer's rules in both TypeScript and Python, the reader's in TypeScript only. The only Rust code is the core crate's ports and their in-memory implementation. Table 2 lists each part and its state on `main`, checked on 2026-11-30.
 
 | Part | State | Where | Tracking |
 | --- | --- | --- | --- |
@@ -58,8 +86,9 @@ Most of the protocol's logic exists today, but as rewrites rather than as a core
 | Message schemas | Built as 17 drafts at `1.0.0`; none released, so `schemas/released/` does not exist | [`schemas/`](../schemas/README.md) | [Releasing the spec](workflows/release-spec/README.md) |
 | Message SDL | Built; the source of every message shape by spec §4.4, but nothing is generated from it yet (flyingrobots/parley-vous#119): the schemas are hand-written and a test holds them to it | [`spec/parley-vous.graphql`](../spec/parley-vous.graphql) | flyingrobots/parley-vous#116 |
 | Generated message types | Not built | | flyingrobots/parley-vous#120, flyingrobots/parley-vous#121, flyingrobots/parley-vous#123 |
-| Core | Not built | | flyingrobots/parley-vous#222, flyingrobots/parley-vous#223 |
-| Ports | Not defined | | flyingrobots/parley-vous#241 |
+| Core | Not built: the crate exists and holds the ports, but no rule | [`crates/parley-vous-core`](../crates/parley-vous-core/src/lib.rs) | flyingrobots/parley-vous#222, flyingrobots/parley-vous#223 |
+| Ports | Built: five ports as Rust traits, each with an in-memory implementation, a test of each operation, and failure injection for every documented error; nothing calls them yet | [`crates/parley-vous-core/src/port`](../crates/parley-vous-core/src/port/mod.rs), [The ports](#the-ports) | flyingrobots/parley-vous#241 |
+| Ports as WebAssembly imports | Not defined | | flyingrobots/parley-vous#249 |
 | TypeScript writer and reader | Built, as a rewrite: rules and Bun I/O together, about 7,200 lines excluding the generated schema bundle; not published as `parley-vous`, while its predecessors `@flyingrobots/parley-emit` and `@flyingrobots/parley-read` are still on npm and not deprecated | [`packages/parley-vous`](../packages/parley-vous/README.md) | flyingrobots/parley-vous#224, flyingrobots/parley-vous#225 |
 | Python writer | Built, as a rewrite: one standard-library file, about 2,500 lines including its embedded schemas; not on PyPI. Its latest GitHub release, 0.3.0, predates the rename to Parley-vous; the file on `main` is unreleased | [`packages/parley-emit-py`](../packages/parley-emit-py/README.md) | flyingrobots/parley-vous#218 |
 | Python reader | Not built | | flyingrobots/parley-vous#220 |
@@ -84,7 +113,7 @@ The work is tracked in issues that follow this design, rewritten to it on 2026-1
 | Layer | Issues |
 | --- | --- |
 | Decision | flyingrobots/parley-vous#240: adapters other than Rust's reach the core through WebAssembly; the Rust adapter links it directly (decided above) |
-| Core | flyingrobots/parley-vous#241 the ports; flyingrobots/parley-vous#222 the writer's rules; flyingrobots/parley-vous#223 the reader's rules |
+| Core | flyingrobots/parley-vous#241 the ports; flyingrobots/parley-vous#249 the WebAssembly interface; flyingrobots/parley-vous#222 the writer's rules; flyingrobots/parley-vous#223 the reader's rules |
 | Adapters | flyingrobots/parley-vous#242 Rust; flyingrobots/parley-vous#243 TypeScript; flyingrobots/parley-vous#218 and flyingrobots/parley-vous#220 Python |
 | Release | flyingrobots/parley-vous#224: one tag publishes npm, PyPI and crates.io in lockstep, all three at one package version; the package version still moves apart from the spec and schema versions |
 | Conformance | flyingrobots/parley-vous#226: one corpus run against every package, through a thin per-package runner, which is a test harness and not an adapter |

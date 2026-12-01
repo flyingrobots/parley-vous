@@ -1,0 +1,303 @@
+//! This module owns the in-memory filesystem's port operations.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use super::{MemoryFilesystem, Node, error};
+use crate::memory::fault::{Fault, Op};
+use crate::memory::path::{Last, child, child_prefix, normalised, resolve};
+use crate::port::{
+    Access, ByteWindow, EntryKind, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata,
+};
+
+impl MemoryFilesystem {
+    /// `append` to the existing file at `key`, after the fault the call met, if any.
+    fn append_existing(
+        &mut self,
+        key: &str,
+        path: &str,
+        bytes: &[u8],
+        fault: Option<Fault>,
+    ) -> Result<(), FsError> {
+        let Some(Node::File { inode }) = self.nodes.get(key) else {
+            return Err(error(FsErrorKind::NotFound, "no such file: ", path));
+        };
+        let file = self
+            .files
+            .get_mut(inode)
+            .ok_or_else(|| error(FsErrorKind::Other, "lost file: ", path))?;
+        let (landed, outcome) = after_fault(bytes, fault);
+        file.bytes.extend_from_slice(landed);
+        file.modified = self.now;
+        outcome
+    }
+}
+
+/// The first `written` bytes, clamped below the length so a short write is always short, and
+/// how many that is.
+fn short(bytes: &[u8], written: u64) -> (&[u8], u64) {
+    let below = bytes.len().saturating_sub(1);
+    let landed = usize::try_from(written).map_or(below, |w| w.min(below));
+    (
+        bytes.get(..landed).unwrap_or_default(),
+        u64::try_from(landed).unwrap_or(u64::MAX),
+    )
+}
+
+/// The bytes a write lands under `fault`, and what the call then returns.
+fn after_fault(bytes: &[u8], fault: Option<Fault>) -> (&[u8], Result<(), FsError>) {
+    match fault {
+        Some(Fault::ShortWrite { written }) => {
+            let (landed, written) = short(bytes, written);
+            let err = FsError::new(
+                FsErrorKind::ShortWrite { written },
+                String::from("the append was cut short"),
+            );
+            (landed, Err(err))
+        }
+        Some(Fault::PartialWrite { written, message }) => {
+            let (landed, _) = short(bytes, written);
+            (landed, Err(FsError::new(FsErrorKind::Other, message)))
+        }
+        Some(Fault::FailAfterEffect(message)) => {
+            (bytes, Err(FsError::new(FsErrorKind::Other, message)))
+        }
+        Some(Fault::Refuse(kind, message)) => (&[], Err(FsError::new(kind, message))),
+        None => (bytes, Ok(())),
+    }
+}
+
+impl Filesystem for MemoryFilesystem {
+    fn read(&self, path: &str) -> Result<Vec<u8>, FsError> {
+        let key = resolve(&self.nodes, path, Last::Follow)?;
+        self.fault(Op::Read, &key)?;
+        Ok(self.file_at(&key, path)?.bytes.clone())
+    }
+
+    fn read_at(&self, path: &str, window: ByteWindow) -> Result<Vec<u8>, FsError> {
+        let key = resolve(&self.nodes, path, Last::Follow)?;
+        self.fault(Op::ReadAt, &key)?;
+        let bytes = &self.file_at(&key, path)?.bytes;
+        let start = usize::try_from(window.offset())
+            .unwrap_or(usize::MAX)
+            .min(bytes.len());
+        let len = usize::try_from(window.max_len()).unwrap_or(usize::MAX);
+        let end = start.saturating_add(len).min(bytes.len());
+        Ok(bytes.get(start..end).map_or_else(Vec::new, <[u8]>::to_vec))
+    }
+
+    fn metadata(&self, path: &str) -> Result<Metadata, FsError> {
+        let key = resolve(&self.nodes, path, Last::Follow)?;
+        self.fault(Op::Metadata, &key)?;
+        match self.nodes.get(&key) {
+            Some(Node::Directory { modified, .. }) => {
+                Ok(Metadata::new(EntryKind::Directory, 0, *modified))
+            }
+            Some(Node::Other { modified }) => Ok(Metadata::new(EntryKind::Other, 0, *modified)),
+            Some(Node::File { .. }) => {
+                let file = self.file_at(&key, path)?;
+                let len = u64::try_from(file.bytes.len())
+                    .map_err(|_| error(FsErrorKind::Other, "too long: ", path))?;
+                Ok(Metadata::new(EntryKind::File, len, file.modified))
+            }
+            Some(Node::Symlink { .. }) | None => {
+                Err(error(FsErrorKind::NotFound, "no such path: ", path))
+            }
+        }
+    }
+
+    fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
+        let key = resolve(&self.nodes, path, Last::Follow)?;
+        self.fault(Op::ListDir, &key)?;
+        match self.nodes.get(&key) {
+            Some(Node::Directory { .. }) => {}
+            Some(_) => return Err(error(FsErrorKind::Other, "not a directory: ", path)),
+            None => return Err(error(FsErrorKind::NotFound, "no such directory: ", path)),
+        }
+        if self.not_unicode.contains(&key) {
+            return Err(error(
+                FsErrorKind::NotUnicode,
+                "a name is not UTF-8 in: ",
+                path,
+            ));
+        }
+        let prefix = child_prefix(&key);
+        let mut names: Vec<String> = self
+            .nodes
+            .range(prefix.clone()..)
+            .map(|(child, _)| child)
+            .take_while(|child| child.starts_with(&prefix))
+            .filter_map(|child| child.strip_prefix(&prefix))
+            .filter(|name| !name.is_empty() && !name.contains('/'))
+            .map(String::from)
+            .collect();
+        // Descending, deliberately: the port promises no order (see MemoryFilesystem).
+        names.reverse();
+        Ok(names)
+    }
+
+    fn canonicalize(&self, path: &str) -> Result<String, FsError> {
+        let key = resolve(&self.nodes, path, Last::Follow)?;
+        self.fault(Op::Canonicalize, &key)?;
+        match self.nodes.get(&key) {
+            Some(Node::Directory { .. } | Node::File { .. } | Node::Other { .. }) => Ok(key),
+            Some(Node::Symlink { .. }) | None => {
+                Err(error(FsErrorKind::NotFound, "no such path: ", path))
+            }
+        }
+    }
+
+    fn create_dir_all(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        normalised(path)?;
+        // One component at a time, so a link that does not resolve to a directory stops the
+        // walk before anything is created at or below it.
+        let mut current = String::from("/");
+        for component in path.split('/').filter(|c| !c.is_empty()) {
+            let candidate = child(&current, component);
+            match self.nodes.get(&candidate) {
+                Some(Node::Directory { .. }) => current = candidate,
+                Some(Node::Symlink { .. }) => {
+                    let target = resolve(&self.nodes, &candidate, Last::Follow)?;
+                    if !matches!(self.nodes.get(&target), Some(Node::Directory { .. })) {
+                        return Err(error(
+                            FsErrorKind::Other,
+                            "a symbolic link that does not resolve to a directory: ",
+                            &candidate,
+                        ));
+                    }
+                    current = target;
+                }
+                Some(Node::File { .. } | Node::Other { .. }) => {
+                    return Err(error(FsErrorKind::Other, "not a directory: ", &candidate));
+                }
+                None => {
+                    self.fault(Op::CreateDirAll, &candidate)?;
+                    let directory = Node::Directory {
+                        access,
+                        modified: self.now,
+                    };
+                    self.nodes.insert(candidate.clone(), directory);
+                    current = candidate;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
+        let key = self.vacant(path)?;
+        let fault = self.fault(Op::CreateNew, &key)?;
+        let (landed, outcome) = after_fault(bytes, fault);
+        self.insert_file(key, landed, access)?;
+        outcome
+    }
+
+    fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
+        // The name itself, and what it names once a final link is followed: creation never
+        // follows a final link, appending to an existing file does.
+        let own = resolve(&self.nodes, path, Last::NoFollow)?;
+        let key = resolve(&self.nodes, path, Last::Follow)?;
+        match (self.nodes.get(&key), if_absent) {
+            (Some(Node::File { .. }), _) => {
+                let fault = self.fault(Op::Append, &key)?;
+                self.append_existing(&key, path, bytes, fault)
+            }
+            (Some(Node::Directory { .. }), _) => {
+                Err(error(FsErrorKind::Other, "is a directory: ", path))
+            }
+            (Some(Node::Other { .. }), _) => {
+                Err(error(FsErrorKind::Other, "not a regular file: ", path))
+            }
+            (Some(Node::Symlink { .. }) | None, IfAbsent::Fail) => {
+                Err(error(FsErrorKind::NotFound, "no such file: ", path))
+            }
+            (Some(Node::Symlink { .. }) | None, IfAbsent::Create(access)) => {
+                // The name is absent or a dangling link (a link to a file or directory was matched
+                // above); vacant() refuses a link at the name itself with AlreadyExists.
+                let key = self.vacant(&own)?;
+                let fault = self.fault(Op::Append, &key)?;
+                let (landed, outcome) = after_fault(bytes, fault);
+                self.insert_file(key, landed, access)?;
+                outcome
+            }
+        }
+    }
+
+    fn hard_link(&mut self, existing: &str, new: &str) -> Result<(), FsError> {
+        let source = resolve(&self.nodes, existing, Last::Follow)?;
+        let inode = match self.nodes.get(&source) {
+            Some(Node::File { inode }) => *inode,
+            Some(Node::Directory { .. }) => {
+                return Err(error(FsErrorKind::Other, "is a directory: ", existing));
+            }
+            Some(Node::Other { .. }) => {
+                return Err(error(FsErrorKind::Other, "not a regular file: ", existing));
+            }
+            Some(Node::Symlink { .. }) | None => {
+                return Err(error(FsErrorKind::NotFound, "no such file: ", existing));
+            }
+        };
+        let key = self.vacant(new)?;
+        self.fault(Op::HardLink, &key)?;
+        self.nodes.insert(key, Node::File { inode });
+        Ok(())
+    }
+
+    fn remove_file(&mut self, path: &str) -> Result<(), FsError> {
+        let key = resolve(&self.nodes, path, Last::NoFollow)?;
+        match self.nodes.get(&key) {
+            Some(Node::File { .. } | Node::Symlink { .. } | Node::Other { .. }) => {}
+            Some(Node::Directory { .. }) => {
+                return Err(error(FsErrorKind::Other, "is a directory: ", path));
+            }
+            None => return Err(error(FsErrorKind::NotFound, "no such file: ", path)),
+        }
+        self.fault(Op::RemoveFile, &key)?;
+        self.nodes.remove(&key);
+        self.collect_unnamed();
+        Ok(())
+    }
+
+    fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError> {
+        let key = resolve(&self.nodes, path, Last::NoFollow)?;
+        match self.nodes.get(&key) {
+            Some(Node::Symlink { .. }) => {
+                // The link goes; what it points to is never touched.
+                self.fault(Op::RemoveDirAll, &key)?;
+                self.nodes.remove(&key);
+                return Ok(());
+            }
+            Some(Node::Directory { .. }) if key != "/" => {}
+            Some(Node::Directory { .. }) => {
+                return Err(error(
+                    FsErrorKind::Other,
+                    "refusing to remove the root: ",
+                    path,
+                ));
+            }
+            Some(_) => return Err(error(FsErrorKind::Other, "not a directory: ", path)),
+            None => return Err(error(FsErrorKind::NotFound, "no such directory: ", path)),
+        }
+        // Children before their directory: in descending byte order, an entry comes before the
+        // directory holding it. Each removal meets its own fault, so a removal can stop partway.
+        let prefix = child_prefix(&key);
+        let mut doomed: Vec<String> = self
+            .nodes
+            .keys()
+            .filter(|other| **other == key || other.starts_with(&prefix))
+            .cloned()
+            .collect();
+        doomed.reverse();
+        let mut outcome = Ok(());
+        for entry in doomed {
+            if let Err(err) = self.fault(Op::RemoveDirAll, &entry) {
+                outcome = Err(err);
+                break;
+            }
+            self.nodes.remove(&entry);
+            self.not_unicode.remove(&entry);
+        }
+        self.collect_unnamed();
+        outcome
+    }
+}
