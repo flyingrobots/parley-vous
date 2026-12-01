@@ -212,13 +212,7 @@ impl Filesystem for MemoryFilesystem {
                 Err(error(FsErrorKind::NotFound, "no such file: ", path))
             }
             (Some(Node::Symlink { .. }) | None, IfAbsent::Create(access)) => {
-                if matches!(self.nodes.get(&own), Some(Node::Symlink { .. })) {
-                    return Err(error(
-                        FsErrorKind::AlreadyExists,
-                        "a symbolic link that does not resolve to a file: ",
-                        path,
-                    ));
-                }
+                // `own` is the name itself, so a link there, dangling or not, is AlreadyExists.
                 let key = self.vacant(&own)?;
                 let fault = self.fault(Op::Append, &key)?;
                 let (landed, outcome) = after_fault(bytes, fault);
