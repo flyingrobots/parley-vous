@@ -10,6 +10,7 @@ import { checkRecord, defineTool, main, ParleyRedactionConflict, ParleyRedaction
 import { inspectSegment } from "../../../../scripts/doctor.ts";
 import { retain } from "../../src/write/tool.ts";
 import { digestTree } from "../../src/write/inv.ts";
+import { clockFree } from "./pinned-clock.ts";
 import { Run as RunClass } from "../../src/write/run.ts";
 
 const SCHEMAS_DIR = resolve(import.meta.dir, "../../../../schemas");
@@ -1480,7 +1481,7 @@ process.exit(await main(tool, ["t", "count"], (run) => { console.log("touch cons
   test("a secret equal to false or a small number leaves the writer's own scalars alone", async () => {
     const { dir, env } = scratch();
     const s = streams();
-    const status = await main(tool(), ["t", "count", "--token", "false", "--dry-run"], async (run) => { run.step("s", "b", { flag: false, n: 4729 }); }, { cwd: dir, env: { ...env, T_TOKEN: "4729" }, ...s });
+    const status = await main(tool(), ["t", "count", "--token", "false", "--dry-run"], async (run) => { run.step("s", "b", { flag: false, n: 4729 }); }, { cwd: dir, env: { ...env, T_TOKEN: "4729" }, ...s, now: () => clockFree("4729") });
     expect(status).toBe(0);
     expect(s.stdout.objs[0]!.dry_run).toBe(true);
     const { receiptLines, violations } = check(dir, s);
@@ -2458,6 +2459,8 @@ describe("PE-25 refuseSuspectedSecrets", () => {
 // A record that redaction made invalid under its declared schema is never published
 // (flyingrobots/parley#131, spec §5.3). The writer validates the scrubbed record before any copy
 // is written and before a seq is taken, and reports one structured error in its place.
+const runCountAt = runCount;
+
 describe("PE-29 a record redaction made invalid is never published (flyingrobots/parley#131)", () => {
   const PAIR = { id: "t.count", version: "1.0.0" };
   const TYPED_PAIR = { id: "t.typed", version: "1.0.0" };
@@ -2488,6 +2491,16 @@ describe("PE-29 a record redaction made invalid is never published (flyingrobots
       if (!secrets.some((v) => s.dir.includes(v) || s.state.includes(v))) return s;
     }
     throw new Error(`no temporary directory free of ${secrets.join(", ")} could be made`);
+  };
+  /**
+   * `runCount` with the clock pinned to a reading whose run id carries none of the secrets the
+   * case declares. The run id is made from the clock, so a short secret such as `42` is in it for
+   * any run started in the same few milliseconds, and the writer then ends at startup with
+   * `startup.secret_in_path` (flyingrobots/parley-vous#206).
+   */
+  const runCount: typeof runCountAt = (cwd, env, argv, body, over, inputs, extra) => {
+    const secrets = [...argv.filter((a) => a !== "count" && !a.startsWith("-")), ...(env.T_TOKEN ? [env.T_TOKEN] : [])];
+    return runCountAt(cwd, env, argv, body, over, inputs, { now: () => clockFree(...secrets), ...extra });
   };
   type R = Awaited<ReturnType<typeof runCount>>;
   const everyLine = (r: R) => [...r.stdout.objs, ...r.stderr.objs, ...r.receiptLines];
