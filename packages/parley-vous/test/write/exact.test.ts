@@ -15,6 +15,7 @@ import { checkRecord, canonical, computeInv, defineTool, main, scrub, declaredPr
 import { pinned } from "./fixtures/pin-inv.ts";
 import { unwritable } from "../../src/write/exact.ts";
 import { changedCarriesSecret } from "../../src/write/redact.ts";
+import { clockFree } from "./pinned-clock.ts";
 /** The cap guard alone: whether `unwritable` refuses the value for an integer past the cap. */
 const holdsUnreadable = (v: unknown): boolean => unwritable(v) === "integer";
 
@@ -45,6 +46,15 @@ function tool(over: Partial<ToolSpec> = {}): ToolSpec {
 
 interface Outcome { status: number; out: string[]; err: string[]; receipt: string[]; receiptPath: string; stream: string[]; thrown: unknown[] }
 
+/**
+ * A pinned clock for a run whose argv declares a short numeric secret (`4821`): the run id is made
+ * from the clock, and an id that carries a secret ends the run at startup (flyingrobots/parley-vous#206).
+ */
+function pinnedFor(argv: string[] | undefined): number | undefined {
+  const digits = (argv ?? []).filter((a) => /^\d{1,6}$/.test(a));
+  return digits.length > 0 ? clockFree(...digits) : undefined;
+}
+
 async function go(body: (run: Run) => void | Promise<void>, o: { argv?: string[]; over?: Partial<ToolSpec>; transform?: HistoryTransform; stream?: boolean; extra?: Partial<MainOptions> } = {}): Promise<Outcome> {
   const cwd = mkdtempSync(join(tmpdir(), "parley-exact-"));
   const state = mkdtempSync(join(tmpdir(), "parley-exact-state-"));
@@ -59,6 +69,7 @@ async function go(body: (run: Run) => void | Promise<void>, o: { argv?: string[]
     cwd, env: { XDG_STATE_HOME: state, ...(history ? { PARLEY_VOUS_HISTORY: hist } : {}) }, home: state,
     stdout: { write: (l) => { out.push(l); } }, stderr: { write: (l) => { err.push(l); } },
     ...(o.transform !== undefined ? { history: { transform: o.transform } } : history ? {} : { history: null }),
+    ...(pinnedFor(o.argv) !== undefined ? { now: () => pinnedFor(o.argv)! } : {}),
     ...o.extra,
   });
   const lines = (text: string) => (text === "" ? [] : text.trimEnd().split("\n"));
