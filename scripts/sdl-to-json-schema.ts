@@ -418,12 +418,17 @@ export function agreement(id: string, derived: unknown, schema: unknown): string
   return out;
 }
 
+/** Wesley's IR, from the text `wesley schema lower --json` prints. */
+export function readIr(text: string): IR {
+  return JSON.parse(text) as IR;
+}
+
 /** Lower an SDL file to IR with the given wesley binary. */
 export function lowerSdl(bin: string, path: string): IR {
   assertUniqueTypes(readFileSync(path, "utf8"), path);
   const r = Bun.spawnSync([bin, "schema", "lower", "--schema", path, "--json"]);
   if (r.exitCode !== 0) throw new Error(`wesley schema lower --schema ${path} exited ${r.exitCode}: ${r.stderr.toString()}${r.stdout.toString()}`);
-  return JSON.parse(r.stdout.toString()) as IR;
+  return readIr(r.stdout.toString());
 }
 
 /** The wesley binary named by $WESLEY, or else the first on PATH, with the version it reports. */
