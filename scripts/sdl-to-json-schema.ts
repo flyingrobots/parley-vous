@@ -396,9 +396,10 @@ export function handWrittenValue(text: string): unknown {
 /** Differences between the SDL's derived value and the hand-written schema, as JSON Pointers. */
 export function agreement(id: string, derived: unknown, schema: unknown): string[] {
   if (derived === undefined) return [`${id}: the SDL declares no such message`];
-  // The derived value is built from the IR, which arrives through JSON.parse; read it again the way
-  // the hand-written file is read, so one number is one value of one type on both sides.
-  const again = readSchemaText(JSON.stringify(derived));
+  // The derived value is built from the IR, read exactly by readIr; read it again as text the way
+  // the hand-written file is read, so one number is one value of one type on both sides, however
+  // the derivation built it.
+  const again = readSchemaText(exactJson(derived));
   const sdl = again.ok ? again.value : derived;
   const out: string[] = [];
   const show = (v: unknown) => v === undefined ? "absent" : exactJson(v);
@@ -418,9 +419,15 @@ export function agreement(id: string, derived: unknown, schema: unknown): string
   return out;
 }
 
-/** Wesley's IR, from the text `wesley schema lower --json` prints. */
+/**
+ * Wesley's IR, from the text `wesley schema lower --json` prints, read exactly
+ * (scripts/json-value.ts): a bound the SDL states past 2^53 stays the number it states, so it is
+ * compared with the hand-written file as rule (A) of spec §4.5 reads both, never rounded first.
+ */
 export function readIr(text: string): IR {
-  return JSON.parse(text) as IR;
+  const r = readSchemaText(text);
+  if (!r.ok) throw new Error(`wesley's IR states no single exact value: ${r.problem}`);
+  return r.value as IR;
 }
 
 /** Lower an SDL file to IR with the given wesley binary. */
