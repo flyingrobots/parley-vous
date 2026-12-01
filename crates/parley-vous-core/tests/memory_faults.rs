@@ -263,7 +263,7 @@ fn clear_faults_detaches_every_fault() {
     let mut fs = with_work_dir();
     fs.inject(Op::CreateNew, Paths::Under("/work"), denied(), 0, None)
         .unwrap();
-    fs.make_read_only("/work");
+    fs.make_read_only("/work").unwrap();
     fs.clear_faults();
     assert!(fs.create_new("/work/a", b"", Access::Default).is_ok());
 }
@@ -273,7 +273,7 @@ fn make_read_only_refuses_every_change_under_the_directory() {
     let mut fs = with_work_dir();
     fs.create_dir_all("/work/d", Access::Default).unwrap();
     fs.create_new("/work/f", b"", Access::Default).unwrap();
-    fs.make_read_only("/work");
+    fs.make_read_only("/work").unwrap();
     let kinds = [
         fs.create_dir_all("/work/new", Access::Default)
             .map_err(|e| e.kind()),
@@ -292,7 +292,7 @@ fn make_read_only_refuses_every_change_under_the_directory() {
 fn make_read_only_leaves_reads_alone() {
     let mut fs = with_work_dir();
     fs.create_new("/work/f", b"x", Access::Default).unwrap();
-    fs.make_read_only("/work");
+    fs.make_read_only("/work").unwrap();
     assert_eq!(
         (
             fs.read("/work/f").unwrap(),
@@ -335,6 +335,218 @@ fn an_entry_of_another_kind_cannot_be_read_as_a_file() {
     fs.add_other("/work/fifo").unwrap();
     assert_eq!(
         fs.read("/work/fifo").unwrap_err().kind(),
+        FsErrorKind::Other
+    );
+}
+
+// Baker Street round 2.
+
+/// `/work/b` holding `/work/b/a/x` and `/work/b/z/y`.
+fn bundle() -> MemoryFilesystem {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/b/a", Access::Default).unwrap();
+    fs.create_dir_all("/work/b/z", Access::Default).unwrap();
+    fs.create_new("/work/b/a/x", b"", Access::Default).unwrap();
+    fs.create_new("/work/b/z/y", b"", Access::Default).unwrap();
+    fs
+}
+
+// B-F-3: remove_dir_all meets a fault per entry, children before their directory in descending
+// byte order, so it can fail partway and leave the rest.
+
+#[test]
+fn remove_dir_all_that_fails_partway_leaves_what_it_had_not_removed() {
+    let mut fs = bundle();
+    fs.inject(
+        Op::RemoveDirAll,
+        Paths::Exactly("/work/b/a"),
+        denied(),
+        0,
+        None,
+    )
+    .unwrap();
+    let err = fs.remove_dir_all("/work/b").unwrap_err();
+    assert_eq!(
+        (
+            err.kind(),
+            fs.list_dir("/work/b").unwrap(),
+            fs.list_dir("/work/b/a").unwrap()
+        ),
+        (
+            FsErrorKind::Other,
+            vec!["a".to_owned()],
+            Vec::<String>::new()
+        )
+    );
+}
+
+#[test]
+fn a_read_only_subdirectory_stops_remove_dir_all_before_it_removes_anything_inside() {
+    let mut fs = bundle();
+    fs.make_read_only("/work/b/z").unwrap();
+    let err = fs.remove_dir_all("/work/b").unwrap_err();
+    assert_eq!(
+        (
+            err.kind(),
+            fs.metadata("/work/b/z/y").unwrap().kind(),
+            fs.metadata("/work/b/a/x").unwrap().kind()
+        ),
+        (FsErrorKind::Other, EntryKind::File, EntryKind::File)
+    );
+}
+
+// B-F-4: a Refuse whose kind the operation never reports is refused at inject.
+
+#[test]
+fn inject_refuses_a_short_write_kind_inside_refuse() {
+    let mut fs = with_work_dir();
+    let fault = Fault::Refuse(FsErrorKind::ShortWrite { written: 2 }, "x".to_owned());
+    assert_eq!(
+        fs.inject(Op::Append, Paths::Under("/work"), fault, 0, None)
+            .unwrap_err()
+            .kind(),
+        FsErrorKind::Other
+    );
+}
+
+#[test]
+fn inject_refuses_not_unicode_on_an_operation_other_than_list_dir() {
+    let mut fs = with_work_dir();
+    let fault = Fault::Refuse(FsErrorKind::NotUnicode, "x".to_owned());
+    assert_eq!(
+        fs.inject(Op::CreateNew, Paths::Under("/work"), fault, 0, None)
+            .unwrap_err()
+            .kind(),
+        FsErrorKind::Other
+    );
+}
+
+#[test]
+fn inject_accepts_not_unicode_on_list_dir() {
+    let mut fs = with_work_dir();
+    fs.inject(
+        Op::ListDir,
+        Paths::Exactly("/work"),
+        Fault::Refuse(FsErrorKind::NotUnicode, "x".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        fs.list_dir("/work").unwrap_err().kind(),
+        FsErrorKind::NotUnicode
+    );
+}
+
+#[test]
+fn inject_refuses_already_exists_on_a_read() {
+    let mut fs = with_work_dir();
+    let fault = Fault::Refuse(FsErrorKind::AlreadyExists, "x".to_owned());
+    assert_eq!(
+        fs.inject(Op::Read, Paths::Under("/work"), fault, 0, None)
+            .unwrap_err()
+            .kind(),
+        FsErrorKind::Other
+    );
+}
+
+#[test]
+fn inject_refuses_invalid_path_inside_refuse() {
+    let mut fs = with_work_dir();
+    let fault = Fault::Refuse(FsErrorKind::InvalidPath, "x".to_owned());
+    assert_eq!(
+        fs.inject(Op::Read, Paths::Under("/work"), fault, 0, None)
+            .unwrap_err()
+            .kind(),
+        FsErrorKind::Other
+    );
+}
+
+// B-F-6: a scope is a normalised path, or inject refuses it.
+
+#[test]
+fn inject_refuses_a_scope_with_a_trailing_slash() {
+    let mut fs = with_work_dir();
+    assert_eq!(
+        fs.inject(
+            Op::CreateNew,
+            Paths::Under("/work/state/"),
+            denied(),
+            0,
+            None
+        )
+        .unwrap_err()
+        .kind(),
+        FsErrorKind::InvalidPath
+    );
+}
+
+#[test]
+fn make_read_only_refuses_a_scope_with_a_trailing_slash() {
+    let mut fs = with_work_dir();
+    assert_eq!(
+        fs.make_read_only("/work/state/").unwrap_err().kind(),
+        FsErrorKind::InvalidPath
+    );
+}
+
+// B-F-7: a write that fails partway, on create_new as on append.
+
+#[test]
+fn partial_write_on_create_new_leaves_the_first_bytes_and_fails_with_other() {
+    let mut fs = with_work_dir();
+    let fault = Fault::PartialWrite {
+        written: 2,
+        message: "no space left on device".to_owned(),
+    };
+    fs.inject(
+        Op::CreateNew,
+        Paths::Exactly("/work/7.json"),
+        fault,
+        0,
+        None,
+    )
+    .unwrap();
+    let err = fs
+        .create_new("/work/7.json", b"{\"a\":1}", Access::Default)
+        .unwrap_err();
+    assert_eq!(
+        (err.kind(), fs.read("/work/7.json").unwrap()),
+        (FsErrorKind::Other, b"{\"".to_vec())
+    );
+}
+
+#[test]
+fn partial_write_on_append_leaves_the_first_bytes_and_fails_with_other() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/r.jsonl", b"one\n", Access::Default)
+        .unwrap();
+    let fault = Fault::PartialWrite {
+        written: 1,
+        message: "no space left on device".to_owned(),
+    };
+    fs.inject(Op::Append, Paths::Exactly("/work/r.jsonl"), fault, 0, None)
+        .unwrap();
+    let err = fs
+        .append("/work/r.jsonl", b"two\n", IfAbsent::Fail)
+        .unwrap_err();
+    assert_eq!(
+        (err.kind(), fs.read("/work/r.jsonl").unwrap()),
+        (FsErrorKind::Other, b"one\nt".to_vec())
+    );
+}
+
+#[test]
+fn inject_refuses_a_partial_write_on_a_read() {
+    let mut fs = with_work_dir();
+    let fault = Fault::PartialWrite {
+        written: 1,
+        message: "x".to_owned(),
+    };
+    assert_eq!(
+        fs.inject(Op::Read, Paths::Under("/work"), fault, 0, None)
+            .unwrap_err()
+            .kind(),
         FsErrorKind::Other
     );
 }

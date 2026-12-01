@@ -149,7 +149,9 @@ impl MemoryFilesystem {
         let possible = match fault {
             Fault::Refuse(..) => true,
             Fault::ShortWrite { .. } => op == Op::Append,
-            Fault::FailAfterEffect(_) => matches!(op, Op::CreateNew | Op::Append),
+            Fault::FailAfterEffect(_) | Fault::PartialWrite { .. } => {
+                matches!(op, Op::CreateNew | Op::Append)
+            }
         };
         if !possible {
             return Err(FsError::new(
@@ -175,11 +177,16 @@ impl MemoryFilesystem {
     /// `remove_file` and `remove_dir_all` there fails with [`FsErrorKind::Other`] ("permission
     /// denied"). Reads still succeed. Undone with [`MemoryFilesystem::clear_fault`]. `dir` is a
     /// path as [`Paths`] takes it.
-    pub fn make_read_only(&mut self, dir: &str) -> FaultId {
+    ///
+    /// # Errors
+    ///
+    /// As [`MemoryFilesystem::inject`] for a scope that is not a normalised path.
+    pub fn make_read_only(&mut self, dir: &str) -> Result<FaultId, FsError> {
         let denied = Fault::Refuse(FsErrorKind::Other, String::from("permission denied"));
-        self.faults
+        Ok(self
+            .faults
             .get_mut()
-            .add(&WRITES, Paths::Under(dir), denied, 0, None)
+            .add(&WRITES, Paths::Under(dir), denied, 0, None))
     }
 
     /// Adds an entry to the directory `dir` whose name is not UTF-8:

@@ -62,6 +62,16 @@ pub enum Fault {
     /// created, the bytes land, the time is stamped), then the call fails with
     /// [`FsErrorKind::Other`] and this message, as a failure reported at flush or close does.
     FailAfterEffect(String),
+    /// [`Op::CreateNew`] and [`Op::Append`] only: the first `written` bytes reach the file (a
+    /// new file is created holding them), then the call fails with [`FsErrorKind::Other`] and
+    /// `message`, as a write that fails partway (a full disk) does. `written` is clamped below
+    /// the length of the bytes.
+    PartialWrite {
+        /// How many bytes reach the file.
+        written: u64,
+        /// The host's description of the failure.
+        message: String,
+    },
 }
 
 /// A fault attached by [`MemoryFilesystem::inject`](super::MemoryFilesystem::inject), for

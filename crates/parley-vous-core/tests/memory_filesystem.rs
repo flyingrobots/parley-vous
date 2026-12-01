@@ -43,11 +43,16 @@ fn read_of_a_directory_is_refused() {
     assert_eq!(fs.read("/work").unwrap_err().kind(), FsErrorKind::Other);
 }
 
+// A relative path is not normalised, so it is refused with InvalidPath (round 2, B-F-1); it was
+// refused with Other before the contract named the kind.
 #[test]
 fn read_of_a_relative_path_is_refused() {
     let mut fs = with_work_dir();
     fs.create_new("/work/a", b"x", Access::Default).unwrap();
-    assert_eq!(fs.read("work/a").unwrap_err().kind(), FsErrorKind::Other);
+    assert_eq!(
+        fs.read("work/a").unwrap_err().kind(),
+        FsErrorKind::InvalidPath
+    );
 }
 
 #[test]
@@ -146,15 +151,14 @@ fn list_dir_of_a_missing_directory_is_not_found() {
     );
 }
 
+// The path passed is normalised (round 2, B-F-1: the core never passes `.` or `..`); the `..`
+// this test is about is in the link's target, which is where a real one can be.
 #[test]
-fn canonicalize_resolves_dot_dot_and_a_symbolic_link() {
+fn canonicalize_resolves_a_symbolic_link_whose_target_climbs_with_dot_dot() {
     let mut fs = with_work_dir();
     fs.create_dir_all("/real/repo", Access::Default).unwrap();
     fs.symlink("/work/repo", "../real/repo").unwrap();
-    assert_eq!(
-        fs.canonicalize("/work/./repo/../repo").unwrap(),
-        "/real/repo"
-    );
+    assert_eq!(fs.canonicalize("/work/repo").unwrap(), "/real/repo");
 }
 
 #[test]

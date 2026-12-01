@@ -50,7 +50,7 @@ fn after_fault(bytes: &[u8], fault: Option<Fault>) -> (&[u8], Result<(), FsError
             (bytes, Err(FsError::new(FsErrorKind::Other, message)))
         }
         Some(Fault::Refuse(kind, message)) => (&[], Err(FsError::new(kind, message))),
-        None => (bytes, Ok(())),
+        Some(Fault::PartialWrite { .. }) | None => (bytes, Ok(())),
     }
 }
 

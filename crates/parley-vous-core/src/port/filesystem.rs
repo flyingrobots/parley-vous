@@ -123,6 +123,9 @@ pub enum FsErrorKind {
     },
     /// A name the host found is not valid UTF-8.
     NotUnicode,
+    /// The path is not normalised: it is not absolute, or it has an empty, `.` or `..`
+    /// component, a trailing `/`, or a NUL. The host refuses it before acting.
+    InvalidPath,
     /// Anything else: permission denied, not a directory, a full disk, a relative path.
     Other,
 }
@@ -161,6 +164,7 @@ impl fmt::Display for FsError {
                 write!(f, "short write after {written} bytes: {}", self.message)
             }
             FsErrorKind::NotUnicode => write!(f, "not valid UTF-8: {}", self.message),
+            FsErrorKind::InvalidPath => write!(f, "not a normalised path: {}", self.message),
             FsErrorKind::Other => f.write_str(&self.message),
         }
     }
