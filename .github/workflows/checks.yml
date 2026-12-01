@@ -65,8 +65,8 @@ jobs:
   # The Rust workspace (crates/): the core and its ports. `rustup toolchain install` reads
   # rust-toolchain.toml and installs the pinned toolchain with clippy, rustfmt and two targets.
   # wasm32-unknown-unknown is the one the adapters other than Rust's load the core through
-  # (flyingrobots/parley-vous#240); building for it is a compile check of the library, not the
-  # loadable module, which flyingrobots/parley-vous#249 builds. That target ships a std whose
+  # (flyingrobots/parley-vous#240); building the core for it is a compile check of the library;
+  # the loadable module is crates/parley-vous-wasm, built and checked below. That target ships a std whose
   # filesystem calls compile, so it cannot show the core is `no_std`. wasm32v1-none has no std at
   # all: `extern crate std` in the core, which would reach the operating system without a port,
   # fails to build there (flyingrobots/parley-vous#241).
@@ -81,3 +81,51 @@ jobs:
       - run: cargo test --workspace --all-features --locked
       - run: cargo build -p parley-vous-core --target wasm32-unknown-unknown --locked
       - run: cargo build -p parley-vous-core --target wasm32v1-none --locked
+      # The loadable module (flyingrobots/parley-vous#249): crates/parley-vous-wasm, built from
+      # wit/parley-vous.wit with wit-bindgen. Its bindings exist only on a wasm target, so it is
+      # linted there too.
+      - run: cargo clippy -p parley-vous-wasm --target wasm32-unknown-unknown --locked -- -D warnings
+      - run: cargo build -p parley-vous-wasm --target wasm32-unknown-unknown --profile wasm --locked
+      # wasm-tools checks the module against the WIT. `component new` refuses an import the
+      # module's embedded world does not declare, a missing export and a wrong core signature,
+      # but not an extra export (the export tests refuse that); `component targets` refuses
+      # types that differ from the checked-in world. The diff of the world embedded in the
+      # module with the checked-in one shows only that the build used wit/parley-vous.wit (a
+      # stray WIT elsewhere would differ); it checks nothing the module does. The WIT as JSON lets
+      # the tests hold docs/ARCHITECTURE.md's Tables 1f and 1g to it.
+      - name: Install wasm-tools
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/wasm-tools.tar.gz" https://github.com/bytecodealliance/wasm-tools/releases/download/v1.263.0/wasm-tools-1.263.0-x86_64-linux.tar.gz
+          echo "21c036c1740a0552124c79c6e2170cb61c5b016005671a6d5bc06cf642165431  $RUNNER_TEMP/wasm-tools.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/wasm-tools.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/wasm-tools-1.263.0-x86_64-linux" >> "$GITHUB_PATH"
+      - name: Check the module against wit/parley-vous.wit
+        env:
+          MODULE: target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
+        run: |
+          wasm-tools component new "$MODULE" -o "$RUNNER_TEMP/parley-vous.component.wasm"
+          wasm-tools component targets wit/ "$RUNNER_TEMP/parley-vous.component.wasm" --world core
+          wasm-tools component wit wit/ --no-docs | sed '1,2d' | grep -v '^$' > "$RUNNER_TEMP/declared.wit"
+          wasm-tools component wit "$MODULE" --no-docs | sed -n '/^package parley-vous:core {$/,/^}$/p' | sed '1d;$d' | sed 's/^  //' | grep -v '^$' > "$RUNNER_TEMP/embedded.wit"
+          diff -u "$RUNNER_TEMP/declared.wit" "$RUNNER_TEMP/embedded.wit"
+          wasm-tools component wit wit/ --json > "$RUNNER_TEMP/parley-vous.wit.json"
+      # Each host runs the boundary suites against the module: Bun, pinned to the version they
+      # were written on, and Python on the oldest version the Python adapter will promise, under
+      # wasmtime.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      # PARLEY_VOUS_REQUIRE_WASM=1 turns a missing or empty variable into a failure: without it the
+      # suites skip, and a renamed variable or an unset expression would leave this job green with
+      # nothing run. CI=true is not the switch: the checks job's root `bun test` runs these files
+      # with no module and skips them.
+      - run: bun test crates/parley-vous-wasm/test
+        env:
+          PARLEY_VOUS_REQUIRE_WASM: "1"
+          PARLEY_VOUS_WASM_MODULE: ${{ github.workspace }}/target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
+          PARLEY_VOUS_WIT_JSON: ${{ runner.temp }}/parley-vous.wit.json
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --no-project --python 3.9 --with wasmtime==50.0.1 python -m unittest discover -s crates/parley-vous-wasm/test -p 'test_*.py'
+        env:
+          PARLEY_VOUS_REQUIRE_WASM: "1"
+          PARLEY_VOUS_WASM_MODULE: ${{ github.workspace }}/target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm

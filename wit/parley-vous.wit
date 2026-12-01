@@ -1,0 +1,160 @@
+/// The boundary between the WebAssembly build of the Parley-vous core and its host
+/// (flyingrobots/parley-vous#249). Each port of `crates/parley-vous-core/src/port/` is an
+/// imported interface, one function per trait method; the trait method's documentation is the
+/// operation's contract, and this file fixes only how its values cross. The module that ships
+/// is the plain core module wit-bindgen builds from this world, not a component: an adapter
+/// instantiates it with its runtime's core-module API and lifts and lowers the canonical ABI
+/// by hand. `docs/ARCHITECTURE.md` lists every import and export with its core signature.
+///
+/// An import never reports a failure the port's trait cannot express. A clock or randomness
+/// source that fails, and any host fault, is a trap: the host throws out of the import, the
+/// call into the core fails, and the adapter discards the instance.
+package parley-vous:core;
+
+/// The values the ports exchange. A case's position is its integer code in the canonical ABI.
+interface types {
+  /// `StreamName`: stdout is 0, stderr is 1.
+  enum stream-name { stdout, stderr }
+
+  /// `Access`: the permissions a created file or directory gets.
+  enum access { %default, owner-only }
+
+  /// `IfAbsent`: what `append` does when the file does not exist.
+  variant if-absent { fail, create(access) }
+
+  /// `EntryKind`: what a path names.
+  enum entry-kind { file, directory, other }
+
+  /// `Metadata`: what `metadata` reports. `modified` is nanoseconds since the Unix epoch.
+  record file-metadata { kind: entry-kind, len: u64, modified: s64 }
+
+  /// `ByteWindow`: up to `max-len` bytes starting `offset` bytes into a file.
+  record byte-window { offset: u64, max-len: u32 }
+
+  /// `FsErrorKind`. `short-write` carries how many bytes reached the file.
+  variant fs-error-kind { not-found, already-exists, short-write(u64), not-unicode, invalid-path, other }
+
+  /// `FsError`: a kind and the host's description, which may name a path.
+  record fs-error { kind: fs-error-kind, message: string }
+
+  /// `EnvErrorKind`.
+  enum env-error-kind { not-unicode, unavailable }
+
+  /// `EnvError`: a kind and the host's description.
+  record env-error { kind: env-error-kind, message: string }
+
+  /// `StreamError`: the stream a write was for and the host's description.
+  record stream-error { %stream: stream-name, message: string }
+}
+
+/// The filesystem port: `Filesystem`. Every path is a normalised absolute path as UTF-8.
+interface filesystem {
+  use types.{access, if-absent, file-metadata, byte-window, fs-error};
+
+  read: func(path: string) -> result<list<u8>, fs-error>;
+  read-at: func(path: string, window: byte-window) -> result<list<u8>, fs-error>;
+  metadata: func(path: string) -> result<file-metadata, fs-error>;
+  list-dir: func(path: string) -> result<list<string>, fs-error>;
+  canonicalize: func(path: string) -> result<string, fs-error>;
+  create-dir-all: func(path: string, access: access) -> result<_, fs-error>;
+  create-new: func(path: string, bytes: list<u8>, access: access) -> result<_, fs-error>;
+  append: func(path: string, bytes: list<u8>, if-absent: if-absent) -> result<_, fs-error>;
+  hard-link: func(existing: string, new: string) -> result<_, fs-error>;
+  remove-file: func(path: string) -> result<_, fs-error>;
+  remove-dir-all: func(path: string) -> result<_, fs-error>;
+}
+
+/// The streams port: `Streams`. The error is the host's description; the core knows which
+/// stream it wrote to.
+interface streams {
+  use types.{stream-name};
+
+  write: func(%stream: stream-name, bytes: list<u8>) -> result<_, string>;
+}
+
+/// The clock port: `Clock`. Neither reading fails; a host that cannot read its clock traps.
+interface clock {
+  /// Milliseconds since the Unix epoch.
+  wall: func() -> s64;
+  /// Nanoseconds since the host's origin.
+  monotonic: func() -> u64;
+}
+
+/// The environment port: `Environment`.
+interface environment {
+  use types.{env-error};
+
+  var: func(name: string) -> result<option<string>, env-error>;
+  current-dir: func() -> result<string, env-error>;
+  home-dir: func() -> result<option<string>, env-error>;
+}
+
+/// The randomness port: `Randomness`. The host returns exactly `len` bytes from a
+/// cryptographically secure generator, or traps; the core traps on any other length.
+interface randomness {
+  fill: func(len: u32) -> list<u8>;
+}
+
+/// Until the core has rules (flyingrobots/parley-vous#222, flyingrobots/parley-vous#223), the
+/// module exports this probe and `conformance`. Each probe function calls the port operation of
+/// the same name through the core's port trait, over the imports, and returns what the trait
+/// returned. An echo proves transport and ownership, not codes or field order: a host that lowers
+/// and lifts with the same wrong table gets its own value back. `conformance` checks those.
+interface probe {
+  use types.{stream-name, access, if-absent, file-metadata, byte-window, fs-error, env-error, stream-error};
+
+  read: func(path: string) -> result<list<u8>, fs-error>;
+  read-at: func(path: string, window: byte-window) -> result<list<u8>, fs-error>;
+  metadata: func(path: string) -> result<file-metadata, fs-error>;
+  list-dir: func(path: string) -> result<list<string>, fs-error>;
+  canonicalize: func(path: string) -> result<string, fs-error>;
+  create-dir-all: func(path: string, access: access) -> result<_, fs-error>;
+  create-new: func(path: string, bytes: list<u8>, access: access) -> result<_, fs-error>;
+  append: func(path: string, bytes: list<u8>, if-absent: if-absent) -> result<_, fs-error>;
+  hard-link: func(existing: string, new: string) -> result<_, fs-error>;
+  remove-file: func(path: string) -> result<_, fs-error>;
+  remove-dir-all: func(path: string) -> result<_, fs-error>;
+  write: func(%stream: stream-name, bytes: list<u8>) -> result<_, stream-error>;
+  wall: func() -> s64;
+  monotonic: func() -> u64;
+  var: func(name: string) -> result<option<string>, env-error>;
+  current-dir: func() -> result<string, env-error>;
+  home-dir: func() -> result<option<string>, env-error>;
+  fill: func(len: u32) -> list<u8>;
+}
+
+/// Known answers, fixed in the core by Rust variant and field name rather than by code, so a host
+/// whose codes or field order are wrong fails them even when it agrees with itself. Every adapter
+/// runs them through its own lifting and lowering, with a recording implementation of the ports
+/// in place of its real one. `docs/ARCHITECTURE.md` lists every call and every answer.
+interface conformance {
+  use types.{file-metadata, fs-error, env-error, stream-error};
+
+  /// Calls imports with fixed arguments, each path naming the value it carries; ignores the
+  /// results. The host records what it received and compares it with the documented list.
+  send-known: func();
+  /// Calls imports whose answers the host gives from the documented fixture, and compares each
+  /// answer with the core's own value. Returns one line per mismatch; empty when all match.
+  expect-known: func() -> list<string>;
+  /// An error of the `fs-error-kind` case named `kind`, with the message `known <kind>`;
+  /// `short-write`'s `written` is 0x1122334455667788.
+  known-fs-error: func(kind: string) -> result<_, fs-error>;
+  /// The metadata of the `entry-kind` named `kind`, with documented `len` and `modified`.
+  known-metadata: func(kind: string) -> result<file-metadata, fs-error>;
+  /// `unset` is none, `set` is some, and `not-unicode` and `unavailable` are those errors.
+  known-var: func(name: string) -> result<option<string>, env-error>;
+  /// A write to the stream named `stream`, refused with the message `known <stream>`.
+  known-stream-error: func(%stream: string) -> result<_, stream-error>;
+}
+
+/// The core module: the five ports imported, the core's API exported.
+world core {
+  import filesystem;
+  import streams;
+  import clock;
+  import environment;
+  import randomness;
+
+  export probe;
+  export conformance;
+}

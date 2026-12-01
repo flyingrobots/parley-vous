@@ -1,0 +1,22 @@
+[package]
+name = "parley-vous-wasm"
+version = "0.0.0"
+description = "The WebAssembly boundary of the Parley-vous core: wit-bindgen's bindings for wit/parley-vous.wit and the ports over the imports."
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The loadable module: `cargo build -p parley-vous-wasm --target wasm32-unknown-unknown
+# --profile wasm`. On any other target the crate is empty.
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+parley-vous-core = { path = "../parley-vous-core" }
+wit-bindgen = { version = "=0.63.0", default-features = false, features = ["macros", "realloc"] }
+dlmalloc = { version = "=0.2.14", default-features = false, features = ["global"] }
+
+[lints]
+workspace = true

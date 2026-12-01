@@ -1,0 +1,174 @@
+// The stub host's lifting and lowering against byte images transcribed from docs/ARCHITECTURE.md
+// Table 1f (layouts) and Table 1g (codes), with no module: each value is lowered into a zeroed
+// memory through a fake allocator and compared byte for byte, then lifted back
+// (flyingrobots/parley-vous#249). This is the only check that catches a host lowering an invalid
+// code the guest would silently misread (an option discriminant of 2, say), and it pins the
+// stub's alignment. The images are only as right as the tables; docs.test.ts holds the tables to
+// the WIT.
+
+import { beforeEach, describe, expect, test } from "bun:test";
+import {
+  ACCESSES,
+  ENTRY_KINDS,
+  ENV_ERROR_KINDS,
+  FS_ERROR_TAGS,
+  GuestMemory,
+  STREAM_NAMES,
+  ifAbsentFrom,
+  liftEnvResult,
+  liftFsResult,
+  liftMetadata,
+  liftOptionString,
+  liftStreamResult,
+  liftStringList,
+  lowerEnvResult,
+  lowerFsResult,
+  lowerMetadata,
+  lowerOptionString,
+  lowerStringErrorResult,
+  type FsErrorKind,
+  type IfAbsent,
+} from "./stub-host.ts";
+
+let memory: WebAssembly.Memory;
+let mem: GuestMemory;
+
+// A bump allocator that starts at 1025, an odd address, so an allocation's alignment shows in the
+// pointer it returns: align 4 from 1025 is 1028, align 1 is 1025.
+beforeEach(() => {
+  memory = new WebAssembly.Memory({ initial: 1 });
+  let next = 1025;
+  const realloc = (...args: (number | bigint)[]): unknown => {
+    const align = Number(args[2]);
+    const size = Number(args[3]);
+    const ptr = Math.ceil(next / align) * align;
+    next = ptr + size;
+    return ptr;
+  };
+  mem = new GuestMemory(() => memory, () => realloc);
+});
+
+function hex(at: number, len: number): string {
+  return Array.from(new Uint8Array(memory.buffer, at, len), (b) => b.toString(16).padStart(2, "0")).join(" ");
+}
+
+function put(at: number, image: string): void {
+  new Uint8Array(memory.buffer).set(image.split(" ").map((b) => parseInt(b, 16)), at);
+}
+
+const Z8 = "00 00 00 00 00 00 00 00";
+
+describe("Table 1g: the integer codes", () => {
+  test("each code table lists its cases in WIT order", () => {
+    expect([...STREAM_NAMES]).toEqual(["stdout", "stderr"]);
+    expect([...ACCESSES]).toEqual(["default", "owner-only"]);
+    expect([...ENTRY_KINDS]).toEqual(["file", "directory", "other"]);
+    expect([...FS_ERROR_TAGS]).toEqual(["not-found", "already-exists", "short-write", "not-unicode", "invalid-path", "other"]);
+    expect([...ENV_ERROR_KINDS]).toEqual(["not-unicode", "unavailable"]);
+  });
+
+  test.each([
+    [0, 0, { tag: "fail" }],
+    [1, 0, { tag: "create", access: "default" }],
+    [1, 1, { tag: "create", access: "owner-only" }],
+  ] as [number, number, IfAbsent][])("if-absent (%p, %p) lifts as %p", (tag, payload, expected) => {
+    expect(ifAbsentFrom(tag, payload)).toEqual(expected);
+  });
+});
+
+describe("Table 1f: result<T, fs-error>, 32 bytes, align 8", () => {
+  test("a short-write error lowers to its image and lifts back", () => {
+    const kind: FsErrorKind = { tag: "short-write", written: 0x1122334455667788n };
+    const err = { kind, message: "ab" };
+    lowerFsResult(mem, 0, { err }, () => {});
+    expect(hex(0, 32)).toBe(`01 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00 88 77 66 55 44 33 22 11 01 04 00 00 02 00 00 00`);
+    expect(hex(1025, 2)).toBe("61 62");
+    expect(liftFsResult(mem, 0, () => null)).toEqual({ err });
+  });
+
+  test.each([
+    ["not-found", "00"],
+    ["already-exists", "01"],
+    ["not-unicode", "03"],
+    ["invalid-path", "04"],
+    ["other", "05"],
+  ] as const)("a %s error carries code %s at byte 8 and nothing at 16", (tag, codeByte) => {
+    lowerFsResult(mem, 0, { err: { kind: { tag }, message: "" } }, () => {});
+    expect(hex(0, 24)).toBe(`01 00 00 00 00 00 00 00 ${codeByte} 00 00 00 00 00 00 00 ${Z8}`);
+    expect(liftFsResult(mem, 0, () => null)).toEqual({ err: { kind: { tag }, message: "" } });
+  });
+
+  test("ok bytes put the pointer at 8 and the length at 12", () => {
+    lowerFsResult(mem, 0, { ok: new Uint8Array([1, 2, 3]) }, (at, ok) => mem.setPair(at, mem.putBytes(ok)));
+    expect(hex(0, 16)).toBe(`${Z8} 01 04 00 00 03 00 00 00`);
+    expect(hex(1025, 3)).toBe("01 02 03");
+    expect(liftFsResult(mem, 0, (at) => mem.bytesAt(at))).toEqual({ ok: new Uint8Array([1, 2, 3]) });
+  });
+
+  test("ok metadata puts the entry-kind code at 8, len at 16 and modified at 24", () => {
+    const metadata = { kind: "directory" as const, len: 0x0102030405060708n, modified: -2n };
+    lowerFsResult(mem, 0, { ok: metadata }, (at, ok) => lowerMetadata(mem, at, ok));
+    expect(hex(0, 32)).toBe(`${Z8} 01 00 00 00 00 00 00 00 08 07 06 05 04 03 02 01 fe ff ff ff ff ff ff ff`);
+    expect(liftFsResult(mem, 0, (at) => liftMetadata(mem, at))).toEqual({ ok: metadata });
+  });
+
+  test.each([
+    ["file", "00"],
+    ["other", "02"],
+  ] as const)("entry-kind %s is code %s", (kind, codeByte) => {
+    lowerMetadata(mem, 8, { kind, len: 0n, modified: 0n });
+    expect(hex(8, 1)).toBe(codeByte);
+    expect(liftMetadata(mem, 8).kind).toBe(kind);
+  });
+
+  test("ok list<string> points at 8-byte (pointer, length) pairs allocated at align 4", () => {
+    lowerFsResult(mem, 0, { ok: ["a", "é"] }, (at, ok) => mem.setPair(at, mem.putStringList(ok)));
+    expect(hex(0, 16)).toBe(`${Z8} 04 04 00 00 02 00 00 00`);
+    expect(hex(1028, 16)).toBe("14 04 00 00 01 00 00 00 15 04 00 00 02 00 00 00");
+    expect(hex(1044, 3)).toBe("61 c3 a9");
+    expect(liftFsResult(mem, 0, (at) => liftStringList(mem, at))).toEqual({ ok: ["a", "é"] });
+  });
+});
+
+describe("Table 1f: result<T, env-error> and result<_, string>, align 4", () => {
+  test.each([
+    ["not-unicode", "00"],
+    ["unavailable", "01"],
+  ] as const)("an env-error %s puts code %s at 4 and the message at 8", (kind, codeByte) => {
+    lowerEnvResult(mem, 0, { err: { kind, message: "x" } }, () => {});
+    expect(hex(0, 16)).toBe(`01 00 00 00 ${codeByte} 00 00 00 01 04 00 00 01 00 00 00`);
+    expect(liftEnvResult(mem, 0, () => null)).toEqual({ err: { kind, message: "x" } });
+  });
+
+  test("some string is option code 1 at 4 and the string at 8", () => {
+    lowerEnvResult(mem, 0, { ok: "v" }, (at, ok) => lowerOptionString(mem, at, ok));
+    expect(hex(0, 16)).toBe("00 00 00 00 01 00 00 00 01 04 00 00 01 00 00 00");
+    expect(liftEnvResult(mem, 0, (at) => liftOptionString(mem, at))).toEqual({ ok: "v" });
+  });
+
+  test("none is option code 0 at 4", () => {
+    lowerEnvResult(mem, 0, { ok: null }, (at, ok) => lowerOptionString(mem, at, ok));
+    expect(hex(0, 8)).toBe("00 00 00 00 00 00 00 00");
+    expect(liftEnvResult(mem, 0, (at) => liftOptionString(mem, at))).toEqual({ ok: null });
+  });
+
+  test("an ok string puts the pointer at 4 and the length at 8", () => {
+    lowerEnvResult(mem, 0, { ok: "abc" }, (at, ok) => mem.setPair(at, mem.putString(ok)));
+    expect(hex(0, 12)).toBe("00 00 00 00 01 04 00 00 03 00 00 00");
+    expect(liftEnvResult(mem, 0, (at) => mem.stringAt(at))).toEqual({ ok: "abc" });
+  });
+
+  test("a refused write is result<_, string>: 1 at 0 and the message at 4", () => {
+    lowerStringErrorResult(mem, 0, { err: "no" });
+    expect(hex(0, 12)).toBe("01 00 00 00 01 04 00 00 02 00 00 00");
+  });
+
+  test.each([
+    ["stdout", "00"],
+    ["stderr", "01"],
+  ] as const)("a stream-error for %s has code %s at 4 and the message at 8", (stream, codeByte) => {
+    put(1025, "6e 6f");
+    put(0, `01 00 00 00 ${codeByte} 00 00 00 01 04 00 00 02 00 00 00`);
+    expect(liftStreamResult(mem, 0)).toEqual({ err: { stream, message: "no" } });
+  });
+});
