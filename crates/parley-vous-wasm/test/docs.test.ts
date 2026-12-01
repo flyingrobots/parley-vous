@@ -432,7 +432,7 @@ if (witJson === undefined) {
     test("the fs-error-kind names are the WIT's cases, in order", () => {
       const type = resolve.types[named("fs-error-kind")];
       const cases = (type?.kind.variant as { cases: { name: string }[] }).cases.map((c) => c.name);
-      expect([...FS_ERROR_NAMES]).toEqual(cases);
+      expect<string[]>([...FS_ERROR_NAMES]).toEqual(cases);
     });
 
     test("every import and export the tables name is in the WIT", () => {
