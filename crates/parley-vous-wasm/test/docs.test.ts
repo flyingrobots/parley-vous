@@ -2,13 +2,17 @@
 // WIT (flyingrobots/parley-vous#249). The layouts are computed here from
 // `wasm-tools component wit wit/ --json` by the canonical ABI's size, alignment and discriminant
 // rules, and the codes are the cases' positions; a table that disagrees, or a WIT change the
-// tables do not follow, fails. The core signatures of Tables 1d and 1e are checked against the
-// module by the Python test, whose runtime reports them.
+// tables do not follow, fails. Table 1d's WIT-signature column and its core signatures' parameter
+// names and order are computed from the WIT too. Tables 1h, 1i and 1j, whose values the WIT does
+// not carry, are held to known.ts, the values conformance.test.ts runs the module against; the
+// names of their imports and exports are held to the WIT. The core signatures' types of Tables 1d
+// and 1e are checked against the module by the Python test, whose runtime reports them.
 //
 // Runs only when PARLEY_VOUS_WIT_JSON names that JSON: the cargo job in CI writes it.
 
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { FIXTURE_CANONICAL, FIXTURE_CURRENT_DIR, FIXTURE_FILL, FIXTURE_HOME_DIR, FIXTURE_LIST, FIXTURE_METADATA, FIXTURE_MONOTONIC, FIXTURE_READ_BYTES, FIXTURE_VAR_SET, FIXTURE_WALL, FS_ERROR_NAMES, KNOWN_METADATA, KNOWN_VAR_SET, SENT, WRITTEN } from "./known.ts";
 
 const witJson = process.env.PARLEY_VOUS_WIT_JSON;
 const architecture = new URL("../../../docs/ARCHITECTURE.md", import.meta.url);
@@ -17,7 +21,11 @@ type TypeRef = string | number;
 type WitType = { name: string | null; kind: Record<string, unknown> };
 type Resolve = {
   types: WitType[];
-  interfaces: { name: string | null; types: Record<string, number>; functions: Record<string, { result?: TypeRef | null }> }[];
+  interfaces: {
+    name: string | null;
+    types: Record<string, number>;
+    functions: Record<string, { params: { name: string; type: TypeRef }[]; result?: TypeRef | null }>;
+  }[];
 };
 type Layout = { size: number; align: number; leaves: [string, number][] };
 
@@ -214,6 +222,228 @@ if (witJson === undefined) {
         .map(([name]) => name);
       expect(coded.length).toBe(5 + 1);
       expect(coded.filter((name) => !documented.has(name))).toEqual([]);
+    });
+  });
+
+  describe("the allocation alignments the prose states are the canonical ABI's", () => {
+    test("bytes and strings align 1, the array of a list<string> aligns 4", () => {
+      const prose = readFileSync(architecture, "utf8").match(/with align (\d+) for bytes and strings and (\d+) for the array of a `list<string>`/);
+      expect(prose).not.toBeNull();
+      expect([Number(prose?.[1]), Number(prose?.[2])]).toEqual([layoutOf("u8").align, layoutOf("string").align]);
+    });
+  });
+
+  // ---- Table 1d: parameter names, their order and the WIT-signature column ----
+
+  /** The core parameters one WIT parameter flattens to, named as Table 1d names them. */
+  function flatten(name: string, ref: TypeRef): string[] {
+    const id = name.replaceAll("-", "_");
+    if (typeof ref === "string") {
+      if (ref === "string") return [id, `${id}_len`];
+      if (ref === "u64" || ref === "s64") return [`${id}: i64`];
+      return [id];
+    }
+    const type = resolve.types[ref];
+    if (type === undefined) throw new Error(`no type ${ref}`);
+    const [kind, body] = Object.entries(type.kind)[0] ?? [];
+    const b = body as Record<string, unknown>; // checked: read per kind
+    switch (kind) {
+      case "type":
+        return flatten(name, body as TypeRef);
+      case "list":
+        return [id, `${id}_len`];
+      case "enum":
+        return [id];
+      case "record":
+        return (b.fields as { name: string; type: TypeRef }[]).flatMap((field) => flatten(field.name, field.type));
+      case "variant": {
+        const payloads = (b.cases as { name: string; type: TypeRef | null }[]).filter((c) => c.type !== null);
+        if (payloads.length !== 1) throw new Error("only a variant with one payload case is flattened here");
+        return [id, `${id}_${textOf(payloads[0]?.type ?? null).replaceAll("-", "_")}`];
+      }
+      default:
+        throw new Error(`no flattening for a ${kind}`);
+    }
+  }
+
+  const IMPORT_INTERFACES = ["filesystem", "streams", "clock", "environment", "randomness"];
+  const table1d = rawRows("| Import module | Function | Core signature | WIT signature |").map(([module = "", fn = "", core = "", wit = ""]) => ({
+    module: module.replaceAll("`", ""),
+    fn: fn.replaceAll("`", ""),
+    core: core.replaceAll("`", ""),
+    wit: wit.replaceAll("`", ""),
+  }));
+
+  describe("Table 1d's parameter names, their order and its WIT signatures are the WIT's", () => {
+    const imports = IMPORT_INTERFACES.flatMap((name) => {
+      const iface = resolve.interfaces.find((i) => i.name === name);
+      if (iface === undefined) throw new Error(`the WIT has no ${name} interface`);
+      return Object.entries(iface.functions).map(([fn, def]) => ({ module: `parley-vous:core/${name}`, fn, def }));
+    });
+
+    test("it lists exactly the WIT's imports, in the WIT's order", () => {
+      expect(table1d.map((row) => `${row.module} ${row.fn}`)).toEqual(imports.map((i) => `${i.module} ${i.fn}`));
+    });
+
+    test.each(imports)("$module $fn", ({ module, fn, def }) => {
+      const row = table1d.find((r) => r.module === module && r.fn === fn);
+      expect(row).toBeDefined();
+      const wit = `func(${def.params.map((p) => `${p.name}: ${textOf(p.type)}`).join(", ")})${
+        def.result === undefined || def.result === null ? "" : ` -> ${textOf(def.result)}`
+      }`;
+      expect(row?.wit).toBe(wit);
+      const scalar = def.result === "s64" || def.result === "u64";
+      const needsReturnArea = def.result !== undefined && def.result !== null && !scalar;
+      const names = [...def.params.flatMap((p) => flatten(p.name, p.type)), ...(needsReturnArea ? ["ret"] : [])];
+      expect(row?.core).toBe(`(${names.join(", ")})${scalar ? " -> i64" : ""}`);
+    });
+  });
+
+  // ---- Tables 1h, 1i and 1j: the known answers ----
+
+  type Atom = string;
+  const s = (text: string): Atom => `s:${text}`;
+  const n = (value: bigint | number): Atom => `n:${BigInt(value)}`;
+  const w = (word: string): Atom => `w:${word}`;
+  const bytes = (values: number[]): Atom => `b:${values.map((v) => v.toString(16).padStart(2, "0")).join(" ")}`;
+
+  /** The comparable content of a table cell: its code spans, numbers, hex byte runs and a few words, in order. */
+  function atoms(cell: string): Atom[] {
+    const pattern = /`([^`]*)`|\bbytes((?: [0-9a-f]{2})+)(?![\w`])|(?<![\w.])(-?(?:0x[0-9a-fA-F]+|\d+))(?!\w)|\b(none|some|ok|refused)\b/gi;
+    const out: Atom[] = [];
+    for (const m of cell.matchAll(pattern)) {
+      if (m[1] !== undefined) out.push(s(m[1]));
+      else if (m[2] !== undefined) out.push(`b:${m[2].trim().toLowerCase()}`);
+      else if (m[3] !== undefined) out.push(n(BigInt(m[3])));
+      else if (m[4] !== undefined) out.push(w(m[4].toLowerCase()));
+    }
+    return out;
+  }
+
+  const kebab = (name: string): string => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+  const decoder = new TextDecoder();
+
+  function argAtoms(arg: unknown): Atom[] {
+    if (typeof arg === "string") return [s(arg)];
+    if (typeof arg === "number" || typeof arg === "bigint") return [n(arg)];
+    if (arg instanceof Uint8Array) return [s(decoder.decode(arg))];
+    const o = arg as { tag?: string; access?: string; offset?: bigint; maxLen?: number };
+    if (o.tag === "fail") return [s("fail")];
+    if (o.tag === "create") return [s(`create(${o.access})`)];
+    if (o.offset !== undefined) return [n(o.offset), n(o.maxLen ?? 0)];
+    throw new Error(`no atoms for ${JSON.stringify(arg)}`);
+  }
+
+  type Row = { cells: Atom[][] };
+  const rowsOf = (header: string): Row[] => rawRows(header).map((cells) => ({ cells: cells.map(atoms) }));
+
+  const fsErrorRow = (kindPath: Atom): Atom[] => [kindPath];
+  const metadataAtoms = (entries: [string, { kind: string; len: bigint; modified: bigint }][]): Atom[] =>
+    entries.flatMap(([, m]) => [s(m.kind), n(m.len), n(m.modified)]);
+
+  /** Table 1h's rows from SENT: one row per import, its calls' arguments in order. */
+  const table1h: Atom[][][] = [];
+  for (const call of SENT) {
+    const op = kebab(String(call[0]));
+    const args = call.slice(1).flatMap(argAtoms);
+    const last = table1h[table1h.length - 1];
+    if (last !== undefined && last[0]?.[0] === s(op)) last[1] = [...(last[1] ?? []), ...args];
+    else table1h.push([[s(op)], args]);
+  }
+  // `fill`'s row also says the host returns that many bytes.
+  const fillRow = table1h.find((row) => row[0]?.[0] === s("fill"));
+  if (fillRow?.[1] !== undefined) fillRow[1] = [...fillRow[1], ...fillRow[1]];
+
+  const table1i: Atom[][][] = [
+    [[s("metadata")], Object.keys(FIXTURE_METADATA).map(s), metadataAtoms(Object.entries(FIXTURE_METADATA))],
+    [[s("read")], [s("/known/bytes")], [bytes(FIXTURE_READ_BYTES)]],
+    [[s("read")], fsErrorRow(s("/known/err/<kind>")), [s("<kind>"), s("short-write"), s("written"), n(WRITTEN)]],
+    [["create-dir-all", "create-new", "append", "hard-link", "remove-file", "remove-dir-all"].map(s), [s("/known/ok")], [w("ok")]],
+    [[s("list-dir")], [s("/known/names")], FIXTURE_LIST.filter((item) => item !== "").map(s)],
+    [[s("canonicalize")], [s("/known/canonical")], [s(FIXTURE_CANONICAL)]],
+    [
+      [s("var")],
+      ["UNSET", "SET", "NOT-UNICODE", "UNAVAILABLE"].map(s),
+      [w("none"), w("some"), s(FIXTURE_VAR_SET), s("not-unicode"), s("not-unicode"), s("unavailable"), s("unavailable")],
+    ],
+    [
+      ["read-at", "metadata", "list-dir", "canonicalize", "create-dir-all", "create-new", "append", "hard-link", "existing", "remove-dir-all"].map(s),
+      [s("/known/err/short-write")],
+      [s("short-write"), s("short-write"), s("written"), n(WRITTEN)],
+    ],
+    [[s("remove-file")], [s("/known/err/<kind>")], [s("<kind>"), s("short-write"), s("written"), n(WRITTEN)]],
+    [
+      [s("current-dir")],
+      [],
+      [s(FIXTURE_CURRENT_DIR), s("not-unicode"), s("not-unicode"), s("unavailable"), s("unavailable")],
+    ],
+    [
+      [s("home-dir")],
+      [],
+      [w("none"), w("some"), s(FIXTURE_HOME_DIR), s("not-unicode"), s("not-unicode"), s("unavailable"), s("unavailable")],
+    ],
+    [[s("write")], [s("stdout"), s("accept"), s("stderr"), s("refuse")], [w("ok"), w("refused"), s("refused")]],
+    [[s("wall"), s("monotonic")], [], [n(FIXTURE_WALL), n(FIXTURE_MONOTONIC)]],
+    [[s("fill")], [n(4)], [bytes(FIXTURE_FILL)]],
+  ];
+
+  const table1j: Atom[][][] = [
+    [[s("known-fs-error")], [s("fs-error-kind")], [s("known <kind>"), s("short-write"), s("written"), n(WRITTEN)]],
+    [[s("known-metadata")], Object.keys(KNOWN_METADATA).map(s), metadataAtoms(Object.entries(KNOWN_METADATA))],
+    [
+      [s("known-var")],
+      ["unset", "set", "not-unicode", "unavailable"].map(s),
+      [w("ok"), w("none"), w("ok"), w("some"), s(KNOWN_VAR_SET), s("not-unicode"), s("known not-unicode"), s("unavailable"), s("known unavailable")],
+    ],
+    [[s("known-stream-error")], [s("stdout"), s("stderr")], [s("stream-error"), s("known <stream>")]],
+  ];
+
+  /** Compares a table's rows, cell by cell, with the expected atoms; the first mismatch names its row. */
+  function compareTable(header: string, expected: Atom[][][]): void {
+    const actual = rowsOf(header).map((row) => row.cells);
+    expect(actual.length).toBe(expected.length);
+    actual.forEach((cells, i) => {
+      const wanted = expected[i] ?? [];
+      expect(cells).toEqual(wanted);
+    });
+  }
+
+  describe("Tables 1h, 1i and 1j hold the known answers conformance.test.ts runs the module against", () => {
+    test("Table 1h", () => {
+      compareTable("| Import called | Arguments, in order |", table1h);
+    });
+
+    test("Table 1i", () => {
+      compareTable("| Import called | With | The host answers |", table1i);
+    });
+
+    test("Table 1j", () => {
+      compareTable("| Export | Called with | Returns |", table1j);
+    });
+
+    test("the empty string in Table 1i's list-dir row", () => {
+      expect(FIXTURE_LIST).toContain("");
+      const row = rawRows("| Import called | With | The host answers |").find((cells) => cells[0] === "`list-dir`");
+      expect(row?.[2]).toContain("the empty string");
+    });
+
+    test("the fs-error-kind names are the WIT's cases, in order", () => {
+      const type = resolve.types[named("fs-error-kind")];
+      const cases = (type?.kind.variant as { cases: { name: string }[] }).cases.map((c) => c.name);
+      expect([...FS_ERROR_NAMES]).toEqual(cases);
+    });
+
+    test("every import and export the tables name is in the WIT", () => {
+      const importNames = new Set(IMPORT_INTERFACES.flatMap((name) => Object.keys(resolve.interfaces.find((i) => i.name === name)?.functions ?? {})));
+      const conformance = new Set(Object.keys(resolve.interfaces.find((i) => i.name === "conformance")?.functions ?? {}));
+      const firstColumn = (header: string): string[] =>
+        rawRows(header).flatMap(([cell = ""]) => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1] ?? ""));
+      for (const header of ["| Import called | Arguments, in order |", "| Import called | With | The host answers |"]) {
+        for (const name of firstColumn(header)) {
+          if (name !== "existing") expect(importNames.has(name)).toBe(true);
+        }
+      }
+      for (const name of firstColumn("| Export | Called with | Returns |")) expect(conformance.has(name)).toBe(true);
     });
   });
 }
