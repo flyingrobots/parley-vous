@@ -18,7 +18,7 @@ repository's schemas; cases about a single field or a refusal assert that field.
 | PE-10 | Discovery is a run: `--schema` and `<command> --help` bootstrap, write a receipt, and close with `end` | §4.1, §4.2 |
 | PE-11 | A record over 65,536 bytes is stored as a sidecar whose event describes the stored bytes | §5 |
 | PE-12 | No run emits a non-JSON line on any stream, whatever a record contains; a library's console output is captured into the receipt | §1.1, §1.2 |
-| PE-13 | The shipped schemas are byte-identical to the repository's top-level schemas and pinned by commit | §4.5 |
+| PE-13 | The shipped schemas are the repository's top-level schemas re-serialised into `src/schemas.ts` through `JSON.parse`: the same JSON value up to a double's precision, pinned by commit and by each file's digest, not the files' bytes; the release-eligibility checker compares them with the files as JSON values (`copy.stale`, `copy.inexact`) | §4.5 |
 | PE-14 | A declared secret value reaches no stream, receipt or `inv` on any path: no command selected, discovery, a secret inside the working-directory path, a secret colliding with an envelope word, a secret in an input path | §5.3, §2.2, §3.2 |
 | PE-15 | A throw from a tool callback before the bootstrap line is a startup failure; a throwing renderer falls back | §3.2, §6 |
 | PE-16 | Retention never deletes a receipt still in flight (no `end`, modified within 24 hours) and deletes a bundle's sidecars with it | §5.1 |

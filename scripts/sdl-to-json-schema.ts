@@ -1,14 +1,16 @@
 // TRANSITIONAL SCAFFOLDING, deleted by flyingrobots/parley#119 once Wesley emits JSON Schema
-// (flyingrobots/wesley#856) and the SDL becomes the source.
+// (flyingrobots/wesley#856).
 //
-// Until then the hand-written JSON Schemas under schemas/ are the source of truth, and this module
-// only exists so a test can hold the SDL to them: it reads the IR `wesley schema lower --json`
+// The SDL is the source (spec §4.4), but until then the JSON Schemas under schemas/ are written by
+// hand, and this module only exists so a test can hold the SDL to them: it reads the IR `wesley schema lower --json`
 // produces from spec/parley-vous.graphql and derives, per message, the JSON Schema value the SDL and
 // its interim `parley_vous_` directives state. It is a reading of the SDL, not a generator: nothing
 // writes its output anywhere. Each interim directive stands for one Wesley issue
 // (INTERIM_DIRECTIVES); docs/topics/message-sdl/README.md says what each one renders as.
 
 import { readFileSync } from "node:fs";
+import { exactJson } from "../packages/parley-vous/src/write/exact.ts";
+import { readSchemaText, sameJsonValue } from "./json-value.ts";
 
 /** The Wesley IR shape this module reads (the `version` field of `wesley schema lower --json`). */
 export const WESLEY_IR_VERSION = "1.0.0";
@@ -380,11 +382,27 @@ function baseSchema(where: string, base: string, types: Map<string, IRType>): Sc
   fail(`${where}: ${t.kind} ${base} has no JSON Schema rendering here`);
 }
 
+/**
+ * A hand-written schema text as `agreement` compares it: read exactly (scripts/json-value.ts), as
+ * rule (A) of spec §4.5 reads a schema. A text that states no single value is refused, never
+ * rounded into agreement.
+ */
+export function handWrittenValue(text: string): unknown {
+  const r = readSchemaText(text);
+  if (!r.ok) throw new Error(`the hand-written schema states no single exact value: ${r.problem}`);
+  return r.value;
+}
+
 /** Differences between the SDL's derived value and the hand-written schema, as JSON Pointers. */
-export function agreement(id: string, sdl: unknown, schema: unknown): string[] {
-  if (sdl === undefined) return [`${id}: the SDL declares no such message`];
+export function agreement(id: string, derived: unknown, schema: unknown): string[] {
+  if (derived === undefined) return [`${id}: the SDL declares no such message`];
+  // The derived value is built from the IR, read exactly by readIr; read it again as text the way
+  // the hand-written file is read, so one number is one value of one type on both sides, however
+  // the derivation built it.
+  const again = readSchemaText(exactJson(derived));
+  const sdl = again.ok ? again.value : derived;
   const out: string[] = [];
-  const show = (v: unknown) => v === undefined ? "absent" : JSON.stringify(v);
+  const show = (v: unknown) => v === undefined ? "absent" : exactJson(v);
   const esc = (k: string) => k.replace(/~/g, "~0").replace(/\//g, "~1");
   const walk = (a: unknown, b: unknown, at: string) => {
     const isObj = (v: unknown) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -393,7 +411,7 @@ export function agreement(id: string, sdl: unknown, schema: unknown): string[] {
       for (const k of new Set([...Object.keys(ao), ...Object.keys(bo)])) walk(ao[k], bo[k], `${at}/${esc(k)}`);
     } else if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) {
       a.forEach((x, i) => walk(x, b[i], `${at}/${i}`));
-    } else if (JSON.stringify(a) !== JSON.stringify(b) || typeof a !== typeof b) {
+    } else if (!sameJsonValue(a, b)) {
       out.push(`${id}: ${at || "/"}: SDL derives ${show(a)}, the schema has ${show(b)}`);
     }
   };
@@ -401,12 +419,23 @@ export function agreement(id: string, sdl: unknown, schema: unknown): string[] {
   return out;
 }
 
+/**
+ * Wesley's IR, from the text `wesley schema lower --json` prints, read exactly
+ * (scripts/json-value.ts): a bound the SDL states past 2^53 stays the number it states, so it is
+ * compared with the hand-written file as rule (A) of spec §4.5 reads both, never rounded first.
+ */
+export function readIr(text: string): IR {
+  const r = readSchemaText(text);
+  if (!r.ok) throw new Error(`wesley's IR states no single exact value: ${r.problem}`);
+  return r.value as IR;
+}
+
 /** Lower an SDL file to IR with the given wesley binary. */
 export function lowerSdl(bin: string, path: string): IR {
   assertUniqueTypes(readFileSync(path, "utf8"), path);
   const r = Bun.spawnSync([bin, "schema", "lower", "--schema", path, "--json"]);
   if (r.exitCode !== 0) throw new Error(`wesley schema lower --schema ${path} exited ${r.exitCode}: ${r.stderr.toString()}${r.stdout.toString()}`);
-  return JSON.parse(r.stdout.toString()) as IR;
+  return readIr(r.stdout.toString());
 }
 
 /** The wesley binary named by $WESLEY, or else the first on PATH, with the version it reports. */

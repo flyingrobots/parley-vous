@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley-vous/tooling/parley-vous.tooling.release_report/1.0.0",
+  "$id": "https://flyingrobots.dev/parley-vous/tooling/parley-vous.tooling.release_report/1.1.0",
   "title": "release report",
   "description": "What one release of one package is, written by scripts/release-gate.ts beside the artifact and attached to the GitHub release: a JSON document, not a line. It is never inside the artifact it describes. Tooling output, not a protocol message.",
   "type": "object",
@@ -30,7 +30,7 @@
           "const": "parley-vous.tooling.release_report"
         },
         "version": {
-          "const": "1.0.0"
+          "const": "1.1.0"
         }
       }
     },
@@ -136,7 +136,8 @@
           "declared",
           "snapshot",
           "snapshot_sha256",
-          "released_in"
+          "released_in",
+          "definition"
         ],
         "additionalProperties": false,
         "properties": {
@@ -162,7 +163,7 @@
               "null"
             ],
             "pattern": "^[0-9a-f]{64}$",
-            "description": "SHA-256 of the released snapshot file in the tree; null for a draft."
+            "description": "SHA-256 of the released snapshot file in the tree; null for a draft. It is the snapshot's digest, not the bundled bytes', which rule (A) lets differ: definition says how the bundle was compared."
           },
           "released_in": {
             "type": [
@@ -170,6 +171,10 @@
               "null"
             ],
             "description": "The root changelog release whose dated entry names the pair; null for a draft."
+          },
+          "definition": {
+            "enum": ["same_json_value", "differs", "unreadable", null],
+            "description": "What the gate found comparing the bundled definition with the released snapshot as a JSON value (spec §4.5, rule (A)): the bundled bytes are not compared, and need not be the snapshot's. null for a draft."
           }
         }
       }

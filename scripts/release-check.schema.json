@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://flyingrobots.dev/parley-vous/tooling/parley-vous.tooling.release_check/1.1.0",
+  "$id": "https://flyingrobots.dev/parley-vous/tooling/parley-vous.tooling.release_check/1.2.0",
   "title": "release-check output line",
   "description": "One line of output from scripts/release-check.ts. Tooling output, not a protocol message; lives beside the script rather than under schemas/.",
   "type": "object",
@@ -15,15 +15,15 @@
     { "properties": { "event": { "const": "error" }, "code": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$" }, "problem": { "type": "string", "minLength": 1 }, "_schema": { "$ref": "#/$defs/stamp" } }, "required": ["code", "problem"], "additionalProperties": false }
   ],
   "$defs": {
-    "stamp": { "type": "object", "required": ["id", "version"], "additionalProperties": false, "properties": { "id": { "const": "parley-vous.tooling.release_check" }, "version": { "const": "1.1.0" } } },
+    "stamp": { "type": "object", "required": ["id", "version"], "additionalProperties": false, "properties": { "id": { "const": "parley-vous.tooling.release_check" }, "version": { "const": "1.2.0" } } },
     "phase": { "enum": ["development", "candidate", "publication"] },
     "semver": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
     "code": {
       "description": "Why a package or the repository is refused, or what blocks a package's eligibility.",
       "enum": [
         "artifact.unreadable", "inventory.unreadable", "inventory.empty", "inventory.declared_not_bundled",
-        "copy.stale", "toplevel.differs",
-        "schema.unreleased", "release.heading_missing", "release.heading_backdated", "release.not_accepted", "definition.differs",
+        "copy.stale", "copy.inexact", "toplevel.differs",
+        "schema.unreleased", "release.heading_missing", "release.heading_backdated", "release.not_accepted", "definition.differs", "definition.unreadable",
         "snapshot.modified", "snapshot.deleted", "snapshot.mismatched", "baseline.unresolved",
         "frozen_since.unresolved", "frozen_since.not_ancestor",
         "pin.malformed", "pin.commit_missing", "pin.unreachable", "pin.content_differs", "pin.bundle_differs"

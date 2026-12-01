@@ -151,6 +151,8 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     for (const s of r.schemas) {
       expect(s.snapshot).toBe(snap(s.id, s.version));
       expect(s.snapshot_sha256, `${s.id}@${s.version}`).toBe(sha("sha256", join(dir, snap(s.id, s.version))));
+      // What the digest does not say: the bundle is compared with the snapshot as a JSON value.
+      expect(s.definition, `${s.id}@${s.version}`).toBe("same_json_value");
     }
     expect(r.schemas.filter((s) => s.declared).map((s) => `${s.id}@${s.version}`).sort()).toEqual(["parley-vous.lens@1.1.0", "parley-vous.query@1.1.0"]);
     expect(r.schemas.find((s) => s.id === "parley-vous.query" && s.version === "1.1.0")?.released_in).toBe("0.2.1");
@@ -164,8 +166,21 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     // A draft has no snapshot digest to report, and the report says the gate refused.
     const draft = gate({ package: "parley-read", repo: fixture("drafts") }).report;
     expect(draft.gate.passed).toBe(false);
-    expect(draft.schemas.find((s) => s.id === "parley-vous.query" && s.version === "1.1.0")).toMatchObject({ snapshot_sha256: null, released_in: null });
+    expect(draft.schemas.find((s) => s.id === "parley-vous.query" && s.version === "1.1.0")).toMatchObject({ snapshot_sha256: null, released_in: null, definition: null });
     expect(draft.gate.refusals.filter((x) => x.code === "schema.unreleased").map((x) => `${x.id}@${x.version}`).sort()).toEqual(BLOCKED);
+
+    // A released snapshot holding 1e400, which the TypeScript bundle holds as null: the report
+    // says the definition differs, though the snapshot's own digest is still the file's.
+    const rounded = fixture("released");
+    const bound = text(schemaDoc("parley-vous.error", "2.0.0")).replace(/^\{/, '{\n  "maximum": 1e400,');
+    put(rounded, top("parley-vous.error"), bound);
+    put(rounded, snap("parley-vous.error", "2.0.0"), bound);
+    commit(rounded, "the released error schema holds 1e400");
+    sync(rounded);
+    commit(rounded, "package copies synced from it");
+    acceptOnMain(rounded);
+    const differs = gate({ package: "parley-read", repo: rounded }).report;
+    expect(differs.schemas.find((s) => s.id === "parley-vous.error" && s.version === "2.0.0")).toMatchObject({ snapshot_sha256: sha("sha256", join(rounded, snap("parley-vous.error", "2.0.0"))), definition: "differs" });
   }, SLOW);
 
   test("GATE-4: the frozen-since reference is the package's previous release tag on this history, and a merged edit since it is refused", () => {

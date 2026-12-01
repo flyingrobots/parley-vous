@@ -444,12 +444,13 @@ top-level file of each message, and every released snapshot under `schemas/relea
 the top-level file does not hold. A test fails when that copy goes stale. Nothing is fetched, and
 no other version's schema is ever run over a line and called validation.
 
-That is nineteen schemas. Fifteen messages are at the version released with spec `0.2.0` (the root
-`CHANGELOG.md`), each byte-identical to its snapshot (§4.6). `parley-vous.query` and `parley-vous.lens` are
-at 1.1.0, released with spec `0.2.1` (flyingrobots/parley#133), and their released 1.0.0 snapshots are shipped beside
-them: a history holds the reads an earlier reader recorded, and those lines advertise 1.0.0, so
-without its schema they would load `partial`. The package records the commit and digests it
-copied (§4.5).
+That is seventeen schemas today: every message at its draft `1.0.0` (spec v0.3,
+flyingrobots/parley-vous#212). `schemas/released/` does not exist until the first Parley-vous
+release; from then on a released version the top-level file still holds is shipped once, as the
+top-level file, which states its snapshot's JSON value (§4.5, rule (A)), and each released snapshot
+of another version is shipped beside it: a history holds lines written under every version there
+has been, and without its schema such a line would load `partial`. The package records the commit
+and digests it copied (§4.5).
 
 ## Making a read
 

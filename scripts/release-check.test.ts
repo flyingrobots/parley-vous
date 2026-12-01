@@ -546,7 +546,7 @@ describe("release eligibility: a backdated heading and the frozen-since referenc
     const refused = cli(["--phase", "publication", "--repo", dir, "--frozen-since", "spec-v0.2.0"]);
     expect(refused.status).toBe(1);
     const lines = refused.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
-    expect(lines[0]).toMatchObject({ event: "release.baseline", frozen_since: "spec-v0.2.0", frozen_since_commit: before, _schema: { id: "parley-vous.tooling.release_check", version: "1.1.0" } });
+    expect(lines[0]).toMatchObject({ event: "release.baseline", frozen_since: "spec-v0.2.0", frozen_since_commit: before, _schema: { id: "parley-vous.tooling.release_check", version: "1.2.0" } });
     expect(lines.filter((l) => l.event === "release.refusal").map((l) => l.code)).toEqual(["snapshot.modified"]);
     const prose = cli(["--phase", "publication", "--repo", dir, "--frozen-since", "spec-v0.2.0", "--human"]);
     expect(prose.stdout.split("\n")[0]).toContain(`frozen since spec-v0.2.0 = ${before}`);
@@ -617,6 +617,93 @@ describe("release eligibility: the one-time reinvention as Parley-vous (flyingro
     edit(edited, retired[0]!, '"title": "parley.error"', '"title": "parley.error, edited in place"');
     commit(edited, "edit a retired snapshot");
     for (const phase of PHASES) expect(repository(judged(edited, phase)), phase).toEqual([`snapshot.modified ${retired[0]}`]);
+  }, SLOW);
+});
+
+describe("release eligibility: rule (A) reads numbers exactly (flyingrobots/parley-vous#117)", () => {
+  // A released `parley-vous.error` 2.0.0 whose top-level file and snapshot hold a top-level
+  // `maximum`, written as text so the number is exactly the token given; then the packages synced
+  // from it and the whole accepted on main. Oracle: each token's decimal value, decided by hand.
+  function releasedWithBound(n: string): string {
+    const dir = fixture("released");
+    const doc = text(schemaDoc("parley-vous.error", "2.0.0")).replace(/^\{/, `{\n  "maximum": ${n},`);
+    put(dir, top("parley-vous.error"), doc);
+    put(dir, snap("parley-vous.error", "2.0.0"), doc);
+    commit(dir, `the released error schema holds the bound ${n}`);
+    sync(dir);
+    commit(dir, "package copies synced from it");
+    acceptOnMain(dir);
+    return dir;
+  }
+
+  test("RLC-32: a top-level file whose number shares a double with its snapshot's is not that version: toplevel.differs", () => {
+    const dir = releasedWithBound("9007199254740992");
+    edit(dir, top("parley-vous.error"), "9007199254740992", "9007199254740993");
+    const lines = check({ phase: "development", repo: dir });
+    expect(refusals(lines).filter((r) => r.code === "toplevel.differs").map((r) => [r.package, r.id, r.version, r.path])).toEqual([[null, "parley-vous.error", "2.0.0", top("parley-vous.error")]]);
+  }, SLOW);
+
+  test("RLC-33: a bundle that holds null where the snapshot holds 1e400 is not its definition: definition.differs", () => {
+    // The TypeScript sync writes the bundle through JSON.parse, so 1e400 reaches it as null; the
+    // Python sync embeds the text, so the Python bundle holds 1e400 as written.
+    const dir = releasedWithBound("1e400");
+    expect(get(dir, "packages/parley-vous/src/schemas.ts")).toContain('"maximum": null');
+    const lines = check({ phase: "publication", repo: dir });
+    const differs = refusals(lines).filter((r) => r.code === "definition.differs").map((r) => `${r.package} ${r.id}@${r.version}`).sort();
+    expect(differs).toEqual([`${READ} parley-vous.error@2.0.0`, `${VOUS} parley-vous.error@2.0.0`].sort());
+  }, SLOW);
+
+  test("RLC-34: a schema text holding a number the repository cannot hold is refused wherever it is read: definition.unreadable", () => {
+    const dir = releasedWithBound("0.10000000000000001");
+    const lines = check({ phase: "development", repo: dir });
+    const unreadable = refusals(lines).filter((r) => r.code === "definition.unreadable");
+    // The top-level file and the snapshot, by path; the Python bundle, which embeds the text.
+    expect(unreadable.filter((r) => r.package === null).map((r) => r.path).sort()).toEqual([snap("parley-vous.error", "2.0.0"), top("parley-vous.error")].sort());
+    // Each package once: the Python bundle embeds the text; the TypeScript bundles hold a double,
+    // and the file at their source pin is refused instead.
+    for (const name of [PY, VOUS, READ]) expect([...new Set(unreadable.filter((r) => r.package === name).map((r) => `${r.id}@${r.version}`))], name).toEqual(["parley-vous.error@2.0.0"]);
+    for (const r of unreadable) expect(r.problem).toContain("0.10000000000000001");
+    expect(summary(lines).passed).toBe(false);
+  }, SLOW);
+});
+
+describe("release eligibility: what a TypeScript bundle can carry (flyingrobots/parley-vous#117, round 2)", () => {
+  test("RLC-35: a draft holding an integer a double cannot hold is copy.inexact for the TypeScript packages, naming the number, never 're-sync'", () => {
+    // The blind pass's reproduction: a holdable integer past 2^53 in a draft. The TypeScript sync
+    // writes it through JSON.parse as 9007199254740992; re-syncing writes the same again.
+    const dir = fixture("drafts");
+    edit(dir, top("parley-vous.query"), /^\{/, '{\n  "maximum": 9007199254740993,');
+    commit(dir, "a draft bound past 2^53");
+    sync(dir);
+    commit(dir, "package copies synced from it");
+    const lines = check({ phase: "development", repo: dir });
+    const mine = refusals(lines).filter((r) => r.id === "parley-vous.query" && r.version === "1.1.0");
+    expect(mine.filter((r) => ["copy.stale", "pin.bundle_differs"].includes(r.code))).toEqual([]);
+    const inexact = mine.filter((r) => r.code === "copy.inexact");
+    expect(inexact.map((r) => r.package).sort()).toEqual([READ, VOUS].sort());
+    for (const r of inexact) {
+      expect(r.problem).toContain("9007199254740993");
+      expect(r.problem).toContain("9007199254740992");
+      expect(r.problem).not.toContain("re-sync the package");
+    }
+  }, SLOW);
+
+  test("RLC-36: a bundle that nests too deeply to be checked for repeated names is charged to its entries", () => {
+    // The scan's refusal has the JSON Pointer "" (the whole text): it must reach every entry of
+    // the bundle, not fall between them.
+    const dir = fixture("released");
+    const depth = 80_000;
+    const tarball = pack(dir, "parley-vous", (staged) => {
+      const file = join(staged, "src/schemas.ts");
+      const before = readFileSync(file, "utf8");
+      const after = before.replace('"title": "parley-vous.error",', `"title": "parley-vous.error", "x": ${"[".repeat(depth)}1${"]".repeat(depth)},`);
+      if (after === before) throw new Error("setup: no error schema title in the bundle");
+      writeFileSync(file, after);
+    });
+    const lines = check({ phase: "development", repo: dir, artifacts: [tarball] });
+    const unreadable = refusals(lines).filter((r) => r.package === VOUS && r.code === "definition.unreadable");
+    expect(unreadable.map((r) => `${r.id}@${r.version}`).sort()).toEqual(["parley-vous.error@2.0.0", "parley-vous.lens@1.0.0", "parley-vous.query@1.0.0"]);
+    for (const r of unreadable) expect(r.problem).toContain("nests too deeply");
   }, SLOW);
 });
 

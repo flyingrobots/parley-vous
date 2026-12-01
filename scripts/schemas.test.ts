@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import { check } from "./check-examples.ts";
 import { changelogEntries, names as named, snapshotPath } from "./release-check.ts";
 
-import { schemaFiles, loadSchemas } from "./check-examples.ts";
+import { schemaFiles, loadSchemas, sameJsonValue } from "./check-examples.ts";
+import { readSchemaText } from "./json-value.ts";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -357,7 +358,7 @@ describe("schemas/", () => {
     expect(files.filter((f) => f.startsWith("released/") && !idOf(f).startsWith("parley-vous."))).toEqual([]);
   });
 
-  test("no two schema files claim the same (id, version) pair with different bytes (§4.5)", () => {
+  test("no two schema files claim the same (id, version) pair with different JSON values (§4.5)", () => {
     expect(() => loadSchemas("schemas")).not.toThrow();
   });
 
@@ -379,7 +380,7 @@ describe("schemas/", () => {
   });
 
   // REL-1 (flyingrobots/parley#85): a released version is immutable (§4.5). A top-level file may
-  // carry a released pair only with the snapshot's exact bytes; any other change needs a version.
+  // carry a released pair only with the snapshot's JSON value; any other change needs a version.
   test("a top-level file may carry a released pair with the snapshot's exact bytes", () => {
     const dir = mkdtempSync(join(tmpdir(), "parley-schemas-"));
     const text = readFileSync("schemas/parley-vous.error.schema.json", "utf8");
@@ -390,27 +391,131 @@ describe("schemas/", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("a top-level file that changes a released pair is refused", () => {
+  // Rule (A) (spec §4.5, flyingrobots/parley-vous#116): a top-level file holds a released version
+  // when it parses to the snapshot's JSON value. Member order, whitespace and string escapes are
+  // serialisation, not value; array order and every member's value are the definition.
+  test("REL-1e: a top-level file that re-serialises a released pair is that released version", () => {
     const dir = mkdtempSync(join(tmpdir(), "parley-schemas-"));
     const text = readFileSync("schemas/parley-vous.error.schema.json", "utf8");
     mkdirSync(join(dir, "released", "parley-vous.error"), { recursive: true });
     writeFileSync(join(dir, "released", "parley-vous.error", "1.0.0.schema.json"), text);
-    writeFileSync(join(dir, "parley-vous.error.schema.json"), text.replace("\n}", " \n}"));
+    // Every object's members reversed, four-space indentation, and one letter as a \u escape.
+    const reverse = (v: unknown): unknown =>
+      Array.isArray(v) ? v.map(reverse) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, reverse(x)])) : v;
+    const reserialised = JSON.stringify(reverse(JSON.parse(text)), null, 4).replace('"object"', '"\\u006fbject"');
+    // The oracle that the two are one value, independent of the loader: bun's deep equality.
+    expect(reserialised).not.toBe(text);
+    expect(JSON.parse(reserialised)).toEqual(JSON.parse(text));
+    writeFileSync(join(dir, "parley-vous.error.schema.json"), reserialised);
+    expect([...loadSchemas(dir).byKey.keys()]).toEqual(["parley-vous.error@1.0.0"]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const changes: [string, (s: Record<string, unknown>) => void][] = [
+    ["a description changed", (s) => { s.description = `${String(s.description)} (changed)`; }],
+    ["the order of required changed", (s) => { s.required = [...(s.required as unknown[])].reverse(); }],
+    ["a member added", (s) => { s.$comment = "added"; }],
+    ["a const retyped", (s) => { (s.properties as { _schema: { properties: { version: { const: unknown } } } })._schema.properties.version.const = 1; }],
+    ["a member removed", (s) => { if (!("description" in s)) throw new Error("setup: the schema has no description to remove"); delete s.description; }],
+    ["the last item of required removed", (s) => { const r = s.required as unknown[]; if (r.length < 2) throw new Error("setup: required is too short to truncate"); s.required = r.slice(0, -1); }],
+    ["a string changed only in case", (s) => { const d = String(s.description), u = d.toUpperCase(); if (u === d) throw new Error("setup: the description has no lower-case letter"); s.description = u; }],
+  ];
+  test.each(changes)("REL-1b: a top-level file that changes a released pair's value is refused: %s", (_name, change) => {
+    const dir = mkdtempSync(join(tmpdir(), "parley-schemas-"));
+    const text = readFileSync("schemas/parley-vous.error.schema.json", "utf8");
+    mkdirSync(join(dir, "released", "parley-vous.error"), { recursive: true });
+    writeFileSync(join(dir, "released", "parley-vous.error", "1.0.0.schema.json"), text);
+    const changed = JSON.parse(text) as Record<string, unknown>;
+    change(changed);
+    writeFileSync(join(dir, "parley-vous.error.schema.json"), JSON.stringify(changed, null, 2));
     expect(() => loadSchemas(dir)).toThrow(/parley-vous.error@1.0.0.*immutable/);
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  // Rule (A) reads a number as the value its text states, not the double a parser rounds it to.
+  // Each case puts a top-level `maximum` before the schema's own members, as text, so the number
+  // is written exactly as given. Oracle: each token's decimal value, decided by hand.
+  const bounded = (text: string, n: string) => text.replace(/^\{/, `{\n  "maximum": ${n},`);
+  /** A schemas directory holding `current` at the top level and, when given, `snapshot` as its released 1.0.0. */
+  function schemasDir(current: string, snapshot?: string): string {
+    const dir = mkdtempSync(join(tmpdir(), "parley-schemas-"));
+    if (snapshot !== undefined) {
+      mkdirSync(join(dir, "released", "parley-vous.error"), { recursive: true });
+      writeFileSync(join(dir, "released", "parley-vous.error", "1.0.0.schema.json"), snapshot);
+    }
+    writeFileSync(join(dir, "parley-vous.error.schema.json"), current);
+    return dir;
+  }
+  const errorText = () => readFileSync("schemas/parley-vous.error.schema.json", "utf8");
+
+  const numberChanges: [string, string, string][] = [
+    ["2^53 to 2^53+1, which share a double", "9007199254740992", "9007199254740993"],
+    ["2^64-1 to 2^64, which share a double", "18446744073709551615", "18446744073709551616"],
+    ["1e400 to 2e400, which overflow a double alike", "1e400", "2e400"],
+    ["1 to the string \"1\"", "1", '"1"'],
+  ];
+  test.each(numberChanges)("REL-1b: a top-level file that changes a released pair's value is refused: %s", (_name, was, now) => {
+    const dir = schemasDir(bounded(errorText(), now), bounded(errorText(), was));
+    expect(() => loadSchemas(dir)).toThrow(/parley-vous.error@1.0.0.*immutable/);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const numberSpellings: [string, string, string][] = [
+    ["1 as 1.0", "1", "1.0"],
+    ["1 as 1e0", "1", "1e0"],
+    ["0 as -0", "0", "-0"],
+    ["2^53+1 as 9007199254740993.0", "9007199254740993", "9007199254740993.0"],
+  ];
+  test.each(numberSpellings)("REL-1e: a top-level file that spells a released pair's number another way is that released version: %s", (_name, was, now) => {
+    const dir = schemasDir(bounded(errorText(), now), bounded(errorText(), was));
+    expect([...loadSchemas(dir).byKey.keys()]).toEqual(["parley-vous.error@1.0.0"]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  // REL-1f: a schema text that states no single value is refused before any comparison, released
+  // or not: a number the repository cannot hold exactly (conformance/numbers), or a member name
+  // repeated in one object (RFC 8259 §4 leaves its meaning to the parser).
+  const unreadable: [string, string][] = [
+    ["a decimal no double states", "0.10000000000000001"],
+    ["a decimal that underflows", "1e-400"],
+  ];
+  test.each(unreadable)("REL-1f: a schema holding a number the repository cannot hold is refused: %s", (_name, n) => {
+    const dir = schemasDir(bounded(errorText(), n));
+    expect(() => loadSchemas(dir)).toThrow(n);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("REL-1f: a top-level file that repeats a member name is refused, though its last value is the snapshot's", () => {
+    const text = errorText();
+    const repeated = text.replace('"description"', '"description": "evil",\n  "description"');
+    expect(repeated).not.toBe(text);
+    // What JSON.parse makes of it, keeping the last value: the snapshot's value exactly.
+    expect(JSON.parse(repeated)).toEqual(JSON.parse(text));
+    const dir = schemasDir(repeated, text);
+    expect(() => loadSchemas(dir)).toThrow(/\/description/);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("every schema under schemas/ states one exact value: no number it cannot hold, no repeated member name", () => {
+    const refused = paths.map((p) => [p, readSchemaText(readFileSync(p, "utf8"))] as const).filter(([, r]) => !r.ok).map(([p, r]) => `${p}: ${r.ok ? "" : r.problem}`);
+    expect(refused).toEqual([]);
+    expect(paths.length).toBeGreaterThan(0);
   });
 
   // How the changelog names a schema version is shared with the release-eligibility checker
   // (scripts/release-check.ts), so the two cannot come to read a release differently.
   const { unreleased, dated } = changelogEntries(readFileSync("CHANGELOG.md", "utf8"));
 
-  test("every top-level schema is released byte for byte or is a draft under Unreleased", () => {
+  test("every top-level schema is a released version's JSON value or is a draft under Unreleased", () => {
     for (const f of files.filter((x) => !x.startsWith("released/"))) {
       const id = idOf(f), version = String(load(f)._schema?.version ?? load(f).properties._schema.properties.version.const);
       const snap = snapshotPath(id, version);
       let snapText: string | undefined;
       try { snapText = readFileSync(snap, "utf8"); } catch { snapText = undefined; }
-      if (snapText !== undefined) expect(readFileSync(`schemas/${f}`, "utf8"), f).toBe(snapText);
+      // Rule (A) (spec §4.5): equal as JSON values, numbers read exactly, so a re-serialised file
+      // is the version. A text that states no single value is the invariant above's failure.
+      const exact = (t: string) => { const r = readSchemaText(t); return r.ok ? r.value : r.partial; };
+      if (snapText !== undefined) expect(sameJsonValue(exact(readFileSync(`schemas/${f}`, "utf8")), exact(snapText)), `${f} claims ${id} ${version}, which is released, and is not its snapshot's JSON value`).toBe(true);
       else expect(named(unreleased, id, version), `${id} ${version} has no snapshot, so it is a draft and must be named under Unreleased`).toBe(true);
     }
   });

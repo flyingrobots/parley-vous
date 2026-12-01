@@ -7,6 +7,9 @@ import Ajv2020, { type ErrorObject } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { readSchemaText, sameJsonValue } from "./json-value.ts";
+
+export { sameJsonValue };
 
 export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.check_examples", version: "1.0.0" } as const;
 
@@ -71,24 +74,29 @@ export function schemaFiles(dir: string): string[] {
 }
 
 export function loadSchemas(dir: string): SchemaIndex {
+  // `byKey` holds what Ajv compiles, read by JSON.parse as before; `exactOf` holds what rule (A)
+  // compares, read exactly (scripts/json-value.ts).
   const byKey = new Map<string, object>();
-  const textOf = new Map<string, string>();
+  const exactOf = new Map<string, unknown>();
   for (const file of schemaFiles(dir)) {
     const text = readFileSync(file, "utf8");
     const schema = JSON.parse(text);
+    const read = readSchemaText(text);
+    if (!read.ok) throw new Error(`${file}: ${read.problem}; a schema must state one exact value (spec §4.5)`);
     const id = String(schema.$id ?? "");
     const m = /\/schemas\/([^/]+)\/([^/]+)$/.exec(id);
     if (!m) throw new Error(`${file}: $id does not end in /schemas/<id>/<version>: ${id}`);
     const key = `${m[1]}@${m[2]}`;
-    // A top-level file may carry a released pair only with the snapshot's exact bytes: it is then
-    // the released version, current until a change moves it to a new draft version. Any other
-    // byte under a released pair is a change to an immutable version (spec §4.5).
-    if (byKey.has(key)) {
-      if (textOf.get(key) === text) continue;
-      throw new Error(`${file}: two files claim ${key} with different bytes; a released version is immutable, so a change to it needs a new version (spec §4.5)`);
+    // Rule (A): a top-level file may carry a released pair only when it states the snapshot's JSON
+    // value, numbers by the value their text states. It is then the released version, current
+    // until a change moves it to a new draft version. Any other value under a released pair is a
+    // change to an immutable version (spec §4.5).
+    if (exactOf.has(key)) {
+      if (sameJsonValue(exactOf.get(key), read.value)) continue;
+      throw new Error(`${file}: two files claim ${key} with different JSON values; a released version is immutable, so a change to it needs a new version (spec §4.5)`);
     }
     byKey.set(key, schema);
-    textOf.set(key, text);
+    exactOf.set(key, read.value);
   }
   return { byKey };
 }
