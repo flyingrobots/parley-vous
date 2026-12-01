@@ -235,7 +235,7 @@ CI's `cargo` job builds the module with `cargo build -p parley-vous-wasm --targe
 
 ## What is built
 
-Most of the protocol's logic exists today, but as rewrites rather than as a core: the writer's rules in both TypeScript and Python, the reader's in TypeScript only. The only Rust code is the core crate's ports, their in-memory implementation, and the WebAssembly module that carries the ports to a host. Table 2 lists each part and its state on `main`, checked on 2026-12-01.
+Most of the protocol's logic exists today, but as rewrites rather than as a core: the writer's rules in both TypeScript and Python, the reader's in TypeScript only. The only Rust code is the core crate's ports, their in-memory implementation, and the WebAssembly module that carries the ports to a host. Table 2 lists each part and its state on `main`, checked on 2026-11-30.
 
 | Part | State | Where | Tracking |
 | --- | --- | --- | --- |
