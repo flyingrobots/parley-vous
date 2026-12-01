@@ -72,3 +72,20 @@ fn home_dir_is_none_when_none_was_set() {
     let env = MemoryEnvironment::new("/work");
     assert_eq!(env.home_dir().unwrap(), None);
 }
+
+#[test]
+fn current_dir_that_is_not_utf8_is_refused() {
+    let mut env = MemoryEnvironment::new("/work/site");
+    env.set_current_dir_not_unicode();
+    assert_eq!(
+        env.current_dir().unwrap_err().kind(),
+        EnvErrorKind::NotUnicode
+    );
+}
+
+#[test]
+fn home_dir_that_is_not_utf8_is_refused() {
+    let mut env = MemoryEnvironment::new("/work");
+    env.set_home_dir_not_unicode();
+    assert_eq!(env.home_dir().unwrap_err().kind(), EnvErrorKind::NotUnicode);
+}

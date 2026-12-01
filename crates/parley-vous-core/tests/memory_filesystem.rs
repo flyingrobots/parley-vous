@@ -431,3 +431,95 @@ fn remove_dir_all_of_a_file_is_refused() {
         FsErrorKind::Other
     );
 }
+
+// Baker Street W-R-4 (probes P1, P2, P12): nothing is created through a symbolic link that does
+// not resolve to a directory. Oracle: the create_dir_all contract; Rust std and Bun refuse both
+// (EEXIST or ENOENT) and create nothing, which is what sends a receipt to §5's fallback.
+
+#[test]
+fn create_dir_all_of_a_dangling_symbolic_link_is_refused_and_creates_nothing() {
+    let mut fs = with_work_dir();
+    fs.symlink("/work/l", "/nowhere").unwrap();
+    let err = fs.create_dir_all("/work/l", Access::Default).unwrap_err();
+    assert_eq!(
+        (err.kind(), fs.metadata("/nowhere").unwrap_err().kind()),
+        (FsErrorKind::Other, FsErrorKind::NotFound)
+    );
+}
+
+#[test]
+fn create_dir_all_through_a_dangling_symbolic_link_is_refused_and_creates_nothing() {
+    let mut fs = with_work_dir();
+    fs.symlink("/work/l", "/nowhere").unwrap();
+    let err = fs
+        .create_dir_all("/work/l/sub", Access::Default)
+        .unwrap_err();
+    assert_eq!(
+        (err.kind(), fs.metadata("/nowhere").unwrap_err().kind()),
+        (FsErrorKind::Other, FsErrorKind::NotFound)
+    );
+}
+
+#[test]
+fn create_dir_all_of_a_file_is_refused() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/a", b"", Access::Default).unwrap();
+    assert_eq!(
+        fs.create_dir_all("/work/a", Access::Default)
+            .unwrap_err()
+            .kind(),
+        FsErrorKind::Other
+    );
+}
+
+#[test]
+fn create_dir_all_through_a_symbolic_link_to_a_directory_creates_inside_its_target() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/real", Access::Default).unwrap();
+    fs.symlink("/work/l", "/real").unwrap();
+    fs.create_dir_all("/work/l/sub", Access::Default).unwrap();
+    assert_eq!(
+        fs.metadata("/real/sub").unwrap().kind(),
+        EntryKind::Directory
+    );
+}
+
+// Baker Street W-R-2 (probes P7, P16): remove_dir_all removes a symbolic link and never follows
+// one, so retention deletes nothing outside the bundle. Oracle: the remove_dir_all contract,
+// which is what std::fs::remove_dir_all and rmSync do.
+
+#[test]
+fn remove_dir_all_of_a_symbolic_link_removes_the_link_and_not_its_target() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/real", Access::Default).unwrap();
+    fs.create_new("/real/x", b"kept", Access::Default).unwrap();
+    fs.symlink("/work/l", "/real").unwrap();
+    fs.remove_dir_all("/work/l").unwrap();
+    assert_eq!(
+        (fs.list_dir("/work").unwrap(), fs.read("/real/x").unwrap()),
+        (Vec::<String>::new(), b"kept".to_vec())
+    );
+}
+
+#[test]
+fn remove_dir_all_does_not_follow_a_symbolic_link_inside_the_directory() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/real", Access::Default).unwrap();
+    fs.create_new("/real/x", b"kept", Access::Default).unwrap();
+    fs.create_dir_all("/work/01J", Access::Default).unwrap();
+    fs.symlink("/work/01J/out", "/real").unwrap();
+    fs.remove_dir_all("/work/01J").unwrap();
+    assert_eq!(fs.read("/real/x").unwrap(), b"kept");
+}
+
+// Baker Street W-R-5 (probe P9): the port promises no order, so the in-memory list_dir returns
+// names in descending byte order, and a core that forgets to sort fails its tests.
+
+#[test]
+fn list_dir_returns_names_in_descending_byte_order() {
+    let mut fs = with_work_dir();
+    for name in ["/work/b", "/work/a", "/work/c"] {
+        fs.create_new(name, b"", Access::Default).unwrap();
+    }
+    assert_eq!(fs.list_dir("/work").unwrap(), ["c", "b", "a"]);
+}

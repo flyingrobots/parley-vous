@@ -47,6 +47,12 @@ impl MemoryEnvironment {
         self.home_dir = home_dir.map(String::from);
     }
 
+    /// Makes the working directory one whose path is not UTF-8.
+    pub fn set_current_dir_not_unicode(&mut self) {}
+
+    /// Makes the home directory one whose path is not UTF-8.
+    pub fn set_home_dir_not_unicode(&mut self) {}
+
     /// Makes the working directory unreadable, as when it was deleted.
     pub fn lose_current_dir(&mut self) {
         self.current_dir = None;

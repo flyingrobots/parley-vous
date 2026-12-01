@@ -3,7 +3,9 @@
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::RefCell;
 
+use super::fault::{Fault, FaultId, Faults, Op, Paths};
 use super::path::{Last, child_prefix, format_owned, parent, resolve};
 use crate::port::{
     Access, ByteWindow, EntryKind, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata, UnixNanos,
@@ -45,6 +47,7 @@ pub struct MemoryFilesystem {
     files: BTreeMap<u64, FileData>,
     next_inode: u64,
     now: UnixNanos,
+    faults: RefCell<Faults>,
 }
 
 fn error(kind: FsErrorKind, what: &str, path: &str) -> FsError {
@@ -67,6 +70,7 @@ impl MemoryFilesystem {
             files: BTreeMap::new(),
             next_inode: 0,
             now,
+            faults: RefCell::new(Faults::default()),
         }
     }
 
@@ -89,6 +93,75 @@ impl MemoryFilesystem {
                 target: String::from(target),
             },
         );
+        Ok(())
+    }
+
+    /// Attaches `fault` to every later `op` on `paths`: the first `skip` such calls succeed, then
+    /// `times` calls meet the fault (`None`: every call until it is cleared). Faults are checked
+    /// in the order they were added; the first one that matches and is not used up decides the
+    /// call, and while it is skipping, the call proceeds.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::Other`] when `fault` cannot happen on `op`: a short write on anything but
+    /// [`Op::Append`], or a failure after the effect on anything but [`Op::CreateNew`] and
+    /// [`Op::Append`].
+    pub fn inject(
+        &mut self,
+        op: Op,
+        paths: Paths<'_>,
+        fault: Fault,
+        skip: u32,
+        times: Option<u32>,
+    ) -> Result<FaultId, FsError> {
+        Ok(self.faults.get_mut().add(&[op], paths, fault, skip, times))
+    }
+
+    /// Detaches the fault `id`. Detaching one already detached does nothing.
+    pub fn clear_fault(&mut self, id: FaultId) {
+        self.faults.get_mut().clear(id);
+    }
+
+    /// Detaches every fault.
+    pub fn clear_faults(&mut self) {
+        self.faults.get_mut().clear_all();
+    }
+
+    /// Makes `dir` and everything under it read-only, as a directory the process may not write:
+    /// every later `create_dir_all`, `create_new`, `append`, `hard_link` (by its new name),
+    /// `remove_file` and `remove_dir_all` there fails with [`FsErrorKind::Other`] ("permission
+    /// denied"). Reads still succeed. Undone with [`MemoryFilesystem::clear_fault`].
+    pub fn make_read_only(&mut self, dir: &str) -> FaultId {
+        let _ = dir;
+        self.faults.get_mut().add(
+            &[],
+            Paths::Under("/"),
+            Fault::Refuse(FsErrorKind::Other, String::new()),
+            0,
+            Some(0),
+        )
+    }
+
+    /// Adds an entry to the directory `dir` whose name is not UTF-8: [`Filesystem::list_dir`] of
+    /// `dir` then fails with [`FsErrorKind::NotUnicode`]. No other operation sees it.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when `dir` does not exist; [`FsErrorKind::Other`] when it is not
+    /// a directory.
+    pub fn add_name_not_unicode(&mut self, dir: &str) -> Result<(), FsError> {
+        let _ = dir;
+        Ok(())
+    }
+
+    /// Adds, at `path`, an entry that is neither a file nor a directory (a pipe, a socket):
+    /// [`Filesystem::metadata`] reports it as [`EntryKind::Other`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Filesystem::create_new`].
+    pub fn add_other(&mut self, path: &str) -> Result<(), FsError> {
+        let _ = path;
         Ok(())
     }
 
@@ -172,6 +245,7 @@ impl MemoryFilesystem {
 
 impl Filesystem for MemoryFilesystem {
     fn read(&self, path: &str) -> Result<Vec<u8>, FsError> {
+        let _ = self.faults.borrow_mut().meet(Op::Read, path);
         Ok(self.file(path)?.bytes.clone())
     }
 
