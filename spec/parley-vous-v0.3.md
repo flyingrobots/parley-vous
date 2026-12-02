@@ -679,6 +679,39 @@ git; it keys storage and **MUST NOT** enter `inv` (§2.2). If no permitted locat
 run fails at startup (§3.2, exit `3`): a fallback improves availability, it does not promise that
 somewhere writable exists.
 
+**The state key, exactly.** Two programs that derive the key differently by one byte look in
+different directories and each reports, honestly and uselessly, that there are no receipts, so the
+derivation is part of the protocol, and an implementation **MUST** derive it as follows.
+
+1. Start from the *initial working directory* (above), made absolute and normalised by name: a
+   relative path is resolved against the process's working directory, and `.`, `..`, repeated
+   `/` and a trailing `/` are resolved without following any symbolic link. A symbolic link in the
+   working directory's path is therefore kept for this step.
+2. Find the worktree root: the nearest directory, starting at that path and going up through its
+   parents by name, that holds an entry named `.git`, file or directory (a symbolic link counts
+   when its target exists). The probe follows links, so a symbolic link in the path decides what it
+   finds. If no directory holds one, the root is the working directory itself. An error probing for
+   `.git` (a permission error, an I/O error) is the same as the entry not being there.
+3. Canonicalise the root: replace it with the path the operating system's `realpath(3)` returns
+   for it, every symbolic link, `.` and `..` resolved. That is the path *as the volume stores it*:
+   on a case-insensitive volume, a root typed `/work/Repo` that is stored as `/work/repo` is `/work/repo`,
+   and the case that is kept is the stored one, never the one that was typed. A library function
+   that resolves links but keeps the typed case (Python's `os.path.realpath`, Node's JavaScript
+   `fs.realpathSync`) is not `realpath(3)`, and neither is one that succeeds on a path that does not
+   exist. If the host cannot canonicalise the root (it does not exist, a permission error), the root
+   keeps the text step 2 gave it. Nothing else is normalised: a path is not Unicode-normalised, and
+   case is not folded.
+4. Encode the canonical root as UTF-8 and take its SHA-256. The key is the first 16 digits of the
+   digest as lowercase hexadecimal (the first 8 bytes).
+5. The state directory is `<base>/parley-vous/<key>/receipts`, where `<base>` is `XDG_STATE_HOME`
+   when it is set, non-empty and absolute (a relative or empty value is ignored, as if unset), and
+   `~/.local/state` otherwise. A program with neither a usable `XDG_STATE_HOME` nor a home
+   directory has no state directory, and a reader **SHOULD** say so rather than report an empty one.
+
+`conformance/locations/state-keys.jsonl` holds root-to-key vectors (step 4), and every writer and
+reader runs them. This paragraph is a draft under Unreleased in the changelog, like the rest of this
+version.
+
 Its first line **MUST** carry `tool` and `v`, and what the bootstrap line omitted: the raw `argv`
 as received, after §5.3 redaction; the `resolved` interpretation after defaults and environment are
 applied; and a descriptor per declared input, with a digest for each input already read (§2.2:

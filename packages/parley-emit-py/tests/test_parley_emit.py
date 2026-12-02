@@ -2506,7 +2506,7 @@ class TestShippedSchemas(unittest.TestCase):
         self.assertTrue(pe.check_record(2.0, {"type": "integer"}).ok)
 
 
-ALLOWED_IMPORTS = {"__future__", "hashlib", "io", "json", "os", "re", "sys", "threading", "time", "traceback", "typing"}
+ALLOWED_IMPORTS = {"__future__", "ctypes", "hashlib", "io", "json", "os", "re", "sys", "threading", "time", "traceback", "typing"}
 
 
 class TestPortability(unittest.TestCase):

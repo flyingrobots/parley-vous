@@ -15,6 +15,7 @@ boolean, so reading the file with an ordinary JSON parser loses nothing.
 | --- | --- | --- |
 | `numbers` | [`numbers/cases.jsonl`](numbers/README.md) | How a JSON number is held, and the text an exact writer emits for it (the number readers and writers) |
 | `lines` | `lines/cases.jsonl` | Which whole lines are valid under spec §1.5: integers, repeated member names and `null` (below) |
+| `locations` | `locations/state-keys.jsonl` | The state key of a canonical repository root (spec §5, "The state key, exactly") |
 
 ## `lines/cases.jsonl`: what makes a line invalid
 
@@ -86,3 +87,15 @@ each consumer with `PARLEY_VECTORS_REPORT` set to a file; each consumer appends
 `<consumer><TAB><name><TAB><verdict><TAB><pinned>` for every case it ran, and the test requires
 every case exactly once per consumer, with the file's verdict unless the consumer pinned it. A
 consumer that stops running a case, or stops asserting, fails there.
+
+## `locations/state-keys.jsonl`: the state key
+
+One JSON object per line with three string fields: `name` (unique), `root` (a canonical repository root) and `key` (the 16 lowercase hex digits of the SHA-256 of `root` encoded as UTF-8, spec §5 step 4). The roots do not exist on any host, so each is its own canonical path and a writer or reader that is given it as its working directory derives that key. A runner gives each `root` to its implementation's state-directory function with `XDG_STATE_HOME` set to `/state` and expects `/state/parley-vous/<key>/receipts`.
+
+| Consumer | Where |
+| --- | --- |
+| The Rust core | `crates/parley-vous-core/tests/location_vectors.rs` |
+| The TypeScript writer and reader | `packages/parley-vous/test/read/locate.test.ts` (the writer through `bookkeepingFor`, the reader through `stateReceiptDir`) |
+| The Python writer | `packages/parley-emit-py/tests/test_state_keys.py` |
+
+The vectors pin step 4 only. A wrong-case spelling cannot be a vector: it needs a case-insensitive volume, and a root in a vector does not exist, so the case of step 3 is tested by each implementation on a real filesystem where the volume allows it (the Python writer's `test_state_keys.py` does, and on a case-sensitive volume checks the other half: a wrong-case spelling names nothing and keeps its text). Steps 1 to 3 (the worktree root, canonicalisation, a failed probe) need a filesystem, and the core's tests for them are in `read_locate.rs`.

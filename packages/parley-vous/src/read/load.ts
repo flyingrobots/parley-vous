@@ -852,7 +852,7 @@ export function loadReceipts(opts: LoadOptions = {}): Load {
   // a segment names it, and it is read after the receipts, so a projected copy is folded over the
   // record rather than the other way round. Which copy wins does not depend on that order — the
   // preference is by the transform line — but the order is stated rather than incidental.
-  for (const named of opts.history ?? []) take(resolve(named), "history");
+  for (const named of opts.history ?? []) take(resolve(opts.cwd ?? process.cwd(), named), "history");
 
   const bundles = [...rawByRun.keys()].sort().map((run) =>
     buildBundle(run, rawByRun.get(run)!, sourcesByRun.get(run)!, quarantinedByRun.get(run) ?? [], settled),
