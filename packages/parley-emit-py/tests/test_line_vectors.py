@@ -72,7 +72,7 @@ class LineVectors(unittest.TestCase):
             ran += 1
             if report:
                 with open(report, "a", encoding="utf-8") as out:
-                    out.write("python\t%s\t%s\tfalse\n" % (c["name"], verdict))
+                    out.write("python\t%s\t%s\tfalse\n" % (c["name"], verdict if verdict == "n/a" else str(verdict).lower()))
         self.assertEqual(ran, len(cases))
 
     def test_a_float_is_no_integer_on_a_line_but_is_to_json_schema(self):
