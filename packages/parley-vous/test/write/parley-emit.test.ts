@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, utimesSync, writeFileSync, statSync } from "node:fs";
+import { appendFileSync, symlinkSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, utimesSync, writeFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -549,6 +549,38 @@ describe("PE-6 repository hygiene", () => {
       mkdirSync(join(dir, ".parley-vous")); writeFileSync(join(dir, ".parley-vous", ".gitignore"), text);
       const r = await runCount(dir, env, ["count"], () => {});
       expect([text, r.path!.startsWith(join(dir, ".parley-vous"))]).toEqual([text, true]);
+    }
+  });
+
+  test("a .gitignore that is a symbolic link is never the writer's own, because git does not read one", async () => {
+    // flyingrobots/parley-vous#222 (review of the core's placement): git ignores a `.gitignore` that
+    // is a symbolic link ("Too many levels of symbolic links"), so a link to a file holding `*`
+    // does not keep receipts out of `git add`. The receipt goes to the state directory.
+    const git = (cwd: string, ...args: string[]) => {
+      const p = Bun.spawnSync(["git", "-C", cwd, ...args], { env: { PATH: process.env.PATH ?? "", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", HOME: tmpdir() } });
+      return p.stdout.toString();
+    };
+    const { dir, env, state } = scratch();
+    git(dir, "init", "-q");
+    writeFileSync(join(dir, "shared-ignore"), "*\n");
+    mkdirSync(join(dir, ".parley-vous"));
+    symlinkSync(join(dir, "shared-ignore"), join(dir, ".parley-vous", ".gitignore"));
+    const r = await runCount(dir, env, ["count"], () => {});
+    expect(r.path!.startsWith(join(state, "parley-vous"))).toBe(true);
+    const warning = r.stderr.objs.find((o) => o.code === "receipt.relocated") as { problem: string } | undefined;
+    expect(warning?.problem).toContain("symbolic link");
+    expect(git(dir, "add", "-A", "-n", ".")).not.toContain(".parley-vous/receipts/");
+  });
+
+  test("a last line `*` ending in CR with no final newline is the line `*`, as git reads it", async () => {
+    // Real git strips the CR at the end of the file, so `*\r` is `*`: the receipt stays in the
+    // repository. The core, this writer and the Python writer give one answer (vectors in
+    // conformance/ignore).
+    for (const [text, kept] of [["*\r", true], ["*\n!keep\r", true], ["*\n!receipts\r", false]] as const) {
+      const { dir, env, state } = scratch();
+      mkdirSync(join(dir, ".parley-vous")); writeFileSync(join(dir, ".parley-vous", ".gitignore"), text);
+      const r = await runCount(dir, env, ["count"], () => {});
+      expect([text, r.path!.startsWith(kept ? join(dir, ".parley-vous") : join(state, "parley-vous"))]).toEqual([text, true]);
     }
   });
 

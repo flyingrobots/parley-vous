@@ -784,8 +784,14 @@ def _hygiene(parley_dir: str, nonce: str) -> Optional[str]:
             pass
         finally:
             _unlink_safe(tmp)
+    # Git does not read a `.gitignore` that is a symbolic link (it reports "Too many levels of symbolic
+    # links" and ignores the file), so a link is never the writer's own, whatever it points to.
+    if os.path.islink(f):
+        return f"{f} is a symbolic link, which git does not read as a .gitignore, so it cannot be relied on to keep receipts out of git add"
     with open(f, "r", encoding="utf-8", errors="replace", newline="") as fh:
-        lines = re.split(r"\r?\n", fh.read())
+        # A line ends at a newline, and git strips a CR before it, and at the end of the file where no
+        # newline follows: `*\r` is the line `*`.
+        lines = [x[:-1] if x.endswith("\r") else x for x in fh.read().split("\n")]
     if "*" not in lines:
         return f"{f} exists without a line consisting of *"
     for line in lines:

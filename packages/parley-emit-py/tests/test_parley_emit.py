@@ -2087,6 +2087,29 @@ class TestHygiene(unittest.TestCase):
         self.assertTrue(any(x["code"] == "receipt.relocated" for x in o.stderr.objs))
         assert_valid(self, o)
 
+    def test_a_gitignore_that_is_a_symbolic_link_is_never_the_writers_own(self):
+        # flyingrobots/parley-vous#222: git ignores a `.gitignore` that is a symbolic link, so a link to a
+        # file holding `*` does not keep receipts out of `git add`. The receipt goes to the state directory.
+        d, state, env = scratch()
+        with open(os.path.join(d, "shared-ignore"), "w") as f:
+            f.write("*\n")
+        os.mkdir(os.path.join(d, ".parley-vous"))
+        os.symlink(os.path.join(d, "shared-ignore"), os.path.join(d, ".parley-vous", ".gitignore"))
+        o = run_count(d, env, ["count"], lambda r: None)
+        self.assertTrue(o.path.startswith(os.path.join(state, "parley-vous")))
+        self.assertTrue(any(x["code"] == "receipt.relocated" and "symbolic link" in x["problem"] for x in o.stderr.objs))
+
+    def test_a_last_line_star_ending_in_cr_with_no_final_newline_is_the_line_star(self):
+        # Real git strips the CR at the end of the file, so `*\r` is `*`.
+        for text, kept in (("*\r", True), ("*\n!keep\r", True), ("*\n!receipts\r", False)):
+            with self.subTest(text=text):
+                d, state, env = scratch()
+                os.mkdir(os.path.join(d, ".parley-vous"))
+                with open(os.path.join(d, ".parley-vous", ".gitignore"), "w", newline="") as f:
+                    f.write(text)
+                o = run_count(d, env, ["count"], lambda r: None)
+                self.assertTrue(o.path.startswith(os.path.join(d, ".parley-vous") if kept else os.path.join(state, "parley-vous")))
+
     def test_a_negation_that_can_reinclude_receipts_sends_the_receipt_to_the_fallback(self):
         # PY-12d (flyingrobots/parley#109): with `*`, nothing under receipts/ can be staged unless a
         # negation re-includes the directory itself; a writer that cannot tell treats it as one.

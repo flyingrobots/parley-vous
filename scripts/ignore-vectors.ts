@@ -34,7 +34,7 @@ const classes = (c: string): string[] => {
 export function negationLines(): string[] {
   const lines: string[] = [];
   for (const at of [0, 3, TARGET.length - 1]) for (const k of classes(TARGET[at]!)) lines.push(`!${TARGET.slice(0, at)}${k}${TARGET.slice(at + 1)}`);
-  lines.push("!receipts", "!receipts/", "!/receipts", "!**/receipts", "!**/receipts/**", "!a/receipts", "!receipts ", "! receipts", "!Receipts", "!RECEIPTS", "!r*", "!*s", "!r*s", "!r**s", "!????????", "!?????????", "!???????", "!", "!!receipts", "receipts", "#!receipts", "\\!receipts", "!receipts\u0000", "!receipts\u0000x", "!rece\u0000ipts", "\u0000!receipts", "!keep", "!*.jsonl", "!receipts\r", "!receipt", "!receiptss");
+  lines.push("!receipts", "!receipts/", "!/receipts", "!**/receipts", "!**/receipts/**", "!a/receipts", "!receipts ", "! receipts", "!Receipts", "!RECEIPTS", "!r*", "!*s", "!r*s", "!r**s", "!????????", "!?????????", "!???????", "!", "!!receipts", "receipts", "#!receipts", "\\!receipts", "!receipts\u0000", "!receipts\u0000x", "!rece\u0000ipts", "\u0000!receipts", "!keep", "!*.jsonl", "!receipts\r", "!receipt", "!receiptss", "!keep/", "!keep//", "!/keep/", "!receipts//");
   return [...new Set(lines)];
 }
 
@@ -61,6 +61,7 @@ const RELOCATED: Record<string, string> = {
   "a tab after the pattern": `*\n!receipts\t\n${F}`,
   "CRLF line endings": `*\r\n!receipts\r\n!*.jsonl\r\n`,
   "no final newline": `*\n!receipts\n!*.jsonl`,
+  "a matching negation ending in CR with no newline": "*\n!receipts\r",
   "the directory re-included": "*\n!receipts/\n!receipts/**\n",
   "a prefix pattern": "*\n!rec*\n",
   "every directory re-included": "*\n!*/\n",
@@ -82,6 +83,9 @@ const KEPT: Record<string, string> = {
   "an escaped bang": `*\n\\!receipts\n${F}`,
   "a negation of another name": "*\n!keep\n",
   "a commented negation": "*\n# !receipts/\n",
+  "a last line * ending in CR with no newline": "*\r",
+  "a negation of another name ending in CR with no newline": "*\n!keep\r",
+  "a negation of another name with a trailing slash": "*\n!keep/\n",
 };
 /** A file with no line consisting of `*` is a user's file whatever else it holds. */
 const NO_STAR: Record<string, string> = {
@@ -96,7 +100,8 @@ export type Verdict = { verdict: "use" } | { verdict: "relocate"; reason: "no-st
 
 /** What the TypeScript writer does with a file: the hygiene rule of location.ts, on content alone. */
 export function contentVerdict(text: string): Verdict {
-  const lines = text.split(/\r?\n/);
+  // A line ends at a newline; a CR before it, or at the end of the file, is not part of the line.
+  const lines = text.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
   if (!lines.includes("*")) return { verdict: "relocate", reason: "no-star" };
   return lines.some(negationReachesReceipts) ? { verdict: "relocate", reason: "negation" } : { verdict: "use" };
 }

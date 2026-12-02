@@ -2,7 +2,7 @@
 // initial working directory, once hygiene is established; otherwise the XDG state directory keyed
 // by a digest of the repository root; otherwise nothing, which is a startup failure. A location
 // whose path carries a declared secret value is never chosen (§5.3: the path would print it).
-import { closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, realpathSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, unlinkSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { sha256 } from "./inv.ts";
@@ -155,7 +155,12 @@ function hygiene(parleyDir: string, nonce: string): string | null {
     try { writeSync(fd, "*\n"); } finally { closeSync(fd); }
     try { linkSync(tmp, file); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") { unlinkSafe(tmp); throw e; } } finally { unlinkSafe(tmp); }
   }
-  const lines = readFileSync(file, "utf8").split(/\r?\n/);
+  // Git does not read a `.gitignore` that is a symbolic link (it reports "Too many levels of symbolic
+  // links" and ignores the file), so a link is never the writer's own, whatever it points to.
+  if (lstatSync(file).isSymbolicLink()) return `${file} is a symbolic link, which git does not read as a .gitignore, so it cannot be relied on to keep receipts out of git add`;
+  // A line ends at a newline, and git strips a CR before it, and at the end of the file where no
+  // newline follows: `*\r` is the line `*`.
+  const lines = readFileSync(file, "utf8").split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
   if (!lines.includes("*")) return `${file} exists without a line consisting of *`;
   const negation = lines.find(negationReachesReceipts);
   if (negation === undefined) return null;

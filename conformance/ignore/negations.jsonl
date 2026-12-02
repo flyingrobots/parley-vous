@@ -167,3 +167,7 @@
 {"name":"line-166","line":"!receipts\r","matches":true}
 {"name":"line-167","line":"!receipt","matches":false}
 {"name":"line-168","line":"!receiptss","matches":false}
+{"name":"line-169","line":"!keep/","matches":false}
+{"name":"line-170","line":"!keep//","matches":true}
+{"name":"line-171","line":"!/keep/","matches":false}
+{"name":"line-172","line":"!receipts//","matches":true}
