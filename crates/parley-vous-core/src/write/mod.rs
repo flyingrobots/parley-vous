@@ -74,6 +74,7 @@
 pub mod number;
 
 mod check;
+mod ignore;
 mod line;
 mod measure;
 mod record;
@@ -85,6 +86,7 @@ mod shape;
 mod shape_table;
 
 pub use check::check_line;
+pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
 pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, RunId};
 pub use record::Record;
 pub use refusal::{IntegerFault, Refusal, Violation};

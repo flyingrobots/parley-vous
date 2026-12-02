@@ -1,0 +1,43 @@
+{"name":"a POSIX class at the start","content":"*\n![[:alpha:]]eceipts\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"a POSIX class in the middle","content":"*\n!r[[:lower:]]ceipts\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"a POSIX class beside a literal","content":"*\n!r[[:alnum:]_]ceipts\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"a negated POSIX class","content":"*\n!r[^[:digit:]]ceipts\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"a NUL byte after the pattern","content":"*\n!receipts\u0000\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"an equivalence class","content":"*\n!r[[=e=]]ceipts\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"a collating symbol","content":"*\n!r[[.e.]]ceipts\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"an unterminated bracket","content":"*\n![receipts\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"a negated class whose first member is ]","content":"*\n![^]]eceipts\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"the same with !","content":"*\n![!]]eceipts\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"a class whose first member is ]","content":"*\n![]r]eceipts\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"a range","content":"*\n!r[a-f]ceipts\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"a range then a literal dash","content":"*\n!r[a-e-g]ceipts\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"a negated class","content":"*\n!r[!x]ceipts\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"upper case","content":"*\n!RECEIPTS\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"a long s","content":"*\n!receiptſ\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"a Kelvin sign","content":"*\n!receiKts\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"a tab after the pattern","content":"*\n!receipts\t\n!*.jsonl\n","verdict":"relocate","reason":"negation"}
+{"name":"CRLF line endings","content":"*\r\n!receipts\r\n!*.jsonl\r\n","verdict":"relocate","reason":"negation"}
+{"name":"no final newline","content":"*\n!receipts\n!*.jsonl","verdict":"relocate","reason":"negation"}
+{"name":"the directory re-included","content":"*\n!receipts/\n!receipts/**\n","verdict":"relocate","reason":"negation"}
+{"name":"a prefix pattern","content":"*\n!rec*\n","verdict":"relocate","reason":"negation"}
+{"name":"every directory re-included","content":"*\n!*/\n","verdict":"relocate","reason":"negation"}
+{"name":"any depth","content":"*\n!**/receipts\n","verdict":"relocate","reason":"negation"}
+{"name":"everything below","content":"*\n!receipts/**\n","verdict":"relocate","reason":"negation"}
+{"name":"upper case with slashes","content":"*\n!/Receipts/\n","verdict":"relocate","reason":"negation"}
+{"name":"a one-member class","content":"*\n!r[e]ceipts\n","verdict":"relocate","reason":"negation"}
+{"name":"* alone","content":"*\n","verdict":"use"}
+{"name":"the files re-included, the directory not","content":"*\n!*.jsonl\n","verdict":"use"}
+{"name":"another name","content":"*\n!keep\n!*.jsonl\n","verdict":"use"}
+{"name":"a reversed range","content":"*\n!r[f-a]ceipts\n!*.jsonl\n","verdict":"use"}
+{"name":"a class without the letter","content":"*\n!r[abc]ceipts\n!*.jsonl\n","verdict":"use"}
+{"name":"a negated class holding the letter","content":"*\n!r[!e]ceipts\n!*.jsonl\n","verdict":"use"}
+{"name":"braces, which git reads literally","content":"*\n!{receipts}\n!*.jsonl\n","verdict":"use"}
+{"name":"a comment","content":"*\n#!receipts\n!*.jsonl\n","verdict":"use"}
+{"name":"an escaped bang","content":"*\n\\!receipts\n!*.jsonl\n","verdict":"use"}
+{"name":"a negation of another name","content":"*\n!keep\n","verdict":"use"}
+{"name":"a commented negation","content":"*\n# !receipts/\n","verdict":"use"}
+{"name":"an empty file","content":"","verdict":"relocate","reason":"no-star"}
+{"name":"a comment only","content":"# nothing\n","verdict":"relocate","reason":"no-star"}
+{"name":"a star with other text","content":"*.log\n","verdict":"relocate","reason":"no-star"}
+{"name":"a star with trailing space","content":"* \n","verdict":"relocate","reason":"no-star"}
+{"name":"a star in a longer line","content":"**\n","verdict":"relocate","reason":"no-star"}
