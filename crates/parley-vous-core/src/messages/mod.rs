@@ -24,4 +24,7 @@
 )]
 mod generated;
 
+mod line;
+
 pub use generated::*;
+pub use line::{LineError, from_line};

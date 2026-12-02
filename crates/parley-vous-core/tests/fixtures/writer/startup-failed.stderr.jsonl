@@ -1,0 +1,1 @@
+{"event":"startup.failed","t":1796182383747,"seq":0,"run":"01M8TD0740QPP3SBAHB8MSC83W","tool":"count","v":"0.1.0","code":"startup.arguments_invalid","problem":"the arguments could not be interpreted: files takes no arguments, and was given 1","remedy":"fix the arguments; see the command's --help","_schema":{"id":"parley-vous.startup.failed","version":"1.0.0"}}
