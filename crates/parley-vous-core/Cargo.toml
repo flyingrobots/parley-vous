@@ -10,3 +10,11 @@ repository.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# The generated message types (src/messages/generated.rs) derive serde's traits and hold free JSON
+# values as serde_json's. Both are `no_std` with `alloc`, so the core still builds for wasm32v1-none.
+# `arbitrary_precision` keeps a number the way it was written, so a value a double cannot hold
+# survives (spec rule (A): numbers by mathematical value).
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
+serde_json = { version = "1", default-features = false, features = ["alloc", "arbitrary_precision"] }
