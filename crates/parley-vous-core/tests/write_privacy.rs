@@ -492,3 +492,175 @@ fn a_secret_number_is_never_named_however_far_its_exponent_a_property_near_and_p
         }
     }
 }
+
+// --- no threshold anywhere in what a number is: the exact value, of any size ---
+
+#[test]
+fn the_checkers_pairs_either_side_of_a_thirty_six_digit_exponent_are_one_value() {
+    for (secret, spelling) in [
+        (
+            "1e1000000000000000000000000000000000000",
+            "10e999999999999999999999999999999999999",
+        ),
+        (
+            "1e-1000000000000000000000000000000000000",
+            "0.1e-999999999999999999999999999999999999",
+        ),
+        (
+            "1e1000000000000000000000000000000000001",
+            "0.1e1000000000000000000000000000000000002",
+        ),
+        (
+            "1e999999999999999999999999999999999999",
+            "0.1e1000000000000000000000000000000000000",
+        ),
+    ] {
+        for (a, b) in [(secret, spelling), (spelling, secret)] {
+            let shown = outcomes(a, b);
+            for text in &shown {
+                assert!(!text.contains(b) && !text.contains(a), "{a} as {b}: {text}");
+            }
+            for text in &shown[2..] {
+                assert!(text.contains("withheld: 1"), "{a} as {b}: {text}");
+            }
+        }
+    }
+}
+
+/// A value: `digits` times ten to the exponent, which is `sign` times `high` followed by `low` (a
+/// decimal exponent of any length: `high` as written, then `width` digits that hold `c`).
+struct Value10 {
+    digits: String,
+    negative: bool,
+    high: u64,
+    width: usize,
+    c: i64,
+}
+
+impl Value10 {
+    /// The written exponent magnitude for the exponent `high * 10^width + (c + shift)`; it never
+    /// borrows from `high` unless the low part would go negative, and then it does, exactly.
+    fn exponent_text(&self, shift: i64) -> String {
+        let d = self.c + shift;
+        let (high, low) = if d >= 0 {
+            (self.high, format!("{}{:03}", "0".repeat(self.width - 3), d))
+        } else {
+            (
+                self.high - 1,
+                format!("{}{:03}", "9".repeat(self.width - 3), 999 - (-d - 1)),
+            )
+        };
+        format!("{high}{low}")
+    }
+
+    /// One spelling: the point put somewhere, zeros added at the end of the digits, an `e` or an
+    /// `E`, an explicit `+`, zeros before the exponent.
+    fn spell(&self, pick: &mut impl FnMut(u64) -> u64) -> String {
+        let trailing = usize::try_from(pick(4)).expect("small");
+        let mantissa = format!("{}{}", self.digits, "0".repeat(trailing));
+        let fraction = usize::try_from(pick(u64::try_from(mantissa.len()).expect("small") + 1))
+            .expect("small");
+        let shift =
+            i64::try_from(fraction).expect("small") - i64::try_from(trailing).expect("small");
+        // The value is the digits times ten to X; written as mantissa times ten to W, with
+        // W = X + fraction - trailing, X = sign * (high 10^width + c).
+        let magnitude_shift = if self.negative { -shift } else { shift };
+        let (whole, fractional) = mantissa.split_at(mantissa.len() - fraction);
+        let whole = whole.trim_start_matches('0');
+        let whole = if whole.is_empty() { "0" } else { whole };
+        let text = if fractional.is_empty() {
+            whole.to_owned()
+        } else {
+            format!("{whole}.{fractional}")
+        };
+        let e = if pick(2) == 0 { "e" } else { "E" };
+        let sign = if self.negative {
+            "-"
+        } else if pick(2) == 0 {
+            "+"
+        } else {
+            ""
+        };
+        let zeros = "0".repeat(usize::try_from(pick(3)).expect("small"));
+        format!(
+            "{text}{e}{sign}{zeros}{}",
+            self.exponent_text(magnitude_shift)
+        )
+    }
+}
+
+#[test]
+fn every_spelling_of_a_value_matches_and_no_other_value_does_a_property_over_exponents_of_any_length()
+ {
+    let mut state = 0xA076_1D64_78BD_642F_u64;
+    let mut next = move |bound: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state % bound
+    };
+    for _ in 0..80 {
+        let digits: String = (0..=next(14))
+            .map(|i| {
+                char::from(
+                    b'0' + u8::try_from(if i == 0 { next(9) + 1 } else { next(10) })
+                        .expect("a digit"),
+                )
+            })
+            .collect();
+        // Exponents from a few digits to well past 60, either sign, and the edges of 36 digits.
+        let width = usize::try_from(3 + next(70)).expect("small");
+        let value = Value10 {
+            digits: digits.clone(),
+            negative: next(2) == 0,
+            high: 1 + next(900),
+            width,
+            c: i64::try_from(next(400)).expect("small") - 200,
+        };
+        let other = Value10 {
+            digits: format!("{digits}1"),
+            ..Value10 {
+                digits: String::new(),
+                negative: value.negative,
+                high: value.high,
+                width,
+                c: value.c,
+            }
+        };
+        let secret = value.spell(&mut next);
+        for _ in 0..3 {
+            let same = value.spell(&mut next);
+            for text in outcomes(&secret, &same) {
+                assert!(
+                    !text.contains(&same) && !text.contains(&secret),
+                    "{secret} as {same}: {text}"
+                );
+            }
+        }
+        // A different value, spelt as any one of its spellings, is still named when refused.
+        let different = other.spell(&mut next);
+        let writer_text = outcomes(&secret, &different).swap_remove(2);
+        assert!(
+            writer_text.contains(&different),
+            "{secret} vs {different}: {writer_text}"
+        );
+        // So is the same digits at a different exponent.
+        let moved = Value10 {
+            c: value.c + 1,
+            digits: digits.clone(),
+            ..Value10 {
+                digits: String::new(),
+                negative: value.negative,
+                high: value.high,
+                width,
+                c: 0,
+            }
+        };
+        let moved = moved.spell(&mut next);
+        let writer_text = outcomes(&secret, &moved).swap_remove(2);
+        assert!(
+            writer_text.contains(&moved),
+            "{secret} vs {moved}: {writer_text}"
+        );
+    }
+}

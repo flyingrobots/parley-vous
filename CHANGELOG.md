@@ -214,12 +214,12 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
     secret occurs in them, a short one (`1` in `1.0.0`) included. Every other occurrence is
     scrubbed. The event name is different: it is refused if it carries a secret.
   - A number is a declared secret when it has the secret's exact decimal value, whatever either
-    is spelt (`1.50`, `1.5`, `15e-1`; `1e-400`, `10e-401`; `1e5000`, `10e4999`), compared by sign,
-    digits and exponent and never by a double, with the exponent added up exactly (point and trailing
-    zeros included) even past 2^40; an exponent written with more than 36 digits is not held, and
-    every such number matches every such secret, which only withholds more. A tool's record has it replaced; a refusal never
-    names it, nor a number that holds a secret as text (`Refusal::Unrepresentable` counts them in
-    `withheld`).
+    is spelt (`1.50`, `1.5`, `15e-1`; `1e-400`, `10e-401`; `1e5000`, `10e4999`; any exponent, its
+    leading zeros and `+` included). The key is sign, significant digits and the exponent as an exact
+    decimal integer of any length (the written exponent plus the point's and the trailing zeros'
+    shift, added as text): no double, no saturation, no threshold. A tool's record has such a number
+    replaced; a refusal never names it, nor a number that holds a secret as text
+    (`Refusal::Unrepresentable` counts them in `withheld`).
   - A writer-built record leaves strings alone only at the writer's own positions (digests, the
     tool's identity, its own `code`), never inside a free value or a tool's object.
   - A record nested beyond 127 levels is refused as `Refusal::TooDeep` by all three constructors,

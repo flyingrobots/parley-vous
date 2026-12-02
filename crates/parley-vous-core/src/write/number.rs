@@ -31,6 +31,109 @@ pub const SAFE_INTEGER_MAX: i64 = 9_007_199_254_740_991;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unrepresentable;
 
+/// A power of ten, exact, of any size: a sign and the digits of its magnitude with no leading
+/// zero (none at all for zero, which has no sign).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Exponent {
+    negative: bool,
+    magnitude: String,
+}
+
+impl Exponent {
+    fn new(negative: bool, digits: &str) -> Self {
+        let magnitude = digits.trim_start_matches('0');
+        Self {
+            negative: negative && !magnitude.is_empty(),
+            magnitude: String::from(magnitude),
+        }
+    }
+
+    fn of(value: i128) -> Self {
+        Self::new(value < 0, &format!("{}", value.unsigned_abs()))
+    }
+
+    /// The exponent as an integer, when it fits one comfortably: every cap in this crate is far
+    /// inside it.
+    fn small(&self) -> Option<i128> {
+        if self.magnitude.len() > 36 {
+            return None;
+        }
+        let value = self
+            .magnitude
+            .bytes()
+            .fold(0_i128, |n, b| n * 10 + i128::from(b - b'0'));
+        Some(if self.negative { -value } else { value })
+    }
+
+    /// This plus `other`, exactly, whatever their size.
+    fn plus(&self, other: &Self) -> Self {
+        if self.negative == other.negative {
+            return Self::new(
+                self.negative,
+                &add_magnitudes(&self.magnitude, &other.magnitude),
+            );
+        }
+        match compare_magnitudes(&self.magnitude, &other.magnitude) {
+            core::cmp::Ordering::Equal => Self::new(false, ""),
+            core::cmp::Ordering::Greater => Self::new(
+                self.negative,
+                &subtract_magnitudes(&self.magnitude, &other.magnitude),
+            ),
+            core::cmp::Ordering::Less => Self::new(
+                other.negative,
+                &subtract_magnitudes(&other.magnitude, &self.magnitude),
+            ),
+        }
+    }
+
+    /// `0` or the exponent with its `-`: one text for one value.
+    fn text(&self) -> String {
+        if self.magnitude.is_empty() {
+            return String::from("0");
+        }
+        format!("{}{}", if self.negative { "-" } else { "" }, self.magnitude)
+    }
+}
+
+fn compare_magnitudes(a: &str, b: &str) -> core::cmp::Ordering {
+    a.len().cmp(&b.len()).then_with(|| a.cmp(b))
+}
+
+fn add_magnitudes(a: &str, b: &str) -> String {
+    let (mut a, mut b) = (a.bytes().rev(), b.bytes().rev());
+    let mut out: Vec<u8> = Vec::new();
+    let mut carry = 0;
+    loop {
+        let (x, y) = (a.next(), b.next());
+        if x.is_none() && y.is_none() && carry == 0 {
+            break;
+        }
+        let sum = x.map_or(0, |d| d - b'0') + y.map_or(0, |d| d - b'0') + carry;
+        out.push(b'0' + sum % 10);
+        carry = sum / 10;
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// `a - b` for `a >= b`.
+fn subtract_magnitudes(a: &str, b: &str) -> String {
+    let mut b = b.bytes().rev();
+    let mut out: Vec<u8> = Vec::new();
+    let mut borrow = 0;
+    for x in a.bytes().rev() {
+        let mut digit = i16::from(x - b'0') - borrow - i16::from(b.next().map_or(0, |d| d - b'0'));
+        borrow = 0;
+        if digit < 0 {
+            digit += 10;
+            borrow = 1;
+        }
+        out.push(b'0' + u8::try_from(digit).unwrap_or(0));
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap_or_default()
+}
+
 /// A token as sign, significant digits (no zero at either end) and a power of ten: the value is
 /// `digits * 10^exponent`. Zero has no digits.
 #[derive(Debug)]
@@ -38,16 +141,10 @@ struct Decimal {
     negative: bool,
     /// The digits of the integer and fraction parts joined, with the zeros at both ends trimmed.
     digits: String,
-    /// The power of ten, exact. Meaningless when `huge`.
-    exponent: i128,
-    /// The written exponent has more than 36 digits, which no cap in this crate comes near and
-    /// which is not held exactly (see [`value_key`]).
-    huge: bool,
+    /// The power of ten, exact: the written exponent with the point and the trailing zeros taken
+    /// into account, however many digits it has. There is no limit and no saturation.
+    exponent: Exponent,
 }
-
-/// The most digits of a written exponent held exactly, in an `i128` with room to add the digits'
-/// own place values.
-const EXPONENT_DIGITS: usize = 36;
 
 fn decimal(token: &str) -> Option<Decimal> {
     let (negative, rest) = match token.strip_prefix('-') {
@@ -66,25 +163,16 @@ fn decimal(token: &str) -> Option<Decimal> {
     {
         return None;
     }
-    let mut exponent: i128 = 0;
-    let mut huge = false;
+    let mut written = Exponent::new(false, "");
     if let Some(text) = exponent_text {
-        let (sign, digits) = match text.strip_prefix('-') {
-            Some(d) => (-1_i128, d),
-            None => (1_i128, text.strip_prefix('+').unwrap_or(text)),
+        let (negative, digits) = match text.strip_prefix('-') {
+            Some(d) => (true, d),
+            None => (false, text.strip_prefix('+').unwrap_or(text)),
         };
         if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
-        let significant = digits.trim_start_matches('0');
-        if significant.len() > EXPONENT_DIGITS {
-            huge = true;
-        } else {
-            for b in significant.bytes() {
-                exponent = exponent * 10 + i128::from(b - b'0');
-            }
-            exponent *= sign;
-        }
+        written = Exponent::new(negative, digits);
     }
     let all: String = whole.chars().chain(fraction.chars()).collect();
     let trimmed_end = all.trim_end_matches('0');
@@ -93,39 +181,33 @@ fn decimal(token: &str) -> Option<Decimal> {
     let fraction_len = i128::try_from(fraction.len()).ok()?;
     let digits = String::from(digits);
     let exponent = if digits.is_empty() {
-        0
+        Exponent::new(false, "")
     } else {
-        exponent - fraction_len + trailing
+        written.plus(&Exponent::of(trailing - fraction_len))
     };
     Some(Decimal {
         negative,
         digits,
         exponent,
-        huge,
     })
 }
 
-/// The exact value of the number written `token`, as text: its sign, significant digits and power
-/// of ten, so that two spellings of one value (`1e-400`, `10e-401`, `0.1e-399`) have one key and
-/// two values never do. Decided by the decimal, never by a double; every zero is one key, `0`. The
-/// exponent is added up exactly, the point and the trailing zeros included, before anything is
-/// held. An exponent written with more than 36 digits is not held exactly, and every such number
-/// has the one key `huge`, whatever its digits: two different values can share it, a false match
-/// that only withholds more, and two spellings of one value always do. `None` for text that is not
-/// a number.
+/// The exact value of the number written `token`, as text: its sign, its significant digits (the
+/// zeros at both ends stripped) and its power of ten, so that two spellings of one value (`1e-400`,
+/// `10e-401`, `0.1e-399`, `1E-0400`) have one key and two values never do. Decided by the decimal,
+/// never by a double, and with no threshold: the exponent is the written one plus the point's and
+/// the trailing zeros' shift, added exactly as decimal text, however many digits it has. Every zero
+/// is one key, `0`, whatever its sign or exponent. `None` for text that is not a number.
 pub(crate) fn value_key(token: &str) -> Option<String> {
     let at = decimal(token)?;
     if at.digits.is_empty() {
         return Some(String::from("0"));
     }
-    if at.huge {
-        return Some(String::from("huge"));
-    }
     Some(format!(
         "{}{}e{}",
         if at.negative { "-" } else { "" },
         at.digits,
-        at.exponent
+        at.exponent.text()
     ))
 }
 
@@ -141,18 +223,16 @@ pub fn render(token: &str) -> Result<String, Unrepresentable> {
     if at.digits.is_empty() {
         return Ok(String::from("0"));
     }
-    if at.huge {
-        // Beyond any cap: an integer of that many digits, or a decimal that is no double.
-        return Err(Unrepresentable);
-    }
-    if at.exponent >= 0 {
+    if !at.exponent.negative {
+        // An integer. An exponent too big to hold in an integer is past the cap.
+        let power = at.exponent.small().ok_or(Unrepresentable)?;
         let length = i128::try_from(at.digits.len())
             .map_err(|_| Unrepresentable)?
-            .saturating_add(at.exponent);
+            .saturating_add(power);
         if length > i128::try_from(MAX_EXACT_DIGITS).map_err(|_| Unrepresentable)? {
             return Err(Unrepresentable);
         }
-        let zeros = usize::try_from(at.exponent).map_err(|_| Unrepresentable)?;
+        let zeros = usize::try_from(power).map_err(|_| Unrepresentable)?;
         let mut out = String::with_capacity(at.digits.len() + zeros + 1);
         if at.negative {
             out.push('-');
