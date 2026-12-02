@@ -499,7 +499,7 @@ function fold(held: Map<number, Held>, seq: number, obj: Record<string, unknown>
   seen.fromSidecar = seen.fromSidecar || fromSidecar;
   for (const [key, value] of Object.entries(obj)) {
     if (!(key in seen.base)) { seen.base[key] = value; continue; }
-    if (exactText(seen.base[key]) !== exactText(value)) {
+    if (stable(seen.base[key]) !== stable(value)) {
       defects.push(defect("copies.disagree", "§1.3", file, line, `seq ${seq}: copies of one event disagree on ${key}`, { run }));
     }
   }
