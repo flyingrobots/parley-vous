@@ -10,6 +10,17 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`parley-vous/read` refuses a line that spec §1.5 calls invalid** (flyingrobots/parley-vous#256).
+  It had taken the last value of a repeated member name (`"status":3,"status":0` read as a
+  validated 0) and read `1.0` as `1` and `-0` as `0`. Now a line that repeats a member name at any
+  depth, or writes `t`, `seq` or any integer field its shipped schema names with a fraction, an
+  exponent or `-0`, is a `line.quarantined` defect (section `§1.5`), kept verbatim and never a
+  record. A `t` or `seq` above 2^53-1 is `invalid` whatever the line's pair, including a pair this
+  package ships no schema for and a tool's own. It runs every case of
+  `conformance/lines/cases.jsonl` with no gap pinned.
+
 ### Added
 
 - **`ToolSpec.humanVerbatim`: `--human` can write exactly what a tool's renderer returns**
