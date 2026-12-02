@@ -42,10 +42,14 @@ impl DefectCode {
         }
     }
 
-    /// Whether the defect is a kept line that is not a record (§1.4, §5.4), as against a file
-    /// that could not be read.
+    /// Whether the defect is a quarantined line or fragment (§1.4, §5.4): kept, never a record,
+    /// and wrong in its text. A held-back line is not one (it is not invalid), and neither is a
+    /// file that could not be read.
     pub const fn is_quarantine(self) -> bool {
-        !matches!(self, Self::ReceiptUnreadable | Self::HistoryUnreadable)
+        !matches!(
+            self,
+            Self::BeyondReaderLimit | Self::ReceiptUnreadable | Self::HistoryUnreadable
+        )
     }
 
     /// Whether the reader held the line back: it could not read it, so it cannot say what it
@@ -78,4 +82,8 @@ pub struct Defect {
     pub seq: Option<u64>,
     /// The line's bytes, verbatim, for a quarantine; empty for a file that could not be read.
     pub raw: Vec<u8>,
+    /// Set when `run` holds a surrogate escape no Rust string can hold, so `run` is the run's
+    /// text as the line spelt it, escapes unread (`A\\ud800B`), not a decoded name: the core
+    /// never rewrites a run into another.
+    pub run_is_escaped: bool,
 }

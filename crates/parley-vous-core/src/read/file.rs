@@ -10,13 +10,14 @@ use core::fmt::{self, Write as _};
 
 use serde_json::Value;
 
-use super::bounds::{MAX_INTEGER, Within, is_plain_integer, place_of, shipped, within};
+use super::bounds::{MAX_INTEGER, Shipped, Within, is_plain_integer, place_of, shipped, within};
 use super::defect::{Defect, DefectCode};
 use super::lines::read_lines;
 use super::path::normalise;
 use super::scan::{Hit, Inspection, READER_DEPTH_LIMIT, Seg, Top, inspect};
 use crate::messages::{LineError, from_line};
-use crate::port::{Environment, Filesystem};
+use crate::port::{Environment, Filesystem, FsError};
+
 /// Which kind of file a read is of, which decides how a defect is attributed (§5, §8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Source {
@@ -63,6 +64,24 @@ pub struct Record {
     pub value: Value,
     /// The integers of the line that break their bounds; empty when none does.
     pub violations: Vec<Violation>,
+    /// Whether the core has a schema for the line's pair. Only a [`PairStatus::Shipped`] pair
+    /// has its integer fields checked; no pair is validated against its schema yet, so an empty
+    /// `violations` never means valid (spec §1.5: say what was not checked).
+    pub pair: PairStatus,
+}
+
+/// What the core knows of the schema a line names (spec §4.5, §4.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PairStatus {
+    /// A `parley-vous.*` pair the core ships: its integer fields are checked.
+    Shipped,
+    /// A `parley-vous.*` id the core ships no such version of: partial, only `t` and `seq` are
+    /// checked.
+    Unshipped,
+    /// A tool's own id (§4.6): unvalidated, only `t` and `seq` are checked.
+    ToolOwned,
+    /// No `_schema` the reader can read: unvalidated, only `t` and `seq` are checked.
+    NoSchemaRef,
 }
 
 /// What one line is.
@@ -74,13 +93,25 @@ pub enum LineOutcome {
     Defect(Defect),
 }
 
-/// Why a file could not be attempted.
+/// Why a file gave no lines. A caller cannot mistake it for an empty file: it is an error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReadError {
     /// The path could not be normalised.
     Path(super::PathError),
     /// The path is relative and the environment has no working directory to resolve it against.
     NoCurrentDir(String),
+    /// The port failed to read the file (not found, permission denied, an I/O error), at its
+    /// first read or partway; no line of it is returned, because half a file is not evidence of
+    /// what the file held. A loader that reads many files reports `defect` and goes on to the
+    /// next, so one bad file does not lose the others.
+    Unreadable {
+        /// The defect to report: `receipt.unreadable` or `history.unreadable`, attributed to the
+        /// file's run when its name names one.
+        defect: Box<Defect>,
+        /// What the port said, message included. It may name a path, so it is not in the
+        /// defect's text: redact it (§5.3) before it is shown.
+        source: FsError,
+    },
 }
 
 impl fmt::Display for ReadError {
@@ -88,11 +119,21 @@ impl fmt::Display for ReadError {
         match self {
             Self::Path(e) => write!(f, "{e}"),
             Self::NoCurrentDir(why) => write!(f, "no working directory: {why}"),
+            Self::Unreadable { defect, source } => {
+                write!(f, "{}: {source}", defect.code.as_str())
+            }
         }
     }
 }
 
-impl core::error::Error for ReadError {}
+impl core::error::Error for ReadError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Unreadable { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
 
 /// Everything one receipt file held.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -107,19 +148,32 @@ pub struct FileRead {
     pub runs: Vec<String>,
     /// Its records, in file order.
     pub records: Vec<Record>,
-    /// Its quarantined lines and its unterminated fragment, in file order, attributed.
-    pub quarantined: Vec<Defect>,
-    /// Set when the file could not be read at all; then it holds no record.
-    pub unreadable: Option<Defect>,
+    /// Every line that is not a record, and the unterminated fragment, in file order,
+    /// attributed. Two kinds are in it and are not the same: a line that is **quarantined**
+    /// (wrong text, [`DefectCode::is_quarantine`]) and a line **held back** because this reader
+    /// cannot read it ([`DefectCode::is_held_back`]), which is not invalid and keeps its runs
+    /// from being folded. See [`FileRead::quarantined`] and [`FileRead::held_back`].
+    pub defects: Vec<Defect>,
 }
 
 impl FileRead {
+    /// The defects that are quarantined lines or the fragment: wrong text, not a limit of this
+    /// reader.
+    pub fn quarantined(&self) -> impl Iterator<Item = &Defect> {
+        self.defects.iter().filter(|d| d.code.is_quarantine())
+    }
+
+    /// The lines this reader held back (spec §1.5): not invalid, only unreadable by it.
+    pub fn held_back(&self) -> impl Iterator<Item = &Defect> {
+        self.defects.iter().filter(|d| d.code.is_held_back())
+    }
+
     /// The runs a line of this file was held back from (spec §1.5): a run a held-back line
     /// names, and, for one that names none, every run the file holds, since it could be any of
     /// them. Sorted.
     pub fn held_back_runs(&self) -> Vec<String> {
         let mut runs = BTreeSet::new();
-        for defect in self.quarantined.iter().filter(|d| d.code.is_held_back()) {
+        for defect in self.held_back() {
             match &defect.run {
                 Some(run) => {
                     runs.insert(run.clone());
@@ -133,7 +187,7 @@ impl FileRead {
     /// The quarantined lines that count against `run`: the ones attributed to it, and a
     /// held-back line that names no run, which could be any run of the file's.
     pub fn defects_for_run(&self, run: &str) -> Vec<&Defect> {
-        self.quarantined
+        self.defects
             .iter()
             .filter(|d| match &d.run {
                 Some(named) => named == run,
@@ -160,6 +214,7 @@ fn defect(
         run: None,
         seq: None,
         raw: raw.to_vec(),
+        run_is_escaped: false,
     }
 }
 
@@ -209,14 +264,26 @@ fn stated_run(ins: &Inspection) -> Option<String> {
     }
 }
 
+/// What the core knows of the pair a line names, and its table of integer fields when it ships it.
+fn pair_of(ins: &Inspection) -> (PairStatus, Option<&'static Shipped>) {
+    match (&ins.schema_id, &ins.schema_version) {
+        (Some(id), Some(version)) => match shipped(id, version) {
+            Some(pair) => (PairStatus::Shipped, Some(pair)),
+            None if id.starts_with("parley-vous.") => (PairStatus::Unshipped, None),
+            None => (PairStatus::ToolOwned, None),
+        },
+        _ => (PairStatus::NoSchemaRef, None),
+    }
+}
+
 /// The integers of a line a rule binds, with their ranges, and what is wrong with the text of
 /// the others (spec §1.5, rule 1): an integer field not written as digits, and a `seq` outside
 /// the range that places a line in its run.
-fn integer_rules<'a>(ins: &'a Inspection, why: &mut Vec<String>) -> Vec<(&'a Hit, i64, i64)> {
-    let pair = match (&ins.schema_id, &ins.schema_version) {
-        (Some(id), Some(version)) => shipped(id, version),
-        _ => None,
-    };
+fn integer_rules<'a>(
+    ins: &'a Inspection,
+    pair: Option<&Shipped>,
+    why: &mut Vec<String>,
+) -> Vec<(&'a Hit, i64, i64)> {
     let mut ranged = Vec::new();
     for hit in &ins.hits {
         let envelope = is_top_level(hit, "t") || is_top_level(hit, "seq");
@@ -344,7 +411,8 @@ pub fn scan_line(file: &str, n: usize, bytes: &[u8]) -> LineOutcome {
             shown(&ins.repeated, ins.repeated_total)
         ));
     }
-    let ranged = integer_rules(&ins, &mut why);
+    let (status, pair) = pair_of(&ins);
+    let ranged = integer_rules(&ins, pair, &mut why);
     if !why.is_empty() {
         let problem = format!(
             "invalid line: {}; quarantined and kept, never a record and never read as one value",
@@ -407,6 +475,7 @@ pub fn scan_line(file: &str, n: usize, bytes: &[u8]) -> LineOutcome {
         raw: text.to_owned(),
         value,
         violations,
+        pair: status,
     }))
 }
 
@@ -443,10 +512,11 @@ pub fn read_receipt_file(
     path: &str,
     opts: &ReadOptions,
 ) -> Result<FileRead, ReadError> {
+    // An absolute path needs no base, so a stated cwd it ignores is not even resolved.
     let base = match opts.cwd.as_deref() {
+        _ if path.starts_with('/') => String::from("/"),
         Some(cwd) if cwd.starts_with('/') => cwd.to_owned(),
         Some(cwd) => normalise(&current_dir(env)?, cwd).map_err(ReadError::Path)?,
-        None if path.starts_with('/') => String::from("/"),
         None => current_dir(env)?,
     };
     let path = normalise(&base, path).map_err(ReadError::Path)?;
@@ -462,32 +532,34 @@ pub fn read_receipt_file(
     let split = match read_lines(fs, &path) {
         Ok(split) => split,
         Err(e) => {
-            let code = match opts.source {
-                Source::Receipt => DefectCode::ReceiptUnreadable,
-                Source::History => DefectCode::HistoryUnreadable,
+            let (code, section) = match opts.source {
+                Source::Receipt => (DefectCode::ReceiptUnreadable, "§5"),
+                Source::History => (DefectCode::HistoryUnreadable, "§8"),
             };
             let mut d = defect(
                 code,
-                "§5",
+                section,
                 &path,
                 0,
                 format!("the file could not be read ({:?})", e.kind()),
                 &[],
             );
             d.run = file_run;
-            read.unreadable = Some(d);
-            return Ok(read);
+            return Err(ReadError::Unreadable {
+                defect: Box::new(d),
+                source: e,
+            });
         }
     };
     read.lines = split.lines.len();
     for line in &split.lines {
         match scan_line(&path, line.n, &line.bytes) {
             LineOutcome::Record(record) => read.records.push(*record),
-            LineOutcome::Defect(d) => read.quarantined.push(d),
+            LineOutcome::Defect(d) => read.defects.push(d),
         }
     }
     if let Some(rest) = &split.unterminated {
-        read.quarantined.push(defect(
+        read.defects.push(defect(
             DefectCode::Unterminated,
             "§5.4",
             &path,
@@ -504,7 +576,7 @@ pub fn read_receipt_file(
         _ => None,
     };
     if let Some(target) = target {
-        for d in read.quarantined.iter_mut().filter(|d| d.run.is_none()) {
+        for d in read.defects.iter_mut().filter(|d| d.run.is_none()) {
             d.run = Some(target.clone());
         }
     }

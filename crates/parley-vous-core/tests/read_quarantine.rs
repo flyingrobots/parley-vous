@@ -16,8 +16,8 @@ mod read_common;
 use parley_vous_core::memory::{Fault, Op, Paths};
 use parley_vous_core::port::FsErrorKind;
 use parley_vous_core::read::{
-    Defect, DefectCode, FileRead, LineOutcome, READER_DEPTH_LIMIT, ReadOptions, Record, Source,
-    read_receipt_file, scan_line,
+    Defect, DefectCode, FileRead, LineOutcome, PairStatus, READER_DEPTH_LIMIT, ReadError,
+    ReadOptions, Record, Source, read_receipt_file, scan_line,
 };
 use read_common::{RUN, RUN2, end, ok_end, put, result, world};
 
@@ -48,7 +48,7 @@ fn read(contents: &str) -> FileRead {
 }
 
 fn codes(file: &FileRead) -> Vec<(DefectCode, usize)> {
-    file.quarantined.iter().map(|d| (d.code, d.line)).collect()
+    file.defects.iter().map(|d| (d.code, d.line)).collect()
 }
 
 // ---- RD-4: what is not a record -------------------------------------------------------------
@@ -65,7 +65,7 @@ fn rd_4a_a_stray_line_is_quarantined_with_its_bytes_and_is_in_no_record() {
         vec![1, 2]
     );
     assert_eq!(codes(&file), vec![(DefectCode::Quarantined, 2)]);
-    let d = &file.quarantined[0];
+    let d = &file.defects[0];
     assert_eq!(
         (d.raw.as_slice(), d.section, d.file.as_str()),
         (&b"not json"[..], "§1.4", FILE)
@@ -150,8 +150,8 @@ fn rd_5a_an_unterminated_final_line_is_ignored_and_reported() {
         vec![1]
     );
     assert_eq!(codes(&file), vec![(DefectCode::Unterminated, 2)]);
-    assert_eq!((file.quarantined[0].section, file.lines), ("§5.4", 1));
-    assert_eq!(file.quarantined[0].raw, ok_end(RUN, 2).as_bytes());
+    assert_eq!((file.defects[0].section, file.lines), ("§5.4", 1));
+    assert_eq!(file.defects[0].raw, ok_end(RUN, 2).as_bytes());
 }
 
 #[test]
@@ -161,7 +161,7 @@ fn rd_5b_the_same_file_with_its_newline_has_the_end_as_its_last_record() {
         file.records.iter().map(|r| r.seq).collect::<Vec<_>>(),
         vec![1, 2]
     );
-    assert_eq!(file.quarantined, []);
+    assert_eq!(file.defects, []);
     assert_eq!(file.records[1].value["event"], "end");
 }
 
@@ -173,7 +173,7 @@ fn rd_11a_a_quarantined_end_is_no_record_of_an_end() {
             .iter()
             .all(|r| r.value["event"] != "end" || r.seq == 1)
     );
-    assert_eq!(file.quarantined.len(), 1);
+    assert_eq!(file.defects.len(), 1);
     let stray = read("{\"event\":\"end\",\"run\":\"r\",\"seq\":\nnot json\n");
     assert_eq!(stray.records, []);
     assert_eq!(codes(&stray).len(), 2);
@@ -181,8 +181,15 @@ fn rd_11a_a_quarantined_end_is_no_record_of_an_end() {
 
 // ---- RD-2e, RD-6a: files ----------------------------------------------------------------------
 
+fn unreadable(err: ReadError) -> (Defect, parley_vous_core::port::FsError) {
+    match err {
+        ReadError::Unreadable { defect, source } => (*defect, source),
+        other => panic!("not an unreadable file: {other:?}"),
+    }
+}
+
 #[test]
-fn rd_2e_a_file_that_cannot_be_read_is_a_defect_attributed_to_its_run_and_holds_no_record() {
+fn rd_2e_a_file_that_cannot_be_read_is_an_error_a_caller_cannot_mistake_for_an_empty_file() {
     let (mut fs, env) = world();
     let path = format!("/work/{RUN}.jsonl");
     put(&mut fs, &path, ok_end(RUN, 1).as_bytes());
@@ -194,19 +201,23 @@ fn rd_2e_a_file_that_cannot_be_read_is_a_defect_attributed_to_its_run_and_holds_
         None,
     )
     .unwrap();
-    let file = read_receipt_file(&fs, &env, &path, &ReadOptions::default()).unwrap();
-    let d = file.unreadable.expect("a defect");
+    let (d, source) =
+        unreadable(read_receipt_file(&fs, &env, &path, &ReadOptions::default()).unwrap_err());
     assert_eq!(d.code, DefectCode::ReceiptUnreadable);
     assert_eq!(
-        (d.run.as_deref(), d.file.as_str()),
-        (Some(RUN), path.as_str())
+        (d.run.as_deref(), d.file.as_str(), d.section),
+        (Some(RUN), path.as_str(), "§5")
     );
-    assert_eq!((file.records.len(), file.quarantined.len()), (0, 0));
-    assert_eq!(file.run.as_deref(), Some(RUN));
+    // The port's message is kept for the caller, and is not in the defect's text.
+    assert_eq!(
+        (source.kind(), source.message()),
+        (FsErrorKind::Other, "permission denied")
+    );
+    assert!(!d.problem.contains("permission denied"), "{}", d.problem);
 }
 
 #[test]
-fn a_file_that_fails_after_a_good_chunk_gives_none_of_its_lines() {
+fn a_file_that_fails_after_a_good_chunk_is_an_error_and_gives_none_of_its_lines() {
     let (mut fs, env) = world();
     let line = format!("{}\n", ok_end(RUN, 1));
     put(&mut fs, FILE, format!("{line}{line}").as_bytes());
@@ -218,23 +229,53 @@ fn a_file_that_fails_after_a_good_chunk_gives_none_of_its_lines() {
         None,
     )
     .unwrap();
-    let file = read_receipt_file(&fs, &env, FILE, &ReadOptions::default()).unwrap();
-    assert!(file.unreadable.is_some());
-    assert_eq!((file.records.len(), file.runs.len()), (0, 0));
+    let (d, _) =
+        unreadable(read_receipt_file(&fs, &env, FILE, &ReadOptions::default()).unwrap_err());
+    assert_eq!(d.code, DefectCode::ReceiptUnreadable);
 }
 
 #[test]
 fn a_missing_file_and_a_history_segment_are_unreadable_under_their_own_codes() {
     let (fs, env) = world();
-    let file = read_receipt_file(&fs, &env, "/work/none.jsonl", &ReadOptions::default()).unwrap();
-    assert_eq!(file.unreadable.unwrap().code, DefectCode::ReceiptUnreadable);
+    let (d, source) = unreadable(
+        read_receipt_file(&fs, &env, "/work/none.jsonl", &ReadOptions::default()).unwrap_err(),
+    );
+    assert_eq!(
+        (d.code, source.kind()),
+        (DefectCode::ReceiptUnreadable, FsErrorKind::NotFound)
+    );
     let opts = ReadOptions {
         source: Source::History,
         ..ReadOptions::default()
     };
-    let file = read_receipt_file(&fs, &env, "/work/2026-12-01.jsonl", &opts).unwrap();
-    let d = file.unreadable.unwrap();
-    assert_eq!((d.code, d.run), (DefectCode::HistoryUnreadable, None));
+    let (d, _) =
+        unreadable(read_receipt_file(&fs, &env, "/work/2026-12-01.jsonl", &opts).unwrap_err());
+    assert_eq!(
+        (d.code, d.run, d.section),
+        (DefectCode::HistoryUnreadable, None, "§8")
+    );
+}
+
+#[test]
+fn the_pair_a_record_names_says_what_the_core_could_check() {
+    let ended = end(RUN, "1", "4", "0");
+    assert_eq!(record(&ended).pair, PairStatus::Shipped);
+    assert_eq!(
+        record(&ended.replace("\"1.0.0\"", "\"9.9.9\"")).pair,
+        PairStatus::Unshipped
+    );
+    assert_eq!(record(&result(RUN, 4, "1")).pair, PairStatus::ToolOwned);
+    assert_eq!(
+        record(&format!("{{\"run\":\"{RUN}\",\"seq\":1,\"t\":1}}")).pair,
+        PairStatus::NoSchemaRef
+    );
+    assert_eq!(
+        record(&format!(
+            "{{\"run\":\"{RUN}\",\"seq\":1,\"_schema\":{{\"id\":3}}}}"
+        ))
+        .pair,
+        PairStatus::NoSchemaRef
+    );
 }
 
 #[test]
@@ -267,20 +308,20 @@ fn a_quarantined_line_is_attributed_to_the_run_of_the_file_that_names_it() {
         format!("{}\nstray\n", ok_end(RUN, 1)).as_bytes(),
     );
     let file = read_receipt_file(&fs, &env, &path, &ReadOptions::default()).unwrap();
-    assert_eq!(file.quarantined[0].run.as_deref(), Some(RUN));
+    assert_eq!(file.defects[0].run.as_deref(), Some(RUN));
     assert_eq!(file.run.as_deref(), Some(RUN));
 }
 
 #[test]
 fn a_file_with_one_run_attributes_to_it_whatever_it_is_called() {
     let file = read(&format!("{}\nstray\n", ok_end(RUN, 1)));
-    assert_eq!(file.quarantined[0].run.as_deref(), Some(RUN));
+    assert_eq!(file.defects[0].run.as_deref(), Some(RUN));
 }
 
 #[test]
 fn a_file_with_several_runs_and_no_run_in_its_name_leaves_a_stray_line_unattributed() {
     let file = read(&format!("{}\n{}\nstray\n", ok_end(RUN, 1), ok_end(RUN2, 1)));
-    assert_eq!(file.quarantined[0].run, None);
+    assert_eq!(file.defects[0].run, None);
     assert_eq!(file.held_back_runs(), Vec::<String>::new());
     assert_eq!(file.defects_for_run(RUN).len(), 0);
 }
@@ -304,7 +345,7 @@ fn flyingrobots_parley_vous_202_a_held_back_line_that_names_no_run_counts_agains
         ok_end(RUN, 1),
         ok_end(RUN2, 1)
     ));
-    let d = &file.quarantined[0];
+    let d = &file.defects[0];
     assert_eq!(
         (d.code, d.run.clone(), d.line),
         (DefectCode::BeyondReaderLimit, None, 3)
@@ -333,7 +374,7 @@ fn a_line_that_is_only_quarantined_is_not_held_back() {
         ok_end(RUN, 1),
         end(RUN, "1", "2", "0").replace("\"t\":1", "\"t\":1.0")
     ));
-    assert_eq!(file.quarantined.len(), 2);
+    assert_eq!(file.defects.len(), 2);
     assert_eq!(file.held_back_runs(), Vec::<String>::new());
 }
 
@@ -362,7 +403,7 @@ fn rd_128_one_level_past_the_limit_is_held_back_not_invalid_and_keeps_its_run_an
     assert_eq!((d.run.as_deref(), d.seq, d.line), (Some(RUN), Some(4), 7));
     assert_eq!(d.raw, past.as_bytes());
     assert!(d.problem.contains("127"), "{}", d.problem);
-    assert!(d.code.is_held_back() && d.code.is_quarantine());
+    assert!(d.code.is_held_back() && !d.code.is_quarantine());
 }
 
 #[test]

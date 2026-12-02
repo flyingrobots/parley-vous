@@ -39,8 +39,8 @@ mod scan;
 pub use bounds::{MAX_INTEGER, integer_places};
 pub use defect::{Defect, DefectCode};
 pub use file::{
-    FileRead, LineOutcome, ReadError, ReadOptions, Record, Source, Violation, read_receipt_file,
-    scan_line,
+    FileRead, LineOutcome, PairStatus, ReadError, ReadOptions, Record, Source, Violation,
+    read_receipt_file, scan_line,
 };
 pub use lines::{
     CHUNK_BYTES, LineBuffer, RawLine, Split, read_lines, read_lines_chunked, split_lines,
