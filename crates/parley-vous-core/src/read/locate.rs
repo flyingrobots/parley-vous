@@ -104,6 +104,18 @@ pub struct Located {
     pub problems: Vec<Defect>,
 }
 
+/// The working directory used and the locations worked out from it, before any file is listed.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Placed {
+    /// The working directory everything was resolved against.
+    pub cwd: String,
+    /// The locations, repo first, then state when the environment names a state base.
+    pub locations: Vec<ReceiptLocation>,
+    /// What stopped a location from being worked out: no state base, a state base the
+    /// environment could not give. The repo location is still there when this is not empty.
+    pub problems: Vec<Defect>,
+}
+
 /// Everything read from the located files.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Loaded {
@@ -111,8 +123,9 @@ pub struct Loaded {
     pub located: Located,
     /// The files read, in the order located.
     pub reads: Vec<(Where, FileRead)>,
-    /// The files that could not be read: each is a [`ReadError::Unreadable`].
-    pub unreadable: Vec<ReadError>,
+    /// The files that could not be read, each with where it was found: each error is a
+    /// [`ReadError::Unreadable`].
+    pub unreadable: Vec<(Where, ReadError)>,
 }
 
 fn current_dir(env: &impl Environment) -> Result<String, LocateError> {
@@ -149,8 +162,8 @@ pub fn resolve_cwd(env: &impl Environment, cwd: Option<&str>) -> Result<String, 
 /// # Errors
 ///
 /// [`LocateError`] when `cwd` cannot be resolved.
-pub fn repo_receipt_dir(env: &impl Environment, cwd: &str) -> Result<String, LocateError> {
-    Ok(join(&resolve_cwd(env, Some(cwd))?, ".parley-vous/receipts"))
+pub fn repo_receipt_dir(env: &impl Environment, cwd: Option<&str>) -> Result<String, LocateError> {
+    Ok(join(&resolve_cwd(env, cwd)?, ".parley-vous/receipts"))
 }
 
 /// The state base: `XDG_STATE_HOME` when set, non-empty and absolute, else `~/.local/state`
@@ -228,19 +241,24 @@ fn locations_for(
     fs: &impl Filesystem,
     env: &impl Environment,
     cwd: &str,
-) -> Result<Vec<ReceiptLocation>, LocateError> {
-    let mut dirs = vec![(Where::Repo, repo_receipt_dir(env, cwd)?)];
+) -> Result<Placed, LocateError> {
+    let mut dirs = vec![(Where::Repo, repo_receipt_dir(env, Some(cwd))?)];
     if let Some(state) = state_receipt_dir(fs, env, Some(cwd))? {
         dirs.push((Where::State, state));
     }
-    Ok(dirs
+    let locations = dirs
         .into_iter()
         .map(|(kind, dir)| ReceiptLocation {
             presence: presence(fs, &dir),
             kind,
             dir,
         })
-        .collect())
+        .collect();
+    Ok(Placed {
+        cwd: cwd.to_owned(),
+        locations,
+        problems: Vec::new(),
+    })
 }
 
 /// Both locations a writer could have chosen, repo first, the state one only when the
@@ -253,7 +271,7 @@ pub fn receipt_locations(
     fs: &impl Filesystem,
     env: &impl Environment,
     cwd: Option<&str>,
-) -> Result<Vec<ReceiptLocation>, LocateError> {
+) -> Result<Placed, LocateError> {
     let cwd = resolve_cwd(env, cwd)?;
     locations_for(fs, env, &cwd)
 }
@@ -331,9 +349,14 @@ pub fn locate_receipt_files(
     opts: &LocateOptions,
 ) -> Result<Located, LocateError> {
     let cwd = resolve_cwd(env, opts.cwd.as_deref())?;
-    let locations = locations_for(fs, env, &cwd)?;
+    let Placed {
+        locations,
+        problems: mut placed_problems,
+        ..
+    } = locations_for(fs, env, &cwd)?;
     let mut files = Vec::new();
     let mut problems = Vec::new();
+    problems.append(&mut placed_problems);
     for location in &locations {
         match &location.presence {
             Presence::Present => {
@@ -392,7 +415,7 @@ pub fn read_located(
         let read_opts = ReadOptions { cwd: None, source };
         match read_receipt_file(fs, env, &file.path, &read_opts) {
             Ok(read) => reads.push((file.kind, read)),
-            Err(e) => unreadable.push(e),
+            Err(e) => unreadable.push((file.kind, e)),
         }
     }
     Ok(Loaded {

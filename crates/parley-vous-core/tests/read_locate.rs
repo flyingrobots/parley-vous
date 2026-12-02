@@ -54,7 +54,7 @@ fn the_repo_dir_is_under_the_working_directory_resolved_by_the_core() {
         ("../x", "/x/.parley-vous/receipts"),
         ("/", "/.parley-vous/receipts"),
     ] {
-        assert_eq!(repo_receipt_dir(&env, cwd).unwrap(), want, "{cwd}");
+        assert_eq!(repo_receipt_dir(&env, Some(cwd)).unwrap(), want, "{cwd}");
     }
 }
 
@@ -105,7 +105,9 @@ fn xdg_state_home_is_honoured_only_when_set_non_empty_and_absolute() {
 fn with_no_state_base_there_is_no_state_location() {
     let (fs, env) = world(); // no home directory, no XDG_STATE_HOME
     assert_eq!(state_receipt_dir(&fs, &env, Some("/work")).unwrap(), None);
-    let locations = receipt_locations(&fs, &env, Some("/work")).unwrap();
+    let locations = receipt_locations(&fs, &env, Some("/work"))
+        .unwrap()
+        .locations;
     assert_eq!(
         locations.iter().map(|l| l.kind).collect::<Vec<_>>(),
         vec![Where::Repo]
@@ -221,7 +223,7 @@ fn failures_probing_for_dot_git_or_canonicalizing_fall_back_as_the_writers_do() 
 fn rd_1a_a_working_directory_with_no_parley_vous_has_two_absent_locations_and_nothing_is_created() {
     let (fs, env) = world_with_home();
     let before = format!("{fs:?}");
-    let locations = receipt_locations(&fs, &env, None).unwrap();
+    let locations = receipt_locations(&fs, &env, None).unwrap().locations;
     assert_eq!(
         locations
             .iter()
@@ -254,7 +256,7 @@ fn rd_1a_a_working_directory_with_no_parley_vous_has_two_absent_locations_and_no
 fn rd_1c_a_missing_location_is_absent_not_an_error_and_a_file_in_its_place_is_absent_too() {
     let (mut fs, env) = world_with_home();
     put(&mut fs, "/work/.parley-vous/receipts", b"not a directory");
-    let locations = receipt_locations(&fs, &env, None).unwrap();
+    let locations = receipt_locations(&fs, &env, None).unwrap().locations;
     assert_eq!(locations[0].presence, Presence::Absent);
 }
 
@@ -270,7 +272,7 @@ fn a_location_the_port_cannot_inspect_is_unknown_not_absent() {
         None,
     )
     .unwrap();
-    let locations = receipt_locations(&fs, &env, None).unwrap();
+    let locations = receipt_locations(&fs, &env, None).unwrap().locations;
     match &locations[0].presence {
         Presence::Unknown(e) => assert_eq!(
             (e.kind(), e.message()),
@@ -377,7 +379,8 @@ fn rd_2e_one_receipt_that_cannot_be_read_does_not_lose_the_others() {
     let loaded = read_located(&fs, &env, &LocateOptions::default()).unwrap();
     assert_eq!(loaded.reads.len(), 1);
     assert_eq!(loaded.reads[0].1.runs, vec![RUN2.to_owned()]);
-    let [ReadError::Unreadable { defect, source }] = loaded.unreadable.as_slice() else {
+    let [(Where::Repo, ReadError::Unreadable { defect, source })] = loaded.unreadable.as_slice()
+    else {
         panic!("{:?}", loaded.unreadable)
     };
     assert_eq!(
@@ -608,7 +611,7 @@ fn rd_23i_a_segment_the_caller_names_and_the_reader_cannot_open_is_a_history_def
     let codes: Vec<_> = loaded
         .unreadable
         .iter()
-        .map(|e| match e {
+        .map(|(_, e)| match e {
             ReadError::Unreadable { defect, .. } => {
                 (defect.code, defect.section, defect.run.clone())
             }
