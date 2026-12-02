@@ -18,12 +18,12 @@ flyingrobots/parley-vous#119 wired the generation.
 | What | How |
 | --- | --- |
 | Where a message's shape is stated | the SDL only |
-| How `schemas/<id>.schema.json` is made | `bun run generate`: the image `spec/generate/Dockerfile` installs `wesley-cli` and `wesley-parley-vous` at the exact versions `config.wesley` and `config.wesleyParleyVous` in the root `package.json` name, then lowers the SDL and renders every schema and the bundle with `--network=none`, as a non-root user. The files are committed |
-| The bundle | `generated/parley-vous.schema.json`, generated beside them. It is packaging, not a schema: it has no `$id` and no version, it is not under `schemas/`, and no check counts it as a message schema (owner decision, flyingrobots/parley-vous#215) |
-| What records the generation | `generated/manifest.json`: the digests of the SDL, of the Dockerfile and of every generated file, the generator versions, and the digest of the snapshot of schemas the bundle was generated from |
-| What `bun test` checks (no Docker) | `bun run generate:check -- --offline`, which `scripts/generate.test.ts` runs: the SDL, the Dockerfile, the generator versions, every schema and the bundle are the ones the manifest recorded, so an SDL edited without regenerating fails. It cannot show the files are what the SDL generates |
-| What CI checks (Docker) | `bun run generate:check`, in the `generate` job of `checks.yml` and before a release: the image runs again and what it writes must equal the committed schemas, bundle and manifest byte for byte |
-| What readers and writers ship | copies of the files under `schemas/` (`bun run sync-schemas` in each package, after a regeneration) |
+| How `schemas/<id>.schema.json` is made | `bun run generate`: the image `spec/generate/Dockerfile` installs `wesley-cli` and `wesley-parley-vous` at the exact versions `config.wesley` and `config.wesleyParleyVous` in the root `package.json` name, then lowers the SDL and renders every schema and the bundle with `--network=none`, as a non-root user. The files are committed. Building the image needs the network once, to install the two generators; generating does not |
+| The bundle | `generated/parley-vous.schema.json`, generated beside them. It is packaging, not a schema: it has no `$id` and no version, it is not under `schemas/`, and no check counts it as a message schema (owner decision, flyingrobots/parley-vous#215). It embeds every message schema unchanged under `$defs`, so a JSON Schema 2020-12 validator can be given the whole set in one document and resolve each message by its own versioned `$id`, offline. No package of this repository reads or ships it today, and whether and where it is published is not decided (flyingrobots/parley-vous#215); nothing should key on its path or content yet, and a reader needs none of it, only the messages |
+| What records the generation | `generated/manifest.json`: the digests of the SDL, of the Dockerfile and of every generated file, the generator versions, and `bundle.schemaSetDigest`, the digest of the set of schemas the bundle was generated from (a digest over each schema's path and digest; the schemas are drafts, so it is not a released snapshot of `schemas/released/`) |
+| What `bun test` checks (no Docker) | `bun run generate:check -- --offline`, which `scripts/generate.test.ts` runs: the SDL, the Dockerfile, the generator versions, every schema and the bundle are the ones the manifest recorded, so an SDL edited without regenerating fails. It cannot show the files are what the SDL generates: a file edited together with the manifest passes. Any SDL edit, a comment included, needs a regeneration, so it needs Docker |
+| What CI checks (Docker) | `bun run generate:check`, in the `generate` job of `checks.yml`, in the release gate of both packages (`release-parley-vous.yml`, `release-parley-emit-py.yml`) and in their dry runs: the image runs again and what it writes must equal the committed schemas, bundle and manifest byte for byte |
+| What readers and writers ship | copies of the files under `schemas/`: after a regeneration, commit it, then run `bun run sync-schemas` in each package and commit that, so each package's pin names a commit that holds the schemas it copied |
 
 _Table 1. The source rule and what holds the generated files to it._
 
@@ -31,8 +31,11 @@ The generated files are the generator's own bytes (its canonical printer), so a 
 change a file's bytes without changing its JSON value; rule (A) of spec §4.5 says that such a
 difference does not move a released version. When the pipeline replaced the hand-written files
 (2026-12-01), all 17 stated the same JSON value as before, each compared by rule (A) with the file
-it replaced; only the bytes moved (the printer writes `§` itself where the hand-written files
-wrote `\u00a7`), and the packages' copies were synced.
+it replaced, and 16 files differ in bytes: the printer writes `§` itself where the hand-written
+files wrote `\u00a7`, and it orders the members of some objects differently (12 objects across 7
+files: `lens`, `query`, `receipt.head`, `receipt.inputs`, `redaction`, `run.bootstrap` and
+`sidecar`, for example `minItems` after `items`). Member order is not part of a JSON value. The
+packages' copies were synced.
 
 ## How the file is organised
 
@@ -118,8 +121,10 @@ both.
   step of the image that has a network. Changing either is a change to a pin, reviewed together
   with what the new version changes: the offline check fails until `bun run generate` is run again.
 - **Generation is hermetic.** Every step after the install runs with `--network=none` (the step
-  first asserts its only network interface is loopback), as a non-root user, from base images
-  pinned by digest. It reads only the SDL.
+  first asserts its only network interface is loopback), as a non-root user, from one base image
+  and one BuildKit frontend (named on the Dockerfile's first line), both pinned by digest. It
+  reads only the SDL. `scripts/generate-entry.test.ts` holds the Dockerfile to these
+  properties.
 - **A stale file cannot be committed unnoticed.** `bun test` fails for an SDL edited without
   regenerating (`sdl.stale`), a generated file edited by hand (`schema.stale`, `bundle.stale`), a
   file the manifest does not record or one it records that is gone, and a generator version

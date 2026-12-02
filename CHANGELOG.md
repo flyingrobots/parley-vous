@@ -77,27 +77,51 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   (flyingrobots/parley-vous#119). `bun run generate` builds `spec/generate/Dockerfile`, which
   installs `wesley-cli` and `wesley-parley-vous` at exactly the versions `config.wesley` and
   `config.wesleyParleyVous` in `package.json` name (`0.3.0-alpha.4` and `0.1.0-alpha.1`, with
-  `cargo install --locked --version =X`, from base images pinned by digest) and then lowers the SDL
-  and renders the schemas with `--network=none`, as a non-root user. It writes the 17
-  `schemas/*.schema.json`, the bundle `generated/parley-vous.schema.json` and
-  `generated/manifest.json`. The 17 files state the same JSON values as the hand-written ones they
-  replace (rule (A) of §4.5, checked file by file); their bytes are the generator's, so the
-  packages' copies were synced. No schema version moved.
+  `cargo install --locked --version =X`, the one step with a network) and then lowers the SDL and
+  renders the schemas with `--network=none`, as a non-root user. The one base image and the
+  BuildKit frontend are pinned by digest. It writes the 17 `schemas/*.schema.json`, the bundle
+  `generated/parley-vous.schema.json` and `generated/manifest.json`. **This departs from the
+  wording of flyingrobots/parley-vous#119**, "the hand-written schemas are replaced by the generated
+  bundle", as the owner ruled on flyingrobots/parley-vous#215: the 17 per-message files, each at
+  its versioned `$id`, remain the contract and are now generated; the bundle is packaging beside
+  them. The 17 files state the same JSON values as the hand-written ones they replace (rule (A) of
+  §4.5, compared file by file); 16 differ in bytes, in string escapes (`§` is written itself) and in
+  the order of members in 12 objects across 7 files, neither of which is part of a JSON value, so
+  the packages' copies were synced. No schema version moved.
   - **The bundle is packaging, not a schema identity** (owner decision,
     flyingrobots/parley-vous#215). It has no `$id` and no version, it is not under `schemas/`, and no
-    check counts it as a message schema. `generated/manifest.json` pins it to the snapshot of schemas
-    it was generated from (a digest over each schema's path and digest), beside the digests of the SDL, of the
-    Dockerfile and of every file, and the generator versions. No version of the bundle comes from the generator.
-  - **Freshness.** `bun test` runs the cheap check (`bun run generate:check -- --offline`, no Docker):
-    the SDL, the Dockerfile, the generator versions, every schema and the bundle must be the ones
-    the manifest recorded, so editing the SDL without regenerating fails. CI's new `generate` job and
-    the `parley-vous` release gate run `bun run generate:check`, which builds the image again and
-    compares what it writes with the committed files byte for byte.
+    check counts it as a message schema. It embeds every message schema under `$defs` so a validator
+    can be given them all in one document; no package here reads or ships it, and whether it is
+    published is not decided. `generated/manifest.json` pins it to the set of schemas it was
+    generated from (`bundle.schemaSetDigest`, a digest over each schema's path and digest; the
+    schemas are drafts, so it is not a released snapshot), beside the digests of the SDL, of the
+    Dockerfile and of every file, and the generator versions. No version of the bundle comes from
+    the generator.
+  - **Freshness, and where each check runs.** `bun test` runs the cheap check (`bun run
+    generate:check -- --offline`, no Docker): the SDL, the Dockerfile, the generator versions,
+    every schema and the bundle must be the ones the manifest recorded, so editing the SDL without
+    regenerating fails. It cannot show the files are what the SDL generates, since a file edited
+    together with the manifest passes, and any SDL edit, a comment included, needs a regeneration
+    and so Docker. `bun run generate:check` builds the image again and compares what it writes with
+    the committed files byte for byte; it runs in CI's new `generate` job, in the release gate of
+    both packages (`release-parley-vous.yml` and `release-parley-emit-py.yml`) and in their dry
+    runs, but not inside `scripts/release-gate.ts` itself.
+  - **The packages' pins.** A package's copy pins the commit `sync-schemas` was run at, so the order
+    is: regenerate, commit the schemas, `sync-schemas` in each package, commit.
+    `scripts/release-check.test.ts` `RLC-18b` fails when a pin names a commit that does not hold the
+    bytes the copy carries. `pin.unreachable` remains in the `development` report until the pinned
+    commit is on the default branch, since it is judged against that baseline.
   - **Deleted:** `scripts/sdl-to-json-schema.ts` and `scripts/sdl-agreement.test.ts`, the
-    transitional derivation and its agreement test. What they checked is carried by the generator
-    and the freshness checks (`docs/topics/message-sdl/test-plan.md` says where); the SDL's
-    directive table and the one-definition-per-type check remain, in `scripts/message-sdl.test.ts`.
+    transitional derivation and its agreement test. The generator's refusals of SDL it cannot
+    translate faithfully (the old cases SDL-6a to SDL-6n except 6g) **now run only in
+    flyingrobots/wesley-parley-vous**, at its `tests/refusals.rs`, and not in this repository's CI;
+    nothing here compares the SDL's meaning with the schemas independently any more, only the pinned
+    generator's output. The directive-table check, the message-set check and the
+    one-definition-per-type check (SDL-6g, run before the image is built) remain, in
+    `scripts/message-sdl.test.ts`; `docs/topics/message-sdl/test-plan.md` says where each case went.
     CI no longer installs Wesley for `bun test`.
+  - `scripts/generate-entry.test.ts` holds the script's entry point (which command runs the image,
+    what generating writes) and the Dockerfile's hermetic properties to account.
   - `spec/parley-vous-v0.3.md` and the docs say the schemas are generated, where they said
     generation was not wired.
 

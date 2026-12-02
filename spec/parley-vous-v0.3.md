@@ -496,10 +496,16 @@ other.
   is believed.
 
 This repository meets the rule: `bun run generate` writes each file under `schemas/` from the SDL
-in a hermetic Docker image, and a test fails when a generated file is stale (flyingrobots/parley-vous#119).
-The bundle it also writes, `parley-vous.schema.json`, embeds every message schema unchanged and is
-packaging: it has no `$id` and no version of its own, and the only identities in it are the
-messages' versioned `$id`s.
+in a hermetic Docker image (flyingrobots/parley-vous#119). A file that is stale, that is, not what the
+SDL generates, fails two checks. The one in `bun test` needs no Docker and compares each generated
+file, and the SDL, with the digests the last generation recorded in `generated/manifest.json`, so it
+catches an edit made without regenerating but not a file edited together with its recorded digest.
+The other regenerates in the image and compares byte for byte, in the continuous-integration job
+`generate` and in each release gate. The bundle the same run writes,
+`generated/parley-vous.schema.json`, embeds every message schema unchanged under `$defs` so that a
+validator can be given them all in one document. It is packaging, not a schema: it has no `$id` and
+no version of its own, the only identities in it are the messages' versioned `$id`s, it is not under
+`schemas/`, and a reader needs neither it nor the SDL.
 
 ### 4.5 Compatibility
 
