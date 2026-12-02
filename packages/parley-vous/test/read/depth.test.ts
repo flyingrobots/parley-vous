@@ -46,3 +46,17 @@ test("objects count as arrays do, and no depth throws", () => {
     expect({ n, records: r.records, beyond: r.beyond.length, other: r.other.length }).toEqual({ n, records: 0, beyond: 1, other: 0 });
   }
 });
+
+// flyingrobots/parley-vous#202: a receipt named for one run that holds a second, and a line the
+// reader cannot read that names no run, holds back every run in it, whatever the file is called.
+test("a held-back line that names no run holds back every run of its file, a file named for a run included (#202)", () => {
+  const RUN2 = "01M81NYC9E28S33150VJB00002";
+  const own = (run: string, seq: number) => `{"event":"end","t":1,"seq":${seq},"run":"${run}","status":0,"receipt":"/p","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}`;
+  const nameless = `{"event":"x","t":1,"seq":9,"x":${"[".repeat(MAX_DEPTH)}${"]".repeat(MAX_DEPTH)}}`;
+  for (const name of [RUN, "other"]) {
+    const file = join(dir, `${name}.jsonl`);
+    writeFileSync(file, [own(RUN, 1), own(RUN2, 1), nameless].join("\n") + "\n");
+    const r = readReceiptFile(file);
+    expect({ name, held: r.bundles.map((b) => [b.run, b.replay.reasons.includes(BEYOND_READER_LIMIT)]) }).toEqual({ name, held: [[RUN, true], [RUN2, true]] });
+  }
+});
