@@ -1,0 +1,189 @@
+//! This module owns a record: what the writer is asked to write, before it has an envelope.
+//!
+//! A record is an event name, the schema pair it claims (`_schema`), and the body. It does not
+//! carry `t`, `seq` or `run`: the writer owns the envelope (spec §1.3), so that one run has one
+//! sequence and one clock whoever asks for a line.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use alloc::string::ToString as _;
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use crate::messages::LineError;
+use crate::messages::from_line;
+use crate::write::check::unreadable;
+use crate::write::number::unrepresentable_in;
+use crate::write::refusal::Refusal;
+use crate::write::render::MAX_DEPTH;
+
+/// What to write: an event, its schema pair and its body.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Record {
+    event: String,
+    schema_id: String,
+    schema_version: String,
+    body: Map<String, Value>,
+    /// The numbers in the source text that cannot be written exactly, as the text spells them.
+    /// Kept to name them if the line is refused; the record is not refused here, because only the
+    /// writer knows which of them is a declared secret and must not be named.
+    unrepresentable: Vec<String>,
+}
+
+impl Record {
+    /// A record from the text of one JSON object that names its `event` and `_schema` and carries
+    /// no member the writer owns.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::Unreadable`] when the text is not a JSON object the core reads;
+    /// [`Refusal::Invalid`] when an object repeats a member name; and every refusal of
+    /// [`Record::from_map`]. A number the text holds that cannot be written exactly does not
+    /// refuse the record, which may yet replace it as a secret: the writer refuses the line and
+    /// names it, as the text spells it, unless it is a secret.
+    pub fn parse(text: &str) -> Result<Self, Refusal> {
+        let members: Map<String, Value> = from_line(text).map_err(parse_refusal)?;
+        let mut record = Self::from_map(members)?;
+        record.unrepresentable = unrepresentable_in(text);
+        Ok(record)
+    }
+
+    /// A record from a JSON object that names its `event` and `_schema`.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NoEvent`] unless `event` is a non-empty string; [`Refusal::NoSchema`] unless
+    /// `_schema` is an object of exactly a string `id` and a string `version`;
+    /// [`Refusal::OwnedMember`] when the object carries `t`, `seq` or `run`; [`Refusal::TooDeep`]
+    /// when it nests beyond [`MAX_DEPTH`] levels, the line's own object counted as the first.
+    pub fn from_map(mut members: Map<String, Value>) -> Result<Self, Refusal> {
+        // Before anything walks it: `serde_json` drops and clones a value recursively, so a record
+        // nested without end is taken apart here, one level at a time, and refused.
+        if nests_beyond(&members, MAX_DEPTH) {
+            dismantle(members);
+            return Err(Refusal::TooDeep);
+        }
+        let event = match members.remove("event") {
+            Some(Value::String(event)) if !event.is_empty() => event,
+            _ => return Err(Refusal::NoEvent),
+        };
+        let (schema_id, schema_version) = match members.remove("_schema") {
+            Some(Value::Object(stamp)) if stamp.len() == 2 => {
+                match (stamp.get("id"), stamp.get("version")) {
+                    (Some(Value::String(id)), Some(Value::String(version))) => {
+                        (id.clone(), version.clone())
+                    }
+                    _ => return Err(Refusal::NoSchema),
+                }
+            }
+            _ => return Err(Refusal::NoSchema),
+        };
+        for owned in ["t", "seq", "run"] {
+            if members.contains_key(owned) {
+                return Err(Refusal::OwnedMember { name: owned.into() });
+            }
+        }
+        Ok(Self {
+            event,
+            schema_id,
+            schema_version,
+            body: members,
+            unrepresentable: Vec::new(),
+        })
+    }
+
+    /// A record from a generated message. The message's own `t`, `seq` and `run` are dropped: the
+    /// writer gives the line its own, so a message is built with placeholders there.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::Invalid`] when two members of the message come out as one name (an `extra` entry
+    /// named like a field), and every refusal of [`Record::from_map`].
+    pub fn from_message<T: Serialize>(message: &T) -> Result<Self, Refusal> {
+        // Before it is serialised: serialising a message nested without end aborts the process.
+        if !crate::write::measure::within(message, MAX_DEPTH) {
+            return Err(Refusal::TooDeep);
+        }
+        let text = serde_json::to_string(message)
+            .map_err(|_| Refusal::Unreadable(String::from("the message does not serialise")))?;
+        // Through the one entry point, so a repeated name is refused and not silently merged.
+        let mut members: Map<String, Value> = from_line(&text).map_err(unreadable)?;
+        for owned in ["t", "seq", "run"] {
+            members.remove(owned);
+        }
+        Self::from_map(members)
+    }
+
+    /// The event name.
+    pub fn event(&self) -> &str {
+        &self.event
+    }
+
+    /// The `id` of the schema the record claims.
+    pub fn schema_id(&self) -> &str {
+        &self.schema_id
+    }
+
+    /// The `version` of the schema the record claims.
+    pub fn schema_version(&self) -> &str {
+        &self.schema_version
+    }
+
+    pub(crate) fn unrepresentable(&self) -> &[String] {
+        &self.unrepresentable
+    }
+
+    pub(crate) fn body(&self) -> &Map<String, Value> {
+        &self.body
+    }
+}
+
+/// Whether the object, counted as level 1, has a container below `limit` levels. Iterative: the
+/// walk has no depth of its own to overflow.
+fn nests_beyond(members: &Map<String, Value>, limit: usize) -> bool {
+    let mut stack: Vec<(&Value, usize)> = members.values().map(|v| (v, 2)).collect();
+    while let Some((value, level)) = stack.pop() {
+        match value {
+            Value::Array(items) => {
+                if level > limit {
+                    return true;
+                }
+                stack.extend(items.iter().map(|v| (v, level + 1)));
+            }
+            Value::Object(children) => {
+                if level > limit {
+                    return true;
+                }
+                stack.extend(children.values().map(|v| (v, level + 1)));
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Drops `members` without recursion: `serde_json` drops a value by recursing, which a value
+/// nested far enough overflows.
+fn dismantle(members: Map<String, Value>) {
+    let mut stack: Vec<Value> = Vec::new();
+    stack.push(Value::Object(members));
+    while let Some(value) = stack.pop() {
+        match value {
+            Value::Array(items) => stack.extend(items),
+            Value::Object(children) => stack.extend(children.into_iter().map(|(_, v)| v)),
+            _ => {}
+        }
+    }
+}
+
+/// What the text of a record that is not read is refused as: a text nested beyond the depth the
+/// core reads is [`Refusal::TooDeep`], as a record built any other way is.
+fn parse_refusal(error: LineError) -> Refusal {
+    match &error {
+        LineError::Json(e) if e.to_string().starts_with("recursion limit exceeded") => {
+            Refusal::TooDeep
+        }
+        _ => unreadable(error),
+    }
+}

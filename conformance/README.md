@@ -77,6 +77,7 @@ is never pinned.
 | Consumer | Where | What it runs |
 | --- | --- | --- |
 | The Rust core | `crates/parley-vous-core/tests/line_vectors.rs` | every case, through `read::scan_line` and then `messages::from_line` as `End` or `Error`; the pinned cases above |
+| The Rust core's writer | `crates/parley-vous-core/tests/write_lines.rs` | every case, through `write::check_line`, the gate every line the writer writes passes; no pins |
 | The TypeScript reader | `packages/parley-vous/test/read/line-vectors.test.ts` | every case, written to a receipt file and read with `readReceiptFile`; no pins |
 | Python | `packages/parley-emit-py/tests/test_line_vectors.py` | the writer reads no line, so each line is loaded with `json.loads` (hooks refuse a repeated name, `-0` and `NaN`, which the loader would otherwise take) and given to `validate_line`; the cases of rule 2 and of a pair it ships no schema for are `n/a` to it, and only those (`scripts/line-vectors.test.ts` holds the one list, and fails on any other `n/a`); a case of `limits` is also given to `_dumps`; and a separate test shows it cannot write a repeated name; no pins |
 

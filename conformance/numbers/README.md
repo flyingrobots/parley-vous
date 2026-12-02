@@ -4,7 +4,8 @@
 writer emits for it. It is what the writers and the reader are held to when a number does not fit
 a double: the TypeScript writer's suite runs every case through a real run
 (`packages/parley-vous/test/write/exact.test.ts`), and the Python writer's suite runs the same file
-(`packages/parley-emit-py/tests/test_parley_emit.py`, `TestNumericCorpus`).
+(`packages/parley-emit-py/tests/test_parley_emit.py`, `TestNumericCorpus`), and so does the Rust core's
+(`crates/parley-vous-core/tests/write_numbers.rs`).
 
 It is reference data for tests. It is not a message and no schema under `schemas/` describes it.
 
