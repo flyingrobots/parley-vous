@@ -11,15 +11,15 @@
 //! bootstrap line's absolute `paths.receipt` says where the receipt went.
 //!
 //! Every path handed to a port is normalised: the working directory is resolved once, lexically,
-//! and the state directory comes from the reader's derivation (`read::state_receipt_dir`, spec §5's
+//! and the state directory comes from the shared derivation (`location::state_receipt_dir`, spec §5's
 //! "state key, exactly"), so the writer and the reader of one working directory look in the same
 //! places.
 
 use alloc::format;
 use alloc::string::String;
 
+use crate::location::{Where, repo_receipt_dir, resolve_cwd, state_receipt_dir};
 use crate::port::{Access, Environment, Filesystem, FsErrorKind};
-use crate::read::{Where, repo_receipt_dir, resolve_cwd, state_receipt_dir};
 use crate::write::ignore::{IgnoreVerdict, ignore_verdict};
 use crate::write::secrets::SecretSet;
 

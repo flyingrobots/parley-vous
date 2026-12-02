@@ -18,6 +18,9 @@
 //!
 //! [`digest`] is SHA-256, over the audited `sha2` crate, for the state directory's key (spec §5).
 //!
+//! [`location`] holds what the reader and the writer share about where receipts are: the two
+//! locations, the state key and path normalisation (spec §5).
+//!
 //! [`memory`] implements every port in memory, so the core's rules are tested without a real
 //! filesystem, clock or environment.
 
@@ -35,6 +38,7 @@ extern crate alloc;
 extern crate alloc as std;
 
 pub mod digest;
+pub mod location;
 pub mod memory;
 pub mod messages;
 pub mod port;
