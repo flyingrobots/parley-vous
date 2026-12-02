@@ -578,6 +578,10 @@ def _libc_realpath(p: str) -> Optional[str]:
     cannot be loaded or lacks the symbol, a call that fails), so the caller falls back."""
     if os.name == "nt":
         return None
+    if "\0" in p:
+        # libc would read the text only up to the NUL and canonicalise a different path; no path
+        # holding a NUL exists, so this is a failed canonicalisation and the text is kept (step 3).
+        return p
     try:
         import ctypes
 

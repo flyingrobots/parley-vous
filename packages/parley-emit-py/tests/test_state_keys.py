@@ -143,3 +143,16 @@ class StateKeyWithoutTheHostsRealpath(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StateKeyOfAPathHoldingANul(unittest.TestCase):
+    """libc reads a path only up to its first NUL, so passing such a path would canonicalise a
+    different, shorter path and give that path's key silently. No path holding a NUL exists, so it is
+    a failed canonicalisation and the text is kept whole (spec section 5, step 3)."""
+
+    def test_the_text_is_kept_whole_not_cut_at_the_nul(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = os.path.realpath(tmp)
+            cut = pe._realpath_safe(base + "\0/tail")
+            self.assertEqual(cut, base + "\0/tail")
+            self.assertNotEqual(cut, base)
