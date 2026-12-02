@@ -1,0 +1,107 @@
+//! This module owns holding a finished line to spec §1.5, whatever wrote it.
+//!
+//! [`check_line`] takes the text of one line and says whether it breaks a rule of the line: an
+//! integer field that is not a whole number written as digits within ±(2^53-1), a member name
+//! repeated in any object, a `null` where the schema forbids it. The writer runs it on every line
+//! it renders, as the last gate before the line is given a `seq`, so a line it writes never needs
+//! a reader's refusal; the conformance cases of `conformance/lines` run through it directly.
+
+use alloc::format;
+use alloc::string::{String, ToString as _};
+use alloc::vec::Vec;
+
+use serde_json::Value;
+
+use crate::messages::{LineError, from_line};
+use crate::write::refusal::{IntegerFault, Refusal, Violation};
+use crate::write::shape::{Shape, pointer, shape_for};
+
+/// Maps the entry point's refusal of a line's text to the writer's.
+pub(crate) fn unreadable(error: LineError) -> Refusal {
+    match error {
+        LineError::DuplicateKey(_) => Refusal::Invalid(Violation::RepeatedName),
+        LineError::ReservedKey => Refusal::Unreadable(String::from(
+            "an object has the key serde_json reserves for numbers",
+        )),
+        LineError::Json(e) => Refusal::Unreadable(format!("{e}")),
+    }
+}
+
+/// Holds the text of one line to spec §1.5.
+///
+/// The shape of the rules comes from the line's own `_schema` (`id` and `version`): a pair the core has no shape
+/// for is held to the rules that bind without a schema (rule 2 in full, rule 1 for `t` and `seq`,
+/// and no `null` in the envelope).
+///
+/// # Errors
+///
+/// [`Refusal::Invalid`] with the first rule the line breaks; [`Refusal::Unreadable`] when the
+/// text is not JSON the core reads (a line that is not JSON is not a line at all, §1.4).
+pub fn check_line(text: &str) -> Result<(), Refusal> {
+    let value: Value = from_line(text).map_err(unreadable)?;
+    let stamp = |name: &str| {
+        value
+            .get("_schema")
+            .and_then(|schema| schema.get(name))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+    };
+    let mut path = Vec::new();
+    walk(&value, shape_for(stamp("id"), stamp("version")), &mut path)
+}
+
+fn walk(value: &Value, shape: &Shape, path: &mut Vec<String>) -> Result<(), Refusal> {
+    match value {
+        Value::Null if shape.forbids_null(path) => {
+            Err(Refusal::Invalid(Violation::Null { at: pointer(path) }))
+        }
+        Value::Number(number) => {
+            if let Some(field) = shape.integer_at(path)
+                && let Some(fault) = integer_fault(&number.to_string(), field.min, field.max)
+            {
+                return Err(Refusal::Invalid(Violation::Integer {
+                    at: pointer(path),
+                    fault,
+                }));
+            }
+            Ok(())
+        }
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                path.push(format!("{index}"));
+                walk(item, shape, path)?;
+                path.pop();
+            }
+            Ok(())
+        }
+        Value::Object(members) => {
+            for (name, member) in members {
+                path.push(name.clone());
+                walk(member, shape, path)?;
+                path.pop();
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// What is wrong with the number written `token` as an integer in `min..=max`, if anything.
+pub(crate) fn integer_fault(token: &str, min: i64, max: i64) -> Option<IntegerFault> {
+    if token == "-0" {
+        return Some(IntegerFault::NegativeZero);
+    }
+    if token.contains('.') {
+        return Some(IntegerFault::Fraction);
+    }
+    if token.contains(['e', 'E']) {
+        return Some(IntegerFault::Exponent);
+    }
+    let digits = token.strip_prefix('-').unwrap_or(token);
+    // 2^53-1 has sixteen digits: a longer integer is out of range without being parsed.
+    let in_range = digits.len() <= 16
+        && token
+            .parse::<i64>()
+            .is_ok_and(|value| (min..=max).contains(&value));
+    (!in_range).then_some(IntegerFault::OutOfRange)
+}

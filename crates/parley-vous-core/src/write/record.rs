@@ -1,0 +1,117 @@
+//! This module owns a record: what the writer is asked to write, before it has an envelope.
+//!
+//! A record is an event name, the schema pair it claims (`_schema`), and the body. It does not
+//! carry `t`, `seq` or `run`: the writer owns the envelope (spec §1.3), so that one run has one
+//! sequence and one clock whoever asks for a line.
+
+use alloc::string::String;
+
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use crate::messages::from_line;
+use crate::write::check::unreadable;
+use crate::write::number::unrepresentable_in;
+use crate::write::refusal::Refusal;
+
+/// What to write: an event, its schema pair and its body.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Record {
+    event: String,
+    schema_id: String,
+    schema_version: String,
+    body: Map<String, Value>,
+}
+
+impl Record {
+    /// A record from the text of one JSON object that names its `event` and `_schema` and carries
+    /// no member the writer owns.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::Unreadable`] when the text is not a JSON object the core reads;
+    /// [`Refusal::Invalid`] when an object repeats a member name; [`Refusal::Unrepresentable`]
+    /// naming each number the text holds that cannot be written exactly, as the text spells it;
+    /// and every refusal of [`Record::from_map`].
+    pub fn parse(text: &str) -> Result<Self, Refusal> {
+        let members: Map<String, Value> = from_line(text).map_err(unreadable)?;
+        let tokens = unrepresentable_in(text);
+        if !tokens.is_empty() {
+            return Err(Refusal::Unrepresentable { tokens });
+        }
+        Self::from_map(members)
+    }
+
+    /// A record from a JSON object that names its `event` and `_schema`.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NoEvent`] unless `event` is a non-empty string; [`Refusal::NoSchema`] unless
+    /// `_schema` is an object of exactly a string `id` and a string `version`;
+    /// [`Refusal::OwnedMember`] when the object carries `t`, `seq` or `run`.
+    pub fn from_map(mut members: Map<String, Value>) -> Result<Self, Refusal> {
+        let event = match members.remove("event") {
+            Some(Value::String(event)) if !event.is_empty() => event,
+            _ => return Err(Refusal::NoEvent),
+        };
+        let (schema_id, schema_version) = match members.remove("_schema") {
+            Some(Value::Object(stamp)) if stamp.len() == 2 => {
+                match (stamp.get("id"), stamp.get("version")) {
+                    (Some(Value::String(id)), Some(Value::String(version))) => {
+                        (id.clone(), version.clone())
+                    }
+                    _ => return Err(Refusal::NoSchema),
+                }
+            }
+            _ => return Err(Refusal::NoSchema),
+        };
+        for owned in ["t", "seq", "run"] {
+            if members.contains_key(owned) {
+                return Err(Refusal::OwnedMember { name: owned.into() });
+            }
+        }
+        Ok(Self {
+            event,
+            schema_id,
+            schema_version,
+            body: members,
+        })
+    }
+
+    /// A record from a generated message. The message's own `t`, `seq` and `run` are dropped: the
+    /// writer gives the line its own, so a message is built with placeholders there.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::Invalid`] when two members of the message come out as one name (an `extra` entry
+    /// named like a field), and every refusal of [`Record::from_map`].
+    pub fn from_message<T: Serialize>(message: &T) -> Result<Self, Refusal> {
+        let text = serde_json::to_string(message)
+            .map_err(|_| Refusal::Unreadable(String::from("the message does not serialise")))?;
+        // Through the one entry point, so a repeated name is refused and not silently merged.
+        let mut members: Map<String, Value> = from_line(&text).map_err(unreadable)?;
+        for owned in ["t", "seq", "run"] {
+            members.remove(owned);
+        }
+        Self::from_map(members)
+    }
+
+    /// The event name.
+    pub fn event(&self) -> &str {
+        &self.event
+    }
+
+    /// The `id` of the schema the record claims.
+    pub fn schema_id(&self) -> &str {
+        &self.schema_id
+    }
+
+    /// The `version` of the schema the record claims.
+    pub fn schema_version(&self) -> &str {
+        &self.schema_version
+    }
+
+    pub(crate) fn body(&self) -> &Map<String, Value> {
+        &self.body
+    }
+}
