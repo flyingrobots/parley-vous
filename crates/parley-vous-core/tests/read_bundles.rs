@@ -1147,19 +1147,77 @@ fn a_sidecars_stored_record_must_be_the_record_the_event_expects() {
 }
 
 #[test]
-fn a_sidecar_that_names_itself_as_its_source_is_refused() {
+fn a_sidecar_that_names_itself_as_its_source_is_refused_by_that_guard_alone() {
+    // The stored record is the run's own, at seq 3, with an event of its own: every other check
+    // passes, so only the guard against a source equal to the event's own seq refuses it.
+    let own = std::str::from_utf8(STORED)
+        .unwrap()
+        .replace("\"seq\":2", "\"seq\":3");
     let (mut fs, env) = world_with_home();
     put(
         &mut fs,
         &format!("{RECEIPTS}/{RUN}.jsonl"),
-        &lines(&[sidecar_event(RUN, 3, 3, "r/3.json", STORED)]),
+        &lines(&[sidecar_event(RUN, 3, 3, "r/3.json", own.as_bytes())]),
     );
-    put(&mut fs, &format!("{RECEIPTS}/r/3.json"), STORED);
+    put(&mut fs, &format!("{RECEIPTS}/r/3.json"), own.as_bytes());
+    fs.inject(
+        Op::Read,
+        Paths::Under("/"),
+        Fault::Refuse(FsErrorKind::Other, "must not read".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
     let b = load(&fs, &env).bundles.remove(0);
     assert_eq!(
         (b.sidecars[0].state, seqs(&b), b.records[0].copies),
         (SidecarState::WrongRecord, vec![3], 1)
     );
+}
+
+#[test]
+fn an_absolute_sidecar_path_is_refused_inside_the_receipts_directory_or_out_of_it() {
+    // Spec §5: the path MUST be relative. An absolute one that happens to name a file inside the
+    // receipts directory is refused as well, and the port is never asked for it.
+    for path in [
+        format!("{RECEIPTS}/r/2.json"),
+        "/etc/escape.json".to_owned(),
+    ] {
+        let (mut fs, env) = world_with_home();
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/{RUN}.jsonl"),
+            &lines(&[rec(RUN, 1, 1, ""), sidecar_event(RUN, 3, 2, &path, STORED)]),
+        );
+        put(&mut fs, &format!("{RECEIPTS}/r/2.json"), STORED);
+        put(&mut fs, "/etc/escape.json", STORED);
+        fs.inject(
+            Op::Read,
+            Paths::Under("/"),
+            Fault::Refuse(FsErrorKind::Other, "must not read".to_owned()),
+            0,
+            None,
+        )
+        .unwrap();
+        fs.inject(
+            Op::Canonicalize,
+            Paths::Under("/"),
+            Fault::Refuse(FsErrorKind::Other, "must not ask".to_owned()),
+            0,
+            None,
+        )
+        .unwrap();
+        let b = load(&fs, &env).bundles.remove(0);
+        assert_eq!(
+            (
+                b.sidecars[0].state,
+                b.sidecars[0].resolved.clone(),
+                seqs(&b)
+            ),
+            (SidecarState::EscapesBundle, None, vec![1, 3]),
+            "{path}"
+        );
+    }
 }
 
 #[test]
