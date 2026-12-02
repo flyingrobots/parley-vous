@@ -5,7 +5,7 @@
 // SDL declares names, in the comment above it, the one Wesley issue that will replace it, and the
 // table in docs/topics/message-sdl/README.md lists the same directives with the same issues.
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { assertUniqueTypes } from "./generate.ts";
 
 describe("interim directives are declared and documented (SDL-5)", () => {
@@ -42,5 +42,25 @@ describe("interim directives are declared and documented (SDL-5)", () => {
     expect(() => assertUniqueTypes(sdl, "x.graphql")).toThrow(/type A is defined twice/);
     expect(() => assertUniqueTypes("type A {\n  a: String!\n}\nextend type A {\n  b: String\n}\n", "x.graphql")).not.toThrow();
     expect(() => assertUniqueTypes(readFileSync("spec/parley-vous.graphql", "utf8"), "spec/parley-vous.graphql")).not.toThrow();
+  });
+});
+
+describe("integers are bounded (spec 4.4, flyingrobots/parley-vous#256)", () => {
+  test("every integer in every message schema has a maximum, and none is above 2^63-1", () => {
+    const missing: string[] = [];
+    const walk = (node: unknown, where: string): void => {
+      if (Array.isArray(node)) return node.forEach((n, i) => walk(n, `${where}/${i}`));
+      if (node === null || typeof node !== "object") return;
+      const o = node as Record<string, unknown>;
+      if (o.type === "integer" || (Array.isArray(o.type) && o.type.includes("integer"))) {
+        if (typeof o.maximum !== "number" && typeof o.maximum !== "bigint") missing.push(where);
+        else expect(o.maximum).toBeLessThanOrEqual(2 ** 63);
+      }
+      for (const [k, v] of Object.entries(o)) walk(v, `${where}/${k}`);
+    };
+    const files = readdirSync("schemas").filter((f) => f.endsWith(".schema.json"));
+    expect(files).toHaveLength(17);
+    for (const f of files) walk(JSON.parse(readFileSync(`schemas/${f}`, "utf8")), f);
+    expect(missing).toEqual([]);
   });
 });
