@@ -159,6 +159,10 @@ fn types_with_extra() -> BTreeSet<String> {
             found.extend(current.clone());
         }
     }
+    assert!(
+        !found.is_empty(),
+        "no generated type with an `extra` field was found: the scan is broken"
+    );
     found
 }
 

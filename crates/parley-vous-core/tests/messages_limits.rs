@@ -78,6 +78,19 @@ fn an_integer_spelt_with_a_fraction_or_an_exponent_is_refused() {
 }
 
 #[test]
+fn a_negative_zero_is_refused_though_the_schema_and_the_integer_ruling_admit_it() {
+    // `-0` is an integer to JSON Schema 2020-12 and has no fraction or exponent, so the owner's
+    // integer ruling (2026-12-02) admits it. The type refuses it, and `-0e0` too. Whether the
+    // spec forbids `-0` or the core must read it as 0 is for flyingrobots/parley-vous#256 to decide.
+    for t in ["-0", "-0e0"] {
+        assert!(from_line::<End>(&end_line(t, "0")).is_err(), "t = {t}");
+        assert!(from_line::<End>(&end_line("1", t)).is_err(), "status = {t}");
+    }
+    // `0` is read, so only the sign of zero is refused.
+    assert_eq!(from_line::<End>(&end_line("0", "0")).expect("parses").t, 0);
+}
+
+#[test]
 fn a_bound_the_schema_states_is_not_enforced() {
     // `minimum: 0` on `t`, `minimum: 1` on `seq` and `maximum: 255` on `status`.
     let end: End = from_line(&end_line("-1", "256")).expect("parses");

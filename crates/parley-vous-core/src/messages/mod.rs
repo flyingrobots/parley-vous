@@ -40,6 +40,9 @@
 //!   have no maximum (only `end.status` has one, 255), so a value of 2^63 or more is valid to the
 //!   schema and refused here.
 //! - **Integer spellings.** `1.0` and `1e2` are integers to JSON Schema 2020-12 and refused here.
+//! - **Negative zero.** `-0` (and `-0e0`) is an integer to the schema, has no fraction or exponent,
+//!   and is refused here. Whether the spec forbids it or the core must read it as 0 is for
+//!   flyingrobots/parley-vous#256 to decide.
 //! - **A repeated member name**, anywhere: refused by `from_line` ([`LineError::DuplicateKey`]), as
 //!   the owner ruled; JSON text allows it, and plain `serde_json` keeps the last value.
 //! - **A lone surrogate escape** (`\ud800`) in a string or a key is refused, though JSON text

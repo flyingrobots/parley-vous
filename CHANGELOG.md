@@ -180,7 +180,9 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   `crates/parley-vous-core/tests/messages_limits.rs`; the core's rules must enforce what the schemas
   say and the types do not):
   - They refuse what the schemas allow: an integer of 2^63 or more (most integer fields have no
-    maximum), an integer written `1.0` or `1e2`, a lone surrogate escape, and a free value nested 127
+    maximum), an integer written `1.0` or `1e2`, `-0` (an integer to the schema, with no fraction or
+    exponent; whether the spec forbids it or the core must read it as 0 is for
+    flyingrobots/parley-vous#256 to decide), a lone surrogate escape, and a free value nested 127
     deep or more (a repeated member name is refused too, as ruled above).
   - They accept what the schemas refuse: a null in an optional field of another type (read as absent
     and not written back), a value outside `minimum` or `maximum`, any `event`, `_schema.id` and
