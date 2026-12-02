@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 #
-# Generates Parley-vous's JSON Schemas from the SDL (spec §4.4), hermetically. The SDL is the
-# source; this image is the only thing that turns it into the files under schemas/ and the bundle
-# under generated/.
+# Generates Parley-vous's JSON Schemas and Rust message types from the SDL (spec §4.4),
+# hermetically. The SDL is the source; this image is the only thing that turns it into the files
+# under schemas/, the bundle and the Rust module under generated/.
 #
 # The one step that uses the network is the install of the two generators, each at exactly the
 # version package.json `config` names (`wesley`, `wesleyParleyVous`), from the crates.io registry
@@ -37,14 +37,16 @@ RUN --network=none useradd --create-home --uid 10001 generate && mkdir /work && 
 USER generate
 WORKDIR /work
 COPY --from=spec --chown=generate parley-vous.graphql spec/parley-vous.graphql
-# Hermetic from here: no network. The SDL is lowered to Wesley's IR, which wesley-parley-vous
-# renders into one schema per message and, beside them, the bundle (packaging: it has no root
-# $id and is not a schema identity).
+# Hermetic from here: no network. The SDL is lowered to Wesley's IR once, and wesley-parley-vous
+# renders that IR into one schema per message and, beside them, the bundle (packaging: it has no root
+# $id and is not a schema identity), and into the Rust module of the message types
+# (flyingrobots/parley-vous#123), which the core includes.
 # The step first proves it is offline: its only network interface is loopback.
 RUN --network=none test "$(ls /sys/class/net)" = lo \
  && mkdir -p out/schemas out/generated \
- && wesley schema lower --schema spec/parley-vous.graphql --json \
-  | wesley-parley-vous json-schema --out out/schemas --bundle out/generated/parley-vous.schema.json
+ && wesley schema lower --schema spec/parley-vous.graphql --json > ir.json \
+ && wesley-parley-vous json-schema --ir ir.json --out out/schemas --bundle out/generated/parley-vous.schema.json \
+ && wesley-parley-vous rust --ir ir.json --out out/generated/messages.rs
 
 FROM scratch AS out
 COPY --from=generate /work/out/ /

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-// Generates Parley-vous's JSON Schemas from the SDL (flyingrobots/parley-vous#119), and checks that
-// what is committed is what the SDL generates.
+// Generates Parley-vous's JSON Schemas and Rust message types from the SDL (flyingrobots/parley-vous#119,
+// #123), and checks that what is committed is what the SDL generates.
 //
 //   bun run generate                       build the hermetic image, write the outputs and the manifest
 //   bun run generate:check                 build it again and compare with what is committed (CI)
@@ -15,7 +15,8 @@
 //
 // generated/manifest.json records what generation saw and wrote: the SDL's digest, the Dockerfile's,
 // the two generator versions, each schema file's digest and the bundle's, and the digest of the
-// set of schemas the bundle holds (`schemaSetDigest`, not a released snapshot). The offline check
+// set of schemas the bundle holds (`schemaSetDigest`, not a released snapshot), and the Rust module of
+// the message types (`MESSAGES`, in the core crate, which includes it) with its digest. The offline check
 // recomputes all of them from the working tree, so an SDL edited without regenerating, a generated file edited by hand, or a generator
 // version changed in package.json without regenerating, fails `bun test`. It cannot prove the files
 // are what the SDL generates: only the Docker run can, and CI runs it.
@@ -27,13 +28,17 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.generate", version: "1.0.0" } as const;
 export const SDL = "spec/parley-vous.graphql";
 export const DOCKERFILE = "spec/generate/Dockerfile";
 export const SCHEMAS = "schemas";
 export const BUNDLE = "generated/parley-vous.schema.json";
+/** Where the generated Rust message types live: the core holds every rule and the types they use. */
+export const MESSAGES = "crates/parley-vous-core/src/messages/generated.rs";
+/** Where the image writes the same module, in its own layout. */
+export const IMAGE_MESSAGES = "generated/messages.rs";
 export const MANIFEST = "generated/manifest.json";
 
 export interface Problem { code: string; path: string; problem: string }
@@ -44,6 +49,7 @@ export interface Manifest {
   generators: Config;
   schemas: Record<string, string>;
   bundle: { path: string; sha256: string; schemaSetDigest: string };
+  messages: { path: string; sha256: string };
 }
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
@@ -73,7 +79,7 @@ export function schemaSetDigest(schemas: Record<string, string>): string {
   return sha(Object.keys(schemas).sort().map((k) => `${k} ${schemas[k]}\n`).join(""));
 }
 
-export function buildManifest(args: { sdl: Buffer; dockerfile: Buffer; generators: Config; schemas: Record<string, Buffer>; bundle: Buffer }): Manifest {
+export function buildManifest(args: { sdl: Buffer; dockerfile: Buffer; generators: Config; schemas: Record<string, Buffer>; bundle: Buffer; messages: Buffer }): Manifest {
   const schemas: Record<string, string> = {};
   for (const k of Object.keys(args.schemas).sort()) schemas[k] = sha(args.schemas[k]!);
   return {
@@ -82,6 +88,7 @@ export function buildManifest(args: { sdl: Buffer; dockerfile: Buffer; generator
     generators: args.generators,
     schemas,
     bundle: { path: BUNDLE, sha256: sha(args.bundle), schemaSetDigest: schemaSetDigest(schemas) },
+    messages: { path: MESSAGES, sha256: sha(args.messages) },
   };
 }
 export const manifestText = (m: Manifest) => JSON.stringify(m, null, 2) + "\n";
@@ -91,7 +98,7 @@ export function checkFresh(root: string): Problem[] {
   const out: Problem[] = [];
   const mt = bytes(root, MANIFEST);
   let m: Manifest;
-  try { m = JSON.parse(mt!.toString("utf8")); if (!m?.schemas || !m.bundle || !m.sdl) throw new Error("incomplete"); }
+  try { m = JSON.parse(mt!.toString("utf8")); if (!m?.schemas || !m.bundle || !m.sdl || !m.messages) throw new Error("incomplete"); }
   catch { return [{ code: "manifest.unreadable", path: MANIFEST, problem: `no readable manifest; ${REGEN}` }]; }
 
   const sdl = bytes(root, SDL);
@@ -120,15 +127,19 @@ export function checkFresh(root: string): Problem[] {
       if ("$id" in j) out.push({ code: "bundle.root_id", path: BUNDLE, problem: "the bundle carries a root $id; it is packaging, and its only identities are the versioned $ids of its messages" });
     } catch { out.push({ code: "bundle.unreadable", path: BUNDLE, problem: "the bundle is not JSON" }); }
   }
+  const rs = bytes(root, MESSAGES);
+  if (!rs) out.push({ code: "messages.missing", path: MESSAGES, problem: `the generated Rust module is gone; ${REGEN}` });
+  else if (sha(rs) !== m.messages.sha256) out.push({ code: "messages.stale", path: MESSAGES, problem: `the Rust module is not what was generated (edited by hand, or the SDL regenerated it differently); ${REGEN}` });
+  if (m.messages.path !== MESSAGES) out.push({ code: "messages.path", path: MANIFEST, problem: `the manifest places the Rust module at ${m.messages.path}, not ${MESSAGES}` });
   if (m.bundle?.schemaSetDigest !== schemaSetDigest(m.schemas)) out.push({ code: "bundle.schema_set", path: MANIFEST, problem: "the manifest's schemaSetDigest is not the digest of the schemas it records" });
   return out;
 }
 
-/** What an image run wrote (`schemas/` and `generated/parley-vous.schema.json` under `outDir`), read. */
-function readOutput(outDir: string): { schemas: Record<string, Buffer>; bundle: Buffer | null } {
+/** What an image run wrote (`schemas/`, the bundle and the Rust module under `outDir`), read. */
+function readOutput(outDir: string): { schemas: Record<string, Buffer>; bundle: Buffer | null; messages: Buffer | null } {
   const schemas: Record<string, Buffer> = {};
   for (const p of schemaNames(join(outDir, SCHEMAS))) schemas[p] = readFileSync(join(outDir, p));
-  return { schemas, bundle: bytes(outDir, BUNDLE) };
+  return { schemas, bundle: bytes(outDir, BUNDLE), messages: bytes(outDir, IMAGE_MESSAGES) };
 }
 
 /** The Docker check: what the image wrote against what is committed, byte for byte. */
@@ -148,8 +159,14 @@ export function compareOutput(root: string, outDir: string): Problem[] {
     if (!have) out.push({ code: "output.unrecorded", path: BUNDLE, problem: `the bundle is not committed; ${REGEN}` });
     else if (!have.equals(made.bundle)) out.push({ code: "output.differs", path: BUNDLE, problem: `the committed bundle differs from what the SDL generates; ${REGEN}` });
   }
+  if (!made.messages) out.push({ code: "output.missing", path: MESSAGES, problem: "the image wrote no Rust module" });
+  else {
+    const have = bytes(root, MESSAGES);
+    if (!have) out.push({ code: "output.unrecorded", path: MESSAGES, problem: `the Rust module is not committed; ${REGEN}` });
+    else if (!have.equals(made.messages)) out.push({ code: "output.differs", path: MESSAGES, problem: `the committed Rust module differs from what the SDL generates; ${REGEN}` });
+  }
   if (out.length === 0) {
-    const want = manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle! }));
+    const want = manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle!, messages: made.messages! }));
     if (bytes(root, MANIFEST)?.toString("utf8") !== want) out.push({ code: "manifest.differs", path: MANIFEST, problem: `the manifest is not the one these outputs, this SDL and these versions give; ${REGEN}` });
   }
   return out;
@@ -159,12 +176,15 @@ export function compareOutput(root: string, outDir: string): Problem[] {
 export function writeOutput(root: string, outDir: string): { schemas: number } {
   const made = readOutput(outDir);
   if (!made.bundle || Object.keys(made.schemas).length === 0) throw new Error("the image wrote no schemas or no bundle");
+  if (!made.messages) throw new Error("the image wrote no Rust module");
   mkdirSync(join(root, SCHEMAS), { recursive: true });
+  mkdirSync(dirname(join(root, MESSAGES)), { recursive: true });
   mkdirSync(join(root, "generated"), { recursive: true });
   for (const p of schemaNames(join(root, SCHEMAS))) if (!(p in made.schemas)) unlinkSync(join(root, p));
   for (const [p, b] of Object.entries(made.schemas)) writeFileSync(join(root, p), b);
   writeFileSync(join(root, BUNDLE), made.bundle);
-  writeFileSync(join(root, MANIFEST), manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle })));
+  writeFileSync(join(root, MESSAGES), made.messages);
+  writeFileSync(join(root, MANIFEST), manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle, messages: made.messages })));
   return { schemas: Object.keys(made.schemas).length };
 }
 

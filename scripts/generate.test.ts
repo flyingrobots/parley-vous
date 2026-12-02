@@ -157,6 +157,7 @@ describe("the comparison CI runs after a real generation", () => {
     mkdirSync(join(out, "generated"));
     for (const f of readdirSync("schemas")) if (f.endsWith(".schema.json")) cpSync(join("schemas", f), join(out, "schemas", f));
     cpSync(BUNDLE, join(out, "generated/parley-vous.schema.json"));
+    cpSync(MESSAGES, join(out, IMAGE_MESSAGES));
     return out;
   }
 
@@ -183,6 +184,7 @@ describe("the comparison CI runs after a real generation", () => {
     mkdirSync(join(gone, "schemas")); mkdirSync(join(gone, "generated"));
     for (const f of readdirSync(join(out2, "schemas"))) if (f !== "parley-vous.page.schema.json") cpSync(join(out2, "schemas", f), join(gone, "schemas", f));
     cpSync(join(out2, "generated/parley-vous.schema.json"), join(gone, "generated/parley-vous.schema.json"));
+    cpSync(join(out2, IMAGE_MESSAGES), join(gone, IMAGE_MESSAGES));
     expect(compareOutput(".", gone).map((p) => `${p.code} ${p.path}`)).toContain("output.missing schemas/parley-vous.page.schema.json");
   });
 });
