@@ -22,7 +22,11 @@ A run has a bundle when at least one record of it was read. A line that names a 
 
 ## Folding copies
 
-A line is a copy of the event at its `(run, seq)` (§1.3). The first copy is the record, a later copy adds the fields it alone carries, and a disagreement on a field both carry is a `copies.disagree` defect of the writer, never a second event; the first copy's value stands. Two values agree when they state one value: object members in any order, and numbers by mathematical value (`1`, `1.0` and `1e0` are one number; `9007199254740993` and `9007199254740992` are two), of any size, with no float in between. Receipts are folded in the order located, then the history segments in the order named.
+This section is about the copies of one event inside a bundle (§1.3). It has nothing to do with folding *runs* (RD-90: the digest names runs that are the same invocation with the same result once), which is slice 7b's, and for which `foldable()` below says whether a run may take part.
+
+A line is a copy of the event at its `(run, seq)`. The first copy is the record, a later copy adds the fields it alone carries, and a disagreement on a field both carry is a `copies.disagree` defect of the writer, never a second event. The defect never drops the other value: it says what each copy stated (a value longer than 400 bytes is cut, with its length), which copy stands (its file and line) and which copy was not used. Two values agree when they state one value: object members in any order, and numbers by mathematical value (`1`, `1.0` and `1e0` are one number; `9007199254740993` and `9007199254740992` are two; `1e9223372036854775807` and `10e9223372036854775807` are two; `0e99999999999999999999` and `0` are one), of any size and exponent, decided by the exact key of `number::value_key`, with no float and no threshold.
+
+**Which copy is the record** is fixed, not an accident of the order files were read: the receipts first (the repo location, then the state location), then the history segments, each group in ascending path order, and within a file in line order. A history segment the caller names first does not become the record by being named first. `Bundle::sources` is in the same order.
 
 ## History copies
 
@@ -30,44 +34,71 @@ A history segment may hold a projection of a run (§8), which says so with a `pa
 
 ## Sidecars
 
-A `sidecar` event names a stored record by `source`, `path`, `bytes` and `sha256` (§5). The path is relative to the directory of the file that holds the event and must stay strictly inside it, so an absolute path, `..` out of the directory and `.` are `EscapesBundle` and the port is never asked for them. The file is read whole through the port; the digest is checked before the length, and the stored bytes must be one JSON object with no repeated member name and within the reader's limits (else `Unparseable`: the core never picks one of two values). An intact sidecar's record is folded in at `source` as a copy, marked from a sidecar, beside the `sidecar` event itself, which is a record of its own. With resolution off nothing is read and the state is `Unchecked`, with no defect. A sidecar the port cannot read is `Unreadable`, not `Missing`; the port's message is not in the defect's text.
+A `sidecar` event names a stored record by `source`, `path`, `bytes` and `sha256` (§5). The bytes are beside the receipt: the path is relative to the directory of the receipt file that holds the event, and a sidecar event only a history segment carries is `Unchecked` (the segment's directory is not the receipt's, and the segment never carries the stored bytes). The path must stay strictly inside the directory, so an absolute path, `..` out of it and `.` are `EscapesBundle` and the port is never asked for them; then it is resolved through the port's `canonicalize`, and the canonical file must lie strictly under the canonical directory, so a symbolic link out of the receipts directory is refused as `EscapesBundle` before any byte of its target is read and nothing of it (length, digest) is shown. The file is read whole through the port; the digest is checked before the length. The stored bytes must be one JSON object with no repeated member name and within the reader's limits, else `Unparseable` (the core never picks one of two values), and it must be the record the event expects: the run's own `run`, a `seq` equal to `source`, and an `event` that is a string and not `sidecar`; else `WrongRecord` and nothing is restored. A `source` equal to the event's own `seq` is `WrongRecord` too. An intact sidecar's record is folded in at `source` as a copy before any projection is, so it is the receipt's record and a projection of it never beats it, marked from a sidecar, beside the `sidecar` event itself, which is a record of its own. With resolution off (`LoadOptions::sidecars` false) nothing is read and the state is `Unchecked`, with no defect and no fold refusal: it is the caller's choice. A sidecar the port cannot read is `Unreadable`, not `Missing`; the port's message is not in the defect's text.
 
 ## What counts against a run
 
 A line that is not a record is attributed to the run its text names (the owner's ruling); a line that names none is attributed to the run of the file's name or the file's only run, and a held-back line that names none counts against every run of its file (#197).
 
-**A run with a line missing is not folded** (owner's ruling of 2026-12-02). A line quarantined for its text (including a `seq` above 2^53-1, a repeated name, text that is not JSON), the unterminated fragment, and a line held back as beyond this reader's limit are each a line missing from the run's sequence, so nothing says the run is the same as another. The bundle records each in `fold_refusals`, and `foldable()` is false. A blank line is not one: it holds no event, so none is missing. The run's other records stay readable and are returned as they are, and the run is never held back whole on account of a quarantined line; `run_held_back` marks only a line beyond the reader's limit (§1.5). **The fold itself (slice 7b) must honour this**: it must not fold a bundle whose `foldable()` is false, into another or another into it. This slice records the reason and does not fold. A sidecar that cannot be used is a defect of the bundle but not a fold refusal here; the replay ruling (slice 5) rules it out.
+**A run with something missing is not folded** (owner's rulings of 2026-12-02). A line quarantined for its text (including a `seq` above 2^53-1, a repeated name, text that is not JSON), the unterminated fragment, and a line held back as beyond this reader's limit are each a line missing from the run's sequence, so nothing says the run is the same as another. So is a receipt named for the run that could not be read, and a sidecar that cannot be used (`Missing`, `Unreadable`, `DigestMismatch`, `BytesMismatch`, `EscapesBundle`, `Unparseable`, `WrongRecord`): its record is not there. The bundle records each in `fold_refusals` and `foldable()` is false. A line that names no run (not JSON with no `run` to be read, no envelope, text that is wrong) refuses the fold of every run of its file, as a held-back line does; a torn line or a fragment is read for the run it names before it is called unattributable (`{"run":"R",…` cut short names R). A blank line is not a refusal: it holds no event. A sidecar left `Unchecked` is not one either. A history segment that cannot be read, or a directory that cannot be listed, names no run and refuses none: which runs it held is not known. The run's other records stay readable and are returned as they are, and the run is never held back whole on account of a quarantined line; `run_held_back` marks only a line beyond the reader's limit (§1.5). **The fold of runs (slice 7b) must honour this**: it must not fold a bundle whose `foldable()` is false, into another or another into it. This slice records the reason and does not fold.
+
+## Fields a caller reads
+
+| Field | Meaning |
+| --- | --- |
+| `LoadOptions::sidecars` | Resolve and check sidecars; on by default. Off reads nothing and leaves each sidecar `Unchecked` |
+| `Load::located` | What was located: the working directory used, the two locations and their presence, the files, and the problems (core-locate.md) |
+| `Load::files` | One summary per file read: path, where found, the run its name names, how many complete lines, the runs it holds |
+| `Load::quarantined`, `Load::defects` | Every line that is not a record, attributed; and the defects that belong to no bundle (a file that could not be read, a location that could not be worked out). An unreadable receipt named for a run is also in that run's bundle |
+| `Bundle::duplicates` | How many lines (and restored records) were folded into a record that already existed: the lines read plus the records restored, less the records returned |
+| `Bundle::terminated` | A record with `event` `end` exists after folding: a newline-terminated `end` line (the fragment is no line), or one restored from a sidecar, or one only a history projection carries. Slice 5 decides what termination means for replay; the field does not say which copy carried the `end` |
+| `LoadedRecord::from_sidecar` | True when any copy was restored from a sidecar; `projected` is true when every copy came from a projection |
+| `Bundle::quarantined()`, `held_back()`, `foldable()` | The defects by kind, and whether a fold may take the run |
+
+_Table 2. The fields of a load and a bundle that are not obvious from their names._
 
 ## Where the core is not the TypeScript reader
 
-Table 2 lists every difference, with whose it is.
+Table 3 lists every difference found, with whose it is. Where the TypeScript reader's behaviour is a defect it is repaired in the same pull request, and the row says so.
 
 | Case | TypeScript reader | Core | Whose |
 | --- | --- | --- | --- |
-| A line with a `seq` above 2^53-1 | Held back (`line.number_unrepresentable`): its run is never folded and replay is unavailable | Quarantined (§1.5) and a defect of its run, so a fold refuses the run (`fold_refusals`); the run is not held back whole and its records stay readable | The owner's ruling of 2026-12-02: the line is invalid for every reader, and a line is missing from the run's sequence |
-| Copies of a number a double cannot hold | The line is held back | Compared by value, of any size | The core's design: it holds numbers as text |
+| A line with a `seq` above 2^53-1 | Held back (`line.number_unrepresentable`): its run is never folded and replay is unavailable | Quarantined (§1.5) and a defect of its run, so a fold refuses the run; the run is not held back whole and its records stay readable | The owner's ruling of 2026-12-02 |
+| Copies of a number a double cannot hold | The line is held back | Compared by exact value, of any size and exponent | The core's design: it holds numbers as text |
+| Copies whose nested object members are in another order | `copies.disagree` (`fold` compared text) | Agree | The TypeScript reader's (§1.3, §4.5 rule (A)); repaired here |
 | A sidecar holding a repeated member name | The last value is kept | `sidecar.unparseable` | The TypeScript reader's: §1.5, a reader never picks a value |
 | A sidecar that is not an object | `sidecar.number_unrepresentable` when it also holds a number it cannot hold (#203) | `sidecar.unparseable` whatever it holds | The TypeScript reader's |
+| A sidecar with bytes that are not UTF-8 | Intact, decoded with a replacement character and the record restored rewritten | `sidecar.unparseable` | The TypeScript reader's: a reader never rewrites a value |
+| A sidecar with a lone surrogate escape, or nested past the reader's limit, or holding the reserved number key | Intact | `sidecar.unparseable` (a line beyond the limit is held back, but a sidecar is not a line, so it is not) | The core's limit |
+| A sidecar whose `source` is negative | Restores the record at an impossible `seq` | `sidecar.unreadable` | The TypeScript reader's |
+| A NUL in a sidecar path | `sidecar.unreadable` | `sidecar.escapes_bundle`, the port never asked | Either is defensible; the core's is the safer |
 | A sidecar holding a number a double cannot hold | `sidecar.number_unrepresentable`, no record restored | Intact, the record restored with its digits | The core's design |
+| A sidecar whose stored record is another run's or seq's, or a sidecar event | Restored under the event's `(run, seq)` | `sidecar.wrong_record`, not restored | The TypeScript reader's (§1.3); repaired here |
+| A sidecar path through a symbolic link out of the receipts directory | Followed and read | `sidecar.escapes_bundle`, never read | The TypeScript reader's (§5: the path MUST NOT leave the directory); repaired here |
+| A sidecar event that only a history segment carries | Resolved beside the segment | `Unchecked` (§5: beside the receipt) | The TypeScript reader's |
 | A sidecar the port cannot read | `sidecar.unreadable` with the system's message | `sidecar.unreadable`, the message not in the text | Redaction (§5.3) |
+| A restored record and a history projection of it | The projection becomes the record and the restored fields disagree | The restored record is the receipt's and wins; the projection is superseded | The core's order: sidecars before projections |
+| A receipt-location file that carries a `history.transform` line | Treated as a projection | Not: only a history file can be a projection | The core's reading of §8 (the stream) |
+| Which copy is the record | The order files were read and named | Receipts then history, each in path order | The core's: not an accident of reading |
+| A receipt that could not be read, or a sidecar that cannot be used | Replay unavailable | The run is also not foldable, and the defect is in the run's bundle | Owner's ruling C applied |
 | `status`, `redacted` and `replay` on a bundle | Present | Not in this slice | Slices 5 and 4 |
 
-_Table 2. Where the core differs from the TypeScript reader's bundles._
+_Table 3. Where the core differs from the TypeScript reader's bundles._
 
 ## Test plan rows and the core's tests
 
-Table 3 maps each row of this rule area to its test, in `crates/parley-vous-core/tests/read_bundles.rs`.
+Table 4 maps each row of this rule area to its test, in `crates/parley-vous-core/tests/read_bundles.rs`.
 
 | Rows | Core test |
 | --- | --- |
 | RD-2b | `rd_2b_…` |
 | RD-5a, RD-5b, RD-11a (bundle halves) | `rd_5a_…`, `rd_5b_…`, `rd_11a_…`: terminated or not, and the quarantined `end` is a defect of the bundle. The replay ruling is slice 5's |
 | RD-6a, RD-6b, RD-6c, RD-6d | `rd_6a_…` to `rd_6d_…`, and `copies_agree_when_they_state_one_value_however_it_is_written` |
-| RD-8a, RD-31 (resolution) | `rd_8a_…`, `rd_31c_…`, `rd_31d_…`, `rd_31e_…` and the escape, unreadable and unparseable tests; opening a record by id is slice 8's |
+| RD-8a, RD-31c, d, e (resolution) | `rd_8a_…`, `rd_31c_…`, `rd_31d_…`, `rd_31e_…` and the escape, containment, wrong-record, unreadable and unparseable tests. RD-31a and RD-31b are opening a record by `seq` (the record, and the `sidecar` event as a pointer): the data is here (`rd_8a_…` shows both records), the opening is slice 8's |
 | RD-13a | `rd_13a_…`: a thousand receipts, 6,000 records |
-| RD-23a to RD-23g, RD-23i, RD-23j | `rd_23a_…` to `rd_23j_…`. RD-23h (a real writer run) and RD-23k (a query) are the writer's and slice 6's |
+| RD-23a to RD-23g, RD-23i, RD-23j | `rd_23a_…` to `rd_23j_…`. RD-23h (a real writer run with a transform) is the writer's own slice's test, once it writes one; RD-23k (a query that names the segment) is slice 6's |
 | RD-30d (part, finished by 8) | `rd_30d_…`: a run only in a named segment has a bundle. The drill-down is slice 8's |
 | #197, #198, #188, #203 | the tests named for them |
 | RD-2e, RD-23i | `a_receipt_that_cannot_be_read_is_a_loose_defect_…`, `rd_23i_…` |
 
-_Table 3. The rows this slice covers and the core tests behind them._
+_Table 4. The rows this slice covers and the core tests behind them._
