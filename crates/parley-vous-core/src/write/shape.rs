@@ -4,15 +4,20 @@
 //! A schema cannot see the text of a line, so the rules are the writer's to enforce, and it needs
 //! to know which members they apply to. A [`Shape`] says so for one schema id, in JSON Pointers
 //! in which `*` stands for any one name or array index. The shapes are written out here, not read
-//! from the schemas, because the core holds no schema document (that is the schema check's, a
-//! later part of flyingrobots/parley-vous#222); `tests/write_shape.rs` holds each shape to the
-//! schema file it describes, so a schema change fails there rather than here silently.
+//! from the schemas at run time, because the core holds no schema document (that is the schema
+//! check's, a later part of flyingrobots/parley-vous#222). The table is `shape_table.rs`, written
+//! by `scripts/shape-table.ts` from every `schemas/*.schema.json`, so every message of the
+//! repository has a row, and `bun test` fails when the file is stale. `tests/write_shape.rs` holds
+//! the writer to the schemas, field by field.
 //!
-//! A pair this table has no shape for gets the envelope's: `t` and `seq` are integers whatever the
-//! schema (spec §1.5, "what binds without the schema"), and the envelope is never `null`. Each part
-//! of the writer that learns to write a message adds that message's shape.
+//! A pair with no row (a tool's own, or a version of a repository id the core ships no schema for)
+//! gets the envelope's: `t` and `seq` are integers whatever the schema (spec §1.5, "what binds
+//! without the schema"), and the envelope is never `null`. A tool's own integer fields are the
+//! schema check's (it needs the tool's schema, spec §4.2).
 
 use alloc::string::String;
+
+use crate::write::shape_table::TABLE;
 
 /// An integer field and the range its schema gives it.
 #[derive(Debug, Clone, Copy)]
@@ -33,8 +38,6 @@ pub(crate) struct Shape {
 
 const SAFE: i64 = crate::write::number::SAFE_INTEGER_MAX;
 
-const ENVELOPE_NEVER_NULL: [&str; 5] = ["/event", "/t", "/seq", "/run", "/_schema"];
-
 /// A pair the writer knows no schema for: the envelope alone.
 static ENVELOPE: Shape = Shape {
     integers: &[
@@ -49,75 +52,17 @@ static ENVELOPE: Shape = Shape {
             max: SAFE,
         },
     ],
-    never_null: &ENVELOPE_NEVER_NULL,
+    never_null: &["/event", "/t", "/seq", "/run", "/_schema"],
 };
 
-static END: Shape = Shape {
-    integers: &[
-        IntegerField {
-            at: "/t",
-            min: 0,
-            max: SAFE,
-        },
-        IntegerField {
-            at: "/seq",
-            min: 1,
-            max: SAFE,
-        },
-        IntegerField {
-            at: "/status",
-            min: 0,
-            max: 255,
-        },
-    ],
-    never_null: &[
-        "/event",
-        "/t",
-        "/seq",
-        "/run",
-        "/status",
-        "/receipt",
-        "/redacted",
-        "/_schema",
-    ],
-};
-
-static ERROR: Shape = Shape {
-    integers: &[
-        IntegerField {
-            at: "/t",
-            min: 0,
-            max: SAFE,
-        },
-        IntegerField {
-            at: "/seq",
-            min: 1,
-            max: SAFE,
-        },
-    ],
-    // `measured` and `limit` are free values, and may be `null`.
-    never_null: &[
-        "/event",
-        "/t",
-        "/seq",
-        "/run",
-        "/code",
-        "/problem",
-        "/remedy",
-        "/remedy_target",
-        "/retryable",
-        "/_schema",
-    ],
-};
-
-/// The shape of the lines whose schema is `id` at `version`. A version the core ships no shape
-/// for is a pair it has no schema for (spec §4.5), so it gets the envelope's.
+/// The shape of the lines whose schema is `id` at `version`: every message schema of the
+/// repository has a row in `shape_table.rs`. A pair with none (a tool's own, or a version the core
+/// ships no schema for, spec §4.5) gets the envelope's.
 pub(crate) fn shape_for(id: &str, version: &str) -> &'static Shape {
-    match (id, version) {
-        ("parley-vous.end", "1.0.0") => &END,
-        ("parley-vous.error", "1.0.0") => &ERROR,
-        _ => &ENVELOPE,
-    }
+    TABLE
+        .iter()
+        .find(|(known, at, _)| *known == id && *at == version)
+        .map_or(&ENVELOPE, |(_, _, shape)| shape)
 }
 
 impl Shape {

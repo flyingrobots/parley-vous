@@ -55,6 +55,15 @@ fn walk(value: &Value, shape: &Shape, path: &mut Vec<String>) -> Result<(), Refu
         Value::Null if shape.forbids_null(path) => {
             Err(Refusal::Invalid(Violation::Null { at: pointer(path) }))
         }
+        other
+            if !matches!(other, Value::Number(_) | Value::Null)
+                && shape.integer_at(path).is_some() =>
+        {
+            Err(Refusal::Invalid(Violation::Integer {
+                at: pointer(path),
+                fault: IntegerFault::NotAnInteger,
+            }))
+        }
         Value::Number(number) => {
             if let Some(field) = shape.integer_at(path)
                 && let Some(fault) = integer_fault(&number.to_string(), field.min, field.max)

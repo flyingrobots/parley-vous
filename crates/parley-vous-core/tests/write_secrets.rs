@@ -20,7 +20,7 @@ use parley_vous_core::memory::{MemoryClock, MemoryRandomness};
 use parley_vous_core::messages::{Error, SchemaRef};
 use parley_vous_core::port::{MonotonicNanos, UnixMillis};
 use parley_vous_core::write::{
-    Line, LineWriter, Record, Refusal, RunId, Scrub, SecretSet, Violation, check_line,
+    IntegerFault, Line, LineWriter, Record, Refusal, RunId, Scrub, SecretSet, Violation, check_line,
 };
 use serde_json::{Value, json};
 
@@ -521,4 +521,34 @@ fn each_place_a_secret_was_replaced_is_reported_once() {
             "/b/1"
         ]
     );
+}
+
+#[test]
+fn a_secret_that_equals_an_integer_field_refuses_the_line_and_never_writes_a_string_there() {
+    // §5.3: a program must not publish a record that redaction made invalid under its declared
+    // schema; it reports a structured error and the run ends with status 4. That error, and the
+    // check against the whole schema, are a later part (the schema check). Here the line is
+    // refused, naming the field and the kind of fault and nothing of the value, and no seq is taken.
+    for secret in ["200", "255"] {
+        let (mut w, mut now) = bootstrapped(&[secret]);
+        let body = format!(
+            r#"{{"event":"end","status":{secret},"receipt":"/p","redacted":false,"_schema":{{"id":"parley-vous.end","version":"1.0.0"}}}}"#
+        );
+        let refused = w
+            .line(
+                &mut now,
+                &Record::parse(&body).expect("record"),
+                &Scrub::Tool,
+            )
+            .unwrap_err();
+        assert_eq!(
+            refused,
+            Refusal::Invalid(Violation::Integer {
+                at: "/status".into(),
+                fault: IntegerFault::NotAnInteger
+            }),
+            "{secret}"
+        );
+        assert_eq!(w.next_seq(), 1);
+    }
 }

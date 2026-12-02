@@ -1,10 +1,9 @@
-//! The writer's table of integer fields and members that may not be `null` (`write/shape.rs`),
-//! held to the schema files it describes. The core holds no schema document, so a schema that
-//! changes under it fails here and not silently in a line.
-//!
-//! For each message the table covers, every property its schema names is tried through
-//! `check_line`: an integer property at, and one either side of, its bounds; every other property
-//! as `null`, which must be refused exactly when the schema's type excludes it.
+//! The writer's table of integer fields and members that may not be `null` (`write/shape_table.rs`,
+//! written by `scripts/shape-table.ts` from `schemas/`) held to the schema files, behaviourally:
+//! for every message schema, every integer field is tried through `check_line` at and either side
+//! of its bounds, spelt as a float and as a string, and every other property as `null`, which must
+//! be refused exactly when the schema's type excludes it. The script's own test holds the file to
+//! the script; this holds the writer to the schemas, with a walk of its own.
 
 #![allow(
     clippy::expect_used,
@@ -13,81 +12,167 @@
     reason = "test code fails loudly, and the helpers it shares are not themselves tests"
 )]
 
-use parley_vous_core::write::{Refusal, Violation, check_line};
+use parley_vous_core::write::{IntegerFault, Refusal, Violation, check_line};
 use serde_json::{Map, Value, json};
 
-const END: &str = include_str!("../../../schemas/parley-vous.end.schema.json");
-const ERROR: &str = include_str!("../../../schemas/parley-vous.error.schema.json");
-
-fn base(pair: &str) -> Map<String, Value> {
-    let text = match pair {
-        "end" => {
-            r#"{"event":"end","t":1,"seq":4,"run":"R","status":0,"receipt":"/p","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}"#
-        }
-        _ => {
-            r#"{"event":"error","t":1,"seq":3,"run":"R","code":"x.y","problem":"p","_schema":{"id":"parley-vous.error","version":"1.0.0"}}"#
-        }
-    };
-    serde_json::from_str(text).expect("a template")
+fn schemas() -> Vec<(String, Value)> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas");
+    let mut found: Vec<(String, Value)> = std::fs::read_dir(dir)
+        .expect("schemas/")
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".schema.json"))
+        .map(|e| {
+            let text = std::fs::read_to_string(e.path()).expect("a schema");
+            (
+                e.file_name().to_string_lossy().into_owned(),
+                serde_json::from_str(&text).expect("JSON"),
+            )
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found
 }
 
-fn with(pair: &str, member: &str, value: Value) -> String {
-    let mut line = base(pair);
-    line.insert(member.into(), value);
-    Value::Object(line).to_string()
+/// What a schema says of one place, found by a walk of `properties` and `items`.
+struct Place {
+    path: Vec<String>,
+    schema: Value,
 }
 
-fn held(pair: &str, schema: &str) {
-    let schema: Value = serde_json::from_str(schema).expect("a schema");
-    let properties = schema["properties"].as_object().expect("properties");
-    assert_eq!(check_line(&Value::Object(base(pair)).to_string()), Ok(()));
-    for (name, property) in properties {
-        if name == "_schema" {
-            continue;
+fn places(node: &Value, path: &mut Vec<String>, out: &mut Vec<Place>) {
+    if !path.is_empty() {
+        out.push(Place {
+            path: path.clone(),
+            schema: node.clone(),
+        });
+        let typed =
+            node.get("type").is_some() || node.get("const").is_some() || node.get("enum").is_some();
+        if !typed {
+            return;
         }
-        if property["type"] == "integer" {
-            let min = property["minimum"].as_i64().expect("minimum");
-            let max = property["maximum"].as_i64().expect("maximum");
-            for ok in [min, max] {
-                assert_eq!(
-                    check_line(&with(pair, name, json!(ok))),
-                    Ok(()),
-                    "{pair} {name}={ok}"
-                );
-            }
-            for bad in [min - 1, max + 1] {
-                assert!(
-                    matches!(
-                        check_line(&with(pair, name, json!(bad))),
-                        Err(Refusal::Invalid(Violation::Integer { .. }))
-                    ),
-                    "{pair} {name}={bad}"
-                );
-            }
+    }
+    if let Some(props) = node.get("properties").and_then(Value::as_object) {
+        for (name, child) in props {
+            path.push(name.clone());
+            places(child, path, out);
+            path.pop();
         }
-        // `null` is refused where the schema names a type or a constant, and kept where it names
-        // neither: a free value.
-        let free = property.get("type").is_none() && property.get("const").is_none();
-        let verdict = check_line(&with(pair, name, Value::Null));
-        if free {
-            assert_eq!(verdict, Ok(()), "{pair} {name}: a free value may be null");
-        } else {
-            assert!(
-                matches!(verdict, Err(Refusal::Invalid(Violation::Null { .. }))),
-                "{pair} {name}: {verdict:?}"
-            );
-        }
+    }
+    if let Some(items) = node.get("items") {
+        path.push("*".into());
+        places(items, path, out);
+        path.pop();
     }
 }
 
-#[test]
-fn the_end_shape_is_the_end_schema() {
-    held("end", END);
+/// The line holding `value` at `path`, where `*` is an array of one.
+fn line_with(pair: (&str, &str), path: &[String], value: Value) -> String {
+    let mut inner = value;
+    for token in path.iter().skip(1).rev() {
+        inner = if token == "*" {
+            Value::Array(vec![inner])
+        } else {
+            let mut m = Map::new();
+            m.insert(token.clone(), inner);
+            Value::Object(m)
+        };
+    }
+    let mut line = Map::new();
+    line.insert("event".into(), json!("x"));
+    line.insert("t".into(), json!(1));
+    line.insert("seq".into(), json!(5));
+    line.insert("run".into(), json!("r"));
+    line.insert("_schema".into(), json!({"id": pair.0, "version": pair.1}));
+    line.insert(path[0].clone(), inner);
+    Value::Object(line).to_string()
+}
+
+fn raw_line(pair: (&str, &str), path: &[String], token: &str) -> String {
+    // A number spelt as the test says, which `Value` would respell: build with a stand-in and swap.
+    line_with(pair, path, json!("@@")).replace("\"@@\"", token)
 }
 
 #[test]
-fn the_error_shape_is_the_error_schema() {
-    held("error", ERROR);
+fn every_schema_is_held_to_its_integer_fields_and_its_non_null_members() {
+    let all = schemas();
+    assert_eq!(all.len(), 17);
+    let mut integers = 0;
+    let mut nulls = 0;
+    for (file, schema) in &all {
+        let stamp = &schema["properties"]["_schema"]["properties"];
+        let id = stamp["id"]["const"].as_str().expect("id");
+        let version = stamp["version"]["const"].as_str().expect("version");
+        let pair = (id, version);
+        let mut found = Vec::new();
+        places(schema, &mut Vec::new(), &mut found);
+        for place in found {
+            let at = place.path.join("/");
+            // The stamp names the pair under test, and `Record` holds it to a string id and version.
+            if place.path.first().is_some_and(|f| f == "_schema") {
+                continue;
+            }
+            if place.schema["type"] == "integer" {
+                integers += 1;
+                let min = place.schema["minimum"].as_i64().expect("minimum");
+                let max = place.schema["maximum"].as_i64().expect("maximum");
+                for ok in [min, max] {
+                    let verdict = check_line(&raw_line(pair, &place.path, &ok.to_string()));
+                    assert_eq!(verdict, Ok(()), "{file} {at}={ok}");
+                }
+                for bad in [min - 1, max + 1] {
+                    let verdict = check_line(&raw_line(pair, &place.path, &bad.to_string()));
+                    assert!(
+                        matches!(
+                            verdict,
+                            Err(Refusal::Invalid(Violation::Integer {
+                                fault: IntegerFault::OutOfRange,
+                                ..
+                            }))
+                        ),
+                        "{file} {at}={bad}: {verdict:?}"
+                    );
+                }
+                for (token, fault) in [
+                    (format!("{min}.0"), IntegerFault::Fraction),
+                    (format!("{max}e0"), IntegerFault::Exponent),
+                ] {
+                    let verdict = check_line(&raw_line(pair, &place.path, &token));
+                    assert!(
+                        matches!(&verdict, Err(Refusal::Invalid(Violation::Integer { fault: f, .. })) if *f == fault),
+                        "{file} {at}={token}: {verdict:?}"
+                    );
+                }
+                let verdict = check_line(&line_with(pair, &place.path, json!("[redacted]")));
+                assert!(
+                    matches!(
+                        verdict,
+                        Err(Refusal::Invalid(Violation::Integer {
+                            fault: IntegerFault::NotAnInteger,
+                            ..
+                        }))
+                    ),
+                    "{file} {at} as a string: {verdict:?}"
+                );
+            }
+            let free = place.schema.get("type").is_none()
+                && place.schema.get("const").is_none()
+                && place.schema.get("enum").is_none();
+            let verdict = check_line(&line_with(pair, &place.path, Value::Null));
+            if free {
+                assert_eq!(verdict, Ok(()), "{file} {at}: a free value may be null");
+            } else {
+                nulls += 1;
+                assert!(
+                    matches!(verdict, Err(Refusal::Invalid(Violation::Null { .. }))),
+                    "{file} {at}: {verdict:?}"
+                );
+            }
+        }
+    }
+    assert!(
+        integers >= 50 && nulls >= 200,
+        "{integers} integer fields, {nulls} non-null members"
+    );
 }
 
 #[test]
@@ -102,4 +187,25 @@ fn a_pair_the_table_has_no_shape_for_is_held_to_what_binds_without_a_schema() {
     assert_eq!(check_line(&line("1", "256")), Ok(()));
     assert!(check_line(&line("1.0", "0")).is_err());
     assert!(check_line(&line("9007199254740992", "0")).is_err());
+}
+
+#[test]
+fn the_repository_pairs_other_than_end_and_error_are_held_too() {
+    // H-F-3: a `redaction` line with `in` 0, above 2^53-1, a float, and null.
+    let line = |member: &str| {
+        format!(
+            r#"{{"event":"redaction","t":1,"seq":5,"run":"r",{member},"at":"/a","_schema":{{"id":"parley-vous.redaction","version":"1.0.0"}}}}"#
+        )
+    };
+    assert_eq!(check_line(&line(r#""in":1"#)), Ok(()));
+    for bad in [
+        r#""in":0"#,
+        r#""in":9007199254740993"#,
+        r#""in":1.0"#,
+        r#""in":-0"#,
+        r#""in":null"#,
+        r#""in":"[redacted]""#,
+    ] {
+        assert!(check_line(&line(bad)).is_err(), "{bad}");
+    }
 }

@@ -26,6 +26,7 @@ mod render;
 mod scrub;
 mod secrets;
 mod shape;
+mod shape_table;
 
 pub use check::check_line;
 pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, RunId};

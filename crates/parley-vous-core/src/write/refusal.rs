@@ -22,6 +22,11 @@ pub enum IntegerFault {
     NegativeZero,
     /// A whole number outside the field's range, which is inside -(2^53-1) to 2^53-1.
     OutOfRange,
+    /// Not a number at all: a field the schema types as an integer holds something else, as when
+    /// a declared secret that equalled the integer was replaced by `[redacted]` (spec §5.3 then
+    /// requires the record to be withheld with a structured error and status 4, which the part
+    /// that checks a redacted record against its schema builds).
+    NotAnInteger,
 }
 
 /// A rule of spec §1.5 a line breaks.
@@ -97,6 +102,7 @@ impl fmt::Display for IntegerFault {
             Self::Exponent => "written with an exponent",
             Self::NegativeZero => "written as negative zero",
             Self::OutOfRange => "outside the range of its field",
+            Self::NotAnInteger => "not a number",
         })
     }
 }
