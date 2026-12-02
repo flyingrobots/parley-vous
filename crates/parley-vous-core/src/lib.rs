@@ -28,6 +28,7 @@ extern crate alloc;
 // `#[cfg(test)] extern crate std;` in `src/` will clash with this line (E0259).
 extern crate alloc as std;
 
+pub mod digest;
 pub mod memory;
 pub mod messages;
 pub mod port;

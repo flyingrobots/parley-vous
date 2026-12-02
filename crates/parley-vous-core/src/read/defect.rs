@@ -26,6 +26,9 @@ pub enum DefectCode {
     ReceiptUnreadable,
     /// A history segment that could not be read at all.
     HistoryUnreadable,
+    /// A directory of receipts that could not be listed, or a file in it that could not be
+    /// inspected: the files found may be incomplete.
+    LocationUnreadable,
 }
 
 impl DefectCode {
@@ -39,6 +42,7 @@ impl DefectCode {
             Self::BeyondReaderLimit => "line.beyond_reader_limit",
             Self::ReceiptUnreadable => "receipt.unreadable",
             Self::HistoryUnreadable => "history.unreadable",
+            Self::LocationUnreadable => "receipt.location_unreadable",
         }
     }
 
@@ -48,7 +52,10 @@ impl DefectCode {
     pub const fn is_quarantine(self) -> bool {
         !matches!(
             self,
-            Self::BeyondReaderLimit | Self::ReceiptUnreadable | Self::HistoryUnreadable
+            Self::BeyondReaderLimit
+                | Self::ReceiptUnreadable
+                | Self::HistoryUnreadable
+                | Self::LocationUnreadable
         )
     }
 

@@ -37,6 +37,7 @@ mod bounds;
 mod defect;
 mod file;
 mod lines;
+mod locate;
 mod path;
 mod scan;
 
@@ -48,6 +49,11 @@ pub use file::{
 };
 pub use lines::{
     CHUNK_BYTES, LineBuffer, RawLine, Split, read_lines, read_lines_chunked, split_lines,
+};
+pub use locate::{
+    Loaded, LocateError, LocateOptions, Located, LocatedFile, Presence, ReceiptLocation, Where,
+    locate_receipt_files, read_located, receipt_locations, repo_receipt_dir, resolve_cwd,
+    resolve_named, state_receipt_dir,
 };
 pub use path::{PathError, normalise};
 pub use scan::READER_DEPTH_LIMIT;

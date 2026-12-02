@@ -1,0 +1,631 @@
+//! Locating receipts (spec §5, §5.2), through the filesystem and environment ports. Oracle: the
+//! spec text and the TypeScript reader's rows RD-1a to RD-1c, RD-2a to RD-2e, RD-15f, RD-23i and
+//! RD-23k (`docs/topics/parley-read/test-plan.md`), with the state keys of the TypeScript
+//! writer's own derivation as golden values.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "test code fails loudly"
+)]
+
+mod read_common;
+
+use parley_vous_core::memory::{Fault, MemoryEnvironment, MemoryFilesystem, Op, Paths};
+use parley_vous_core::port::{Access, Filesystem, FsErrorKind};
+use parley_vous_core::read::{
+    DefectCode, LocateError, LocateOptions, Presence, ReadError, Where, locate_receipt_files,
+    read_located, receipt_locations, repo_receipt_dir, resolve_cwd, resolve_named,
+    state_receipt_dir,
+};
+use read_common::{RUN, RUN2, ok_end, put, world};
+
+/// The state key of `/work`, `sha256("/work")[..16]`, and of a path that does not exist, as the
+/// TypeScript writer's `stateReceiptDir` gives them.
+const KEY_WORK: &str = "0c9a453fad615c83";
+const KEY_NONEXISTENT_WORK: &str = "edadf54c5239963d";
+
+fn world_with_home() -> (MemoryFilesystem, MemoryEnvironment) {
+    let (fs, mut env) = world();
+    env.set_home_dir(Some("/home/u"));
+    (fs, env)
+}
+
+fn line(run: &str, seq: u32) -> Vec<u8> {
+    format!("{}\n", ok_end(run, seq)).into_bytes()
+}
+
+fn names(files: &[parley_vous_core::read::LocatedFile]) -> Vec<(Where, &str)> {
+    files.iter().map(|f| (f.kind, f.path.as_str())).collect()
+}
+
+// ---- the paths ---------------------------------------------------------------------------------
+
+#[test]
+fn the_repo_dir_is_under_the_working_directory_resolved_by_the_core() {
+    let (_, env) = world();
+    for (cwd, want) in [
+        ("/work", "/work/.parley-vous/receipts"),
+        ("/work/", "/work/.parley-vous/receipts"),
+        ("/work/a/..", "/work/.parley-vous/receipts"),
+        ("sub", "/work/sub/.parley-vous/receipts"),
+        ("../x", "/x/.parley-vous/receipts"),
+        ("/", "/.parley-vous/receipts"),
+    ] {
+        assert_eq!(repo_receipt_dir(&env, cwd).unwrap(), want, "{cwd}");
+    }
+}
+
+#[test]
+fn rd_1b_the_state_dir_is_keyed_as_the_writer_keys_it() {
+    let (fs, env) = world_with_home();
+    // `/work` exists, so its canonical path is itself.
+    assert_eq!(
+        state_receipt_dir(&fs, &env, Some("/work"))
+            .unwrap()
+            .as_deref(),
+        Some(format!("/home/u/.local/state/parley-vous/{KEY_WORK}/receipts").as_str())
+    );
+    // A path that does not exist keeps its own text, as `realpath`'s failure does in the writer.
+    assert_eq!(
+        state_receipt_dir(&fs, &env, Some("/nonexistent/work"))
+            .unwrap()
+            .as_deref(),
+        Some(format!("/home/u/.local/state/parley-vous/{KEY_NONEXISTENT_WORK}/receipts").as_str())
+    );
+}
+
+#[test]
+fn xdg_state_home_is_honoured_only_when_set_non_empty_and_absolute() {
+    let want = |base: &str| {
+        Some(format!(
+            "{base}/parley-vous/{KEY_NONEXISTENT_WORK}/receipts"
+        ))
+    };
+    for (xdg, base) in [
+        (Some("/xdg"), "/xdg"),
+        (Some("/xdg/"), "/xdg"),
+        (Some("/a/../b"), "/b"),
+        (Some("rel"), "/home/u/.local/state"),
+        (Some(""), "/home/u/.local/state"),
+        (None, "/home/u/.local/state"),
+    ] {
+        let (fs, mut env) = world_with_home();
+        if let Some(x) = xdg {
+            env.set_var("XDG_STATE_HOME", x);
+        }
+        let got = state_receipt_dir(&fs, &env, Some("/nonexistent/work")).unwrap();
+        assert_eq!(got, want(base), "{xdg:?}");
+    }
+}
+
+#[test]
+fn with_no_state_base_there_is_no_state_location() {
+    let (fs, env) = world(); // no home directory, no XDG_STATE_HOME
+    assert_eq!(state_receipt_dir(&fs, &env, Some("/work")).unwrap(), None);
+    let locations = receipt_locations(&fs, &env, Some("/work")).unwrap();
+    assert_eq!(
+        locations.iter().map(|l| l.kind).collect::<Vec<_>>(),
+        vec![Where::Repo]
+    );
+}
+
+#[test]
+fn the_environment_failing_is_an_error_not_a_missing_location() {
+    let (fs, mut env) = world_with_home();
+    env.set_var_not_unicode("XDG_STATE_HOME");
+    assert!(matches!(
+        state_receipt_dir(&fs, &env, Some("/work")),
+        Err(LocateError::Env(_))
+    ));
+    let (fs, mut env) = world();
+    env.set_home_dir_not_unicode();
+    assert!(matches!(
+        state_receipt_dir(&fs, &env, Some("/work")),
+        Err(LocateError::Env(_))
+    ));
+    // A good XDG_STATE_HOME needs no home directory.
+    env.set_var("XDG_STATE_HOME", "/xdg");
+    assert!(
+        state_receipt_dir(&fs, &env, Some("/work"))
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn the_repo_hash_keys_the_worktree_root_found_by_walking_up_to_a_dot_git() {
+    let (mut fs, env) = world_with_home();
+    fs.create_dir_all("/work/site/.git", Access::Default)
+        .unwrap();
+    fs.create_dir_all("/work/site/a/b", Access::Default)
+        .unwrap();
+    fs.create_dir_all("/work/site/a/.git", Access::Default)
+        .unwrap(); // nearest wins
+    put(&mut fs, "/work/mod/.git", b"gitdir: x"); // a file, as in a worktree
+    fs.create_dir_all("/work/mod/deep", Access::Default)
+        .unwrap();
+    let key = |cwd: &str| {
+        state_receipt_dir(&fs, &env, Some(cwd))
+            .unwrap()
+            .unwrap()
+            .split('/')
+            .nth(6)
+            .unwrap()
+            .to_owned()
+    };
+    let hash = |p: &str| parley_vous_core::digest::sha256_hex(p.as_bytes())[..16].to_owned();
+    assert_eq!(key("/work/site"), hash("/work/site"));
+    assert_eq!(key("/work/site/a/b"), hash("/work/site/a"));
+    assert_eq!(key("/work/mod/deep"), hash("/work/mod"));
+    // Outside git: the canonical working directory itself.
+    assert_eq!(key("/work"), hash("/work"));
+    assert_eq!(key("/"), "8a5edab282632443");
+}
+
+#[test]
+fn the_root_is_canonical_through_symlinks() {
+    let (mut fs, env) = world_with_home();
+    fs.create_dir_all("/work/real", Access::Default).unwrap();
+    fs.symlink("/work/link", "/work/real").unwrap();
+    let a = state_receipt_dir(&fs, &env, Some("/work/link")).unwrap();
+    let b = state_receipt_dir(&fs, &env, Some("/work/real")).unwrap();
+    assert_eq!(a, b);
+}
+
+#[test]
+fn failures_probing_for_dot_git_or_canonicalizing_fall_back_as_the_writers_do() {
+    let (mut fs, env) = world_with_home();
+    fs.create_dir_all("/work/site/.git", Access::Default)
+        .unwrap();
+    fs.create_dir_all("/work/site/sub", Access::Default)
+        .unwrap();
+    let clean = state_receipt_dir(&fs, &env, Some("/work/site/sub")).unwrap();
+    // The writer treats an error probing `.git` as "not here"; so does the reader, to key alike.
+    fs.inject(
+        Op::Metadata,
+        Paths::Exactly("/work/site/.git"),
+        Fault::Refuse(FsErrorKind::Other, "denied".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let probed = state_receipt_dir(&fs, &env, Some("/work/site/sub")).unwrap();
+    assert_ne!(probed, clean);
+    fs.clear_faults();
+    // A canonicalize that fails keeps the root as written: here the same, as nothing is linked.
+    fs.inject(
+        Op::Canonicalize,
+        Paths::Under("/"),
+        Fault::Refuse(FsErrorKind::Other, "x".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        state_receipt_dir(&fs, &env, Some("/work/site/sub")).unwrap(),
+        clean
+    );
+}
+
+// ---- the locations (RD-1) --------------------------------------------------------------------------
+
+#[test]
+fn rd_1a_a_working_directory_with_no_parley_vous_has_two_absent_locations_and_nothing_is_created() {
+    let (fs, env) = world_with_home();
+    let before = format!("{fs:?}");
+    let locations = receipt_locations(&fs, &env, None).unwrap();
+    assert_eq!(
+        locations
+            .iter()
+            .map(|l| (l.kind, l.dir.clone(), l.presence.clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                Where::Repo,
+                "/work/.parley-vous/receipts".to_owned(),
+                Presence::Absent
+            ),
+            (
+                Where::State,
+                format!("/home/u/.local/state/parley-vous/{KEY_WORK}/receipts"),
+                Presence::Absent
+            ),
+        ]
+    );
+    let located = locate_receipt_files(&fs, &env, &LocateOptions::default()).unwrap();
+    assert_eq!((located.files.len(), located.problems.len()), (0, 0));
+    read_located(&fs, &env, &LocateOptions::default()).unwrap();
+    assert_eq!(
+        format!("{fs:?}"),
+        before,
+        "no directory, file or link was created or changed"
+    );
+}
+
+#[test]
+fn rd_1c_a_missing_location_is_absent_not_an_error_and_a_file_in_its_place_is_absent_too() {
+    let (mut fs, env) = world_with_home();
+    put(&mut fs, "/work/.parley-vous/receipts", b"not a directory");
+    let locations = receipt_locations(&fs, &env, None).unwrap();
+    assert_eq!(locations[0].presence, Presence::Absent);
+}
+
+#[test]
+fn a_location_the_port_cannot_inspect_is_unknown_not_absent() {
+    let (fs, env) = world_with_home();
+    let mut fs = fs;
+    fs.inject(
+        Op::Metadata,
+        Paths::Exactly("/work/.parley-vous/receipts"),
+        Fault::Refuse(FsErrorKind::Other, "permission denied".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let locations = receipt_locations(&fs, &env, None).unwrap();
+    match &locations[0].presence {
+        Presence::Unknown(e) => assert_eq!(
+            (e.kind(), e.message()),
+            (FsErrorKind::Other, "permission denied")
+        ),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(locations[1].presence, Presence::Absent);
+}
+
+// ---- the files (RD-2) ----------------------------------------------------------------------------
+
+#[test]
+fn rd_2a_every_receipt_under_both_locations_is_found_repo_first_each_sorted_by_name() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        "/work/.parley-vous/receipts/b.jsonl",
+        &line(RUN2, 1),
+    );
+    put(
+        &mut fs,
+        "/work/.parley-vous/receipts/a.jsonl",
+        &line(RUN, 1),
+    );
+    let state = format!("/home/u/.local/state/parley-vous/{KEY_WORK}/receipts");
+    put(
+        &mut fs,
+        &format!("{state}/c.jsonl"),
+        &line("01M81NYC9E28S33150VJB00003", 1),
+    );
+    let located = locate_receipt_files(&fs, &env, &LocateOptions::default()).unwrap();
+    assert_eq!(
+        names(&located.files),
+        vec![
+            (Where::Repo, "/work/.parley-vous/receipts/a.jsonl"),
+            (Where::Repo, "/work/.parley-vous/receipts/b.jsonl"),
+            (Where::State, &format!("{state}/c.jsonl")[..]),
+        ]
+    );
+    assert_eq!(located.cwd, "/work");
+    let loaded = read_located(&fs, &env, &LocateOptions::default()).unwrap();
+    assert_eq!(
+        loaded
+            .reads
+            .iter()
+            .map(|(w, r)| (*w, r.records.len()))
+            .collect::<Vec<_>>(),
+        vec![(Where::Repo, 1), (Where::Repo, 1), (Where::State, 1)]
+    );
+}
+
+#[test]
+fn rd_2c_what_is_not_a_receipt_file_is_ignored() {
+    let (mut fs, env) = world_with_home();
+    let dir = "/work/.parley-vous/receipts";
+    put(&mut fs, &format!("{dir}/a.jsonl"), &line(RUN, 1));
+    put(&mut fs, &format!("{dir}/notes.txt"), b"hi");
+    put(&mut fs, &format!("{dir}/a.jsonl.bak"), b"x");
+    fs.create_dir_all(&format!("{dir}/dir.jsonl"), Access::Default)
+        .unwrap();
+    fs.add_other(&format!("{dir}/pipe.jsonl")).unwrap();
+    fs.symlink(&format!("{dir}/link.jsonl"), &format!("{dir}/a.jsonl"))
+        .unwrap();
+    fs.symlink(&format!("{dir}/dangling.jsonl"), &format!("{dir}/nowhere"))
+        .unwrap();
+    let located = locate_receipt_files(&fs, &env, &LocateOptions::default()).unwrap();
+    assert_eq!(
+        located
+            .files
+            .iter()
+            .map(|f| f.path.rsplit('/').next().unwrap())
+            .collect::<Vec<_>>(),
+        vec!["a.jsonl", "link.jsonl"]
+    );
+    assert_eq!(located.problems.len(), 0);
+}
+
+#[test]
+fn rd_2d_an_empty_receipts_directory_is_present_with_no_files_and_no_defects() {
+    let (mut fs, env) = world_with_home();
+    fs.create_dir_all("/work/.parley-vous/receipts", Access::Default)
+        .unwrap();
+    let located = locate_receipt_files(&fs, &env, &LocateOptions::default()).unwrap();
+    assert_eq!(located.locations[0].presence, Presence::Present);
+    assert_eq!((located.files.len(), located.problems.len()), (0, 0));
+}
+
+#[test]
+fn rd_2e_one_receipt_that_cannot_be_read_does_not_lose_the_others() {
+    let (mut fs, env) = world_with_home();
+    let dir = "/work/.parley-vous/receipts";
+    put(&mut fs, &format!("{dir}/{RUN}.jsonl"), &line(RUN, 1));
+    put(&mut fs, &format!("{dir}/{RUN2}.jsonl"), &line(RUN2, 1));
+    fs.inject(
+        Op::ReadAt,
+        Paths::Exactly(&format!("{dir}/{RUN}.jsonl")),
+        Fault::Refuse(FsErrorKind::Other, "permission denied".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let loaded = read_located(&fs, &env, &LocateOptions::default()).unwrap();
+    assert_eq!(loaded.reads.len(), 1);
+    assert_eq!(loaded.reads[0].1.runs, vec![RUN2.to_owned()]);
+    let [ReadError::Unreadable { defect, source }] = loaded.unreadable.as_slice() else {
+        panic!("{:?}", loaded.unreadable)
+    };
+    assert_eq!(
+        (defect.code, defect.run.as_deref(), source.message()),
+        (
+            DefectCode::ReceiptUnreadable,
+            Some(RUN),
+            "permission denied"
+        )
+    );
+}
+
+#[test]
+fn a_directory_that_cannot_be_listed_is_a_problem_and_the_other_location_is_still_read() {
+    let (mut fs, env) = world_with_home();
+    let state = format!("/home/u/.local/state/parley-vous/{KEY_WORK}/receipts");
+    put(
+        &mut fs,
+        "/work/.parley-vous/receipts/a.jsonl",
+        &line(RUN, 1),
+    );
+    put(&mut fs, &format!("{state}/b.jsonl"), &line(RUN2, 1));
+    fs.inject(
+        Op::ListDir,
+        Paths::Exactly("/work/.parley-vous/receipts"),
+        Fault::Refuse(FsErrorKind::Other, "denied".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let located = locate_receipt_files(&fs, &env, &LocateOptions::default()).unwrap();
+    assert_eq!(names(&located.files).len(), 1);
+    assert_eq!(located.files[0].kind, Where::State);
+    let [problem] = located.problems.as_slice() else {
+        panic!("{:?}", located.problems)
+    };
+    assert_eq!(
+        (problem.code, problem.section, problem.file.as_str()),
+        (
+            DefectCode::LocationUnreadable,
+            "§5",
+            "/work/.parley-vous/receipts"
+        )
+    );
+    assert!(!problem.code.is_quarantine() && !problem.code.is_held_back());
+}
+
+#[test]
+fn a_name_that_is_not_unicode_makes_its_directory_a_problem_not_a_missing_one() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        "/work/.parley-vous/receipts/a.jsonl",
+        &line(RUN, 1),
+    );
+    fs.add_name_not_unicode("/work/.parley-vous/receipts")
+        .unwrap();
+    let located = locate_receipt_files(&fs, &env, &LocateOptions::default()).unwrap();
+    assert_eq!(located.problems.len(), 1);
+}
+
+#[test]
+fn a_file_the_port_cannot_inspect_is_a_problem_naming_its_run() {
+    let (mut fs, env) = world_with_home();
+    let dir = "/work/.parley-vous/receipts";
+    put(&mut fs, &format!("{dir}/{RUN}.jsonl"), &line(RUN, 1));
+    put(&mut fs, &format!("{dir}/{RUN2}.jsonl"), &line(RUN2, 1));
+    fs.inject(
+        Op::Metadata,
+        Paths::Exactly(&format!("{dir}/{RUN}.jsonl")),
+        Fault::Refuse(FsErrorKind::Other, "x".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let located = locate_receipt_files(&fs, &env, &LocateOptions::default()).unwrap();
+    assert_eq!(located.files.len(), 1);
+    assert_eq!(
+        (located.problems[0].code, located.problems[0].run.as_deref()),
+        (DefectCode::ReceiptUnreadable, Some(RUN))
+    );
+}
+
+// ---- the working directory (RD-15f, #246) ----------------------------------------------------------
+
+#[test]
+fn rd_15f_a_read_that_states_no_cwd_uses_and_reports_the_environments() {
+    let (fs, env) = world_with_home();
+    assert_eq!(resolve_cwd(&env, None).unwrap(), "/work");
+    assert_eq!(
+        locate_receipt_files(&fs, &env, &LocateOptions::default())
+            .unwrap()
+            .cwd,
+        "/work"
+    );
+    assert_eq!(resolve_cwd(&env, Some("sub/../x")).unwrap(), "/work/x");
+    assert_eq!(resolve_cwd(&env, Some("/a/./b")).unwrap(), "/a/b");
+    let opts = LocateOptions {
+        cwd: Some("../other".to_owned()),
+        ..LocateOptions::default()
+    };
+    assert_eq!(
+        locate_receipt_files(&fs, &env, &opts).unwrap().cwd,
+        "/other"
+    );
+}
+
+#[test]
+fn a_lost_working_directory_matters_only_when_something_relative_needs_it() {
+    let (fs, mut env) = world_with_home();
+    env.lose_current_dir();
+    assert!(matches!(
+        resolve_cwd(&env, None),
+        Err(LocateError::NoCurrentDir(_))
+    ));
+    assert!(matches!(
+        resolve_cwd(&env, Some("rel")),
+        Err(LocateError::NoCurrentDir(_))
+    ));
+    assert_eq!(resolve_cwd(&env, Some("/work")).unwrap(), "/work");
+    let opts = LocateOptions {
+        cwd: Some("/work".to_owned()),
+        ..LocateOptions::default()
+    };
+    assert_eq!(
+        locate_receipt_files(&fs, &env, &opts)
+            .unwrap()
+            .locations
+            .len(),
+        2
+    );
+    assert!(matches!(
+        locate_receipt_files(&fs, &env, &LocateOptions::default()),
+        Err(LocateError::NoCurrentDir(_))
+    ));
+}
+
+#[test]
+fn a_nul_in_the_cwd_is_refused() {
+    let (_, env) = world();
+    assert!(matches!(
+        resolve_cwd(&env, Some("/a\0b")),
+        Err(LocateError::Path(_))
+    ));
+}
+
+// ---- history segments (RD-23i, RD-23k) -------------------------------------------------------------
+
+#[test]
+fn the_history_file_a_caller_names_is_resolved_against_the_stated_cwd_not_the_processs() {
+    let (mut fs, env) = world_with_home();
+    put(&mut fs, "/other/h/2026-12-01.jsonl", &line(RUN, 1));
+    put(&mut fs, "/work/h/2026-12-01.jsonl", &line(RUN2, 1));
+    assert_eq!(
+        resolve_named(&env, Some("/other"), "h/2026-12-01.jsonl").unwrap(),
+        "/other/h/2026-12-01.jsonl"
+    );
+    assert_eq!(
+        resolve_named(&env, None, "h/../h/2026-12-01.jsonl").unwrap(),
+        "/work/h/2026-12-01.jsonl"
+    );
+    assert_eq!(
+        resolve_named(&env, Some("/other"), "/work/h/2026-12-01.jsonl").unwrap(),
+        "/work/h/2026-12-01.jsonl"
+    );
+    let opts = LocateOptions {
+        cwd: Some("/other".to_owned()),
+        history: vec!["h/2026-12-01.jsonl".to_owned()],
+    };
+    let loaded = read_located(&fs, &env, &opts).unwrap();
+    let (kind, read) = loaded.reads.last().unwrap();
+    assert_eq!(
+        (*kind, read.path.as_str(), read.runs.clone()),
+        (
+            Where::History,
+            "/other/h/2026-12-01.jsonl",
+            vec![RUN.to_owned()]
+        )
+    );
+}
+
+#[test]
+fn rd_23k_named_segments_are_read_after_the_receipts_in_the_order_named_with_no_run_in_their_name()
+{
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        "/work/.parley-vous/receipts/a.jsonl",
+        &line(RUN, 1),
+    );
+    put(&mut fs, "/work/h/b.jsonl", &line(RUN, 2));
+    put(&mut fs, "/work/h/a.jsonl", &line(RUN2, 1));
+    let opts = LocateOptions {
+        history: vec!["h/b.jsonl".to_owned(), "h/a.jsonl".to_owned()],
+        ..LocateOptions::default()
+    };
+    let located = locate_receipt_files(&fs, &env, &opts).unwrap();
+    assert_eq!(
+        names(&located.files),
+        vec![
+            (Where::Repo, "/work/.parley-vous/receipts/a.jsonl"),
+            (Where::History, "/work/h/b.jsonl"),
+            (Where::History, "/work/h/a.jsonl")
+        ]
+    );
+    let loaded = read_located(&fs, &env, &opts).unwrap();
+    assert_eq!(loaded.reads[1].1.run, None);
+}
+
+#[test]
+fn rd_23i_a_segment_the_caller_names_and_the_reader_cannot_open_is_a_history_defect() {
+    let (mut fs, env) = world_with_home();
+    put(&mut fs, "/work/h/a.jsonl", &line(RUN, 1));
+    fs.inject(
+        Op::ReadAt,
+        Paths::Exactly("/work/h/a.jsonl"),
+        Fault::Refuse(FsErrorKind::Other, "x".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let opts = LocateOptions {
+        history: vec!["h/a.jsonl".to_owned(), "h/missing.jsonl".to_owned()],
+        ..LocateOptions::default()
+    };
+    let loaded = read_located(&fs, &env, &opts).unwrap();
+    assert_eq!(loaded.reads.len(), 0);
+    let codes: Vec<_> = loaded
+        .unreadable
+        .iter()
+        .map(|e| match e {
+            ReadError::Unreadable { defect, .. } => {
+                (defect.code, defect.section, defect.run.clone())
+            }
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(codes, vec![(DefectCode::HistoryUnreadable, "§8", None); 2]);
+}
+
+#[test]
+fn nothing_is_created_whatever_is_read() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        "/work/.parley-vous/receipts/a.jsonl",
+        &line(RUN, 1),
+    );
+    put(&mut fs, "/work/h/a.jsonl", &line(RUN, 2));
+    let before = format!("{fs:?}");
+    let opts = LocateOptions {
+        history: vec!["h/a.jsonl".to_owned(), "none".to_owned()],
+        ..LocateOptions::default()
+    };
+    read_located(&fs, &env, &opts).unwrap();
+    assert_eq!(format!("{fs:?}"), before);
+}
