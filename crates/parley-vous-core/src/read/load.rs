@@ -1,11 +1,13 @@
 //! Loading every bundle of a working directory.
 
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::bundle::Bundle;
+use super::bundle::{Bundle, Source, build_bundle};
 use super::defect::Defect;
-use super::locate::{LocateError, LocateOptions, Located, Where};
+use super::file::ReadError;
+use super::locate::{LocateError, LocateOptions, Located, Where, read_located};
 use crate::port::{Environment, Filesystem};
 
 /// What to load.
@@ -61,6 +63,12 @@ pub struct Load {
 /// Every run in both receipt locations of a working directory, and in the history segments
 /// named.
 ///
+/// The files are located and read as [`read_located`] does, then the lines are grouped by run into
+/// bundles: a run found in more than one place is one bundle naming each, its copies folded by
+/// `(run, seq)` (§1.3, §8), its sidecars resolved (§5). A line this reader kept that is not a
+/// record is the defect of the run it names, or, when it is held back and names none, of every run
+/// of its file. A file that cannot be read is in `defects`, and the other bundles still load.
+///
 /// # Errors
 ///
 /// [`LocateError`] when the working directory cannot be had.
@@ -69,6 +77,59 @@ pub fn load_receipts(
     env: &impl Environment,
     opts: &LoadOptions,
 ) -> Result<Load, LocateError> {
-    let _ = (fs, env, opts);
-    Ok(Load::default())
+    let loaded = read_located(fs, env, &opts.locate)?;
+    let mut load = Load {
+        located: loaded.located.clone(),
+        ..Load::default()
+    };
+    load.defects.extend(loaded.located.problems.iter().cloned());
+    for (_, error) in &loaded.unreadable {
+        if let ReadError::Unreadable { defect, .. } = error {
+            load.defects.push((**defect).clone());
+        }
+    }
+
+    let mut defects_by_run: BTreeMap<String, Vec<Defect>> = BTreeMap::new();
+    let mut sources_by_run: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (index, (kind, read)) in loaded.reads.iter().enumerate() {
+        load.files.push(FileSummary {
+            file: read.path.clone(),
+            kind: *kind,
+            run: read.run.clone(),
+            lines: read.lines,
+            runs: read.runs.clone(),
+        });
+        for run in &read.runs {
+            sources_by_run.entry(run.clone()).or_default().push(index);
+        }
+        for d in &read.defects {
+            load.quarantined.push(d.clone());
+            match &d.run {
+                Some(run) => defects_by_run
+                    .entry(run.clone())
+                    .or_default()
+                    .push(d.clone()),
+                None if d.code.is_held_back() => {
+                    for run in &read.runs {
+                        defects_by_run
+                            .entry(run.clone())
+                            .or_default()
+                            .push(d.clone());
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+    for (run, indexes) in sources_by_run {
+        let sources: Vec<Source<'_>> = indexes
+            .iter()
+            .filter_map(|i| loaded.reads.get(*i))
+            .map(|(kind, read)| Source { kind: *kind, read })
+            .collect();
+        let attributed = defects_by_run.remove(&run).unwrap_or_default();
+        load.bundles
+            .push(build_bundle(fs, &run, &sources, attributed, opts.sidecars));
+    }
+    Ok(load)
 }

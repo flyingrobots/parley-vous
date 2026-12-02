@@ -325,7 +325,7 @@ fn with_sidecar(stored: &[u8], path: &str) -> (MemoryFilesystem, MemoryEnvironme
         &format!("{RECEIPTS}/{RUN}.jsonl"),
         &lines(&[rec(RUN, 1, 1, ""), sidecar_event(RUN, 3, 2, path, stored)]),
     );
-    if !path.starts_with("../") && !path.starts_with('/') {
+    if !path.contains("..") && !path.starts_with('/') && path != "." {
         put(&mut fs, &format!("{RECEIPTS}/{path}"), stored);
     }
     (fs, env)
@@ -534,10 +534,8 @@ fn rd_31e_with_resolution_off_a_sidecar_is_unchecked_nothing_is_read_and_nothing
         (b.sidecars[0].state, seqs(&b), codes(&b)),
         (SidecarState::Unchecked, vec![1, 3], vec![])
     );
-    assert_eq!(
-        b.sidecars[0].resolved.as_deref(),
-        Some(&format!("{RECEIPTS}/r/2.json")[..])
-    );
+    let expected = format!("{RECEIPTS}/r/2.json");
+    assert_eq!(b.sidecars[0].resolved.as_deref(), Some(expected.as_str()));
 }
 
 #[test]

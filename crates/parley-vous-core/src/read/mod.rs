@@ -42,6 +42,7 @@ mod file;
 mod lines;
 mod load;
 mod locate;
+mod number;
 mod path;
 mod scan;
 
