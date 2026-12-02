@@ -18,6 +18,9 @@ the entry under it names each schema version it releases, and those are separate
   bounded by itself). No schema version moves (spec §4.5).
   Spec §1.5 also forbids `-0` in an integer field (written `0`), as the owner confirmed on
   2026-12-02, so the core's `i64` refusal of it matches the protocol.
+  `conformance/numbers/integers.json` holds the normative examples of integer spelling, run by the
+  core, the TypeScript reader and `scripts/integer-vectors.test.ts`; the Python writer reads no
+  integer field and does not run it. The Bats runners are flyingrobots/parley-vous#226's.
 - **Every message is `parley-vous.*` at `1.0.0`** (flyingrobots/parley-vous#212). The seventeen
   top-level schemas move from `schemas/parley.<name>.schema.json` to
   `schemas/parley-vous.<name>.schema.json`, with `$id`

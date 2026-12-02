@@ -1,4 +1,4 @@
-// The integer spelling vectors, conformance/integers/cases.jsonl (spec 1.5), against the shipped
+// The integer spelling vectors, conformance/numbers/integers.json (spec 1.5), against the shipped
 // schema for `parley-vous.end` 1.0.0 with the reader's validator (Ajv, and the exact decider for an
 // integer beyond the safe range).
 //
@@ -13,8 +13,8 @@ import { resolve } from "node:path";
 import { validator } from "../../src/read/index.ts";
 import { parseExact } from "parley-vous/write";
 
-const FILE = resolve(import.meta.dir, "../../../../conformance/integers/cases.jsonl"); // conformance/integers/cases.jsonl
-const cases = readFileSync(FILE, "utf8").trimEnd().split("\n").map((l) => JSON.parse(l) as { name: string; field: string; text: string; valid: boolean; value?: string });
+const FILE = resolve(import.meta.dir, "../../../../conformance/numbers/integers.json"); // conformance/numbers/integers.json
+const cases = (JSON.parse(readFileSync(FILE, "utf8")) as { name: string; field: string; text: string; valid: boolean; value?: string }[]);
 const SPELLING = /^(0|-?[1-9][0-9]*)$/;
 
 const line = (field: string, text: string) => {

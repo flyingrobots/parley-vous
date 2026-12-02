@@ -1,12 +1,12 @@
-// The integer spelling vectors (conformance/integers, spec §1.5) are one file that every consumer
+// The integer spelling vectors (conformance/numbers, spec §1.5) are one file that every consumer
 // runs. This checks the file's form, that its cases agree with the spec's rule, and that each
 // consumer names it, so a consumer cannot be dropped without a test failing.
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 
-const FILE = "conformance/integers/cases.jsonl";
+const FILE = "conformance/numbers/integers.json";
 const FIELDS: Record<string, [bigint, bigint]> = { "end.t": [0n, 9007199254740991n], "end.status": [0n, 255n] };
-const cases = readFileSync(FILE, "utf8").trimEnd().split("\n").map((l) => JSON.parse(l) as { name: string; field: string; text: string; valid: boolean; value?: string });
+const cases = (JSON.parse(readFileSync(FILE, "utf8")) as { name: string; field: string; text: string; valid: boolean; value?: string }[]);
 // The spec's spelling: digits, no leading zero, no fraction, no exponent, no `-0`.
 const SPELLING = /^(0|-?[1-9][0-9]*)$/;
 
@@ -35,9 +35,9 @@ describe("integer vectors (spec 1.5)", () => {
   test("every consumer names the file", () => {
     for (const f of ["crates/parley-vous-core/tests/integer_vectors.rs", "packages/parley-vous/test/read/integer-vectors.test.ts"]) {
       expect({ f, exists: existsSync(f) }).toEqual({ f, exists: true });
-      expect(readFileSync(f, "utf8")).toContain("conformance/integers/cases.jsonl");
+      expect(readFileSync(f, "utf8")).toContain("conformance/numbers/integers.json");
     }
-    expect(readFileSync("conformance/integers/README.md", "utf8")).toContain("| Python | none |");
-    expect(readFileSync("spec/parley-vous-v0.3.md", "utf8")).toContain("conformance/integers/cases.jsonl");
+    expect(readFileSync("conformance/README.md", "utf8")).toContain("| Python | none |");
+    expect(readFileSync("spec/parley-vous-v0.3.md", "utf8")).toContain("conformance/numbers/integers.json");
   });
 });

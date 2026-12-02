@@ -1,4 +1,4 @@
-//! The integer spelling vectors, `conformance/integers/cases.jsonl` (spec §1.5), read through
+//! The integer spelling vectors, `conformance/numbers/integers.json` (spec §1.5), read through
 //! `messages::from_line` in a real `end` line.
 //!
 //! The core's types hold an integer as an `i64` and check no bound (`messages_limits.rs`), so a
@@ -28,13 +28,10 @@ const READ_THOUGH_OUT_OF_RANGE: &[&str] = &[
 fn cases() -> Vec<Value> {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../conformance/integers/cases.jsonl"
+        "/../../conformance/numbers/integers.json"
     );
-    std::fs::read_to_string(path)
-        .expect("the vectors file")
-        .lines()
-        .map(|l| serde_json::from_str(l).expect("a case"))
-        .collect()
+    let text = std::fs::read_to_string(path).expect("the vectors file");
+    serde_json::from_str(&text).expect("a JSON array of cases")
 }
 
 fn line(field: &str, text: &str) -> String {

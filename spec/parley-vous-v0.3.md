@@ -163,7 +163,9 @@ where the schema for the line's `(id, version)` is one it does not have (§4.5).
    JSON Schema, and they are not integers on a line. A value above 2^53-1 is invalid. 2^53-1 is the largest integer that every language and every
    JSON parser holds exactly, so a reader never has to round a bound or a value. **`-0` is not an
    integer on a line**: zero is written `0`, in every integer field, and `-0` (and so `-0e0`) is
-   invalid. Numbers in a free value (`JSON`, `JSONObject`) are not integer fields, and this rule does not limit them.
+   invalid. Numbers in a free value (`JSON`, `JSONObject`) are not integer fields, and this rule does not limit them. [`conformance/numbers/integers.json`](../conformance/numbers/integers.json) lists the
+   normative examples of this rule, one text per case with its verdict; every implementation runs
+   the same file.
 2. **A repeated member name makes a line invalid**, in any object at any depth: in the fields the
    schema names, in the fields it does not (`extra`) and inside a free value. Two names are the same
    when they are the same sequence of code points once escapes are read (`"a"` and `"\u0061"` are
