@@ -38,11 +38,16 @@ struct Decimal {
     negative: bool,
     /// The digits of the integer and fraction parts joined, with the zeros at both ends trimmed.
     digits: String,
-    exponent: i64,
+    /// The power of ten, exact. Meaningless when `huge`.
+    exponent: i128,
+    /// The written exponent has more than 36 digits, which no cap in this crate comes near and
+    /// which is not held exactly (see [`value_key`]).
+    huge: bool,
 }
 
-/// How far a decimal exponent is trusted before it is saturated: far beyond any cap.
-const EXPONENT_LIMIT: i64 = 1 << 40;
+/// The most digits of a written exponent held exactly, in an `i128` with room to add the digits'
+/// own place values.
+const EXPONENT_DIGITS: usize = 36;
 
 fn decimal(token: &str) -> Option<Decimal> {
     let (negative, rest) = match token.strip_prefix('-') {
@@ -61,25 +66,31 @@ fn decimal(token: &str) -> Option<Decimal> {
     {
         return None;
     }
-    let mut exponent: i64 = 0;
+    let mut exponent: i128 = 0;
+    let mut huge = false;
     if let Some(text) = exponent_text {
         let (sign, digits) = match text.strip_prefix('-') {
-            Some(d) => (-1_i64, d),
-            None => (1_i64, text.strip_prefix('+').unwrap_or(text)),
+            Some(d) => (-1_i128, d),
+            None => (1_i128, text.strip_prefix('+').unwrap_or(text)),
         };
         if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
-        for b in digits.bytes() {
-            exponent = (exponent * 10 + i64::from(b - b'0')).min(EXPONENT_LIMIT);
+        let significant = digits.trim_start_matches('0');
+        if significant.len() > EXPONENT_DIGITS {
+            huge = true;
+        } else {
+            for b in significant.bytes() {
+                exponent = exponent * 10 + i128::from(b - b'0');
+            }
+            exponent *= sign;
         }
-        exponent *= sign;
     }
     let all: String = whole.chars().chain(fraction.chars()).collect();
     let trimmed_end = all.trim_end_matches('0');
-    let trailing = i64::try_from(all.len() - trimmed_end.len()).ok()?;
+    let trailing = i128::try_from(all.len() - trimmed_end.len()).ok()?;
     let digits = trimmed_end.trim_start_matches('0');
-    let fraction_len = i64::try_from(fraction.len()).ok()?;
+    let fraction_len = i128::try_from(fraction.len()).ok()?;
     let digits = String::from(digits);
     let exponent = if digits.is_empty() {
         0
@@ -90,18 +101,25 @@ fn decimal(token: &str) -> Option<Decimal> {
         negative,
         digits,
         exponent,
+        huge,
     })
 }
 
 /// The exact value of the number written `token`, as text: its sign, significant digits and power
 /// of ten, so that two spellings of one value (`1e-400`, `10e-401`, `0.1e-399`) have one key and
-/// two values never do. Decided by the decimal, never by a double; every zero is one key, `0`. An
-/// exponent beyond 2^40 is held at that, so two such values can share a key: a false match, which
-/// only withholds more. `None` for text that is not a number.
+/// two values never do. Decided by the decimal, never by a double; every zero is one key, `0`. The
+/// exponent is added up exactly, the point and the trailing zeros included, before anything is
+/// held. An exponent written with more than 36 digits is not held exactly, and every such number
+/// has the one key `huge`, whatever its digits: two different values can share it, a false match
+/// that only withholds more, and two spellings of one value always do. `None` for text that is not
+/// a number.
 pub(crate) fn value_key(token: &str) -> Option<String> {
     let at = decimal(token)?;
     if at.digits.is_empty() {
         return Some(String::from("0"));
+    }
+    if at.huge {
+        return Some(String::from("huge"));
     }
     Some(format!(
         "{}{}e{}",
@@ -123,11 +141,15 @@ pub fn render(token: &str) -> Result<String, Unrepresentable> {
     if at.digits.is_empty() {
         return Ok(String::from("0"));
     }
+    if at.huge {
+        // Beyond any cap: an integer of that many digits, or a decimal that is no double.
+        return Err(Unrepresentable);
+    }
     if at.exponent >= 0 {
-        let length = i64::try_from(at.digits.len())
+        let length = i128::try_from(at.digits.len())
             .map_err(|_| Unrepresentable)?
             .saturating_add(at.exponent);
-        if length > i64::try_from(MAX_EXACT_DIGITS).map_err(|_| Unrepresentable)? {
+        if length > i128::try_from(MAX_EXACT_DIGITS).map_err(|_| Unrepresentable)? {
             return Err(Unrepresentable);
         }
         let zeros = usize::try_from(at.exponent).map_err(|_| Unrepresentable)?;

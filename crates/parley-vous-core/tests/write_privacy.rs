@@ -368,15 +368,15 @@ fn a_secret_number_the_writer_cannot_hold_is_never_named_in_another_spelling() {
 
 /// A spelling of the value `digits` times ten to the `exponent`, chosen by `pick`: the point
 /// moved, zeros added at either end, `e` or `E`, an explicit `+`.
-fn respell(digits: &str, exponent: i64, mut pick: impl FnMut(u64) -> u64) -> String {
+fn respell(digits: &str, exponent: i128, mut pick: impl FnMut(u64) -> u64) -> String {
     let trailing = usize::try_from(pick(3)).expect("small");
     let leading = usize::try_from(pick(3)).expect("small");
     let all = format!("{}{digits}{}", "0".repeat(leading), "0".repeat(trailing));
     // The value is `all` times ten to `exponent - trailing`.
-    let exponent = exponent - i64::try_from(trailing).expect("small");
+    let exponent = exponent - i128::try_from(trailing).expect("small");
     let point = usize::try_from(pick(u64::try_from(all.len()).expect("small") + 1)).expect("small");
     let (whole, fraction) = all.split_at(point);
-    let exponent = exponent + i64::try_from(fraction.len()).expect("small");
+    let exponent = exponent + i128::try_from(fraction.len()).expect("small");
     let whole = whole.trim_start_matches('0');
     let whole = if whole.is_empty() { "0" } else { whole };
     let mantissa = if fraction.is_empty() {
@@ -411,9 +411,9 @@ fn a_secret_number_is_never_named_however_it_is_spelt_a_property_over_random_spe
         }
         // Far enough below the smallest double that no spelling can be held, or far above 4096 digits.
         let exponent = if next(2) == 0 {
-            -(401 + i64::try_from(next(900)).expect("small"))
+            -(401 + i128::from(next(900)))
         } else {
-            5_000 + i64::try_from(next(900)).expect("small")
+            5_000 + i128::from(next(900))
         };
         let secret = respell(&digits, exponent, &mut next);
         let spelling = respell(&digits, exponent, &mut next);
@@ -427,5 +427,68 @@ fn a_secret_number_is_never_named_however_it_is_spelt_a_property_over_random_spe
         let other = respell(&format!("{digits}1"), exponent, &mut next);
         let writer_text = outcomes(&secret, &other).swap_remove(2);
         assert!(writer_text.contains(&other), "{other}: {writer_text}");
+    }
+}
+
+/// The checker's pairs beyond 2^40 (1,099,511,627,776), where the exponent used to be held at a
+/// limit before the point and the trailing zeros were taken into account.
+const BEYOND_THE_LIMIT: [(&str, &str); 8] = [
+    ("1e1099511627777", "10e1099511627776"),
+    ("1e1099511627777", "0.1e1099511627778"),
+    ("1.5e1099511627800", "15e1099511627799"),
+    ("1e99999999999999999999", "10e99999999999999999998"),
+    ("1e-1099511627777", "0.1e-1099511627776"),
+    ("1e-1099511627777", "10e-1099511627778"),
+    ("1e-99999999999999999999", "0.1e-99999999999999999998"),
+    ("1e1099511627776", "100e1099511627774"),
+];
+
+#[test]
+fn a_secret_number_beyond_the_exponent_limit_is_never_named_in_another_spelling() {
+    for (secret, spelling) in BEYOND_THE_LIMIT {
+        for (a, b) in [(secret, spelling), (spelling, secret)] {
+            let shown = outcomes(a, b);
+            for text in &shown {
+                assert!(!text.contains(b) && !text.contains(a), "{a} as {b}: {text}");
+            }
+            for text in &shown[2..] {
+                assert!(text.contains("withheld: 1"), "{a} as {b}: {text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_secret_number_is_never_named_however_far_its_exponent_a_property_near_and_past_the_limit() {
+    let mut state = 0xD1B5_4A32_D192_ED03_u64;
+    let mut next = move |bound: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state % bound
+    };
+    let limit: i128 = 1 << 40;
+    for round in 0..120_u64 {
+        let digits: String = (0..=next(12))
+            .map(|i| {
+                char::from(
+                    b'0' + u8::try_from(if i == 0 { next(9) + 1 } else { next(10) })
+                        .expect("a digit"),
+                )
+            })
+            .collect();
+        // Around the limit, a little past it, and far past it, in both directions.
+        let near = limit + i128::from(next(40)) - 20;
+        let far = 10_i128.pow(u32::try_from(12 + next(20)).expect("small")) + i128::from(next(50));
+        let magnitude = if round % 2 == 0 { near } else { far };
+        let exponent = if next(2) == 0 { magnitude } else { -magnitude };
+        let secret = respell(&digits, exponent, &mut next);
+        let spelling = respell(&digits, exponent, &mut next);
+        for text in outcomes(&secret, &spelling) {
+            assert!(
+                !text.contains(&spelling) && !text.contains(&secret),
+                "{secret} as {spelling}: {text}"
+            );
+        }
     }
 }

@@ -215,7 +215,9 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
     scrubbed. The event name is different: it is refused if it carries a secret.
   - A number is a declared secret when it has the secret's exact decimal value, whatever either
     is spelt (`1.50`, `1.5`, `15e-1`; `1e-400`, `10e-401`; `1e5000`, `10e4999`), compared by sign,
-    digits and exponent and never by a double. A tool's record has it replaced; a refusal never
+    digits and exponent and never by a double, with the exponent added up exactly (point and trailing
+    zeros included) even past 2^40; an exponent written with more than 36 digits is not held, and
+    every such number matches every such secret, which only withholds more. A tool's record has it replaced; a refusal never
     names it, nor a number that holds a secret as text (`Refusal::Unrepresentable` counts them in
     `withheld`).
   - A writer-built record leaves strings alone only at the writer's own positions (digests, the
