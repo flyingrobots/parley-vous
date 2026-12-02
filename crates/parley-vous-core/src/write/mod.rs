@@ -1,0 +1,93 @@
+//! The writer's rules, written once (flyingrobots/parley-vous#222).
+//!
+//! The writer is built in parts, one pull request each, so that every rule has its tests when it
+//! lands. This module holds the first: writing one line.
+//!
+//! - A [`Record`] is what to write: an event, its schema pair and its body, with no envelope.
+//! - A [`LineWriter`] gives it one: `t` from the clock port, the next `seq` of the run's single
+//!   sequence, and the run id ([`RunId`], from the clock and randomness ports); scrubs it of
+//!   declared secrets ([`SecretSet`], [`Scrub`]); and renders exactly one JSON line ([`Line`]).
+//! - [`number`] decides how a number is written, as the numeric corpus pins, and [`render_value`]
+//!   writes any JSON value with it.
+//! - [`check_line`] holds a finished line to spec §1.5. The writer runs it on every line. For a
+//!   repository message (every schema in `schemas/` has a row in the writer's table) a line it
+//!   writes never needs a reader's refusal; for a tool's own pair only rule 2 and `t` and `seq`
+//!   are held until the schema check lands. A record it cannot write is a [`Refusal`], with no
+//!   `seq` taken.
+//!
+//! The core performs no I/O of its own: nothing here touches a port except what [`RunId::generate`]
+//! and [`LineWriter::line`] read from the clock and randomness they are handed.
+//!
+//! # Writing a line, in order
+//!
+//! 1. `RunId::generate(&mut clock, &mut randomness)` makes the run id once, and
+//!    `LineWriter::new(run, secrets)` takes the secrets the run declared (an empty value is
+//!    dropped). A run has one writer, and it is not `Clone`.
+//! 2. Build a [`Record`]: [`Record::parse`] from the JSON text of an object that names its `event`
+//!    and `_schema`; [`Record::from_map`] from such an object; or [`Record::from_message`] from a
+//!    generated message, whose own `t`, `seq` and `run` are replaced (build it with placeholders).
+//!    A record that carries `t`, `seq` or `run`, or has no event or schema, or nests beyond
+//!    [`MAX_DEPTH`] levels, is refused here.
+//! 3. The schema pair (`_schema` id and version) is the tool's declared public identity: it is never
+//!    redacted and never refused for holding a declared secret (owner ruling, 2026-12-02).
+//!    `writer.line(&mut clock, &record, &Scrub::Tool)` for a tool's record, which is scrubbed in
+//!    full, or `&Scrub::Writer { verbatim }` for a record the writer built, whose field names and
+//!    scalars are its own. It scrubs, reads the clock, takes the next `seq`, renders, and holds
+//!    the line to §1.5, in that order. The first line of a run takes `seq` 0 whatever it is: the
+//!    writer does not know which line is the bootstrap, so the part that writes the bootstrap
+//!    line (spec §3.1) makes it the first call, and that part owns the rule that it is.
+//! 4. Write [`Line::to_bytes`] to every stream and the receipt the event goes to: one event, one
+//!    `seq`, one `t`. Where the copies differ (a receipt's extra fields), the part that writes the
+//!    sinks builds the full record once and drops fields for the other copies; calling `line`
+//!    twice would take two `seq`s. For each pointer in [`Line::redacted_at`], a `redaction` line
+//!    naming this line's `seq` follows (spec §5.3).
+//!
+//! ```
+//! use parley_vous_core::memory::{MemoryClock, MemoryRandomness};
+//! use parley_vous_core::port::{MonotonicNanos, UnixMillis};
+//! use parley_vous_core::write::{LineWriter, Record, RunId, Scrub, SecretSet};
+//!
+//! let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
+//! let run = RunId::generate(&mut clock, &mut MemoryRandomness::from_seed(1));
+//! let mut writer = LineWriter::new(run, SecretSet::new(["hunter2"]));
+//! let record = Record::parse(
+//!     r#"{"event":"result","note":"token hunter2","_schema":{"id":"count.result","version":"1.0.0"}}"#,
+//! )?;
+//! let line = writer.line(&mut clock, &record, &Scrub::Tool)?;
+//! assert!(line.text().contains(r#""note":"token [redacted]""#));
+//! assert_eq!((line.seq(), line.redacted_at()), (0, ["/note".to_string()].as_slice()));
+//! # Ok::<(), parley_vous_core::write::Refusal>(())
+//! ```
+//!
+//! # What each refusal means for the caller
+//!
+//! A refusal writes nothing and takes no `seq`, and never carries a declared secret from the record. (The clock's reading in [`Refusal::ClockOutOfRange`] is the clock's, public like `t`, and is named even if a secret equals it.) What the run
+//! does about it is the part that ends a run (spec §3.3, §3.4, §5.4); until it lands, this is
+//! what each means.
+//!
+//! | Refusal | Cause | The run |
+//! | --- | --- | --- |
+//! | [`Refusal::Unreadable`], [`Refusal::NoEvent`], [`Refusal::NoSchema`], [`Refusal::OwnedMember`], [`Refusal::TooDeep`] | The record is not one the writer can take; the caller built it wrong | A defect of the caller; no line was attempted |
+//! | [`Refusal::Unrepresentable`], [`Refusal::Invalid`] | The record would break the numeric rules or spec §1.5 (an integer field spelt or sized wrong, a repeated name, a forbidden `null`, a field redaction made a non-number) | The tool's own output cannot be written: an error line in its place, then status 4 (spec §5.3, §5.4) |
+//! | [`Refusal::EventCarriesSecret`] | A tool's event name holds a declared secret, which the envelope cannot redact | As above |
+//! | [`Refusal::ClockOutOfRange`] | The clock's reading is not a time a line can hold as `t` | A failed port: status 4, and an error line only where a sink still works (spec §5.4) |
+pub mod number;
+
+mod check;
+mod line;
+mod measure;
+mod record;
+mod refusal;
+mod render;
+mod scrub;
+mod secrets;
+mod shape;
+mod shape_table;
+
+pub use check::check_line;
+pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, RunId};
+pub use record::Record;
+pub use refusal::{IntegerFault, Refusal, Violation};
+pub use render::{MAX_DEPTH, render_value};
+pub use scrub::Scrub;
+pub use secrets::{REDACTED, SecretSet};

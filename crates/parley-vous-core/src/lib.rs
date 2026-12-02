@@ -9,6 +9,9 @@
 //!
 //! [`messages`] holds the message types, generated from the SDL.
 //!
+//! [`mod@write`] holds the writer's rules, built in parts (flyingrobots/parley-vous#222); so far,
+//! writing one line.
+//!
 //! [`read`] holds the reader's rules, one rule area at a time: the lines of a receipt file and
 //! quarantine, and locating receipts in both places a writer may have put them
 //! (flyingrobots/parley-vous#223).
@@ -36,3 +39,4 @@ pub mod memory;
 pub mod messages;
 pub mod port;
 pub mod read;
+pub mod write;
