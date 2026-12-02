@@ -375,7 +375,12 @@ describe("the Dockerfile keeps the pipeline hermetic (M-F-2)", () => {
   test("the one offline step also writes the Rust module, from the same IR, with the generator pinned by the build arg", () => {
     const gen = lines.find((l) => /\bwesley schema lower\b/.test(l))!;
     expect(gen).toMatch(/\bwesley-parley-vous rust\b.*--out out\/generated\/messages\.rs/);
-    expect(gen, "the IR is lowered once and read by both renderers").toMatch(/--json > \S+ .*json-schema .*--ir \S+ .*rust .*--ir \S+/);
+    // One lowering, whose output file both renderers read: a second `schema lower`, or a renderer
+    // reading another file, would let the two outputs come from different IRs.
+    expect(text.match(/\bwesley schema lower\b/g), "the IR is lowered once").toHaveLength(1);
+    const ir = /--json > (\S+)/.exec(gen)![1]!;
+    const reads = [...gen.matchAll(/wesley-parley-vous (json-schema|rust)\b[^&]*?--ir (\S+)/g)].map((m) => [m[1], m[2]]);
+    expect(reads, "both renderers read the one IR file").toEqual([["json-schema", ir], ["rust", ir]]);
     expect(gen).toMatch(/^RUN --network=none /);
   });
   test("the exported stage is scratch, so only the generated files leave the image", () => {
