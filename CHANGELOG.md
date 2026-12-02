@@ -201,9 +201,10 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
     message schema in `schemas/`, written by `scripts/shape-table.ts` and held to the schemas by
     `bun test` and by `tests/write_shape.rs`. A pair with no row (a tool's own) is held to rule 2
     and to `t` and `seq` until the schema check; a repository message never needs a reader's
-    refusal. An integer field that holds a non-number (a secret that equalled it, replaced by
-    `[redacted]`) is refused; §5.3 asks for a structured error and status 4, which the schema check
-    builds.
+    refusal. A typed field that holds another kind of value (an integer or a boolean field that a
+    declared secret turned into `[redacted]`) is refused (`Violation::Type`, `NotAnInteger`), from
+    columns of the generated table for every typed member; §5.3 asks for a structured error and
+    status 4, which the schema check builds.
   - A tool record's `_schema` id and version are its declared public identity (owner ruling,
     2026-12-02): the writer never redacts them and never refuses a record because a declared
     secret occurs in them, a short one (`1` in `1.0.0`) included. Every other occurrence is

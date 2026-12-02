@@ -23,6 +23,9 @@ test("every message schema has a row, and the derivation finds the fields the sp
     { at: "/status", min: 0, max: 255 },
   ]);
   expect(end.neverNull).toContain("/receipt");
+  expect(end.types).toContainEqual({ at: "/redacted", kind: "boolean" });
+  expect(end.types).toContainEqual({ at: "/receipt", kind: "string" });
+  expect(end.types.some((t) => t.at === "/status")).toBe(false); // an integer is in `integers`
   const error = all.find((s) => s.id === "parley-vous.error")!;
   expect(error.neverNull).toContain("/remedy");
   expect(error.neverNull).not.toContain("/measured"); // a free value

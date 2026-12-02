@@ -10,6 +10,10 @@
 //! repository has a row, and `bun test` fails when the file is stale. `tests/write_shape.rs` holds
 //! the writer to the schemas, field by field.
 //!
+//! Each row says three things of a message: its integer fields and their ranges, the members of one
+//! kind of value (so a field redaction turned into a string is seen), and the members that may not
+//! be `null`.
+//!
 //! A pair with no row (a tool's own, or a version of a repository id the core ships no schema for)
 //! gets the envelope's: `t` and `seq` are integers whatever the schema (spec §1.5, "what binds
 //! without the schema"), and the envelope is never `null`. A tool's own integer fields are the
@@ -28,10 +32,30 @@ pub(crate) struct IntegerField {
     pub(crate) max: i64,
 }
 
+/// The kind of value a schema gives a member, other than an integer (those are `integers`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    String,
+    Boolean,
+    Number,
+    Object,
+    Array,
+}
+
+/// A member the schema gives one kind of value.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TypedField {
+    pub(crate) at: &'static str,
+    pub(crate) kind: Kind,
+}
+
 /// What spec §1.5 needs to know of one schema id.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Shape {
     pub(crate) integers: &'static [IntegerField],
+    /// Members of one kind of value, so a line that redaction turned into another (a boolean field
+    /// that held a declared secret, now the string `[redacted]`) is seen, not written.
+    pub(crate) types: &'static [TypedField],
     /// Members that are not `null`: the ones the schema names and gives a type that excludes it.
     pub(crate) never_null: &'static [&'static str],
 }
@@ -52,6 +76,20 @@ static ENVELOPE: Shape = Shape {
             max: SAFE,
         },
     ],
+    types: &[
+        TypedField {
+            at: "/event",
+            kind: Kind::String,
+        },
+        TypedField {
+            at: "/run",
+            kind: Kind::String,
+        },
+        TypedField {
+            at: "/_schema",
+            kind: Kind::Object,
+        },
+    ],
     never_null: &["/event", "/t", "/seq", "/run", "/_schema"],
 };
 
@@ -69,6 +107,14 @@ impl Shape {
     /// The integer field at `path`, if there is one.
     pub(crate) fn integer_at(&self, path: &[String]) -> Option<&IntegerField> {
         self.integers.iter().find(|f| matches(f.at, path))
+    }
+
+    /// The kind of value the schema gives the member at `path`, if it gives one.
+    pub(crate) fn kind_at(&self, path: &[String]) -> Option<Kind> {
+        self.types
+            .iter()
+            .find(|f| matches(f.at, path))
+            .map(|f| f.kind)
     }
 
     /// Whether `null` is refused at `path`.

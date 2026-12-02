@@ -92,12 +92,48 @@ fn raw_line(pair: (&str, &str), path: &[String], token: &str) -> String {
     line_with(pair, path, json!("@@")).replace("\"@@\"", token)
 }
 
+/// A member the schema gives one kind (other than an integer) is refused holding another kind of
+/// value, whatever put it there: a declared secret replaced by `[redacted]` in a boolean field is
+/// the case that matters. Returns 1 when the place has such a kind, else 0.
+fn check_kind(file: &str, pair: (&str, &str), place: &Place) -> usize {
+    let at = place.path.join("/");
+    let Some(kind) = place.schema.get("type").and_then(Value::as_str) else {
+        return 0;
+    };
+    if kind == "integer" {
+        return 0;
+    }
+    let wrong = match kind {
+        "string" => json!(true),
+        "boolean" | "number" | "object" | "array" => json!("[redacted]"),
+        other => panic!("{file} {at}: a type the table does not know, {other}"),
+    };
+    let verdict = check_line(&line_with(pair, &place.path, wrong));
+    assert!(
+        matches!(verdict, Err(Refusal::Invalid(Violation::Type { .. }))),
+        "{file} {at} ({kind}): {verdict:?}"
+    );
+    let right = match kind {
+        "string" => json!("s"),
+        "boolean" => json!(true),
+        "number" => json!(1.5),
+        "object" => json!({}),
+        _ => json!([]),
+    };
+    if place.schema.get("enum").is_none() {
+        let verdict = check_line(&line_with(pair, &place.path, right));
+        assert_eq!(verdict, Ok(()), "{file} {at} ({kind}) as itself");
+    }
+    1
+}
+
 #[test]
 fn every_schema_is_held_to_its_integer_fields_and_its_non_null_members() {
     let all = schemas();
     assert_eq!(all.len(), 17);
     let mut integers = 0;
     let mut nulls = 0;
+    let mut typed = 0;
     for (file, schema) in &all {
         let stamp = &schema["properties"]["_schema"]["properties"];
         let id = stamp["id"]["const"].as_str().expect("id");
@@ -154,6 +190,7 @@ fn every_schema_is_held_to_its_integer_fields_and_its_non_null_members() {
                     "{file} {at} as a string: {verdict:?}"
                 );
             }
+            typed += check_kind(file, pair, &place);
             let free = place.schema.get("type").is_none()
                 && place.schema.get("const").is_none()
                 && place.schema.get("enum").is_none();
@@ -170,8 +207,8 @@ fn every_schema_is_held_to_its_integer_fields_and_its_non_null_members() {
         }
     }
     assert!(
-        integers >= 50 && nulls >= 200,
-        "{integers} integer fields, {nulls} non-null members"
+        integers >= 50 && nulls >= 200 && typed >= 150,
+        "{integers} integer fields, {nulls} non-null members, {typed} typed"
     );
 }
 

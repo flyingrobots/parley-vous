@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::messages::{LineError, from_line};
 use crate::write::refusal::{IntegerFault, Refusal, Violation};
-use crate::write::shape::{Shape, pointer, shape_for};
+use crate::write::shape::{Kind, Shape, pointer, shape_for};
 
 /// Maps the entry point's refusal of a line's text to the writer's.
 pub(crate) fn unreadable(error: LineError) -> Refusal {
@@ -65,6 +65,12 @@ fn walk(value: &Value, shape: &Shape, path: &mut Vec<String>) -> Result<(), Refu
                 at: pointer(path),
                 fault: IntegerFault::NotAnInteger,
             }))
+        }
+        other
+            if value_kind(other)
+                .is_some_and(|k| shape.kind_at(path).is_some_and(|want| want != k)) =>
+        {
+            Err(Refusal::Invalid(Violation::Type { at: pointer(path) }))
         }
         Value::Number(number) => {
             if let Some(field) = shape.integer_at(path)
@@ -115,4 +121,17 @@ pub(crate) fn integer_fault(token: &str, min: i64, max: i64) -> Option<IntegerFa
             .parse::<i64>()
             .is_ok_and(|value| (min..=max).contains(&value));
     (!in_range).then_some(IntegerFault::OutOfRange)
+}
+
+/// The kind of a value that is not `null`, as the table names it. A number is `Number` here and is
+/// a kind only for a member the schema calls a `number`; an integer field is held apart.
+fn value_kind(value: &Value) -> Option<Kind> {
+    match value {
+        Value::Null => None,
+        Value::Bool(_) => Some(Kind::Boolean),
+        Value::Number(_) => Some(Kind::Number),
+        Value::String(_) => Some(Kind::String),
+        Value::Array(_) => Some(Kind::Array),
+        Value::Object(_) => Some(Kind::Object),
+    }
 }

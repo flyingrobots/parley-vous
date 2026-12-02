@@ -40,6 +40,14 @@ pub enum Violation {
         /// What is wrong with it.
         fault: IntegerFault,
     },
+    /// The member at `at` is not the kind of value its schema gives it (a string where it says
+    /// boolean), as when redaction replaced a declared secret in a typed field with `[redacted]`.
+    /// §5.3 then requires the record to be withheld with a structured error and status 4, which
+    /// the part that checks a redacted record against its schema builds.
+    Type {
+        /// The JSON Pointer of the member.
+        at: String,
+    },
     /// Rule 2: an object names one member twice, once escapes are read. The name is not kept:
     /// it may be a declared secret.
     RepeatedName,
@@ -113,6 +121,10 @@ impl fmt::Display for Violation {
             Self::RepeatedName => {
                 f.write_str("an object names one member twice (spec §1.5, rule 2)")
             }
+            Self::Type { at } => write!(
+                f,
+                "the member at {at} is not the kind of value its schema gives it"
+            ),
             Self::Null { at } => write!(
                 f,
                 "the member at {at} is null where its schema forbids it (spec §1.5, rule 3)"
