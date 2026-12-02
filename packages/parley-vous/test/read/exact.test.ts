@@ -448,7 +448,7 @@ describe("RD-121 a record holding such an integer is validated exactly: invalid 
     expect(head.validation.state === "invalid" ? head.validation.errors : []).toEqual(["/t must be <= 9007199254740991"]);
     // The reader cannot place the record in time.
     expect(head.t).toBeNull();
-    expect(bundle.defects).toEqual([]);
+    expect(bundle.defects.map((d) => `${d.code} ${d.problem}`)).toEqual(["record.invalid parley-vous.receipt.head@1.0.0: /t must be <= 9007199254740991"]);
     // A negative one is under the minimum, exactly.
     const below = scratch();
     writeLines(below.receipts, run, [headLine(run, "-9007199254740993" as unknown as number)]);
