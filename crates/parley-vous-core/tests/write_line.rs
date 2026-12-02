@@ -599,3 +599,41 @@ fn a_record_nested_beyond_what_the_core_writes_is_refused_not_a_crash() {
         Refusal::TooDeep
     );
 }
+
+#[test]
+fn a_line_the_writer_wrote_reads_back_into_the_message_it_was_built_from() {
+    let mut now = clock(1_796_181_228_333);
+    let mut w = bootstrapped(&mut now, 3);
+    let mut sent = end(2);
+    sent.redacted = true;
+    let line = w
+        .line(
+            &mut now,
+            &Record::from_message(&sent).expect("record"),
+            &Scrub::Writer { verbatim: &[] },
+        )
+        .expect("written");
+    let read: End = parley_vous_core::messages::from_line(line.text()).expect("an end");
+    assert_eq!(
+        read,
+        End {
+            t: 1_796_181_228_333,
+            seq: 1,
+            run: w.run().as_str().to_owned(),
+            ..sent
+        }
+    );
+    let mut problem = error();
+    problem.measured = Some(json!({"n": 9_007_199_254_740_993_u64}));
+    problem.remedy = Some("fix".into());
+    let line = w
+        .line(
+            &mut now,
+            &Record::from_message(&problem).expect("record"),
+            &Scrub::Writer { verbatim: &[] },
+        )
+        .expect("written");
+    let read: Error = parley_vous_core::messages::from_line(line.text()).expect("an error");
+    assert_eq!(read.measured, problem.measured);
+    assert_eq!(read.seq, 2);
+}
