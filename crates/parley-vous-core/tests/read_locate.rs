@@ -859,3 +859,62 @@ fn a_receipt_that_is_a_link_to_a_file_elsewhere_is_read_through_and_its_text_is_
         b"NOT-A-RECORD-just-a-secret"
     );
 }
+
+// ---- the two rules of spec §5 steps 1 and 2 that only a filesystem shows --------------------------
+
+fn key_of(dir: &str) -> String {
+    dir.split('/').nth(6).unwrap().to_owned()
+}
+
+fn hash16(path: &str) -> String {
+    parley_vous_core::digest::sha256_hex(path.as_bytes())
+        .chars()
+        .take(16)
+        .collect()
+}
+
+#[test]
+fn a_symlink_in_the_working_directory_is_kept_for_the_walk_and_resolved_for_the_key() {
+    // `/link` is a link to `/real/repo/sub`, and `/real/repo` holds the `.git`. Walking up by
+    // name from `/link` meets `/link/.git` (not there, through the link) and `/.git` (not there),
+    // so the root is `/link`; its canonical path is `/real/repo/sub`. Walking up the canonical
+    // path would find `/real/repo` instead, and a different key.
+    let (mut fs, env) = world_with_home();
+    fs.create_dir_all("/real/repo/.git", Access::Default)
+        .unwrap();
+    fs.create_dir_all("/real/repo/sub", Access::Default)
+        .unwrap();
+    fs.symlink("/link", "/real/repo/sub").unwrap();
+    let dir = state_receipt_dir(&fs, &env, Some("/link"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(key_of(&dir), hash16("/real/repo/sub"));
+    // Through the real name the walk does find the root.
+    let dir = state_receipt_dir(&fs, &env, Some("/real/repo/sub"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(key_of(&dir), hash16("/real/repo"));
+}
+
+#[test]
+fn an_error_probing_for_dot_git_at_one_level_is_the_same_as_no_dot_git_there() {
+    // The error is at a level between the working directory and the root: the walk goes on past
+    // it, as it does when the entry is simply not there.
+    let (mut fs, env) = world_with_home();
+    fs.create_dir_all("/work/site/.git", Access::Default)
+        .unwrap();
+    fs.create_dir_all("/work/site/a/b/c", Access::Default)
+        .unwrap();
+    fs.inject(
+        Op::Metadata,
+        Paths::Exactly("/work/site/a/.git"),
+        Fault::Refuse(FsErrorKind::Other, "denied".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let dir = state_receipt_dir(&fs, &env, Some("/work/site/a/b/c"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(key_of(&dir), hash16("/work/site"));
+}
