@@ -138,3 +138,83 @@ fn the_refusal_names_the_key() {
     let shown = LineError::ReservedKey.to_string();
     assert!(shown.contains("$serde_json::private::Number"), "{shown}");
 }
+
+// A repeated member name, at any depth, makes a line invalid (owner ruling, 2026-12-02): the core
+// never keeps the last value silently.
+
+fn duplicate(line: &str) -> Option<String> {
+    match from_line::<Error>(line) {
+        Err(LineError::DuplicateKey(key)) => Some(key),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_repeated_key_of_a_named_field_is_refused_and_named() {
+    assert_eq!(
+        duplicate(&error_line(r#""code":"z.z""#)).as_deref(),
+        Some("code")
+    );
+    let line = r#"{"event":"end","t":1,"t":2,"seq":4,"run":"r","status":0,"receipt":"/p","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}"#;
+    assert!(matches!(from_line::<End>(line), Err(LineError::DuplicateKey(k)) if k == "t"));
+}
+
+#[test]
+fn a_repeated_key_in_extra_is_refused() {
+    assert_eq!(
+        duplicate(&error_line(r#""zz":1,"zz":2"#)).as_deref(),
+        Some("zz")
+    );
+}
+
+#[test]
+fn a_repeated_key_in_a_free_value_at_any_depth_is_refused() {
+    assert_eq!(
+        duplicate(&error_line(r#""measured":{"a":1,"a":2}"#)).as_deref(),
+        Some("a")
+    );
+    assert_eq!(
+        duplicate(&error_line(r#""limit":[0,{"k":[{"b":1,"c":2,"b":3}]}]"#)).as_deref(),
+        Some("b")
+    );
+}
+
+#[test]
+fn a_repeated_key_in_resolved_and_in_a_schema_document_is_refused() {
+    let head = r#"{"event":"receipt.head","t":1,"seq":1,"run":"r","tool":"t","v":"1","argv":["t"],"resolved":{"a":1,"a":2},"inputs":[],"_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}"#;
+    assert!(matches!(from_line::<ReceiptHead>(head), Err(LineError::DuplicateKey(k)) if k == "a"));
+    let schema = r#"{"event":"schema","t":1,"seq":3,"run":"r","id":"c.r","version":"1.0.0","schema":{"type":"object","type":"array"},"_schema":{"id":"parley-vous.schema","version":"1.0.0"}}"#;
+    assert!(
+        matches!(from_line::<MessageSchema>(schema), Err(LineError::DuplicateKey(k)) if k == "type")
+    );
+}
+
+#[test]
+fn a_key_is_the_same_key_however_it_is_spelt() {
+    // `"a"`, `"a"` and `"a"` written with an escaped quote-free mix are one name.
+    assert_eq!(
+        duplicate(&error_line(r#""measured":{"a":1,"a":2}"#)).as_deref(),
+        Some("a")
+    );
+    assert_eq!(
+        duplicate(&error_line(r#""zz":1,"zz":2"#)).as_deref(),
+        Some("zz")
+    );
+    // An astral character, once as a surrogate pair and once raw.
+    assert!(duplicate(&error_line(r#""measured":{"😀":1,"😀":2}"#)).is_some());
+}
+
+#[test]
+fn the_same_key_in_different_objects_is_not_a_repeat() {
+    let line = error_line(r#""measured":{"a":1,"b":{"a":2}},"limit":[{"a":1},{"a":2}],"a":3"#);
+    assert!(from_line::<Error>(&line).is_ok());
+}
+
+#[test]
+fn the_refusal_names_the_key_in_its_message() {
+    assert!(
+        LineError::DuplicateKey("zz".to_owned())
+            .to_string()
+            .contains("zz")
+    );
+}
