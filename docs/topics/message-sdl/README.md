@@ -91,7 +91,7 @@ ships, the directive is replaced with Wesley's canonical form. The column
 | `@parley_vous_minLength(value)` | field | `minLength` | flyingrobots/wesley#857 |
 | `@parley_vous_format(name)` | field | `format` | flyingrobots/wesley#857 |
 | `@parley_vous_minimum(value)` | field | `minimum` | flyingrobots/wesley#857 |
-| `@parley_vous_maximum(value)` | field | `maximum` | flyingrobots/wesley#857 |
+| `@parley_vous_maximum(value)` | field | `maximum`; its `value` is an `Int64`, because GraphQL's `Int` is 32-bit and a validator would refuse 9007199254740991 for it | flyingrobots/wesley#857 |
 | `@parley_vous_not_equal(int)` | field | `not: {const}` | flyingrobots/wesley#857 |
 | `@parley_vous_minItems(value)` | field | `minItems` | flyingrobots/wesley#857 |
 | `@parley_vous_maxItems(value)` | field | `maxItems` | flyingrobots/wesley#857 |

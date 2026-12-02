@@ -69,4 +69,12 @@ describe("integers are bounded (spec 4.4, flyingrobots/parley-vous#256)", () => 
     for (const f of files) walk(JSON.parse(readFileSync(`schemas/${f}`, "utf8")), f);
     expect(missing).toEqual([]);
   });
+
+  test("the maximum directive takes an Int64, not a GraphQL Int, so a GraphQL validator accepts 2^53-1", () => {
+    const sdl = readFileSync("spec/parley-vous.graphql", "utf8");
+    // GraphQL's Int is 32-bit: graphql-js refuses the literal 9007199254740991 for `Int!`, and
+    // accepts it for a custom scalar. The generator reads the value as a 64-bit integer either way.
+    expect(sdl).toContain("directive @parley_vous_maximum(value: Int64!) on FIELD_DEFINITION");
+    expect(sdl).toContain("scalar Int64");
+  });
 });

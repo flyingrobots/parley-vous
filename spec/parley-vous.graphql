@@ -55,7 +55,7 @@ directive @parley_vous_format(name: String!) on FIELD_DEFINITION
 # Integer constraints. flyingrobots/wesley#857
 directive @parley_vous_minimum(value: Int!) on FIELD_DEFINITION
 # flyingrobots/wesley#857
-directive @parley_vous_maximum(value: Int!) on FIELD_DEFINITION
+directive @parley_vous_maximum(value: Int64!) on FIELD_DEFINITION
 # One excluded value. flyingrobots/wesley#857
 directive @parley_vous_not_equal(int: Int!) on FIELD_DEFINITION
 # List constraints. flyingrobots/wesley#857

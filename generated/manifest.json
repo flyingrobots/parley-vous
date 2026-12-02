@@ -1,7 +1,7 @@
 {
   "sdl": {
     "path": "spec/parley-vous.graphql",
-    "sha256": "4d3250a504bd2f4cb67ccd9e998a545a6111a16007a863af77b777c6d8840b7d"
+    "sha256": "b359049fdef173290c6065b1cded45932a699c82a6032cb7f30ea40b0daa7484"
   },
   "dockerfile": {
     "path": "spec/generate/Dockerfile",
