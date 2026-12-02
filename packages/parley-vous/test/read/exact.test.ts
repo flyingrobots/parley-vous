@@ -1151,8 +1151,8 @@ describe("RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the r
       receipt(receipts, 2, deep("9007199254740993"));
       const load = loadReceipts({ cwd: dir, env });
       expect(coded(load.quarantined, "line.quarantined")).toEqual([]);
-      expect(coded(load.quarantined, "line.number_unrepresentable").length).toBe(2);
-      for (const b of load.bundles) expect(b.replay).toEqual({ unavailable: true, reasons: ["line.number_unrepresentable"] });
+      expect(coded(load.quarantined, "line.beyond_reader_limit").length).toBe(2);
+      for (const b of load.bundles) expect(b.replay).toEqual({ unavailable: true, reasons: ["line.beyond_reader_limit"] });
       const plan = planQuery({ asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 100 } });
       if (plan.refused) throw new Error("refused");
       const ranking = rankRecords(plan.query, load.bundles.flatMap((b) => b.records));
@@ -1167,7 +1167,7 @@ describe("RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the r
     receipt(receipts, 2, deep("8"));
     receipt(receipts, 3, deep("8"));
     const load = loadReceipts({ cwd: dir, env });
-    expect(coded(load.quarantined, "line.number_unrepresentable").map((d) => d.run).sort()).toEqual([runId(1), runId(2), runId(3)]);
+    expect(coded(load.quarantined, "line.beyond_reader_limit").map((d) => d.run).sort()).toEqual([runId(1), runId(2), runId(3)]);
     const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 1000 } }, { cwd: dir, env }));
     // Each line was held back whole, so no run holds a record that could stand for another.
     expect(answer.digest.runs.filter((r) => r.folded !== undefined)).toEqual([]);
@@ -1203,7 +1203,7 @@ describe("RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the r
       lines.push(resultLine(runId(3), T0 - DAY, deep("5e-400")));
       writeFileSync(seg, lines.join("\n") + "\n");
       const load = loadReceipts({ cwd: dir, env, history: [seg] });
-      const held = coded(load.quarantined, "line.number_unrepresentable");
+      const held = coded(load.quarantined, "line.beyond_reader_limit");
       expect(held.map((d) => d.run).sort()).toEqual([runId(1), runId(2), runId(3)]);
       for (const b of load.bundles) {
         expect(b.replay.unavailable).toBe(true);

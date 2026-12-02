@@ -49,7 +49,7 @@
 import { resolve } from "node:path";
 import { defineTool, main, parseExact, type Run, type Sink } from "../write/index.ts";
 import { LENS_SCHEMA, digestFor, sufficientBytes, type Digest } from "./digest.ts";
-import { NUMBER_UNREPRESENTABLE, heldBackRuns, loadReceipts, type Load, type LoadOptions, type LoadedRecord } from "./load.ts";
+import { BEYOND_READER_LIMIT, NUMBER_UNREPRESENTABLE, heldBackRuns, loadReceipts, type Load, type LoadOptions, type LoadedRecord } from "./load.ts";
 import { repoReceiptDir, stateReceiptDir } from "./locate.ts";
 import { rankRecords, type Ranking } from "./rank.ts";
 import { SCHEMAS } from "../schemas.ts";
@@ -240,6 +240,7 @@ export type BudgetPhase = "load" | "rank" | "digest" | "open";
 
 /** The code of the warning a read reports when the load held lines back for a number it cannot represent (flyingrobots/parley#159). */
 export const UNREPRESENTABLE_WARNING = "read.number_unrepresentable" as const;
+export const BEYOND_LIMIT_WARNING = "read.beyond_reader_limit" as const;
 
 /** The one code a read declines with. Its `measured` and `limit` are the bound that declined. */
 export const OVER_BUDGET = "query.over_budget" as const;
@@ -663,6 +664,16 @@ export async function queryReceipts(request: QueryRequest, opts: QueryOptions = 
     // digest's seq below is still the one counted from that step.
     const heldBack = heldBackRuns(load);
     const unrepresentable = load.quarantined.filter((q) => q.code === NUMBER_UNREPRESENTABLE).length;
+    const beyond = load.quarantined.filter((q) => q.code === BEYOND_READER_LIMIT).length;
+    if (beyond > 0) {
+      const named = [...new Set(load.quarantined.filter((q) => q.code === BEYOND_READER_LIMIT && q.run !== null).map((q) => q.run as string))].sort();
+      run.warning({
+        code: BEYOND_LIMIT_WARNING,
+        problem: `${beyond} line(s) are beyond a limit of this reader (how deeply a line nests); they are not invalid, only unreadable here, each is kept verbatim, is not among the records of this answer, and its run is never folded`,
+        remedy: `read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number as a ${BEYOND_READER_LIMIT} defect`,
+        detail: { lines: beyond, runs: named.slice(0, 20), runs_total: named.length },
+      });
+    }
     if (unrepresentable > 0) {
       const named = [...heldBack].sort();
       run.warning({

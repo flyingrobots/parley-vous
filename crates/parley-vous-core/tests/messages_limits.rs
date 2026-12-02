@@ -258,6 +258,27 @@ fn a_free_value_nested_127_deep_is_refused_and_one_126_deep_is_read() {
     assert!(from_line::<Error>(&error_line(&format!(r#""measured":{}"#, nested(127)))).is_err());
 }
 
+#[test]
+fn a_line_nested_beyond_the_limit_is_a_json_error_not_an_invalid_line() {
+    // Spec 1.5: depth is no rule of the line. The core reads 127 levels (the spec asks 64) and, past
+    // that, `serde_json` reports a JSON error: unreadable by this reader, not a refusal of the line.
+    let at = |n: usize| {
+        end_line("1", "0").replace(
+            r#""redacted":false"#,
+            &format!(r#""redacted":false,"x":{}{}"#, "[".repeat(n), "]".repeat(n)),
+        )
+    };
+    for n in [63, 126] {
+        assert!(from_line::<End>(&at(n)).is_ok(), "{n}");
+    }
+    for n in [127, 5_000] {
+        assert!(
+            matches!(from_line::<End>(&at(n)), Err(LineError::Json(_))),
+            "{n}"
+        );
+    }
+}
+
 // What a write changes. The line is written back with the same JSON value, not the same bytes.
 
 #[test]

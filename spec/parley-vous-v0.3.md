@@ -184,26 +184,19 @@ digits, is not a line at all (§1.4), and the rules below start from a line that
    is absent, not `null`. `null` is valid where the schema's type admits it, as a free value does,
    and in a member that no schema names, which is a free value too (the schemas are open, §4.5).
 
-4. **A line nests at most 127 levels** of objects and arrays, counting the line's own object as the
-   first and an empty object or array as a level. A line nested deeper cannot be held by every
-   implementation (the core's JSON reader stops at 127, and a recursive reader at a depth of its
-   stack), so it is invalid, and nothing this specification defines comes near the limit.
-
 **What a writer does.** A writer **MUST NOT** write a line that breaks a rule above. It writes an
 integer as digits, refuses a float in an integer field however whole its value, and refuses a
 document in which two keys come out as one name, so the line it writes never needs a reader's
 refusal.
 
-**What a reader does.** A reader **MUST** refuse such a line, however deeply it nests: take no value from it. It
+**What a reader does.** A reader **MUST** refuse such a line: take no value from it. It
 **MUST NOT** pick one of two values for a repeated name, drop one, read a `null` as an absent
 field, round an integer that is too large, or read `1.0` as `1`, whatever else in the line would
 validate. It reports the refusal in the vocabulary of this specification:
 
 - A line whose text is wrong, that is a repeated name or an integer field not written as digits,
   is **quarantined** (§1.4): kept verbatim, reported as a defect attributed to the run when it can
-  be, and never a record. It is evidence of nothing beyond the fact that something wrote it. A
-  line nested deeper than rule 4 is held back the same way, and its run is named from the text
-  when the line cannot be walked, so no reader folds that run into another.
+  be, and never a record. It is evidence of nothing beyond the fact that something wrote it.
 - A record that breaks a constraint of the schema it is validated against (§4.5), such as a value
   above the `maximum` or a `null` the schema forbids, is **invalid** against that schema.
 
@@ -215,9 +208,19 @@ whatever the schema, so a `t` or `seq` that is not written as digits or is above
 invalid. Rule 1 for any other field, and rule 3, need the schema to say which fields are integers
 and which forbid `null`, and bind a reader that has it.
 
+**Limits of a reader are not rules of the line.** A reader **MUST NOT** crash on any line, however
+long or deeply nested, and **MAY** have limits of its own: how deeply a line nests is one. A line
+beyond a reader's limit is not invalid, since another reader may read it. That reader holds it back
+and reports it as **unreadable by it**, naming the limit, in a defect of its own and never as an
+invalid line; it keeps the line verbatim, never returns it as a record, and names its run when it
+can, so that it never folds that run into another. Every reader **MUST** read at least 64 levels of
+nesting, counting the line's own object as the first; a writer is under no limit of this
+specification, and a line is invalid only for the reasons above. Each implementation documents the
+limits it has in its own documentation.
+
 [`conformance/lines/cases.jsonl`](../conformance/lines/cases.jsonl) holds the normative examples
-of all three rules, one whole line with its verdict per case, and every implementation runs the
-same file. A case that an implementation gives another verdict is a defect of that implementation,
+of all three rules, and of the 64 levels every reader must read, one whole line with its verdict
+per case, and every implementation runs the same file. A case that an implementation gives another verdict is a defect of that implementation,
 and a reader or writer that cannot yet give a case its verdict says so by naming the case.
 
 ---

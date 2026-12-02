@@ -26,7 +26,7 @@ the entry under it names each schema version it releases, and those are separate
   TypeScript reader read the last value of a repeated member name and rewrote `1.0` as `1` and
   `-0` as `0` (it now quarantines such a line, §1.4, and holds a `t` or `seq` above 2^53-1 invalid
   whatever the line's pair), and the Python writer's `validate_line` accepted a float in an
-  integer field and `_dumps` could write one name twice. Rule 4 of §1.5 limits a line to 127 levels of nesting, the core's limit; a line nested without end made `readReceiptFile` throw a stack overflow, and is now held back (it was the same at the base commit). The Bats runners are
+  integer field and `_dumps` could write one name twice. Nesting depth is no rule of the line: §1.5 says a reader never crashes, may have limits of its own and reports a line beyond one as unreadable by it, never as invalid, and every reader reads at least 64 levels. A line nested without end made `readReceiptFile` throw a stack overflow (at the base commit too); the TypeScript reader reads 127 levels and holds a deeper line back as `line.beyond_reader_limit`, the core reads 127, and the Python writer writes to the interpreter's recursion limit. The Bats runners are
   flyingrobots/parley-vous#226's.
 - **Every message is `parley-vous.*` at `1.0.0`** (flyingrobots/parley-vous#212). The seventeen
   top-level schemas move from `schemas/parley.<name>.schema.json` to

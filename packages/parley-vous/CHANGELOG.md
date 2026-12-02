@@ -21,10 +21,11 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
   package ships no schema for and a tool's own. It runs every case of
   `conformance/lines/cases.jsonl` with no gap pinned.
 - **A line nested without end no longer throws out of `readReceiptFile`** (flyingrobots/parley-vous#256).
-  A clean line some 50,000 levels deep made it throw a stack overflow, at the base commit too. A
-  line nested more than 127 levels (spec §1.5, rule 4, the core's own limit) is now held back whole
-  as `line.number_unrepresentable`, section `§1.5`, with its run named. A line of 128 to 20,000
-  levels was read before and is held back now.
+  A clean line some 50,000 levels deep made it throw a stack overflow, at the base commit too. Depth
+  is a limit of this reader and no rule of the line (spec §1.5): it reads 127 levels, above the 64
+  the spec asks of every reader, and a deeper line is held back whole as `line.beyond_reader_limit`
+  (section `§1.5`, not invalid, its run named so it is never folded), with a `read.beyond_reader_limit`
+  warning from a query. A line of 128 to 20,000 levels was read before and is held back now.
 
 ### Added
 

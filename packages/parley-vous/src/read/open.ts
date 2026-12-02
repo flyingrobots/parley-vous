@@ -33,7 +33,7 @@
 import { resolve } from "node:path";
 import { defineTool, exactText, main, parseExact } from "../write/index.ts";
 import type { RecordRef } from "./digest.ts";
-import { NUMBER_UNREPRESENTABLE, loadReceipts, type Bundle, type Load, type LoadedRecord, type Replay, type SidecarResolution } from "./load.ts";
+import { BEYOND_READER_LIMIT, NUMBER_UNREPRESENTABLE, loadReceipts, type Bundle, type Load, type LoadedRecord, type Replay, type SidecarResolution } from "./load.ts";
 import { repoReceiptDir, stateReceiptDir } from "./locate.ts";
 import {
   Deadline, MONOTONIC, NO_RETENTION, QUERY_SCHEMA, READER, Tee, declineOnRun, planQuery, queryRecord, shipped,
@@ -290,7 +290,7 @@ export function openOne(id: RecordRef, bundles: ReadonlyMap<string, Bundle>): Op
   }
   if (!record) {
     // A line at this seq that the loader held back is not a missing record, and the answer says which it is.
-    const held = bundle.defects.find((d) => d.code === NUMBER_UNREPRESENTABLE && d.seq === id.seq);
+    const held = bundle.defects.find((d) => (d.code === NUMBER_UNREPRESENTABLE || d.code === BEYOND_READER_LIMIT) && d.seq === id.seq);
     if (held !== undefined) {
       return {
         id, outcome: "seq_not_found", bundle: bundleRuling,

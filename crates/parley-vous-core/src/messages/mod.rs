@@ -46,7 +46,12 @@
 //!   the owner ruled; JSON text allows it, and plain `serde_json` keeps the last value.
 //! - **A lone surrogate escape** (`\ud800`) in a string or a key is refused, though JSON text
 //!   allows it.
-//! - **Nesting.** A free value nested 127 deep or more is refused (`serde_json`'s recursion limit).
+//! - **Nesting: this reader's own limit, not a rule of the line.** `from_line` reads a line that nests
+//!   at most 127 levels (the line's own object is the first), and refuses a deeper one with a JSON
+//!   error; that is `serde_json`'s recursion limit. Spec §1.5 does not make depth a rule: such a line
+//!   is not invalid, only beyond this reader, and the spec asks of every reader at least 64 levels. The
+//!   core's rules must report it as unreadable by the core, not as invalid
+//!   (`tests/line_vectors.rs` reads the 64-level cases; `messages_limits.rs` pins the limit).
 //!
 //! Where a type accepts a line the schema refuses:
 //!

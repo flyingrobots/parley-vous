@@ -24,7 +24,7 @@ needs no template.
 | Field | Meaning |
 | --- | --- |
 | `name` | The case's name; unique |
-| `rule` | `"1"` (integers), `"2"` (repeated member names), `"3"` (`null`) or `"4"` (nesting of at most 127 levels) |
+| `rule` | `"1"` (integers), `"2"` (repeated member names), `"3"` (`null`) or `"limits"` (what every reader must read: 64 levels of nesting) |
 | `line` | The line, exactly, without its newline. It is a JSON string, so the line's own quotes are escaped in the file |
 | `valid` | Whether the line is valid under §1.5, given the schema for its pair |
 | `field` | Rule 1 only: the top-level member holding the integer under test (`t`, `seq` or `status`) |
@@ -56,6 +56,18 @@ whatever the verdicts, and 2 when it could not (a case it cannot read, a crash).
 compares the verdicts with `valid` and prints each difference. A runner reads the file from the
 path it is given.
 
+**Limits are not cases.** A reader's limit (how deeply a line nests) is no rule of the line, so the
+corpus holds only what every reader must read: the two `limits` cases, each 64 levels with the line's
+own object counted, which every consumer accepts. A line beyond one reader's limit is neither valid
+nor invalid but **unreadable by that reader**, an outcome the shape above (`valid`, a boolean)
+cannot say without a field per reader, so those lines are not in the corpus: each reader tests its
+own limit and what it reports, in its own tests. The TypeScript reader reads 127 levels and holds a
+deeper line back as `line.beyond_reader_limit` (`packages/parley-vous/test/read/depth.test.ts`, also
+5,000, 50,000 and 500,000 levels, which must never crash it); the Rust core reads 127 and reports a
+JSON error beyond it (`crates/parley-vous-core/tests/messages_limits.rs`); the Python writer writes to
+the interpreter's recursion limit and reports a `ValueError` beyond it
+(`packages/parley-emit-py/tests/test_line_vectors.py`).
+
 **Gaps are named, not hidden.** An implementation that gives a case another verdict than `valid`
 names the case in its own test, with the reason; the reader and the writer pin none. Today the
 Rust core pins 14 cases it reads although they are invalid, because its types check no bound
@@ -67,7 +79,7 @@ is never pinned.
 | --- | --- | --- |
 | The Rust core | `crates/parley-vous-core/tests/line_vectors.rs` | every case, through `messages::from_line` as `End` or `Error`; the pinned cases above |
 | The TypeScript reader | `packages/parley-vous/test/read/line-vectors.test.ts` | every case, written to a receipt file and read with `readReceiptFile`; no pins |
-| Python | `packages/parley-emit-py/tests/test_line_vectors.py` | the writer reads no line, so each line is loaded with `json.loads` (hooks refuse a repeated name, `-0` and `NaN`, which the loader would otherwise take) and given to `validate_line`; the cases of rule 2 and of a pair it ships no schema for are `n/a` to it, and only those (`scripts/line-vectors.test.ts` holds the one list, and fails on any other `n/a`); a case of rule 4 is also given to `_dumps`, which refuses a line nested too deep; and a separate test shows it cannot write a repeated name; no pins |
+| Python | `packages/parley-emit-py/tests/test_line_vectors.py` | the writer reads no line, so each line is loaded with `json.loads` (hooks refuse a repeated name, `-0` and `NaN`, which the loader would otherwise take) and given to `validate_line`; the cases of rule 2 and of a pair it ships no schema for are `n/a` to it, and only those (`scripts/line-vectors.test.ts` holds the one list, and fails on any other `n/a`); a case of `limits` is also given to `_dumps`; and a separate test shows it cannot write a repeated name; no pins |
 
 `scripts/line-vectors.test.ts` checks the file against the spec's rule independently, then runs
 each consumer with `PARLEY_VECTORS_REPORT` set to a file; each consumer appends

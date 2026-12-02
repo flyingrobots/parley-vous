@@ -37,6 +37,7 @@ import { MAX_DEPTH, inspect, type Path } from "./strict.ts";
 export type DefectCode =
   | "line.quarantined" | "line.blank" | "line.no_envelope" | "line.unterminated"
   | "line.number_unrepresentable"
+  | "line.beyond_reader_limit"
   | "record.invalid" | "record.unknown_pair" | "record.number_undecided"
   | "copies.disagree" | "copies.projected_disagree"
   | "sidecar.missing" | "sidecar.unreadable" | "sidecar.digest_mismatch"
@@ -53,9 +54,20 @@ export type DefectCode =
  */
 export const NUMBER_UNREPRESENTABLE = "line.number_unrepresentable" as const;
 
+/**
+ * The line a JSON object was on, held back whole because it is beyond a limit of this reader's own
+ * (how deeply it nests: `MAX_DEPTH`, documented in docs/topics/parley-read). It is not invalid,
+ * only unreadable by this reader, and it is held back as `NUMBER_UNREPRESENTABLE` is: kept
+ * verbatim, never a record, and its run is never folded into another (spec 1.5).
+ */
+export const BEYOND_READER_LIMIT = "line.beyond_reader_limit" as const;
+
+/** The codes of a line held back: the run it names has a record this reader could not return. */
+export const isHeldBack = (code: DefectCode): boolean => code === NUMBER_UNREPRESENTABLE || code === BEYOND_READER_LIMIT;
+
 /** The quarantine codes: a kept line that is not a record (§1.4, §5.4). */
 export const QUARANTINE_CODES: ReadonlySet<DefectCode> = new Set<DefectCode>([
-  "line.quarantined", "line.blank", "line.no_envelope", "line.unterminated", NUMBER_UNREPRESENTABLE,
+  "line.quarantined", "line.blank", "line.no_envelope", "line.unterminated", NUMBER_UNREPRESENTABLE, BEYOND_READER_LIMIT,
 ]);
 
 export interface Defect {
@@ -316,13 +328,13 @@ function scan(file: string, validate: Validator): Scan {
     // it is quarantined, kept verbatim, and no value of it is ever picked or rewritten.
     const ins = inspect(line.raw);
     // Nothing below recurses over a line deeper than this, so a line nested without end cannot
-    // take the reader down (spec 1.5). Such a line is held back whole, as a line this reader
-    // cannot read is (`line.number_unrepresentable`): kept verbatim, never a record, and its run is
-    // named, from the text when the line cannot be walked, so that run is never folded into another.
+    // take the reader down. The line is not invalid (spec 1.5): it is beyond this reader's limit.
+    // It is held back whole (`line.beyond_reader_limit`): kept verbatim, never a record, and its
+    // run is named, from the text when the line cannot be walked, so that run is never folded into another.
     if (ins.depth > MAX_DEPTH) {
       const held = unwalked ? topLevelString(line.raw, "run") : obj.run;
       const heldRun = typeof held === "string" && held.length > 0 ? held : null;
-      quarantined.push(defect(NUMBER_UNREPRESENTABLE, "§1.5", file, line.n, `the line nests ${ins.depth} levels, deeper than the ${MAX_DEPTH} this reader reads (spec 1.5); it is kept verbatim and is not returned as a record`, { raw: line.raw, run: heldRun }));
+      quarantined.push(defect(BEYOND_READER_LIMIT, "§1.5", file, line.n, `the line nests ${ins.depth} levels, deeper than the ${MAX_DEPTH} this reader reads; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record`, { raw: line.raw, run: heldRun }));
       continue;
     }
     const why: string[] = [];
@@ -670,7 +682,7 @@ function buildBundle(run: string, raw: readonly Raw[], sources: readonly BundleS
 
   // A line of this run was held back: every record of the run carries that, so the fold knows it
   // from the records alone, and replay is ruled out below.
-  const heldBack = quarantined.some((q) => q.code === NUMBER_UNREPRESENTABLE);
+  const heldBack = quarantined.some((q) => isHeldBack(q.code));
   const records: LoadedRecord[] = [...held.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([seq, entry]) => {
@@ -711,7 +723,7 @@ function buildBundle(run: string, raw: readonly Raw[], sources: readonly BundleS
   if (redacted) reasons.add("receipt.redacted");
   // The reader could not return one of this run's lines without changing a number in it, so the
   // records replay would need are not all here: the same reasoning as a sidecar it could not restore.
-  if (heldBack) reasons.add(NUMBER_UNREPRESENTABLE);
+  for (const q of quarantined) if (isHeldBack(q.code)) reasons.add(q.code);
 
   const duplicates = raw.length + sidecars.filter((s) => s.state === "intact" && opts.sidecars).length - records.length;
 
@@ -761,7 +773,7 @@ export function readReceiptFile(file: string, opts: ReadOptions = {}): FileRead 
       raw.filter((r) => r.run === run),
       [{ where, receipt: path }],
       // A line the reader could not read that names no run could be any run's in this file.
-      quarantined.filter((q) => q.run === run || (q.run === null && q.code === NUMBER_UNREPRESENTABLE)),
+      quarantined.filter((q) => q.run === run || (q.run === null && isHeldBack(q.code))),
       settled,
     ),
   );
@@ -821,7 +833,7 @@ export function loadReceipts(opts: LoadOptions = {}): Load {
     for (const q of attributed) if (q.run !== null && !runs.includes(q.run)) push(quarantinedByRun, q.run, [q]);
     // A line the reader could not read that still names no run could belong to any run of the
     // file. None of them is known to be whole, so every one is told of it.
-    for (const q of attributed) if (q.run === null && q.code === NUMBER_UNREPRESENTABLE) for (const run of runs) push(quarantinedByRun, run, [q]);
+    for (const q of attributed) if (q.run === null && isHeldBack(q.code)) for (const run of runs) push(quarantinedByRun, run, [q]);
   };
 
   for (const location of locations) {
@@ -868,7 +880,7 @@ export function loadReceipts(opts: LoadOptions = {}): Load {
  */
 export function heldBackRuns(load: Pick<Load, "quarantined">): ReadonlySet<string> {
   const runs = new Set<string>();
-  for (const q of load.quarantined) if (q.code === NUMBER_UNREPRESENTABLE && q.run !== null) runs.add(q.run);
+  for (const q of load.quarantined) if (isHeldBack(q.code) && q.run !== null) runs.add(q.run);
   return runs;
 }
 

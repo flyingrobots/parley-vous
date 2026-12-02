@@ -236,13 +236,17 @@ is `9007199254740993` is `invalid` (`/status must be <= 255`); a `receipt.head` 
 integer is `invalid` too (`/t must be <= 9007199254740991`), because spec §1.5 bounds every
 integer field at 2^53-1. The reader cannot date the record either way, and `LoadedRecord.t` is null. `partial` arises with a caller's own schemas (RD-121).
 
-### How deep a line may nest
+### How deep a line may nest: this reader's limit
 
-A line nests at most 127 levels of objects and arrays (spec §1.5, rule 4; the core's JSON reader
-stops at the same depth). The reader walks a line's text without recursion to find this out, and a
-line nested deeper is held back whole as `line.number_unrepresentable`, section `§1.5`, with its
-run named, so it can neither take the reader down (a line 50,000 levels deep once threw a stack
-overflow out of `readReceiptFile`) nor let its run fold into another.
+How deeply a line nests is not a rule of the line (spec §1.5), so a line is never invalid for it.
+It is a limit of the reader: **this reader reads a line of at most 127 levels** of objects and
+arrays, counting the line's own object as the first, which is above the 64 the spec asks of every
+reader. It finds the depth by walking the line's text without recursion, so no depth can take it
+down (a line 50,000 levels deep once threw a stack overflow out of `readReceiptFile`). A line
+beyond the limit is held back whole as `line.beyond_reader_limit`, section `§1.5`: it is
+unreadable by this reader, kept verbatim, never a record, never `line.quarantined` or
+`record.invalid`, and its run is named, from the text when the line cannot be walked, so the run
+is never folded into another and replay is unavailable for it. A query warns `read.beyond_reader_limit`.
 
 ### What the scan costs
 

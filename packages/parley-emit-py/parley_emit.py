@@ -260,41 +260,45 @@ def _name(k: Any) -> str:
     raise TypeError(f"keys must be str, int, float, bool or None, not {type(k).__name__}")
 
 
-MAX_DEPTH = 127  # levels of objects and arrays a line may nest (spec section 1.5); the outermost is 1
-
-
 def _refuse_repeated_names(obj: Any) -> None:
     """Spec 1.5 for a writer: no line holds a repeated member name (two keys that are written alike,
-    `1` and `"1"`, are one name twice) or nests deeper than MAX_DEPTH, so the document is refused
-    rather than written. Names are compared as `json.dumps` writes them."""
-    stack = [(obj, 1)]
+    `1` and `"1"`, are one name twice), so the document is refused rather than written. Names are
+    compared as `json.dumps` writes them. Nesting is no part of validity: a document is written however
+    deep it is, until `json.dumps` cannot (see `_dumps`)."""
+    stack = [obj]
     seen = set()
     while stack:
-        v, depth = stack.pop()
+        v = stack.pop()
         if isinstance(v, (dict, list, tuple)):
             if id(v) in seen:
                 continue  # a cycle, or a value held twice: `json.dumps` reports the first
             seen.add(id(v))
-            if depth > MAX_DEPTH:
-                raise ValueError(f"a line nests at most {MAX_DEPTH} levels")
         if isinstance(v, dict):
             names = [_name(k) for k in v]
             if len(set(names)) != len(names):
                 raise ValueError("a member name is repeated: " + next(n for n in names if names.count(n) > 1))
-            stack.extend((x, depth + 1) for x in v.values())
+            stack.extend(v.values())
         elif isinstance(v, (list, tuple)):
-            stack.extend((x, depth + 1) for x in v)
+            stack.extend(v)
 
 
 def _dumps(obj: Any) -> str:
     """One JSON document, no whitespace, no NaN, no repeated member name. A lone surrogate falls
-    back to an escape, so the line is always valid UTF-8."""
+    back to an escape, so the line is always valid UTF-8.
+
+    Nesting is not a rule of the line (spec section 1.5), so a document is written however deep it
+    is, up to this writer's own limit: `json.dumps` recurses, and stops at the interpreter's
+    recursion limit (about a thousand levels by default). A document beyond that is refused with a
+    ValueError naming the limit, never a RecursionError out of the writer."""
     _refuse_repeated_names(obj)
-    text = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     try:
-        text.encode("utf-8")
-    except UnicodeEncodeError:
-        text = json.dumps(obj, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+        text = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        try:
+            text.encode("utf-8")
+        except UnicodeEncodeError:
+            text = json.dumps(obj, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+    except RecursionError:
+        raise ValueError("a document nested beyond this writer's limit, which is the interpreter's recursion limit") from None
     return text
 
 

@@ -103,16 +103,20 @@ class LineVectors(unittest.TestCase):
                 pe._dumps(obj)
         self.assertEqual(pe._dumps({Code.A: 1, "2": 2}), '{"1":1,"2":2}')
 
-    def test_the_writer_writes_127_levels_and_no_more(self):
+    def test_nesting_is_no_rule_of_the_line_but_the_writer_has_a_limit_it_reports(self):
         def nest(n):
             v = []
             for _ in range(n - 1):
                 v = [v]
             return v
 
-        self.assertEqual(pe._dumps({"x": nest(126)}).count("["), 126)  # the line's own object is level 1
-        with self.assertRaises(ValueError):
-            pe._dumps({"x": nest(127)})
+        # Not invalid: 64 levels (what every reader must read), and well past 127, are written.
+        for n in (63, 126, 127, 500):
+            self.assertEqual(pe._dumps({"x": nest(n)}).count("["), n)
+        # Its own limit is the interpreter's: a ValueError that names it, never a RecursionError.
+        with self.assertRaises(ValueError) as caught:
+            pe._dumps({"x": nest(100000)})
+        self.assertIn("limit", str(caught.exception))
 
     def test_the_writer_cannot_write_a_repeated_name(self):
         # Rule 2 for a writer: two keys that stringify alike are one name twice.

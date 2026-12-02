@@ -17,7 +17,9 @@ release's digest is recorded on its GitHub release (tag `parley-emit-py-vX.Y.Z`)
   refuse `1.0`, `-0.0` and `100.0` in an integer field, as Python would write them with a
   fraction; `check_record` on its own keeps JSON Schema's reading, in which `2.0` is an integer.
   `_dumps` refuses a document in which two keys are written alike (`1` and `"1"`), where it
-  wrote the name twice. Both run the same `conformance/lines/cases.jsonl` as the other consumers.
+  wrote the name twice. It does not refuse a document for how deeply it nests (that is no rule of
+  a line, spec §1.5); its own limit is the interpreter's recursion limit, about a thousand levels, and
+  a deeper document is a `ValueError` naming it, not a `RecursionError`. Both run the same `conformance/lines/cases.jsonl` as the other consumers.
 
 ### Added
 
