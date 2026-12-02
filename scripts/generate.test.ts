@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import { schemaFiles } from "./check-examples.ts";
-import { BUNDLE, MANIFEST, OUTPUT_SCHEMA, checkFresh, compareOutput, readConfig, stamp, type Problem } from "./generate.ts";
+import { BUNDLE, IMAGE_MESSAGES, MANIFEST, MESSAGES, OUTPUT_SCHEMA, checkFresh, compareOutput, readConfig, stamp, type Problem } from "./generate.ts";
 import { readSchemaText, sameJsonValue } from "./json-value.ts";
 
 const tmps: string[] = [];
@@ -24,7 +24,7 @@ const tmps: string[] = [];
 function fixture(): string {
   const root = mkdtempSync(join(tmpdir(), "parley-generate-"));
   tmps.push(root);
-  for (const p of ["package.json", "spec/parley-vous.graphql", "spec/generate/Dockerfile", "schemas", "generated"]) {
+  for (const p of ["package.json", "spec/parley-vous.graphql", "spec/generate/Dockerfile", "schemas", "generated", MESSAGES]) {
     mkdirSync(join(root, p, ".."), { recursive: true });
     cpSync(p, join(root, p), { recursive: true });
   }
@@ -73,6 +73,21 @@ describe("the committed generated files are fresh (what bun test runs)", () => {
     const text = readFileSync(b, "utf8");
     writeFileSync(b, text.replace("{", `{"$id": "https://flyingrobots.dev/parley-vous/schemas/bundle",`), "utf8");
     expect(codes(checkFresh(root))).toEqual(["bundle.root_id", "bundle.stale"]);
+  });
+
+  test("the generated Rust module edited by hand fails, naming the file", () => {
+    const root = fixture();
+    const f = join(root, MESSAGES);
+    writeFileSync(f, readFileSync(f, "utf8").replace("pub struct End ", "pub struct Ended "), "utf8");
+    const ps = checkFresh(root);
+    expect(ps.map((p) => `${p.code} ${p.path}`)).toEqual([`messages.stale ${MESSAGES}`]);
+    expect(ps[0]!.problem).toContain("bun run generate");
+  });
+
+  test("the generated Rust module gone fails", () => {
+    const root = fixture();
+    unlinkSync(join(root, MESSAGES));
+    expect(checkFresh(root).map((p) => `${p.code} ${p.path}`)).toEqual([`messages.missing ${MESSAGES}`]);
   });
 
   test("a different generator version in package.json fails until the files are regenerated", () => {

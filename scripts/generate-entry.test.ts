@@ -9,7 +9,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  BUNDLE, DOCKERFILE, MANIFEST, SCHEMAS, SDL, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
+  BUNDLE, DOCKERFILE, IMAGE_MESSAGES, MANIFEST, MESSAGES, SCHEMAS, SDL, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
   manifestText, readConfig, run, runImage, writeOutput, type Deps, type Problem,
 } from "./generate.ts";
 
@@ -18,7 +18,7 @@ const tmp = (what: string) => mkdtempSync(join(tmpdir(), `parley-generate-${what
 /** A copy of what the script reads and writes, to run it against. */
 function root(): string {
   const r = tmp("root");
-  for (const p of ["package.json", SDL, DOCKERFILE, SCHEMAS, "generated"]) {
+  for (const p of ["package.json", SDL, DOCKERFILE, SCHEMAS, "generated", MESSAGES]) {
     mkdirSync(join(r, p, ".."), { recursive: true });
     cpSync(p, join(r, p), { recursive: true });
   }
@@ -32,6 +32,7 @@ function image(from = "."): string {
   mkdirSync(join(out, "generated"));
   for (const f of readdirSync(join(from, SCHEMAS))) if (f.endsWith(".schema.json")) cpSync(join(from, SCHEMAS, f), join(out, SCHEMAS, f));
   cpSync(join(from, BUNDLE), join(out, BUNDLE));
+  cpSync(join(from, MESSAGES), join(out, IMAGE_MESSAGES));
   return out;
 }
 
@@ -76,7 +77,7 @@ describe("which command runs the image (M-F-1)", () => {
     writeFileSync(f, forged);
     const schemas: Record<string, Buffer> = {};
     for (const n of readdirSync(join(r, SCHEMAS))) if (n.endsWith(".schema.json")) schemas[`${SCHEMAS}/${n}`] = readFileSync(join(r, SCHEMAS, n));
-    writeFileSync(join(r, MANIFEST), manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), schemas, bundle: readFileSync(join(r, BUNDLE)) })));
+    writeFileSync(join(r, MANIFEST), manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), schemas, bundle: readFileSync(join(r, BUNDLE)), messages: readFileSync(join(r, MESSAGES)) })));
     expect(checkFresh(r)).toEqual([]);
     const h = harness(r, () => ({ dir: image(".") }));
     expect(run(["--check"], h.deps)).toBe(1);
@@ -137,7 +138,7 @@ describe("writeOutput", () => {
     expect(readFileSync(join(r, BUNDLE))).toEqual(readFileSync(join(out, BUNDLE)));
     const schemaBytes: Record<string, Buffer> = {};
     for (const n of readdirSync(join(out, SCHEMAS))) schemaBytes[`${SCHEMAS}/${n}`] = readFileSync(join(out, SCHEMAS, n));
-    expect(readFileSync(join(r, MANIFEST), "utf8")).toBe(manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), schemas: schemaBytes, bundle: readFileSync(join(out, BUNDLE)) })));
+    expect(readFileSync(join(r, MANIFEST), "utf8")).toBe(manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), schemas: schemaBytes, bundle: readFileSync(join(out, BUNDLE)), messages: readFileSync(join(out, IMAGE_MESSAGES)) })));
   });
 
   test("removes a schema the generator no longer writes, and leaves a subdirectory and a non-schema file alone", () => {
@@ -149,6 +150,24 @@ describe("writeOutput", () => {
     expect(existsSync(join(r, SCHEMAS, "parley-vous.gone.schema.json"))).toBe(false);
     expect(existsSync(join(r, SCHEMAS, "released"))).toBe(true);
     expect(existsSync(join(r, SCHEMAS, "README.md"))).toBe(true);
+  });
+
+  test("writes the Rust module the image generated, to the crate's path", () => {
+    const r = root();
+    const out = image(".");
+    writeFileSync(join(out, IMAGE_MESSAGES), readFileSync(join(out, IMAGE_MESSAGES), "utf8") + "// changed\n");
+    writeOutput(r, out);
+    expect(readFileSync(join(r, MESSAGES))).toEqual(readFileSync(join(out, IMAGE_MESSAGES)));
+    expect(checkFresh(r)).toEqual([]);
+  });
+
+  test("refuses an image that wrote no Rust module, and writes nothing", () => {
+    const r = root();
+    const before = readFileSync(join(r, MANIFEST), "utf8");
+    const noRust = image(".");
+    require("node:fs").unlinkSync(join(noRust, IMAGE_MESSAGES));
+    expect(() => writeOutput(r, noRust)).toThrow(/no Rust module/);
+    expect(readFileSync(join(r, MANIFEST), "utf8")).toBe(before);
   });
 
   test("refuses an image that wrote no bundle or no schemas, and writes nothing", () => {
@@ -274,6 +293,17 @@ describe("compareOutput, file by file", () => {
     require("node:fs").unlinkSync(join(r, BUNDLE));
     expect(compareOutput(r, image(".")).map((p) => `${p.code} ${p.path}`)).toEqual([`output.unrecorded ${BUNDLE}`]);
   });
+  test("a Rust module that differs, or is not committed, is reported against the module's path", () => {
+    const out = image(".");
+    writeFileSync(join(out, IMAGE_MESSAGES), readFileSync(join(out, IMAGE_MESSAGES), "utf8") + "// x\n");
+    expect(compareOutput(".", out).map((p) => `${p.code} ${p.path}`)).toEqual([`output.differs ${MESSAGES}`]);
+    const r = root();
+    require("node:fs").unlinkSync(join(r, MESSAGES));
+    expect(compareOutput(r, image(".")).map((p) => `${p.code} ${p.path}`)).toEqual([`output.unrecorded ${MESSAGES}`]);
+    const none = image(".");
+    require("node:fs").unlinkSync(join(none, IMAGE_MESSAGES));
+    expect(compareOutput(".", none).map((p) => `${p.code} ${p.path}`)).toEqual([`output.missing ${MESSAGES}`]);
+  });
   test("a manifest that is not the one the outputs give is reported once the files agree", () => {
     const r = root();
     const m = JSON.parse(readFileSync(join(r, MANIFEST), "utf8"));
@@ -341,6 +371,12 @@ describe("the Dockerfile keeps the pipeline hermetic (M-F-2)", () => {
     const who = user!.replace(/^USER\s+/, "").split(":")[0]!;
     expect(who).not.toMatch(/^(root|0)$/);
     expect(gen.instrs[at]).toContain('test "$(ls /sys/class/net)" = lo');
+  });
+  test("the one offline step also writes the Rust module, from the same IR, with the generator pinned by the build arg", () => {
+    const gen = lines.find((l) => /\bwesley schema lower\b/.test(l))!;
+    expect(gen).toMatch(/\bwesley-parley-vous rust\b.*--out out\/generated\/messages\.rs/);
+    expect(gen, "the IR is lowered once and read by both renderers").toMatch(/--json > \S+ .*json-schema .*--ir \S+ .*rust .*--ir \S+/);
+    expect(gen).toMatch(/^RUN --network=none /);
   });
   test("the exported stage is scratch, so only the generated files leave the image", () => {
     const last = stages().pop()!;
