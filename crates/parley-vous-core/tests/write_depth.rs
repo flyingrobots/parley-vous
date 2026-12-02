@@ -55,3 +55,93 @@ fn a_record_at_the_limit_is_written_and_scrubbed_with_or_without_secrets() {
         }
     }
 }
+
+// --- the other two constructors ---
+
+use parley_vous_core::messages::{Error, SchemaRef};
+
+/// Drops a value without recursing.
+fn dismantle(value: Option<Value>) {
+    let mut stack: Vec<Value> = value.into_iter().collect();
+    while let Some(next) = stack.pop() {
+        match next {
+            Value::Array(items) => stack.extend(items),
+            Value::Object(members) => stack.extend(members.into_iter().map(|(_, v)| v)),
+            _ => {}
+        }
+    }
+}
+
+fn message_nested(levels: usize) -> Error {
+    // The message's own object is level 1, so `measured` holding `levels` arrays is `1 + levels`.
+    let mut deep = Value::Null;
+    for _ in 0..levels {
+        deep = Value::Array(vec![deep]);
+    }
+    Error {
+        event: "error".into(),
+        t: 0,
+        seq: 0,
+        run: String::new(),
+        code: "x.y".into(),
+        problem: "p".into(),
+        measured: Some(deep),
+        limit: None,
+        remedy: None,
+        remedy_target: None,
+        retryable: None,
+        schema: SchemaRef {
+            id: "parley-vous.error".into(),
+            version: "1.0.0".into(),
+        },
+        extra: Map::new(),
+    }
+}
+
+#[test]
+fn a_message_nested_beyond_the_limit_is_refused_before_it_is_serialised() {
+    // `serde_json` serialises, drops and clones recursively, so a message nested far enough aborts
+    // the process unless the depth is bounded first. The test takes what it built apart one level
+    // at a time for the same reason: dropping a value 100,000 levels deep overflows the stack.
+    for levels in [MAX_DEPTH, 128, 1_000, 5_000, 100_000] {
+        let mut message = message_nested(levels);
+        assert_eq!(
+            Record::from_message(&message).unwrap_err(),
+            Refusal::TooDeep,
+            "{levels}"
+        );
+        dismantle(message.measured.take());
+    }
+}
+
+#[test]
+fn a_message_at_the_limit_is_taken() {
+    // 127 levels: the message's object and 126 arrays.
+    let message = message_nested(MAX_DEPTH - 1);
+    assert!(Record::from_message(&message).is_ok());
+    let mut beyond = message_nested(MAX_DEPTH);
+    assert_eq!(Record::from_message(&beyond).unwrap_err(), Refusal::TooDeep);
+    dismantle(beyond.measured.take());
+}
+
+#[test]
+fn a_text_nested_beyond_the_limit_is_too_deep_not_unreadable() {
+    for levels in [MAX_DEPTH, 128, 1_000, 5_000, 100_000] {
+        let text = format!(
+            r#"{{"event":"x","_schema":{{"id":"x.y","version":"1"}},"deep":{}{}}}"#,
+            "[".repeat(levels),
+            "]".repeat(levels)
+        );
+        assert_eq!(
+            Record::parse(&text).unwrap_err(),
+            Refusal::TooDeep,
+            "{levels}"
+        );
+    }
+    let at_limit = format!(
+        r#"{{"event":"x","_schema":{{"id":"x.y","version":"1"}},"deep":{}{}}}"#,
+        "[".repeat(MAX_DEPTH - 1),
+        "]".repeat(MAX_DEPTH - 1)
+    );
+    assert!(Record::parse(&at_limit).is_ok());
+}

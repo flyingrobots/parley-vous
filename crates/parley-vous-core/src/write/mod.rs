@@ -61,7 +61,7 @@
 //!
 //! # What each refusal means for the caller
 //!
-//! A refusal writes nothing and takes no `seq`, and never carries a declared secret. What the run
+//! A refusal writes nothing and takes no `seq`, and never carries a declared secret from the record. (The clock's reading in [`Refusal::ClockOutOfRange`] is the clock's, public like `t`, and is named even if a secret equals it.) What the run
 //! does about it is the part that ends a run (spec §3.3, §3.4, §5.4); until it lands, this is
 //! what each means.
 //!
@@ -75,6 +75,7 @@ pub mod number;
 
 mod check;
 mod line;
+mod measure;
 mod record;
 mod refusal;
 mod render;

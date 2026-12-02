@@ -7,9 +7,11 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use alloc::string::ToString as _;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::messages::LineError;
 use crate::messages::from_line;
 use crate::write::check::unreadable;
 use crate::write::number::unrepresentable_in;
@@ -41,7 +43,7 @@ impl Record {
     /// refuse the record, which may yet replace it as a secret: the writer refuses the line and
     /// names it, as the text spells it, unless it is a secret.
     pub fn parse(text: &str) -> Result<Self, Refusal> {
-        let members: Map<String, Value> = from_line(text).map_err(unreadable)?;
+        let members: Map<String, Value> = from_line(text).map_err(parse_refusal)?;
         let mut record = Self::from_map(members)?;
         record.unrepresentable = unrepresentable_in(text);
         Ok(record)
@@ -99,6 +101,10 @@ impl Record {
     /// [`Refusal::Invalid`] when two members of the message come out as one name (an `extra` entry
     /// named like a field), and every refusal of [`Record::from_map`].
     pub fn from_message<T: Serialize>(message: &T) -> Result<Self, Refusal> {
+        // Before it is serialised: serialising a message nested without end aborts the process.
+        if !crate::write::measure::within(message, MAX_DEPTH) {
+            return Err(Refusal::TooDeep);
+        }
         let text = serde_json::to_string(message)
             .map_err(|_| Refusal::Unreadable(String::from("the message does not serialise")))?;
         // Through the one entry point, so a repeated name is refused and not silently merged.
@@ -168,5 +174,16 @@ fn dismantle(members: Map<String, Value>) {
             Value::Object(children) => stack.extend(children.into_iter().map(|(_, v)| v)),
             _ => {}
         }
+    }
+}
+
+/// What the text of a record that is not read is refused as: a text nested beyond the depth the
+/// core reads is [`Refusal::TooDeep`], as a record built any other way is.
+fn parse_refusal(error: LineError) -> Refusal {
+    match &error {
+        LineError::Json(e) if e.to_string().starts_with("recursion limit exceeded") => {
+            Refusal::TooDeep
+        }
+        _ => unreadable(error),
     }
 }

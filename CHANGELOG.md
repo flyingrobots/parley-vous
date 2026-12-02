@@ -215,8 +215,11 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
     `withheld`).
   - A writer-built record leaves strings alone only at the writer's own positions (digests, the
     tool's identity, its own `code`), never inside a free value or a tool's object.
-  - A record nested beyond 127 levels is refused when it is built (`Record::from_map`), before
-    anything walks, clones or drops it, and a `LineWriter` is not `Clone`.
+  - A record nested beyond 127 levels is refused as `Refusal::TooDeep` by all three constructors,
+    before anything serialises, walks, clones or drops it (`from_message` measures the message with
+    a serializer that writes nothing; `parse` maps the reader's recursion limit), and a `LineWriter`
+    is not `Clone`. The clock's reading in `ClockOutOfRange` is public like `t` and is named even
+    when a secret equals it.
 - **The Rust message types are generated, and the core holds them** (flyingrobots/parley-vous#123).
   `spec/generate/Dockerfile` now lowers the SDL once and also runs `wesley-parley-vous rust`;
   `bun run generate` writes `crates/parley-vous-core/src/messages/generated.rs`, and

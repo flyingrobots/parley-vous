@@ -5,7 +5,8 @@
 //! secret out (spec §5.3). The one exception is a number that cannot be held, which is named as
 //! it was written, except that a number that is a declared secret, or holds one, is counted and
 //! not named ([`Refusal::Unrepresentable`]). The `reading` of [`Refusal::ClockOutOfRange`] is the
-//! clock's, not the record's.
+//! clock's, not the record's, and is as public as `t` is: it is never scrubbed, and it is named
+//! even when a declared secret happens to equal it.
 
 use alloc::string::String;
 use alloc::vec::Vec;
