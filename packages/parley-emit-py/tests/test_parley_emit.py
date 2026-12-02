@@ -606,7 +606,11 @@ class TestRedaction(unittest.TestCase):
         o = run_count(d, {**env, "T_TOKEN": "abcdef"}, ["count", "--token", "abc"], lambda r: r.step("s", "b", {"a": "abcdef", "b": "abc", "c": "xabcdefx"}))
         step = next(x for x in o.receipt_lines if x["event"] == "receipt.step")
         self.assertEqual(step["detail"], {"a": "[redacted]", "b": "[redacted]", "c": "x[redacted]x"})
-        self.assertNotIn("def", o.receipt)
+        # The step line, not the whole receipt: the head holds hex digests (`inv`, the state key made
+        # from the random scratch path), and three hex digits in a row, `def`, turn up in them about
+        # once in a few dozen runs, which failed this test at random.
+        step_line = next(x for x in o.receipt.splitlines() if '"event":"receipt.step"' in x)
+        self.assertNotIn("def", step_line)
 
     def test_writer_scalars_and_identity_are_left_alone(self):
         d, _, env = scratch()
