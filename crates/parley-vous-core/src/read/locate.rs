@@ -1,12 +1,19 @@
 //! Where receipts are, for a working directory (spec §5, §5.2).
 
-use alloc::string::String;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
-use super::defect::Defect;
-use super::file::{FileRead, ReadError};
-use crate::port::{EnvError, Environment, Filesystem, FsError};
+use super::defect::{Defect, DefectCode};
+use super::file::{
+    FileRead, ReadError, ReadOptions, Source, defect, read_receipt_file, run_of_file_name,
+};
+use super::path::normalise;
+use crate::digest::sha256_hex;
+use crate::port::{EntryKind, EnvError, Environment, Filesystem, FsError, FsErrorKind};
 
 /// Where a receipt file was found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -108,29 +115,86 @@ pub struct Loaded {
     pub unreadable: Vec<ReadError>,
 }
 
+fn current_dir(env: &impl Environment) -> Result<String, LocateError> {
+    env.current_dir()
+        .map_err(|e| LocateError::NoCurrentDir(e.to_string()))
+}
+
+fn join(dir: &str, rest: &str) -> String {
+    if dir == "/" {
+        format!("/{rest}")
+    } else {
+        format!("{dir}/{rest}")
+    }
+}
+
 /// The working directory a read is made against: `cwd` when stated, resolved against the
-/// environment's when relative, else the environment's.
+/// environment's when relative, else the environment's. An absolute `cwd` asks nothing of the
+/// environment.
 ///
 /// # Errors
 ///
 /// [`LocateError`] when it cannot be had.
 pub fn resolve_cwd(env: &impl Environment, cwd: Option<&str>) -> Result<String, LocateError> {
-    let _ = (env, cwd);
-    Err(LocateError::NoCurrentDir(String::new()))
+    match cwd {
+        Some(c) if c.starts_with('/') => normalise("/", c),
+        Some(c) => normalise(&current_dir(env)?, c),
+        None => normalise(&current_dir(env)?, "."),
+    }
+    .map_err(LocateError::Path)
 }
 
-/// `<cwd>/.parley-vous/receipts`.
+/// `<cwd>/.parley-vous/receipts`, with `cwd` resolved first (§5).
 ///
 /// # Errors
 ///
 /// [`LocateError`] when `cwd` cannot be resolved.
 pub fn repo_receipt_dir(env: &impl Environment, cwd: &str) -> Result<String, LocateError> {
-    let _ = (env, cwd);
-    Ok(String::new())
+    Ok(join(&resolve_cwd(env, Some(cwd))?, ".parley-vous/receipts"))
+}
+
+/// The state base: `XDG_STATE_HOME` when set, non-empty and absolute, else `~/.local/state`
+/// (§5); `None` when neither is to be had.
+fn state_base(env: &impl Environment) -> Result<Option<String>, LocateError> {
+    let xdg = env.var("XDG_STATE_HOME").map_err(LocateError::Env)?;
+    if let Some(x) = xdg.filter(|x| x.starts_with('/')) {
+        return normalise("/", &x).map(Some).map_err(LocateError::Path);
+    }
+    match env.home_dir().map_err(LocateError::Env)? {
+        Some(home) => normalise(&home, ".local/state")
+            .map(Some)
+            .map_err(LocateError::Path),
+        None => Ok(None),
+    }
+}
+
+/// The git worktree root above `cwd`, or `cwd` itself (§5). An error probing for `.git` means
+/// "not here", as it does for the writer, so both derive one key.
+fn worktree_root(fs: &impl Filesystem, cwd: &str) -> String {
+    let mut dir = cwd.to_owned();
+    loop {
+        if fs.metadata(&join(&dir, ".git")).is_ok() {
+            return dir;
+        }
+        match dir.rsplit_once('/') {
+            Some((parent, _)) if dir != "/" => {
+                dir = if parent.is_empty() {
+                    String::from("/")
+                } else {
+                    parent.to_owned()
+                };
+            }
+            _ => return cwd.to_owned(),
+        }
+    }
 }
 
 /// The state-directory fallback for `cwd`'s repository, or `None` when the environment names no
 /// state base (no usable `XDG_STATE_HOME` and no home directory).
+///
+/// The key is the first 16 hex digits of the SHA-256 of the canonical path of the worktree root
+/// (or of the working directory outside git), exactly as the writer derives it. A root the port
+/// cannot canonicalize keeps its own text.
 ///
 /// # Errors
 ///
@@ -140,11 +204,47 @@ pub fn state_receipt_dir(
     env: &impl Environment,
     cwd: Option<&str>,
 ) -> Result<Option<String>, LocateError> {
-    let _ = (fs, env, cwd);
-    Ok(None)
+    let cwd = resolve_cwd(env, cwd)?;
+    let Some(base) = state_base(env)? else {
+        return Ok(None);
+    };
+    let root = worktree_root(fs, &cwd);
+    let canonical = fs.canonicalize(&root).unwrap_or(root);
+    let digest = sha256_hex(canonical.as_bytes());
+    let key = digest.get(..16).unwrap_or_default();
+    Ok(Some(join(&base, &format!("parley-vous/{key}/receipts"))))
 }
 
-/// Both locations a writer could have chosen, repo first. Creates nothing.
+fn presence(fs: &impl Filesystem, dir: &str) -> Presence {
+    match fs.metadata(dir) {
+        Ok(m) if m.kind() == EntryKind::Directory => Presence::Present,
+        Ok(_) => Presence::Absent,
+        Err(e) if e.kind() == FsErrorKind::NotFound => Presence::Absent,
+        Err(e) => Presence::Unknown(e),
+    }
+}
+
+fn locations_for(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    cwd: &str,
+) -> Result<Vec<ReceiptLocation>, LocateError> {
+    let mut dirs = vec![(Where::Repo, repo_receipt_dir(env, cwd)?)];
+    if let Some(state) = state_receipt_dir(fs, env, Some(cwd))? {
+        dirs.push((Where::State, state));
+    }
+    Ok(dirs
+        .into_iter()
+        .map(|(kind, dir)| ReceiptLocation {
+            presence: presence(fs, &dir),
+            kind,
+            dir,
+        })
+        .collect())
+}
+
+/// Both locations a writer could have chosen, repo first, the state one only when the
+/// environment names a state base. Creates nothing.
 ///
 /// # Errors
 ///
@@ -154,12 +254,12 @@ pub fn receipt_locations(
     env: &impl Environment,
     cwd: Option<&str>,
 ) -> Result<Vec<ReceiptLocation>, LocateError> {
-    let _ = (fs, env, cwd);
-    Ok(Vec::new())
+    let cwd = resolve_cwd(env, cwd)?;
+    locations_for(fs, env, &cwd)
 }
 
 /// The normalised path of a file a caller names (a history segment), resolved against the stated
-/// working directory when there is one.
+/// working directory when there is one, else the environment's.
 ///
 /// # Errors
 ///
@@ -169,11 +269,58 @@ pub fn resolve_named(
     cwd: Option<&str>,
     named: &str,
 ) -> Result<String, LocateError> {
-    let _ = (env, cwd, named);
-    Ok(String::new())
+    if named.starts_with('/') {
+        return normalise("/", named).map_err(LocateError::Path);
+    }
+    normalise(&resolve_cwd(env, cwd)?, named).map_err(LocateError::Path)
 }
 
-/// The locations and the receipt files in them. Creates nothing.
+fn problem(code: DefectCode, file: &str, run: Option<String>, what: String) -> Defect {
+    let mut d = defect(code, "§5", file, 0, what, &[]);
+    d.run = run;
+    d
+}
+
+#[allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "a receipt is `<run>.jsonl` exactly (§5)"
+)]
+/// The receipt files of one present directory, sorted by name; what could not be listed or
+/// inspected goes to `problems`.
+fn list_receipts(fs: &impl Filesystem, dir: &str, problems: &mut Vec<Defect>) -> Vec<String> {
+    let mut names = match fs.list_dir(dir) {
+        Ok(names) => names,
+        Err(e) => {
+            let what = format!("the directory could not be listed ({:?})", e.kind());
+            problems.push(problem(DefectCode::LocationUnreadable, dir, None, what));
+            return Vec::new();
+        }
+    };
+    names.sort();
+    let mut files = Vec::new();
+    for name in names.into_iter().filter(|n| n.ends_with(".jsonl")) {
+        let path = join(dir, &name);
+        match fs.metadata(&path) {
+            Ok(m) if m.kind() == EntryKind::File => files.push(path),
+            Ok(_) => {}
+            Err(e) if e.kind() == FsErrorKind::NotFound => {}
+            Err(e) => {
+                let what = format!("the file could not be inspected ({:?})", e.kind());
+                let run = run_of_file_name(&path);
+                problems.push(problem(DefectCode::ReceiptUnreadable, &path, run, what));
+            }
+        }
+    }
+    files
+}
+
+/// The locations and the receipt files in them, then the history segments the caller named.
+/// Creates nothing: it holds only the ports' read operations.
+///
+/// A directory that cannot be listed, or a file that cannot be inspected, is in `problems` and
+/// does not hide the other location; a location the port cannot inspect is
+/// [`Presence::Unknown`] and also a problem, so an empty list is never mistaken for an empty
+/// directory.
 ///
 /// # Errors
 ///
@@ -183,12 +330,48 @@ pub fn locate_receipt_files(
     env: &impl Environment,
     opts: &LocateOptions,
 ) -> Result<Located, LocateError> {
-    let _ = (fs, env, opts);
-    Ok(Located::default())
+    let cwd = resolve_cwd(env, opts.cwd.as_deref())?;
+    let locations = locations_for(fs, env, &cwd)?;
+    let mut files = Vec::new();
+    let mut problems = Vec::new();
+    for location in &locations {
+        match &location.presence {
+            Presence::Present => {
+                for path in list_receipts(fs, &location.dir, &mut problems) {
+                    files.push(LocatedFile {
+                        kind: location.kind,
+                        path,
+                    });
+                }
+            }
+            Presence::Unknown(e) => {
+                let what = format!("the directory could not be inspected ({:?})", e.kind());
+                problems.push(problem(
+                    DefectCode::LocationUnreadable,
+                    &location.dir,
+                    None,
+                    what,
+                ));
+            }
+            Presence::Absent => {}
+        }
+    }
+    for named in &opts.history {
+        files.push(LocatedFile {
+            kind: Where::History,
+            path: resolve_named(env, Some(&cwd), named)?,
+        });
+    }
+    Ok(Located {
+        cwd,
+        locations,
+        files,
+        problems,
+    })
 }
 
-/// [`locate_receipt_files`], then every file read. One file that cannot be read does not lose the
-/// others.
+/// [`locate_receipt_files`], then every file read through [`read_receipt_file`]. One file that
+/// cannot be read does not lose the others: it is in `unreadable`.
 ///
 /// # Errors
 ///
@@ -198,6 +381,23 @@ pub fn read_located(
     env: &impl Environment,
     opts: &LocateOptions,
 ) -> Result<Loaded, LocateError> {
-    let _ = (fs, env, opts);
-    Ok(Loaded::default())
+    let located = locate_receipt_files(fs, env, opts)?;
+    let mut reads = Vec::new();
+    let mut unreadable = Vec::new();
+    for file in &located.files {
+        let source = match file.kind {
+            Where::History => Source::History,
+            Where::Repo | Where::State => Source::Receipt,
+        };
+        let read_opts = ReadOptions { cwd: None, source };
+        match read_receipt_file(fs, env, &file.path, &read_opts) {
+            Ok(read) => reads.push((file.kind, read)),
+            Err(e) => unreadable.push(e),
+        }
+    }
+    Ok(Loaded {
+        located,
+        reads,
+        unreadable,
+    })
 }

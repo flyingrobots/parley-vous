@@ -197,7 +197,7 @@ impl FileRead {
     }
 }
 
-fn defect(
+pub(super) fn defect(
     code: DefectCode,
     section: &'static str,
     file: &str,
@@ -525,7 +525,7 @@ fn current_dir(env: &impl Environment) -> Result<String, ReadError> {
 }
 
 /// The run a file's name names: `<run>.jsonl` (§5).
-fn run_of_file_name(path: &str) -> Option<String> {
+pub(super) fn run_of_file_name(path: &str) -> Option<String> {
     let name = path.rsplit('/').next()?;
     name.strip_suffix(".jsonl")
         .filter(|run| !run.is_empty())

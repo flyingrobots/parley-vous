@@ -156,7 +156,12 @@ fn the_repo_hash_keys_the_worktree_root_found_by_walking_up_to_a_dot_git() {
             .unwrap()
             .to_owned()
     };
-    let hash = |p: &str| parley_vous_core::digest::sha256_hex(p.as_bytes())[..16].to_owned();
+    let hash = |p: &str| {
+        parley_vous_core::digest::sha256_hex(p.as_bytes())
+            .chars()
+            .take(16)
+            .collect::<String>()
+    };
     assert_eq!(key("/work/site"), hash("/work/site"));
     assert_eq!(key("/work/site/a/b"), hash("/work/site/a"));
     assert_eq!(key("/work/mod/deep"), hash("/work/mod"));
@@ -298,12 +303,13 @@ fn rd_2a_every_receipt_under_both_locations_is_found_repo_first_each_sorted_by_n
         &line("01M81NYC9E28S33150VJB00003", 1),
     );
     let located = locate_receipt_files(&fs, &env, &LocateOptions::default()).unwrap();
+    let c = format!("{state}/c.jsonl");
     assert_eq!(
         names(&located.files),
         vec![
             (Where::Repo, "/work/.parley-vous/receipts/a.jsonl"),
             (Where::Repo, "/work/.parley-vous/receipts/b.jsonl"),
-            (Where::State, &format!("{state}/c.jsonl")[..]),
+            (Where::State, c.as_str()),
         ]
     );
     assert_eq!(located.cwd, "/work");
