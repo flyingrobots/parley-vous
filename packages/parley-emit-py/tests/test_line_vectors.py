@@ -13,6 +13,7 @@ Run from the package directory with `python3 -m unittest discover -s tests`. Wit
 PARLEY_VECTORS_REPORT set to a file name, each case it ran is appended there as
 `python<TAB>name<TAB>verdict<TAB>pinned`, for scripts/line-vectors.test.ts.
 """
+import enum
 import json
 import os
 import sys
@@ -81,6 +82,21 @@ class LineVectors(unittest.TestCase):
             self.assertTrue(pe.check_record(v, {"type": "integer"}).ok, v)
         self.assertTrue(pe.check_line_value(5, {"type": "integer"}).ok)
         self.assertTrue(pe.check_line_value(5.0, {"type": "number"}).ok)
+
+    def test_keys_are_compared_as_json_dumps_writes_them(self):
+        # `json.dumps` writes an int subclass key with `int.__repr__`, so an IntEnum member whose
+        # `repr` is `<A.x: 1>` is still the name `1`, and a float subclass the same.
+        class Code(enum.IntEnum):
+            A = 1
+
+        class Ratio(float):
+            def __repr__(self):
+                return "ratio"
+
+        for obj in ({Code.A: 1, "1": 2}, {Ratio(1.5): 1, "1.5": 2}, {"x": {Code.A: 1, 1: 2}}):
+            with self.assertRaises(ValueError, msg=repr(obj)):
+                pe._dumps(obj)
+        self.assertEqual(pe._dumps({Code.A: 1, "2": 2}), '{"1":1,"2":2}')
 
     def test_the_writer_cannot_write_a_repeated_name(self):
         # Rule 2 for a writer: two keys that stringify alike are one name twice.

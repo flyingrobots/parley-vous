@@ -240,17 +240,23 @@ def _now_ms() -> int:
 
 
 def _name(k: Any) -> str:
-    """The member name `json.dumps` writes for a key."""
+    """The member name `json.dumps` writes for a key, by the same rules and in the same order: a
+    subclass is written as its base type writes it (`int.__repr__`, `float.__repr__`), whatever its
+    own `repr` says."""
     if isinstance(k, str):
         return k
+    if isinstance(k, float):
+        if k != k or k in (float("inf"), float("-inf")):
+            raise ValueError("a key that is not a finite number cannot be written")
+        return float.__repr__(k)
     if k is True:
         return "true"
     if k is False:
         return "false"
     if k is None:
         return "null"
-    if isinstance(k, (int, float)):
-        return repr(k)
+    if isinstance(k, int):
+        return int.__repr__(k)
     raise TypeError(f"keys must be str, int, float, bool or None, not {type(k).__name__}")
 
 
