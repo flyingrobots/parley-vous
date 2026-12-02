@@ -141,8 +141,8 @@ fn hygiene<F: Filesystem>(fs: &mut F, parley: &str, run: &str) -> Result<Option<
             let _ = fs.remove_file(&tmp);
             match linked {
                 Ok(()) => {}
-                // The name is taken: another program's file, if it resolves; a dangling link is not.
-                Err(e) if e.kind() == FsErrorKind::AlreadyExists && fs.metadata(&file).is_ok() => {}
+                // The name is taken: another program's file, or a link; the read below decides which.
+                Err(e) if e.kind() == FsErrorKind::AlreadyExists => {}
                 Err(_) => return Err(()),
             }
         }
