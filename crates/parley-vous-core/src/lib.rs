@@ -9,6 +9,9 @@
 //!
 //! [`messages`] holds the message types, generated from the SDL.
 //!
+//! [`read`] holds the reader's rules, one rule area at a time: today the lines of a receipt file
+//! and quarantine (flyingrobots/parley-vous#223).
+//!
 //! [`memory`] implements every port in memory, so the core's rules are tested without a real
 //! filesystem, clock or environment.
 

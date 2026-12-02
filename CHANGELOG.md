@@ -7,6 +7,10 @@ the entry under it names each schema version it releases, and those are separate
 
 ## [Unreleased]
 
+### Added to the core
+
+- **The reader's lines and quarantine** (flyingrobots/parley-vous#223, first slice). `parley_vous_core::read` reads a receipt file through the filesystem port, buffers it to newlines, and gives each complete line one outcome: a record, a quarantined line (`line.quarantined`, `line.blank`, `line.no_envelope`, `line.unterminated`), or a line held back as beyond the reader's limit (`line.beyond_reader_limit`, 127 levels), per spec §1.4, §1.5 and §5.4. It enforces spec §1.5: integer spelling and the 2^53-1 bound (from a table of the shipped schemas that a test holds to `schemas/`) and repeated member names at any depth. The text of a line is walked without recursion, so a line of any depth is judged by its text and keeps its `run` and `seq`. Paths are normalised before any port call, against the stated working directory. The line vectors now pin two cases, down from 14. Where it differs from the TypeScript reader is in `docs/topics/parley-read/core-lines.md`. Nothing calls it yet and nothing is published.
+
 ### Changed in the schemas
 
 - **A line's validity: integers, repeated names, `null`** (flyingrobots/parley-vous#256). The
