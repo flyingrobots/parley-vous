@@ -197,10 +197,23 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
     then `_schema`; the generated types' field order is not kept.
   - A record handed over as text names an unrepresentable number as the text spells it
     (`1E-400`); one handed over as a value names it as `serde_json` holds it (`1e-400`).
-  - A record nested beyond 127 levels is refused (`Refusal::TooDeep`), the depth the core reads.
-  The writer's integer-field and `null` rules are a table in the core held to the schema files by a
-  test, for `parley-vous.end` and `parley-vous.error` and the envelope of every other pair; each
-  later part adds the messages it writes.
+  - The integer-field and `null` rules (§1.5 rules 1 and 3) are a table in the core, one row per
+    message schema in `schemas/`, written by `scripts/shape-table.ts` and held to the schemas by
+    `bun test` and by `tests/write_shape.rs`. A pair with no row (a tool's own) is held to rule 2
+    and to `t` and `seq` until the schema check; a repository message never needs a reader's
+    refusal. An integer field that holds a non-number (a secret that equalled it, replaced by
+    `[redacted]`) is refused; §5.3 asks for a structured error and status 4, which the schema check
+    builds.
+  - A declared secret in a tool's schema pair refuses the record, like one in its event name,
+    because the envelope cannot redact it. The cost is that a short secret that occurs in a
+    version (`0` in `1.0.0`) refuses every tool record; a writer-built record is never refused for
+    its pair.
+  - A refusal never names a number that is a declared secret (`Refusal::Unrepresentable` counts it
+    in `withheld`), and a secret that is a number is found in any spelling (`1.50`, `1.5`, `15e-1`).
+  - A writer-built record leaves strings alone only at the writer's own positions (digests, the
+    tool's identity, its own `code`), never inside a free value or a tool's object.
+  - A record nested beyond 127 levels is refused when it is built (`Record::from_map`), before
+    anything walks, clones or drops it, and a `LineWriter` is not `Clone`.
 - **The Rust message types are generated, and the core holds them** (flyingrobots/parley-vous#123).
   `spec/generate/Dockerfile` now lowers the SDL once and also runs `wesley-parley-vous rust`;
   `bun run generate` writes `crates/parley-vous-core/src/messages/generated.rs`, and

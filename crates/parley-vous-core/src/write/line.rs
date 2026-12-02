@@ -158,7 +158,8 @@ impl LineWriter {
 
     /// Writes one line: scrubs the record of declared secrets, reads the clock for `t`, takes the
     /// next `seq`, and renders exactly one JSON line, which it holds to spec §1.5 before it
-    /// returns it.
+    /// returns it. The first line of a run takes `seq` 0 whatever it is (see the module's order
+    /// of calls).
     ///
     /// A record the writer refuses takes no `seq` and writes nothing, so the sequence has no gap.
     ///

@@ -63,7 +63,8 @@ pub enum Refusal {
     },
     /// The line would break a rule of spec §1.5, which a writer must not write.
     Invalid(Violation),
-    /// The record carries `name`, which the writer owns (`t`, `seq`, `run` and `_schema`, spec §1.3).
+    /// The record carries `name`, which the writer owns: `t`, `seq` or `run` (spec §1.3). The record's
+    /// own `_schema` is its stamp and not an owned member; an incomplete one is [`Refusal::NoSchema`].
     OwnedMember {
         /// The member.
         name: String,

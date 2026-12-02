@@ -9,6 +9,9 @@
 //!
 //! [`messages`] holds the message types, generated from the SDL.
 //!
+//! [`mod@write`] holds the writer's rules, built in parts (flyingrobots/parley-vous#222); so far,
+//! writing one line.
+//!
 //! [`memory`] implements every port in memory, so the core's rules are tested without a real
 //! filesystem, clock or environment.
 

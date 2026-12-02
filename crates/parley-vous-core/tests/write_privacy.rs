@@ -242,3 +242,74 @@ fn a_record_that_is_not_accepted_says_nothing_of_what_it_held() {
         assert!(!shown.contains("s3cr3t"), "{what}: {shown}");
     }
 }
+
+// --- the core's halves of PE-36a, PE-38a and PE-39a ---
+
+#[test]
+fn a_member_named_proto_and_the_line_separators_are_data_with_and_without_a_secret() {
+    // PE-36a/38a: a record with a secret, and the same without, read the same apart from the
+    // replacement; `__proto__` is an ordinary name; U+2028, U+2029 and DEL are written as
+    // themselves, which JSON allows.
+    let members = r#""__proto__":{"x":"hunter2"},"s":"a b c\u007fd hunter2""#;
+    let plain = tool_line(&[], members).expect("ok");
+    let scrubbed = tool_line(&["hunter2"], members).expect("ok");
+    assert!(plain.contains(r#""__proto__":{"x":"hunter2"}"#), "{plain}");
+    assert!(
+        scrubbed.contains(r#""__proto__":{"x":"[redacted]"}"#),
+        "{scrubbed}"
+    );
+    for text in [&plain, &scrubbed] {
+        assert!(text.contains("a\u{2028}b\u{2029}c\u{7f}d"), "{text}");
+    }
+    assert_eq!(
+        plain.replace("hunter2", "[redacted]"),
+        scrubbed.replace("hunter2", "[redacted]")
+    );
+}
+
+#[test]
+fn a_secret_holding_a_quote_a_newline_or_a_backslash_is_found_as_the_record_holds_it() {
+    // PE-39a: the secret is found raw, and as JSON spells it inside text the writer encoded.
+    for secret in ["a\"b", "a\nb", "a\\b", "line1\r\nline2"] {
+        let escaped = serde_json::to_string(secret).expect("json");
+        let escaped = escaped.trim_matches('"');
+        let members = format!(
+            r#""raw":{},"encoded":"x{escaped}y""#,
+            serde_json::to_string(&format!("p {secret} q")).expect("json")
+        );
+        let line = tool_line(&[secret], &members).expect("ok");
+        let back: Value = serde_json::from_str(&line).expect("one JSON line");
+        assert_eq!(back["raw"], "p [redacted] q", "{secret:?}");
+        assert_eq!(back["encoded"], "x[redacted]y", "{secret:?}");
+        assert!(!line.contains('\n'), "{secret:?}");
+    }
+}
+
+#[test]
+fn every_line_names_a_run_that_is_a_strict_ulid() {
+    // PE-39a: 26 Crockford characters, the first 0 to 7, whatever the clock read.
+    for reading in [
+        0_i64,
+        1,
+        (1 << 48) - 1,
+        1 << 48,
+        (1 << 53) - 1,
+        -1,
+        i64::MIN,
+        i64::MAX,
+    ] {
+        let mut now = MemoryClock::new(UnixMillis::new(reading), MonotonicNanos::new(0));
+        let id = RunId::generate(&mut now, &mut MemoryRandomness::from_seed(3));
+        let text = id.as_str();
+        assert_eq!(text.len(), 26, "{reading}");
+        assert!(
+            text.bytes()
+                .all(|b| b"0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(&b)),
+            "{text}"
+        );
+        assert!(
+            matches!(text.as_bytes().first(), Some(b'0'..=b'7')),
+            "{text}"
+        );
+    }
+}

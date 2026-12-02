@@ -3,8 +3,10 @@
 //! [`check_line`] takes the text of one line and says whether it breaks a rule of the line: an
 //! integer field that is not a whole number written as digits within ±(2^53-1), a member name
 //! repeated in any object, a `null` where the schema forbids it. The writer runs it on every line
-//! it renders, as the last gate before the line is given a `seq`, so a line it writes never needs
-//! a reader's refusal; the conformance cases of `conformance/lines` run through it directly.
+//! it renders, as the last gate before the line is given a `seq`, so a line of a repository message
+//! (every schema in `schemas/` has a row in the writer's table) never needs a reader's refusal; a
+//! tool's own pair is held to rule 2 and to `t` and `seq` until the schema check holds it to its own
+//! schema; the conformance cases of `conformance/lines` run through it directly.
 
 use alloc::format;
 use alloc::string::{String, ToString as _};
