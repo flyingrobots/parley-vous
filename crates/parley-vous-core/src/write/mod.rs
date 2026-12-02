@@ -85,6 +85,7 @@ mod scrub;
 mod secrets;
 mod shape;
 mod shape_table;
+mod start;
 
 pub use check::check_line;
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
@@ -95,3 +96,6 @@ pub use refusal::{IntegerFault, Refusal, Violation};
 pub use render::{MAX_DEPTH, render_value};
 pub use scrub::Scrub;
 pub use secrets::{REDACTED, SecretSet};
+pub use start::{
+    Reserved, STARTUP_FAILED_STATUS, StartConfig, StartError, StartFailed, Started, reserve_run,
+};

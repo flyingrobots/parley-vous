@@ -25,7 +25,7 @@ fn run_id_time(reading: UnixMillis) -> u64 {
 }
 
 /// A reading as a line's `t`: the reading exactly, if it is a time a line can hold (0 to 2^53-1).
-fn line_time(reading: UnixMillis) -> Result<u64, Refusal> {
+pub(crate) fn line_time(reading: UnixMillis) -> Result<u64, Refusal> {
     u64::try_from(reading.get())
         .ok()
         .filter(|t| *t <= MAX_T)
