@@ -180,6 +180,25 @@ describe("REL-8 the release workflows", () => {
     }
   });
 
+  // Both packages ship copies of the schemas, which are generated from the SDL
+  // (flyingrobots/parley-vous#119): before a release's gate, the hermetic image must run and its
+  // output must equal the committed files (`bun run generate:check`). It is in the job that runs the
+  // gate, or in a job that gate needs, and in the dry run, which stands in for a tag.
+  test("each release workflow runs generate:check before its gate, and in its dry run", () => {
+    for (const { file, pkg } of RELEASES) {
+      const w = workflow(file);
+      const has = (job: string, seen = new Set<string>()): boolean => {
+        const j = w.jobs[job];
+        if (!j || seen.has(job)) return false;
+        seen.add(job);
+        return runs(j).some((r) => /\bbun run generate:check\b/.test(r)) || needs(j).some((n) => has(n, seen));
+      };
+      for (const [name, j] of Object.entries(w.jobs)) {
+        if (runs(j).some((r) => new RegExp(`\\bbun run release-gate -- ${pkg} `).test(r))) expect(has(name), `${file}: ${name} runs the gate and generate:check does not run before it`).toBe(true);
+      }
+    }
+  });
+
   // flyingrobots/parley#156: a tag cannot be taken back, so each workflow can be started by hand
   // as a dry run. It packs, runs the gate with no tag, hands the artifact to a second job that
   // checks its digest, and makes nothing public; the tag-triggered jobs do not run.

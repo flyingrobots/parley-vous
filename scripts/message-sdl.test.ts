@@ -1,0 +1,46 @@
+// What the SDL's interim directives must keep (SDL-5 in docs/topics/message-sdl/test-plan.md).
+// The derivation that once checked this, scripts/sdl-to-json-schema.ts, was deleted when
+// `bun run generate` took over (flyingrobots/parley-vous#119): the generator now refuses a
+// directive it does not know, so what stays here is the documentation's side. Each directive the
+// SDL declares names, in the comment above it, the one Wesley issue that will replace it, and the
+// table in docs/topics/message-sdl/README.md lists the same directives with the same issues.
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { assertUniqueTypes } from "./generate.ts";
+
+describe("interim directives are declared and documented (SDL-5)", () => {
+  test("SDL-5a: the SDL's declarations and the docs table list the same directives and issues", () => {
+    const lines = readFileSync("spec/parley-vous.graphql", "utf8").split("\n");
+    const declared = new Map<string, string[]>();
+    lines.forEach((line, i) => {
+      const m = /^directive @(parley_vous_\w+)/.exec(line);
+      if (!m) return;
+      const issues: string[] = [];
+      for (let j = i - 1; j >= 0 && lines[j]!.startsWith("#"); j--) issues.push(...(lines[j]!.match(/flyingrobots\/wesley#\d+/g) ?? []));
+      declared.set(m[1]!, issues);
+    });
+    expect(declared.size).toBeGreaterThan(0);
+    for (const [name, issues] of declared) expect({ name, count: issues.length }).toEqual({ name, count: 1 });
+
+    const doc = readFileSync("docs/topics/message-sdl/README.md", "utf8");
+    const rows = new Map<string, string>();
+    for (const m of doc.matchAll(/^\| `@(parley_vous_\w+)[^`]*` \|.*\| (flyingrobots\/wesley#\d+) \|$/gm)) rows.set(m[1]!, m[2]!);
+    expect(Object.fromEntries([...rows].sort())).toEqual(Object.fromEntries([...declared].map(([k, v]) => [k, v[0]!]).sort()));
+  });
+
+  test("SDL-1a: the SDL declares exactly the messages the manifest records, one schema each", () => {
+    const sdl = readFileSync("spec/parley-vous.graphql", "utf8");
+    const ids = [...sdl.matchAll(/@parley_vous_message\(\s*id:\s*"([^"]+)"/g)].map((m) => m[1]!).sort();
+    const manifest = JSON.parse(readFileSync("generated/manifest.json", "utf8"));
+    const recorded = Object.keys(manifest.schemas).map((p) => p.replace(/^schemas\//, "").replace(/\.schema\.json$/, "")).sort();
+    expect(ids).toEqual(recorded);
+    expect(ids).toHaveLength(17);
+  });
+
+  test("SDL-6g: a type defined twice is refused before Wesley merges the two", () => {
+    const sdl = "type A @parley_vous_open {\n  a: String!\n}\n\ntype A {\n  a: String!\n}\n";
+    expect(() => assertUniqueTypes(sdl, "x.graphql")).toThrow(/type A is defined twice/);
+    expect(() => assertUniqueTypes("type A {\n  a: String!\n}\nextend type A {\n  b: String\n}\n", "x.graphql")).not.toThrow();
+    expect(() => assertUniqueTypes(readFileSync("spec/parley-vous.graphql", "utf8"), "spec/parley-vous.graphql")).not.toThrow();
+  });
+});

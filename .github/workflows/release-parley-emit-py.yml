@@ -49,6 +49,12 @@ jobs:
           bun-version: latest
       - run: bun install --frozen-lockfile
 
+      # The file ships a copy of the schemas, which are generated from the SDL: what is released is
+      # what the SDL generates. The hermetic image runs and its output is compared with the
+      # committed schemas and bundle byte for byte (scripts/generate.ts).
+      - name: The schemas are what the SDL generates
+        run: bun run generate:check
+
       - name: The file's own tests
         run: cd "$PACKAGE_DIR" && python3 -m unittest discover -s tests
 
@@ -172,6 +178,12 @@ jobs:
         with:
           bun-version: latest
       - run: bun install --frozen-lockfile
+
+      # The file ships a copy of the schemas, which are generated from the SDL: what is released is
+      # what the SDL generates. The hermetic image runs and its output is compared with the
+      # committed schemas and bundle byte for byte (scripts/generate.ts).
+      - name: The schemas are what the SDL generates
+        run: bun run generate:check
 
       - name: The file's own tests
         run: cd "$PACKAGE_DIR" && python3 -m unittest discover -s tests

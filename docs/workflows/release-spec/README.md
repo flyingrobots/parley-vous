@@ -369,7 +369,8 @@ schema versions is one pull request with two commits, in this order.
    In the root `CHANGELOG.md`, put a dated heading `## [X.Y.Z] — YYYY-MM-DD` above the entries
    that were under `## [Unreleased]`, so that the heading names every schema version it releases
    in the form `` `<id>` <version> ``. Update the table in `schemas/README.md`. Change no package
-   file. Commit.
+   file. Commit. (If the SDL changed, `bun run generate` and its commit come first, as in
+   [Changing a message](../change-a-message/README.md); S is then a copy of generated files.)
 2. **Commit P, the package copies.** Run `bun run sync-schemas` in `packages/parley-vous` and
    `packages/parley-emit-py`, and commit the result. Each copy's pin now
    names S, and every digest it records is the digest of a file as S holds it.

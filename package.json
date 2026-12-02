@@ -7,6 +7,8 @@
   "type": "module",
   "scripts": {
     "check": "bun run scripts/check-examples.ts",
+    "generate": "bun run scripts/generate.ts",
+    "generate:check": "bun run scripts/generate.ts --check",
     "test": "bun test",
     "doctor": "bun run scripts/doctor.ts",
     "release-check": "bun run scripts/release-check.ts",
@@ -14,7 +16,8 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p packages/parley-vous/tsconfig.json"
   },
   "config": {
-    "wesley": "0.3.0-alpha.4"
+    "wesley": "0.3.0-alpha.4",
+    "wesleyParleyVous": "0.1.0-alpha.1"
   },
   "devDependencies": {
     "ajv": "^8.17.1",

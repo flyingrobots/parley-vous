@@ -49,6 +49,22 @@ bun test crates/parley-vous-wasm/test
 python3 -m unittest discover -s crates/parley-vous-wasm/test -p 'test_*.py'   # needs wasmtime
 ```
 
+## Generated schemas
+
+The SDL, `spec/parley-vous.graphql`, is the source of every message shape. `bun run generate`
+(needs Docker) builds `spec/generate/Dockerfile` and writes `schemas/*.schema.json`, the bundle
+`generated/parley-vous.schema.json` and `generated/manifest.json`; commit them with the SDL change,
+never edit them by hand, and then, in this order, commit them, run `bun run sync-schemas` in each
+package, and commit that (a package's pin names the commit it was synced at, which must hold the
+schemas it copied). Any SDL edit, a comment included, needs a regeneration. The bundle is
+packaging, not a schema: no `$id`, no version, not under `schemas/`, pinned by the manifest's
+`schemaSetDigest` to the set of schemas it was generated from. Where the checks run: `bun test` runs
+the cheap check against the manifest, with no Docker, and cannot show the files are what the SDL
+generates; `bun run generate:check` regenerates in the image and compares byte for byte, in CI's
+`generate` job, in the release gates of both packages (`release-parley-vous.yml`,
+`release-parley-emit-py.yml`) and in their dry runs, and by hand. The pinned generators are `config.wesley` and `config.wesleyParleyVous` in
+`package.json`. See [Message SDL](docs/topics/message-sdl/README.md).
+
 ## The libraries
 
 `packages/` holds the conforming implementations as Bun workspace packages: `parley-vous` is the
