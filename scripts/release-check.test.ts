@@ -737,10 +737,16 @@ describe("release eligibility: output and the real tree (flyingrobots/parley#145
   // is the permissive phase: a draft is a blocker too. So this repository's own gate holds the pins
   // to account here: the commit each package's copy names must hold exactly the bytes the copy
   // carries, or the copy names a commit it was not made from. The documented order is generate,
-  // commit the schemas, sync-schemas, commit (docs/workflows/change-a-message).
+  // commit the schemas, sync-schemas, commit (docs/workflows/change-a-message). `pin.unreachable`
+  // is judged against the baseline (origin/main), so on a branch it holds until the pinned commit
+  // is merged; what is held here is that the commit is an ancestor of HEAD, and no other pin.*.
   test("RLC-18b: the commit each package pins holds the bytes its copy carries (no pin.* blocker)", () => {
     const lines = check({ phase: "development", repo: REPO });
-    for (const p of packages(lines)) expect(p.blockers.filter((c) => c.startsWith("pin.")), `${p.package} pin ${p.pin}`).toEqual([]);
+    for (const p of packages(lines)) {
+      expect(p.blockers.filter((c) => c.startsWith("pin.") && c !== "pin.unreachable"), `${p.package} pin ${p.pin}`).toEqual([]);
+      const anc = spawnSync("git", ["merge-base", "--is-ancestor", p.pin ?? "", "HEAD"], { cwd: REPO });
+      expect(anc.status, `${p.package}: the pinned commit ${p.pin} is not an ancestor of HEAD`).toBe(0);
+    }
   }, SLOW);
 
   test("RLC-19: the command prints JSON Lines, exits 0 for a pass and 1 for a refusal, and --human switches to prose", () => {
