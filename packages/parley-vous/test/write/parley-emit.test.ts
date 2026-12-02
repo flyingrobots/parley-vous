@@ -1018,6 +1018,43 @@ describe("PE-14 secrets never reach a stream (F-1, F-2, F-3)", () => {
     expect(existsSync(join(dir, ".parley-vous", "receipts")) ? readdirSync(join(dir, ".parley-vous", "receipts")).length : 0).toBe(0);
   });
 
+  // Spec §3.2 (draft, flyingrobots/parley-vous#222): when no run id free of a declared secret can be
+  // chosen, the one startup line names the public placeholder, never a candidate, which would print
+  // the secret on stderr. Every candidate carries the secret here because the clock is pinned and
+  // the secret is a piece of the id's time part.
+  const PLACEHOLDER = "00000000000000000000000000";
+
+  test("no run id free of a declared secret: the startup line names the public placeholder and the secret is on no stream", async () => {
+    const T = 1_796_181_228_333;
+    const secret = ulid(T).slice(1, 7);
+    const { dir, env } = scratch();
+    const s = streams();
+    const status = await main(tool(), ["t", "count", "--token", secret], async () => {}, { cwd: dir, env, ...s, now: () => T });
+    expect(status).toBe(3);
+    expect(s.stdout.lines).toEqual([]);
+    expect(s.stderr.objs).toEqual([expect.objectContaining({ event: "startup.failed", code: "startup.secret_in_path", run: PLACEHOLDER, seq: 0 })]);
+    expect(s.stderr.text.includes(secret)).toBe(false);
+    expect(existsSync(join(dir, ".parley-vous"))).toBe(false);
+  });
+
+  test("a declared secret the placeholder itself holds changes nothing: the line still names it", async () => {
+    const { dir, env } = scratch();
+    const s = streams();
+    const status = await main(tool(), ["t", "count", "--token", "0"], async () => {}, { cwd: dir, env, ...s, now: () => 0 });
+    expect(status).toBe(3);
+    expect(s.stderr.objs).toEqual([expect.objectContaining({ code: "startup.secret_in_path", run: PLACEHOLDER })]);
+  });
+
+  test("every other startup failure keeps the run's own id", async () => {
+    const { dir, env } = scratch();
+    const s = streams();
+    await main(tool(), ["t", "count", "--token", "receipts"], async () => {}, { cwd: dir, env, ...s });
+    const line = s.stderr.objs[0] as { run: string; code: string };
+    expect(line.code).toBe("startup.secret_in_path");
+    expect(line.run).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(line.run).not.toBe(PLACEHOLDER);
+  });
+
   test("a secret that collides with an envelope word redacts payload values only", async () => {
     const { dir, env } = scratch();
     const r = await runCount(dir, env, ["count", "--token", "run"], (run) => { run.step("a run of the mill", "because a run is a run", { word: "run" }); run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" }); });

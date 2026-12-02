@@ -558,6 +558,36 @@ class TestRedaction(unittest.TestCase):
         self.assertEqual([x["code"] for x in o.stderr.objs], ["startup.secret_in_path"])
         self.assertNotIn("receipts", o.stderr.text)
 
+    # Spec 3.2 (draft, flyingrobots/parley-vous#222): when no run id free of a declared secret can be
+    # chosen, the one startup line names the public placeholder, never a candidate, which would print
+    # the secret on stderr. Every candidate carries the secret here because the clock is pinned and
+    # the secret is a piece of the id's time part.
+    PLACEHOLDER = "00000000000000000000000000"
+
+    def test_no_run_id_free_of_a_secret_names_the_public_placeholder_and_the_secret_is_on_no_stream(self):
+        t = 1_796_181_228_333
+        secret = pe.ulid(t)[1:7]
+        d, _, env = scratch()
+        o = run_count(d, env, ["count", "--token", secret], lambda r: None, now=lambda: t)
+        self.assertEqual(o.status, 3)
+        self.assertEqual(o.stdout.lines, [])
+        self.assertEqual([(x["code"], x["run"], x["seq"]) for x in o.stderr.objs], [("startup.secret_in_path", self.PLACEHOLDER, 0)])
+        self.assertNotIn(secret, o.stderr.text)
+        self.assertFalse(os.path.exists(os.path.join(d, ".parley-vous")))
+
+    def test_a_secret_the_placeholder_itself_holds_changes_nothing(self):
+        d, _, env = scratch()
+        o = run_count(d, env, ["count", "--token", "0"], lambda r: None, now=lambda: 0)
+        self.assertEqual(o.status, 3)
+        self.assertEqual([(x["code"], x["run"]) for x in o.stderr.objs], [("startup.secret_in_path", self.PLACEHOLDER)])
+
+    def test_every_other_startup_failure_keeps_the_runs_own_id(self):
+        d, _, env = scratch()
+        o = run_count(d, env, ["count", "--token", "receipts"], lambda r: None)
+        run = o.stderr.objs[0]["run"]
+        self.assertRegex(run, r"^[0-9A-HJKMNP-TV-Z]{26}$")
+        self.assertNotEqual(run, self.PLACEHOLDER)
+
     def test_numbers_keys_and_nested_secrets(self):
         # The numeric secrets in this suite are fifteen digits on purpose (flyingrobots/parley#142). These
         # tests search whole receipts for the secret, and a receipt also holds the clock in milliseconds

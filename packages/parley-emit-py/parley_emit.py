@@ -328,6 +328,12 @@ def _json_key(k: Any) -> str:
 _ENC = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 
+# The run id of the one `startup.failed` line of a run for which no run id free of a declared secret
+# could be chosen (spec section 3.2): twenty-six zeros, a valid ULID of time 0. It is public, so it is
+# named even when a declared secret (`0`) occurs in it: the envelope is never redacted (section 5.3).
+PLACEHOLDER_RUN_ID = "0" * 26
+
+
 def ulid(ms: Optional[int] = None) -> str:
     """A ULID: 10 characters of millisecond time and 16 of randomness, Crockford base32, so run ids
     sort lexicographically by creation time (spec section 2.1)."""
@@ -2257,8 +2263,12 @@ def _main(tool: Tool, argv: List[str], handler: Callable[[Run, List[str]], Any],
             break
         run_id = ulid(now())
 
+    # When no run id free of a declared secret could be chosen, the one startup line names the public
+    # placeholder, never a candidate that would print the secret (spec section 3.2).
+    unfree = carries_secret(run_id, secret_values)
+
     def startup_failed(code: str, problem: str, remedy: str) -> int:
-        line = {"event": "startup.failed", "t": max(0, int(now())), "seq": 0, "run": run_id, "tool": tool.name, "v": tool.version,
+        line = {"event": "startup.failed", "t": max(0, int(now())), "seq": 0, "run": PLACEHOLDER_RUN_ID if unfree else run_id, "tool": tool.name, "v": tool.version,
                 "code": code, "problem": replace_secrets(problem, secret_values), "remedy": remedy, "_schema": SCHEMA_IDS["startup_failed"]}
         try:
             stderr.write(f"startup failed {code}: {line['problem']} ({remedy})\n" if human else _dumps(line) + "\n")
@@ -2266,7 +2276,7 @@ def _main(tool: Tool, argv: List[str], handler: Callable[[Run, List[str]], Any],
             pass  # nothing else can be said
         return 3
 
-    if carries_secret(run_id, secret_values):
+    if unfree:
         return startup_failed("startup.secret_in_path", "no run id free of a declared secret value could be chosen", "do not pass a value this short as a declared secret")
     session_raw = session_opt if session_opt is not None else env.get("PARLEY_VOUS_SESSION")
     if session_raw and carries_secret(session_raw, secret_values):

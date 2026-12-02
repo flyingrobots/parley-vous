@@ -12,6 +12,7 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ### Fixed
 
+- **A startup line names a placeholder run id when no id is free of a declared secret** (spec §3.2, draft under Unreleased; flyingrobots/parley-vous#222, owner's ruling of 2026-12-02). When every run id the writer tried carried a declared secret, the one `startup.failed` line named the last candidate in `run`, and the envelope is never redacted, so the secret was printed on stderr. It now names the public placeholder `00000000000000000000000000`, used even when a declared secret (`0`) occurs in it; every other startup failure keeps the run's own id. Tests: all candidates carry the secret (the clock is pinned and the secret is a piece of the id's time part) and the secret is on no stream; the secret `0`; the other startup failures.
 - **`parley-vous/read` refuses a line that spec §1.5 calls invalid** (flyingrobots/parley-vous#256).
   It had taken the last value of a repeated member name (`"status":3,"status":0` read as a
   validated 0) and read `1.0` as `1` and `-0` as `0`. Now a line that repeats a member name at any
