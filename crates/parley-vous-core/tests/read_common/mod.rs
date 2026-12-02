@@ -24,7 +24,9 @@ pub fn world() -> (MemoryFilesystem, MemoryEnvironment) {
 
 /// Puts a file at the normalised `path`, making its directory.
 pub fn put(fs: &mut MemoryFilesystem, path: &str, bytes: &[u8]) {
-    let dir = path.rsplit_once('/').map_or("/", |(d, _)| if d.is_empty() { "/" } else { d });
+    let dir = path
+        .rsplit_once('/')
+        .map_or("/", |(d, _)| if d.is_empty() { "/" } else { d });
     fs.create_dir_all(dir, Access::Default).unwrap();
     fs.create_new(path, bytes, Access::Default).unwrap();
 }

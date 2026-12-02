@@ -17,14 +17,20 @@ use parley_vous_core::read::{LineBuffer, RawLine, read_lines, read_lines_chunked
 use read_common::{put, world};
 
 fn line(n: usize, text: &str) -> RawLine {
-    RawLine { n, bytes: text.as_bytes().to_vec() }
+    RawLine {
+        n,
+        bytes: text.as_bytes().to_vec(),
+    }
 }
 
 #[test]
 fn rd_3a_a_line_split_across_two_reads_is_one_line() {
     let mut buffer = LineBuffer::new();
     assert_eq!(buffer.push(b"{\"event\":\"x\","), vec![]);
-    assert_eq!(buffer.push(b"\"seq\":1}\n"), vec![line(1, "{\"event\":\"x\",\"seq\":1}")]);
+    assert_eq!(
+        buffer.push(b"\"seq\":1}\n"),
+        vec![line(1, "{\"event\":\"x\",\"seq\":1}")]
+    );
     assert_eq!(buffer.rest(), None);
     assert_eq!(buffer.count(), 1);
 }
@@ -37,7 +43,10 @@ fn rd_3b_a_multi_byte_character_split_across_two_reads_is_decoded_whole() {
     assert_eq!(buffer.push(&bytes[..at]), vec![]);
     let lines = buffer.push(&bytes[at..]);
     assert_eq!(lines, vec![line(1, "{\"a\":\"é\"}")]);
-    assert_eq!(core::str::from_utf8(&lines[0].bytes).unwrap(), "{\"a\":\"é\"}");
+    assert_eq!(
+        core::str::from_utf8(&lines[0].bytes).unwrap(),
+        "{\"a\":\"é\"}"
+    );
 }
 
 #[test]
@@ -61,7 +70,10 @@ fn a_chunk_that_finishes_several_lines_returns_them_in_order() {
 #[test]
 fn empty_lines_are_lines_and_are_counted() {
     let split = split_lines(b"\n\na\n\n");
-    assert_eq!(split.lines, vec![line(1, ""), line(2, ""), line(3, "a"), line(4, "")]);
+    assert_eq!(
+        split.lines,
+        vec![line(1, ""), line(2, ""), line(3, "a"), line(4, "")]
+    );
     assert_eq!(split.unterminated, None);
 }
 
@@ -75,7 +87,10 @@ fn rd_5a_the_fragment_after_the_last_newline_is_not_a_line() {
 #[test]
 fn rd_5b_the_same_text_with_its_newline_is_a_line() {
     let split = split_lines(b"a\n{\"event\":\"end\"}\n");
-    assert_eq!(split.lines, vec![line(1, "a"), line(2, "{\"event\":\"end\"}")]);
+    assert_eq!(
+        split.lines,
+        vec![line(1, "a"), line(2, "{\"event\":\"end\"}")]
+    );
     assert_eq!(split.unterminated, None);
 }
 
@@ -100,7 +115,11 @@ fn a_file_is_read_through_the_port_in_chunks_and_split_like_the_whole() {
     put(&mut fs, "/work/f.jsonl", text.as_bytes());
     let whole = split_lines(text.as_bytes());
     for chunk in [1, 2, 3, 5, 7, 64, 1000] {
-        assert_eq!(read_lines_chunked(&fs, "/work/f.jsonl", chunk).unwrap(), whole, "chunk {chunk}");
+        assert_eq!(
+            read_lines_chunked(&fs, "/work/f.jsonl", chunk).unwrap(),
+            whole,
+            "chunk {chunk}"
+        );
     }
     assert_eq!(read_lines(&fs, "/work/f.jsonl").unwrap(), whole);
 }
@@ -109,13 +128,22 @@ fn a_file_is_read_through_the_port_in_chunks_and_split_like_the_whole() {
 fn a_zero_chunk_still_reads_the_file() {
     let (mut fs, _) = world();
     put(&mut fs, "/work/f.jsonl", b"a\nb\n");
-    assert_eq!(read_lines_chunked(&fs, "/work/f.jsonl", 0).unwrap().lines.len(), 2);
+    assert_eq!(
+        read_lines_chunked(&fs, "/work/f.jsonl", 0)
+            .unwrap()
+            .lines
+            .len(),
+        2
+    );
 }
 
 #[test]
 fn a_file_larger_than_one_default_chunk_is_whole() {
     let (mut fs, _) = world();
-    let big: String = (0..30_000).map(|i| format!("{{\"i\":{i}}}\n")).collect();
+    let big = (0..30_000)
+        .map(|i| format!("{{\"i\":{i}}}\n"))
+        .collect::<Vec<_>>()
+        .concat();
     assert!(big.len() > 3 * 65_536);
     put(&mut fs, "/work/f.jsonl", big.as_bytes());
     let split = read_lines(&fs, "/work/f.jsonl").unwrap();
@@ -143,6 +171,12 @@ fn a_read_that_fails_partway_fails_the_whole_read() {
 #[test]
 fn a_missing_file_and_a_directory_are_refused_by_the_port() {
     let (fs, _) = world();
-    assert_eq!(read_lines(&fs, "/work/none.jsonl").unwrap_err().kind(), FsErrorKind::NotFound);
-    assert_eq!(read_lines(&fs, "/work").unwrap_err().kind(), FsErrorKind::Other);
+    assert_eq!(
+        read_lines(&fs, "/work/none.jsonl").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+    assert_eq!(
+        read_lines(&fs, "/work").unwrap_err().kind(),
+        FsErrorKind::Other
+    );
 }

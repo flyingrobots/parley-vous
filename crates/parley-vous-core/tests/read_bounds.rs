@@ -23,8 +23,14 @@ fn walk(node: &Value, path: &mut Vec<String>, out: &mut BTreeSet<String>) {
     match node {
         Value::Object(map) => {
             if map.get("type").and_then(Value::as_str) == Some("integer") {
-                let min = map.get("minimum").and_then(Value::as_i64).expect("a minimum");
-                let max = map.get("maximum").and_then(Value::as_i64).expect("a maximum");
+                let min = map
+                    .get("minimum")
+                    .and_then(Value::as_i64)
+                    .expect("a minimum");
+                let max = map
+                    .get("maximum")
+                    .and_then(Value::as_i64)
+                    .expect("a maximum");
                 out.insert(format!("{} [{min}, {max}]", path.join("/")));
             }
             for (key, child) in map {
@@ -52,7 +58,10 @@ fn pointer(path: &str) -> String {
     let mut parts = path.split('/').peekable();
     while let Some(part) = parts.next() {
         match part {
-            "properties" => out.push_str(&format!("/{}", parts.next().expect("a name"))),
+            "properties" => {
+                out.push('/');
+                out.push_str(parts.next().expect("a name"));
+            }
             "items" => out.push_str("/*"),
             "" => {}
             other => panic!("an integer at `{other}` in {path}: the table cannot say it"),
@@ -73,7 +82,10 @@ fn the_table_holds_every_integer_field_of_every_shipped_schema_and_nothing_else(
         files += 1;
         let schema: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let id = schema["$id"].as_str().unwrap();
-        let (name, version) = id.rsplit_once('/').map(|(rest, v)| (rest.rsplit('/').next().unwrap(), v)).unwrap();
+        let (name, version) = id
+            .rsplit_once('/')
+            .map(|(rest, v)| (rest.rsplit('/').next().unwrap(), v))
+            .unwrap();
         let mut found = BTreeSet::new();
         walk(&schema, &mut Vec::new(), &mut found);
         for place in found {
@@ -101,7 +113,8 @@ fn every_text_of_the_number_corpus_survives_a_line_as_written() {
     for case in text.lines() {
         let case: Value = serde_json::from_str(case).unwrap();
         let number = case["text"].as_str().unwrap();
-        let line = format!("{{\"event\":\"x\",\"t\":1,\"seq\":1,\"run\":\"r\",\"value\":{number}}}");
+        let line =
+            format!("{{\"event\":\"x\",\"t\":1,\"seq\":1,\"run\":\"r\",\"value\":{number}}}");
         let LineOutcome::Record(record) = scan_line("/f", 1, line.as_bytes()) else {
             panic!("{}: not a record", case["id"]);
         };

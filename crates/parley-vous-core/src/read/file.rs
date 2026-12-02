@@ -1,15 +1,22 @@
 //! Reading one receipt file: lines, records and quarantine.
 
+use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
-use alloc::string::String;
+use alloc::collections::BTreeSet;
+use alloc::format;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use core::fmt;
+use core::fmt::{self, Write as _};
 
 use serde_json::Value;
 
-use super::defect::Defect;
+use super::bounds::{MAX_INTEGER, Within, is_plain_integer, place_of, shipped, within};
+use super::defect::{Defect, DefectCode};
+use super::lines::read_lines;
+use super::path::normalise;
+use super::scan::{Hit, Inspection, READER_DEPTH_LIMIT, Seg, Top, inspect};
+use crate::messages::{LineError, from_line};
 use crate::port::{Environment, Filesystem};
-
 /// Which kind of file a read is of, which decides how a defect is attributed (§5, §8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Source {
@@ -107,34 +114,325 @@ pub struct FileRead {
 }
 
 impl FileRead {
-    /// The runs a line of this file was held back from, by name or because it names none.
+    /// The runs a line of this file was held back from (spec §1.5): a run a held-back line
+    /// names, and, for one that names none, every run the file holds, since it could be any of
+    /// them. Sorted.
     pub fn held_back_runs(&self) -> Vec<String> {
-        Vec::new()
+        let mut runs = BTreeSet::new();
+        for defect in self.quarantined.iter().filter(|d| d.code.is_held_back()) {
+            match &defect.run {
+                Some(run) => {
+                    runs.insert(run.clone());
+                }
+                None => runs.extend(self.runs.iter().cloned()),
+            }
+        }
+        runs.into_iter().collect()
     }
 
-    /// The quarantined lines that count against `run`.
+    /// The quarantined lines that count against `run`: the ones attributed to it, and a
+    /// held-back line that names no run, which could be any run of the file's.
     pub fn defects_for_run(&self, run: &str) -> Vec<&Defect> {
-        let _ = run;
-        Vec::new()
+        self.quarantined
+            .iter()
+            .filter(|d| match &d.run {
+                Some(named) => named == run,
+                None => d.code.is_held_back() && self.runs.iter().any(|r| r == run),
+            })
+            .collect()
     }
 }
 
-/// The outcome of one complete line.
-pub fn scan_line(file: &str, n: usize, bytes: &[u8]) -> LineOutcome {
-    let _ = (file, n, bytes);
-    LineOutcome::Defect(Defect {
-        code: super::DefectCode::Blank,
-        section: "",
-        file: String::new(),
-        line: 0,
-        problem: String::new(),
+fn defect(
+    code: DefectCode,
+    section: &'static str,
+    file: &str,
+    line: usize,
+    problem: String,
+    raw: &[u8],
+) -> Defect {
+    Defect {
+        code,
+        section,
+        file: file.to_owned(),
+        line,
+        problem,
         run: None,
         seq: None,
-        raw: Vec::new(),
+        raw: raw.to_vec(),
+    }
+}
+
+fn shown(names: &[String], total: usize) -> String {
+    let mut text = names
+        .iter()
+        .map(|n| format!("{n:?}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if total > names.len() {
+        let _ = write!(text, ", and {} more", total - names.len());
+    }
+    text
+}
+
+fn pointer(path: &[Seg]) -> String {
+    let mut out = String::new();
+    for seg in path {
+        out.push('/');
+        match seg {
+            Seg::Key(key) => out.push_str(&key.replace('~', "~0").replace('/', "~1")),
+            Seg::Item(n) => out.push_str(&n.to_string()),
+            Seg::Deep => out.push('?'),
+        }
+    }
+    out
+}
+
+/// The `seq` a line states at its top level, when it is a plain integer in range.
+fn stated_seq(hits: &[Hit]) -> Option<u64> {
+    let hit = hits.iter().find(|h| is_top_level(h, "seq"))?;
+    (is_plain_integer(&hit.token) && within(&hit.token, 0, MAX_INTEGER) == Within::In)
+        .then(|| hit.token.parse().ok())
+        .flatten()
+}
+
+fn is_top_level(hit: &Hit, name: &str) -> bool {
+    matches!(hit.path.as_slice(), [Seg::Key(k)] if k == name)
+}
+
+/// The run a line names, when it names exactly one: a repeated `run` states no single run.
+fn stated_run(ins: &Inspection) -> Option<String> {
+    if ins.repeated.iter().any(|k| k == "run") {
+        None
+    } else {
+        ins.run.clone().filter(|r| !r.is_empty())
+    }
+}
+
+/// The integers of a line a rule binds, with their ranges, and what is wrong with the text of
+/// the others (spec §1.5, rule 1): an integer field not written as digits, and a `seq` outside
+/// the range that places a line in its run.
+fn integer_rules<'a>(ins: &'a Inspection, why: &mut Vec<String>) -> Vec<(&'a Hit, i64, i64)> {
+    let pair = match (&ins.schema_id, &ins.schema_version) {
+        (Some(id), Some(version)) => shipped(id, version),
+        _ => None,
+    };
+    let mut ranged = Vec::new();
+    for hit in &ins.hits {
+        let envelope = is_top_level(hit, "t") || is_top_level(hit, "seq");
+        let place = pair.and_then(|p| place_of(p, &hit.path));
+        if !envelope && place.is_none() {
+            continue;
+        }
+        if !is_plain_integer(&hit.token) {
+            let what = if envelope {
+                "is not written as an integer"
+            } else {
+                "is an integer field not written as an integer"
+            };
+            why.push(format!(
+                "{} {what} (a fraction, an exponent or -0)",
+                pointer(&hit.path)
+            ));
+            continue;
+        }
+        let (min, max) = place.map_or((0, MAX_INTEGER), |p| (p.min, p.max));
+        ranged.push((hit, min, max));
+        if is_top_level(hit, "seq") {
+            match within(&hit.token, 0, MAX_INTEGER) {
+                Within::Below => why.push(String::from(
+                    "/seq must be >= 0, or the line cannot be placed in its run",
+                )),
+                Within::Above => why.push(format!(
+                    "/seq must be <= {MAX_INTEGER}, or the line cannot be placed in its run"
+                )),
+                Within::In => {}
+            }
+        }
+    }
+    ranged
+}
+
+/// The line as UTF-8 text and what its text says, or the defect that it is not a JSON object.
+fn text_of_object<'a>(
+    file: &str,
+    n: usize,
+    bytes: &'a [u8],
+) -> Result<(&'a str, Inspection), Box<Defect>> {
+    let quarantine = |code, section, problem: &str| {
+        Box::new(defect(code, section, file, n, problem.to_owned(), bytes))
+    };
+    if bytes.iter().all(|b| matches!(b, b' ' | b'\t' | b'\r')) {
+        return Err(quarantine(
+            DefectCode::Blank,
+            "§1.4",
+            "a blank line is not a JSON object; quarantined, never a record",
+        ));
+    }
+    let Ok(text) = core::str::from_utf8(bytes) else {
+        return Err(quarantine(
+            DefectCode::Quarantined,
+            "§1.4",
+            "not valid UTF-8; quarantined and kept as written, never decoded with a replacement character",
+        ));
+    };
+    let Ok(ins) = inspect(text) else {
+        return Err(quarantine(
+            DefectCode::Quarantined,
+            "§1.4",
+            "not JSON; quarantined and kept, and evidence of nothing but the fact that something wrote it",
+        ));
+    };
+    if ins.top != Top::Object {
+        return Err(quarantine(
+            DefectCode::Quarantined,
+            "§1.4",
+            "JSON, but not an object; quarantined, never a record",
+        ));
+    }
+    Ok((text, ins))
+}
+
+/// A line this reader cannot read (spec §1.5): not invalid, only unreadable by it. It keeps the
+/// run and `seq` its text states, so a drill-down finds it by the id it uses and the run is
+/// never folded into another.
+fn held_back(file: &str, n: usize, bytes: &[u8], ins: &Inspection, problem: String) -> Defect {
+    let mut d = defect(
+        DefectCode::BeyondReaderLimit,
+        "§1.5",
+        file,
+        n,
+        problem,
+        bytes,
+    );
+    d.run = stated_run(ins);
+    d.seq = stated_seq(&ins.hits);
+    d
+}
+
+fn is_beyond_limit(ins: &Inspection) -> Option<String> {
+    if ins.depth > READER_DEPTH_LIMIT {
+        return Some(format!(
+            "the line nests {} levels, deeper than the {READER_DEPTH_LIMIT} this reader reads; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record",
+            ins.depth
+        ));
+    }
+    ins.lone_surrogate.then(|| {
+        String::from(
+            "the line holds a surrogate escape with no partner, which this reader cannot hold in a string; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record",
+        )
     })
 }
 
-/// Reads one receipt file.
+/// The outcome of one complete line of the file `file`, numbered `n`.
+///
+/// The order of the checks is the one in this module's documentation.
+pub fn scan_line(file: &str, n: usize, bytes: &[u8]) -> LineOutcome {
+    let (text, ins) = match text_of_object(file, n, bytes) {
+        Ok(found) => found,
+        Err(d) => return LineOutcome::Defect(*d),
+    };
+    if let Some(problem) = is_beyond_limit(&ins) {
+        return LineOutcome::Defect(held_back(file, n, bytes, &ins, problem));
+    }
+    // Spec §1.5, on the text: a repeated member name, at any depth; an integer field not written
+    // as digits; and a `seq` outside the range that places a line. Such a line is not a record.
+    let mut why: Vec<String> = Vec::new();
+    if ins.repeated_total > 0 {
+        why.push(format!(
+            "it repeats a member name ({}), so it states no single value",
+            shown(&ins.repeated, ins.repeated_total)
+        ));
+    }
+    let ranged = integer_rules(&ins, &mut why);
+    if !why.is_empty() {
+        let problem = format!(
+            "invalid line: {}; quarantined and kept, never a record and never read as one value",
+            why.join("; ")
+        );
+        return LineOutcome::Defect(defect(
+            DefectCode::Quarantined,
+            "§1.5",
+            file,
+            n,
+            problem,
+            bytes,
+        ));
+    }
+    let (Some(run), Some(seq)) = (stated_run(&ins), stated_seq(&ins.hits)) else {
+        let problem = String::from(
+            "no usable run and seq, so the line cannot be placed in a run or deduplicated; quarantined",
+        );
+        return LineOutcome::Defect(defect(
+            DefectCode::NoEnvelope,
+            "§1.3",
+            file,
+            n,
+            problem,
+            bytes,
+        ));
+    };
+    let value = match from_line::<Value>(text) {
+        Ok(value) => value,
+        Err(e) => {
+            let problem = match e {
+                LineError::ReservedKey => String::from(
+                    "an object in the line has the key serde_json reserves for a number it holds as text, which this reader would read as a number; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record",
+                ),
+                e => format!("this reader's parser refused it: {e}"),
+            };
+            return LineOutcome::Defect(held_back(file, n, bytes, &ins, problem));
+        }
+    };
+    let violations = ranged
+        .into_iter()
+        .filter_map(|(hit, min, max)| match within(&hit.token, min, max) {
+            Within::In => None,
+            Within::Below => Some((hit, format!("must be >= {min}"))),
+            Within::Above => Some((hit, format!("must be <= {max}"))),
+        })
+        .map(|(hit, what)| {
+            let pointer = pointer(&hit.path);
+            Violation {
+                problem: format!("{pointer} {what}"),
+                pointer,
+            }
+        })
+        .collect();
+    LineOutcome::Record(Box::new(Record {
+        file: file.to_owned(),
+        line: n,
+        run,
+        seq,
+        raw: text.to_owned(),
+        value,
+        violations,
+    }))
+}
+
+fn current_dir(env: &impl Environment) -> Result<String, ReadError> {
+    env.current_dir()
+        .map_err(|e| ReadError::NoCurrentDir(e.to_string()))
+}
+
+/// The run a file's name names: `<run>.jsonl` (§5).
+fn run_of_file_name(path: &str) -> Option<String> {
+    let name = path.rsplit('/').next()?;
+    name.strip_suffix(".jsonl")
+        .filter(|run| !run.is_empty())
+        .map(str::to_owned)
+}
+
+/// Reads one receipt file: buffers it to its newlines, takes each complete line through
+/// [`scan_line`], and reports the fragment after the last newline.
+///
+/// `path` may be relative or hold `..`: it is resolved first, against the stated working
+/// directory when `opts` has one and the environment's otherwise, and only the normalised path
+/// reaches the port. A file that cannot be read is not an error but a defect of the result
+/// (`unreadable`), so one bad file does not lose the others.
+///
+/// A quarantined line is attributed (§1.4) to the run the file's name names when that run is one
+/// the file holds, else to the only run it holds, else left unattributed rather than guessed.
 ///
 /// # Errors
 ///
@@ -145,6 +443,70 @@ pub fn read_receipt_file(
     path: &str,
     opts: &ReadOptions,
 ) -> Result<FileRead, ReadError> {
-    let _ = (fs, env, path, opts);
-    Ok(FileRead::default())
+    let base = match opts.cwd.as_deref() {
+        Some(cwd) if cwd.starts_with('/') => cwd.to_owned(),
+        Some(cwd) => normalise(&current_dir(env)?, cwd).map_err(ReadError::Path)?,
+        None if path.starts_with('/') => String::from("/"),
+        None => current_dir(env)?,
+    };
+    let path = normalise(&base, path).map_err(ReadError::Path)?;
+    let file_run = match opts.source {
+        Source::Receipt => run_of_file_name(&path),
+        Source::History => None,
+    };
+    let mut read = FileRead {
+        path: path.clone(),
+        run: file_run.clone(),
+        ..FileRead::default()
+    };
+    let split = match read_lines(fs, &path) {
+        Ok(split) => split,
+        Err(e) => {
+            let code = match opts.source {
+                Source::Receipt => DefectCode::ReceiptUnreadable,
+                Source::History => DefectCode::HistoryUnreadable,
+            };
+            let mut d = defect(
+                code,
+                "§5",
+                &path,
+                0,
+                format!("the file could not be read ({:?})", e.kind()),
+                &[],
+            );
+            d.run = file_run;
+            read.unreadable = Some(d);
+            return Ok(read);
+        }
+    };
+    read.lines = split.lines.len();
+    for line in &split.lines {
+        match scan_line(&path, line.n, &line.bytes) {
+            LineOutcome::Record(record) => read.records.push(*record),
+            LineOutcome::Defect(d) => read.quarantined.push(d),
+        }
+    }
+    if let Some(rest) = &split.unterminated {
+        read.quarantined.push(defect(
+            DefectCode::Unterminated,
+            "§5.4",
+            &path,
+            rest.n,
+            String::from("the final line is not newline-terminated, so it is not a line and is ignored, parseable or not"),
+            &rest.bytes,
+        ));
+    }
+    let runs: BTreeSet<&String> = read.records.iter().map(|r| &r.run).collect();
+    read.runs = runs.iter().map(|r| (*r).clone()).collect();
+    let target = match &file_run {
+        Some(run) if read.runs.contains(run) => Some(run.clone()),
+        _ if read.runs.len() == 1 => read.runs.first().cloned(),
+        _ => None,
+    };
+    if let Some(target) = target {
+        for d in read.quarantined.iter_mut().filter(|d| d.run.is_none()) {
+            d.run = Some(target.clone());
+        }
+    }
+    Ok(read)
 }

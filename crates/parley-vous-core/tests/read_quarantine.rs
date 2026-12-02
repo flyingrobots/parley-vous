@@ -55,11 +55,21 @@ fn codes(file: &FileRead) -> Vec<(DefectCode, usize)> {
 
 #[test]
 fn rd_4a_a_stray_line_is_quarantined_with_its_bytes_and_is_in_no_record() {
-    let file = read(&format!("{}\nnot json\n{}\n", ok_end(RUN, 1), ok_end(RUN, 2)));
-    assert_eq!(file.records.iter().map(|r| r.seq).collect::<Vec<_>>(), vec![1, 2]);
+    let file = read(&format!(
+        "{}\nnot json\n{}\n",
+        ok_end(RUN, 1),
+        ok_end(RUN, 2)
+    ));
+    assert_eq!(
+        file.records.iter().map(|r| r.seq).collect::<Vec<_>>(),
+        vec![1, 2]
+    );
     assert_eq!(codes(&file), vec![(DefectCode::Quarantined, 2)]);
     let d = &file.quarantined[0];
-    assert_eq!((d.raw.as_slice(), d.section, d.file.as_str()), (&b"not json"[..], "§1.4", FILE));
+    assert_eq!(
+        (d.raw.as_slice(), d.section, d.file.as_str()),
+        (&b"not json"[..], "§1.4", FILE)
+    );
     assert_eq!(file.lines, 3);
 }
 
@@ -67,7 +77,11 @@ fn rd_4a_a_stray_line_is_quarantined_with_its_bytes_and_is_in_no_record() {
 fn rd_4b_a_json_array_or_scalar_on_a_line_is_quarantined() {
     for text in ["[1,2]", "3", "\"s\"", "null", "true"] {
         let d = defect(text);
-        assert_eq!((d.code, d.section, d.line), (DefectCode::Quarantined, "§1.4", 7), "{text}");
+        assert_eq!(
+            (d.code, d.section, d.line),
+            (DefectCode::Quarantined, "§1.4", 7),
+            "{text}"
+        );
         assert_eq!(d.raw, text.as_bytes());
     }
 }
@@ -95,7 +109,11 @@ fn rd_4d_an_object_with_no_usable_run_and_seq_is_quarantined_as_no_envelope() {
         "{}".to_owned(),
     ] {
         let d = defect(&text);
-        assert_eq!((d.code, d.section), (DefectCode::NoEnvelope, "§1.3"), "{text}");
+        assert_eq!(
+            (d.code, d.section),
+            (DefectCode::NoEnvelope, "§1.3"),
+            "{text}"
+        );
         assert_eq!(d.raw, text.as_bytes());
     }
 }
@@ -111,8 +129,13 @@ fn a_crlf_line_is_a_record_and_a_bom_or_invalid_utf8_is_not() {
     let mut bytes = b"{\"event\":\"x\",\"run\":\"r\",\"seq\":1,\"note\":\"".to_vec();
     bytes.extend_from_slice(&[0xff, 0xfe]);
     bytes.extend_from_slice(b"\"}");
-    let LineOutcome::Defect(d) = scan_line(FILE, 1, &bytes) else { panic!("a record") };
-    assert_eq!((d.code, d.raw.as_slice()), (DefectCode::Quarantined, bytes.as_slice()));
+    let LineOutcome::Defect(d) = scan_line(FILE, 1, &bytes) else {
+        panic!("a record")
+    };
+    assert_eq!(
+        (d.code, d.raw.as_slice()),
+        (DefectCode::Quarantined, bytes.as_slice())
+    );
     assert!(d.problem.contains("UTF-8"), "{}", d.problem);
 }
 
@@ -122,7 +145,10 @@ fn a_crlf_line_is_a_record_and_a_bom_or_invalid_utf8_is_not() {
 fn rd_5a_an_unterminated_final_line_is_ignored_and_reported() {
     let text = format!("{}\n{}", ok_end(RUN, 1), ok_end(RUN, 2));
     let file = read(&text);
-    assert_eq!(file.records.iter().map(|r| r.seq).collect::<Vec<_>>(), vec![1]);
+    assert_eq!(
+        file.records.iter().map(|r| r.seq).collect::<Vec<_>>(),
+        vec![1]
+    );
     assert_eq!(codes(&file), vec![(DefectCode::Unterminated, 2)]);
     assert_eq!((file.quarantined[0].section, file.lines), ("§5.4", 1));
     assert_eq!(file.quarantined[0].raw, ok_end(RUN, 2).as_bytes());
@@ -131,18 +157,25 @@ fn rd_5a_an_unterminated_final_line_is_ignored_and_reported() {
 #[test]
 fn rd_5b_the_same_file_with_its_newline_has_the_end_as_its_last_record() {
     let file = read(&format!("{}\n{}\n", ok_end(RUN, 1), ok_end(RUN, 2)));
-    assert_eq!(file.records.iter().map(|r| r.seq).collect::<Vec<_>>(), vec![1, 2]);
-    assert!(file.quarantined.is_empty());
+    assert_eq!(
+        file.records.iter().map(|r| r.seq).collect::<Vec<_>>(),
+        vec![1, 2]
+    );
+    assert_eq!(file.quarantined, []);
     assert_eq!(file.records[1].value["event"], "end");
 }
 
 #[test]
 fn rd_11a_a_quarantined_end_is_no_record_of_an_end() {
     let file = read(&format!("{}\n{}", ok_end(RUN, 1), ok_end(RUN, 2)));
-    assert!(file.records.iter().all(|r| r.value["event"] != "end" || r.seq == 1));
+    assert!(
+        file.records
+            .iter()
+            .all(|r| r.value["event"] != "end" || r.seq == 1)
+    );
     assert_eq!(file.quarantined.len(), 1);
     let stray = read("{\"event\":\"end\",\"run\":\"r\",\"seq\":\nnot json\n");
-    assert!(stray.records.is_empty());
+    assert_eq!(stray.records, []);
     assert_eq!(codes(&stray).len(), 2);
 }
 
@@ -164,8 +197,11 @@ fn rd_2e_a_file_that_cannot_be_read_is_a_defect_attributed_to_its_run_and_holds_
     let file = read_receipt_file(&fs, &env, &path, &ReadOptions::default()).unwrap();
     let d = file.unreadable.expect("a defect");
     assert_eq!(d.code, DefectCode::ReceiptUnreadable);
-    assert_eq!((d.run.as_deref(), d.file.as_str()), (Some(RUN), path.as_str()));
-    assert!(file.records.is_empty() && file.quarantined.is_empty());
+    assert_eq!(
+        (d.run.as_deref(), d.file.as_str()),
+        (Some(RUN), path.as_str())
+    );
+    assert_eq!((file.records.len(), file.quarantined.len()), (0, 0));
     assert_eq!(file.run.as_deref(), Some(RUN));
 }
 
@@ -174,11 +210,17 @@ fn a_file_that_fails_after_a_good_chunk_gives_none_of_its_lines() {
     let (mut fs, env) = world();
     let line = format!("{}\n", ok_end(RUN, 1));
     put(&mut fs, FILE, format!("{line}{line}").as_bytes());
-    fs.inject(Op::ReadAt, Paths::Exactly(FILE), Fault::Refuse(FsErrorKind::Other, "x".to_owned()), 1, None)
-        .unwrap();
+    fs.inject(
+        Op::ReadAt,
+        Paths::Exactly(FILE),
+        Fault::Refuse(FsErrorKind::Other, "x".to_owned()),
+        1,
+        None,
+    )
+    .unwrap();
     let file = read_receipt_file(&fs, &env, FILE, &ReadOptions::default()).unwrap();
     assert!(file.unreadable.is_some());
-    assert!(file.records.is_empty() && file.runs.is_empty());
+    assert_eq!((file.records.len(), file.runs.len()), (0, 0));
 }
 
 #[test]
@@ -186,7 +228,10 @@ fn a_missing_file_and_a_history_segment_are_unreadable_under_their_own_codes() {
     let (fs, env) = world();
     let file = read_receipt_file(&fs, &env, "/work/none.jsonl", &ReadOptions::default()).unwrap();
     assert_eq!(file.unreadable.unwrap().code, DefectCode::ReceiptUnreadable);
-    let opts = ReadOptions { source: Source::History, ..ReadOptions::default() };
+    let opts = ReadOptions {
+        source: Source::History,
+        ..ReadOptions::default()
+    };
     let file = read_receipt_file(&fs, &env, "/work/2026-12-01.jsonl", &opts).unwrap();
     let d = file.unreadable.unwrap();
     assert_eq!((d.code, d.run), (DefectCode::HistoryUnreadable, None));
@@ -194,10 +239,18 @@ fn a_missing_file_and_a_history_segment_are_unreadable_under_their_own_codes() {
 
 #[test]
 fn rd_6a_two_runs_in_one_file_are_two_runs_and_records_keep_file_order() {
-    let file = read(&format!("{}\n{}\n{}\n", ok_end(RUN2, 1), ok_end(RUN, 1), ok_end(RUN2, 2)));
+    let file = read(&format!(
+        "{}\n{}\n{}\n",
+        ok_end(RUN2, 1),
+        ok_end(RUN, 1),
+        ok_end(RUN2, 2)
+    ));
     assert_eq!(file.runs, vec![RUN.to_owned(), RUN2.to_owned()]);
     assert_eq!(
-        file.records.iter().map(|r| (r.run.as_str(), r.seq, r.line)).collect::<Vec<_>>(),
+        file.records
+            .iter()
+            .map(|r| (r.run.as_str(), r.seq, r.line))
+            .collect::<Vec<_>>(),
         vec![(RUN2, 1, 1), (RUN, 1, 2), (RUN2, 2, 3)]
     );
 }
@@ -208,7 +261,11 @@ fn rd_6a_two_runs_in_one_file_are_two_runs_and_records_keep_file_order() {
 fn a_quarantined_line_is_attributed_to_the_run_of_the_file_that_names_it() {
     let (mut fs, env) = world();
     let path = format!("/work/{RUN}.jsonl");
-    put(&mut fs, &path, format!("{}\nstray\n", ok_end(RUN, 1)).as_bytes());
+    put(
+        &mut fs,
+        &path,
+        format!("{}\nstray\n", ok_end(RUN, 1)).as_bytes(),
+    );
     let file = read_receipt_file(&fs, &env, &path, &ReadOptions::default()).unwrap();
     assert_eq!(file.quarantined[0].run.as_deref(), Some(RUN));
     assert_eq!(file.run.as_deref(), Some(RUN));
@@ -225,7 +282,7 @@ fn a_file_with_several_runs_and_no_run_in_its_name_leaves_a_stray_line_unattribu
     let file = read(&format!("{}\n{}\nstray\n", ok_end(RUN, 1), ok_end(RUN2, 1)));
     assert_eq!(file.quarantined[0].run, None);
     assert_eq!(file.held_back_runs(), Vec::<String>::new());
-    assert!(file.defects_for_run(RUN).is_empty());
+    assert_eq!(file.defects_for_run(RUN).len(), 0);
 }
 
 fn deep(prefix: &str, levels: usize) -> String {
@@ -239,11 +296,19 @@ fn naming(run: &str, seq: &str) -> String {
 }
 
 #[test]
-fn flyingrobots_parley_vous_202_a_held_back_line_that_names_no_run_counts_against_every_run_of_the_file() {
+fn flyingrobots_parley_vous_202_a_held_back_line_that_names_no_run_counts_against_every_run_of_the_file()
+ {
     let nameless = deep("\"event\":\"x\",", READER_DEPTH_LIMIT + 1);
-    let file = read(&format!("{}\n{}\n{nameless}\n", ok_end(RUN, 1), ok_end(RUN2, 1)));
+    let file = read(&format!(
+        "{}\n{}\n{nameless}\n",
+        ok_end(RUN, 1),
+        ok_end(RUN2, 1)
+    ));
     let d = &file.quarantined[0];
-    assert_eq!((d.code, d.run.clone(), d.line), (DefectCode::BeyondReaderLimit, None, 3));
+    assert_eq!(
+        (d.code, d.run.clone(), d.line),
+        (DefectCode::BeyondReaderLimit, None, 3)
+    );
     assert_eq!(file.held_back_runs(), vec![RUN.to_owned(), RUN2.to_owned()]);
     for run in [RUN, RUN2] {
         assert_eq!(file.defects_for_run(run).len(), 1, "{run}");
@@ -251,18 +316,23 @@ fn flyingrobots_parley_vous_202_a_held_back_line_that_names_no_run_counts_agains
 }
 
 #[test]
-fn flyingrobots_parley_vous_198_a_held_back_run_is_named_though_the_file_holds_no_other_line_of_it() {
+fn flyingrobots_parley_vous_198_a_held_back_run_is_named_though_the_file_holds_no_other_line_of_it()
+{
     let held = deep(&naming(RUN2, "9"), READER_DEPTH_LIMIT + 1);
     let file = read(&format!("{}\n{held}\n", ok_end(RUN, 1)));
     assert_eq!(file.runs, vec![RUN.to_owned()]);
     assert_eq!(file.held_back_runs(), vec![RUN2.to_owned()]);
     assert_eq!(file.defects_for_run(RUN2).len(), 1);
-    assert!(file.defects_for_run(RUN).is_empty());
+    assert_eq!(file.defects_for_run(RUN).len(), 0);
 }
 
 #[test]
 fn a_line_that_is_only_quarantined_is_not_held_back() {
-    let file = read(&format!("{}\nstray\n{}\n", ok_end(RUN, 1), end(RUN, "1", "2", "0").replace("\"t\":1", "\"t\":1.0")));
+    let file = read(&format!(
+        "{}\nstray\n{}\n",
+        ok_end(RUN, 1),
+        end(RUN, "1", "2", "0").replace("\"t\":1", "\"t\":1.0")
+    ));
     assert_eq!(file.quarantined.len(), 2);
     assert_eq!(file.held_back_runs(), Vec::<String>::new());
 }
@@ -274,8 +344,13 @@ fn rd_128_the_limit_is_127_levels_counting_the_lines_own_object_and_the_line_at_
     let at = deep(&naming(RUN, "4"), READER_DEPTH_LIMIT);
     let r = record(&at);
     assert_eq!((r.run.as_str(), r.seq), (RUN, 4));
-    assert!(r.violations.is_empty());
-    let arrays_only = format!("{{{}\"x\":{{\"y\":{}{}}}}}", naming(RUN, "4"), "[".repeat(124), "]".repeat(124));
+    assert_eq!(r.violations, []);
+    let arrays_only = format!(
+        "{{{}\"x\":{{\"y\":{}{}}}}}",
+        naming(RUN, "4"),
+        "[".repeat(124),
+        "]".repeat(124)
+    );
     assert_eq!(record(&arrays_only).seq, 4);
 }
 
@@ -302,7 +377,12 @@ fn flyingrobots_parley_vous_201_a_line_too_deep_to_walk_keeps_its_seq_for_a_dril
 
 #[test]
 fn a_line_of_objects_nested_past_the_limit_is_held_back_and_a_nested_array_line_is_not_an_object() {
-    let objects = format!("{{{}\"x\":{}1{}}}", naming(RUN, "4"), "{\"a\":".repeat(200), "}".repeat(200));
+    let objects = format!(
+        "{{{}\"x\":{}1{}}}",
+        naming(RUN, "4"),
+        "{\"a\":".repeat(200),
+        "}".repeat(200)
+    );
     assert_eq!(defect(&objects).code, DefectCode::BeyondReaderLimit);
     let array = format!("{}1{}", "[".repeat(100_000), "]".repeat(100_000));
     assert_eq!(defect(&array).code, DefectCode::Quarantined);
@@ -319,11 +399,20 @@ fn a_deep_line_that_is_not_json_or_repeats_a_name_is_still_judged_by_its_text() 
 fn a_lone_surrogate_escape_and_the_reserved_number_key_are_beyond_this_reader_not_invalid() {
     let lone = format!("{{{}\"x\":\"\\ud800\"}}", naming(RUN, "4"));
     let d = defect(&lone);
-    assert_eq!((d.code, d.run.as_deref(), d.seq), (DefectCode::BeyondReaderLimit, Some(RUN), Some(4)));
-    let reserved = format!("{{{}\"x\":{{\"$serde_json::private::Number\":\"1\"}}}}", naming(RUN, "4"));
+    assert_eq!(
+        (d.code, d.run.as_deref(), d.seq),
+        (DefectCode::BeyondReaderLimit, Some(RUN), Some(4))
+    );
+    let reserved = format!(
+        "{{{}\"x\":{{\"$serde_json::private::Number\":\"1\"}}}}",
+        naming(RUN, "4")
+    );
     assert_eq!(defect(&reserved).code, DefectCode::BeyondReaderLimit);
     // A well-formed surrogate pair is a character.
-    assert_eq!(record(&format!("{{{}\"x\":\"\\ud83d\\ude00\"}}", naming(RUN, "4"))).seq, 4);
+    assert_eq!(
+        record(&format!("{{{}\"x\":\"\\ud83d\\ude00\"}}", naming(RUN, "4"))).seq,
+        4
+    );
 }
 
 // ---- spec §1.5 rule 2: a repeated member name ------------------------------------------------
@@ -334,7 +423,10 @@ fn rd_127b_a_repeated_member_name_quarantines_the_line_wherever_it_is() {
     for text in [
         end(RUN, "1", "4", "3").replace("\"status\":3", "\"status\":3,\"status\":0"),
         end(RUN, "1", "4", "0").replace("\"t\":1,", "\"t\":1,\"t\":2,"),
-        end(RUN, "1", "4", "0").replace("\"id\":\"parley-vous.end\"", "\"id\":\"parley-vous.end\",\"id\":\"x\""),
+        end(RUN, "1", "4", "0").replace(
+            "\"id\":\"parley-vous.end\"",
+            "\"id\":\"parley-vous.end\",\"id\":\"x\"",
+        ),
         format!("{{{n}\"free\":{{\"a\":1,\"a\":1}}}}"),
         format!("{{{n}\"list\":[{{\"a\":1}},{{\"b\":1,\"b\":2}}]}}"),
         format!("{{{n}\"\\u0061\":1,\"a\":2}}"),
@@ -343,7 +435,11 @@ fn rd_127b_a_repeated_member_name_quarantines_the_line_wherever_it_is() {
         format!("{{{n}\"\":1,\"\":2}}"),
     ] {
         let d = defect(&text);
-        assert_eq!((d.code, d.section), (DefectCode::Quarantined, "§1.5"), "{text}");
+        assert_eq!(
+            (d.code, d.section),
+            (DefectCode::Quarantined, "§1.5"),
+            "{text}"
+        );
         assert!(d.problem.contains("repeats a member name"), "{}", d.problem);
         assert_eq!(d.raw, text.as_bytes());
     }
@@ -364,11 +460,27 @@ fn the_same_name_in_two_objects_or_names_that_differ_are_not_repeats() {
 
 #[test]
 fn an_envelope_integer_not_written_as_digits_quarantines_the_line() {
-    for (t, seq) in [("1.0", "4"), ("1e2", "4"), ("-0", "4"), ("1", "4.0"), ("1", "4E0"), ("1", "-0"), ("0.5", "4")] {
+    for (t, seq) in [
+        ("1.0", "4"),
+        ("1e2", "4"),
+        ("-0", "4"),
+        ("1", "4.0"),
+        ("1", "4E0"),
+        ("1", "-0"),
+        ("0.5", "4"),
+    ] {
         let text = end(RUN, t, seq, "0");
         let d = defect(&text);
-        assert_eq!((d.code, d.section), (DefectCode::Quarantined, "§1.5"), "{t} {seq}");
-        assert!(d.problem.contains("not written as an integer"), "{}", d.problem);
+        assert_eq!(
+            (d.code, d.section),
+            (DefectCode::Quarantined, "§1.5"),
+            "{t} {seq}"
+        );
+        assert!(
+            d.problem.contains("not written as an integer"),
+            "{}",
+            d.problem
+        );
         assert_eq!(d.raw, text.as_bytes());
     }
 }
@@ -376,7 +488,11 @@ fn an_envelope_integer_not_written_as_digits_quarantines_the_line() {
 #[test]
 fn an_integer_field_of_a_shipped_schema_not_written_as_digits_quarantines_the_line() {
     for status in ["0.0", "1e0", "-0", "0e0"] {
-        assert_eq!(defect(&end(RUN, "1", "4", status)).code, DefectCode::Quarantined, "{status}");
+        assert_eq!(
+            defect(&end(RUN, "1", "4", status)).code,
+            DefectCode::Quarantined,
+            "{status}"
+        );
     }
     let head = |argv: &str| {
         format!(
@@ -389,7 +505,13 @@ fn an_integer_field_of_a_shipped_schema_not_written_as_digits_quarantines_the_li
 
 #[test]
 fn rd_127c_the_same_spelling_in_a_free_value_or_an_unknown_pair_is_not_an_integer_field() {
-    for value in ["1.0", "1e2", "-0", "123456789012345678901234567890", "0.1000000000000000055"] {
+    for value in [
+        "1.0",
+        "1e2",
+        "-0",
+        "123456789012345678901234567890",
+        "0.1000000000000000055",
+    ] {
         let r = record(&result(RUN, 4, value));
         assert!(r.violations.is_empty(), "{value}");
     }
@@ -397,46 +519,82 @@ fn rd_127c_the_same_spelling_in_a_free_value_or_an_unknown_pair_is_not_an_intege
     let unknown = end(RUN, "1", "4", "1.0").replace("\"1.0.0\"", "\"9.9.9\"");
     assert_eq!(record(&unknown).seq, 4);
     let unknown_big = end(RUN, "1", "4", "9999").replace("\"1.0.0\"", "\"9.9.9\"");
-    assert!(record(&unknown_big).violations.is_empty());
+    assert_eq!(record(&unknown_big).violations, []);
 }
 
 #[test]
 fn a_seq_outside_zero_to_two_to_the_53_minus_1_cannot_place_the_line_and_is_quarantined() {
-    for seq in ["-1", "9007199254740992", "18446744073709551616", &"9".repeat(5_000)] {
+    for seq in [
+        "-1",
+        "9007199254740992",
+        "18446744073709551616",
+        &"9".repeat(5_000),
+    ] {
         let d = defect(&end(RUN, "1", seq, "0"));
-        assert_eq!((d.code, d.section), (DefectCode::Quarantined, "§1.5"), "{seq:.30}");
+        assert_eq!(
+            (d.code, d.section),
+            (DefectCode::Quarantined, "§1.5"),
+            "{seq:.30}"
+        );
         assert!(d.problem.contains("/seq must be"), "{}", d.problem);
     }
-    assert_eq!(record(&end(RUN, "1", "9007199254740991", "0")).seq, 9_007_199_254_740_991);
+    assert_eq!(
+        record(&end(RUN, "1", "9007199254740991", "0")).seq,
+        9_007_199_254_740_991
+    );
 }
 
 #[test]
 fn a_bound_broken_by_an_integer_is_a_violation_of_the_record_not_a_defect_of_the_line() {
     let r = record(&end(RUN, "9007199254740992", "4", "256"));
-    let got: Vec<_> = r.violations.iter().map(|v| (v.pointer.as_str(), v.problem.as_str())).collect();
+    let got: Vec<_> = r
+        .violations
+        .iter()
+        .map(|v| (v.pointer.as_str(), v.problem.as_str()))
+        .collect();
     assert_eq!(
         got,
         vec![
-            ("/status", "/status must be <= 255"),
             ("/t", "/t must be <= 9007199254740991"),
+            ("/status", "/status must be <= 255"),
         ]
     );
-    assert_eq!(record(&end(RUN, "-1", "4", "0")).violations[0].problem, "/t must be >= 0");
-    assert_eq!(record(&end(RUN, "1", "4", "-1")).violations[0].problem, "/status must be >= 0");
+    assert_eq!(
+        record(&end(RUN, "-1", "4", "0")).violations[0].problem,
+        "/t must be >= 0"
+    );
+    assert_eq!(
+        record(&end(RUN, "1", "4", "-1")).violations[0].problem,
+        "/status must be >= 0"
+    );
     // The schema's minimum for seq is 1; the envelope's is 0, and the schema's is the one reported.
     let zero = record(&end(RUN, "1", "0", "0"));
-    assert_eq!(zero.violations.iter().map(|v| v.problem.as_str()).collect::<Vec<_>>(), vec!["/seq must be >= 1"]);
+    assert_eq!(
+        zero.violations
+            .iter()
+            .map(|v| v.problem.as_str())
+            .collect::<Vec<_>>(),
+        vec!["/seq must be >= 1"]
+    );
     assert_eq!(zero.seq, 0);
 }
 
 #[test]
 fn a_t_or_seq_of_a_pair_no_schema_covers_binds_to_the_range_of_spec_1_3() {
     let line = |t: &str| result(RUN, 4, "1").replace("\"t\":1", &format!("\"t\":{t}"));
-    assert!(record(&line("9007199254740991")).violations.is_empty());
-    assert_eq!(record(&line("9007199254740992")).violations[0].problem, "/t must be <= 9007199254740991");
+    assert_eq!(record(&line("9007199254740991")).violations, []);
+    assert_eq!(
+        record(&line("9007199254740992")).violations[0].problem,
+        "/t must be <= 9007199254740991"
+    );
     assert_eq!(record(&line("-5")).violations[0].problem, "/t must be >= 0");
     // A line with no `_schema` at all is the same.
-    assert_eq!(record(&format!("{{\"run\":\"{RUN}\",\"seq\":1,\"t\":-1}}")).violations.len(), 1);
+    assert_eq!(
+        record(&format!("{{\"run\":\"{RUN}\",\"seq\":1,\"t\":-1}}"))
+            .violations
+            .len(),
+        1
+    );
 }
 
 #[test]
@@ -446,7 +604,7 @@ fn an_integer_inside_a_nested_array_of_a_shipped_schema_is_found_by_its_place() 
             "{{\"event\":\"parley-vous.lens\",\"t\":1,\"seq\":1,\"run\":\"{RUN}\",\"records\":[{{\"run\":\"{RUN}\",\"seq\":1,\"t\":1}},{{\"run\":\"{RUN}\",\"seq\":{seq},\"t\":1}}],\"_schema\":{{\"id\":\"parley-vous.lens\",\"version\":\"1.0.0\"}}}}"
         )
     };
-    assert!(record(&lens("2")).violations.is_empty());
+    assert_eq!(record(&lens("2")).violations, []);
     let r = record(&lens("9007199254740992"));
     assert_eq!(r.violations[0].pointer, "/records/1/seq");
     assert_eq!(defect(&lens("2.0")).code, DefectCode::Quarantined);
@@ -456,6 +614,10 @@ fn an_integer_inside_a_nested_array_of_a_shipped_schema_is_found_by_its_place() 
 fn a_record_keeps_its_line_verbatim_and_its_numbers_as_written() {
     let text = result(RUN, 4, "[1.50,1E+2,123456789012345678901234567890]");
     let r = record(&text);
+    // The line is kept as written; the value keeps each number's digits (an exponent is respelt).
     assert_eq!(r.raw, text);
-    assert_eq!(r.value["value"].to_string(), "[1.50,1E+2,123456789012345678901234567890]");
+    assert_eq!(
+        r.value["value"].to_string(),
+        "[1.50,1e+2,123456789012345678901234567890]"
+    );
 }

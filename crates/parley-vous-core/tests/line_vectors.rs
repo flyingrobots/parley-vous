@@ -18,10 +18,7 @@ use serde_json::Value;
 
 /// Invalid cases the core still reads: a `null` in an optional field, which the generated types
 /// read as absent until wesley-parley-vous#19 lands (the schema validator then refuses it).
-const READ_THOUGH_INVALID: &[&str] = &[
-    "null-in-an-optional-string",
-    "null-in-an-optional-boolean",
-];
+const READ_THOUGH_INVALID: &[&str] = &["null-in-an-optional-string", "null-in-an-optional-boolean"];
 
 fn cases() -> Vec<Value> {
     let path = concat!(
@@ -52,7 +49,11 @@ fn read(line: &str, field: Option<&str>) -> Option<String> {
         }
         other => panic!("no type for {other:?}"),
     }
-    Some(field.and_then(|f| record.value.get(f)).map(Value::to_string).unwrap_or_default())
+    Some(
+        field
+            .and_then(|f| record.value.get(f))
+            .map_or_else(String::new, Value::to_string),
+    )
 }
 
 #[test]
