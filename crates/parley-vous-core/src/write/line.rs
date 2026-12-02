@@ -38,6 +38,11 @@ const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 const MAX_T: u64 = 9_007_199_254_740_991;
 
+/// The run id of the one `startup.failed` line of a run for which no run id free of a declared
+/// secret could be chosen (spec §3.2): twenty-six zeros, a valid ULID of time 0. It is public, so it
+/// is named even when a declared secret (`0`) occurs in it: the envelope is never redacted (§5.3).
+pub const PLACEHOLDER_RUN_ID: &str = "00000000000000000000000000";
+
 /// The identity of one run: a ULID, 10 characters of millisecond time then 16 of randomness, in
 /// Crockford base32, so run ids sort by the time they were made (spec §2.1).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -70,6 +75,12 @@ impl RunId {
                 .map(|b| char::from(CROCKFORD.get(usize::from(b & 31)).copied().unwrap_or(b'0'))),
         );
         Self(id)
+    }
+
+    /// The placeholder a startup failure names when no candidate id is free of a declared secret
+    /// ([`PLACEHOLDER_RUN_ID`]).
+    pub fn placeholder() -> Self {
+        Self(String::from(PLACEHOLDER_RUN_ID))
     }
 
     /// The id as text.

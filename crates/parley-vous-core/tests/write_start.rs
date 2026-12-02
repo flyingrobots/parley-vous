@@ -20,8 +20,8 @@ use parley_vous_core::port::{
     Access, Filesystem, MonotonicNanos, StreamName, UnixMillis, UnixNanos,
 };
 use parley_vous_core::write::{
-    Refusal, RunId, STARTUP_FAILED_STATUS, SecretSet, StartConfig, StartError, StartupCode,
-    StartupFailure, reserve_run,
+    PLACEHOLDER_RUN_ID, Refusal, RunId, STARTUP_FAILED_STATUS, SecretSet, StartConfig, StartError,
+    StartupCode, StartupFailure, reserve_run,
 };
 
 struct World {
@@ -475,4 +475,87 @@ fn a_clock_a_line_cannot_hold_is_a_failed_port_not_a_startup_line_and_creates_no
     assert_eq!(text(&w, StreamName::Stderr), "");
     assert!(w.fs.metadata("/work/.parley-vous").is_err());
     assert!(w.fs.metadata("/state").is_err());
+}
+
+/// A generator whose every byte is the same, so every run id the writer tries is the same one.
+struct Constant(u8);
+
+impl parley_vous_core::port::Randomness for Constant {
+    fn fill(&mut self, dest: &mut [u8]) {
+        dest.fill(self.0);
+    }
+}
+
+#[test]
+fn when_no_run_id_is_free_of_a_secret_the_startup_line_names_the_public_placeholder_never_a_candidate()
+ {
+    // Owner ruling 2026-12-02: the run id of that one startup line is a fixed, public placeholder.
+    // Every candidate here is the same id, whose random part is sixteen `5`s (byte 0x05).
+    let mut w = world();
+    let mut rng = Constant(5);
+    let Err(StartError::Failed(failed)) = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut rng,
+        &mut w.streams,
+        &config(&["5555"]),
+    ) else {
+        panic!("a startup failure");
+    };
+    assert_eq!(failed.failure.code, StartupCode::SecretInPath);
+    let err = text(&w, StreamName::Stderr);
+    assert!(
+        !err.contains("5555"),
+        "the secret is nowhere on stderr: {err}"
+    );
+    let line: StartupFailed = from_line(err.trim_end()).unwrap();
+    assert_eq!(line.run, PLACEHOLDER_RUN_ID);
+    assert_eq!(line.run, "00000000000000000000000000");
+    assert_eq!(line.seq, 0);
+    assert_eq!(text(&w, StreamName::Stdout), "");
+    assert!(w.fs.metadata("/work/.parley-vous").is_err() && w.fs.metadata("/state").is_err());
+}
+
+#[test]
+fn a_secret_the_placeholder_itself_holds_changes_nothing_the_envelope_is_never_redacted() {
+    // A declared secret `0` is in every candidate and in the placeholder. The line still names the
+    // placeholder: the envelope is never redacted (§5.3) and the placeholder is public, so it
+    // discloses nothing the secret's owner did not already see in the specification.
+    let mut w = world();
+    let mut rng = Constant(0);
+    let Err(StartError::Failed(failed)) = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut rng,
+        &mut w.streams,
+        &config(&["0"]),
+    ) else {
+        panic!("a startup failure");
+    };
+    assert_eq!(failed.failure.code, StartupCode::SecretInPath);
+    let line: StartupFailed = from_line(text(&w, StreamName::Stderr).trim_end()).unwrap();
+    assert_eq!(line.run, PLACEHOLDER_RUN_ID);
+    assert_eq!(failed.status, 3);
+}
+
+#[test]
+fn every_other_startup_failure_names_the_runs_own_id() {
+    let mut w = world();
+    w.fs.make_read_only("/work").unwrap();
+    w.fs.make_read_only("/state").unwrap();
+    let Err(StartError::Failed(failed)) = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut w.rng,
+        &mut w.streams,
+        &config(&[]),
+    ) else {
+        panic!("a startup failure");
+    };
+    let line: StartupFailed = from_line(text(&w, StreamName::Stderr).trim_end()).unwrap();
+    assert_ne!(line.run, PLACEHOLDER_RUN_ID);
+    assert_eq!(failed.line.unwrap().text().contains(&line.run), true);
 }

@@ -410,7 +410,11 @@ exits `3` (§3.4):
 It carries `run` because the execution still has an identity, `seq: 0` because it is the only line
 the run emits, and the §6 error fields because it is an error. Its `code` is in the `startup.`
 namespace, so a reader can tell a startup failure from a command's own error codes without
-reading the event name. A receipt file that cannot be created although its directory is usable
+reading the event name.
+The `run` of a startup line is the run's own id, except when the program cannot choose one free of a
+declared secret (§5.3; the envelope is never redacted, so a candidate would print the secret): the
+line then names the placeholder `00000000000000000000000000`, twenty-six zeros, which is public and
+is used even when a declared secret occurs in it. A receipt file that cannot be created although its directory is usable
 is a startup failure too (§3.1 makes creation a precondition of the bootstrap line), so it exits
 `3`, not `4`. There is no receipt and no `end`.
 This is the one line a run may emit without a bootstrap line before it.

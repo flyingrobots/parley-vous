@@ -132,6 +132,8 @@ where
     }
     let mut writer = LineWriter::new(run, config.secrets.clone());
     let failure = if config.secrets.occurs_in(writer.run().as_str()) {
+        // The line must not name a candidate, which carries a secret: it names the placeholder.
+        writer = LineWriter::new(RunId::placeholder(), config.secrets.clone());
         StartupFailure {
             code: StartupCode::SecretInPath,
             problem: String::from("no run id free of a declared secret value could be chosen"),

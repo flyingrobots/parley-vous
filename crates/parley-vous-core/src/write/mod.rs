@@ -101,7 +101,7 @@ mod start;
 
 pub use check::check_line;
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
-pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, RunId};
+pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, PLACEHOLDER_RUN_ID, RunId};
 pub use place::{Place, Relocation, StartupCode, StartupFailure, place_receipt};
 pub use record::Record;
 pub use refusal::{IntegerFault, Refusal, Violation};
