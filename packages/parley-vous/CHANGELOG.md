@@ -10,6 +10,23 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`parley-vous/read` refuses a line that spec §1.5 calls invalid** (flyingrobots/parley-vous#256).
+  It had taken the last value of a repeated member name (`"status":3,"status":0` read as a
+  validated 0) and read `1.0` as `1` and `-0` as `0`. Now a line that repeats a member name at any
+  depth, or writes `t`, `seq` or any integer field its shipped schema names with a fraction, an
+  exponent or `-0`, is a `line.quarantined` defect (section `§1.5`), kept verbatim and never a
+  record. A `t` or `seq` above 2^53-1 is `invalid` whatever the line's pair, including a pair this
+  package ships no schema for and a tool's own. It runs every case of
+  `conformance/lines/cases.jsonl` with no gap pinned.
+- **A line nested without end no longer throws out of `readReceiptFile`** (flyingrobots/parley-vous#256).
+  A clean line some 50,000 levels deep made it throw a stack overflow, at the base commit too. Depth
+  is a limit of this reader and no rule of the line (spec §1.5): it reads 127 levels, above the 64
+  the spec asks of every reader, and a deeper line is held back whole as `line.beyond_reader_limit`
+  (section `§1.5`, not invalid, its run named so it is never folded), with a `read.beyond_reader_limit`
+  warning from a query. A line of 128 to 20,000 levels was read before and is held back now.
+
 ### Added
 
 - **`ToolSpec.humanVerbatim`: `--human` can write exactly what a tool's renderer returns**

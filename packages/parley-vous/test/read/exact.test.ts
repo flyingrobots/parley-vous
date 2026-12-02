@@ -287,10 +287,10 @@ describe("RD-120 an integer beyond a double's range is loaded exactly and compar
   });
 
   test("ordinary numbers load as they always did, whichever path parsed the line", () => {
-    const ordinary = `{"a":0,"b":-0,"c":0.1,"d":1e3,"e":1.5e-7,"f":9007199254740991,"g":-9007199254740991,"h":1e15,"i":123456789012345,"j":0.30000000000000004,"k":1.0,"l":[1,2.5,{"m":-3e2}],"n":"9007199254740993","o":"a \\"quoted\\" 1e400 \\\\","p":true,"q":null,"r":5e-324,"s":2.2250738585072014e-308,"t":5.0,"__proto__":{"u":1},"dup":1,"dup":2,"v":{},"w":[]}`;
+    const ordinary = `{"a":0,"b":-0,"c":0.1,"d":1e3,"e":1.5e-7,"f":9007199254740991,"g":-9007199254740991,"h":1e15,"i":123456789012345,"j":0.30000000000000004,"k":1.0,"l":[1,2.5,{"m":-3e2}],"n":"9007199254740993","o":"a \\"quoted\\" 1e400 \\\\","p":true,"q":null,"r":5e-324,"s":2.2250738585072014e-308,"t":5.0,"__proto__":{"u":1},"v":{},"w":[]}`;
     // What a JSON serialiser writes for those values, written out here by hand: the oracle is this
     // text, never a second parse of the input, which would round the expected value with the actual.
-    const emitted = `{"a":0,"b":0,"c":0.1,"d":1000,"e":1.5e-7,"f":9007199254740991,"g":-9007199254740991,"h":1000000000000000,"i":123456789012345,"j":0.30000000000000004,"k":1,"l":[1,2.5,{"m":-300}],"n":"9007199254740993","o":"a \\"quoted\\" 1e400 \\\\","p":true,"q":null,"r":5e-324,"s":2.2250738585072014e-308,"t":5,"__proto__":{"u":1},"dup":2,"v":{},"w":[]}`;
+    const emitted = `{"a":0,"b":0,"c":0.1,"d":1000,"e":1.5e-7,"f":9007199254740991,"g":-9007199254740991,"h":1000000000000000,"i":123456789012345,"j":0.30000000000000004,"k":1,"l":[1,2.5,{"m":-300}],"n":"9007199254740993","o":"a \\"quoted\\" 1e400 \\\\","p":true,"q":null,"r":5e-324,"s":2.2250738585072014e-308,"t":5,"__proto__":{"u":1},"v":{},"w":[]}`;
     const { dir, receipts, env } = scratch();
     const run = runId(1);
     const path = join(receipts, `${run}.jsonl`);
@@ -436,7 +436,7 @@ describe("RD-121 a record holding such an integer is validated exactly: invalid 
     expect(sound.bundle.defects).toEqual([]);
   });
 
-  test("a head whose t is beyond the range: the schema's two constraints on t are decided, so the record is validated, and the reader still cannot date it", () => {
+  test("a head whose t is beyond the range: the schema's constraints on t are decided exactly, so the record is invalid, and the reader cannot date it", () => {
     const { dir, receipts, env } = scratch();
     const run = runId(1);
     const path = join(receipts, `${run}.jsonl`);
@@ -444,11 +444,11 @@ describe("RD-121 a record holding such an integer is validated exactly: invalid 
     const bundle = only(dir, env);
     const head = bundle.records.find((r) => r.event === "receipt.head")!;
     expect(exactJson(head.record.t)).toBe("9007199254740993");
-    // parley-vous.receipt.head says of t: an integer, at least 0. Both are decided exactly for this value.
-    expect(head.validation.state).toBe("validated");
-    // What validation does not conclude: that the reader can use it. It cannot place the record in time.
+    // parley-vous.receipt.head says of t: an integer, at least 0 and at most 2^53-1 (spec 1.5). Both bounds are decided exactly.
+    expect(head.validation.state === "invalid" ? head.validation.errors : []).toEqual(["/t must be <= 9007199254740991"]);
+    // The reader cannot place the record in time.
     expect(head.t).toBeNull();
-    expect(bundle.defects).toEqual([]);
+    expect(bundle.defects.map((d) => `${d.code} ${d.problem}`)).toEqual(["record.invalid parley-vous.receipt.head@1.0.0: /t must be <= 9007199254740991"]);
     // A negative one is under the minimum, exactly.
     const below = scratch();
     writeLines(below.receipts, run, [headLine(run, "-9007199254740993" as unknown as number)]);
@@ -476,7 +476,7 @@ describe("RD-121 a record holding such an integer is validated exactly: invalid 
   test("the numeric keywords are decided with the integer's exact value", () => {
     expect(state(BIG, { type: "integer", minimum: 0 })).toBe("validated");
     expect(state(BIG, { type: "number", exclusiveMinimum: 1 })).toBe("validated");
-    expect(state("1e400", { type: "integer", minimum: 0 })).toBe("validated");
+    expect(state("1e400", { type: "number", minimum: 0 })).toBe("validated");
     expect(state(BIG, { type: "integer", maximum: 255 })).toBe("invalid: /value must be <= 255");
     expect(state(`-${BIG}`, { type: "integer", minimum: 0 })).toBe("invalid: /value must be >= 0");
     expect(state(BIG, { exclusiveMaximum: 10 })).toBe("invalid: /value must be < 10");
@@ -554,7 +554,7 @@ describe("RD-121 a record holding such an integer is validated exactly: invalid 
     expect(state("255", { type: "integer", minimum: 0, maximum: 255 })).toBe("validated");
     expect(state("256", { type: "integer", minimum: 0, maximum: 255 })).toBe("invalid: /value must be <= 255");
     expect(state("9007199254740991", { type: "integer" })).toBe("validated");
-    expect(state("5.0", { type: "integer" })).toBe("validated");
+    expect(state("5.0", { type: "number" })).toBe("validated"); // in an integer place it is no record at all (spec 1.5, line-vectors)
     expect(state(`"${BIG}"`, { type: "integer" })).toBe("invalid: /value must be integer");
     expect(state("4", { type: "integer", format: "int64", multipleOf: 2 })).toBe("validated");
   });
@@ -701,6 +701,30 @@ describe("RD-122 a number the reader cannot hold exactly is held back whole and 
     expect(held[0]!.problem).toContain("seq");
   });
 
+  test("an unknown pair or a tool's own line with a t beyond 2^53-1 is invalid", () => {
+    const { dir, receipts, env } = scratch();
+    const run = runId(1);
+    const path = join(receipts, `${run}.jsonl`);
+    const line = (id: string, version: string, seq: number, t: string) => `{"event":"x","t":${t},"seq":${seq},"run":"${run}","_schema":{"id":"${id}","version":"${version}"}}`;
+    writeLines(receipts, run, [line("parley-vous.end", "9.9.9", 1, "9007199254740993"), line("tool.thing", "1.0.0", 2, "9007199254740993"), line("tool.thing", "1.0.0", 3, "9007199254740991")]);
+    const bundle = only(dir, env);
+    expect(bundle.records.map((r) => (r.validation.state === "invalid" ? r.validation.errors : r.validation.state))).toEqual([["/t must be <= 9007199254740991"], ["/t must be <= 9007199254740991"], "unvalidated"]);
+  });
+
+  test("an integer place written with a fraction is quarantined, a free number is not", () => {
+    const { dir, receipts, env } = scratch();
+    const run = runId(1);
+    const path = join(receipts, `${run}.jsonl`);
+    writeLines(receipts, run, [
+      headLine(run, T0).replace('"inputs":[]', '"redacted":{"argv":[1.0]},"inputs":[]'),
+      resultLine(run, T0 + 2, "1.0"),
+      endLine(run, T0 + 3, path),
+    ]);
+    const bundle = only(dir, env);
+    expect(bundle.records.map((r) => r.seq)).toEqual([2, 3]);
+    expect(coded(bundle.defects, "line.quarantined").map((d) => [d.line, d.section])).toEqual([[1, "§1.5"]]);
+  });
+
   test("a t no double holds stays exact in the record, and the record is undated", async () => {
     const { dir, receipts, env } = scratch();
     const run = runId(1);
@@ -710,7 +734,9 @@ describe("RD-122 a number the reader cannot hold exactly is held back whole and 
     const result = bundle.records.find((r) => r.seq === 2)!;
     expect(result.record.t).toBe(9007199254740993n);
     expect(result.t).toBeNull();
-    expect(bundle.defects).toEqual([]);
+    // Beyond 2^53-1 a `t` is invalid whatever the schema (spec 1.5), so it is not passed as a plain record.
+    expect(bundle.defects.map((d) => d.code)).toEqual(["record.invalid"]);
+    expect(bundle.defects[0]!.problem).toContain("/t must be <= 9007199254740991");
     const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window: WINDOW }, { cwd: dir, env }));
     expect(answer.counts.undated).toBe(1);
     expect(answer.records.map((r) => r.seq)).toEqual([1, 3]);
@@ -1125,8 +1151,8 @@ describe("RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the r
       receipt(receipts, 2, deep("9007199254740993"));
       const load = loadReceipts({ cwd: dir, env });
       expect(coded(load.quarantined, "line.quarantined")).toEqual([]);
-      expect(coded(load.quarantined, "line.number_unrepresentable").length).toBe(2);
-      for (const b of load.bundles) expect(b.replay).toEqual({ unavailable: true, reasons: ["line.number_unrepresentable"] });
+      expect(coded(load.quarantined, "line.beyond_reader_limit").length).toBe(2);
+      for (const b of load.bundles) expect(b.replay).toEqual({ unavailable: true, reasons: ["line.beyond_reader_limit"] });
       const plan = planQuery({ asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 100 } });
       if (plan.refused) throw new Error("refused");
       const ranking = rankRecords(plan.query, load.bundles.flatMap((b) => b.records));
@@ -1134,15 +1160,17 @@ describe("RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the r
     }
   });
 
-  test("fresh pass: a record nested very deep, with ordinary numbers, does not make a read fail", async () => {
+  test("fresh pass: a record nested very deep, with ordinary numbers, does not make a read fail, and is held back, not folded (spec 1.5: 127 levels)", async () => {
     const { dir, receipts, env } = scratch();
     const deep = (token: string) => "[".repeat(20_000) + token + "]".repeat(20_000);
     receipt(receipts, 1, deep("7"));
     receipt(receipts, 2, deep("8"));
     receipt(receipts, 3, deep("8"));
+    const load = loadReceipts({ cwd: dir, env });
+    expect(coded(load.quarantined, "line.beyond_reader_limit").map((d) => d.run).sort()).toEqual([runId(1), runId(2), runId(3)]);
     const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 1000 } }, { cwd: dir, env }));
-    const sections = answer.digest.runs.map((r) => [r.run, r.folded?.stands_for ?? null] as const).sort((a, b) => a[0].localeCompare(b[0]));
-    expect(sections).toEqual([[runId(1), null], [runId(3), [runId(2)]]]);
+    // Each line was held back whole, so no run holds a record that could stand for another.
+    expect(answer.digest.runs.filter((r) => r.folded !== undefined)).toEqual([]);
   });
 
   test("fresh pass: a toJSON on Array.prototype or Object.prototype in the reading process does not make different results the same", async () => {
@@ -1175,7 +1203,7 @@ describe("RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the r
       lines.push(resultLine(runId(3), T0 - DAY, deep("5e-400")));
       writeFileSync(seg, lines.join("\n") + "\n");
       const load = loadReceipts({ cwd: dir, env, history: [seg] });
-      const held = coded(load.quarantined, "line.number_unrepresentable");
+      const held = coded(load.quarantined, "line.beyond_reader_limit");
       expect(held.map((d) => d.run).sort()).toEqual([runId(1), runId(2), runId(3)]);
       for (const b of load.bundles) {
         expect(b.replay.unavailable).toBe(true);

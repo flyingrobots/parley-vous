@@ -30,12 +30,14 @@ import { MAX_EXACT_DIGITS, exactText, parseExact, sha256 } from "../write/index.
 import { readFileLines } from "./lines.ts";
 import { isFile, receiptLocations, type LocateOptions, type ReceiptLocation, type Where } from "./locate.ts";
 import { ENVELOPE, validator, type Validation, type Validator } from "./validate.ts";
+import { MAX_DEPTH, inspect, type Path } from "./strict.ts";
 
 // ---- what a load reports ------------------------------------------------------------------
 
 export type DefectCode =
   | "line.quarantined" | "line.blank" | "line.no_envelope" | "line.unterminated"
   | "line.number_unrepresentable"
+  | "line.beyond_reader_limit"
   | "record.invalid" | "record.unknown_pair" | "record.number_undecided"
   | "copies.disagree" | "copies.projected_disagree"
   | "sidecar.missing" | "sidecar.unreadable" | "sidecar.digest_mismatch"
@@ -52,9 +54,20 @@ export type DefectCode =
  */
 export const NUMBER_UNREPRESENTABLE = "line.number_unrepresentable" as const;
 
+/**
+ * The line a JSON object was on, held back whole because it is beyond a limit of this reader's own
+ * (how deeply it nests: `MAX_DEPTH`, documented in docs/topics/parley-read). It is not invalid,
+ * only unreadable by this reader, and it is held back as `NUMBER_UNREPRESENTABLE` is: kept
+ * verbatim, never a record, and its run is never folded into another (spec 1.5).
+ */
+export const BEYOND_READER_LIMIT = "line.beyond_reader_limit" as const;
+
+/** The codes of a line held back: the run it names has a record this reader could not return. */
+export const isHeldBack = (code: DefectCode): boolean => code === NUMBER_UNREPRESENTABLE || code === BEYOND_READER_LIMIT;
+
 /** The quarantine codes: a kept line that is not a record (§1.4, §5.4). */
 export const QUARANTINE_CODES: ReadonlySet<DefectCode> = new Set<DefectCode>([
-  "line.quarantined", "line.blank", "line.no_envelope", "line.unterminated", NUMBER_UNREPRESENTABLE,
+  "line.quarantined", "line.blank", "line.no_envelope", "line.unterminated", NUMBER_UNREPRESENTABLE, BEYOND_READER_LIMIT,
 ]);
 
 export interface Defect {
@@ -284,7 +297,7 @@ function defect(code: DefectCode, section: string, file: string, line: number, p
 }
 
 /** Lines in, records and quarantine out. Nothing here interprets a record; that is §1.3's job below. */
-function scan(file: string): Scan {
+function scan(file: string, validate: Validator): Scan {
   const { lines, unterminated } = readFileLines(file);
   const raw: Raw[] = [];
   const quarantined: Defect[] = [];
@@ -309,6 +322,35 @@ function scan(file: string): Scan {
       continue;
     }
     const obj = (isObject ? parsed : {}) as Record<string, unknown>;
+    // Spec 1.5, on the text: a repeated member name, at any depth; a `t` or `seq` that is not
+    // written as plain digits; and, where a schema is shipped for the line's pair, any other
+    // integer place written with a fraction, an exponent or `-0`. Such a line is not a record:
+    // it is quarantined, kept verbatim, and no value of it is ever picked or rewritten.
+    const ins = inspect(line.raw);
+    // Nothing below recurses over a line deeper than this, so a line nested without end cannot
+    // take the reader down. The line is not invalid (spec 1.5): it is beyond this reader's limit.
+    // It is held back whole (`line.beyond_reader_limit`): kept verbatim, never a record, and its
+    // run is named, from the text when the line cannot be walked, so that run is never folded into another.
+    if (ins.depth > MAX_DEPTH) {
+      const held = unwalked ? topLevelString(line.raw, "run") : obj.run;
+      const heldRun = typeof held === "string" && held.length > 0 ? held : null;
+      quarantined.push(defect(BEYOND_READER_LIMIT, "§1.5", file, line.n, `the line nests ${ins.depth} levels, deeper than the ${MAX_DEPTH} this reader reads; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record`, { raw: line.raw, run: heldRun }));
+      continue;
+    }
+    const why: string[] = [];
+    if (ins.duplicates.length > 0) why.push(`it repeats a member name (${ins.duplicates.slice(0, 3).join(", ")}${ins.duplicates.length > 3 ? `, and ${ins.duplicates.length - 3} more` : ""}), so it states no single value`);
+    const spelt = (places: readonly Path[]): string => places.slice(0, 3).map((p) => "/" + p.join("/")).join(", ");
+    const envelope = ins.loose.filter((l) => l.path.length === 1 && (l.path[0] === "t" || l.path[0] === "seq"));
+    if (envelope.length > 0) why.push(`${spelt(envelope.map((l) => l.path))} is not written as an integer (a fraction, an exponent or -0)`);
+    const others = ins.loose.filter((l) => !envelope.includes(l)).map((l) => l.path);
+    if (isObject && others.length > 0) {
+      const places = validate.integerPlaces(obj, others);
+      if (places.length > 0) why.push(`${spelt(places)} is an integer field written with a fraction, an exponent or -0`);
+    }
+    if (why.length > 0) {
+      quarantined.push(defect("line.quarantined", "§1.5", file, line.n, `invalid line: ${why.join("; ")}; quarantined and kept, never a record and never read as one value`, { raw: line.raw }));
+      continue;
+    }
     // An unwalked line has no value to read its run from, so the run is read from its text: the
     // last top-level member named `run`, as a parser would take it.
     const named = unwalked ? topLevelString(line.raw, "run") : obj.run;
@@ -640,7 +682,7 @@ function buildBundle(run: string, raw: readonly Raw[], sources: readonly BundleS
 
   // A line of this run was held back: every record of the run carries that, so the fold knows it
   // from the records alone, and replay is ruled out below.
-  const heldBack = quarantined.some((q) => q.code === NUMBER_UNREPRESENTABLE);
+  const heldBack = quarantined.some((q) => isHeldBack(q.code));
   const records: LoadedRecord[] = [...held.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([seq, entry]) => {
@@ -681,7 +723,7 @@ function buildBundle(run: string, raw: readonly Raw[], sources: readonly BundleS
   if (redacted) reasons.add("receipt.redacted");
   // The reader could not return one of this run's lines without changing a number in it, so the
   // records replay would need are not all here: the same reasoning as a sidecar it could not restore.
-  if (heldBack) reasons.add(NUMBER_UNREPRESENTABLE);
+  for (const q of quarantined) if (isHeldBack(q.code)) reasons.add(q.code);
 
   const duplicates = raw.length + sidecars.filter((s) => s.state === "intact" && opts.sidecars).length - records.length;
 
@@ -720,7 +762,7 @@ export function readReceiptFile(file: string, opts: ReadOptions = {}): FileRead 
   const settled = settle(opts);
   const where = opts.where ?? "other";
   const path = resolve(file);
-  const scanned = scan(path);
+  const scanned = scan(path, settled.validate);
   const raw = markProjections(scanned.raw, path, where);
   const fileRun = where === "history" ? null : runOfFileName(path);
   const runs = [...new Set(raw.map((r) => r.run))].sort();
@@ -731,7 +773,7 @@ export function readReceiptFile(file: string, opts: ReadOptions = {}): FileRead 
       raw.filter((r) => r.run === run),
       [{ where, receipt: path }],
       // A line the reader could not read that names no run could be any run's in this file.
-      quarantined.filter((q) => q.run === run || (q.run === null && q.code === NUMBER_UNREPRESENTABLE)),
+      quarantined.filter((q) => q.run === run || (q.run === null && isHeldBack(q.code))),
       settled,
     ),
   );
@@ -767,7 +809,7 @@ export function loadReceipts(opts: LoadOptions = {}): Load {
   const take = (file: string, where: Where): void => {
     const fileRun = where === "history" ? null : runOfFileName(file);
     let scanned: Scan;
-    try { scanned = scan(file); } catch (e) {
+    try { scanned = scan(file, settled.validate); } catch (e) {
       const what = where === "history" ? "the history segment" : "the receipt";
       const code: DefectCode = where === "history" ? "history.unreadable" : "receipt.unreadable";
       const problem = `${what} could not be read: ${e instanceof Error ? e.message : String(e)}`;
@@ -791,7 +833,7 @@ export function loadReceipts(opts: LoadOptions = {}): Load {
     for (const q of attributed) if (q.run !== null && !runs.includes(q.run)) push(quarantinedByRun, q.run, [q]);
     // A line the reader could not read that still names no run could belong to any run of the
     // file. None of them is known to be whole, so every one is told of it.
-    for (const q of attributed) if (q.run === null && q.code === NUMBER_UNREPRESENTABLE) for (const run of runs) push(quarantinedByRun, run, [q]);
+    for (const q of attributed) if (q.run === null && isHeldBack(q.code)) for (const run of runs) push(quarantinedByRun, run, [q]);
   };
 
   for (const location of locations) {
@@ -838,7 +880,7 @@ export function loadReceipts(opts: LoadOptions = {}): Load {
  */
 export function heldBackRuns(load: Pick<Load, "quarantined">): ReadonlySet<string> {
   const runs = new Set<string>();
-  for (const q of load.quarantined) if (q.code === NUMBER_UNREPRESENTABLE && q.run !== null) runs.add(q.run);
+  for (const q of load.quarantined) if (isHeldBack(q.code) && q.run !== null) runs.add(q.run);
   return runs;
 }
 

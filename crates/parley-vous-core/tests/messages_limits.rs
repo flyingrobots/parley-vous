@@ -6,7 +6,7 @@
 //! change in the generator, the schemas or `serde_json` shows here, and so the core's rules know
 //! what they must enforce themselves. `messages/mod.rs` and the CHANGELOG list the same behaviours
 //! under "what these types do not guarantee"; this file is the evidence for that list. Nothing
-//! here is a decision. The owner has ruled (2026-12-02) that a repeated member name is invalid, which `from_line` enforces, that integers are bounded by the spec, and that null is refused where the schema forbids it; the last two are owned elsewhere (a spec issue, a `wesley-parley-vous` issue), so their pins stay until those land.
+//! here is a decision. The owner has ruled (2026-12-02), and spec §1.5 states, that a repeated member name is invalid, which `from_line` enforces, that an integer is at most 2^53-1 and written without a fraction or an exponent, so a spelling is refused by the `i64` fields, and a bound is not (the range rules are flyingrobots/parley-vous#223's, and `tests/line_vectors.rs` pins each case by name), and that null is refused where the schema forbids it; the last is owned by a `wesley-parley-vous` issue, so its pins stay until that lands.
 //!
 //! Every line is read through `from_line`, the core's entry point, unless the test says it is
 //! showing why that entry point exists.
@@ -38,14 +38,17 @@ fn written<T: serde::Serialize>(value: &T) -> Value {
     serde_json::to_value(value).expect("serialises")
 }
 
-// Integers. Every integer field is an `i64`. The schemas give most a `minimum` and only `status`
-// a `maximum` (255).
+// Integers. Every integer field is an `i64`, which is the protocol's range: spec §1.5 gives every
+// integer field a `maximum` of 2^53-1 (`status` has 255), and writes it without a fraction or an
+// exponent.
 
 #[test]
-fn an_integer_field_holds_what_the_schema_allows_up_to_i64_max() {
+fn an_integer_field_holds_every_valid_integer_and_more_up_to_i64_max() {
     for (t, want) in [
         ("0", 0),
         ("1795352899887", 1_795_352_899_887),
+        ("9007199254740991", 9_007_199_254_740_991),
+        // Above the spec's maximum, so invalid on a line, but the type does not check bounds.
         ("9223372036854775807", i64::MAX),
     ] {
         let end: End = from_line(&end_line(t, "255")).expect("parses");
@@ -54,8 +57,9 @@ fn an_integer_field_holds_what_the_schema_allows_up_to_i64_max() {
 }
 
 #[test]
-fn an_integer_the_schema_allows_but_i64_cannot_hold_is_refused() {
-    // `t` has `minimum: 0` and no maximum, so 2^63 is a valid timestamp to the schema.
+fn an_integer_beyond_i64_is_refused() {
+    // `t` has `maximum: 2^53-1` (spec §1.5), so these are invalid on a line; the type refuses what
+    // `i64` cannot hold and does not check the maximum below that.
     for t in [
         "9223372036854775808",
         "18446744073709551615",
@@ -71,17 +75,19 @@ fn an_integer_the_schema_allows_but_i64_cannot_hold_is_refused() {
 
 #[test]
 fn an_integer_spelt_with_a_fraction_or_an_exponent_is_refused() {
-    // 2020-12 `integer` accepts any number with no fractional part; the type reads digits only.
+    // 2020-12 `integer` accepts any number with no fractional part; spec §1.5 does not, and the
+    // type reads digits only. Schema validation alone does not see this: the rule is spec text.
     for t in ["1.0", "1e2", "5E0", "0.0", "-0.0"] {
         assert!(from_line::<End>(&end_line(t, "0")).is_err(), "{t}");
     }
 }
 
 #[test]
-fn a_negative_zero_is_refused_though_the_schema_and_the_integer_ruling_admit_it() {
-    // `-0` is an integer to JSON Schema 2020-12 and has no fraction or exponent, so the owner's
-    // integer ruling (2026-12-02) admits it. The type refuses it, and `-0e0` too. Whether the
-    // spec forbids `-0` or the core must read it as 0 is for flyingrobots/parley-vous#256 to decide.
+fn a_negative_zero_is_refused_as_the_spec_forbids_it() {
+    // `-0` is an integer to JSON Schema 2020-12 and the owner's wording admits it, but spec §1.5
+    // forbids it in an integer field (written `0`), as the owner confirmed on 2026-12-02
+    // (flyingrobots/parley-vous#256), so the `i64` refusal matches the protocol, and `-0e0` has
+    // an exponent.
     for t in ["-0", "-0e0"] {
         assert!(from_line::<End>(&end_line(t, "0")).is_err(), "t = {t}");
         assert!(from_line::<End>(&end_line("1", t)).is_err(), "status = {t}");
@@ -95,8 +101,46 @@ fn a_bound_the_schema_states_is_not_enforced() {
     // `minimum: 0` on `t`, `minimum: 1` on `seq` and `maximum: 255` on `status`.
     let end: End = from_line(&end_line("-1", "256")).expect("parses");
     assert_eq!((end.t, end.status), (-1, 256));
+    // The same for the maximum of 2^53-1 on `t`: 2^53 is invalid on a line and read here.
+    let end: End = from_line(&end_line("9007199254740992", "0")).expect("parses");
+    assert_eq!(end.t, 9_007_199_254_740_992);
     let seq0 = end_line("1", "0").replace(r#""seq":4"#, r#""seq":0"#);
     assert_eq!(from_line::<End>(&seq0).expect("parses").seq, 0);
+}
+
+#[test]
+fn a_bound_is_not_enforced_in_any_integer_field_either() {
+    // Bound enforcement is flyingrobots/parley-vous#223's. Each of these breaks a `maximum` or a
+    // `minimum` of its schema (spec 1.5) and is read, in the envelope, in an array of integers and
+    // in the other message types. A change in what is refused shows here.
+    let seq = end_line("1", "0").replace(r#""seq":4"#, r#""seq":4294967296"#);
+    assert_eq!(from_line::<End>(&seq).expect("parses").seq, 4_294_967_296);
+    let seq = end_line("1", "0").replace(r#""seq":4"#, r#""seq":9007199254740992"#);
+    assert_eq!(
+        from_line::<End>(&seq).expect("parses").seq,
+        9_007_199_254_740_992
+    );
+    let seq = end_line("1", "0").replace(r#""seq":4"#, r#""seq":-1"#);
+    assert_eq!(from_line::<End>(&seq).expect("parses").seq, -1);
+    for item in [
+        "9007199254740992",
+        "9007199254740993",
+        "9223372036854775807",
+        "-1",
+    ] {
+        let head: ReceiptHead =
+            from_line(&head_line(&format!(r#""redacted":{{"argv":[{item}]}}"#))).expect("parses");
+        assert_eq!(
+            head.redacted.expect("redacted").argv.expect("argv")[0].to_string(),
+            item,
+            "argv item {item}"
+        );
+    }
+    // Beyond `i64` it is the type that refuses, not a rule (see `an_integer_beyond_i64_is_refused`).
+    assert!(
+        from_line::<End>(&end_line("1", "0").replace(r#""seq":4"#, r#""seq":9223372036854775808"#))
+            .is_err()
+    );
 }
 
 fn head_line(extra: &str) -> String {
@@ -212,6 +256,27 @@ fn a_free_value_nested_127_deep_is_refused_and_one_126_deep_is_read() {
     let nested = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
     assert!(from_line::<Error>(&error_line(&format!(r#""measured":{}"#, nested(126)))).is_ok());
     assert!(from_line::<Error>(&error_line(&format!(r#""measured":{}"#, nested(127)))).is_err());
+}
+
+#[test]
+fn a_line_nested_beyond_the_limit_is_a_json_error_not_an_invalid_line() {
+    // Spec 1.5: depth is no rule of the line. The core reads 127 levels (the spec asks 64) and, past
+    // that, `serde_json` reports a JSON error: unreadable by this reader, not a refusal of the line.
+    let at = |n: usize| {
+        end_line("1", "0").replace(
+            r#""redacted":false"#,
+            &format!(r#""redacted":false,"x":{}{}"#, "[".repeat(n), "]".repeat(n)),
+        )
+    };
+    for n in [63, 126] {
+        assert!(from_line::<End>(&at(n)).is_ok(), "{n}");
+    }
+    for n in [127, 5_000] {
+        assert!(
+            matches!(from_line::<End>(&at(n)), Err(LineError::Json(_))),
+            "{n}"
+        );
+    }
 }
 
 // What a write changes. The line is written back with the same JSON value, not the same bytes.

@@ -36,24 +36,30 @@
 //!
 //! Where a type refuses a line the schema accepts:
 //!
-//! - **Integers beyond `i64`.** Every integer field is an `i64`. `t`, `seq`, `bytes` and the rest
-//!   have no maximum (only `end.status` has one, 255), so a value of 2^63 or more is valid to the
-//!   schema and refused here.
-//! - **Integer spellings.** `1.0` and `1e2` are integers to JSON Schema 2020-12 and refused here.
-//! - **Negative zero.** `-0` (and `-0e0`) is an integer to the schema, has no fraction or exponent,
-//!   and is refused here. Whether the spec forbids it or the core must read it as 0 is for
-//!   flyingrobots/parley-vous#256 to decide.
+//! - **Integer spellings and the `i64` range.** Spec §1.5 makes an integer at most 2^53-1 with no
+//!   fraction or exponent, so `1.0` and `1e2` are refused here and invalid on a line; JSON Schema
+//!   alone cannot say the spelling. `i64` holds every valid integer, and a value of 2^63 or more is
+//!   refused here as it is invalid.
+//! - **Negative zero.** `-0` (and `-0e0`) is an integer to the schema and refused here, and spec
+//!   §1.5 forbids it in an integer field (written `0`), as the owner confirmed on 2026-12-02.
 //! - **A repeated member name**, anywhere: refused by `from_line` ([`LineError::DuplicateKey`]), as
 //!   the owner ruled; JSON text allows it, and plain `serde_json` keeps the last value.
 //! - **A lone surrogate escape** (`\ud800`) in a string or a key is refused, though JSON text
 //!   allows it.
-//! - **Nesting.** A free value nested 127 deep or more is refused (`serde_json`'s recursion limit).
+//! - **Nesting: this reader's own limit, not a rule of the line.** `from_line` reads a line that nests
+//!   at most 127 levels (the line's own object is the first), and refuses a deeper one with a JSON
+//!   error; that is `serde_json`'s recursion limit. Spec §1.5 does not make depth a rule: such a line
+//!   is not invalid, only beyond this reader, and the spec asks of every reader at least 64 levels. The
+//!   core's rules must report it as unreadable by the core, not as invalid
+//!   (`tests/line_vectors.rs` reads the 64-level cases; `messages_limits.rs` pins the limit).
 //!
 //! Where a type accepts a line the schema refuses:
 //!
 //! - **Null in an optional field** whose schema says `type: string` (and so on): read as absent,
 //!   and not written back. A null in a free JSON field (`measured`, `limit`, `extra`) is kept.
-//! - **Bounds.** `minimum` (`t` of 0, `seq` of 1) and `maximum` (`status` of 255) are not checked.
+//! - **Bounds.** `minimum` (`t` of 0, `seq` of 1) and `maximum` (`status` of 255, and 2^53-1 on
+//!   every other integer, so `t`, `seq` and an `argv` item of 2^53 to 2^63-1) are not checked;
+//!   only the `i64` range is. Bound enforcement is flyingrobots/parley-vous#223's.
 //! - **Constants.** `event`, `_schema.id` and `_schema.version` may be any string, so a type does
 //!   not check that a line is the message it is read as.
 //! - **`pattern` and `minLength`**: a `code` of any text, an empty `run`, a relative `receipt`.
@@ -78,8 +84,6 @@
 //!
 //! Decided by the owner (2026-12-02) and owned elsewhere, so the behaviour above stays until it lands:
 //!
-//! - **Integers** are bounded by the spec: at most 2^63-1, written without a fraction or an
-//!   exponent. The coordinator files the spec issue; the `i64` refusals will then match the protocol.
 //! - **Null** is refused where the schema forbids it. That needs the generator to emit `Option`
 //!   fields that refuse null; the coordinator files the `wesley-parley-vous` issue.
 //!

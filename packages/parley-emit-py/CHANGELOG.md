@@ -10,6 +10,17 @@ release's digest is recorded on its GitHub release (tag `parley-emit-py-vX.Y.Z`)
 
 ## [Unreleased]
 
+### Fixed
+
+- **A float is no integer on a line, and a repeated member name is never written** (spec §1.5,
+  flyingrobots/parley-vous#256). `validate_line`, and the writer's own check of a tool's records,
+  refuse `1.0`, `-0.0` and `100.0` in an integer field, as Python would write them with a
+  fraction; `check_record` on its own keeps JSON Schema's reading, in which `2.0` is an integer.
+  `_dumps` refuses a document in which two keys are written alike (`1` and `"1"`), where it
+  wrote the name twice. It does not refuse a document for how deeply it nests (that is no rule of
+  a line, spec §1.5); its own limit is the interpreter's recursion limit, about a thousand levels, and
+  a deeper document is a `ValueError` naming it, not a `RecursionError`. Both run the same `conformance/lines/cases.jsonl` as the other consumers.
+
 ### Added
 
 - **`define_tool(human_verbatim=True)`: `--human` can write exactly what a tool's renderer
