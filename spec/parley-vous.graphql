@@ -1,21 +1,20 @@
 # Parley-vous's 17 messages in Wesley SDL.
 #
 # THE SOURCE of every message shape (spec section 4.4); the JSON Schemas in schemas/
-# (schemas/<id>.schema.json) are generated from it and are the contract readers validate against.
-# Generation is not wired yet (flyingrobots/parley-vous#119): until it is, those files are written
-# by hand and scripts/sdl-agreement.test.ts holds this file to them: it lowers it with the pinned Wesley
-# (package.json config.wesley), derives each message's JSON Schema value from the IR and the
-# interim directives below, and fails on any difference. A change to a message changes both, in
-# the same commit (docs/workflows/change-a-message).
+# (schemas/<id>.schema.json) are generated from it, by `bun run generate` in the hermetic image
+# spec/generate/Dockerfile with the generators package.json config pins, and are the contract
+# readers validate against. `bun test` fails when this file changes and the generated files do
+# not (generated/manifest.json), and CI generates again and compares. A change to a message is
+# made here, and then regenerated (docs/workflows/change-a-message).
 #
 # One file, because Wesley 0.3.0-alpha.4 keeps only the last of repeated --schema flags
 # (flyingrobots/wesley#846) and merges two definitions of one type silently (flyingrobots/wesley#845).
 #
-# Conventions, which the derivation enforces:
+# Conventions, which the generator (wesley-parley-vous) enforces:
 # - A field with `!` is required. A field without it is optional and carries @parley_vous_optional:
 #   absent when unset, never null.
 #   The one exception is a `JSON` field (@parley_vous_scalar(json: "any")): it renders no constraint at
-#   all, so an explicit null validates there, as it does in the hand-written schema.
+#   all, so an explicit null validates there, as it did in the schema this file replaced.
 # - A string or integer constraint on a list field constrains its items; @parley_vous_minItems and
 #   @parley_vous_maxItems constrain the list.
 # - Every object type is @parley_vous_open or @parley_vous_closed. Only SchemaRef is closed (spec §4.5).
@@ -26,7 +25,7 @@
 # Interim directives. Each stands for a construct Wesley 0.3.0-alpha.4 does not have, and is
 # retired when the issue named above it lands. docs/topics/message-sdl/README.md has the table.
 # Wesley keeps no directive definitions in its IR (flyingrobots/wesley#772), so these declarations
-# are read by the agreement test from this file's text, not from Wesley.
+# are checked against the docs table by scripts/message-sdl.test.ts, which reads this file's text.
 # ---------------------------------------------------------------------------------------------
 
 # A message type: its schema id, version and title. flyingrobots/wesley#856

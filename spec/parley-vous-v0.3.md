@@ -7,9 +7,8 @@ messages at `1.0.0`, write and read under `.parley-vous/` and `$XDG_STATE_HOME/p
 state this version. The latest releases, under the former names (`@flyingrobots/parley-emit` 0.4.0,
 `@flyingrobots/parley-read` 0.2.0, `parley_emit.py` 0.3.0), state spec `0.2.1` and stamp the former
 ids (see [History](#history)). The Python writer is still to be renamed to the PyPI package
-`parley-vous` (flyingrobots/parley-vous#218). The schemas are not yet generated from the message
-SDL (flyingrobots/parley-vous#119): they are written by hand, and a test holds each to the SDL,
-which is how §4.4 is met until then. §8 and §9 remain informative. Each release of the
+`parley-vous` (flyingrobots/parley-vous#218). The schemas are generated from the message SDL
+(§4.4, flyingrobots/parley-vous#119). §8 and §9 remain informative. Each release of the
 schemas is a dated heading in `CHANGELOG.md` that names the schema versions it publishes.
 **Spec version:** `0.3.0`, versioned independently of any implementation.
 **Normative terms:** **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** and **MAY** are to be
@@ -496,12 +495,11 @@ other.
   schema nothing checks drifts from what it describes, and is then worse than no schema because it
   is believed.
 
-Generation is not wired into this repository yet (flyingrobots/parley-vous#119). Until it is, each
-file under `schemas/` is written by hand, and a test derives a JSON Schema value from the SDL for
-every message and requires it to equal that file as a JSON value. That test is the form the
-generation rule above takes until a generator, and a test that fails when a generated file is
-stale, replace it. A change to a message is made in both files meanwhile. A hand-written file that
-this test holds to the SDL meets the rule above; the repository conforms to §4.4 meanwhile.
+This repository meets the rule: `bun run generate` writes each file under `schemas/` from the SDL
+in a hermetic Docker image, and a test fails when a generated file is stale (flyingrobots/parley-vous#119).
+The bundle it also writes, `parley-vous.schema.json`, embeds every message schema unchanged and is
+packaging: it has no `$id` and no version of its own, and the only identities in it are the
+messages' versioned `$id`s.
 
 ### 4.5 Compatibility
 
@@ -569,8 +567,7 @@ pair to the schema it ships with for exactly that id and version, and applies §
 none. The `$id` inside each published schema is
 `https://flyingrobots.dev/parley-vous/schemas/<id>/<version>` and is likewise an identifier; it is
 not required to be served. The current version of each schema lives at `schemas/<id>.schema.json`
-in this repository, the JSON Schema of the SDL (§4.4; written by hand and held to it by a test
-until flyingrobots/parley-vous#119), and is a draft while its changelog entry is
+in this repository, the JSON Schema of the SDL (§4.4; generated from it, flyingrobots/parley-vous#119), and is a draft while its changelog entry is
 under `Unreleased`. Each released version is snapshotted, immutable and frozen byte for byte, at
 `schemas/released/<id>/<version>.schema.json`; the `CHANGELOG.md` entry for the release that
 published it is the pointer. A pair resolves to its snapshot; a top-level file that holds the same

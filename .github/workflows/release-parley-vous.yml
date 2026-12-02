@@ -78,24 +78,13 @@ jobs:
             console.log('package.json fields present');
           "
 
-      # The suite's SDL agreement test fails under CI when the pinned Wesley is missing, so the
-      # release gate installs it exactly as checks.yml does (cached by exact version).
-      - name: Read the Wesley pin
-        id: wesley
-        run: echo "version=$(bun -e "console.log(JSON.parse(await Bun.file('package.json').text()).config.wesley)")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        id: wesley-cache
-        with:
-          path: ~/.wesley
-          key: wesley-${{ steps.wesley.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
-      - if: steps.wesley-cache.outputs.cache-hit != 'true'
-        run: cargo install wesley-cli --version "=${{ steps.wesley.outputs.version }}" --locked --root "$HOME/.wesley"
-      - run: echo "$HOME/.wesley/bin" >> "$GITHUB_PATH"
-      - run: test "$(wesley --version)" = "${{ steps.wesley.outputs.version }}"
       - run: bun install --frozen-lockfile
       - run: bun test
       - run: bun run check
       - run: bun run typecheck
+      # What is released is what the SDL generates: the hermetic image runs again and its output
+      # is compared with the committed schemas (bun test ran only the cheap digest check).
+      - run: bun run generate:check
 
       - name: Verify the shipped schemas match schemas/
         run: |
@@ -274,6 +263,8 @@ jobs:
           status=$?
           set -e
           cat "$RUNNER_TEMP/stage.log"
+          # The program is JavaScript, quoted on purpose: the shell must not expand its template literals.
+          # shellcheck disable=SC2016
           node -e '
             const r = require(process.argv[1]), ok = process.argv[2] === "0";
             console.log(`## ${ok ? "Staged" : "NOT staged"}: ${r.package.name}@${r.package.version}\n`);

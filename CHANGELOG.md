@@ -61,9 +61,8 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   `spec/parley-vous.graphql` defines every `parley-vous.*` message shape, and each committed
   `schemas/<id>.schema.json` **MUST** equal, as a JSON value, the schema generated from it; the
   JSON Schema, not the SDL, is the contract a reader validates against, and a reader **MUST NOT**
-  need the SDL. Generation is not wired yet (flyingrobots/parley-vous#119): the files under
-  `schemas/` are hand-written and `scripts/sdl-agreement.test.ts` holds them to the SDL, which §4.4
-  and the status line say is how the repository conforms meanwhile. §4.5 replaces "only with the
+  need the SDL. Generation was not wired yet at that change (flyingrobots/parley-vous#119, since done, below):
+  the files under `schemas/` were hand-written and a test held them to the SDL. §4.5 replaces "only with the
   snapshot's exact bytes" with rule (A): a top-level file holds a released version when it states
   the same JSON value as the snapshot, by JSON Schema 2020-12 equality, numbers by the mathematical
   value their text states (`1`, `1.0` and `1e0` are one value; `9007199254740992` and
@@ -73,6 +72,34 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   version changes.
 
 ### Changed in the repository's checks
+
+- **The message schemas are generated from the SDL, in a hermetic Docker image**
+  (flyingrobots/parley-vous#119). `bun run generate` builds `spec/generate/Dockerfile`, which
+  installs `wesley-cli` and `wesley-parley-vous` at exactly the versions `config.wesley` and
+  `config.wesleyParleyVous` in `package.json` name (`0.3.0-alpha.4` and `0.1.0-alpha.1`, with
+  `cargo install --locked --version =X`, from base images pinned by digest) and then lowers the SDL
+  and renders the schemas with `--network=none`, as a non-root user. It writes the 17
+  `schemas/*.schema.json`, the bundle `generated/parley-vous.schema.json` and
+  `generated/manifest.json`. The 17 files state the same JSON values as the hand-written ones they
+  replace (rule (A) of §4.5, checked file by file); their bytes are the generator's, so the
+  packages' copies were synced. No schema version moved.
+  - **The bundle is packaging, not a schema identity** (owner decision,
+    flyingrobots/parley-vous#215). It has no `$id` and no version, it is not under `schemas/`, and no
+    check counts it as a message schema. `generated/manifest.json` pins it to the snapshot of schemas
+    it was generated from (a digest over each schema's path and digest), beside the digests of the SDL, of the
+    Dockerfile and of every file, and the generator versions. No version of the bundle comes from the generator.
+  - **Freshness.** `bun test` runs the cheap check (`bun run generate:check -- --offline`, no Docker):
+    the SDL, the Dockerfile, the generator versions, every schema and the bundle must be the ones
+    the manifest recorded, so editing the SDL without regenerating fails. CI's new `generate` job and
+    the `parley-vous` release gate run `bun run generate:check`, which builds the image again and
+    compares what it writes with the committed files byte for byte.
+  - **Deleted:** `scripts/sdl-to-json-schema.ts` and `scripts/sdl-agreement.test.ts`, the
+    transitional derivation and its agreement test. What they checked is carried by the generator
+    and the freshness checks (`docs/topics/message-sdl/test-plan.md` says where); the SDL's
+    directive table and the one-definition-per-type check remain, in `scripts/message-sdl.test.ts`.
+    CI no longer installs Wesley for `bun test`.
+  - `spec/parley-vous-v0.3.md` and the docs say the schemas are generated, where they said
+    generation was not wired.
 
 - **One exact comparator for rule (A)** (flyingrobots/parley-vous#117). The schema loader
   (`loadSchemas` in `scripts/check-examples.ts`), `scripts/schemas.test.ts` and

@@ -6,6 +6,7 @@
 // table in docs/topics/message-sdl/README.md lists the same directives with the same issues.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { assertUniqueTypes } from "./generate.ts";
 
 describe("interim directives are declared and documented (SDL-5)", () => {
   test("SDL-5a: the SDL's declarations and the docs table list the same directives and issues", () => {
@@ -34,5 +35,12 @@ describe("interim directives are declared and documented (SDL-5)", () => {
     const recorded = Object.keys(manifest.schemas).map((p) => p.replace(/^schemas\//, "").replace(/\.schema\.json$/, "")).sort();
     expect(ids).toEqual(recorded);
     expect(ids).toHaveLength(17);
+  });
+
+  test("SDL-6g: a type defined twice is refused before Wesley merges the two", () => {
+    const sdl = "type A @parley_vous_open {\n  a: String!\n}\n\ntype A {\n  a: String!\n}\n";
+    expect(() => assertUniqueTypes(sdl, "x.graphql")).toThrow(/type A is defined twice/);
+    expect(() => assertUniqueTypes("type A {\n  a: String!\n}\nextend type A {\n  b: String\n}\n", "x.graphql")).not.toThrow();
+    expect(() => assertUniqueTypes(readFileSync("spec/parley-vous.graphql", "utf8"), "spec/parley-vous.graphql")).not.toThrow();
   });
 });

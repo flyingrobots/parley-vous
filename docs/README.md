@@ -6,7 +6,7 @@
 | [Architecture](ARCHITECTURE.md) | The design: one core holding every protocol rule, ports it declares and an adapter per language; which parts are built on `main` and which are not |
 | [Glossary](../GLOSSARY.md) | The project's terms, one canonical word per concept, including core, port and adapter |
 | [Schemas](../schemas/README.md) | JSON Schema per message type, versioned independently; the table lists each schema and its current version |
-| [Message SDL](topics/message-sdl/README.md) | The Wesley SDL that is the source of the 17 messages (spec §4.4), and that nothing generates from yet: its interim directives and the Wesley issue that retires each, and what the agreement test holding it to the schemas establishes; its [test plan](topics/message-sdl/test-plan.md) is the contract ledger |
+| [Message SDL](topics/message-sdl/README.md) | The Wesley SDL that is the source of the 17 messages (spec §4.4), and that generates the schemas: its interim directives and the Wesley issue that retires each, how `bun run generate` and its freshness checks hold the schemas to it; its [test plan](topics/message-sdl/test-plan.md) is the contract ledger |
 | [Output contract](topics/output-contract/README.md) | Why the rules are what they are |
 | [Related work](topics/related-work/README.md) | The neighbouring specifications and formats, what parley borrows from each, and what is its own |
 | [Observer geometry and spec §9](topics/related-work/observer-geometry.md) | What §9 takes from the observer-geometry treatment it cites, where it departs, and a proposed revision of its bullet list |

@@ -164,10 +164,24 @@ export function writeOutput(root: string, outDir: string): { schemas: number } {
   return { schemas: Object.keys(made.schemas).length };
 }
 
+/**
+ * Refuse an SDL text that defines one type name twice: Wesley 0.3.0-alpha.4 merges the two
+ * definitions without a word (flyingrobots/wesley#845), so the generator would render a message
+ * the SDL does not state. Checked before the image is built; an `extend type` is not a second definition.
+ */
+export function assertUniqueTypes(sdl: string, path: string): void {
+  const seen = new Set<string>();
+  for (const m of sdl.matchAll(/^(?:type|interface|enum|union|scalar|input)\s+(\w+)/gm)) {
+    if (seen.has(m[1]!)) throw new Error(`${path}: type ${m[1]} is defined twice; Wesley would merge the definitions silently`);
+    seen.add(m[1]!);
+  }
+}
+
 /** Build the image and export what it generated into a new directory under the system temp directory. */
 export function runImage(root: string): { dir: string } | { error: string } {
   const info = spawnSync("docker", ["info", "--format", "{{.ServerVersion}}"], { encoding: "utf8" });
   if (info.error || info.status !== 0) return { error: "Docker is not available (`docker info` failed); the pipeline runs in an image" };
+  assertUniqueTypes(readFileSync(join(root, SDL), "utf8"), SDL);
   const cfg = readConfig(root);
   const dir = mkdtempSync(join(tmpdir(), "parley-generate-image-"));
   const p = spawnSync("docker", [
