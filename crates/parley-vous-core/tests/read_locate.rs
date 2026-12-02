@@ -262,8 +262,9 @@ fn rd_1c_a_missing_location_is_absent_not_an_error_and_a_file_in_its_place_is_ab
 
 #[test]
 fn a_location_the_port_cannot_inspect_is_unknown_not_absent() {
-    let (fs, env) = world_with_home();
-    let mut fs = fs;
+    let (mut fs, env) = world_with_home();
+    fs.create_dir_all("/work/.parley-vous/receipts", Access::Default)
+        .unwrap();
     fs.inject(
         Op::Metadata,
         Paths::Exactly("/work/.parley-vous/receipts"),

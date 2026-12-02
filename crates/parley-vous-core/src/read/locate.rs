@@ -228,13 +228,22 @@ pub fn state_receipt_dir(
     Ok(Some(join(&base, &format!("parley-vous/{key}/receipts"))))
 }
 
+/// Whether `dir` is a directory, asking the port about each component in turn so that a
+/// component that is not a directory (a file where `.parley-vous` should be) means nothing is
+/// there, as it does for the writer. A component the port cannot inspect makes it `Unknown`.
 fn presence(fs: &impl Filesystem, dir: &str) -> Presence {
-    match fs.metadata(dir) {
-        Ok(m) if m.kind() == EntryKind::Directory => Presence::Present,
-        Ok(_) => Presence::Absent,
-        Err(e) if e.kind() == FsErrorKind::NotFound => Presence::Absent,
-        Err(e) => Presence::Unknown(e),
+    let mut path = String::new();
+    for component in dir.split('/').filter(|c| !c.is_empty()) {
+        path.push('/');
+        path.push_str(component);
+        match fs.metadata(&path) {
+            Ok(m) if m.kind() == EntryKind::Directory => {}
+            Ok(_) => return Presence::Absent,
+            Err(e) if e.kind() == FsErrorKind::NotFound => return Presence::Absent,
+            Err(e) => return Presence::Unknown(e),
+        }
     }
+    Presence::Present
 }
 
 fn locations_for(
@@ -243,8 +252,25 @@ fn locations_for(
     cwd: &str,
 ) -> Result<Placed, LocateError> {
     let mut dirs = vec![(Where::Repo, repo_receipt_dir(env, Some(cwd))?)];
-    if let Some(state) = state_receipt_dir(fs, env, Some(cwd))? {
-        dirs.push((Where::State, state));
+    let mut problems = Vec::new();
+    // The state location is worked out on its own: a state base the environment cannot give is a
+    // problem, never a reason to lose the repo location, and never silent.
+    match state_receipt_dir(fs, env, Some(cwd)) {
+        Ok(Some(state)) => dirs.push((Where::State, state)),
+        Ok(None) => problems.push(problem(
+            DefectCode::StateBaseUnavailable,
+            "§5",
+            cwd,
+            None,
+            String::from("no state directory: XDG_STATE_HOME is not set, empty or absolute and there is no home directory; receipts there were not looked for"),
+        )),
+        Err(e) => problems.push(problem(
+            DefectCode::StateBaseUnavailable,
+            "§5",
+            cwd,
+            None,
+            format!("no state directory: {e}; receipts there were not looked for"),
+        )),
     }
     let locations = dirs
         .into_iter()
@@ -257,7 +283,7 @@ fn locations_for(
     Ok(Placed {
         cwd: cwd.to_owned(),
         locations,
-        problems: Vec::new(),
+        problems,
     })
 }
 
@@ -293,8 +319,14 @@ pub fn resolve_named(
     normalise(&resolve_cwd(env, cwd)?, named).map_err(LocateError::Path)
 }
 
-fn problem(code: DefectCode, file: &str, run: Option<String>, what: String) -> Defect {
-    let mut d = defect(code, "§5", file, 0, what, &[]);
+fn problem(
+    code: DefectCode,
+    section: &'static str,
+    file: &str,
+    run: Option<String>,
+    what: String,
+) -> Defect {
+    let mut d = defect(code, section, file, 0, what, &[]);
     d.run = run;
     d
 }
@@ -310,7 +342,13 @@ fn list_receipts(fs: &impl Filesystem, dir: &str, problems: &mut Vec<Defect>) ->
         Ok(names) => names,
         Err(e) => {
             let what = format!("the directory could not be listed ({:?})", e.kind());
-            problems.push(problem(DefectCode::LocationUnreadable, dir, None, what));
+            problems.push(problem(
+                DefectCode::LocationUnreadable,
+                "§5",
+                dir,
+                None,
+                what,
+            ));
             return Vec::new();
         }
     };
@@ -325,7 +363,13 @@ fn list_receipts(fs: &impl Filesystem, dir: &str, problems: &mut Vec<Defect>) ->
             Err(e) => {
                 let what = format!("the file could not be inspected ({:?})", e.kind());
                 let run = run_of_file_name(&path);
-                problems.push(problem(DefectCode::ReceiptUnreadable, &path, run, what));
+                problems.push(problem(
+                    DefectCode::ReceiptUnreadable,
+                    "§5",
+                    &path,
+                    run,
+                    what,
+                ));
             }
         }
     }
@@ -371,6 +415,7 @@ pub fn locate_receipt_files(
                 let what = format!("the directory could not be inspected ({:?})", e.kind());
                 problems.push(problem(
                     DefectCode::LocationUnreadable,
+                    "§5",
                     &location.dir,
                     None,
                     what,
@@ -380,10 +425,19 @@ pub fn locate_receipt_files(
         }
     }
     for named in &opts.history {
-        files.push(LocatedFile {
-            kind: Where::History,
-            path: resolve_named(env, Some(&cwd), named)?,
-        });
+        match resolve_named(env, Some(&cwd), named) {
+            Ok(path) => files.push(LocatedFile {
+                kind: Where::History,
+                path,
+            }),
+            Err(e) => problems.push(problem(
+                DefectCode::HistoryUnreadable,
+                "§8",
+                named,
+                None,
+                format!("the segment's name cannot be resolved: {e}"),
+            )),
+        }
     }
     Ok(Located {
         cwd,
