@@ -5,7 +5,7 @@
 // spec/generate/Dockerfile that make the pipeline hermetic. No test here needs Docker: the image is
 // injected.
 import { describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -354,5 +354,81 @@ describe("the Dockerfile keeps the pipeline hermetic (M-F-2)", () => {
     expect(text.replace("--locked", "").includes("--locked")).toBe(true); // two installs: one --locked would remain
     expect(text.replace(/RUN --network=none (?=test "\$\(ls)/, "RUN ")).not.toBe(text);
     expect(text.replace("USER generate", "USER root")).not.toBe(text);
+  });
+});
+
+describe("the script as a process (the import.meta.main line: argv, root, the real runner)", () => {
+  const SCRIPT = join(process.cwd(), "scripts/generate.ts");
+  /**
+   * A stand-in `docker` first on PATH: `info` succeeds (or fails, with FAKE_DOCKER_INFO=1), `build`
+   * is logged and writes into its `dest=` the files of FAKE_IMAGE, which is what an image would write.
+   */
+  function fakeDocker(): { bin: string; log: string } {
+    const dir = tmp("bin");
+    const log = join(dir, "calls.log");
+    const f = join(dir, "docker");
+    writeFileSync(f, `#!/bin/bash
+echo "$*" >> "${log}"
+if [ "$1" = info ]; then exit "\${FAKE_DOCKER_INFO:-0}"; fi
+dest=""
+for a in "$@"; do case "$a" in type=local,dest=*) dest="\${a#type=local,dest=}";; esac; done
+cp -R "$FAKE_IMAGE"/. "$dest"/
+`);
+    chmodSync(f, 0o755);
+    return { bin: dir, log };
+  }
+  const proc = (r: string, args: string[], env: Record<string, string> = {}) => {
+    const d = fakeDocker();
+    const p = Bun.spawnSync(["bun", SCRIPT, ...args], { cwd: r, env: { ...process.env, PATH: `${d.bin}:${process.env.PATH}`, FAKE_IMAGE: image("."), ...env } });
+    const calls = existsSync(d.log) ? readFileSync(d.log, "utf8").trim().split("\n") : [];
+    const lines = p.stdout.toString().trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    return { status: p.exitCode, lines, calls, stderr: p.stderr.toString() };
+  };
+  const stale = () => { const r = root(); writeFileSync(join(r, SDL), readFileSync(join(r, SDL), "utf8") + "\n# edit\n"); return r; };
+
+  test("--check --offline on a clean tree: exit 0, docker:false, Docker never called", () => {
+    const p = proc(root(), ["--check", "--offline"]);
+    expect(p.status, p.stderr).toBe(0);
+    expect(p.lines).toMatchObject([{ event: "generate.result", mode: "check", docker: false, ok: true }]);
+    expect(p.calls).toEqual([]);
+  });
+  test("--check --offline on a stale tree: exit 1 naming sdl.stale", () => {
+    const p = proc(stale(), ["--check", "--offline"]);
+    expect(p.status).toBe(1);
+    expect(p.lines[0].problems.map((x: Problem) => x.code)).toEqual(["sdl.stale"]);
+    expect(p.calls).toEqual([]);
+  });
+  test("--check on a clean tree runs the image (docker info, then build with the versions) and passes", () => {
+    const p = proc(root(), ["--check"]);
+    expect(p.status, p.stderr).toBe(0);
+    expect(p.lines[0]).toMatchObject({ mode: "check", docker: true, ok: true });
+    expect(p.calls[0]).toStartWith("info");
+    expect(p.calls[1]).toContain("build");
+    expect(p.calls[1]).toContain("WESLEY=0.3.0-alpha.4");
+  });
+  test("--check on a stale tree fails even though the image's output is the committed files", () => {
+    const p = proc(stale(), ["--check"]);
+    expect(p.status).toBe(1);
+    expect(p.lines[0]).toMatchObject({ mode: "check", docker: true, ok: false });
+  });
+  test("--check with an image whose output differs: exit 1, output.differs", () => {
+    const img = image(".");
+    const f = join(img, SCHEMAS, "parley-vous.end.schema.json");
+    writeFileSync(f, readFileSync(f, "utf8").replace("POSIX time", "Unix time"));
+    const p = proc(root(), ["--check"], { FAKE_IMAGE: img });
+    expect(p.status).toBe(1);
+    expect(p.lines[0].problems.map((x: Problem) => `${x.code} ${x.path}`)).toContain("output.differs schemas/parley-vous.end.schema.json");
+  });
+  test("--check with Docker unavailable: exit 2, docker_failed, not a pass", () => {
+    const p = proc(root(), ["--check"], { FAKE_DOCKER_INFO: "1" });
+    expect(p.status).toBe(2);
+    expect(p.lines[0]).toMatchObject({ event: "error", code: "generate.docker_failed" });
+  });
+  test("with no flag it generates: the image runs and the files are written in the working directory", () => {
+    const r = stale();
+    const p = proc(r, []);
+    expect(p.status, p.stderr).toBe(0);
+    expect(p.lines[0]).toMatchObject({ mode: "generate", docker: true, ok: true, schemas: 17 });
+    expect(checkFresh(r)).toEqual([]);
   });
 });
