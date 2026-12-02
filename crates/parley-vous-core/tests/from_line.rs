@@ -12,7 +12,9 @@
     reason = "test code fails loudly, and the helpers it shares are not themselves tests"
 )]
 
-use parley_vous_core::messages::{End, Error, LineError, MessageSchema, ReceiptStep, from_line};
+use parley_vous_core::messages::{
+    End, Error, LineError, MessageSchema, ReceiptHead, ReceiptStep, from_line,
+};
 
 const KEY: &str = r#""$serde_json::private::Number""#;
 // The same key with a JSON escape for the first character, for every character, and with a

@@ -172,23 +172,30 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   `arbitrary_precision`, `serde_json` reads the object `{"$serde_json::private::Number": "12"}`,
   which the schemas allow in any free JSON value, as the number 12; `from_line` refuses any line one
   of whose objects has that key, spelt with or without JSON escapes, found by decoding the keys of
-  the raw text.
+  the raw text. It also refuses a line in which any object names the same member twice, at any
+  depth and however the name is spelt (`LineError::DuplicateKey`, naming the key): the owner ruled
+  on 2026-12-02 that such a line is invalid and never last-wins. Plain `serde_json` keeps the last
+  value without a word, which is why `from_line` is the entry point.
   **What these types do not guarantee** (each is pinned by a test in
   `crates/parley-vous-core/tests/messages_limits.rs`; the core's rules must enforce what the schemas
-  say and the types do not; the owner decides integers, nulls and duplicate keys):
+  say and the types do not):
   - They refuse what the schemas allow: an integer of 2^63 or more (most integer fields have no
-    maximum), an integer written `1.0` or `1e2`, a repeated key of a named field, a lone surrogate
-    escape, and a free value nested 127 deep or more.
+    maximum), an integer written `1.0` or `1e2`, a lone surrogate escape, and a free value nested 127
+    deep or more (a repeated member name is refused too, as ruled above).
   - They accept what the schemas refuse: a null in an optional field of another type (read as absent
     and not written back), a value outside `minimum` or `maximum`, any `event`, `_schema.id` and
     `_schema.version`, text that breaks a `pattern` or `minLength`, and a line that breaks an
     `if`/`then` or a `not`.
   - They keep the JSON value, not the bytes: keys are written sorted (and a line in field order), an
-    escape as its character, an exponent respelt (`1E5` as `1e+5`); a repeated key in `extra`, in a
-    free value or in `resolved` keeps the last value, silently; `extra` is a public map that a
-    write does not check against the fields.
+    escape as its character, an exponent respelt (`1E5` as `1e+5`); `extra` is a public map that a write does not check
+    against the fields.
   - `==` compares numbers by their text, so `0.1` and `0.10`, `1` and `1.0` differ. Rule (A),
     numbers by mathematical value, is the core's rules' to apply, not these types'.
+  - Decided by the owner on 2026-12-02 and owned elsewhere, so the behaviour above stays until it
+    lands: integers are bounded by the spec (at most 2^63-1, written without fraction or exponent;
+    a spec issue is being filed, after which the `i64` refusals match the protocol), and null is
+    refused where the schema forbids it (this needs the generator to emit `Option` fields that
+    refuse null; a `wesley-parley-vous` issue is being filed).
   - `bookkeeping` in a head's `effects`, and `detail` on an `error` or a `warning`, are not declared
     by their schemas, so the types keep them in `extra`.
 - **The core's ports** (flyingrobots/parley-vous#241). A Cargo workspace at the repository root

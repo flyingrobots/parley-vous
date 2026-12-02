@@ -21,14 +21,18 @@
 //! [`from_line`] is the one entry point for reading a line into a message type. It refuses a line
 //! one of whose objects has the key `$serde_json::private::Number`, however the key is spelt:
 //! with `arbitrary_precision`, `serde_json` reads that object as a number, so reading the line any
-//! other way would silently replace an object with a number.
+//! other way would silently replace an object with a number. It also refuses a line in which an
+//! object names the same member twice, at any depth and however the name is spelt
+//! ([`LineError::DuplicateKey`]): the owner ruled on 2026-12-02 that such a line is invalid, and
+//! `serde_json` alone would keep the last value of a repeat in `extra`, a free value or `resolved`
+//! without a word.
 //!
 //! # What these types do not guarantee
 //!
 //! A type is a shape to read a line into and write it from. It is not a validator and it is not
 //! its schema. Each behaviour below is pinned by a test in `tests/messages_limits.rs`, so a change
 //! shows; the core's rules must enforce what the schemas say and the types do not. The owner
-//! decides integers, nulls and duplicate keys.
+//! decides what is not already ruled.
 //!
 //! Where a type refuses a line the schema accepts:
 //!
@@ -36,7 +40,8 @@
 //!   have no maximum (only `end.status` has one, 255), so a value of 2^63 or more is valid to the
 //!   schema and refused here.
 //! - **Integer spellings.** `1.0` and `1e2` are integers to JSON Schema 2020-12 and refused here.
-//! - **Repeated key of a named field.** Refused. JSON text allows it.
+//! - **A repeated member name**, anywhere: refused by `from_line` ([`LineError::DuplicateKey`]), as
+//!   the owner ruled; JSON text allows it, and plain `serde_json` keeps the last value.
 //! - **A lone surrogate escape** (`\ud800`) in a string or a key is refused, though JSON text
 //!   allows it.
 //! - **Nesting.** A free value nested 127 deep or more is refused (`serde_json`'s recursion limit).
@@ -56,7 +61,6 @@
 //!
 //! - **Key order.** An object is written with its keys sorted, and a line in field order, then
 //!   the keys the type does not name, sorted.
-//! - **Repeated keys in `extra`, in a free value or in `resolved`**: the last one wins, silently.
 //! - **Spelling.** An escape is written as its character, and an exponent is respelt (`1E5` is
 //!   `1e+5`). Other number text is kept as written.
 //! - **`extra` is a public map** and a write does not check it against the fields: an entry named
@@ -68,6 +72,13 @@
 //!   and `1.0`, and `100` and `1e2` are different values to `==`, though one number by the spec's
 //!   rule (A), numbers by mathematical value. Rule (A), and the comparison of two numbers it
 //!   needs, belong to the core's rules, not to these types.
+//!
+//! Decided by the owner (2026-12-02) and owned elsewhere, so the behaviour above stays until it lands:
+//!
+//! - **Integers** are bounded by the spec: at most 2^63-1, written without a fraction or an
+//!   exponent. The coordinator files the spec issue; the `i64` refusals will then match the protocol.
+//! - **Null** is refused where the schema forbids it. That needs the generator to emit `Option`
+//!   fields that refuse null; the coordinator files the `wesley-parley-vous` issue.
 //!
 //! Where a field belongs to the message but its schema does not declare it, the type keeps it in
 //! `extra`: `bookkeeping` in a head's `effects` and `detail` on an `error` or a `warning`.

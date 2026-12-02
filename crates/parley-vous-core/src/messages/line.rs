@@ -6,7 +6,12 @@
 //! a schema document, any key a type does not name) happens to carry that object is read as a
 //! number: the evidence changes type and content, and nothing says so. The schemas allow such an
 //! object there. [`from_line`] refuses any line that has one, so the core never misreads a line.
+//!
+//! It also refuses a line in which an object names the same member twice, at any depth: JSON
+//! text allows it, but which value is meant is undefined, and the core keeps neither silently
+//! (owner ruling, 2026-12-02).
 
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -22,6 +27,10 @@ pub enum LineError {
     /// An object in the line has the key `serde_json` reserves for a number held as text (spelt
     /// with or without JSON escapes), which `serde_json` would read as a number.
     ReservedKey,
+    /// An object in the line names the same member twice (compared once escapes are decoded), at
+    /// any depth. A line with a repeated member name is invalid, so no value is kept; the key is
+    /// the first one repeated.
+    DuplicateKey(String),
     /// The line is not JSON, or is not the message type asked for.
     Json(serde_json::Error),
 }
@@ -33,6 +42,9 @@ impl fmt::Display for LineError {
                 f,
                 "an object in the line has the key {RESERVED_KEY}, which would be read as a number"
             ),
+            Self::DuplicateKey(key) => {
+                write!(f, "an object in the line names the member {key:?} twice")
+            }
             Self::Json(e) => write!(f, "{e}"),
         }
     }
@@ -41,7 +53,7 @@ impl fmt::Display for LineError {
 impl core::error::Error for LineError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
-            Self::ReservedKey => None,
+            Self::ReservedKey | Self::DuplicateKey(_) => None,
             Self::Json(e) => Some(e),
         }
     }
@@ -49,51 +61,72 @@ impl core::error::Error for LineError {
 
 /// Reads one line of JSON into the message type `T`.
 ///
-/// This is the one entry point for reading a line: it refuses a line that carries the key
+/// This is the one entry point for reading a line: it refuses a line in which an object repeats a
+/// member name, and a line that carries the key
 /// `serde_json` reserves for numbers ([`LineError::ReservedKey`]), found by decoding every object key
 /// of the raw text, and otherwise reads it as `serde_json::from_str` does. Reading with
 /// `serde_json::from_str` directly would misread such a line silently.
 ///
 /// # Errors
 ///
-/// [`LineError::ReservedKey`] as above; [`LineError::Json`] when the line is not JSON or does not
+/// [`LineError::ReservedKey`] as above; [`LineError::DuplicateKey`] when an object repeats a
+/// member name, which no type reads; [`LineError::Json`] when the line is not JSON or does not
 /// fit `T`.
 pub fn from_line<T: DeserializeOwned>(line: &str) -> Result<T, LineError> {
-    if has_reserved_key(line) {
-        return Err(LineError::ReservedKey);
+    match first_fault(line) {
+        Some(Fault::Reserved) => return Err(LineError::ReservedKey),
+        Some(Fault::Duplicate(key)) => return Err(LineError::DuplicateKey(key)),
+        None => {}
     }
     serde_json::from_str(line).map_err(LineError::Json)
 }
 
-/// Whether any object key in `text`, once its escapes are decoded, is the reserved key.
+/// What the scan of a line found wrong with its keys.
+enum Fault {
+    Reserved,
+    Duplicate(String),
+}
+
+/// The first key of `text` that is the reserved key or repeats a key of its own object, once its
+/// escapes are decoded (so `"a"` and `"\u0061"` are one key).
 ///
 /// A scan of the raw text, not a parse: it follows the nesting of `{`, `[`, `}` and `]` outside
 /// strings, and a string is a key when it opens an object or follows a `,` inside one. A malformed
 /// line may scan to either answer; it is then refused by the parse that follows.
-fn has_reserved_key(text: &str) -> bool {
+fn first_fault(text: &str) -> Option<Fault> {
     let bytes = text.as_bytes();
-    let mut in_object: Vec<bool> = Vec::new();
+    // One entry per open container: the keys seen so far for an object, `None` for an array.
+    let mut open: Vec<Option<BTreeSet<String>>> = Vec::new();
     let mut key_next = false;
     let mut i = 0;
     while let Some(&b) = bytes.get(i) {
         match b {
             b'{' => {
-                in_object.push(true);
+                open.push(Some(BTreeSet::new()));
                 key_next = true;
             }
             b'[' => {
-                in_object.push(false);
+                open.push(None);
                 key_next = false;
             }
             b'}' | b']' => {
-                in_object.pop();
+                open.pop();
                 key_next = false;
             }
-            b',' => key_next = in_object.last().copied().unwrap_or(false),
+            b',' => key_next = matches!(open.last(), Some(Some(_))),
             b'"' => {
                 let (decoded, next) = read_string(bytes, i + 1);
-                if key_next && decoded == RESERVED_KEY {
-                    return true;
+                if key_next {
+                    if decoded == RESERVED_KEY {
+                        return Some(Fault::Reserved);
+                    }
+                    let repeated = open
+                        .last_mut()
+                        .and_then(Option::as_mut)
+                        .is_some_and(|seen| !seen.insert(decoded.clone()));
+                    if repeated {
+                        return Some(Fault::Duplicate(decoded));
+                    }
                 }
                 key_next = false;
                 i = next;
@@ -103,7 +136,7 @@ fn has_reserved_key(text: &str) -> bool {
         }
         i += 1;
     }
-    false
+    None
 }
 
 /// Decodes the string whose contents start at `from`; returns it and the index after its closing

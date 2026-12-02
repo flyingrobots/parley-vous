@@ -6,7 +6,7 @@
 //! change in the generator, the schemas or `serde_json` shows here, and so the core's rules know
 //! what they must enforce themselves. `messages/mod.rs` and the CHANGELOG list the same behaviours
 //! under "what these types do not guarantee"; this file is the evidence for that list. Nothing
-//! here is a decision: the owner decides integers, nulls and duplicate keys.
+//! here is a decision. The owner has ruled (2026-12-02) that a repeated member name is invalid, which `from_line` enforces, that integers are bounded by the spec, and that null is refused where the schema forbids it; the last two are owned elsewhere (a spec issue, a `wesley-parley-vous` issue), so their pins stay until those land.
 //!
 //! Every line is read through `from_line`, the core's entry point, unless the test says it is
 //! showing why that entry point exists.
@@ -18,7 +18,7 @@
 )]
 
 use parley_vous_core::messages::{
-    End, Error, HeadEffects, InputDescriptor, Page, ReceiptHead, ReceiptStep, from_line,
+    End, Error, HeadEffects, InputDescriptor, LineError, Page, ReceiptHead, ReceiptStep, from_line,
 };
 use serde_json::{Value, json};
 
@@ -154,18 +154,34 @@ fn a_repeated_key_of_a_named_field_is_refused() {
 }
 
 #[test]
-fn a_repeated_key_the_type_does_not_name_keeps_the_last_value_silently() {
-    let error: Error = from_line(&error_line(r#""zz":1,"zz":2"#)).expect("parses");
-    assert_eq!(error.extra.get("zz"), Some(&json!(2)));
+fn a_repeated_key_anywhere_else_is_refused_by_from_line() {
+    // Owner ruling, 2026-12-02: a line with any repeated member name is invalid, at any depth.
+    for line in [
+        error_line(r#""zz":1,"zz":2"#),
+        error_line(r#""measured":{"a":1,"a":2}"#),
+        head_line(r#""resolved":{"a":1,"a":2}"#).replace(r#""resolved":{},"#, ""),
+    ] {
+        assert!(
+            matches!(from_line::<Value>(&line), Err(LineError::DuplicateKey(_))),
+            "{line}"
+        );
+    }
+    assert!(from_line::<Error>(&error_line(r#""zz":1,"zz":2"#)).is_err());
+    assert!(from_line::<Error>(&error_line(r#""measured":{"a":1,"a":2}"#)).is_err());
+    let head = head_line(r#""resolved":{"a":1,"a":2}"#).replace(r#""resolved":{},"#, "");
+    assert!(from_line::<ReceiptHead>(&head).is_err());
 }
 
 #[test]
-fn a_repeated_key_in_a_free_value_keeps_the_last_value_silently() {
-    let error: Error = from_line(&error_line(r#""measured":{"a":1,"a":2}"#)).expect("parses");
+fn plain_serde_json_keeps_the_last_of_a_repeated_key_which_is_why_from_line_exists() {
+    let error: Error =
+        serde_json::from_str(&error_line(r#""zz":1,"zz":2"#)).expect("serde_json reads it");
+    assert_eq!(error.extra.get("zz"), Some(&json!(2)));
+    let error: Error = serde_json::from_str(&error_line(r#""measured":{"a":1,"a":2}"#))
+        .expect("serde_json reads it");
     assert_eq!(error.measured, Some(json!({"a": 2})));
-    let head: ReceiptHead =
-        from_line(&head_line(r#""resolved":{"a":1,"a":2}"#).replace(r#""resolved":{},"#, ""))
-            .expect("parses");
+    let head = head_line(r#""resolved":{"a":1,"a":2}"#).replace(r#""resolved":{},"#, "");
+    let head: ReceiptHead = serde_json::from_str(&head).expect("serde_json reads it");
     assert_eq!(head.resolved.get("a"), Some(&json!(2)));
 }
 
