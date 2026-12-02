@@ -39,9 +39,9 @@
 //! - **Integer spellings and the `i64` range** are the protocol's (spec §1.5): an integer is at
 //!   most 2^63-1 and has no fraction or exponent, so `1.0`, `1e2` and 2^63 are refused here and
 //!   invalid on a line. JSON Schema alone cannot say the spelling; the schemas carry the maximum.
-//! - **Negative zero.** `-0` (and `-0e0`) is an integer to the schema, has no fraction or exponent,
-//!   and is refused here. Whether the spec forbids it or the core must read it as 0 is
-//!   flyingrobots/parley-vous#256's open point, settled in its own commit.
+//! - **Negative zero.** `-0` (and `-0e0`) is an integer to the schema and refused here, and spec
+//!   §1.5 forbids it in an integer field (written `0`). That is the recommended ruling and awaits
+//!   the owner's confirmation (flyingrobots/parley-vous#256).
 //! - **A repeated member name**, anywhere: refused by `from_line` ([`LineError::DuplicateKey`]), as
 //!   the owner ruled; JSON text allows it, and plain `serde_json` keeps the last value.
 //! - **A lone surrogate escape** (`\ud800`) in a string or a key is refused, though JSON text

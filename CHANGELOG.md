@@ -16,6 +16,10 @@ the entry under it names each schema version it releases, and those are separate
   and never picks or drops a value. Every integer field of the seventeen message schemas, which are
   drafts, gains `maximum: 9223372036854775807` (`parley-vous.end` `status` keeps 255; a constant is
   bounded by itself). No schema version moves (spec §4.5).
+  **Needs the owner's confirmation:** spec §1.5 forbids `-0` in an integer field (written `0`),
+  so the core's `i64` refusal matches the protocol. The owner's wording admits `-0`; the other
+  option is that `-0` is accepted and read as 0, which needs a generator change. Reverting the
+  commit that records this restores the question.
 - **Every message is `parley-vous.*` at `1.0.0`** (flyingrobots/parley-vous#212). The seventeen
   top-level schemas move from `schemas/parley.<name>.schema.json` to
   `schemas/parley-vous.<name>.schema.json`, with `$id`

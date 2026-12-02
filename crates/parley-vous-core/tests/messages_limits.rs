@@ -80,9 +80,11 @@ fn an_integer_spelt_with_a_fraction_or_an_exponent_is_refused() {
 }
 
 #[test]
-fn a_negative_zero_is_refused_though_the_schema_and_the_integer_ruling_admit_it() {
-    // `-0` is an integer to JSON Schema 2020-12 and has no fraction or exponent. The type refuses
-    // it, and `-0e0` too. Spec §1.5 says nothing of it yet (flyingrobots/parley-vous#256).
+fn a_negative_zero_is_refused_as_the_spec_forbids_it() {
+    // `-0` is an integer to JSON Schema 2020-12 and the owner's wording admits it, but spec §1.5
+    // forbids it in an integer field (written `0`), so the `i64` refusal matches the protocol,
+    // and `-0e0` has an exponent. This is the recommended option of flyingrobots/parley-vous#256
+    // and needs the owner's confirmation; if the owner accepts `-0`, the core must read it as 0.
     for t in ["-0", "-0e0"] {
         assert!(from_line::<End>(&end_line(t, "0")).is_err(), "t = {t}");
         assert!(from_line::<End>(&end_line("1", t)).is_err(), "status = {t}");
