@@ -28,10 +28,15 @@ generators; commit the SDL and what generation wrote, in the same commit
    [Message SDL](../../topics/message-sdl/README.md) page lists for the keyword. A required field
    has `!`, and an optional one has no `!` and carries `@parley_vous_optional`.
 3. **Regenerate**: `bun run generate` (Docker; the first build also needs the network, to install
-   the two generators) writes `schemas/*.schema.json`, the bundle and `generated/manifest.json`.
+   the two generators) writes `schemas/*.schema.json`, the bundle, the core's Rust message types
+   (`crates/parley-vous-core/src/messages/generated.rs`) and `generated/manifest.json`.
    Read the diff of the generated files: it is the change the SDL edit made to the contract.
    Any edit to the SDL needs this step, a comment included: the manifest records the SDL's digest,
    so `bun test` fails with `sdl.stale` until the files are regenerated, even when no schema moves.
+   **`bun test` does not run the Rust tests.** After a message change run `cargo test -p parley-vous-core`
+   (CI's `cargo` job runs it): the types and their tests (`tests/messages.rs`, `tests/messages_limits.rs`)
+   must still read the committed lines, and a message that is added or removed needs its type
+   registered there, which the test names.
 4. **Commit the SDL and what generation wrote.** Do this before the next step: the packages pin
    the commit they were synced at, and that commit must hold the schemas the copies carry.
 5. **Sync the packages**, because they ship copies of the schemas: `bun run sync-schemas` in
@@ -44,8 +49,9 @@ What each check proves:
 
 | Check | Runs in | What a pass shows |
 | --- | --- | --- |
-| `bun test` (`bun run generate:check -- --offline`) | every `bun test`, with no Docker | the SDL, the Dockerfile, the generator versions and every generated file are the ones the manifest recorded. **It cannot show the files are what the SDL generates**: a file edited together with the manifest passes |
-| `bun run generate:check` | the `generate` job of `checks.yml`; the release gates of both packages and their dry runs; and by hand | the image ran again and what it wrote equals the committed schemas, bundle and manifest byte for byte |
+| `bun test` (`bun run generate:check -- --offline`) | every `bun test`, with no Docker | the SDL, the Dockerfile, the generator versions and every generated file (the Rust module included) are the ones the manifest recorded. **It cannot show the files are what the SDL generates**: a file edited together with the manifest passes |
+| `cargo test -p parley-vous-core` (CI's `cargo` job) | CI's `cargo` job; by hand after a message change | the lines of the writer's fixtures, the doctor's and the docs' examples still read into the types and write back the same value, every message still has a type, and the counts the tests pin still hold. **`bun test` does not run it**: a message change that breaks a line passes `bun test` and fails here |
+| `bun run generate:check` | the `generate` job of `checks.yml`; the release gates of both packages and their dry runs; and by hand | the image ran again and what it wrote equals the committed schemas, bundle, Rust module and manifest byte for byte |
 
 If the change needs a construct that neither the SDL nor the interim directives can state, the
 directives are not extended with a raw JSON Schema fragment. Add a named directive that stands for

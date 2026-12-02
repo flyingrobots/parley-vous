@@ -5,7 +5,7 @@
   },
   "dockerfile": {
     "path": "spec/generate/Dockerfile",
-    "sha256": "090d16f9d511e0322b7d03b3e775d147fc8ca624d2c34f263f699fe1ba1d283a"
+    "sha256": "89cb4e7ea82eaed9c49a868a1cf8f8bcaa84be9619a404ce83d2b08dbc1b66e3"
   },
   "generators": {
     "wesley": "0.3.0-alpha.4",
@@ -34,5 +34,9 @@
     "path": "generated/parley-vous.schema.json",
     "sha256": "0fe5ba25e73695266af4481cf55908e1e01169da76c3fa0e791c3f34dd8097ab",
     "schemaSetDigest": "c87a96e2f98cfb8bf976ef15708973aa87b836c72a6cc738d210a412b03996b4"
+  },
+  "messages": {
+    "path": "crates/parley-vous-core/src/messages/generated.rs",
+    "sha256": "8030d9cc9c80565439853b1312a1dda6b55588256611a1635d80b36cedcb3730"
   }
 }

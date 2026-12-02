@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import { schemaFiles } from "./check-examples.ts";
-import { BUNDLE, MANIFEST, OUTPUT_SCHEMA, checkFresh, compareOutput, readConfig, stamp, type Problem } from "./generate.ts";
+import { BUNDLE, IMAGE_MESSAGES, MANIFEST, MESSAGES, OUTPUT_SCHEMA, checkFresh, compareOutput, readConfig, stamp, type Problem } from "./generate.ts";
 import { readSchemaText, sameJsonValue } from "./json-value.ts";
 
 const tmps: string[] = [];
@@ -24,7 +24,7 @@ const tmps: string[] = [];
 function fixture(): string {
   const root = mkdtempSync(join(tmpdir(), "parley-generate-"));
   tmps.push(root);
-  for (const p of ["package.json", "spec/parley-vous.graphql", "spec/generate/Dockerfile", "schemas", "generated"]) {
+  for (const p of ["package.json", "spec/parley-vous.graphql", "spec/generate/Dockerfile", "schemas", "generated", MESSAGES]) {
     mkdirSync(join(root, p, ".."), { recursive: true });
     cpSync(p, join(root, p), { recursive: true });
   }
@@ -73,6 +73,21 @@ describe("the committed generated files are fresh (what bun test runs)", () => {
     const text = readFileSync(b, "utf8");
     writeFileSync(b, text.replace("{", `{"$id": "https://flyingrobots.dev/parley-vous/schemas/bundle",`), "utf8");
     expect(codes(checkFresh(root))).toEqual(["bundle.root_id", "bundle.stale"]);
+  });
+
+  test("the generated Rust module edited by hand fails, naming the file", () => {
+    const root = fixture();
+    const f = join(root, MESSAGES);
+    writeFileSync(f, readFileSync(f, "utf8").replace("pub struct End ", "pub struct Ended "), "utf8");
+    const ps = checkFresh(root);
+    expect(ps.map((p) => `${p.code} ${p.path}`)).toEqual([`messages.stale ${MESSAGES}`]);
+    expect(ps[0]!.problem).toContain("bun run generate");
+  });
+
+  test("the generated Rust module gone fails", () => {
+    const root = fixture();
+    unlinkSync(join(root, MESSAGES));
+    expect(checkFresh(root).map((p) => `${p.code} ${p.path}`)).toEqual([`messages.missing ${MESSAGES}`]);
   });
 
   test("a different generator version in package.json fails until the files are regenerated", () => {
@@ -142,6 +157,7 @@ describe("the comparison CI runs after a real generation", () => {
     mkdirSync(join(out, "generated"));
     for (const f of readdirSync("schemas")) if (f.endsWith(".schema.json")) cpSync(join("schemas", f), join(out, "schemas", f));
     cpSync(BUNDLE, join(out, "generated/parley-vous.schema.json"));
+    cpSync(MESSAGES, join(out, IMAGE_MESSAGES));
     return out;
   }
 
@@ -168,6 +184,7 @@ describe("the comparison CI runs after a real generation", () => {
     mkdirSync(join(gone, "schemas")); mkdirSync(join(gone, "generated"));
     for (const f of readdirSync(join(out2, "schemas"))) if (f !== "parley-vous.page.schema.json") cpSync(join(out2, "schemas", f), join(gone, "schemas", f));
     cpSync(join(out2, "generated/parley-vous.schema.json"), join(gone, "generated/parley-vous.schema.json"));
+    cpSync(join(out2, IMAGE_MESSAGES), join(gone, IMAGE_MESSAGES));
     expect(compareOutput(".", gone).map((p) => `${p.code} ${p.path}`)).toContain("output.missing schemas/parley-vous.page.schema.json");
   });
 });

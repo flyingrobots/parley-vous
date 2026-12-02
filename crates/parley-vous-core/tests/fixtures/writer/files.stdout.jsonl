@@ -1,0 +1,3 @@
+{"event":"run","t":1796181228332,"seq":0,"run":"01M8TBWYS8R1GGQ3C479RX7E7Q","tool":"count","v":"0.1.0","inv":"638c446f866624d00aed41b516d92549f87b0197871ae5db312b7edaa8051a16","paths":{"receipt":"/work/count/.parley-vous/receipts/01M8TBWYS8R1GGQ3C479RX7E7Q.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"result","t":1796181228333,"seq":3,"run":"01M8TBWYS8R1GGQ3C479RX7E7Q","files":4,"_schema":{"id":"count.result","version":"1.0.0"}}
+{"event":"end","t":1796181228333,"seq":4,"run":"01M8TBWYS8R1GGQ3C479RX7E7Q","status":0,"receipt":"/work/count/.parley-vous/receipts/01M8TBWYS8R1GGQ3C479RX7E7Q.jsonl","redacted":false,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
