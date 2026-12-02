@@ -46,7 +46,7 @@ describe("interim directives are declared and documented (SDL-5)", () => {
 });
 
 describe("integers are bounded (spec 4.4, flyingrobots/parley-vous#256)", () => {
-  test("every integer in every message schema has a maximum, and none is above 2^63-1", () => {
+  test("every integer in every message schema has a maximum, and none is above 2^53-1", () => {
     const missing: string[] = [];
     const walk = (node: unknown, where: string): void => {
       if (Array.isArray(node)) return node.forEach((n, i) => walk(n, `${where}/${i}`));
@@ -56,15 +56,15 @@ describe("integers are bounded (spec 4.4, flyingrobots/parley-vous#256)", () => 
         // a constant is bounded by itself
       } else if (o.type === "integer" || (Array.isArray(o.type) && o.type.includes("integer"))) {
         if (typeof o.maximum !== "number" && typeof o.maximum !== "bigint") missing.push(where);
-        else expect(o.maximum).toBeLessThanOrEqual(2 ** 63);
+        else expect(o.maximum).toBeLessThanOrEqual(2 ** 53 - 1);
       }
       for (const [k, v] of Object.entries(o)) walk(v, `${where}/${k}`);
     };
     const files = readdirSync("schemas").filter((f) => f.endsWith(".schema.json"));
     expect(files).toHaveLength(17);
     for (const f of files) {
-      // JSON.parse rounds 2^63-1 up to 2^63, so the digits are read from the text
-      for (const m of readFileSync(`schemas/${f}`, "utf8").matchAll(/"maximum": (\d+)/g)) expect(BigInt(m[1]!)).toBeLessThanOrEqual(9223372036854775807n);
+      // the digits are read from the text as well, so a bound a parser rounded would show
+      for (const m of readFileSync(`schemas/${f}`, "utf8").matchAll(/"maximum": (\d+)/g)) expect(BigInt(m[1]!)).toBeLessThanOrEqual(9007199254740991n);
     }
     for (const f of files) walk(JSON.parse(readFileSync(`schemas/${f}`, "utf8")), f);
     expect(missing).toEqual([]);

@@ -156,13 +156,14 @@ These rules are about the text of the line, which a schema cannot see, so they b
 where the schema for the line's `(id, version)` is one it does not have (§4.5). They were ruled on
 2026-12-02 (flyingrobots/parley-vous#255, #256).
 
-1. **An integer field is a whole number of at most 2^63-1, written as one.** Every integer field of
-   every message schema has a `maximum` of 9223372036854775807 or less (`end.status` has 255). An
+1. **An integer field is a whole number of at most 2^53-1, written as one.** Every integer field of
+   every message schema has a `maximum` of 9007199254740991 or less (`end.status` has 255). An
    integer is written as digits, with a leading `-` only where the schema's `minimum` admits a
    negative value, and **MUST NOT** carry a fraction or an exponent: `1.0` and `1e2` are integers to
-   JSON Schema, and they are not integers on a line. A value above 2^63-1 is invalid. **`-0` is not an integer on a line**: zero is written `0`, in
-   every integer field, and `-0` (and so `-0e0`) is invalid. Numbers in a
-   free value (`JSON`, `JSONObject`) are not integer fields, and this rule does not limit them.
+   JSON Schema, and they are not integers on a line. A value above 2^53-1 is invalid. 2^53-1 is the largest integer that every language and every
+   JSON parser holds exactly, so a reader never has to round a bound or a value. **`-0` is not an
+   integer on a line**: zero is written `0`, in every integer field, and `-0` (and so `-0e0`) is
+   invalid. Numbers in a free value (`JSON`, `JSONObject`) are not integer fields, and this rule does not limit them.
 2. **A repeated member name makes a line invalid**, in any object at any depth: in the fields the
    schema names, in the fields it does not (`extra`) and inside a free value. Two names are the same
    when they are the same sequence of code points once escapes are read (`"a"` and `"\u0061"` are

@@ -10,16 +10,14 @@ the entry under it names each schema version it releases, and those are separate
 ### Changed in the schemas
 
 - **A line's validity: integers, repeated names, `null`** (flyingrobots/parley-vous#256). The
-  owner's rulings of 2026-12-02 are spec §1.5: an integer field is at most 2^63-1 and is written
+  owner's rulings of 2026-12-02 are spec §1.5: an integer field is at most 2^53-1 and is written
   without a fraction or an exponent; a repeated member name, at any depth, makes a line invalid;
   `null` makes a line invalid wherever the schema does not allow it; a reader refuses such a line
   and never picks or drops a value. Every integer field of the seventeen message schemas, which are
-  drafts, gains `maximum: 9223372036854775807` (`parley-vous.end` `status` keeps 255; a constant is
+  drafts, gains `maximum: 9007199254740991` (`parley-vous.end` `status` keeps 255; a constant is
   bounded by itself). No schema version moves (spec §4.5).
-  **Needs the owner's confirmation:** spec §1.5 forbids `-0` in an integer field (written `0`),
-  so the core's `i64` refusal matches the protocol. The owner's wording admits `-0`; the other
-  option is that `-0` is accepted and read as 0, which needs a generator change. Reverting the
-  commit that records this restores the question.
+  Spec §1.5 also forbids `-0` in an integer field (written `0`), as the owner confirmed on
+  2026-12-02, so the core's `i64` refusal of it matches the protocol.
 - **Every message is `parley-vous.*` at `1.0.0`** (flyingrobots/parley-vous#212). The seventeen
   top-level schemas move from `schemas/parley.<name>.schema.json` to
   `schemas/parley-vous.<name>.schema.json`, with `$id`
@@ -205,7 +203,7 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   - `==` compares numbers by their text, so `0.1` and `0.10`, `1` and `1.0` differ. Rule (A),
     numbers by mathematical value, is the core's rules' to apply, not these types'.
   - Decided by the owner on 2026-12-02 and owned elsewhere, so the behaviour above stays until it
-    lands: integers are bounded by the spec (at most 2^63-1, written without fraction or exponent;
+    lands: integers are bounded by the spec (at most 2^53-1, written without fraction or exponent;
     a spec issue is being filed, after which the `i64` refusals match the protocol), and null is
     refused where the schema forbids it (this needs the generator to emit `Option` fields that
     refuse null; a `wesley-parley-vous` issue is being filed).

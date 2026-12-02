@@ -59,7 +59,7 @@ These conventions are enforced by the generator (`wesley-parley-vous`), which re
 
 - `!` means required. A field without it carries `@parley_vous_optional`: absent when unset and never
   `null`, which no Parley schema admits.
-- Every integer field carries a `@parley_vous_maximum` of 9223372036854775807 or less, as spec §1.5
+- Every integer field carries a `@parley_vous_maximum` of 9007199254740991 or less, as spec §1.5
   rules. A field that is a `@parley_vous_const` is bounded by its constant, and the generator does
   not accept a maximum on it. JSON Schema cannot say that an integer has no fraction or exponent;
   that part of the rule is spec text.

@@ -36,12 +36,12 @@
 //!
 //! Where a type refuses a line the schema accepts:
 //!
-//! - **Integer spellings and the `i64` range** are the protocol's (spec §1.5): an integer is at
-//!   most 2^63-1 and has no fraction or exponent, so `1.0`, `1e2` and 2^63 are refused here and
-//!   invalid on a line. JSON Schema alone cannot say the spelling; the schemas carry the maximum.
+//! - **Integer spellings and the `i64` range.** Spec §1.5 makes an integer at most 2^53-1 with no
+//!   fraction or exponent, so `1.0` and `1e2` are refused here and invalid on a line; JSON Schema
+//!   alone cannot say the spelling. `i64` holds every valid integer, and a value of 2^63 or more is
+//!   refused here as it is invalid.
 //! - **Negative zero.** `-0` (and `-0e0`) is an integer to the schema and refused here, and spec
-//!   §1.5 forbids it in an integer field (written `0`). That is the recommended ruling and awaits
-//!   the owner's confirmation (flyingrobots/parley-vous#256).
+//!   §1.5 forbids it in an integer field (written `0`), as the owner confirmed on 2026-12-02.
 //! - **A repeated member name**, anywhere: refused by `from_line` ([`LineError::DuplicateKey`]), as
 //!   the owner ruled; JSON text allows it, and plain `serde_json` keeps the last value.
 //! - **A lone surrogate escape** (`\ud800`) in a string or a key is refused, though JSON text
@@ -52,8 +52,8 @@
 //!
 //! - **Null in an optional field** whose schema says `type: string` (and so on): read as absent,
 //!   and not written back. A null in a free JSON field (`measured`, `limit`, `extra`) is kept.
-//! - **Bounds.** `minimum` (`t` of 0, `seq` of 1) and `maximum` (`status` of 255) are not checked;
-//!   only the `i64` range, which is the protocol's `maximum`, is.
+//! - **Bounds.** `minimum` (`t` of 0, `seq` of 1) and `maximum` (`status` of 255, and 2^53-1 on
+//!   every other integer, so `t` of 2^53 to 2^63-1) are not checked; only the `i64` range is.
 //! - **Constants.** `event`, `_schema.id` and `_schema.version` may be any string, so a type does
 //!   not check that a line is the message it is read as.
 //! - **`pattern` and `minLength`**: a `code` of any text, an empty `run`, a relative `receipt`.

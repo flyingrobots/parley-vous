@@ -39,14 +39,16 @@ fn written<T: serde::Serialize>(value: &T) -> Value {
 }
 
 // Integers. Every integer field is an `i64`, which is the protocol's range: spec §1.5 gives every
-// integer field a `maximum` of 2^63-1 (`status` has 255), and writes it without a fraction or an
+// integer field a `maximum` of 2^53-1 (`status` has 255), and writes it without a fraction or an
 // exponent.
 
 #[test]
-fn an_integer_field_holds_what_the_schema_allows_up_to_i64_max() {
+fn an_integer_field_holds_every_valid_integer_and_more_up_to_i64_max() {
     for (t, want) in [
         ("0", 0),
         ("1795352899887", 1_795_352_899_887),
+        ("9007199254740991", 9_007_199_254_740_991),
+        // Above the spec's maximum, so invalid on a line, but the type does not check bounds.
         ("9223372036854775807", i64::MAX),
     ] {
         let end: End = from_line(&end_line(t, "255")).expect("parses");
@@ -55,8 +57,9 @@ fn an_integer_field_holds_what_the_schema_allows_up_to_i64_max() {
 }
 
 #[test]
-fn an_integer_above_the_specs_maximum_is_refused() {
-    // `t` has `maximum: 2^63-1` (spec §1.5), so 2^63 is invalid on a line, here and to the schema.
+fn an_integer_beyond_i64_is_refused() {
+    // `t` has `maximum: 2^53-1` (spec §1.5), so these are invalid on a line; the type refuses what
+    // `i64` cannot hold and does not check the maximum below that.
     for t in [
         "9223372036854775808",
         "18446744073709551615",
@@ -82,9 +85,9 @@ fn an_integer_spelt_with_a_fraction_or_an_exponent_is_refused() {
 #[test]
 fn a_negative_zero_is_refused_as_the_spec_forbids_it() {
     // `-0` is an integer to JSON Schema 2020-12 and the owner's wording admits it, but spec §1.5
-    // forbids it in an integer field (written `0`), so the `i64` refusal matches the protocol,
-    // and `-0e0` has an exponent. This is the recommended option of flyingrobots/parley-vous#256
-    // and needs the owner's confirmation; if the owner accepts `-0`, the core must read it as 0.
+    // forbids it in an integer field (written `0`), as the owner confirmed on 2026-12-02
+    // (flyingrobots/parley-vous#256), so the `i64` refusal matches the protocol, and `-0e0` has
+    // an exponent.
     for t in ["-0", "-0e0"] {
         assert!(from_line::<End>(&end_line(t, "0")).is_err(), "t = {t}");
         assert!(from_line::<End>(&end_line("1", t)).is_err(), "status = {t}");
@@ -98,6 +101,9 @@ fn a_bound_the_schema_states_is_not_enforced() {
     // `minimum: 0` on `t`, `minimum: 1` on `seq` and `maximum: 255` on `status`.
     let end: End = from_line(&end_line("-1", "256")).expect("parses");
     assert_eq!((end.t, end.status), (-1, 256));
+    // The same for the maximum of 2^53-1 on `t`: 2^53 is invalid on a line and read here.
+    let end: End = from_line(&end_line("9007199254740992", "0")).expect("parses");
+    assert_eq!(end.t, 9_007_199_254_740_992);
     let seq0 = end_line("1", "0").replace(r#""seq":4"#, r#""seq":0"#);
     assert_eq!(from_line::<End>(&seq0).expect("parses").seq, 0);
 }
