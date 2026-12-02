@@ -131,11 +131,26 @@ pub fn load_receipts(
             }
         }
     }
+    let by_run: Vec<BTreeMap<String, Vec<usize>>> = loaded
+        .reads
+        .iter()
+        .map(|(_, read)| {
+            let mut index: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+            for (i, r) in read.records.iter().enumerate() {
+                index.entry(r.run.clone()).or_default().push(i);
+            }
+            index
+        })
+        .collect();
     for (run, indexes) in sources_by_run {
         let sources: Vec<Source<'_>> = indexes
             .iter()
-            .filter_map(|i| loaded.reads.get(*i))
-            .map(|(kind, read)| Source { kind: *kind, read })
+            .filter_map(|i| Some((loaded.reads.get(*i)?, by_run.get(*i)?)))
+            .map(|((kind, read), by_run)| Source {
+                kind: *kind,
+                read,
+                by_run,
+            })
             .collect();
         let attributed = defects_by_run.remove(&run).unwrap_or_default();
         load.bundles

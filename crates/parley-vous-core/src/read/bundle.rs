@@ -174,6 +174,9 @@ pub struct FoldRefusal {
 pub(super) struct Source<'a> {
     pub(super) kind: Where,
     pub(super) read: &'a FileRead,
+    /// The indexes into `read.records` of each run's records, built once per file so a bundle
+    /// does not scan every record of every file.
+    pub(super) by_run: &'a BTreeMap<String, Vec<usize>>,
 }
 
 /// What a source's `parley-vous.history.transform` line says about one run's copy in it (§8).
@@ -700,11 +703,14 @@ fn sidecar_problem(s: &SidecarResolution) -> (DefectCode, String) {
     }
 }
 
-fn transform_of(read: &FileRead, kind: Where, run: &str) -> Option<Transform> {
-    let r = read
-        .records
+fn transform_of(source: &Source<'_>, run: &str) -> Option<Transform> {
+    let (read, kind) = (source.read, source.kind);
+    let r = source
+        .by_run
+        .get(run)?
         .iter()
-        .find(|r| r.run == run && str_of_value(&r.value, "event") == Some("history.transform"))?;
+        .filter_map(|i| read.records.get(*i))
+        .find(|r| str_of_value(&r.value, "event") == Some("history.transform"))?;
     Some(Transform {
         file: read.path.clone(),
         kind,
@@ -743,12 +749,18 @@ fn gather<'a>(run: &str, sources: &'a [Source<'a>]) -> (Vec<Raw<'a>>, Vec<Bundle
     let mut found = Vec::new();
     for source in ordered {
         let transform = if source.kind == Where::History {
-            transform_of(source.read, source.kind, run)
+            transform_of(source, run)
         } else {
             None
         };
         let mut any = false;
-        for r in source.read.records.iter().filter(|r| r.run == run) {
+        for r in source
+            .by_run
+            .get(run)
+            .into_iter()
+            .flatten()
+            .filter_map(|i| source.read.records.get(*i))
+        {
             let Some(obj) = r.value.as_object() else {
                 continue;
             };
