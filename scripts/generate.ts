@@ -11,12 +11,12 @@
 // versioned `$id`, and the bundle under generated/. The bundle is packaging, not a schema identity
 // (owner decision, flyingrobots/parley-vous#215): it has no `$id` and no version of its own, it is
 // not under schemas/ and no check counts it as a message schema, and the manifest pins it to the
-// schema snapshot it was generated from.
+// set of schemas it was generated from.
 //
 // generated/manifest.json records what generation saw and wrote: the SDL's digest, the Dockerfile's,
 // the two generator versions, each schema file's digest and the bundle's, and the digest of the
-// snapshot of schemas the bundle holds. The offline check recomputes all of them from the working
-// tree, so an SDL edited without regenerating, a generated file edited by hand, or a generator
+// set of schemas the bundle holds (`schemaSetDigest`, not a released snapshot). The offline check
+// recomputes all of them from the working tree, so an SDL edited without regenerating, a generated file edited by hand, or a generator
 // version changed in package.json without regenerating, fails `bun test`. It cannot prove the files
 // are what the SDL generates: only the Docker run can, and CI runs it.
 //
@@ -43,7 +43,7 @@ export interface Manifest {
   dockerfile: { path: string; sha256: string };
   generators: Config;
   schemas: Record<string, string>;
-  bundle: { path: string; sha256: string; snapshot: string };
+  bundle: { path: string; sha256: string; schemaSetDigest: string };
 }
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
@@ -64,8 +64,12 @@ function schemaNames(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith(".schema.json")).map((e) => `${SCHEMAS}/${e.name}`).sort();
 }
 
-/** The digest of a set of schemas: what "the snapshot the bundle was generated from" means. */
-export function snapshotDigest(schemas: Record<string, string>): string {
+/**
+ * The digest of the set of schemas the bundle was generated from: each schema file's path and
+ * digest, sorted. It is not a released snapshot (schemas/released/, spec §4.6): the schemas it covers
+ * are drafts.
+ */
+export function schemaSetDigest(schemas: Record<string, string>): string {
   return sha(Object.keys(schemas).sort().map((k) => `${k} ${schemas[k]}\n`).join(""));
 }
 
@@ -77,7 +81,7 @@ export function buildManifest(args: { sdl: Buffer; dockerfile: Buffer; generator
     dockerfile: { path: DOCKERFILE, sha256: sha(args.dockerfile) },
     generators: args.generators,
     schemas,
-    bundle: { path: BUNDLE, sha256: sha(args.bundle), snapshot: snapshotDigest(schemas) },
+    bundle: { path: BUNDLE, sha256: sha(args.bundle), schemaSetDigest: schemaSetDigest(schemas) },
   };
 }
 export const manifestText = (m: Manifest) => JSON.stringify(m, null, 2) + "\n";
@@ -116,7 +120,7 @@ export function checkFresh(root: string): Problem[] {
       if ("$id" in j) out.push({ code: "bundle.root_id", path: BUNDLE, problem: "the bundle carries a root $id; it is packaging, and its only identities are the versioned $ids of its messages" });
     } catch { out.push({ code: "bundle.unreadable", path: BUNDLE, problem: "the bundle is not JSON" }); }
   }
-  if (m.bundle?.snapshot !== snapshotDigest(m.schemas)) out.push({ code: "bundle.snapshot", path: MANIFEST, problem: "the manifest's snapshot is not the digest of the schemas it records" });
+  if (m.bundle?.schemaSetDigest !== schemaSetDigest(m.schemas)) out.push({ code: "bundle.schema_set", path: MANIFEST, problem: "the manifest's schemaSetDigest is not the digest of the schemas it records" });
   return out;
 }
 
@@ -177,18 +181,23 @@ export function assertUniqueTypes(sdl: string, path: string): void {
   }
 }
 
+/** The `docker build` arguments: the two generator versions are the build args the Dockerfile installs from. */
+export function dockerBuildArgs(cfg: Config, dest: string): string[] {
+  return [
+    "build", "--progress=plain", "-f", DOCKERFILE, "--build-context", "spec=spec",
+    "--build-arg", `WESLEY=${cfg.wesley}`, "--build-arg", `WESLEY_PARLEY_VOUS=${cfg.wesleyParleyVous}`,
+    "--target", "out", "--output", `type=local,dest=${dest}`, "spec/generate",
+  ];
+}
+
 /** Build the image and export what it generated into a new directory under the system temp directory. */
-export function runImage(root: string): { dir: string } | { error: string } {
-  const info = spawnSync("docker", ["info", "--format", "{{.ServerVersion}}"], { encoding: "utf8" });
+export function runImage(root: string, spawn: typeof spawnSync = spawnSync): { dir: string } | { error: string } {
+  const info = spawn("docker", ["info", "--format", "{{.ServerVersion}}"], { encoding: "utf8" });
   if (info.error || info.status !== 0) return { error: "Docker is not available (`docker info` failed); the pipeline runs in an image" };
   assertUniqueTypes(readFileSync(join(root, SDL), "utf8"), SDL);
   const cfg = readConfig(root);
   const dir = mkdtempSync(join(tmpdir(), "parley-generate-image-"));
-  const p = spawnSync("docker", [
-    "build", "--progress=plain", "-f", DOCKERFILE, "--build-context", "spec=spec",
-    "--build-arg", `WESLEY=${cfg.wesley}`, "--build-arg", `WESLEY_PARLEY_VOUS=${cfg.wesleyParleyVous}`,
-    "--target", "out", "--output", `type=local,dest=${dir}`, "spec/generate",
-  ], { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
+  const p = spawn("docker", dockerBuildArgs(cfg, dir), { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
   if (p.status !== 0) return { error: `docker build failed (exit ${p.status}); its log is above` };
   return { dir };
 }
@@ -196,20 +205,33 @@ export function runImage(root: string): { dir: string } | { error: string } {
 type Line = Record<string, unknown> & { event: string };
 export const stamp = (v: Line) => ({ ...v, _schema: OUTPUT_SCHEMA });
 
-function main(argv: string[]): number {
+export interface Deps {
+  root: string;
+  /** Builds the image and returns where its output is; injected so a test needs no Docker. */
+  image: (root: string) => { dir: string } | { error: string };
+  out: (line: ReturnType<typeof stamp>) => void;
+}
+
+/**
+ * `--check --offline` is the digest check alone, and only when `--offline` is given. `--check`
+ * runs the image and compares its output byte for byte with what is committed. With neither, the
+ * image runs and its output is written. Exit: 0 fresh or generated, 1 stale, 2 could not run.
+ */
+export function run(argv: string[], deps: Deps): number {
   const args = new Set(argv);
-  const write = (v: Line) => process.stdout.write(JSON.stringify(stamp(v)) + "\n");
+  const write = (v: Line) => deps.out(stamp(v));
   const check = args.has("--check");
   const offline = args.has("--offline");
-  const root = process.cwd();
+  const root = deps.root;
   const fail = (code: string, problem: string) => { write({ event: "error", code, problem }); return 2; };
   try {
+    if (offline && !check) return fail("generate.crashed", "--offline is a way to --check; generating needs the image");
     if (check && offline) {
       const problems = checkFresh(root);
       write({ event: "generate.result", mode: "check", docker: false, ok: problems.length === 0, problems });
       return problems.length === 0 ? 0 : 1;
     }
-    const ran = runImage(root);
+    const ran = deps.image(root);
     if ("error" in ran) return fail("generate.docker_failed", ran.error);
     if (check) {
       const problems = [...compareOutput(root, ran.dir), ...checkFresh(root)];
@@ -225,4 +247,4 @@ function main(argv: string[]): number {
   }
 }
 
-if (import.meta.main) process.exit(main(process.argv.slice(2)));
+if (import.meta.main) process.exit(run(process.argv.slice(2), { root: process.cwd(), image: runImage, out: (l) => process.stdout.write(JSON.stringify(l) + "\n") }));

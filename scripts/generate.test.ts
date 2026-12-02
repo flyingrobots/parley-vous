@@ -116,9 +116,9 @@ describe("the bundle is packaging, not a schema identity", () => {
       expect(a.ok && b.ok && sameJsonValue(a.ok && a.value, b.ok && b.value)).toBe(true);
     }
   });
-  test("the manifest pins it to the snapshot it was generated from, and gives it no version", () => {
+  test("the manifest pins it to the set of schemas it was generated from, and gives it no version", () => {
     const m = JSON.parse(readFileSync(MANIFEST, "utf8"));
-    expect(m.bundle.snapshot).toMatch(/^[0-9a-f]{64}$/);
+    expect(m.bundle.schemaSetDigest).toMatch(/^[0-9a-f]{64}$/);
     expect(m.bundle.version).toBeUndefined();
     expect(m.bundle.sha256).toMatch(/^[0-9a-f]{64}$/);
   });

@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 #
 # Generates Parley-vous's JSON Schemas from the SDL (spec §4.4), hermetically. The SDL is the
 # source; this image is the only thing that turns it into the files under schemas/ and the bundle
@@ -7,8 +7,11 @@
 # The one step that uses the network is the install of the two generators, each at exactly the
 # version package.json `config` names (`wesley`, `wesleyParleyVous`), from the crates.io registry
 # with `--locked`, so the crates they build from are the ones their own lockfiles name. Every step
-# after it runs with --network=none, as an ordinary user, and reads only the SDL. Both base images
-# are pinned by digest, so the toolchain and the C library do not float.
+# after it runs with --network=none, as an ordinary user, and reads only the SDL. The one base image
+# (used by both stages, so the binaries meet the C library they were linked against) and the
+# BuildKit frontend named on the first line are pinned by digest, so nothing the build starts from
+# floats; the crates come from crates.io, fixed by `--locked` and the exact versions.
+# scripts/generate.test.ts holds this file to those properties.
 #
 # Build it through `bun run generate` (scripts/generate.ts), which passes the two versions and the
 # SDL's directory as the named context `spec`:
@@ -21,7 +24,7 @@ FROM rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b9
 ARG WESLEY
 ARG WESLEY_PARLEY_VOUS
 SHELL ["/bin/bash", "-eu", "-o", "pipefail", "-c"]
-RUN test -n "${WESLEY}" && test -n "${WESLEY_PARLEY_VOUS}"
+RUN --network=none test -n "${WESLEY}" && test -n "${WESLEY_PARLEY_VOUS}"
 # The network is used here and nowhere below.
 RUN cargo install wesley-cli --locked --version "=${WESLEY}" --root /opt/generators \
  && cargo install wesley-parley-vous --locked --version "=${WESLEY_PARLEY_VOUS}" --root /opt/generators
@@ -30,7 +33,7 @@ RUN cargo install wesley-cli --locked --version "=${WESLEY}" --root /opt/generat
 FROM rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 AS generate
 SHELL ["/bin/bash", "-eu", "-o", "pipefail", "-c"]
 COPY --from=fetch /opt/generators/bin/wesley /opt/generators/bin/wesley-parley-vous /usr/local/bin/
-RUN useradd --create-home --uid 10001 generate && mkdir /work && chown generate /work
+RUN --network=none useradd --create-home --uid 10001 generate && mkdir /work && chown generate /work
 USER generate
 WORKDIR /work
 COPY --from=spec --chown=generate parley-vous.graphql spec/parley-vous.graphql

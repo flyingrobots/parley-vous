@@ -5,7 +5,7 @@
   },
   "dockerfile": {
     "path": "spec/generate/Dockerfile",
-    "sha256": "4277478740f355ff2aaa121cf3f4c1ce4e469c9e803203733a707a8d6c89f06b"
+    "sha256": "c72d674a7ba2c6aefd3cb2d06557fbf7bf311ffbfc03d844339d1edf1aee145e"
   },
   "generators": {
     "wesley": "0.3.0-alpha.4",
@@ -33,6 +33,6 @@
   "bundle": {
     "path": "generated/parley-vous.schema.json",
     "sha256": "0fe5ba25e73695266af4481cf55908e1e01169da76c3fa0e791c3f34dd8097ab",
-    "snapshot": "c87a96e2f98cfb8bf976ef15708973aa87b836c72a6cc738d210a412b03996b4"
+    "schemaSetDigest": "c87a96e2f98cfb8bf976ef15708973aa87b836c72a6cc738d210a412b03996b4"
   }
 }
