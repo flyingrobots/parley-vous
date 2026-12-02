@@ -733,6 +733,16 @@ describe("release eligibility: output and the real tree (flyingrobots/parley#145
     }
   }, SLOW);
 
+  // The development phase reports a pin finding as a blocker and does not fail on it, because it
+  // is the permissive phase: a draft is a blocker too. So this repository's own gate holds the pins
+  // to account here: the commit each package's copy names must hold exactly the bytes the copy
+  // carries, or the copy names a commit it was not made from. The documented order is generate,
+  // commit the schemas, sync-schemas, commit (docs/workflows/change-a-message).
+  test("RLC-18b: the commit each package pins holds the bytes its copy carries (no pin.* blocker)", () => {
+    const lines = check({ phase: "development", repo: REPO });
+    for (const p of packages(lines)) expect(p.blockers.filter((c) => c.startsWith("pin.")), `${p.package} pin ${p.pin}`).toEqual([]);
+  }, SLOW);
+
   test("RLC-19: the command prints JSON Lines, exits 0 for a pass and 1 for a refusal, and --human switches to prose", () => {
     const dev = cli(["--phase", "development"]);
     expect(dev.status).toBe(0);
