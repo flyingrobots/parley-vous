@@ -71,7 +71,7 @@ the interpreter's recursion limit and reports a `ValueError` beyond it
 **Gaps are named, not hidden.** An implementation that gives a case another verdict than `valid`
 names the case in its own test, with the reason; the reader and the writer pin none. Today the
 Rust core pins 2 cases it reads although they are invalid, because its generated types read a `null` in an
-optional field as absent (flyingrobots/wesley-parley-vous#19). A case that an implementation refuses although it is valid
+optional field as absent (flyingrobots/wesley-parley-vous#19), and 2 more that its reader alone reads and only the generated types refuse (`null` in a required string and in a required boolean), which its schema validation will refuse. A case that an implementation refuses although it is valid
 is never pinned.
 
 | Consumer | Where | What it runs |

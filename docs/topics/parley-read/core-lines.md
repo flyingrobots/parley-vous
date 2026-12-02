@@ -4,7 +4,7 @@ The Rust core reads a receipt file through the filesystem port, buffers it to ne
 
 ## What a line becomes
 
-A complete line gets exactly one outcome from `read::scan_line`, decided by the checks in Table 1 in this order. The first check that fires decides; a line that passes all of them is a record.
+A complete line gets exactly one outcome from `read::scan_line`, decided by the checks in Table 1 in this order. The first check that fires decides; a line that passes all of them is a record. The order matters: a line that is wrong in its text is wrong for every reader, so it is judged before the limits of this one.
 
 | Order | Check | Outcome | Spec |
 | --- | --- | --- | --- |
@@ -12,16 +12,18 @@ A complete line gets exactly one outcome from `read::scan_line`, decided by the 
 | 2 | Not valid UTF-8 | `line.quarantined`, bytes kept as written | §1.4 |
 | 3 | Not JSON | `line.quarantined` | §1.4 |
 | 4 | JSON, but not an object | `line.quarantined` | §1.4 |
-| 5 | Nests more than 127 levels, holds a lone surrogate escape, or an object with the key `$serde_json::private::Number` | `line.beyond_reader_limit`: kept, named by its `run` and `seq` when its text states them, never folded | §1.5 |
-| 6 | Repeats a member name at any depth; an integer field not written as digits (`t` and `seq` always, any other field when its pair is shipped); a `seq` outside 0 to 2^53-1 | `line.quarantined` | §1.5 |
-| 7 | No usable `run` and `seq` | `line.no_envelope` | §1.3 |
-| 8 | Otherwise | a record; an integer outside its bounds is a violation of the record, which is then invalid against its schema, not a defect of the line | §1.5 |
+| 5 | Repeats a member name at any depth; an integer field not written as digits (`t` and `seq` always, any other field when its pair is shipped); a `seq` outside 0 to 2^53-1 | `line.quarantined`, attributed to the run its text names when it names one | §1.5 |
+| 6 | Nests more than 127 levels, holds a lone surrogate escape, or an object with the key `$serde_json::private::Number` | `line.beyond_reader_limit`: kept, named by its `run` and `seq` when its text states them (a run with a lone surrogate as spelt, flagged `run_is_escaped`), never folded | §1.5 |
+| 7 | No usable `run` and `seq` | `line.no_envelope`, attributed to the run its text names | §1.3 |
+| 8 | Otherwise | a record. An integer outside its bounds, or `null` in an integer field of a shipped pair, is a violation of the record, which is then invalid against its schema, not a defect of the line | §1.5 |
 
-_Table 1. The checks `scan_line` makes, in order. A line beyond the reader's limit is held back, not invalid, because another reader may read it._
+_Table 1. The checks `scan_line` makes, in order. A line beyond the reader's limit is held back, not invalid, because another reader may read it; one that is invalid by its text is invalid however deep it nests._
 
-The unterminated fragment after the last newline is never a line: it is reported as `line.unterminated` and is no record (§5.4). Only `\n` ends a line, so a carriage return stays on the line, where it is JSON whitespace, and a `\r\n` line is a record. A file that cannot be read at all is one `receipt.unreadable` (or `history.unreadable`) defect and holds no record, so one bad file does not lose the others.
+A record also says what the core could check of its pair (`Record::pair`): only a shipped `parley-vous.*` pair has its integer fields checked, a pair of an unshipped version, a tool's own id, or no `_schema` has only `t` and `seq` checked, and no pair is validated against its schema yet, so an empty `violations` never means valid.
 
-A quarantined line is attributed (§1.4) to the run the file's name names when the file holds that run, else to the only run the file holds, else it is left unattributed. A held-back line that names no run counts against every run of its file, because it could be any of them (`FileRead::held_back_runs`).
+The unterminated fragment after the last newline is never a line: it is reported as `line.unterminated` and is no record (§5.4). Only `\n` ends a line, so a carriage return stays on the line, where it is JSON whitespace, and a `\r\n` line is a record. A file that cannot be read at all is not an empty file: `read_receipt_file` returns `ReadError::Unreadable`, which carries the `receipt.unreadable` (section §5) or `history.unreadable` (§8) defect and the port's own error, message included (redact it before showing it, §5.3). No line of a file that fails partway is returned. A loader reading many files reports the defect and goes on to the next.
+
+A defect is attributed (§1.4, §1.5: "to the run when it can be") to the run its own text names when it names exactly one; a line that names none (not JSON, not an object, a repeated `run`) is attributed to the run the file's name names when the file holds that run, else to the only run the file holds, else it is left unattributed. A held-back line that names no run is never given to the file's run: it counts against every run of its file, whatever the file is called, because it could be any of them (`FileRead::held_back_runs`, `defects_for_run`). `FileRead::defects` holds quarantined lines and held-back lines together; `quarantined()` and `held_back()` tell them apart.
 
 Every path given to a port is normalised first: a relative path is resolved against the stated working directory (`ReadOptions::cwd`) or, without one, the environment's, and `.`, `..` and repeated or trailing `/` are resolved by name before any port call.
 
@@ -29,35 +31,51 @@ The bounds of the integer fields come from a table in `read/bounds.rs`, which `t
 
 ## Where the core is not the TypeScript reader
 
-The core gives the same result as the TypeScript reader for every row below except in the cases of Table 2, each of which is a recorded reason.
+The core gives the same result as the TypeScript reader for every row of Table 4, except in the cases of Table 2, each a recorded reason. A difference that is a defect of the TypeScript reader says so; one that is a limit of the core says so.
 
-| Case | TypeScript reader | Core | Reason |
+| Case | TypeScript reader | Core | Whose defect or limit |
 | --- | --- | --- | --- |
-| A line with bytes that are not UTF-8 | Decodes with U+FFFD and reads the result as a record when it is JSON | Quarantines it, bytes kept | Spec §1.5: a reader never rewrites a line, and replacing a byte is rewriting it |
-| A line of only a no-break space or a form feed | `line.blank` (JavaScript `trim`) | `line.quarantined` | Blank is only JSON whitespace; both are quarantined either way |
-| A `seq` above 2^53-1 | `line.number_unrepresentable`, held back | `line.quarantined` (§1.5) | §1.3 and §1.5 make it invalid for any reader; "unrepresentable" names a limit of the TypeScript number type |
-| A number a double cannot hold (RD-120 to RD-126) | Held back as `line.number_unrepresentable` | A record whose number keeps its digits | The core holds numbers as text. Comparing them is the folding slice's, not this one's |
-| A lone surrogate escape | Read | `line.beyond_reader_limit` | No Rust string holds one; the limit is the core's, so the line is held back, never called invalid |
-| A bound broken by an integer | Record, validation state `invalid` | Record with `violations` | Same result; schema validation proper is the next slice's |
+| Bytes that are not UTF-8 | Decodes with U+FFFD and may read the result as a record | Quarantines the line, bytes kept | The TypeScript reader's: spec §1.5, a reader never rewrites a line |
+| A `seq` above 2^53-1 | `line.number_unrepresentable`, held back, its run not folded | `line.quarantined` (§1.5), not held back | The TypeScript reader's: invalid for every reader, "unrepresentable" names a limit of its number type. What it means for folding and replay is slices 3 and 5's (open decision) |
+| A negative `seq` | `line.no_envelope` (§1.3) | `line.quarantined` (§1.5) | A vocabulary choice: §1.5 rule 1 makes it invalid; both refuse the line. A negative `t` is a violation of a record, since `seq` places the line and `t` does not |
+| A no-break space or form feed alone on a line | `line.blank` (JavaScript `trim`) | `line.quarantined` | A vocabulary choice: blank is JSON whitespace only |
+| An object with the key `$serde_json::private::Number` | Read as a record | `line.beyond_reader_limit` | The core's limit: its parser would read the object as a number, so it holds the line back |
+| A lone surrogate escape | Read as a record | `line.beyond_reader_limit` (unless the line is invalid by its text, then `line.quarantined`) | The core's limit: no Rust string holds one |
+| A number a double cannot hold | `line.number_unrepresentable`, held back | A record that keeps the digits | A difference of design: the core holds numbers as text. Table 3 says what it changes |
+| A quarantined line that names a run | Attributed to the file's run | Attributed to the run its text names | Owner's question, below |
+| A held-back line that names no run, in a file named for a run that holds another | Held back only that run (#202) | Holds back every run of the file | The TypeScript reader's, repaired in the same pull request |
+| An unreadable file | An exception caught into a defect | `Err(ReadError::Unreadable)` with the port's error | Shape only |
 
-_Table 2. Where the core differs from the TypeScript reader. Each row is a defect or a limit of the TypeScript reader, or a rule the spec states that it did not apply._
+_Table 2. Where the core differs from the TypeScript reader, each with whose defect or limit it is._
+
+Table 3 says what the numbers row changes for the TypeScript reader's rows RD-120 to RD-126, which expect a number a double cannot hold to be held back. In the core the line is a record and nothing is lost until two such numbers are compared, so the held-back result becomes a comparison result, slice 4's and slice 7's.
+
+| Rows | TypeScript expectation | Core expectation |
+| --- | --- | --- |
+| RD-120, RD-121, RD-123 (integers beyond 2^53, validated and compared exactly) | The exact value, never rounded | The same; the digits are kept in the record from slice 1 |
+| RD-122, RD-126 (a number the reader cannot hold) | The whole line held back as `line.number_unrepresentable`; its run is never folded | A record; a comparison that cannot decide two such numbers says they differ, so the runs do not fold. The run is not marked held back |
+| RD-124 (the numeric corpus) | Each `exact` case loads, each `unrepresentable` case is held back | Each case's text survives a line as written (slice 1); the verdict is slice 4's |
+
+_Table 3. What the numbers difference changes in the TypeScript reader's rows. The core's rule is that a number it cannot compare is never called the same as another._
+
+The question for the owner: spec §1.4 says a quarantined line is "attributed to the run" and §1.5 "when it can be", and also that it is evidence of nothing beyond the fact that something wrote it. The core attributes a line to the run its own text names when it names exactly one, which the TypeScript reader does not do for a quarantined line. If a line's own text must not be trusted to say whose it is, the core follows the file instead.
 
 ## Test plan rows and the core's tests
 
-Table 3 maps each row of this rule area to the core test that gives it its result. The tests are in `crates/parley-vous-core/tests`, and read through `MemoryFilesystem`, with failure injection where a row is about a failing read.
+Table 4 maps each row of this rule area to the core test that gives it its result. The tests are in `crates/parley-vous-core/tests`, and read through `MemoryFilesystem`, with failure injection where a row is about a failing read.
 
 | Rows | Core test |
 | --- | --- |
 | RD-3a, RD-3b, RD-3c | `read_lines.rs`: `rd_3a_…`, `rd_3b_…`, `rd_3c_…`, and a file read in every chunk size from 1 byte |
 | RD-4a to RD-4d | `read_quarantine.rs`: `rd_4a_…` to `rd_4d_…` |
 | RD-5a, RD-5b, RD-11a | `read_quarantine.rs`: `rd_5a_…`, `rd_5b_…`, `rd_11a_…` |
-| RD-2e | `read_quarantine.rs`: `rd_2e_…`, and a read that fails after its first chunk |
+| RD-2e | `read_quarantine.rs`: `rd_2e_…` (an `Err` that keeps the port's error), and a read that fails after its first chunk |
 | RD-6a | `read_quarantine.rs`: `rd_6a_…` (the runs of one file; deduplication is the folding slice's) |
 | RD-127a, RD-127b, RD-127c | `line_vectors.rs` (every case of `conformance/lines/cases.jsonl`), `rd_127b_…`, `rd_127c_…` |
 | RD-128 | `read_quarantine.rs`: `rd_128_…`, and 5,000, 50,000 and 500,000 levels |
-| flyingrobots/parley-vous#198, #201, #202 | `read_quarantine.rs`: the three tests named for them |
+| flyingrobots/parley-vous#198, #201, #202 | `read_quarantine.rs`: the tests named for them, #202 with a file named for one run that holds two; `depth.test.ts` for the TypeScript reader's repair |
 | `read/lines.ts:66`, `read/load.ts:811`, `readFileLines` and path normalisation (#246 review) | `read_paths.rs` |
 
-_Table 3. The rows this slice covers and the core tests behind them. Rows not listed are in a later slice of #223._
+_Table 4. The rows this slice covers and the core tests behind them. For RD-5a, RD-5b, RD-11a, RD-2e and RD-6a this is the reader-level half (a fragment is no line, a file that fails is an error, the runs of one file); the bundle half (terminated, unavailable for replay, one bundle per run) is slice 3's and slice 5's. Rows not listed are in a later slice of #223._
 
-The two cases of the line vectors that the core still reads although they are invalid, `null-in-an-optional-string` and `null-in-an-optional-boolean`, are pinned by name in `line_vectors.rs`: the generated types read a `null` in an optional field as absent until wesley-parley-vous#19 is released and the core's pin of the generator moves, and schema validation, a later slice, refuses it then.
+The line vectors are run through the reader alone and through the reader and the generated types. Two invalid cases are still read by both, pinned by name in `line_vectors.rs`: `null-in-an-optional-string` and `null-in-an-optional-boolean`, because the generated types read a `null` in an optional field as absent until wesley-parley-vous#19 is released and the core's pin of the generator moves. Two more, `null-in-a-required-boolean` and `null-in-a-required-string`, are read by the reader alone and refused only by the generated types: the reader has no field types until slice 4 (schema validation), which owns them. A `null` in an integer field of a shipped pair, the other two `null` cases, the reader refuses itself.

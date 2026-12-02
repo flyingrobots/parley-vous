@@ -15,16 +15,20 @@
 //! 2. Not valid UTF-8, or not JSON: [`DefectCode::Quarantined`]. The bytes are kept as they were,
 //!    never decoded with replacement characters, because a reader never rewrites a line.
 //! 3. JSON but not an object: [`DefectCode::Quarantined`].
-//! 4. Beyond this reader's limits (nesting deeper than [`READER_DEPTH_LIMIT`] levels, a lone
+//! 4. Wrong in its text for every reader (§1.5): a repeated member name at any depth, an integer
+//!    field not written as digits (a fraction, an exponent, `-0`), or a `seq` outside `0` to
+//!    2^53-1: [`DefectCode::Quarantined`]. This is decided before any limit of this reader, so a
+//!    line nested past [`READER_DEPTH_LIMIT`] that repeats a name is invalid, not merely
+//!    unreadable. It is attributed to the run its text names, when it names exactly one.
+//! 5. Beyond this reader's limits (nesting deeper than [`READER_DEPTH_LIMIT`] levels, a lone
 //!    surrogate escape, an object with the key `serde_json` reserves for its numbers):
 //!    [`DefectCode::BeyondReaderLimit`]. Such a line is not invalid, only unreadable by this
-//!    reader (§1.5); it names its `run` and `seq` from its text when it can, so that run is never
-//!    folded into another.
-//! 5. A repeated member name at any depth, or an integer field not written as digits (a fraction,
-//!    an exponent, `-0`), or a `seq` outside `0` to 2^53-1: [`DefectCode::Quarantined`] (§1.5).
-//! 6. No usable `run` and `seq`: [`DefectCode::NoEnvelope`].
-//! 7. Otherwise a [`Record`]. An integer outside its bounds is not a defect of the line but a
-//!    [`Violation`] of the record, which is then invalid against its schema (§1.5).
+//!    reader (§1.5); it names its `run` and `seq` from its text when it can, as spelt when the
+//!    run holds a lone surrogate, so that run is never folded into another.
+//! 6. No usable `run` and `seq`: [`DefectCode::NoEnvelope`], attributed to the run it names.
+//! 7. Otherwise a [`Record`]. An integer outside its bounds, or `null` in an integer field of a
+//!    shipped pair, is not a defect of the line but a [`Violation`] of the record, which is then
+//!    invalid against its schema (§1.5); [`Record::pair`] says what the core could check.
 //!
 //! The integer bounds of a pair come from a table of the shipped schemas' integer fields
 //! (`bounds.rs`), which a test compares with the schemas themselves so it cannot drift.
