@@ -36,14 +36,17 @@
 //! (`bounds.rs`), which a test compares with the schemas themselves so it cannot drift.
 
 mod bounds;
+mod bundle;
 mod defect;
 mod file;
 mod lines;
+mod load;
 mod locate;
 mod path;
 mod scan;
 
 pub use bounds::{MAX_INTEGER, integer_places};
+pub use bundle::{Bundle, BundleSource, LoadedRecord, Projection, SidecarResolution, SidecarState};
 pub use defect::{Defect, DefectCode};
 pub use file::{
     FileRead, LineOutcome, PairStatus, ReadError, ReadOptions, Record, Source, Violation,
@@ -52,6 +55,7 @@ pub use file::{
 pub use lines::{
     CHUNK_BYTES, LineBuffer, RawLine, Split, read_lines, read_lines_chunked, split_lines,
 };
+pub use load::{FileSummary, Load, LoadOptions, load_receipts};
 pub use locate::{
     Loaded, LocateError, LocateOptions, Located, LocatedFile, Presence, ReceiptLocation, Where,
     locate_receipt_files, read_located, receipt_locations, repo_receipt_dir, resolve_cwd,
