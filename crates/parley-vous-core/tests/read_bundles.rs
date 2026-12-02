@@ -1604,3 +1604,18 @@ fn a_violation_in_a_later_copy_is_kept_and_duplicates_count_every_extra_copy() {
     };
     assert_eq!(load(&fs, &env).bundles[0].duplicates, 1);
 }
+
+#[test]
+fn a_sidecar_event_a_projection_carries_has_no_entry_and_accounts_for_its_source() {
+    // The event is a projected copy of the receipt's, so the run's sidecars are the receipt's own
+    // and this one is neither listed nor resolved; the `seq` it accounts for is not withheld.
+    let receipt = vec![rec(RUN, 1, 1, ""), rec(RUN, 2, 2, ",\"big\":\"payload\"")];
+    let projection = vec![
+        transform(RUN, 9, "narrow", SHA_A),
+        sidecar_event(RUN, 3, 2, "r/2.json", STORED),
+    ];
+    let (fs, env, opts) = with_history(&receipt, &[("a.jsonl", projection)]);
+    let b = load_receipts(&fs, &env, &opts).unwrap().bundles.remove(0);
+    assert_eq!((b.sidecars.len(), codes(&b)), (0, vec![]));
+    assert_eq!(b.projections[0].withheld, vec![1]);
+}
