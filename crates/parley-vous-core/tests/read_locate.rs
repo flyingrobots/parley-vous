@@ -638,3 +638,223 @@ fn nothing_is_created_whatever_is_read() {
     read_located(&fs, &env, &opts).unwrap();
     assert_eq!(format!("{fs:?}"), before);
 }
+
+// ---- review of PR 260 ----------------------------------------------------------------------------
+
+#[test]
+fn a_file_where_a_directory_of_the_path_would_be_makes_the_location_absent() {
+    // Owner's ruling: the core asks for each component's metadata, and a component that is not a
+    // directory means nothing is there, however deep it is.
+    for blocker in ["/work/.parley-vous", "/work/.parley-vous/receipts"] {
+        let (mut fs, env) = world_with_home();
+        let dir = blocker.rsplit_once('/').unwrap().0;
+        fs.create_dir_all(dir, Access::Default).unwrap();
+        put(&mut fs, blocker, b"a file");
+        let placed = receipt_locations(&fs, &env, None).unwrap();
+        assert_eq!(placed.locations[0].presence, Presence::Absent, "{blocker}");
+        assert_eq!(placed.problems.len(), 0, "{blocker}");
+        let located = locate_receipt_files(&fs, &env, &LocateOptions::default()).unwrap();
+        assert_eq!(
+            (located.files.len(), located.problems.len()),
+            (0, 0),
+            "{blocker}"
+        );
+    }
+    // The state side too: a file named `.local` in the home directory.
+    let (mut fs, env) = world_with_home();
+    put(&mut fs, "/home/u/.local", b"a file");
+    assert_eq!(
+        receipt_locations(&fs, &env, None).unwrap().locations[1].presence,
+        Presence::Absent
+    );
+}
+
+#[test]
+fn a_component_the_port_cannot_inspect_is_still_unknown() {
+    let (mut fs, env) = world_with_home();
+    fs.inject(
+        Op::Metadata,
+        Paths::Exactly("/work/.parley-vous"),
+        Fault::Refuse(FsErrorKind::Other, "denied".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let located = locate_receipt_files(&fs, &env, &LocateOptions::default()).unwrap();
+    assert!(matches!(
+        located.locations[0].presence,
+        Presence::Unknown(_)
+    ));
+    // An Unknown location is also a problem, so an empty list is not read as an empty directory.
+    let [problem] = located.problems.as_slice() else {
+        panic!("{:?}", located.problems)
+    };
+    assert_eq!(
+        (problem.code, problem.file.as_str()),
+        (
+            DefectCode::LocationUnreadable,
+            "/work/.parley-vous/receipts"
+        )
+    );
+}
+
+#[test]
+fn no_state_base_is_a_named_problem_and_the_repo_location_is_still_read() {
+    let (mut fs, env) = world(); // no home directory, no XDG_STATE_HOME
+    put(
+        &mut fs,
+        "/work/.parley-vous/receipts/a.jsonl",
+        &line(RUN, 1),
+    );
+    let placed = receipt_locations(&fs, &env, None).unwrap();
+    assert_eq!(
+        placed.locations.iter().map(|l| l.kind).collect::<Vec<_>>(),
+        vec![Where::Repo]
+    );
+    assert_eq!(
+        placed.problems.iter().map(|p| p.code).collect::<Vec<_>>(),
+        vec![DefectCode::StateBaseUnavailable]
+    );
+    let loaded = read_located(&fs, &env, &LocateOptions::default()).unwrap();
+    assert_eq!(loaded.reads.len(), 1);
+    assert_eq!(
+        loaded.located.problems[0].code,
+        DefectCode::StateBaseUnavailable
+    );
+    assert_eq!(loaded.located.problems[0].section, "§5");
+}
+
+#[test]
+fn an_environment_that_cannot_give_the_state_base_loses_only_the_state_location() {
+    for fault in ["xdg-not-unicode", "home-not-unicode", "home-relative"] {
+        let (mut fs, mut env) = world();
+        match fault {
+            "xdg-not-unicode" => env.set_var_not_unicode("XDG_STATE_HOME"),
+            "home-not-unicode" => env.set_home_dir_not_unicode(),
+            _ => env.set_home_dir(Some("relative/home")),
+        }
+        put(
+            &mut fs,
+            "/work/.parley-vous/receipts/a.jsonl",
+            &line(RUN, 1),
+        );
+        let loaded = read_located(&fs, &env, &LocateOptions::default()).unwrap();
+        assert_eq!(loaded.reads.len(), 1, "{fault}");
+        assert_eq!(loaded.located.locations.len(), 1, "{fault}");
+        assert_eq!(
+            loaded
+                .located
+                .problems
+                .iter()
+                .map(|p| p.code)
+                .collect::<Vec<_>>(),
+            vec![DefectCode::StateBaseUnavailable],
+            "{fault}"
+        );
+    }
+}
+
+#[test]
+fn a_history_name_that_cannot_be_resolved_is_a_problem_and_loses_no_other_file() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        "/work/.parley-vous/receipts/a.jsonl",
+        &line(RUN, 1),
+    );
+    put(&mut fs, "/work/h/ok.jsonl", &line(RUN2, 1));
+    let opts = LocateOptions {
+        history: vec!["bad\0name".to_owned(), "h/ok.jsonl".to_owned()],
+        ..LocateOptions::default()
+    };
+    let located = locate_receipt_files(&fs, &env, &opts).unwrap();
+    assert_eq!(located.files.len(), 2);
+    let [problem] = located.problems.as_slice() else {
+        panic!("{:?}", located.problems)
+    };
+    assert_eq!(
+        (problem.code, problem.section, problem.file.as_str()),
+        (DefectCode::HistoryUnreadable, "§8", "bad\0name")
+    );
+    assert_eq!(read_located(&fs, &env, &opts).unwrap().reads.len(), 2);
+}
+
+#[test]
+fn the_worktree_root_may_be_any_number_of_levels_up() {
+    let (mut fs, env) = world_with_home();
+    fs.create_dir_all("/work/site/.git", Access::Default)
+        .unwrap();
+    fs.create_dir_all("/work/site/a/b/c", Access::Default)
+        .unwrap();
+    let hash = |p: &str| {
+        parley_vous_core::digest::sha256_hex(p.as_bytes())
+            .chars()
+            .take(16)
+            .collect::<String>()
+    };
+    let dir = state_receipt_dir(&fs, &env, Some("/work/site/a/b/c"))
+        .unwrap()
+        .unwrap();
+    assert!(dir.contains(&hash("/work/site")), "{dir}");
+}
+
+#[test]
+fn an_absolute_history_name_is_normalised_in_the_located_path() {
+    let (fs, env) = world_with_home();
+    let opts = LocateOptions {
+        history: vec!["/work/h/../h/./x.jsonl/".to_owned()],
+        ..LocateOptions::default()
+    };
+    let located = locate_receipt_files(&fs, &env, &opts).unwrap();
+    assert_eq!(located.files[0].path, "/work/h/x.jsonl");
+}
+
+#[test]
+fn a_bare_dot_jsonl_is_a_receipt_with_no_run_and_a_named_segment_may_repeat_a_receipt() {
+    let (mut fs, env) = world_with_home();
+    put(&mut fs, "/work/.parley-vous/receipts/.jsonl", &line(RUN, 1));
+    let opts = LocateOptions {
+        history: vec![".parley-vous/receipts/.jsonl".to_owned()],
+        ..LocateOptions::default()
+    };
+    let loaded = read_located(&fs, &env, &opts).unwrap();
+    // The same path twice, once as a receipt and once as a segment: deduplicating `(run, seq)` is
+    // the bundles' (slice 3), so the lists are not.
+    assert_eq!(
+        loaded
+            .reads
+            .iter()
+            .map(|(w, r)| (*w, r.run.clone(), r.path.clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                Where::Repo,
+                None,
+                "/work/.parley-vous/receipts/.jsonl".to_owned()
+            ),
+            (
+                Where::History,
+                None,
+                "/work/.parley-vous/receipts/.jsonl".to_owned()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_receipt_that_is_a_link_to_a_file_elsewhere_is_read_through_and_its_text_is_kept() {
+    // The trust boundary, written down in core-locate.md: a link is followed, as the port says, so
+    // a file the link names is read as a receipt and a line of it that is not a record is a defect
+    // that holds its bytes. A later slice must not print those bytes without care.
+    let (mut fs, env) = world_with_home();
+    put(&mut fs, "/secret/key", b"NOT-A-RECORD-just-a-secret\n");
+    fs.create_dir_all("/work/.parley-vous/receipts", Access::Default)
+        .unwrap();
+    fs.symlink("/work/.parley-vous/receipts/x.jsonl", "/secret/key")
+        .unwrap();
+    let loaded = read_located(&fs, &env, &LocateOptions::default()).unwrap();
+    assert_eq!(
+        loaded.reads[0].1.defects[0].raw,
+        b"NOT-A-RECORD-just-a-secret"
+    );
+}

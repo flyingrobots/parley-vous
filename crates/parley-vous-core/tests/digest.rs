@@ -1,4 +1,4 @@
-//! SHA-256 against the FIPS 180-4 examples and `hashlib`'s answers for every padding length.
+//! SHA-256 against the FIPS 180-4 examples and `hashlib`'s answers: ten lengths of one byte around the padding boundaries, and two lengths of an input that does not repeat.
 
 #![allow(clippy::unwrap_used, reason = "test code fails loudly")]
 
@@ -70,4 +70,26 @@ fn lengths_around_the_padding_boundaries() {
     ] {
         assert_eq!(sha256_hex(&vec![b'a'; n]), want, "{n} bytes");
     }
+}
+
+/// The input is `((i * 131) + (i >> 8) * 7 + 3) & 255` for `i` from 0, so it does not repeat a
+/// block, and the first wrong length of a truncated bit counter is far above a million bytes: a
+/// known answer from `hashlib` for two lengths of it, one with a partial last block. Ten lengths of
+/// one byte above, two of this here: that is what is pinned, not every length.
+fn stepped(len: usize) -> Vec<u8> {
+    (0..len)
+        .map(|i| u8::try_from(((i * 131) + (i >> 8) * 7 + 3) & 255).unwrap())
+        .collect()
+}
+
+#[test]
+fn input_that_does_not_repeat() {
+    assert_eq!(
+        sha256_hex(&stepped(200)),
+        "0d06349e904a9a849b7fad02672df7e57ed2dfc489b76003e1b4106d11d9ba0f"
+    );
+    assert_eq!(
+        sha256_hex(&stepped(1_000_003)),
+        "f4ce84dc7e9a904363c3468eee4f198b053f9ddf974f90233b0912f36e309981"
+    );
 }

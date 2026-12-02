@@ -1,0 +1,17 @@
+{"name": "the-filesystem-root", "root": "/", "key": "8a5edab282632443"}
+{"name": "one-component", "root": "/work", "key": "0c9a453fad615c83"}
+{"name": "two-components", "root": "/work/site", "key": "41ec72ca19a97ae1"}
+{"name": "a-home-project", "root": "/home/u/proj", "key": "9c09f8055a26c277"}
+{"name": "a-space-in-a-name", "root": "/srv/with space/proj", "key": "bdc271606b634f2b"}
+{"name": "non-ascii-latin", "root": "/srv/ünïcode/proj", "key": "82544cbecf9499b6"}
+{"name": "non-ascii-cjk", "root": "/srv/日本語/プロジェクト", "key": "9ae866f3c31088b4"}
+{"name": "outside-the-bmp", "root": "/srv/😀/proj", "key": "8aef189e7994d624"}
+{"name": "combining-mark-not-normalised", "root": "/srv/é/proj", "key": "ff3417689345de1a"}
+{"name": "precomposed-not-normalised", "root": "/srv/é/proj", "key": "6f476051d28ba675"}
+{"name": "a-dot-in-a-name", "root": "/tmp/x.y-z_0", "key": "8331e7bc2ed995d4"}
+{"name": "a-quote-and-a-backslash", "root": "/srv/it's\\here", "key": "a3aa5d2d780dce47"}
+{"name": "a-dotted-name", "root": "/srv/.hidden/..dots./proj", "key": "79d99488444b23f4"}
+{"name": "deep", "root": "/a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p", "key": "6152fb4b06736a37"}
+{"name": "long", "root": "/segment-000/segment-001/segment-002/segment-003/segment-004/segment-005/segment-006/segment-007/segment-008/segment-009/segment-010/segment-011/segment-012/segment-013/segment-014/segment-015/segment-016/segment-017/segment-018/segment-019/segment-020/segment-021/segment-022/segment-023/segment-024/segment-025/segment-026/segment-027/segment-028/segment-029", "key": "cc1dae559b559b20"}
+{"name": "case-matters-lower", "root": "/work/site", "key": "41ec72ca19a97ae1"}
+{"name": "case-matters-upper", "root": "/work/Site", "key": "764fe0ce5a5057e6"}
