@@ -662,3 +662,236 @@ fn a_record_keeps_its_line_verbatim_and_its_numbers_as_written() {
         "[1.50,1e+2,123456789012345678901234567890]"
     );
 }
+
+// ---- review of PR 258 -------------------------------------------------------------------------
+
+#[test]
+fn flyingrobots_parley_vous_202_a_file_named_for_one_run_that_holds_two_holds_back_both() {
+    // The shape of the issue: `A.jsonl` holds the lines of runs A and B and a line the reader
+    // cannot read that names no run. Whatever the file is called, both runs are held back.
+    let (mut fs, env) = world();
+    let path = format!("/work/{RUN}.jsonl");
+    let nameless = deep("\"event\":\"x\",", READER_DEPTH_LIMIT + 1);
+    put(
+        &mut fs,
+        &path,
+        format!("{}\n{}\n{nameless}\n", ok_end(RUN, 1), ok_end(RUN2, 1)).as_bytes(),
+    );
+    let file = read_receipt_file(&fs, &env, &path, &ReadOptions::default()).unwrap();
+    assert_eq!(file.run.as_deref(), Some(RUN));
+    assert_eq!(file.defects[0].run, None);
+    assert_eq!(file.held_back_runs(), vec![RUN.to_owned(), RUN2.to_owned()]);
+    for run in [RUN, RUN2] {
+        assert_eq!(file.defects_for_run(run).len(), 1, "{run}");
+    }
+}
+
+#[test]
+fn a_nameless_held_back_line_in_a_file_of_one_run_holds_that_run_back_whatever_the_name() {
+    let nameless = deep("\"event\":\"x\",", READER_DEPTH_LIMIT + 1);
+    let file = read(&format!("{}\n{nameless}\n", ok_end(RUN, 1)));
+    assert_eq!(file.held_back_runs(), vec![RUN.to_owned()]);
+    assert_eq!(file.defects_for_run(RUN).len(), 1);
+}
+
+fn limit_breakers(n: &str) -> Vec<(&'static str, String)> {
+    // Each is beyond a reader limit; `n` is the members that name the line's `run` and `seq`.
+    vec![
+        ("deeper than the limit", deep(n, READER_DEPTH_LIMIT + 1)),
+        ("a lone surrogate", format!("{{{n}\"x\":\"\\ud800\"}}")),
+        (
+            "the reserved number key",
+            format!("{{{n}\"x\":{{\"$serde_json::private::Number\":\"1\"}}}}"),
+        ),
+    ]
+}
+
+#[test]
+fn a_line_beyond_the_limit_alone_is_held_back() {
+    for (what, text) in limit_breakers(&naming(RUN, "4")) {
+        let d = defect(&text);
+        assert_eq!(
+            (d.code, d.run.as_deref(), d.seq),
+            (DefectCode::BeyondReaderLimit, Some(RUN), Some(4)),
+            "{what}"
+        );
+    }
+}
+
+#[test]
+fn spec_1_5_a_line_beyond_the_limit_that_is_invalid_by_its_text_is_invalid_for_every_reader() {
+    // A repeated name, a `t` of 1.5, a `seq` of 2^53, a repeated `run`: each makes the line
+    // invalid wherever it is read, so none is reported as merely unreadable by this reader.
+    let faults = [
+        (
+            "a repeated name",
+            format!("{}\"a\":1,\"a\":2,", naming(RUN, "4")),
+        ),
+        (
+            "a repeated run",
+            format!("{}\"run\":\"x\",", naming(RUN, "4")),
+        ),
+        (
+            "a fractional t",
+            format!("\"event\":\"x\",\"t\":1.5,\"seq\":4,\"run\":\"{RUN}\","),
+        ),
+        (
+            "an exponent in t",
+            format!("\"event\":\"x\",\"t\":1e2,\"seq\":4,\"run\":\"{RUN}\","),
+        ),
+        ("a seq of 2^53", naming(RUN, "9007199254740992")),
+        ("a negative zero seq", naming(RUN, "-0")),
+    ];
+    for (fault, n) in &faults {
+        for (what, text) in limit_breakers(n) {
+            let d = defect(&text);
+            assert_eq!(
+                d.code,
+                DefectCode::Quarantined,
+                "{what} with {fault}: {}",
+                d.problem
+            );
+            assert_eq!(d.section, "§1.5", "{what} with {fault}");
+        }
+    }
+}
+
+#[test]
+fn a_member_name_with_a_lone_surrogate_is_its_own_name_and_a_repeat_of_it_is_a_repeat() {
+    let n = naming(RUN, "4");
+    // Two different lone surrogates are two names: held back, not invalid.
+    let two = format!("{{{n}\"\\ud800\":1,\"\\ud801\":2}}");
+    assert_eq!(defect(&two).code, DefectCode::BeyondReaderLimit);
+    let same = format!("{{{n}\"\\ud800\":1,\"\\ud800\":2}}");
+    assert_eq!(defect(&same).code, DefectCode::Quarantined);
+    // A lone surrogate is not the replacement character, nor the text of its escape.
+    let other = format!("{{{n}\"\\ud800\":1,\"\u{fffd}\":2,\"\\\\ud800\":3}}");
+    assert_eq!(defect(&other).code, DefectCode::BeyondReaderLimit);
+}
+
+#[test]
+fn a_run_with_a_lone_surrogate_is_kept_as_the_line_spelt_it_never_rewritten() {
+    let text = format!("{{\"event\":\"x\",\"t\":1,\"seq\":4,\"run\":\"A\\ud800B\"}}");
+    let d = defect(&text);
+    assert_eq!(d.code, DefectCode::BeyondReaderLimit);
+    assert_eq!(
+        (d.run.as_deref(), d.run_is_escaped, d.seq),
+        (Some("A\\ud800B"), true, Some(4))
+    );
+    // An ordinary run is decoded, and says so.
+    let d = defect(&deep(&naming(RUN, "4"), READER_DEPTH_LIMIT + 1));
+    assert_eq!((d.run.as_deref(), d.run_is_escaped), (Some(RUN), false));
+}
+
+#[test]
+fn spec_1_4_a_line_that_names_its_run_is_attributed_to_that_run_when_it_can_be_read() {
+    // §1.4 and §1.5: "attributed to the run when it can be". The line's text names RUN2, the
+    // file's name RUN: the line is attributed to what it names. A line with no readable run
+    // takes the file's.
+    let (mut fs, env) = world();
+    let path = format!("/work/{RUN}.jsonl");
+    let repeated = format!("{{{}\"a\":1,\"a\":2}}", naming(RUN2, "9"));
+    let no_seq = format!("{{\"run\":\"{RUN2}\",\"event\":\"x\"}}");
+    put(
+        &mut fs,
+        &path,
+        format!("{}\n{repeated}\n{no_seq}\nstray\n", ok_end(RUN, 1)).as_bytes(),
+    );
+    let file = read_receipt_file(&fs, &env, &path, &ReadOptions::default()).unwrap();
+    let runs: Vec<_> = file
+        .defects
+        .iter()
+        .map(|d| (d.code, d.run.as_deref()))
+        .collect();
+    assert_eq!(
+        runs,
+        vec![
+            (DefectCode::Quarantined, Some(RUN2)),
+            (DefectCode::NoEnvelope, Some(RUN2)),
+            (DefectCode::Quarantined, Some(RUN)),
+        ]
+    );
+}
+
+#[test]
+fn a_reserved_key_line_with_no_seq_keeps_the_run_it_named() {
+    let text = format!("{{\"run\":\"{RUN}\",\"x\":{{\"$serde_json::private::Number\":\"1\"}}}}");
+    let d = defect(&text);
+    assert_eq!(
+        (d.code, d.run.as_deref(), d.seq),
+        (DefectCode::BeyondReaderLimit, Some(RUN), None)
+    );
+    // With a repeated name it is invalid, as for every reader.
+    let both = format!(
+        "{{\"run\":\"{RUN}\",\"a\":1,\"a\":2,\"x\":{{\"$serde_json::private::Number\":\"1\"}}}}"
+    );
+    assert_eq!(defect(&both).code, DefectCode::Quarantined);
+}
+
+#[test]
+fn a_lens_integer_four_deep_is_checked_for_spelling_and_range() {
+    let lens = |folded: &str| {
+        format!(
+            "{{\"event\":\"parley-vous.lens\",\"t\":1,\"seq\":1,\"run\":\"{RUN}\",\"runs\":[{{\"run\":\"{RUN}\"}},{{\"run\":\"{RUN2}\",\"folded\":{folded}}}],\"_schema\":{{\"id\":\"parley-vous.lens\",\"version\":\"1.0.0\"}}}}"
+        )
+    };
+    assert_eq!(
+        record(&lens("{\"others\":2,\"records\":0}"))
+            .violations
+            .len(),
+        0
+    );
+    for member in ["others", "records"] {
+        for spelling in ["1.0", "-0", "1e2"] {
+            let d = defect(&lens(&format!("{{\"{member}\":{spelling}}}")));
+            assert_eq!(d.code, DefectCode::Quarantined, "{member} {spelling}");
+            assert!(
+                d.problem.contains(&format!("/runs/1/folded/{member}")),
+                "{}",
+                d.problem
+            );
+        }
+    }
+    let r = record(&lens("{\"others\":9007199254740992,\"records\":-1}"));
+    let got: Vec<_> = r
+        .violations
+        .iter()
+        .map(|v| (v.pointer.as_str(), v.problem.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (
+                "/runs/1/folded/others",
+                "/runs/1/folded/others must be <= 9007199254740991"
+            ),
+            (
+                "/runs/1/folded/records",
+                "/runs/1/folded/records must be >= 0"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_null_in_an_integer_field_of_a_shipped_pair_is_a_violation_of_the_record() {
+    // Spec §1.5 rule 3: the schema's type there is `integer`, which `null` is not.
+    for (line, pointer) in [
+        (end(RUN, "null", "4", "0"), "/t"),
+        (end(RUN, "1", "4", "null"), "/status"),
+    ] {
+        let r = record(&line);
+        assert_eq!(
+            r.violations
+                .iter()
+                .map(|v| (v.pointer.as_str(), v.problem.clone()))
+                .collect::<Vec<_>>(),
+            vec![(pointer, format!("{pointer} must be an integer, not null"))],
+            "{line}"
+        );
+    }
+    // Not for a pair the core has no schema for: rule 3 needs the schema.
+    assert_eq!(record(&result(RUN, 4, "null")).violations.len(), 0);
+    let unknown = end(RUN, "1", "4", "null").replace("\"1.0.0\"", "\"9.9.9\"");
+    assert_eq!(record(&unknown).violations.len(), 0);
+}

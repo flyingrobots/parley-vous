@@ -20,6 +20,38 @@ use serde_json::Value;
 /// read as absent until wesley-parley-vous#19 lands (the schema validator then refuses it).
 const READ_THOUGH_INVALID: &[&str] = &["null-in-an-optional-string", "null-in-an-optional-boolean"];
 
+/// Invalid cases `scan_line` alone still reads as a clean record: a `null` where only the field's
+/// type forbids it, which the reader has no type for until its schema validation (slice 4 of
+/// flyingrobots/parley-vous#223). The generated types refuse the two required-field cases today; the
+/// two optional-field cases are pinned above for wesley-parley-vous#19, which they also wait on.
+/// The `null` in an integer field of a shipped pair is not here: the reader refuses it itself.
+const SCAN_READS_THOUGH_INVALID: &[(&str, &str)] = &[
+    (
+        "null-in-a-required-boolean",
+        "slice 4: needs the field's type",
+    ),
+    (
+        "null-in-a-required-string",
+        "slice 4: needs the field's type",
+    ),
+    (
+        "null-in-an-optional-string",
+        "slice 4 and wesley-parley-vous#19",
+    ),
+    (
+        "null-in-an-optional-boolean",
+        "slice 4 and wesley-parley-vous#19",
+    ),
+];
+
+/// Whether `scan_line` alone accepts the line: a record with no violation.
+fn scan_accepts(line: &str) -> bool {
+    matches!(
+        scan_line("/vectors.jsonl", 1, line.as_bytes()),
+        LineOutcome::Record(r) if r.violations.is_empty()
+    )
+}
+
 fn cases() -> Vec<Value> {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -67,6 +99,17 @@ fn every_vector_is_read_or_refused_as_the_spec_says() {
         let name = s("name");
         let valid = case["valid"].as_bool().expect("valid");
         let got = read(s("line"), case.get("field").and_then(Value::as_str));
+        // The reader's own verdict, without the generated types behind it: rules 1 and 2 and the
+        // limits are the reader's, so it must refuse every invalid case of them by itself, and
+        // accept every valid case. Rule 3 is the reader's for an integer field only.
+        let by_scan = scan_accepts(s("line"));
+        match SCAN_READS_THOUGH_INVALID.iter().any(|(n, _)| *n == name) {
+            true => assert!(
+                !valid && by_scan,
+                "{name} is pinned for the reader but is not read"
+            ),
+            false => assert_eq!(by_scan, valid, "{name}: the reader's own verdict"),
+        }
         run += 1;
         if let Ok(report) = std::env::var("PARLEY_VECTORS_REPORT") {
             use std::io::Write;

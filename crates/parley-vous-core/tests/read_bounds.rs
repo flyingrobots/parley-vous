@@ -19,10 +19,20 @@ fn root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// `"type": "integer"`, and a type given as an array that holds `"integer"` (`["integer","null"]`):
+/// the second is an integer field too, and one the table must say.
+fn is_integer_type(ty: Option<&Value>) -> bool {
+    match ty {
+        Some(Value::String(name)) => name == "integer",
+        Some(Value::Array(names)) => names.iter().any(|n| n == "integer"),
+        _ => false,
+    }
+}
+
 fn walk(node: &Value, path: &mut Vec<String>, out: &mut BTreeSet<String>) {
     match node {
         Value::Object(map) => {
-            if map.get("type").and_then(Value::as_str) == Some("integer") {
+            if is_integer_type(map.get("type")) {
                 let min = map
                     .get("minimum")
                     .and_then(Value::as_i64)
@@ -123,4 +133,26 @@ fn every_text_of_the_number_corpus_survives_a_line_as_written() {
         n += 1;
     }
     assert_eq!(n, 50);
+}
+
+#[test]
+fn the_walk_sees_an_integer_declared_with_an_array_type() {
+    let schema: Value = serde_json::json!({
+        "properties": {
+            "a": { "type": "integer", "minimum": 0, "maximum": 5 },
+            "b": { "type": ["integer", "null"], "minimum": 0, "maximum": 6 },
+            "c": { "type": ["string", "null"] },
+            "d": { "type": "array", "items": { "type": ["null", "integer"], "minimum": 1, "maximum": 7 } }
+        }
+    });
+    let mut found = BTreeSet::new();
+    walk(&schema, &mut Vec::new(), &mut found);
+    assert_eq!(
+        found.into_iter().collect::<Vec<_>>(),
+        vec![
+            "properties/a [0, 5]".to_owned(),
+            "properties/b [0, 6]".to_owned(),
+            "properties/d/items [1, 7]".to_owned(),
+        ]
+    );
 }
