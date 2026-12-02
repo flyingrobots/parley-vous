@@ -465,7 +465,8 @@ function runOfFileName(file: string): string | null {
  */
 function attribute(quarantined: Defect[], runs: readonly string[], fileRun: string | null): Defect[] {
   const target = fileRun !== null && runs.includes(fileRun) ? fileRun : runs.length === 1 ? runs[0]! : null;
-  return target === null ? quarantined : quarantined.map((q) => (q.run === null ? { ...q, run: target } : q));
+  // A held-back line that names no run could be any run's in the file, so it is not given to one.
+  return target === null ? quarantined : quarantined.map((q) => (q.run === null && !isHeldBack(q.code) ? { ...q, run: target } : q));
 }
 
 // ---- assembling one run -------------------------------------------------------------------
