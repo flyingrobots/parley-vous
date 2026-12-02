@@ -771,7 +771,7 @@ fn a_member_name_with_a_lone_surrogate_is_its_own_name_and_a_repeat_of_it_is_a_r
 
 #[test]
 fn a_run_with_a_lone_surrogate_is_kept_as_the_line_spelt_it_never_rewritten() {
-    let text = format!("{{\"event\":\"x\",\"t\":1,\"seq\":4,\"run\":\"A\\ud800B\"}}");
+    let text = "{\"event\":\"x\",\"t\":1,\"seq\":4,\"run\":\"A\\ud800B\"}".to_owned();
     let d = defect(&text);
     assert_eq!(d.code, DefectCode::BeyondReaderLimit);
     assert_eq!(

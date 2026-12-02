@@ -26,6 +26,9 @@ const TRACKED_DEPTH: usize = 6;
 /// How many repeated names are kept to say what was repeated.
 const REPEATS_KEPT: usize = 3;
 
+/// The key `serde_json` reserves for a number it holds as text (see `messages::from_line`).
+const RESERVED_KEY: &str = "$serde_json::private::Number";
+
 /// One step from the line's own object to a value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Seg {
@@ -46,6 +49,8 @@ pub(super) enum Top {
 /// A number the scan kept: where it is and how it is written.
 #[derive(Debug)]
 pub(super) struct Hit {
+    /// Its place among the hits, so the order the line wrote them in can be kept.
+    pub(super) order: usize,
     pub(super) path: Vec<Seg>,
     pub(super) token: String,
 }
@@ -61,8 +66,12 @@ pub(super) struct Inspection {
     pub(super) repeated_total: usize,
     /// The numbers that are an integer field of some shipped pair, or the envelope's.
     pub(super) hits: Vec<Hit>,
-    /// The top-level `run`, when it is a string.
+    /// The top-level `run`, when it is a string: decoded, or, when it holds a surrogate escape
+    /// with no partner, as the line spelt it (`run_is_escaped`).
     pub(super) run: Option<String>,
+    pub(super) run_is_escaped: bool,
+    /// An object has the key `serde_json` reserves for a number it holds as text.
+    pub(super) reserved_key: bool,
     pub(super) schema_id: Option<String>,
     pub(super) schema_version: Option<String>,
     /// A string holds a surrogate escape with no partner, which no Rust string can hold.
@@ -74,7 +83,9 @@ pub(super) struct Inspection {
 pub(super) struct NotJson;
 
 enum Frame {
-    Object(BTreeSet<String>),
+    /// The names seen so far, as code points, with a surrogate escape with no partner kept as
+    /// its own unit, so it is neither the replacement character nor another surrogate.
+    Object(BTreeSet<Vec<u32>>),
     Array,
 }
 
@@ -94,6 +105,7 @@ fn slot_of(path: &[Seg]) -> Option<Slot> {
 }
 
 struct Scanner<'a> {
+    text: &'a str,
     bytes: &'a [u8],
     at: usize,
     lone_surrogate: bool,
@@ -173,11 +185,15 @@ impl Scanner<'_> {
             .try_fold(0_u32, |v, &d| Some(v * 16 + char::from(d).to_digit(16)?))
     }
 
-    /// A string, from its opening quote; its decoded text when `want`, else empty. Escapes are
-    /// read, so `"a"` and `"a"` are one name (spec §1.5 rule 2).
-    fn string(&mut self, want: bool) -> Result<String, NotJson> {
+    /// A string, from its opening quote. Escapes are read, so `"a"` and `"\u0061"` are one name
+    /// (spec §1.5 rule 2). The code points are kept when `want`, a surrogate escape with no
+    /// partner as its own unit; a string that holds one has as its text what the line spelt.
+    fn string(&mut self, want: bool) -> Result<Decoded, NotJson> {
         self.expect(b'"')?;
-        let mut out: Vec<u8> = Vec::new();
+        let start = self.at;
+        let mut units: Vec<u32> = Vec::new();
+        let mut pending: Vec<u8> = Vec::new();
+        let mut lone = false;
         loop {
             let byte = self.peek().ok_or(NotJson)?;
             self.at += 1;
@@ -185,6 +201,7 @@ impl Scanner<'_> {
                 b'"' => break,
                 0x00..=0x1f => return Err(NotJson),
                 b'\\' => {
+                    flush(&mut units, &mut pending, want);
                     let escape = self.peek().ok_or(NotJson)?;
                     self.at += 1;
                     let plain = match escape {
@@ -198,25 +215,41 @@ impl Scanner<'_> {
                         _ => return Err(NotJson),
                     };
                     if let Some(byte) = plain {
-                        out.push(byte);
+                        if want {
+                            units.push(u32::from(byte));
+                        }
                     } else {
-                        let c = self.unicode()?;
-                        let mut buf = [0_u8; 4];
-                        out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+                        let (unit, alone) = self.unicode()?;
+                        lone |= alone;
+                        if want {
+                            units.push(unit);
+                        }
                     }
                 }
-                other => out.push(other),
+                other => {
+                    if want {
+                        pending.push(other);
+                    }
+                }
             }
         }
-        if want {
-            Ok(String::from_utf8(out).unwrap_or_default())
-        } else {
-            Ok(String::new())
+        flush(&mut units, &mut pending, want);
+        let end = self.at - 1;
+        if lone {
+            self.lone_surrogate = true;
         }
+        let spelt = self.text.get(start..end).unwrap_or_default();
+        let text = if lone || !want {
+            spelt.to_owned()
+        } else {
+            units.iter().filter_map(|&u| char::from_u32(u)).collect()
+        };
+        Ok(Decoded { units, text, lone })
     }
 
-    /// The character of a `\u` escape, whose `\u` is read; joins a surrogate pair.
-    fn unicode(&mut self) -> Result<char, NotJson> {
+    /// The unit of a `\u` escape, whose `\u` is read, and whether it is a surrogate with no
+    /// partner. Joins a pair into one code point.
+    fn unicode(&mut self) -> Result<(u32, bool), NotJson> {
         let first = self.hex4(self.at).ok_or(NotJson)?;
         self.at += 4;
         if (0xD800..0xDC00).contains(&first) {
@@ -227,18 +260,33 @@ impl Scanner<'_> {
             .filter(|low| (0xDC00..0xE000).contains(low));
             if let Some(low) = low {
                 self.at += 6;
-                let c = 0x10000 + ((first - 0xD800) << 10) + (low - 0xDC00);
-                return Ok(char::from_u32(c).unwrap_or(char::REPLACEMENT_CHARACTER));
+                return Ok((0x10000 + ((first - 0xD800) << 10) + (low - 0xDC00), false));
             }
         }
-        char::from_u32(first).map_or_else(
-            || {
-                self.lone_surrogate = true;
-                Ok(char::REPLACEMENT_CHARACTER)
-            },
-            Ok,
-        )
+        Ok((first, (0xD800..0xE000).contains(&first)))
     }
+}
+
+/// A string read from a line.
+struct Decoded {
+    /// Its code points, when asked for.
+    units: Vec<u32>,
+    /// Its text; what the line spelt, escapes unread, when it holds a lone surrogate.
+    text: String,
+    lone: bool,
+}
+
+/// Moves the plain bytes read so far into `units` as code points.
+fn flush(units: &mut Vec<u32>, pending: &mut Vec<u8>, want: bool) {
+    if want {
+        units.extend(
+            core::str::from_utf8(pending)
+                .unwrap_or_default()
+                .chars()
+                .map(u32::from),
+        );
+    }
+    pending.clear();
 }
 
 fn step_for(key: String, tracked: usize) -> Seg {
@@ -266,15 +314,18 @@ impl Walk<'_> {
         let name = self.s.string(true)?;
         self.s.skip_whitespace();
         self.s.expect(b':')?;
+        if !name.lone && name.text == RESERVED_KEY {
+            self.out.reserved_key = true;
+        }
         if let Some(Frame::Object(seen)) = self.frames.last_mut()
-            && !seen.insert(name.clone())
+            && !seen.insert(name.units)
         {
             self.out.repeated_total += 1;
             if self.out.repeated.len() < REPEATS_KEPT {
-                self.out.repeated.push(name.clone());
+                self.out.repeated.push(name.text.clone());
             }
         }
-        Ok(step_for(name, tracked))
+        Ok(step_for(name.text, tracked))
     }
 
     /// Past an opening `{` or `[`: an empty container is a complete value; otherwise a frame is
@@ -313,9 +364,12 @@ impl Walk<'_> {
         let slot = slot_of(&self.path);
         let value = self.s.string(slot.is_some())?;
         match slot {
-            Some(Slot::Run) => self.out.run = Some(value),
-            Some(Slot::SchemaId) => self.out.schema_id = Some(value),
-            Some(Slot::SchemaVersion) => self.out.schema_version = Some(value),
+            Some(Slot::Run) => {
+                self.out.run = Some(value.text);
+                self.out.run_is_escaped = value.lone;
+            }
+            Some(Slot::SchemaId) => self.out.schema_id = Some(value.text),
+            Some(Slot::SchemaVersion) => self.out.schema_version = Some(value.text),
             None => {}
         }
         Ok(())
@@ -326,7 +380,9 @@ impl Walk<'_> {
         if bounds::is_place_anywhere(&self.path)
             && let Some(token) = self.text.get(start..self.s.at)
         {
+            let order = self.out.hits.len();
             self.out.hits.push(Hit {
+                order,
                 path: self.path.clone(),
                 token: token.to_owned(),
             });
@@ -344,7 +400,17 @@ impl Walk<'_> {
             b'"' => self.string_value()?,
             b't' => self.s.literal(b"true")?,
             b'f' => self.s.literal(b"false")?,
-            b'n' => self.s.literal(b"null")?,
+            b'n' => {
+                self.s.literal(b"null")?;
+                if bounds::is_place_anywhere(&self.path) {
+                    let order = self.out.hits.len();
+                    self.out.hits.push(Hit {
+                        order,
+                        path: self.path.clone(),
+                        token: String::from("null"),
+                    });
+                }
+            }
             b'-' | b'0'..=b'9' => self.number_value()?,
             _ => return Err(NotJson),
         }
@@ -399,6 +465,7 @@ impl Walk<'_> {
 pub(super) fn inspect(text: &str) -> Result<Inspection, NotJson> {
     let mut walk = Walk {
         s: Scanner {
+            text,
             bytes: text.as_bytes(),
             at: 0,
             lone_surrogate: false,
@@ -413,6 +480,8 @@ pub(super) fn inspect(text: &str) -> Result<Inspection, NotJson> {
             repeated_total: 0,
             hits: Vec::new(),
             run: None,
+            run_is_escaped: false,
+            reserved_key: false,
             schema_id: None,
             schema_version: None,
             lone_surrogate: false,

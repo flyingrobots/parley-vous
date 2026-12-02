@@ -103,12 +103,13 @@ fn every_vector_is_read_or_refused_as_the_spec_says() {
         // limits are the reader's, so it must refuse every invalid case of them by itself, and
         // accept every valid case. Rule 3 is the reader's for an integer field only.
         let by_scan = scan_accepts(s("line"));
-        match SCAN_READS_THOUGH_INVALID.iter().any(|(n, _)| *n == name) {
-            true => assert!(
+        if SCAN_READS_THOUGH_INVALID.iter().any(|(n, _)| *n == name) {
+            assert!(
                 !valid && by_scan,
                 "{name} is pinned for the reader but is not read"
-            ),
-            false => assert_eq!(by_scan, valid, "{name}: the reader's own verdict"),
+            );
+        } else {
+            assert_eq!(by_scan, valid, "{name}: the reader's own verdict");
         }
         run += 1;
         if let Ok(report) = std::env::var("PARLEY_VECTORS_REPORT") {
