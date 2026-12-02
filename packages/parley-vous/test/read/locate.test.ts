@@ -18,3 +18,23 @@ test("a relative history segment is read from the stated cwd, not the process's"
   expect(load.files.map((f) => [f.where, f.file])).toEqual([["history", join(cwd, "h", "2026-12-01.jsonl")]]);
   expect(load.bundles.map((b) => b.run)).toEqual([RUN]);
 });
+
+// The state-key vectors, `conformance/locations/state-keys.jsonl` (spec §5): a canonical root and the
+// key the writer and the reader derive for it. The roots do not exist, so each is its own canonical path.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { bookkeepingFor } from "../../src/write/index.ts";
+import { stateReceiptDir } from "../../src/read/locate.ts";
+
+test("the writer and the reader derive each vector's key", () => {
+  const file = resolve(import.meta.dir, "../../../../conformance/locations/state-keys.jsonl");
+  const cases = readFileSync(file, "utf8").trimEnd().split("\n").map((l) => JSON.parse(l) as { name: string; root: string; key: string });
+  expect(cases.length).toBeGreaterThanOrEqual(15);
+  const env = { XDG_STATE_HOME: "/state" };
+  for (const c of cases) {
+    const want = `/state/parley-vous/${c.key}/receipts`;
+    expect({ name: c.name, reader: stateReceiptDir({ cwd: c.root, env, home: "/home/u" }) }).toEqual({ name: c.name, reader: want });
+    const scopes = bookkeepingFor(c.root, env, "/home/u").map((b) => b.scope);
+    expect({ name: c.name, writer: scopes.includes(`${want}/`) }).toEqual({ name: c.name, writer: true });
+  }
+});
