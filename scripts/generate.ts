@@ -1,0 +1,214 @@
+#!/usr/bin/env bun
+// Generates Parley-vous's JSON Schemas from the SDL (flyingrobots/parley-vous#119), and checks that
+// what is committed is what the SDL generates.
+//
+//   bun run generate                       build the hermetic image, write the outputs and the manifest
+//   bun run generate:check                 build it again and compare with what is committed (CI)
+//   bun run generate:check -- --offline    the cheap check `bun test` runs: no Docker
+//
+// The SDL, spec/parley-vous.graphql, is the source (spec §4.4). The image (spec/generate/Dockerfile)
+// is the only thing that turns it into files: one schema per message under schemas/, each at its own
+// versioned `$id`, and the bundle under generated/. The bundle is packaging, not a schema identity
+// (owner decision, flyingrobots/parley-vous#215): it has no `$id` and no version of its own, it is
+// not under schemas/ and no check counts it as a message schema, and the manifest pins it to the
+// schema snapshot it was generated from.
+//
+// generated/manifest.json records what generation saw and wrote: the SDL's digest, the Dockerfile's,
+// the two generator versions, each schema file's digest and the bundle's, and the digest of the
+// snapshot of schemas the bundle holds. The offline check recomputes all of them from the working
+// tree, so an SDL edited without regenerating, a generated file edited by hand, or a generator
+// version changed in package.json without regenerating, fails `bun test`. It cannot prove the files
+// are what the SDL generates: only the Docker run can, and CI runs it.
+//
+// Repository tooling (see AGENTS.md): JSON Lines stamped `parley-vous.tooling.generate`, not the
+// protocol. Exit: 0 fresh or generated, 1 stale, 2 could not run.
+
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.generate", version: "1.0.0" } as const;
+export const SDL = "spec/parley-vous.graphql";
+export const DOCKERFILE = "spec/generate/Dockerfile";
+export const SCHEMAS = "schemas";
+export const BUNDLE = "generated/parley-vous.schema.json";
+export const MANIFEST = "generated/manifest.json";
+
+export interface Problem { code: string; path: string; problem: string }
+export interface Config { wesley: string; wesleyParleyVous: string }
+export interface Manifest {
+  sdl: { path: string; sha256: string };
+  dockerfile: { path: string; sha256: string };
+  generators: Config;
+  schemas: Record<string, string>;
+  bundle: { path: string; sha256: string; snapshot: string };
+}
+
+const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
+const bytes = (root: string, p: string): Buffer | null => { try { return readFileSync(join(root, p)); } catch { return null; } };
+const REGEN = "run `bun run generate` and commit what it writes";
+
+export function readConfig(root: string): Config {
+  const c = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).config ?? {};
+  for (const k of ["wesley", "wesleyParleyVous"] as const) {
+    if (typeof c[k] !== "string" || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(c[k])) throw new Error(`package.json config.${k} must be one exact version, not ${JSON.stringify(c[k])}`);
+  }
+  return { wesley: c.wesley, wesleyParleyVous: c.wesleyParleyVous };
+}
+
+/** The top-level message schema files of a tree, as `schemas/<name>`; `released/` is not generated. */
+function schemaNames(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith(".schema.json")).map((e) => `${SCHEMAS}/${e.name}`).sort();
+}
+
+/** The digest of a set of schemas: what "the snapshot the bundle was generated from" means. */
+export function snapshotDigest(schemas: Record<string, string>): string {
+  return sha(Object.keys(schemas).sort().map((k) => `${k} ${schemas[k]}\n`).join(""));
+}
+
+export function buildManifest(args: { sdl: Buffer; dockerfile: Buffer; generators: Config; schemas: Record<string, Buffer>; bundle: Buffer }): Manifest {
+  const schemas: Record<string, string> = {};
+  for (const k of Object.keys(args.schemas).sort()) schemas[k] = sha(args.schemas[k]!);
+  return {
+    sdl: { path: SDL, sha256: sha(args.sdl) },
+    dockerfile: { path: DOCKERFILE, sha256: sha(args.dockerfile) },
+    generators: args.generators,
+    schemas,
+    bundle: { path: BUNDLE, sha256: sha(args.bundle), snapshot: snapshotDigest(schemas) },
+  };
+}
+export const manifestText = (m: Manifest) => JSON.stringify(m, null, 2) + "\n";
+
+/** The cheap check: the working tree against the manifest the last generation wrote. No Docker. */
+export function checkFresh(root: string): Problem[] {
+  const out: Problem[] = [];
+  const mt = bytes(root, MANIFEST);
+  let m: Manifest;
+  try { m = JSON.parse(mt!.toString("utf8")); if (!m?.schemas || !m.bundle || !m.sdl) throw new Error("incomplete"); }
+  catch { return [{ code: "manifest.unreadable", path: MANIFEST, problem: `no readable manifest; ${REGEN}` }]; }
+
+  const sdl = bytes(root, SDL);
+  if (!sdl || sha(sdl) !== m.sdl.sha256) out.push({ code: "sdl.stale", path: SDL, problem: `the SDL is not the one the generated files were made from; ${REGEN}` });
+  const df = bytes(root, DOCKERFILE);
+  if (!df || sha(df) !== m.dockerfile?.sha256) out.push({ code: "dockerfile.stale", path: DOCKERFILE, problem: `the pipeline is not the one that made the generated files; ${REGEN}` });
+  const cfg = readConfig(root);
+  for (const k of ["wesley", "wesleyParleyVous"] as const) {
+    if (m.generators?.[k] !== cfg[k]) out.push({ code: "generator.stale", path: "package.json", problem: `config.${k} is ${cfg[k]} but the files were generated with ${m.generators?.[k]}; ${REGEN}` });
+  }
+
+  const present = new Set(schemaNames(join(root, SCHEMAS)));
+  for (const [p, digest] of Object.entries(m.schemas)) {
+    const b = bytes(root, p);
+    if (!b) out.push({ code: "schema.missing", path: p, problem: `the manifest records it and it is gone; ${REGEN}` });
+    else if (sha(b) !== digest) out.push({ code: "schema.stale", path: p, problem: `it is not what was generated (edited by hand, or the SDL regenerated it differently); ${REGEN}` });
+  }
+  for (const p of present) if (!(p in m.schemas)) out.push({ code: "schema.unrecorded", path: p, problem: `a schema file the manifest does not record; ${REGEN}, or remove it` });
+
+  const b = bytes(root, BUNDLE);
+  if (!b) out.push({ code: "bundle.missing", path: BUNDLE, problem: `the bundle is gone; ${REGEN}` });
+  else {
+    if (sha(b) !== m.bundle.sha256) out.push({ code: "bundle.stale", path: BUNDLE, problem: `the bundle is not what was generated; ${REGEN}` });
+    try {
+      const j = JSON.parse(b.toString("utf8"));
+      if ("$id" in j) out.push({ code: "bundle.root_id", path: BUNDLE, problem: "the bundle carries a root $id; it is packaging, and its only identities are the versioned $ids of its messages" });
+    } catch { out.push({ code: "bundle.unreadable", path: BUNDLE, problem: "the bundle is not JSON" }); }
+  }
+  if (m.bundle?.snapshot !== snapshotDigest(m.schemas)) out.push({ code: "bundle.snapshot", path: MANIFEST, problem: "the manifest's snapshot is not the digest of the schemas it records" });
+  return out;
+}
+
+/** What an image run wrote (`schemas/` and `generated/parley-vous.schema.json` under `outDir`), read. */
+function readOutput(outDir: string): { schemas: Record<string, Buffer>; bundle: Buffer | null } {
+  const schemas: Record<string, Buffer> = {};
+  for (const p of schemaNames(join(outDir, SCHEMAS))) schemas[p] = readFileSync(join(outDir, p));
+  return { schemas, bundle: bytes(outDir, BUNDLE) };
+}
+
+/** The Docker check: what the image wrote against what is committed, byte for byte. */
+export function compareOutput(root: string, outDir: string): Problem[] {
+  const out: Problem[] = [];
+  const made = readOutput(outDir);
+  const committed = new Set(schemaNames(join(root, SCHEMAS)));
+  for (const [p, b] of Object.entries(made.schemas)) {
+    const have = bytes(root, p);
+    if (!have) out.push({ code: "output.unrecorded", path: p, problem: `the SDL generates it and it is not committed; ${REGEN}` });
+    else if (!have.equals(b)) out.push({ code: "output.differs", path: p, problem: `the committed file differs from what the SDL generates; ${REGEN}` });
+  }
+  for (const p of committed) if (!(p in made.schemas)) out.push({ code: "output.missing", path: p, problem: `committed, but the SDL no longer generates it; ${REGEN}` });
+  if (!made.bundle) out.push({ code: "output.missing", path: BUNDLE, problem: "the image wrote no bundle" });
+  else {
+    const have = bytes(root, BUNDLE);
+    if (!have) out.push({ code: "output.unrecorded", path: BUNDLE, problem: `the bundle is not committed; ${REGEN}` });
+    else if (!have.equals(made.bundle)) out.push({ code: "output.differs", path: BUNDLE, problem: `the committed bundle differs from what the SDL generates; ${REGEN}` });
+  }
+  if (out.length === 0) {
+    const want = manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle! }));
+    if (bytes(root, MANIFEST)?.toString("utf8") !== want) out.push({ code: "manifest.differs", path: MANIFEST, problem: `the manifest is not the one these outputs, this SDL and these versions give; ${REGEN}` });
+  }
+  return out;
+}
+
+/** Write an image run's outputs and the manifest into `root`; stale top-level schema files go. */
+export function writeOutput(root: string, outDir: string): { schemas: number } {
+  const made = readOutput(outDir);
+  if (!made.bundle || Object.keys(made.schemas).length === 0) throw new Error("the image wrote no schemas or no bundle");
+  mkdirSync(join(root, SCHEMAS), { recursive: true });
+  mkdirSync(join(root, "generated"), { recursive: true });
+  for (const p of schemaNames(join(root, SCHEMAS))) if (!(p in made.schemas)) unlinkSync(join(root, p));
+  for (const [p, b] of Object.entries(made.schemas)) writeFileSync(join(root, p), b);
+  writeFileSync(join(root, BUNDLE), made.bundle);
+  writeFileSync(join(root, MANIFEST), manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle })));
+  return { schemas: Object.keys(made.schemas).length };
+}
+
+/** Build the image and export what it generated into a new directory under the system temp directory. */
+export function runImage(root: string): { dir: string } | { error: string } {
+  const info = spawnSync("docker", ["info", "--format", "{{.ServerVersion}}"], { encoding: "utf8" });
+  if (info.error || info.status !== 0) return { error: "Docker is not available (`docker info` failed); the pipeline runs in an image" };
+  const cfg = readConfig(root);
+  const dir = mkdtempSync(join(tmpdir(), "parley-generate-image-"));
+  const p = spawnSync("docker", [
+    "build", "--progress=plain", "-f", DOCKERFILE, "--build-context", "spec=spec",
+    "--build-arg", `WESLEY=${cfg.wesley}`, "--build-arg", `WESLEY_PARLEY_VOUS=${cfg.wesleyParleyVous}`,
+    "--target", "out", "--output", `type=local,dest=${dir}`, "spec/generate",
+  ], { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
+  if (p.status !== 0) return { error: `docker build failed (exit ${p.status}); its log is above` };
+  return { dir };
+}
+
+type Line = Record<string, unknown> & { event: string };
+export const stamp = (v: Line) => ({ ...v, _schema: OUTPUT_SCHEMA });
+
+function main(argv: string[]): number {
+  const args = new Set(argv);
+  const write = (v: Line) => process.stdout.write(JSON.stringify(stamp(v)) + "\n");
+  const check = args.has("--check");
+  const offline = args.has("--offline");
+  const root = process.cwd();
+  const fail = (code: string, problem: string) => { write({ event: "error", code, problem }); return 2; };
+  try {
+    if (check && offline) {
+      const problems = checkFresh(root);
+      write({ event: "generate.result", mode: "check", docker: false, ok: problems.length === 0, problems });
+      return problems.length === 0 ? 0 : 1;
+    }
+    const ran = runImage(root);
+    if ("error" in ran) return fail("generate.docker_failed", ran.error);
+    if (check) {
+      const problems = [...compareOutput(root, ran.dir), ...checkFresh(root)];
+      write({ event: "generate.result", mode: "check", docker: true, ok: problems.length === 0, problems });
+      return problems.length === 0 ? 0 : 1;
+    }
+    const { schemas } = writeOutput(root, ran.dir);
+    const problems = checkFresh(root);
+    write({ event: "generate.result", mode: "generate", docker: true, ok: problems.length === 0, problems, schemas });
+    return problems.length === 0 ? 0 : 1;
+  } catch (e) {
+    return fail("generate.crashed", e instanceof Error ? e.message : String(e));
+  }
+}
+
+if (import.meta.main) process.exit(main(process.argv.slice(2)));

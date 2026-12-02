@@ -1,0 +1,47 @@
+# syntax=docker/dockerfile:1.7
+#
+# Generates Parley-vous's JSON Schemas from the SDL (spec §4.4), hermetically. The SDL is the
+# source; this image is the only thing that turns it into the files under schemas/ and the bundle
+# under generated/.
+#
+# The one step that uses the network is the install of the two generators, each at exactly the
+# version package.json `config` names (`wesley`, `wesleyParleyVous`), from the crates.io registry
+# with `--locked`, so the crates they build from are the ones their own lockfiles name. Every step
+# after it runs with --network=none, as an ordinary user, and reads only the SDL. Both base images
+# are pinned by digest, so the toolchain and the C library do not float.
+#
+# Build it through `bun run generate` (scripts/generate.ts), which passes the two versions and the
+# SDL's directory as the named context `spec`:
+#
+#   docker build -f spec/generate/Dockerfile --build-context spec=spec \
+#     --build-arg WESLEY=... --build-arg WESLEY_PARLEY_VOUS=... --target out --output type=local,dest=DIR spec/generate
+
+# rust:1 on Debian bookworm, 1.100.0.
+FROM rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 AS fetch
+ARG WESLEY
+ARG WESLEY_PARLEY_VOUS
+SHELL ["/bin/bash", "-eu", "-o", "pipefail", "-c"]
+RUN test -n "${WESLEY}" && test -n "${WESLEY_PARLEY_VOUS}"
+# The network is used here and nowhere below.
+RUN cargo install wesley-cli --locked --version "=${WESLEY}" --root /opt/generators \
+ && cargo install wesley-parley-vous --locked --version "=${WESLEY_PARLEY_VOUS}" --root /opt/generators
+
+# The same base image, so the binaries meet the C library they were linked against.
+FROM rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 AS generate
+SHELL ["/bin/bash", "-eu", "-o", "pipefail", "-c"]
+COPY --from=fetch /opt/generators/bin/wesley /opt/generators/bin/wesley-parley-vous /usr/local/bin/
+RUN useradd --create-home --uid 10001 generate && mkdir /work && chown generate /work
+USER generate
+WORKDIR /work
+COPY --from=spec --chown=generate parley-vous.graphql spec/parley-vous.graphql
+# Hermetic from here: no network. The SDL is lowered to Wesley's IR, which wesley-parley-vous
+# renders into one schema per message and, beside them, the bundle (packaging: it has no root
+# $id and is not a schema identity).
+# The step first proves it is offline: its only network interface is loopback.
+RUN --network=none test "$(ls /sys/class/net)" = lo \
+ && mkdir -p out/schemas out/generated \
+ && wesley schema lower --schema spec/parley-vous.graphql --json \
+  | wesley-parley-vous json-schema --out out/schemas --bundle out/generated/parley-vous.schema.json
+
+FROM scratch AS out
+COPY --from=generate /work/out/ /

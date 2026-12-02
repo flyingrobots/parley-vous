@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/parley-vous/tooling/parley-vous.tooling.generate/1.0.0",
+  "title": "generate output line",
+  "description": "One line of output from scripts/generate.ts, which generates the message schemas from the SDL and checks that they are fresh. Tooling output, not a protocol message; lives beside the script rather than under schemas/.",
+  "type": "object",
+  "required": ["event", "_schema"],
+  "properties": {
+    "event": { "type": "string" },
+    "_schema": { "$ref": "#/$defs/stamp" }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "event": { "const": "generate.result" },
+        "mode": { "enum": ["generate", "check"] },
+        "docker": { "type": "boolean", "description": "Whether the image ran. The offline check does not run it." },
+        "ok": { "type": "boolean" },
+        "problems": { "type": "array", "items": { "$ref": "#/$defs/problem" } },
+        "schemas": { "type": "integer", "minimum": 0, "description": "How many message schemas were written; `generate` only." },
+        "_schema": { "$ref": "#/$defs/stamp" }
+      },
+      "required": ["mode", "docker", "ok", "problems"],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "event": { "const": "error" },
+        "code": { "enum": ["generate.docker_failed", "generate.crashed"] },
+        "problem": { "type": "string" },
+        "_schema": { "$ref": "#/$defs/stamp" }
+      },
+      "required": ["code", "problem"],
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "stamp": {
+      "type": "object",
+      "properties": {
+        "id": { "const": "parley-vous.tooling.generate" },
+        "version": { "const": "1.0.0" }
+      },
+      "required": ["id", "version"],
+      "additionalProperties": false
+    },
+    "problem": {
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "path": { "type": "string" },
+        "problem": { "type": "string" }
+      },
+      "required": ["code", "path", "problem"],
+      "additionalProperties": false
+    }
+  }
+}
