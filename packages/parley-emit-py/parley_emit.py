@@ -260,24 +260,30 @@ def _name(k: Any) -> str:
     raise TypeError(f"keys must be str, int, float, bool or None, not {type(k).__name__}")
 
 
+MAX_DEPTH = 127  # levels of objects and arrays a line may nest (spec section 1.5); the outermost is 1
+
+
 def _refuse_repeated_names(obj: Any) -> None:
-    """Spec 1.5, rule 2, for a writer: two keys that are written alike (`1` and `"1"`) are one name
-    twice, which no line may hold, so the document is refused rather than written."""
-    stack = [obj]
+    """Spec 1.5 for a writer: no line holds a repeated member name (two keys that are written alike,
+    `1` and `"1"`, are one name twice) or nests deeper than MAX_DEPTH, so the document is refused
+    rather than written. Names are compared as `json.dumps` writes them."""
+    stack = [(obj, 1)]
     seen = set()
     while stack:
-        v = stack.pop()
+        v, depth = stack.pop()
         if isinstance(v, (dict, list, tuple)):
             if id(v) in seen:
                 continue  # a cycle, or a value held twice: `json.dumps` reports the first
             seen.add(id(v))
+            if depth > MAX_DEPTH:
+                raise ValueError(f"a line nests at most {MAX_DEPTH} levels")
         if isinstance(v, dict):
             names = [_name(k) for k in v]
             if len(set(names)) != len(names):
                 raise ValueError("a member name is repeated: " + next(n for n in names if names.count(n) > 1))
-            stack.extend(v.values())
+            stack.extend((x, depth + 1) for x in v.values())
         elif isinstance(v, (list, tuple)):
-            stack.extend(v)
+            stack.extend((x, depth + 1) for x in v)
 
 
 def _dumps(obj: Any) -> str:

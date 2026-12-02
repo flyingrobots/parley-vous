@@ -2,7 +2,7 @@
 // name (rule 2) and the spelling of each number (rule 1). `inspect` walks a text that is already
 // known to be JSON and reports both, without building a value, so no repeated name is ever
 // resolved to one of its values and no number is ever read back from a double. It does not
-// recurse, so a line nested as deep as the exact parser can hold is walked the same way.
+// recurse, so a line of any depth is walked the same way, and says how deep it was.
 
 /** A path to a value: member names and array indexes, outermost first. */
 export type Path = ReadonlyArray<string | number>;
@@ -12,7 +12,12 @@ export interface Inspection {
   readonly duplicates: string[];
   /** Each number not written as plain digits (a fraction, an exponent, `-0`), with where it stands. */
   readonly loose: Array<{ readonly path: Path; readonly token: string }>;
+  /** How many levels the text nests: the outermost object is 1, and an empty object or array counts. */
+  readonly depth: number;
 }
+
+/** The deepest a line nests that this reader reads (spec 1.5): the same 127 levels the core's `serde_json` allows. */
+export const MAX_DEPTH = 127;
 
 /** An integer as 1.5 writes it: `0`, or digits with no leading zero and an optional `-`; and not `-0`. */
 export const PLAIN_INTEGER = /^(0|-?[1-9][0-9]*)$/;
@@ -28,6 +33,7 @@ export function inspect(text: string): Inspection {
   const path: Array<string | number> = [];
   const n = text.length;
   let i = 0;
+  let depth = 0;
   const ws = (): void => { while (i < n && text.charCodeAt(i) <= 32) i++; };
   const string = (): string => {
     const start = i;
@@ -54,10 +60,12 @@ export function inspect(text: string): Inspection {
     const c = text.charCodeAt(i);
     let complete = true;
     if (c === 123) { // {
+      depth = Math.max(depth, frames.length + 1);
       i++; ws();
       if (text.charCodeAt(i) === 125) i++;
       else { const f: Frame = { array: false, keys: new Set(), index: 0 }; frames.push(f); member(f); complete = false; }
     } else if (c === 91) { // [
+      depth = Math.max(depth, frames.length + 1);
       i++; ws();
       if (text.charCodeAt(i) === 93) i++;
       else { frames.push({ array: true, keys: null, index: 0 }); path.push(0); complete = false; }
@@ -79,7 +87,7 @@ export function inspect(text: string): Inspection {
     // A value is complete: step out of every container it closes, or on to the next member.
     for (;;) {
       const top = frames[frames.length - 1];
-      if (top === undefined) return { duplicates, loose };
+      if (top === undefined) return { duplicates, loose, depth };
       ws();
       const d = text.charCodeAt(i++);
       if (top.array) {

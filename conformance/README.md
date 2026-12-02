@@ -24,7 +24,7 @@ needs no template.
 | Field | Meaning |
 | --- | --- |
 | `name` | The case's name; unique |
-| `rule` | `"1"` (integers), `"2"` (repeated member names) or `"3"` (`null`) |
+| `rule` | `"1"` (integers), `"2"` (repeated member names), `"3"` (`null`) or `"4"` (nesting of at most 127 levels) |
 | `line` | The line, exactly, without its newline. It is a JSON string, so the line's own quotes are escaped in the file |
 | `valid` | Whether the line is valid under §1.5, given the schema for its pair |
 | `field` | Rule 1 only: the top-level member holding the integer under test (`t`, `seq` or `status`) |
@@ -67,7 +67,7 @@ is never pinned.
 | --- | --- | --- |
 | The Rust core | `crates/parley-vous-core/tests/line_vectors.rs` | every case, through `messages::from_line` as `End` or `Error`; the pinned cases above |
 | The TypeScript reader | `packages/parley-vous/test/read/line-vectors.test.ts` | every case, written to a receipt file and read with `readReceiptFile`; no pins |
-| Python | `packages/parley-emit-py/tests/test_line_vectors.py` | the writer reads no line, so each line is loaded with `json.loads` (hooks refuse a repeated name, `-0` and `NaN`, which the loader would otherwise take) and given to `validate_line`; the cases of rule 2 and of a pair it ships no schema for are `n/a` to it, and a separate test shows it cannot write a repeated name; no pins |
+| Python | `packages/parley-emit-py/tests/test_line_vectors.py` | the writer reads no line, so each line is loaded with `json.loads` (hooks refuse a repeated name, `-0` and `NaN`, which the loader would otherwise take) and given to `validate_line`; the cases of rule 2 and of a pair it ships no schema for are `n/a` to it, and only those (`scripts/line-vectors.test.ts` holds the one list, and fails on any other `n/a`); a case of rule 4 is also given to `_dumps`, which refuses a line nested too deep; and a separate test shows it cannot write a repeated name; no pins |
 
 `scripts/line-vectors.test.ts` checks the file against the spec's rule independently, then runs
 each consumer with `PARLEY_VECTORS_REPORT` set to a file; each consumer appends

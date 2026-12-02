@@ -26,7 +26,7 @@ function member(line: string, name: string): string {
 describe("line vectors (spec 1.5)", () => {
   test("the file is well formed, covers each rule, and each case is a line the spec's rule judges the same way", () => {
     expect(new Set(cases.map((c) => c.name)).size).toBe(cases.length);
-    expect([...new Set(cases.map((c) => c.rule))].sort()).toEqual(["1", "2", "3"]);
+    expect([...new Set(cases.map((c) => c.rule))].sort()).toEqual(["1", "2", "3", "4"]);
     for (const c of cases) {
       expect(Object.keys(c).every((k) => ["name", "rule", "line", "valid", "field", "value", "pair"].includes(k))).toBe(true);
       expect(c.valid ? "value" in c || c.field === undefined || c.rule !== "1" : !("value" in c)).toBe(true);

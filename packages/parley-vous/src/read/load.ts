@@ -30,7 +30,7 @@ import { MAX_EXACT_DIGITS, exactText, parseExact, sha256 } from "../write/index.
 import { readFileLines } from "./lines.ts";
 import { isFile, receiptLocations, type LocateOptions, type ReceiptLocation, type Where } from "./locate.ts";
 import { ENVELOPE, validator, type Validation, type Validator } from "./validate.ts";
-import { inspect, type Path } from "./strict.ts";
+import { MAX_DEPTH, inspect, type Path } from "./strict.ts";
 
 // ---- what a load reports ------------------------------------------------------------------
 
@@ -315,6 +315,16 @@ function scan(file: string, validate: Validator): Scan {
     // integer place written with a fraction, an exponent or `-0`. Such a line is not a record:
     // it is quarantined, kept verbatim, and no value of it is ever picked or rewritten.
     const ins = inspect(line.raw);
+    // Nothing below recurses over a line deeper than this, so a line nested without end cannot
+    // take the reader down (spec 1.5). Such a line is held back whole, as a line this reader
+    // cannot read is (`line.number_unrepresentable`): kept verbatim, never a record, and its run is
+    // named, from the text when the line cannot be walked, so that run is never folded into another.
+    if (ins.depth > MAX_DEPTH) {
+      const held = unwalked ? topLevelString(line.raw, "run") : obj.run;
+      const heldRun = typeof held === "string" && held.length > 0 ? held : null;
+      quarantined.push(defect(NUMBER_UNREPRESENTABLE, "§1.5", file, line.n, `the line nests ${ins.depth} levels, deeper than the ${MAX_DEPTH} this reader reads (spec 1.5); it is kept verbatim and is not returned as a record`, { raw: line.raw, run: heldRun }));
+      continue;
+    }
     const why: string[] = [];
     if (ins.duplicates.length > 0) why.push(`it repeats a member name (${ins.duplicates.slice(0, 3).join(", ")}${ins.duplicates.length > 3 ? `, and ${ins.duplicates.length - 3} more` : ""}), so it states no single value`);
     const spelt = (places: readonly Path[]): string => places.slice(0, 3).map((p) => "/" + p.join("/")).join(", ");

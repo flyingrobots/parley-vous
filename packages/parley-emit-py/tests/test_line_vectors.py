@@ -62,11 +62,16 @@ class LineVectors(unittest.TestCase):
             else:
                 try:
                     obj = load(c["line"])
-                except ValueError:
+                except (ValueError, RecursionError):
                     verdict = False
                 else:
                     r = pe.validate_line(obj)
                     verdict = bool(r.ok)
+                    if verdict:
+                        try:
+                            pe._dumps(obj)  # what the writer would write: it refuses a line nested too deep
+                        except ValueError:
+                            verdict = False
                     if verdict and "value" in c:
                         self.assertEqual(str(obj[c["field"]]), c["value"], c["name"])
                 self.assertEqual(verdict, c["valid"], c["name"])
@@ -97,6 +102,17 @@ class LineVectors(unittest.TestCase):
             with self.assertRaises(ValueError, msg=repr(obj)):
                 pe._dumps(obj)
         self.assertEqual(pe._dumps({Code.A: 1, "2": 2}), '{"1":1,"2":2}')
+
+    def test_the_writer_writes_127_levels_and_no_more(self):
+        def nest(n):
+            v = []
+            for _ in range(n - 1):
+                v = [v]
+            return v
+
+        self.assertEqual(pe._dumps({"x": nest(126)}).count("["), 126)  # the line's own object is level 1
+        with self.assertRaises(ValueError):
+            pe._dumps({"x": nest(127)})
 
     def test_the_writer_cannot_write_a_repeated_name(self):
         # Rule 2 for a writer: two keys that stringify alike are one name twice.

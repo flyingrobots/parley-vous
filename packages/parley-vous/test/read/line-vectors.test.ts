@@ -27,7 +27,7 @@ function read(c: Case) {
 
 describe("line vectors through the reader (spec 1.5)", () => {
   test("the file holds every rule", () => {
-    expect([...new Set(cases.map((c) => c.rule))].sort()).toEqual(["1", "2", "3"]);
+    expect([...new Set(cases.map((c) => c.rule))].sort()).toEqual(["1", "2", "3", "4"]);
   });
 
   for (const c of cases) {

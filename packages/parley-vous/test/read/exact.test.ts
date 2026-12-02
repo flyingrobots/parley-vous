@@ -1160,15 +1160,17 @@ describe("RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the r
     }
   });
 
-  test("fresh pass: a record nested very deep, with ordinary numbers, does not make a read fail", async () => {
+  test("fresh pass: a record nested very deep, with ordinary numbers, does not make a read fail, and is held back, not folded (spec 1.5: 127 levels)", async () => {
     const { dir, receipts, env } = scratch();
     const deep = (token: string) => "[".repeat(20_000) + token + "]".repeat(20_000);
     receipt(receipts, 1, deep("7"));
     receipt(receipts, 2, deep("8"));
     receipt(receipts, 3, deep("8"));
+    const load = loadReceipts({ cwd: dir, env });
+    expect(coded(load.quarantined, "line.number_unrepresentable").map((d) => d.run).sort()).toEqual([runId(1), runId(2), runId(3)]);
     const answer = answered(await queryReceipts({ asker: { tool: "t" }, view: "everything", window: WINDOW, budget: { records: 1000 } }, { cwd: dir, env }));
-    const sections = answer.digest.runs.map((r) => [r.run, r.folded?.stands_for ?? null] as const).sort((a, b) => a[0].localeCompare(b[0]));
-    expect(sections).toEqual([[runId(1), null], [runId(3), [runId(2)]]]);
+    // Each line was held back whole, so no run holds a record that could stand for another.
+    expect(answer.digest.runs.filter((r) => r.folded !== undefined)).toEqual([]);
   });
 
   test("fresh pass: a toJSON on Array.prototype or Object.prototype in the reading process does not make different results the same", async () => {
