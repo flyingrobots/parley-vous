@@ -245,7 +245,7 @@ fn a_secret_in_the_working_directorys_path_relocates_the_receipt() {
     let why = placed.relocated.unwrap();
     assert_eq!(why.code, "receipt.relocated");
     assert!(
-        why.problem.contains("would carry a declared secret value"),
+        why.problem.contains("carrying a declared secret value"),
         "{}",
         why.problem
     );
@@ -507,4 +507,243 @@ fn the_state_directory_is_keyed_by_the_worktree_root_and_the_reader_finds_it() {
         placed.dir,
         state_receipt_dir(&fs, &at_root, None).unwrap().unwrap()
     );
+}
+
+// --- the review of the first placement ---
+
+#[test]
+fn a_gitignore_that_is_a_symbolic_link_is_never_the_writers_own_because_git_does_not_read_one() {
+    // Real git: "unable to access '.parley-vous/.gitignore': Too many levels of symbolic links", and
+    // the receipt beside it is listed as untracked. The port has no lstat, so the link is found by
+    // canonicalising: a file that is not at its own canonical name is a link.
+    let (mut fs, env) = world();
+    fs.create_new("/work/shared-ignore", b"*\n", Access::Default)
+        .unwrap();
+    fs.create_dir_all("/work/.parley-vous", Access::Default)
+        .unwrap();
+    fs.symlink("/work/.parley-vous/.gitignore", "/work/shared-ignore")
+        .unwrap();
+    let placed = place(&mut fs, &env, &[]).unwrap();
+    assert_eq!(placed.kind, Where::State);
+    let why = placed.relocated.unwrap();
+    assert_eq!(why.cause, RelocationCause::IgnoreFileLink);
+    assert!(why.problem.contains("symbolic link"), "{}", why.problem);
+    assert_eq!(
+        fs.read("/work/shared-ignore").unwrap(),
+        b"*\n",
+        "the target is untouched"
+    );
+}
+
+#[test]
+fn a_directory_that_is_a_link_is_followed_and_its_real_gitignore_is_the_writers_own() {
+    // Intended (§5 says nothing against it and the port documents that a link to a directory is
+    // followed): git tracks only the link, so receipts under the target are not staged either.
+    let (mut fs, env) = world();
+    fs.create_dir_all("/real/pv", Access::Default).unwrap();
+    fs.symlink("/work/.parley-vous", "/real/pv").unwrap();
+    let placed = place(&mut fs, &env, &[]).unwrap();
+    assert_eq!(placed.kind, Where::Repo);
+    assert_eq!(fs.read("/real/pv/.gitignore").unwrap(), b"*\n");
+}
+
+#[test]
+fn a_receipt_the_host_reports_an_error_for_after_creating_it_is_not_left_behind() {
+    // The port says a failed create "may exist and hold some or all of the bytes".
+    for fault in [
+        Fault::FailAfterEffect("close failed".into()),
+        Fault::PartialWrite {
+            written: 0,
+            message: "short".into(),
+        },
+    ] {
+        let repo = format!("/work/.parley-vous/receipts/{RUN}.jsonl");
+        let (mut fs, env) = world();
+        fs.inject(Op::CreateNew, Paths::Exactly(&repo), fault.clone(), 0, None)
+            .unwrap();
+        let placed = place(&mut fs, &env, &[]).unwrap();
+        assert_eq!(placed.kind, Where::State);
+        assert!(
+            !exists(&fs, &repo),
+            "the stray repository receipt is removed: {fault:?}"
+        );
+        assert_eq!(names(&fs, &state_dir(&fs, &env)), [format!("{RUN}.jsonl")]);
+        // And a state receipt that fails the same way is a startup failure that leaves nothing.
+        let (mut fs, env) = world();
+        fs.make_read_only("/work").unwrap();
+        let state = format!("{}/{RUN}.jsonl", state_dir(&fs, &env));
+        fs.inject(
+            Op::CreateNew,
+            Paths::Exactly(&state),
+            fault.clone(),
+            0,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            place(&mut fs, &env, &[]).unwrap_err().code,
+            StartupCode::ReceiptUnwritable
+        );
+        assert!(!exists(&fs, &state), "{fault:?}");
+    }
+}
+
+#[test]
+fn a_file_that_was_there_is_never_removed_on_a_failed_create() {
+    // The name is taken by someone else's file: AlreadyExists, and nothing of ours to remove.
+    let (mut fs, env) = world();
+    fs.create_dir_all("/work/.parley-vous/receipts", Access::Default)
+        .unwrap();
+    fs.create_new(
+        &format!("/work/.parley-vous/receipts/{RUN}.jsonl"),
+        b"theirs\n",
+        Access::Default,
+    )
+    .unwrap();
+    place(&mut fs, &env, &[]).unwrap();
+    assert_eq!(
+        fs.read(&format!("/work/.parley-vous/receipts/{RUN}.jsonl"))
+            .unwrap(),
+        b"theirs\n"
+    );
+}
+
+#[test]
+fn a_temporary_file_that_is_not_ours_is_left_alone_and_the_cause_is_named() {
+    let tmp = format!("/work/.parley-vous/.gitignore.{RUN}.tmp");
+    let (mut fs, env) = world();
+    fs.create_dir_all("/work/.parley-vous", Access::Default)
+        .unwrap();
+    fs.create_new(&tmp, b"theirs\n", Access::Default).unwrap();
+    let placed = place(&mut fs, &env, &[]).unwrap();
+    assert_eq!(placed.kind, Where::State);
+    let why = placed.relocated.unwrap();
+    assert_eq!(why.cause, RelocationCause::IgnoreFileNotCreated);
+    assert!(why.problem.contains("temporary"), "{}", why.problem);
+    assert_eq!(
+        fs.read(&tmp).unwrap(),
+        b"theirs\n",
+        "not ours, so not removed"
+    );
+}
+
+#[test]
+fn a_temporary_file_that_cannot_be_removed_is_reported_not_forgotten() {
+    let tmp = format!("/work/.parley-vous/.gitignore.{RUN}.tmp");
+    let (mut fs, env) = world();
+    fs.inject(
+        Op::RemoveFile,
+        Paths::Exactly(&tmp),
+        Fault::Refuse(FsErrorKind::Other, "denied".into()),
+        0,
+        None,
+    )
+    .unwrap();
+    let placed = place(&mut fs, &env, &[]).unwrap();
+    assert_eq!(
+        placed.kind,
+        Where::Repo,
+        "the ignore file is in place all the same"
+    );
+    assert_eq!(placed.left_behind, [tmp]);
+    let (mut fs, env) = world();
+    assert_eq!(place(&mut fs, &env, &[]).unwrap().left_behind.len(), 0);
+}
+
+#[test]
+fn a_secret_in_the_name_of_any_file_the_writer_creates_relocates_it() {
+    // Not only the receipt's path: the ignore file and its temporary name are names on disk.
+    for secret in ["gitignore", "tmp"] {
+        let (mut fs, env) = world();
+        let placed = place(&mut fs, &env, &[secret]).unwrap();
+        assert_eq!(placed.kind, Where::State, "{secret}");
+        assert_eq!(
+            placed.relocated.unwrap().cause,
+            RelocationCause::SecretInPath,
+            "{secret}"
+        );
+        assert!(
+            !exists(&fs, "/work/.parley-vous"),
+            "{secret}: nothing was created"
+        );
+    }
+}
+
+#[test]
+fn when_both_locations_fail_the_startup_failure_names_both_causes() {
+    // A user's ignore file, and a state directory that cannot be made.
+    let (mut fs, env) = world();
+    fs.create_dir_all("/work/.parley-vous", Access::Default)
+        .unwrap();
+    fs.create_new("/work/.parley-vous/.gitignore", b"*.log\n", Access::Default)
+        .unwrap();
+    fs.make_read_only("/state").unwrap();
+    let failure = place(&mut fs, &env, &[]).unwrap_err();
+    assert_eq!(failure.code, StartupCode::ReceiptUnwritable);
+    assert!(
+        failure
+            .problem
+            .contains("exists without a line consisting of *"),
+        "{}",
+        failure.problem
+    );
+    assert!(
+        failure.problem.contains("state directory"),
+        "{}",
+        failure.problem
+    );
+    assert!(
+        failure.remedy.contains(".gitignore") && failure.remedy.contains("XDG_STATE_HOME"),
+        "{}",
+        failure.remedy
+    );
+    assert!(
+        !failure.problem.contains("not usable"),
+        "it does not say .parley-vous is unusable by default"
+    );
+    // No state base at all: the cause is the missing base, not an unwritable directory.
+    let (mut fs, _) = world();
+    fs.make_read_only("/work").unwrap();
+    let env = MemoryEnvironment::new("/work");
+    let failure = place(&mut fs, &env, &[]).unwrap_err();
+    assert!(
+        failure.problem.contains("no state directory"),
+        "{}",
+        failure.problem
+    );
+    assert!(failure.remedy.contains("HOME"), "{}", failure.remedy);
+}
+
+#[test]
+fn an_error_probing_for_git_is_the_same_as_the_entry_not_being_there_and_a_root_at_the_top_works() {
+    // Spec §5 step 2. A permission error on a lower `.git` does not stop the walk to the root above.
+    let (mut fs, _) = world();
+    fs.create_dir_all("/work/repo/.git", Access::Default)
+        .unwrap();
+    fs.create_dir_all("/work/repo/sub/deep", Access::Default)
+        .unwrap();
+    fs.inject(
+        Op::Metadata,
+        Paths::Exactly("/work/repo/sub/.git"),
+        Fault::Refuse(FsErrorKind::Other, "denied".into()),
+        0,
+        None,
+    )
+    .unwrap();
+    fs.make_read_only("/work/repo/sub/deep").unwrap();
+    let mut env = MemoryEnvironment::new("/work/repo/sub/deep");
+    env.set_var("XDG_STATE_HOME", "/state");
+    let placed = place(&mut fs, &env, &[]).unwrap();
+    let mut at_root = MemoryEnvironment::new("/work/repo");
+    at_root.set_var("XDG_STATE_HOME", "/state");
+    assert_eq!(
+        placed.dir,
+        state_receipt_dir(&fs, &at_root, None).unwrap().unwrap()
+    );
+    // A `.git` at `/` is the root for a directory below it with none of its own.
+    let (mut fs, _) = world();
+    fs.create_dir_all("/.git", Access::Default).unwrap();
+    fs.make_read_only("/work").unwrap();
+    let placed = place(&mut fs, &world().1, &[]).unwrap();
+    assert!(placed.dir.contains("8a5edab282632443"), "{}", placed.dir);
 }

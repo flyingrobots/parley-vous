@@ -10,7 +10,7 @@ use crate::port::{Clock, Randomness, UnixMillis};
 use crate::write::check::check_line;
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
-use crate::write::render::render_line;
+use crate::write::render::{LineParts, render_line};
 use crate::write::scrub::{Scrub, scrub_body};
 use crate::write::secrets::SecretSet;
 use crate::write::shape::shape_for;
@@ -203,11 +203,15 @@ impl LineWriter {
             String::from("version"),
             Value::String(String::from(record.schema_version())),
         );
-        let text = match render_line(
-            record.event(),
+        let parts = LineParts {
+            event: record.event(),
             t,
             seq,
-            self.run.as_str(),
+            run: self.run.as_str(),
+            order: record.order(),
+        };
+        let text = match render_line(
+            &parts,
             &body,
             &Value::Object(stamp),
             shape_for(record.schema_id(), record.schema_version()),

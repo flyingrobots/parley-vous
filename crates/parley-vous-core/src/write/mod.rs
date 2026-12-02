@@ -110,5 +110,6 @@ pub use render::{MAX_DEPTH, render_value};
 pub use scrub::Scrub;
 pub use secrets::{REDACTED, SecretSet};
 pub use start::{
-    Reserved, STARTUP_FAILED_STATUS, StartConfig, StartError, StartFailed, Started, reserve_run,
+    RelocationWritten, Reserved, STARTUP_FAILED_STATUS, StartConfig, StartError, StartFailed,
+    Started, reserve_run,
 };

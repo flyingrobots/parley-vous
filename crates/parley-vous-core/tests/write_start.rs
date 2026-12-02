@@ -86,7 +86,7 @@ fn the_receipt_exists_before_the_bootstrap_line_names_it_and_that_line_is_first_
     );
     let path = reserved.place().path.clone();
     let started = reserved
-        .bootstrap(&mut w.clock, &mut w.streams, &config(&[]))
+        .bootstrap(&mut w.fs, &mut w.clock, &mut w.streams, &config(&[]))
         .unwrap();
     assert!(started.stdout_failure.is_none());
     let out = text(&w, StreamName::Stdout);
@@ -122,7 +122,7 @@ fn the_bootstrap_line_carries_what_the_run_was_given() {
     )
     .unwrap();
     reserved
-        .bootstrap(&mut w.clock, &mut w.streams, &c)
+        .bootstrap(&mut w.fs, &mut w.clock, &mut w.streams, &c)
         .unwrap();
     let line: RunBootstrap = from_line(text(&w, StreamName::Stdout).trim_end()).unwrap();
     assert_eq!(line.session.as_deref(), Some("ses_9c4f"));
@@ -179,7 +179,7 @@ fn a_stdout_that_refuses_the_bootstrap_line_is_held_for_the_report_after_the_hea
     .unwrap();
     w.streams.refuse(StreamName::Stdout);
     let started = reserved
-        .bootstrap(&mut w.clock, &mut w.streams, &config(&[]))
+        .bootstrap(&mut w.fs, &mut w.clock, &mut w.streams, &config(&[]))
         .unwrap();
     let held = started.stdout_failure.expect("held, not lost");
     assert_eq!(held.stream(), StreamName::Stdout);
@@ -287,7 +287,7 @@ fn a_secret_equal_to_the_public_version_does_not_stop_the_run_and_the_version_is
         )
         .unwrap();
         let started = reserved
-            .bootstrap(&mut w.clock, &mut w.streams, &c)
+            .bootstrap(&mut w.fs, &mut w.clock, &mut w.streams, &c)
             .unwrap();
         let line: RunBootstrap = from_line(text(&w, StreamName::Stdout).trim_end()).unwrap();
         assert_eq!(
@@ -460,7 +460,7 @@ fn a_clock_a_line_cannot_hold_is_a_failed_port_not_a_startup_line_and_creates_no
     // which the part that ends a run does. Nothing is created before the clock is known to be usable.
     let mut w = world();
     w.clock.set_wall(UnixMillis::new(-1));
-    let Err(StartError::Refused(refusal)) = reserve_run(
+    let Err(StartError::Refused { refusal, .. }) = reserve_run(
         &mut w.fs,
         &w.env,
         &mut w.clock,
@@ -558,4 +558,226 @@ fn every_other_startup_failure_names_the_runs_own_id() {
     let line: StartupFailed = from_line(text(&w, StreamName::Stderr).trim_end()).unwrap();
     assert_ne!(line.run, PLACEHOLDER_RUN_ID);
     assert!(failed.line.unwrap().text().contains(&line.run));
+}
+
+/// A generator that counts how many run ids were asked of it.
+struct Counting {
+    calls: usize,
+}
+
+impl parley_vous_core::port::Randomness for Counting {
+    fn fill(&mut self, dest: &mut [u8]) {
+        self.calls += 1;
+        dest.fill(5);
+    }
+}
+
+#[test]
+fn seventeen_run_ids_are_tried_before_the_run_is_given_up_as_unable_to_avoid_a_secret() {
+    // The first, and sixteen more: the TypeScript and Python writers' count. Pinned so that it
+    // does not move without a test saying so.
+    let mut w = world();
+    let mut rng = Counting { calls: 0 };
+    let result = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut rng,
+        &mut w.streams,
+        &config(&["5555"]),
+    );
+    assert!(matches!(result, Err(StartError::Failed(_))));
+    assert_eq!(rng.calls, 17);
+    // One free id is enough: a secret nothing carries asks for one.
+    let mut rng = Counting { calls: 0 };
+    let mut w = world();
+    reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut rng,
+        &mut w.streams,
+        &config(&["#"]),
+    )
+    .unwrap();
+    assert_eq!(rng.calls, 1);
+}
+
+#[test]
+fn a_bootstrap_that_the_clock_refuses_leaves_no_receipt_or_names_the_one_it_could_not_remove() {
+    let mut w = world();
+    let c = config(&[]);
+    let reserved = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut w.rng,
+        &mut w.streams,
+        &c,
+    )
+    .unwrap();
+    let path = reserved.place().path.clone();
+    w.clock.set_wall(UnixMillis::new(-1));
+    let Err(StartError::Refused {
+        refusal,
+        receipt_left,
+    }) = reserved.bootstrap(&mut w.fs, &mut w.clock, &mut w.streams, &c)
+    else {
+        panic!("a refusal");
+    };
+    assert_eq!(refusal, Refusal::ClockOutOfRange { reading: -1 });
+    assert_eq!(receipt_left, None);
+    assert!(
+        w.fs.metadata(&path).is_err(),
+        "no empty receipt is orphaned"
+    );
+    assert_eq!(text(&w, StreamName::Stdout), "");
+    // A removal that fails is not hidden: the path comes back with the refusal.
+    let mut w = world();
+    let reserved = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut w.rng,
+        &mut w.streams,
+        &c,
+    )
+    .unwrap();
+    let path = reserved.place().path.clone();
+    w.fs.inject(
+        parley_vous_core::memory::Op::RemoveFile,
+        parley_vous_core::memory::Paths::Exactly(&path),
+        parley_vous_core::memory::Fault::Refuse(
+            parley_vous_core::port::FsErrorKind::Other,
+            "denied".into(),
+        ),
+        0,
+        None,
+    )
+    .unwrap();
+    w.clock.set_wall(UnixMillis::new(-1));
+    let Err(StartError::Refused { receipt_left, .. }) =
+        reserved.bootstrap(&mut w.fs, &mut w.clock, &mut w.streams, &c)
+    else {
+        panic!("a refusal");
+    };
+    assert_eq!(receipt_left, Some(path));
+}
+
+#[test]
+fn an_abandon_reports_a_receipt_it_could_not_remove_and_a_line_it_could_not_write() {
+    let c = config(&[]);
+    let failure = || StartupFailure {
+        code: StartupCode::ArgumentsInvalid,
+        problem: "bad".into(),
+        remedy: "fix".into(),
+    };
+    let mut w = world();
+    let reserved = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut w.rng,
+        &mut w.streams,
+        &c,
+    )
+    .unwrap();
+    let path = reserved.place().path.clone();
+    w.fs.inject(
+        parley_vous_core::memory::Op::RemoveFile,
+        parley_vous_core::memory::Paths::Exactly(&path),
+        parley_vous_core::memory::Fault::Refuse(
+            parley_vous_core::port::FsErrorKind::Other,
+            "denied".into(),
+        ),
+        0,
+        None,
+    )
+    .unwrap();
+    let failed = reserved.abandon(&mut w.fs, &mut w.clock, &mut w.streams, &c, failure());
+    assert_eq!(
+        failed.receipt_left,
+        Some(path),
+        "an empty receipt is still there, and the caller is told"
+    );
+    assert!(failed.line.is_some() && failed.refusal.is_none());
+    // The clock refuses the line: zero lines on stderr, and the reason is in the result.
+    let mut w = world();
+    let reserved = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut w.rng,
+        &mut w.streams,
+        &c,
+    )
+    .unwrap();
+    w.clock.set_wall(UnixMillis::new(-1));
+    let failed = reserved.abandon(&mut w.fs, &mut w.clock, &mut w.streams, &c, failure());
+    assert!(failed.line.is_none());
+    assert_eq!(
+        failed.refusal,
+        Some(Refusal::ClockOutOfRange { reading: -1 })
+    );
+    assert_eq!(text(&w, StreamName::Stderr), "");
+    assert_eq!(failed.status, 3);
+}
+
+#[test]
+fn the_startup_and_bootstrap_lines_keep_the_members_in_the_order_of_the_specification_and_the_other_writers()
+ {
+    // spec §3.2 and §3.1 examples, and the TypeScript and Python writers: the envelope, then `tool`
+    // and `v`, then the line's own members, then `_schema`.
+    let mut w = world();
+    let c = config(&[]);
+    let reserved = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut w.rng,
+        &mut w.streams,
+        &c,
+    )
+    .unwrap();
+    reserved
+        .bootstrap(&mut w.fs, &mut w.clock, &mut w.streams, &c)
+        .unwrap();
+    let out = text(&w, StreamName::Stdout);
+    let keys: Vec<String> =
+        serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&out)
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+    let order = |text: &str, names: &[&str]| -> Vec<usize> {
+        names
+            .iter()
+            .map(|n| text.find(&format!("\"{n}\":")).unwrap())
+            .collect()
+    };
+    let at = order(
+        &out,
+        &["event", "t", "seq", "run", "tool", "v", "paths", "_schema"],
+    );
+    assert!(at.windows(2).all(|p| p[0] < p[1]), "{out}");
+    let _ = keys;
+    let mut w = world();
+    w.fs.make_read_only("/work").unwrap();
+    w.fs.make_read_only("/state").unwrap();
+    let _ = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut w.rng,
+        &mut w.streams,
+        &config(&[]),
+    );
+    let err = text(&w, StreamName::Stderr);
+    let at = order(
+        &err,
+        &[
+            "event", "t", "seq", "run", "tool", "v", "code", "problem", "remedy", "_schema",
+        ],
+    );
+    assert!(at.windows(2).all(|p| p[0] < p[1]), "{err}");
 }

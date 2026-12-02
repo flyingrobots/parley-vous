@@ -20,7 +20,9 @@ use alloc::boxed::Box;
 use alloc::string::String;
 
 use crate::messages::{ReceiptPaths, RunBootstrap, SchemaRef, StartupFailed};
-use crate::port::{Clock, Environment, Filesystem, Randomness, StreamError, StreamName, Streams};
+use crate::port::{
+    Clock, Environment, Filesystem, FsError, IfAbsent, Randomness, StreamError, StreamName, Streams,
+};
 use crate::write::line::{Line, LineWriter, RunId, line_time};
 use crate::write::place::{Place, StartupCode, StartupFailure, place_receipt};
 use crate::write::record::Record;
@@ -31,8 +33,9 @@ use crate::write::secrets::SecretSet;
 /// The exit status of a run that could not start (spec §3.4).
 pub const STARTUP_FAILED_STATUS: u8 = 3;
 
-/// How many run ids are tried before the run is given up as unable to avoid a declared secret.
-const RUN_ID_TRIES: usize = 16;
+/// How many times a run id that carries a declared secret is replaced before the run is given up as
+/// unable to avoid one: seventeen ids in all, as the TypeScript and Python writers try.
+const RUN_ID_RETRIES: usize = 16;
 
 /// What a run is, for the lines that start it.
 #[derive(Debug, Clone)]
@@ -62,6 +65,12 @@ pub struct StartFailed {
     pub line: Option<Line>,
     /// The failure to write it to stderr: nothing else can be said, and the caller can see that.
     pub stderr_failure: Option<StreamError>,
+    /// Why no line was written, when the clock's reading was one a line cannot hold: with `line`
+    /// `None` and this `None`, nothing was attempted.
+    pub refusal: Option<Refusal>,
+    /// The path of a reserved receipt that could not be removed, when the run was abandoned after
+    /// reserving one: the caller is told, since "no receipt" is then not true.
+    pub receipt_left: Option<String>,
 }
 
 /// Why a run did not start.
@@ -72,7 +81,13 @@ pub enum StartError {
     /// The line could not be written at all, because the clock's reading is not a time a line can
     /// hold. No startup line is possible, since it too carries `t`: the run ends as a failed port
     /// (status 4, spec §5.4) and the caller names it on whatever channel it still has.
-    Refused(Refusal),
+    Refused {
+        /// What the clock gave.
+        refusal: Refusal,
+        /// The path of an empty receipt that was reserved and could not be removed; `None` when
+        /// none was reserved or it is gone.
+        receipt_left: Option<String>,
+    },
 }
 
 /// A run with a run id and a receipt that exists, empty, and no line written yet.
@@ -95,6 +110,8 @@ pub struct Started {
     /// the receipt's first line, so a stdout that refuses the bootstrap line is reported once the
     /// head is in place).
     pub stdout_failure: Option<StreamError>,
+    /// Whether the relocation warning has been written (it is written once).
+    warned: bool,
 }
 
 /// Starts a run: see the module's description of the two steps.
@@ -122,9 +139,12 @@ where
     S: Streams,
 {
     // Nothing is created, and no id is spent, for a clock no line can carry.
-    line_time(clock.wall()).map_err(StartError::Refused)?;
+    line_time(clock.wall()).map_err(|refusal| StartError::Refused {
+        refusal,
+        receipt_left: None,
+    })?;
     let mut run = RunId::generate(clock, randomness);
-    for _ in 1..RUN_ID_TRIES {
+    for _ in 0..RUN_ID_RETRIES {
         if !config.secrets.occurs_in(run.as_str()) {
             break;
         }
@@ -162,7 +182,10 @@ where
     };
     match say(&mut writer, clock, streams, config, failure) {
         Ok(failed) => Err(StartError::Failed(Box::new(failed))),
-        Err(refusal) => Err(StartError::Refused(refusal)),
+        Err(refusal) => Err(StartError::Refused {
+            refusal,
+            receipt_left: None,
+        }),
     }
 }
 
@@ -193,17 +216,18 @@ fn say<C: Clock, S: Streams>(
         },
         extra: serde_json::Map::new(),
     };
-    let line = writer.line(
-        clock,
-        &Record::from_message(&message)?,
-        &Scrub::Writer { verbatim: &[] },
-    )?;
+    // The spec's example order: the envelope, `tool`, `v`, then the §6 fields, then the stamp.
+    let record =
+        Record::from_message(&message)?.ordered(&["tool", "v", "code", "problem", "remedy"]);
+    let line = writer.line(clock, &record, &Scrub::Writer { verbatim: &[] })?;
     let stderr_failure = streams.write(StreamName::Stderr, &line.to_bytes()).err();
     Ok(StartFailed {
         status: STARTUP_FAILED_STATUS,
         failure,
         line: Some(line),
         stderr_failure,
+        refusal: None,
+        receipt_left: None,
     })
 }
 
@@ -223,11 +247,13 @@ impl Reserved {
     ///
     /// # Errors
     ///
-    /// [`StartError::Refused`] when the clock's reading is no longer one a line can hold; the
-    /// receipt is then left, empty, for the caller to remove. A stdout that refuses the line is not
-    /// an error here: it is held in [`Started::stdout_failure`].
-    pub fn bootstrap<C: Clock, S: Streams>(
+    /// [`StartError::Refused`] when the clock's reading is no longer one a line can hold. The
+    /// receipt that was reserved is then removed, and when it cannot be, its path is in
+    /// `receipt_left`. A stdout that refuses the line is not an error here: it is held in
+    /// [`Started::stdout_failure`].
+    pub fn bootstrap<F: Filesystem, C: Clock, S: Streams>(
         mut self,
+        fs: &mut F,
         clock: &mut C,
         streams: &mut S,
         config: &StartConfig<'_>,
@@ -252,17 +278,30 @@ impl Reserved {
             dry_run: config.dry_run.then_some(true),
             extra: serde_json::Map::new(),
         };
-        let record = Record::from_message(&message).map_err(StartError::Refused)?;
-        let line = self
-            .writer
-            .line(clock, &record, &Scrub::Writer { verbatim: &[] })
-            .map_err(StartError::Refused)?;
+        // The spec's example order: the envelope, `tool`, `v`, then what the run was given.
+        let built = Record::from_message(&message)
+            .map(|r| r.ordered(&["tool", "v", "inv", "session", "paths", "dry_run"]));
+        let written = built.and_then(|record| {
+            self.writer
+                .line(clock, &record, &Scrub::Writer { verbatim: &[] })
+        });
+        let line = match written {
+            Ok(line) => line,
+            Err(refusal) => {
+                let receipt_left = remove_receipt(fs, &self.place.path);
+                return Err(StartError::Refused {
+                    refusal,
+                    receipt_left,
+                });
+            }
+        };
         let stdout_failure = streams.write(StreamName::Stdout, &line.to_bytes()).err();
         Ok(Started {
             writer: self.writer,
             place: self.place,
             bootstrap: line,
             stdout_failure,
+            warned: false,
         })
     }
 
@@ -278,13 +317,82 @@ impl Reserved {
         config: &StartConfig<'_>,
         failure: StartupFailure,
     ) -> StartFailed {
-        // Best effort: a receipt that cannot be removed is empty, and the run id names it.
-        let _ = fs.remove_file(&self.place.path);
-        say(&mut self.writer, clock, streams, config, failure.clone()).unwrap_or(StartFailed {
-            status: STARTUP_FAILED_STATUS,
-            failure,
-            line: None,
-            stderr_failure: None,
-        })
+        let receipt_left = remove_receipt(fs, &self.place.path);
+        match say(&mut self.writer, clock, streams, config, failure.clone()) {
+            Ok(mut failed) => {
+                failed.receipt_left = receipt_left;
+                failed
+            }
+            // The clock gave a time no line can hold: nothing was written, and the result says why.
+            Err(refusal) => StartFailed {
+                status: STARTUP_FAILED_STATUS,
+                failure,
+                line: None,
+                stderr_failure: None,
+                refusal: Some(refusal),
+                receipt_left,
+            },
+        }
+    }
+}
+
+/// Removes the receipt this run reserved; the path comes back when it could not be removed (and is
+/// still there), so the caller is told rather than left to assume "no receipt".
+fn remove_receipt<F: Filesystem>(fs: &mut F, path: &str) -> Option<String> {
+    if fs.remove_file(path).is_err() && fs.metadata(path).is_ok() {
+        return Some(String::from(path));
+    }
+    None
+}
+
+/// What writing the `receipt.relocated` warning came to. Each sink is reported on its own: a
+/// receipt that refuses the line is status 4 (§5.4) whether or not stderr took it.
+#[derive(Debug, Default)]
+pub struct RelocationWritten {
+    /// The warning line, when it was built: `None` when the receipt is in the repository, the
+    /// warning was written before, or the line could not be built.
+    pub line: Option<Line>,
+    /// The clock's reading was not one a line can hold: no line, no `seq` taken.
+    pub refusal: Option<Refusal>,
+    /// The receipt did not take the line.
+    pub receipt_failure: Option<FsError>,
+    /// Stderr did not take the line.
+    pub stderr_failure: Option<StreamError>,
+}
+
+impl Started {
+    /// Writes the `receipt.relocated` warning when the receipt went to the state directory: the
+    /// next line of the run, to the receipt and to stderr as one event with one `seq` and `t`
+    /// (§1.3). Call it after the receipt head, where the TypeScript writer wrote its own: the
+    /// head is the receipt's first line (§5), so this is `seq` 2 when the head took 1. It is
+    /// written once, and does nothing when the receipt is in the repository.
+    pub fn write_relocation<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+    ) -> RelocationWritten {
+        let mut written = RelocationWritten::default();
+        let Some(why) = self.place.relocated.as_ref().filter(|_| !self.warned) else {
+            return written;
+        };
+        let built = why.to_record().and_then(|record| {
+            self.writer
+                .line(clock, &record, &Scrub::Writer { verbatim: &[] })
+        });
+        let line = match built {
+            Ok(line) => line,
+            Err(refusal) => {
+                written.refusal = Some(refusal);
+                return written;
+            }
+        };
+        self.warned = true;
+        written.receipt_failure = fs
+            .append(&self.place.path, &line.to_bytes(), IfAbsent::Fail)
+            .err();
+        written.stderr_failure = streams.write(StreamName::Stderr, &line.to_bytes()).err();
+        written.line = Some(line);
+        written
     }
 }
