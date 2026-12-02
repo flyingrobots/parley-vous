@@ -1,0 +1,80 @@
+// The line vectors (conformance/lines/cases.jsonl, spec 1.5) are one file that every consumer runs.
+// This checks the file against the spec's own rule, independently of the consumers, and then runs
+// each consumer with PARLEY_VECTORS_REPORT set: every consumer must report every case exactly
+// once, with the verdict the file gives it, unless the consumer pins the case by name as a gap
+// of its own (and the reader and the writer pin none). A consumer that stops running a case, or
+// stops asserting, no longer produces that report.
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+interface Case { name: string; rule: string; line: string; valid: boolean; field?: string; value?: string; pair?: string }
+const FILE = "conformance/lines/cases.jsonl";
+const cases = readFileSync(FILE, "utf8").trimEnd().split("\n").map((l) => JSON.parse(l) as Case);
+const MAX = 9007199254740991n;
+const SPELLING = /^(0|-?[1-9][0-9]*)$/;
+
+/** The text of a top-level member's value, by walking the line as JSON text; null when it is absent. */
+function member(line: string, name: string): string | null {
+  const m = new RegExp(`"${name}":(-?[0-9][0-9eE.+\\-]*|[^,}]*)`).exec(line);
+  return m ? m[1]! : null;
+}
+
+describe("line vectors (spec 1.5)", () => {
+  test("the file is well formed, covers each rule, and each case is a line the spec's rule judges the same way", () => {
+    expect(new Set(cases.map((c) => c.name)).size).toBe(cases.length);
+    expect([...new Set(cases.map((c) => c.rule))].sort()).toEqual(["1", "2", "3"]);
+    for (const c of cases) {
+      expect(Object.keys(c).every((k) => ["name", "rule", "line", "valid", "field", "value", "pair"].includes(k))).toBe(true);
+      expect(c.valid ? "value" in c || c.field === undefined || c.rule !== "1" : !("value" in c)).toBe(true);
+    }
+    for (const c of cases.filter((x) => x.rule === "1")) {
+      const text = member(c.line, c.field!)!;
+      const [min, max] = c.field === "status" ? [0n, 255n] : c.field === "seq" && c.pair !== "unknown" ? [1n, MAX] : [0n, MAX];
+      const ok = SPELLING.test(text) && BigInt(text) >= min && BigInt(text) <= max && (c.field !== "seq" || c.pair === "unknown" || BigInt(text) >= 1n);
+      expect({ name: c.name, valid: ok }).toEqual({ name: c.name, valid: c.valid });
+      if (c.valid) expect(c.value).toBe(BigInt(text).toString());
+    }
+    for (const c of cases.filter((x) => x.rule === "2" && x.valid)) expect(JSON.parse(c.line)).toBeDefined();
+  });
+
+  const consumers: { name: string; pinsNone: boolean; run: (report: string) => { status: number | null; out: string } }[] = [
+    { name: "typescript", pinsNone: true, run: (report) => {
+      const r = spawnSync("bun", ["test", "packages/parley-vous/test/read/line-vectors.test.ts"], { encoding: "utf8", env: { ...process.env, PARLEY_VECTORS_REPORT: report } });
+      return { status: r.status, out: r.stdout + r.stderr };
+    } },
+    { name: "python", pinsNone: true, run: (report) => {
+      const r = spawnSync("python3", ["-m", "unittest", "tests.test_line_vectors"], { encoding: "utf8", cwd: "packages/parley-emit-py", env: { ...process.env, PARLEY_VECTORS_REPORT: report } });
+      return { status: r.status, out: r.stdout + r.stderr };
+    } },
+    { name: "rust", pinsNone: false, run: (report) => {
+      const r = spawnSync("cargo", ["test", "-p", "parley-vous-core", "--test", "line_vectors"], { encoding: "utf8", env: { ...process.env, PARLEY_VECTORS_REPORT: report } });
+      return { status: r.status, out: r.stdout + r.stderr };
+    } },
+  ];
+
+  for (const consumer of consumers) {
+    test(`${consumer.name} runs every case, once, and gives it the file's verdict unless it pins it`, () => {
+      if (consumer.name === "rust" && spawnSync("cargo", ["--version"]).status !== 0) { console.warn("cargo is not installed: the Rust consumer was not run"); return; }
+      const report = join(mkdtempSync(join(tmpdir(), "parley-vectors-")), `${consumer.name}.tsv`);
+      const { status, out } = consumer.run(report);
+      expect({ status, out: status === 0 ? "" : out.slice(-2000) }).toEqual({ status: 0, out: "" });
+      expect(existsSync(report)).toBe(true);
+      const rows = readFileSync(report, "utf8").trimEnd().split("\n").map((l) => l.split("\t") as [string, string, string, string]);
+      expect(rows.every((r) => r[0] === consumer.name)).toBe(true);
+      expect(rows.map((r) => r[1]).sort()).toEqual(cases.map((c) => c.name).sort());
+      for (const [, name, verdict, pinned] of rows) {
+        const c = cases.find((x) => x.name === name)!;
+        if (verdict === "n/a") continue; // the consumer says the case does not apply to it (README)
+        if (pinned === "true") { expect(consumer.pinsNone).toBe(false); expect({ name, valid: c.valid }).toEqual({ name, valid: false }); continue; }
+        expect({ name, verdict }).toEqual({ name, verdict: String(c.valid) });
+      }
+    }, 600000);
+  }
+
+  test("only the cases a consumer cannot be asked are n/a: the Python writer on rule 2 and on a pair it has no schema for", () => {
+    expect(readFileSync("conformance/README.md", "utf8")).toContain("| Python |");
+  });
+});

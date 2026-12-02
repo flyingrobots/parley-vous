@@ -1,0 +1,87 @@
+"""The line vectors, conformance/lines/cases.jsonl (spec section 1.5), against this writer.
+
+This package writes lines and never reads one, so what it can be held to is what it is willing
+to emit: `validate_line` is its check of a line before it is written. Each case is parsed the way
+a Python program would get a dict from a line (`json.loads`, here with hooks that refuse a
+repeated name, a `-0`, and `NaN`, which Python's loader would otherwise take), and `validate_line`
+must give the case's verdict. A case on a pair this package ships no schema for is not applicable:
+`validate_line` reports a pair with no schema as unsupported. Rule 2 cannot be asked of a dict
+(it holds one value per name), so for it the test asks what can make `_dumps` write a repeated
+name, which is two keys that stringify alike.
+
+Run from the package directory with `python3 -m unittest discover -s tests`. With
+PARLEY_VECTORS_REPORT set to a file name, each case it ran is appended there as
+`python<TAB>name<TAB>verdict<TAB>pinned`, for scripts/line-vectors.test.ts.
+"""
+import json
+import os
+import sys
+import unittest
+
+PACKAGE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(PACKAGE))
+sys.path.insert(0, PACKAGE)
+
+import parley_emit as pe  # noqa: E402
+
+CASES = os.path.join(ROOT, "conformance", "lines", "cases.jsonl")
+
+
+def _no_repeat(pairs):
+    names = [k for k, _ in pairs]
+    if len(set(names)) != len(names):
+        raise ValueError("a repeated member name")
+    return dict(pairs)
+
+
+def _int(text):
+    if text == "-0":
+        raise ValueError("-0 is not an integer on a line")
+    return int(text)
+
+
+def _constant(text):
+    raise ValueError(text + " is not JSON")
+
+
+def load(line):
+    return json.loads(line, object_pairs_hook=_no_repeat, parse_int=_int, parse_constant=_constant)
+
+
+class LineVectors(unittest.TestCase):
+    def test_every_case_that_applies_gets_its_verdict(self):
+        with open(CASES, encoding="utf-8") as f:
+            cases = [json.loads(l) for l in f if l.strip()]
+        self.assertGreaterEqual(len(cases), 90)
+        report = os.environ.get("PARLEY_VECTORS_REPORT")
+        ran = 0
+        for c in cases:
+            if c.get("pair") == "unknown" or c["rule"] == "2":
+                verdict = "n/a"
+            else:
+                try:
+                    obj = load(c["line"])
+                except ValueError:
+                    verdict = False
+                else:
+                    r = pe.validate_line(obj)
+                    verdict = bool(r.ok)
+                    if verdict and "value" in c:
+                        self.assertEqual(str(obj[c["field"]]), c["value"], c["name"])
+                self.assertEqual(verdict, c["valid"], c["name"])
+            ran += 1
+            if report:
+                with open(report, "a", encoding="utf-8") as out:
+                    out.write("python\t%s\t%s\tfalse\n" % (c["name"], verdict))
+        self.assertEqual(ran, len(cases))
+
+    def test_the_writer_cannot_write_a_repeated_name(self):
+        # Rule 2 for a writer: two keys that stringify alike are one name twice.
+        for obj in ({1: "a", "1": "b"}, {True: 1, "true": 2}, {None: 1, "null": 2}, {"x": [{"k": 1, 1.5: 2, "1.5": 3}]}):
+            with self.assertRaises(ValueError, msg=repr(obj)):
+                pe._dumps(obj)
+        self.assertEqual(pe._dumps({"a": {"a": 1}, "b": [{"a": 1}]}), '{"a":{"a":1},"b":[{"a":1}]}')
+
+
+if __name__ == "__main__":
+    unittest.main()
