@@ -33,7 +33,8 @@ pub enum Presence {
     Present,
     /// Nothing is there, or what is there is not a directory: the writer never needed it.
     Absent,
-    /// The port could not say: not the same as absent.
+    /// The port could not say: not the same as absent. The error's message may name a path, so
+    /// redact it (spec §5.3) before it is shown.
     Unknown(FsError),
 }
 
@@ -379,14 +380,15 @@ fn list_receipts(fs: &impl Filesystem, dir: &str, problems: &mut Vec<Defect>) ->
 /// The locations and the receipt files in them, then the history segments the caller named.
 /// Creates nothing: it holds only the ports' read operations.
 ///
-/// A directory that cannot be listed, or a file that cannot be inspected, is in `problems` and
-/// does not hide the other location; a location the port cannot inspect is
-/// [`Presence::Unknown`] and also a problem, so an empty list is never mistaken for an empty
-/// directory.
+/// A directory that cannot be listed, a file that cannot be inspected, a state base that cannot be
+/// had, a history name that cannot be resolved and a location the port cannot inspect
+/// ([`Presence::Unknown`]) are each a defect in `problems` and hide nothing else, so a list is
+/// never mistaken for a complete one while `problems` is not empty. Only a working directory that
+/// cannot be had is an error, because nothing can be located without it.
 ///
 /// # Errors
 ///
-/// [`LocateError`] when a path cannot be worked out.
+/// [`LocateError`] when the working directory cannot be had.
 pub fn locate_receipt_files(
     fs: &impl Filesystem,
     env: &impl Environment,
@@ -452,7 +454,7 @@ pub fn locate_receipt_files(
 ///
 /// # Errors
 ///
-/// [`LocateError`] when a path cannot be worked out.
+/// [`LocateError`] when the working directory cannot be had.
 pub fn read_located(
     fs: &impl Filesystem,
     env: &impl Environment,

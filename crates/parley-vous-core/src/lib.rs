@@ -9,8 +9,11 @@
 //!
 //! [`messages`] holds the message types, generated from the SDL.
 //!
-//! [`read`] holds the reader's rules, one rule area at a time: today the lines of a receipt file
-//! and quarantine (flyingrobots/parley-vous#223).
+//! [`read`] holds the reader's rules, one rule area at a time: the lines of a receipt file and
+//! quarantine, and locating receipts in both places a writer may have put them
+//! (flyingrobots/parley-vous#223).
+//!
+//! [`digest`] is SHA-256, over the audited `sha2` crate, for the state directory's key (spec §5).
 //!
 //! [`memory`] implements every port in memory, so the core's rules are tested without a real
 //! filesystem, clock or environment.
