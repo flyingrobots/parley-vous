@@ -13,7 +13,64 @@
 //!
 //! The generated code names `::std::string::String` and `::std::vec::Vec`. The core is
 //! `no_std`, so `::std` is the `alloc` crate under that name (`extern crate alloc as std` in
-//! `lib.rs`); it is `alloc`'s `String` and `Vec` that these types hold.
+//! `lib.rs`, which warns that `std::` means `alloc` in this crate); it is `alloc`'s `String` and
+//! `Vec` that these types hold.
+//!
+//! # Read a line with [`from_line`]
+//!
+//! [`from_line`] is the one entry point for reading a line into a message type. It refuses a line
+//! one of whose objects has the key `$serde_json::private::Number`, however the key is spelt:
+//! with `arbitrary_precision`, `serde_json` reads that object as a number, so reading the line any
+//! other way would silently replace an object with a number.
+//!
+//! # What these types do not guarantee
+//!
+//! A type is a shape to read a line into and write it from. It is not a validator and it is not
+//! its schema. Each behaviour below is pinned by a test in `tests/messages_limits.rs`, so a change
+//! shows; the core's rules must enforce what the schemas say and the types do not. The owner
+//! decides integers, nulls and duplicate keys.
+//!
+//! Where a type refuses a line the schema accepts:
+//!
+//! - **Integers beyond `i64`.** Every integer field is an `i64`. `t`, `seq`, `bytes` and the rest
+//!   have no maximum (only `end.status` has one, 255), so a value of 2^63 or more is valid to the
+//!   schema and refused here.
+//! - **Integer spellings.** `1.0` and `1e2` are integers to JSON Schema 2020-12 and refused here.
+//! - **Repeated key of a named field.** Refused. JSON text allows it.
+//! - **A lone surrogate escape** (`\ud800`) in a string or a key is refused, though JSON text
+//!   allows it.
+//! - **Nesting.** A free value nested 127 deep or more is refused (`serde_json`'s recursion limit).
+//!
+//! Where a type accepts a line the schema refuses:
+//!
+//! - **Null in an optional field** whose schema says `type: string` (and so on): read as absent,
+//!   and not written back. A null in a free JSON field (`measured`, `limit`, `extra`) is kept.
+//! - **Bounds.** `minimum` (`t` of 0, `seq` of 1) and `maximum` (`status` of 255) are not checked.
+//! - **Constants.** `event`, `_schema.id` and `_schema.version` may be any string, so a type does
+//!   not check that a line is the message it is read as.
+//! - **`pattern` and `minLength`**: a `code` of any text, an empty `run`, a relative `receipt`.
+//! - **Conditions.** `if`/`then` (a page with `has_more` and no `cursor`) and `not` (an input with
+//!   both `sha256` and `error`).
+//!
+//! What a write changes (the value is kept, not the bytes):
+//!
+//! - **Key order.** An object is written with its keys sorted, and a line in field order, then
+//!   the keys the type does not name, sorted.
+//! - **Repeated keys in `extra`, in a free value or in `resolved`**: the last one wins, silently.
+//! - **Spelling.** An escape is written as its character, and an exponent is respelt (`1E5` is
+//!   `1e+5`). Other number text is kept as written.
+//! - **`extra` is a public map** and a write does not check it against the fields: an entry named
+//!   like a field is written as a second copy of the key, which these types then refuse to read.
+//!
+//! Equality:
+//!
+//! - **`PartialEq` is by what is held.** A number is held as its text, so `0.1` and `0.10`, `1`
+//!   and `1.0`, and `100` and `1e2` are different values to `==`, though one number by the spec's
+//!   rule (A), numbers by mathematical value. Rule (A), and the comparison of two numbers it
+//!   needs, belong to the core's rules, not to these types.
+//!
+//! Where a field belongs to the message but its schema does not declare it, the type keeps it in
+//! `extra`: `bookkeeping` in a head's `effects` and `detail` on an `error` or a `warning`.
 
 #[rustfmt::skip]
 #[allow(

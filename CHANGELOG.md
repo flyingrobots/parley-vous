@@ -161,13 +161,36 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   `generated/manifest.json` records its digest (`messages`), so a stale module fails `bun test` and
   CI's Docker check compares its bytes. The types live in the core, not in a separate crate as the
   issue worded it before the core and adapters design: the core holds every rule and the types they
-  use, and the Rust adapter will re-export them (flyingrobots/parley-vous#224). The core stays
+  use, and the Rust adapter will re-export them (flyingrobots/parley-vous#242). The core stays
   `no_std` and `forbid(unsafe_code)`, built for `wasm32v1-none`; it depends on `serde` and
   `serde_json` (no default features, `alloc`, and `arbitrary_precision`, so a free JSON value keeps a
   number a double cannot hold). Tests parse the writer's real lines, the doctor's fixtures and the
   spec's complete examples into their types and require the same JSON value back. The integer
   fields are `i64`: a value the schemas allow and `i64` cannot hold (above 2^63 - 1, or written
   `1.0` or `1e2`) is refused, which the tests pin.
+  **`messages::from_line` is the one way to read a line into a message type.** With
+  `arbitrary_precision`, `serde_json` reads the object `{"$serde_json::private::Number": "12"}`,
+  which the schemas allow in any free JSON value, as the number 12; `from_line` refuses any line one
+  of whose objects has that key, spelt with or without JSON escapes, found by decoding the keys of
+  the raw text.
+  **What these types do not guarantee** (each is pinned by a test in
+  `crates/parley-vous-core/tests/messages_limits.rs`; the core's rules must enforce what the schemas
+  say and the types do not; the owner decides integers, nulls and duplicate keys):
+  - They refuse what the schemas allow: an integer of 2^63 or more (most integer fields have no
+    maximum), an integer written `1.0` or `1e2`, a repeated key of a named field, a lone surrogate
+    escape, and a free value nested 127 deep or more.
+  - They accept what the schemas refuse: a null in an optional field of another type (read as absent
+    and not written back), a value outside `minimum` or `maximum`, any `event`, `_schema.id` and
+    `_schema.version`, text that breaks a `pattern` or `minLength`, and a line that breaks an
+    `if`/`then` or a `not`.
+  - They keep the JSON value, not the bytes: keys are written sorted (and a line in field order), an
+    escape as its character, an exponent respelt (`1E5` as `1e+5`); a repeated key in `extra`, in a
+    free value or in `resolved` keeps the last value, silently; `extra` is a public map that a
+    write does not check against the fields.
+  - `==` compares numbers by their text, so `0.1` and `0.10`, `1` and `1.0` differ. Rule (A),
+    numbers by mathematical value, is the core's rules' to apply, not these types'.
+  - `bookkeeping` in a head's `effects`, and `detail` on an `error` or a `warning`, are not declared
+    by their schemas, so the types keep them in `extra`.
 - **The core's ports** (flyingrobots/parley-vous#241). A Cargo workspace at the repository root
   holds `crates/parley-vous-core`, the crate the core's rules will live in, `no_std` (built in
   CI for `wasm32v1-none`, which has no std) and compiled in CI for `wasm32-unknown-unknown`. It
