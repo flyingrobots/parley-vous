@@ -296,6 +296,8 @@ jobs:
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
+      # As the sanity job does for a tag: the image runs and its output is compared with the committed files.
+      - run: bun run generate:check
 
       - name: Run the release gate with no tag
         run: bun run release-gate -- parley-vous --out "$RUNNER_TEMP/release"
