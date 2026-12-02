@@ -20,5 +20,7 @@ serde = { version = "1", default-features = false, features = ["derive", "alloc"
 serde_json = { version = "1", default-features = false, features = ["alloc", "arbitrary_precision"] }
 # SHA-256 for the state directory's key (spec §5) and, later, a sidecar's digest: RustCrypto's audited
 # `sha2`, pinned to an exact release more than two weeks old, `no_std` (default features off, so no `std`
-# and no assembly), so the core still builds for wasm32v1-none and keeps `forbid(unsafe_code)` in its own code.
+# and not the `asm` feature). It still uses CPU intrinsics on x86 and aarch64 where the CPU has them (with
+# `cpufeatures`, which contains `unsafe` code of its own) and a portable version elsewhere, wasm32 included, so
+# the core builds for wasm32v1-none and keeps `forbid(unsafe_code)` in its own code.
 sha2 = { version = "=0.10.9", default-features = false }

@@ -573,7 +573,26 @@ def state_base(env: Mapping[str, str], home: Optional[str] = None) -> str:
 
 
 def _realpath_safe(p: str) -> str:
+    """The canonical path of `p` as the host's `realpath(3)` gives it (spec section 5, step 3), or
+    `p` itself when the host cannot canonicalise it.
+
+    `os.path.realpath` is not that: it never fails on a path that does not exist, so a missing
+    directory under a symbolic link would be keyed by its resolved prefix, and it keeps the case
+    that was typed on a case-insensitive volume, where `realpath(3)` reports the case the volume
+    stores. So the host's function is asked, and where it cannot be (no `ctypes`), a path that
+    does not exist keeps its text and one that does is resolved by `os.path.realpath`."""
     try:
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.realpath.restype = ctypes.c_char_p
+        libc.realpath.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+        out = libc.realpath(os.fsencode(p), ctypes.create_string_buffer(4096))
+        return os.fsdecode(out) if out else p
+    except (ImportError, OSError, AttributeError, ValueError):
+        pass
+    try:
+        os.stat(p)
         return os.path.realpath(p)
     except OSError:
         return p

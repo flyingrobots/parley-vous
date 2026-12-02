@@ -692,10 +692,15 @@ derivation is part of the protocol, and an implementation **MUST** derive it as 
    when its target exists). The probe follows links, so a symbolic link in the path decides what it
    finds. If no directory holds one, the root is the working directory itself. An error probing for
    `.git` (a permission error, an I/O error) is the same as the entry not being there.
-3. Canonicalise the root: replace it with its canonical path, every symbolic link, `.` and `..`
-   resolved, as the host's canonicalisation (`realpath`) gives it. If the host cannot canonicalise
-   it (it does not exist, a permission error), the root keeps the text step 2 gave it. No other
-   normalisation is applied: case is kept, and a path is not Unicode-normalised.
+3. Canonicalise the root: replace it with the path the operating system's `realpath(3)` returns
+   for it, every symbolic link, `.` and `..` resolved. That is the path *as the volume stores it*:
+   on a case-insensitive volume, a root typed `/work/Repo` that is stored as `/work/repo` is `/work/repo`,
+   and the case that is kept is the stored one, never the one that was typed. A library function
+   that resolves links but keeps the typed case (Python's `os.path.realpath`, Node's JavaScript
+   `fs.realpathSync`) is not `realpath(3)`, and neither is one that succeeds on a path that does not
+   exist. If the host cannot canonicalise the root (it does not exist, a permission error), the root
+   keeps the text step 2 gave it. Nothing else is normalised: a path is not Unicode-normalised, and
+   case is not folded.
 4. Encode the canonical root as UTF-8 and take its SHA-256. The key is the first 16 digits of the
    digest as lowercase hexadecimal (the first 8 bytes).
 5. The state directory is `<base>/parley-vous/<key>/receipts`, where `<base>` is `XDG_STATE_HOME`
