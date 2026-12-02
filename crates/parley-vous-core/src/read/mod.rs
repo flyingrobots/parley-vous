@@ -47,7 +47,9 @@ mod path;
 mod scan;
 
 pub use bounds::{MAX_INTEGER, integer_places};
-pub use bundle::{Bundle, BundleSource, LoadedRecord, Projection, SidecarResolution, SidecarState};
+pub use bundle::{
+    Bundle, BundleSource, FoldRefusal, LoadedRecord, Projection, SidecarResolution, SidecarState,
+};
 pub use defect::{Defect, DefectCode};
 pub use file::{
     FileRead, LineOutcome, PairStatus, ReadError, ReadOptions, Record, Source, Violation,

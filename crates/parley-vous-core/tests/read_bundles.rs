@@ -291,9 +291,10 @@ fn flyingrobots_parley_vous_188_two_copies_of_a_record_at_the_depth_limit_fold_a
 }
 
 #[test]
-fn a_line_quarantined_for_a_seq_above_two_to_the_53_does_not_hold_its_run_back() {
-    // The reading this slice implements (see the pull request): a quarantined line is evidence of
-    // nothing (§1.4), so it is a defect of the bundle and not a hold-back.
+fn a_line_quarantined_for_a_seq_above_two_to_the_53_is_a_missing_line_a_fold_refuses_but_the_run_is_readable()
+ {
+    // Owner's ruling (2026-12-02): the run carries the defect and a fold refuses it, because a
+    // line is missing from its sequence; its other records stay readable; never held back whole.
     let (mut fs, env) = world_with_home();
     let big = ok_end(RUN, 1).replace("\"seq\":1", "\"seq\":9007199254740992");
     put(
@@ -304,8 +305,116 @@ fn a_line_quarantined_for_a_seq_above_two_to_the_53_does_not_hold_its_run_back()
     let l = load(&fs, &env);
     let b = bundle(&l, RUN);
     assert_eq!(codes(b), vec![DefectCode::Quarantined]);
-    assert!(b.records.iter().all(|r| !r.run_held_back));
     assert_eq!(b.defects[0].run.as_deref(), Some(RUN));
+    assert_eq!((b.records.len(), b.foldable()), (1, false));
+    assert!(
+        b.records.iter().all(|r| !r.run_held_back),
+        "never held back whole"
+    );
+    let [r] = b.fold_refusals.as_slice() else {
+        panic!("{:?}", b.fold_refusals)
+    };
+    assert_eq!((r.code, r.line), (DefectCode::Quarantined, 2));
+}
+
+#[test]
+fn a_clean_run_is_foldable_and_a_blank_line_or_a_disagreement_alone_does_not_refuse() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            String::new(),
+            rec(RUN, 2, 1, ""),
+            rec(RUN, 2, 9, ""),
+        ]),
+    );
+    let b = load(&fs, &env).bundles.remove(0);
+    assert_eq!(
+        codes(&b),
+        vec![DefectCode::Blank, DefectCode::CopiesDisagree]
+    );
+    assert!(
+        b.foldable(),
+        "a blank line holds no event, so none is missing; copies that disagree are a different defect"
+    );
+}
+
+#[test]
+fn every_kind_of_quarantined_line_makes_the_run_unfoldable() {
+    let cases: [(&str, DefectCode); 4] = [
+        ("stray text", DefectCode::Quarantined),
+        (
+            "{\"event\":\"x\",\"t\":1.5,\"seq\":9,\"run\":\"01M81NYC9E28S33150VJB00001\"}",
+            DefectCode::Quarantined,
+        ),
+        ("{\"event\":\"x\"}", DefectCode::NoEnvelope),
+        (
+            "{\"event\":\"x\",\"t\":1,\"seq\":9,\"run\":\"01M81NYC9E28S33150VJB00001\"",
+            DefectCode::Unterminated,
+        ),
+    ];
+    for (text, code) in cases {
+        let (mut fs, env) = world_with_home();
+        let mut bytes = lines(&[rec(RUN, 1, 1, "")]);
+        bytes.extend_from_slice(text.as_bytes());
+        if code != DefectCode::Unterminated {
+            bytes.push(b'\n');
+        }
+        put(&mut fs, &format!("{RECEIPTS}/{RUN}.jsonl"), &bytes);
+        let b = load(&fs, &env).bundles.remove(0);
+        assert_eq!(
+            (
+                b.foldable(),
+                b.fold_refusals.iter().map(|r| r.code).collect::<Vec<_>>()
+            ),
+            (false, vec![code]),
+            "{text}"
+        );
+        assert_eq!(b.records.len(), 1, "{text}: the records stay readable");
+    }
+}
+
+#[test]
+fn a_held_back_line_refuses_the_fold_of_every_run_it_could_belong_to() {
+    let (mut fs, env) = world_with_home();
+    let nameless = deep("\"event\":\"x\",", 128);
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/all.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), rec(RUN2, 1, 1, ""), nameless]),
+    );
+    let l = load(&fs, &env);
+    for run in [RUN, RUN2] {
+        let b = bundle(&l, run);
+        assert_eq!(
+            (b.foldable(), b.fold_refusals[0].code),
+            (false, DefectCode::BeyondReaderLimit),
+            "{run}"
+        );
+    }
+}
+
+#[test]
+fn a_quarantined_line_that_names_another_run_refuses_that_runs_fold_not_its_files() {
+    let (mut fs, env) = world_with_home();
+    let stray = format!("{{\"event\":\"x\",\"t\":1,\"seq\":9,\"run\":\"{RUN2}\",\"a\":1,\"a\":2}}");
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), stray]),
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN2}.jsonl"),
+        &lines(&[rec(RUN2, 1, 1, "")]),
+    );
+    let l = load(&fs, &env);
+    assert_eq!(
+        (bundle(&l, RUN).foldable(), bundle(&l, RUN2).foldable()),
+        (true, false)
+    );
 }
 
 // ---- sidecars (RD-8a, RD-31, #203) ----------------------------------------------------------------

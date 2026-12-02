@@ -146,6 +146,23 @@ pub struct Bundle {
     pub duplicates: usize,
     /// A newline-terminated `end` was read: the run reported termination (§5.4).
     pub terminated: bool,
+    /// Why a fold must refuse this run (owner's ruling of 2026-12-02): a line of the run was
+    /// quarantined or held back, so a line is missing from its sequence and nothing says the run
+    /// is the same as another. The records stay readable. A fold (slice 7b) MUST NOT fold a run
+    /// whose refusals are not empty, into another or another into it.
+    pub fold_refusals: Vec<FoldRefusal>,
+}
+
+/// A line that is missing from a run's sequence, which a fold must not paper over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoldRefusal {
+    /// What became of the line: [`DefectCode::Quarantined`], [`DefectCode::NoEnvelope`],
+    /// [`DefectCode::Unterminated`] or [`DefectCode::BeyondReaderLimit`].
+    pub code: DefectCode,
+    /// The file it was in.
+    pub file: String,
+    /// Its line.
+    pub line: usize,
 }
 
 // ---- building one bundle -------------------------------------------------------------------------
@@ -801,10 +818,17 @@ pub(super) fn build_bundle(
         defects,
         duplicates,
         terminated,
+        fold_refusals: Vec::new(),
     }
 }
 
 impl Bundle {
+    /// Whether a fold may fold this run: false when a line of it is missing from its sequence
+    /// (see [`Bundle::fold_refusals`]).
+    pub fn foldable(&self) -> bool {
+        self.fold_refusals.is_empty()
+    }
+
     /// The defects that are quarantined lines or fragments naming this run (wrong text).
     pub fn quarantined(&self) -> impl Iterator<Item = &Defect> {
         self.defects.iter().filter(|d| d.code.is_quarantine())
