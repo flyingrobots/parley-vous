@@ -52,6 +52,8 @@ pub enum DefectCode {
     SidecarEscapesBundle,
     /// A sidecar whose stored bytes are not one JSON object this reader reads.
     SidecarUnparseable,
+    /// A sidecar whose stored record is not the one its event expects.
+    SidecarWrongRecord,
 }
 
 impl DefectCode {
@@ -75,6 +77,7 @@ impl DefectCode {
             Self::SidecarBytesMismatch => "sidecar.bytes_mismatch",
             Self::SidecarEscapesBundle => "sidecar.escapes_bundle",
             Self::SidecarUnparseable => "sidecar.unparseable",
+            Self::SidecarWrongRecord => "sidecar.wrong_record",
         }
     }
 
@@ -97,6 +100,7 @@ impl DefectCode {
                 | Self::SidecarBytesMismatch
                 | Self::SidecarEscapesBundle
                 | Self::SidecarUnparseable
+                | Self::SidecarWrongRecord
         )
     }
 

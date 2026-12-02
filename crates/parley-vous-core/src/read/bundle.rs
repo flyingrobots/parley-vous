@@ -68,6 +68,9 @@ pub enum SidecarState {
     EscapesBundle,
     /// The bytes are not one JSON object this reader reads.
     Unparseable,
+    /// The stored record is not the one the event expects: another run, another `seq`, no
+    /// `event`, or the event itself.
+    WrongRecord,
     /// Resolution was off, so nothing was established.
     Unchecked,
 }
@@ -591,6 +594,13 @@ fn sidecar_problem(s: &SidecarResolution) -> (DefectCode, String) {
             DefectCode::SidecarUnparseable,
             format!(
                 "the sidecar at {} is not one JSON object this reader reads, so it holds no record",
+                s.path
+            ),
+        ),
+        SidecarState::WrongRecord => (
+            DefectCode::SidecarWrongRecord,
+            format!(
+                "the sidecar at {} holds a record that is not the one its event expects",
                 s.path
             ),
         ),

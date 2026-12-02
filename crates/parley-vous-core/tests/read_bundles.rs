@@ -1111,3 +1111,435 @@ fn a_disagreement_keeps_every_value_and_says_which_copy_stood() {
     );
     assert_eq!(b.records[0].value["n"], 1);
 }
+
+// ---- review of PR 261: sidecars ---------------------------------------------------------------------
+
+#[test]
+fn a_sidecars_stored_record_must_be_the_record_the_event_expects() {
+    let text = std::str::from_utf8(STORED).unwrap();
+    for (what, stored) in [
+        (
+            "another run",
+            text.replace("01M81NYC9E28S33150VJB00001", RUN2),
+        ),
+        ("another seq", text.replace("\"seq\":2", "\"seq\":6")),
+        (
+            "no run",
+            text.replace(",\"run\":\"01M81NYC9E28S33150VJB00001\"", ""),
+        ),
+        ("no seq", text.replace("\"seq\":2,", "")),
+        ("no event", text.replace("\"event\":\"x\",", "")),
+        (
+            "a sidecar event",
+            text.replace("\"event\":\"x\"", "\"event\":\"sidecar\""),
+        ),
+    ] {
+        let (fs, env) = with_sidecar(stored.as_bytes(), "r/2.json");
+        let b = load(&fs, &env).bundles.remove(0);
+        assert_eq!(
+            (b.sidecars[0].state, seqs(&b)),
+            (SidecarState::WrongRecord, vec![1, 3]),
+            "{what}"
+        );
+        assert_eq!(codes(&b), vec![DefectCode::SidecarWrongRecord], "{what}");
+        assert!(!b.foldable(), "{what}");
+    }
+}
+
+#[test]
+fn a_sidecar_that_names_itself_as_its_source_is_refused() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[sidecar_event(RUN, 3, 3, "r/3.json", STORED)]),
+    );
+    put(&mut fs, &format!("{RECEIPTS}/r/3.json"), STORED);
+    let b = load(&fs, &env).bundles.remove(0);
+    assert_eq!(
+        (b.sidecars[0].state, seqs(&b), b.records[0].copies),
+        (SidecarState::WrongRecord, vec![3], 1)
+    );
+}
+
+#[test]
+fn a_symlink_out_of_the_receipts_directory_is_never_followed_and_nothing_of_the_target_is_shown() {
+    for how in ["file", "directory"] {
+        let (mut fs, env) = world_with_home();
+        put(&mut fs, "/outside/secret.json", STORED);
+        fs.create_dir_all(&format!("{RECEIPTS}/r"), Access::Default)
+            .unwrap();
+        let path = if how == "file" {
+            fs.symlink(&format!("{RECEIPTS}/r/2.json"), "/outside/secret.json")
+                .unwrap();
+            "r/2.json"
+        } else {
+            fs.symlink(&format!("{RECEIPTS}/d"), "/outside").unwrap();
+            "d/secret.json"
+        };
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/{RUN}.jsonl"),
+            &lines(&[rec(RUN, 1, 1, ""), sidecar_event(RUN, 3, 2, path, STORED)]),
+        );
+        fs.inject(
+            Op::Read,
+            Paths::Under("/outside"),
+            Fault::Refuse(FsErrorKind::Other, "must not read".to_owned()),
+            0,
+            None,
+        )
+        .unwrap();
+        let b = load(&fs, &env).bundles.remove(0);
+        let s = &b.sidecars[0];
+        assert_eq!(
+            (s.state, s.actual.clone(), seqs(&b)),
+            (SidecarState::EscapesBundle, None, vec![1, 3]),
+            "{how}"
+        );
+        assert_eq!(codes(&b), vec![DefectCode::SidecarEscapesBundle], "{how}");
+        assert!(!b.foldable());
+    }
+}
+
+#[test]
+fn a_symlink_that_stays_inside_the_receipts_directory_is_followed() {
+    let (mut fs, env) = world_with_home();
+    put(&mut fs, &format!("{RECEIPTS}/real/2.json"), STORED);
+    fs.symlink(&format!("{RECEIPTS}/r"), &format!("{RECEIPTS}/real"))
+        .unwrap();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            sidecar_event(RUN, 3, 2, "r/2.json", STORED),
+        ]),
+    );
+    let b = load(&fs, &env).bundles.remove(0);
+    assert_eq!(
+        (b.sidecars[0].state, seqs(&b)),
+        (SidecarState::Intact, vec![1, 2, 3])
+    );
+}
+
+#[test]
+fn a_sidecar_event_only_a_history_segment_carries_is_not_resolved_beside_the_segment() {
+    // Spec §5: the stored bytes are beside the receipt. A segment's directory is not it.
+    let (mut fs, env) = world_with_home();
+    put(&mut fs, "/work/h/r/2.json", STORED);
+    put(
+        &mut fs,
+        "/work/h/a.jsonl",
+        &lines(&[sidecar_event(RUN, 3, 2, "r/2.json", STORED)]),
+    );
+    fs.inject(
+        Op::Read,
+        Paths::Under("/work/h"),
+        Fault::Refuse(FsErrorKind::Other, "must not read".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec!["h/a.jsonl".to_owned()],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    let b = load_receipts(&fs, &env, &opts).unwrap().bundles.remove(0);
+    assert_eq!(
+        (b.sidecars[0].state, seqs(&b), codes(&b)),
+        (SidecarState::Unchecked, vec![3], vec![])
+    );
+}
+
+#[test]
+fn a_sidecar_unusable_or_unchecked_is_a_fold_refusal_only_when_it_is_unusable() {
+    for (what, path) in [("missing", "r/none.json"), ("escaping", "../x.json")] {
+        let (fs, env) = with_sidecar(STORED, path);
+        let b = load(&fs, &env).bundles.remove(0);
+        assert!(!b.foldable(), "{what}");
+    }
+    let (fs, env) = with_sidecar(STORED, "r/2.json");
+    let opts = LoadOptions {
+        sidecars: false,
+        ..LoadOptions::default()
+    };
+    assert!(
+        load_receipts(&fs, &env, &opts).unwrap().bundles[0].foldable(),
+        "resolution off is the caller's choice and refuses nothing"
+    );
+    assert!(load(&fs, &env).bundles[0].foldable());
+}
+
+#[test]
+fn a_restored_record_is_the_receipts_and_wins_over_a_projection_of_it() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[sidecar_event(RUN, 3, 2, "r/2.json", STORED)]),
+    );
+    put(&mut fs, &format!("{RECEIPTS}/r/2.json"), STORED);
+    put(
+        &mut fs,
+        "/work/h/a.jsonl",
+        &lines(&[
+            transform(RUN, 9, "narrow", SHA_A),
+            rec(RUN, 2, 2, ",\"big\":\"narrowed\""),
+        ]),
+    );
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec!["h/a.jsonl".to_owned()],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    let b = load_receipts(&fs, &env, &opts).unwrap().bundles.remove(0);
+    let r = b.records.iter().find(|r| r.seq == 2).unwrap();
+    assert_eq!(
+        (r.value["big"].as_str(), r.from_sidecar, r.projected),
+        (Some("payload"), true, false)
+    );
+    assert_eq!(b.projections[0].superseded, vec![2]);
+    assert_eq!(codes(&b), vec![]);
+}
+
+// ---- review of PR 261: what counts against a run -------------------------------------------------------
+
+#[test]
+fn a_quarantined_line_or_fragment_naming_no_run_refuses_every_run_of_its_file() {
+    for tail in [
+        "garbage\n",
+        "{\"event\":\"x\"}\n",
+        "{\"event\":\"x\",\"t\":1",
+    ] {
+        let (mut fs, env) = world_with_home();
+        let mut bytes = lines(&[rec(RUN, 1, 1, ""), rec(RUN2, 1, 1, "")]);
+        bytes.extend_from_slice(tail.as_bytes());
+        put(&mut fs, &format!("{RECEIPTS}/all.jsonl"), &bytes);
+        let l = load(&fs, &env);
+        assert_eq!(
+            l.bundles.iter().map(Bundle::foldable).collect::<Vec<_>>(),
+            vec![false, false],
+            "{tail:?}"
+        );
+    }
+    // A blank line holds no event.
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/all.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), rec(RUN2, 1, 1, ""), String::new()]),
+    );
+    assert_eq!(
+        load(&fs, &env)
+            .bundles
+            .iter()
+            .map(Bundle::foldable)
+            .collect::<Vec<_>>(),
+        vec![true, true]
+    );
+}
+
+#[test]
+fn a_torn_tail_that_names_its_run_refuses_that_run_alone() {
+    let (mut fs, env) = world_with_home();
+    let mut bytes = lines(&[rec(RUN, 1, 1, ""), rec(RUN2, 1, 1, "")]);
+    bytes.extend_from_slice(
+        format!("{{\"event\":\"x\",\"t\":1,\"seq\":2,\"run\":\"{RUN2}\",\"note\":\"tor").as_bytes(),
+    );
+    put(&mut fs, &format!("{RECEIPTS}/all.jsonl"), &bytes);
+    let l = load(&fs, &env);
+    assert_eq!(
+        (bundle(&l, RUN).foldable(), bundle(&l, RUN2).foldable()),
+        (true, false)
+    );
+    assert_eq!(bundle(&l, RUN2).defects[0].code, DefectCode::Unterminated);
+    // The same for a complete line that is not JSON.
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/all.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            rec(RUN2, 1, 1, ""),
+            format!("{{\"event\":\"x\",\"run\":\"{RUN2}\",\"seq\":2,\"note\":"),
+        ]),
+    );
+    let l = load(&fs, &env);
+    assert_eq!(
+        (bundle(&l, RUN).foldable(), bundle(&l, RUN2).foldable()),
+        (true, false)
+    );
+}
+
+#[test]
+fn a_run_whose_receipt_cannot_be_read_is_not_foldable_and_the_defect_is_in_its_bundle() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), rec(RUN, 2, 1, "")]),
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/zz.jsonl"),
+        &lines(&[rec(RUN, 3, 1, "")]),
+    );
+    fs.inject(
+        Op::ReadAt,
+        Paths::Exactly(&format!("{RECEIPTS}/{RUN}.jsonl")),
+        Fault::Refuse(FsErrorKind::Other, "denied".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let l = load(&fs, &env);
+    let b = bundle(&l, RUN);
+    assert_eq!((seqs(b), b.foldable()), (vec![3], false));
+    assert_eq!(codes(b), vec![DefectCode::ReceiptUnreadable]);
+    assert_eq!(l.defects.len(), 1, "it is still a defect of the load too");
+}
+
+// ---- review of PR 261: which copy is the record --------------------------------------------------------
+
+#[test]
+fn the_record_is_the_receipts_then_the_files_in_path_order_never_the_order_the_caller_named() {
+    let make = |order: [&str; 2]| {
+        let (mut fs, env) = world_with_home();
+        put(
+            &mut fs,
+            "/work/h/a.jsonl",
+            &lines(&[rec(RUN, 1, 1, ",\"v\":\"history a\"")]),
+        );
+        put(
+            &mut fs,
+            "/work/h/b.jsonl",
+            &lines(&[rec(RUN, 1, 1, ",\"v\":\"history b\"")]),
+        );
+        let opts = LoadOptions {
+            locate: LocateOptions {
+                history: order.iter().map(|s| format!("h/{s}")).collect(),
+                ..LocateOptions::default()
+            },
+            ..LoadOptions::default()
+        };
+        (fs, env, opts)
+    };
+    let mut results = Vec::new();
+    for order in [["a.jsonl", "b.jsonl"], ["b.jsonl", "a.jsonl"]] {
+        let (fs, env, opts) = make(order);
+        let b = load_receipts(&fs, &env, &opts).unwrap().bundles.remove(0);
+        results.push((
+            b.records[0].value["v"].clone(),
+            b.defects
+                .iter()
+                .map(|d| d.problem.clone())
+                .collect::<Vec<_>>(),
+            b.sources
+                .iter()
+                .map(|s| s.receipt.clone())
+                .collect::<Vec<_>>(),
+        ));
+    }
+    assert_eq!(results[0], results[1]);
+    assert_eq!(results[0].0, "history a");
+    // A receipt beats a history file whatever the names.
+    let (mut fs, env, opts) = make(["a.jsonl", "b.jsonl"]);
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/z.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ",\"v\":\"receipt\"")]),
+    );
+    let b = load_receipts(&fs, &env, &opts).unwrap().bundles.remove(0);
+    assert_eq!(b.records[0].value["v"], "receipt");
+}
+
+#[test]
+fn a_receipt_location_file_that_carries_a_transform_line_is_not_a_projection() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            transform(RUN, 9, "narrow", SHA_A),
+            rec(RUN, 1, 1, ",\"v\":1"),
+        ]),
+    );
+    let b = load(&fs, &env).bundles.remove(0);
+    assert_eq!(
+        (b.projections.len(), b.records.iter().any(|r| r.projected)),
+        (0, false)
+    );
+}
+
+#[test]
+fn a_projection_never_adds_a_field_to_the_receipts_record_and_two_projections_fold_in_a_fixed_order()
+ {
+    let projected = vec![
+        transform(RUN, 9, "narrow", SHA_A),
+        rec(RUN, 1, 1, ",\"body\":\"full one\",\"extra\":\"z\""),
+    ];
+    let (fs, env, opts) = with_history(&whole(), &[("a.jsonl", projected)]);
+    let b = load_receipts(&fs, &env, &opts).unwrap().bundles.remove(0);
+    assert!(b.records[0].value.get("extra").is_none());
+    assert_eq!(b.projections[0].superseded, vec![1]);
+    // Names in the reverse of the file order: the projections still fold, and are listed, by name.
+    let one = vec![
+        transform(RUN, 9, "b-name", SHA_B),
+        rec(RUN, 1, 1, ",\"body\":\"from b\""),
+    ];
+    let two = vec![
+        transform(RUN, 9, "a-name", SHA_A),
+        rec(RUN, 1, 1, ",\"body\":\"from a\""),
+    ];
+    let (fs, env, opts) = with_history(&[], &[("1.jsonl", one), ("2.jsonl", two)]);
+    let b = load_receipts(&fs, &env, &opts).unwrap().bundles.remove(0);
+    assert_eq!(
+        b.records.iter().find(|r| r.seq == 1).unwrap().projected_by,
+        vec!["a-name".to_owned(), "b-name".to_owned()]
+    );
+    assert_eq!(
+        b.records.iter().find(|r| r.seq == 1).unwrap().value["body"],
+        "from a"
+    );
+}
+
+#[test]
+fn a_violation_in_a_later_copy_is_kept_and_duplicates_count_every_extra_copy() {
+    let (mut fs, env) = world_with_home();
+    let ok = ok_end(RUN, 4);
+    let bad = ok.replace("\"status\":0", "\"status\":256");
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[ok.clone(), bad, ok]),
+    );
+    let b = load(&fs, &env).bundles.remove(0);
+    assert_eq!((b.records[0].copies, b.duplicates), (3, 2));
+    assert!(
+        b.records[0]
+            .violations
+            .iter()
+            .any(|v| v.pointer == "/status")
+    );
+    // Restored records count as copies too.
+    let (fs, env) = {
+        let (mut fs, env) = world_with_home();
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/{RUN}.jsonl"),
+            &lines(&[
+                rec(RUN, 2, 2, ""),
+                sidecar_event(RUN, 3, 2, "r/2.json", STORED),
+            ]),
+        );
+        put(&mut fs, &format!("{RECEIPTS}/r/2.json"), STORED);
+        (fs, env)
+    };
+    assert_eq!(load(&fs, &env).bundles[0].duplicates, 1);
+}
