@@ -9,6 +9,13 @@ the entry under it names each schema version it releases, and those are separate
 
 ### Changed in the schemas
 
+- **A line's validity: integers, repeated names, `null`** (flyingrobots/parley-vous#256). The
+  owner's rulings of 2026-12-02 are spec §1.5: an integer field is at most 2^63-1 and is written
+  without a fraction or an exponent; a repeated member name, at any depth, makes a line invalid;
+  `null` makes a line invalid wherever the schema does not allow it; a reader refuses such a line
+  and never picks or drops a value. Every integer field of the seventeen message schemas, which are
+  drafts, gains `maximum: 9223372036854775807` (`parley-vous.end` `status` keeps 255; a constant is
+  bounded by itself). No schema version moves (spec §4.5).
 - **Every message is `parley-vous.*` at `1.0.0`** (flyingrobots/parley-vous#212). The seventeen
   top-level schemas move from `schemas/parley.<name>.schema.json` to
   `schemas/parley-vous.<name>.schema.json`, with `$id`

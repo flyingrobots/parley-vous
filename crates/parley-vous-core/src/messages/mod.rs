@@ -36,13 +36,12 @@
 //!
 //! Where a type refuses a line the schema accepts:
 //!
-//! - **Integers beyond `i64`.** Every integer field is an `i64`. `t`, `seq`, `bytes` and the rest
-//!   have no maximum (only `end.status` has one, 255), so a value of 2^63 or more is valid to the
-//!   schema and refused here.
-//! - **Integer spellings.** `1.0` and `1e2` are integers to JSON Schema 2020-12 and refused here.
+//! - **Integer spellings and the `i64` range** are the protocol's (spec §1.5): an integer is at
+//!   most 2^63-1 and has no fraction or exponent, so `1.0`, `1e2` and 2^63 are refused here and
+//!   invalid on a line. JSON Schema alone cannot say the spelling; the schemas carry the maximum.
 //! - **Negative zero.** `-0` (and `-0e0`) is an integer to the schema, has no fraction or exponent,
-//!   and is refused here. Whether the spec forbids it or the core must read it as 0 is for
-//!   flyingrobots/parley-vous#256 to decide.
+//!   and is refused here. Whether the spec forbids it or the core must read it as 0 is
+//!   flyingrobots/parley-vous#256's open point, settled in its own commit.
 //! - **A repeated member name**, anywhere: refused by `from_line` ([`LineError::DuplicateKey`]), as
 //!   the owner ruled; JSON text allows it, and plain `serde_json` keeps the last value.
 //! - **A lone surrogate escape** (`\ud800`) in a string or a key is refused, though JSON text
@@ -53,7 +52,8 @@
 //!
 //! - **Null in an optional field** whose schema says `type: string` (and so on): read as absent,
 //!   and not written back. A null in a free JSON field (`measured`, `limit`, `extra`) is kept.
-//! - **Bounds.** `minimum` (`t` of 0, `seq` of 1) and `maximum` (`status` of 255) are not checked.
+//! - **Bounds.** `minimum` (`t` of 0, `seq` of 1) and `maximum` (`status` of 255) are not checked;
+//!   only the `i64` range, which is the protocol's `maximum`, is.
 //! - **Constants.** `event`, `_schema.id` and `_schema.version` may be any string, so a type does
 //!   not check that a line is the message it is read as.
 //! - **`pattern` and `minLength`**: a `code` of any text, an empty `run`, a relative `receipt`.
@@ -78,8 +78,6 @@
 //!
 //! Decided by the owner (2026-12-02) and owned elsewhere, so the behaviour above stays until it lands:
 //!
-//! - **Integers** are bounded by the spec: at most 2^63-1, written without a fraction or an
-//!   exponent. The coordinator files the spec issue; the `i64` refusals will then match the protocol.
 //! - **Null** is refused where the schema forbids it. That needs the generator to emit `Option`
 //!   fields that refuse null; the coordinator files the `wesley-parley-vous` issue.
 //!

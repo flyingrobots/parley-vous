@@ -6,7 +6,7 @@
 //! change in the generator, the schemas or `serde_json` shows here, and so the core's rules know
 //! what they must enforce themselves. `messages/mod.rs` and the CHANGELOG list the same behaviours
 //! under "what these types do not guarantee"; this file is the evidence for that list. Nothing
-//! here is a decision. The owner has ruled (2026-12-02) that a repeated member name is invalid, which `from_line` enforces, that integers are bounded by the spec, and that null is refused where the schema forbids it; the last two are owned elsewhere (a spec issue, a `wesley-parley-vous` issue), so their pins stay until those land.
+//! here is a decision. The owner has ruled (2026-12-02), and spec §1.5 states, that a repeated member name is invalid, which `from_line` enforces, that an integer is at most 2^63-1 and written without a fraction or an exponent, which the `i64` fields enforce, and that null is refused where the schema forbids it; the last is owned by a `wesley-parley-vous` issue, so its pins stay until that lands.
 //!
 //! Every line is read through `from_line`, the core's entry point, unless the test says it is
 //! showing why that entry point exists.
@@ -38,8 +38,9 @@ fn written<T: serde::Serialize>(value: &T) -> Value {
     serde_json::to_value(value).expect("serialises")
 }
 
-// Integers. Every integer field is an `i64`. The schemas give most a `minimum` and only `status`
-// a `maximum` (255).
+// Integers. Every integer field is an `i64`, which is the protocol's range: spec §1.5 gives every
+// integer field a `maximum` of 2^63-1 (`status` has 255), and writes it without a fraction or an
+// exponent.
 
 #[test]
 fn an_integer_field_holds_what_the_schema_allows_up_to_i64_max() {
@@ -54,8 +55,8 @@ fn an_integer_field_holds_what_the_schema_allows_up_to_i64_max() {
 }
 
 #[test]
-fn an_integer_the_schema_allows_but_i64_cannot_hold_is_refused() {
-    // `t` has `minimum: 0` and no maximum, so 2^63 is a valid timestamp to the schema.
+fn an_integer_above_the_specs_maximum_is_refused() {
+    // `t` has `maximum: 2^63-1` (spec §1.5), so 2^63 is invalid on a line, here and to the schema.
     for t in [
         "9223372036854775808",
         "18446744073709551615",
@@ -71,7 +72,8 @@ fn an_integer_the_schema_allows_but_i64_cannot_hold_is_refused() {
 
 #[test]
 fn an_integer_spelt_with_a_fraction_or_an_exponent_is_refused() {
-    // 2020-12 `integer` accepts any number with no fractional part; the type reads digits only.
+    // 2020-12 `integer` accepts any number with no fractional part; spec §1.5 does not, and the
+    // type reads digits only. Schema validation alone does not see this: the rule is spec text.
     for t in ["1.0", "1e2", "5E0", "0.0", "-0.0"] {
         assert!(from_line::<End>(&end_line(t, "0")).is_err(), "{t}");
     }
@@ -79,9 +81,8 @@ fn an_integer_spelt_with_a_fraction_or_an_exponent_is_refused() {
 
 #[test]
 fn a_negative_zero_is_refused_though_the_schema_and_the_integer_ruling_admit_it() {
-    // `-0` is an integer to JSON Schema 2020-12 and has no fraction or exponent, so the owner's
-    // integer ruling (2026-12-02) admits it. The type refuses it, and `-0e0` too. Whether the
-    // spec forbids `-0` or the core must read it as 0 is for flyingrobots/parley-vous#256 to decide.
+    // `-0` is an integer to JSON Schema 2020-12 and has no fraction or exponent. The type refuses
+    // it, and `-0e0` too. Spec §1.5 says nothing of it yet (flyingrobots/parley-vous#256).
     for t in ["-0", "-0e0"] {
         assert!(from_line::<End>(&end_line(t, "0")).is_err(), "t = {t}");
         assert!(from_line::<End>(&end_line("1", t)).is_err(), "status = {t}");
