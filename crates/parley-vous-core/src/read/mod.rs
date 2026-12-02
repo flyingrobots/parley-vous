@@ -5,9 +5,9 @@
 //! newlines and split into lines exactly as spec §1.4 and §5.4 say, each line is checked against
 //! the rules of spec §1.5, and a line that is not a record is quarantined with a [`Defect`].
 //! [`locate_receipt_files`] and [`read_located`] find a working directory's receipts, in both
-//! locations the writer may have used, and read them (spec §5; slice 2). Folding and validating
-//! bundles, the replay ruling and the query come in later pull requests (see the plan in the pull
-//! request that added this module).
+//! locations the writer may have used, and read them (spec §5; slice 2). [`load_receipts`] folds what they find into [`Bundle`]s, one per run
+//! (slice 3). Validating records, the replay ruling and the query come in later pull requests (see the plan in the
+//! pull request that added this module).
 //!
 //! # What a line becomes
 //!
