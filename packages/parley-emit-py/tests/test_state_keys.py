@@ -11,6 +11,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PACKAGE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(os.path.dirname(PACKAGE))
@@ -74,6 +75,70 @@ class StateKeyOnARealFilesystem(unittest.TestCase):
         else:
             # A case-sensitive volume: the wrong-case spelling names nothing, so it keeps its text.
             self.assertEqual(self.key(typed), key_of(typed))
+
+
+class StateKeyWithoutTheHostsRealpath(unittest.TestCase):
+    """Where libc's `realpath` cannot be had (Windows, a Python without `ctypes`, a libc that cannot be
+    loaded or lacks the symbol, a call that fails), the key falls back to `os.path.realpath` for a path
+    that exists and to the text for one that does not, and never raises."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = os.path.realpath(self.tmp.name)
+        os.mkdir(os.path.join(self.base, "real"))
+        os.symlink(os.path.join(self.base, "real"), os.path.join(self.base, "link"))
+        self.exists = os.path.join(self.base, "link")
+        self.missing = os.path.join(self.base, "link", "missing")
+
+    def keys(self):
+        def key(cwd):
+            return key_in(pe.state_receipt_dir(cwd, {"XDG_STATE_HOME": "/state"}, "/home/u"))
+
+        return key(self.exists), key(self.missing)
+
+    def expect_fallback(self):
+        exists, missing = self.keys()
+        self.assertEqual(exists, key_of(os.path.join(self.base, "real")))
+        self.assertEqual(missing, key_of(self.missing))
+
+    def test_a_python_without_ctypes(self):
+        with mock.patch.dict(sys.modules, {"ctypes": None}):
+            self.expect_fallback()
+
+    def test_windows_never_asks_libc(self):
+        import ctypes
+
+        with mock.patch.object(os, "name", "nt"), mock.patch.object(ctypes, "CDLL") as cdll:
+            self.expect_fallback()
+        cdll.assert_not_called()
+
+    def test_a_cdll_that_raises(self):
+        import ctypes
+
+        for error in (TypeError("CDLL(None) on Windows"), OSError("cannot load"), RuntimeError("x")):
+            with mock.patch.object(ctypes, "CDLL", side_effect=error):
+                self.expect_fallback()
+
+    def test_a_libc_without_realpath(self):
+        import ctypes
+
+        with mock.patch.object(ctypes, "CDLL", return_value=object()):
+            self.expect_fallback()
+
+    def test_a_call_that_fails(self):
+        import ctypes
+
+        class Libc:
+            class realpath:  # noqa: N801 - stands in for the foreign function
+                restype = None
+                argtypes = None
+
+                def __new__(cls, *args):
+                    raise ctypes.ArgumentError("bad argument")
+
+        with mock.patch.object(ctypes, "CDLL", return_value=Libc()):
+            self.expect_fallback()
 
 
 if __name__ == "__main__":
