@@ -146,3 +146,27 @@ fn a_nul_in_a_path_is_refused_before_any_port_call() {
         Err(ReadError::Path(PathError::Nul))
     );
 }
+
+#[test]
+fn a_relative_stated_cwd_does_not_stop_a_read_of_an_absolute_path() {
+    // The environment has no working directory, the stated cwd is relative, and the path is
+    // absolute: it needs no base, so the read must not ask for one (review of PR 258, M-F-7).
+    let (mut fs, mut env) = world();
+    put(
+        &mut fs,
+        "/work/f.jsonl",
+        format!("{}\n", ok_end(RUN, 1)).as_bytes(),
+    );
+    env.lose_current_dir();
+    let opts = ReadOptions {
+        cwd: Some("rel".to_owned()),
+        ..ReadOptions::default()
+    };
+    let file = read_receipt_file(&fs, &env, "/work/f.jsonl", &opts).unwrap();
+    assert_eq!((file.path.as_str(), file.lines), ("/work/f.jsonl", 1));
+    // A relative path still needs the base that cannot be had.
+    assert!(matches!(
+        read_receipt_file(&fs, &env, "f.jsonl", &opts),
+        Err(ReadError::NoCurrentDir(_))
+    ));
+}

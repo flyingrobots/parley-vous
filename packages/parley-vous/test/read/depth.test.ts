@@ -60,3 +60,20 @@ test("a held-back line that names no run holds back every run of its file, a fil
     expect({ name, held: r.bundles.map((b) => [b.run, b.replay.reasons.includes(BEYOND_READER_LIMIT)]) }).toEqual({ name, held: [[RUN, true], [RUN2, true]] });
   }
 });
+
+// Spec 1.5: a line is invalid only for the reasons of 1.5, and depth is none of them. A line that is
+// invalid by its text is invalid for every reader, so it is quarantined however deep it nests; only a
+// line that is otherwise fine is held back as beyond this reader's limit.
+test("a line past the limit that is invalid by its text is quarantined, not held back", () => {
+  const deep = "[".repeat(MAX_DEPTH) + "]".repeat(MAX_DEPTH);
+  const base = `"event":"end","t":1,"seq":4,"run":"${RUN}"`;
+  const lines: Record<string, string> = {
+    repeat: `{${base},"a":1,"a":2,"x":${deep}}`,
+    fraction: `{"event":"end","t":1.5,"seq":4,"run":"${RUN}","x":${deep}}`,
+    negZero: `{"event":"end","t":1,"seq":-0,"run":"${RUN}","x":${deep}}`,
+  };
+  for (const [name, text] of Object.entries(lines)) {
+    const r = read(text, `deep-invalid-${name}`);
+    expect({ name, beyond: r.beyond.length, other: r.other.map((d) => d.code) }).toEqual({ name, beyond: 0, other: ["line.quarantined"] });
+  }
+});

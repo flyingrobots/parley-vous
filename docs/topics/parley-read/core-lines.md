@@ -36,10 +36,11 @@ The core gives the same result as the TypeScript reader for every row of Table 4
 | Case | TypeScript reader | Core | Whose defect or limit |
 | --- | --- | --- | --- |
 | Bytes that are not UTF-8 | Decodes with U+FFFD and may read the result as a record | Quarantines the line, bytes kept | The TypeScript reader's: spec §1.5, a reader never rewrites a line |
+| A line nested past 127 levels that is also invalid by its text (a repeated name, `1.0`, `-0`, a `seq` out of range) | Held back as `line.beyond_reader_limit` | `line.quarantined` | The TypeScript reader's: §1.5 says such a line is invalid for every reader and that depth is no rule of the line. Repaired in the same pull request (`load.ts` judges the text before the depth) |
 | A `seq` above 2^53-1 | `line.number_unrepresentable`, held back, its run not folded | `line.quarantined` (§1.5), not held back | The TypeScript reader's: invalid for every reader, "unrepresentable" names a limit of its number type. What it means for folding and replay is slices 3 and 5's (open decision) |
 | A negative `seq` | `line.no_envelope` (§1.3) | `line.quarantined` (§1.5) | A vocabulary choice: §1.5 rule 1 makes it invalid; both refuse the line. A negative `t` is a violation of a record, since `seq` places the line and `t` does not |
-| A no-break space or form feed alone on a line | `line.blank` (JavaScript `trim`) | `line.quarantined` | A vocabulary choice: blank is JSON whitespace only |
-| An object with the key `$serde_json::private::Number` | Read as a record | `line.beyond_reader_limit` | The core's limit: its parser would read the object as a number, so it holds the line back |
+| A line of only whitespace other than space, tab and carriage return (a vertical tab, form feed, no-break space, byte-order mark, U+2028) | `line.blank` (JavaScript `trim` strips all of them) | `line.quarantined`, as not JSON | Spec reading: JSON whitespace is those four characters with line feed (RFC 8259), and §1.4 makes a complete line that is not a JSON object a quarantine, so the core's. The code differs, not the outcome: both quarantine |
+| An object with the key `$serde_json::private::Number` | A record when it has a usable `run` and `seq`, else `line.no_envelope` | `line.beyond_reader_limit` (kept, naming its run) unless invalid by its text | The core's limit: its parser would read the object as a number, so it holds the line back |
 | A lone surrogate escape | Read as a record | `line.beyond_reader_limit` (unless the line is invalid by its text, then `line.quarantined`) | The core's limit: no Rust string holds one |
 | A number a double cannot hold | `line.number_unrepresentable`, held back | A record that keeps the digits | A difference of design: the core holds numbers as text. Table 3 says what it changes |
 | A quarantined line that names a run | Attributed to the file's run | Attributed to the run its text names | Owner's question, below |
@@ -59,6 +60,10 @@ Table 3 says what the numbers row changes for the TypeScript reader's rows RD-12
 _Table 3. What the numbers difference changes in the TypeScript reader's rows. The core's rule is that a number it cannot compare is never called the same as another._
 
 The question for the owner: spec §1.4 says a quarantined line is "attributed to the run" and §1.5 "when it can be", and also that it is evidence of nothing beyond the fact that something wrote it. The core attributes a line to the run its own text names when it names exactly one, which the TypeScript reader does not do for a quarantined line. If a line's own text must not be trusted to say whose it is, the core follows the file instead.
+
+## Limits of this reader
+
+Spec §1.5 asks each implementation to document its limits. The depth limit is in Table 1. Two more, so a caller knows what to expect: a `..` in a path is resolved by name and a symbolic link in it is not followed, because following links is the port's `canonicalize` (see `docs/ARCHITECTURE.md`), so a caller who needs the link followed canonicalizes first; and the reader holds a whole file in memory, and each line a second time while it scans it, with no cap on the size of a file or a line, so a caller should expect memory of about twice the file and refuse or split files it cannot afford (the scan itself takes no more than linear time and does not crash on any line).
 
 ## Test plan rows and the core's tests
 
