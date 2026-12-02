@@ -11,7 +11,7 @@
 # (used by both stages, so the binaries meet the C library they were linked against) and the
 # BuildKit frontend named on the first line are pinned by digest, so nothing the build starts from
 # floats; the crates come from crates.io, fixed by `--locked` and the exact versions.
-# scripts/generate.test.ts holds this file to those properties.
+# scripts/generate-entry.test.ts holds this file to those properties.
 #
 # Build it through `bun run generate` (scripts/generate.ts), which passes the two versions and the
 # SDL's directory as the named context `spec`:
