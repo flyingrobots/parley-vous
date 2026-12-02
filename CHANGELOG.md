@@ -208,8 +208,11 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
     2026-12-02): the writer never redacts them and never refuses a record because a declared
     secret occurs in them, a short one (`1` in `1.0.0`) included. Every other occurrence is
     scrubbed. The event name is different: it is refused if it carries a secret.
-  - A refusal never names a number that is a declared secret (`Refusal::Unrepresentable` counts it
-    in `withheld`), and a secret that is a number is found in any spelling (`1.50`, `1.5`, `15e-1`).
+  - A number is a declared secret when it has the secret's exact decimal value, whatever either
+    is spelt (`1.50`, `1.5`, `15e-1`; `1e-400`, `10e-401`; `1e5000`, `10e4999`), compared by sign,
+    digits and exponent and never by a double. A tool's record has it replaced; a refusal never
+    names it, nor a number that holds a secret as text (`Refusal::Unrepresentable` counts them in
+    `withheld`).
   - A writer-built record leaves strings alone only at the writer's own positions (digests, the
     tool's identity, its own `code`), never inside a free value or a tool's object.
   - A record nested beyond 127 levels is refused when it is built (`Record::from_map`), before

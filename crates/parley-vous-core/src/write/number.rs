@@ -93,6 +93,24 @@ fn decimal(token: &str) -> Option<Decimal> {
     })
 }
 
+/// The exact value of the number written `token`, as text: its sign, significant digits and power
+/// of ten, so that two spellings of one value (`1e-400`, `10e-401`, `0.1e-399`) have one key and
+/// two values never do. Decided by the decimal, never by a double; every zero is one key, `0`. An
+/// exponent beyond 2^40 is held at that, so two such values can share a key: a false match, which
+/// only withholds more. `None` for text that is not a number.
+pub(crate) fn value_key(token: &str) -> Option<String> {
+    let at = decimal(token)?;
+    if at.digits.is_empty() {
+        return Some(String::from("0"));
+    }
+    Some(format!(
+        "{}{}e{}",
+        if at.negative { "-" } else { "" },
+        at.digits,
+        at.exponent
+    ))
+}
+
 /// The text a writer emits for the number written `token`, or [`Unrepresentable`].
 ///
 /// # Errors

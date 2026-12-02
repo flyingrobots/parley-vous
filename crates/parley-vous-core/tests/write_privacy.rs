@@ -303,3 +303,129 @@ fn every_line_names_a_run_that_is_a_strict_ulid() {
         );
     }
 }
+
+// --- a secret number the writer cannot hold, however the record spells it ---
+
+/// Where the secret is spelt one way and the record another: the same value, to the digit.
+const SAME_VALUE: [(&str, &str); 9] = [
+    ("0.10000000000000001", "1.0000000000000001e-1"),
+    ("0.10000000000000001", "1.0000000000000001E-1"),
+    ("0.10000000000000001", "10000000000000001e-17"),
+    ("0.10000000000000001", "0.0100000000000000010e1"),
+    ("1e-400", "10e-401"),
+    ("1e-400", "0.1e-399"),
+    ("1e-400", "1.0e-400"),
+    ("1e5000", "10e4999"),
+    ("1e5000", "1.0e5000"),
+];
+
+/// What a run does with `member` holding a number, with `secret` declared, in each mode and from
+/// text and from a value: the line written, or the refusal, as text. Nothing may carry the secret.
+fn outcomes(secret: &str, spelling: &str) -> Vec<String> {
+    let text = format!(
+        r#"{{"event":"result","pin":{spelling},"other":2.5e-400,"_schema":{{"id":"x.y","version":"alpha"}}}}"#
+    );
+    let mut shown = Vec::new();
+    for how in [Scrub::Tool, Scrub::Writer { verbatim: &[] }] {
+        let from_text = Record::parse(&text).expect("record");
+        let map: Map<String, Value> = parley_vous_core::messages::from_line(&text).expect("JSON");
+        let from_value = Record::from_map(map).expect("record");
+        for record in [from_text, from_value] {
+            let (mut w, mut now) = writer(&[secret]);
+            shown.push(match w.line(&mut now, &record, &how) {
+                Ok(line) => line.text().to_owned(),
+                Err(refusal) => format!("{refusal} | {refusal:?}"),
+            });
+        }
+    }
+    shown
+}
+
+#[test]
+fn a_secret_number_the_writer_cannot_hold_is_never_named_in_another_spelling() {
+    for (secret, spelling) in SAME_VALUE {
+        let shown = outcomes(secret, spelling);
+        for text in &shown {
+            assert!(!text.contains(spelling), "{secret} as {spelling}: {text}");
+            assert!(!text.contains(secret), "{secret} as {spelling}: {text}");
+        }
+        // A tool's record is scrubbed, so the secret is replaced and only the other number is
+        // refused; a writer-built record is not scrubbed of scalars, so the secret is counted.
+        for text in &shown[..2] {
+            assert!(
+                text.contains("withheld: 0") && text.contains("2.5e-400"),
+                "{text}"
+            );
+        }
+        for text in &shown[2..] {
+            assert!(
+                text.contains("withheld: 1") && text.contains("2.5e-400"),
+                "{text}"
+            );
+        }
+    }
+}
+
+/// A spelling of the value `digits` times ten to the `exponent`, chosen by `pick`: the point
+/// moved, zeros added at either end, `e` or `E`, an explicit `+`.
+fn respell(digits: &str, exponent: i64, mut pick: impl FnMut(u64) -> u64) -> String {
+    let trailing = usize::try_from(pick(3)).expect("small");
+    let leading = usize::try_from(pick(3)).expect("small");
+    let all = format!("{}{digits}{}", "0".repeat(leading), "0".repeat(trailing));
+    // The value is `all` times ten to `exponent - trailing`.
+    let exponent = exponent - i64::try_from(trailing).expect("small");
+    let point = usize::try_from(pick(u64::try_from(all.len()).expect("small") + 1)).expect("small");
+    let (whole, fraction) = all.split_at(point);
+    let exponent = exponent + i64::try_from(fraction.len()).expect("small");
+    let whole = whole.trim_start_matches('0');
+    let whole = if whole.is_empty() { "0" } else { whole };
+    let mantissa = if fraction.is_empty() {
+        whole.to_owned()
+    } else {
+        format!("{whole}.{fraction}")
+    };
+    let e = if pick(2) == 0 { "e" } else { "E" };
+    let sign = if exponent >= 0 && pick(2) == 0 {
+        "+"
+    } else {
+        ""
+    };
+    format!("{mantissa}{e}{sign}{exponent}")
+}
+
+#[test]
+fn a_secret_number_is_never_named_however_it_is_spelt_a_property_over_random_spellings() {
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut next = move |bound: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state % bound
+    };
+    for _ in 0..60 {
+        let length = usize::try_from(next(20) + 1).expect("small");
+        let mut digits = String::new();
+        for i in 0..length {
+            let digit = if i == 0 { next(9) + 1 } else { next(10) };
+            digits.push(char::from(b'0' + u8::try_from(digit).expect("a digit")));
+        }
+        // Far enough below the smallest double that no spelling can be held, or far above 4096 digits.
+        let exponent = if next(2) == 0 {
+            -(401 + i64::try_from(next(900)).expect("small"))
+        } else {
+            5_000 + i64::try_from(next(900)).expect("small")
+        };
+        let secret = respell(&digits, exponent, &mut next);
+        let spelling = respell(&digits, exponent, &mut next);
+        for shown in outcomes(&secret, &spelling) {
+            assert!(
+                !shown.contains(&spelling) && !shown.contains(&secret),
+                "{secret} as {spelling}: {shown}"
+            );
+        }
+        // A different value is not withheld: the refusal still names it, as written.
+        let other = respell(&format!("{digits}1"), exponent, &mut next);
+        let writer_text = outcomes(&secret, &other).swap_remove(2);
+        assert!(writer_text.contains(&other), "{other}: {writer_text}");
+    }
+}

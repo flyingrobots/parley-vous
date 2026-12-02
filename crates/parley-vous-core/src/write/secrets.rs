@@ -26,9 +26,9 @@ pub const REDACTED: &str = "[redacted]";
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SecretSet {
     values: Vec<String>,
-    /// Every spelling a secret that is a number can be found in: as given, with the exponent
-    /// normalised, and as the writer writes it.
-    number_forms: Vec<String>,
+    /// The exact value of each secret that is a number (`number::value_key`), so a number is
+    /// found whatever way it is spelt and whether or not the writer can hold it.
+    number_keys: Vec<String>,
 }
 
 impl SecretSet {
@@ -53,17 +53,16 @@ impl SecretSet {
         // Longest first, then by bytes, so the set does not depend on the order it was given.
         all.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         all.dedup();
-        let mut number_forms: Vec<String> = Vec::new();
-        for value in &all {
-            if value.parse::<serde_json::Number>().is_ok() {
-                number_forms.extend(number_spellings(value));
-            }
-        }
-        number_forms.sort();
-        number_forms.dedup();
+        let mut number_keys: Vec<String> = all
+            .iter()
+            .filter(|value| value.parse::<serde_json::Number>().is_ok())
+            .filter_map(|value| crate::write::number::value_key(value))
+            .collect();
+        number_keys.sort();
+        number_keys.dedup();
         Self {
             values: all,
-            number_forms,
+            number_keys,
         }
     }
 
@@ -77,13 +76,13 @@ impl SecretSet {
         self.values.iter().any(|v| text.contains(v.as_str()))
     }
 
-    /// Whether the number written `token` is a declared secret, in any spelling of either: a PIN
-    /// of `1.50` is found as `1.5`, `1.50` or `15e-1`, and `100` as `1e2`.
+    /// Whether the number written `token` has the value of a declared secret that is a number,
+    /// in whatever spelling either is written: a PIN of `1.50` is found as `1.5` or `15e-1`, `100`
+    /// as `1e2`, and `1e-400`, which the writer cannot hold, as `10e-401`. Exact, by decimal value.
     pub(crate) fn is_number(&self, token: &str) -> bool {
-        !self.number_forms.is_empty()
-            && number_spellings(token)
-                .iter()
-                .any(|form| self.number_forms.binary_search(form).is_ok())
+        !self.number_keys.is_empty()
+            && crate::write::number::value_key(token)
+                .is_some_and(|key| self.number_keys.binary_search(&key).is_ok())
     }
 
     /// Whether `text` is exactly one of the values.
@@ -136,18 +135,6 @@ impl SecretSet {
         out.push_str(text.get(copied..).unwrap_or(""));
         Some(out)
     }
-}
-
-/// The spellings by which a number token can be recognised: as written, with `E` and `+` in the
-/// exponent normalised, and as the writer would write it (when it can).
-fn number_spellings(token: &str) -> Vec<String> {
-    let mut forms = Vec::new();
-    forms.push(String::from(token));
-    forms.push(token.replace('E', "e").replace("e+", "e"));
-    if let Ok(written) = crate::write::number::render(token) {
-        forms.push(written);
-    }
-    forms
 }
 
 /// `value` as it is spelt inside a JSON string, without the quotes.
