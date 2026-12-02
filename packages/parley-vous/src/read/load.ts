@@ -327,16 +327,6 @@ function scan(file: string, validate: Validator): Scan {
     // integer place written with a fraction, an exponent or `-0`. Such a line is not a record:
     // it is quarantined, kept verbatim, and no value of it is ever picked or rewritten.
     const ins = inspect(line.raw);
-    // Nothing below recurses over a line deeper than this, so a line nested without end cannot
-    // take the reader down. The line is not invalid (spec 1.5): it is beyond this reader's limit.
-    // It is held back whole (`line.beyond_reader_limit`): kept verbatim, never a record, and its
-    // run is named, from the text when the line cannot be walked, so that run is never folded into another.
-    if (ins.depth > MAX_DEPTH) {
-      const held = unwalked ? topLevelString(line.raw, "run") : obj.run;
-      const heldRun = typeof held === "string" && held.length > 0 ? held : null;
-      quarantined.push(defect(BEYOND_READER_LIMIT, "§1.5", file, line.n, `the line nests ${ins.depth} levels, deeper than the ${MAX_DEPTH} this reader reads; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record`, { raw: line.raw, run: heldRun }));
-      continue;
-    }
     const why: string[] = [];
     if (ins.duplicates.length > 0) why.push(`it repeats a member name (${ins.duplicates.slice(0, 3).join(", ")}${ins.duplicates.length > 3 ? `, and ${ins.duplicates.length - 3} more` : ""}), so it states no single value`);
     const spelt = (places: readonly Path[]): string => places.slice(0, 3).map((p) => "/" + p.join("/")).join(", ");
@@ -349,6 +339,17 @@ function scan(file: string, validate: Validator): Scan {
     }
     if (why.length > 0) {
       quarantined.push(defect("line.quarantined", "§1.5", file, line.n, `invalid line: ${why.join("; ")}; quarantined and kept, never a record and never read as one value`, { raw: line.raw }));
+      continue;
+    }
+    // Spec 1.5: text that is wrong for every reader is judged first, whatever the depth; only then
+    // is a line this reader cannot read held back. Nothing below recurses over a line deeper than this, so a line nested without end cannot
+    // take the reader down. The line is not invalid (spec 1.5): it is beyond this reader's limit.
+    // It is held back whole (`line.beyond_reader_limit`): kept verbatim, never a record, and its
+    // run is named, from the text when the line cannot be walked, so that run is never folded into another.
+    if (ins.depth > MAX_DEPTH) {
+      const held = unwalked ? topLevelString(line.raw, "run") : obj.run;
+      const heldRun = typeof held === "string" && held.length > 0 ? held : null;
+      quarantined.push(defect(BEYOND_READER_LIMIT, "§1.5", file, line.n, `the line nests ${ins.depth} levels, deeper than the ${MAX_DEPTH} this reader reads; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record`, { raw: line.raw, run: heldRun }));
       continue;
     }
     // An unwalked line has no value to read its run from, so the run is read from its text: the
@@ -465,7 +466,8 @@ function runOfFileName(file: string): string | null {
  */
 function attribute(quarantined: Defect[], runs: readonly string[], fileRun: string | null): Defect[] {
   const target = fileRun !== null && runs.includes(fileRun) ? fileRun : runs.length === 1 ? runs[0]! : null;
-  return target === null ? quarantined : quarantined.map((q) => (q.run === null ? { ...q, run: target } : q));
+  // A held-back line that names no run could be any run's in the file, so it is not given to one.
+  return target === null ? quarantined : quarantined.map((q) => (q.run === null && !isHeldBack(q.code) ? { ...q, run: target } : q));
 }
 
 // ---- assembling one run -------------------------------------------------------------------
