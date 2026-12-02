@@ -93,7 +93,7 @@ class LineVectors(unittest.TestCase):
             def __repr__(self):
                 return "ratio"
 
-        for obj in ({Code.A: 1, "1": 2}, {Ratio(1.5): 1, "1.5": 2}, {"x": {Code.A: 1, 1: 2}}):
+        for obj in ({Code.A: 1, "1": 2}, {Ratio(1.5): 1, "1.5": 2}, {"x": [{Code.A: 1, "1": 2}]}):
             with self.assertRaises(ValueError, msg=repr(obj)):
                 pe._dumps(obj)
         self.assertEqual(pe._dumps({Code.A: 1, "2": 2}), '{"1":1,"2":2}')
