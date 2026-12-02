@@ -30,6 +30,7 @@ import { MAX_EXACT_DIGITS, exactText, parseExact, sha256 } from "../write/index.
 import { readFileLines } from "./lines.ts";
 import { isFile, receiptLocations, type LocateOptions, type ReceiptLocation, type Where } from "./locate.ts";
 import { ENVELOPE, validator, type Validation, type Validator } from "./validate.ts";
+import { inspect, type Path } from "./strict.ts";
 
 // ---- what a load reports ------------------------------------------------------------------
 
@@ -284,7 +285,7 @@ function defect(code: DefectCode, section: string, file: string, line: number, p
 }
 
 /** Lines in, records and quarantine out. Nothing here interprets a record; that is §1.3's job below. */
-function scan(file: string): Scan {
+function scan(file: string, validate: Validator): Scan {
   const { lines, unterminated } = readFileLines(file);
   const raw: Raw[] = [];
   const quarantined: Defect[] = [];
@@ -309,6 +310,25 @@ function scan(file: string): Scan {
       continue;
     }
     const obj = (isObject ? parsed : {}) as Record<string, unknown>;
+    // Spec 1.5, on the text: a repeated member name, at any depth; a `t` or `seq` that is not
+    // written as plain digits; and, where a schema is shipped for the line's pair, any other
+    // integer place written with a fraction, an exponent or `-0`. Such a line is not a record:
+    // it is quarantined, kept verbatim, and no value of it is ever picked or rewritten.
+    const ins = inspect(line.raw);
+    const why: string[] = [];
+    if (ins.duplicates.length > 0) why.push(`it repeats a member name (${ins.duplicates.slice(0, 3).join(", ")}${ins.duplicates.length > 3 ? `, and ${ins.duplicates.length - 3} more` : ""}), so it states no single value`);
+    const spelt = (places: readonly Path[]): string => places.slice(0, 3).map((p) => "/" + p.join("/")).join(", ");
+    const envelope = ins.loose.filter((l) => l.path.length === 1 && (l.path[0] === "t" || l.path[0] === "seq"));
+    if (envelope.length > 0) why.push(`${spelt(envelope.map((l) => l.path))} is not written as an integer (a fraction, an exponent or -0)`);
+    const others = ins.loose.filter((l) => !envelope.includes(l)).map((l) => l.path);
+    if (isObject && others.length > 0) {
+      const places = validate.integerPlaces(obj, others);
+      if (places.length > 0) why.push(`${spelt(places)} is an integer field written with a fraction, an exponent or -0`);
+    }
+    if (why.length > 0) {
+      quarantined.push(defect("line.quarantined", "§1.5", file, line.n, `invalid line: ${why.join("; ")}; quarantined and kept, never a record and never read as one value`, { raw: line.raw }));
+      continue;
+    }
     // An unwalked line has no value to read its run from, so the run is read from its text: the
     // last top-level member named `run`, as a parser would take it.
     const named = unwalked ? topLevelString(line.raw, "run") : obj.run;
@@ -720,7 +740,7 @@ export function readReceiptFile(file: string, opts: ReadOptions = {}): FileRead 
   const settled = settle(opts);
   const where = opts.where ?? "other";
   const path = resolve(file);
-  const scanned = scan(path);
+  const scanned = scan(path, settled.validate);
   const raw = markProjections(scanned.raw, path, where);
   const fileRun = where === "history" ? null : runOfFileName(path);
   const runs = [...new Set(raw.map((r) => r.run))].sort();
@@ -767,7 +787,7 @@ export function loadReceipts(opts: LoadOptions = {}): Load {
   const take = (file: string, where: Where): void => {
     const fileRun = where === "history" ? null : runOfFileName(file);
     let scanned: Scan;
-    try { scanned = scan(file); } catch (e) {
+    try { scanned = scan(file, settled.validate); } catch (e) {
       const what = where === "history" ? "the history segment" : "the receipt";
       const code: DefectCode = where === "history" ? "history.unreadable" : "receipt.unreadable";
       const problem = `${what} could not be read: ${e instanceof Error ? e.message : String(e)}`;

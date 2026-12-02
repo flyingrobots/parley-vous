@@ -16,10 +16,11 @@ const cases = readFileSync(FILE, "utf8").trimEnd().split("\n").map((l) => JSON.p
 const MAX = 9007199254740991n;
 const SPELLING = /^(0|-?[1-9][0-9]*)$/;
 
-/** The text of a top-level member's value, by walking the line as JSON text; null when it is absent. */
-function member(line: string, name: string): string | null {
-  const m = new RegExp(`"${name}":(-?[0-9][0-9eE.+\\-]*|[^,}]*)`).exec(line);
-  return m ? m[1]! : null;
+/** The text of an integer field of the `end` template (conformance/README.md), up to the member after it. */
+function member(line: string, name: string): string {
+  const next: Record<string, string> = { t: ',"seq":', seq: ',"run":', status: ',"receipt":' };
+  const from = line.indexOf(`"${name}":`) + name.length + 3;
+  return line.slice(from, line.indexOf(next[name]!, from));
 }
 
 describe("line vectors (spec 1.5)", () => {
@@ -31,7 +32,7 @@ describe("line vectors (spec 1.5)", () => {
       expect(c.valid ? "value" in c || c.field === undefined || c.rule !== "1" : !("value" in c)).toBe(true);
     }
     for (const c of cases.filter((x) => x.rule === "1")) {
-      const text = member(c.line, c.field!)!;
+      const text = member(c.line, c.field!);
       const [min, max] = c.field === "status" ? [0n, 255n] : c.field === "seq" && c.pair !== "unknown" ? [1n, MAX] : [0n, MAX];
       const ok = SPELLING.test(text) && BigInt(text) >= min && BigInt(text) <= max && (c.field !== "seq" || c.pair === "unknown" || BigInt(text) >= 1n);
       expect({ name: c.name, valid: ok }).toEqual({ name: c.name, valid: c.valid });

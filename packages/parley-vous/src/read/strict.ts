@@ -1,0 +1,95 @@
+// What spec 1.5 asks of the text of a line, which a parsed value cannot show: a repeated member
+// name (rule 2) and the spelling of each number (rule 1). `inspect` walks a text that is already
+// known to be JSON and reports both, without building a value, so no repeated name is ever
+// resolved to one of its values and no number is ever read back from a double. It does not
+// recurse, so a line nested as deep as the exact parser can hold is walked the same way.
+
+/** A path to a value: member names and array indexes, outermost first. */
+export type Path = ReadonlyArray<string | number>;
+
+export interface Inspection {
+  /** One entry for each repeated member name, as a path to it (names decoded, so `"a"` and `"a"` are one). */
+  readonly duplicates: string[];
+  /** Each number not written as plain digits (a fraction, an exponent, `-0`), with where it stands. */
+  readonly loose: Array<{ readonly path: Path; readonly token: string }>;
+}
+
+/** An integer as 1.5 writes it: `0`, or digits with no leading zero and an optional `-`; and not `-0`. */
+export const PLAIN_INTEGER = /^(0|-?[1-9][0-9]*)$/;
+
+const pointer = (path: Path, key: string | number): string => "/" + [...path, key].map((p) => String(p).replace(/~/g, "~0").replace(/\//g, "~1")).join("/");
+
+interface Frame { readonly array: boolean; readonly keys: Set<string> | null; index: number }
+
+export function inspect(text: string): Inspection {
+  const duplicates: string[] = [];
+  const loose: Array<{ path: Path; token: string }> = [];
+  const frames: Frame[] = [];
+  const path: Array<string | number> = [];
+  const n = text.length;
+  let i = 0;
+  const ws = (): void => { while (i < n && text.charCodeAt(i) <= 32) i++; };
+  const string = (): string => {
+    const start = i;
+    i++;
+    for (;;) {
+      const c = text.charCodeAt(i);
+      if (c === 92) i += 2;
+      else if (c === 34) { i++; break; } else i++;
+    }
+    const literal = text.slice(start, i);
+    return literal.indexOf("\\") < 0 ? literal.slice(1, -1) : (JSON.parse(literal) as string);
+  };
+  const member = (frame: Frame): void => {
+    ws();
+    const key = string();
+    ws();
+    i++; // :
+    if (frame.keys!.has(key)) duplicates.push(pointer(path, key));
+    frame.keys!.add(key);
+    path.push(key);
+  };
+  for (;;) {
+    ws();
+    const c = text.charCodeAt(i);
+    let complete = true;
+    if (c === 123) { // {
+      i++; ws();
+      if (text.charCodeAt(i) === 125) i++;
+      else { const f: Frame = { array: false, keys: new Set(), index: 0 }; frames.push(f); member(f); complete = false; }
+    } else if (c === 91) { // [
+      i++; ws();
+      if (text.charCodeAt(i) === 93) i++;
+      else { frames.push({ array: true, keys: null, index: 0 }); path.push(0); complete = false; }
+    } else if (c === 34) string();
+    else if (c === 116) i += 4;
+    else if (c === 102) i += 5;
+    else if (c === 110) i += 4;
+    else {
+      let end = i;
+      while (end < n) {
+        const d = text.charCodeAt(end);
+        if ((d >= 48 && d <= 57) || d === 45 || d === 43 || d === 46 || d === 101 || d === 69) end++; else break;
+      }
+      const token = text.slice(i, end);
+      i = end;
+      if (!PLAIN_INTEGER.test(token)) loose.push({ path: [...path], token });
+    }
+    if (!complete) continue;
+    // A value is complete: step out of every container it closes, or on to the next member.
+    for (;;) {
+      const top = frames[frames.length - 1];
+      if (top === undefined) return { duplicates, loose };
+      ws();
+      const d = text.charCodeAt(i++);
+      if (top.array) {
+        if (d === 44) { top.index++; path[path.length - 1] = top.index; break; }
+        frames.pop(); path.pop();
+      } else {
+        path.pop();
+        if (d === 44) { member(top); break; }
+        frames.pop();
+      }
+    }
+  }
+}

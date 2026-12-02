@@ -233,9 +233,8 @@ The verdicts combine as the keywords do, and soundly:
 Every schema the package ships uses only keywords in the first table, with no `$ref` and no
 numeric `format`, so a shipped-schema record holding a `bigint` is decided: an `end` whose `status`
 is `9007199254740993` is `invalid` (`/status must be <= 255`); a `receipt.head` whose `t` is that
-integer is `validated`, because the schema says of `t` only that it is an integer of at least 0.
-That verdict is about the schema. It does not say the reader can date the record: it cannot, and
-`LoadedRecord.t` is null. `partial` arises with a caller's own schemas (RD-121).
+integer is `invalid` too (`/t must be <= 9007199254740991`), because spec §1.5 bounds every
+integer field at 2^53-1. The reader cannot date the record either way, and `LoadedRecord.t` is null. `partial` arises with a caller's own schemas (RD-121).
 
 ### What the scan costs
 

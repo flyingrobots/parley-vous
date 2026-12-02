@@ -15,6 +15,7 @@ import addFormats from "ajv-formats";
 import { decider } from "./decide.ts";
 import { holdsExact } from "../write/index.ts";
 import { SCHEMAS } from "../schemas.ts";
+import type { Path } from "./strict.ts";
 
 export interface SchemaRef { readonly id: string; readonly version: string }
 
@@ -44,6 +45,28 @@ export interface Validator {
   /** True when this reader ships the schema for exactly this pair. */
   has(id: string, version: string): boolean;
   validate(record: Record<string, unknown>): Validation;
+  /**
+   * Which of these places in a record hold an integer under the schema for its pair (spec 1.5:
+   * where the spelling of a number is bound). A place counts when the schema refuses a number
+   * that is not an integer there. Empty when this reader has no schema for the pair.
+   */
+  integerPlaces(record: Record<string, unknown>, places: ReadonlyArray<Path>): Path[];
+}
+
+/** The largest integer a double holds exactly, and the bound spec 1.5 gives an integer. */
+export const MAX_INTEGER = 9007199254740991n;
+
+/**
+ * What 1.5 says of the envelope's `t` and `seq` whatever schema the line has, or none: an integer
+ * above 2^53-1 is invalid. A reader lacking the schema still holds these two fields (1.3).
+ */
+export function envelopeBound(record: Record<string, unknown>): string[] {
+  const errors: string[] = [];
+  for (const key of ["t", "seq"]) {
+    const v = record[key];
+    if ((typeof v === "bigint" && v > MAX_INTEGER) || (typeof v === "number" && v > Number(MAX_INTEGER))) errors.push(`/${key} must be <= ${MAX_INTEGER}`);
+  }
+  return errors;
 }
 
 function describe(errors: ErrorObject[] | null | undefined): string[] {
@@ -96,14 +119,40 @@ export function validator(schemas: ReadonlyArray<{ id: string; version: string; 
     if (!fn) { fn = ajv.compile(sub); parts.set(sub, fn); }
     return fn;
   });
+  const pointerOf = (path: Path): string => "/" + path.map((p) => String(p).replace(/~/g, "~0").replace(/\//g, "~1")).join("/");
+  /** The record with a number that is not an integer put in place of the value at `path`; the path's containers are copied, nothing else. */
+  const withFraction = (value: unknown, path: Path): unknown => {
+    if (path.length === 0) return 0.5;
+    const [head, ...rest] = path;
+    if (Array.isArray(value)) { const copy = [...value]; copy[head as number] = withFraction(copy[head as number], rest); return copy; }
+    const copy: Record<string, unknown> = { ...(value as Record<string, unknown>) };
+    Object.defineProperty(copy, head as string, { value: withFraction(copy[head as string], rest), enumerable: true, writable: true, configurable: true });
+    return copy;
+  };
   return {
     has: (id, version) => byPair.has(`${id}@${version}`),
+    integerPlaces(record, places) {
+      const schema = schemaRef(record);
+      if (!schema || !byPair.has(`${schema.id}@${schema.version}`)) return [];
+      const pair = `${schema.id}@${schema.version}`;
+      return places.filter((place) => {
+        const probe = withFraction(record, place) as Record<string, unknown>;
+        const at = pointerOf(place);
+        if (holdsExact(probe)) {
+          const { errors } = decideExact(byPair.get(pair), probe);
+          return errors.some((e) => e.startsWith(`${at} must be integer`));
+        }
+        compile(pair)(probe);
+        return (compile(pair).errors ?? []).some((e) => e.keyword === "type" && e.instancePath === at && String(e.params.type).split(",").includes("integer"));
+      });
+    },
     validate(record) {
       const schema = schemaRef(record);
-      if (!schema) return { state: "unvalidated", schema: null, why: "no_schema_ref" };
-      if (!schema.id.startsWith(PROTOCOL_PREFIX)) return { state: "unvalidated", schema, why: "tool_owned" };
+      const outside = envelopeBound(record);
+      if (!schema) return outside.length ? { state: "invalid", schema: { id: "", version: "" }, errors: outside } : { state: "unvalidated", schema: null, why: "no_schema_ref" };
+      if (!schema.id.startsWith(PROTOCOL_PREFIX)) return outside.length ? { state: "invalid", schema, errors: outside } : { state: "unvalidated", schema, why: "tool_owned" };
       const pair = `${schema.id}@${schema.version}`;
-      if (!byPair.has(pair)) return { state: "partial", schema, missing: envelopeGaps(record) };
+      if (!byPair.has(pair)) return outside.length ? { state: "invalid", schema, errors: outside } : { state: "partial", schema, missing: envelopeGaps(record) };
       // A record holding an integer beyond the safe range is decided by `decide.ts`: its ordinary
       // parts by this same validator, the integer exactly, and what cannot be decided not at all.
       // Never on a rounded stand-in (flyingrobots/parley#159, flyingrobots/parley#172).
