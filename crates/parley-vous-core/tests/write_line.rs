@@ -202,19 +202,46 @@ fn t_is_read_from_the_clock_for_each_line() {
 }
 
 #[test]
-fn a_t_the_clock_cannot_honestly_give_is_clamped_so_the_line_stays_valid() {
-    let mut now = clock(-1);
-    let mut w = writer(&mut now, 1);
-    assert_eq!(
-        w.line(&mut now, &record(STEP), &Scrub::Tool)
-            .expect("ok")
-            .t(),
-        0
-    );
-    now.set_wall(UnixMillis::new(i64::MAX));
-    let line = w.line(&mut now, &record(STEP), &Scrub::Tool).expect("ok");
-    assert_eq!(line.t(), (1 << 48) - 1);
-    assert_eq!(check_line(line.text()), Ok(()));
+fn t_is_exactly_the_reading_when_the_reading_is_a_time_a_line_can_hold() {
+    // Owner ruling 2026-12-02: `t` is what the clock said, from 0 to 2^53-1, however large.
+    for reading in [0, 1, (1_i64 << 48) - 1, 1 << 48, (1 << 53) - 1] {
+        let mut now = clock(reading);
+        let mut w = writer(&mut now, 1);
+        let line = w
+            .line(&mut now, &record(STEP), &Scrub::Tool)
+            .expect("written");
+        assert_eq!(i64::try_from(line.t()), Ok(reading), "{reading}");
+        assert!(
+            line.text().contains(&format!("\"t\":{reading},")),
+            "{}",
+            line.text()
+        );
+        assert_eq!(check_line(line.text()), Ok(()), "{reading}");
+    }
+}
+
+#[test]
+fn a_reading_a_line_cannot_hold_refuses_the_line_and_takes_no_seq() {
+    // A later part ends the run as a failed port, exit status 4 (§5.4): the clock gave nothing
+    // the protocol can state as `t`.
+    for reading in [-1, i64::MIN, 1 << 53, i64::MAX] {
+        let mut now = clock(0);
+        let mut w = bootstrapped(&mut now, 1);
+        now.set_wall(UnixMillis::new(reading));
+        assert_eq!(
+            w.line(&mut now, &record(STEP), &Scrub::Tool).unwrap_err(),
+            Refusal::ClockOutOfRange { reading },
+            "{reading}"
+        );
+        assert_eq!(w.next_seq(), 1, "{reading}");
+        now.set_wall(UnixMillis::new(7));
+        assert_eq!(
+            w.line(&mut now, &record(STEP), &Scrub::Tool)
+                .expect("ok")
+                .seq(),
+            1
+        );
+    }
 }
 
 #[test]

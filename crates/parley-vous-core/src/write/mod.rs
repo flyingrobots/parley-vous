@@ -28,7 +28,7 @@ mod secrets;
 mod shape;
 
 pub use check::check_line;
-pub use line::{Line, LineWriter, MAX_BELIEVED_MILLIS, RunId};
+pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, RunId};
 pub use record::Record;
 pub use refusal::{IntegerFault, Refusal, Violation};
 pub use render::{MAX_DEPTH, render_value};

@@ -16,19 +16,27 @@ use crate::write::secrets::SecretSet;
 use crate::write::shape::shape_for;
 
 /// The latest time a run id's 48 bits hold: 2^48-1 ms, in the year 10889.
-pub const MAX_BELIEVED_MILLIS: i64 = (1 << 48) - 1;
+pub const MAX_RUN_ID_MILLIS: i64 = (1 << 48) - 1;
+
+/// A reading as the 48-bit time of a run id: clamped to 0 to [`MAX_RUN_ID_MILLIS`]. This is the
+/// run id's own timestamp and is never written as a line's `t`, which is the reading itself.
+fn run_id_time(reading: UnixMillis) -> u64 {
+    u64::try_from(reading.get().clamp(0, MAX_RUN_ID_MILLIS)).unwrap_or(0)
+}
+
+/// A reading as a line's `t`: the reading exactly, if it is a time a line can hold (0 to 2^53-1).
+fn line_time(reading: UnixMillis) -> Result<u64, Refusal> {
+    u64::try_from(reading.get())
+        .ok()
+        .filter(|t| *t <= MAX_T)
+        .ok_or(Refusal::ClockOutOfRange {
+            reading: reading.get(),
+        })
+}
 
 const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-/// The clock's reading as a time the core believes: 0 to [`MAX_BELIEVED_MILLIS`].
-///
-/// The core has no clock of its own to fall back on, so a reading outside the range (a clock set
-/// before 1970, or past the year 10889) is clamped to the nearest time inside it. That keeps every
-/// `t` a non-negative integer a run id can also hold, and never moves a reading from one side of
-/// another reading to the other.
-fn believed(reading: UnixMillis) -> u64 {
-    u64::try_from(reading.get().clamp(0, MAX_BELIEVED_MILLIS)).unwrap_or(0)
-}
+const MAX_T: u64 = 9_007_199_254_740_991;
 
 /// The identity of one run: a ULID, 10 characters of millisecond time then 16 of randomness, in
 /// Crockford base32, so run ids sort by the time they were made (spec §2.1).
@@ -37,12 +45,13 @@ pub struct RunId(String);
 
 impl RunId {
     /// A new run id from the clock's reading and 16 bytes of randomness. A reading outside what a
-    /// run id holds is clamped (see [`MAX_BELIEVED_MILLIS`]).
+    /// run id holds is clamped (see [`MAX_RUN_ID_MILLIS`]); the clamp is the run id's alone, and
+    /// no line's `t` is ever clamped.
     pub fn generate<C: Clock + ?Sized, R: Randomness + ?Sized>(
         clock: &mut C,
         randomness: &mut R,
     ) -> Self {
-        let mut time = believed(clock.wall());
+        let mut time = run_id_time(clock.wall());
         let mut head = [b'0'; 10];
         for slot in head.iter_mut().rev() {
             *slot = CROCKFORD
@@ -97,7 +106,7 @@ impl Line {
         self.seq
     }
 
-    /// The line's `t`: POSIX time in milliseconds, as the core believed the clock.
+    /// The line's `t`: POSIX time in milliseconds, exactly as the clock gave it.
     pub fn t(&self) -> u64 {
         self.t
     }
@@ -151,7 +160,8 @@ impl LineWriter {
     /// [`Refusal::Unrepresentable`] for a number that cannot be written exactly;
     /// [`Refusal::Invalid`] for a line that would break a rule of spec §1.5 (an integer field
     /// out of range or not written as an integer, a repeated name, a forbidden `null`);
-    /// [`Refusal::TooDeep`] for a record nested beyond what the core writes.
+    /// [`Refusal::TooDeep`] for a record nested beyond what the core writes;
+    /// [`Refusal::ClockOutOfRange`] when the clock's reading is not a time a line can hold.
     pub fn line<C: Clock + ?Sized>(
         &mut self,
         clock: &mut C,
@@ -162,7 +172,7 @@ impl LineWriter {
             return Err(Refusal::EventCarriesSecret);
         }
         let (body, redacted_at) = scrub_body(record.body(), &self.secrets, scrub)?;
-        let t = believed(clock.wall());
+        let t = line_time(clock.wall())?;
         let seq = self.next_seq;
         let mut stamp = Map::new();
         stamp.insert(

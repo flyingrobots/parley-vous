@@ -184,9 +184,10 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   (`conformance/numbers`, 50 cases) and the line corpus (`conformance/lines`, 100) each have a test in
   the core that runs every case. Decisions the specification does not make, taken here and open to
   the owner:
-  - A clock reading outside 0 to 2^48-1 is clamped to the nearest, since the core has no clock of its
-    own to fall back on (the TypeScript writer used the system's): `t` stays a non-negative integer
-    and a run id can hold it.
+  - `t` is exactly the clock's reading, from 0 to 2^53-1 (owner ruling, 2026-12-02). A reading
+    outside that refuses the line (`Refusal::ClockOutOfRange`), takes no `seq`, and is a failed port:
+    a later part ends the run with status 4 (§5.4). Only the run id's own 48-bit timestamp is
+    clamped (0 to 2^48-1); it never appears as a `t`.
   - Replacing secrets is one pass over the original text, and overlapping occurrences become one
     `[redacted]`. The TypeScript writer replaced the secrets one after another, longest first, so a
     secret that is a piece of `[redacted]` (`red`) ate the marker of another, and an overlap left the

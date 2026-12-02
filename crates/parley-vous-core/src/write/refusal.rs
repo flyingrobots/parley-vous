@@ -65,6 +65,14 @@ pub enum Refusal {
     /// The record's `event` carries a declared secret. The event name is envelope and never
     /// redacted (spec §5.3), so a record whose name is a secret is refused whole.
     EventCarriesSecret,
+    /// The clock's reading is not a time a line can hold as `t`: negative, or above 2^53-1. The
+    /// core writes `t` exactly as the clock gave it or not at all. The reading is the clock's, not
+    /// the record's, so it is safe to name. Nothing is written and no `seq` is taken; the part of
+    /// the writer that ends a run (slice 4) treats it as a failed port, exit status 4 (spec §5.4).
+    ClockOutOfRange {
+        /// What the clock said, in milliseconds since the epoch.
+        reading: i64,
+    },
     /// The record nests deeper than the core writes (`write::MAX_DEPTH` levels).
     TooDeep,
     /// The text of a record is not JSON this core reads: not JSON, a lone surrogate, nesting
@@ -117,6 +125,10 @@ impl fmt::Display for Refusal {
             Self::EventCarriesSecret => {
                 f.write_str("an event name must not carry a declared secret (spec §5.3)")
             }
+            Self::ClockOutOfRange { reading } => write!(
+                f,
+                "the clock read {reading} ms, which a line cannot hold as t (0 to 2^53-1)"
+            ),
             Self::TooDeep => f.write_str("the record nests deeper than the core writes"),
             Self::Unreadable(why) => write!(f, "the record is not JSON the core reads: {why}"),
         }
