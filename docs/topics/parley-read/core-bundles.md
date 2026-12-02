@@ -14,6 +14,7 @@ The Rust core groups the lines of every receipt file it finds into bundles, one 
 | `projections` | One note per history copy that says it is a projection (§8) |
 | `defects` | The quarantined and held-back lines that name this run, the unterminated fragment, copies that disagree, sidecars that cannot be used |
 | `terminated` | A newline-terminated `end` was read (§5.4) |
+| `fold_refusals`, `foldable()` | The lines of the run that are missing from its sequence (below); `foldable()` is false when there is one |
 
 _Table 1. What a bundle holds. The replay ruling, a record's validation state and `status` are not here: they are slices 5 and 4._
 
@@ -33,7 +34,9 @@ A `sidecar` event names a stored record by `source`, `path`, `bytes` and `sha256
 
 ## What counts against a run
 
-A line that is not a record is attributed to the run its text names (the owner's ruling); a line that names none is attributed to the run of the file's name or the file's only run, and a held-back line that names none counts against every run of its file (#197). A line quarantined for its text, including a `seq` above 2^53-1, is a defect of the run it names and does not hold the run back: only a line this reader cannot read (`line.beyond_reader_limit`) does, by marking every record of the run `run_held_back`. Whether a run that has a quarantined line may be folded with another is the decision of the fold's slice (7); the defects are in the bundle for it to read.
+A line that is not a record is attributed to the run its text names (the owner's ruling); a line that names none is attributed to the run of the file's name or the file's only run, and a held-back line that names none counts against every run of its file (#197).
+
+**A run with a line missing is not folded** (owner's ruling of 2026-12-02). A line quarantined for its text (including a `seq` above 2^53-1, a repeated name, text that is not JSON), the unterminated fragment, and a line held back as beyond this reader's limit are each a line missing from the run's sequence, so nothing says the run is the same as another. The bundle records each in `fold_refusals`, and `foldable()` is false. A blank line is not one: it holds no event, so none is missing. The run's other records stay readable and are returned as they are, and the run is never held back whole on account of a quarantined line; `run_held_back` marks only a line beyond the reader's limit (§1.5). **The fold itself (slice 7b) must honour this**: it must not fold a bundle whose `foldable()` is false, into another or another into it. This slice records the reason and does not fold. A sidecar that cannot be used is a defect of the bundle but not a fold refusal here; the replay ruling (slice 5) rules it out.
 
 ## Where the core is not the TypeScript reader
 
@@ -41,7 +44,7 @@ Table 2 lists every difference, with whose it is.
 
 | Case | TypeScript reader | Core | Whose |
 | --- | --- | --- | --- |
-| A line with a `seq` above 2^53-1 | Held back (`line.number_unrepresentable`): its run is never folded and replay is unavailable | Quarantined (§1.5) and a defect of its run; the run is not held back | A reading of the spec, flagged for the owner (below) |
+| A line with a `seq` above 2^53-1 | Held back (`line.number_unrepresentable`): its run is never folded and replay is unavailable | Quarantined (§1.5) and a defect of its run, so a fold refuses the run (`fold_refusals`); the run is not held back whole and its records stay readable | The owner's ruling of 2026-12-02: the line is invalid for every reader, and a line is missing from the run's sequence |
 | Copies of a number a double cannot hold | The line is held back | Compared by value, of any size | The core's design: it holds numbers as text |
 | A sidecar holding a repeated member name | The last value is kept | `sidecar.unparseable` | The TypeScript reader's: §1.5, a reader never picks a value |
 | A sidecar that is not an object | `sidecar.number_unrepresentable` when it also holds a number it cannot hold (#203) | `sidecar.unparseable` whatever it holds | The TypeScript reader's |

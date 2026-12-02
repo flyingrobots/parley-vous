@@ -751,6 +751,22 @@ fn mark_withheld(notes: &mut [Projection], raws: &[Raw<'_>], held: &BTreeMap<u64
     }
 }
 
+/// The lines of a run that are missing from its sequence: every quarantined line, the
+/// unterminated fragment and every held-back line, except a blank line, which holds no event.
+fn fold_refusals_of(defects: &[Defect]) -> Vec<FoldRefusal> {
+    defects
+        .iter()
+        .filter(|d| {
+            (d.code.is_quarantine() && d.code != DefectCode::Blank) || d.code.is_held_back()
+        })
+        .map(|d| FoldRefusal {
+            code: d.code,
+            file: d.file.clone(),
+            line: d.line,
+        })
+        .collect()
+}
+
 /// Builds the bundle of `run` from the sources that hold lines of it and the defects that count
 /// against it.
 pub(super) fn build_bundle(
@@ -807,6 +823,7 @@ pub(super) fn build_bundle(
             value: Value::Object(e.base),
         })
         .collect();
+    let fold_refusals = fold_refusals_of(&defects);
     let terminated = records.iter().any(|r| r.event.as_deref() == Some("end"));
     let duplicates = (raws.len() + restored).saturating_sub(records.len());
     Bundle {
@@ -818,7 +835,7 @@ pub(super) fn build_bundle(
         defects,
         duplicates,
         terminated,
-        fold_refusals: Vec::new(),
+        fold_refusals,
     }
 }
 
