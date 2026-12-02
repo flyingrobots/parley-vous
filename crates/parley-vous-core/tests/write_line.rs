@@ -612,21 +612,16 @@ fn an_integer_in_a_free_value_is_written_exactly_beyond_the_safe_range() {
 
 #[test]
 fn a_record_nested_beyond_what_the_core_writes_is_refused_not_a_crash() {
+    // The depth walk is in `write_depth`, at 1,000 to 100,000 levels with and without secrets.
     let mut deep = Value::Null;
-    for _ in 0..1000 {
+    for _ in 0..200 {
         deep = Value::Array(vec![deep]);
     }
     let mut body = serde_json::Map::new();
     body.insert("event".into(), json!("result"));
     body.insert("_schema".into(), json!({"id": "x.y", "version": "1"}));
     body.insert("deep".into(), deep);
-    let record = Record::from_map(body).expect("a record");
-    let mut now = clock(5);
-    let mut w = writer(&mut now, 1);
-    assert_eq!(
-        w.line(&mut now, &record, &Scrub::Tool).unwrap_err(),
-        Refusal::TooDeep
-    );
+    assert_eq!(Record::from_map(body).unwrap_err(), Refusal::TooDeep);
 }
 
 #[test]

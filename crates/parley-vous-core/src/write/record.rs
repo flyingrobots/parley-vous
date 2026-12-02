@@ -14,6 +14,7 @@ use crate::messages::from_line;
 use crate::write::check::unreadable;
 use crate::write::number::unrepresentable_in;
 use crate::write::refusal::Refusal;
+use crate::write::render::MAX_DEPTH;
 
 /// What to write: an event, its schema pair and its body.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,8 +53,15 @@ impl Record {
     ///
     /// [`Refusal::NoEvent`] unless `event` is a non-empty string; [`Refusal::NoSchema`] unless
     /// `_schema` is an object of exactly a string `id` and a string `version`;
-    /// [`Refusal::OwnedMember`] when the object carries `t`, `seq` or `run`.
+    /// [`Refusal::OwnedMember`] when the object carries `t`, `seq` or `run`; [`Refusal::TooDeep`]
+    /// when it nests beyond [`MAX_DEPTH`] levels, the line's own object counted as the first.
     pub fn from_map(mut members: Map<String, Value>) -> Result<Self, Refusal> {
+        // Before anything walks it: `serde_json` drops and clones a value recursively, so a record
+        // nested without end is taken apart here, one level at a time, and refused.
+        if nests_beyond(&members, MAX_DEPTH) {
+            dismantle(members);
+            return Err(Refusal::TooDeep);
+        }
         let event = match members.remove("event") {
             Some(Value::String(event)) if !event.is_empty() => event,
             _ => return Err(Refusal::NoEvent),
@@ -122,5 +130,43 @@ impl Record {
 
     pub(crate) fn body(&self) -> &Map<String, Value> {
         &self.body
+    }
+}
+
+/// Whether the object, counted as level 1, has a container below `limit` levels. Iterative: the
+/// walk has no depth of its own to overflow.
+fn nests_beyond(members: &Map<String, Value>, limit: usize) -> bool {
+    let mut stack: Vec<(&Value, usize)> = members.values().map(|v| (v, 2)).collect();
+    while let Some((value, level)) = stack.pop() {
+        match value {
+            Value::Array(items) => {
+                if level > limit {
+                    return true;
+                }
+                stack.extend(items.iter().map(|v| (v, level + 1)));
+            }
+            Value::Object(children) => {
+                if level > limit {
+                    return true;
+                }
+                stack.extend(children.values().map(|v| (v, level + 1)));
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Drops `members` without recursion: `serde_json` drops a value by recursing, which a value
+/// nested far enough overflows.
+fn dismantle(members: Map<String, Value>) {
+    let mut stack: Vec<Value> = Vec::new();
+    stack.push(Value::Object(members));
+    while let Some(value) = stack.pop() {
+        match value {
+            Value::Array(items) => stack.extend(items),
+            Value::Object(children) => stack.extend(children.into_iter().map(|(_, v)| v)),
+            _ => {}
+        }
     }
 }

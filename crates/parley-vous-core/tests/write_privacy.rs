@@ -207,15 +207,7 @@ fn no_refusal_of_any_kind_carries_a_declared_secret() {
     map.insert("event".into(), json!("x"));
     map.insert("_schema".into(), json!({"id": "x.y", "version": "1.0.0"}));
     map.insert("deep".into(), deep);
-    note(
-        "too deep",
-        &w.line(
-            &mut now,
-            &Record::from_map(map).expect("record"),
-            &Scrub::Tool,
-        )
-        .unwrap_err(),
-    );
+    note("too deep", &Record::from_map(map).unwrap_err());
     // The clock.
     now.set_wall(UnixMillis::new(-1));
     note(
