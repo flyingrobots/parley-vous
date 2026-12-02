@@ -20,11 +20,21 @@ fn spelling(seed: &mut u64) -> Spelling {
     };
     let negative = next(2) == 1;
     let whole: String = (0..=next(3))
-        .map(|_| char::from(b"015"[usize::try_from(next(3)).unwrap()]))
+        .map(|_| {
+            "015"
+                .chars()
+                .nth(usize::try_from(next(3)).unwrap())
+                .unwrap()
+        })
         .collect();
     let frac_len = next(4);
     let frac: String = (0..frac_len)
-        .map(|_| char::from(b"015"[usize::try_from(next(3)).unwrap()]))
+        .map(|_| {
+            "015"
+                .chars()
+                .nth(usize::try_from(next(3)).unwrap())
+                .unwrap()
+        })
         .collect();
     let exp = i32::try_from(next(13)).unwrap() - 6;
     let mut token = String::new();
@@ -37,7 +47,8 @@ fn spelling(seed: &mut u64) -> Spelling {
         token.push_str(&frac);
     }
     if next(3) != 0 {
-        token.push_str(&format!("e{exp}"));
+        token.push('e');
+        token.push_str(&exp.to_string());
     } else {
         // No exponent: the same as e0.
         return Spelling {

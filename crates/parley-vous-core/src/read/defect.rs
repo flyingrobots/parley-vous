@@ -104,6 +104,22 @@ impl DefectCode {
         )
     }
 
+    /// Whether the defect is a receipt that could not be read or a sidecar that could not be
+    /// used: records of a run that are not there, and so a reason a fold refuses it.
+    pub const fn is_missing_evidence(self) -> bool {
+        matches!(
+            self,
+            Self::ReceiptUnreadable
+                | Self::SidecarMissing
+                | Self::SidecarUnreadable
+                | Self::SidecarDigestMismatch
+                | Self::SidecarBytesMismatch
+                | Self::SidecarEscapesBundle
+                | Self::SidecarUnparseable
+                | Self::SidecarWrongRecord
+        )
+    }
+
     /// Whether the reader held the line back: it could not read it, so it cannot say what it
     /// held (spec §1.5). A run with such a line is never folded into another.
     pub const fn is_held_back(self) -> bool {

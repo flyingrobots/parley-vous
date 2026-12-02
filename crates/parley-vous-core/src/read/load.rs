@@ -5,7 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::bundle::{Bundle, Source, build_bundle};
-use super::defect::Defect;
+use super::defect::{Defect, DefectCode};
 use super::file::ReadError;
 use super::locate::{LocateError, LocateOptions, Located, Where, read_located};
 use crate::port::{Environment, Filesystem};
@@ -83,13 +83,21 @@ pub fn load_receipts(
         ..Load::default()
     };
     load.defects.extend(loaded.located.problems.iter().cloned());
+    let mut defects_by_run: BTreeMap<String, Vec<Defect>> = BTreeMap::new();
     for (_, error) in &loaded.unreadable {
         if let ReadError::Unreadable { defect, .. } = error {
             load.defects.push((**defect).clone());
+            // A receipt named for a run that could not be read is the run's own defect: its
+            // lines are missing from the run's sequence.
+            if let Some(run) = &defect.run {
+                defects_by_run
+                    .entry(run.clone())
+                    .or_default()
+                    .push((**defect).clone());
+            }
         }
     }
 
-    let mut defects_by_run: BTreeMap<String, Vec<Defect>> = BTreeMap::new();
     let mut sources_by_run: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (index, (kind, read)) in loaded.reads.iter().enumerate() {
         load.files.push(FileSummary {
@@ -109,7 +117,9 @@ pub fn load_receipts(
                     .entry(run.clone())
                     .or_default()
                     .push(d.clone()),
-                None if d.code.is_held_back() => {
+                None if d.code.is_held_back()
+                    || (d.code.is_quarantine() && d.code != DefectCode::Blank) =>
+                {
                     for run in &read.runs {
                         defects_by_run
                             .entry(run.clone())

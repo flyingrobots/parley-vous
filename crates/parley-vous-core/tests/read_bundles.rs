@@ -1257,8 +1257,11 @@ fn a_sidecar_event_only_a_history_segment_carries_is_not_resolved_beside_the_seg
 
 #[test]
 fn a_sidecar_unusable_or_unchecked_is_a_fold_refusal_only_when_it_is_unusable() {
-    for (what, path) in [("missing", "r/none.json"), ("escaping", "../x.json")] {
-        let (fs, env) = with_sidecar(STORED, path);
+    for (what, path) in [("missing", "r/2.json"), ("escaping", "../x.json")] {
+        let (mut fs, env) = with_sidecar(STORED, path);
+        if what == "missing" {
+            fs.remove_file(&format!("{RECEIPTS}/{path}")).unwrap();
+        }
         let b = load(&fs, &env).bundles.remove(0);
         assert!(!b.foldable(), "{what}");
     }
