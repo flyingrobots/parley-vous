@@ -490,7 +490,14 @@ fn an_unknown_field_is_kept_in_every_type_that_has_extra() {
             .unwrap_or_else(|e| panic!("{id}: {e}\n{widened}"));
         reached.extend(type_names(&read.debug));
     }
-    let missing: Vec<_> = types_with_extra().difference(&reached).cloned().collect();
+    // Checked here too, not only inside the scan: a test that requires nothing proves nothing.
+    let with_extra = types_with_extra();
+    assert!(
+        with_extra.len() >= 17,
+        "only {} types with extra found; the scan is broken",
+        with_extra.len()
+    );
+    let missing: Vec<_> = with_extra.difference(&reached).cloned().collect();
     assert!(
         missing.is_empty(),
         "no line puts an unknown field into {missing:?}"
