@@ -426,3 +426,99 @@ fn a_member_named_verbatim_is_left_exactly_as_given() {
     );
     assert_eq!(back["other"], "[redacted]");
 }
+
+// --- where a writer-built record leaves a string alone ---
+
+#[test]
+fn a_writer_built_record_exempts_only_the_writers_own_positions_never_a_free_value() {
+    // The exemption is for the protocol's own digests and tokens at the places the schemas put
+    // them. A free value (`measured`, an unnamed member) or a tool's object (`resolved`) can hold
+    // a tool's string under any name, and it is scrubbed, `name`, `id`, `error`, `op`, `tool`,
+    // `v`, `version`, `code`, `sha256` and `inv` included.
+    let (mut w, mut now) = bootstrapped(&["hunter2"]);
+    let body = r#"{"event":"error","code":"hunter2","problem":"p",
+        "measured":{"id":"hunter2","list":[{"error":"hunter2","op":"hunter2","tool":"hunter2"}],"name":"hunter2"},
+        "limit":{"sha256":"hunter2","inv":"hunter2","v":"hunter2","version":"hunter2","code":"hunter2"},
+        "extra":{"sha256":"hunter2"},
+        "_schema":{"id":"parley-vous.error","version":"1.0.0"}}"#;
+    let line = w
+        .line(
+            &mut now,
+            &Record::parse(body).expect("record"),
+            &Scrub::Writer { verbatim: &[] },
+        )
+        .expect("ok");
+    let back = written(&line);
+    assert_eq!(
+        back["code"], "hunter2",
+        "the writer's own `code` is the writer's"
+    );
+    let rest = serde_json::to_string(&json!([back["measured"], back["limit"], back["extra"]]))
+        .expect("json");
+    assert!(!rest.contains("hunter2"), "{rest}");
+    assert_eq!(back["measured"]["list"][0]["op"], "[redacted]");
+    assert_eq!(
+        line.redacted_at().len(),
+        11,
+        "each place, once: {:?}",
+        line.redacted_at()
+    );
+}
+
+#[test]
+fn the_writers_own_positions_stay_exempt_where_the_schemas_put_them() {
+    let (mut w, mut now) = bootstrapped(&["hunter2"]);
+    let body = r#"{"event":"receipt.inputs","inv":"hunter2",
+        "inputs":[{"path":"a","sha256":"hunter2"},{"path":"b","error":"hunter2"}],
+        "resolved":{"name":"hunter2","inputs":[{"sha256":"hunter2"}]},
+        "effects":{"bookkeeping":[{"op":"hunter2","scope":"/x/hunter2"}]},
+        "emits":[{"id":"hunter2","version":"hunter2"}],
+        "_schema":{"id":"x.inputs","version":"1.0.0"}}"#;
+    let line = w
+        .line(
+            &mut now,
+            &Record::parse(body).expect("record"),
+            &Scrub::Writer { verbatim: &[] },
+        )
+        .expect("ok");
+    let back = written(&line);
+    assert_eq!(back["inv"], "hunter2");
+    assert_eq!(back["inputs"][0]["sha256"], "hunter2");
+    assert_eq!(back["inputs"][1]["error"], "hunter2");
+    assert_eq!(back["effects"]["bookkeeping"][0]["op"], "hunter2");
+    assert_eq!(
+        back["emits"][0],
+        json!({"id": "hunter2", "version": "hunter2"})
+    );
+    // A tool's `resolved` is the tool's, whatever its members are called.
+    assert_eq!(
+        back["resolved"],
+        json!({"name": "[redacted]", "inputs": [{"sha256": "[redacted]"}]})
+    );
+    assert_eq!(back["effects"]["bookkeeping"][0]["scope"], "/x/[redacted]");
+}
+
+#[test]
+fn each_place_a_secret_was_replaced_is_reported_once() {
+    // The same pointer is never listed twice, however it came to be found.
+    let line = tool(
+        &["ab"],
+        &json!({"a": "ab ab ab", "b": ["ab", "xab"], "ab": {"ab": "ab"}}),
+    )
+    .expect("ok");
+    let mut sorted = line.redacted_at().to_vec();
+    sorted.sort();
+    let before = sorted.len();
+    sorted.dedup();
+    assert_eq!(before, sorted.len(), "{:?}", line.redacted_at());
+    assert_eq!(
+        line.redacted_at(),
+        [
+            "/a",
+            "/[redacted]/[redacted]",
+            "/[redacted]",
+            "/b/0",
+            "/b/1"
+        ]
+    );
+}

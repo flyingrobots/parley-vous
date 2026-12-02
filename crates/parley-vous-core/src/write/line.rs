@@ -121,7 +121,15 @@ impl Line {
 
 /// A run's writer of lines: the run id, the one sequence every line takes the next value of, and
 /// the secrets every line is scrubbed of.
-#[derive(Debug, Clone)]
+///
+/// A run has one of these. It is not `Clone`, because a copy would repeat `seq` under one run id,
+/// and `(run, seq)` names an event uniquely (spec §1.3):
+///
+/// ```compile_fail
+/// fn needs_clone<T: Clone>() {}
+/// needs_clone::<parley_vous_core::write::LineWriter>();
+/// ```
+#[derive(Debug)]
 pub struct LineWriter {
     run: RunId,
     next_seq: u64,

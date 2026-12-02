@@ -133,7 +133,7 @@ impl Shape {
 }
 
 /// Whether the pointer `pattern` names `path`, a list of already-unescaped reference tokens.
-fn matches(pattern: &str, path: &[String]) -> bool {
+pub(crate) fn matches(pattern: &str, path: &[String]) -> bool {
     let mut tokens = pattern.split('/').skip(1);
     for name in path {
         match tokens.next() {
