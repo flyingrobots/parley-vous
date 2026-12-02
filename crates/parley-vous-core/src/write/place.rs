@@ -141,6 +141,10 @@ pub struct Relocation {
 }
 
 impl Relocation {
+    #[allow(
+        clippy::unnecessary_box_returns,
+        reason = "boxed so the internal Results are small on a 64-bit host (result_large_err); the type is smaller on wasm32, where the lint cannot see why"
+    )]
     fn new(cause: RelocationCause, why: String, fix: &str, target: Option<&str>) -> Box<Self> {
         Box::new(Self {
             cause,
