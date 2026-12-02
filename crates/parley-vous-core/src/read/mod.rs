@@ -1,0 +1,53 @@
+//! The reader's rules, implemented once, against the ports.
+//!
+//! This is the first rule area of flyingrobots/parley-vous#223: **lines and quarantine**. A
+//! receipt file is read through the [`Filesystem`](crate::port::Filesystem) port, buffered to
+//! newlines and split into lines exactly as spec §1.4 and §5.4 say, each line is checked against
+//! the rules of spec §1.5, and a line that is not a record is quarantined with a [`Defect`].
+//! Locating receipts, folding and validating bundles, the replay ruling and the query come in
+//! later pull requests (see the plan in the pull request that added this module).
+//!
+//! # What a line becomes
+//!
+//! [`scan_line`] gives each complete line one outcome, in this order:
+//!
+//! 1. Only JSON whitespace on it: [`DefectCode::Blank`].
+//! 2. Not valid UTF-8, or not JSON: [`DefectCode::Quarantined`]. The bytes are kept as they were,
+//!    never decoded with replacement characters, because a reader never rewrites a line.
+//! 3. JSON but not an object: [`DefectCode::Quarantined`].
+//! 4. Wrong in its text for every reader (§1.5): a repeated member name at any depth, an integer
+//!    field not written as digits (a fraction, an exponent, `-0`), or a `seq` outside `0` to
+//!    2^53-1: [`DefectCode::Quarantined`]. This is decided before any limit of this reader, so a
+//!    line nested past [`READER_DEPTH_LIMIT`] that repeats a name is invalid, not merely
+//!    unreadable. It is attributed to the run its text names, when it names exactly one.
+//! 5. Beyond this reader's limits (nesting deeper than [`READER_DEPTH_LIMIT`] levels, a lone
+//!    surrogate escape, an object with the key `serde_json` reserves for its numbers):
+//!    [`DefectCode::BeyondReaderLimit`]. Such a line is not invalid, only unreadable by this
+//!    reader (§1.5); it names its `run` and `seq` from its text when it can, as spelt when the
+//!    run holds a lone surrogate, so that run is never folded into another.
+//! 6. No usable `run` and `seq`: [`DefectCode::NoEnvelope`], attributed to the run it names.
+//! 7. Otherwise a [`Record`]. An integer outside its bounds, or `null` in an integer field of a
+//!    shipped pair, is not a defect of the line but a [`Violation`] of the record, which is then
+//!    invalid against its schema (§1.5); [`Record::pair`] says what the core could check.
+//!
+//! The integer bounds of a pair come from a table of the shipped schemas' integer fields
+//! (`bounds.rs`), which a test compares with the schemas themselves so it cannot drift.
+
+mod bounds;
+mod defect;
+mod file;
+mod lines;
+mod path;
+mod scan;
+
+pub use bounds::{MAX_INTEGER, integer_places};
+pub use defect::{Defect, DefectCode};
+pub use file::{
+    FileRead, LineOutcome, PairStatus, ReadError, ReadOptions, Record, Source, Violation,
+    read_receipt_file, scan_line,
+};
+pub use lines::{
+    CHUNK_BYTES, LineBuffer, RawLine, Split, read_lines, read_lines_chunked, split_lines,
+};
+pub use path::{PathError, normalise};
+pub use scan::READER_DEPTH_LIMIT;

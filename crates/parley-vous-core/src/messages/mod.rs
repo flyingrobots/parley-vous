@@ -59,7 +59,8 @@
 //!   and not written back. A null in a free JSON field (`measured`, `limit`, `extra`) is kept.
 //! - **Bounds.** `minimum` (`t` of 0, `seq` of 1) and `maximum` (`status` of 255, and 2^53-1 on
 //!   every other integer, so `t`, `seq` and an `argv` item of 2^53 to 2^63-1) are not checked;
-//!   only the `i64` range is. Bound enforcement is flyingrobots/parley-vous#223's.
+//!   only the `i64` range is. [`crate::read::scan_line`] enforces them, from a table of the schemas'
+//!   integer fields, and reports a record that breaks one as having a violation.
 //! - **Constants.** `event`, `_schema.id` and `_schema.version` may be any string, so a type does
 //!   not check that a line is the message it is read as.
 //! - **`pattern` and `minLength`**: a `code` of any text, an empty `run`, a relative `receipt`.

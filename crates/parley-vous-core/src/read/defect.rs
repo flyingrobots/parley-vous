@@ -1,0 +1,89 @@
+//! The defects a read reports, and the spec's names for them.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+/// What kind of defect a read found. The names are the vocabulary of `docs/topics/parley-read`
+/// (the TypeScript reader's `DefectCode`), so a consumer sees the same word from either reader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DefectCode {
+    /// A complete line that is not a JSON object, or a line whose text breaks a rule of spec §1.5
+    /// (a repeated member name, an integer field not written as digits, a `seq` outside its
+    /// range): quarantined, kept verbatim, never a record (§1.4, §1.5).
+    Quarantined,
+    /// A complete line with nothing on it (§1.4).
+    Blank,
+    /// A line that is a JSON object but carries no usable `run` and `seq`, so it cannot be placed
+    /// in a run (§1.3).
+    NoEnvelope,
+    /// The unterminated fragment at the end of a file: not a line (§5.4).
+    Unterminated,
+    /// A line this reader cannot read: it is not invalid, since another reader may read it
+    /// (spec §1.5, "limits of a reader"). Held back, which is more than quarantined: a run it
+    /// names, or may belong to, is never folded into another.
+    BeyondReaderLimit,
+    /// A receipt file that could not be read at all.
+    ReceiptUnreadable,
+    /// A history segment that could not be read at all.
+    HistoryUnreadable,
+}
+
+impl DefectCode {
+    /// The code as the readers' output spells it.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Quarantined => "line.quarantined",
+            Self::Blank => "line.blank",
+            Self::NoEnvelope => "line.no_envelope",
+            Self::Unterminated => "line.unterminated",
+            Self::BeyondReaderLimit => "line.beyond_reader_limit",
+            Self::ReceiptUnreadable => "receipt.unreadable",
+            Self::HistoryUnreadable => "history.unreadable",
+        }
+    }
+
+    /// Whether the defect is a quarantined line or fragment (§1.4, §5.4): kept, never a record,
+    /// and wrong in its text. A held-back line is not one (it is not invalid), and neither is a
+    /// file that could not be read.
+    pub const fn is_quarantine(self) -> bool {
+        !matches!(
+            self,
+            Self::BeyondReaderLimit | Self::ReceiptUnreadable | Self::HistoryUnreadable
+        )
+    }
+
+    /// Whether the reader held the line back: it could not read it, so it cannot say what it
+    /// held (spec §1.5). A run with such a line is never folded into another.
+    pub const fn is_held_back(self) -> bool {
+        matches!(self, Self::BeyondReaderLimit)
+    }
+}
+
+/// One thing wrong with a file or one of its lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Defect {
+    /// What kind of defect.
+    pub code: DefectCode,
+    /// The spec section the rule is in, such as `§1.4`.
+    pub section: &'static str,
+    /// The normalised path of the file.
+    pub file: String,
+    /// The line's 1-based number, counting complete lines; the unterminated fragment takes the
+    /// next number. `0` for a defect of the whole file.
+    pub line: usize,
+    /// What is wrong, in a sentence.
+    pub problem: String,
+    /// The run the defect is attributed to, when it can be (§1.4): the run a held-back line names,
+    /// or the file's run (see [`FileRead::run`](super::FileRead::run)). `None` leaves it
+    /// unattributed rather than guessed.
+    pub run: Option<String>,
+    /// The `seq` the line states, when it states one that can be read without reading the line
+    /// (a held-back line names its place by `(run, seq)` so that a drill-down can find it).
+    pub seq: Option<u64>,
+    /// The line's bytes, verbatim, for a quarantine; empty for a file that could not be read.
+    pub raw: Vec<u8>,
+    /// Set when `run` holds a surrogate escape no Rust string can hold, so `run` is the run's
+    /// text as the line spelt it, escapes unread (`A\\ud800B`), not a decoded name: the core
+    /// never rewrites a run into another.
+    pub run_is_escaped: bool,
+}

@@ -70,14 +70,13 @@ the interpreter's recursion limit and reports a `ValueError` beyond it
 
 **Gaps are named, not hidden.** An implementation that gives a case another verdict than `valid`
 names the case in its own test, with the reason; the reader and the writer pin none. Today the
-Rust core pins 14 cases it reads although they are invalid, because its types check no bound
-(flyingrobots/parley-vous#223) and read a `null` in an optional field as absent
-(flyingrobots/wesley-parley-vous#19). A case that an implementation refuses although it is valid
+Rust core pins 2 cases it reads although they are invalid, because its generated types read a `null` in an
+optional field as absent (flyingrobots/wesley-parley-vous#19), and 2 more that its reader alone reads and only the generated types refuse (`null` in a required string and in a required boolean), which its schema validation will refuse. A case that an implementation refuses although it is valid
 is never pinned.
 
 | Consumer | Where | What it runs |
 | --- | --- | --- |
-| The Rust core | `crates/parley-vous-core/tests/line_vectors.rs` | every case, through `messages::from_line` as `End` or `Error`; the pinned cases above |
+| The Rust core | `crates/parley-vous-core/tests/line_vectors.rs` | every case, through `read::scan_line` and then `messages::from_line` as `End` or `Error`; the pinned cases above |
 | The Rust core's writer | `crates/parley-vous-core/tests/write_lines.rs` | every case, through `write::check_line`, the gate every line the writer writes passes; no pins |
 | The TypeScript reader | `packages/parley-vous/test/read/line-vectors.test.ts` | every case, written to a receipt file and read with `readReceiptFile`; no pins |
 | Python | `packages/parley-emit-py/tests/test_line_vectors.py` | the writer reads no line, so each line is loaded with `json.loads` (hooks refuse a repeated name, `-0` and `NaN`, which the loader would otherwise take) and given to `validate_line`; the cases of rule 2 and of a pair it ships no schema for are `n/a` to it, and only those (`scripts/line-vectors.test.ts` holds the one list, and fails on any other `n/a`); a case of `limits` is also given to `_dumps`; and a separate test shows it cannot write a repeated name; no pins |
