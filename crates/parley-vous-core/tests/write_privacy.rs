@@ -177,23 +177,13 @@ fn no_refusal_of_any_kind_carries_a_declared_secret() {
         )
         .unwrap_err(),
     );
-    // An event named by the secret; a schema pair carrying it.
+    // An event named by the secret.
     let event = format!(r#"{{"event":"x-{SECRET}",{stamp}}}"#);
     note(
         "event",
         &w.line(
             &mut now,
             &Record::parse(&event).expect("record"),
-            &Scrub::Tool,
-        )
-        .unwrap_err(),
-    );
-    let pair = format!(r#"{{"event":"x","_schema":{{"id":"{SECRET}","version":"1.0.0"}}}}"#);
-    note(
-        "schema",
-        &w.line(
-            &mut now,
-            &Record::parse(&pair).expect("record"),
             &Scrub::Tool,
         )
         .unwrap_err(),
@@ -215,7 +205,7 @@ fn no_refusal_of_any_kind_carries_a_declared_secret() {
         &w.line(&mut now, &body(&format!(r#""s":"{SECRET}""#)), &Scrub::Tool)
             .unwrap_err(),
     );
-    assert!(shown.len() >= 8);
+    assert!(shown.len() >= 7);
     for (what, text) in shown {
         assert!(!text.contains(SECRET), "{what}: {text}");
         assert!(!text.contains("s3cr3t"), "{what}: {text}");

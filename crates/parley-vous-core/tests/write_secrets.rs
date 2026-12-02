@@ -246,36 +246,29 @@ fn the_envelope_is_never_scrubbed() {
 }
 
 #[test]
-fn a_tools_schema_pair_that_carries_a_secret_refuses_the_record_a_writers_does_not() {
-    // The pair cannot be redacted (a replaced `id` would advertise another schema), so, like the
-    // event name, a tool's record that carries a secret there is refused. The cost: a declared
-    // secret that is a short coincidence (`1` against version `1.0.0`) refuses every such record.
-    // A writer-built record keeps its protocol pair whatever the secret is (PE-21h, `--token 1.0.0`).
-    let record = r#"{"event":"x","_schema":{"id":"tool.SECRETID","version":"9.9.9"}}"#;
-    for secret in ["SECRETID", "9.9.9", "9"] {
-        let (mut w, mut now) = writer(&[secret]);
-        assert_eq!(
-            w.line(
-                &mut now,
-                &Record::parse(record).expect("record"),
-                &Scrub::Tool
-            )
-            .unwrap_err(),
-            Refusal::SchemaCarriesSecret,
-            "{secret}"
-        );
-        assert_eq!(w.next_seq(), 0);
-        let line = w
-            .line(
-                &mut now,
-                &Record::parse(record).expect("record"),
-                &Scrub::Writer { verbatim: &[] },
-            )
-            .expect("a writer-built record is not asked");
-        assert!(
-            line.text()
-                .contains(r#""_schema":{"id":"tool.SECRETID","version":"9.9.9"}"#)
-        );
+fn a_schema_pair_is_the_tools_public_identity_and_is_never_redacted_or_refused() {
+    // Owner ruling 2026-12-02: a tool record's `_schema` id and version are its declared public
+    // identity, not run data. A secret that occurs in them (`1` in `1.0.0`, or the whole id) leaves
+    // the record written with the pair exactly as declared, and every other occurrence scrubbed.
+    let record = r#"{"event":"x","note":"id tool.SECRETID v 1.0.0 one 1 zero 0","_schema":{"id":"tool.SECRETID","version":"1.0.0"}}"#;
+    for secret in ["SECRETID", "tool.SECRETID", "1", "1.0.0", "0"] {
+        for how in [Scrub::Tool, Scrub::Writer { verbatim: &[] }] {
+            let (mut w, mut now) = writer(&[secret]);
+            let line = w
+                .line(&mut now, &Record::parse(record).expect("record"), &how)
+                .unwrap_or_else(|e| panic!("{secret}: {e}"));
+            let back = written(&line);
+            assert_eq!(
+                back["_schema"],
+                json!({"id": "tool.SECRETID", "version": "1.0.0"}),
+                "{secret}"
+            );
+            assert!(
+                !back["note"].as_str().expect("note").contains(secret),
+                "{secret}"
+            );
+            assert_eq!(line.redacted_at(), ["/note"], "{secret}");
+        }
     }
 }
 

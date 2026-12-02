@@ -71,11 +71,6 @@ pub enum Refusal {
     },
     /// The record has no `event`, or its `event` is not a non-empty string.
     NoEvent,
-    /// A tool's record names a schema pair that carries a declared secret. Like the event name,
-    /// the pair is envelope and is never redacted (a replaced `id` would advertise another
-    /// schema), so a record whose pair is a secret is refused whole. A writer-built record is not
-    /// asked: its pairs are the protocol's own, which a secret can only equal by coincidence.
-    SchemaCarriesSecret,
     /// The record has no `_schema` of exactly a string `id` and a string `version`.
     NoSchema,
     /// The record's `event` carries a declared secret. The event name is envelope and never
@@ -138,9 +133,6 @@ impl fmt::Display for Refusal {
                 write!(f, "a record must not carry {name}; the writer owns it")
             }
             Self::NoEvent => f.write_str("a record needs an event name"),
-            Self::SchemaCarriesSecret => {
-                f.write_str("a schema pair must not carry a declared secret (spec §5.3)")
-            }
             Self::NoSchema => f.write_str("a record needs a _schema of an id and a version"),
             Self::EventCarriesSecret => {
                 f.write_str("an event name must not carry a declared secret (spec §5.3)")

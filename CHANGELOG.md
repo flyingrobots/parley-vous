@@ -204,10 +204,10 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
     refusal. An integer field that holds a non-number (a secret that equalled it, replaced by
     `[redacted]`) is refused; §5.3 asks for a structured error and status 4, which the schema check
     builds.
-  - A declared secret in a tool's schema pair refuses the record, like one in its event name,
-    because the envelope cannot redact it. The cost is that a short secret that occurs in a
-    version (`0` in `1.0.0`) refuses every tool record; a writer-built record is never refused for
-    its pair.
+  - A tool record's `_schema` id and version are its declared public identity (owner ruling,
+    2026-12-02): the writer never redacts them and never refuses a record because a declared
+    secret occurs in them, a short one (`1` in `1.0.0`) included. Every other occurrence is
+    scrubbed. The event name is different: it is refused if it carries a secret.
   - A refusal never names a number that is a declared secret (`Refusal::Unrepresentable` counts it
     in `withheld`), and a secret that is a number is found in any spelling (`1.50`, `1.5`, `15e-1`).
   - A writer-built record leaves strings alone only at the writer's own positions (digests, the

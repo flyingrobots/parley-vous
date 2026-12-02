@@ -180,12 +180,6 @@ impl LineWriter {
         if matches!(scrub, Scrub::Tool) && self.secrets.occurs_in(record.event()) {
             return Err(Refusal::EventCarriesSecret);
         }
-        if matches!(scrub, Scrub::Tool)
-            && (self.secrets.occurs_in(record.schema_id())
-                || self.secrets.occurs_in(record.schema_version()))
-        {
-            return Err(Refusal::SchemaCarriesSecret);
-        }
         let (body, redacted_at) = scrub_body(record.body(), &self.secrets, scrub)?;
         let t = line_time(clock.wall())?;
         let seq = self.next_seq;
