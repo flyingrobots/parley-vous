@@ -26,11 +26,13 @@
         "t": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "POSIX time in milliseconds (spec §1.3)."
         },
         "seq": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The run's single counter (spec §1.3)."
         },
         "run": {
@@ -96,11 +98,13 @@
         "t": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "POSIX time in milliseconds (spec §1.3)."
         },
         "seq": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The run's single counter (spec §1.3)."
         },
         "run": {
@@ -245,11 +249,13 @@
         "t": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "POSIX time in milliseconds (spec §1.3)."
         },
         "seq": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The run's single counter (spec §1.3)."
         },
         "run": {
@@ -317,11 +323,13 @@
         "t": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "POSIX time in milliseconds (spec §1.3)."
         },
         "seq": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The run's single counter; 0 is the bootstrap line (spec §1.3)."
         },
         "run": {
@@ -397,11 +405,13 @@
         "t": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "POSIX time in milliseconds (spec §1.3)."
         },
         "seq": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The run's single counter (spec §1.3). This line takes a seq of its own and reaches no other sink, so the receipt copy has no line at this seq."
         },
         "run": {
@@ -465,11 +475,13 @@
         "t": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "POSIX time in milliseconds (spec §1.3)."
         },
         "seq": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The run's single counter (spec §1.3)."
         },
         "run": {
@@ -495,7 +507,8 @@
             },
             "seq": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 9223372036854775807
             }
           },
           "description": "The recorded query this result answers, by (run, seq). Required: §9 records every query, and a result whose query was not recorded cannot be audited."
@@ -540,15 +553,18 @@
           "properties": {
             "records": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 9223372036854775807
             },
             "bytes": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 9223372036854775807
             },
             "ms": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 9223372036854775807
             }
           },
           "description": "The budget actually applied, including a default the query did not supply. Constitutive, not decoration: two results computed under different budgets are not comparable, so a lens without it does not identify the view that produced the result."
@@ -562,11 +578,13 @@
           "properties": {
             "from": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "maximum": 9223372036854775807
             },
             "to": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "maximum": 9223372036854775807
             }
           },
           "description": "The stretch of history the result covers, echoed from the query."
@@ -592,11 +610,13 @@
             "excluded": {
               "type": "integer",
               "minimum": 0,
+              "maximum": 9223372036854775807,
               "description": "How many records in the window the view did not name, whatever left them out: the budget, or a fold (folded). A proxy and a weak one: one withheld record can matter more than fifty, so this count cannot bound what the view loses."
             },
             "folded": {
               "type": "integer",
               "minimum": 0,
+              "maximum": 9223372036854775807,
               "description": "How many of excluded were left out because their run was folded into another run of the same invocation and the same result, rather than by the budget (flyingrobots/parley#79): the records of every run the fold left out. A runs section's folded.records counts those its own run stands for, so the sections' folded.records sum to this number unless the budget left a run that stands for others out of records; that run has no section, so the sum is then smaller and this count is all the lens says of its fold. It depends on the window, the view and fold, never on the budget, so excluded minus folded is what the budget cut. At most excluded, which a schema cannot check; a reader can. Optional so that lines written under the earlier drafts still validate; parley-read always writes it, 0 included."
             }
           },
@@ -670,11 +690,13 @@
                   "others": {
                     "type": "integer",
                     "minimum": 1,
+                    "maximum": 9223372036854775807,
                     "description": "How many other runs this section stands for, this run excluded: the section reads as this run plus others like it, so it stands for others + 1 runs (flyingrobots/parley#100)."
                   },
                   "records": {
                     "type": "integer",
                     "minimum": 0,
+                    "maximum": 9223372036854775807,
                     "description": "How many records of those other runs, in the window, the fold left out of records, this run's own excluded; each is counted in loss.excluded and loss.folded."
                   },
                   "stands_for": {
@@ -765,6 +787,7 @@
               "seq": {
                 "type": "integer",
                 "minimum": 0,
+                "maximum": 9223372036854775807,
                 "description": "0 for a bootstrap or startup-failure line (spec §1.3)."
               },
               "event": {
@@ -775,6 +798,7 @@
               "t": {
                 "type": "integer",
                 "minimum": 0,
+                "maximum": 9223372036854775807,
                 "description": "The named record's POSIX time in milliseconds (spec §1.3) as the loader read it. Absent when the record has no usable t; never a made-up one."
               },
               "code": {
@@ -863,11 +887,13 @@
         "t": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "POSIX time in milliseconds (spec §1.3)."
         },
         "seq": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The run's single counter (spec §1.3)."
         },
         "run": {
@@ -927,11 +953,13 @@
         "t": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "POSIX time in milliseconds (spec §1.3)."
         },
         "seq": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The run's single counter (spec §1.3)."
         },
         "run": {
@@ -1010,11 +1038,13 @@
         "t": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "POSIX time in milliseconds (spec §1.3)."
         },
         "seq": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The run's single counter (spec §1.3)."
         },
         "run": {
@@ -1071,16 +1101,19 @@
             "records": {
               "type": "integer",
               "minimum": 1,
+              "maximum": 9223372036854775807,
               "description": "The most records the answer may name. Required: a view with no bound collapses into \"return every record\"."
             },
             "bytes": {
               "type": "integer",
               "minimum": 1,
+              "maximum": 9223372036854775807,
               "description": "The most bytes the answer may occupy."
             },
             "ms": {
               "type": "integer",
               "minimum": 1,
+              "maximum": 9223372036854775807,
               "description": "The most wall-clock milliseconds the read may spend."
             }
           },
@@ -1096,11 +1129,13 @@
             "from": {
               "type": "integer",
               "minimum": 0,
+              "maximum": 9223372036854775807,
               "description": "Inclusive lower bound of the window, POSIX time in milliseconds. 0 means \"from the start of the history\"."
             },
             "to": {
               "type": "integer",
               "minimum": 0,
+              "maximum": 9223372036854775807,
               "description": "Inclusive upper bound of the window, POSIX time in milliseconds. Never below from."
             }
           },
@@ -1131,6 +1166,7 @@
               "seq": {
                 "type": "integer",
                 "minimum": 0,
+                "maximum": 9223372036854775807,
                 "description": "0 for a bootstrap or startup-failure line (spec §1.3)."
               }
             }
@@ -1182,11 +1218,13 @@
         "t": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "POSIX time in milliseconds (spec §1.3)."
         },
         "seq": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The run's single counter continues from the bootstrap line, which is seq 0 (spec §1.3)."
         },
         "run": {
@@ -1315,7 +1353,8 @@
               "type": "array",
               "items": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "maximum": 9223372036854775807
               },
               "description": "Indexes into argv."
             },
@@ -1340,7 +1379,8 @@
               "type": "array",
               "items": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "maximum": 9223372036854775807
               },
               "description": "Indexes into inputs whose path carried a replaced value."
             },
@@ -1445,11 +1485,13 @@
         "t": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "POSIX time in milliseconds (spec §1.3)."
         },
         "seq": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The run's single counter (spec §1.3)."
         },
         "run": {
@@ -1547,11 +1589,13 @@
         "t": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "POSIX time in milliseconds (spec §1.3)."
         },
         "seq": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The run's single counter (spec §1.3)."
         },
         "run": {
@@ -1611,11 +1655,13 @@
         "t": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "POSIX time in milliseconds (spec §1.3)."
         },
         "seq": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The run's single counter (spec §1.3)."
         },
         "run": {
@@ -1626,6 +1672,7 @@
         "in": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The seq of the affected record: the head, a result, an error, a reasoning line, or the stored record a sidecar holds (its source)."
         },
         "at": {
@@ -1676,6 +1723,7 @@
         "t": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "POSIX time in milliseconds (spec §1.3)."
         },
         "seq": {
@@ -1768,11 +1816,13 @@
         "t": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "POSIX time in milliseconds (spec §1.3)."
         },
         "seq": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The run's single counter (spec §1.3)."
         },
         "run": {
@@ -1783,6 +1833,7 @@
         "source": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The seq of the record the sidecar holds."
         },
         "path": {
@@ -1794,6 +1845,7 @@
         "bytes": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "Length of the stored bytes."
         },
         "sha256": {
@@ -1843,7 +1895,8 @@
         },
         "t": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9223372036854775807
         },
         "seq": {
           "const": 0,
@@ -1917,11 +1970,13 @@
         "t": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 9223372036854775807,
           "description": "POSIX time in milliseconds (spec §1.3)."
         },
         "seq": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 9223372036854775807,
           "description": "The run's single counter; 0 is the bootstrap line (spec §1.3)."
         },
         "run": {

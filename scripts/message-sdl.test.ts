@@ -52,7 +52,9 @@ describe("integers are bounded (spec 4.4, flyingrobots/parley-vous#256)", () => 
       if (Array.isArray(node)) return node.forEach((n, i) => walk(n, `${where}/${i}`));
       if (node === null || typeof node !== "object") return;
       const o = node as Record<string, unknown>;
-      if (o.type === "integer" || (Array.isArray(o.type) && o.type.includes("integer"))) {
+      if ("const" in o) {
+        // a constant is bounded by itself
+      } else if (o.type === "integer" || (Array.isArray(o.type) && o.type.includes("integer"))) {
         if (typeof o.maximum !== "number" && typeof o.maximum !== "bigint") missing.push(where);
         else expect(o.maximum).toBeLessThanOrEqual(2 ** 63);
       }
@@ -60,6 +62,10 @@ describe("integers are bounded (spec 4.4, flyingrobots/parley-vous#256)", () => 
     };
     const files = readdirSync("schemas").filter((f) => f.endsWith(".schema.json"));
     expect(files).toHaveLength(17);
+    for (const f of files) {
+      // JSON.parse rounds 2^63-1 up to 2^63, so the digits are read from the text
+      for (const m of readFileSync(`schemas/${f}`, "utf8").matchAll(/"maximum": (\d+)/g)) expect(BigInt(m[1]!)).toBeLessThanOrEqual(9223372036854775807n);
+    }
     for (const f of files) walk(JSON.parse(readFileSync(`schemas/${f}`, "utf8")), f);
     expect(missing).toEqual([]);
   });
