@@ -21,7 +21,9 @@
 //!
 //! # Writing a line, in order
 //!
-//! 1. `RunId::generate(&mut clock, &mut randomness)` makes the run id once, and
+//! 1. To start a whole run use [`reserve_run`] (below), which makes the run id, the writer and the
+//!    receipt together and writes the bootstrap line first. A caller that writes lines on its own
+//!    (a test, a tool that never starts a run) does it by hand: `RunId::generate(&mut clock, &mut randomness)` makes the run id once, and
 //!    `LineWriter::new(run, secrets)` takes the secrets the run declared (an empty value is
 //!    dropped). A run has one writer, and it is not `Clone`.
 //! 2. Build a [`Record`]: [`Record::parse`] from the JSON text of an object that names its `event`

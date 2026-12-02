@@ -410,11 +410,12 @@ exits `3` (§3.4):
 It carries `run` because the execution still has an identity, `seq: 0` because it is the only line
 the run emits, and the §6 error fields because it is an error. Its `code` is in the `startup.`
 namespace, so a reader can tell a startup failure from a command's own error codes without
-reading the event name.
-The `run` of a startup line is the run's own id, except when the program cannot choose one free of a
-declared secret (§5.3; the envelope is never redacted, so a candidate would print the secret): the
-line then names the placeholder `00000000000000000000000000`, twenty-six zeros, which is public and
-is used even when a declared secret occurs in it. A receipt file that cannot be created although its directory is usable
+reading the event name. The one case in which `run` is not the execution's own identity is a program
+that cannot choose a run id free of a declared secret (§5.3: the envelope is never redacted, so a
+candidate would print the secret): the line then names the placeholder `00000000000000000000000000`,
+twenty-six zeros. The placeholder is public and is used even when a declared secret occurs in it,
+and it is **not a run identity**: no run has it, many startup lines carry it, and a reader **MUST
+NOT** group lines or receipts by it. A receipt file that cannot be created although its directory is usable
 is a startup failure too (§3.1 makes creation a precondition of the bootstrap line), so it exits
 `3`, not `4`. There is no receipt and no `end`.
 This is the one line a run may emit without a bootstrap line before it.
@@ -683,6 +684,14 @@ git; it keys storage and **MUST NOT** enter `inv` (§2.2). If no permitted locat
 run fails at startup (§3.2, exit `3`): a fallback improves availability, it does not promise that
 somewhere writable exists.
 
+**Say why.** Whenever the receipt goes to the state location although the repository location is
+the default, for any reason (§5.2's ignore file, a declared secret in a path, a directory that
+cannot be made or used, a link that does not resolve), the program **MUST** write a `warning` line
+(§6.1) with `code` `receipt.relocated`, whose `problem` names the cause, `remedy` the lever and
+`remedy_target` the path the lever applies to, when it has one. It is a line of the run like any
+other: it takes the next `seq` after the receipt head, and goes to the receipt and to stderr as one
+event (§1.3). It is draft under Unreleased in the changelog, like the rest of this version.
+
 **The state key, exactly.** Two programs that derive the key differently by one byte look in
 different directories and each reports, honestly and uselessly, that there are no receipts, so the
 derivation is part of the protocol, and an implementation **MUST** derive it as follows.
@@ -822,6 +831,11 @@ NOT** edit the user's tracked `.gitignore` or any other tracked file to achieve 
 If the file exists and has no such line, it is a user's file: the program **MUST NOT** edit it,
 **MUST** use the state-directory fallback (§5) for this run, and **SHOULD** emit a warning (§6.1)
 saying why the receipt went elsewhere. The bootstrap line's absolute `paths.receipt` says where.
+A `.gitignore` that is a symbolic link is a user's file too, whatever it points to: git does not
+read one (it reports "Too many levels of symbolic links" and ignores it), so it does not keep
+receipts out of `git add`. A line ends at a newline, and a CR before the newline, or at the end of
+the file where no newline follows, is not part of the line, as git reads it: `*` and a CR at the
+end of the file is the line `*`.
 A file that has the line but also a negation pattern (a line beginning `!`) that can match the
 directory `receipts` is a user's file too, under the same rule. Git cannot re-include a file whose
 parent directory is excluded, so with `*` in force nothing under `receipts/` can be staged unless a
