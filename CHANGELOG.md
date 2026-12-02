@@ -174,6 +174,32 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
 
 ### Added
 
+- **The core writes a line** (flyingrobots/parley-vous#222, the first of its parts). The module
+  `parley_vous_core::write` holds the first of the writer's rules, written once and tested through the
+  in-memory ports: a `Record` (an event, its schema pair and its body, with no envelope); a
+  `LineWriter` that gives it one, `t` from the clock port, the next `seq` of the run's single
+  sequence, the run id from the clock and randomness ports (`RunId`, a ULID: 10 characters of time,
+  16 of randomness), and renders exactly one JSON line; scrubbing of declared secrets per spec §5.3
+  (`SecretSet`, `Scrub`); and `check_line`, which holds a finished line to §1.5. The numeric corpus
+  (`conformance/numbers`, 50 cases) and the line corpus (`conformance/lines`, 100) each have a test in
+  the core that runs every case. Decisions the specification does not make, taken here and open to
+  the owner:
+  - A clock reading outside 0 to 2^48-1 is clamped to the nearest, since the core has no clock of its
+    own to fall back on (the TypeScript writer used the system's): `t` stays a non-negative integer
+    and a run id can hold it.
+  - Replacing secrets is one pass over the original text, and overlapping occurrences become one
+    `[redacted]`. The TypeScript writer replaced the secrets one after another, longest first, so a
+    secret that is a piece of `[redacted]` (`red`) ate the marker of another, and an overlap left the
+    tail of one. A record whose two member names come out as one after redaction is refused
+    (§1.5 rule 2), not mended by keeping one.
+  - A line's members are in the order envelope (`event`, `t`, `seq`, `run`), the body sorted by name,
+    then `_schema`; the generated types' field order is not kept.
+  - A record handed over as text names an unrepresentable number as the text spells it
+    (`1E-400`); one handed over as a value names it as `serde_json` holds it (`1e-400`).
+  - A record nested beyond 127 levels is refused (`Refusal::TooDeep`), the depth the core reads.
+  The writer's integer-field and `null` rules are a table in the core held to the schema files by a
+  test, for `parley-vous.end` and `parley-vous.error` and the envelope of every other pair; each
+  later part adds the messages it writes.
 - **The Rust message types are generated, and the core holds them** (flyingrobots/parley-vous#123).
   `spec/generate/Dockerfile` now lowers the SDL once and also runs `wesley-parley-vous rust`;
   `bun run generate` writes `crates/parley-vous-core/src/messages/generated.rs`, and
