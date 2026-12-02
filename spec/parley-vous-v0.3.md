@@ -151,33 +151,67 @@ the spec admits.
 
 ### 1.5 What makes a line invalid
 
-A line is invalid when it breaks any rule below, whatever its schema says about the rest of it.
-These rules are about the text of the line, which a schema cannot see, so they bind a reader even
-where the schema for the line's `(id, version)` is one it does not have (§4.5). They were ruled on
-2026-12-02 (flyingrobots/parley-vous#255, #256).
+A line is invalid when it breaks a rule below, whatever its schema says about the rest of it. The
+rules are about the text of the line, which a schema cannot see, so they bind the writer as well
+as the reader. They were ruled on 2026-12-02 (flyingrobots/parley-vous#255, #256).
 
-1. **An integer field is a whole number of at most 2^53-1, written as one.** Every integer field of
-   every message schema has a `maximum` of 9007199254740991 or less (`end.status` has 255). An
-   integer is written as digits, with a leading `-` only where the schema's `minimum` admits a
-   negative value, and **MUST NOT** carry a fraction or an exponent: `1.0` and `1e2` are integers to
-   JSON Schema, and they are not integers on a line. A value above 2^53-1 is invalid. 2^53-1 is the largest integer that every language and every
-   JSON parser holds exactly, so a reader never has to round a bound or a value. **`-0` is not an
-   integer on a line**: zero is written `0`, in every integer field, and `-0` (and so `-0e0`) is
-   invalid. Numbers in a free value (`JSON`, `JSONObject`) are not integer fields, and this rule does not limit them. [`conformance/numbers/integers.json`](../conformance/numbers/integers.json) lists the
-   normative examples of this rule, one text per case with its verdict; every implementation runs
-   the same file.
+A line is JSON (§1.1). Text that is not JSON, such as `01`, `+1`, `.5`, `NaN` or a number with no
+digits, is not a line at all (§1.4), and the rules below start from a line that is.
+
+1. **An integer is a whole number from -(2^53-1) to 2^53-1, written as one.** 2^53-1, which is
+   9007199254740991, is the largest integer that an IEEE 754 double-precision number, the number
+   type of ECMAScript and of the JSON parsers most programs use, holds exactly; below it no reader
+   has to round a bound or a value. The rule covers every field a schema declares `integer`: each
+   one in every message schema of this repository has a `maximum` of at most 9007199254740991 (and
+   `end.status`, 255), and a tool's own schema (§4.2) **MUST** give its integer fields bounds that
+   are inside the range, as the example in §4.2 does. A value outside the range is invalid even
+   where a schema states no bound, and a schema's `minimum` and `maximum` narrow the range and
+   never widen it. An integer is written as digits with no leading zero, with a leading `-` only
+   where a `minimum` below zero admits it, and **MUST NOT** carry a fraction or an exponent: `1.0`
+   and `1e2` are integers to JSON Schema, and they are not integers on a line. **`-0` is not an
+   integer on a line**: zero is written `0`, in every integer field, and `-0`, `-0.0` and `-0e0`
+   are invalid. A number in a free value (`JSON`, `JSONObject`) or in a member that no schema
+   names is not an integer field, and this rule does not limit it. This rule and rule (A) of §4.5
+   do not conflict: rule (A) says when two schema files state one JSON value, and there `1`,
+   `1.0` and `1e0` are one number, while this rule says what may be written in an integer field
+   of a line, and there only `1` is.
 2. **A repeated member name makes a line invalid**, in any object at any depth: in the fields the
    schema names, in the fields it does not (`extra`) and inside a free value. Two names are the same
    when they are the same sequence of code points once escapes are read (`"a"` and `"\u0061"` are
-   one name). JSON leaves the meaning of such text to the parser (RFC 8259 §4); here it has none.
+   one name; `"\u00e9"` and `"e\u0301"` are two). JSON leaves the meaning of such text to the parser
+   (RFC 8259 §4); here it has none.
 3. **`null` makes a line invalid wherever the schema does not allow it.** A field that is optional
-   is absent, not `null`; `null` is valid only where the schema's type admits it, as a free value
-   does.
+   is absent, not `null`. `null` is valid where the schema's type admits it, as a free value does,
+   and in a member that no schema names, which is a free value too (the schemas are open, §4.5).
 
-A reader **MUST** refuse such a line: report it as invalid and take no value from it. It **MUST NOT**
-pick one of two values for a repeated name, drop one, read a `null` as an absent field, round an
-integer that is too large, or read `1.0` as `1`. A line that is invalid in this section is invalid
-even if some reading of it would validate.
+**What a writer does.** A writer **MUST NOT** write a line that breaks a rule above. It writes an
+integer as digits, refuses a float in an integer field however whole its value, and refuses a
+document in which two keys come out as one name, so the line it writes never needs a reader's
+refusal.
+
+**What a reader does.** A reader **MUST** refuse such a line: take no value from it. It
+**MUST NOT** pick one of two values for a repeated name, drop one, read a `null` as an absent
+field, round an integer that is too large, or read `1.0` as `1`, whatever else in the line would
+validate. It reports the refusal in the vocabulary of this specification:
+
+- A line whose text is wrong, that is a repeated name or an integer field not written as digits,
+  is **quarantined** (§1.4): kept verbatim, reported as a defect attributed to the run when it can
+  be, and never a record. It is evidence of nothing beyond the fact that something wrote it.
+- A record that breaks a constraint of the schema it is validated against (§4.5), such as a value
+  above the `maximum` or a `null` the schema forbids, is **invalid** against that schema.
+
+**What binds without the schema.** A reader that has no schema for a line's exact pair (§4.5), or
+for a tool's own id (§4.6), reports the line as partial or unvalidated and does not claim to have
+checked more than it did. Of the rules above it still applies these, to every line: rule 2, in
+full; and rule 1 to the fields every line carries, `t` and `seq` (§1.3), which are integers
+whatever the schema, so a `t` or `seq` that is not written as digits or is above 2^53-1 is
+invalid. Rule 1 for any other field, and rule 3, need the schema to say which fields are integers
+and which forbid `null`, and bind a reader that has it.
+
+[`conformance/lines/cases.jsonl`](../conformance/lines/cases.jsonl) holds the normative examples
+of all three rules, one whole line with its verdict per case, and every implementation runs the
+same file. A case that an implementation gives another verdict is a defect of that implementation,
+and a reader or writer that cannot yet give a case its verdict says so by naming the case.
 
 ---
 
@@ -463,7 +497,7 @@ types.
  "schema":{"$schema":"https://json-schema.org/draft/2020-12/schema",
            "$id":"https://flyingrobots.dev/theme-book/schemas/theme-book.count/1.0.0",
            "type":"object","required":["event","t","seq","run","value","_schema"],
-           "properties":{"event":{"const":"result"},"value":{"type":"integer","minimum":0}}},
+           "properties":{"event":{"const":"result"},"value":{"type":"integer","minimum":0,"maximum":9007199254740991}}},
  "_schema":{"id":"parley-vous.schema","version":"1.0.0"}}
 ```
 

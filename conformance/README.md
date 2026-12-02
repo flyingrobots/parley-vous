@@ -1,39 +1,76 @@
 # Conformance data
 
-Language-agnostic cases that every implementation of the specification runs. A topic is a directory,
-and a case file holds data only: no code and no language-specific field. A runner is a thin program
-in each package that reads the file, applies each case to that package's own code and compares the
-verdict; the file is the single source of what is right. flyingrobots/parley-vous#226 adds a Bats
-suite that runs the same files from the shell. Until then the Rust and TypeScript tests below read
-the files directly.
+Language-agnostic cases that every implementation of the specification runs. A topic is a
+directory, and a case file holds data only: no code and no language-specific field. A runner is a
+thin program in each package that reads the file, gives each case to that package's own code and
+compares the verdict; the file is the single source of what is right. flyingrobots/parley-vous#226
+adds a Bats suite that runs the same files from the shell. Until then the Rust, TypeScript and
+Python tests below read the files directly.
+
+**One shape.** A case file is JSON Lines: one JSON object per line, UTF-8, `.jsonl`. A topic
+chooses the object's fields, and its section below defines them. Every value is a string or a
+boolean, so reading the file with an ordinary JSON parser loses nothing.
 
 | Topic | File | What it holds |
 | --- | --- | --- |
-| `numbers` | [`numbers/cases.jsonl`](numbers/README.md) | JSON numbers and the exact text a writer emits for them |
-| `numbers` | `numbers/integers.json` | The spelling of an integer field on a line (spec §1.5), below |
+| `numbers` | [`numbers/cases.jsonl`](numbers/README.md) | How a JSON number is held, and the text an exact writer emits for it (the number readers and writers) |
+| `lines` | `lines/cases.jsonl` | Which whole lines are valid under spec §1.5: integers, repeated member names and `null` (below) |
 
-## `numbers/integers.json`: integer spelling
+## `lines/cases.jsonl`: what makes a line invalid
 
-The normative examples of spec §1.5, rule 1: which texts are an integer in an integer field of a
-line, and which are not. A JSON array of objects. Every value is a string or a boolean, so reading
-the file with an ordinary JSON parser loses nothing.
+The normative examples of spec §1.5. Each case is a whole line, so a runner builds nothing and
+needs no template.
 
 | Field | Meaning |
 | --- | --- |
 | `name` | The case's name; unique |
-| `field` | `end.t` (an integer from 0 to 2^53-1) or `end.status` (an integer from 0 to 255), a field of the `parley-vous.end` 1.0.0 line |
-| `text` | The characters written after the field's colon on a line, exactly. Some are not JSON at all (`01`, `+1`); such a line is invalid |
-| `valid` | Whether a line with this text in this field is valid |
-| `value` | When valid, the integer as a decimal string |
+| `rule` | `"1"` (integers), `"2"` (repeated member names) or `"3"` (`null`) |
+| `line` | The line, exactly, without its newline. It is a JSON string, so the line's own quotes are escaped in the file |
+| `valid` | Whether the line is valid under §1.5, given the schema for its pair |
+| `field` | Rule 1 only: the top-level member holding the integer under test (`t`, `seq` or `status`) |
+| `value` | When `valid` and `field` are present: that member's integer as a decimal string |
+| `pair` | `"unknown"` when the line's `_schema` names a version no implementation ships (`parley-vous.end` 9.9.9), so only what holds without the schema applies (§1.5); absent otherwise |
 
-A text is a valid integer when it is `0` or an optional `-` and digits with no leading zero, with no
-fraction and no exponent, and its value is within the field's `minimum` and `maximum`. `-0` is not
-valid. To run a case, put `text` in `field` of an `end` line, read the line, and compare.
+The lines are built from two templates, and a new case should use one so that every other field is
+valid. Only the part named below varies.
 
-| Consumer | Where | What it requires |
+```text
+{"event":"end","t":T,"seq":Q,"run":"01M81NYC9E28S33150VJB00001","status":S,"receipt":"/p","redacted":false,<extra>"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
+{"event":"error","t":1,"seq":3,"run":"01M81NYC9E28S33150VJB00001","code":"x.y","problem":"p"<extra>,"_schema":{"id":"parley-vous.error","version":"1.0.0"}}
+```
+
+`T`, `Q` and `S` are the text under test or the defaults `1`, `4` and `0`; `<extra>` is
+`,"name":value` members. A runner that wants to add a case uses the text of one of these.
+
+**What "read" means.** A runner hands the `line` to its implementation's reader or checker for the
+line's `event` (`end` is the `parley-vous.end` message, `error` the `parley-vous.error` message)
+and obtains one of two answers: the line was **accepted** (the implementation returned a record,
+possibly partial for a pair it ships no schema for) or **refused** (it returned no record, or
+reported the record invalid). A case passes when accepted equals `valid`, and, when `value` is
+present, the accepted record's `field` states exactly that integer.
+
+**A runner's output and exit contract**, for the Bats suite of #226 and for any runner that is not
+a test of its own language: for each case it prints one line `<name><TAB>accepted` or
+`<name><TAB>refused`, in file order, and nothing else on stdout; it exits 0 when it ran every case,
+whatever the verdicts, and 2 when it could not (a case it cannot read, a crash). The suite
+compares the verdicts with `valid` and prints each difference. A runner reads the file from the
+path it is given.
+
+**Gaps are named, not hidden.** An implementation that gives a case another verdict than `valid`
+names the case in its own test, with the reason; the reader and the writer pin none. Today the
+Rust core pins 14 cases it reads although they are invalid, because its types check no bound
+(flyingrobots/parley-vous#223) and read a `null` in an optional field as absent
+(flyingrobots/wesley-parley-vous#19). A case that an implementation refuses although it is valid
+is never pinned.
+
+| Consumer | Where | What it runs |
 | --- | --- | --- |
-| The Rust core | `crates/parley-vous-core/tests/integer_vectors.rs` | `messages::from_line` of a real `end` line accepts every valid case with its exact value and refuses every wrongly spelt one; the cases it reads although they are out of range only are pinned by name |
-| The TypeScript reader | `packages/parley-vous/test/read/integer-vectors.test.ts` | Ajv with the shipped schema, and the spelling rule, agree with `valid`; the cases the reader's validator alone accepts although the spec forbids them are pinned by name |
-| Python | none | `parley-emit-py` writes lines and never reads an integer field of a line, so it has nothing to run this file against |
+| The Rust core | `crates/parley-vous-core/tests/line_vectors.rs` | every case, through `messages::from_line` as `End` or `Error`; the pinned cases above |
+| The TypeScript reader | `packages/parley-vous/test/read/line-vectors.test.ts` | every case, written to a receipt file and read with `readReceiptFile`; no pins |
+| Python | `packages/parley-emit-py/tests/test_line_vectors.py` | the writer reads no line, so each line is loaded with `json.loads` (hooks refuse a repeated name, `-0` and `NaN`, which the loader would otherwise take) and given to `validate_line`; the cases of rule 2 and of a pair it ships no schema for are `n/a` to it, and a separate test shows it cannot write a repeated name; no pins |
 
-`scripts/integer-vectors.test.ts` checks the file's form and that every consumer names it.
+`scripts/line-vectors.test.ts` checks the file against the spec's rule independently, then runs
+each consumer with `PARLEY_VECTORS_REPORT` set to a file; each consumer appends
+`<consumer><TAB><name><TAB><verdict><TAB><pinned>` for every case it ran, and the test requires
+every case exactly once per consumer, with the file's verdict unless the consumer pinned it. A
+consumer that stops running a case, or stops asserting, fails there.

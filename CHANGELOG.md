@@ -18,9 +18,16 @@ the entry under it names each schema version it releases, and those are separate
   bounded by itself). No schema version moves (spec §4.5).
   Spec §1.5 also forbids `-0` in an integer field (written `0`), as the owner confirmed on
   2026-12-02, so the core's `i64` refusal of it matches the protocol.
-  `conformance/numbers/integers.json` holds the normative examples of integer spelling, run by the
-  core, the TypeScript reader and `scripts/integer-vectors.test.ts`; the Python writer reads no
-  integer field and does not run it. The Bats runners are flyingrobots/parley-vous#226's.
+  `conformance/lines/cases.jsonl` holds the normative examples of all three rules, one whole line
+  with its verdict per case, and `conformance/README.md` says how a runner uses it. The Rust core
+  (`messages::from_line`), the TypeScript reader (`readReceiptFile`) and the Python writer
+  (`validate_line`) each run it, and `scripts/line-vectors.test.ts` runs the three and requires
+  each to report every case. Two readers had accepted what §1.5 forbids and are repaired: the
+  TypeScript reader read the last value of a repeated member name and rewrote `1.0` as `1` and
+  `-0` as `0` (it now quarantines such a line, §1.4, and holds a `t` or `seq` above 2^53-1 invalid
+  whatever the line's pair), and the Python writer's `validate_line` accepted a float in an
+  integer field and `_dumps` could write one name twice. The Bats runners are
+  flyingrobots/parley-vous#226's.
 - **Every message is `parley-vous.*` at `1.0.0`** (flyingrobots/parley-vous#212). The seventeen
   top-level schemas move from `schemas/parley.<name>.schema.json` to
   `schemas/parley-vous.<name>.schema.json`, with `$id`
@@ -178,8 +185,9 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   `serde_json` (no default features, `alloc`, and `arbitrary_precision`, so a free JSON value keeps a
   number a double cannot hold). Tests parse the writer's real lines, the doctor's fixtures and the
   spec's complete examples into their types and require the same JSON value back. The integer
-  fields are `i64`: a value the schemas allow and `i64` cannot hold (above 2^63 - 1, or written
-  `1.0` or `1e2`) is refused, which the tests pin.
+  fields are `i64`: a value that does not fit an `i64` (2^63 or more), or an integer written
+  `1.0`, `1e2` or `-0`, is refused, which the tests pin; the schemas and spec §1.5 bound every
+  integer field at 2^53-1, which the types do not check.
   **`messages::from_line` is the one way to read a line into a message type.** With
   `arbitrary_precision`, `serde_json` reads the object `{"$serde_json::private::Number": "12"}`,
   which the schemas allow in any free JSON value, as the number 12; `from_line` refuses any line one
@@ -191,11 +199,10 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   **What these types do not guarantee** (each is pinned by a test in
   `crates/parley-vous-core/tests/messages_limits.rs`; the core's rules must enforce what the schemas
   say and the types do not):
-  - They refuse what the schemas allow: an integer of 2^63 or more (most integer fields have no
-    maximum), an integer written `1.0` or `1e2`, `-0` (an integer to the schema, with no fraction or
-    exponent; whether the spec forbids it or the core must read it as 0 is for
-    flyingrobots/parley-vous#256 to decide), a lone surrogate escape, and a free value nested 127
-    deep or more (a repeated member name is refused too, as ruled above).
+  - They refuse what the schemas allow: an integer of 2^63 or more (the schemas' own maximum is
+    2^53-1, so spec §1.5 refuses it too), an integer written `1.0` or `1e2` or `-0` (integers to
+    JSON Schema, and invalid on a line by spec §1.5), a lone surrogate escape, and a free value
+    nested 127 deep or more (a repeated member name is refused too, as ruled above).
   - They accept what the schemas refuse: a null in an optional field of another type (read as absent
     and not written back), a value outside `minimum` or `maximum`, any `event`, `_schema.id` and
     `_schema.version`, text that breaks a `pattern` or `minLength`, and a line that breaks an
@@ -205,11 +212,12 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
     against the fields.
   - `==` compares numbers by their text, so `0.1` and `0.10`, `1` and `1.0` differ. Rule (A),
     numbers by mathematical value, is the core's rules' to apply, not these types'.
-  - Decided by the owner on 2026-12-02 and owned elsewhere, so the behaviour above stays until it
-    lands: integers are bounded by the spec (at most 2^53-1, written without fraction or exponent;
-    a spec issue is being filed, after which the `i64` refusals match the protocol), and null is
-    refused where the schema forbids it (this needs the generator to emit `Option` fields that
-    refuse null; a `wesley-parley-vous` issue is being filed).
+  - Decided by the owner on 2026-12-02 and stated in spec §1.5: integers are at most 2^53-1 and
+    written without fraction or exponent, so the `i64` refusals of a spelling match the protocol,
+    and the bound is enforced by the core's rules, not by these types
+    (flyingrobots/parley-vous#223); and null is refused where the schema forbids it, which needs
+    the generator to emit `Option` fields that refuse null
+    (flyingrobots/wesley-parley-vous#19), so the behaviour above stays until it lands.
   - `bookkeeping` in a head's `effects`, and `detail` on an `error` or a `warning`, are not declared
     by their schemas, so the types keep them in `extra`.
 - **The core's ports** (flyingrobots/parley-vous#241). A Cargo workspace at the repository root

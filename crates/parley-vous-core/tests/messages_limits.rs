@@ -6,7 +6,7 @@
 //! change in the generator, the schemas or `serde_json` shows here, and so the core's rules know
 //! what they must enforce themselves. `messages/mod.rs` and the CHANGELOG list the same behaviours
 //! under "what these types do not guarantee"; this file is the evidence for that list. Nothing
-//! here is a decision. The owner has ruled (2026-12-02), and spec §1.5 states, that a repeated member name is invalid, which `from_line` enforces, that an integer is at most 2^63-1 and written without a fraction or an exponent, which the `i64` fields enforce, and that null is refused where the schema forbids it; the last is owned by a `wesley-parley-vous` issue, so its pins stay until that lands.
+//! here is a decision. The owner has ruled (2026-12-02), and spec §1.5 states, that a repeated member name is invalid, which `from_line` enforces, that an integer is at most 2^53-1 and written without a fraction or an exponent, so a spelling is refused by the `i64` fields, and a bound is not (the range rules are flyingrobots/parley-vous#223's, and `tests/line_vectors.rs` pins each case by name), and that null is refused where the schema forbids it; the last is owned by a `wesley-parley-vous` issue, so its pins stay until that lands.
 //!
 //! Every line is read through `from_line`, the core's entry point, unless the test says it is
 //! showing why that entry point exists.
@@ -106,6 +106,41 @@ fn a_bound_the_schema_states_is_not_enforced() {
     assert_eq!(end.t, 9_007_199_254_740_992);
     let seq0 = end_line("1", "0").replace(r#""seq":4"#, r#""seq":0"#);
     assert_eq!(from_line::<End>(&seq0).expect("parses").seq, 0);
+}
+
+#[test]
+fn a_bound_is_not_enforced_in_any_integer_field_either() {
+    // Bound enforcement is flyingrobots/parley-vous#223's. Each of these breaks a `maximum` or a
+    // `minimum` of its schema (spec 1.5) and is read, in the envelope, in an array of integers and
+    // in the other message types. A change in what is refused shows here.
+    let seq = end_line("1", "0").replace(r#""seq":4"#, r#""seq":4294967296"#);
+    assert_eq!(from_line::<End>(&seq).expect("parses").seq, 4_294_967_296);
+    let seq = end_line("1", "0").replace(r#""seq":4"#, r#""seq":9007199254740992"#);
+    assert_eq!(
+        from_line::<End>(&seq).expect("parses").seq,
+        9_007_199_254_740_992
+    );
+    let seq = end_line("1", "0").replace(r#""seq":4"#, r#""seq":-1"#);
+    assert_eq!(from_line::<End>(&seq).expect("parses").seq, -1);
+    for item in [
+        "9007199254740992",
+        "9007199254740993",
+        "9223372036854775807",
+        "-1",
+    ] {
+        let head: ReceiptHead =
+            from_line(&head_line(&format!(r#""redacted":{{"argv":[{item}]}}"#))).expect("parses");
+        assert_eq!(
+            head.redacted.expect("redacted").argv.expect("argv")[0].to_string(),
+            item,
+            "argv item {item}"
+        );
+    }
+    // Beyond `i64` it is the type that refuses, not a rule (see `an_integer_beyond_i64_is_refused`).
+    assert!(
+        from_line::<End>(&end_line("1", "0").replace(r#""seq":4"#, r#""seq":9223372036854775808"#))
+            .is_err()
+    );
 }
 
 fn head_line(extra: &str) -> String {

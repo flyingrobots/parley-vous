@@ -104,7 +104,10 @@ fn every_vector_is_read_or_refused_as_the_spec_says() {
         }
     }
     assert_eq!(run, cases.len(), "every case is run");
-    let mut want: Vec<String> = READ_THOUGH_INVALID.iter().map(|s| (*s).to_owned()).collect();
+    let mut want: Vec<String> = READ_THOUGH_INVALID
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
     want.sort();
     read_though_invalid.sort();
     assert_eq!(read_though_invalid, want);
