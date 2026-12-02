@@ -75,6 +75,13 @@ class LineVectors(unittest.TestCase):
                     out.write("python\t%s\t%s\tfalse\n" % (c["name"], verdict))
         self.assertEqual(ran, len(cases))
 
+    def test_a_float_is_no_integer_on_a_line_but_is_to_json_schema(self):
+        for v in (1.0, -0.0, 100.0, 9007199254740991.0):
+            self.assertFalse(pe.check_line_value(v, {"type": "integer"}).ok, v)
+            self.assertTrue(pe.check_record(v, {"type": "integer"}).ok, v)
+        self.assertTrue(pe.check_line_value(5, {"type": "integer"}).ok)
+        self.assertTrue(pe.check_line_value(5.0, {"type": "number"}).ok)
+
     def test_the_writer_cannot_write_a_repeated_name(self):
         # Rule 2 for a writer: two keys that stringify alike are one name twice.
         for obj in ({1: "a", "1": "b"}, {True: 1, "true": 2}, {None: 1, "null": 2}, {"x": [{"k": 1, 1.5: 2, "1.5": 3}]}):

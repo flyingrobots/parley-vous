@@ -239,9 +239,45 @@ def _now_ms() -> int:
     return max(0, int(time.time() * 1000))
 
 
+def _name(k: Any) -> str:
+    """The member name `json.dumps` writes for a key."""
+    if isinstance(k, str):
+        return k
+    if k is True:
+        return "true"
+    if k is False:
+        return "false"
+    if k is None:
+        return "null"
+    if isinstance(k, (int, float)):
+        return repr(k)
+    raise TypeError(f"keys must be str, int, float, bool or None, not {type(k).__name__}")
+
+
+def _refuse_repeated_names(obj: Any) -> None:
+    """Spec 1.5, rule 2, for a writer: two keys that are written alike (`1` and `"1"`) are one name
+    twice, which no line may hold, so the document is refused rather than written."""
+    stack = [obj]
+    seen = set()
+    while stack:
+        v = stack.pop()
+        if isinstance(v, (dict, list, tuple)):
+            if id(v) in seen:
+                continue  # a cycle, or a value held twice: `json.dumps` reports the first
+            seen.add(id(v))
+        if isinstance(v, dict):
+            names = [_name(k) for k in v]
+            if len(set(names)) != len(names):
+                raise ValueError("a member name is repeated: " + next(n for n in names if names.count(n) > 1))
+            stack.extend(v.values())
+        elif isinstance(v, (list, tuple)):
+            stack.extend(v)
+
+
 def _dumps(obj: Any) -> str:
-    """One JSON document, no whitespace, no NaN. A lone surrogate falls back to an escape, so the
-    line is always valid UTF-8."""
+    """One JSON document, no whitespace, no NaN, no repeated member name. A lone surrogate falls
+    back to an escape, so the line is always valid UTF-8."""
+    _refuse_repeated_names(obj)
     text = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     try:
         text.encode("utf-8")
@@ -907,6 +943,16 @@ def check_record(value: Any, schema: Any) -> CheckResult:
     return CheckResult(not errors, errors)
 
 
+def check_line_value(value: Any, schema: Any) -> CheckResult:
+    """`check_record` as a line is held to it: an integer is written without a fraction or an
+    exponent (spec section 1.5), so a float is no integer, whole or not."""
+    _LINE.strict = True
+    try:
+        return check_record(value, schema)
+    finally:
+        _LINE.strict = False
+
+
 def validate_line(line: Mapping[str, Any], extra: Optional[Mapping[Tuple[str, str], Any]] = None) -> CheckResult:
     """Check one emitted line against the schema for its exact advertised pair (spec section 4.5):
     the embedded drafts, or a tool-owned schema passed in `extra` keyed by `(id, version)`. A pair
@@ -918,7 +964,7 @@ def validate_line(line: Mapping[str, Any], extra: Optional[Mapping[Tuple[str, st
     doc = (extra or {}).get(pair) or schema_for(pair)
     if doc is None:
         return CheckResult(False, [f"no schema for {pair[0]}@{pair[1]}"], f"no schema for {pair[0]}@{pair[1]}")
-    return check_record(line, doc)
+    return check_line_value(line, doc)
 
 
 def _token(key: Any) -> str:
@@ -934,6 +980,17 @@ def _at(path: str) -> str:
     return path or "/"
 
 
+class _Line(threading.local):
+    # True while `validate_line` checks a line. On a line, an integer is written without a fraction
+    # or an exponent (spec section 1.5), and Python writes a float as `1.0`, so a float is no integer
+    # there however whole its value; `check_record` on its own keeps JSON Schema's reading, in which
+    # `2.0` is an integer.
+    strict = False
+
+
+_LINE = _Line()
+
+
 def _kind(v: Any) -> str:
     if v is None:
         return "null"
@@ -942,7 +999,7 @@ def _kind(v: Any) -> str:
     if isinstance(v, int):
         return "integer"
     if isinstance(v, float):
-        return "integer" if v.is_integer() else "number"
+        return "integer" if v.is_integer() and not _LINE.strict else "number"
     if isinstance(v, str):
         return "string"
     if isinstance(v, (list, tuple)):
@@ -1666,12 +1723,12 @@ class Run:
         before = self._copies(to, payload, receipt_extra, schema, at)
         raw: List[str] = []
         for now_, then in zip(after, before):
-            verdict = check_record(now_, doc)
+            verdict = check_line_value(now_, doc)
             if verdict.ok:
                 continue
             if verdict.unsupported is not None:
                 self._refuse_unchecked(payload, sid, ver, redacted, verdict.unsupported)
-            was = check_record(then, doc)
+            was = check_line_value(then, doc)
             already = set() if (was.ok or was.unsupported is not None) else set(zip(was.pointers, was.errors))
             for p, e in zip(verdict.pointers, verdict.errors):
                 if (p, e) not in already and p not in raw:
