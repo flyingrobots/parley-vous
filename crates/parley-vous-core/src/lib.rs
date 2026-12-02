@@ -10,7 +10,7 @@
 //! [`messages`] holds the message types, generated from the SDL.
 //!
 //! [`mod@write`] holds the writer's rules, built in parts (flyingrobots/parley-vous#222); so far,
-//! writing one line.
+//! writing one line and placing the receipt and starting a run.
 //!
 //! [`read`] holds the reader's rules, one rule area at a time: the lines of a receipt file and
 //! quarantine, and locating receipts in both places a writer may have put them

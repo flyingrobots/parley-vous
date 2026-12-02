@@ -16,6 +16,7 @@ boolean, so reading the file with an ordinary JSON parser loses nothing.
 | `numbers` | [`numbers/cases.jsonl`](numbers/README.md) | How a JSON number is held, and the text an exact writer emits for it (the number readers and writers) |
 | `lines` | `lines/cases.jsonl` | Which whole lines are valid under spec §1.5: integers, repeated member names and `null` (below) |
 | `locations` | `locations/state-keys.jsonl` | The state key of a canonical repository root (spec §5, "The state key, exactly") |
+| `ignore` | `ignore/negations.jsonl`, `ignore/contents.jsonl` | Which `.gitignore` lines can re-include `receipts`, and which whole files the writer uses or treats as a user's (spec §5.2); written by `scripts/ignore-vectors.ts` from the TypeScript writer's verdicts, which real git fixed |
 
 ## `lines/cases.jsonl`: what makes a line invalid
 

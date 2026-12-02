@@ -1,7 +1,8 @@
 //! The writer's rules, written once (flyingrobots/parley-vous#222).
 //!
 //! The writer is built in parts, one pull request each, so that every rule has its tests when it
-//! lands. This module holds the first: writing one line.
+//! lands. This module holds the first two: writing one line, and placing the receipt and starting a
+//! run (below, "Starting a run").
 //!
 //! - A [`Record`] is what to write: an event, its schema pair and its body, with no envelope.
 //! - A [`LineWriter`] gives it one: `t` from the clock port, the next `seq` of the run's single
@@ -58,6 +59,17 @@
 //! assert_eq!((line.seq(), line.redacted_at()), (0, ["/note".to_string()].as_slice()));
 //! # Ok::<(), parley_vous_core::write::Refusal>(())
 //! ```
+//!
+//! # Starting a run
+//!
+//! [`reserve_run`] chooses a run id free of a declared secret, refuses a session that carries one,
+//! and creates the receipt ([`place_receipt`]: repository location, ignore-file rule
+//! ([`ignore_verdict`]), state fallback, nothing created through a link). Then
+//! [`Reserved::bootstrap`] writes the bootstrap line, the first line of the run and `seq` 0, to
+//! stdout, or [`Reserved::abandon`] removes the receipt and writes the one `startup.failed` line to
+//! stderr (a [`StartFailed`], status [`STARTUP_FAILED_STATUS`]). The receipt head, which takes
+//! `seq` 1, is the next part. A [`Place::relocated`] is a `receipt.relocated` warning the run
+//! writes once the head is in place.
 //!
 //! # What each refusal means for the caller
 //!
