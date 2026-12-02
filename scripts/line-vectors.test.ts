@@ -41,6 +41,14 @@ describe("line vectors (spec 1.5)", () => {
     for (const c of cases.filter((x) => x.rule === "2" && x.valid)) expect(JSON.parse(c.line)).toBeDefined();
   });
 
+  /** The only cases a consumer may report `n/a` for, declared here and nowhere else (conformance/README.md). */
+  const notApplicable: Record<string, (c: Case) => boolean> = {
+    typescript: () => false,
+    rust: () => false,
+    // The writer reads no line, so a repeated name cannot be put to it, and it ships no schema for an unknown pair.
+    python: (c) => c.rule === "2" || c.pair === "unknown",
+  };
+
   const consumers: { name: string; pinsNone: boolean; run: (report: string) => { status: number | null; out: string } }[] = [
     { name: "typescript", pinsNone: true, run: (report) => {
       const r = spawnSync("bun", ["test", "packages/parley-vous/test/read/line-vectors.test.ts"], { encoding: "utf8", env: { ...process.env, PARLEY_VECTORS_REPORT: report } });
@@ -68,14 +76,24 @@ describe("line vectors (spec 1.5)", () => {
       expect(rows.map((r) => r[1]).sort()).toEqual(cases.map((c) => c.name).sort());
       for (const [, name, verdict, pinned] of rows) {
         const c = cases.find((x) => x.name === name)!;
-        if (verdict === "n/a") continue; // the consumer says the case does not apply to it (README)
+        // `n/a` is allowed exactly for the cases declared above, and required for them.
+        expect({ name, na: verdict === "n/a" }).toEqual({ name, na: notApplicable[consumer.name]!(c) });
+        if (verdict === "n/a") continue;
         if (pinned === "true") { expect(consumer.pinsNone).toBe(false); expect({ name, valid: c.valid }).toEqual({ name, valid: false }); continue; }
         expect({ name, verdict }).toEqual({ name, verdict: String(c.valid) });
       }
     }, 600000);
   }
 
-  test("only the cases a consumer cannot be asked are n/a: the Python writer on rule 2 and on a pair it has no schema for", () => {
-    expect(readFileSync("conformance/README.md", "utf8")).toContain("| Python |");
+  test("n/a is declared for the Python writer alone, and the README says which cases", () => {
+    expect(cases.filter(notApplicable.typescript!)).toEqual([]);
+    expect(cases.filter(notApplicable.rust!)).toEqual([]);
+    const python = cases.filter(notApplicable.python!);
+    expect(python.length).toBeGreaterThan(0);
+    expect(python.length).toBeLessThan(cases.length);
+    expect(python.every((c) => c.rule === "2" || c.pair === "unknown")).toBe(true);
+    const readme = readFileSync("conformance/README.md", "utf8");
+    expect(readme).toContain("| Python |");
+    expect(readme).toContain("`n/a`");
   });
 });
