@@ -53,7 +53,8 @@ python3 -m unittest discover -s crates/parley-vous-wasm/test -p 'test_*.py'   # 
 
 The SDL, `spec/parley-vous.graphql`, is the source of every message shape. `bun run generate`
 (needs Docker) builds `spec/generate/Dockerfile` and writes `schemas/*.schema.json`, the bundle
-`generated/parley-vous.schema.json` and `generated/manifest.json`; commit them with the SDL change,
+`generated/parley-vous.schema.json`, the core's Rust message types
+`crates/parley-vous-core/src/messages/generated.rs` and `generated/manifest.json`; commit them with the SDL change,
 never edit them by hand, and then, in this order, commit them, run `bun run sync-schemas` in each
 package, and commit that (a package's pin names the commit it was synced at, which must hold the
 schemas it copied). Any SDL edit, a comment included, needs a regeneration. The bundle is

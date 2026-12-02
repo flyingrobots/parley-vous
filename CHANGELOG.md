@@ -155,6 +155,19 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
 
 ### Added
 
+- **The Rust message types are generated, and the core holds them** (flyingrobots/parley-vous#123).
+  `spec/generate/Dockerfile` now lowers the SDL once and also runs `wesley-parley-vous rust`;
+  `bun run generate` writes `crates/parley-vous-core/src/messages/generated.rs`, and
+  `generated/manifest.json` records its digest (`messages`), so a stale module fails `bun test` and
+  CI's Docker check compares its bytes. The types live in the core, not in a separate crate as the
+  issue worded it before the core and adapters design: the core holds every rule and the types they
+  use, and the Rust adapter will re-export them (flyingrobots/parley-vous#224). The core stays
+  `no_std` and `forbid(unsafe_code)`, built for `wasm32v1-none`; it depends on `serde` and
+  `serde_json` (no default features, `alloc`, and `arbitrary_precision`, so a free JSON value keeps a
+  number a double cannot hold). Tests parse the writer's real lines, the doctor's fixtures and the
+  spec's complete examples into their types and require the same JSON value back. The integer
+  fields are `i64`: a value the schemas allow and `i64` cannot hold (above 2^63 - 1, or written
+  `1.0` or `1e2`) is refused, which the tests pin.
 - **The core's ports** (flyingrobots/parley-vous#241). A Cargo workspace at the repository root
   holds `crates/parley-vous-core`, the crate the core's rules will live in, `no_std` (built in
   CI for `wasm32v1-none`, which has no std) and compiled in CI for `wasm32-unknown-unknown`. It
