@@ -997,3 +997,117 @@ fn result_lines_of_a_tool_fold_like_any_other() {
     );
     assert_eq!(codes(&load(&fs, &env).bundles[0]), vec![]);
 }
+
+// ---- review of PR 261: numbers, shapes ------------------------------------------------------------
+
+fn disagrees(a: &str, b: &str) -> bool {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, &format!(",\"n\":{a}")),
+            rec(RUN, 1, 1, &format!(",\"n\":{b}")),
+        ]),
+    );
+    let b = load(&fs, &env).bundles.remove(0);
+    assert_eq!(b.records[0].copies, 2, "{a} {b:?}");
+    b.defects
+        .iter()
+        .any(|d| d.code == DefectCode::CopiesDisagree)
+}
+
+#[test]
+fn numbers_with_huge_exponents_compare_exactly_by_value() {
+    // Different numbers, which a saturating exponent called equal.
+    for (a, b) in [
+        ("1e9223372036854775807", "10e9223372036854775807"),
+        ("1e9223372036854775807", "100e9223372036854775807"),
+        ("1e-9223372036854775808", "0.1e-9223372036854775808"),
+        ("1e99999999999999999999", "-1e99999999999999999999"),
+        ("1e99999999999999999999", "1e99999999999999999998"),
+        ("1e99999999999999999999", "2e99999999999999999999"),
+        ("1e-99999999999999999999", "-1e-99999999999999999999"),
+        ("1e99999999999999999999", "1e-99999999999999999999"),
+    ] {
+        assert!(disagrees(a, b), "{a} and {b} are two numbers");
+    }
+    // One number in two spellings, which a text comparison called two.
+    for (a, b) in [
+        ("1e99999999999999999999", "10e99999999999999999998"),
+        ("1.0e99999999999999999999", "1e99999999999999999999"),
+        ("1e0999999999999999999999", "1e999999999999999999999"),
+        ("0e99999999999999999999", "0"),
+        ("-0e99999999999999999999", "0"),
+        ("0.0", "-0"),
+        ("0.001e-99999999999999999995", "1e-99999999999999999998"),
+        ("1E+5", "1e5"),
+    ] {
+        assert!(!disagrees(a, b), "{a} and {b} are one number");
+    }
+}
+
+#[test]
+fn numbers_differ_by_sign_exponent_and_digits() {
+    for (a, b) in [
+        ("1", "-1"),
+        ("1e2", "1e3"),
+        ("12", "13"),
+        ("1.5", "15"),
+        ("0.1", "0.10000000000000001"),
+        ("true", "1"),
+        ("\"1\"", "1"),
+        ("null", "0"),
+    ] {
+        assert!(disagrees(a, b), "{a} {b}");
+    }
+}
+
+#[test]
+fn objects_and_arrays_agree_only_when_they_state_the_same_members_and_items() {
+    for (a, b) in [
+        ("{\"a\":1}", "{\"b\":1}"),
+        ("{\"a\":1}", "{\"a\":1,\"b\":2}"),
+        ("{\"a\":1,\"b\":2}", "{\"a\":1}"),
+        ("[1,2]", "[1,2,3]"),
+        ("[1,2,3]", "[1,2]"),
+        ("[1,2]", "[2,1]"),
+        ("[]", "{}"),
+        ("{\"a\":{\"b\":1}}", "{\"a\":{\"b\":2}}"),
+    ] {
+        assert!(disagrees(a, b), "{a} {b}");
+    }
+    assert!(!disagrees(
+        "{\"a\":{\"b\":[1,{\"c\":2}]},\"d\":null}",
+        "{\"d\":null,\"a\":{\"b\":[1.0,{\"c\":2e0}]}}"
+    ));
+}
+
+#[test]
+fn a_disagreement_keeps_every_value_and_says_which_copy_stood() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ",\"n\":1"), rec(RUN, 1, 1, ",\"n\":2")]),
+    );
+    let b = load(&fs, &env).bundles.remove(0);
+    let d = &b.defects[0];
+    // The defect names the field and both values, and which copy is the record.
+    assert!(
+        d.problem.contains("seq 1") && d.problem.contains("\"n\"") || d.problem.contains(" n"),
+        "{}",
+        d.problem
+    );
+    assert!(
+        d.problem.contains('1') && d.problem.contains('2'),
+        "{}",
+        d.problem
+    );
+    assert!(
+        d.problem.contains("line 1") && d.problem.contains("stands"),
+        "{}",
+        d.problem
+    );
+    assert_eq!(b.records[0].value["n"], 1);
+}
