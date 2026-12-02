@@ -67,9 +67,13 @@ class StateKeyOnARealFilesystem(unittest.TestCase):
     def test_the_case_the_volume_stores_is_the_case_that_is_kept(self):
         os.mkdir(os.path.join(self.base, "CaseRepo"))
         typed = os.path.join(self.base, "caserepo")
-        if not os.path.exists(typed):
-            self.skipTest("the volume is case-sensitive: a wrong-case spelling names nothing")
-        self.assertEqual(self.key(typed), key_of(os.path.join(self.base, "CaseRepo")))
+        if os.path.exists(typed):
+            # A case-insensitive volume: the wrong-case spelling names the directory, and the key is
+            # of the case the volume stores.
+            self.assertEqual(self.key(typed), key_of(os.path.join(self.base, "CaseRepo")))
+        else:
+            # A case-sensitive volume: the wrong-case spelling names nothing, so it keeps its text.
+            self.assertEqual(self.key(typed), key_of(typed))
 
 
 if __name__ == "__main__":
