@@ -1,0 +1,193 @@
+// The generated schemas are fresh (flyingrobots/parley-vous#119). The SDL, spec/parley-vous.graphql,
+// is the source (spec §4.4); `bun run generate` turns it into schemas/*.schema.json and the bundle
+// under generated/ inside a hermetic Docker image, and records what it generated in
+// generated/manifest.json. This file holds two things to account.
+//
+// 1. The cheap freshness check, which needs no Docker and is what `bun test` runs: the SDL, the
+//    Dockerfile, the generator versions in package.json, every generated file and the bundle must
+//    be the ones the manifest recorded. Editing the SDL without regenerating fails here.
+// 2. The comparison that CI runs after a real generation (`bun run generate:check`): the files the
+//    image produced must equal the committed ones byte for byte. Its logic is exercised here on
+//    directories, with no Docker.
+import { describe, expect, test } from "bun:test";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Ajv2020 from "ajv/dist/2020.js";
+import { schemaFiles } from "./check-examples.ts";
+import { BUNDLE, MANIFEST, OUTPUT_SCHEMA, checkFresh, compareOutput, readConfig, stamp, type Problem } from "./generate.ts";
+import { readSchemaText, sameJsonValue } from "./json-value.ts";
+
+const tmps: string[] = [];
+
+/** A copy of the files the check reads, to break one at a time. */
+function fixture(): string {
+  const root = mkdtempSync(join(tmpdir(), "parley-generate-"));
+  tmps.push(root);
+  for (const p of ["package.json", "spec/parley-vous.graphql", "spec/generate/Dockerfile", "schemas", "generated"]) {
+    mkdirSync(join(root, p, ".."), { recursive: true });
+    cpSync(p, join(root, p), { recursive: true });
+  }
+  return root;
+}
+const codes = (ps: Problem[]) => ps.map((p) => p.code).sort();
+const sdlPath = (root: string) => join(root, "spec/parley-vous.graphql");
+
+describe("the committed generated files are fresh (what bun test runs)", () => {
+  test("the repository's own generated files match the manifest", () => {
+    expect(checkFresh(".")).toEqual([]);
+  });
+
+  test("calibration: editing the SDL without regenerating fails, naming the SDL", () => {
+    const root = fixture();
+    const sdl = readFileSync(sdlPath(root), "utf8");
+    expect(checkFresh(root)).toEqual([]);
+    writeFileSync(sdlPath(root), sdl + "\n# an edit that changes no schema\n", "utf8");
+    const problems = checkFresh(root);
+    expect(codes(problems)).toEqual(["sdl.stale"]);
+    expect(problems[0]!.problem).toContain("bun run generate");
+  });
+
+  test("a generated schema edited by hand fails, naming the file", () => {
+    const root = fixture();
+    const f = join(root, "schemas/parley-vous.end.schema.json");
+    writeFileSync(f, readFileSync(f, "utf8").replace("POSIX time", "Unix time"), "utf8");
+    const ps = checkFresh(root);
+    expect(codes(ps)).toEqual(["schema.stale"]);
+    expect(ps[0]!.path).toBe("schemas/parley-vous.end.schema.json");
+  });
+
+  test("a schema file the manifest does not record, and one it records that is gone, both fail", () => {
+    const root = fixture();
+    writeFileSync(join(root, "schemas/parley-vous.extra.schema.json"), "{}\n", "utf8");
+    expect(codes(checkFresh(root))).toEqual(["schema.unrecorded"]);
+    const root2 = fixture();
+    unlinkSync(join(root2, "schemas/parley-vous.page.schema.json"));
+    const ps = checkFresh(root2);
+    expect(ps.map((p) => `${p.code} ${p.path}`)).toEqual(["schema.missing schemas/parley-vous.page.schema.json"]);
+  });
+
+  test("the bundle edited by hand fails, and a bundle carrying a root $id is refused", () => {
+    const root = fixture();
+    const b = join(root, BUNDLE);
+    const text = readFileSync(b, "utf8");
+    writeFileSync(b, text.replace("{", `{"$id": "https://flyingrobots.dev/parley-vous/schemas/bundle",`), "utf8");
+    expect(codes(checkFresh(root))).toEqual(["bundle.root_id", "bundle.stale"]);
+  });
+
+  test("a different generator version in package.json fails until the files are regenerated", () => {
+    const root = fixture();
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+    pkg.config.wesleyParleyVous = "0.1.0-alpha.2";
+    writeFileSync(join(root, "package.json"), JSON.stringify(pkg, null, 2));
+    expect(codes(checkFresh(root))).toEqual(["generator.stale"]);
+  });
+
+  test("a changed Dockerfile fails: the pipeline that made the files is not the one committed", () => {
+    const root = fixture();
+    const d = join(root, "spec/generate/Dockerfile");
+    writeFileSync(d, readFileSync(d, "utf8") + "\n# changed\n", "utf8");
+    expect(codes(checkFresh(root))).toEqual(["dockerfile.stale"]);
+  });
+
+  test("no manifest fails", () => {
+    const root = fixture();
+    writeFileSync(join(root, MANIFEST), "", "utf8");
+    expect(codes(checkFresh(root))).toEqual(["manifest.unreadable"]);
+  });
+});
+
+describe("the bundle is packaging, not a schema identity", () => {
+  const bundle = JSON.parse(readFileSync(BUNDLE, "utf8"));
+  test("it has no $id of its own, and no version", () => {
+    expect(bundle.$id).toBeUndefined();
+    expect(bundle.version).toBeUndefined();
+  });
+  test("no check counts it as a message schema: it is not among the schema files", () => {
+    expect(schemaFiles("schemas").some((p) => p.includes("bundle") || p === BUNDLE)).toBe(false);
+    expect(schemaFiles("schemas")).toHaveLength(17);
+  });
+  test("it embeds each message schema, unchanged, under its id", () => {
+    const files = schemaFiles("schemas").filter((p) => !p.startsWith("schemas/released/"));
+    expect(Object.keys(bundle.$defs).sort()).toEqual(files.map((p) => p.replace(/^schemas\//, "").replace(/\.schema\.json$/, "")).sort());
+    for (const p of files) {
+      const id = p.replace(/^schemas\//, "").replace(/\.schema\.json$/, "");
+      const a = readSchemaText(readFileSync(p, "utf8")), b = readSchemaText(JSON.stringify(bundle.$defs[id]));
+      expect(a.ok && b.ok && sameJsonValue(a.ok && a.value, b.ok && b.value)).toBe(true);
+    }
+  });
+  test("the manifest pins it to the snapshot it was generated from, and gives it no version", () => {
+    const m = JSON.parse(readFileSync(MANIFEST, "utf8"));
+    expect(m.bundle.snapshot).toMatch(/^[0-9a-f]{64}$/);
+    expect(m.bundle.version).toBeUndefined();
+    expect(m.bundle.sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe("the generated schemas are the hand-written ones as JSON values (rule (A))", () => {
+  // The values the hand-written files stated when generation replaced them, as the JSON text of a
+  // digest of each: the check that the swap changed no value was made once, against the commit
+  // before, and is recorded in the pull request. Here, only that each file is a single exact value.
+  test("every top-level schema states one exact value", () => {
+    for (const p of schemaFiles("schemas")) expect(readSchemaText(readFileSync(p, "utf8")).ok).toBe(true);
+  });
+});
+
+describe("the comparison CI runs after a real generation", () => {
+  /** What the image would write: the committed files, in the image's layout. */
+  function image(): string {
+    const out = mkdtempSync(join(tmpdir(), "parley-generate-out-"));
+    tmps.push(out);
+    mkdirSync(join(out, "schemas"));
+    mkdirSync(join(out, "generated"));
+    for (const f of readdirSync("schemas")) if (f.endsWith(".schema.json")) cpSync(join("schemas", f), join(out, "schemas", f));
+    cpSync(BUNDLE, join(out, "generated/parley-vous.schema.json"));
+    return out;
+  }
+
+  test("what the image writes equals the committed files", () => {
+    expect(compareOutput(".", image())).toEqual([]);
+  });
+
+  test("calibration: a file the image would write differently fails, naming it", () => {
+    const out = image();
+    const f = join(out, "schemas/parley-vous.error.schema.json");
+    writeFileSync(f, readFileSync(f, "utf8").replace("minLength", "maxLength"), "utf8");
+    const ps = compareOutput(".", out);
+    expect(ps.map((p) => `${p.code} ${p.path}`)).toEqual(["output.differs schemas/parley-vous.error.schema.json"]);
+  });
+
+  test("a message the image writes that is not committed, and one committed that it no longer writes, fail", () => {
+    const out = image();
+    writeFileSync(join(out, "schemas/parley-vous.new.schema.json"), "{}\n", "utf8");
+    expect(compareOutput(".", out).map((p) => `${p.code} ${p.path}`)).toEqual(["output.unrecorded schemas/parley-vous.new.schema.json"]);
+    const out2 = image();
+    expect(existsSync(join(out2, "schemas/parley-vous.page.schema.json"))).toBe(true);
+    const gone = mkdtempSync(join(tmpdir(), "parley-generate-out-"));
+    tmps.push(gone);
+    mkdirSync(join(gone, "schemas")); mkdirSync(join(gone, "generated"));
+    for (const f of readdirSync(join(out2, "schemas"))) if (f !== "parley-vous.page.schema.json") cpSync(join(out2, "schemas", f), join(gone, "schemas", f));
+    cpSync(join(out2, "generated/parley-vous.schema.json"), join(gone, "generated/parley-vous.schema.json"));
+    expect(compareOutput(".", gone).map((p) => `${p.code} ${p.path}`)).toContain("output.missing schemas/parley-vous.page.schema.json");
+  });
+});
+
+describe("the script's own output", () => {
+  test("its result line validates against its schema", () => {
+    const schema = JSON.parse(readFileSync("scripts/generate.schema.json", "utf8"));
+    const validate = new Ajv2020({ strict: false, allErrors: true }).compile(schema);
+    for (const line of [
+      stamp({ event: "generate.result", mode: "check", docker: false, ok: true, problems: [] }),
+      stamp({ event: "generate.result", mode: "check", docker: true, ok: false, problems: [{ code: "sdl.stale", path: "spec/parley-vous.graphql", problem: "x" }] }),
+      stamp({ event: "generate.result", mode: "generate", docker: true, ok: true, problems: [], schemas: 17 }),
+      stamp({ event: "error", code: "generate.docker_failed", problem: "x" }),
+    ]) expect(validate(line), JSON.stringify(validate.errors)).toBe(true);
+    expect(OUTPUT_SCHEMA.id).toBe("parley-vous.tooling.generate");
+  });
+
+  test("the generator versions come from package.json config, exact", () => {
+    const c = readConfig(".");
+    expect(c.wesley).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/);
+    expect(c.wesleyParleyVous).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/);
+  });
+});
