@@ -16,7 +16,7 @@
 use parley_vous_core::memory::{Fault, MemoryEnvironment, MemoryFilesystem, Op, Paths};
 use parley_vous_core::port::{Access, Filesystem, FsErrorKind, UnixNanos};
 use parley_vous_core::read::{Where, state_receipt_dir};
-use parley_vous_core::write::{Place, SecretSet, StartupCode, place_receipt};
+use parley_vous_core::write::{Place, RelocationCause, SecretSet, StartupCode, place_receipt};
 
 const RUN: &str = "01M81NYC9E28S33150VJB00001";
 
@@ -195,13 +195,17 @@ fn runs_one_after_another_and_a_lost_race_end_with_the_ignore_file_in_place() {
 }
 
 #[test]
-fn a_read_only_working_directory_falls_back_without_a_warning() {
-    // PE-8a: the directory cannot be created, which is not a user's file.
+fn a_read_only_working_directory_falls_back_and_says_why() {
+    // PE-8a: the directory cannot be created. The TypeScript writer fell back without a word; the
+    // owner ruled (2026-12-02) that every fallback is explained.
     let (mut fs, env) = world();
     fs.make_read_only("/work").unwrap();
     let placed = place(&mut fs, &env, &[]).unwrap();
     assert_eq!(placed.kind, Where::State);
-    assert!(placed.relocated.is_none());
+    assert_eq!(
+        placed.relocated.unwrap().cause,
+        RelocationCause::ParleyVousUnusable
+    );
     assert_eq!(fs.read(&placed.path).unwrap(), b"");
 }
 
@@ -276,7 +280,10 @@ fn a_dangling_parley_vous_link_is_not_created_through() {
         !exists(&fs, "/elsewhere"),
         "nothing was created at the link's target"
     );
-    assert!(placed.relocated.is_none());
+    assert_eq!(
+        placed.relocated.unwrap().cause,
+        RelocationCause::ParleyVousUnusable
+    );
 }
 
 #[test]

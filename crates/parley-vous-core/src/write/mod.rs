@@ -68,8 +68,9 @@
 //! [`Reserved::bootstrap`] writes the bootstrap line, the first line of the run and `seq` 0, to
 //! stdout, or [`Reserved::abandon`] removes the receipt and writes the one `startup.failed` line to
 //! stderr (a [`StartFailed`], status [`STARTUP_FAILED_STATUS`]). The receipt head, which takes
-//! `seq` 1, is the next part. A [`Place::relocated`] is a `receipt.relocated` warning the run
-//! writes once the head is in place.
+//! `seq` 1, is the next part. Every fallback to the state directory has a
+//! [`Place::relocated`], a `receipt.relocated` warning (a [`RelocationCause`], and
+//! [`Relocation::to_record`]) the run writes once the head is in place.
 //!
 //! # What each refusal means for the caller
 //!
@@ -102,7 +103,7 @@ mod start;
 pub use check::check_line;
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
 pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, PLACEHOLDER_RUN_ID, RunId};
-pub use place::{Place, Relocation, StartupCode, StartupFailure, place_receipt};
+pub use place::{Place, Relocation, RelocationCause, StartupCode, StartupFailure, place_receipt};
 pub use record::Record;
 pub use refusal::{IntegerFault, Refusal, Violation};
 pub use render::{MAX_DEPTH, render_value};

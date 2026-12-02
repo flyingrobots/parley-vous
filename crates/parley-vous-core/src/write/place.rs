@@ -18,9 +18,12 @@
 use alloc::format;
 use alloc::string::String;
 
-use crate::location::{Where, repo_receipt_dir, resolve_cwd, state_receipt_dir};
-use crate::port::{Access, Environment, Filesystem, FsErrorKind};
+use crate::location::{Where, resolve_cwd, state_receipt_dir};
+use crate::messages::{SchemaRef, Warning};
+use crate::port::{Access, EntryKind, Environment, Filesystem, FsErrorKind};
 use crate::write::ignore::{IgnoreVerdict, ignore_verdict};
+use crate::write::record::Record;
+use crate::write::refusal::Refusal;
 use crate::write::secrets::SecretSet;
 
 /// Why a run cannot start: the code a `parley-vous.startup.failed` line carries (§3.2).
@@ -63,16 +66,95 @@ pub struct StartupFailure {
     pub remedy: String,
 }
 
-/// Why the receipt is not where the working directory would put it, when that is worth a warning
-/// (`receipt.relocated`, §6.1): a user's ignore file, or a declared secret in the path.
+/// Why the receipt went to the state directory instead of the repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RelocationCause {
+    /// The receipt path under the working directory would carry a declared secret.
+    SecretInPath,
+    /// `.parley-vous/.gitignore` has no line consisting of `*`: a user's file (§5.2).
+    IgnoreFileNoStar,
+    /// `.parley-vous/.gitignore` has a negation that can match `receipts`, or one the writer
+    /// cannot evaluate (§5.2).
+    IgnoreFileNegation,
+    /// `.parley-vous/.gitignore` has a line holding a NUL, which the writer cannot rule out (§5.2).
+    IgnoreFileNul,
+    /// `.parley-vous/.gitignore` could not be read: a directory, a link that does not resolve, no
+    /// permission.
+    IgnoreFileUnreadable,
+    /// `.parley-vous/.gitignore` could not be created.
+    IgnoreFileNotCreated,
+    /// `.parley-vous` is a file, or something else that is not a directory.
+    ParleyVousNotADirectory,
+    /// `.parley-vous` could not be created or used: a link that does not resolve, a read-only
+    /// directory, no permission.
+    ParleyVousUnusable,
+    /// `.parley-vous/receipts` could not be created or used.
+    ReceiptDirUnusable,
+    /// The receipt could not be created there: the name is taken, a link, no permission.
+    ReceiptNotCreated,
+}
+
+/// A `receipt.relocated` warning (§6.1): why the receipt is not where the working directory would
+/// put it. Every fallback has one, so the bootstrap line's absolute `paths.receipt` is never the
+/// only evidence that something was wrong. The texts may name a path or quote a line of the user's
+/// ignore file, so the line they go on is scrubbed like any other.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Relocation {
+    /// What happened.
+    pub cause: RelocationCause,
     /// Always `receipt.relocated`.
     pub code: &'static str,
     /// What was found.
     pub problem: String,
     /// The lever to pull.
     pub remedy: String,
+    /// The path the remedy applies to, when there is one and it carries no declared secret.
+    pub remedy_target: Option<String>,
+}
+
+impl Relocation {
+    fn new(
+        cause: RelocationCause,
+        mut problem: String,
+        remedy: &str,
+        target: Option<&str>,
+    ) -> Self {
+        problem.push_str(", so the receipt went to the state directory");
+        Self {
+            cause,
+            code: RELOCATED,
+            problem,
+            remedy: String::from(remedy),
+            remedy_target: target.map(String::from),
+        }
+    }
+
+    /// The warning as a record, for the part of the run that writes it once the head is in place:
+    /// a `parley-vous.warning` with `code`, `problem`, `remedy` and `remedy_target`.
+    ///
+    /// # Errors
+    ///
+    /// A [`Refusal`] only if the warning could not be built, which it always can.
+    pub fn to_record(&self) -> Result<Record, Refusal> {
+        let message = Warning {
+            event: String::from("warning"),
+            t: 0,
+            seq: 0,
+            run: String::new(),
+            code: String::from(self.code),
+            problem: self.problem.clone(),
+            measured: None,
+            limit: None,
+            remedy: Some(self.remedy.clone()),
+            remedy_target: self.remedy_target.clone(),
+            schema: SchemaRef {
+                id: String::from(Warning::SCHEMA_ID),
+                version: String::from(Warning::SCHEMA_VERSION),
+            },
+            extra: serde_json::Map::new(),
+        };
+        Record::from_message(&message)
+    }
 }
 
 /// A receipt the writer created, empty, and where.
@@ -111,24 +193,54 @@ fn unwritable(cwd: &str) -> StartupFailure {
     }
 }
 
-/// Creates the directory `dir` and, in it, the receipt `<run>.jsonl`, empty. `Err` when either
-/// cannot be done, including when something is already at the receipt's name, a dangling link
-/// included.
-fn reserve<F: Filesystem>(fs: &mut F, dir: &str, path: &str) -> Result<(), ()> {
-    fs.create_dir_all(dir, Access::Default).map_err(|_| ())?;
-    fs.create_new(path, b"", Access::Default).map_err(|_| ())
-}
+const FIX_IGNORE: &str = "make .parley-vous/.gitignore a line consisting of * with no negation that can match receipts, or leave the receipt where it went";
 
-/// Establishes §5.2 in `parley`: the ignore file exists and is the writer's to rely on. `Ok(None)`
-/// when it is; `Ok(Some(why))` when it is a user's file; `Err` when it could not be established.
+/// Establishes §5.2 in `parley`: the ignore file exists and is the writer's to rely on.
 ///
 /// The ignore file is written whole to a temporary name and linked into place, so no process can
-/// read it empty, and `create-if-absent` holds when two programs start at once: a link that finds
+/// read it empty, and create-if-absent holds when two programs start at once: a link that finds
 /// the name taken is the other program's file, which is then judged like any other. The temporary
 /// file is removed whatever happens.
-fn hygiene<F: Filesystem>(fs: &mut F, parley: &str, run: &str) -> Result<Option<String>, ()> {
-    fs.create_dir_all(parley, Access::Default).map_err(|_| ())?;
+fn hygiene<F: Filesystem>(fs: &mut F, parley: &str, run: &str) -> Result<(), Relocation> {
+    use RelocationCause as Why;
+    if fs.create_dir_all(parley, Access::Default).is_err() {
+        // A file where the directory should be, or a directory that cannot be made.
+        return Err(match fs.metadata(parley) {
+            Ok(m) if m.kind() != EntryKind::Directory => Relocation::new(
+                Why::ParleyVousNotADirectory,
+                format!("{parley} is not a directory"),
+                "remove or rename it so .parley-vous can be a directory, or leave the receipt where it went",
+                Some(parley),
+            ),
+            _ => Relocation::new(
+                Why::ParleyVousUnusable,
+                format!(
+                    "{parley} could not be used as a directory (a link that does not resolve, a read-only directory or no permission)"
+                ),
+                "make .parley-vous a writable directory, or leave the receipt where it went",
+                Some(parley),
+            ),
+        });
+    }
     let file = join(parley, ".gitignore");
+    let not_created = || {
+        Relocation::new(
+            Why::IgnoreFileNotCreated,
+            format!("{file} could not be created"),
+            "make .parley-vous writable, or leave the receipt where it went",
+            Some(&file),
+        )
+    };
+    let unreadable = || {
+        Relocation::new(
+            Why::IgnoreFileUnreadable,
+            format!(
+                "{file} could not be read (a directory, a link that does not resolve, or no permission)"
+            ),
+            "make .parley-vous/.gitignore a readable file consisting of *, or leave the receipt where it went",
+            Some(&file),
+        )
+    };
     match fs.metadata(&file) {
         Ok(_) => {}
         Err(e) if e.kind() == FsErrorKind::NotFound => {
@@ -141,24 +253,96 @@ fn hygiene<F: Filesystem>(fs: &mut F, parley: &str, run: &str) -> Result<Option<
             let _ = fs.remove_file(&tmp);
             match linked {
                 Ok(()) => {}
-                // The name is taken: another program's file, or a link; the read below decides which.
+                // The name is taken: another program's file, or a link; the read below decides.
                 Err(e) if e.kind() == FsErrorKind::AlreadyExists => {}
-                Err(_) => return Err(()),
+                Err(_) => return Err(not_created()),
             }
         }
-        Err(_) => return Err(()),
+        Err(_) => return Err(unreadable()),
     }
-    let content = fs.read(&file).map_err(|_| ())?;
-    Ok(match ignore_verdict(&content) {
-        IgnoreVerdict::Ours => None,
-        IgnoreVerdict::NoStar => Some(format!("{file} exists without a line consisting of *")),
-        IgnoreVerdict::Nul => Some(format!(
-            "{file} has a line consisting of *, but also a line holding a NUL byte, which this writer cannot rule out as a negation that re-includes receipts/, where git add would stage a receipt"
+    let content = fs.read(&file).map_err(|_| unreadable())?;
+    let user = |cause, why: String| {
+        Relocation::new(
+            cause,
+            format!("{why}, so it is a user's file and was left alone"),
+            FIX_IGNORE,
+            Some(&file),
+        )
+    };
+    match ignore_verdict(&content) {
+        IgnoreVerdict::Ours => Ok(()),
+        IgnoreVerdict::NoStar => Err(user(
+            Why::IgnoreFileNoStar,
+            format!("{file} exists without a line consisting of *"),
         )),
-        IgnoreVerdict::Negation(line) => Some(format!(
-            "{file} has a line consisting of *, but its negation {line} can re-include receipts/, or cannot be evaluated by this writer and so counts as one that can; git add would then stage a receipt"
+        IgnoreVerdict::Nul => Err(user(
+            Why::IgnoreFileNul,
+            format!(
+                "{file} has a line consisting of *, but also a line holding a NUL byte, which this writer cannot rule out as a negation that re-includes receipts/, where git add would stage a receipt"
+            ),
         )),
+        IgnoreVerdict::Negation(line) => Err(user(
+            Why::IgnoreFileNegation,
+            format!(
+                "{file} has a line consisting of *, but its negation {line} can re-include receipts/, or cannot be evaluated by this writer and so counts as one that can; git add would then stage a receipt"
+            ),
+        )),
+    }
+}
+
+/// Tries the repository location: `Ok` when the receipt is created there, else why not.
+fn try_repo<F: Filesystem>(
+    fs: &mut F,
+    cwd: &str,
+    run: &str,
+    secrets: &SecretSet,
+) -> Result<Place, Relocation> {
+    use RelocationCause as Why;
+    let repo_dir = join(cwd, ".parley-vous/receipts");
+    let repo_path = join(&repo_dir, &format!("{run}.jsonl"));
+    if secrets.occurs_in(&repo_path) {
+        return Err(Relocation::new(
+            Why::SecretInPath,
+            String::from(
+                "the receipt path under the working directory would carry a declared secret value",
+            ),
+            "run from a directory whose path does not contain the secret, or leave the receipt where it went",
+            None,
+        ));
+    }
+    hygiene(fs, &join(cwd, ".parley-vous"), run)?;
+    if fs.create_dir_all(&repo_dir, Access::Default).is_err() {
+        return Err(Relocation::new(
+            Why::ReceiptDirUnusable,
+            format!(
+                "{repo_dir} could not be used as a directory (a link that does not resolve, or no permission)"
+            ),
+            "make .parley-vous/receipts a writable directory, or leave the receipt where it went",
+            Some(&repo_dir),
+        ));
+    }
+    if fs.create_new(&repo_path, b"", Access::Default).is_err() {
+        return Err(Relocation::new(
+            Why::ReceiptNotCreated,
+            format!(
+                "{repo_path} could not be created (the name is taken, a link that does not resolve, or no permission)"
+            ),
+            "make .parley-vous/receipts writable, or leave the receipt where it went",
+            Some(&repo_path),
+        ));
+    }
+    Ok(Place {
+        kind: Where::Repo,
+        dir: repo_dir,
+        path: repo_path,
+        relocated: None,
     })
+}
+
+/// Creates the directory `dir` and, in it, the receipt, empty.
+fn reserve<F: Filesystem>(fs: &mut F, dir: &str, path: &str) -> Result<(), ()> {
+    fs.create_dir_all(dir, Access::Default).map_err(|_| ())?;
+    fs.create_new(path, b"", Access::Default).map_err(|_| ())
 }
 
 /// Chooses the receipt's location and creates the receipt there, empty (spec §5, §3.1).
@@ -166,8 +350,8 @@ fn hygiene<F: Filesystem>(fs: &mut F, parley: &str, run: &str) -> Result<Option<
 /// The repository location is `.parley-vous/receipts/<run>.jsonl` under the initial working
 /// directory; it is used when its ignore file is the writer's (§5.2), the path carries no declared
 /// secret and everything can be created. Otherwise the state location, keyed as §5 says, is
-/// tried. A user's ignore file and a secret in the repository path are reported in
-/// [`Place::relocated`]; any other reason the repository location is unusable is not.
+/// tried, and [`Place::relocated`] says why the repository one was not used: every fallback has a
+/// [`Relocation`], whatever the cause.
 ///
 /// # Errors
 ///
@@ -185,52 +369,14 @@ pub fn place_receipt<F: Filesystem, E: Environment>(
         problem: String::from("No writable receipt location: the working directory is not known"),
         remedy: String::from("run from a directory that exists"),
     })?;
-    let file_name = format!("{run}.jsonl");
-    let mut relocated = None;
-    if let Ok(repo_dir) = repo_receipt_dir(env, Some(&cwd)) {
-        let repo_path = join(&repo_dir, &file_name);
-        if secrets.occurs_in(&repo_path) {
-            relocated = Some(Relocation {
-                code: RELOCATED,
-                problem: String::from(
-                    "the receipt path under the working directory would carry a declared secret value, so the receipt went to the state directory",
-                ),
-                remedy: String::from(
-                    "run from a directory whose path does not contain the secret, or leave the receipt where it went",
-                ),
-            });
-        } else {
-            match hygiene(fs, &join(&cwd, ".parley-vous"), run) {
-                Ok(None) => {
-                    if reserve(fs, &repo_dir, &repo_path).is_ok() {
-                        return Ok(Place {
-                            kind: Where::Repo,
-                            dir: repo_dir,
-                            path: repo_path,
-                            relocated: None,
-                        });
-                    }
-                }
-                Ok(Some(why)) => {
-                    relocated = Some(Relocation {
-                        code: RELOCATED,
-                        problem: format!(
-                            "{why}, so it is a user's file and was left alone; the receipt went to the state directory"
-                        ),
-                        remedy: String::from(
-                            "make .parley-vous/.gitignore a line consisting of * with no negation that can match receipts, or leave the receipt where it went",
-                        ),
-                    });
-                }
-                // The working directory is not usable: fall back without a word.
-                Err(()) => {}
-            }
-        }
-    }
+    let relocation = match try_repo(fs, &cwd, run, secrets) {
+        Ok(place) => return Ok(place),
+        Err(relocation) => relocation,
+    };
     let Ok(Some(state_dir)) = state_receipt_dir(&*fs, env, Some(&cwd)) else {
         return Err(unwritable(&cwd));
     };
-    let state_path = join(&state_dir, &file_name);
+    let state_path = join(&state_dir, &format!("{run}.jsonl"));
     if secrets.occurs_in(&state_path) {
         return Err(StartupFailure {
             code: StartupCode::SecretInPath,
@@ -247,6 +393,6 @@ pub fn place_receipt<F: Filesystem, E: Environment>(
         kind: Where::State,
         dir: state_dir,
         path: state_path,
-        relocated,
+        relocated: Some(relocation),
     })
 }

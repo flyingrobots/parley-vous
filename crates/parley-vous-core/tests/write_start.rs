@@ -557,5 +557,5 @@ fn every_other_startup_failure_names_the_runs_own_id() {
     };
     let line: StartupFailed = from_line(text(&w, StreamName::Stderr).trim_end()).unwrap();
     assert_ne!(line.run, PLACEHOLDER_RUN_ID);
-    assert_eq!(failed.line.unwrap().text().contains(&line.run), true);
+    assert!(failed.line.unwrap().text().contains(&line.run));
 }
