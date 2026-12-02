@@ -124,6 +124,8 @@ and `count files --human` printed `2 file(s)` and nothing else, exit 0.
 | `ParleyRedactionConflict`, `REDACTION_CONFLICT_CODE` | The error raised when redaction made a record invalid under its declared schema, and the code of the `error` line the writer emits for it ([below](#a-record-redaction-made-invalid)) |
 | `ParleyRedactionUnchecked`, `REDACTION_UNCHECKED_CODE` | The error raised when redaction changed a record whose schema document the writer holds and cannot evaluate, and the code of its `error` line. It is a `ParleyRedactionConflict` |
 
+The state key (`state_receipt_dir`) is the first 16 hex digits of the SHA-256 of the canonical worktree root, canonicalised as spec §5 step 3 says: by the operating system's `realpath(3)`, which this writer asks through `ctypes`. Where that cannot be had (Windows, or a Python without `ctypes`, or a libc that cannot be loaded), it falls back to `os.path.realpath` for a path that exists and to the path's text for one that does not. The fallback keeps the case that was typed on a case-insensitive volume, where `realpath(3)` reports the case the volume stores, so on such a volume with a wrong-case spelling of the working directory the key can differ from the spec's, from the TypeScript writer's and from the Rust core's. The writer takes its working directory from `os.getcwd()`, which has the stored case, so this arises only for a directory passed in by hand.
+
 ## What the writer does for you
 
 | Spec | Behaviour |

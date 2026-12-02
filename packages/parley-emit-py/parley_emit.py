@@ -572,15 +572,12 @@ def state_base(env: Mapping[str, str], home: Optional[str] = None) -> str:
     return os.path.join(home if home is not None else os.path.expanduser("~"), ".local", "state")
 
 
-def _realpath_safe(p: str) -> str:
-    """The canonical path of `p` as the host's `realpath(3)` gives it (spec section 5, step 3), or
-    `p` itself when the host cannot canonicalise it.
-
-    `os.path.realpath` is not that: it never fails on a path that does not exist, so a missing
-    directory under a symbolic link would be keyed by its resolved prefix, and it keeps the case
-    that was typed on a case-insensitive volume, where `realpath(3)` reports the case the volume
-    stores. So the host's function is asked, and where it cannot be (no `ctypes`), a path that
-    does not exist keeps its text and one that does is resolved by `os.path.realpath`."""
+def _libc_realpath(p: str) -> Optional[str]:
+    """`realpath(3)` of `p` as libc gives it, or `p` itself when libc cannot canonicalise it; `None`
+    when libc's `realpath` cannot be had at all (Windows, a Python without `ctypes`, a libc that
+    cannot be loaded or lacks the symbol, a call that fails), so the caller falls back."""
+    if os.name == "nt":
+        return None
     try:
         import ctypes
 
@@ -589,8 +586,23 @@ def _realpath_safe(p: str) -> str:
         libc.realpath.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
         out = libc.realpath(os.fsencode(p), ctypes.create_string_buffer(4096))
         return os.fsdecode(out) if out else p
-    except (ImportError, OSError, AttributeError, ValueError):
-        pass
+    except Exception:  # noqa: BLE001 - any failure to load or call libc means "not available"
+        return None
+
+
+def _realpath_safe(p: str) -> str:
+    """The canonical path of `p` as the host's `realpath(3)` gives it (spec section 5, step 3), or
+    `p` itself when the host cannot canonicalise it.
+
+    `os.path.realpath` is not that: it never fails on a path that does not exist, so a missing
+    directory under a symbolic link would be keyed by its resolved prefix, and it keeps the case
+    that was typed on a case-insensitive volume, where `realpath(3)` reports the case the volume
+    stores. So libc's function is asked, and where it cannot be had (Windows, no `ctypes`, a libc
+    that cannot be loaded), a path that does not exist keeps its text and one that does is resolved
+    by `os.path.realpath`, which keeps the typed case on a case-insensitive volume."""
+    found = _libc_realpath(p)
+    if found is not None:
+        return found
     try:
         os.stat(p)
         return os.path.realpath(p)
