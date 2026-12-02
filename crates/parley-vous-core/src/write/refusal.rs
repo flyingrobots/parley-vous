@@ -3,7 +3,9 @@
 //! A refusal never carries a value from the record, only where it was and what kind of fault it
 //! was: the record may hold a declared secret, and a diagnostic that quoted it would write the
 //! secret out (spec §5.3). The one exception is a number that cannot be held, which is named as
-//! it was written: it is numeric text, scrubbed like any other value before it was judged.
+//! it was written, except that a number that is a declared secret, or holds one, is counted and
+//! not named ([`Refusal::Unrepresentable`]). The `reading` of [`Refusal::ClockOutOfRange`] is the
+//! clock's, not the record's.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -45,11 +47,14 @@ pub enum Violation {
 /// Why the writer wrote nothing for a record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
-    /// The record holds a number that cannot be written exactly (see `number`): each is named as
-    /// written, in document order.
+    /// The record holds a number that cannot be written exactly (see `number`). Each is named as
+    /// written, in document order, unless it is a declared secret or holds one: a number that is
+    /// a secret cannot be named, so it is counted in `withheld` instead.
     Unrepresentable {
-        /// The numbers, as written.
+        /// The numbers, as written, that are not secrets.
         tokens: Vec<String>,
+        /// How many were left out of `tokens` because they are secrets.
+        withheld: usize,
     },
     /// The line would break a rule of spec §1.5, which a writer must not write.
     Invalid(Violation),
@@ -60,6 +65,11 @@ pub enum Refusal {
     },
     /// The record has no `event`, or its `event` is not a non-empty string.
     NoEvent,
+    /// A tool's record names a schema pair that carries a declared secret. Like the event name,
+    /// the pair is envelope and is never redacted (a replaced `id` would advertise another
+    /// schema), so a record whose pair is a secret is refused whole. A writer-built record is not
+    /// asked: its pairs are the protocol's own, which a secret can only equal by coincidence.
+    SchemaCarriesSecret,
     /// The record has no `_schema` of exactly a string `id` and a string `version`.
     NoSchema,
     /// The record's `event` carries a declared secret. The event name is envelope and never
@@ -111,16 +121,19 @@ impl fmt::Display for Violation {
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unrepresentable { tokens } => write!(
+            Self::Unrepresentable { tokens, withheld } => write!(
                 f,
                 "the record holds {} number(s) that cannot be written exactly",
-                tokens.len()
+                tokens.len() + withheld
             ),
             Self::Invalid(violation) => violation.fmt(f),
             Self::OwnedMember { name } => {
                 write!(f, "a record must not carry {name}; the writer owns it")
             }
             Self::NoEvent => f.write_str("a record needs an event name"),
+            Self::SchemaCarriesSecret => {
+                f.write_str("a schema pair must not carry a declared secret (spec §5.3)")
+            }
             Self::NoSchema => f.write_str("a record needs a _schema of an id and a version"),
             Self::EventCarriesSecret => {
                 f.write_str("an event name must not carry a declared secret (spec §5.3)")

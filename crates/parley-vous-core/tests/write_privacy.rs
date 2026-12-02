@@ -1,0 +1,252 @@
+//! What a refusal may say, and what a secret may be spelt as (spec §5.3): a diagnostic never
+//! carries a declared secret, and a declared secret that is a number is found whatever way the
+//! record spells it.
+
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    reason = "test code fails loudly, and the helpers it shares are not themselves tests"
+)]
+
+use parley_vous_core::memory::{MemoryClock, MemoryRandomness};
+use parley_vous_core::port::{MonotonicNanos, UnixMillis};
+use parley_vous_core::write::{LineWriter, Record, Refusal, RunId, Scrub, SecretSet};
+use serde_json::{Map, Value, json};
+
+fn writer(secrets: &[&str]) -> (LineWriter, MemoryClock) {
+    let mut now = MemoryClock::new(UnixMillis::new(1_700_000_000_000), MonotonicNanos::new(0));
+    let run = RunId::generate(&mut now, &mut MemoryRandomness::from_seed(5));
+    let mut w = LineWriter::new(run, SecretSet::new(secrets.iter().copied()));
+    let first = r#"{"event":"run","_schema":{"id":"x.start","version":"1.0.0"}}"#;
+    w.line(
+        &mut now,
+        &Record::parse(first).expect("record"),
+        &Scrub::Writer { verbatim: &[] },
+    )
+    .expect("the first line");
+    (w, now)
+}
+
+fn body(members: &str) -> Record {
+    Record::parse(&format!(
+        r#"{{"event":"result",{members},"_schema":{{"id":"x.y","version":"alpha"}}}}"#
+    ))
+    .expect("record")
+}
+
+fn tool_line(secrets: &[&str], members: &str) -> Result<String, Refusal> {
+    let (mut w, mut now) = writer(secrets);
+    w.line(&mut now, &body(members), &Scrub::Tool)
+        .map(|l| l.text().to_owned())
+}
+
+// --- a secret that is a number, spelt any way ---
+
+#[test]
+fn a_secret_that_is_a_number_is_found_in_whatever_spelling_the_record_holds_it() {
+    for (secret, written) in [
+        ("1.50", "1.50"),
+        ("1.50", "1.5"),
+        ("1.5", "1.50"),
+        ("1.0", "1.0"),
+        ("1.0", "1"),
+        ("1", "1.0"),
+        ("1e2", "1e2"),
+        ("1e2", "100"),
+        ("100", "1E+2"),
+        ("-0", "-0"),
+        ("-0", "0"),
+        ("0", "-0.0"),
+        ("0.5", "5e-1"),
+    ] {
+        let line = tool_line(&[secret], &format!(r#""pin":{written}"#)).expect(secret);
+        assert!(
+            line.contains(r#""pin":"[redacted]""#),
+            "secret {secret}, written {written}: {line}"
+        );
+    }
+    let line = tool_line(&["1.50"], r#""pin":1.51"#).expect("ok");
+    assert!(line.contains(r#""pin":1.51"#), "{line}");
+}
+
+#[test]
+fn a_secret_number_the_writer_cannot_hold_is_replaced_not_refused() {
+    // 0.10000000000000001 cannot be written exactly; as a secret it is not written at all.
+    let line = tool_line(
+        &["0.10000000000000001"],
+        r#""pin":0.10000000000000001,"n":1"#,
+    )
+    .expect("ok");
+    assert!(
+        line.contains(r#""pin":"[redacted]""#) && !line.contains("0.1000"),
+        "{line}"
+    );
+    let digits = "7".repeat(4_100);
+    let line = tool_line(&[digits.as_str()], &format!(r#""pin":{digits}"#)).expect("ok");
+    assert!(
+        line.contains(r#""pin":"[redacted]""#) && !line.contains("7777"),
+        "{line}"
+    );
+}
+
+// --- a refusal never carries a declared secret ---
+
+#[test]
+fn a_refusal_that_names_numbers_leaves_out_any_that_is_a_secret() {
+    // A writer-built record is not scrubbed of scalars, so a secret number reaches the render and
+    // is refused there; the refusal must not name it.
+    let (mut w, mut now) = writer(&["0.10000000000000001", "1e-400"]);
+    let record = body(r#""a":0.10000000000000001,"b":1e-400,"c":2.5e-400"#);
+    let refused = w
+        .line(&mut now, &record, &Scrub::Writer { verbatim: &[] })
+        .unwrap_err();
+    let Refusal::Unrepresentable { tokens, withheld } = &refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(tokens, &vec!["2.5e-400".to_owned()]);
+    assert_eq!(*withheld, 2);
+    for secret in ["0.10000000000000001", "1e-400"] {
+        assert!(
+            !format!("{refused} {refused:?}").contains(secret),
+            "{secret}"
+        );
+    }
+}
+
+#[test]
+fn a_token_that_contains_a_secret_is_not_named_either() {
+    let (mut w, mut now) = writer(&["0000001"]);
+    let record = body(r#""a":0.10000000000000001,"b":1e-4000000001"#);
+    let refused = w.line(&mut now, &record, &Scrub::Tool).unwrap_err();
+    assert!(!format!("{refused:?}").contains("0000001"), "{refused:?}");
+}
+
+#[test]
+fn no_refusal_of_any_kind_carries_a_declared_secret() {
+    const SECRET: &str = "hunter2-s3cr3t";
+    let secrets = [SECRET];
+    let mut shown: Vec<(String, String)> = Vec::new();
+    let mut note = |what: &str, r: &Refusal| shown.push((what.to_owned(), format!("{r} | {r:?}")));
+
+    let (mut w, mut now) = writer(&secrets);
+    let stamp = r#""_schema":{"id":"x.y","version":"1.0.0"}"#;
+    // Unrepresentable, with the secret around it.
+    let r = w
+        .line(
+            &mut now,
+            &body(&format!(r#""s":"{SECRET}","n":1e-400"#)),
+            &Scrub::Tool,
+        )
+        .unwrap_err();
+    note("unrepresentable", &r);
+    // An integer field and a forbidden null, with the secret in the same record.
+    let end = format!(
+        r#"{{"event":"end","status":300,"receipt":"/{SECRET}","redacted":false,"{SECRET}":1,"_schema":{{"id":"parley-vous.end","version":"1.0.0"}}}}"#
+    );
+    note(
+        "integer",
+        &w.line(
+            &mut now,
+            &Record::parse(&end).expect("record"),
+            &Scrub::Tool,
+        )
+        .unwrap_err(),
+    );
+    let error = format!(
+        r#"{{"event":"error","code":"a.b","problem":"{SECRET}","remedy":null,"_schema":{{"id":"parley-vous.error","version":"1.0.0"}}}}"#
+    );
+    note(
+        "null",
+        &w.line(
+            &mut now,
+            &Record::parse(&error).expect("record"),
+            &Scrub::Tool,
+        )
+        .unwrap_err(),
+    );
+    // Two names that come out as one: the secret is a key and so is its twin.
+    let twin = format!(r#"{{"event":"result","{SECRET}":1,"[redacted]":2,{stamp}}}"#);
+    note(
+        "repeated name",
+        &w.line(
+            &mut now,
+            &Record::parse(&twin).expect("record"),
+            &Scrub::Tool,
+        )
+        .unwrap_err(),
+    );
+    // An event named by the secret; a schema pair carrying it.
+    let event = format!(r#"{{"event":"x-{SECRET}",{stamp}}}"#);
+    note(
+        "event",
+        &w.line(
+            &mut now,
+            &Record::parse(&event).expect("record"),
+            &Scrub::Tool,
+        )
+        .unwrap_err(),
+    );
+    let pair = format!(r#"{{"event":"x","_schema":{{"id":"{SECRET}","version":"1.0.0"}}}}"#);
+    note(
+        "schema",
+        &w.line(
+            &mut now,
+            &Record::parse(&pair).expect("record"),
+            &Scrub::Tool,
+        )
+        .unwrap_err(),
+    );
+    // A record nested too deep, built as a value.
+    let mut deep = Value::String(SECRET.into());
+    for _ in 0..200 {
+        deep = Value::Array(vec![deep]);
+    }
+    let mut map = Map::new();
+    map.insert("event".into(), json!("x"));
+    map.insert("_schema".into(), json!({"id": "x.y", "version": "1.0.0"}));
+    map.insert("deep".into(), deep);
+    note(
+        "too deep",
+        &w.line(
+            &mut now,
+            &Record::from_map(map).expect("record"),
+            &Scrub::Tool,
+        )
+        .unwrap_err(),
+    );
+    // The clock.
+    now.set_wall(UnixMillis::new(-1));
+    note(
+        "clock",
+        &w.line(&mut now, &body(&format!(r#""s":"{SECRET}""#)), &Scrub::Tool)
+            .unwrap_err(),
+    );
+    assert!(shown.len() >= 8);
+    for (what, text) in shown {
+        assert!(!text.contains(SECRET), "{what}: {text}");
+        assert!(!text.contains("s3cr3t"), "{what}: {text}");
+    }
+}
+
+#[test]
+fn a_record_that_is_not_accepted_says_nothing_of_what_it_held() {
+    const SECRET: &str = "hunter2-s3cr3t";
+    let stamp = r#""_schema":{"id":"x.y","version":"1.0.0"}"#;
+    for (what, text) in [
+        ("unreadable", format!(r#"{{"a":"{SECRET}""#)),
+        ("escape", format!(r#"{{"a":"\{SECRET}"}}"#)),
+        ("repeated", format!(r#"{{"{SECRET}":1,"{SECRET}":2}}"#)),
+        (
+            "owned",
+            format!(r#"{{"event":"x","t":1,"a":"{SECRET}",{stamp}}}"#),
+        ),
+        ("no event", format!(r#"{{"a":"{SECRET}",{stamp}}}"#)),
+        ("no schema", format!(r#"{{"event":"x","a":"{SECRET}"}}"#)),
+    ] {
+        let refused = Record::parse(&text).unwrap_err();
+        let shown = format!("{refused} | {refused:?}");
+        assert!(!shown.contains("s3cr3t"), "{what}: {shown}");
+    }
+}

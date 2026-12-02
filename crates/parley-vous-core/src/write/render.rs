@@ -86,7 +86,10 @@ impl<'a> Renderer<'a> {
         if self.bad.is_empty() {
             Ok(self.out)
         } else {
-            Err(Refusal::Unrepresentable { tokens: self.bad })
+            Err(Refusal::Unrepresentable {
+                tokens: self.bad,
+                withheld: 0,
+            })
         }
     }
 

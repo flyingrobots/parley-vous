@@ -5,6 +5,7 @@
 //! sequence and one clock whoever asks for a line.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -21,6 +22,10 @@ pub struct Record {
     schema_id: String,
     schema_version: String,
     body: Map<String, Value>,
+    /// The numbers in the source text that cannot be written exactly, as the text spells them.
+    /// Kept to name them if the line is refused; the record is not refused here, because only the
+    /// writer knows which of them is a declared secret and must not be named.
+    unrepresentable: Vec<String>,
 }
 
 impl Record {
@@ -30,16 +35,15 @@ impl Record {
     /// # Errors
     ///
     /// [`Refusal::Unreadable`] when the text is not a JSON object the core reads;
-    /// [`Refusal::Invalid`] when an object repeats a member name; [`Refusal::Unrepresentable`]
-    /// naming each number the text holds that cannot be written exactly, as the text spells it;
-    /// and every refusal of [`Record::from_map`].
+    /// [`Refusal::Invalid`] when an object repeats a member name; and every refusal of
+    /// [`Record::from_map`]. A number the text holds that cannot be written exactly does not
+    /// refuse the record, which may yet replace it as a secret: the writer refuses the line and
+    /// names it, as the text spells it, unless it is a secret.
     pub fn parse(text: &str) -> Result<Self, Refusal> {
         let members: Map<String, Value> = from_line(text).map_err(unreadable)?;
-        let tokens = unrepresentable_in(text);
-        if !tokens.is_empty() {
-            return Err(Refusal::Unrepresentable { tokens });
-        }
-        Self::from_map(members)
+        let mut record = Self::from_map(members)?;
+        record.unrepresentable = unrepresentable_in(text);
+        Ok(record)
     }
 
     /// A record from a JSON object that names its `event` and `_schema`.
@@ -75,6 +79,7 @@ impl Record {
             schema_id,
             schema_version,
             body: members,
+            unrepresentable: Vec::new(),
         })
     }
 
@@ -109,6 +114,10 @@ impl Record {
     /// The `version` of the schema the record claims.
     pub fn schema_version(&self) -> &str {
         &self.schema_version
+    }
+
+    pub(crate) fn unrepresentable(&self) -> &[String] {
+        &self.unrepresentable
     }
 
     pub(crate) fn body(&self) -> &Map<String, Value> {

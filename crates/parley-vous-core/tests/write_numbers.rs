@@ -74,7 +74,7 @@ fn every_unrepresentable_case_is_refused_naming_each_number_it_cannot_hold() {
         // From the value `from_line` holds, the same numbers, with the exponent as `serde_json`
         // respells it (`1E5` is `1e+5`): the value is the same, the spelling is not the text's.
         match render_value(&value) {
-            Err(Refusal::Unrepresentable { tokens: named }) => {
+            Err(Refusal::Unrepresentable { tokens: named, .. }) => {
                 let respelt = |t: &str| t.replace('E', "e").replace("e+", "e");
                 let want: Vec<String> = tokens.iter().map(|t| respelt(t)).collect();
                 let got: Vec<String> = named.iter().map(|t| respelt(t)).collect();
@@ -106,7 +106,7 @@ fn a_number_is_decided_on_its_own_not_by_the_size_of_the_text_around_it() {
     // Beyond the corpus: a text of a million digits is counted, never built.
     let huge = format!("{}1", "9".repeat(1_000_000));
     let value: Value = from_line(&huge).expect("a number");
-    let Err(Refusal::Unrepresentable { tokens }) = render_value(&value) else {
+    let Err(Refusal::Unrepresentable { tokens, .. }) = render_value(&value) else {
         panic!("refused");
     };
     assert_eq!(tokens, vec![huge]);

@@ -222,15 +222,15 @@ fn a_secret_with_a_quote_is_also_found_as_json_spells_it() {
 }
 
 #[test]
-fn the_envelope_and_the_schema_stamp_are_never_scrubbed() {
+fn the_envelope_is_never_scrubbed() {
     // PE-14e/24d: a secret equal to an envelope word leaves the envelope alone; the writer refuses
     // at startup to choose a run id that carries one (the bootstrap part).
-    let (mut w, mut now) = writer(&["x.y", "1.0.0", "seq", "run", "_schema", "version"]);
+    let (mut w, mut now) = writer(&["seq", "run", "_schema", "version"]);
     let line = w
         .line(
             &mut now,
             &Record::parse(
-                r#"{"event":"result","note":"seq","_schema":{"id":"x.y","version":"1.0.0"}}"#,
+                r#"{"event":"result","note":"seq","_schema":{"id":"x.y","version":"alpha"}}"#,
             )
             .expect("record"),
             &Scrub::Tool,
@@ -238,11 +238,45 @@ fn the_envelope_and_the_schema_stamp_are_never_scrubbed() {
         .expect("ok");
     let back = written(&line);
     assert_eq!(back["event"], "result");
-    assert_eq!(back["_schema"], json!({"id": "x.y", "version": "1.0.0"}));
+    assert_eq!(back["_schema"], json!({"id": "x.y", "version": "alpha"}));
     assert!(back["t"].is_number() && back["seq"].is_number());
     assert_eq!(back["run"], w.run().as_str());
     assert_eq!(back["note"], "[redacted]");
     assert_eq!(line.redacted_at(), ["/note"]);
+}
+
+#[test]
+fn a_tools_schema_pair_that_carries_a_secret_refuses_the_record_a_writers_does_not() {
+    // The pair cannot be redacted (a replaced `id` would advertise another schema), so, like the
+    // event name, a tool's record that carries a secret there is refused. The cost: a declared
+    // secret that is a short coincidence (`1` against version `1.0.0`) refuses every such record.
+    // A writer-built record keeps its protocol pair whatever the secret is (PE-21h, `--token 1.0.0`).
+    let record = r#"{"event":"x","_schema":{"id":"tool.SECRETID","version":"9.9.9"}}"#;
+    for secret in ["SECRETID", "9.9.9", "9"] {
+        let (mut w, mut now) = writer(&[secret]);
+        assert_eq!(
+            w.line(
+                &mut now,
+                &Record::parse(record).expect("record"),
+                &Scrub::Tool
+            )
+            .unwrap_err(),
+            Refusal::SchemaCarriesSecret,
+            "{secret}"
+        );
+        assert_eq!(w.next_seq(), 0);
+        let line = w
+            .line(
+                &mut now,
+                &Record::parse(record).expect("record"),
+                &Scrub::Writer { verbatim: &[] },
+            )
+            .expect("a writer-built record is not asked");
+        assert!(
+            line.text()
+                .contains(r#""_schema":{"id":"tool.SECRETID","version":"9.9.9"}"#)
+        );
+    }
 }
 
 #[test]

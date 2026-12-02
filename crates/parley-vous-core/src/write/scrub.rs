@@ -16,7 +16,6 @@ use alloc::vec::Vec;
 
 use serde_json::{Map, Value};
 
-use crate::write::number;
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::secrets::{REDACTED, SecretSet};
 use crate::write::shape::pointer;
@@ -141,9 +140,11 @@ impl Walker<'_> {
                 None => value.clone(),
             },
             Value::Number(n) if self.full => {
-                // A PIN parsed to a number is still the PIN: compare the text it is written as.
-                let written = number::render(&alloc::string::ToString::to_string(n));
-                if written.is_ok_and(|text| self.secrets.is_value(&text)) {
+                // A PIN parsed to a number is still the PIN, in whatever spelling either has.
+                if self
+                    .secrets
+                    .is_number(&alloc::string::ToString::to_string(n))
+                {
                     self.mark();
                     Value::String(String::from(REDACTED))
                 } else {

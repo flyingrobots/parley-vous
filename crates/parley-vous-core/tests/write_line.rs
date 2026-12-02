@@ -563,18 +563,19 @@ fn a_repeated_member_name_is_refused_in_any_object_at_any_depth() {
 #[test]
 fn a_number_that_cannot_be_written_exactly_is_named_as_written_and_nothing_is_written() {
     let text = r#"{"event":"result","a":0.10000000000000001,"b":[1E-400,5],"_schema":{"id":"x.y","version":"1"}}"#;
-    // From text, each number is named exactly as the tool wrote it, before a clock is read.
+    // From text, each number is named exactly as the tool wrote it.
+    let mut now = clock(5);
+    let mut w = writer(&mut now, 1);
     assert_eq!(
-        Record::parse(text).unwrap_err(),
+        w.line(&mut now, &record(text), &Scrub::Tool).unwrap_err(),
         Refusal::Unrepresentable {
-            tokens: vec!["0.10000000000000001".into(), "1E-400".into()]
+            tokens: vec!["0.10000000000000001".into(), "1E-400".into()],
+            withheld: 0
         }
     );
     // From a value, the same numbers, with an exponent as the value holds it; no seq is taken.
     let value: serde_json::Map<String, Value> =
         parley_vous_core::messages::from_line(text).expect("JSON");
-    let mut now = clock(5);
-    let mut w = writer(&mut now, 1);
     let refused = w
         .line(
             &mut now,
@@ -585,7 +586,8 @@ fn a_number_that_cannot_be_written_exactly_is_named_as_written_and_nothing_is_wr
     assert_eq!(
         refused,
         Refusal::Unrepresentable {
-            tokens: vec!["0.10000000000000001".into(), "1e-400".into()]
+            tokens: vec!["0.10000000000000001".into(), "1e-400".into()],
+            withheld: 0
         }
     );
     assert_eq!(w.next_seq(), 0);

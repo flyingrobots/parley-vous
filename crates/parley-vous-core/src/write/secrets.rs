@@ -26,6 +26,9 @@ pub const REDACTED: &str = "[redacted]";
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SecretSet {
     values: Vec<String>,
+    /// Every spelling a secret that is a number can be found in: as given, with the exponent
+    /// normalised, and as the writer writes it.
+    number_forms: Vec<String>,
 }
 
 impl SecretSet {
@@ -50,7 +53,18 @@ impl SecretSet {
         // Longest first, then by bytes, so the set does not depend on the order it was given.
         all.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         all.dedup();
-        Self { values: all }
+        let mut number_forms: Vec<String> = Vec::new();
+        for value in &all {
+            if value.parse::<serde_json::Number>().is_ok() {
+                number_forms.extend(number_spellings(value));
+            }
+        }
+        number_forms.sort();
+        number_forms.dedup();
+        Self {
+            values: all,
+            number_forms,
+        }
     }
 
     /// Whether the set holds no value to replace.
@@ -61,6 +75,15 @@ impl SecretSet {
     /// Whether any value occurs in `text`.
     pub fn occurs_in(&self, text: &str) -> bool {
         self.values.iter().any(|v| text.contains(v.as_str()))
+    }
+
+    /// Whether the number written `token` is a declared secret, in any spelling of either: a PIN
+    /// of `1.50` is found as `1.5`, `1.50` or `15e-1`, and `100` as `1e2`.
+    pub(crate) fn is_number(&self, token: &str) -> bool {
+        !self.number_forms.is_empty()
+            && number_spellings(token)
+                .iter()
+                .any(|form| self.number_forms.binary_search(form).is_ok())
     }
 
     /// Whether `text` is exactly one of the values.
@@ -113,6 +136,18 @@ impl SecretSet {
         out.push_str(text.get(copied..).unwrap_or(""));
         Some(out)
     }
+}
+
+/// The spellings by which a number token can be recognised: as written, with `E` and `+` in the
+/// exponent normalised, and as the writer would write it (when it can).
+fn number_spellings(token: &str) -> Vec<String> {
+    let mut forms = Vec::new();
+    forms.push(String::from(token));
+    forms.push(token.replace('E', "e").replace("e+", "e"));
+    if let Ok(written) = crate::write::number::render(token) {
+        forms.push(written);
+    }
+    forms
 }
 
 /// `value` as it is spelt inside a JSON string, without the quotes.

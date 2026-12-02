@@ -171,6 +171,12 @@ impl LineWriter {
         if matches!(scrub, Scrub::Tool) && self.secrets.occurs_in(record.event()) {
             return Err(Refusal::EventCarriesSecret);
         }
+        if matches!(scrub, Scrub::Tool)
+            && (self.secrets.occurs_in(record.schema_id())
+                || self.secrets.occurs_in(record.schema_version()))
+        {
+            return Err(Refusal::SchemaCarriesSecret);
+        }
         let (body, redacted_at) = scrub_body(record.body(), &self.secrets, scrub)?;
         let t = line_time(clock.wall())?;
         let seq = self.next_seq;
@@ -183,7 +189,7 @@ impl LineWriter {
             String::from("version"),
             Value::String(String::from(record.schema_version())),
         );
-        let text = render_line(
+        let text = match render_line(
             record.event(),
             t,
             seq,
@@ -191,7 +197,13 @@ impl LineWriter {
             &body,
             &Value::Object(stamp),
             shape_for(record.schema_id(), record.schema_version()),
-        )?;
+        ) {
+            Ok(text) => text,
+            Err(Refusal::Unrepresentable { tokens, .. }) => {
+                return Err(self.name_unrepresentable(record, tokens));
+            }
+            Err(other) => return Err(other),
+        };
         check_line(&text)?;
         self.next_seq += 1;
         Ok(Line {
@@ -200,5 +212,27 @@ impl LineWriter {
             t,
             redacted_at,
         })
+    }
+
+    /// The refusal for numbers that cannot be written: each named as the source text spelt it
+    /// when the record came from text, and left out, counted, when it is a secret or holds one.
+    fn name_unrepresentable(&self, record: &Record, held: Vec<String>) -> Refusal {
+        let norm = |t: &str| t.replace('E', "e").replace("e+", "e");
+        let mut sources: Vec<Option<&String>> = record.unrepresentable().iter().map(Some).collect();
+        let mut tokens = Vec::new();
+        let mut withheld = 0;
+        for token in held {
+            let spelt = sources
+                .iter_mut()
+                .find(|s| s.is_some_and(|s| norm(s) == norm(&token)))
+                .and_then(Option::take)
+                .map_or(token, Clone::clone);
+            if self.secrets.occurs_in(&spelt) || self.secrets.is_number(&spelt) {
+                withheld += 1;
+            } else {
+                tokens.push(spelt);
+            }
+        }
+        Refusal::Unrepresentable { tokens, withheld }
     }
 }
