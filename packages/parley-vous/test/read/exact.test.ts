@@ -436,7 +436,7 @@ describe("RD-121 a record holding such an integer is validated exactly: invalid 
     expect(sound.bundle.defects).toEqual([]);
   });
 
-  test("a head whose t is beyond the range: the schema's two constraints on t are decided, so the record is validated, and the reader still cannot date it", () => {
+  test("a head whose t is beyond the range: the schema's constraints on t are decided exactly, so the record is invalid, and the reader cannot date it", () => {
     const { dir, receipts, env } = scratch();
     const run = runId(1);
     const path = join(receipts, `${run}.jsonl`);
@@ -444,9 +444,9 @@ describe("RD-121 a record holding such an integer is validated exactly: invalid 
     const bundle = only(dir, env);
     const head = bundle.records.find((r) => r.event === "receipt.head")!;
     expect(exactJson(head.record.t)).toBe("9007199254740993");
-    // parley-vous.receipt.head says of t: an integer, at least 0. Both are decided exactly for this value.
-    expect(head.validation.state).toBe("validated");
-    // What validation does not conclude: that the reader can use it. It cannot place the record in time.
+    // parley-vous.receipt.head says of t: an integer, at least 0 and at most 2^53-1 (spec 1.5). Both bounds are decided exactly.
+    expect(head.validation.state === "invalid" ? head.validation.errors : []).toEqual(["/t must be <= 9007199254740991"]);
+    // The reader cannot place the record in time.
     expect(head.t).toBeNull();
     expect(bundle.defects).toEqual([]);
     // A negative one is under the minimum, exactly.
