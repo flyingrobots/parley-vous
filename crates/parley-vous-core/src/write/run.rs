@@ -250,8 +250,11 @@ impl Run {
     ///
     /// # Errors
     ///
-    /// Each refusal writes nothing for this record and takes no `seq`. A sink that fails is not an
-    /// error here: it is reported in the run and in its status.
+    /// A sink that fails is not an error here: it is reported in the run and in its status. No
+    /// refusal writes this record or takes its `seq`. The checks before the drain (phase, owned
+    /// events) write nothing at all. A clock that refuses during the drain of earlier diagnostics
+    /// ([`Refusal::ClockOutOfRange`]) can leave the diagnostics written before it, in order; the
+    /// record is then not written and the call may be repeated.
     ///
     /// - [`Refusal::OutOfOrder`]: no head yet. Call [`Run::write_head`] first, then this again.
     /// - [`Refusal::AfterEnd`]: the run has ended. Nothing can follow `end`.
@@ -274,8 +277,9 @@ impl Run {
         if RESERVED_EVENTS.contains(&record.event()) {
             return Err(Refusal::ReservedEvent);
         }
-        // A diagnostic that waited for a clock is written ahead of this record.
-        let _ = self.drain(fs, clock, streams);
+        // A diagnostic that waited for a clock is written ahead of this record, and this record
+        // waits for it: a clock that refuses here refuses the record, which is as it was.
+        self.drain(fs, clock, streams)?;
         let line = self.started.writer.line(clock, record, scrub)?;
         if record.event() == "error" {
             self.reported_error = true;
@@ -335,11 +339,17 @@ impl Run {
     /// status. A sink that failed before makes the status 4 whatever `status` is; a write that
     /// fails during `end` makes the exit status 4 and leaves the `end` as it was written.
     ///
-    /// The checks run in this order, and each refusal writes nothing, takes no `seq` and leaves
-    /// the run open, so the caller calls `end` again with another status: the reserved-status and
-    /// contradiction checks (`3`, `0` after an error, `2` with no error and no failed sink)
-    /// come **first**, and the override to `4` for a recorded sink failure comes after them, so a
-    /// caller cannot name `3` and have it hidden by the failure.
+    /// The checks run in this order. [`Refusal::OutOfOrder`], [`Refusal::AfterEnd`],
+    /// [`Refusal::ReservedStatus`] and [`Refusal::StatusContradictsError`] come first and are
+    /// **side-effect-free**: nothing is written, no `seq` is taken and the run stays open, so the
+    /// caller calls `end` again with another status. The checks for `3`, `0` after an error and `2`
+    /// with no error and no failed sink come before the override to `4` for a recorded sink
+    /// failure, so a caller cannot name `3` and have it hidden by the failure.
+    ///
+    /// Then queued diagnostics are written, and a clock refusal there, or at `end` itself, can
+    /// leave **partial progress**: the diagnostics written before the refusal stay written, in
+    /// order, the run is still open and `end` can be called again, which writes the rest and then
+    /// `end`. `end` is not written while a diagnostic a sink can take is still waiting.
     ///
     /// # Errors
     ///
@@ -349,11 +359,10 @@ impl Run {
     ///   the tool's own, `0`, or `2` after an error.
     /// - [`Refusal::StatusContradictsError`]: `0` after a reported error. Pass `2`.
     /// - The refusals of [`LineWriter::line`](super::LineWriter::line), the clock's among them,
-    ///   for a diagnostic still queued from an earlier failure (a line could not be built with the
-    ///   clock that refused) or for `end` itself: `end` is not written while a diagnostic a sink
-    ///   can take is still waiting, so with a clock that never recovers neither can be built and
-    ///   the run cannot close (the exit status is then 4 for the caller to use). Retry when the
-    ///   clock reads a time a line can hold.
+    ///   for a diagnostic still queued from an earlier failure or for `end` itself (partial
+    ///   progress, above). With a clock that never recovers neither can be built and the run
+    ///   cannot close (the exit status is then 4 for the caller to use). Retry when the clock
+    ///   reads a time a line can hold.
     pub fn end<F: Filesystem, C: Clock, S: Streams>(
         &mut self,
         fs: &mut F,

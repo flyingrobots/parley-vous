@@ -755,3 +755,107 @@ fn a_second_sink_failure_found_while_reporting_the_first_is_reported_too() {
     assert_eq!(r[2]["code"], "sink.stdout_failed");
     assert_eq!(r[3]["code"], "sink.stderr_failed");
 }
+
+// --- after the third review ---
+
+/// Refuses its first reading, then reads fine: a clock that hiccups once.
+struct Hiccup {
+    refused: bool,
+}
+
+impl parley_vous_core::port::Clock for Hiccup {
+    fn wall(&mut self) -> UnixMillis {
+        if self.refused {
+            return UnixMillis::new(1_796_181_228_333);
+        }
+        self.refused = true;
+        UnixMillis::new(-1)
+    }
+
+    fn monotonic(&mut self) -> MonotonicNanos {
+        MonotonicNanos::new(0)
+    }
+}
+
+/// A run with a diagnostic waiting: the relocation warning could not be written.
+fn run_with_a_waiting_diagnostic(w: &mut World) -> Run {
+    w.fs.create_dir_all("/work/.parley-vous", Access::Default)
+        .unwrap();
+    w.fs.create_new("/work/.parley-vous/.gitignore", b"*.log\n", Access::Default)
+        .unwrap();
+    let (mut run, head, supplied) = prepared(w, &[]);
+    run.write_head(
+        &mut w.fs,
+        &mut Flaky { good: 1 },
+        &mut w.streams,
+        &head,
+        &supplied,
+    )
+    .unwrap();
+    run
+}
+
+#[test]
+fn a_line_is_not_written_ahead_of_a_diagnostic_the_clock_would_not_build() {
+    let mut w = world();
+    let mut run = run_with_a_waiting_diagnostic(&mut w);
+    let before = snapshot(&w, &run);
+    assert!(matches!(
+        run.emit(
+            &mut w.fs,
+            &mut Hiccup { refused: false },
+            &mut w.streams,
+            Route::Stdout,
+            &result(1),
+            &Scrub::Tool
+        ),
+        Err(Refusal::ClockOutOfRange { .. })
+    ));
+    assert_eq!(before, snapshot(&w, &run), "the record was not written");
+    // The same call again, with the clock recovered: the diagnostic first, then the record.
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    assert_eq!(
+        events(&receipt(&w, &run)),
+        ["receipt.head", "error", "result", "end"]
+    );
+    // `uncaught` is the same call.
+    let mut w = world();
+    let mut run = run_with_a_waiting_diagnostic(&mut w);
+    let before = snapshot(&w, &run);
+    assert!(
+        run.uncaught(
+            &mut w.fs,
+            &mut Hiccup { refused: false },
+            &mut w.streams,
+            "boom"
+        )
+        .is_err()
+    );
+    assert_eq!(before, snapshot(&w, &run));
+}
+
+#[test]
+fn end_that_is_refused_by_the_clock_after_some_diagnostics_leaves_that_progress_and_can_be_retried()
+{
+    let mut w = world();
+    w.streams.refuse(StreamName::Stdout);
+    let mut run = run_with_a_waiting_diagnostic(&mut w);
+    // Two diagnostics wait: the warning that could not be written, the stdout that refused.
+    assert!(matches!(
+        run.end(&mut w.fs, &mut Flaky { good: 1 }, &mut w.streams, 0),
+        Err(Refusal::ClockOutOfRange { .. })
+    ));
+    assert!(!run.has_ended());
+    let r = receipt(&w, &run);
+    assert_eq!(
+        events(&r),
+        ["receipt.head", "error"],
+        "the first diagnostic was written"
+    );
+    assert_eq!(r[1]["code"], "sink.warning_failed");
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "error", "error", "end"]);
+    assert_eq!(r[2]["code"], "sink.stdout_failed");
+}
