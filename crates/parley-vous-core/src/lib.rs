@@ -41,6 +41,7 @@ pub mod digest;
 pub mod location;
 pub mod memory;
 pub mod messages;
+pub mod number;
 pub mod port;
 pub mod read;
 pub mod write;

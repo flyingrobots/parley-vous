@@ -14,7 +14,9 @@ use super::bounds::{MAX_INTEGER, Shipped, Within, is_plain_integer, place_of, sh
 use super::defect::{Defect, DefectCode};
 use super::lines::read_lines;
 use super::path::normalise;
-use super::scan::{Hit, Inspection, READER_DEPTH_LIMIT, Seg, Top, inspect};
+use super::scan::{
+    Hit, Inspection, READER_DEPTH_LIMIT, Seg, Top, inspect, lenient_top_level_string,
+};
 use crate::messages::{LineError, from_line};
 use crate::port::{Environment, Filesystem, FsError};
 
@@ -368,11 +370,14 @@ fn text_of_object<'a>(
         ));
     };
     let Ok(ins) = inspect(text) else {
-        return Err(quarantine(
+        // Not JSON, but a torn line may still show the run it was writing.
+        let mut d = quarantine(
             DefectCode::Quarantined,
             "§1.4",
             "not JSON; quarantined and kept, and evidence of nothing but the fact that something wrote it",
-        ));
+        );
+        d.run = lenient_top_level_string(text, "run").filter(|r| !r.is_empty());
+        return Err(d);
     };
     if ins.top != Top::Object {
         return Err(quarantine(
@@ -599,14 +604,22 @@ pub fn read_receipt_file(
         }
     }
     if let Some(rest) = &split.unterminated {
-        read.defects.push(defect(
+        let mut d = defect(
             DefectCode::Unterminated,
             "§5.4",
             &path,
             rest.n,
-            String::from("the final line is not newline-terminated, so it is not a line and is ignored, parseable or not"),
+            String::from(
+                "the final line is not newline-terminated, so it is not a line and is ignored, parseable or not",
+            ),
             &rest.bytes,
-        ));
+        );
+        // Not a line, but its text may still name the run it belonged to.
+        d.run = core::str::from_utf8(&rest.bytes)
+            .ok()
+            .and_then(|text| lenient_top_level_string(text, "run"))
+            .filter(|r| !r.is_empty());
+        read.defects.push(d);
     }
     let runs: BTreeSet<&String> = read.records.iter().map(|r| &r.run).collect();
     read.runs = runs.iter().map(|r| (*r).clone()).collect();

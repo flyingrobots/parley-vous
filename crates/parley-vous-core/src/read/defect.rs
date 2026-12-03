@@ -33,6 +33,27 @@ pub enum DefectCode {
     /// `XDG_STATE_HOME` and no home directory), or could not give one. Receipts there, if any,
     /// were not looked for.
     StateBaseUnavailable,
+    /// Copies of one event, one `(run, seq)` read from more than one place or twice, disagree on a
+    /// field they share (§1.3). A defect of whatever wrote them, not a second event.
+    CopiesDisagree,
+    /// Two projected copies of one event (§8) disagree on a body field, and neither is the less
+    /// projected one, so neither is preferred.
+    CopiesProjectedDisagree,
+    /// A `sidecar` event whose stored file is not where it says (§5).
+    SidecarMissing,
+    /// A `sidecar` event that does not name a source, path, bytes and sha256, or whose file could
+    /// not be read.
+    SidecarUnreadable,
+    /// A sidecar whose stored bytes do not match the declared `sha256`.
+    SidecarDigestMismatch,
+    /// A sidecar whose stored bytes match the declared `sha256` but not the declared `bytes`.
+    SidecarBytesMismatch,
+    /// A sidecar whose path is absolute or leaves the receipt's directory: never read.
+    SidecarEscapesBundle,
+    /// A sidecar whose stored bytes are not one JSON object this reader reads.
+    SidecarUnparseable,
+    /// A sidecar whose stored record is not the one its event expects.
+    SidecarWrongRecord,
 }
 
 impl DefectCode {
@@ -48,6 +69,15 @@ impl DefectCode {
             Self::HistoryUnreadable => "history.unreadable",
             Self::LocationUnreadable => "receipt.location_unreadable",
             Self::StateBaseUnavailable => "receipt.state_base_unavailable",
+            Self::CopiesDisagree => "copies.disagree",
+            Self::CopiesProjectedDisagree => "copies.projected_disagree",
+            Self::SidecarMissing => "sidecar.missing",
+            Self::SidecarUnreadable => "sidecar.unreadable",
+            Self::SidecarDigestMismatch => "sidecar.digest_mismatch",
+            Self::SidecarBytesMismatch => "sidecar.bytes_mismatch",
+            Self::SidecarEscapesBundle => "sidecar.escapes_bundle",
+            Self::SidecarUnparseable => "sidecar.unparseable",
+            Self::SidecarWrongRecord => "sidecar.wrong_record",
         }
     }
 
@@ -62,6 +92,31 @@ impl DefectCode {
                 | Self::HistoryUnreadable
                 | Self::LocationUnreadable
                 | Self::StateBaseUnavailable
+                | Self::CopiesDisagree
+                | Self::CopiesProjectedDisagree
+                | Self::SidecarMissing
+                | Self::SidecarUnreadable
+                | Self::SidecarDigestMismatch
+                | Self::SidecarBytesMismatch
+                | Self::SidecarEscapesBundle
+                | Self::SidecarUnparseable
+                | Self::SidecarWrongRecord
+        )
+    }
+
+    /// Whether the defect is a receipt that could not be read or a sidecar that could not be
+    /// used: records of a run that are not there, and so a reason a fold refuses it.
+    pub const fn is_missing_evidence(self) -> bool {
+        matches!(
+            self,
+            Self::ReceiptUnreadable
+                | Self::SidecarMissing
+                | Self::SidecarUnreadable
+                | Self::SidecarDigestMismatch
+                | Self::SidecarBytesMismatch
+                | Self::SidecarEscapesBundle
+                | Self::SidecarUnparseable
+                | Self::SidecarWrongRecord
         )
     }
 
@@ -91,7 +146,8 @@ pub struct Defect {
     /// unattributed rather than guessed.
     pub run: Option<String>,
     /// The `seq` the line states, when it states one that can be read without reading the line
-    /// (a held-back line names its place by `(run, seq)` so that a drill-down can find it).
+    /// (a held-back line names its place by `(run, seq)` so that a drill-down can find it); for a
+    /// sidecar defect, the `seq` of the record the sidecar holds.
     pub seq: Option<u64>,
     /// The line's bytes, verbatim, for a quarantine; empty for a file that could not be read.
     pub raw: Vec<u8>,
