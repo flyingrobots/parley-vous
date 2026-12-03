@@ -96,6 +96,34 @@ pub struct ToolSpec {
     pub commands: Vec<(String, CommandSpec)>,
 }
 
+/// Why discovery lines could not be built.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DiscoveryError {
+    /// A line could not be built: a document nested beyond what the core writes.
+    Refusal(Refusal),
+    /// A line would break its own schema: the tool's declaration cannot be described. `errors`
+    /// name the fields, each as `<pointer> <message>`.
+    Invalid {
+        /// The event of the line.
+        event: String,
+        /// What is wrong, field by field.
+        errors: Vec<String>,
+    },
+}
+
+impl DiscoveryError {
+    /// The startup failure this is (a stub).
+    pub fn startup_failure(&self) -> StartupFailure {
+        StartupFailure::arguments_invalid("stub")
+    }
+}
+
+impl From<Refusal> for DiscoveryError {
+    fn from(refusal: Refusal) -> Self {
+        Self::Refusal(refusal)
+    }
+}
+
 /// A line of a discovery run: the record, and the members of it written as built.
 #[derive(Debug, Clone)]
 pub struct DiscoveryLine {
@@ -308,13 +336,13 @@ fn warning_record(code: &str, problem: &str, remedy: &str) -> Result<Record, Ref
 ///
 /// # Errors
 ///
-/// A [`Refusal`] when a line cannot be built, a document nested beyond what the core writes.
+/// A [`DiscoveryError`] when a line cannot be built or would break its own schema.
 pub fn discovery_records(
     tool: &ToolSpec,
     discovery: Discovery,
     command: Option<&str>,
     bookkeeping: &[Bookkeeping],
-) -> Result<Vec<DiscoveryLine>, Refusal> {
+) -> Result<Vec<DiscoveryLine>, DiscoveryError> {
     let which: Vec<&(String, CommandSpec)> = match (discovery, command) {
         (Discovery::Help, Some(name)) => tool.commands.iter().filter(|(n, _)| n == name).collect(),
         _ => tool.commands.iter().collect(),

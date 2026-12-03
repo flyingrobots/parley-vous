@@ -132,8 +132,8 @@ pub use declared::{
     DeclaredSecrets, Supplied, UnreadableVariable, collect_secret_values, redact_argv,
 };
 pub use discovery::{
-    Bookkeeping, CommandSpec, Discovery, DiscoveryLine, Effects, EmittedType, Invocation, ToolSpec,
-    discovery_records, parse_invocation,
+    Bookkeeping, CommandSpec, Discovery, DiscoveryError, DiscoveryLine, Effects, EmittedType,
+    Invocation, ToolSpec, discovery_records, parse_invocation,
 };
 pub use head::{Head, HeadInput, InputDecl, build_head};
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};

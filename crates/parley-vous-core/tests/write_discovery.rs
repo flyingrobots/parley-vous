@@ -18,8 +18,8 @@ use parley_vous_core::port::{
 };
 use parley_vous_core::read::{Validation, Validator};
 use parley_vous_core::write::{
-    Bookkeeping, CommandSpec, Discovery, Effects, EmittedType, LineWriter, Refusal, RunId, Scrub,
-    SecretSet, StartConfig, StartError, StartupFailure, ToolSpec, discovery_records,
+    Bookkeeping, CommandSpec, Discovery, DiscoveryError, Effects, EmittedType, LineWriter, Refusal,
+    RunId, Scrub, SecretSet, StartConfig, StartError, StartupFailure, ToolSpec, discovery_records,
     parse_invocation, reserve_run,
 };
 use serde_json::{Value, json};
@@ -534,5 +534,212 @@ fn a_command_line_that_cannot_be_built_is_a_refusal_not_a_panic() {
     let mut spec = tool();
     spec.commands[0].1.emits[0].schema = Some(deep);
     let r = discovery_records(&spec, Discovery::Help, Some("plan"), &bookkeeping());
-    assert!(matches!(r, Err(Refusal::TooDeep)), "{r:?}");
+    assert!(
+        matches!(r, Err(DiscoveryError::Refusal(Refusal::TooDeep))),
+        "{r:?}"
+    );
+}
+
+// ---- Codex round 1 ------------------------------------------------------------------------------------
+
+fn emitted(lines: &[parley_vous_core::write::DiscoveryLine]) -> Vec<String> {
+    let out = written(&[], lines);
+    out[0]["emits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            format!(
+                "{}@{}",
+                e["id"].as_str().unwrap(),
+                e["version"].as_str().unwrap()
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn every_command_names_the_writers_two_error_types_whatever_errors_it_declares() {
+    // Spec §4.2: every command can produce a startup failure, so its list includes
+    // `parley-vous.startup.failed` beside its own error types. A declared list never removes it.
+    for errors in [
+        Some(vec![typed("count.error", true)]),
+        Some(vec![]),
+        Some(vec![repo("parley-vous.error")]),
+        Some(vec![
+            repo("parley-vous.startup.failed"),
+            typed("count.error", true),
+        ]),
+    ] {
+        let mut spec = tool();
+        spec.commands[0].1.errors = errors.clone();
+        let lines =
+            discovery_records(&spec, Discovery::Help, Some("plan"), &bookkeeping()).unwrap();
+        let emits = emitted(&lines);
+        for required in [
+            "parley-vous.error@1.0.0",
+            "parley-vous.startup.failed@1.0.0",
+        ] {
+            assert_eq!(
+                emits.iter().filter(|e| *e == required).count(),
+                1,
+                "{errors:?}: {emits:?}"
+            );
+        }
+        let out = written(&[], &lines);
+        let described = ids(&out);
+        assert!(
+            described.contains(&"parley-vous.startup.failed@1.0.0".to_owned()),
+            "{errors:?}"
+        );
+        assert_eq!(described.len(), emits.len(), "{errors:?}");
+        // The command's own come first, in the order declared.
+        assert_eq!(emits[0], "count.plan@1.0.0");
+    }
+}
+
+#[test]
+fn a_repository_pair_is_always_the_cores_shipped_definition() {
+    // A tool cannot redefine `parley-vous.error`: the document published is the shipped one, and
+    // a pair the repository does not ship is not described, whatever the tool declares.
+    let mut spec = tool();
+    spec.commands[0].1.errors = Some(vec![
+        EmittedType {
+            id: "parley-vous.error".to_owned(),
+            version: "1.0.0".to_owned(),
+            schema: Some(json!({"type": "string"})),
+        },
+        EmittedType {
+            id: "parley-vous.not-ours".to_owned(),
+            version: "1.0.0".to_owned(),
+            schema: Some(json!({"type": "string"})),
+        },
+    ]);
+    let lines = discovery_records(&spec, Discovery::Help, Some("plan"), &bookkeeping()).unwrap();
+    let out = written(&[], &lines);
+    let doc = |id: &str| {
+        out.iter()
+            .find(|l| l["event"] == "schema" && l["id"] == id)
+            .cloned()
+    };
+    let error = doc("parley-vous.error").expect("described");
+    assert_ne!(error["schema"], json!({"type": "string"}));
+    assert_eq!(
+        error["schema"]["$id"]
+            .as_str()
+            .unwrap()
+            .contains("parley-vous.error"),
+        true
+    );
+    assert!(
+        doc("parley-vous.not-ours").is_none(),
+        "a pair the repository does not ship"
+    );
+    let warning = out
+        .iter()
+        .find(|l| l["event"] == "warning")
+        .expect("a warning instead");
+    assert!(
+        warning["problem"]
+            .as_str()
+            .unwrap()
+            .contains("parley-vous.not-ours@1.0.0")
+    );
+}
+
+#[test]
+fn a_document_nested_far_past_the_limit_is_refused_before_anything_clones_it() {
+    // Built in a loop, and leaked: dropping a value this deep recurses too.
+    let mut deep = json!(1);
+    for _ in 0..100_000 {
+        deep = json!({ "x": deep });
+    }
+    let mut spec = tool();
+    spec.commands[0].1.emits[0].schema = Some(deep);
+    let r = discovery_records(&spec, Discovery::Schema, None, &bookkeeping());
+    assert!(
+        matches!(r, Err(DiscoveryError::Refusal(Refusal::TooDeep))),
+        "refused"
+    );
+    core::mem::forget(spec);
+}
+
+#[test]
+fn a_declaration_that_breaks_its_own_schema_is_refused_naming_the_field() {
+    let bad = |bk: Vec<Bookkeeping>, spec: ToolSpec| {
+        discovery_records(&spec, Discovery::Help, Some("plan"), &bk)
+    };
+    // A bookkeeping operation outside the protocol's three.
+    let rename = vec![Bookkeeping {
+        op: "rename".to_owned(),
+        scope: ".parley-vous/".to_owned(),
+    }];
+    let Err(DiscoveryError::Invalid { event, errors }) = bad(rename, tool()) else {
+        panic!("rename is not an operation")
+    };
+    assert_eq!(event, "command");
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("/effects/bookkeeping/0/op")),
+        "{errors:?}"
+    );
+    // A version that is not SemVer, on an emitted type.
+    let mut spec = tool();
+    spec.commands[0].1.emits[0].version = "1.0".to_owned();
+    let Err(DiscoveryError::Invalid { errors, .. }) = bad(bookkeeping(), spec) else {
+        panic!("1.0 is not a version")
+    };
+    assert!(errors.iter().any(|e| e.contains("version")), "{errors:?}");
+    // An empty intent is no intent.
+    let mut spec = tool();
+    spec.commands[0].1.intent = String::new();
+    assert!(matches!(
+        bad(bookkeeping(), spec),
+        Err(DiscoveryError::Invalid { .. })
+    ));
+    // The failure is a startup failure that names the field and not a value.
+    let Err(e) = bad(
+        vec![Bookkeeping {
+            op: "rename".to_owned(),
+            scope: "x".to_owned(),
+        }],
+        tool(),
+    ) else {
+        panic!()
+    };
+    let failure = e.startup_failure();
+    assert_eq!(failure.code.as_str(), "startup.declaration_invalid");
+    assert!(
+        failure.problem.contains("/effects/bookkeeping/0/op"),
+        "{}",
+        failure.problem
+    );
+}
+
+#[test]
+fn a_pair_keeps_its_first_position_and_takes_its_document_from_a_later_declaration() {
+    // `plan` mentions `count.shared` with no document; `edit`, later, declares it.
+    let mut spec = tool();
+    spec.commands[0].1.emits.push(repo("count.shared"));
+    spec.commands[1].1.emits.push(typed("count.shared", true));
+    let lines = discovery_records(&spec, Discovery::Schema, None, &bookkeeping()).unwrap();
+    let out = written(&[], &lines);
+    assert!(
+        out.iter().all(|l| l["event"] != "warning"),
+        "no schema.unavailable"
+    );
+    let types = ids(&out);
+    let at = types
+        .iter()
+        .position(|t| t == "count.shared@1.0.0")
+        .expect("described");
+    // Its place is where `plan` first named it: after `count.plan`, before the errors.
+    assert_eq!(types[0], "count.plan@1.0.0");
+    assert_eq!(types[1], "count.shared@1.0.0");
+    assert_eq!(at, 1);
+    assert_eq!(
+        types.iter().filter(|t| *t == "count.shared@1.0.0").count(),
+        1
+    );
 }
