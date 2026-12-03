@@ -185,6 +185,16 @@ fn is_success(status: Option<&Value>) -> bool {
     matches!(status, Some(Value::Number(n)) if value_key(&n.to_string()).as_deref() == Some("0"))
 }
 
+/// Whether `record` is the opening `history.transform` line of a projection the loader
+/// recognised: a record every copy of which came from that projection, at the `seq` the
+/// projection's note states. A transform line anywhere else (in a receipt, or a second one in a
+/// history file) is a record like any other.
+fn is_recognised_opener(bundle: &Bundle, record: &LoadedRecord) -> bool {
+    record.event.as_deref() == Some("history.transform")
+        && record.projected
+        && bundle.projections.iter().any(|p| p.seq == record.seq)
+}
+
 /// Whether a `sidecar` event that is a record of the bundle has no integrity result: a projection
 /// can carry one the whole copies do not, and only the whole copies' are resolved, so it is a
 /// reference nothing has checked.
@@ -230,11 +240,11 @@ fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, Replay)
             _ => false,
         });
     // The highest `seq` of the run, once: each end is compared with it, not with every record.
-    // A projection's own transform line names the projection, not the run's sequence.
+    // A projection's opening transform line names the projection, not the run's sequence.
     let last_seq = bundle
         .records
         .iter()
-        .filter(|r| r.event.as_deref() != Some("history.transform"))
+        .filter(|r| !is_recognised_opener(bundle, r))
         .map(|r| {
             *work += 1;
             r.seq

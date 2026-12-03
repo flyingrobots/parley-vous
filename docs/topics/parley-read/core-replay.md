@@ -15,7 +15,7 @@ The Rust core says, for each bundle, whether anything about it rules replay out,
 | `end.status_nonzero` | An `end` whose `status` is not exactly the number zero | §5.4: replay requires a successful outcome |
 | `receipt.redacted` | The head carries `redacted`, a `redaction` event exists, or `end.redacted` is true | §5.3, §3.3: a reader must not replay from a receipt that carries `redacted` |
 | `end.unverified` | The `end` was not validated against its schema: no schema reference, an unknown version, an undecided keyword, or validation off | Nothing positive was shown about the outcome |
-| `end.not_last` | A record has a higher `seq` than the `end`; a projection's own `history.transform` line is not one | §3.3: nothing follows `end` |
+| `end.not_last` | A record has a higher `seq` than the `end`; a projection's opening `history.transform` line, the one the loader recognised in a history file, is not one (a transform line in a receipt, or a second one in a history file, is) | §3.3: nothing follows `end` |
 | `end.redaction_unstated` | The `end` does not state `redacted: false`: absent, `null` or not a boolean | §2.3: replay is cleared by what the receipt states, not by what it leaves out |
 | `record.invalid` | The `end` does not hold its schema | The end is the evidence of the outcome; one that is malformed is not positive evidence |
 | `copies.disagree`, `copies.projected_disagree` | Two copies of one event differ | §1.3: the reader does not know what the record says |
