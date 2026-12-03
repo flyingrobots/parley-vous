@@ -113,7 +113,9 @@ mod shape_table;
 mod start;
 
 pub use check::check_line;
-pub use declared::{DeclaredSecrets, Supplied, collect_secret_values, redact_argv};
+pub use declared::{
+    DeclaredSecrets, Supplied, UnreadableVariable, collect_secret_values, redact_argv,
+};
 pub use head::{Head, HeadInput, InputDecl, build_head};
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
 pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, PLACEHOLDER_RUN_ID, RunId};

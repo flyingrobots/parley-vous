@@ -67,9 +67,21 @@ the entry under it names each schema version it releases, and those are separate
   scrubbed by value and never by name, the effects, and `redacted` (`argv`, `resolved`, `inputs`,
   `env`, `sources`), present and non-empty exactly when a declared secret was supplied, even an
   empty one. `Head::line` gives it its envelope as `seq` 1, leaving `resolved` and `redacted` as they
-  were built. Writing the head to the receipt, and calling `Started::write_relocation` after it, are
-  the sinks part. A declared variable that is set to bytes that are not UTF-8 is an `EnvError`: the
-  run cannot know the value it must replace, and an adapter ends it at startup.
+  were built (`argv`, `inputs`, `resolved` and `redacted` are scrubbed once, as they are built, so
+  a secret that is a piece of `[redacted]` cannot damage a marker or a declared flag's name).
+  `Supplied::with_credentials` adds the values a running command resolved from its declared
+  sources to the set, so a credential is replaced wherever the receipt would carry it. Every name
+  that is not a flag is read as a variable, whatever its spelling. An input's `sha256` is carried
+  into the head when the program has read the input. `Debug` of `Supplied` and `SecretSet` never
+  prints a value. Writing the head to the receipt, and calling `Started::write_relocation` after
+  it, are the sinks part. A declared variable that cannot be read as text (not UTF-8) is an
+  `UnreadableVariable`, whose text names the variable and never its value or the host's message:
+  the run cannot know the value it must replace, and an adapter ends it at startup (awaiting the
+  owner's confirmation). Differences from the TypeScript writer, deliberate: only the head's
+  top-level members are in its order (nested ones are sorted); a name collision after a
+  replacement is refused (`RepeatedName`) where TypeScript drops a member; `redacted.resolved`
+  lists one pointer per place; a number secret replaces equal numbers by value; overlapping
+  secrets leave no tail; a secret equal to the marker is recorded.
 
 ### Changed in the schemas
 

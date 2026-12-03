@@ -13,12 +13,16 @@ use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::port::{EnvError, Environment};
+use core::fmt;
+
+use crate::port::Environment;
 use crate::write::secrets::{REDACTED, SecretSet};
 
 /// The names a program declares as secrets, told apart by their spelling: a name that starts with
 /// `-` is a flag, an upper-case identifier (`[A-Z_][A-Z0-9_]*`) is an environment variable, and
-/// anything else is a logical credential source.
+/// anything else is a logical credential source. The spelling only sorts the names for the head:
+/// [`collect_secret_values`] reads every name that is not a flag as a variable too, so a variable
+/// spelt in lower case is still collected.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DeclaredSecrets {
     flags: Vec<String>,
@@ -71,10 +75,23 @@ fn is_variable_name(name: &str) -> bool {
 
 /// What a run holds because of what it declared: the values to replace, and which declared
 /// variables were present.
-#[derive(Debug, Clone, Default)]
+///
+/// Its `Debug` output names the variables that were present and counts the values; it never
+/// prints a value.
+#[derive(Clone, Default)]
 pub struct Supplied {
+    raw: Vec<String>,
     values: SecretSet,
     present_env: Vec<String>,
+}
+
+impl fmt::Debug for Supplied {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Supplied")
+            .field("values", &self.values)
+            .field("present_env", &self.present_env)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Supplied {
@@ -90,20 +107,63 @@ impl Supplied {
     pub fn present_env(&self) -> &[String] {
         &self.present_env
     }
+
+    /// These supplied values and the credentials the running command resolved from its declared
+    /// sources: a credential's value is a secret wherever the receipt would carry it (§5.3), so it
+    /// joins the set the head and every later line are scrubbed with. The adapter calls this once
+    /// the command's sources are resolved and before it builds the head and the line writer.
+    #[must_use]
+    pub fn with_credentials<'a>(mut self, credentials: impl IntoIterator<Item = &'a str>) -> Self {
+        self.raw.extend(credentials.into_iter().map(String::from));
+        self.values = SecretSet::new(self.raw.iter().map(String::as_str));
+        self
+    }
 }
+
+/// A declared variable the run could not read as text. It names the variable and nothing else: not
+/// its value, and not the host's description of the failure, which may carry the value. An adapter
+/// ends the run at startup (`startup.arguments_invalid`) with this text as the problem.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnreadableVariable {
+    name: String,
+}
+
+impl UnreadableVariable {
+    /// The variable's name, which the program declared.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+impl fmt::Display for UnreadableVariable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the declared secret variable {} cannot be read as text",
+            self.name
+        )
+    }
+}
+
+impl core::error::Error for UnreadableVariable {}
 
 /// Collects the values of the declared secrets from `argv` and the environment.
 ///
+/// Every declared name that is not a flag is looked up as a variable, whatever its spelling: a
+/// variable is declared by its name (§5.3) and no spelling may leave one out of the set. A name
+/// that is only a credential source finds no variable and costs nothing.
+///
 /// # Errors
 ///
-/// An [`EnvError`] when a declared variable is set to bytes that are not UTF-8: the run cannot
-/// know a value it cannot read as text, so it cannot promise to replace it, and an adapter ends the
-/// run at startup (`startup.arguments_invalid`).
+/// An [`UnreadableVariable`] when a declared variable cannot be read as text (it is set to bytes
+/// that are not UTF-8): the run cannot know a value it cannot read, so it cannot promise to
+/// replace it, and an adapter ends the run at startup (`startup.arguments_invalid`). The error
+/// carries the variable's name only.
 pub fn collect_secret_values<E: Environment>(
     argv: &[String],
     names: &DeclaredSecrets,
     env: &E,
-) -> Result<Supplied, EnvError> {
+) -> Result<Supplied, UnreadableVariable> {
     let mut values: Vec<String> = Vec::new();
     for (i, arg) in argv.iter().enumerate() {
         for flag in &names.flags {
@@ -120,14 +180,18 @@ pub fn collect_secret_values<E: Environment>(
         }
     }
     let mut present_env = Vec::new();
-    for name in &names.env {
-        if let Some(value) = env.var(name)? {
+    for name in names.env.iter().chain(&names.sources) {
+        let found = env
+            .var(name)
+            .map_err(|_| UnreadableVariable { name: name.clone() })?;
+        if let Some(value) = found {
             present_env.push(name.clone());
             values.push(value);
         }
     }
     Ok(Supplied {
         values: SecretSet::new(values.iter().map(String::as_str)),
+        raw: values,
         present_env,
     })
 }
@@ -140,9 +204,16 @@ pub fn redact_argv(
     secrets: &SecretSet,
     flags: &[String],
 ) -> (Vec<String>, Vec<usize>) {
+    // A declared flag's own element is the program's public name and is left as it is.
     let mut out: Vec<String> = argv
         .iter()
-        .map(|arg| secrets.replace(arg).unwrap_or_else(|| arg.clone()))
+        .map(|arg| {
+            if flags.iter().any(|flag| flag == arg) {
+                arg.clone()
+            } else {
+                secrets.replace(arg).unwrap_or_else(|| arg.clone())
+            }
+        })
         .collect();
     let mut changed: BTreeSet<usize> = BTreeSet::new();
     for (i, (was, now)) in argv.iter().zip(&out).enumerate() {

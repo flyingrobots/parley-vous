@@ -29,17 +29,21 @@ use crate::port::Clock;
 use crate::write::declared::{DeclaredSecrets, Supplied, redact_argv};
 use crate::write::line::{Line, LineWriter};
 use crate::write::record::Record;
-use crate::write::refusal::Refusal;
+use crate::write::refusal::{Refusal, Violation};
 use crate::write::scrub::{Scrub, scrub_body};
 
-/// A declared input of the run, as the head describes it: where it is, and what it is for. Its
-/// digest arrives later (§2.2).
+/// A declared input of the run, as the head describes it: where it is, what it is for, and the
+/// digest of the content when the program has already read it. A digest that arrives later rides
+/// `receipt.inputs` (§2.2, §5).
 #[derive(Debug, Clone, Copy)]
 pub struct InputDecl<'a> {
     /// The input's path, or `-` for standard input.
     pub path: &'a str,
     /// What it is for, when the tool says.
     pub role: Option<&'a str>,
+    /// The SHA-256 of the input's content, as lowercase hexadecimal, when it has been read. It is
+    /// the program's own computed value, not a secret, and is written as given.
+    pub sha256: Option<&'a str>,
 }
 
 /// What the head says of the run, before any secret is replaced.
@@ -72,7 +76,9 @@ pub struct Head {
     redacted: Option<HeadRedacted>,
 }
 
-/// The members the head writes first, in the order the TypeScript and Python writers write them.
+/// The head's top-level members, in the order the TypeScript and Python writers write them. Only
+/// the top level matches: nested members (`resolved`, `effects`) are in key order, since the core's
+/// maps are sorted.
 const ORDER: [&str; 10] = [
     "tool", "v", "inv", "session", "argv", "resolved", "redacted", "inputs", "effects", "dry_run",
 ];
@@ -124,13 +130,22 @@ pub fn build_head(
             input_indexes.push(index);
         }
     }
-    let inputs: Vec<InputDescriptor> = match scrubbed.get("inputs") {
+    let mut inputs: Vec<InputDescriptor> = match scrubbed.get("inputs") {
         Some(Value::Array(items)) => items
             .iter()
             .filter_map(|item| serde_json::from_value(item.clone()).ok())
             .collect(),
         _ => Vec::new(),
     };
+    // The descriptors are never dropped: a count that differs is a defect in this function.
+    if inputs.len() != input.inputs.len() {
+        return Err(Refusal::Invalid(Violation::Type {
+            at: String::from("/inputs"),
+        }));
+    }
+    for (descriptor, decl) in inputs.iter_mut().zip(input.inputs) {
+        descriptor.sha256 = decl.sha256.map(String::from);
+    }
     let names = |list: &[String]| -> Option<Vec<String>> {
         (!list.is_empty()).then(|| {
             list.iter()
@@ -185,8 +200,9 @@ pub fn build_head(
 }
 
 impl Head {
-    /// The head as a record, scrubbed by the writer when it is written: its `resolved` and
-    /// `redacted` are already as they are to be written ([`Head::line`] leaves them alone).
+    /// The head as a record, scrubbed by the writer when it is written: its `argv`, `inputs`,
+    /// `resolved` and `redacted` are already as they are to be written ([`Head::line`] leaves them
+    /// alone: text that holds a `[redacted]` is scrubbed once, never again).
     pub fn record(&self) -> &Record {
         &self.record
     }
@@ -203,8 +219,8 @@ impl Head {
     }
 
     /// Gives the head its envelope: the receipt's first line, the run's `seq` 1 after the bootstrap
-    /// line. The `resolved` and `redacted` members were scrubbed as they were built and are
-    /// written as they are; every other string is scrubbed again as a writer-built record's is.
+    /// line. The `argv`, `inputs`, `resolved` and `redacted` members were scrubbed as they were built and are
+    /// written as they are; every other string is scrubbed as a writer-built record's is.
     ///
     /// # Errors
     ///
@@ -214,7 +230,7 @@ impl Head {
             clock,
             &self.record,
             &Scrub::Writer {
-                verbatim: &["redacted", "resolved"],
+                verbatim: &["argv", "inputs", "redacted", "resolved"],
             },
         )
     }

@@ -190,7 +190,12 @@ fn a_variable_that_is_not_set_is_not_present_and_one_that_is_not_utf8_is_an_erro
     assert!(supplied.present_env().is_empty() && supplied.values().is_empty());
     let mut e = env(&[]);
     e.set_var_not_unicode("TOKEN");
-    assert!(collect_secret_values(&strings(&["t"]), &names(&["TOKEN"]), &e).is_err());
+    let problem = collect_secret_values(&strings(&["t"]), &names(&["TOKEN"]), &e).unwrap_err();
+    assert_eq!(problem.name(), "TOKEN");
+    assert_eq!(
+        problem.to_string(),
+        "the declared secret variable TOKEN cannot be read as text"
+    );
 }
 
 #[test]
@@ -421,14 +426,17 @@ fn an_input_descriptor_names_what_was_replaced_by_index() {
         InputDecl {
             path: "a.txt",
             role: None,
+            sha256: None,
         },
         InputDecl {
             path: "keys/hunter2.pem",
             role: Some("cfg"),
+            sha256: None,
         },
         InputDecl {
             path: "-",
             role: Some("stdin"),
+            sha256: None,
         },
     ];
     let declared = names(&["T"]);
@@ -491,4 +499,205 @@ fn a_secret_that_is_the_name_of_an_end_field_leaves_the_writers_end_alone() {
         )
         .unwrap();
     assert!(line.text().contains(r#""status":0"#), "{}", line.text());
+}
+
+// --- repairs after review ---
+
+fn head_with(
+    c: &Case<'_>,
+    declared: &DeclaredSecrets,
+    supplied: &parley_vous_core::write::Supplied,
+    sources: &[&str],
+) -> Result<Head, parley_vous_core::write::Refusal> {
+    build_head(
+        &HeadInput {
+            tool: "t",
+            version: "0.0.1",
+            inv: None,
+            session: None,
+            argv: &c.argv,
+            resolved: &c.resolved,
+            inputs: &c.inputs,
+            effects: c.effects.clone(),
+            dry_run: c.dry_run,
+        },
+        declared,
+        supplied,
+        &strings(sources),
+    )
+}
+
+#[test]
+fn a_credential_resolved_from_a_declared_source_is_replaced_in_the_head_and_every_line() {
+    let mut c = case(&["t", "count"]);
+    c.resolved
+        .insert("auth".into(), json!("Bearer netrc-s3cret-token"));
+    let declared = names(&["netrc"]);
+    let supplied = collect_secret_values(&c.argv, &declared, &env(&[]))
+        .unwrap()
+        .with_credentials(["netrc-s3cret-token"]);
+    let h = head_with(&c, &declared, &supplied, &["netrc"]).unwrap();
+    let line = written(&h, supplied.values());
+    assert_eq!(line["resolved"]["auth"], json!("Bearer [redacted]"));
+    assert_eq!(line["redacted"]["sources"], json!(["netrc"]));
+    assert!(!line.to_string().contains("netrc-s3cret-token"));
+    assert!(supplied.values().occurs_in("x netrc-s3cret-token"));
+}
+
+#[test]
+fn a_declared_variable_is_collected_whatever_its_spelling() {
+    let mut c = case(&["t", "count"]);
+    c.resolved
+        .insert("auth".into(), json!("SEKRET one SEKRET2 two SEKRET3"));
+    let declared = names(&["github_token", "Token", "9lives"]);
+    let e = env(&[
+        ("github_token", "SEKRET"),
+        ("Token", "SEKRET2"),
+        ("9lives", "SEKRET3"),
+    ]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    assert_eq!(supplied.present_env().len(), 3);
+    let line = written(
+        &head_with(&c, &declared, &supplied, &[]).unwrap(),
+        supplied.values(),
+    );
+    assert_eq!(
+        line["resolved"]["auth"],
+        json!("[redacted] one [redacted] two [redacted]")
+    );
+    assert_eq!(line["redacted"]["env"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn a_secret_that_is_a_piece_of_the_marker_never_damages_a_marker_or_a_flag_name() {
+    for secret in ["red", "e", "]", "acted", "t", "ed"] {
+        let mut c = case(&["t", "count", "--token", secret, "--other", "plain"]);
+        c.inputs = vec![InputDecl {
+            path: "dir/in.txt",
+            role: Some("stdin"),
+            sha256: None,
+        }];
+        let declared = names(&["--token", "--other"]);
+        let supplied = collect_secret_values(&c.argv, &declared, &env(&[])).unwrap();
+        let h = head_with(&c, &declared, &supplied, &[]).unwrap();
+        let line = written(&h, supplied.values());
+        let argv = line["argv"].as_array().unwrap();
+        assert_eq!(argv[2], json!("--token"), "{secret}");
+        assert_eq!(argv[3], json!("[redacted]"), "{secret}");
+        assert_eq!(argv[4], json!("--other"), "{secret}");
+        assert_eq!(argv[5], json!("[redacted]"), "{secret}");
+        // The input path holds the secret: it is replaced once.
+        let path = line["inputs"][0]["path"].as_str().unwrap();
+        assert!(
+            !path.contains("[[redacted]") && !path.contains("[redacted]]"),
+            "{secret}: {path}"
+        );
+    }
+}
+
+#[test]
+fn an_input_digest_the_program_has_is_in_the_head_and_one_it_lacks_is_absent() {
+    let mut c = case(&["t", "count"]);
+    let digest = "ab".repeat(32);
+    c.inputs = vec![
+        InputDecl {
+            path: "a.txt",
+            role: None,
+            sha256: Some(&digest),
+        },
+        InputDecl {
+            path: "b.txt",
+            role: None,
+            sha256: None,
+        },
+    ];
+    let declared = names(&["T"]);
+    let e = env(&[("T", "ab")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    let line = written(
+        &head_with(&c, &declared, &supplied, &[]).unwrap(),
+        supplied.values(),
+    );
+    assert_eq!(line["inputs"][0]["sha256"], json!(digest));
+    assert!(line["inputs"][1].get("sha256").is_none());
+}
+
+#[test]
+fn debug_output_never_prints_a_secret_value() {
+    let declared = names(&["TOKEN", "--key"]);
+    let supplied = collect_secret_values(
+        &strings(&["t", "--key", "argv-s3cret"]),
+        &declared,
+        &env(&[("TOKEN", "env-s3cret")]),
+    )
+    .unwrap()
+    .with_credentials(["cred-s3cret"]);
+    for text in [
+        format!("{supplied:?}"),
+        format!("{:?}", supplied.values()),
+        format!("{supplied:#?}"),
+    ] {
+        assert!(!text.contains("s3cret"), "{text}");
+    }
+    assert!(format!("{supplied:?}").contains("TOKEN"));
+}
+
+#[test]
+fn a_head_whose_names_collide_once_a_secret_is_replaced_is_refused() {
+    let mut c = case(&["t", "count"]);
+    c.resolved.insert("k\u{3a9}1".into(), json!("first"));
+    c.resolved.insert("k\u{3a9}2".into(), json!("second"));
+    let declared = names(&["A", "B"]);
+    let e = env(&[("A", "\u{3a9}1"), ("B", "\u{3a9}2")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    let refused = head_with(&c, &declared, &supplied, &[]).unwrap_err();
+    assert_eq!(
+        refused,
+        parley_vous_core::write::Refusal::Invalid(parley_vous_core::write::Violation::RepeatedName)
+    );
+}
+
+#[test]
+fn an_input_descriptors_keys_are_never_renamed_by_a_secret_equal_to_them() {
+    let mut c = case(&["t", "count"]);
+    c.inputs = vec![InputDecl {
+        path: "path",
+        role: Some("role"),
+        sha256: None,
+    }];
+    let declared = names(&["A", "B"]);
+    let e = env(&[("A", "path"), ("B", "role")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    let line = written(
+        &head_with(&c, &declared, &supplied, &[]).unwrap(),
+        supplied.values(),
+    );
+    assert_eq!(
+        line["inputs"][0],
+        json!({"path": "[redacted]", "role": "[redacted]"})
+    );
+    assert_eq!(line["redacted"]["inputs"], json!([0]));
+}
+
+#[test]
+fn a_single_dash_flag_is_a_flag_and_a_second_declared_flag_is_collected() {
+    let declared = names(&["-n", "--token", "--key"]);
+    assert_eq!(declared.flags(), ["-n", "--token", "--key"]);
+    assert!(declared.sources().is_empty());
+    let supplied = collect_secret_values(
+        &strings(&[
+            "t",
+            "-n",
+            "short-s3cret",
+            "--token",
+            "first",
+            "--key=second",
+        ]),
+        &declared,
+        &env(&[]),
+    )
+    .unwrap();
+    for v in ["short-s3cret", "first", "second"] {
+        assert!(supplied.values().occurs_in(v), "{v}");
+    }
 }
