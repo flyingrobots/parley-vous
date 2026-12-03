@@ -69,8 +69,9 @@ the entry under it names each schema version it releases, and those are separate
   empty one. `Head::line` gives it its envelope as `seq` 1, leaving `resolved` and `redacted` as they
   were built (`argv`, `inputs`, `resolved` and `redacted` are scrubbed once, as they are built, so
   a secret that is a piece of `[redacted]` cannot damage a marker or a declared flag's name).
-  `Supplied::with_credentials` adds the values a running command resolved from its declared
-  sources to the set, so a credential is replaced wherever the receipt would carry it. Every name
+  `Supplied::with_credentials` takes `(source name, credential)` pairs for what a running command
+  resolved from its declared sources: the values join the set and the names are
+  `redacted.sources`, so a credential is replaced wherever the receipt would carry it. Every name
   that is not a flag is read as a variable, whatever its spelling. An input's `sha256` is carried
   into the head when the program has read the input. `Debug` of `Supplied` and `SecretSet` never
   prints a value. Writing the head to the receipt, and calling `Started::write_relocation` after

@@ -7,7 +7,7 @@
 //! value passed to the wrong command is still a secret, so [`DeclaredSecrets`] is made from every
 //! command's names, and the values are collected from them all. What is resolved is narrower: only
 //! the running command's credential sources are resolved, and the adapter says which were present
-//! (`present_sources` of [`build_head`](super::build_head)).
+//! ([`Supplied::with_credentials`]).
 
 use alloc::collections::BTreeSet;
 use alloc::string::String;
@@ -83,6 +83,7 @@ pub struct Supplied {
     raw: Vec<String>,
     values: SecretSet,
     present_env: Vec<String>,
+    present_sources: Vec<String>,
 }
 
 impl fmt::Debug for Supplied {
@@ -90,6 +91,7 @@ impl fmt::Debug for Supplied {
         f.debug_struct("Supplied")
             .field("values", &self.values)
             .field("present_env", &self.present_env)
+            .field("present_sources", &self.present_sources)
             .finish_non_exhaustive()
     }
 }
@@ -108,13 +110,30 @@ impl Supplied {
         &self.present_env
     }
 
+    /// The names of the declared credential sources that supplied a credential (see
+    /// [`Supplied::with_credentials`]): the head lists them in `redacted.sources`.
+    pub fn present_sources(&self) -> &[String] {
+        &self.present_sources
+    }
+
     /// These supplied values and the credentials the running command resolved from its declared
-    /// sources: a credential's value is a secret wherever the receipt would carry it (§5.3), so it
-    /// joins the set the head and every later line are scrubbed with. The adapter calls this once
-    /// the command's sources are resolved and before it builds the head and the line writer.
+    /// sources, each as `(source name, credential value)`: a credential's value is a secret
+    /// wherever the receipt would carry it (§5.3), so it joins the set the head and every later
+    /// line are scrubbed with, and the source's name is what the head lists in `redacted.sources`
+    /// whether or not the value reaches the receipt. A source that supplied an empty credential is
+    /// listed and replaces nothing. The adapter calls this once the command's sources are
+    /// resolved and before it builds the head and the line writer.
     #[must_use]
-    pub fn with_credentials<'a>(mut self, credentials: impl IntoIterator<Item = &'a str>) -> Self {
-        self.raw.extend(credentials.into_iter().map(String::from));
+    pub fn with_credentials<'a>(
+        mut self,
+        credentials: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Self {
+        for (source, value) in credentials {
+            if !self.present_sources.iter().any(|known| known == source) {
+                self.present_sources.push(String::from(source));
+            }
+            self.raw.push(String::from(value));
+        }
         self.values = SecretSet::new(self.raw.iter().map(String::as_str));
         self
     }
@@ -193,6 +212,7 @@ pub fn collect_secret_values<E: Environment>(
         values: SecretSet::new(values.iter().map(String::as_str)),
         raw: values,
         present_env,
+        present_sources: Vec::new(),
     })
 }
 
@@ -204,11 +224,27 @@ pub fn redact_argv(
     secrets: &SecretSet,
     flags: &[String],
 ) -> (Vec<String>, Vec<usize>) {
-    // A declared flag's own element is the program's public name and is left as it is.
+    // A declared flag's own element, where it is a flag, is the program's public name and is left
+    // as it is. An element that equals a flag but is positional (after `--`, or a flag's value) is
+    // an ordinary element: a secret in it is replaced.
+    let mut in_flag_position = alloc::vec![false; argv.len()];
+    let mut after_double_dash = false;
+    let mut previous_was_flag = false;
+    for (i, arg) in argv.iter().enumerate() {
+        if arg == "--" {
+            after_double_dash = true;
+        }
+        let is_flag = !after_double_dash && !previous_was_flag && flags.iter().any(|f| f == arg);
+        if let Some(slot) = in_flag_position.get_mut(i) {
+            *slot = is_flag;
+        }
+        previous_was_flag = is_flag;
+    }
     let mut out: Vec<String> = argv
         .iter()
-        .map(|arg| {
-            if flags.iter().any(|flag| flag == arg) {
+        .zip(&in_flag_position)
+        .map(|(arg, keep)| {
+            if *keep {
                 arg.clone()
             } else {
                 secrets.replace(arg).unwrap_or_else(|| arg.clone())

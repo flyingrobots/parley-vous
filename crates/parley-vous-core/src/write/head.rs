@@ -86,9 +86,9 @@ const ORDER: [&str; 10] = [
 /// Builds the head: every declared secret replaced as the module's description says, and the
 /// places recorded.
 ///
-/// `declared` is every command's names and `supplied` what they collected; `present_sources` are
-/// the credential sources of the running command that the adapter resolved and found a credential
-/// for.
+/// `declared` is every command's names and `supplied` what they collected, with the credential
+/// sources of the running command that the adapter resolved and found a credential for
+/// ([`Supplied::with_credentials`]): both `redacted.sources` and the secret set come from it.
 ///
 /// # Errors
 ///
@@ -98,7 +98,6 @@ pub fn build_head(
     input: &HeadInput<'_>,
     declared: &DeclaredSecrets,
     supplied: &Supplied,
-    present_sources: &[String],
 ) -> Result<Head, Refusal> {
     let secrets = supplied.values();
     let (argv, argv_indexes) = redact_argv(input.argv, secrets, declared.flags());
@@ -163,7 +162,7 @@ pub fn build_head(
         resolved: (!resolved_pointers.is_empty()).then_some(resolved_pointers),
         env: names(supplied.present_env()),
         inputs: (!input_indexes.is_empty()).then_some(input_indexes),
-        sources: names(present_sources),
+        sources: names(supplied.present_sources()),
         extra: Map::new(),
     };
     let any = redacted.argv.is_some()

@@ -83,7 +83,9 @@ fn case<'a>(argv: &[&str]) -> Case<'a> {
 }
 
 fn head(c: &Case<'_>, declared: &DeclaredSecrets, e: &MemoryEnvironment, sources: &[&str]) -> Head {
-    let supplied = collect_secret_values(&c.argv, declared, e).unwrap();
+    let supplied = collect_secret_values(&c.argv, declared, e)
+        .unwrap()
+        .with_credentials(sources.iter().map(|name| (*name, "")));
     build_head(
         &HeadInput {
             tool: "t",
@@ -98,7 +100,6 @@ fn head(c: &Case<'_>, declared: &DeclaredSecrets, e: &MemoryEnvironment, sources
         },
         declared,
         &supplied,
-        &strings(sources),
     )
     .unwrap()
 }
@@ -507,7 +508,6 @@ fn head_with(
     c: &Case<'_>,
     declared: &DeclaredSecrets,
     supplied: &parley_vous_core::write::Supplied,
-    sources: &[&str],
 ) -> Result<Head, parley_vous_core::write::Refusal> {
     build_head(
         &HeadInput {
@@ -523,7 +523,6 @@ fn head_with(
         },
         declared,
         supplied,
-        &strings(sources),
     )
 }
 
@@ -535,15 +534,67 @@ fn a_credential_resolved_from_a_declared_source_is_replaced_in_the_head_and_ever
     let declared = names(&["netrc"]);
     let supplied = collect_secret_values(&c.argv, &declared, &env(&[]))
         .unwrap()
-        .with_credentials(["netrc-s3cret-token"]);
-    let h = head_with(&c, &declared, &supplied, &["netrc"]).unwrap();
-    let line = written(&h, supplied.values());
+        .with_credentials([("netrc", "netrc-s3cret-token")]);
+    let h = head_with(&c, &declared, &supplied).unwrap();
+    // One writer: the head, then a later record that carries the credential.
+    let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
+    let run = RunId::generate(&mut clock, &mut MemoryRandomness::from_seed(1));
+    let mut w = LineWriter::new(run, supplied.values().clone());
+    let first =
+        Record::parse(r#"{"event":"run","_schema":{"id":"x.start","version":"1.0.0"}}"#).unwrap();
+    w.line(&mut clock, &first, &Scrub::Writer { verbatim: &[] })
+        .unwrap();
+    let head_line = h.line(&mut w, &mut clock).unwrap();
+    assert!(!head_line.text().contains("netrc-s3cret-token"));
+    let line: Value = serde_json::from_str(head_line.text()).unwrap();
     assert_eq!(line["resolved"]["auth"], json!("Bearer [redacted]"));
     assert_eq!(line["redacted"]["sources"], json!(["netrc"]));
-    assert!(!line.to_string().contains("netrc-s3cret-token"));
-    assert!(supplied.values().occurs_in("x netrc-s3cret-token"));
+    let later = Record::parse(
+        r#"{"event":"result","note":"token netrc-s3cret-token","_schema":{"id":"x.r","version":"1.0.0"}}"#,
+    )
+    .unwrap();
+    let later_line = w.line(&mut clock, &later, &Scrub::Tool).unwrap();
+    assert!(
+        later_line.text().contains("token [redacted]"),
+        "{}",
+        later_line.text()
+    );
+    assert!(!later_line.text().contains("netrc-s3cret-token"));
 }
 
+#[test]
+fn a_source_that_supplied_a_credential_is_listed_though_the_credential_appears_nowhere_else() {
+    let c = case(&["t", "count"]);
+    let declared = names(&["netrc"]);
+    let supplied = collect_secret_values(&c.argv, &declared, &env(&[]))
+        .unwrap()
+        .with_credentials([("netrc", "never-written")]);
+    let h = head_with(&c, &declared, &supplied).unwrap();
+    assert!(h.redacted_any());
+    assert_eq!(h.redacted().unwrap().sources, Some(strings(&["netrc"])));
+}
+
+#[test]
+fn a_positional_element_equal_to_a_declared_flag_is_redacted_when_it_is_a_secret() {
+    let c = case(&["t", "count", "--", "--token"]);
+    let declared = names(&["--token", "KEY"]);
+    let e = env(&[("KEY", "--token")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    let line = written(
+        &head_with(&c, &declared, &supplied).unwrap(),
+        supplied.values(),
+    );
+    assert_eq!(line["argv"][3], json!("[redacted]"));
+    assert_eq!(line["redacted"]["argv"], json!([3]));
+    // A real flag occurrence keeps its spelling even when a secret would match it.
+    let c = case(&["t", "--token", "v"]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    let line = written(
+        &head_with(&c, &declared, &supplied).unwrap(),
+        supplied.values(),
+    );
+    assert_eq!(line["argv"], json!(["t", "--token", "[redacted]"]));
+}
 #[test]
 fn a_declared_variable_is_collected_whatever_its_spelling() {
     let mut c = case(&["t", "count"]);
@@ -558,7 +609,7 @@ fn a_declared_variable_is_collected_whatever_its_spelling() {
     let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
     assert_eq!(supplied.present_env().len(), 3);
     let line = written(
-        &head_with(&c, &declared, &supplied, &[]).unwrap(),
+        &head_with(&c, &declared, &supplied).unwrap(),
         supplied.values(),
     );
     assert_eq!(
@@ -579,7 +630,7 @@ fn a_secret_that_is_a_piece_of_the_marker_never_damages_a_marker_or_a_flag_name(
         }];
         let declared = names(&["--token", "--other"]);
         let supplied = collect_secret_values(&c.argv, &declared, &env(&[])).unwrap();
-        let h = head_with(&c, &declared, &supplied, &[]).unwrap();
+        let h = head_with(&c, &declared, &supplied).unwrap();
         let line = written(&h, supplied.values());
         let argv = line["argv"].as_array().unwrap();
         assert_eq!(argv[2], json!("--token"), "{secret}");
@@ -615,7 +666,7 @@ fn an_input_digest_the_program_has_is_in_the_head_and_one_it_lacks_is_absent() {
     let e = env(&[("T", "ab")]);
     let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
     let line = written(
-        &head_with(&c, &declared, &supplied, &[]).unwrap(),
+        &head_with(&c, &declared, &supplied).unwrap(),
         supplied.values(),
     );
     assert_eq!(line["inputs"][0]["sha256"], json!(digest));
@@ -631,7 +682,7 @@ fn debug_output_never_prints_a_secret_value() {
         &env(&[("TOKEN", "env-s3cret")]),
     )
     .unwrap()
-    .with_credentials(["cred-s3cret"]);
+    .with_credentials([("netrc", "cred-s3cret")]);
     for text in [
         format!("{supplied:?}"),
         format!("{:?}", supplied.values()),
@@ -650,7 +701,7 @@ fn a_head_whose_names_collide_once_a_secret_is_replaced_is_refused() {
     let declared = names(&["A", "B"]);
     let e = env(&[("A", "\u{3a9}1"), ("B", "\u{3a9}2")]);
     let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
-    let refused = head_with(&c, &declared, &supplied, &[]).unwrap_err();
+    let refused = head_with(&c, &declared, &supplied).unwrap_err();
     assert_eq!(
         refused,
         parley_vous_core::write::Refusal::Invalid(parley_vous_core::write::Violation::RepeatedName)
@@ -669,7 +720,7 @@ fn an_input_descriptors_keys_are_never_renamed_by_a_secret_equal_to_them() {
     let e = env(&[("A", "path"), ("B", "role")]);
     let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
     let line = written(
-        &head_with(&c, &declared, &supplied, &[]).unwrap(),
+        &head_with(&c, &declared, &supplied).unwrap(),
         supplied.values(),
     );
     assert_eq!(
