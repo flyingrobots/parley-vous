@@ -347,17 +347,20 @@ pub trait Filesystem {
     ///      no one can plant an entry at it first, and `mkdirat` is exclusive, so a name that
     ///      exists is a failure and not a directory to reuse.
     ///
-    ///    **Precondition: the held directory is not writable by other users.** Mode `0700`
-    ///    protects what is inside the staging directory, not its directory entry: another user
-    ///    with write access to a parent that is not sticky can rename or replace that entry. The
-    ///    host therefore verifies, on the held handle (`fstat`), before it stages anything, that
-    ///    the directory is owned by this process's user and has no group or other write
-    ///    permission, or is sticky; the same check keeps other users from renaming or replacing
-    ///    the receipt itself. A directory that fails it is one the host will not anchor in: it
-    ///    fails [`Filesystem::open_dir`] for it, so placement takes its fallback for the location
-    ///    as it does for any directory the run cannot use safely. A host that cannot make this
-    ///    check (no `fstat` of the handle) must report [`Filesystem::creates_anchored`] as
-    ///    `false`, which keeps every large record inline.
+    ///    **One rule for every directory the walk passes through** (the held root, and each
+    ///    component beneath it, such as `<run>/`). Mode `0700` protects what is inside the
+    ///    staging directory, not its directory entry: another user with write access to a
+    ///    directory can rename or replace the entries in it. So the host `fstat`s each directory
+    ///    descriptor as it opens it (`O_NOFOLLOW | O_DIRECTORY`) and requires that its owner is
+    ///    this process's user and that it has no group or other write permission. There is no
+    ///    exception for a sticky directory. The same rule keeps other users from renaming or
+    ///    replacing the receipt itself. A directory that fails it fails the operation: for the
+    ///    root, [`Filesystem::open_dir`] fails and placement takes its fallback for the location;
+    ///    for a directory beneath it, the call fails, the core stores no sidecar and keeps the
+    ///    record inline, and says so. When the core makes such a directory itself (`<run>/`) it
+    ///    asks for [`Access::OwnerOnly`], which the host creates `0700`. A host that cannot make
+    ///    this check on a descriptor must report [`Filesystem::creates_anchored`] as `false`,
+    ///    which keeps every large record inline.
     ///
     ///    **Threat model.** These guarantees hold against other users, whom mode `0700` keeps out
     ///    of the staging directory, and against other processes that are not adversarial (a
@@ -389,8 +392,9 @@ pub trait Filesystem {
     /// **On failure** (an error is returned only before the commit point), the call has published
     /// nothing at `relative` and has left anything that was already there untouched: a file, a
     /// link, or the file another process published first when the publication failed with
-    /// `EEXIST`. An error does **not** mean nothing exists at `relative`, and the core does not
-    /// read it so. With `O_TMPFILE` the file never had a name, so the host only closes the
+    /// `EEXIST`. An error says the call published nothing at `relative`; it does not say the name
+    /// is empty, and the core does not read it so. With `O_TMPFILE` the file never had a name, so
+    /// the host only closes the
     /// descriptor. With a staging directory the host removes that directory's own contents and
     /// the directory, which only this call could have written to, and **never anything at the
     /// final name**, which the host did not create and does not look up again. A directory of

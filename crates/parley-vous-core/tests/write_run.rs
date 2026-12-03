@@ -1705,3 +1705,50 @@ fn a_receipt_whose_create_fails_partway_leaves_no_partial_file_and_placement_fal
         "no partial receipt remains in the repository"
     );
 }
+
+#[test]
+fn a_run_directory_another_user_could_write_gets_no_sidecar_and_the_record_stays_inline() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let dir = format!(
+        "{}/{}",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    w.fs.create_dir_all(&dir, Access::Default).unwrap();
+    w.fs.make_untrusted(&dir).unwrap();
+    emit(&mut w, &mut run, Route::Stdout, &big(1));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    assert_eq!(
+        w.fs.list_dir(&dir).unwrap().len(),
+        0,
+        "nothing was stored there"
+    );
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "result", "error", "end"]);
+    assert_eq!(r[1]["blob"].as_str().unwrap().len(), 70_000);
+    assert_eq!(r[2]["code"], "sink.sidecar_failed");
+}
+
+#[test]
+fn a_receipt_directory_another_user_could_write_fails_the_location() {
+    let mut w = world();
+    w.fs.create_dir_all("/work/.parley-vous/receipts", Access::Default)
+        .unwrap();
+    w.fs.create_new("/work/.parley-vous/.gitignore", b"*\n", Access::Default)
+        .unwrap();
+    w.fs.make_untrusted("/work/.parley-vous/receipts").unwrap();
+    let reserved = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut MemoryRandomness::from_seed(11),
+        &mut w.streams,
+        &config(&[]),
+    )
+    .unwrap();
+    assert_eq!(
+        reserved.place().kind,
+        parley_vous_core::location::Where::State
+    );
+}

@@ -75,6 +75,8 @@ pub struct MemoryFilesystem {
     not_unicode: BTreeSet<String>,
     /// The directories held open: handle number to directory identity.
     handles: BTreeMap<u64, u64>,
+    /// Directories another user owns, or that others can write to, by directory identity.
+    untrusted: BTreeSet<u64>,
     next_handle: u64,
     next_directory: u64,
 }
@@ -154,9 +156,26 @@ impl MemoryFilesystem {
             faults: RefCell::new(Faults::default()),
             not_unicode: BTreeSet::new(),
             handles: BTreeMap::new(),
+            untrusted: BTreeSet::new(),
             next_handle: 0,
             next_directory: 1,
         }
+    }
+
+    /// Marks the directory at `path` as one this process cannot trust: owned by another user, or
+    /// writable by group or others. A host that anchors creation refuses to open it or to walk
+    /// through it (see [`Filesystem::open_dir`](crate::port::Filesystem::open_dir)).
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when `path` is not a directory.
+    pub fn make_untrusted(&mut self, path: &str) -> Result<(), FsError> {
+        let key = resolve(&self.nodes, path, Last::Follow)?;
+        let Some(Node::Directory { id, .. }) = self.nodes.get(&key) else {
+            return Err(error(FsErrorKind::NotFound, "no such directory: ", path));
+        };
+        self.untrusted.insert(*id);
+        Ok(())
     }
 
     /// Moves the directory `from`, with everything under it, to `to`: a directory held open stays

@@ -569,7 +569,7 @@ impl Run {
             return Err(Vec::new());
         };
         let stored = fs
-            .create_new_in(dir, &relative, bytes, Access::Default)
+            .create_new_in(dir, &relative, bytes, Access::OwnerOnly)
             .map_err(|_| ());
         if stored.is_err() {
             return Err(Vec::from_iter(self.kill(Sink::Sidecar)));

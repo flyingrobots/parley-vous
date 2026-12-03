@@ -204,6 +204,13 @@ impl Filesystem for MemoryFilesystem {
         let Some(Node::Directory { id: directory, .. }) = self.nodes.get(&key) else {
             return Err(error(FsErrorKind::Other, "not a directory: ", path));
         };
+        if self.untrusted.contains(directory) {
+            return Err(error(
+                FsErrorKind::Other,
+                "not a directory only this user can write: ",
+                path,
+            ));
+        }
         let id = self.next_handle;
         self.next_handle += 1;
         self.handles.insert(id, *directory);
@@ -383,6 +390,7 @@ impl MemoryFilesystem {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
         }
         let mut current = self.held_path(dir)?;
+        self.require_trusted(&current)?;
         let Some((last, middle)) = names.split_last() else {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
         };
@@ -394,7 +402,7 @@ impl MemoryFilesystem {
             };
             let key = resolve(&self.nodes, &next, Last::NoFollow)?;
             match (self.nodes.get(&key), make) {
-                (Some(Node::Directory { .. }), _) => {}
+                (Some(Node::Directory { .. }), _) => self.require_trusted(&next)?,
                 (None, Some(access)) => self.create_dir_all(&next, access)?,
                 (None, None) => {
                     return Err(error(FsErrorKind::NotFound, "no such directory: ", &next));
@@ -414,5 +422,20 @@ impl MemoryFilesystem {
             },
             String::from(*last),
         ))
+    }
+}
+
+impl MemoryFilesystem {
+    /// A directory the walk passes through must be one only this user can write.
+    fn require_trusted(&self, path: &str) -> Result<(), FsError> {
+        let key = resolve(&self.nodes, path, Last::NoFollow)?;
+        match self.nodes.get(&key) {
+            Some(Node::Directory { id, .. }) if self.untrusted.contains(id) => Err(error(
+                FsErrorKind::Other,
+                "not a directory only this user can write: ",
+                path,
+            )),
+            _ => Ok(()),
+        }
     }
 }

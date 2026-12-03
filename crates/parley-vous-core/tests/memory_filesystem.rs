@@ -646,3 +646,27 @@ fn a_create_new_in_that_fails_partway_leaves_nothing_it_created() {
             .contains(&"dangling".to_owned())
     );
 }
+
+#[test]
+fn an_anchored_walk_refuses_a_directory_another_user_could_write() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/untrusted", Access::Default)
+        .unwrap();
+    fs.make_untrusted("/work/untrusted").unwrap();
+    // As the root of a handle.
+    assert!(fs.open_dir("/work/untrusted").is_err());
+    // As a directory the walk passes through.
+    let work = fs.open_dir("/work").unwrap();
+    assert!(
+        fs.create_new_in(work, "untrusted/1.json", b"x", Access::Default)
+            .is_err()
+    );
+    assert!(fs.append_in(work, "untrusted/1.json", b"x").is_err());
+    assert!(fs.remove_in(work, "untrusted/1.json").is_err());
+    assert_eq!(fs.list_dir("/work/untrusted").unwrap().len(), 0);
+    // A root that becomes untrusted after it was opened is refused on the next call.
+    fs.create_dir_all("/work/later", Access::Default).unwrap();
+    let later = fs.open_dir("/work/later").unwrap();
+    fs.make_untrusted("/work/later").unwrap();
+    assert!(fs.create_new_in(later, "x", b"x", Access::Default).is_err());
+}
