@@ -52,11 +52,12 @@
 //!   core's rules must report it as unreadable by the core, not as invalid
 //!   (`tests/line_vectors.rs` reads the 64-level cases; `messages_limits.rs` pins the limit).
 //!
+//! **Null** in an optional field whose schema says `type: string` (and so on) is refused, as spec
+//! §1.5 rule 3 says (wesley-parley-vous 0.1.0-alpha.2 generates the refusal), so it is no gap. A
+//! null in a free JSON field (`measured`, `limit`, `extra`) is kept, which is as the schemas have it.
+//!
 //! Where a type accepts a line the schema refuses:
 //!
-//! - **Null** in an optional field whose schema says `type: string` (and so on) is refused, as
-//!   spec §1.5 rule 3 says (wesley-parley-vous 0.1.0-alpha.2 generates the refusal). A null in a
-//!   free JSON field (`measured`, `limit`, `extra`) is kept.
 //! - **Bounds.** `minimum` (`t` of 0, `seq` of 1) and `maximum` (`status` of 255, and 2^53-1 on
 //!   every other integer, so `t`, `seq` and an `argv` item of 2^53 to 2^63-1) are not checked;
 //!   only the `i64` range is. [`crate::read::scan_line`] enforces them, from a table of the schemas'
