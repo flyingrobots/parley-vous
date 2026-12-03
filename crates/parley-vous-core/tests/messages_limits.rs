@@ -18,7 +18,7 @@
 )]
 
 use parley_vous_core::messages::{
-    End, Error, HeadEffects, InputDescriptor, LineError, Page, ReceiptHead, ReceiptStep, from_line,
+    End, Error, InputDescriptor, LineError, Page, ReceiptHead, ReceiptStep, from_line,
 };
 use serde_json::{Value, json};
 
@@ -152,45 +152,45 @@ fn head_line(extra: &str) -> String {
 // Null and absent.
 
 #[test]
-fn a_null_in_an_optional_field_the_schema_does_not_allow_is_read_and_dropped_on_write() {
-    // The schemas say `type: string` (and so on) and refuse null; the type reads it as absent.
-    let line = error_line(r#""remedy":null,"remedy_target":null,"retryable":null"#);
-    let error: Error = from_line(&line).expect("parses");
-    assert_eq!(
-        (&error.remedy, &error.remedy_target, error.retryable),
-        (&None, &None, None)
-    );
-    let back = written(&error);
-    for key in ["remedy", "remedy_target", "retryable"] {
-        assert!(back.get(key).is_none(), "{key} was written back: {back}");
+fn a_null_in_an_optional_field_the_schema_does_not_allow_is_refused() {
+    // The schemas say `type: string` (and so on) and refuse null (spec §1.5 rule 3): the type
+    // refuses the line, as wesley-parley-vous 0.1.0-alpha.2 generates it, instead of reading it as
+    // absent. Each field alone is enough.
+    for member in [
+        r#""remedy":null"#,
+        r#""remedy_target":null"#,
+        r#""retryable":null"#,
+    ] {
+        let line = error_line(member);
+        assert!(from_line::<Error>(&line).is_err(), "{member} was read");
     }
-    assert_ne!(back, serde_json::from_str::<Value>(&line).expect("json"));
 }
 
 #[test]
-fn a_null_in_a_nested_optional_field_is_read_and_dropped_the_same_way() {
-    let line = head_line(r#""inv":null,"effects":{"network":null,"reads":null},"redacted":null"#);
-    let head: ReceiptHead = from_line(&line).expect("parses");
+fn a_null_in_a_nested_optional_field_is_refused_the_same_way() {
+    for member in [
+        r#""inv":null"#,
+        r#""effects":{"network":null}"#,
+        r#""effects":{"reads":null}"#,
+        r#""effects":{"writes":null}"#,
+        r#""effects":{"idempotent":null}"#,
+        r#""redacted":null"#,
+    ] {
+        let line = head_line(member);
+        assert!(
+            from_line::<ReceiptHead>(&line).is_err(),
+            "{member} was read"
+        );
+    }
+}
+
+#[test]
+fn an_absent_optional_field_is_still_absent() {
+    let error: Error = from_line(&error_line(r#""detail":1"#)).expect("parses");
     assert_eq!(
-        (head.inv, head.effects, head.redacted),
-        (
-            None,
-            Some(HeadEffects {
-                reads: None,
-                writes: None,
-                network: None,
-                idempotent: None,
-                extra: serde_json::Map::new()
-            }),
-            None
-        )
+        (error.remedy, error.remedy_target, error.retryable),
+        (None, None, None)
     );
-    let back = written(&from_line::<ReceiptHead>(&line).expect("parses"));
-    assert!(
-        back.get("inv").is_none() && back.get("redacted").is_none(),
-        "{back}"
-    );
-    assert_eq!(back["effects"], json!({}));
 }
 
 #[test]

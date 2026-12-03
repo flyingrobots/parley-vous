@@ -26,13 +26,6 @@
 #![deny(missing_docs, clippy::print_stdout, clippy::print_stderr, clippy::exit)]
 
 extern crate alloc;
-// WARNING: in this crate, `std::` means `alloc`. The generated message types (`messages`) name
-// `::std::string::String` and `::std::vec::Vec`; this crate has no `std`, so that name is made to
-// be `alloc`, whose types they are. Nothing here reaches the operating system, and wasm32v1-none,
-// which has no std at all, proves it. Write `alloc::` or `core::` in new code, never `std::`: a
-// path that `alloc` lacks (`std::fs`, `std::collections::HashMap`) will not resolve, and a
-// `#[cfg(test)] extern crate std;` in `src/` will clash with this line (E0259).
-extern crate alloc as std;
 
 pub mod digest;
 pub mod memory;

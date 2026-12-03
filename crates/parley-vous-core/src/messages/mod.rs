@@ -55,8 +55,9 @@
 //!
 //! Where a type accepts a line the schema refuses:
 //!
-//! - **Null in an optional field** whose schema says `type: string` (and so on): read as absent,
-//!   and not written back. A null in a free JSON field (`measured`, `limit`, `extra`) is kept.
+//! - **Null** in an optional field whose schema says `type: string` (and so on) is refused, as
+//!   spec §1.5 rule 3 says (wesley-parley-vous 0.1.0-alpha.2 generates the refusal). A null in a
+//!   free JSON field (`measured`, `limit`, `extra`) is kept.
 //! - **Bounds.** `minimum` (`t` of 0, `seq` of 1) and `maximum` (`status` of 255, and 2^53-1 on
 //!   every other integer, so `t`, `seq` and an `argv` item of 2^53 to 2^63-1) are not checked;
 //!   only the `i64` range is. [`crate::read::scan_line`] enforces them, from a table of the schemas'
@@ -82,11 +83,6 @@
 //!   and `1.0`, and `100` and `1e2` are different values to `==`, though one number by the spec's
 //!   rule (A), numbers by mathematical value. Rule (A), and the comparison of two numbers it
 //!   needs, belong to the core's rules, not to these types.
-//!
-//! Decided by the owner (2026-12-02) and owned elsewhere, so the behaviour above stays until it lands:
-//!
-//! - **Null** is refused where the schema forbids it. That needs the generator to emit `Option`
-//!   fields that refuse null; the coordinator files the `wesley-parley-vous` issue.
 //!
 //! Where a field belongs to the message but its schema does not declare it, the type keeps it in
 //! `extra`: `bookkeeping` in a head's `effects` and `detail` on an `error` or a `warning`.
