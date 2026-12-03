@@ -117,6 +117,10 @@ pub struct SidecarResolution {
 
 /// One event of a run: copies folded.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a separate fact about where a record's copies came from"
+)]
 pub struct LoadedRecord {
     /// The run.
     pub run: String,
