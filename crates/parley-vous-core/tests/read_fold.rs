@@ -1363,3 +1363,228 @@ fn a_sidecar_event_that_names_no_pair_is_resolved_and_its_stored_record_is_folde
     assert!(restored.from_sidecar);
     assert!(b.foldable());
 }
+
+// ---- #295: a record is protocol evidence only by its exact schema id --------------------------
+
+/// The runs `a` and `b`, each with the lines `lines_of` makes, after a result at seq 3.
+fn fold_count(runs: &[(String, Vec<String>)]) -> usize {
+    let w = window(runs);
+    fold_all(&w, |_| true, None).folds.len()
+}
+
+#[test]
+fn a_tool_owned_head_or_end_never_supplies_an_inv_or_proof_of_no_redaction() {
+    // The real head and end are outside the window. A tool's own `receipt.head` with an `inv`
+    // would supply the key, and a tool's own `end` saying `redacted: false` would supply the proof
+    // that nothing was redacted; neither is protocol evidence.
+    let (one, two) = (run_id(1), run_id(2));
+    let tool_head = |run: &str| line(run, 1, 100, "receipt.head", true, ",\"inv\":\"sha256:aa\"");
+    let tool_end = |run: &str| line(run, 4, 103, "end", true, ",\"status\":0,\"redacted\":false");
+    let result = |run: &str| line(run, 3, 102, "result", true, ",\"value\":1");
+    // A tool's own head with the `inv`, and no protocol head or end: no key, no fold.
+    assert_eq!(
+        fold_count(&[
+            (
+                one.clone(),
+                vec![tool_head(&one), result(&one), tool_end(&one)]
+            ),
+            (
+                two.clone(),
+                vec![tool_head(&two), result(&two), tool_end(&two)]
+            ),
+        ]),
+        0
+    );
+    // A protocol head gives the key, but a tool's own end is no proof for a window with no head:
+    // the `inv` comes from `receipt.inputs`, and the only `redacted: false` is the tool's.
+    let inputs = |run: &str| {
+        line(
+            run,
+            2,
+            101,
+            "receipt.inputs",
+            false,
+            ",\"inv\":\"sha256:aa\"",
+        )
+    };
+    assert_eq!(
+        fold_count(&[
+            (
+                one.clone(),
+                vec![inputs(&one), result(&one), tool_end(&one)]
+            ),
+            (
+                two.clone(),
+                vec![inputs(&two), result(&two), tool_end(&two)]
+            ),
+        ]),
+        0
+    );
+    // The same with a protocol end holding the proof folds.
+    let end = |run: &str| {
+        line(
+            run,
+            4,
+            103,
+            "end",
+            false,
+            ",\"status\":0,\"redacted\":false",
+        )
+    };
+    assert_eq!(
+        fold_count(&[
+            (one.clone(), vec![inputs(&one), result(&one), end(&one)]),
+            (two.clone(), vec![inputs(&two), result(&two), end(&two)]),
+        ]),
+        1
+    );
+}
+
+#[test]
+fn a_record_that_only_resembles_the_readers_lens_keeps_its_session_and_query() {
+    let lens = |run: &str, id: &str, session: &str| {
+        format!(
+            "{{\"event\":\"lens\",\"t\":105,\"seq\":5,\"run\":\"{run}\",\"session\":\"{session}\",\"n\":1,\"_schema\":{{\"id\":\"{id}\",\"version\":\"1.0.0\"}}}}"
+        )
+    };
+    for (id, folds) in [
+        ("parley-vous.lens", true),
+        ("parley-vous.future-result", false),
+        ("parley-vous.lens.v2", false),
+        ("t.lens", false),
+    ] {
+        let (a, b) = (run_id(1), run_id(2));
+        let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+        la.push(lens(&a, id, "x"));
+        lb.push(lens(&b, id, "y"));
+        assert_eq!(fold_count(&[(a, la), (b, lb)]), usize::from(folds), "{id}");
+    }
+}
+
+#[test]
+fn a_second_protocol_head_carrying_redacted_blocks_the_fold() {
+    let (a, b) = (run_id(1), run_id(2));
+    let la = Spec::new().lines(&a);
+    let mut lb = Spec::new().lines(&b);
+    // A second head at another seq, carrying `redacted`; the first ranked head has none.
+    lb.push(line(
+        &b,
+        7,
+        110,
+        "receipt.head",
+        false,
+        ",\"inv\":\"sha256:aa\",\"redacted\":[\"/a\"]",
+    ));
+    assert_eq!(fold_count(&[(a, la), (b, lb)]), 0);
+}
+
+#[test]
+fn an_end_under_another_pair_is_compared_as_a_result_and_never_dropped() {
+    // Every record is compared by exactly one rule: a record that is not the protocol's `end` is a
+    // result, whole, whatever its event is called. Two runs that differ only in the status of such
+    // a line are two results.
+    let other = |run: &str, status: u32| {
+        format!(
+            "{{\"event\":\"end\",\"t\":106,\"seq\":6,\"run\":\"{run}\",\"status\":{status},\"_schema\":{{\"id\":\"parley-vous.future-result\",\"version\":\"1.0.0\"}}}}"
+        )
+    };
+    for (sa, sb, folds) in [(1, 2, false), (1, 1, true)] {
+        let (a, b) = (run_id(1), run_id(2));
+        let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+        la.push(other(&a, sa));
+        lb.push(other(&b, sb));
+        assert_eq!(
+            fold_count(&[(a, la), (b, lb)]),
+            usize::from(folds),
+            "{sa} {sb}"
+        );
+    }
+    // The same for a protocol event name carrying a tool's own id, whatever the event.
+    for event in ["receipt.step", "receipt.inputs", "error", "redaction_note"] {
+        let tool = |run: &str, n: u32| line(run, 6, 106, event, true, &format!(",\"n\":{n}"));
+        let (a, b) = (run_id(1), run_id(2));
+        let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+        la.push(tool(&a, 1));
+        lb.push(tool(&b, 2));
+        assert_eq!(fold_count(&[(a, la), (b, lb)]), 0, "{event}");
+    }
+}
+
+#[test]
+fn a_tool_owned_head_gives_no_inv_even_beside_a_protocol_end_that_proves_no_redaction() {
+    // The protocol `end` says `redacted: false`, so the only thing missing is a key: the `inv` is
+    // on a tool's own `receipt.head`, and there is no `receipt.inputs`. Accepting that head's
+    // `inv` would make the two runs fold.
+    let (one, two) = (run_id(1), run_id(2));
+    let make = |run: &str| {
+        vec![
+            line(run, 1, 100, "receipt.head", true, ",\"inv\":\"sha256:aa\""),
+            line(run, 3, 102, "result", true, ",\"value\":1"),
+            line(
+                run,
+                4,
+                103,
+                "end",
+                false,
+                ",\"status\":0,\"redacted\":false",
+            ),
+        ]
+    };
+    assert_eq!(
+        fold_count(&[(one.clone(), make(&one)), (two.clone(), make(&two))]),
+        0
+    );
+}
+
+#[test]
+fn swapping_a_protocol_error_for_one_under_another_pair_changes_the_fold() {
+    // Two runs whose `error` lines say the same thing: when both are the protocol's they fold;
+    // when one is under `parley-vous.future-result` it is a result of that run and the other's is
+    // a code, so they do not.
+    let error = |run: &str, id: &str| {
+        format!(
+            "{{\"event\":\"error\",\"t\":106,\"seq\":6,\"run\":\"{run}\",\"code\":\"E1\",\"_schema\":{{\"id\":\"{id}\",\"version\":\"1.0.0\"}}}}"
+        )
+    };
+    for (ia, ib, folds) in [
+        ("parley-vous.error", "parley-vous.error", true),
+        ("parley-vous.error", "parley-vous.future-result", false),
+        ("parley-vous.future-result", "parley-vous.error", false),
+        (
+            "parley-vous.future-result",
+            "parley-vous.future-result",
+            true,
+        ),
+    ] {
+        let (a, b) = (run_id(1), run_id(2));
+        let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+        la.push(error(&a, ia));
+        lb.push(error(&b, ib));
+        assert_eq!(
+            fold_count(&[(a, la), (b, lb)]),
+            usize::from(folds),
+            "{ia} / {ib}"
+        );
+    }
+}
+
+#[test]
+fn a_foreign_id_error_is_never_in_the_code_sequence() {
+    // Isolates the code partition. Each run holds the protocol's `error` (code E1) and a foreign
+    // `error` under `parley-vous.future-result` (code E2), in the opposite order by `seq`. As
+    // results the two runs are equal (the foreign line is the same whole), so the only thing that
+    // could keep them apart is the code sequence; by token it would read [E1, E2] against
+    // [E2, E1], and by identity it reads [E1] against [E1]: they fold.
+    let error = |run: &str, seq: u32, code: &str, id: &str| {
+        format!(
+            "{{\"event\":\"error\",\"t\":106,\"seq\":{seq},\"run\":\"{run}\",\"code\":\"{code}\",\"_schema\":{{\"id\":\"{id}\",\"version\":\"1.0.0\"}}}}"
+        )
+    };
+    let (a, b) = (run_id(1), run_id(2));
+    let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+    la.push(error(&a, 5, "E1", "parley-vous.error"));
+    la.push(error(&a, 6, "E2", "parley-vous.future-result"));
+    lb.push(error(&b, 5, "E2", "parley-vous.future-result"));
+    lb.push(error(&b, 6, "E1", "parley-vous.error"));
+    assert_eq!(fold_count(&[(a, la), (b, lb)]), 1);
+}

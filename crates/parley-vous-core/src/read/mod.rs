@@ -40,6 +40,7 @@ mod bundle;
 mod defect;
 mod file;
 mod fold;
+mod identity;
 mod lines;
 mod load;
 mod locate;
