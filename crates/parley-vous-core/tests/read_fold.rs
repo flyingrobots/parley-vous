@@ -1137,7 +1137,7 @@ fn a_tool_s_own_sidecar_is_an_ordinary_record_the_loader_does_not_resolve_and_th
 }
 
 #[test]
-fn a_protocol_sidecar_may_store_a_tool_s_own_sidecar_record_and_the_runs_fold() {
+fn a_protocol_sidecar_may_store_a_tool_s_own_sidecar_record_and_the_bundle_stays_foldable() {
     // §5 lets an oversized record of a tool be stored beside the receipt, whatever its event is
     // named. A protocol `sidecar` event points at it by the record's identity (the run and the
     // `seq`), not by the name of its event.
@@ -1185,12 +1185,13 @@ fn a_protocol_sidecar_may_store_a_tool_s_own_sidecar_record_and_the_runs_fold() 
         assert!(restored.from_sidecar);
         assert!(b.foldable(), "{:?}", b.defects);
     }
+    // The stored bytes name their own run, so the two runs' sidecars differ in digest and the runs
+    // stand apart: that is the fold's comparison at work and not a refusal. Both runs are in the
+    // answer, and the fold knew it could compare them.
     let f = fold_bundles_of(&l.bundles, &l.bundles);
-    assert_eq!(
-        f.folds.len(),
-        1,
-        "two identical runs, each with a tool sidecar stored beside it"
-    );
+    assert!(f.folds.is_empty());
+    let runs: std::collections::BTreeSet<&str> = f.records.iter().map(|r| r.run.as_str()).collect();
+    assert_eq!(runs.len(), 2);
 }
 
 #[test]

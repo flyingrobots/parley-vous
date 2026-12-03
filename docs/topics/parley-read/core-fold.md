@@ -18,7 +18,7 @@ The Rust core folds the runs of a window that are one invocation with one result
 
 _Table 1. What the fold compares._ A number is compared by its exact value (`1`, `1.0` and `1e0` are one number; `9007199254740993` and `…992` are two), an object by its members whatever their order, and a string as text. The text of the key is built from `number::value_key`, so no number is rounded or thrown on (RD-123).
 
-A tool's own event named `sidecar` (`t.sidecar`) is an ordinary record: the loader resolves only a `parley-vous.sidecar` event (`bundle.rs`, slice 3's code, fixed here because the fold depends on it), so a `t.sidecar` has no file to find, no defect, and is compared whole.
+A tool's own event named `sidecar` (`t.sidecar`) is an ordinary record. One predicate, `bundle::is_protocol_sidecar` (an event named `sidecar` whose `_schema.id` is the protocol's, or absent), decides it everywhere in the reader: the loader resolves only a protocol sidecar (slice 3's code, fixed here because the fold depends on it) so a tool's has no file to find and no defect; a protocol sidecar may store a tool's own `t.sidecar` record (§5), which is accepted by what it is and not by the name of its event, while a stored protocol sidecar is refused; the fold compares a protocol sidecar by its `bytes` and `sha256` and a tool's whole; and the replay ruling reads the same predicate.
 
 ## What never folds
 

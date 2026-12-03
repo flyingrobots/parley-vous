@@ -27,7 +27,7 @@ use alloc::vec::Vec;
 
 use serde_json::Value;
 
-use super::bundle::{Bundle, LoadedRecord};
+use super::bundle::{Bundle, LoadedRecord, is_protocol_sidecar};
 use crate::number::value_key;
 
 /// What the ranking establishes about a run's outcome (spec §3.3, §3.4).
@@ -149,6 +149,8 @@ fn tool_owned(record: &LoadedRecord) -> bool {
 /// standing in for one, or the `lens` a read answered with. A record with no event token, or one
 /// the protocol does not define, counts too, so nothing the reader cannot attribute is left out.
 fn is_result(record: &LoadedRecord) -> bool {
+    // By event name on purpose: a tool's own `sidecar` is a result of the tool's too, and so is a
+    // protocol one; which of the two it is decides how it is compared (`payload`), not whether.
     matches!(record.event.as_deref(), Some("page" | "sidecar" | "lens"))
         || tool_owned(record)
         || record
@@ -203,7 +205,7 @@ fn payload(record: &LoadedRecord, out: &mut String) {
     };
     // A protocol sidecar is its stored bytes' length and digest; a tool's own record that is named
     // `sidecar` is compared whole, like any other record of the tool's.
-    if record.event.as_deref() == Some("sidecar") && !tool_owned(record) {
+    if record.value.as_object().is_some_and(is_protocol_sidecar) {
         let mut stated = serde_json::Map::new();
         stated.insert("event".to_owned(), Value::String("sidecar".to_owned()));
         for key in ["bytes", "sha256"] {
