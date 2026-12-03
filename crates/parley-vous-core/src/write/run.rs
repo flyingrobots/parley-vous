@@ -265,7 +265,8 @@ impl Run {
     /// | [`Refusal::AfterEnd`] | none | the run is closed: nothing to retry |
     /// | [`Refusal::ReservedEvent`] | none | use another event name; the run can still end |
     /// | [`Refusal::ClockOutOfRange`] while queued diagnostics are written | diagnostics before it stay written | call again when the clock recovers |
-    /// | any refusal of [`LineWriter::line`](super::LineWriter::line) for the record (a number it cannot hold, nesting, a repeated name, a secret as the event, the clock's) | queued diagnostics were written first and stay written | change the record, or end the run: it can still close its receipt |
+    /// | [`Refusal::ClockOutOfRange`] while building the record itself | queued diagnostics were written first and stay written; the record is not written | the record is valid: call again with the same record when the clock recovers |
+    /// | any other refusal of [`LineWriter::line`](super::LineWriter::line) for the record (a number it cannot hold, nesting, a repeated name, a secret as the event) | queued diagnostics were written first and stay written; the record is not written | change the record, or end the run: it can still close its receipt |
     pub fn emit<F: Filesystem, C: Clock, S: Streams>(
         &mut self,
         fs: &mut F,
@@ -354,7 +355,7 @@ impl Run {
     /// | --- | --- | --- |
     /// | [`Refusal::OutOfOrder`] | none: nothing written, no `seq`, the run stays open | write the head ([`Run::write_head`]) first, then end |
     /// | [`Refusal::AfterEnd`] | none | the run is closed: nothing to retry |
-    /// | [`Refusal::ReservedStatus`] (`3`, or `2` with no reported error) | none, the run stays open | call again with an allowed status: `0`, `2` after a reported error, or the tool's own |
+    /// | [`Refusal::ReservedStatus`] (`3`, or `2` with no reported error and no recorded sink failure; after a sink failure `2` is accepted and the status becomes `4`) | none, the run stays open | call again with an allowed status: `0`, `2` after a reported error or a sink failure, or the tool's own |
     /// | [`Refusal::StatusContradictsError`] (`0` after a reported error) | none, the run stays open | call again with `2` |
     /// | [`Refusal::ClockOutOfRange`] (or another refusal of [`LineWriter::line`](super::LineWriter::line)) while queued diagnostics are written, or for `end` itself | **partial progress**: diagnostics written before it stay written, in order; the run is open | call `end` again when the clock recovers: it writes the rest, then `end` |
     pub fn end<F: Filesystem, C: Clock, S: Streams>(
