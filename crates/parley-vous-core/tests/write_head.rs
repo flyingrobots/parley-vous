@@ -1139,3 +1139,38 @@ fn a_bare_bookkeeping_entry_is_scrubbed_without_a_member_name_to_rename() {
         assert!(line.redacted_at().iter().any(|p| p == pointer), "{pointer}");
     }
 }
+
+#[test]
+fn a_head_is_written_only_through_a_writer_that_scrubs_with_the_set_it_was_built_with() {
+    let mut c = case(&["t", "count"]);
+    c.effects.reads = Some(strings(&["src/netrc-s3cret-token"]));
+    let declared = names(&["netrc"]);
+    // The head is built before the credential joins the set.
+    let before = collect_secret_values(&c.argv, &declared, &env(&[])).unwrap();
+    let h = head_with(&c, &declared, &before).unwrap();
+    let after = before
+        .clone()
+        .with_credentials([("netrc", "netrc-s3cret-token")]);
+    let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
+    let run = RunId::generate(&mut clock, &mut MemoryRandomness::from_seed(1));
+    let mut w = LineWriter::new(run, after.values().clone());
+    let first =
+        Record::parse(r#"{"event":"run","_schema":{"id":"x.start","version":"1.0.0"}}"#).unwrap();
+    w.line(&mut clock, &first, &Scrub::Writer { verbatim: &[] })
+        .unwrap();
+    // Refused, and no `seq` was taken: the next line is still seq 1.
+    assert_eq!(
+        h.line(&mut w, &mut clock).unwrap_err(),
+        parley_vous_core::write::Refusal::SecretsDiffer
+    );
+    // Rebuilt with the writer's set, it is written, scrubbed, as seq 1.
+    let h = head_with(&c, &declared, &after).unwrap();
+    let line = h.line(&mut w, &mut clock).unwrap();
+    assert_eq!(line.seq(), 1);
+    assert!(
+        !line.text().contains("netrc-s3cret-token"),
+        "{}",
+        line.text()
+    );
+    assert!(line.redacted_at().iter().any(|p| p == "/effects/reads/0"));
+}

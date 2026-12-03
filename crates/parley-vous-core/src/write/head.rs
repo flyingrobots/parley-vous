@@ -97,6 +97,9 @@ pub struct Head {
     redacted: Option<HeadRedacted>,
     /// Where the effects held a replaced value, as JSON Pointers into the head.
     effects_redacted: Vec<String>,
+    /// The set of secrets every member was scrubbed with. [`Head::line`] writes most members as
+    /// they are, so it writes them only through a writer that scrubs with this very set.
+    secrets: SecretSet,
 }
 
 /// The head's top-level members, in the order the TypeScript and Python writers write them. Only
@@ -223,6 +226,7 @@ pub fn build_head(
         record: Record::from_message(&message)?.ordered(&ORDER),
         redacted,
         effects_redacted: effects_pointers,
+        secrets: secrets.clone(),
     })
 }
 
@@ -432,8 +436,17 @@ impl Head {
     ///
     /// # Errors
     ///
-    /// As [`LineWriter::line`].
+    /// [`Refusal::SecretsDiffer`] when the writer's secrets are not the set the head was built
+    /// with (nothing is written, no `seq` is taken); otherwise as [`LineWriter::line`].
     pub fn line<C: Clock>(&self, writer: &mut LineWriter, clock: &mut C) -> Result<Line, Refusal> {
+        // Before the clock is read or a `seq` taken. The head's members were scrubbed once, with
+        // its own set, and are written as they are: a writer that holds more secrets (a
+        // credential that joined after the head was built) would let one through in the clear.
+        // Writing the head only through the set it was built with makes that impossible by
+        // construction; re-scrubbing here instead would damage the markers and lose the pointers.
+        if !writer.scrubs_with(&self.secrets) {
+            return Err(Refusal::SecretsDiffer);
+        }
         let line = writer.line(
             clock,
             &self.record,

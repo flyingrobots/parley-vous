@@ -167,6 +167,11 @@ impl LineWriter {
         }
     }
 
+    /// Whether this writer scrubs with exactly `secrets`.
+    pub(crate) fn scrubs_with(&self, secrets: &SecretSet) -> bool {
+        self.secrets == *secrets
+    }
+
     /// The run's identity.
     pub fn run(&self) -> &RunId {
         &self.run
