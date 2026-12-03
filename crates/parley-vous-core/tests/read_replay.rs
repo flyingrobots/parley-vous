@@ -182,7 +182,10 @@ fn rd_9f_a_status_that_is_not_exactly_zero_is_unavailable_for_replay() {
         );
         let l = load(&fs, &env);
         let b = bundle(&l, RUN);
-        assert_eq!(reasons(b), vec!["end.status_nonzero"], "{status}");
+        // A status that is not a number also fails the end's schema: a second, true reason.
+        let got = reasons(b);
+        assert_eq!(got[0], "end.status_nonzero", "{status}");
+        assert!(got.len() <= 2, "{status}: {got:?}");
         assert!(b.terminated, "{status}");
     }
     // The exact value decides: every spelling of zero is success; a status beyond the safe
@@ -203,7 +206,11 @@ fn rd_9f_a_status_that_is_not_exactly_zero_is_unavailable_for_replay() {
     );
     let l = load(&fs, &env);
     let b = bundle(&l, RUN);
-    assert_eq!((b.status, reasons(b)), (None, vec!["end.status_nonzero"]));
+    // Beyond 2^53-1 the end is also invalid against its schema (spec §1.5), a second reason.
+    assert_eq!(
+        (b.status, reasons(b)),
+        (None, vec!["end.status_nonzero", "record.invalid"])
+    );
 }
 
 #[test]

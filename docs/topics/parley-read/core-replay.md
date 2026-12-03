@@ -11,18 +11,23 @@ The Rust core says, for each bundle, whether anything about it rules replay out,
 | `sidecar.missing`, `sidecar.digest_mismatch`, `sidecar.bytes_mismatch`, `sidecar.escapes_bundle`, `sidecar.unparseable`, `sidecar.unreadable`, `sidecar.wrong_record` | A `sidecar` event whose file is not an intact one | §5: a missing sidecar or a digest mismatch makes the bundle unavailable for replay; the others leave the record it holds not restored |
 | `sidecar.unchecked` | The load ran with sidecar resolution off | §5.4: replay requires intact sidecars, and nothing established that they are |
 | `receipt.no_end` | No newline-terminated `end` | §5.4: nothing establishes termination |
+| `end.multiple` | More than one `end` record | §3.3, §5.4: the termination is not one event |
 | `end.status_nonzero` | An `end` whose `status` is not exactly the number zero | §5.4: replay requires a successful outcome |
 | `receipt.redacted` | The head carries `redacted`, a `redaction` event exists, or `end.redacted` is true | §5.3, §3.3: a reader must not replay from a receipt that carries `redacted` |
+| `end.redaction_unstated` | The `end` does not state `redacted: false`: absent, `null` or not a boolean | §2.3: replay is cleared by what the receipt states, not by what it leaves out |
+| `record.invalid` | The `end` does not hold its schema | The end is the evidence of the outcome; one that is malformed is not positive evidence |
+| `copies.disagree`, `copies.projected_disagree` | Two copies of one event differ | §1.3: the reader does not know what the record says |
+| `line.quarantined`, `line.no_envelope`, `line.unterminated` | A line of the run was quarantined, had no envelope, or was an unterminated fragment | §5.4: a line is missing from the run's sequence (the fold refusals) |
 | `line.beyond_reader_limit` | A line of the run was held back (too deep, a lone surrogate, a reserved key) | §5.4: the records replay needs are not all here |
 | `receipt.unreadable` | A receipt file named for the run could not be read, whatever other copy of the run is whole | §5.4: the same |
 
-_Table 1. The reasons. `replay.unavailable: false` means only that nothing in the bundle rules replay out: eligibility under §2.3 and §5.3 for the invocation at hand (a declared secret supplied, a different `inv`) is the caller's to decide._
+_Table 1. The reasons. The one principle: replay is cleared only by positive, unambiguous evidence (exactly one `end` that holds its schema, states the number zero and `redacted: false`; every sidecar intact; no copy in conflict; no line missing from the run), and anything missing, malformed, conflicting or unattributable blocks it with a named reason. `replay.unavailable: false` means only that nothing in the bundle rules replay out: eligibility under §2.3 and §5.3 for the invocation at hand (a declared secret supplied, a different `inv`) is the caller's to decide._
 
 The status is decided by its exact value: every spelling of zero is success; a status beyond 2^53-1 is a status other than zero, and `Bundle::status`, which holds only a plain integer in range, is `None` for it.
 
 ## A run known only by a held-back line
 
-A run whose only line in a file is held back has no bundle: there is no record to hold. `Load::replay_of(run)` answers for it all the same, `unavailable` with `line.beyond_reader_limit`, so a load never lets such a run look replayable, and `None` for a run the load knows nothing of. `Load::lookup` finds its line by `(run, seq)` (`SeqNotFound` with the defect).
+A run whose only line in a file is held back has no bundle: there is no record to hold. `Load::replay_of(run)` answers for it all the same, `unavailable` with `line.beyond_reader_limit`, so a load never lets such a run look replayable, and `None` for a run the load knows nothing of. `Load::lookup` finds its line by `(run, seq)` (`SeqNotFound` with the defect, or with none for a `seq` the line does not name: never `RunNotFound` for a run it holds back).
 
 ## Opening a record
 

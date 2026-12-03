@@ -9,6 +9,7 @@ use super::bounds::MAX_INTEGER;
 use super::bundle::{Bundle, LoadedRecord, SidecarResolution, SidecarState};
 use super::defect::{Defect, DefectCode};
 use super::load::Load;
+use super::validate::Validation;
 use crate::number::value_key;
 
 /// Why a bundle is unavailable for replay.
@@ -114,9 +115,12 @@ impl Load {
         let Some(bundle) = self.bundles.iter().find(|b| b.run == run) else {
             // A run known only by a line this reader held back has no bundle, and its line is
             // still found by its place.
-            return match self.held_back_line(run, Some(seq)) {
-                Some(d) => Lookup::SeqNotFound { held_back: Some(d) },
-                None => Lookup::RunNotFound,
+            return if self.held_back_line(run, None).is_some() {
+                Lookup::SeqNotFound {
+                    held_back: self.held_back_line(run, Some(seq)),
+                }
+            } else {
+                Lookup::RunNotFound
             };
         };
         if let Some(record) = bundle.records.iter().find(|r| r.seq == seq) {
@@ -175,16 +179,25 @@ fn is_success(status: Option<&Value>) -> bool {
 }
 
 /// The status, redaction and replay ruling of a bundle that is otherwise built.
+///
+/// One principle: replay is cleared only by positive, unambiguous evidence, and anything missing,
+/// malformed, conflicting or unattributable blocks it with a named reason. Exactly one `end`, that
+/// holds its pair, states the number zero and `redacted: false`; every sidecar is intact; no copy
+/// of a record disagrees with another; and no line of the run is missing from what was read.
 pub(super) fn rule(bundle: &Bundle) -> (Option<u64>, bool, Replay) {
-    let end = bundle
+    let ends: Vec<&LoadedRecord> = bundle
         .records
         .iter()
-        .find(|r| r.event.as_deref() == Some("end"));
-    let status = end
+        .filter(|r| r.event.as_deref() == Some("end"))
+        .collect();
+    let status = ends
+        .first()
         .and_then(|e| e.value.get("status"))
         .and_then(Value::as_u64)
         .filter(|s| i64::try_from(*s).is_ok_and(|s| s <= MAX_INTEGER));
-    let redacted = end.is_some_and(|e| e.value.get("redacted") == Some(&Value::Bool(true)))
+    let redacted = ends
+        .iter()
+        .any(|e| e.value.get("redacted") == Some(&Value::Bool(true)))
         || bundle.records.iter().any(|r| match r.event.as_deref() {
             Some("receipt.head") => r.value.get("redacted").is_some(),
             Some("redaction") => true,
@@ -204,16 +217,43 @@ pub(super) fn rule(bundle: &Bundle) -> (Option<u64>, bool, Replay) {
     if !bundle.terminated {
         add(ReplayReason::NoEnd);
     }
-    if end.is_some_and(|e| !is_success(e.value.get("status"))) {
-        add(ReplayReason::StatusNonzero);
+    if ends.len() > 1 {
+        add(ReplayReason::EndMultiple);
+    }
+    for end in &ends {
+        if !is_success(end.value.get("status")) {
+            add(ReplayReason::StatusNonzero);
+        }
+        match end.value.get("redacted") {
+            Some(Value::Bool(false)) => {}
+            Some(Value::Bool(true)) => add(ReplayReason::Redacted),
+            _ => add(ReplayReason::RedactionUnstated),
+        }
+        if matches!(end.validation, Validation::Invalid { .. }) {
+            add(ReplayReason::Defect(DefectCode::RecordInvalid));
+        }
     }
     if redacted {
         add(ReplayReason::Redacted);
     }
-    // A line this reader could not read, or a file it could not read: records replay would need
-    // are not among the bundle's.
+    // A line or a file this reader could not use leaves records replay would need out of the
+    // bundle (a quarantined line, a line with no envelope, a fragment, a line held back, a receipt
+    // that could not be read); copies that disagree leave it not knowing what a record says.
+    // A sidecar that cannot be used is already a reason of its own, above.
+    for refusal in &bundle.fold_refusals {
+        if !refusal.code.as_str().starts_with("sidecar.") {
+            add(ReplayReason::Defect(refusal.code));
+        }
+    }
     for d in &bundle.defects {
-        if d.code.is_held_back() || d.code == DefectCode::ReceiptUnreadable {
+        if d.code.is_held_back()
+            || matches!(
+                d.code,
+                DefectCode::ReceiptUnreadable
+                    | DefectCode::CopiesDisagree
+                    | DefectCode::CopiesProjectedDisagree
+            )
+        {
             add(ReplayReason::Defect(d.code));
         }
     }
