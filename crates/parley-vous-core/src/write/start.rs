@@ -177,6 +177,10 @@ where
             ),
             remedy: String::from("supply a session id that does not contain the secret"),
         }
+    } else if let Some(early) = config.early_failure.clone() {
+        // Found before any receipt exists: no command is named. Reported once the run id and the
+        // session are known to be free of a secret, and before anything is created.
+        early
     } else {
         match place_receipt(fs, env, writer.run().as_str(), &config.secrets) {
             Ok(place) => return Ok(Reserved { writer, place }),

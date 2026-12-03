@@ -82,6 +82,20 @@
 //! the receipt head: `argv` redacted ([`redact_argv`]), `resolved` scrubbed, and `redacted`
 //! recording every place; [`Head::line`] makes it `seq` 1.
 //!
+//! # Discovery and the command
+//!
+//! [`parse_invocation`] sets the writer's own flags (`--human`, `--humanize`, `--dry-run`,
+//! `--schema`, `--help`, `-h`) aside, ends them at the first `--`, and chooses the command by
+//! position: the first argument left, when it names one, and only that argument is removed; a tool
+//! with one command may omit it; nothing after `--` is ever the command. With no command named, a
+//! tool with several and no discovery asked for, it is a [`StartupFailure`]
+//! (`startup.unknown_command`), which [`StartConfig::early_failure`] carries to [`reserve_run`] to
+//! say before any receipt exists. [`discovery_records`] builds the `command` and `schema` lines a
+//! discovery run writes between its bootstrap line and its `end` (spec §4.1, §4.2): write each with
+//! [`Scrub::Writer`] and the line's `verbatim` members, so a tool's schema document is published as
+//! declared. A tool that finds its arguments unusable before the bootstrap line gives the run up
+//! with [`StartupFailure::arguments_invalid`] ([`Reserved::abandon`]).
+//!
 //! # What each refusal means for the caller
 //!
 //! A refusal writes nothing and takes no `seq`, and never carries a declared secret from the record. (The clock's reading in [`Refusal::ClockOutOfRange`] is the clock's, public like `t`, and is named even if a secret equals it.) What the run

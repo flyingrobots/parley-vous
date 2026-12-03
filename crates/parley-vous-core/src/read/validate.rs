@@ -901,6 +901,14 @@ impl Validator {
             .collect()
     }
 
+    /// The JSON Schema document the core ships for exactly this pair.
+    pub(crate) fn document(&self, id: &str, version: &str) -> Option<&Value> {
+        self.schemas
+            .iter()
+            .find(|(i, v, _)| i == id && v == version)
+            .map(|(_, _, schema)| schema)
+    }
+
     /// Whether the core ships the schema for exactly this pair.
     pub fn has(&self, id: &str, version: &str) -> bool {
         self.schemas.iter().any(|(i, v, _)| i == id && v == version)

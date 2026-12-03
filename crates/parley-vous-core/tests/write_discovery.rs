@@ -206,7 +206,8 @@ fn pe_10a_schema_is_a_run_one_command_line_per_command_and_one_schema_line_per_t
     assert_eq!(unique.len(), types.len(), "no type is described twice");
     // The `seq`s follow the bootstrap line's, one each.
     let seqs: Vec<u64> = out.iter().map(|l| l["seq"].as_u64().unwrap()).collect();
-    assert_eq!(seqs, (1..=out.len() as u64).collect::<Vec<_>>());
+    let want: Vec<u64> = (1..).take(out.len()).collect();
+    assert_eq!(seqs, want);
     // Every line that is the protocol's validates against its schema.
     let protocol: Vec<Value> = out.clone();
     all_validate(&protocol);
@@ -358,7 +359,7 @@ fn pe_28b_after_the_double_dash_a_writer_flags_text_reaches_the_tool() {
 #[test]
 fn pe_28c_a_double_dash_with_nothing_after_it_gives_the_tool_nothing_and_only_the_first_is_removed()
 {
-    assert!(invoke(&["edit", "--"]).unwrap().rest.is_empty());
+    assert_eq!(invoke(&["edit", "--"]).unwrap().rest, Vec::<String>::new());
     assert_eq!(
         invoke(&["edit", "--", "a", "--", "b"]).unwrap().rest,
         strings(&["a", "--", "b"])
@@ -475,7 +476,7 @@ fn pe_15c_arguments_the_tool_does_not_take_are_a_startup_failure_before_the_boot
     assert_eq!(failed.status, 3);
     assert_eq!(failed.receipt_left, None);
     assert!(w.fs.metadata(&path).is_err(), "no receipt left");
-    assert!(w.streams.written(StreamName::Stdout).is_empty());
+    assert_eq!(w.streams.written(StreamName::Stdout), b"");
     let lines = stderr_lines(&w);
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0]["event"], "startup.failed");
@@ -509,7 +510,7 @@ fn an_unknown_command_is_a_startup_failure_before_any_receipt_exists() {
         panic!("{err:?}")
     };
     assert_eq!(failed.status, 3);
-    assert!(w.streams.written(StreamName::Stdout).is_empty());
+    assert_eq!(w.streams.written(StreamName::Stdout), b"");
     // No receipt was created in either location.
     assert!(w.fs.metadata("/work/.parley-vous").is_err());
     assert!(w.fs.metadata("/state").is_err());
@@ -533,5 +534,5 @@ fn a_command_line_that_cannot_be_built_is_a_refusal_not_a_panic() {
     let mut spec = tool();
     spec.commands[0].1.emits[0].schema = Some(deep);
     let r = discovery_records(&spec, Discovery::Help, Some("plan"), &bookkeeping());
-    assert!(matches!(r, Err(Refusal::TooDeep { .. })), "{r:?}");
+    assert!(matches!(r, Err(Refusal::TooDeep)), "{r:?}");
 }
