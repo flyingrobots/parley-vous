@@ -73,7 +73,7 @@ the interpreter's recursion limit and reports a `ValueError` beyond it
 
 **Gaps are named, not hidden.** An implementation that gives a case another verdict than `valid`
 names the case in its own test, with the reason; the reader and the writer pin none. Today the
-Rust core pins none through its generated types, which since wesley-parley-vous 0.1.0-alpha.2 refuse a `null` where the schema forbids it; its reader alone still reads 4 `null` cases that only the generated types refuse (`null` in a required or an optional string or boolean), which its schema validation will refuse (flyingrobots/parley-vous#223). A case that an implementation refuses although it is valid
+Rust core pins none: its reader alone, through its scan and its validation against the shipped schemas, gives every case the file's verdict, and its generated types (wesley-parley-vous 0.1.0-alpha.2) refuse a `null` where the schema forbids it as well. A case that an implementation refuses although it is valid
 is never pinned.
 
 | Consumer | Where | What it runs |

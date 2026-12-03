@@ -190,3 +190,114 @@ pub fn value_key(token: &str) -> Option<String> {
         at.exponent.text()
     ))
 }
+
+impl Exponent {
+    fn order(&self, other: &Self) -> core::cmp::Ordering {
+        use core::cmp::Ordering::{Equal, Greater, Less};
+        match (self.negative, other.negative) {
+            (false, true) => Greater,
+            (true, false) => Less,
+            (false, false) => compare_magnitudes(&self.magnitude, &other.magnitude),
+            (true, true) => compare_magnitudes(&other.magnitude, &self.magnitude),
+        }
+        .then(Equal)
+    }
+}
+
+/// The order of two numbers written `a` and `b`, exactly, whatever their size; `None` when either
+/// is not a number.
+pub fn compare(a: &str, b: &str) -> Option<core::cmp::Ordering> {
+    use core::cmp::Ordering::{Equal, Greater, Less};
+    let (x, y) = (decimal(a)?, decimal(b)?);
+    let sign = |d: &Decimal| {
+        if d.digits.is_empty() {
+            0
+        } else if d.negative {
+            -1
+        } else {
+            1
+        }
+    };
+    let (sx, sy) = (sign(&x), sign(&y));
+    if sx != sy {
+        return Some(sx.cmp(&sy));
+    }
+    if sx == 0 {
+        return Some(Equal);
+    }
+    // Same sign, nonzero: by the position of the leading digit, then by the digits.
+    let lead = |d: &Decimal| {
+        d.exponent
+            .plus(&Exponent::of(i128::try_from(d.digits.len()).unwrap_or(0)))
+    };
+    let magnitude = lead(&x)
+        .order(&lead(&y))
+        .then_with(|| x.digits.cmp(&y.digits));
+    Some(if sx > 0 {
+        magnitude
+    } else {
+        match magnitude {
+            Less => Greater,
+            Greater => Less,
+            Equal => Equal,
+        }
+    })
+}
+
+/// Whether the number written `a` is a whole number, whatever its spelling (`5.0` and `1e3` are).
+pub fn is_integer(a: &str) -> Option<bool> {
+    let d = decimal(a)?;
+    Some(d.digits.is_empty() || !d.exponent.negative)
+}
+
+/// Whether the number `value` is a whole multiple of the number `divisor`: `Some` when decided
+/// (exactly), `None` when either is not a number, the divisor is zero or is longer than 38 digits,
+/// or the exponents differ by more than a million places.
+pub fn is_multiple_of(value: &str, divisor: &str) -> Option<bool> {
+    let (v, d) = (decimal(value)?, decimal(divisor)?);
+    if d.digits.is_empty() || d.digits.len() > 38 {
+        return None;
+    }
+    if v.digits.is_empty() {
+        return Some(true);
+    }
+    // value = v * 10^ve and divisor = d * 10^de: the quotient is v / d * 10^k with k = ve - de.
+    let k = v
+        .exponent
+        .plus(&Exponent::new(
+            !d.exponent.negative && !d.exponent.magnitude.is_empty(),
+            &d.exponent.magnitude,
+        ))
+        .small()?;
+    if k < 0 {
+        // `v` has no trailing zero, so no power of ten divides it: it is a multiple only when
+        // `d` already carries the shift, which the stripped digits cannot.
+        return Some(false);
+    }
+    if k > 1_000_000 {
+        return None;
+    }
+    let modulus: u128 = d.digits.parse().ok()?;
+    // `rest` stays below `modulus` (at most 38 digits, so under 2^127), and every step is a sum of
+    // two values below it: nothing overflows and nothing wraps, whatever the divisor.
+    let add = |a: u128, b: u128| {
+        if a >= modulus - b {
+            a - (modulus - b)
+        } else {
+            a + b
+        }
+    };
+    let mut rest: u128 = 0;
+    for byte in v
+        .digits
+        .bytes()
+        .chain(core::iter::repeat_n(b'0', usize::try_from(k).ok()?))
+    {
+        let mut times_ten = 0;
+        for _ in 0..10 {
+            times_ten = add(times_ten, rest);
+        }
+        rest = add(times_ten, u128::from(byte - b'0') % modulus);
+    }
+    Some(rest == 0)
+}
