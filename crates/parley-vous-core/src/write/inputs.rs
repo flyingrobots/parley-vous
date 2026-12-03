@@ -5,13 +5,24 @@
 //!   by [`digest_tree`], a `stdin` input by the bytes the program supplied. An input that cannot
 //!   be read has an `error` code and no digest: `input.unreadable`, or `input.unread` for a
 //!   `stdin` input nobody supplied.
-//! - [`digest_tree`] is SHA-256 over `relative-path NUL file-digest LF` for every regular file, in
-//!   sorted path order, skipping every `.parley-vous` directory and every path under an excluded
-//!   one. A `.parley` directory is content. The port promises no order for a listing, so the core
-//!   sorts each directory's names itself (by UTF-16 code unit, the order the TypeScript writer's
-//!   digests were made in) before it visits them, and a tree's digest never depends on the host.
-//!   A directory reached again through a symbolic link below itself, or nested deeper than
-//!   [`MAX_TREE_DEPTH`], makes the tree unreadable.
+//! - [`digest_tree`] is SHA-256 over `relative-path NUL file-digest LF` for every regular file,
+//!   where:
+//!   - **Order.** The traversal is depth first. Each directory's names are sorted by UTF-16 code
+//!     unit (the port promises no order, so the core sorts before it uses a listing), and each is
+//!     visited in turn, a directory's whole subtree before the next sibling. It is **not** a sort
+//!     of the complete relative paths: `a/x` comes before `a.txt`, though whole-path order puts
+//!     `a.txt` first (`.` is below `/`). By UTF-16, U+10000 sorts below U+FF5E; by UTF-8 it would
+//!     not. The order is pinned by a literal digest in the tests.
+//!   - **Skipped.** A directory named `.parley-vous`, at any depth (a regular file of that name is
+//!     content), and every path under an `exclude` entry, matched on the name as the host gives it.
+//!     A `.parley` directory is content.
+//!   - **Names are redacted.** The relative paths in the preimage have every declared secret
+//!     replaced as the descriptors' paths do, so the digest is over scrubbed names.
+//!   - **No links.** A symbolic link inside a tree makes the whole tree unreadable (no digest, so
+//!     no `inv`). A link's target may be a credential the exclusions name, and the port cannot
+//!     tell the core where it leads without following it; spec §2.2 says a program that cannot
+//!     establish the exclusion MUST omit `inv`. (The root a tool declares may itself be a link.)
+//!     Nesting deeper than [`MAX_TREE_DEPTH`] is unreadable too.
 //! - [`Inputs`] is the run's record of its declared inputs: [`Inputs::supply`] gives the bytes of
 //!   one the writer cannot read (standard input), [`Inputs::read_input`] reads a declared file and
 //!   records the digest of the bytes returned, whatever happens to the file afterwards (a tool that
@@ -30,7 +41,7 @@ use serde_json::Map;
 use crate::digest::sha256_hex;
 use crate::location::normalise;
 use crate::messages::{InputDescriptor, ReceiptInputs, SchemaRef};
-use crate::port::{EntryKind, Filesystem, FsError};
+use crate::port::{EntryKind, Filesystem, FsError, FsErrorKind};
 use crate::write::inv::{Question, scrub_descriptors};
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
@@ -74,8 +85,10 @@ pub enum InputError {
     Settled,
     /// The code is not two or more dot-separated lowercase segments (spec §6).
     BadCode,
+    /// Two declarations share a path, so an observation of one could be taken for the other.
+    Ambiguous,
     /// The file could not be read; the input is recorded unreadable.
-    Read(FsError),
+    Read(FsErrorKind),
 }
 
 impl fmt::Display for InputError {
@@ -85,10 +98,11 @@ impl fmt::Display for InputError {
             Self::IsStdin => f.write_str("a stdin input is supplied, not read"),
             Self::IsTree => f.write_str("a tree input is digested, not read"),
             Self::Settled => f.write_str("the inputs are already settled (spec §2.2)"),
+            Self::Ambiguous => f.write_str("two declared inputs share a path"),
             Self::BadCode => f.write_str(
                 "the code is not two or more dot-separated lowercase segments (spec §6)",
             ),
-            Self::Read(error) => write!(f, "the input could not be read ({:?})", error.kind()),
+            Self::Read(error) => write!(f, "the input could not be read ({error:?})"),
         }
     }
 }
@@ -129,6 +143,7 @@ pub fn digest_input(
     cwd: &str,
     declared: &DeclaredInput,
     supplied: Option<&[u8]>,
+    secrets: &SecretSet,
 ) -> InputDescriptor {
     let is_stdin = declared.role.as_deref() == Some("stdin");
     if let Some(bytes) = supplied {
@@ -137,18 +152,23 @@ pub fn digest_input(
     if is_stdin {
         return with_error(declared, INPUT_UNREAD);
     }
-    match digest_path(fs, cwd, declared) {
+    match digest_path(fs, cwd, declared, secrets) {
         Some(digest) => with_digest(declared, digest),
         None => with_error(declared, INPUT_UNREADABLE),
     }
 }
 
-fn digest_path(fs: &impl Filesystem, cwd: &str, declared: &DeclaredInput) -> Option<String> {
+fn digest_path(
+    fs: &impl Filesystem,
+    cwd: &str,
+    declared: &DeclaredInput,
+    secrets: &SecretSet,
+) -> Option<String> {
     let path = normalise(cwd, &declared.path).ok()?;
     let kind = fs.metadata(&path).ok()?.kind();
     let tree = declared.role.as_deref() == Some("tree");
     match kind {
-        EntryKind::Directory => digest_tree(fs, &path, &declared.exclude).ok(),
+        EntryKind::Directory => digest_tree(fs, &path, &declared.exclude, secrets).ok(),
         // A `tree` that is a file is not a tree.
         EntryKind::File if !tree => fs.read(&path).ok().map(|bytes| sha256_hex(&bytes)),
         EntryKind::File | EntryKind::Other => None,
@@ -182,6 +202,7 @@ pub fn digest_tree(
     fs: &impl Filesystem,
     root: &str,
     exclude: &[String],
+    secrets: &SecretSet,
 ) -> Result<String, FsError> {
     let mut files: Vec<String> = Vec::new();
     let mut ancestors: Vec<String> = Vec::new();
@@ -190,7 +211,10 @@ pub fn digest_tree(
     for relative in &files {
         let path = join(root, relative);
         let bytes = fs.read(&path)?;
-        preimage.extend_from_slice(relative.as_bytes());
+        // The names in the preimage are redacted, as the descriptors' paths are: a name that holds
+        // a declared secret would otherwise let a reader test guesses against the digest.
+        let named = secrets.replace(relative);
+        preimage.extend_from_slice(named.as_deref().unwrap_or(relative).as_bytes());
         preimage.push(0);
         preimage.extend_from_slice(sha256_hex(&bytes).as_bytes());
         preimage.push(b'\n');
@@ -216,18 +240,16 @@ fn walk(
     let canonical = fs.canonicalize(dir)?;
     if ancestors.len() >= MAX_TREE_DEPTH || ancestors.contains(&canonical) {
         return Err(FsError::new(
-            crate::port::FsErrorKind::Other,
+            FsErrorKind::Other,
             String::from("a directory loop or a tree nested too deep"),
         ));
     }
+    let here = canonical.clone();
     ancestors.push(canonical);
     // The port promises no order. Sorted here, by UTF-16 code unit, before any name is used.
     let mut names = fs.list_dir(dir)?;
     names.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
     for name in names {
-        if name == STATE_DIRECTORY {
-            continue;
-        }
         let name_relative = if relative.is_empty() {
             name.clone()
         } else {
@@ -237,7 +259,18 @@ fn walk(
             continue;
         }
         let path = join(dir, &name);
+        // A symbolic link is not followed, and not digested: its target is not known to lie outside
+        // the excluded paths, and spec §2.2 has a program that cannot establish the exclusion of a
+        // credential omit `inv`. The port has no `lstat`, so a link is found by its canonical path
+        // not being its parent's canonical path and its name.
+        if fs.canonicalize(&path)? != join(&here, &name) {
+            return Err(FsError::new(
+                FsErrorKind::Other,
+                String::from("a symbolic link inside a tree"),
+            ));
+        }
         match fs.metadata(&path)?.kind() {
+            EntryKind::Directory if name == STATE_DIRECTORY => {}
             EntryKind::Directory => walk(fs, &path, &name_relative, exclude, ancestors, files)?,
             EntryKind::File => files.push(name_relative),
             EntryKind::Other => {}
@@ -321,8 +354,20 @@ impl Settled {
 impl Inputs {
     /// The record of `declared`, to be read relative to `cwd`, whose paths and codes are held
     /// against `secrets`.
-    pub fn new(cwd: &str, declared: Vec<DeclaredInput>, secrets: SecretSet) -> Self {
-        Self {
+    pub fn new(
+        cwd: &str,
+        declared: Vec<DeclaredInput>,
+        secrets: SecretSet,
+    ) -> Result<Self, InputError> {
+        for (index, one) in declared.iter().enumerate() {
+            if declared[index + 1..]
+                .iter()
+                .any(|other| other.path == one.path)
+            {
+                return Err(InputError::Ambiguous);
+            }
+        }
+        Ok(Self {
             cwd: String::from(cwd),
             declared,
             secrets,
@@ -330,7 +375,7 @@ impl Inputs {
             read: BTreeMap::new(),
             unread: BTreeMap::new(),
             settled: false,
-        }
+        })
     }
 
     fn find(&self, path: &str) -> Result<&DeclaredInput, InputError> {
@@ -381,7 +426,7 @@ impl Inputs {
         }
         let resolved = normalise(&self.cwd, path).map_err(|_| {
             FsError::new(
-                crate::port::FsErrorKind::InvalidPath,
+                FsErrorKind::InvalidPath,
                 String::from("the path cannot be normalised"),
             )
         });
@@ -395,7 +440,7 @@ impl Inputs {
             Err(error) => {
                 self.unread
                     .insert(String::from(path), String::from(INPUT_UNREADABLE));
-                Err(InputError::Read(error))
+                Err(InputError::Read(error.kind()))
             }
         }
     }
@@ -458,6 +503,7 @@ impl Inputs {
                         &self.cwd,
                         declared,
                         self.supplied.get(&declared.path).map(Vec::as_slice),
+                        &self.secrets,
                     )
                 }
             })
