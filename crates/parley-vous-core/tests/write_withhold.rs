@@ -1,0 +1,511 @@
+//! Redaction against the declared schema (spec §5.3, "Redaction and the declared schema"): a
+//! tool's record the scrub changed is held to the schema document the writer holds for its pair,
+//! and is withheld, with a structured error and status 4, when redaction made it invalid or the
+//! document cannot be evaluated. Oracle: the TypeScript writer's rows PE-29a-k, PE-30a-i and
+//! PE-33abc (`docs/topics/parley-emit/test-plan.md`), where the specification does not differ: the
+//! core has no regular expression, so a `pattern` is "cannot evaluate" (withheld as unchecked, never
+//! passed), whatever the TypeScript engine could read. Every test runs through the in-memory ports.
+
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::unreadable_literal,
+    clippy::needless_pass_by_value,
+    reason = "test code fails loudly, and the helpers it shares are not themselves tests"
+)]
+
+use parley_vous_core::memory::{MemoryClock, MemoryRandomness};
+use parley_vous_core::port::{MonotonicNanos, UnixMillis};
+use parley_vous_core::read::{Validation, Validator};
+use parley_vous_core::write::{
+    Check, Line, LineWriter, REDACTION_CONFLICT_CODE, REDACTION_UNCHECKED_CODE, Record, Refusal,
+    RunId, Scrub, SecretSet, WITHHELD_STATUS, Withheld, check_line,
+};
+use serde_json::{Value, json};
+
+const ERROR_SCHEMA: &str = include_str!("../../../schemas/parley-vous.error.schema.json");
+
+struct World {
+    writer: LineWriter,
+    clock: MemoryClock,
+}
+
+fn world(secrets: &[&str]) -> World {
+    let mut clock = MemoryClock::new(UnixMillis::new(1_700_000_000_000), MonotonicNanos::new(0));
+    let run = RunId::generate(&mut clock, &mut MemoryRandomness::from_seed(5));
+    let mut writer = LineWriter::new(run, SecretSet::new(secrets.iter().copied()));
+    let first = r#"{"event":"run","_schema":{"id":"x.start","version":"1.0.0"}}"#;
+    writer
+        .line(
+            &mut clock,
+            &Record::parse(first).expect("record"),
+            &Scrub::Writer { verbatim: &[] },
+        )
+        .expect("the first line");
+    World { writer, clock }
+}
+
+fn doc(text: &str) -> Value {
+    serde_json::from_str(text).expect("a schema")
+}
+
+fn result(body: Value) -> Record {
+    let mut members = body.as_object().expect("an object").clone();
+    members.insert("event".into(), json!("result"));
+    members.insert(
+        "_schema".into(),
+        json!({"id": "count.result", "version": "1.0.0"}),
+    );
+    Record::from_map(members).expect("a record")
+}
+
+fn write(
+    w: &mut World,
+    record: &Record,
+    document: Option<&Value>,
+    receipt_only: &[&str],
+) -> Result<Line, Refusal> {
+    let check = Check {
+        document,
+        receipt_only,
+    };
+    w.writer
+        .line_checked(&mut w.clock, record, &Scrub::Tool, &check)
+}
+
+fn withheld(outcome: Result<Line, Refusal>) -> Withheld {
+    match outcome {
+        Err(Refusal::Withheld(w)) => *w,
+        other => panic!("expected a withheld record, got {other:?}"),
+    }
+}
+
+/// The structured error, written as the writer writes any line of its own, to see that it is a
+/// line a reader accepts and that it names nothing of the value.
+fn error_line(w: &mut World, withheld: &Withheld) -> String {
+    let line = w
+        .writer
+        .line(
+            &mut w.clock,
+            &withheld.to_record().expect("the error"),
+            &Scrub::Writer { verbatim: &[] },
+        )
+        .expect("the error is writable");
+    check_line(line.text()).expect("a valid line");
+    line.text().to_owned()
+}
+
+fn validates(text: &str) -> bool {
+    let value: Value = serde_json::from_str(text).expect("json");
+    matches!(
+        Validator::shipped().validate(&value),
+        Validation::Validated { .. }
+    )
+}
+
+const VALUE_INTEGER: &str =
+    r#"{"type":"object","required":["value"],"properties":{"value":{"type":"integer"}}}"#;
+
+// PE-29a, 29b
+
+#[test]
+fn an_integer_field_equal_to_a_secret_withholds_the_result_with_one_structured_error() {
+    let mut w = world(&["42"]);
+    let next = w.writer.next_seq();
+    let schema = doc(VALUE_INTEGER);
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"value": 42})),
+        Some(&schema),
+        &[],
+    ));
+    assert_eq!(
+        held,
+        Withheld::Conflict {
+            event: "result".into(),
+            id: "count.result".into(),
+            version: "1.0.0".into(),
+            at: vec!["/value".into()],
+            redacted: vec!["/value".into()],
+        }
+    );
+    assert_eq!(held.code(), REDACTION_CONFLICT_CODE);
+    assert_eq!(WITHHELD_STATUS, 4);
+    assert_eq!(w.writer.next_seq(), next, "no seq was taken: no gap");
+    let line = error_line(&mut w, &held);
+    assert!(validates(&line), "{line}");
+    assert!(!line.contains("42"), "{line}");
+    for wording in ["must be", "required", "integer", "type"] {
+        assert!(!line.contains(wording), "{wording}: {line}");
+    }
+    let shown = held.to_string();
+    assert!(
+        !shown.contains("42") && shown.contains(REDACTION_CONFLICT_CODE),
+        "{shown}"
+    );
+    let after = write(&mut w, &result(json!({"value": 1})), Some(&schema), &[]).expect("later");
+    assert_eq!(
+        after.seq(),
+        next + 1,
+        "the error took the one seq after the gap-free run"
+    );
+}
+
+#[test]
+fn a_distinctive_numeric_secret_is_in_nothing_the_refusal_says() {
+    let mut w = world(&["8675309"]);
+    let schema = doc(VALUE_INTEGER);
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"value": 8675309})),
+        Some(&schema),
+        &[],
+    ));
+    let record = held.to_record().expect("the error");
+    assert!(!format!("{record:?} {held} {held:?}").contains("8675309"));
+}
+
+// PE-29c
+
+#[test]
+fn a_string_whose_enum_or_format_the_marker_breaks_names_each_field() {
+    let digest = "a".repeat(64);
+    let mut w = world(&[digest.as_str(), "fast"]);
+    let schema = doc(
+        r#"{"properties":{"ref":{"format":"parley-vous-sha256"},"mode":{"enum":["fast","slow"]}}}"#,
+    );
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"ref": digest, "mode": "fast"})),
+        Some(&schema),
+        &[],
+    ));
+    assert_eq!(held.pointers(), ["/mode", "/ref"]);
+    let line = error_line(&mut w, &held);
+    for fragment in ["slow", "sha256", "must match", "allowed"] {
+        assert!(!line.contains(fragment), "{fragment}: {line}");
+    }
+}
+
+// PE-29d
+
+#[test]
+fn a_redaction_that_leaves_the_record_valid_is_written_with_its_redaction_places() {
+    let mut w = world(&["zq7kx9secret"]);
+    let schema = doc(r#"{"properties":{"value":{"type":"integer"},"note":{"type":"string"}}}"#);
+    let line = write(
+        &mut w,
+        &result(json!({"value": 1, "note": "see zq7kx9secret"})),
+        Some(&schema),
+        &[],
+    )
+    .expect("written");
+    assert!(line.text().contains(r#""note":"see [redacted]""#));
+    assert_eq!(line.redacted_at(), ["/note"]);
+}
+
+// PE-29e, 30e
+
+#[test]
+fn with_a_receipt_only_member_neither_copy_is_written_when_either_would_be_invalid() {
+    let schema = doc(r#"{"properties":{"value":{"type":"integer"},"extra":{"type":"integer"}}}"#);
+    // The typed member is receipt-only: the stream copy is valid, the receipt's is not.
+    let mut w = world(&["42"]);
+    let next = w.writer.next_seq();
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"value": 1, "extra": 42})),
+        Some(&schema),
+        &["extra"],
+    ));
+    assert_eq!(held.pointers(), ["/extra"]);
+    // The typed member is in both copies: the stream copy is invalid as well.
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"value": 42, "extra": 1})),
+        Some(&schema),
+        &["extra"],
+    ));
+    assert_eq!(held.pointers(), ["/value"]);
+    assert_eq!(w.writer.next_seq(), next, "no gap");
+}
+
+#[test]
+fn with_a_receipt_only_member_a_secret_in_either_copy_withholds_an_unevaluable_record() {
+    let schema = doc(r#"{"multipleOf":1}"#);
+    let secret = "zq7kx9secret";
+    for body in [
+        json!({"note": secret, "extra": "clean"}),
+        json!({"note": "clean", "extra": secret}),
+    ] {
+        let mut w = world(&[secret]);
+        let next = w.writer.next_seq();
+        let held = withheld(write(&mut w, &result(body), Some(&schema), &["extra"]));
+        assert_eq!(held.code(), REDACTION_UNCHECKED_CODE);
+        assert_eq!(w.writer.next_seq(), next);
+    }
+}
+
+// PE-29f, 30f
+
+#[test]
+fn a_handler_that_carries_on_writes_later_records_with_no_gap() {
+    let mut w = world(&["42"]);
+    let schema = doc(VALUE_INTEGER);
+    let first = w.writer.next_seq();
+    let _ = withheld(write(
+        &mut w,
+        &result(json!({"value": 42})),
+        Some(&schema),
+        &[],
+    ));
+    let later = write(&mut w, &result(json!({"value": 7})), Some(&schema), &[]).expect("later");
+    assert_eq!(later.seq(), first);
+    // The status stays 4: it is one constant the end of the run takes, not a value a later
+    // successful write can lower (the run's `end` is the sinks' part).
+    assert_eq!(WITHHELD_STATUS, 4);
+}
+
+// PE-29g
+
+#[test]
+fn a_tools_own_error_whose_code_or_typed_field_the_secret_lands_in_is_refused() {
+    let mut w = world(&["bad_code", "true"]);
+    let schema = doc(ERROR_SCHEMA);
+    let mut members =
+        json!({"event": "error", "code": "x.bad_code", "problem": "boom", "retryable": true})
+            .as_object()
+            .expect("object")
+            .clone();
+    members.insert(
+        "_schema".into(),
+        json!({"id": "parley-vous.error", "version": "1.0.0"}),
+    );
+    let record = Record::from_map(members).expect("record");
+    let held = withheld(write(&mut w, &record, Some(&schema), &[]));
+    assert_eq!(held.pointers(), ["/code", "/retryable"]);
+    let line = error_line(&mut w, &held);
+    assert!(validates(&line), "{line}");
+}
+
+// PE-29h, 33a
+
+#[test]
+fn a_conflict_at_a_property_named_by_the_secret_is_scrubbed() {
+    for secret in ["zq7kx9secret", "zq7/kx9~secret"] {
+        let mut w = world(&[secret]);
+        let schema = json!({"required": [secret], "properties": {secret: {"type": "integer"}}});
+        let held = withheld(write(
+            &mut w,
+            &result(json!({secret: 1})),
+            Some(&schema),
+            &[],
+        ));
+        // The member was renamed `[redacted]`, so the required name is missing: named by the secret.
+        assert_eq!(held.pointers(), ["/[redacted]"], "{secret}");
+        let line = error_line(&mut w, &held);
+        assert!(validates(&line), "{line}");
+        let escaped = secret.replace('~', "~0").replace('/', "~1");
+        for text in [line, held.to_string(), format!("{held:?}")] {
+            assert!(
+                !text.contains(secret) && !text.contains(&escaped),
+                "{secret}: {text}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_secret_may_be_the_name_of_the_required_field() {
+    let mut w = world(&["value"]);
+    let schema = doc(VALUE_INTEGER);
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"value": 42})),
+        Some(&schema),
+        &[],
+    ));
+    assert_eq!(held.pointers(), ["/[redacted]"]);
+    assert_eq!(held.redacted(), ["/[redacted]"]);
+    let record = held.to_record().expect("the error");
+    assert!(!format!("{record:?}").contains("value"));
+    let line = error_line(&mut w, &held);
+    assert!(validates(&line), "{line}");
+}
+
+// PE-29i, 30c, 30i
+
+#[test]
+fn only_a_record_redaction_made_invalid_is_refused() {
+    let schema = doc(VALUE_INTEGER);
+    // Invalid before redaction (a string `value`), the secret redacted elsewhere: written as before.
+    let mut w = world(&["zq7kx9secret"]);
+    let line = write(
+        &mut w,
+        &result(json!({"value": "text", "note": "zq7kx9secret"})),
+        Some(&schema),
+        &[],
+    )
+    .expect("written as before");
+    assert!(line.text().contains("[redacted]"));
+    // A type declared with no schema document, and a changed record: written.
+    let line =
+        write(&mut w, &result(json!({"value": "zq7kx9secret"})), None, &[]).expect("written");
+    assert!(line.text().contains("[redacted]"));
+}
+
+#[test]
+fn a_record_the_scrub_did_not_change_is_written_under_a_schema_it_cannot_evaluate() {
+    let mut w = world(&["zq7kx9secret"]);
+    for schema in [
+        r#"{"multipleOf":1}"#,
+        r#"{"pattern":"^a"}"#,
+        r##"{"$ref":"#/$defs/x"}"##,
+    ] {
+        let schema = doc(schema);
+        write(&mut w, &result(json!({"value": 7})), Some(&schema), &[]).expect("nothing replaced");
+    }
+}
+
+// PE-30a, 30b, 30d
+
+#[test]
+fn the_control_inside_the_subset_is_a_conflict() {
+    let mut w = world(&["8675309"]);
+    let schema = doc(VALUE_INTEGER);
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"value": 8675309})),
+        Some(&schema),
+        &[],
+    ));
+    assert_eq!(held.code(), REDACTION_CONFLICT_CODE);
+}
+
+#[test]
+fn a_construct_outside_the_subset_withholds_the_record_as_unchecked() {
+    let rest = r#""type":"object","properties":{"value":{"type":"integer"}}"#;
+    let variants = [
+        format!(r#"{{{rest},"format":"date-time"}}"#),
+        format!(r#"{{{rest},"multipleOf":2}}"#),
+        format!(r#"{{{rest},"uniqueItems":true}}"#),
+        format!(r##"{{{rest},"$ref":"#/$defs/x","$defs":{{"x":{{}}}}}}"##),
+        format!(r#"{{{rest},"$defs":{{}}}}"#),
+        format!(r#"{{{rest},"pattern":"^a"}}"#),
+    ];
+    for schema in variants {
+        let mut w = world(&["8675309"]);
+        let next = w.writer.next_seq();
+        let schema = doc(&schema);
+        let held = withheld(write(
+            &mut w,
+            &result(json!({"value": 8675309})),
+            Some(&schema),
+            &[],
+        ));
+        assert_eq!(held.code(), REDACTION_UNCHECKED_CODE, "{schema}");
+        assert_eq!(held.redacted(), ["/value"]);
+        assert!(held.pointers().is_empty(), "no field was shown invalid");
+        assert_eq!(w.writer.next_seq(), next);
+        let line = error_line(&mut w, &held);
+        assert!(validates(&line), "{line}");
+        for fragment in [
+            "8675309",
+            "multipleOf",
+            "uniqueItems",
+            "date-time",
+            "$ref",
+            "$defs",
+            "pattern",
+        ] {
+            assert!(
+                !line.contains(fragment) && !held.to_string().contains(fragment),
+                "{fragment}"
+            );
+        }
+        assert!(line.contains("could not be checked"), "{line}");
+    }
+}
+
+#[test]
+fn a_secret_inside_an_unconstrained_string_is_withheld_under_an_unevaluable_schema() {
+    // The redacted record would still be valid; "cannot evaluate" is not a pass.
+    let mut w = world(&["zq7kx9secret"]);
+    let schema = doc(r#"{"properties":{"note":{"type":"string"}},"uniqueItems":true}"#);
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"note": "zq7kx9secret"})),
+        Some(&schema),
+        &[],
+    ));
+    assert_eq!(held.code(), REDACTION_UNCHECKED_CODE);
+    assert_eq!(held.redacted(), ["/note"]);
+    assert!(!held.to_string().contains("conflict"));
+}
+
+// PE-33b, 33c
+
+#[test]
+fn an_unchecked_refusal_at_a_name_that_is_the_secret_carries_no_secret() {
+    for secret in ["zq7kx9secret", "zq7/kx9~secret"] {
+        let escaped = secret.replace('~', "~0").replace('/', "~1");
+        // As an unsupported keyword of the schema, and as the record's key.
+        for (schema, body) in [
+            (
+                json!({"properties": {"a": {secret: 1}}}),
+                json!({"a": secret}),
+            ),
+            (json!({"uniqueItems": true}), json!({secret: 1})),
+        ] {
+            let mut w = world(&[secret]);
+            let held = withheld(write(&mut w, &result(body), Some(&schema), &[]));
+            assert_eq!(held.code(), REDACTION_UNCHECKED_CODE);
+            let Withheld::Unchecked { construct, .. } = &held else {
+                panic!()
+            };
+            let shown = format!("{held} {held:?} {construct} {:?}", held.to_record());
+            assert!(
+                !shown.contains(secret) && !shown.contains(&escaped),
+                "{secret}: {shown}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_ordinary_conflict_is_the_problem_and_the_code() {
+    let mut w = world(&["42"]);
+    let schema = doc(VALUE_INTEGER);
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"value": 42})),
+        Some(&schema),
+        &[],
+    ));
+    assert_eq!(held.pointers(), ["/value"]);
+    assert_eq!(
+        held.to_string(),
+        "the result record was not published: replacing a declared secret at /value left it invalid under count.result@1.0.0 at /value; reported as redaction.schema_conflict"
+    );
+}
+
+#[test]
+fn a_writer_built_record_is_not_held_to_a_tool_schema() {
+    let mut w = world(&["42"]);
+    let schema = doc(r#"{"multipleOf":1}"#);
+    let check = Check {
+        document: Some(&schema),
+        receipt_only: &[],
+    };
+    let record = result(json!({"value": 42}));
+    w.writer
+        .line_checked(
+            &mut w.clock,
+            &record,
+            &Scrub::Writer { verbatim: &[] },
+            &check,
+        )
+        .expect("the writer's own record is not checked");
+}

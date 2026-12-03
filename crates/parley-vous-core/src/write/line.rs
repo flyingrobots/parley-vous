@@ -1,6 +1,7 @@
 //! This module owns a run's identity and its lines: the run id, the single sequence, the clock
 //! reading each line carries, and the line itself (spec §1.3, §2.1).
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -14,6 +15,7 @@ use crate::write::render::{LineParts, render_line};
 use crate::write::scrub::{Scrub, scrub_body};
 use crate::write::secrets::SecretSet;
 use crate::write::shape::shape_for;
+use crate::write::withhold::{Check, judge};
 
 /// The latest time a run id's 48 bits hold: 2^48-1 ms, in the year 10889.
 pub const MAX_RUN_ID_MILLIS: i64 = (1 << 48) - 1;
@@ -203,12 +205,64 @@ impl LineWriter {
         record: &Record,
         scrub: &Scrub<'_>,
     ) -> Result<Line, Refusal> {
+        self.line_checked(clock, record, scrub, &Check::NONE)
+    }
+
+    /// [`LineWriter::line`], holding a tool's record the scrub changed to the schema document the
+    /// writer holds for its pair (spec §5.3, [`Check`]). When redaction made it invalid, or the
+    /// document cannot be evaluated, nothing is written, no `seq` is taken, and the refusal is
+    /// [`Refusal::Withheld`]. A record the scrub did not change, a pair with no document and a
+    /// writer-built record are written as `line` writes them.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`LineWriter::line`], and [`Refusal::Withheld`].
+    pub fn line_checked<C: Clock + ?Sized>(
+        &mut self,
+        clock: &mut C,
+        record: &Record,
+        scrub: &Scrub<'_>,
+        check: &Check<'_>,
+    ) -> Result<Line, Refusal> {
         if matches!(scrub, Scrub::Tool) && self.secrets.occurs_in(record.event()) {
             return Err(Refusal::EventCarriesSecret);
         }
         let (body, redacted_at) = scrub_body(record.body(), &self.secrets, scrub)?;
         let t = line_time(clock.wall())?;
         let seq = self.next_seq;
+        if matches!(scrub, Scrub::Tool) && check.document.is_some() && !redacted_at.is_empty() {
+            let mut head = Map::new();
+            head.insert(
+                String::from("event"),
+                Value::String(String::from(record.event())),
+            );
+            head.insert(String::from("t"), Value::from(t));
+            head.insert(String::from("seq"), Value::from(seq));
+            head.insert(
+                String::from("run"),
+                Value::String(String::from(self.run.as_str())),
+            );
+            let mut stamp = Map::new();
+            stamp.insert(
+                String::from("id"),
+                Value::String(String::from(record.schema_id())),
+            );
+            stamp.insert(
+                String::from("version"),
+                Value::String(String::from(record.schema_version())),
+            );
+            head.insert(String::from("_schema"), Value::Object(stamp));
+            judge(
+                &self.secrets,
+                check,
+                record.body(),
+                &body,
+                &head,
+                &redacted_at,
+                (record.schema_id(), record.schema_version()),
+            )
+            .map_err(|w| Refusal::Withheld(Box::new(w)))?;
+        }
         let mut stamp = Map::new();
         stamp.insert(
             String::from("id"),

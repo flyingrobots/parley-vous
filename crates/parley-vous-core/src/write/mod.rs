@@ -16,6 +16,11 @@
 //!   are held until the schema check lands. A record it cannot write is a [`Refusal`], with no
 //!   `seq` taken.
 //!
+//! - [`LineWriter::line_checked`] holds a tool's record the scrub changed to the schema document
+//!   the writer holds for its pair (spec §5.3): [`Refusal::Withheld`], with the structured error
+//!   [`Withheld::to_record`] and status [`WITHHELD_STATUS`], when redaction made it invalid, or when
+//!   the document cannot be evaluated ("cannot evaluate" is never a pass; see `withhold`).
+//!
 //! The core performs no I/O of its own: nothing here touches a port except what [`RunId::generate`]
 //! and [`LineWriter::line`] read from the clock and randomness they are handed.
 //!
@@ -111,6 +116,7 @@ mod secrets;
 mod shape;
 mod shape_table;
 mod start;
+mod withhold;
 
 pub use check::check_line;
 pub use declared::{
@@ -128,4 +134,7 @@ pub use secrets::{REDACTED, SecretSet};
 pub use start::{
     RelocationWritten, Reserved, STARTUP_FAILED_STATUS, StartConfig, StartError, StartFailed,
     Started, reserve_run,
+};
+pub use withhold::{
+    Check, REDACTION_CONFLICT_CODE, REDACTION_UNCHECKED_CODE, WITHHELD_STATUS, Withheld,
 };
