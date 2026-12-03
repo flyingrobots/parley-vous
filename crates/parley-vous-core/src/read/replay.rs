@@ -344,6 +344,16 @@ mod tests {
             ..Bundle::default()
         };
         assert!(!has_unchecked_sidecar(&only_tool, &mut work));
+        // An event named `sidecar` under another protocol pair is that pair's record, not a
+        // sidecar reference: the ruling does not call it unchecked.
+        let mut page = record(4, "sidecar");
+        page.value =
+            json!({"event": "sidecar", "_schema": {"id": "parley-vous.page", "version": "1.0.0"}});
+        let only_page = Bundle {
+            records: alloc::vec![page],
+            ..Bundle::default()
+        };
+        assert!(!has_unchecked_sidecar(&only_page, &mut work));
         let both = Bundle {
             records: alloc::vec![tool, protocol],
             ..Bundle::default()
