@@ -8,7 +8,7 @@ export interface SecretPattern {
   readonly why: string;
 }
 
-export const SECRET_PATTERNS: readonly SecretPattern[] = Object.freeze(patterns);
+export const SECRET_PATTERNS: readonly SecretPattern[] = Object.freeze(patterns.map((pattern) => Object.freeze({ ...pattern })));
 
 /** Return the first supported detector name, or null. The match text stays with the caller. */
 export function findSecretShape(value: string): string | null {

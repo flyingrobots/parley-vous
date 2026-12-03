@@ -88,7 +88,7 @@ function scan(value: unknown, at: string, patterns: SecretShapeMatcher): Suspect
  */
 export function findSuspectedSecret(record: Record<string, unknown>, patterns: readonly SecretPattern[] = SECRET_PATTERNS): SuspectedSecret | null {
   const compiled = compile(patterns);
-  if (patterns.length === 0) return null;
+  if (compiled.isEmpty) return null;
   for (const [k, v] of Object.entries(record)) {
     if (ENVELOPE.has(k)) continue;
     const hit = scan(v, `/${token(k)}`, compiled);

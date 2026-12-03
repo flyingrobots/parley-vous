@@ -30,3 +30,8 @@ test("callers receive a callable without the shared compiled expressions", () =>
   expect(typeof matcher).toBe("function");
   expect(Reflect.ownKeys(matcher).every((key) => typeof key === "string" && !/^\d+$/.test(key))).toBe(true);
 });
+
+test("the exported default rows cannot be redefined by consumers", () => {
+  expect(Object.isFrozen(SECRET_PATTERNS)).toBe(true);
+  expect(SECRET_PATTERNS.every((pattern) => Object.isFrozen(pattern))).toBe(true);
+});

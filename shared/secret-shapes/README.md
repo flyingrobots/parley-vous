@@ -9,3 +9,7 @@ Patterns follow three rules.
 - Match each string independently with a case-sensitive expression and no state carried from the previous match.
 
 Use a match as a possible credential finding. Its validity and the presence of credentials outside the supported shapes remain unknown.
+
+## Publication
+
+Build the standalone tarball from the repository root with `npm pack ./shared/secret-shapes` and verify that it installs into a fresh Bun project. Publish the checked artifact with the npm owner account for the first release. The package carries detector data, with no Parley protocol schemas or version. Parley’s protocol release gates still apply to the writer package.

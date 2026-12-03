@@ -1,6 +1,8 @@
 import type { SecretPattern } from "./index.ts";
 
-export type SecretShapeMatcher = (value: string) => string | null;
+export type SecretShapeMatcher = ((value: string) => string | null) & {
+  readonly isEmpty: boolean;
+};
 
 // Compile each list once. The callable keeps the expressions private and has no global cursor.
 const compiledFor = new WeakMap<readonly SecretPattern[], SecretShapeMatcher>();
@@ -15,6 +17,7 @@ export function compileSecretPatterns(patterns: readonly SecretPattern[]): Secre
     }
     return null;
   };
-  compiledFor.set(patterns, match);
-  return match;
+  const matcher = Object.freeze(Object.assign(match, { isEmpty: compiled.length === 0 }));
+  compiledFor.set(patterns, matcher);
+  return matcher;
 }

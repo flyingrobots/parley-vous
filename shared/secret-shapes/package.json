@@ -20,7 +20,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/flyingrobots/parley-vous.git",
-    "directory": "packages/secret-shapes"
+    "directory": "shared/secret-shapes"
   },
   "publishConfig": {
     "access": "public",
