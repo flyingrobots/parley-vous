@@ -1477,3 +1477,61 @@ fn a_second_protocol_head_carrying_redacted_blocks_the_fold() {
     ));
     assert_eq!(fold_count(&[(a, la), (b, lb)]), 0);
 }
+
+#[test]
+fn an_end_under_another_pair_is_compared_as_a_result_and_never_dropped() {
+    // Every record is compared by exactly one rule: a record that is not the protocol's `end` is a
+    // result, whole, whatever its event is called. Two runs that differ only in the status of such
+    // a line are two results.
+    let other = |run: &str, status: u32| {
+        format!(
+            "{{\"event\":\"end\",\"t\":106,\"seq\":6,\"run\":\"{run}\",\"status\":{status},\"_schema\":{{\"id\":\"parley-vous.future-result\",\"version\":\"1.0.0\"}}}}"
+        )
+    };
+    for (sa, sb, folds) in [(1, 2, false), (1, 1, true)] {
+        let (a, b) = (run_id(1), run_id(2));
+        let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+        la.push(other(&a, sa));
+        lb.push(other(&b, sb));
+        assert_eq!(
+            fold_count(&[(a, la), (b, lb)]),
+            usize::from(folds),
+            "{sa} {sb}"
+        );
+    }
+    // The same for a protocol event name carrying a tool's own id, whatever the event.
+    for event in ["receipt.step", "receipt.inputs", "error", "redaction_note"] {
+        let tool = |run: &str, n: u32| line(run, 6, 106, event, true, &format!(",\"n\":{n}"));
+        let (a, b) = (run_id(1), run_id(2));
+        let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+        la.push(tool(&a, 1));
+        lb.push(tool(&b, 2));
+        assert_eq!(fold_count(&[(a, la), (b, lb)]), 0, "{event}");
+    }
+}
+
+#[test]
+fn a_tool_owned_head_gives_no_inv_even_beside_a_protocol_end_that_proves_no_redaction() {
+    // The protocol `end` says `redacted: false`, so the only thing missing is a key: the `inv` is
+    // on a tool's own `receipt.head`, and there is no `receipt.inputs`. Accepting that head's
+    // `inv` would make the two runs fold.
+    let (one, two) = (run_id(1), run_id(2));
+    let make = |run: &str| {
+        vec![
+            line(run, 1, 100, "receipt.head", true, ",\"inv\":\"sha256:aa\""),
+            line(run, 3, 102, "result", true, ",\"value\":1"),
+            line(
+                run,
+                4,
+                103,
+                "end",
+                false,
+                ",\"status\":0,\"redacted\":false",
+            ),
+        ]
+    };
+    assert_eq!(
+        fold_count(&[(one.clone(), make(&one)), (two.clone(), make(&two))]),
+        0
+    );
+}
