@@ -190,7 +190,8 @@ fn is_success(status: Option<&Value>) -> bool {
 /// One principle: replay is cleared only by positive, unambiguous evidence, and anything missing,
 /// malformed, conflicting or unattributable blocks it with a named reason. Exactly one `end`, that
 /// holds its pair, states the number zero and `redacted: false`; every sidecar is intact; no copy
-/// of a record disagrees with another; and no line of the run is missing from what was read.
+/// of a record disagrees with another; and no line of the run is missing from what was read. That
+/// `end` is validated against its schema and is the last record of the run.
 pub(super) fn rule(bundle: &Bundle) -> (Option<u64>, bool, Replay) {
     let ends: Vec<&LoadedRecord> = bundle
         .records
@@ -236,8 +237,19 @@ pub(super) fn rule(bundle: &Bundle) -> (Option<u64>, bool, Replay) {
             Some(Value::Bool(true)) => add(ReplayReason::Redacted),
             _ => add(ReplayReason::RedactionUnstated),
         }
-        if matches!(end.validation, Validation::Invalid { .. }) {
-            add(ReplayReason::Defect(DefectCode::RecordInvalid));
+        match end.validation {
+            Validation::Validated { .. } => {}
+            Validation::Invalid { .. } => add(ReplayReason::Defect(DefectCode::RecordInvalid)),
+            // Not verified against its schema: no reference, an unknown pair or version, an
+            // undecided keyword, or validation off. Nothing positive was shown.
+            Validation::Partial { .. } | Validation::Unvalidated { .. } => {
+                add(ReplayReason::EndUnverified);
+            }
+        }
+        // The end is the last record of the run (§3.3): a record after it is not what the run
+        // reported as its termination.
+        if bundle.records.iter().any(|r| r.seq > end.seq) {
+            add(ReplayReason::EndNotLast);
         }
     }
     if redacted {
