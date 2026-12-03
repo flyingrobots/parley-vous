@@ -378,6 +378,17 @@ fn a_large_record_is_stored_beside_the_receipt_and_the_receipt_describes_the_sto
     assert_eq!(event.bytes, i64::try_from(stored.len()).unwrap());
     assert_eq!(event.sha256, sha256_hex(&stored));
     assert!(!event.path.starts_with('/') && !event.path.contains(".."));
+    // The directory the core made for the run, and the sidecar in it, are the owner's alone.
+    let run_dir = format!(
+        "{}/{}",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    assert_eq!(w.fs.access(&run_dir), Some(Access::OwnerOnly));
+    assert_eq!(
+        w.fs.access(&format!("{}/{}", run.started().place.dir, event.path)),
+        Some(Access::OwnerOnly)
+    );
 }
 
 #[test]

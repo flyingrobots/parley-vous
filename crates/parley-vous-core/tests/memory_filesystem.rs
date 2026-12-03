@@ -652,18 +652,30 @@ fn an_anchored_walk_refuses_a_directory_another_user_could_write() {
     let mut fs = with_work_dir();
     fs.create_dir_all("/work/untrusted", Access::Default)
         .unwrap();
+    // A file is already there when the directory stops being one this user alone can write.
+    fs.create_new("/work/untrusted/1.json", b"keep", Access::Default)
+        .unwrap();
     fs.make_untrusted("/work/untrusted").unwrap();
     // As the root of a handle.
     assert!(fs.open_dir("/work/untrusted").is_err());
-    // As a directory the walk passes through.
+    // As a directory the walk passes through: each call fails on the trust check, not because
+    // the file is missing, and the file and its bytes stay.
     let work = fs.open_dir("/work").unwrap();
-    assert!(
-        fs.create_new_in(work, "untrusted/1.json", b"x", Access::Default)
-            .is_err()
-    );
-    assert!(fs.append_in(work, "untrusted/1.json", b"x").is_err());
-    assert!(fs.remove_in(work, "untrusted/1.json").is_err());
-    assert_eq!(fs.list_dir("/work/untrusted").unwrap().len(), 0);
+    let refused = [
+        fs.create_new_in(work, "untrusted/2.json", b"x", Access::Default)
+            .unwrap_err(),
+        fs.append_in(work, "untrusted/1.json", b"x").unwrap_err(),
+        fs.remove_in(work, "untrusted/1.json").unwrap_err(),
+    ];
+    for error in &refused {
+        assert_eq!(error.kind(), FsErrorKind::Other);
+        assert!(
+            error.message().contains("only this user can write"),
+            "{error}"
+        );
+    }
+    assert_eq!(fs.read("/work/untrusted/1.json").unwrap(), b"keep");
+    assert_eq!(fs.list_dir("/work/untrusted").unwrap(), ["1.json"]);
     // A root that becomes untrusted after it was opened is refused on the next call.
     fs.create_dir_all("/work/later", Access::Default).unwrap();
     let later = fs.open_dir("/work/later").unwrap();
