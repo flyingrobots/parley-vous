@@ -450,3 +450,76 @@ pub fn coverage(run: &[LoadedRecord], window: &BTreeSet<u64>) -> Coverage {
         end_in_window: held("end"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{PROTOCOL_EVENTS, Role, role};
+    use crate::read::bundle::LoadedRecord;
+    use crate::read::file::PairStatus;
+    use crate::read::validate::{UnvalidatedWhy, Validation};
+    use alloc::borrow::ToOwned;
+    use alloc::string::String;
+    use alloc::vec::Vec;
+    use serde_json::{Value, json};
+
+    fn record(event: &str, schema: Option<Value>) -> LoadedRecord {
+        let mut value = json!({"event": event});
+        if let (Some(id), Some(map)) = (schema, value.as_object_mut()) {
+            map.insert("_schema".to_owned(), json!({"id": id, "version": "1.0.0"}));
+        }
+        LoadedRecord {
+            run: "r".to_owned(),
+            seq: 1,
+            event: Some(event.to_owned()),
+            t: Some(1),
+            file: "f".to_owned(),
+            line: 1,
+            copies: 1,
+            from_sidecar: false,
+            projected: false,
+            projected_by: Vec::new(),
+            value,
+            violations: Vec::new(),
+            pair: PairStatus::Shipped,
+            run_held_back: false,
+            opener_only: false,
+            validation: Validation::Unvalidated {
+                schema: None,
+                why: UnvalidatedWhy::NoSchemaRef,
+            },
+        }
+    }
+
+    /// Every record lands in exactly one comparison: the protocol's own record of a known event in
+    /// the rule of that event, and every other record, whatever its event is called, as a result.
+    #[test]
+    fn every_record_is_in_exactly_one_comparison() {
+        for event in PROTOCOL_EVENTS {
+            let own = role(&record(event, Some(json!(alloc::format!("parley-vous.{event}")))));
+            let unnamed = role(&record(event, None));
+            assert_eq!(own, unnamed, "{event}: a line that names no pair is the protocol's");
+            // The protocol's own record is a result only for the three events that are results.
+            assert_eq!(
+                own == Role::Result,
+                matches!(*event, "page" | "sidecar" | "lens"),
+                "{event}: {own:?}"
+            );
+            for other in ["parley-vous.future-result", "parley-vous.", "t.x", ""] {
+                let r = role(&record(event, Some(json!(other))));
+                assert_eq!(r, Role::Result, "{event} under {other:?}");
+            }
+            let number = role(&record(event, Some(json!(7))));
+            assert_eq!(number, own, "{event}: an id that is not a string names no pair");
+        }
+        for unknown in ["future.event", "x", ""] {
+            assert_eq!(role(&record(unknown, None)), Role::Result, "{unknown}");
+        }
+        let kinds: Vec<String> = PROTOCOL_EVENTS
+            .iter()
+            .map(|e| alloc::format!("{:?}", role(&record(e, None))))
+            .collect();
+        for expected in ["Head", "Inputs", "End", "Code", "Decision", "Result", "Outside"] {
+            assert!(kinds.iter().any(|k| k == expected), "{expected} is the role of no event");
+        }
+    }
+}
