@@ -1,0 +1,537 @@
+//! This module owns a run after its bootstrap line: where each line goes (the sinks), the
+//! receipt's head and the lines after it, large records stored beside the receipt, the
+//! `redaction` events, the terminal `end` and the exit status (spec §1.2, §3.3, §3.4, §5, §5.3,
+//! §5.4).
+//!
+//! A [`Run`] takes a [`Started`] and the three ports it writes through on every call; it keeps no
+//! port. Every line is built by the run's one [`LineWriter`], so there is one `seq` and nothing is
+//! written twice under two.
+//!
+//! - **Routing.** A [`Route`] names the stream a line goes to, `stdout` for a result and `stderr`
+//!   for an error or a warning; the receipt always takes a copy, as one event with the stream's
+//!   copy (§1.3). A line for the receipt alone (a step) takes [`Route::Receipt`]. The head is the
+//!   receipt's first line and is never on a stream.
+//! - **Sidecars.** A record whose line is over [`SIDECAR_THRESHOLD`] bytes is stored beside the
+//!   receipt at `<run>/<seq>.json`; the stream copy is unaffected, and the receipt carries a
+//!   `sidecar` event in its place, which takes the next `seq`. If the sidecar cannot be written
+//!   the record stays inline in the receipt, an error is reported, and the run ends with status 4.
+//! - **Redaction events.** For each place a declared secret was replaced in a line (and the head's
+//!   effects, §5.3), a `redaction` event naming the line's `seq` follows it in the receipt.
+//! - **Failures.** A sink that fails is dead for the rest of the run, and the failure is reported
+//!   as an `error` line to the sinks that still work, once, before `end`. The run then ends with
+//!   status 4, which takes precedence over a reported error (§3.4). A failure after `end` has
+//!   begun is carried by the exit status alone.
+//! - **`end`.** One per run; nothing follows it; `end(0)` after a reported error is refused.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use serde_json::Map;
+
+use crate::digest::sha256_hex;
+use crate::messages::{End, Error, Redaction, SchemaRef, Sidecar};
+use crate::port::{Access, Clock, Filesystem, IfAbsent, StreamName, Streams};
+use crate::write::declared::Supplied;
+use crate::write::head::Head;
+use crate::write::line::Line;
+use crate::write::record::Record;
+use crate::write::refusal::Refusal;
+use crate::write::scrub::Scrub;
+use crate::write::start::Started;
+
+/// The size, in bytes of a line without its newline, above which the receipt stores the record
+/// beside itself (spec §5).
+pub const SIDECAR_THRESHOLD: usize = 65_536;
+
+/// The exit status of a run whose protocol output, receipt or finalisation failed (spec §3.4).
+pub const SINK_FAILED_STATUS: u8 = 4;
+
+/// The exit status of a run that reported a structured error (spec §3.4).
+pub const ERROR_STATUS: u8 = 2;
+
+/// Where a line goes, besides the receipt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    /// Standard output and the receipt: a result.
+    Stdout,
+    /// Standard error and the receipt: an error or a warning.
+    Stderr,
+    /// The receipt alone: a reasoning step, progress.
+    Receipt,
+}
+
+/// A sink of a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sink {
+    Stdout,
+    Stderr,
+    Receipt,
+    Sidecar,
+}
+
+impl Sink {
+    /// The code of the error that reports this sink's failure (spec §6: stable, never prose).
+    fn code(self) -> &'static str {
+        match self {
+            Self::Stdout => "sink.stdout_failed",
+            Self::Stderr => "sink.stderr_failed",
+            Self::Receipt => "sink.receipt_failed",
+            Self::Sidecar => "sink.sidecar_failed",
+        }
+    }
+
+    /// What is said of it: fixed text, since the host's description may name a value.
+    fn problem(self) -> &'static str {
+        match self {
+            Self::Stdout => "writing to standard output failed; later lines are not written there",
+            Self::Stderr => "writing to standard error failed; later lines are not written there",
+            Self::Receipt => "writing to the receipt failed; later lines are not written there",
+            Self::Sidecar => {
+                "a record could not be stored beside the receipt; it is kept inline in the receipt"
+            }
+        }
+    }
+}
+
+/// What a run has done so far, to say how it ends.
+#[derive(Debug)]
+pub struct Run {
+    started: Started,
+    /// The sinks that failed: nothing more is written to them.
+    dead: Vec<Sink>,
+    /// A sink failed: the run ends with status 4.
+    failed: bool,
+    /// An `error` line was written: the run ends with status 2 unless a sink failed.
+    reported_error: bool,
+    /// The head carries `redacted` or a `redaction` event was written (`end.redacted`, §3.3).
+    redacted: bool,
+    phase: Phase,
+}
+
+/// Whether `end` has begun.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Running,
+    Ended,
+}
+
+/// How a run ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ended {
+    /// The exit status the process exits with: `end.status`, unless a write failed after `end`
+    /// began, which makes it 4 and leaves the `end` already written as it was.
+    pub status: u8,
+    /// The `end` line, when one was built.
+    pub line: Option<Line>,
+}
+
+/// What one emission came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Emitted {
+    /// The record's line, with the `seq` and `t` of the event.
+    pub line: Line,
+    /// The record was stored beside the receipt, which carries a `sidecar` event in its place.
+    pub sidecar: Option<Line>,
+}
+
+impl Run {
+    /// A run that has announced its receipt.
+    pub fn new(started: Started) -> Self {
+        Self {
+            started,
+            dead: Vec::new(),
+            failed: false,
+            reported_error: false,
+            redacted: false,
+            phase: Phase::Running,
+        }
+    }
+
+    /// The run's started state: its writer, receipt and bootstrap line.
+    pub fn started(&self) -> &Started {
+        &self.started
+    }
+
+    /// Whether the run has ended: nothing may follow `end`.
+    pub fn has_ended(&self) -> bool {
+        self.phase == Phase::Ended
+    }
+
+    /// The exit status the run would end with now, were it to end with `0`.
+    pub fn status_now(&self) -> u8 {
+        if self.failed {
+            SINK_FAILED_STATUS
+        } else if self.reported_error {
+            ERROR_STATUS
+        } else {
+            0
+        }
+    }
+
+    /// Writes the receipt head as the receipt's first line, `seq` 1, then the relocation warning
+    /// when the receipt is in the state directory (`seq` 2, spec §5), then a `redaction` event
+    /// for each place the head's effects were replaced, and last the report of a stdout that
+    /// refused the bootstrap line, so the head is first whatever stdout did (spec §3.4).
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::AfterEnd`] after `end`; the refusals of [`Head::line`] (nothing is written and
+    /// no `seq` is taken).
+    pub fn write_head<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        head: &Head,
+        supplied: &Supplied,
+    ) -> Result<(), Refusal> {
+        if self.has_ended() {
+            return Err(Refusal::AfterEnd);
+        }
+        let line = head.line(&mut self.started.writer, clock, supplied)?;
+        self.redacted |= head.redacted_any();
+        let mut failures = self.deliver(fs, streams, &line, Route::Receipt);
+        let relocation = self.started.write_relocation(fs, clock, streams);
+        if relocation.receipt_failure.is_some() {
+            failures.extend(self.kill(Sink::Receipt));
+        }
+        if relocation.stderr_failure.is_some() {
+            failures.extend(self.kill(Sink::Stderr));
+        }
+        self.record_redactions(fs, clock, &line, &mut failures);
+        if let Some(relocated) = &relocation.line {
+            self.record_redactions(fs, clock, relocated, &mut failures);
+        }
+        if self.started.stdout_failure.take().is_some() {
+            failures.extend(self.kill(Sink::Stdout));
+        }
+        self.report(fs, clock, streams, &failures);
+        Ok(())
+    }
+
+    /// Writes one record: to the stream its route names and to the receipt, as one event. A record
+    /// of event `error` is a reported error and makes the run's status 2.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::AfterEnd`] after `end`; the refusals of [`LineWriter::line`](super::LineWriter::line)
+    /// (nothing is written and no `seq` is taken). A sink that fails is not an error here: it is
+    /// reported in the run and in its status.
+    pub fn emit<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        route: Route,
+        record: &Record,
+        scrub: &Scrub<'_>,
+    ) -> Result<Emitted, Refusal> {
+        if self.has_ended() {
+            return Err(Refusal::AfterEnd);
+        }
+        let line = self.started.writer.line(clock, record, scrub)?;
+        if record.event() == "error" {
+            self.reported_error = true;
+        }
+        let mut failures: Vec<Sink> = Vec::new();
+        failures.extend(self.deliver_stream(streams, &line, route));
+        let mut sidecar = None;
+        if line.text().len() > SIDECAR_THRESHOLD && self.alive(Sink::Receipt) {
+            match self.store_sidecar(fs, clock, &line) {
+                Ok(event) => {
+                    failures.extend(self.deliver_receipt(fs, &event));
+                    sidecar = Some(event);
+                }
+                Err(sidecar_failures) => {
+                    failures.extend(sidecar_failures);
+                    failures.extend(self.deliver_receipt(fs, &line));
+                }
+            }
+        } else {
+            failures.extend(self.deliver_receipt(fs, &line));
+        }
+        self.record_redactions(fs, clock, &line, &mut failures);
+        self.report(fs, clock, streams, &failures);
+        Ok(Emitted { line, sidecar })
+    }
+
+    /// Reports an uncaught failure of the tool as the `error` the protocol requires, code
+    /// `uncaught.exception` (spec §6). The problem is the tool's text and is scrubbed.
+    ///
+    /// # Errors
+    ///
+    /// As [`Run::emit`].
+    pub fn uncaught<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        problem: &str,
+    ) -> Result<Emitted, Refusal> {
+        let record = error_record("uncaught.exception", problem)?;
+        self.emit(
+            fs,
+            clock,
+            streams,
+            Route::Stderr,
+            &record,
+            &Scrub::Writer { verbatim: &[] },
+        )
+    }
+
+    /// Closes the run with `end`, to stdout and the receipt as one event, and gives the exit
+    /// status. A sink that failed before makes the status 4 whatever `status` is; a write that
+    /// fails during `end` makes the exit status 4 and leaves the `end` as it was written.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::AfterEnd`] when the run has ended; [`Refusal::StatusContradictsError`] for `0`
+    /// after a reported error (the run ends with 2, which the caller then passes); the refusals of
+    /// [`LineWriter::line`](super::LineWriter::line), the clock's among them, after which nothing
+    /// was written and the run may still end.
+    pub fn end<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        status: u8,
+    ) -> Result<Ended, Refusal> {
+        if self.has_ended() {
+            return Err(Refusal::AfterEnd);
+        }
+        if status == 0 && self.reported_error {
+            return Err(Refusal::StatusContradictsError);
+        }
+        let status = if self.failed {
+            SINK_FAILED_STATUS
+        } else {
+            status
+        };
+        let message = End {
+            event: String::from("end"),
+            t: 0,
+            seq: 0,
+            run: String::new(),
+            status: i64::from(status),
+            receipt: self.started.place.path.clone(),
+            redacted: self.redacted,
+            schema: SchemaRef {
+                id: String::from(End::SCHEMA_ID),
+                version: String::from(End::SCHEMA_VERSION),
+            },
+            extra: Map::new(),
+        };
+        let record = Record::from_message(&message)?;
+        let line = self
+            .started
+            .writer
+            .line(clock, &record, &Scrub::Writer { verbatim: &[] })?;
+        // From here its contents are fixed and nothing follows it (spec §3.3).
+        self.phase = Phase::Ended;
+        let failures = self.deliver(fs, streams, &line, Route::Stdout);
+        let exit = if failures.is_empty() {
+            status
+        } else {
+            SINK_FAILED_STATUS
+        };
+        Ok(Ended {
+            status: exit,
+            line: Some(line),
+        })
+    }
+
+    /// Marks `sink` dead, and says whether this is news.
+    fn kill(&mut self, sink: Sink) -> Option<Sink> {
+        self.failed = true;
+        if sink != Sink::Sidecar {
+            if self.dead.contains(&sink) {
+                return None;
+            }
+            self.dead.push(sink);
+        }
+        Some(sink)
+    }
+
+    fn alive(&self, sink: Sink) -> bool {
+        !self.dead.contains(&sink)
+    }
+
+    /// Writes the line to its stream and the receipt. The sinks that failed now are returned.
+    fn deliver<F: Filesystem, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        streams: &mut S,
+        line: &Line,
+        route: Route,
+    ) -> Vec<Sink> {
+        let mut failed: Vec<Sink> = Vec::new();
+        failed.extend(self.deliver_stream(streams, line, route));
+        failed.extend(self.deliver_receipt(fs, line));
+        failed
+    }
+
+    fn deliver_stream<S: Streams>(
+        &mut self,
+        streams: &mut S,
+        line: &Line,
+        route: Route,
+    ) -> Option<Sink> {
+        let (name, sink, alive) = match route {
+            Route::Stdout => (StreamName::Stdout, Sink::Stdout, self.alive(Sink::Stdout)),
+            Route::Stderr => (StreamName::Stderr, Sink::Stderr, self.alive(Sink::Stderr)),
+            Route::Receipt => return None,
+        };
+        if !alive || streams.write(name, &line.to_bytes()).is_ok() {
+            return None;
+        }
+        self.kill(sink)
+    }
+
+    fn deliver_receipt<F: Filesystem>(&mut self, fs: &mut F, line: &Line) -> Option<Sink> {
+        if !self.alive(Sink::Receipt) {
+            return None;
+        }
+        // `Fail`: a receipt that was removed while the run was writing is not created again.
+        if fs
+            .append(&self.started.place.path, &line.to_bytes(), IfAbsent::Fail)
+            .is_ok()
+        {
+            return None;
+        }
+        self.kill(Sink::Receipt)
+    }
+
+    /// Stores `line`'s record beside the receipt and builds the `sidecar` event that stands in
+    /// its place. Nothing of the event is written here.
+    fn store_sidecar<F: Filesystem, C: Clock>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        line: &Line,
+    ) -> Result<Line, Vec<Sink>> {
+        let dir = join(&self.started.place.dir, self.started.writer.run().as_str());
+        let relative = alloc::format!("{}/{}.json", self.started.writer.run().as_str(), line.seq());
+        let path = join(&self.started.place.dir, &relative);
+        let bytes = line.text().as_bytes();
+        let stored = fs
+            .create_dir_all(&dir, Access::Default)
+            .and_then(|()| fs.create_new(&path, bytes, Access::Default));
+        if stored.is_err() {
+            return Err(Vec::from_iter(self.kill(Sink::Sidecar)));
+        }
+        let message = Sidecar {
+            event: String::from("sidecar"),
+            t: 0,
+            seq: 0,
+            run: String::new(),
+            source: i64::try_from(line.seq()).unwrap_or(i64::MAX),
+            path: relative,
+            bytes: i64::try_from(bytes.len()).unwrap_or(i64::MAX),
+            sha256: sha256_hex(bytes),
+            schema: SchemaRef {
+                id: String::from(Sidecar::SCHEMA_ID),
+                version: String::from(Sidecar::SCHEMA_VERSION),
+            },
+            extra: Map::new(),
+        };
+        let built = Record::from_message(&message).and_then(|record| {
+            self.started
+                .writer
+                .line(clock, &record, &Scrub::Writer { verbatim: &[] })
+        });
+        // The record stays inline when its stand-in cannot be built.
+        built.map_err(|_| Vec::from_iter(self.kill(Sink::Sidecar)))
+    }
+
+    /// Writes a `redaction` event to the receipt for each place `line` had a secret replaced.
+    fn record_redactions<F: Filesystem, C: Clock>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        line: &Line,
+        failures: &mut Vec<Sink>,
+    ) {
+        for place in line.redacted_at() {
+            let message = Redaction {
+                event: String::from("redaction"),
+                t: 0,
+                seq: 0,
+                run: String::new(),
+                r#in: i64::try_from(line.seq()).unwrap_or(i64::MAX),
+                at: place.clone(),
+                schema: SchemaRef {
+                    id: String::from(Redaction::SCHEMA_ID),
+                    version: String::from(Redaction::SCHEMA_VERSION),
+                },
+                extra: Map::new(),
+            };
+            let built = Record::from_message(&message).and_then(|record| {
+                self.started
+                    .writer
+                    .line(clock, &record, &Scrub::Writer { verbatim: &[] })
+            });
+            // The event is the receipt's only record of the redaction: its failure to build is the
+            // clock's, and ends the run's honest status.
+            let Ok(event) = built else {
+                failures.extend(self.kill(Sink::Receipt));
+                continue;
+            };
+            self.redacted = true;
+            failures.extend(self.deliver_receipt(fs, &event));
+        }
+    }
+
+    /// Reports each failure once, as an `error` line to the sinks that still work.
+    fn report<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        failures: &[Sink],
+    ) {
+        for sink in failures {
+            let Ok(record) = error_record(sink.code(), sink.problem()) else {
+                continue;
+            };
+            let Ok(line) =
+                self.started
+                    .writer
+                    .line(clock, &record, &Scrub::Writer { verbatim: &[] })
+            else {
+                continue;
+            };
+            // A failure while reporting is not reported again: it is in the status already.
+            let _ = self.deliver(fs, streams, &line, Route::Stderr);
+        }
+    }
+}
+
+fn join(dir: &str, name: &str) -> String {
+    if dir == "/" {
+        alloc::format!("/{name}")
+    } else {
+        alloc::format!("{dir}/{name}")
+    }
+}
+
+fn error_record(code: &str, problem: &str) -> Result<Record, Refusal> {
+    let message = Error {
+        event: String::from("error"),
+        t: 0,
+        seq: 0,
+        run: String::new(),
+        code: String::from(code),
+        problem: String::from(problem),
+        measured: None,
+        limit: None,
+        remedy: None,
+        remedy_target: None,
+        retryable: None,
+        schema: SchemaRef {
+            id: String::from(Error::SCHEMA_ID),
+            version: String::from(Error::SCHEMA_VERSION),
+        },
+        extra: Map::new(),
+    };
+    Record::from_message(&message)
+}

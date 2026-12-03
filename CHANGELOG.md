@@ -20,6 +20,21 @@ the entry under it names each schema version it releases, and those are separate
 
 ### Added to the core
 
+- **The core runs a run after its bootstrap line** (flyingrobots/parley-vous#222, fourth slice, first
+  part). `write::Run` writes the receipt head as the receipt's first line and then, as spec §5
+  requires, the `receipt.relocated` warning (`Started::write_relocation`, `seq` 2); routes each
+  record to stdout, stderr or the receipt alone, with the receipt's copy one event with the
+  stream's; stores a record over 65,536 bytes beside the receipt (`<run>/<seq>.json`, with a
+  `sidecar` event of the stored bytes' length and SHA-256 in its place, and the record kept inline
+  with an error if it cannot be stored); follows each line that had a secret replaced with a
+  `redaction` event; reports `uncaught.exception`; and ends with `end`, whose `redacted` and
+  status are the run's. A sink that fails is reported once as an `error` to the sinks that still
+  work and makes the status 4, which takes precedence over a reported error; a receipt removed
+  while its run writes is not created again; `end(0)` after a reported error and any line after
+  `end` are refused (`Refusal::StatusContradictsError`, `Refusal::AfterEnd`). `receiptExtra`
+  (rows PE-17e, PE-19c) and the rest of the slice's carried cases are the next part. Nothing calls
+  it yet and nothing is published.
+
 - **The reader's lines and quarantine** (flyingrobots/parley-vous#223, first slice). `parley_vous_core::read` reads a receipt file through the filesystem port, buffers it to newlines, and gives each complete line one outcome: a record, a quarantined line (`line.quarantined`, `line.blank`, `line.no_envelope`, `line.unterminated`), or a line held back as beyond the reader's limit (`line.beyond_reader_limit`, 127 levels), per spec §1.4, §1.5 and §5.4. It enforces spec §1.5: integer spelling and the 2^53-1 bound (from a table of the shipped schemas that a test holds to `schemas/`) and repeated member names at any depth. The text of a line is walked without recursion, so a line of any depth is judged by its text and keeps its `run` and `seq`. Paths are normalised before any port call, against the stated working directory. The line vectors now pin two cases, down from 14. Where it differs from the TypeScript reader is in `docs/topics/parley-read/core-lines.md`. A file the port cannot read is an error, not an empty file. A held-back line that names no run holds back every run of its file, and the TypeScript reader's `attribute` no longer gives such a line to the file's run (#202). Nothing calls the core's reader yet and nothing is published.
 
 - **The reader validates records, exactly** (flyingrobots/parley-vous#223, fourth slice). Each merged record of a bundle is validated against the schema for its exact `(id, version)` (`read::Validator`): `Validated`, `Invalid` with the errors, `Partial` (a pair the core ships no schema for, or a keyword it cannot decide, never guessed), or `Unvalidated` (a tool's own pair, or no pair), as spec §4.5 and §4.6 say. The schemas are the repository's, embedded and held to it by a test; a string field's `format` is decided by `format::check` (spec §4.7), a format name outside the seven is a named error, and a schema holding `pattern` is refused as unsupported. Integers of any size and exponent are compared by their exact value (`number::compare`, `is_integer`, `is_multiple_of`), so a status past 2^53-1 is refused for its bound and never set aside as undecided (#172); a name every object inherits in some languages is a present member only when the object has it (#200); two subschemas with one relative `$id` do not make a failure undecidable (#204). `t` and `seq` are bound to 0 to 2^53-1 on every pair. The four `null` line vectors the reader alone used to read are refused: it pins none. Where the core differs from the TypeScript reader is in `docs/topics/parley-read/core-validate.md`. Nothing calls it yet and nothing is published.

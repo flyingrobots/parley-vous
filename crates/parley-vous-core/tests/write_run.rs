@@ -1,0 +1,472 @@
+//! A run after its bootstrap line (spec §3.3, §3.4, §5, §5.3, §5.4): the head and the lines after
+//! it, the sinks, sidecars, `redaction` events, `end` and the exit status. Through the in-memory
+//! ports.
+//!
+//! The TypeScript writer's rows PE-1a, 4a, 4b, 9a, 9b, 11a, 17a, 17b, 17c, 20b, 21e and 35d, the
+//! carried cases of a receipt removed while its run writes and of a failed receipt write, and the
+//! relocation warning after the head. PE-17e and PE-19c (`receiptExtra`) are the next slice.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code fails loudly"
+)]
+
+use parley_vous_core::digest::sha256_hex;
+use parley_vous_core::memory::{
+    MemoryClock, MemoryEnvironment, MemoryFilesystem, MemoryRandomness, MemoryStreams,
+};
+use parley_vous_core::messages::{End, HeadEffects, Sidecar, from_line};
+use parley_vous_core::port::{
+    Access, Filesystem, MonotonicNanos, StreamName, UnixMillis, UnixNanos,
+};
+use parley_vous_core::write::{
+    DeclaredSecrets, HeadInput, Record, Refusal, Route, Run, Scrub, SecretSet, StartConfig,
+    build_head, check_line, collect_secret_values, reserve_run,
+};
+use serde_json::{Map, Value, json};
+
+struct World {
+    fs: MemoryFilesystem,
+    env: MemoryEnvironment,
+    clock: MemoryClock,
+    streams: MemoryStreams,
+}
+
+fn world() -> World {
+    let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+    fs.create_dir_all("/work", Access::Default).unwrap();
+    let mut env = MemoryEnvironment::new("/work");
+    env.set_var("XDG_STATE_HOME", "/state");
+    World {
+        fs,
+        env,
+        clock: MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0)),
+        streams: MemoryStreams::new(),
+    }
+}
+
+fn config<'a>(secrets: &[&str]) -> StartConfig<'a> {
+    StartConfig {
+        tool: "count",
+        version: "0.1.0",
+        session: None,
+        inv: None,
+        dry_run: false,
+        secrets: SecretSet::new(secrets.iter().copied()),
+    }
+}
+
+fn effects() -> HeadEffects {
+    HeadEffects {
+        reads: Some(vec!["<cwd>/**".into()]),
+        writes: Some(vec![]),
+        network: Some(false),
+        idempotent: Some(true),
+        extra: Map::new(),
+    }
+}
+
+/// A started run, its head written, ready for lines.
+fn started(w: &mut World, secrets: &[&str], resolved: &Map<String, Value>) -> Run {
+    let cfg = config(secrets);
+    let reserved = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut MemoryRandomness::from_seed(11),
+        &mut w.streams,
+        &cfg,
+    )
+    .unwrap();
+    let began = reserved
+        .bootstrap(&mut w.fs, &mut w.clock, &mut w.streams, &cfg)
+        .unwrap();
+    let mut run = Run::new(began);
+    let argv = vec!["count".to_owned()];
+    // The head is built from the very secrets the run's writer holds.
+    let mut env = w.env.clone();
+    let vars: Vec<String> = (0..secrets.len()).map(|i| format!("SECRET_{i}")).collect();
+    for (name, value) in vars.iter().zip(secrets) {
+        env.set_var(name, value);
+    }
+    let declared = DeclaredSecrets::classify(vars.iter().map(String::as_str));
+    let supplied = collect_secret_values(&argv, &declared, &env).unwrap();
+    let head = build_head(
+        &HeadInput {
+            tool: "count",
+            version: "0.1.0",
+            inv: None,
+            session: None,
+            argv: &argv,
+            resolved,
+            inputs: &[],
+            effects: effects(),
+            dry_run: false,
+        },
+        &declared,
+        &supplied,
+    )
+    .unwrap();
+    run.write_head(&mut w.fs, &mut w.clock, &mut w.streams, &head, &supplied)
+        .unwrap();
+    run
+}
+
+fn record(text: &str) -> Record {
+    Record::parse(text).unwrap()
+}
+
+fn result(n: u32) -> Record {
+    record(&format!(
+        r#"{{"event":"result","n":{n},"_schema":{{"id":"x.result","version":"1.0.0"}}}}"#
+    ))
+}
+
+fn emit(w: &mut World, run: &mut Run, route: Route, r: &Record) {
+    run.emit(
+        &mut w.fs,
+        &mut w.clock,
+        &mut w.streams,
+        route,
+        r,
+        &Scrub::Tool,
+    )
+    .unwrap();
+}
+
+fn receipt(w: &World, run: &Run) -> Vec<Value> {
+    let text = String::from_utf8(w.fs.read(&run.started().place.path).unwrap()).unwrap();
+    text.lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+fn lines(w: &World, stream: StreamName) -> Vec<Value> {
+    String::from_utf8(w.streams.written(stream).to_vec())
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+fn events(v: &[Value]) -> Vec<&str> {
+    v.iter().map(|l| l["event"].as_str().unwrap()).collect()
+}
+
+fn end(w: &mut World, run: &mut Run, status: u8) -> u8 {
+    run.end(&mut w.fs, &mut w.clock, &mut w.streams, status)
+        .unwrap()
+        .status
+}
+
+#[test]
+fn a_golden_run_conforms_line_by_line() {
+    // PE-1a.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    emit(
+        &mut w,
+        &mut run,
+        Route::Receipt,
+        &record(
+            r#"{"event":"receipt.step","decision":"read","because":"asked","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}"#,
+        ),
+    );
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    emit(
+        &mut w,
+        &mut run,
+        Route::Stderr,
+        &record(
+            r#"{"event":"warning","code":"input.guessed","problem":"guessed","_schema":{"id":"parley-vous.warning","version":"1.0.0"}}"#,
+        ),
+    );
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let stdout = lines(&w, StreamName::Stdout);
+    let stderr = lines(&w, StreamName::Stderr);
+    let receipt = receipt(&w, &run);
+    assert_eq!(events(&stdout), ["run", "result", "end"]);
+    assert_eq!(events(&stderr), ["warning"]);
+    assert_eq!(
+        events(&receipt),
+        ["receipt.head", "receipt.step", "result", "warning", "end"]
+    );
+    assert_eq!(stdout[0]["seq"], 0);
+    assert_eq!(receipt[0]["seq"], 1, "the head is the receipt's first line");
+    let seqs: Vec<i64> = receipt.iter().map(|l| l["seq"].as_i64().unwrap()).collect();
+    assert_eq!(seqs, [1, 2, 3, 4, 5]);
+    // The stream copy and the receipt copy are one event.
+    assert_eq!(stdout[1], receipt[2]);
+    assert_eq!(stderr[0], receipt[3]);
+    let last = stdout.last().unwrap();
+    assert_eq!(last, receipt.last().unwrap());
+    let end: End = from_line(&last.to_string()).unwrap();
+    assert!(!end.redacted && end.status == 0);
+    assert_eq!(end.receipt, run.started().place.path);
+    for text in String::from_utf8(w.fs.read(&run.started().place.path).unwrap())
+        .unwrap()
+        .lines()
+    {
+        assert_eq!(check_line(text), Ok(()));
+    }
+}
+
+#[test]
+fn an_uncaught_failure_is_an_error_line_and_a_complete_failed_receipt() {
+    // PE-4a.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    run.uncaught(&mut w.fs, &mut w.clock, &mut w.streams, "boom")
+        .unwrap();
+    assert_eq!(run.status_now(), 2);
+    assert_eq!(end(&mut w, &mut run, 2), 2);
+    let stderr = lines(&w, StreamName::Stderr);
+    assert_eq!(stderr[0]["code"], "uncaught.exception");
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "error", "end"]);
+    assert_eq!(r[2]["status"], 2);
+}
+
+#[test]
+fn a_reported_error_closes_with_two_and_end_zero_after_it_is_refused() {
+    // PE-4b and PE-20b.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    emit(
+        &mut w,
+        &mut run,
+        Route::Stderr,
+        &record(
+            r#"{"event":"error","code":"a.b","problem":"p","_schema":{"id":"parley-vous.error","version":"1.0.0"}}"#,
+        ),
+    );
+    assert_eq!(
+        run.end(&mut w.fs, &mut w.clock, &mut w.streams, 0)
+            .unwrap_err(),
+        Refusal::StatusContradictsError
+    );
+    assert!(!run.has_ended(), "a refused end ends nothing");
+    assert_eq!(end(&mut w, &mut run, 2), 2);
+}
+
+#[test]
+fn nothing_follows_end() {
+    // PE-9b.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let before = (
+        w.streams.written(StreamName::Stdout).len(),
+        w.streams.written(StreamName::Stderr).len(),
+        w.fs.read(&run.started().place.path).unwrap().len(),
+    );
+    assert_eq!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &result(1),
+            &Scrub::Tool
+        )
+        .unwrap_err(),
+        Refusal::AfterEnd
+    );
+    assert_eq!(
+        run.end(&mut w.fs, &mut w.clock, &mut w.streams, 0)
+            .unwrap_err(),
+        Refusal::AfterEnd
+    );
+    assert!(
+        run.uncaught(&mut w.fs, &mut w.clock, &mut w.streams, "x")
+            .is_err()
+    );
+    let after = (
+        w.streams.written(StreamName::Stdout).len(),
+        w.streams.written(StreamName::Stderr).len(),
+        w.fs.read(&run.started().place.path).unwrap().len(),
+    );
+    assert_eq!(before, after);
+}
+
+#[test]
+fn a_sink_failure_before_end_is_reported_and_the_run_ends_four() {
+    // PE-9a.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    w.streams.refuse(StreamName::Stdout);
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    assert_eq!(run.status_now(), 4);
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let stderr = lines(&w, StreamName::Stderr);
+    assert_eq!(stderr[0]["code"], "sink.stdout_failed");
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "result", "error", "end"]);
+    assert_eq!(r.last().unwrap()["status"], 4);
+    // Reported once, however many lines follow.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    w.streams.refuse(StreamName::Stdout);
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    emit(&mut w, &mut run, Route::Stdout, &result(2));
+    assert_eq!(lines(&w, StreamName::Stderr).len(), 1);
+}
+
+#[test]
+fn a_stdout_that_refused_the_bootstrap_line_still_has_the_head_first() {
+    // PE-17b.
+    let mut w = world();
+    w.streams.refuse(StreamName::Stdout);
+    let mut run = started(&mut w, &[], &Map::new());
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "error", "end"]);
+    assert_eq!(r[1]["code"], "sink.stdout_failed");
+    assert_eq!(r[2]["status"], 4);
+}
+
+#[test]
+fn a_head_over_the_sidecar_threshold_is_still_the_receipts_first_line() {
+    // PE-17a.
+    let mut w = world();
+    let mut resolved = Map::new();
+    resolved.insert("blob".into(), json!("x".repeat(70_000)));
+    let mut run = started(&mut w, &[], &resolved);
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "end"]);
+    assert!(r[0]["resolved"]["blob"].as_str().unwrap().len() > 65_536);
+}
+
+fn big(n: u32) -> Record {
+    record(&format!(
+        r#"{{"event":"result","n":{n},"blob":"{}","_schema":{{"id":"x.result","version":"1.0.0"}}}}"#,
+        "x".repeat(70_000)
+    ))
+}
+
+#[test]
+fn a_large_record_is_stored_beside_the_receipt_and_the_receipt_describes_the_stored_bytes() {
+    // PE-11a and PE-35d.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let emitted = run
+        .emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &big(7),
+            &Scrub::Tool,
+        )
+        .unwrap();
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let stdout = lines(&w, StreamName::Stdout);
+    assert_eq!(stdout[1]["n"], 7, "the stream copy is intact");
+    assert_eq!(stdout[1]["blob"].as_str().unwrap().len(), 70_000);
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "sidecar", "end"]);
+    let event: Sidecar = from_line(&r[1].to_string()).unwrap();
+    assert_eq!(event.source, i64::try_from(emitted.line.seq()).unwrap());
+    assert_eq!(r[1]["seq"].as_u64().unwrap(), emitted.line.seq() + 1);
+    let stored =
+        w.fs.read(&format!("{}/{}", run.started().place.dir, event.path))
+            .unwrap();
+    assert_eq!(stored, emitted.line.text().as_bytes());
+    assert_eq!(event.bytes, i64::try_from(stored.len()).unwrap());
+    assert_eq!(event.sha256, sha256_hex(&stored));
+    assert!(!event.path.starts_with('/') && !event.path.contains(".."));
+}
+
+#[test]
+fn a_sidecar_that_cannot_be_written_leaves_the_record_inline_and_the_run_ends_four() {
+    // PE-17c and PE-21e: a file where the sidecar directory should go.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let blocked = format!(
+        "{}/{}",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    w.fs.create_new(&blocked, b"in the way", Access::Default)
+        .unwrap();
+    emit(&mut w, &mut run, Route::Stdout, &big(1));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "result", "error", "end"]);
+    assert_eq!(r[1]["blob"].as_str().unwrap().len(), 70_000);
+    assert_eq!(r[2]["code"], "sink.sidecar_failed");
+    assert_eq!(r[3]["status"], 4);
+    assert_eq!(
+        lines(&w, StreamName::Stderr)[0]["code"],
+        "sink.sidecar_failed"
+    );
+}
+
+#[test]
+fn a_secret_replaced_in_a_line_is_recorded_in_a_redaction_event_and_end_says_so() {
+    let mut w = world();
+    let mut run = started(&mut w, &["hunter2"], &Map::new());
+    emit(
+        &mut w,
+        &mut run,
+        Route::Stdout,
+        &record(
+            r#"{"event":"result","note":"hunter2","_schema":{"id":"x.result","version":"1.0.0"}}"#,
+        ),
+    );
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "result", "redaction", "end"]);
+    assert_eq!(r[1]["note"], "[redacted]");
+    assert_eq!(
+        (r[2]["in"].as_i64(), r[2]["at"].as_str()),
+        (r[1]["seq"].as_i64(), Some("/note"))
+    );
+    assert_eq!(r[3]["redacted"], true);
+    assert!(
+        !String::from_utf8(w.streams.written(StreamName::Stdout).to_vec())
+            .unwrap()
+            .contains("hunter2")
+    );
+}
+
+#[test]
+fn the_relocation_warning_is_seq_two_after_the_head() {
+    let mut w = world();
+    w.fs.create_dir_all("/work/.parley-vous", Access::Default)
+        .unwrap();
+    w.fs.create_new("/work/.parley-vous/.gitignore", b"*.log\n", Access::Default)
+        .unwrap();
+    let mut run = started(&mut w, &[], &Map::new());
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "warning", "end"]);
+    assert_eq!(
+        (r[0]["seq"].as_i64(), r[1]["seq"].as_i64()),
+        (Some(1), Some(2))
+    );
+    assert_eq!(r[1]["code"], "receipt.relocated");
+    assert_eq!(
+        lines(&w, StreamName::Stderr)[0],
+        r[1],
+        "one event on both sinks"
+    );
+}
+
+#[test]
+fn a_receipt_removed_while_its_run_writes_ends_the_run_four_and_is_not_created_again() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let path = run.started().place.path.clone();
+    w.fs.remove_file(&path).unwrap();
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    assert!(w.fs.metadata(&path).is_err(), "not created again");
+    let stderr = lines(&w, StreamName::Stderr);
+    assert_eq!(stderr[0]["code"], "sink.receipt_failed");
+    let stdout = lines(&w, StreamName::Stdout);
+    assert_eq!(stdout.last().unwrap()["status"], 4);
+}

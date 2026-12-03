@@ -93,6 +93,11 @@ pub enum Refusal {
         /// What the clock said, in milliseconds since the epoch.
         reading: i64,
     },
+    /// The run has ended: nothing follows `end`, on any stream, an error included (spec §3.3).
+    AfterEnd,
+    /// `end` with status 0 after an `error` was reported: a run that reported an error ends 2
+    /// (spec §3.4).
+    StatusContradictsError,
     /// The record was built from another supplied-secret state than the one it is written with (a head
     /// built before a credential joined, or before a source supplied a value already known): what was scrubbed
     /// is not what the writer would scrub, so it is not written. Nothing is written and no `seq`
@@ -159,6 +164,10 @@ impl fmt::Display for Refusal {
                 f,
                 "the clock read {reading} ms, which a line cannot hold as t (0 to 2^53-1)"
             ),
+            Self::AfterEnd => f.write_str("the run has ended; nothing follows end (spec §3.3)"),
+            Self::StatusContradictsError => {
+                f.write_str("a run that reported an error cannot end with status 0 (spec §3.4)")
+            }
             Self::SecretsDiffer => f.write_str(
                 "the record was built from another supplied-secret state than the one it is written with",
             ),
