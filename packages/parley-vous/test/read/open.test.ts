@@ -3,7 +3,7 @@
 //
 // The fixtures here are deliberately the same shapes as parley-read.test.ts's, written out again
 // rather than imported: a test file is not a module, and the cases below read on their own.
-import "../../../../scripts/test-timeout";
+import { liftDefaultTimeout } from "../../../../scripts/test-timeout";
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -22,6 +22,8 @@ import {
   type QueryAnswer,
   type QueryOutcome,
 } from "../../src/read/index.ts";
+
+liftDefaultTimeout();
 
 const RUN_A = "01M81NYC9E28S33150VJB8ZP7E";
 const RUN_B = "01M81P0Q7R3T5W8Y9Z2B4D6F8H";

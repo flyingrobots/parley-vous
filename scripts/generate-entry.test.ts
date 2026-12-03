@@ -4,7 +4,7 @@
 // what `bun run generate` writes, the exactness of the generator versions, and the properties of
 // spec/generate/Dockerfile that make the pipeline hermetic. No test here needs Docker: the image is
 // injected.
-import "./test-timeout";
+import { liftDefaultTimeout } from "./test-timeout";
 import { describe, expect, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,6 +13,8 @@ import {
   BUNDLE, DOCKERFILE, IMAGE_MESSAGES, MANIFEST, MESSAGES, SCHEMAS, SDL, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
   manifestText, readConfig, run, runImage, writeOutput, type Deps, type Problem,
 } from "./generate.ts";
+
+liftDefaultTimeout();
 
 const tmp = (what: string) => mkdtempSync(join(tmpdir(), `parley-generate-${what}-`));
 

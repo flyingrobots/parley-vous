@@ -1,4 +1,4 @@
-import "../../../../scripts/test-timeout";
+import { liftDefaultTimeout } from "../../../../scripts/test-timeout";
 import { describe, expect, test } from "bun:test";
 import { appendFileSync, symlinkSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, utimesSync, writeFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -13,6 +13,8 @@ import { retain } from "../../src/write/tool.ts";
 import { digestTree } from "../../src/write/inv.ts";
 import { clockFree } from "./pinned-clock.ts";
 import { Run as RunClass } from "../../src/write/run.ts";
+
+liftDefaultTimeout();
 
 const SCHEMAS_DIR = resolve(import.meta.dir, "../../../../schemas");
 

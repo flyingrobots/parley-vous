@@ -1,4 +1,4 @@
-import "../../../../scripts/test-timeout";
+import { liftDefaultTimeout } from "../../../../scripts/test-timeout";
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -35,6 +35,8 @@ import {
   type QueryRefusal,
   type Ranking,
 } from "../../src/read/index.ts";
+
+liftDefaultTimeout();
 
 const SCHEMAS_DIR = resolve(import.meta.dir, "../../../../schemas");
 const RUN_A = "01M81NYC9E28S33150VJB8ZP7E";
