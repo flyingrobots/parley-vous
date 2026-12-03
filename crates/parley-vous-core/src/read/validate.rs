@@ -141,20 +141,8 @@ fn type_is(name: &str, value: &Value) -> bool {
     }
 }
 
-/// Keywords whose verdict the evaluator does not decide: said, never guessed.
-const UNDECIDED_KEYWORDS: &[&str] = &[
-    "$ref",
-    "$dynamicRef",
-    "$recursiveRef",
-    "contains",
-    "patternProperties",
-    "propertyNames",
-    "dependentSchemas",
-    "unevaluatedProperties",
-    "unevaluatedItems",
-    "prefixItems",
-    "additionalItems",
-];
+/// Reference keywords the evaluator does not resolve: said undecided, never guessed.
+const REFERENCE_KEYWORDS: &[&str] = &["$ref", "$dynamicRef", "$recursiveRef"];
 
 fn eval(schema: &Value, value: &Value, at: &str, out: &mut Outcome) {
     let map = match schema {
@@ -166,14 +154,10 @@ fn eval(schema: &Value, value: &Value, at: &str, out: &mut Outcome) {
         Value::Object(map) => map,
         _ => return,
     };
-    for keyword in UNDECIDED_KEYWORDS {
+    for keyword in REFERENCE_KEYWORDS {
         if map.contains_key(*keyword) {
             out.undecided.push(format!("{} {keyword}", at_of(at)));
         }
-    }
-    if let Some(Value::Array(items)) = map.get("items") {
-        let _ = items;
-        out.undecided.push(format!("{} items", at_of(at)));
     }
     common(map, value, at, out);
     match value {
@@ -183,7 +167,183 @@ fn eval(schema: &Value, value: &Value, at: &str, out: &mut Outcome) {
         Value::Object(members) => object(map, members, at, out),
         _ => {}
     }
-    combinators(map, value, at, out);
+    for (keyword, _, treatment) in POSITIONS {
+        let Some(held) = map.get(*keyword) else {
+            continue;
+        };
+        match treatment {
+            Treatment::Descends => descend(keyword, held, map, value, at, out),
+            Treatment::Undecided => out.undecided.push(format!("{} {keyword}", at_of(at))),
+            Treatment::DefinitionsOnly => {}
+        }
+    }
+}
+
+/// Evaluates the subschemas of a keyword the table says the evaluator descends into. A keyword the
+/// table lists as descending and this does not handle is reported undecided: the table and the
+/// evaluator cannot drift into a silent pass (and a test holds each one to a failing case).
+fn descend(
+    keyword: &str,
+    held: &Value,
+    map: &Map<String, Value>,
+    value: &Value,
+    at: &str,
+    out: &mut Outcome,
+) {
+    match keyword {
+        "properties" => {
+            if let (Value::Object(properties), Value::Object(members)) = (held, value) {
+                for (name, sub) in properties {
+                    if let Some(member) = members.get(name) {
+                        eval(sub, member, &child(at, name), out);
+                    }
+                }
+            }
+        }
+        "additionalProperties" => additional_properties(held, map, value, at, out),
+        "items" => items(held, value, at, out),
+        "allOf" => {
+            for sub in held.as_array().into_iter().flatten() {
+                let r = run(sub, value, at);
+                out.errors.extend(r.errors);
+                out.undecided.extend(r.undecided);
+            }
+        }
+        "anyOf" => any_of(held, value, at, out),
+        "oneOf" => one_of(held, value, at, out),
+        "not" => {
+            let r = run(held, value, at);
+            if r.valid() {
+                fail(out, at, "must NOT be valid");
+            } else if !r.invalid() {
+                out.undecided.push(format!("{} not", at_of(at)));
+            }
+        }
+        "if" => conditional(held, map, value, at, out),
+        // `then` and `else` are evaluated with the `if` that selects them, and ignored without one.
+        "then" | "else" => {}
+        other => out.undecided.push(format!("{} {other}", at_of(at))),
+    }
+}
+
+fn items(held: &Value, value: &Value, at: &str, out: &mut Outcome) {
+    match (held, value) {
+        // The list form (a tuple) is not decided here.
+        (Value::Array(_), _) => out.undecided.push(format!("{} items", at_of(at))),
+        (sub @ (Value::Object(_) | Value::Bool(_)), Value::Array(elements)) => {
+            for (i, element) in elements.iter().enumerate() {
+                eval(sub, element, &child(at, &i.to_string()), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn additional_properties(
+    held: &Value,
+    map: &Map<String, Value>,
+    value: &Value,
+    at: &str,
+    out: &mut Outcome,
+) {
+    let Value::Object(members) = value else {
+        return;
+    };
+    let properties = map.get("properties").and_then(Value::as_object);
+    let extra = |k: &String| !properties.is_some_and(|p| p.contains_key(k));
+    match held {
+        // Which members `patternProperties` covers is not decided here, so neither is which are
+        // additional: it stays undecided, whatever the other members say.
+        Value::Bool(false) | Value::Object(_) if map.contains_key("patternProperties") => {
+            if members.keys().any(extra) {
+                out.undecided
+                    .push(format!("{} additionalProperties", at_of(at)));
+            }
+        }
+        Value::Bool(false) if members.keys().any(extra) => {
+            fail(out, at, "must NOT have additional properties");
+        }
+        sub @ Value::Object(_) => {
+            for (name, member) in members {
+                if extra(name) {
+                    eval(sub, member, &child(at, name), out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn any_of(held: &Value, value: &Value, at: &str, out: &mut Outcome) {
+    let results: Vec<Outcome> = held
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|s| run(s, value, at))
+        .collect();
+    if !results.iter().any(Outcome::valid) {
+        if results.iter().any(|r| !r.invalid()) {
+            out.undecided.push(format!("{} anyOf", at_of(at)));
+        } else {
+            fail(out, at, "must match a schema in anyOf");
+        }
+    }
+}
+
+fn one_of(held: &Value, value: &Value, at: &str, out: &mut Outcome) {
+    let results: Vec<Outcome> = held
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|s| run(s, value, at))
+        .collect();
+    let valid = results.iter().filter(|r| r.valid()).count();
+    let open = results
+        .iter()
+        .filter(|r| !r.invalid() && !r.valid())
+        .count();
+    if valid > 1 {
+        fail(out, at, "must match exactly one schema in oneOf");
+    } else if open > 0 {
+        out.undecided.push(format!("{} oneOf", at_of(at)));
+    } else if valid == 0 {
+        fail(out, at, "must match exactly one schema in oneOf");
+    }
+}
+
+fn conditional(
+    condition: &Value,
+    map: &Map<String, Value>,
+    value: &Value,
+    at: &str,
+    out: &mut Outcome,
+) {
+    let c = run(condition, value, at);
+    let then = map.get("then").map(|s| run(s, value, at));
+    let otherwise = map.get("else").map(|s| run(s, value, at));
+    let take = |branch: Option<Outcome>, out: &mut Outcome, which: &str| {
+        if let Some(r) = branch {
+            if r.invalid() {
+                fail(out, at, &format!("must match \"{which}\" schema"));
+                out.errors.extend(r.errors);
+            }
+            out.undecided.extend(r.undecided);
+        }
+    };
+    if c.valid() {
+        take(then, out, "then");
+    } else if c.invalid() {
+        take(otherwise, out, "else");
+    } else {
+        // The condition cannot be decided: the record is invalid only when both branches fail.
+        let fails = |b: &Option<Outcome>| b.as_ref().is_some_and(Outcome::invalid);
+        let sound = |b: &Option<Outcome>| b.as_ref().is_none_or(Outcome::valid);
+        if fails(&then) && fails(&otherwise) {
+            fail(out, at, "must match \"then\" and \"else\" schemas");
+        } else if !(sound(&then) && sound(&otherwise)) {
+            out.undecided.push(format!("{} if", at_of(at)));
+        }
+    }
 }
 
 fn fail(out: &mut Outcome, at: &str, message: &str) {
@@ -301,11 +461,6 @@ fn array(map: &Map<String, Value>, items: &[Value], at: &str, out: &mut Outcome)
             }
         }
     }
-    if let Some(sub @ (Value::Object(_) | Value::Bool(_))) = map.get("items") {
-        for (i, item) in items.iter().enumerate() {
-            eval(sub, item, &child(at, &i.to_string()), out);
-        }
-    }
 }
 
 fn object(map: &Map<String, Value>, members: &Map<String, Value>, at: &str, out: &mut Outcome) {
@@ -336,43 +491,6 @@ fn object(map: &Map<String, Value>, members: &Map<String, Value>, at: &str, out:
             &format!("must NOT have more than {max} properties"),
         );
     }
-    let properties = map.get("properties").and_then(Value::as_object);
-    if let Some(properties) = properties {
-        for (name, sub) in properties {
-            if let Some(member) = members.get(name) {
-                eval(sub, member, &child(at, name), out);
-            }
-        }
-    }
-    match map.get("additionalProperties") {
-        // Which members `patternProperties` covers is not decided here, so neither is which are
-        // additional: it stays undecided, whatever the other members say.
-        Some(Value::Bool(false) | Value::Object(_)) if map.contains_key("patternProperties") => {
-            if members
-                .keys()
-                .any(|k| !properties.is_some_and(|p| p.contains_key(k)))
-            {
-                out.undecided
-                    .push(format!("{} additionalProperties", at_of(at)));
-            }
-        }
-        Some(Value::Bool(false)) => {
-            if members
-                .keys()
-                .any(|k| !properties.is_some_and(|p| p.contains_key(k)))
-            {
-                fail(out, at, "must NOT have additional properties");
-            }
-        }
-        Some(sub @ Value::Object(_)) => {
-            for (name, member) in members {
-                if !properties.is_some_and(|p| p.contains_key(name)) {
-                    eval(sub, member, &child(at, name), out);
-                }
-            }
-        }
-        _ => {}
-    }
     if let Some(Value::Object(dependent)) = map.get("dependentRequired") {
         for (name, needs) in dependent {
             if members.contains_key(name) {
@@ -401,77 +519,6 @@ fn run(schema: &Value, value: &Value, at: &str) -> Outcome {
     out
 }
 
-fn combinators(map: &Map<String, Value>, value: &Value, at: &str, out: &mut Outcome) {
-    if let Some(Value::Array(all)) = map.get("allOf") {
-        for sub in all {
-            let r = run(sub, value, at);
-            out.errors.extend(r.errors);
-            out.undecided.extend(r.undecided);
-        }
-    }
-    if let Some(Value::Array(any)) = map.get("anyOf") {
-        let results: Vec<Outcome> = any.iter().map(|s| run(s, value, at)).collect();
-        if !results.iter().any(Outcome::valid) {
-            if results.iter().any(|r| !r.invalid()) {
-                out.undecided.push(format!("{} anyOf", at_of(at)));
-            } else {
-                fail(out, at, "must match a schema in anyOf");
-            }
-        }
-    }
-    if let Some(Value::Array(one)) = map.get("oneOf") {
-        let results: Vec<Outcome> = one.iter().map(|s| run(s, value, at)).collect();
-        let valid = results.iter().filter(|r| r.valid()).count();
-        let open = results
-            .iter()
-            .filter(|r| !r.invalid() && !r.valid())
-            .count();
-        if valid > 1 {
-            fail(out, at, "must match exactly one schema in oneOf");
-        } else if open > 0 {
-            out.undecided.push(format!("{} oneOf", at_of(at)));
-        } else if valid == 0 {
-            fail(out, at, "must match exactly one schema in oneOf");
-        }
-    }
-    if let Some(sub) = map.get("not") {
-        let r = run(sub, value, at);
-        if r.valid() {
-            fail(out, at, "must NOT be valid");
-        } else if !r.invalid() {
-            out.undecided.push(format!("{} not", at_of(at)));
-        }
-    }
-    if let Some(condition) = map.get("if") {
-        let c = run(condition, value, at);
-        let then = map.get("then").map(|s| run(s, value, at));
-        let otherwise = map.get("else").map(|s| run(s, value, at));
-        let take = |branch: Option<Outcome>, out: &mut Outcome, which: &str| {
-            if let Some(r) = branch {
-                if r.invalid() {
-                    fail(out, at, &format!("must match \"{which}\" schema"));
-                    out.errors.extend(r.errors);
-                }
-                out.undecided.extend(r.undecided);
-            }
-        };
-        if c.valid() {
-            take(then, out, "then");
-        } else if c.invalid() {
-            take(otherwise, out, "else");
-        } else {
-            // The condition cannot be decided: the record is invalid only when both branches fail.
-            let fails = |b: &Option<Outcome>| b.as_ref().is_some_and(Outcome::invalid);
-            let sound = |b: &Option<Outcome>| b.as_ref().is_none_or(Outcome::valid);
-            if fails(&then) && fails(&otherwise) {
-                fail(out, at, "must match \"then\" and \"else\" schemas");
-            } else if !(sound(&then) && sound(&otherwise)) {
-                out.undecided.push(format!("{} if", at_of(at)));
-            }
-        }
-    }
-}
-
 /// How a keyword holds subschemas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
@@ -494,28 +541,34 @@ pub enum Treatment {
     DefinitionsOnly,
 }
 
-/// Every keyword whose value holds subschemas, how, and what the evaluator does with it. Stub.
+/// Every keyword whose value holds subschemas, how, and what the evaluator does with it. It is the
+/// one table the evaluator and the pass that finds a schema's faults both read: the evaluator
+/// dispatches each keyword of a schema through it (a keyword it descends into reaches `descend`, a
+/// keyword it does not decide is reported undecided, definitions are never evaluated), and the
+/// pass searches exactly these positions for a `pattern` or an unknown `format`, so a keyword added
+/// here is searched and a position the evaluator treats some other way cannot be missed. Anything
+/// not in it (an annotation, `const`, `default`, `examples`, an unknown keyword) is data.
 const POSITIONS: &[(&str, Shape, Treatment)] = &[
     ("properties", Shape::Named, Treatment::Descends),
-    ("patternProperties", Shape::Named, Treatment::Descends),
-    ("dependentSchemas", Shape::Named, Treatment::Descends),
-    ("$defs", Shape::Named, Treatment::Descends),
-    ("definitions", Shape::Named, Treatment::Descends),
     ("additionalProperties", Shape::Single, Treatment::Descends),
-    ("additionalItems", Shape::Single, Treatment::Descends),
     ("items", Shape::Single, Treatment::Descends),
-    ("contains", Shape::Single, Treatment::Descends),
-    ("propertyNames", Shape::Single, Treatment::Descends),
-    ("unevaluatedProperties", Shape::Single, Treatment::Descends),
-    ("unevaluatedItems", Shape::Single, Treatment::Descends),
+    ("allOf", Shape::Listed, Treatment::Descends),
+    ("anyOf", Shape::Listed, Treatment::Descends),
+    ("oneOf", Shape::Listed, Treatment::Descends),
     ("not", Shape::Single, Treatment::Descends),
     ("if", Shape::Single, Treatment::Descends),
     ("then", Shape::Single, Treatment::Descends),
     ("else", Shape::Single, Treatment::Descends),
-    ("allOf", Shape::Listed, Treatment::Descends),
-    ("anyOf", Shape::Listed, Treatment::Descends),
-    ("oneOf", Shape::Listed, Treatment::Descends),
-    ("prefixItems", Shape::Listed, Treatment::Descends),
+    ("patternProperties", Shape::Named, Treatment::Undecided),
+    ("dependentSchemas", Shape::Named, Treatment::Undecided),
+    ("additionalItems", Shape::Single, Treatment::Undecided),
+    ("contains", Shape::Single, Treatment::Undecided),
+    ("propertyNames", Shape::Single, Treatment::Undecided),
+    ("unevaluatedProperties", Shape::Single, Treatment::Undecided),
+    ("unevaluatedItems", Shape::Single, Treatment::Undecided),
+    ("prefixItems", Shape::Listed, Treatment::Undecided),
+    ("$defs", Shape::Named, Treatment::DefinitionsOnly),
+    ("definitions", Shape::Named, Treatment::DefinitionsOnly),
 ];
 
 /// The table of subschema keywords: each keyword, how it holds subschemas and what the evaluator

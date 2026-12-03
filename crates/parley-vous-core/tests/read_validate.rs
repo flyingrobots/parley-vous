@@ -1055,8 +1055,8 @@ fn descent_case(keyword: &str) -> (Value, Value) {
         "additionalProperties" => (json!({"additionalProperties": strings}), json!({"a": 1})),
         "items" => (json!({"items": strings}), json!([1])),
         "not" => (json!({"not": strings}), json!("x")),
-        "if" => (json!({"if": true, "then": strings}), json!(1)),
-        "then" => (json!({"if": true, "then": strings}), json!(1)),
+        // `then` is evaluated with the `if` that selects it.
+        "if" | "then" => (json!({"if": true, "then": strings}), json!(1)),
         "else" => (json!({"if": false, "else": strings}), json!(1)),
         "allOf" => (json!({"allOf": [strings]}), json!(1)),
         "anyOf" => (json!({"anyOf": [strings]}), json!(1)),
