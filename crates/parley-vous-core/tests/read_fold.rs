@@ -1363,3 +1363,117 @@ fn a_sidecar_event_that_names_no_pair_is_resolved_and_its_stored_record_is_folde
     assert!(restored.from_sidecar);
     assert!(b.foldable());
 }
+
+// ---- #295: a record is protocol evidence only by its exact schema id --------------------------
+
+/// The runs `a` and `b`, each with the lines `lines_of` makes, after a result at seq 3.
+fn fold_count(runs: &[(String, Vec<String>)]) -> usize {
+    let w = window(runs);
+    fold_all(&w, |_| true, None).folds.len()
+}
+
+#[test]
+fn a_tool_owned_head_or_end_never_supplies_an_inv_or_proof_of_no_redaction() {
+    // The real head and end are outside the window. A tool's own `receipt.head` with an `inv`
+    // would supply the key, and a tool's own `end` saying `redacted: false` would supply the proof
+    // that nothing was redacted; neither is protocol evidence.
+    let (one, two) = (run_id(1), run_id(2));
+    let tool_head = |run: &str| line(run, 1, 100, "receipt.head", true, ",\"inv\":\"sha256:aa\"");
+    let tool_end = |run: &str| line(run, 4, 103, "end", true, ",\"status\":0,\"redacted\":false");
+    let result = |run: &str| line(run, 3, 102, "result", true, ",\"value\":1");
+    // A tool's own head with the `inv`, and no protocol head or end: no key, no fold.
+    assert_eq!(
+        fold_count(&[
+            (
+                one.clone(),
+                vec![tool_head(&one), result(&one), tool_end(&one)]
+            ),
+            (
+                two.clone(),
+                vec![tool_head(&two), result(&two), tool_end(&two)]
+            ),
+        ]),
+        0
+    );
+    // A protocol head gives the key, but a tool's own end is no proof for a window with no head:
+    // the `inv` comes from `receipt.inputs`, and the only `redacted: false` is the tool's.
+    let inputs = |run: &str| {
+        line(
+            run,
+            2,
+            101,
+            "receipt.inputs",
+            false,
+            ",\"inv\":\"sha256:aa\"",
+        )
+    };
+    assert_eq!(
+        fold_count(&[
+            (
+                one.clone(),
+                vec![inputs(&one), result(&one), tool_end(&one)]
+            ),
+            (
+                two.clone(),
+                vec![inputs(&two), result(&two), tool_end(&two)]
+            ),
+        ]),
+        0
+    );
+    // The same with a protocol end holding the proof folds.
+    let end = |run: &str| {
+        line(
+            run,
+            4,
+            103,
+            "end",
+            false,
+            ",\"status\":0,\"redacted\":false",
+        )
+    };
+    assert_eq!(
+        fold_count(&[
+            (one.clone(), vec![inputs(&one), result(&one), end(&one)]),
+            (two.clone(), vec![inputs(&two), result(&two), end(&two)]),
+        ]),
+        1
+    );
+}
+
+#[test]
+fn a_record_that_only_resembles_the_readers_lens_keeps_its_session_and_query() {
+    let lens = |run: &str, id: &str, session: &str| {
+        format!(
+            "{{\"event\":\"lens\",\"t\":105,\"seq\":5,\"run\":\"{run}\",\"session\":\"{session}\",\"n\":1,\"_schema\":{{\"id\":\"{id}\",\"version\":\"1.0.0\"}}}}"
+        )
+    };
+    for (id, folds) in [
+        ("parley-vous.lens", true),
+        ("parley-vous.future-result", false),
+        ("parley-vous.lens.v2", false),
+        ("t.lens", false),
+    ] {
+        let (a, b) = (run_id(1), run_id(2));
+        let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+        la.push(lens(&a, id, "x"));
+        lb.push(lens(&b, id, "y"));
+        assert_eq!(fold_count(&[(a, la), (b, lb)]), usize::from(folds), "{id}");
+    }
+}
+
+#[test]
+fn a_second_protocol_head_carrying_redacted_blocks_the_fold() {
+    let (a, b) = (run_id(1), run_id(2));
+    let la = Spec::new().lines(&a);
+    let mut lb = Spec::new().lines(&b);
+    // A second head at another seq, carrying `redacted`; the first ranked head has none.
+    lb.push(line(
+        &b,
+        7,
+        110,
+        "receipt.head",
+        false,
+        ",\"inv\":\"sha256:aa\",\"redacted\":[\"/a\"]",
+    ));
+    assert_eq!(fold_count(&[(a, la), (b, lb)]), 0);
+}
