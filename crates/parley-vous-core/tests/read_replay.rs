@@ -846,3 +846,17 @@ fn an_identical_line_in_another_history_file_is_not_an_opener_of_its_own_file() 
     assert!(at3.opener_only, "B's own opener");
     assert_eq!(reasons(b), vec!["end.not_last"]);
 }
+
+#[test]
+fn a_second_identical_transform_line_in_the_same_file_is_not_the_opener() {
+    // The file's mark is the first transform line, at its line number. A byte-identical second
+    // line in the same file, with the same seq, is an ordinary copy of the record, so the record
+    // is not only openers and it is a record after the end.
+    let (fs, env, opts) = with_projection(8, vec![read_common::transform(RUN, 8, "narrow", SHA_A)]);
+    let l = load_with(&fs, &env, &opts);
+    let b = bundle(&l, RUN);
+    let at8 = b.records.iter().find(|r| r.seq == 8).unwrap();
+    assert_eq!(at8.copies, 2);
+    assert!(!at8.opener_only);
+    assert_eq!(reasons(b), vec!["end.not_last"]);
+}
