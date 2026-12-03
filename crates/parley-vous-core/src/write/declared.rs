@@ -76,8 +76,8 @@ fn is_variable_name(name: &str) -> bool {
 /// What a run holds because of what it declared: the values to replace, and which declared
 /// variables were present.
 ///
-/// Its `Debug` output names the variables that were present and counts the values; it never
-/// prints a value.
+/// Its `Debug` output counts values, variables and sources; it prints no value and no name, since
+/// a credential may equal a name.
 #[derive(Clone, Default)]
 pub struct Supplied {
     raw: Vec<String>,
@@ -90,8 +90,8 @@ impl fmt::Debug for Supplied {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Supplied")
             .field("values", &self.values)
-            .field("present_env", &self.present_env)
-            .field("present_sources", &self.present_sources)
+            .field("present_env", &self.present_env.len())
+            .field("present_sources", &self.present_sources.len())
             .finish_non_exhaustive()
     }
 }
@@ -184,18 +184,19 @@ pub fn collect_secret_values<E: Environment>(
     env: &E,
 ) -> Result<Supplied, UnreadableVariable> {
     let mut values: Vec<String> = Vec::new();
-    for (i, arg) in argv.iter().enumerate() {
-        for flag in &names.flags {
-            if arg == flag {
+    for (i, kind) in classify_argv(argv, &names.flags).into_iter().enumerate() {
+        match kind {
+            ArgKind::Flag => {
                 if let Some(next) = argv.get(i + 1) {
                     values.push(next.clone());
                 }
-            } else if let Some(rest) = arg
-                .strip_prefix(flag.as_str())
-                .and_then(|r| r.strip_prefix('='))
-            {
-                values.push(String::from(rest));
             }
+            ArgKind::Inline(flag_len) => {
+                if let Some(rest) = argv.get(i).and_then(|a| a.get(flag_len + 1..)) {
+                    values.push(String::from(rest));
+                }
+            }
+            ArgKind::Value | ArgKind::Positional => {}
         }
     }
     let mut present_env = Vec::new();
@@ -216,63 +217,87 @@ pub fn collect_secret_values<E: Environment>(
     })
 }
 
+/// What an `argv` element is, decided once for every pass over it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ArgKind {
+    /// A declared flag, standing alone: its next element is its value.
+    Flag,
+    /// `--name=value`: the length of the declared flag's name; the value is after the `=`.
+    Inline(usize),
+    /// The element after a standalone flag, whatever it looks like.
+    Value,
+    /// Anything else, including every element after `--`.
+    Positional,
+}
+
+/// Classifies every element once: a flag only where it is a flag (before `--` and not another
+/// flag's value), the value a flag takes, and the rest positional.
+fn classify_argv(argv: &[String], flags: &[String]) -> Vec<ArgKind> {
+    let mut kinds = Vec::with_capacity(argv.len());
+    let mut after_double_dash = false;
+    let mut previous = ArgKind::Positional;
+    for arg in argv {
+        let kind = if after_double_dash {
+            ArgKind::Positional
+        } else if previous == ArgKind::Flag {
+            ArgKind::Value
+        } else if arg == "--" {
+            after_double_dash = true;
+            ArgKind::Positional
+        } else if flags.iter().any(|flag| flag == arg) {
+            ArgKind::Flag
+        } else if let Some(flag) = flags.iter().find(|flag| {
+            arg.strip_prefix(flag.as_str())
+                .is_some_and(|rest| rest.starts_with('='))
+        }) {
+            ArgKind::Inline(flag.len())
+        } else {
+            ArgKind::Positional
+        };
+        kinds.push(kind);
+        previous = kind;
+    }
+    kinds
+}
+
 /// `argv` after §5.3, and the indexes redacted. The element after a declared flag becomes
 /// `[redacted]` even when it is empty (it was supplied), `--name=value` keeps its flag
-/// (`--name=[redacted]`), and a secret inside any other element is replaced within it.
+/// (`--name=[redacted]`), and a secret inside any other element is replaced within it. What is a
+/// flag is decided once ([`classify_argv`]): after `--`, or as another flag's value, an element
+/// that looks like a flag is positional text.
 pub fn redact_argv(
     argv: &[String],
     secrets: &SecretSet,
     flags: &[String],
 ) -> (Vec<String>, Vec<usize>) {
-    // A declared flag's own element, where it is a flag, is the program's public name and is left
-    // as it is. An element that equals a flag but is positional (after `--`, or a flag's value) is
-    // an ordinary element: a secret in it is replaced.
-    let mut in_flag_position = alloc::vec![false; argv.len()];
-    let mut after_double_dash = false;
-    let mut previous_was_flag = false;
-    for (i, arg) in argv.iter().enumerate() {
-        if arg == "--" {
-            after_double_dash = true;
-        }
-        let is_flag = !after_double_dash && !previous_was_flag && flags.iter().any(|f| f == arg);
-        if let Some(slot) = in_flag_position.get_mut(i) {
-            *slot = is_flag;
-        }
-        previous_was_flag = is_flag;
-    }
-    let mut out: Vec<String> = argv
-        .iter()
-        .zip(&in_flag_position)
-        .map(|(arg, keep)| {
-            if *keep {
-                arg.clone()
-            } else {
-                secrets.replace(arg).unwrap_or_else(|| arg.clone())
-            }
-        })
-        .collect();
+    let kinds = classify_argv(argv, flags);
+    let mut out: Vec<String> = Vec::with_capacity(argv.len());
     let mut changed: BTreeSet<usize> = BTreeSet::new();
-    for (i, (was, now)) in argv.iter().zip(&out).enumerate() {
-        if was != now {
-            changed.insert(i);
-        }
-    }
-    for (i, arg) in argv.iter().enumerate() {
-        for flag in flags {
-            if arg == flag {
-                if let Some(slot) = out.get_mut(i + 1) {
-                    *slot = String::from(REDACTED);
-                    changed.insert(i + 1);
-                }
-            } else if arg
-                .strip_prefix(flag.as_str())
-                .is_some_and(|r| r.starts_with('='))
-                && let Some(slot) = out.get_mut(i)
-            {
-                *slot = alloc::format!("{flag}={REDACTED}");
+    for (i, (arg, kind)) in argv.iter().zip(&kinds).enumerate() {
+        let after_flag = i
+            .checked_sub(1)
+            .and_then(|p| kinds.get(p))
+            .is_some_and(|k| *k == ArgKind::Flag);
+        let now = match kind {
+            // A declared flag's own element is the program's public name.
+            ArgKind::Flag => arg.clone(),
+            ArgKind::Inline(len) => {
                 changed.insert(i);
+                alloc::format!("{}={REDACTED}", arg.get(..*len).unwrap_or(""))
             }
-        }
+            _ if after_flag => {
+                changed.insert(i);
+                String::from(REDACTED)
+            }
+            _ => match secrets.replace(arg) {
+                Some(replaced) => {
+                    changed.insert(i);
+                    replaced
+                }
+                None => arg.clone(),
+            },
+        };
+        out.push(now);
     }
     (out, changed.into_iter().collect())
 }

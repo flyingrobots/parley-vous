@@ -690,7 +690,7 @@ fn debug_output_never_prints_a_secret_value() {
     ] {
         assert!(!text.contains("s3cret"), "{text}");
     }
-    assert!(format!("{supplied:?}").contains("TOKEN"));
+    assert!(!format!("{supplied:?}").contains("TOKEN"));
 }
 
 #[test]
@@ -751,4 +751,42 @@ fn a_single_dash_flag_is_a_flag_and_a_second_declared_flag_is_collected() {
     for v in ["short-s3cret", "first", "second"] {
         assert!(supplied.values().occurs_in(v), "{v}");
     }
+}
+
+#[test]
+fn what_is_a_flag_is_decided_once_for_every_pass() {
+    let declared = names(&["--token", "KEY"]);
+    // A secret equal to the flag's spelling makes the first scrub touch positional text.
+    let e = env(&[("KEY", "--token")]);
+    // Positional `--token=example` after `--` stays text, whatever the secret.
+    let c = case(&["t", "--", "--token=example"]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    assert!(supplied.values().occurs_in("--token"));
+    let (out, changed) = redact_argv(&c.argv, supplied.values(), declared.flags());
+    assert_eq!(out, strings(&["t", "--", "[redacted]=example"]));
+    assert_eq!(changed, vec![2]);
+    // Positional standalone `--token` followed by a plain argument: the plain one is not a value.
+    let c = case(&["t", "--", "--token", "plain"]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    let (out, changed) = redact_argv(&c.argv, supplied.values(), declared.flags());
+    assert_eq!(out, strings(&["t", "--", "[redacted]", "plain"]));
+    assert_eq!(changed, vec![2]);
+    // As another flag's value, `--token=x` is that value, redacted whole, and collects nothing.
+    let none = env(&[]);
+    let c = case(&["t", "--token", "--token=x", "y"]);
+    let supplied = collect_secret_values(&c.argv, &declared, &none).unwrap();
+    assert!(supplied.values().occurs_in("--token=x"));
+    assert!(!supplied.values().occurs_in("x y"));
+    let (out, _) = redact_argv(&c.argv, supplied.values(), declared.flags());
+    assert_eq!(out, strings(&["t", "--token", "[redacted]", "y"]));
+}
+
+#[test]
+fn debug_prints_neither_values_nor_names_so_a_credential_equal_to_a_name_is_safe() {
+    let declared = names(&["netrc"]);
+    let supplied = collect_secret_values(&strings(&["t"]), &declared, &env(&[]))
+        .unwrap()
+        .with_credentials([("netrc", "netrc")]);
+    assert!(!format!("{supplied:?}").contains("netrc"));
+    assert!(!format!("{supplied:#?}").contains("netrc"));
 }
