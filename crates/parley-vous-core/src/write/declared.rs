@@ -97,6 +97,15 @@ impl fmt::Debug for Supplied {
 }
 
 impl Supplied {
+    /// Whether `other` is the same finalized state: the same values to replace, the same declared
+    /// variables present and the same credential sources present. A head is built from one such
+    /// state and is written only against it.
+    pub fn same_state(&self, other: &Self) -> bool {
+        self.values == other.values
+            && self.present_env == other.present_env
+            && self.present_sources == other.present_sources
+    }
+
     /// The secret values: the flags' values from `argv` (the next argument, or the text after `=`)
     /// and the variables' values, in every spelling [`SecretSet`] holds. An empty value is supplied
     /// and replaces nothing.

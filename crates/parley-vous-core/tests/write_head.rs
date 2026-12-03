@@ -17,7 +17,7 @@ use parley_vous_core::messages::{HeadEffects, ReceiptHead, from_line};
 use parley_vous_core::port::{MonotonicNanos, UnixMillis};
 use parley_vous_core::write::{
     DeclaredSecrets, Head, HeadInput, InputDecl, LineWriter, Record, RunId, Scrub, SecretSet,
-    build_head, check_line, collect_secret_values, redact_argv,
+    Supplied, build_head, check_line, collect_secret_values, redact_argv,
 };
 use serde_json::{Map, Value, json};
 
@@ -104,8 +104,14 @@ fn head(c: &Case<'_>, declared: &DeclaredSecrets, e: &MemoryEnvironment, sources
     .unwrap()
 }
 
+/// What `head` collects, without sources.
+fn state(c: &Case<'_>, declared: &DeclaredSecrets, e: &MemoryEnvironment) -> Supplied {
+    collect_secret_values(&c.argv, declared, e).unwrap()
+}
+
 /// The head as written, as the line the receipt's first line would be.
-fn written(h: &Head, secrets: &SecretSet) -> Value {
+fn written(h: &Head, supplied: &Supplied) -> Value {
+    let secrets = supplied.values();
     let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
     let run = RunId::generate(&mut clock, &mut MemoryRandomness::from_seed(1));
     let mut w = LineWriter::new(run, secrets.clone());
@@ -113,7 +119,7 @@ fn written(h: &Head, secrets: &SecretSet) -> Value {
         Record::parse(r#"{"event":"run","_schema":{"id":"x.start","version":"1.0.0"}}"#).unwrap();
     w.line(&mut clock, &first, &Scrub::Writer { verbatim: &[] })
         .unwrap();
-    let line = h.line(&mut w, &mut clock).unwrap();
+    let line = h.line(&mut w, &mut clock, supplied).unwrap();
     assert_eq!(check_line(line.text()), Ok(()), "{}", line.text());
     assert_eq!(line.seq(), 1, "the head takes seq 1");
     serde_json::from_str(line.text()).unwrap()
@@ -255,9 +261,9 @@ fn the_head_redacts_what_was_declared_and_records_every_place() {
     let h = head(&c, &declared, &e, &["netrc"]);
     let line = written(
         &h,
-        collect_secret_values(&c.argv, &declared, &e)
+        &collect_secret_values(&c.argv, &declared, &e)
             .unwrap()
-            .values(),
+            .with_credentials([("netrc", "")]),
     );
     let back: ReceiptHead = from_line(&line.to_string()).unwrap();
     assert_eq!(
@@ -286,8 +292,9 @@ fn the_head_redacts_what_was_declared_and_records_every_place() {
 fn nothing_supplied_means_no_redacted_field() {
     // PE-7c.
     let c = case(&["t", "count"]);
-    let h = head(&c, &names(&["--token", "T_TOKEN"]), &env(&[]), &[]);
-    let line = written(&h, &SecretSet::none());
+    let declared = names(&["--token", "T_TOKEN"]);
+    let h = head(&c, &declared, &env(&[]), &[]);
+    let line = written(&h, &state(&c, &declared, &env(&[])));
     assert!(line.get("redacted").is_none(), "{line}");
     assert!(!h.redacted_any());
 }
@@ -296,8 +303,10 @@ fn nothing_supplied_means_no_redacted_field() {
 fn a_secret_that_is_present_but_empty_still_makes_the_head_say_so() {
     // §5.3: `redacted` is present, and non-empty, whenever any declared secret was supplied.
     let c = case(&["t", "count"]);
-    let h = head(&c, &names(&["T_TOKEN"]), &env(&[("T_TOKEN", "")]), &[]);
-    let line = written(&h, &SecretSet::none());
+    let declared = names(&["T_TOKEN"]);
+    let e = env(&[("T_TOKEN", "")]);
+    let h = head(&c, &declared, &e, &[]);
+    let line = written(&h, &state(&c, &declared, &e));
     assert_eq!(line["redacted"], json!({"env": ["T_TOKEN"]}));
     assert!(h.redacted_any());
 }
@@ -314,9 +323,9 @@ fn scrub_widely_resolve_narrowly() {
     let h = head(&c, &declared, &e, &["alpha"]);
     let line = written(
         &h,
-        collect_secret_values(&c.argv, &declared, &e)
+        &collect_secret_values(&c.argv, &declared, &e)
             .unwrap()
-            .values(),
+            .with_credentials([("alpha", "")]),
     );
     assert_eq!(line["argv"], json!(["t", "a", "--note", "[redacted]"]));
     assert_eq!(line["redacted"]["env"], json!(["B_TOKEN"]));
@@ -329,8 +338,9 @@ fn a_discovery_head_redacts_the_command_line_too() {
     // PE-14b: `--schema --key <value>`: the head's `argv` is redacted at the value's index.
     let mut c = case(&["t", "--schema", "--key", "kval"]);
     c.resolved = serde_json::from_str(r#"{"discovery":"schema","command":null}"#).unwrap();
-    let h = head(&c, &names(&["--key"]), &env(&[]), &[]);
-    let line = written(&h, &SecretSet::new(["kval"]));
+    let declared = names(&["--key"]);
+    let h = head(&c, &declared, &env(&[]), &[]);
+    let line = written(&h, &state(&c, &declared, &env(&[])));
     assert_eq!(
         line["argv"],
         json!(["t", "--schema", "--key", "[redacted]"])
@@ -356,12 +366,7 @@ fn a_secret_equal_to_a_writers_own_scalar_leaves_it_alone_and_the_tools_own_is_r
     let declared = names(&["T_A", "T_B"]);
     let e = env(&[("T_A", "false"), ("T_B", "4729")]);
     let h = head(&c, &declared, &e, &[]);
-    let line = written(
-        &h,
-        collect_secret_values(&c.argv, &declared, &e)
-            .unwrap()
-            .values(),
-    );
+    let line = written(&h, &collect_secret_values(&c.argv, &declared, &e).unwrap());
     assert_eq!(line["dry_run"], true);
     assert_eq!(line["effects"]["network"], false);
     assert_eq!(line["effects"]["idempotent"], true);
@@ -378,12 +383,7 @@ fn a_secret_equal_to_the_tools_version_or_the_commands_name_does_not_corrupt_the
     let declared = names(&["--token"]);
     let e = env(&[]);
     let h = head(&c2, &declared, &e, &[]);
-    let line = written(
-        &h,
-        collect_secret_values(&c2.argv, &declared, &e)
-            .unwrap()
-            .values(),
-    );
+    let line = written(&h, &collect_secret_values(&c2.argv, &declared, &e).unwrap());
     assert_eq!(
         (line["tool"].as_str(), line["v"].as_str()),
         (Some("t"), Some("0.0.1"))
@@ -401,12 +401,7 @@ fn the_bookkeeping_ops_keep_their_tokens_and_the_tools_strings_are_replaced() {
     let declared = names(&["--token", "A", "B", "C"]);
     let e = env(&[("A", "delete"), ("B", "append"), ("C", "reat")]);
     let h = head(&c, &declared, &e, &[]);
-    let line = written(
-        &h,
-        collect_secret_values(&c.argv, &declared, &e)
-            .unwrap()
-            .values(),
-    );
+    let line = written(&h, &collect_secret_values(&c.argv, &declared, &e).unwrap());
     let ops: Vec<&str> = line["effects"]["bookkeeping"]
         .as_array()
         .unwrap()
@@ -443,12 +438,7 @@ fn an_input_descriptor_names_what_was_replaced_by_index() {
     let declared = names(&["T"]);
     let e = env(&[("T", "hunter2")]);
     let h = head(&c, &declared, &e, &[]);
-    let line = written(
-        &h,
-        collect_secret_values(&c.argv, &declared, &e)
-            .unwrap()
-            .values(),
-    );
+    let line = written(&h, &collect_secret_values(&c.argv, &declared, &e).unwrap());
     assert_eq!(
         line["inputs"][1],
         json!({"path": "keys/[redacted].pem", "role": "cfg"})
@@ -462,7 +452,7 @@ fn a_field_of_the_tools_resolved_is_renamed_when_its_name_is_the_secret_and_the_
     c.resolved = serde_json::from_str(r#"{"command":"count","zq7":true}"#).unwrap();
     let declared = names(&["--token"]);
     let h = head(&c, &declared, &env(&[]), &[]);
-    let line = written(&h, &SecretSet::new(["zq7"]));
+    let line = written(&h, &state(&c, &declared, &env(&[])));
     assert_eq!(line["resolved"]["[redacted]"], true);
     assert_eq!(line["redacted"]["resolved"], json!(["/[redacted]"]));
 }
@@ -544,7 +534,7 @@ fn a_credential_resolved_from_a_declared_source_is_replaced_in_the_head_and_ever
         Record::parse(r#"{"event":"run","_schema":{"id":"x.start","version":"1.0.0"}}"#).unwrap();
     w.line(&mut clock, &first, &Scrub::Writer { verbatim: &[] })
         .unwrap();
-    let head_line = h.line(&mut w, &mut clock).unwrap();
+    let head_line = h.line(&mut w, &mut clock, &supplied).unwrap();
     assert!(!head_line.text().contains("netrc-s3cret-token"));
     let line: Value = serde_json::from_str(head_line.text()).unwrap();
     assert_eq!(line["resolved"]["auth"], json!("Bearer [redacted]"));
@@ -580,19 +570,13 @@ fn a_positional_element_equal_to_a_declared_flag_is_redacted_when_it_is_a_secret
     let declared = names(&["--token", "KEY"]);
     let e = env(&[("KEY", "--token")]);
     let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
-    let line = written(
-        &head_with(&c, &declared, &supplied).unwrap(),
-        supplied.values(),
-    );
+    let line = written(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
     assert_eq!(line["argv"][3], json!("[redacted]"));
     assert_eq!(line["redacted"]["argv"], json!([3]));
     // A real flag occurrence keeps its spelling even when a secret would match it.
     let c = case(&["t", "--token", "v"]);
     let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
-    let line = written(
-        &head_with(&c, &declared, &supplied).unwrap(),
-        supplied.values(),
-    );
+    let line = written(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
     assert_eq!(line["argv"], json!(["t", "--token", "[redacted]"]));
 }
 #[test]
@@ -608,10 +592,7 @@ fn a_declared_variable_is_collected_whatever_its_spelling() {
     ]);
     let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
     assert_eq!(supplied.present_env().len(), 3);
-    let line = written(
-        &head_with(&c, &declared, &supplied).unwrap(),
-        supplied.values(),
-    );
+    let line = written(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
     assert_eq!(
         line["resolved"]["auth"],
         json!("[redacted] one [redacted] two [redacted]")
@@ -631,7 +612,7 @@ fn a_secret_that_is_a_piece_of_the_marker_never_damages_a_marker_or_a_flag_name(
         let declared = names(&["--token", "--other"]);
         let supplied = collect_secret_values(&c.argv, &declared, &env(&[])).unwrap();
         let h = head_with(&c, &declared, &supplied).unwrap();
-        let line = written(&h, supplied.values());
+        let line = written(&h, &supplied);
         let argv = line["argv"].as_array().unwrap();
         assert_eq!(argv[2], json!("--token"), "{secret}");
         assert_eq!(argv[3], json!("[redacted]"), "{secret}");
@@ -665,10 +646,7 @@ fn an_input_digest_the_program_has_is_in_the_head_and_one_it_lacks_is_absent() {
     let declared = names(&["T"]);
     let e = env(&[("T", "ab")]);
     let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
-    let line = written(
-        &head_with(&c, &declared, &supplied).unwrap(),
-        supplied.values(),
-    );
+    let line = written(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
     assert_eq!(line["inputs"][0]["sha256"], json!(digest));
     assert!(line["inputs"][1].get("sha256").is_none());
 }
@@ -719,10 +697,7 @@ fn an_input_descriptors_keys_are_never_renamed_by_a_secret_equal_to_them() {
     let declared = names(&["A", "B"]);
     let e = env(&[("A", "path"), ("B", "role")]);
     let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
-    let line = written(
-        &head_with(&c, &declared, &supplied).unwrap(),
-        supplied.values(),
-    );
+    let line = written(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
     assert_eq!(
         line["inputs"][0],
         json!({"path": "[redacted]", "role": "[redacted]"})
@@ -904,10 +879,7 @@ fn the_effects_members_a_tool_chose_are_scrubbed_in_full_and_the_protocols_own_a
     let declared = names(&["T_A", "T_B"]);
     let e = env(&[("T_A", "123456"), ("T_B", "false")]);
     let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
-    let line = written(
-        &head_with(&c, &declared, &supplied).unwrap(),
-        supplied.values(),
-    );
+    let line = written(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
     let effects = &line["effects"];
     assert_eq!(effects["pin"], "[redacted]");
     assert_eq!(effects["flag"], "[redacted]");
@@ -930,10 +902,7 @@ fn a_secret_that_is_a_piece_of_the_marker_does_not_damage_the_effects() {
     let declared = names(&["T"]);
     let e = env(&[("T", "red")]);
     let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
-    let line = written(
-        &head_with(&c, &declared, &supplied).unwrap(),
-        supplied.values(),
-    );
+    let line = written(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
     assert_eq!(line["effects"]["note"], "a [redacted] b");
 }
 
@@ -977,7 +946,8 @@ fn debug_of_the_head_input_the_head_and_a_record_prints_no_caller_value() {
     }
 }
 
-fn written_line(h: &Head, secrets: &SecretSet) -> parley_vous_core::write::Line {
+fn written_line(h: &Head, supplied: &Supplied) -> parley_vous_core::write::Line {
+    let secrets = supplied.values();
     let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
     let run = RunId::generate(&mut clock, &mut MemoryRandomness::from_seed(1));
     let mut w = LineWriter::new(run, secrets.clone());
@@ -985,7 +955,7 @@ fn written_line(h: &Head, secrets: &SecretSet) -> parley_vous_core::write::Line 
         Record::parse(r#"{"event":"run","_schema":{"id":"x.start","version":"1.0.0"}}"#).unwrap();
     w.line(&mut clock, &first, &Scrub::Writer { verbatim: &[] })
         .unwrap();
-    h.line(&mut w, &mut clock).unwrap()
+    h.line(&mut w, &mut clock, supplied).unwrap()
 }
 
 #[test]
@@ -1001,10 +971,7 @@ fn a_bookkeeping_entrys_extension_members_are_the_tools_and_scrubbed_in_full() {
     let declared = names(&["T_A", "T_B"]);
     let e = env(&[("T_A", "123456"), ("T_B", "false")]);
     let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
-    let line = written(
-        &head_with(&c, &declared, &supplied).unwrap(),
-        supplied.values(),
-    );
+    let line = written(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
     let first = &line["effects"]["bookkeeping"][0];
     assert_eq!(first["op"], "create");
     assert_eq!(first["scope"], "/work/[redacted]");
@@ -1030,10 +997,7 @@ fn the_places_the_effects_were_redacted_are_on_the_line_for_redaction_events() {
     let declared = names(&["T"]);
     let e = env(&[("T", "123456")]);
     let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
-    let line = written_line(
-        &head_with(&c, &declared, &supplied).unwrap(),
-        supplied.values(),
-    );
+    let line = written_line(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
     let at = line.redacted_at();
     for pointer in [
         "/effects/reads/0",
@@ -1077,20 +1041,14 @@ fn a_bookkeeping_value_that_is_not_the_protocols_shape_is_scrubbed_in_full_not_r
         let mut c = case(&["t", "count"]);
         c.effects.extra.insert("bookkeeping".into(), given);
         let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
-        let line = written(
-            &head_with(&c, &declared, &supplied).unwrap(),
-            supplied.values(),
-        );
+        let line = written(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
         assert_eq!(line["effects"]["bookkeeping"], expected);
     }
     // And with nothing to replace, the value is carried as given.
     let mut c = case(&["t", "count"]);
     c.effects.extra.insert("bookkeeping".into(), json!(["x"]));
     let supplied = collect_secret_values(&c.argv, &declared, &env(&[])).unwrap();
-    let line = written(
-        &head_with(&c, &declared, &supplied).unwrap(),
-        supplied.values(),
-    );
+    let line = written(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
     assert_eq!(line["effects"]["bookkeeping"], json!(["x"]));
 }
 
@@ -1105,10 +1063,7 @@ fn a_bare_bookkeeping_entry_is_scrubbed_without_a_member_name_to_rename() {
         let declared = names(&["T"]);
         let e = env(&[("T", secret)]);
         let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
-        let line = written_line(
-            &head_with(&c, &declared, &supplied).unwrap(),
-            supplied.values(),
-        );
+        let line = written_line(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
         let json: Value = serde_json::from_str(line.text()).unwrap();
         assert_eq!(json["effects"]["bookkeeping"], json!(["keep"]), "{secret}");
         assert!(
@@ -1126,10 +1081,7 @@ fn a_bare_bookkeeping_entry_is_scrubbed_without_a_member_name_to_rename() {
         .insert("bookkeeping".into(), json!(["keep", {"a": "keep"}]));
     let declared = names(&["T"]);
     let supplied = collect_secret_values(&c.argv, &declared, &env(&[("T", "keep")])).unwrap();
-    let line = written_line(
-        &head_with(&c, &declared, &supplied).unwrap(),
-        supplied.values(),
-    );
+    let line = written_line(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
     let json: Value = serde_json::from_str(line.text()).unwrap();
     assert_eq!(
         json["effects"]["bookkeeping"],
@@ -1138,4 +1090,75 @@ fn a_bare_bookkeeping_entry_is_scrubbed_without_a_member_name_to_rename() {
     for pointer in ["/effects/bookkeeping/0", "/effects/bookkeeping/1/a"] {
         assert!(line.redacted_at().iter().any(|p| p == pointer), "{pointer}");
     }
+}
+
+#[test]
+fn a_head_is_written_only_against_the_state_it_was_built_from() {
+    let mut c = case(&["t", "count"]);
+    c.effects.reads = Some(strings(&["src/netrc-s3cret-token"]));
+    let declared = names(&["netrc"]);
+    // The head is built before the credential joins the set.
+    let before = collect_secret_values(&c.argv, &declared, &env(&[])).unwrap();
+    let h = head_with(&c, &declared, &before).unwrap();
+    let after = before
+        .clone()
+        .with_credentials([("netrc", "netrc-s3cret-token")]);
+    let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
+    let run = RunId::generate(&mut clock, &mut MemoryRandomness::from_seed(1));
+    let mut w = LineWriter::new(run, after.values().clone());
+    let first =
+        Record::parse(r#"{"event":"run","_schema":{"id":"x.start","version":"1.0.0"}}"#).unwrap();
+    w.line(&mut clock, &first, &Scrub::Writer { verbatim: &[] })
+        .unwrap();
+    // Refused, and no `seq` was taken: the next line is still seq 1.
+    assert_eq!(
+        h.line(&mut w, &mut clock, &after).unwrap_err(),
+        parley_vous_core::write::Refusal::SecretsDiffer
+    );
+    // The same head with the state it was built from is refused too, because the writer scrubs
+    // with other values: the writer's own values are checked, not only the state passed in.
+    assert_eq!(
+        h.line(&mut w, &mut clock, &before).unwrap_err(),
+        parley_vous_core::write::Refusal::SecretsDiffer
+    );
+    // Rebuilt with the writer's set, it is written, scrubbed, as seq 1.
+    let h = head_with(&c, &declared, &after).unwrap();
+    let line = h.line(&mut w, &mut clock, &after).unwrap();
+    assert_eq!(line.seq(), 1);
+    assert!(
+        !line.text().contains("netrc-s3cret-token"),
+        "{}",
+        line.text()
+    );
+    assert!(line.redacted_at().iter().any(|p| p == "/effects/reads/0"));
+}
+
+#[test]
+fn a_source_that_supplies_a_value_already_known_still_makes_a_stale_head_refused() {
+    let c = case(&["t", "count"]);
+    let declared = names(&["TOKEN", "netrc"]);
+    let e = env(&[("TOKEN", "same-s3cret")]);
+    // The head is built before netrc supplies the value TOKEN already carries: the set of values
+    // does not change, `redacted.sources` would.
+    let before = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    let h = head_with(&c, &declared, &before).unwrap();
+    let after = before.clone().with_credentials([("netrc", "same-s3cret")]);
+    assert_eq!(before.values(), after.values());
+    let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
+    let run = RunId::generate(&mut clock, &mut MemoryRandomness::from_seed(1));
+    let mut w = LineWriter::new(run, after.values().clone());
+    let first =
+        Record::parse(r#"{"event":"run","_schema":{"id":"x.start","version":"1.0.0"}}"#).unwrap();
+    w.line(&mut clock, &first, &Scrub::Writer { verbatim: &[] })
+        .unwrap();
+    assert_eq!(
+        h.line(&mut w, &mut clock, &after).unwrap_err(),
+        parley_vous_core::write::Refusal::SecretsDiffer
+    );
+    let h = head_with(&c, &declared, &after).unwrap();
+    let line = h.line(&mut w, &mut clock, &after).unwrap();
+    assert_eq!(line.seq(), 1);
+    let json: Value = serde_json::from_str(line.text()).unwrap();
+    assert_eq!(json["redacted"]["sources"], json!(["netrc"]));
+    assert_eq!(json["redacted"]["env"], json!(["TOKEN"]));
 }
