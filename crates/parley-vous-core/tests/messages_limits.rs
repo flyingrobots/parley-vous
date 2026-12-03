@@ -6,7 +6,7 @@
 //! change in the generator, the schemas or `serde_json` shows here, and so the core's rules know
 //! what they must enforce themselves. `messages/mod.rs` and the CHANGELOG list the same behaviours
 //! under "what these types do not guarantee"; this file is the evidence for that list. Nothing
-//! here is a decision. The owner has ruled (2026-12-02), and spec §1.5 states, that a repeated member name is invalid, which `from_line` enforces, that an integer is at most 2^53-1 and written without a fraction or an exponent, so a spelling is refused by the `i64` fields, and a bound is not (the range rules are flyingrobots/parley-vous#223's, and `tests/line_vectors.rs` pins each case by name), and that null is refused where the schema forbids it; the last is owned by a `wesley-parley-vous` issue, so its pins stay until that lands.
+//! here is a decision. The owner has ruled (2026-12-02), and spec §1.5 states, that a repeated member name is invalid, which `from_line` enforces, that an integer is at most 2^53-1 and written without a fraction or an exponent, so a spelling is refused by the `i64` fields, and a bound is not (the range rules are flyingrobots/parley-vous#223's, and `tests/line_vectors.rs` pins each case by name), and that null is refused where the schema forbids it, which the generated types do since wesley-parley-vous 0.1.0-alpha.2 (wesley-parley-vous#19), so the null tests below assert refusal.
 //!
 //! Every line is read through `from_line`, the core's entry point, unless the test says it is
 //! showing why that entry point exists.
