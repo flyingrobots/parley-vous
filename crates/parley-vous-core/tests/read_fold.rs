@@ -19,7 +19,9 @@ mod read_common;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use parley_vous_core::memory::{MemoryEnvironment, MemoryFilesystem};
+use parley_vous_core::digest::sha256_hex;
+use parley_vous_core::memory::{Fault, MemoryEnvironment, MemoryFilesystem, Op, Paths};
+use parley_vous_core::port::FsErrorKind;
 use parley_vous_core::read::{
     Bundle, LoadOptions, LoadedRecord, Outcome, View, coverage, fold_bundles, fold_runs,
     load_receipts,
@@ -1132,4 +1134,108 @@ fn a_tool_s_own_sidecar_is_an_ordinary_record_the_loader_does_not_resolve_and_th
     }
     let f = fold_bundles_of(&l.bundles, &l.bundles);
     assert_eq!(f.folds.len(), 1);
+}
+
+#[test]
+fn a_protocol_sidecar_may_store_a_tool_s_own_sidecar_record_and_the_runs_fold() {
+    // §5 lets an oversized record of a tool be stored beside the receipt, whatever its event is
+    // named. A protocol `sidecar` event points at it by the record's identity (the run and the
+    // `seq`), not by the name of its event.
+    let stored = |run: &str| {
+        format!(
+            "{{\"event\":\"sidecar\",\"t\":1,\"seq\":2,\"run\":\"{run}\",\"big\":\"payload\",\"_schema\":{{\"id\":\"t.sidecar\",\"version\":\"1.0.0\"}}}}\n"
+        )
+    };
+    let (mut fs, env) = world_with_home();
+    let ids = [run_id(1), run_id(2)];
+    for id in &ids {
+        let bytes = stored(id);
+        let mut ls = Spec::new().lines(id);
+        // The sidecar event, a protocol line, at seq 5, pointing at seq 2's stored record.
+        ls.push(line(
+            id,
+            5,
+            105,
+            "sidecar",
+            false,
+            &format!(
+                ",\"source\":2,\"path\":\"r/{id}.json\",\"bytes\":{},\"sha256\":\"{}\"",
+                bytes.len(),
+                sha256_hex(bytes.as_bytes())
+            ),
+        ));
+        // Seq 2 is stored, not in the receipt: take it out of the receipt's lines.
+        ls.remove(1);
+        put(&mut fs, &format!("{RECEIPTS}/{id}.jsonl"), &lines(&ls));
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/r/{id}.json"),
+            bytes.as_bytes(),
+        );
+    }
+    let l = load_receipts(&fs, &env, &LoadOptions::default()).unwrap();
+    for b in &l.bundles {
+        assert_eq!(
+            b.sidecars[0].state,
+            parley_vous_core::read::SidecarState::Intact,
+            "{}",
+            b.run
+        );
+        let restored = b.records.iter().find(|r| r.seq == 2).expect("restored");
+        assert!(restored.from_sidecar);
+        assert!(b.foldable(), "{:?}", b.defects);
+    }
+    let f = fold_bundles_of(&l.bundles, &l.bundles);
+    assert_eq!(
+        f.folds.len(),
+        1,
+        "two identical runs, each with a tool sidecar stored beside it"
+    );
+}
+
+#[test]
+fn a_tool_s_own_sidecar_event_is_never_read_from_disk() {
+    let (one, two) = (run_id(1), run_id(2));
+    let (mut fs, env) = world_with_home();
+    for id in [&one, &two] {
+        let mut ls = Spec::new().lines(id);
+        ls.push(line(
+            id,
+            5,
+            105,
+            "sidecar",
+            true,
+            ",\"source\":3,\"path\":\"r/none.json\",\"bytes\":10,\"sha256\":\"aa\"",
+        ));
+        put(&mut fs, &format!("{RECEIPTS}/{id}.jsonl"), &lines(&ls));
+    }
+    // Any read of the named path is refused: a tool's own event is an ordinary record, so the
+    // reader never goes to look.
+    fs.inject(
+        Op::Read,
+        Paths::Exactly(&format!("{RECEIPTS}/r/none.json")),
+        Fault::Refuse(FsErrorKind::Other, "must not read".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let l = load_receipts(&fs, &env, &LoadOptions::default()).unwrap();
+    for b in &l.bundles {
+        assert!(b.sidecars.is_empty(), "{:?}", b.sidecars);
+        assert!(
+            b.defects
+                .iter()
+                .all(|d| !d.code.as_str().starts_with("sidecar.")),
+            "{:?}",
+            b.defects
+        );
+        assert!(
+            b.replay
+                .reasons
+                .iter()
+                .all(|r| !r.as_str().starts_with("sidecar.")),
+            "{:?}",
+            b.replay
+        );
+    }
 }
