@@ -864,3 +864,126 @@ fn rd_120i_a_number_of_any_size_is_judged_in_bounded_time() {
     }
     assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
 }
+
+#[test]
+fn a_prohibited_keyword_is_a_schema_error_no_combinator_can_invert_or_hide() {
+    let value = json!("abc");
+    let cases = [
+        json!({"pattern": "^a"}),
+        json!({"not": {"pattern": "^zzz"}}),
+        json!({"anyOf": [{"pattern": "^a"}, {"type": "string"}]}),
+        json!({"oneOf": [{"type": "string"}, {"properties": {"x": {"pattern": "^a"}}}]}),
+        json!({"if": {"pattern": "^a"}, "then": {}, "else": {}}),
+        json!({"allOf": [{"items": {"pattern": "a"}}]}),
+        json!({"properties": {"a": {"not": {"pattern": "^q"}}}}),
+    ];
+    for schema in cases {
+        for v in [&value, &json!(1), &json!({"a": "x"})] {
+            let Verdict::Invalid(errors) = validate_against(&schema, v) else {
+                panic!("{schema} {v}")
+            };
+            assert!(
+                errors
+                    .iter()
+                    .any(|e| e.contains("pattern") && e.contains("not supported")),
+                "{schema}: {errors:?}"
+            );
+        }
+    }
+    // A property named `pattern`, and a constant that holds the word, are data and not the keyword.
+    assert_eq!(
+        validate_against(
+            &json!({"properties": {"pattern": {"type": "string"}}}),
+            &json!({"pattern": "x"})
+        ),
+        Verdict::Valid
+    );
+    assert_eq!(
+        validate_against(&json!({"const": {"pattern": 1}}), &json!({"pattern": 1})),
+        Verdict::Valid
+    );
+    // An unknown format is a schema error the same way.
+    for schema in [
+        json!({"not": {"format": "email"}}),
+        json!({"anyOf": [{"format": "email"}, true]}),
+    ] {
+        assert!(
+            matches!(
+                validate_against(&schema, &json!("a@b")),
+                Verdict::Invalid(_)
+            ),
+            "{schema}"
+        );
+        assert!(
+            matches!(validate_against(&schema, &json!(1)), Verdict::Invalid(_)),
+            "{schema}"
+        );
+    }
+}
+
+#[test]
+fn additional_properties_stays_undecided_when_a_pattern_properties_decides_coverage() {
+    let schema = json!({"patternProperties": {"^x": {}}, "additionalProperties": false});
+    assert!(matches!(
+        validate_against(&schema, &json!({"x": 1})),
+        Verdict::Undecided(_)
+    ));
+    assert!(matches!(
+        validate_against(&schema, &json!({"y": 1})),
+        Verdict::Undecided(_)
+    ));
+    let schema =
+        json!({"patternProperties": {"^x": {}}, "additionalProperties": {"type": "string"}});
+    assert!(matches!(
+        validate_against(&schema, &json!({"x": 1})),
+        Verdict::Undecided(_)
+    ));
+    // With nothing extra, and with no patternProperties, it is decided as before.
+    assert!(matches!(
+        validate_against(&json!({"additionalProperties": false}), &json!({"x": 1})),
+        Verdict::Invalid(_)
+    ));
+    assert_eq!(
+        validate_against(
+            &json!({"additionalProperties": false, "properties": {"x": {}}}),
+            &json!({"x": 1})
+        ),
+        Verdict::Valid
+    );
+}
+
+#[test]
+fn large_numbers_are_decided_by_numeric_constraints_in_bounded_time() {
+    let started = std::time::Instant::now();
+    let huge_digits = "1".repeat(2_000_000);
+    let huge_fraction = format!("{}.5", "1".repeat(2_000_000));
+    let long_exponent = format!("1e{}", "9".repeat(400));
+    let tokens: [(&str, &str); 7] = [
+        ("1e1000000000", "invalid"),
+        ("-1e1000000000", "valid"),
+        ("1e-1000000000", "invalid"),
+        (&huge_digits, "invalid"),
+        (&huge_fraction, "invalid"),
+        (&long_exponent, "invalid"),
+        (&format!("-{long_exponent}"), "valid"),
+    ];
+    // An integer no greater than 5, and not a multiple of 3 by an exponent past the supported shift.
+    let schema = json!({"type": "integer", "maximum": 5});
+    for (token, want) in tokens {
+        let v: Value = serde_json::from_str(token).unwrap();
+        let verdict = validate_against(&schema, &v);
+        assert_eq!(
+            matches!(verdict, Verdict::Valid),
+            want == "valid",
+            "{}: {verdict:?}",
+            &token[..token.len().min(20)]
+        );
+    }
+    let multiple = json!({"multipleOf": 3});
+    let v: Value = serde_json::from_str("1e1000000000").unwrap();
+    assert!(matches!(
+        validate_against(&multiple, &v),
+        Verdict::Undecided(_)
+    ));
+    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+}
