@@ -776,7 +776,10 @@ fn what_is_a_flag_is_decided_once_for_every_pass() {
     let c = case(&["t", "--token", "--token=x", "y"]);
     let supplied = collect_secret_values(&c.argv, &declared, &none).unwrap();
     assert!(supplied.values().occurs_in("--token=x"));
-    assert!(!supplied.values().occurs_in("x y"));
+    // `occurs_in` looks for each stored secret inside the text: only a stored `x` (the suffix
+    // the old collector also took) occurs in "x", and only a stored `y` occurs in "y".
+    assert!(!supplied.values().occurs_in("x"));
+    assert!(!supplied.values().occurs_in("y"));
     let (out, _) = redact_argv(&c.argv, supplied.values(), declared.flags());
     assert_eq!(out, strings(&["t", "--token", "[redacted]", "y"]));
 }
