@@ -27,3 +27,10 @@ export function readClock(clock: () => number): number {
   try { t = clock(); } catch { return Date.now(); }
   return typeof t === "number" && Number.isSafeInteger(t) && t >= 0 && t <= MAX_ULID_TIME ? t : Date.now();
 }
+
+/**
+ * The run id of the one `startup.failed` line of a run for which no run id free of a declared secret
+ * could be chosen (spec §3.2): twenty-six zeros, a valid ULID of time 0. It is public, so it is named
+ * even when a declared secret (`0`) occurs in it: the envelope is never redacted (§5.3).
+ */
+export const PLACEHOLDER_RUN_ID = "00000000000000000000000000";

@@ -10,7 +10,7 @@ import { bookkeepingFor, chooseLocation, isLocationFailure, type Bookkeeping } f
 import { carriesSecret, classifySecrets, collectSecretValues, redactArgv, scrub, scrubPlain } from "./redact.ts";
 import { ParleyRedactionConflict, Run, SCHEMA_IDS, type Record_, type SchemaRef, type Sink } from "./run.ts";
 import { SCHEMAS } from "../schemas.ts";
-import { readClock, ulid } from "./ulid.ts";
+import { PLACEHOLDER_RUN_ID, readClock, ulid } from "./ulid.ts";
 
 export interface Effects { reads: string[]; writes: string[]; network: boolean; idempotent: boolean }
 export interface EmittedType extends SchemaRef { readonly schema?: Record<string, unknown> }
@@ -162,13 +162,16 @@ export async function main(spec: ToolSpec, argv: readonly string[], handler: Han
   let id = ulid(now());
   for (let i = 0; i < 16 && carriesSecret(id, secretValues); i++) id = ulid(now());
 
+  // When no run id free of a declared secret could be chosen, the one startup line names the public
+  // placeholder, never a candidate that would print the secret (spec §3.2, flyingrobots/parley-vous#222).
+  const unfree = carriesSecret(id, secretValues);
   const startupFailed = (code: string, problem: string, remedy: string): number => {
-    const line = { event: "startup.failed", t: now(), seq: 0, run: id, tool: spec.name, v: spec.version, code, problem: scrubText(problem, secretValues), remedy, _schema: SCHEMA_IDS.startupFailed };
+    const line = { event: "startup.failed", t: now(), seq: 0, run: unfree ? PLACEHOLDER_RUN_ID : id, tool: spec.name, v: spec.version, code, problem: scrubText(problem, secretValues), remedy, _schema: SCHEMA_IDS.startupFailed };
     try { stderr.write(human ? `startup failed ${code}: ${line.problem} (${remedy})\n` : JSON.stringify(line) + "\n"); } catch { /* nothing else can be said */ }
     return 3;
   };
 
-  if (carriesSecret(id, secretValues)) return startupFailed("startup.secret_in_path", "no run id free of a declared secret value could be chosen", "do not pass a value this short as a declared secret");
+  if (unfree) return startupFailed("startup.secret_in_path", "no run id free of a declared secret value could be chosen", "do not pass a value this short as a declared secret");
   // The bootstrap line's identity fields are never scrubbed. The tool's name and version are public
   // and printed on every startup line regardless, so a secret inside them is not protectable and
   // the run proceeds; a session is caller-supplied and can be withheld, so one carrying a secret

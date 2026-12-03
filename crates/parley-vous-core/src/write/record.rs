@@ -29,6 +29,8 @@ pub struct Record {
     /// Kept to name them if the line is refused; the record is not refused here, because only the
     /// writer knows which of them is a declared secret and must not be named.
     unrepresentable: Vec<String>,
+    /// Body members to write first, in this order (see [`Record::ordered`]).
+    order: Vec<&'static str>,
 }
 
 impl Record {
@@ -90,6 +92,7 @@ impl Record {
             schema_version,
             body: members,
             unrepresentable: Vec::new(),
+            order: Vec::new(),
         })
     }
 
@@ -128,6 +131,19 @@ impl Record {
     /// The `version` of the schema the record claims.
     pub fn schema_version(&self) -> &str {
         &self.schema_version
+    }
+
+    /// The record with these body members written first, in this order, after the envelope; the
+    /// rest follow as before. A line whose members the specification's example shows in an order
+    /// (the bootstrap and the startup line) keeps it, as the other writers do.
+    #[must_use]
+    pub fn ordered(mut self, first: &[&'static str]) -> Self {
+        self.order = first.to_vec();
+        self
+    }
+
+    pub(crate) fn order(&self) -> &[&'static str] {
+        &self.order
     }
 
     pub(crate) fn unrepresentable(&self) -> &[String] {

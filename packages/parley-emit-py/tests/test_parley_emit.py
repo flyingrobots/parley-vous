@@ -558,6 +558,36 @@ class TestRedaction(unittest.TestCase):
         self.assertEqual([x["code"] for x in o.stderr.objs], ["startup.secret_in_path"])
         self.assertNotIn("receipts", o.stderr.text)
 
+    # Spec 3.2 (draft, flyingrobots/parley-vous#222): when no run id free of a declared secret can be
+    # chosen, the one startup line names the public placeholder, never a candidate, which would print
+    # the secret on stderr. Every candidate carries the secret here because the clock is pinned and
+    # the secret is a piece of the id's time part.
+    PLACEHOLDER = "00000000000000000000000000"
+
+    def test_no_run_id_free_of_a_secret_names_the_public_placeholder_and_the_secret_is_on_no_stream(self):
+        t = 1_796_181_228_333
+        secret = pe.ulid(t)[1:7]
+        d, _, env = scratch()
+        o = run_count(d, env, ["count", "--token", secret], lambda r: None, now=lambda: t)
+        self.assertEqual(o.status, 3)
+        self.assertEqual(o.stdout.lines, [])
+        self.assertEqual([(x["code"], x["run"], x["seq"]) for x in o.stderr.objs], [("startup.secret_in_path", self.PLACEHOLDER, 0)])
+        self.assertNotIn(secret, o.stderr.text)
+        self.assertFalse(os.path.exists(os.path.join(d, ".parley-vous")))
+
+    def test_a_secret_the_placeholder_itself_holds_changes_nothing(self):
+        d, _, env = scratch()
+        o = run_count(d, env, ["count", "--token", "0"], lambda r: None, now=lambda: 0)
+        self.assertEqual(o.status, 3)
+        self.assertEqual([(x["code"], x["run"]) for x in o.stderr.objs], [("startup.secret_in_path", self.PLACEHOLDER)])
+
+    def test_every_other_startup_failure_keeps_the_runs_own_id(self):
+        d, _, env = scratch()
+        o = run_count(d, env, ["count", "--token", "receipts"], lambda r: None)
+        run = o.stderr.objs[0]["run"]
+        self.assertRegex(run, r"^[0-9A-HJKMNP-TV-Z]{26}$")
+        self.assertNotEqual(run, self.PLACEHOLDER)
+
     def test_numbers_keys_and_nested_secrets(self):
         # The numeric secrets in this suite are fifteen digits on purpose (flyingrobots/parley#142). These
         # tests search whole receipts for the secret, and a receipt also holds the clock in milliseconds
@@ -576,7 +606,11 @@ class TestRedaction(unittest.TestCase):
         o = run_count(d, {**env, "T_TOKEN": "abcdef"}, ["count", "--token", "abc"], lambda r: r.step("s", "b", {"a": "abcdef", "b": "abc", "c": "xabcdefx"}))
         step = next(x for x in o.receipt_lines if x["event"] == "receipt.step")
         self.assertEqual(step["detail"], {"a": "[redacted]", "b": "[redacted]", "c": "x[redacted]x"})
-        self.assertNotIn("def", o.receipt)
+        # The step line, not the whole receipt: the head holds hex digests (`inv`, the state key made
+        # from the random scratch path), and three hex digits in a row, `def`, turn up in them about
+        # once in a few dozen runs, which failed this test at random.
+        step_line = next(x for x in o.receipt.splitlines() if '"event":"receipt.step"' in x)
+        self.assertNotIn("def", step_line)
 
     def test_writer_scalars_and_identity_are_left_alone(self):
         d, _, env = scratch()
@@ -2052,6 +2086,29 @@ class TestHygiene(unittest.TestCase):
         self.assertTrue(o.path.startswith(os.path.join(state, "parley-vous")))
         self.assertTrue(any(x["code"] == "receipt.relocated" for x in o.stderr.objs))
         assert_valid(self, o)
+
+    def test_a_gitignore_that_is_a_symbolic_link_is_never_the_writers_own(self):
+        # flyingrobots/parley-vous#222: git ignores a `.gitignore` that is a symbolic link, so a link to a
+        # file holding `*` does not keep receipts out of `git add`. The receipt goes to the state directory.
+        d, state, env = scratch()
+        with open(os.path.join(d, "shared-ignore"), "w") as f:
+            f.write("*\n")
+        os.mkdir(os.path.join(d, ".parley-vous"))
+        os.symlink(os.path.join(d, "shared-ignore"), os.path.join(d, ".parley-vous", ".gitignore"))
+        o = run_count(d, env, ["count"], lambda r: None)
+        self.assertTrue(o.path.startswith(os.path.join(state, "parley-vous")))
+        self.assertTrue(any(x["code"] == "receipt.relocated" and "symbolic link" in x["problem"] for x in o.stderr.objs))
+
+    def test_a_last_line_star_ending_in_cr_with_no_final_newline_is_the_line_star(self):
+        # Real git strips the CR at the end of the file, so `*\r` is `*`.
+        for text, kept in (("*\r", True), ("*\n!keep\r", True), ("*\n!receipts\r", False)):
+            with self.subTest(text=text):
+                d, state, env = scratch()
+                os.mkdir(os.path.join(d, ".parley-vous"))
+                with open(os.path.join(d, ".parley-vous", ".gitignore"), "w", newline="") as f:
+                    f.write(text)
+                o = run_count(d, env, ["count"], lambda r: None)
+                self.assertTrue(o.path.startswith(os.path.join(d, ".parley-vous") if kept else os.path.join(state, "parley-vous")))
 
     def test_a_negation_that_can_reinclude_receipts_sends_the_receipt_to_the_fallback(self):
         # PY-12d (flyingrobots/parley#109): with `*`, nothing under receipts/ can be staged unless a
