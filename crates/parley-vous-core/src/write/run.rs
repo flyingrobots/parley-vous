@@ -265,7 +265,7 @@ impl Run {
     /// | [`Refusal::AfterEnd`] | none | the run is closed: nothing to retry |
     /// | [`Refusal::ReservedEvent`] | none | use another event name; the run can still end |
     /// | [`Refusal::ClockOutOfRange`] while queued diagnostics are written | diagnostics before it stay written | call again when the clock recovers |
-    /// | [`Refusal::ClockOutOfRange`] while building the record itself | queued diagnostics were written first and stay written; the record is not written | call again with the same record when the clock recovers. The reserved-name and event-secret checks, and scrubbing, run before the clock is read; rendering and the final line checks run after it, so the retry can still refuse the record (a number it cannot hold, nesting, a repeated name) |
+    /// | [`Refusal::ClockOutOfRange`] while building the record itself | queued diagnostics were written first and stay written; the record is not written | call again with the same record when the clock recovers. The reserved-name and event-secret checks, and scrubbing, run before the clock is read; rendering and the final line checks run after it, so the retry can still refuse the record (a number it cannot hold, or a repeated name given through `Record::ordered`) |
     /// | any other refusal of [`LineWriter::line`](super::LineWriter::line) for the record (a number it cannot hold, nesting, a repeated name, a secret as the event) | queued diagnostics were written first and stay written; the record is not written | change the record, or end the run: it can still close its receipt |
     pub fn emit<F: Filesystem, C: Clock, S: Streams>(
         &mut self,
