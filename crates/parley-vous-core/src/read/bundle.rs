@@ -13,7 +13,6 @@ use super::bounds::{MAX_INTEGER, shipped};
 use super::defect::{Defect, DefectCode};
 use super::file::{FileRead, PairStatus, Record, Violation};
 use super::locate::Where;
-use super::number::values_equal;
 use super::path::normalise;
 use super::replay::{Replay, rule};
 use super::scan::{READER_DEPTH_LIMIT, Top, inspect};
@@ -21,6 +20,7 @@ use super::validate::{UnvalidatedWhy, Validation, Validator};
 use crate::digest::sha256_hex;
 use crate::messages::from_line;
 use crate::port::{Filesystem, FsErrorKind};
+use crate::schema::values_equal;
 
 /// A receipt file a run's records were read from.
 #[derive(Debug, Clone, PartialEq, Eq)]

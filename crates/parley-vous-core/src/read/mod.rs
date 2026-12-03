@@ -50,6 +50,9 @@ mod scan;
 mod shipped;
 mod validate;
 
+pub use crate::schema::{
+    SUPPORTED_KEYWORDS, Shape, Treatment, Verdict, positions, validate_against,
+};
 pub use bounds::{MAX_INTEGER, integer_places};
 pub use bundle::{
     Bundle, BundleSource, FoldRefusal, LoadedRecord, Projection, SidecarResolution, SidecarState,
@@ -73,7 +76,4 @@ pub use number::values_agree;
 pub use path::{PathError, normalise};
 pub use replay::{Lookup, Replay, ReplayReason, Ruling};
 pub use scan::READER_DEPTH_LIMIT;
-pub use validate::{
-    SUPPORTED_KEYWORDS, SchemaRef, Shape, Treatment, UnvalidatedWhy, Validation, Validator,
-    Verdict, positions, validate_against,
-};
+pub use validate::{SchemaRef, UnvalidatedWhy, Validation, Validator};
