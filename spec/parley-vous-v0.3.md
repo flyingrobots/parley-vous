@@ -713,8 +713,7 @@ The format keyword never replaces the other constraints of a field: a field that
   allowed, non-ASCII characters and `\` included: this format decides spelling, so a program that
   joins the path to a directory still has to confirm, by the file system's own rules, that the
   result stays inside it. `01JD/7.json` and `a/.hidden` hold; `.`, `..`, `a/./b`, `a/../b`, `../a`,
-  `a/`, `a//b`, `/a` and the empty string are rejected. (The ruling of 2026-12-02: a `.` segment
-  and an empty segment are rejected, which the regular expression this format replaces allowed.)
+  `a/`, `a//b`, `/a` and the empty string are rejected.
 - **`json-pointer`**: the empty string is a JSON Pointer (it names the whole value); any other
   JSON Pointer begins with `/`, and the rest is split at each `/` into reference tokens, each of
   which is any text (possibly empty) in which every `~` is followed by `0` or `1` (`~0` stands for
