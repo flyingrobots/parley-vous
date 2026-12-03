@@ -905,3 +905,109 @@ fn a_record_refused_after_a_successful_drain_leaves_the_diagnostics_written_and_
         ["receipt.head", "error", "result", "end"]
     );
 }
+
+// --- after the bot's threads ---
+
+#[test]
+fn a_redaction_events_pointer_is_written_as_the_scrub_found_it() {
+    // The secret equals the text of the pointer `/note`: the event still names the field.
+    let mut w = world();
+    let mut run = started(&mut w, &["/note"], &Map::new());
+    emit(
+        &mut w,
+        &mut run,
+        Route::Stdout,
+        &record(
+            r#"{"event":"result","note":"/note","_schema":{"id":"x.result","version":"1.0.0"}}"#,
+        ),
+    );
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "result", "redaction", "end"]);
+    assert_eq!(r[2]["at"], "/note");
+}
+
+#[test]
+fn a_secret_key_name_never_appears_in_a_redaction_pointer() {
+    let mut w = world();
+    let mut run = started(&mut w, &["hunter2"], &Map::new());
+    emit(
+        &mut w,
+        &mut run,
+        Route::Stdout,
+        &record(
+            r#"{"event":"result","pw-hunter2":{"hunter2":1},"_schema":{"id":"x.result","version":"1.0.0"}}"#,
+        ),
+    );
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let r = receipt(&w, &run);
+    let ats: Vec<&str> = r
+        .iter()
+        .filter(|l| l["event"] == "redaction")
+        .map(|l| l["at"].as_str().unwrap())
+        .collect();
+    assert_ne!(ats.len(), 0);
+    for at in ats {
+        assert!(at.starts_with("/pw-[redacted]"), "{at}");
+    }
+    let everything = String::from_utf8(w.fs.read(&run.started().place.path).unwrap()).unwrap();
+    assert!(!everything.contains("hunter2"));
+}
+
+#[test]
+fn a_clock_that_refuses_a_redaction_event_does_not_kill_the_receipt() {
+    let mut w = world();
+    let mut run = started(&mut w, &["hunter2"], &Map::new());
+    let secret = record(
+        r#"{"event":"result","note":"hunter2","_schema":{"id":"x.result","version":"1.0.0"}}"#,
+    );
+    // One good reading: the record's line; the redaction event's reading is refused.
+    run.emit(
+        &mut w.fs,
+        &mut Flaky { good: 1 },
+        &mut w.streams,
+        Route::Stdout,
+        &secret,
+        &Scrub::Tool,
+    )
+    .unwrap();
+    assert_eq!(run.status_now(), 0, "a clock is not a sink");
+    emit(&mut w, &mut run, Route::Stdout, &result(2));
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let r = receipt(&w, &run);
+    assert_eq!(
+        events(&r),
+        ["receipt.head", "result", "redaction", "result", "end"],
+        "the event waited and was written in order"
+    );
+    assert_eq!(r[2]["in"], r[1]["seq"]);
+    assert_eq!(r[4]["redacted"], true);
+    assert_eq!(lines(&w, StreamName::Stderr).len(), 0);
+}
+
+#[test]
+fn a_sidecar_directory_that_is_a_link_out_of_the_bundle_is_not_written_through() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    w.fs.create_dir_all("/elsewhere", Access::Default).unwrap();
+    let link = format!(
+        "{}/{}",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    w.fs.symlink(&link, "/elsewhere").unwrap();
+    emit(&mut w, &mut run, Route::Stdout, &big(1));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    assert!(
+        w.fs.list_dir("/elsewhere").unwrap().is_empty(),
+        "nothing was written outside"
+    );
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "result", "error", "end"]);
+    assert_eq!(
+        r[1]["blob"].as_str().unwrap().len(),
+        70_000,
+        "the record stays inline"
+    );
+    assert_eq!(r[2]["code"], "sink.sidecar_failed");
+}

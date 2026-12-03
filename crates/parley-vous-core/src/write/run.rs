@@ -28,6 +28,7 @@ use alloc::vec::Vec;
 
 use serde_json::Map;
 
+use crate::contain::strictly_inside;
 use crate::digest::sha256_hex;
 use crate::messages::{End, Error, Redaction, SchemaRef, Sidecar};
 use crate::port::{Access, Clock, Filesystem, IfAbsent, StreamName, Streams};
@@ -114,7 +115,7 @@ pub struct Run {
     dead: Vec<Sink>,
     /// Failures not yet told to the run: each is an `error` line still to be written, in order.
     /// A line cannot be built with a clock that refuses, so they wait for a valid reading.
-    pending: Vec<Sink>,
+    pending: Vec<Pending>,
     /// A sink failed: the run ends with status 4.
     failed: bool,
     /// An `error` line was written: the run ends with status 2 unless a sink failed.
@@ -122,6 +123,15 @@ pub struct Run {
     /// The head carries `redacted` or a `redaction` event was written (`end.redacted`, §3.3).
     redacted: bool,
     phase: Phase,
+}
+
+/// Something the run still has to write, in order: a diagnostic of a failed sink, or the
+/// `redaction` event of a place a secret was replaced. Each waits for a clock that can build its
+/// line; none is a sink failure.
+#[derive(Debug, Clone)]
+enum Pending {
+    Diagnostic(Sink),
+    Redaction { seq: u64, at: String },
 }
 
 /// Where a run is: the head once, then lines, then `end` once.
@@ -234,9 +244,9 @@ impl Run {
         if relocation.refusal.is_some() {
             failures.extend(self.kill(Sink::Warning));
         }
-        self.record_redactions(fs, clock, &line, &mut failures);
+        self.queue_redactions(&line);
         if let Some(relocated) = &relocation.line {
-            self.record_redactions(fs, clock, relocated, &mut failures);
+            self.queue_redactions(relocated);
         }
         if self.started.stdout_failure.take().is_some() {
             failures.extend(self.kill(Sink::Stdout));
@@ -307,7 +317,7 @@ impl Run {
         } else {
             failures.extend(self.deliver_receipt(fs, &line));
         }
-        self.record_redactions(fs, clock, &line, &mut failures);
+        self.queue_redactions(&line);
         self.report(fs, clock, streams, &failures);
         Ok(Emitted { line, sidecar })
     }
@@ -507,9 +517,22 @@ impl Run {
         let relative = alloc::format!("{}/{}.json", self.started.writer.run().as_str(), line.seq());
         let path = join(&self.started.place.dir, &relative);
         let bytes = line.text().as_bytes();
-        let stored = fs
-            .create_dir_all(&dir, Access::Default)
-            .and_then(|()| fs.create_new(&path, bytes, Access::Default));
+        // The bundle moves as one: the directory, links resolved, must lie inside the receipt's
+        // own (the rule the reader holds a sidecar to), before a byte is written through it.
+        let receipts = &self.started.place.dir;
+        let inside = |fs: &F| {
+            fs.canonicalize(&dir)
+                .is_ok_and(|canonical| strictly_inside(fs, receipts, &canonical))
+        };
+        let exists = fs.canonicalize(&dir).is_ok();
+        let stored = if exists && !inside(fs) {
+            Err(())
+        } else {
+            fs.create_dir_all(&dir, Access::Default).map_err(|_| ())
+        };
+        let stored = stored
+            .and_then(|()| if inside(fs) { Ok(()) } else { Err(()) })
+            .and_then(|()| fs.create_new(&path, bytes, Access::Default).map_err(|_| ()));
         if stored.is_err() {
             return Err(Vec::from_iter(self.kill(Sink::Sidecar)));
         }
@@ -537,41 +560,16 @@ impl Run {
         built.map_err(|_| Vec::from_iter(self.kill(Sink::Sidecar)))
     }
 
-    /// Writes a `redaction` event to the receipt for each place `line` had a secret replaced.
-    fn record_redactions<F: Filesystem, C: Clock>(
-        &mut self,
-        fs: &mut F,
-        clock: &mut C,
-        line: &Line,
-        failures: &mut Vec<Sink>,
-    ) {
+    /// Queues a `redaction` event for each place `line` had a secret replaced. They are written
+    /// after the line, in order, as soon as the clock allows: a clock that refuses is not a sink
+    /// failure, and `end` is not written while one still waits.
+    fn queue_redactions(&mut self, line: &Line) {
         for place in line.redacted_at() {
-            let message = Redaction {
-                event: String::from("redaction"),
-                t: 0,
-                seq: 0,
-                run: String::new(),
-                r#in: i64::try_from(line.seq()).unwrap_or(i64::MAX),
-                at: place.clone(),
-                schema: SchemaRef {
-                    id: String::from(Redaction::SCHEMA_ID),
-                    version: String::from(Redaction::SCHEMA_VERSION),
-                },
-                extra: Map::new(),
-            };
-            let built = Record::from_message(&message).and_then(|record| {
-                self.started
-                    .writer
-                    .line(clock, &record, &Scrub::Writer { verbatim: &[] })
-            });
-            // The event is the receipt's only record of the redaction: its failure to build is the
-            // clock's, and ends the run's honest status.
-            let Ok(event) = built else {
-                failures.extend(self.kill(Sink::Receipt));
-                continue;
-            };
             self.redacted = true;
-            failures.extend(self.deliver_receipt(fs, &event));
+            self.pending.push(Pending::Redaction {
+                seq: line.seq(),
+                at: place.clone(),
+            });
         }
     }
 
@@ -583,7 +581,8 @@ impl Run {
         streams: &mut S,
         failures: &[Sink],
     ) {
-        self.pending.extend_from_slice(failures);
+        self.pending
+            .extend(failures.iter().copied().map(Pending::Diagnostic));
         // What cannot be written now stays queued: the next write, or `end`, tries again.
         let _ = self.drain(fs, clock, streams);
     }
@@ -601,22 +600,32 @@ impl Run {
         clock: &mut C,
         streams: &mut S,
     ) -> Result<(), Refusal> {
-        while let Some(sink) = self.pending.first().copied() {
-            if !self.alive(Sink::Stderr) && !self.alive(Sink::Receipt) {
-                self.pending.clear();
-                return Ok(());
-            }
-            let Ok(record) = error_record(sink.code(), sink.problem()) else {
+        while let Some(item) = self.pending.first().cloned() {
+            let sinks_left = match item {
+                Pending::Diagnostic(_) => self.alive(Sink::Stderr) || self.alive(Sink::Receipt),
+                Pending::Redaction { .. } => self.alive(Sink::Receipt),
+            };
+            let built = match &item {
+                Pending::Diagnostic(sink) => error_record(sink.code(), sink.problem()),
+                Pending::Redaction { seq, at } => redaction_record(*seq, at),
+            };
+            // Nowhere to say it, or not a record that can be built: it is dropped.
+            let (true, Ok(record)) = (sinks_left, built) else {
                 self.pending.remove(0);
                 continue;
             };
-            let line =
-                self.started
-                    .writer
-                    .line(clock, &record, &Scrub::Writer { verbatim: &[] })?;
+            // A pointer is writer-built from what the scrub already replaced: it is not scrubbed
+            // again (its segments name the replaced keys, `[redacted]`, never the secret).
+            let scrub = Scrub::Writer { verbatim: &["at"] };
+            let line = self.started.writer.line(clock, &record, &scrub)?;
             self.pending.remove(0);
-            let found = self.deliver(fs, streams, &line, Route::Stderr);
-            self.pending.extend(found);
+            let route = match item {
+                Pending::Diagnostic(_) => Route::Stderr,
+                Pending::Redaction { .. } => Route::Receipt,
+            };
+            let found = self.deliver(fs, streams, &line, route);
+            self.pending
+                .extend(found.into_iter().map(Pending::Diagnostic));
         }
         Ok(())
     }
@@ -628,6 +637,23 @@ fn join(dir: &str, name: &str) -> String {
     } else {
         alloc::format!("{dir}/{name}")
     }
+}
+
+fn redaction_record(seq: u64, at: &str) -> Result<Record, Refusal> {
+    let message = Redaction {
+        event: String::from("redaction"),
+        t: 0,
+        seq: 0,
+        run: String::new(),
+        r#in: i64::try_from(seq).unwrap_or(i64::MAX),
+        at: String::from(at),
+        schema: SchemaRef {
+            id: String::from(Redaction::SCHEMA_ID),
+            version: String::from(Redaction::SCHEMA_VERSION),
+        },
+        extra: Map::new(),
+    };
+    Record::from_message(&message)
 }
 
 fn error_record(code: &str, problem: &str) -> Result<Record, Refusal> {
