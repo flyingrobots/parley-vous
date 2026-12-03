@@ -278,13 +278,26 @@ pub fn is_multiple_of(value: &str, divisor: &str) -> Option<bool> {
         return None;
     }
     let modulus: u128 = d.digits.parse().ok()?;
+    // `rest` stays below `modulus` (at most 38 digits, so under 2^127), and every step is a sum of
+    // two values below it: nothing overflows and nothing wraps, whatever the divisor.
+    let add = |a: u128, b: u128| {
+        if a >= modulus - b {
+            a - (modulus - b)
+        } else {
+            a + b
+        }
+    };
     let mut rest: u128 = 0;
     for byte in v
         .digits
         .bytes()
         .chain(core::iter::repeat_n(b'0', usize::try_from(k).ok()?))
     {
-        rest = (rest * 10 + u128::from(byte - b'0')) % modulus;
+        let mut times_ten = 0;
+        for _ in 0..10 {
+            times_ten = add(times_ten, rest);
+        }
+        rest = add(times_ten, u128::from(byte - b'0') % modulus);
     }
     Some(rest == 0)
 }

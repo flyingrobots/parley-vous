@@ -742,11 +742,11 @@ fn an_unknown_format_is_a_named_error_never_silently_accepted() {
         validate_against(&schema, &json!("a@b")),
         Verdict::Invalid(vec!["/ uses the unknown format \"email\"".to_owned()])
     );
-    // A format binds strings only.
-    assert_eq!(
+    // It is the schema's fault, so it is found whatever the value is, and no combinator hides it.
+    assert!(matches!(
         validate_against(&json!({"format": "email"}), &json!(1)),
-        Verdict::Valid
-    );
+        Verdict::Invalid(_)
+    ));
 }
 
 #[test]
@@ -976,7 +976,7 @@ fn large_numbers_are_decided_by_numeric_constraints_in_bounded_time() {
             matches!(verdict, Verdict::Valid),
             want == "valid",
             "{}: {verdict:?}",
-            &token[..token.len().min(20)]
+            token.chars().take(20).collect::<String>()
         );
     }
     let multiple = json!({"multipleOf": 3});

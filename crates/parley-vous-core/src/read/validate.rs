@@ -166,13 +166,6 @@ fn eval(schema: &Value, value: &Value, at: &str, out: &mut Outcome) {
         Value::Object(map) => map,
         _ => return,
     };
-    if map.contains_key("pattern") {
-        fail(
-            out,
-            at,
-            "uses pattern, which is not supported: the protocol has no regular expressions",
-        );
-    }
     for keyword in UNDECIDED_KEYWORDS {
         if map.contains_key(*keyword) {
             out.undecided.push(format!("{} {keyword}", at_of(at)));
@@ -273,12 +266,9 @@ fn string(map: &Map<String, Value>, s: &str, at: &str, out: &mut Outcome) {
         );
     }
     if let Some(name) = map.get("format").and_then(Value::as_str) {
-        match format::check(name, s) {
-            Some(true) => {}
-            Some(false) => fail(out, at, &format!("must match format \"{name}\"")),
-            // The protocol defines seven formats and no other (spec §4.7): a name that is not
-            // one is an error of the schema, never silently accepted.
-            None => fail(out, at, &format!("uses the unknown format \"{name}\"")),
+        // An unknown name is a schema error, found before any instance is evaluated.
+        if format::check(name, s) == Some(false) {
+            fail(out, at, &format!("must match format \"{name}\""));
         }
     }
 }
@@ -355,6 +345,17 @@ fn object(map: &Map<String, Value>, members: &Map<String, Value>, at: &str, out:
         }
     }
     match map.get("additionalProperties") {
+        // Which members `patternProperties` covers is not decided here, so neither is which are
+        // additional: it stays undecided, whatever the other members say.
+        Some(Value::Bool(false) | Value::Object(_)) if map.contains_key("patternProperties") => {
+            if members
+                .keys()
+                .any(|k| !properties.is_some_and(|p| p.contains_key(k)))
+            {
+                out.undecided
+                    .push(format!("{} additionalProperties", at_of(at)));
+            }
+        }
         Some(Value::Bool(false)) => {
             if members
                 .keys()
@@ -471,10 +472,71 @@ fn combinators(map: &Map<String, Value>, value: &Value, at: &str, out: &mut Outc
     }
 }
 
+/// Keywords whose members are subschemas by name, not keywords.
+const NAMED_SUBSCHEMAS: &[&str] = &[
+    "properties",
+    "$defs",
+    "definitions",
+    "patternProperties",
+    "dependentSchemas",
+];
+
+/// Keywords whose values are data, not subschemas.
+const DATA_KEYWORDS: &[&str] = &[
+    "const",
+    "enum",
+    "default",
+    "examples",
+    "required",
+    "dependentRequired",
+];
+
+/// What the schema itself gets wrong, found before any instance is evaluated so that no combinator
+/// (`not`, `anyOf`, `if`) can invert or hide it: a `pattern` (the protocol has no regular
+/// expression) and a `format` name outside the seven of spec §4.7.
+fn schema_faults(schema: &Value, at: &str, out: &mut Vec<String>) {
+    match schema {
+        Value::Object(map) => {
+            for (key, value) in map {
+                let here = child(at, key);
+                if key == "pattern" {
+                    out.push(format!(
+                        "{} uses pattern, which is not supported: the protocol has no regular expressions",
+                        at_of(at)
+                    ));
+                } else if key == "format" {
+                    if let Some(name) = value.as_str()
+                        && format::check(name, "").is_none()
+                    {
+                        out.push(format!("{} uses the unknown format \"{name}\"", at_of(at)));
+                    }
+                } else if NAMED_SUBSCHEMAS.contains(&key.as_str()) {
+                    for (name, sub) in value.as_object().into_iter().flatten() {
+                        schema_faults(sub, &child(&here, name), out);
+                    }
+                } else if !DATA_KEYWORDS.contains(&key.as_str()) {
+                    schema_faults(value, &here, out);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for (i, sub) in items.iter().enumerate() {
+                schema_faults(sub, &child(at, &i.to_string()), out);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Validates `value` against `schema`, exactly: an integer of any size is compared by its value,
 /// never by a double. A keyword the evaluator does not decide (`$ref`, `contains`, ...) makes the
 /// verdict [`Verdict::Undecided`] unless a conclusive failure is found, which always wins.
 pub fn validate_against(schema: &Value, value: &Value) -> Verdict {
+    let mut faults = Vec::new();
+    schema_faults(schema, "", &mut faults);
+    if !faults.is_empty() {
+        return Verdict::Invalid(faults);
+    }
     let out = run(schema, value, "");
     if out.invalid() {
         Verdict::Invalid(out.errors)
