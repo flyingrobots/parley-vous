@@ -193,6 +193,12 @@ fn is_success(status: Option<&Value>) -> bool {
 /// of a record disagrees with another; and no line of the run is missing from what was read. That
 /// `end` is validated against its schema and is the last record of the run.
 pub(super) fn rule(bundle: &Bundle) -> (Option<u64>, bool, Replay) {
+    rule_counting(bundle, &mut 0)
+}
+
+/// [`rule`], counting in `work` each time it looks at a record, so a test can hold its cost to a
+/// bound that does not depend on the speed of the machine.
+fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, Replay) {
     let ends: Vec<&LoadedRecord> = bundle
         .records
         .iter()
@@ -248,7 +254,10 @@ pub(super) fn rule(bundle: &Bundle) -> (Option<u64>, bool, Replay) {
         }
         // The end is the last record of the run (§3.3): a record after it is not what the run
         // reported as its termination.
-        if bundle.records.iter().any(|r| r.seq > end.seq) {
+        if bundle.records.iter().any(|r| {
+            *work += 1;
+            r.seq > end.seq
+        }) {
             add(ReplayReason::EndNotLast);
         }
     }
@@ -288,8 +297,53 @@ pub(super) fn rule(bundle: &Bundle) -> (Option<u64>, bool, Replay) {
 
 #[cfg(test)]
 mod tests {
-    use super::is_success;
+    use super::{Bundle, ReplayReason, is_success, rule_counting};
+    use crate::read::bundle::LoadedRecord;
+    use crate::read::file::PairStatus;
+    use crate::read::validate::{UnvalidatedWhy, Validation};
+    use alloc::string::ToString;
+    use alloc::vec::Vec;
     use serde_json::{Value, json};
+
+    fn record(seq: u64, event: &str) -> LoadedRecord {
+        LoadedRecord {
+            run: "r".to_string(),
+            seq,
+            event: Some(event.to_string()),
+            t: Some(1),
+            file: "f".to_string(),
+            line: 1,
+            copies: 1,
+            from_sidecar: false,
+            projected: false,
+            projected_by: Vec::new(),
+            value: json!({"event": event, "status": 0, "redacted": false}),
+            violations: Vec::new(),
+            pair: PairStatus::Shipped,
+            run_held_back: false,
+            validation: Validation::Unvalidated {
+                schema: None,
+                why: UnvalidatedWhy::NoSchemaRef,
+            },
+        }
+    }
+
+    /// A hostile run of `n` `end` records: the ruling looks at each record a constant number of
+    /// times, so the work is linear in the run and not quadratic. Counted, not timed.
+    #[test]
+    fn the_ruling_costs_a_constant_number_of_looks_per_record_however_many_ends() {
+        for n in [1_000_u64, 100_000] {
+            let bundle = Bundle {
+                records: (1..=n).map(|seq| record(seq, "end")).collect(),
+                terminated: true,
+                ..Bundle::default()
+            };
+            let mut work = 0;
+            let (_, _, replay) = rule_counting(&bundle, &mut work);
+            assert!(replay.reasons.contains(&ReplayReason::EndMultiple));
+            assert!(work <= 4 * n, "{work} looks for {n} records");
+        }
+    }
 
     fn number(text: &str) -> Value {
         serde_json::from_str(text).unwrap()
