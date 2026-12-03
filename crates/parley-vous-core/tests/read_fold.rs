@@ -1567,3 +1567,24 @@ fn swapping_a_protocol_error_for_one_under_another_pair_changes_the_fold() {
         );
     }
 }
+
+#[test]
+fn a_foreign_id_error_is_never_in_the_code_sequence() {
+    // Isolates the code partition. Each run holds the protocol's `error` (code E1) and a foreign
+    // `error` under `parley-vous.future-result` (code E2), in the opposite order by `seq`. As
+    // results the two runs are equal (the foreign line is the same whole), so the only thing that
+    // could keep them apart is the code sequence; by token it would read [E1, E2] against
+    // [E2, E1], and by identity it reads [E1] against [E1]: they fold.
+    let error = |run: &str, seq: u32, code: &str, id: &str| {
+        format!(
+            "{{\"event\":\"error\",\"t\":106,\"seq\":{seq},\"run\":\"{run}\",\"code\":\"{code}\",\"_schema\":{{\"id\":\"{id}\",\"version\":\"1.0.0\"}}}}"
+        )
+    };
+    let (a, b) = (run_id(1), run_id(2));
+    let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+    la.push(error(&a, 5, "E1", "parley-vous.error"));
+    la.push(error(&a, 6, "E2", "parley-vous.future-result"));
+    lb.push(error(&b, 5, "E2", "parley-vous.future-result"));
+    lb.push(error(&b, 6, "E1", "parley-vous.error"));
+    assert_eq!(fold_count(&[(a, la), (b, lb)]), 1);
+}
