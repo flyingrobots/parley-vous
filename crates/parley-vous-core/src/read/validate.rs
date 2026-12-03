@@ -472,6 +472,10 @@ fn combinators(map: &Map<String, Value>, value: &Value, at: &str, out: &mut Outc
     }
 }
 
+/// Every keyword whose value holds subschemas: the one table the evaluator and the pass that finds
+/// a schema's faults share. Stub.
+pub const SUBSCHEMA_KEYWORDS: &[&str] = &[];
+
 /// Keywords whose members are subschemas by name, not keywords.
 const NAMED_SUBSCHEMAS: &[&str] = &[
     "properties",

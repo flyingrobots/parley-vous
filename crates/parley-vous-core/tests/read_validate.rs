@@ -952,38 +952,115 @@ fn additional_properties_stays_undecided_when_a_pattern_properties_decides_cover
     );
 }
 
+/// The exact variant of a verdict, so a test says which, not only whether it is valid.
+fn variant(v: &Verdict) -> &'static str {
+    match v {
+        Verdict::Valid => "valid",
+        Verdict::Invalid(_) => "invalid",
+        Verdict::Undecided(_) => "undecided",
+    }
+}
+
 #[test]
 fn large_numbers_are_decided_by_numeric_constraints_in_bounded_time() {
     let started = std::time::Instant::now();
     let huge_digits = "1".repeat(2_000_000);
     let huge_fraction = format!("{}.5", "1".repeat(2_000_000));
     let long_exponent = format!("1e{}", "9".repeat(400));
-    let tokens: [(&str, &str); 7] = [
-        ("1e1000000000", "invalid"),
-        ("-1e1000000000", "valid"),
-        ("1e-1000000000", "invalid"),
-        (&huge_digits, "invalid"),
-        (&huge_fraction, "invalid"),
-        (&long_exponent, "invalid"),
-        (&format!("-{long_exponent}"), "valid"),
+    let negative_long_exponent = format!("-{long_exponent}");
+    let at_most_five = json!({"type": "integer", "maximum": 5});
+    let multiple_of_three = json!({"multipleOf": 3});
+    let multiple_of_ten = json!({"multipleOf": 10});
+    let multiple_of_one = json!({"multipleOf": 1});
+    let forty_nines = format!("1e-{}", "9".repeat(40));
+    let cases: Vec<(&Value, &str, &str)> = vec![
+        (&at_most_five, "1e1000000000", "invalid"),
+        (&at_most_five, "-1e1000000000", "valid"),
+        (&at_most_five, "1e-1000000000", "invalid"),
+        (&at_most_five, &huge_digits, "invalid"),
+        (&at_most_five, &huge_fraction, "invalid"),
+        (&at_most_five, &long_exponent, "invalid"),
+        (&at_most_five, &negative_long_exponent, "valid"),
+        // The positive shift limit: a million places is decided, a million and one is not.
+        (&multiple_of_ten, "1e1000000", "valid"),
+        (&multiple_of_three, "1e1000000", "invalid"),
+        (&multiple_of_three, "1e1000001", "undecided"),
+        (&multiple_of_three, "1e1000000000", "undecided"),
+        // A negative shift is decided whatever its size, up to 36 digits of exponent: a number with
+        // a fraction is no multiple of 1.
+        (&multiple_of_one, "1e-1000001", "invalid"),
+        (&multiple_of_one, "1e-1000000000", "invalid"),
+        (&multiple_of_one, "0e-1000001", "valid"),
+        (
+            &multiple_of_one,
+            "-1e-9999999999999999999999999999999999",
+            "invalid",
+        ),
+        // Past 36 digits of exponent it is not decided.
+        (&multiple_of_one, &forty_nines, "undecided"),
     ];
-    // An integer no greater than 5, and not a multiple of 3 by an exponent past the supported shift.
-    let schema = json!({"type": "integer", "maximum": 5});
-    for (token, want) in tokens {
+    for (schema, token, want) in cases {
         let v: Value = serde_json::from_str(token).unwrap();
-        let verdict = validate_against(&schema, &v);
+        let verdict = validate_against(schema, &v);
         assert_eq!(
-            matches!(verdict, Verdict::Valid),
-            want == "valid",
-            "{}: {verdict:?}",
-            token.chars().take(20).collect::<String>()
+            variant(&verdict),
+            want,
+            "{schema} {}: {verdict:?}",
+            token.chars().take(30).collect::<String>()
         );
     }
-    let multiple = json!({"multipleOf": 3});
-    let v: Value = serde_json::from_str("1e1000000000").unwrap();
-    assert!(matches!(
-        validate_against(&multiple, &v),
-        Verdict::Undecided(_)
-    ));
     assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_format_or_pattern_inside_an_annotation_is_data_not_a_keyword() {
+    let value = json!("a");
+    for schema in [
+        json!({"type": "string", "x-display": {"format": "email"}}),
+        json!({"type": "string", "x-display": {"pattern": "^a"}}),
+        json!({"type": "string", "x-list": [{"format": "email"}, {"pattern": "a"}]}),
+        json!({"properties": {"p": {"type": "string", "x-note": {"format": "email"}}}}),
+        json!({"anyOf": [{"type": "string", "title": {"format": "email"}}]}),
+        json!({"type": "string", "description": "format", "default": {"pattern": "x"}, "examples": [{"format": "z"}]}),
+        json!({"$comment": {"format": "email"}, "type": "string"}),
+    ] {
+        assert_eq!(
+            validate_against(&schema, &value),
+            Verdict::Valid,
+            "{schema}"
+        );
+    }
+    // The positions that are subschemas are still searched.
+    for schema in [
+        json!({"properties": {"p": {"format": "email"}}}),
+        json!({"items": {"format": "email"}}),
+        json!({"allOf": [{"anyOf": [{"not": {"if": {"then": {"format": "email"}}}}]}]}),
+        json!({"$defs": {"d": {"pattern": "a"}}}),
+        json!({"dependentSchemas": {"a": {"pattern": "a"}}}),
+        json!({"propertyNames": {"format": "email"}}),
+    ] {
+        assert!(
+            matches!(validate_against(&schema, &value), Verdict::Invalid(_)),
+            "{schema}"
+        );
+    }
+}
+
+#[test]
+fn every_keyword_the_evaluator_descends_into_is_a_known_subschema_position() {
+    use parley_vous_core::read::SUBSCHEMA_KEYWORDS;
+    for keyword in [
+        "properties",
+        "additionalProperties",
+        "items",
+        "not",
+        "anyOf",
+        "oneOf",
+        "allOf",
+        "if",
+        "then",
+        "else",
+    ] {
+        assert!(SUBSCHEMA_KEYWORDS.contains(&keyword), "{keyword}");
+    }
 }
