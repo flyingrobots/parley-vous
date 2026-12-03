@@ -6,7 +6,7 @@
 //! the rules of spec §1.5, and a line that is not a record is quarantined with a [`Defect`].
 //! [`locate_receipt_files`] and [`read_located`] find a working directory's receipts, in both
 //! locations the writer may have used, and read them (spec §5; slice 2). [`load_receipts`] folds what they find into [`Bundle`]s, one per run
-//! (slice 3). Validating records, the replay ruling and the query come in later pull requests (see the plan in the
+//! (slice 3), validate each record (slice 4) and rule on replay (slice 5, `Bundle::replay`, [`Load::lookup`]). The query comes in later pull requests (see the plan in the
 //! pull request that added this module).
 //!
 //! # What a line becomes

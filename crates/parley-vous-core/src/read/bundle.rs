@@ -77,6 +77,23 @@ pub enum SidecarState {
     Unchecked,
 }
 
+impl SidecarState {
+    /// The state as a replay reason names it (`sidecar.missing`).
+    pub const fn reason(self) -> &'static str {
+        match self {
+            Self::Intact => "sidecar.intact",
+            Self::Missing => "sidecar.missing",
+            Self::Unreadable => "sidecar.unreadable",
+            Self::DigestMismatch => "sidecar.digest_mismatch",
+            Self::BytesMismatch => "sidecar.bytes_mismatch",
+            Self::EscapesBundle => "sidecar.escapes_bundle",
+            Self::Unparseable => "sidecar.unparseable",
+            Self::WrongRecord => "sidecar.wrong_record",
+            Self::Unchecked => "sidecar.unchecked",
+        }
+    }
+}
+
 /// One `sidecar` event and what the reader found of its file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SidecarResolution {

@@ -1,10 +1,15 @@
 //! The replay ruling of a bundle (spec §2.3, §5.3, §5.4) and the opening of one record with it.
 
+use alloc::string::ToString;
 use alloc::vec::Vec;
 
+use serde_json::Value;
+
+use super::bounds::MAX_INTEGER;
 use super::bundle::{Bundle, LoadedRecord, SidecarResolution, SidecarState};
 use super::defect::{Defect, DefectCode};
 use super::load::Load;
+use crate::number::value_key;
 
 /// Why a bundle is unavailable for replay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,7 +29,13 @@ pub enum ReplayReason {
 impl ReplayReason {
     /// The reason as the reader's answers state it.
     pub const fn as_str(self) -> &'static str {
-        ""
+        match self {
+            Self::Sidecar(state) => state.reason(),
+            Self::NoEnd => "receipt.no_end",
+            Self::StatusNonzero => "end.status_nonzero",
+            Self::Redacted => "receipt.redacted",
+            Self::Missing(code) => code.as_str(),
+        }
     }
 }
 
@@ -89,12 +100,122 @@ impl Bundle {
 }
 
 impl Load {
-    /// One record by `(run, seq)`, with its bundle's ruling.
-    pub fn lookup(&self, _run: &str, _seq: u64) -> Lookup<'_> {
-        Lookup::RunNotFound
+    /// One record by `(run, seq)`, with its bundle's ruling. A record whose bundle is unavailable
+    /// for replay still opens: the `error` of a failed run is often the record a reader most
+    /// needs, and the ruling travels with it instead.
+    pub fn lookup(&self, run: &str, seq: u64) -> Lookup<'_> {
+        let Some(bundle) = self.bundles.iter().find(|b| b.run == run) else {
+            // A run known only by a line this reader held back has no bundle, and its line is
+            // still found by its place.
+            return match self.held_back_line(run, Some(seq)) {
+                Some(d) => Lookup::SeqNotFound { held_back: Some(d) },
+                None => Lookup::RunNotFound,
+            };
+        };
+        if let Some(record) = bundle.records.iter().find(|r| r.seq == seq) {
+            return Lookup::Opened {
+                record,
+                ruling: bundle.ruling(),
+            };
+        }
+        if let Some(sidecar) = bundle
+            .sidecars
+            .iter()
+            .find(|s| s.source == Some(seq) && s.state != SidecarState::Intact)
+        {
+            return Lookup::SidecarUnavailable {
+                sidecar,
+                ruling: bundle.ruling(),
+            };
+        }
+        Lookup::SeqNotFound {
+            held_back: bundle
+                .defects
+                .iter()
+                .find(|d| d.code.is_held_back() && d.seq == Some(seq)),
+        }
     }
 }
 
-pub(super) fn rule(_bundle: &Bundle) -> (Option<u64>, bool, Replay) {
-    (None, false, Replay::default())
+impl Load {
+    fn held_back_line(&self, run: &str, seq: Option<u64>) -> Option<&Defect> {
+        self.quarantined.iter().find(|d| {
+            d.code.is_held_back()
+                && d.run.as_deref() == Some(run)
+                && (seq.is_none() || d.seq == seq)
+        })
+    }
+
+    /// The replay ruling of a run: its bundle's, or, for a run known only by a line this reader
+    /// held back (so with no bundle), unavailable for that reason: a load never lets such a run
+    /// look replayable. `None` for a run this load knows nothing of.
+    pub fn replay_of(&self, run: &str) -> Option<Replay> {
+        if let Some(bundle) = self.bundles.iter().find(|b| b.run == run) {
+            return Some(bundle.replay.clone());
+        }
+        self.held_back_line(run, None).map(|d| Replay {
+            unavailable: true,
+            reasons: alloc::vec![ReplayReason::Missing(d.code)],
+        })
+    }
+}
+
+/// Whether the `status` of an `end` is exactly zero, whatever its spelling: a number, decided by
+/// its value and never by a double. Anything else (absent, a string, `null`, any other number)
+/// is not a successful outcome.
+fn is_success(status: Option<&Value>) -> bool {
+    matches!(status, Some(Value::Number(n)) if value_key(&n.to_string()).as_deref() == Some("0"))
+}
+
+/// The status, redaction and replay ruling of a bundle that is otherwise built.
+pub(super) fn rule(bundle: &Bundle) -> (Option<u64>, bool, Replay) {
+    let end = bundle
+        .records
+        .iter()
+        .find(|r| r.event.as_deref() == Some("end"));
+    let status = end
+        .and_then(|e| e.value.get("status"))
+        .and_then(Value::as_u64)
+        .filter(|s| i64::try_from(*s).is_ok_and(|s| s <= MAX_INTEGER));
+    let redacted = end.is_some_and(|e| e.value.get("redacted") == Some(&Value::Bool(true)))
+        || bundle.records.iter().any(|r| match r.event.as_deref() {
+            Some("receipt.head") => r.value.get("redacted").is_some(),
+            Some("redaction") => true,
+            _ => false,
+        });
+    let mut reasons: Vec<ReplayReason> = Vec::new();
+    let mut add = |reason: ReplayReason| {
+        if !reasons.contains(&reason) {
+            reasons.push(reason);
+        }
+    };
+    for sidecar in &bundle.sidecars {
+        if sidecar.state != SidecarState::Intact {
+            add(ReplayReason::Sidecar(sidecar.state));
+        }
+    }
+    if !bundle.terminated {
+        add(ReplayReason::NoEnd);
+    }
+    if end.is_some_and(|e| !is_success(e.value.get("status"))) {
+        add(ReplayReason::StatusNonzero);
+    }
+    if redacted {
+        add(ReplayReason::Redacted);
+    }
+    // A line this reader could not read, or a file it could not read: records replay would need
+    // are not among the bundle's.
+    for d in &bundle.defects {
+        if d.code.is_held_back() || d.code == DefectCode::ReceiptUnreadable {
+            add(ReplayReason::Missing(d.code));
+        }
+    }
+    (
+        status,
+        redacted,
+        Replay {
+            unavailable: !reasons.is_empty(),
+            reasons,
+        },
+    )
 }

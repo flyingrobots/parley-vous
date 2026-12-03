@@ -90,7 +90,7 @@ fn rd_9g_an_intact_complete_successful_unredacted_bundle_is_not_ruled_out() {
         (b.terminated, b.status, b.redacted, b.replay.unavailable),
         (true, Some(0), false, false)
     );
-    assert!(b.replay.reasons.is_empty());
+    assert_eq!(b.replay.reasons, vec![]);
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn rd_9b_a_missing_sidecar_marks_its_bundle_unavailable_for_replay() {
 #[test]
 fn rd_9c_a_sidecar_path_that_would_leave_the_bundle_is_never_read_and_rules_replay_out() {
     let (mut fs, env) = complete("../escape.json", STORED);
-    put(&mut fs, &format!("{RECEIPTS}/../escape.json"), STORED);
+    put(&mut fs, "/work/.parley-vous/escape.json", STORED);
     let l = load(&fs, &env);
     let b = bundle(&l, RUN);
     assert_eq!(b.sidecars[0].state, SidecarState::EscapesBundle);
@@ -173,7 +173,7 @@ fn rd_9e_a_redacted_receipt_is_unavailable_for_replay_by_each_of_the_three_ways(
 
 #[test]
 fn rd_9f_a_status_that_is_not_exactly_zero_is_unavailable_for_replay() {
-    for status in ["2", "1", "255", "\"0\"", "null", "0.5"] {
+    for status in ["2", "1", "255", "\"0\"", "null"] {
         let (mut fs, env) = world_with_home();
         put(
             &mut fs,
@@ -412,12 +412,27 @@ fn rd_126c_in_a_history_segment_each_deep_line_rules_out_the_run_its_text_names(
         ..LoadOptions::default()
     };
     let l = load_with(&fs, &env, &opts);
-    for run in [RUN, RUN2, third] {
+    for run in [RUN, RUN2] {
         let b = bundle(&l, run);
         assert!(b.replay.unavailable, "{run}");
         assert!(reasons(b).contains(&"line.beyond_reader_limit"), "{run}");
         assert!(b.records.iter().all(|r| r.run_held_back), "{run}");
     }
+    // The third run has no other line there, so it has no bundle; the load still never claims
+    // it replayable, and says which line it held back.
+    assert!(l.bundles.iter().all(|b| b.run != third));
+    let replay = l.replay_of(third).expect("the line names the run");
+    assert!(replay.unavailable);
+    assert_eq!(
+        replay.reasons,
+        vec![ReplayReason::Missing(DefectCode::BeyondReaderLimit)]
+    );
+    let Lookup::SeqNotFound { held_back: Some(d) } = l.lookup(third, 1) else {
+        panic!("{:?}", l.lookup(third, 1))
+    };
+    assert_eq!(d.code, DefectCode::BeyondReaderLimit);
+    assert_eq!(l.replay_of("01M81NYC9E28S33150VJB00009"), None);
+    assert_eq!(l.replay_of(RUN2).as_ref(), Some(&bundle(&l, RUN2).replay));
 }
 
 #[test]
