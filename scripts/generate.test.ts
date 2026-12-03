@@ -93,7 +93,7 @@ describe("the committed generated files are fresh (what bun test runs)", () => {
   test("a different generator version in package.json fails until the files are regenerated", () => {
     const root = fixture();
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-    pkg.config.wesleyParleyVous = "0.1.0-alpha.2";
+    pkg.config.wesleyParleyVous = "0.1.0-alpha.3";
     writeFileSync(join(root, "package.json"), JSON.stringify(pkg, null, 2));
     expect(codes(checkFresh(root))).toEqual(["generator.stale"]);
   });
