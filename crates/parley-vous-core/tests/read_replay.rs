@@ -758,7 +758,7 @@ fn with_projection(
 fn a_sidecar_reference_that_only_a_projection_holds_has_no_integrity_result_and_blocks_replay() {
     // The projection carries a `sidecar` event at a seq the whole receipt does not have; the
     // loader checks the sidecars of the whole copies, so nothing says that file is intact.
-    let (fs, env, opts) = with_projection(0, vec![sidecar_event(3, 2, "r/2.json", STORED)]);
+    let (fs, env, opts) = with_projection(8, vec![sidecar_event(3, 2, "r/2.json", STORED)]);
     let l = load_with(&fs, &env, &opts);
     let b = bundle(&l, RUN);
     assert!(
@@ -783,4 +783,26 @@ fn a_projections_own_transform_line_is_not_a_record_after_the_end() {
     let b = bundle(&l, RUN);
     assert_eq!(reasons(b), Vec::<&str>::new());
     assert!(!b.replay.unavailable);
+}
+
+#[test]
+fn only_the_projection_opener_the_loader_recognises_is_exempt_from_end_ordering() {
+    // A `history.transform` in a receipt, after a successful end, is a record after the end.
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            ok_end(RUN, 5),
+            read_common::transform(RUN, 9, "narrow", SHA_A),
+        ]),
+    );
+    let l = load(&fs, &env);
+    assert_eq!(reasons(bundle(&l, RUN)), vec!["end.not_last"]);
+    // In a history file only the first transform is the opener; a second one is a record after
+    // the end like any other.
+    let (fs, env, opts) = with_projection(8, vec![read_common::transform(RUN, 12, "again", SHA_A)]);
+    let l = load_with(&fs, &env, &opts);
+    assert_eq!(reasons(bundle(&l, RUN)), vec!["end.not_last"]);
 }
