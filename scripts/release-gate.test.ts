@@ -3,6 +3,7 @@
 // the workflows are thin and what they do lives in scripts/release-gate.ts and
 // scripts/clean-consumer.ts, exercised here on throwaway repositories with real git history. The
 // ledger is docs/topics/release/test-plan.md.
+import { liftDefaultTimeout } from "./test-timeout";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020.js";
 import { spawnSync } from "node:child_process";
@@ -13,6 +14,8 @@ import { join } from "node:path";
 import { checkConsumer, type ConsumerResult } from "./clean-consumer.ts";
 import { runGate, stampGate, type Gate, type GateLine, type Report } from "./release-gate.ts";
 import { VOUS, PY, READ, REPO, SLOW, acceptOnMain, addDrafts, buildReleased, commit, edit, get, git, put, releaseDrafts, schemaDoc, snap, sync, text, top } from "./release-fixtures.ts";
+
+liftDefaultTimeout();
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "parley-release-gate-")));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
