@@ -1069,6 +1069,8 @@ struct Swapping {
     to: String,
     anchored: bool,
     writes: Vec<String>,
+    /// A path prefix under which `open_dir` fails.
+    fail_open: String,
 }
 
 impl Swapping {
@@ -1113,6 +1115,12 @@ impl Filesystem for Swapping {
     }
     fn open_dir(&mut self, path: &str) -> Result<DirHandle, FsError> {
         self.writes.push(format!("open_dir {path}"));
+        if !self.fail_open.is_empty() && path.starts_with(&self.fail_open) {
+            return Err(FsError::new(
+                parley_vous_core::port::FsErrorKind::Other,
+                "no".into(),
+            ));
+        }
         self.inner.open_dir(path)
     }
     fn close_dir(&mut self, dir: DirHandle) {
@@ -1134,6 +1142,9 @@ impl Filesystem for Swapping {
     }
     fn append_in(&mut self, dir: DirHandle, relative: &str, bytes: &[u8]) -> Result<(), FsError> {
         self.inner.append_in(dir, relative, bytes)
+    }
+    fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        self.inner.remove_in(dir, relative)
     }
     fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
         self.inner.append(path, bytes, if_absent)
@@ -1208,6 +1219,7 @@ fn swapping(anchored: bool) -> Swapping {
         to: "/elsewhere".into(),
         anchored,
         writes: Vec::new(),
+        fail_open: String::new(),
     }
 }
 
@@ -1478,4 +1490,95 @@ fn a_symlinked_receipts_directory_accepted_at_placement_gets_its_sidecar_where_i
     );
     let r = receipt(&w, &run);
     assert_eq!(events(&r), ["receipt.head", "sidecar", "end"]);
+}
+
+// --- one handle, opened first ---
+
+#[test]
+fn the_receipt_is_created_through_the_handle_opened_before_it() {
+    let mut fs = swapping(true);
+    let (run, _clock, _streams, _dir) = run_through(&mut fs);
+    let name = run
+        .started()
+        .place
+        .path
+        .rsplit('/')
+        .next()
+        .unwrap()
+        .to_owned();
+    let log = fs.writes.join("\n");
+    let opened = log.find("open_dir").expect("the directory was opened");
+    let created = log
+        .find(&format!("create_new_in {name}"))
+        .expect("the receipt was created in it");
+    assert!(opened < created, "{log}");
+    assert!(
+        !log.contains(&format!("create_new /work/.parley-vous/receipts/{name}")),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_host_that_can_hold_directories_but_not_this_one_falls_back_with_the_warning() {
+    let mut fs = swapping(true);
+    fs.fail_open = "/work/.parley-vous".into();
+    let (run, _clock, _streams, _dir) = run_through(&mut fs);
+    let place = &run.started().place;
+    assert_eq!(place.kind, parley_vous_core::location::Where::State);
+    assert!(place.relocated.is_some());
+    assert!(
+        fs.inner
+            .list_dir("/work/.parley-vous/receipts")
+            .map_or(true, |names| names.is_empty()),
+        "no receipt was left in the repository by a path create"
+    );
+}
+
+#[test]
+fn abandoning_after_the_directory_moved_removes_the_reservation_from_that_directory() {
+    let mut w = world();
+    let cfg = config(&[]);
+    let reserved = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut MemoryRandomness::from_seed(11),
+        &mut w.streams,
+        &cfg,
+    )
+    .unwrap();
+    let path = reserved.place().path.clone();
+    let name = path.rsplit('/').next().unwrap().to_owned();
+    w.fs.create_dir_all("/hidden", Access::Default).unwrap();
+    w.fs.create_dir_all("/elsewhere", Access::Default).unwrap();
+    w.fs.create_new(
+        &format!("/elsewhere/{name}"),
+        b"someone else's",
+        Access::Default,
+    )
+    .unwrap();
+    w.fs.move_dir("/work/.parley-vous", "/hidden/pv").unwrap();
+    w.fs.symlink("/work/.parley-vous", "/elsewhere").unwrap();
+    let failed = reserved.abandon(
+        &mut w.fs,
+        &mut w.clock,
+        &mut w.streams,
+        &cfg,
+        parley_vous_core::write::StartupFailure {
+            code: parley_vous_core::write::StartupCode::ReceiptUnwritable,
+            problem: "x".into(),
+            remedy: "y".into(),
+        },
+    );
+    assert_eq!(failed.receipt_left, None);
+    assert!(
+        w.fs.metadata(&format!("/hidden/pv/receipts/{name}"))
+            .is_err(),
+        "removed where it was"
+    );
+    assert_eq!(
+        w.fs.read(&format!("/elsewhere/{name}")).unwrap(),
+        b"someone else's",
+        "nothing outside was touched"
+    );
 }

@@ -21,7 +21,8 @@ use alloc::string::String;
 
 use crate::messages::{ReceiptPaths, RunBootstrap, SchemaRef, StartupFailed};
 use crate::port::{
-    Clock, Environment, Filesystem, FsError, Randomness, StreamError, StreamName, Streams,
+    Clock, Environment, Filesystem, FsError, FsErrorKind, Randomness, StreamError, StreamName,
+    Streams,
 };
 use crate::write::line::{Line, LineWriter, RunId, line_time};
 use crate::write::place::{Place, StartupCode, StartupFailure, place_receipt};
@@ -340,11 +341,18 @@ impl Reserved {
 /// still there), so the caller is told rather than left to assume "no receipt".
 fn remove_receipt<F: Filesystem>(fs: &mut F, place: &Place) -> Option<String> {
     let path = place.path.as_str();
-    let left = fs.remove_file(path).is_err() && fs.metadata(path).is_ok();
-    // The run is over: the directory held since placement is let go.
-    if let Some(dir) = place.handle {
-        fs.close_dir(dir);
-    }
+    let left = match place.handle {
+        // Relative to the directory held since placement: the name is not looked up again.
+        Some(dir) => {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            let removed = fs.remove_in(dir, name);
+            let left = removed.is_err_and(|e| e.kind() != FsErrorKind::NotFound);
+            // The run is over: the directory held since placement is let go.
+            fs.close_dir(dir);
+            left
+        }
+        None => fs.remove_file(path).is_err() && fs.metadata(path).is_ok(),
+    };
     left.then(|| String::from(path))
 }
 

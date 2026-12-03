@@ -566,3 +566,50 @@ fn create_new_in_makes_missing_directories_and_never_follows_a_link_on_the_way()
         FsErrorKind::AlreadyExists
     );
 }
+
+#[test]
+fn a_handle_names_a_directory_not_a_path() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/d", Access::Default).unwrap();
+    let held = fs.open_dir("/work/d").unwrap();
+    fs.create_new_in(held, "a", b"1", Access::Default).unwrap();
+    // The directory is removed and another made at its path: a different directory.
+    fs.remove_dir_all("/work/d").unwrap();
+    assert_eq!(
+        fs.create_new_in(held, "b", b"2", Access::Default)
+            .unwrap_err()
+            .kind(),
+        FsErrorKind::Other
+    );
+    fs.create_dir_all("/work/d", Access::Default).unwrap();
+    assert!(fs.create_new_in(held, "b", b"2", Access::Default).is_err());
+    assert!(fs.append_in(held, "a", b"x").is_err());
+    assert_eq!(
+        fs.list_dir("/work/d").unwrap().len(),
+        0,
+        "the replacement was not written"
+    );
+    // Renamed, it is still itself.
+    let again = fs.open_dir("/work/d").unwrap();
+    fs.move_dir("/work/d", "/work/e").unwrap();
+    fs.create_new_in(again, "c", b"3", Access::Default).unwrap();
+    assert_eq!(fs.read("/work/e/c").unwrap(), b"3");
+}
+
+#[test]
+fn remove_in_removes_beneath_the_handle_and_follows_no_link() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/d/sub", Access::Default).unwrap();
+    fs.create_new("/work/d/sub/f", b"x", Access::Default)
+        .unwrap();
+    let held = fs.open_dir("/work/d").unwrap();
+    fs.move_dir("/work/d", "/work/e").unwrap();
+    fs.remove_in(held, "sub/f").unwrap();
+    assert!(fs.metadata("/work/e/sub/f").is_err());
+    fs.create_dir_all("/elsewhere", Access::Default).unwrap();
+    fs.create_new("/elsewhere/g", b"x", Access::Default)
+        .unwrap();
+    fs.symlink("/work/e/link", "/elsewhere").unwrap();
+    assert!(fs.remove_in(held, "link/g").is_err());
+    assert_eq!(fs.read("/elsewhere/g").unwrap(), b"x");
+}

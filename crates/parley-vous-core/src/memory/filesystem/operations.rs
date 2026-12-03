@@ -172,7 +172,10 @@ impl Filesystem for MemoryFilesystem {
                 }
                 None => {
                     self.fault(Op::CreateDirAll, &candidate)?;
+                    let id = self.next_directory;
+                    self.next_directory += 1;
                     let directory = Node::Directory {
+                        id,
                         access,
                         modified: self.now,
                     };
@@ -198,12 +201,12 @@ impl Filesystem for MemoryFilesystem {
 
     fn open_dir(&mut self, path: &str) -> Result<DirHandle, FsError> {
         let key = resolve(&self.nodes, path, Last::Follow)?;
-        if !matches!(self.nodes.get(&key), Some(Node::Directory { .. })) {
+        let Some(Node::Directory { id: directory, .. }) = self.nodes.get(&key) else {
             return Err(error(FsErrorKind::Other, "not a directory: ", path));
-        }
+        };
         let id = self.next_handle;
         self.next_handle += 1;
-        self.handles.insert(id, key);
+        self.handles.insert(id, *directory);
         Ok(DirHandle::new(id))
     }
 
@@ -220,6 +223,11 @@ impl Filesystem for MemoryFilesystem {
     ) -> Result<(), FsError> {
         let (parent, last) = self.walk_beneath(dir, relative, Some(access))?;
         self.create_new(&alloc::format!("{parent}/{last}"), bytes, access)
+    }
+
+    fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        let (parent, last) = self.walk_beneath(dir, relative, None)?;
+        self.remove_file(&alloc::format!("{parent}/{last}"))
     }
 
     fn append_in(&mut self, dir: DirHandle, relative: &str, bytes: &[u8]) -> Result<(), FsError> {
@@ -360,13 +368,7 @@ impl MemoryFilesystem {
         {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
         }
-        let Some(mut current) = self.handles.get(&dir.get()).cloned() else {
-            return Err(error(
-                FsErrorKind::Other,
-                "not an open directory: ",
-                relative,
-            ));
-        };
+        let mut current = self.held_path(dir)?;
         let Some((last, middle)) = names.split_last() else {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
         };

@@ -16,6 +16,9 @@ use crate::port::{Access, FsError, FsErrorKind, UnixNanos};
 #[derive(Debug, Clone)]
 pub(super) enum Node {
     Directory {
+        /// The directory's own identity: it survives a move, and a directory made at the same
+        /// path later is another.
+        id: u64,
         access: Access,
         modified: UnixNanos,
     },
@@ -70,9 +73,10 @@ pub struct MemoryFilesystem {
     faults: RefCell<Faults>,
     /// Directories holding an entry whose name is not UTF-8.
     not_unicode: BTreeSet<String>,
-    /// The directories held open, by handle, at the path they have now.
-    handles: BTreeMap<u64, String>,
+    /// The directories held open: handle number to directory identity.
+    handles: BTreeMap<u64, u64>,
     next_handle: u64,
+    next_directory: u64,
 }
 
 fn error(kind: FsErrorKind, what: &str, path: &str) -> FsError {
@@ -109,12 +113,35 @@ const WRITES: [Op; 6] = [
 ];
 
 impl MemoryFilesystem {
+    /// The path the directory `dir` holds open has now.
+    fn held_path(&self, dir: crate::port::DirHandle) -> Result<String, FsError> {
+        let Some(id) = self.handles.get(&dir.get()) else {
+            return Err(FsError::new(
+                FsErrorKind::Other,
+                String::from("not an open directory"),
+            ));
+        };
+        self.nodes
+            .iter()
+            .find_map(|(path, node)| match node {
+                Node::Directory { id: found, .. } if found == id => Some(path.clone()),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                FsError::new(
+                    FsErrorKind::Other,
+                    String::from("the directory held open is gone"),
+                )
+            })
+    }
+
     /// A filesystem holding only the root directory, created at `now`, whose changes are stamped
     /// with `now` until [`MemoryFilesystem::set_time`] moves it. There is no default time, so no
     /// test compares a file's age with a clock it never set.
     pub fn new(now: UnixNanos) -> Self {
         let mut nodes = BTreeMap::new();
         let root = Node::Directory {
+            id: 0,
             access: Access::Default,
             modified: now,
         };
@@ -128,12 +155,13 @@ impl MemoryFilesystem {
             not_unicode: BTreeSet::new(),
             handles: BTreeMap::new(),
             next_handle: 0,
+            next_directory: 1,
         }
     }
 
-    /// Moves the directory `from`, with everything under it, to `to`, and keeps every handle on
-    /// it: a directory held open stays that directory when its name changes, as it does on a real
-    /// filesystem. A test uses it to put another entry where a directory was.
+    /// Moves the directory `from`, with everything under it, to `to`: a directory held open stays
+    /// that directory when its name changes, as it does on a real filesystem, because a handle
+    /// names the directory and not the path. A test uses it to put another entry where a directory was.
     ///
     /// # Errors
     ///
@@ -153,11 +181,6 @@ impl MemoryFilesystem {
         for key in keys {
             if let Some(node) = self.nodes.remove(&key) {
                 self.nodes.insert(moved(&key), node);
-            }
-        }
-        for path in self.handles.values_mut() {
-            if under(path) {
-                *path = moved(path);
             }
         }
         Ok(())

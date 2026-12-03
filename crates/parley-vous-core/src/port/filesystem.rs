@@ -342,6 +342,23 @@ pub trait Filesystem {
         ))
     }
 
+    /// Removes the file at `relative` beneath the directory `dir` holds open, under the same
+    /// containment obligation as [`Filesystem::create_new_in`]: no component, the file included,
+    /// is followed if it is a link (a link at the last name is removed, not what it points to).
+    /// The core uses it to take back a receipt it reserved and will not use.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when it is not there; otherwise as
+    /// [`Filesystem::create_new_in`] and [`Filesystem::remove_file`].
+    fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        let _ = (dir, relative);
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot remove a file beneath an open directory"),
+        ))
+    }
+
     /// Appends all of `bytes` to the existing file at `relative` beneath the directory `dir` holds
     /// open, in one write, and never creates it (a receipt that was removed is not created
     /// again). The same obligation as [`Filesystem::create_new_in`]: no component, the file

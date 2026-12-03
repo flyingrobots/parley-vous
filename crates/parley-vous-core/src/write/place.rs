@@ -228,16 +228,6 @@ impl Place {
     }
 }
 
-/// Holds the directory `dir`, where the receipt was just created, open for the run's life: the
-/// canonical path, which resolves any link placement accepted, is opened once, here.
-fn hold<F: Filesystem>(fs: &mut F, dir: &str) -> Option<DirHandle> {
-    if !fs.creates_anchored() {
-        return None;
-    }
-    let canonical = fs.canonicalize(dir).ok()?;
-    fs.open_dir(&canonical).ok()
-}
-
 const RELOCATED: &str = "receipt.relocated";
 
 fn join(dir: &str, name: &str) -> String {
@@ -261,14 +251,37 @@ struct Leftovers {
 /// create that fails at the close "may exist"), so when nothing was at the name before, what is
 /// there now is this call's and is removed. A name something else held is never touched: the
 /// create refuses it with `AlreadyExists` and nothing is removed.
-fn create_receipt<F: Filesystem>(fs: &mut F, path: &str) -> Result<(), ()> {
+fn create_receipt<F: Filesystem>(
+    fs: &mut F,
+    dir: &str,
+    path: &str,
+) -> Result<Option<DirHandle>, ()> {
     let there_before = fs.metadata(path).is_ok();
-    match fs.create_new(path, b"", Access::Default) {
-        Ok(()) => Ok(()),
+    if !fs.creates_anchored() {
+        return match fs.create_new(path, b"", Access::Default) {
+            Ok(()) => Ok(None),
+            Err(e) => {
+                if !there_before && e.kind() != FsErrorKind::AlreadyExists {
+                    let _ = fs.remove_file(path);
+                }
+                Err(())
+            }
+        };
+    }
+    // The directory is held open FIRST, at its canonical path (which resolves a link placement
+    // accepted), and the receipt is created through that handle, as is everything after it. A host
+    // that holds directories open and cannot hold this one has failed this location: there is no
+    // silent switch to creating by path.
+    let canonical = fs.canonicalize(dir).map_err(|_| ())?;
+    let held = fs.open_dir(&canonical).map_err(|_| ())?;
+    let name = path.rsplit('/').next().unwrap_or(path);
+    match fs.create_new_in(held, name, b"", Access::Default) {
+        Ok(()) => Ok(Some(held)),
         Err(e) => {
             if !there_before && e.kind() != FsErrorKind::AlreadyExists {
-                let _ = fs.remove_file(path);
+                let _ = fs.remove_in(held, name);
             }
+            fs.close_dir(held);
             Err(())
         }
     }
@@ -473,7 +486,7 @@ fn try_repo<F: Filesystem>(
             Some(&repo_dir),
         ));
     }
-    if create_receipt(fs, &repo_path).is_err() {
+    let Ok(handle) = create_receipt(fs, &repo_dir, &repo_path) else {
         return Err(Relocation::new(
             Why::ReceiptNotCreated,
             format!(
@@ -482,8 +495,7 @@ fn try_repo<F: Filesystem>(
             "make .parley-vous/receipts writable",
             Some(&repo_path),
         ));
-    }
-    let handle = hold(fs, &repo_dir);
+    };
     Ok(Place {
         kind: Where::Repo,
         dir: repo_dir,
@@ -495,9 +507,9 @@ fn try_repo<F: Filesystem>(
 }
 
 /// Creates the directory `dir` and, in it, the receipt, empty.
-fn reserve<F: Filesystem>(fs: &mut F, dir: &str, path: &str) -> Result<(), ()> {
+fn reserve<F: Filesystem>(fs: &mut F, dir: &str, path: &str) -> Result<Option<DirHandle>, ()> {
     fs.create_dir_all(dir, Access::Default).map_err(|_| ())?;
-    create_receipt(fs, path)
+    create_receipt(fs, dir, path)
 }
 
 /// The startup failure when neither location can be used: it says what stopped each.
@@ -562,14 +574,13 @@ pub fn place_receipt<F: Filesystem, E: Environment>(
             ),
         });
     }
-    reserve(fs, &state_dir, &state_path).map_err(|()| {
+    let handle = reserve(fs, &state_dir, &state_path).map_err(|()| {
         both_failed(
             &relocation,
             "the state directory could not be made (no permission, or a link that does not resolve)",
             "make the state directory writable or set XDG_STATE_HOME to a writable absolute path",
         )
     })?;
-    let handle = hold(fs, &state_dir);
     Ok(Place {
         kind: Where::State,
         dir: state_dir,
