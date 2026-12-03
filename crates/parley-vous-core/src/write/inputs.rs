@@ -7,11 +7,13 @@
 //!   `stdin` input nobody supplied.
 //! - [`digest_tree`] is SHA-256 over `relative-path NUL file-digest LF` for every regular file,
 //!   where:
-//!   - **Order.** The traversal is depth first. Each directory's names are sorted by UTF-16 code
-//!     unit (the port promises no order, so the core sorts before it uses a listing), and each is
-//!     visited in turn, a directory's whole subtree before the next sibling. It is **not** a sort
-//!     of the complete relative paths: `a/x` comes before `a.txt`, though whole-path order puts
-//!     `a.txt` first (`.` is below `/`). By UTF-16, U+10000 sorts below U+FF5E; by UTF-8 it would
+//!   - **Order.** The lines are sorted by the scrubbed names, component by component by UTF-16
+//!     code unit (the port promises no order, so the core sorts what it found), which is a depth
+//!     first walk of sorted siblings, a directory's whole subtree before the next sibling. It is
+//!     **not** a sort of the complete relative paths: `a/x` comes before `a.txt`, though
+//!     whole-path order puts `a.txt` first (`.` is below `/`). Names are scrubbed before they are
+//!     ordered, and equal scrubbed names are ordered by content, so the order never depends on a
+//!     secret. By UTF-16, U+10000 sorts below U+FF5E; by UTF-8 it would
 //!     not. The order is pinned by a literal digest in the tests.
 //!   - **Skipped.** A directory named `.parley-vous`, at any depth (a regular file of that name is
 //!     content), and every path under an `exclude` entry, matched on the name as the host gives it.
@@ -187,17 +189,25 @@ fn excluded(relative: &str, exclude: &[String]) -> bool {
 }
 
 /// The digest of the directory at `root`: SHA-256, as 64 lowercase hexadecimal digits, over
-/// `relative-path NUL file-digest LF` for every regular file under it, sorted, skipping every
-/// `.parley-vous` directory and every path under an `exclude` entry (paths relative to `root`).
+/// `name NUL file-digest LF` for every regular file under it, where `name` is the path relative
+/// to `root` with every declared secret replaced (as a descriptor's path is) and the lines are in
+/// the order of those scrubbed names.
 ///
-/// A symbolic link is followed, as the port follows one; a file that is neither a regular file nor
-/// a directory is not content.
+/// - **Order.** Component by component by UTF-16 code unit, which is a depth-first walk with each
+///   directory's names sorted: `a/x` comes before `a.txt`. Two entries whose scrubbed names are
+///   equal are ordered by their content digest, so the order never depends on a secret.
+/// - **Skipped.** A directory named `.parley-vous` at any depth (a regular file of that name is
+///   content), and every path under an `exclude` entry (relative to `root`, matched on the name as
+///   the host gives it).
+/// - **Links.** A symbolic link inside the tree, to a file or a directory, makes the tree
+///   unreadable: no digest, so no `inv`. The declared `root` itself may be a link. A directory
+///   nested deeper than [`MAX_TREE_DEPTH`] is unreadable too.
 ///
 /// # Errors
 ///
 /// The port's error when an entry cannot be listed, inspected or read; [`FsError`] of kind
-/// `Other` when a directory is reached again through a link below itself or nests deeper than
-/// [`MAX_TREE_DEPTH`]. One unreadable entry makes the whole tree unreadable.
+/// `Other` when the tree holds a symbolic link, repeats a directory or nests too deep. One
+/// unreadable entry makes the whole tree unreadable.
 pub fn digest_tree(
     fs: &impl Filesystem,
     root: &str,
@@ -207,16 +217,31 @@ pub fn digest_tree(
     let mut files: Vec<String> = Vec::new();
     let mut ancestors: Vec<String> = Vec::new();
     walk(fs, root, "", exclude, &mut ancestors, &mut files)?;
-    let mut preimage: Vec<u8> = Vec::new();
+    // One entry per file: its name as the preimage holds it (declared secrets replaced, as the
+    // descriptors' paths are: a name that holds one would otherwise let a reader test guesses
+    // against the digest) and its content digest.
+    let mut entries: Vec<(Vec<Vec<u16>>, String, String)> = Vec::new();
     for relative in &files {
-        let path = join(root, relative);
-        let bytes = fs.read(&path)?;
-        // The names in the preimage are redacted, as the descriptors' paths are: a name that holds
-        // a declared secret would otherwise let a reader test guesses against the digest.
-        let named = secrets.replace(relative);
-        preimage.extend_from_slice(named.as_deref().unwrap_or(relative).as_bytes());
+        let bytes = fs.read(&join(root, relative))?;
+        let named = secrets
+            .replace(relative)
+            .unwrap_or_else(|| relative.clone());
+        let key = named
+            .split('/')
+            .map(|c| c.encode_utf16().collect())
+            .collect();
+        entries.push((key, named, sha256_hex(&bytes)));
+    }
+    // The order is a function of the scrubbed names and the contents alone, never of a secret:
+    // component by component by UTF-16 code unit (which is the depth-first walk of sorted
+    // siblings), and entries whose scrubbed names are equal by their content digest. The port's
+    // own order, which it does not promise, plays no part.
+    entries.sort();
+    let mut preimage: Vec<u8> = Vec::new();
+    for (_, named, content) in &entries {
+        preimage.extend_from_slice(named.as_bytes());
         preimage.push(0);
-        preimage.extend_from_slice(sha256_hex(&bytes).as_bytes());
+        preimage.extend_from_slice(content.as_bytes());
         preimage.push(b'\n');
     }
     Ok(sha256_hex(&preimage))
@@ -246,10 +271,8 @@ fn walk(
     }
     let here = canonical.clone();
     ancestors.push(canonical);
-    // The port promises no order. Sorted here, by UTF-16 code unit, before any name is used.
-    let mut names = fs.list_dir(dir)?;
-    names.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
-    for name in names {
+    // The port promises no order, and none is used: `digest_tree` sorts what is found.
+    for name in fs.list_dir(dir)? {
         let name_relative = if relative.is_empty() {
             name.clone()
         } else {

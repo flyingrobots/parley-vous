@@ -795,3 +795,45 @@ fn the_traversal_order_is_pinned_by_a_literal_digest() {
         "135a79f3f84f3c29406309fb96d1bd0a2d39669fdf97bdf5016e80735bfb850c"
     );
 }
+
+// Codex review of flyingrobots/parley-vous#293, round 2.
+
+#[test]
+fn changing_only_a_secret_filename_across_a_sibling_does_not_move_the_digest_or_inv() {
+    // `4729.txt` sorts before `6000.txt` and `8310.txt` after it, so an order taken from the
+    // original names would move the entry. The order comes from the scrubbed names.
+    let with = |pin: &str| {
+        let mut a = fs();
+        put(&mut a, &format!("/work/t/{pin}.txt"), "same bytes");
+        put(&mut a, "/work/t/6000.txt", "sibling");
+        let secrets = SecretSet::new([pin]);
+        let one = digest_tree(&a, "/work/t", &[], &secrets).unwrap();
+        let mut inputs = Inputs::new(CWD, vec![role("t", "tree")], secrets).unwrap();
+        let resolved = resolved();
+        let inv = inputs
+            .settle(&a, &question(&resolved))
+            .unwrap()
+            .unwrap()
+            .inv()
+            .map(String::from);
+        (one, inv)
+    };
+    let (digest_a, inv_a) = with("4729");
+    let (digest_b, inv_b) = with("8310");
+    assert_eq!(digest_a, digest_b);
+    assert!(inv_a.is_some());
+    assert_eq!(inv_a, inv_b);
+}
+
+#[test]
+fn entries_whose_scrubbed_names_are_equal_are_ordered_by_their_content() {
+    // Both names scrub to `[redacted].txt`; which of the two holds which bytes must not matter.
+    let build = |first: &str, second: &str| {
+        let mut a = fs();
+        put(&mut a, "/work/t/1111.txt", first);
+        put(&mut a, "/work/t/2222.txt", second);
+        digest_tree(&a, "/work/t", &[], &SecretSet::new(["1111", "2222"])).unwrap()
+    };
+    assert_eq!(build("x", "y"), build("y", "x"));
+    assert_ne!(build("x", "y"), build("x", "x"));
+}
