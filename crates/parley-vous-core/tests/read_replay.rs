@@ -183,9 +183,12 @@ fn rd_9f_a_status_that_is_not_exactly_zero_is_unavailable_for_replay() {
         let l = load(&fs, &env);
         let b = bundle(&l, RUN);
         // A status that is not a number also fails the end's schema: a second, true reason.
-        let got = reasons(b);
-        assert_eq!(got[0], "end.status_nonzero", "{status}");
-        assert!(got.len() <= 2, "{status}: {got:?}");
+        let want: &[&str] = if status.starts_with(char::is_numeric) {
+            &["end.status_nonzero"]
+        } else {
+            &["end.status_nonzero", "record.invalid"]
+        };
+        assert_eq!(reasons(b), want, "{status}");
         assert!(b.terminated, "{status}");
     }
     // The exact value decides: every spelling of zero is success; a status beyond the safe
@@ -655,4 +658,69 @@ fn a_run_known_only_by_a_held_back_line_never_answers_run_not_found() {
     ));
     assert_eq!(l.lookup(third, 5), Lookup::SeqNotFound { held_back: None });
     assert_eq!(l.lookup(RUN2, 1), Lookup::RunNotFound);
+}
+
+#[test]
+fn an_end_that_was_not_verified_against_its_schema_blocks_replay() {
+    let good = ok_end(RUN, 2);
+    let no_ref = good.replace(
+        ",\"_schema\":{\"id\":\"parley-vous.end\",\"version\":\"1.0.0\"}",
+        "",
+    );
+    let unknown = good.replace("\"version\":\"1.0.0\"", "\"version\":\"9.9.9\"");
+    assert_ne!(good, no_ref);
+    assert_ne!(good, unknown);
+    for (name, end) in [
+        ("no schema reference", no_ref),
+        ("unknown version", unknown),
+    ] {
+        let (mut fs, env) = world_with_home();
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/{RUN}.jsonl"),
+            &lines(&[rec(RUN, 1, 1, ""), end]),
+        );
+        let l = load(&fs, &env);
+        let b = bundle(&l, RUN);
+        assert!(b.terminated, "{name}");
+        assert!(
+            reasons(b).contains(&"end.unverified"),
+            "{name}: {:?}",
+            reasons(b)
+        );
+        assert!(b.replay.unavailable, "{name}");
+    }
+    // With validation off nothing was verified, so nothing is cleared.
+    let (fs, env) = with_lines(&[]);
+    let opts = LoadOptions {
+        validate: false,
+        ..LoadOptions::default()
+    };
+    let l = load_with(&fs, &env, &opts);
+    assert_eq!(reasons(bundle(&l, RUN)), vec!["end.unverified"]);
+}
+
+#[test]
+fn the_end_must_be_the_last_record_of_the_run() {
+    let (fs, env) = with_lines(&[rec(RUN, 3, 1, "")]);
+    let l = load(&fs, &env);
+    let b = bundle(&l, RUN);
+    assert_eq!(reasons(b), vec!["end.not_last"]);
+    // Beside a second end: both reasons, once each.
+    let (fs, env) = with_lines(&[ok_end(RUN, 3)]);
+    let l = load(&fs, &env);
+    let got = reasons(bundle(&l, RUN));
+    assert!(
+        got.contains(&"end.multiple") && got.contains(&"end.not_last"),
+        "{got:?}"
+    );
+    // The end at the highest seq, with anything before it, is last.
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), rec(RUN, 2, 1, ""), ok_end(RUN, 3)]),
+    );
+    let l = load(&fs, &env);
+    assert!(!bundle(&l, RUN).replay.unavailable);
 }

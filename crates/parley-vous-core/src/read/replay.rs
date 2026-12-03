@@ -25,6 +25,11 @@ pub enum ReplayReason {
     Redacted,
     /// More than one `end` record: the termination is not one event.
     EndMultiple,
+    /// The `end` was not verified against its schema: no schema reference, an unknown pair or
+    /// version, or an undecided keyword.
+    EndUnverified,
+    /// A record has a higher `seq` than the `end`: the end is not the run's last record (§3.3).
+    EndNotLast,
     /// The `end` does not state `redacted: false`: absent, `null` or not a boolean.
     RedactionUnstated,
     /// A line, a file or a record of the run is missing, malformed or in conflict in what was
@@ -41,6 +46,8 @@ impl ReplayReason {
             Self::StatusNonzero => "end.status_nonzero",
             Self::Redacted => "receipt.redacted",
             Self::EndMultiple => "end.multiple",
+            Self::EndUnverified => "end.unverified",
+            Self::EndNotLast => "end.not_last",
             Self::RedactionUnstated => "end.redaction_unstated",
             Self::Defect(code) => code.as_str(),
         }
