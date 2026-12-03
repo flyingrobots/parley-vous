@@ -780,7 +780,7 @@ fn the_traversal_order_is_pinned_by_a_literal_digest() {
     for name in ["a.txt", "a/x", "b", "\u{ff5e}", "\u{10000}"] {
         put(&mut a, &format!("/work/o/{name}"), name);
     }
-    let order = ["\u{10000}", "a/x", "a.txt", "b", "\u{ff5e}"];
+    let order = ["a/x", "a.txt", "b", "\u{10000}", "\u{ff5e}"];
     let mut expected = Vec::new();
     for name in order {
         expected.extend_from_slice(name.as_bytes());

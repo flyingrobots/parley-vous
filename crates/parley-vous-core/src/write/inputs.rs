@@ -354,14 +354,19 @@ impl Settled {
 impl Inputs {
     /// The record of `declared`, to be read relative to `cwd`, whose paths and codes are held
     /// against `secrets`.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Ambiguous`] when two declarations share a path.
     pub fn new(
         cwd: &str,
         declared: Vec<DeclaredInput>,
         secrets: SecretSet,
     ) -> Result<Self, InputError> {
         for (index, one) in declared.iter().enumerate() {
-            if declared[index + 1..]
+            if declared
                 .iter()
+                .skip(index + 1)
                 .any(|other| other.path == one.path)
             {
                 return Err(InputError::Ambiguous);
