@@ -837,3 +837,26 @@ fn entries_whose_scrubbed_names_are_equal_are_ordered_by_their_content() {
     assert_eq!(build("x", "y"), build("y", "x"));
     assert_ne!(build("x", "y"), build("x", "x"));
 }
+
+// Codex review of flyingrobots/parley-vous#293, round 3.
+
+#[test]
+fn entries_are_ordered_by_their_scrubbed_paths_so_directories_with_equal_scrubbed_names_interleave()
+{
+    // `1111/` and `2222/` both become `[redacted]/`, so the order is by whole scrubbed paths:
+    // `[redacted]/a`, `[redacted]/b`, `[redacted]/z`, though `1111/z` and `2222/b` are in
+    // different directories and a walk that finished each directory first would put `z` before `b`.
+    let mut a = fs();
+    put(&mut a, "/work/t/1111/a", "a");
+    put(&mut a, "/work/t/2222/b", "b");
+    put(&mut a, "/work/t/1111/z", "z");
+    let got = digest_tree(&a, "/work/t", &[], &SecretSet::new(["1111", "2222"])).unwrap();
+    let mut expected = Vec::new();
+    for (name, bytes) in [("a", "a"), ("b", "b"), ("z", "z")] {
+        expected.extend_from_slice(format!("[redacted]/{name}").as_bytes());
+        expected.push(0);
+        expected.extend_from_slice(sha256_hex(bytes.as_bytes()).as_bytes());
+        expected.push(b'\n');
+    }
+    assert_eq!(got, sha256_hex(&expected));
+}

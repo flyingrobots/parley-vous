@@ -7,14 +7,16 @@
 //!   `stdin` input nobody supplied.
 //! - [`digest_tree`] is SHA-256 over `relative-path NUL file-digest LF` for every regular file,
 //!   where:
-//!   - **Order.** The lines are sorted by the scrubbed names, component by component by UTF-16
-//!     code unit (the port promises no order, so the core sorts what it found), which is a depth
-//!     first walk of sorted siblings, a directory's whole subtree before the next sibling. It is
-//!     **not** a sort of the complete relative paths: `a/x` comes before `a.txt`, though
-//!     whole-path order puts `a.txt` first (`.` is below `/`). Names are scrubbed before they are
-//!     ordered, and equal scrubbed names are ordered by content, so the order never depends on a
-//!     secret. By UTF-16, U+10000 sorts below U+FF5E; by UTF-8 it would
-//!     not. The order is pinned by a literal digest in the tests.
+//!   - **Order.** All entries are sorted by their scrubbed relative paths, component by component
+//!     by UTF-16 code unit (the port promises no order, so the core sorts what it found), and
+//!     entries whose scrubbed paths are equal by their content digest, so the order never depends
+//!     on a secret. With no secret in a name this is a depth-first walk of sorted siblings, a
+//!     directory's whole subtree before the next sibling: it is **not** a sort of the complete
+//!     relative paths, so `a/x` comes before `a.txt` (whole-path order puts `a.txt` first, as `.`
+//!     is below `/`). With secrets it need not be a walk: directories `1111/` and `2222/` that
+//!     both scrub to `[redacted]/` have their entries interleaved (`1111/a`, `2222/b`, `1111/z`
+//!     are `[redacted]/a`, `[redacted]/b`, `[redacted]/z`). The order is pinned by a literal
+//!     digest and by a test of the interleaving.
 //!   - **Skipped.** A directory named `.parley-vous`, at any depth (a regular file of that name is
 //!     content), and every path under an `exclude` entry, matched on the name as the host gives it.
 //!     A `.parley` directory is content.
@@ -193,9 +195,13 @@ fn excluded(relative: &str, exclude: &[String]) -> bool {
 /// to `root` with every declared secret replaced (as a descriptor's path is) and the lines are in
 /// the order of those scrubbed names.
 ///
-/// - **Order.** Component by component by UTF-16 code unit, which is a depth-first walk with each
-///   directory's names sorted: `a/x` comes before `a.txt`. Two entries whose scrubbed names are
-///   equal are ordered by their content digest, so the order never depends on a secret.
+/// - **Order.** All entries are sorted by their scrubbed relative paths, component by component
+///   by UTF-16 code unit, and entries whose scrubbed paths are equal by their content digest, so
+///   the order never depends on a secret. With no secret in a name this is the order of a
+///   depth-first walk with each directory's names sorted (`a/x` before `a.txt`). With secrets it
+///   need not be a walk: directories `1111/` and `2222/` that both scrub to `[redacted]/` have
+///   their entries interleaved (`1111/a`, `2222/b`, `1111/z` are `[redacted]/a`, `[redacted]/b`,
+///   `[redacted]/z`), not one directory after the other.
 /// - **Skipped.** A directory named `.parley-vous` at any depth (a regular file of that name is
 ///   content), and every path under an `exclude` entry (relative to `root`, matched on the name as
 ///   the host gives it).
