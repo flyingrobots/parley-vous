@@ -52,6 +52,9 @@ pub struct StartConfig<'a> {
     pub dry_run: bool,
     /// The values of every declared secret of the program (spec §5.3).
     pub secrets: SecretSet,
+    /// A failure the caller already knows, found before any receipt exists (no command named, for
+    /// one): reported after the checks of the run id and the session, before a receipt is created.
+    pub early_failure: Option<StartupFailure>,
 }
 
 /// A run that could not start: the line that says so, and the status it ends with.

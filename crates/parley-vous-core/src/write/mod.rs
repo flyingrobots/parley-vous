@@ -98,6 +98,7 @@ pub mod number;
 
 mod check;
 mod declared;
+mod discovery;
 mod head;
 mod ignore;
 mod line;
@@ -115,6 +116,10 @@ mod start;
 pub use check::check_line;
 pub use declared::{
     DeclaredSecrets, Supplied, UnreadableVariable, collect_secret_values, redact_argv,
+};
+pub use discovery::{
+    Bookkeeping, CommandSpec, Discovery, DiscoveryLine, Effects, EmittedType, Invocation, ToolSpec,
+    discovery_records, parse_invocation,
 };
 pub use head::{Head, HeadInput, InputDecl, build_head};
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};

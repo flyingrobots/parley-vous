@@ -54,6 +54,7 @@ fn config<'a>(secrets: &[&str]) -> StartConfig<'a> {
         inv: None,
         dry_run: false,
         secrets: SecretSet::new(secrets.iter().copied()),
+        early_failure: None,
     }
 }
 

@@ -57,6 +57,8 @@ pub enum StartupCode {
     /// The arguments (or what the tool supplies before the bootstrap line) could not be
     /// interpreted: the caller's report of it.
     ArgumentsInvalid,
+    /// The first argument names no command of a tool that has several.
+    UnknownCommand,
 }
 
 impl StartupCode {
@@ -67,6 +69,7 @@ impl StartupCode {
             Self::SecretInPath => "startup.secret_in_path",
             Self::SecretInIdentity => "startup.secret_in_identity",
             Self::ArgumentsInvalid => "startup.arguments_invalid",
+            Self::UnknownCommand => "startup.unknown_command",
         }
     }
 }
@@ -82,6 +85,28 @@ pub struct StartupFailure {
     pub problem: String,
     /// The lever to pull.
     pub remedy: String,
+}
+
+impl StartupFailure {
+    /// The arguments, or what the tool supplies before the bootstrap line, could not be
+    /// interpreted (spec §3.2): `message` is the tool's own word for what is wrong.
+    pub fn arguments_invalid(message: &str) -> Self {
+        Self {
+            code: StartupCode::ArgumentsInvalid,
+            problem: alloc::format!("the arguments could not be interpreted: {message}"),
+            remedy: String::from("fix the arguments; see the command's --help"),
+        }
+    }
+
+    /// No command is named, and the tool has several: `commands` are their names.
+    pub fn unknown_command(commands: &[&str]) -> Self {
+        let names = commands.join(", ");
+        Self {
+            code: StartupCode::UnknownCommand,
+            problem: alloc::format!("no command named; commands are {names}"),
+            remedy: alloc::format!("name one of: {names}"),
+        }
+    }
 }
 
 /// Why the receipt went to the state directory instead of the repository.
