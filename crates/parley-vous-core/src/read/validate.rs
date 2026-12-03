@@ -472,9 +472,9 @@ fn combinators(map: &Map<String, Value>, value: &Value, at: &str, out: &mut Outc
     }
 }
 
-/// Where a keyword holds subschemas.
-#[derive(Clone, Copy)]
-enum Position {
+/// How a keyword holds subschemas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
     /// A map from names to subschemas (`properties`).
     Named,
     /// One subschema, or a list of them (`items`, `not`).
@@ -483,43 +483,52 @@ enum Position {
     Listed,
 }
 
-/// Every keyword whose value holds subschemas, and how: the one table the evaluator and the pass that
-/// finds a schema's faults share, so that a keyword the evaluator descends into is a place the pass
-/// searches, and anything else (an annotation, `const`, `default`, `examples`, an unknown keyword)
-/// is data, never searched.
-const POSITIONS: &[(&str, Position)] = &[
-    ("properties", Position::Named),
-    ("patternProperties", Position::Named),
-    ("dependentSchemas", Position::Named),
-    ("$defs", Position::Named),
-    ("definitions", Position::Named),
-    ("additionalProperties", Position::Single),
-    ("additionalItems", Position::Single),
-    ("items", Position::Single),
-    ("contains", Position::Single),
-    ("propertyNames", Position::Single),
-    ("unevaluatedProperties", Position::Single),
-    ("unevaluatedItems", Position::Single),
-    ("not", Position::Single),
-    ("if", Position::Single),
-    ("then", Position::Single),
-    ("else", Position::Single),
-    ("allOf", Position::Listed),
-    ("anyOf", Position::Listed),
-    ("oneOf", Position::Listed),
-    ("prefixItems", Position::Listed),
-];
-
-/// The keywords whose values hold subschemas.
-pub fn subschema_keywords() -> impl Iterator<Item = &'static str> {
-    POSITIONS.iter().map(|(keyword, _)| *keyword)
+/// What the evaluator does with the subschemas of a keyword.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Treatment {
+    /// It evaluates them against the value.
+    Descends,
+    /// It does not evaluate them and says so: the verdict is undecided.
+    Undecided,
+    /// They are definitions for a `$ref` to name, evaluated only through one, so never here.
+    DefinitionsOnly,
 }
 
-fn position(keyword: &str) -> Option<Position> {
+/// Every keyword whose value holds subschemas, how, and what the evaluator does with it. Stub.
+const POSITIONS: &[(&str, Shape, Treatment)] = &[
+    ("properties", Shape::Named, Treatment::Descends),
+    ("patternProperties", Shape::Named, Treatment::Descends),
+    ("dependentSchemas", Shape::Named, Treatment::Descends),
+    ("$defs", Shape::Named, Treatment::Descends),
+    ("definitions", Shape::Named, Treatment::Descends),
+    ("additionalProperties", Shape::Single, Treatment::Descends),
+    ("additionalItems", Shape::Single, Treatment::Descends),
+    ("items", Shape::Single, Treatment::Descends),
+    ("contains", Shape::Single, Treatment::Descends),
+    ("propertyNames", Shape::Single, Treatment::Descends),
+    ("unevaluatedProperties", Shape::Single, Treatment::Descends),
+    ("unevaluatedItems", Shape::Single, Treatment::Descends),
+    ("not", Shape::Single, Treatment::Descends),
+    ("if", Shape::Single, Treatment::Descends),
+    ("then", Shape::Single, Treatment::Descends),
+    ("else", Shape::Single, Treatment::Descends),
+    ("allOf", Shape::Listed, Treatment::Descends),
+    ("anyOf", Shape::Listed, Treatment::Descends),
+    ("oneOf", Shape::Listed, Treatment::Descends),
+    ("prefixItems", Shape::Listed, Treatment::Descends),
+];
+
+/// The table of subschema keywords: each keyword, how it holds subschemas and what the evaluator
+/// does with them.
+pub fn positions() -> impl Iterator<Item = (&'static str, Shape, Treatment)> {
+    POSITIONS.iter().copied()
+}
+
+fn position(keyword: &str) -> Option<Shape> {
     POSITIONS
         .iter()
-        .find(|(k, _)| *k == keyword)
-        .map(|(_, p)| *p)
+        .find(|(k, _, _)| *k == keyword)
+        .map(|(_, shape, _)| *shape)
 }
 
 /// What the schema itself gets wrong, found before any instance is evaluated so that no combinator
@@ -544,12 +553,12 @@ fn schema_faults(schema: &Value, at: &str, out: &mut Vec<String>) {
             }
         } else {
             match position(key) {
-                Some(Position::Named) => {
+                Some(Shape::Named) => {
                     for (name, sub) in value.as_object().into_iter().flatten() {
                         schema_faults(sub, &child(&here, name), out);
                     }
                 }
-                Some(Position::Single | Position::Listed) => match value {
+                Some(Shape::Single | Shape::Listed) => match value {
                     Value::Array(items) => {
                         for (i, sub) in items.iter().enumerate() {
                             schema_faults(sub, &child(&here, &i.to_string()), out);

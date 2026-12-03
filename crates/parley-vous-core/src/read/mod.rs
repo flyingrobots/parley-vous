@@ -70,6 +70,6 @@ pub use number::values_agree;
 pub use path::{PathError, normalise};
 pub use scan::READER_DEPTH_LIMIT;
 pub use validate::{
-    SUPPORTED_KEYWORDS, SchemaRef, UnvalidatedWhy, Validation, Validator, Verdict,
-    subschema_keywords, validate_against,
+    SUPPORTED_KEYWORDS, SchemaRef, Shape, Treatment, UnvalidatedWhy, Validation, Validator,
+    Verdict, positions, validate_against,
 };

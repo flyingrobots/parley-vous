@@ -15,8 +15,8 @@
 mod read_common;
 
 use parley_vous_core::read::{
-    Bundle, DefectCode, Load, LoadOptions, SUPPORTED_KEYWORDS, UnvalidatedWhy, Validation,
-    Validator, Verdict, load_receipts, validate_against,
+    Bundle, DefectCode, Load, LoadOptions, SUPPORTED_KEYWORDS, Shape, Treatment, UnvalidatedWhy,
+    Validation, Validator, Verdict, load_receipts, positions, validate_against,
 };
 use read_common::{RECEIPTS, RUN, end, lines, ok_end, put, rec, result, world};
 use serde_json::{Value, json};
@@ -1046,22 +1046,92 @@ fn a_format_or_pattern_inside_an_annotation_is_data_not_a_keyword() {
     }
 }
 
-#[test]
-fn every_keyword_the_evaluator_descends_into_is_a_known_subschema_position() {
-    use parley_vous_core::read::subschema_keywords;
-    let known: Vec<&str> = subschema_keywords().collect();
-    for keyword in [
-        "properties",
-        "additionalProperties",
-        "items",
-        "not",
-        "anyOf",
-        "oneOf",
-        "allOf",
-        "if",
-        "then",
-        "else",
-    ] {
-        assert!(known.contains(&keyword), "{keyword}");
+/// For each subschema keyword the table says the evaluator descends into: a schema and a value that
+/// fail only if it does.
+fn descent_case(keyword: &str) -> (Value, Value) {
+    let strings = json!({"type": "string"});
+    match keyword {
+        "properties" => (json!({"properties": {"a": strings}}), json!({"a": 1})),
+        "additionalProperties" => (json!({"additionalProperties": strings}), json!({"a": 1})),
+        "items" => (json!({"items": strings}), json!([1])),
+        "not" => (json!({"not": strings}), json!("x")),
+        "if" => (json!({"if": true, "then": strings}), json!(1)),
+        "then" => (json!({"if": true, "then": strings}), json!(1)),
+        "else" => (json!({"if": false, "else": strings}), json!(1)),
+        "allOf" => (json!({"allOf": [strings]}), json!(1)),
+        "anyOf" => (json!({"anyOf": [strings]}), json!(1)),
+        "oneOf" => (json!({"oneOf": [strings]}), json!(1)),
+        other => panic!(
+            "the table says the evaluator descends into {other}, and this test has no case for it"
+        ),
     }
+}
+
+/// A schema holding `sub` at the table position `keyword`, in the shape the table says.
+fn schema_at(keyword: &str, shape: Shape, sub: &Value) -> Value {
+    let held = match shape {
+        Shape::Named => json!({"a": sub}),
+        Shape::Single => sub.clone(),
+        Shape::Listed => json!([sub]),
+    };
+    json!({ keyword: held })
+}
+
+#[test]
+fn a_pattern_at_every_table_position_is_refused_through_validate_against() {
+    let bad = json!({"pattern": "^a"});
+    let mut n = 0;
+    for (keyword, shape, _) in positions() {
+        for value in [json!("abc"), json!(1), json!({"a": [1]})] {
+            let verdict = validate_against(&schema_at(keyword, shape, &bad), &value);
+            let Verdict::Invalid(errors) = verdict else {
+                panic!("{keyword}: {verdict:?}")
+            };
+            assert!(
+                errors
+                    .iter()
+                    .any(|e| e.contains("pattern") && e.contains("not supported")),
+                "{keyword}: {errors:?}"
+            );
+        }
+        n += 1;
+    }
+    assert!(n >= 20, "{n}");
+}
+
+#[test]
+fn the_table_says_exactly_what_the_evaluator_does_with_each_position() {
+    for (keyword, shape, treatment) in positions() {
+        match treatment {
+            Treatment::Descends => {
+                let (schema, value) = descent_case(keyword);
+                assert!(
+                    matches!(validate_against(&schema, &value), Verdict::Invalid(_)),
+                    "{keyword}: a failing subschema is not reached"
+                );
+            }
+            Treatment::Undecided => {
+                // A subschema that would refuse the value, at a position the evaluator does not
+                // evaluate: the verdict is undecided, never valid and never invalid.
+                let schema = schema_at(keyword, shape, &json!({"type": "string"}));
+                let verdict = validate_against(&schema, &json!(1));
+                assert!(
+                    matches!(verdict, Verdict::Undecided(_)),
+                    "{keyword}: {verdict:?}"
+                );
+            }
+            Treatment::DefinitionsOnly => {
+                let schema = schema_at(keyword, shape, &json!({"type": "string"}));
+                assert_eq!(
+                    validate_against(&schema, &json!(1)),
+                    Verdict::Valid,
+                    "{keyword}"
+                );
+            }
+        }
+    }
+    // The three treatments are all in use.
+    let treatments: std::collections::BTreeSet<String> =
+        positions().map(|(_, _, t)| format!("{t:?}")).collect();
+    assert_eq!(treatments.len(), 3, "{treatments:?}");
 }
