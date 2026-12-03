@@ -829,17 +829,18 @@ struct SidecarEvent {
 /// names (§5), and says how many were restored. Run before the projections are folded: a restored
 /// record is the receipt's own, and a projection of it never beats it.
 /// Whether a record is a `sidecar` event of the protocol (§5), the one place the reader decides
-/// it: an event named `sidecar` whose `_schema.id`, when it has one, is the protocol's
-/// (`parley-vous.`). A tool's own event that happens to be named `sidecar` (`t.sidecar`, §4.6) is
-/// an ordinary record, with no file to find and nothing to restore; a line that names no pair is
-/// taken for the protocol's, so a reference nothing can attribute is still checked.
+/// it: an event named `sidecar` whose `_schema.id` is exactly `parley-vous.sidecar`. An id that
+/// names another pair, the protocol's (`parley-vous.page`) or a tool's (`t.sidecar`, §4.6), makes
+/// it that pair's record under a name that happens to be `sidecar`: an ordinary record, with no
+/// file to find and nothing to restore. A line that names no pair, or whose id is not a string,
+/// cannot be attributed to anyone, and is taken for the protocol's, so that a reference nothing
+/// can attribute is checked and never trusted.
 pub(super) fn is_protocol_sidecar(base: &Map<String, Value>) -> bool {
     str_of(base, "event") == Some("sidecar")
-        && base
-            .get("_schema")
-            .and_then(|s| s.get("id"))
-            .and_then(Value::as_str)
-            .is_none_or(|id| id.starts_with("parley-vous."))
+        && match base.get("_schema").and_then(|s| s.get("id")) {
+            Some(Value::String(id)) => id == "parley-vous.sidecar",
+            _ => true,
+        }
 }
 
 fn restore_sidecars(
