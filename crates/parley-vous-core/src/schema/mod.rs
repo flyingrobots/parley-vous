@@ -737,7 +737,7 @@ impl Shape {
 /// The items with each repeat dropped, in the order first seen.
 fn first_seen<T: Ord + Clone>(items: Vec<T>) -> Vec<T> {
     let mut seen: BTreeSet<T> = BTreeSet::new();
-    let mut kept: Vec<T> = Vec::with_capacity(items.len());
+    let mut kept: Vec<T> = Vec::new();
     for item in items {
         if seen.insert(item.clone()) {
             kept.push(item);
@@ -844,14 +844,23 @@ mod table_tests {
     #[test]
     fn dropping_repeats_costs_n_log_n_comparisons_and_keeps_first_seen_order() {
         let n = 4096_u64;
+        // A fixed scramble of 0..n (2749 is odd, so coprime to 4096): not ascending, not descending.
+        let first: Vec<u64> = (0..n).map(|i| i * 2749 % n).collect();
+        assert!(first.windows(2).any(|w| w[0] > w[1]) && first.windows(2).any(|w| w[0] < w[1]));
         // Every value twice, the second run in reverse: n distinct, 2n items.
-        let items: Vec<Counted> = (0..n).chain((0..n).rev()).map(Counted).collect();
+        let items: Vec<Counted> = first
+            .iter()
+            .chain(first.iter().rev())
+            .copied()
+            .map(Counted)
+            .collect();
         COMPARISONS.store(0, Relaxed);
         let kept = first_seen(items);
         let spent = COMPARISONS.load(Relaxed);
         assert_eq!(
             kept.iter().map(|c| c.0).collect::<Vec<_>>(),
-            (0..n).collect::<Vec<_>>()
+            first,
+            "first-seen order, not the set's sorted order"
         );
         // 2n items, each a lookup and at most one insert in a tree of at most n: about 4 * n * log2(n).
         let bound = 6 * n * 12;
