@@ -19,7 +19,7 @@ use crate::write::refusal::Refusal;
 use crate::write::render::MAX_DEPTH;
 
 /// What to write: an event, its schema pair and its body.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Record {
     event: String,
     schema_id: String,
@@ -31,6 +31,17 @@ pub struct Record {
     unrepresentable: Vec<String>,
     /// Body members to write first, in this order (see [`Record::ordered`]).
     order: Vec<&'static str>,
+}
+
+impl core::fmt::Debug for Record {
+    /// Names the event and counts the body's members: a record holds the tool's own values, which
+    /// may be declared secrets until the writer scrubs them.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Record")
+            .field("event", &self.event)
+            .field("members", &self.body.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Record {

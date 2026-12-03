@@ -32,6 +32,7 @@ use crate::write::record::{Record, nests_beyond};
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::render::MAX_DEPTH;
 use crate::write::scrub::{Scrub, scrub_body};
+use crate::write::secrets::SecretSet;
 
 /// A declared input of the run, as the head describes it: where it is, what it is for, and the
 /// digest of the content when the program has already read it. A digest that arrives later rides
@@ -48,7 +49,6 @@ pub struct InputDecl<'a> {
 }
 
 /// What the head says of the run, before any secret is replaced.
-#[derive(Debug)]
 pub struct HeadInput<'a> {
     /// The program's name.
     pub tool: &'a str,
@@ -70,8 +70,28 @@ pub struct HeadInput<'a> {
     pub dry_run: bool,
 }
 
+impl core::fmt::Debug for HeadInput<'_> {
+    /// Counts what the caller handed over and prints none of it: `argv`, `resolved`, the inputs and
+    /// the effects hold the tool's own values, secrets among them, before the head redacts them.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("HeadInput")
+            .field("argv", &self.argv.len())
+            .field("resolved", &self.resolved.len())
+            .field("inputs", &self.inputs.len())
+            .field("dry_run", &self.dry_run)
+            .finish_non_exhaustive()
+    }
+}
+
+impl core::fmt::Debug for Head {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Head")
+            .field("redacted", &self.redacted.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
 /// A receipt head, redacted, ready to take its envelope.
-#[derive(Debug)]
 pub struct Head {
     record: Record,
     redacted: Option<HeadRedacted>,
@@ -112,6 +132,7 @@ pub fn build_head(
         return Err(Refusal::TooDeep);
     }
     let secrets = supplied.values();
+    let effects = scrub_effects(&input.effects, secrets)?;
     let (argv, argv_indexes) = redact_argv(input.argv, secrets, declared.flags());
     let (resolved, resolved_pointers) = scrub_body(input.resolved, secrets, &Scrub::Tool)?;
     // `path` and `role` are the protocol's own names and are never renamed; their values are the
@@ -195,7 +216,7 @@ pub fn build_head(
         argv,
         resolved,
         inputs,
-        effects: Some(input.effects.clone()),
+        effects: Some(effects),
         schema: SchemaRef {
             id: String::from(ReceiptHead::SCHEMA_ID),
             version: String::from(ReceiptHead::SCHEMA_VERSION),
@@ -210,9 +231,50 @@ pub fn build_head(
     })
 }
 
+/// The effects' protocol-owned members a tool does not choose: the typed fields and the bookkeeping.
+const OWNED_EFFECTS: [&str; 5] = ["reads", "writes", "network", "idempotent", "bookkeeping"];
+
+/// The effects with every declared secret replaced. The protocol's own members (the scopes, the
+/// two flags, the bookkeeping, whose `op` tokens stay) are scrubbed as the writer scrubs what it
+/// built; every other member is the tool's, and is scrubbed in full, names, numbers and booleans
+/// included, as `resolved` is. The head's `redacted` has no place for these pointers.
+fn scrub_effects(effects: &HeadEffects, secrets: &SecretSet) -> Result<HeadEffects, Refusal> {
+    let invalid = || {
+        Refusal::Invalid(Violation::Type {
+            at: String::from("/effects"),
+        })
+    };
+    let Value::Object(all) = serde_json::to_value(effects).map_err(|_| invalid())? else {
+        return Err(invalid());
+    };
+    let mut owned = Map::new();
+    let mut tool = Map::new();
+    for (name, value) in all {
+        if OWNED_EFFECTS.contains(&name.as_str()) {
+            owned.insert(name, value);
+        } else {
+            tool.insert(name, value);
+        }
+    }
+    let mut holder = Map::new();
+    holder.insert(String::from("effects"), Value::Object(owned));
+    let (holder, _) = scrub_body(&holder, secrets, &Scrub::Writer { verbatim: &[] })?;
+    let (tool, _) = scrub_body(&tool, secrets, &Scrub::Tool)?;
+    let Some(Value::Object(mut merged)) = holder.get("effects").cloned() else {
+        return Err(invalid());
+    };
+    for (name, value) in tool {
+        if merged.contains_key(&name) {
+            return Err(Refusal::Invalid(Violation::RepeatedName));
+        }
+        merged.insert(name, value);
+    }
+    serde_json::from_value(Value::Object(merged)).map_err(|_| invalid())
+}
+
 impl Head {
-    /// The head as a record, scrubbed by the writer when it is written: its `argv`, `inputs`,
-    /// `resolved` and `redacted` are already as they are to be written ([`Head::line`] leaves them
+    /// The head as a record, scrubbed by the writer when it is written: its `argv`, `effects`,
+    /// `inputs`, `resolved` and `redacted` are already as they are to be written ([`Head::line`] leaves them
     /// alone: text that holds a `[redacted]` is scrubbed once, never again).
     pub fn record(&self) -> &Record {
         &self.record
@@ -241,7 +303,7 @@ impl Head {
             clock,
             &self.record,
             &Scrub::Writer {
-                verbatim: &["argv", "inputs", "redacted", "resolved"],
+                verbatim: &["argv", "effects", "inputs", "redacted", "resolved"],
             },
         )
     }

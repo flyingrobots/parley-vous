@@ -889,3 +889,89 @@ fn a_resolved_or_effects_value_nested_beyond_the_limit_is_refused_not_a_stack_ov
         }
     }
 }
+
+// --- the effects' tool-controlled members, and Debug of the head's input ---
+
+#[test]
+fn the_effects_members_a_tool_chose_are_scrubbed_in_full_and_the_protocols_own_are_not() {
+    let mut c = case(&["t", "count"]);
+    c.effects.extra.insert("pin".into(), json!(123_456));
+    c.effects.extra.insert("flag".into(), json!(false));
+    c.effects.extra.insert("key123456".into(), json!("x"));
+    c.effects
+        .extra
+        .insert("note".into(), json!(["see 123456", {"123456": 1}]));
+    let declared = names(&["T_A", "T_B"]);
+    let e = env(&[("T_A", "123456"), ("T_B", "false")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    let line = written(
+        &head_with(&c, &declared, &supplied).unwrap(),
+        supplied.values(),
+    );
+    let effects = &line["effects"];
+    assert_eq!(effects["pin"], "[redacted]");
+    assert_eq!(effects["flag"], "[redacted]");
+    assert_eq!(effects["key[redacted]"], "x");
+    assert_eq!(
+        effects["note"],
+        json!(["see [redacted]", {"[redacted]": 1}])
+    );
+    // The protocol's own members: the flags stay booleans, the bookkeeping keeps its tokens.
+    assert_eq!(effects["network"], false);
+    assert_eq!(effects["idempotent"], true);
+    assert_eq!(effects["bookkeeping"][0]["op"], "create");
+    assert!(!line.to_string().contains("123456"));
+}
+
+#[test]
+fn a_secret_that_is_a_piece_of_the_marker_does_not_damage_the_effects() {
+    let mut c = case(&["t", "count"]);
+    c.effects.extra.insert("note".into(), json!("a red b"));
+    let declared = names(&["T"]);
+    let e = env(&[("T", "red")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    let line = written(
+        &head_with(&c, &declared, &supplied).unwrap(),
+        supplied.values(),
+    );
+    assert_eq!(line["effects"]["note"], "a [redacted] b");
+}
+
+#[test]
+fn debug_of_the_head_input_the_head_and_a_record_prints_no_caller_value() {
+    let mut c = case(&["t", "count", "--token=SECRET-ARGV"]);
+    c.resolved.insert("k".into(), json!("SECRET-RESOLVED"));
+    c.effects.extra.insert("x".into(), json!("SECRET-EFFECT"));
+    c.inputs = vec![InputDecl {
+        path: "SECRET-PATH",
+        role: Some("SECRET-ROLE"),
+        sha256: None,
+    }];
+    let input = HeadInput {
+        tool: "t",
+        version: "0.0.1",
+        inv: None,
+        session: None,
+        argv: &c.argv,
+        resolved: &c.resolved,
+        inputs: &c.inputs,
+        effects: c.effects.clone(),
+        dry_run: false,
+    };
+    let declared = names(&["--token"]);
+    let supplied = collect_secret_values(&c.argv, &declared, &env(&[])).unwrap();
+    let h = build_head(&input, &declared, &supplied).unwrap();
+    let record =
+        Record::parse(r#"{"event":"x","k":"SECRET-RECORD","_schema":{"id":"x.y","version":"1"}}"#)
+            .unwrap();
+    for text in [
+        format!("{input:?}"),
+        format!("{input:#?}"),
+        format!("{h:?}"),
+        format!("{h:#?}"),
+        format!("{record:?}"),
+        format!("{record:#?}"),
+    ] {
+        assert!(!text.contains("SECRET"), "{text}");
+    }
+}
