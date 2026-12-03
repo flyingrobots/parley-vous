@@ -31,7 +31,7 @@ use crate::write::line::{Line, LineWriter};
 use crate::write::record::{Record, nests_beyond};
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::render::MAX_DEPTH;
-use crate::write::scrub::{Scrub, scrub_body, scrub_value};
+use crate::write::scrub::{Scrub, check_publishable, scrub_body, scrub_value};
 use crate::write::secrets::SecretSet;
 
 /// A declared input of the run, as the head describes it: where it is, what it is for, and the
@@ -139,8 +139,10 @@ pub fn build_head(
     }
     let secrets = supplied.values();
     let (effects, effects_pointers) = scrub_effects(&input.effects, secrets)?;
+    check_publishable(secrets, &effects_pointers)?;
     let (argv, argv_indexes) = redact_argv(input.argv, secrets, declared.flags());
     let (resolved, resolved_pointers) = scrub_body(input.resolved, secrets, &Scrub::Tool)?;
+    check_publishable(secrets, &resolved_pointers)?;
     // `path` and `role` are the protocol's own names and are never renamed; their values are the
     // tool's and are scrubbed.
     let descriptors = descriptor_values(input.inputs);

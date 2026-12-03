@@ -602,7 +602,9 @@ fn a_declared_variable_is_collected_whatever_its_spelling() {
 
 #[test]
 fn a_secret_that_is_a_piece_of_the_marker_never_damages_a_marker_or_a_flag_name() {
-    for secret in ["red", "e", "]", "acted", "t", "ed"] {
+    // (`e` and `t` are in the text of the pointers the head publishes, `/effects/bookkeeping/0/scope`:
+    // a head that must publish one is refused, which `a_pointer_that_is_itself_a_secret...` pins.)
+    for secret in ["red", "]", "acted", "ed"] {
         let mut c = case(&["t", "count", "--token", secret, "--other", "plain"]);
         c.inputs = vec![InputDecl {
             path: "dir/in.txt",
@@ -1078,9 +1080,9 @@ fn a_bare_bookkeeping_entry_is_scrubbed_without_a_member_name_to_rename() {
     let mut c = case(&["t", "count"]);
     c.effects
         .extra
-        .insert("bookkeeping".into(), json!(["keep", {"a": "keep"}]));
+        .insert("bookkeeping".into(), json!(["stay", {"a": "stay"}]));
     let declared = names(&["T"]);
-    let supplied = collect_secret_values(&c.argv, &declared, &env(&[("T", "keep")])).unwrap();
+    let supplied = collect_secret_values(&c.argv, &declared, &env(&[("T", "stay")])).unwrap();
     let line = written_line(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
     let json: Value = serde_json::from_str(line.text()).unwrap();
     assert_eq!(
@@ -1175,4 +1177,12 @@ fn a_redaction_pointer_that_escaping_would_make_a_secret_refuses_the_head() {
         head_with(&c, &declared, &supplied).unwrap_err(),
         parley_vous_core::write::Refusal::PointerCarriesSecret
     );
+}
+
+#[test]
+fn a_secret_that_is_a_letter_of_a_flag_name_leaves_the_flag_name_alone() {
+    let argv = strings(&["t", "--token", "e", "x"]);
+    let (out, indexes) = redact_argv(&argv, &SecretSet::new(["e"]), names(&["--token"]).flags());
+    assert_eq!(out, strings(&["t", "--token", "[redacted]", "x"]));
+    assert_eq!(indexes, vec![2]);
 }

@@ -330,6 +330,7 @@ impl Run {
         let mut sidecar = None;
         if line.text().len() > SIDECAR_THRESHOLD
             && self.alive(Sink::Receipt)
+            && fs.creates_anchored()
             && self.sidecar_reference_survives(&line)
         {
             match self.store_sidecar(fs, clock, &line) {
@@ -630,8 +631,11 @@ impl Run {
     ) {
         self.pending
             .extend(failures.iter().copied().map(Pending::Diagnostic));
-        // What cannot be written now stays queued: the next write, or `end`, tries again.
-        let _ = self.drain(fs, clock, streams);
+        // What cannot be written now stays queued: the next write, or `end`, tries again. The
+        // clock that refused is a failed port all the same.
+        if let Err(refusal) = self.drain(fs, clock, streams) {
+            let _ = self.port_refusal(refusal);
+        }
     }
 
     /// Writes the queued diagnostics as `error` lines to the sinks that still work, in order.

@@ -11,7 +11,7 @@ use crate::write::check::check_line;
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 use crate::write::render::{LineParts, render_line};
-use crate::write::scrub::{Scrub, scrub_body};
+use crate::write::scrub::{Scrub, check_publishable, scrub_body};
 use crate::write::secrets::SecretSet;
 use crate::write::shape::shape_for;
 
@@ -212,6 +212,7 @@ impl LineWriter {
             return Err(Refusal::EventCarriesSecret);
         }
         let (body, redacted_at) = scrub_body(record.body(), &self.secrets, scrub)?;
+        check_publishable(&self.secrets, &redacted_at)?;
         let t = line_time(clock.wall())?;
         let seq = self.next_seq;
         let mut stamp = Map::new();

@@ -909,22 +909,44 @@ fn a_record_refused_after_a_successful_drain_leaves_the_diagnostics_written_and_
 // --- after the bot's threads ---
 
 #[test]
-fn a_redaction_events_pointer_is_written_as_the_scrub_found_it() {
-    // The secret equals the text of the pointer `/note`: the event still names the field.
+fn a_pointer_that_is_itself_a_secret_refuses_the_record_and_a_marker_in_one_is_left_alone() {
+    // The assembled pointer `/note` equals the secret `/note`: the receipt cannot record the place
+    // without writing the secret, so the record is refused before a seq.
     let mut w = world();
     let mut run = started(&mut w, &["/note"], &Map::new());
+    let before = snapshot(&w, &run);
+    let r = record(
+        r#"{"event":"result","note":"/note","_schema":{"id":"x.result","version":"1.0.0"}}"#,
+    );
+    assert_eq!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &r,
+            &Scrub::Tool
+        )
+        .unwrap_err(),
+        Refusal::PointerCarriesSecret
+    );
+    assert_eq!(before, snapshot(&w, &run));
+    // A pointer that holds the marker is written as the scrub found it, though `red` is a piece of
+    // the marker.
+    let mut w = world();
+    let mut run = started(&mut w, &["hunter2", "red"], &Map::new());
     emit(
         &mut w,
         &mut run,
         Route::Stdout,
         &record(
-            r#"{"event":"result","note":"/note","_schema":{"id":"x.result","version":"1.0.0"}}"#,
+            r#"{"event":"result","pw-hunter2-x":"v","_schema":{"id":"x.result","version":"1.0.0"}}"#,
         ),
     );
     assert_eq!(end(&mut w, &mut run, 0), 0);
     let r = receipt(&w, &run);
-    assert_eq!(events(&r), ["receipt.head", "result", "redaction", "end"]);
-    assert_eq!(r[2]["at"], "/note");
+    let event = r.iter().find(|l| l["event"] == "redaction").unwrap();
+    assert_eq!(event["at"], "/pw-[redacted]-x");
 }
 
 #[test]
@@ -971,9 +993,13 @@ fn a_clock_that_refuses_a_redaction_event_does_not_kill_the_receipt() {
         &Scrub::Tool,
     )
     .unwrap();
-    assert_eq!(run.status_now(), 0, "a clock is not a sink");
+    assert_eq!(
+        run.status_now(),
+        4,
+        "a clock that cannot give a time is a failed port"
+    );
     emit(&mut w, &mut run, Route::Stdout, &result(2));
-    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(end(&mut w, &mut run, 0), 4);
     let r = receipt(&w, &run);
     assert_eq!(
         events(&r),
@@ -982,7 +1008,8 @@ fn a_clock_that_refuses_a_redaction_event_does_not_kill_the_receipt() {
     );
     assert_eq!(r[2]["in"], r[1]["seq"]);
     assert_eq!(r[4]["redacted"], true);
-    assert_eq!(lines(&w, StreamName::Stderr).len(), 0);
+    assert_eq!(r[4]["status"], 4);
+    assert_eq!(lines(&w, StreamName::Stderr).len(), 0, "no sink failed");
 }
 
 #[test]
@@ -1016,17 +1043,22 @@ fn a_sidecar_directory_that_is_a_link_out_of_the_bundle_is_not_written_through()
 
 use parley_vous_core::port::{ByteWindow, FsError, IfAbsent, Metadata};
 
-/// A filesystem that swaps one directory for a link between a check and the create that follows:
-/// the swap happens when the sidecar file is created.
+/// A filesystem that logs every write it is asked for, can swap one directory for a link when a
+/// file is created in it, and says whether it can create inside a directory it holds open.
 struct Swapping {
     inner: MemoryFilesystem,
     swap: String,
     to: String,
+    anchored: bool,
+    writes: Vec<String>,
 }
 
 impl Swapping {
     fn swap_now(&mut self, path: &str) {
-        if path.starts_with(&self.swap) && self.inner.metadata(&self.swap).is_ok() {
+        if !self.swap.is_empty()
+            && path.starts_with(&self.swap)
+            && self.inner.metadata(&self.swap).is_ok()
+        {
             self.inner.remove_dir_all(&self.swap).unwrap();
             self.inner.symlink(&self.swap, &self.to).unwrap();
         }
@@ -1050,11 +1082,28 @@ impl Filesystem for Swapping {
         self.inner.canonicalize(path)
     }
     fn create_dir_all(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        self.writes.push(format!("create_dir_all {path}"));
         self.inner.create_dir_all(path, access)
     }
     fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
+        self.writes.push(format!("create_new {path}"));
         self.swap_now(path);
         self.inner.create_new(path, bytes, access)
+    }
+    fn creates_anchored(&self) -> bool {
+        self.anchored
+    }
+    fn create_new_in(
+        &mut self,
+        dir: &str,
+        name: &str,
+        bytes: &[u8],
+        access: Access,
+    ) -> Result<(), FsError> {
+        self.writes.push(format!("create_new_in {dir} {name}"));
+        // The swap happens after the core's check and before the host opens the directory.
+        self.swap_now(dir);
+        self.inner.create_new_in(dir, name, bytes, access)
     }
     fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
         self.inner.append(path, bytes, if_absent)
@@ -1068,6 +1117,125 @@ impl Filesystem for Swapping {
     fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError> {
         self.inner.remove_dir_all(path)
     }
+}
+
+/// A run driven through `fs`, its head written, and the directory a sidecar would go in.
+fn run_through(fs: &mut Swapping) -> (Run, MemoryClock, MemoryStreams, String) {
+    let mut env = MemoryEnvironment::new("/work");
+    env.set_var("XDG_STATE_HOME", "/state");
+    let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
+    let mut streams = MemoryStreams::new();
+    let cfg = config(&[]);
+    let reserved = reserve_run(
+        fs,
+        &env,
+        &mut clock,
+        &mut MemoryRandomness::from_seed(11),
+        &mut streams,
+        &cfg,
+    )
+    .unwrap();
+    let began = reserved
+        .bootstrap(fs, &mut clock, &mut streams, &cfg)
+        .unwrap();
+    let mut run = Run::new(began);
+    let argv = vec!["count".to_owned()];
+    let declared = DeclaredSecrets::classify([]);
+    let supplied = collect_secret_values(&argv, &declared, &env).unwrap();
+    let head = build_head(
+        &HeadInput {
+            tool: "count",
+            version: "0.1.0",
+            inv: None,
+            session: None,
+            argv: &argv,
+            resolved: &Map::new(),
+            inputs: &[],
+            effects: effects(),
+            dry_run: false,
+        },
+        &declared,
+        &supplied,
+    )
+    .unwrap();
+    run.write_head(fs, &mut clock, &mut streams, &head, &supplied)
+        .unwrap();
+    let dir = format!(
+        "{}/{}",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    (run, clock, streams, dir)
+}
+
+fn swapping(anchored: bool) -> Swapping {
+    let mut inner = MemoryFilesystem::new(UnixNanos::new(0));
+    inner.create_dir_all("/work", Access::Default).unwrap();
+    inner.create_dir_all("/elsewhere", Access::Default).unwrap();
+    Swapping {
+        inner,
+        swap: String::new(),
+        to: "/elsewhere".into(),
+        anchored,
+        writes: Vec::new(),
+    }
+}
+
+#[test]
+fn a_filesystem_that_cannot_create_in_a_held_directory_gets_no_sidecar_and_nothing_is_written() {
+    let mut fs = swapping(false);
+    let (mut run, mut clock, mut streams, dir) = run_through(&mut fs);
+    fs.writes.clear();
+    let emitted = run
+        .emit(
+            &mut fs,
+            &mut clock,
+            &mut streams,
+            Route::Stdout,
+            &big(1),
+            &Scrub::Tool,
+        )
+        .unwrap();
+    assert!(emitted.sidecar.is_none(), "the record stays inline");
+    assert_eq!(
+        fs.writes.len(),
+        0,
+        "no create of any kind was asked for: {:?}",
+        fs.writes
+    );
+    assert!(fs.inner.metadata(&dir).is_err());
+    assert_eq!(run.status_now(), 0, "an inline record is not a failure");
+}
+
+#[test]
+fn a_directory_swapped_before_an_anchored_create_is_never_written_through() {
+    let mut fs = swapping(true);
+    let (mut run, mut clock, mut streams, dir) = run_through(&mut fs);
+    // The directory is a real one when the core checks it, a link when the host opens it.
+    fs.inner.create_dir_all(&dir, Access::Default).unwrap();
+    fs.swap = dir.clone();
+    fs.writes.clear();
+    run.emit(
+        &mut fs,
+        &mut clock,
+        &mut streams,
+        Route::Stdout,
+        &big(1),
+        &Scrub::Tool,
+    )
+    .unwrap();
+    assert!(
+        fs.inner.list_dir("/elsewhere").unwrap().is_empty(),
+        "nothing landed outside"
+    );
+    assert!(
+        fs.writes
+            .iter()
+            .all(|w| !w.starts_with("create_new /") && !w.contains("/elsewhere")),
+        "no create by path, none aimed outside: {:?}",
+        fs.writes
+    );
+    assert_eq!(run.status_now(), 4, "the failed sidecar is reported");
 }
 
 #[test]
@@ -1093,86 +1261,6 @@ fn a_pointer_that_escaping_would_make_a_secret_refuses_the_record_before_a_seq()
     assert_eq!(before, snapshot(&w, &run), "nothing written, no seq");
     // The same field named plainly is recorded as before.
     assert_eq!(end(&mut w, &mut run, 0), 0);
-}
-
-#[test]
-fn a_sidecar_directory_swapped_between_the_check_and_the_create_is_not_written_through() {
-    let w = world();
-    let mut fs = Swapping {
-        inner: w.fs,
-        swap: String::new(),
-        to: "/elsewhere".into(),
-    };
-    fs.inner
-        .create_dir_all("/elsewhere", Access::Default)
-        .unwrap();
-    let mut w = World {
-        fs: MemoryFilesystem::new(UnixNanos::new(0)),
-        ..world()
-    };
-    let _ = &mut w;
-    // The run is driven through the double.
-    let mut env = MemoryEnvironment::new("/work");
-    env.set_var("XDG_STATE_HOME", "/state");
-    let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
-    let mut streams = MemoryStreams::new();
-    let cfg = config(&[]);
-    let reserved = reserve_run(
-        &mut fs,
-        &env,
-        &mut clock,
-        &mut MemoryRandomness::from_seed(11),
-        &mut streams,
-        &cfg,
-    )
-    .unwrap();
-    let began = reserved
-        .bootstrap(&mut fs, &mut clock, &mut streams, &cfg)
-        .unwrap();
-    let mut run = Run::new(began);
-    let argv = vec!["count".to_owned()];
-    let declared = DeclaredSecrets::classify([]);
-    let supplied = collect_secret_values(&argv, &declared, &env).unwrap();
-    let head = build_head(
-        &HeadInput {
-            tool: "count",
-            version: "0.1.0",
-            inv: None,
-            session: None,
-            argv: &argv,
-            resolved: &Map::new(),
-            inputs: &[],
-            effects: effects(),
-            dry_run: false,
-        },
-        &declared,
-        &supplied,
-    )
-    .unwrap();
-    run.write_head(&mut fs, &mut clock, &mut streams, &head, &supplied)
-        .unwrap();
-    // The bundle's directory exists and is a real one when the core checks it.
-    let dir = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
-    fs.inner.create_dir_all(&dir, Access::Default).unwrap();
-    fs.swap = dir;
-    run.emit(
-        &mut fs,
-        &mut clock,
-        &mut streams,
-        Route::Stdout,
-        &big(1),
-        &Scrub::Tool,
-    )
-    .unwrap();
-    assert!(
-        fs.inner.list_dir("/elsewhere").unwrap().is_empty(),
-        "nothing landed outside"
-    );
-    assert_eq!(run.status_now(), 4, "the failed sidecar is reported");
 }
 
 #[test]

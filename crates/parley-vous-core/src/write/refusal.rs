@@ -104,8 +104,9 @@ pub enum Refusal {
     /// §3.4).
     ReservedStatus,
     /// A JSON Pointer that records where a secret was replaced would itself carry a declared
-    /// secret once escaped (a member named `token/suffix` is `token~1suffix` in a pointer, which
-    /// a secret `token~1suffix` equals). The receipt cannot both record the place and not leak
+    /// secret as published: escaped (a member named `token/suffix` is `token~1suffix` in a
+    /// pointer, which a secret `token~1suffix` equals) or assembled (a secret `/note` is the pointer
+    /// to `note`). The receipt cannot both record the place and not leak
     /// it, so the record is refused whole: nothing is written and no `seq` is taken.
     PointerCarriesSecret,
     /// The run has ended: nothing follows `end`, on any stream, an error included (spec §3.3).

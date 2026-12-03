@@ -20,7 +20,7 @@ use serde_json::{Map, Value};
 
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::secrets::{REDACTED, SecretSet};
-use crate::write::shape::{escape, matches, pointer};
+use crate::write::shape::{matches, pointer};
 
 /// How a record is scrubbed.
 #[derive(Debug, Clone, Copy)]
@@ -84,18 +84,13 @@ pub(crate) fn scrub_body(
         secrets,
         full: matches!(how, Scrub::Tool),
         path: Vec::new(),
-        names: Vec::new(),
         found: Vec::new(),
-        leaked: false,
     };
     let verbatim: &[&str] = match how {
         Scrub::Tool => &[],
         Scrub::Writer { verbatim } => verbatim,
     };
     let out = walker.members(body, verbatim)?;
-    if walker.leaked {
-        return Err(Refusal::PointerCarriesSecret);
-    }
     let mut seen: Vec<String> = Vec::new();
     for pointer in walker.found {
         if !seen.contains(&pointer) {
@@ -124,14 +119,9 @@ pub(crate) fn scrub_value(
         secrets,
         full: matches!(how, Scrub::Tool),
         path: Vec::new(),
-        names: Vec::new(),
         found: Vec::new(),
-        leaked: false,
     };
     let out = walker.value(value)?;
-    if walker.leaked {
-        return Err(Refusal::PointerCarriesSecret);
-    }
     let mut seen: Vec<String> = Vec::new();
     for pointer in walker.found {
         if !seen.contains(&pointer) {
@@ -141,16 +131,32 @@ pub(crate) fn scrub_value(
     Ok((out, seen))
 }
 
+/// Whether every pointer in `pointers` can be published: the whole pointer is what a reader
+/// sees, escapes, slashes and indexes included, and it may equal or contain a secret the member
+/// names did not (`token/suffix` is `token~1suffix`; a secret `/note` is the pointer to `note`).
+/// The marker `[redacted]` is neutralised first, since a secret that is a piece of it is no leak.
+/// One function for every verbatim pointer a writer publishes (a redaction event's `at`, the
+/// head's `redacted.resolved`, the effects' places).
+///
+/// # Errors
+///
+/// [`Refusal::PointerCarriesSecret`]: the receipt cannot both record the place and not leak it.
+pub(crate) fn check_publishable(secrets: &SecretSet, pointers: &[String]) -> Result<(), Refusal> {
+    if pointers
+        .iter()
+        .any(|p| secrets.occurs_in(&p.replace(REDACTED, "\u{1}")))
+    {
+        return Err(Refusal::PointerCarriesSecret);
+    }
+    Ok(())
+}
+
 struct Walker<'a> {
     secrets: &'a SecretSet,
     /// Tool mode: scalars and member names are scrubbed too.
     full: bool,
     path: Vec<String>,
-    /// Whether each segment of `path` is a member name (not an array index).
-    names: Vec<bool>,
     found: Vec<String>,
-    /// A pointer, once escaped, would carry a declared secret.
-    leaked: bool,
 }
 
 impl Walker<'_> {
@@ -165,19 +171,6 @@ impl Walker<'_> {
     }
 
     fn mark(&mut self) {
-        // The pointer escapes `~` and `/` in a member's name, and the escaped text can equal a
-        // secret the name did not hold (`token/suffix` is `token~1suffix`). The marker `[redacted]`
-        // is neutralised first: a secret that is a piece of it is no leak.
-        let leaks = self
-            .path
-            .iter()
-            .zip(&self.names)
-            .filter(|(name, is_name)| **is_name && (name.contains('~') || name.contains('/')))
-            .any(|(name, _)| {
-                self.secrets
-                    .occurs_in(&escape(name).replace(REDACTED, "\u{1}"))
-            });
-        self.leaked |= leaks;
         self.found.push(pointer(&self.path));
     }
 
@@ -191,7 +184,6 @@ impl Walker<'_> {
         for (name, member) in members {
             let renamed = self.name(name);
             self.path.push(renamed.clone());
-            self.names.push(true);
             let kept = match member {
                 _ if verbatim.contains(&name.as_str()) => member.clone(),
                 Value::String(_) if !self.full && exempt(&self.path) => member.clone(),
@@ -201,7 +193,6 @@ impl Walker<'_> {
                 self.mark();
             }
             self.path.pop();
-            self.names.pop();
             if out.insert(renamed, kept).is_some() {
                 return Err(Refusal::Invalid(Violation::RepeatedName));
             }
@@ -242,10 +233,8 @@ impl Walker<'_> {
                 let mut out = Vec::with_capacity(items.len());
                 for (index, item) in items.iter().enumerate() {
                     self.path.push(format!("{index}"));
-                    self.names.push(false);
                     out.push(self.value(item)?);
                     self.path.pop();
-                    self.names.pop();
                 }
                 Value::Array(out)
             }

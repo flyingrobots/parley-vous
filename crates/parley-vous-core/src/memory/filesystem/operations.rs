@@ -192,6 +192,33 @@ impl Filesystem for MemoryFilesystem {
         outcome
     }
 
+    fn creates_anchored(&self) -> bool {
+        true
+    }
+
+    fn create_new_in(
+        &mut self,
+        dir: &str,
+        name: &str,
+        bytes: &[u8],
+        access: Access,
+    ) -> Result<(), FsError> {
+        if name.is_empty() || name.contains('/') {
+            return Err(error(FsErrorKind::InvalidPath, "not one name: ", name));
+        }
+        // The directory is opened without following a link at its own name.
+        let held = resolve(&self.nodes, dir, Last::NoFollow)?;
+        if !matches!(self.nodes.get(&held), Some(Node::Directory { .. })) {
+            return Err(error(FsErrorKind::Other, "not a directory: ", dir));
+        }
+        let path = if dir == "/" {
+            alloc::format!("/{name}")
+        } else {
+            alloc::format!("{dir}/{name}")
+        };
+        self.create_new(&path, bytes, access)
+    }
+
     fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
         // The name itself, and what it names once a final link is followed: creation never
         // follows a final link, appending to an existing file does.

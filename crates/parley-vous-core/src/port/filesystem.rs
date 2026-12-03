@@ -256,21 +256,28 @@ pub trait Filesystem {
     /// written, flushed or closed, in which case it may exist and hold some or all of `bytes`.
     fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError>;
 
+    /// Whether [`Filesystem::create_new_in`] is anchored to the directory it names (see there). The
+    /// core stores a sidecar only when this is true, and keeps the record inline otherwise: a
+    /// host that cannot anchor creation is never asked to write a sidecar, because a write that
+    /// followed a swapped link has already disclosed the record and cannot be undone. The default
+    /// is `false`.
+    fn creates_anchored(&self) -> bool {
+        false
+    }
+
     /// Creates the file `name` (one path component, no separator) in the directory `dir`, a
     /// canonical path the core has just verified lies inside its bundle, and writes `bytes` to it,
-    /// only if nothing is there.
+    /// only if nothing is there. Only called when [`Filesystem::creates_anchored`] is true.
     ///
     /// **Adapter obligation.** The core checks `dir` and then calls this; a link swapped in for
-    /// `dir` between the two must not redirect the write. A host therefore opens `dir` without
-    /// following a link at its last component (`O_NOFOLLOW | O_DIRECTORY`) and creates `name`
-    /// relative to that handle (`openat` with `O_EXCL`), and fails if `dir` is not a directory.
-    /// The default below is the best a host without that can do from the other methods: it
-    /// creates by path, then checks that the created file's canonical path is `dir/name`, and if not removes what it created and fails. It narrows the race and reports it; it
-    /// does not close it, so a host should override it.
+    /// `dir` between the two must not redirect the write. A host opens `dir` without following a
+    /// link at its last component (`O_NOFOLLOW | O_DIRECTORY`) and creates `name` relative to that
+    /// handle (`openat` with `O_EXCL`), failing if `dir` is not a directory.
     ///
     /// # Errors
     ///
-    /// As [`Filesystem::create_new`]; [`FsErrorKind::Other`] when the file ended up outside `dir`.
+    /// As [`Filesystem::create_new`]; [`FsErrorKind::Other`] when `dir` is not a directory (a link
+    /// to one included) or when the host cannot anchor the creation, which the default says.
     fn create_new_in(
         &mut self,
         dir: &str,
@@ -278,24 +285,10 @@ pub trait Filesystem {
         bytes: &[u8],
         access: Access,
     ) -> Result<(), FsError> {
-        let path = if dir == "/" {
-            alloc::format!("/{name}")
-        } else {
-            alloc::format!("{dir}/{name}")
-        };
-        self.create_new(&path, bytes, access)?;
-        // `dir` is canonical, so the file is where it was meant to be only if its own canonical
-        // path is `dir/name` exactly: a link swapped in for `dir` resolves elsewhere.
-        if self
-            .canonicalize(&path)
-            .is_ok_and(|canonical| canonical == path)
-        {
-            return Ok(());
-        }
-        let _ = self.remove_file(&path);
+        let _ = (dir, name, bytes, access);
         Err(FsError::new(
             FsErrorKind::Other,
-            String::from("the file was created outside the directory it was checked in"),
+            String::from("this host cannot create a file inside an open directory"),
         ))
     }
 
