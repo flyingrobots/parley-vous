@@ -26,6 +26,7 @@
     "typescript": "^7.0.2"
   },
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "shared/secret-shapes"
   ]
 }

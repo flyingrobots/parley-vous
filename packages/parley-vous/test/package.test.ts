@@ -72,7 +72,7 @@ describe("PV-2 the manifest", () => {
     expect(m.types).toBe("./src/index.ts");
     expect(m.repository?.directory).toBe("packages/parley-vous");
     for (const f of ["src", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE"]) expect(m.files, f).toContain(f);
-    expect(Object.keys(m.dependencies ?? {}).filter((d) => d.startsWith("@flyingrobots/"))).toEqual([]);
+    expect(Object.keys(m.dependencies ?? {}).filter((d) => d.startsWith("@flyingrobots/"))).toEqual(["@flyingrobots/secret-shapes"]);
     for (const f of ["LICENSE", "NOTICE"]) expect(existsSync(join(PACKAGE, f)), f).toBe(true);
     expect(readFileSync(join(PACKAGE, "LICENSE"), "utf8")).toContain("Apache License");
   });

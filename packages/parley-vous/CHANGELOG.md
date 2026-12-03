@@ -10,6 +10,8 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ## [Unreleased]
 
+- Source the reviewed credential shapes and matching from the shared detector package. Existing writer exports and refusal behavior are preserved (flyingrobots/parley-vous#253).
+
 ### Changed
 
 - The shipped schemas now carry named `format`s in place of `pattern`s (spec §4.7). This package decides none of the six `parley-vous-*` names: its validator and the writer's checker accept any string under them, so a malformed digest, code, version or path in a line is no longer refused here. The Rust core decides them.

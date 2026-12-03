@@ -451,6 +451,12 @@ describe("the clean consumer (flyingrobots/parley#147)", () => {
     }
     cpSync(join(PACKAGE, "package.json"), join(writer, "package.json"));
     writeFileSync(join(reader, "package.json"), text({ name: READ, version: "0.2.0", type: "module", main: "./src/read/index.ts", exports: { ".": "./src/read/index.ts" }, dependencies: { [WRITER]: `^${writerVersion()}` } }));
+    // The credential detector is a separate, non-protocol package. Copy its artifact contents
+    // into the fixture's node_modules so the real writer runs outside the repository.
+    const detector = join(dir, "node_modules", "@flyingrobots", "secret-shapes");
+    mkdirSync(detector, { recursive: true });
+    cpSync(join(REPO, "shared", "secret-shapes", "src"), join(detector, "src"), { recursive: true });
+    cpSync(join(REPO, "shared", "secret-shapes", "package.json"), join(detector, "package.json"));
     // Third-party dependencies are not what the check is about; link the ones this tree installed.
     for (const dep of ["ajv", "ajv-formats"]) symlinkSync(realpathSync(join(REPO, "node_modules", dep)), join(dir, "node_modules", dep));
     writeFileSync(join(dir, "package.json"), text({ name: "clean-consumer", private: true }));

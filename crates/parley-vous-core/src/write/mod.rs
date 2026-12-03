@@ -90,7 +90,7 @@
 //!
 //! | Refusal | Cause | The run |
 //! | --- | --- | --- |
-//! | [`Refusal::Unreadable`], [`Refusal::NoEvent`], [`Refusal::NoSchema`], [`Refusal::OwnedMember`], [`Refusal::TooDeep`] | The record is not one the writer can take; the caller built it wrong | A defect of the caller; no line was attempted |
+//! | [`Refusal::SecretsDiffer`], [`Refusal::Unreadable`], [`Refusal::NoEvent`], [`Refusal::NoSchema`], [`Refusal::OwnedMember`], [`Refusal::TooDeep`] | The record is not one the writer can take; the caller built it wrong | A defect of the caller; no line was attempted |
 //! | [`Refusal::Unrepresentable`], [`Refusal::Invalid`] | The record would break the numeric rules or spec §1.5 (an integer field spelt or sized wrong, a repeated name, a forbidden `null`, a field redaction made a non-number) | The tool's own output cannot be written: an error line in its place, then status 4 (spec §5.3, §5.4) |
 //! | [`Refusal::EventCarriesSecret`] | A tool's event name holds a declared secret, which the envelope cannot redact | As above |
 //! | [`Refusal::ClockOutOfRange`] | The clock's reading is not a time a line can hold as `t` | A failed port: status 4, and an error line only where a sink still works (spec §5.4) |
