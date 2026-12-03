@@ -1,0 +1,941 @@
+//! Folding runs (spec §2.3, §9) through the in-memory ports. Oracle: the spec and the
+//! TypeScript reader's rows RD-90, RD-100g, RD-110, RD-112, RD-123b and #165
+//! (`docs/topics/parley-read/test-plan.md`). The records are the loader's own, read from receipts.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "test code fails loudly"
+)]
+
+mod read_common;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use parley_vous_core::memory::{MemoryEnvironment, MemoryFilesystem};
+use parley_vous_core::read::{
+    LoadOptions, LoadedRecord, Outcome, View, coverage, fold_runs, load_receipts,
+};
+use read_common::{RECEIPTS, lines, put, world};
+
+fn world_with_home() -> (MemoryFilesystem, MemoryEnvironment) {
+    let (fs, mut env) = world();
+    env.set_home_dir(Some("/home/u"));
+    (fs, env)
+}
+
+fn run_id(n: u32) -> String {
+    format!("01M81NYC9E28S33150{n:08}")
+}
+
+/// One line of a run: a protocol event (its pair is `parley-vous.<event>`) or a tool's own
+/// (`tool` set), with `extra` members (starting with `,`).
+fn line(run: &str, seq: u32, t: u32, event: &str, tool: bool, extra: &str) -> String {
+    let id = if tool {
+        format!("t.{event}")
+    } else {
+        format!("parley-vous.{event}")
+    };
+    format!(
+        "{{\"event\":\"{event}\",\"t\":{t},\"seq\":{seq},\"run\":\"{run}\"{extra},\"_schema\":{{\"id\":\"{id}\",\"version\":\"1.0.0\"}}}}"
+    )
+}
+
+/// What a run says about itself: its `inv`, a result, an `end` status, and members to add.
+#[derive(Clone)]
+struct Spec {
+    inv: Option<&'static str>,
+    resolved: &'static str,
+    result: &'static str,
+    status: u32,
+    t0: u32,
+    step: &'static str,
+    head_extra: &'static str,
+    end_redacted: bool,
+}
+
+impl Spec {
+    fn new() -> Self {
+        Self {
+            inv: Some("sha256:aa"),
+            resolved: "{\"command\":\"count\"}",
+            result: "1",
+            status: 0,
+            t0: 100,
+            step: "{\"id\":\"a\"}",
+            head_extra: "",
+            end_redacted: false,
+        }
+    }
+
+    /// head (seq 1), step (2), result (3), end (4).
+    fn lines(&self, run: &str) -> Vec<String> {
+        let inv = self
+            .inv
+            .map_or(String::new(), |i| format!(",\"inv\":\"{i}\""));
+        let t = self.t0;
+        vec![
+            line(
+                run,
+                1,
+                t,
+                "receipt.head",
+                false,
+                &format!("{inv},\"resolved\":{}{}", self.resolved, self.head_extra),
+            ),
+            line(
+                run,
+                2,
+                t + 1,
+                "receipt.step",
+                false,
+                &format!(",\"step\":{}", self.step),
+            ),
+            line(
+                run,
+                3,
+                t + 2,
+                "result",
+                true,
+                &format!(",\"value\":{}", self.result),
+            ),
+            line(
+                run,
+                4,
+                t + 3,
+                "end",
+                false,
+                &format!(
+                    ",\"status\":{},\"redacted\":{}",
+                    self.status, self.end_redacted
+                ),
+            ),
+        ]
+    }
+}
+
+/// The records of runs written one file each, in run-id order, and the outcome of each as the
+/// ranking would state it (failed, succeeded, undetermined).
+struct Window {
+    records: Vec<LoadedRecord>,
+}
+
+fn window(runs: &[(String, Vec<String>)]) -> Window {
+    let (mut fs, env) = world_with_home();
+    for (run, ls) in runs {
+        put(&mut fs, &format!("{RECEIPTS}/{run}.jsonl"), &lines(ls));
+    }
+    let load = load_receipts(&fs, &env, &LoadOptions::default()).unwrap();
+    Window {
+        records: load.bundles.into_iter().flat_map(|b| b.records).collect(),
+    }
+}
+
+fn outcomes_of(records: &[&LoadedRecord]) -> BTreeMap<String, Outcome> {
+    let mut out: BTreeMap<String, Outcome> = BTreeMap::new();
+    for r in records {
+        let o = out.entry(r.run.clone()).or_insert(Outcome::Undetermined);
+        match r.event.as_deref() {
+            Some("error" | "startup.failed") => *o = Outcome::Failed,
+            Some("end") => {
+                let zero = r.value.get("status").and_then(|s| s.as_u64()) == Some(0);
+                if !zero {
+                    *o = Outcome::Failed;
+                } else if *o == Outcome::Undetermined {
+                    *o = Outcome::Succeeded;
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn fold_all(
+    w: &Window,
+    keep: impl Fn(&LoadedRecord) -> bool,
+    view: Option<View>,
+) -> parley_vous_core::read::Folding<'_> {
+    let ranked: Vec<&LoadedRecord> = w.records.iter().filter(|r| keep(r)).collect();
+    let outcomes = outcomes_of(&ranked);
+    fold_runs(&ranked, Some(&outcomes), view, &BTreeSet::new())
+}
+
+fn runs_of(f: &parley_vous_core::read::Folding<'_>) -> BTreeSet<String> {
+    f.records.iter().map(|r| r.run.clone()).collect()
+}
+
+fn make(specs: &[Spec]) -> (Window, Vec<String>) {
+    let ids: Vec<String> = (1..=specs.len() as u32).map(run_id).collect();
+    let runs: Vec<(String, Vec<String>)> = ids
+        .iter()
+        .zip(specs)
+        .map(|(id, s)| (id.clone(), s.lines(id)))
+        .collect();
+    (window(&runs), ids)
+}
+
+fn at(base: &Spec, t0: u32) -> Spec {
+    Spec { t0, ..base.clone() }
+}
+
+// ---- RD-90: what folds ------------------------------------------------------------------------
+
+#[test]
+fn rd_90a_five_identical_runs_are_named_once_by_the_most_recent() {
+    let specs: Vec<Spec> = (0..5).map(|i| at(&Spec::new(), 100 + i * 10)).collect();
+    let (w, ids) = make(&specs);
+    let f = fold_all(&w, |_| true, Some(View::Everything));
+    assert_eq!(runs_of(&f), BTreeSet::from([ids[4].clone()]));
+    assert_eq!(f.records.len(), 4);
+    let fold = &f.folds[&ids[4]];
+    assert_eq!((fold.others, fold.records), (4, 16));
+    let want: Vec<String> = ids[..4].iter().rev().cloned().collect();
+    assert_eq!(fold.stands_for, want);
+    assert_eq!(f.folded, 16);
+}
+
+#[test]
+fn rd_90b_the_same_inv_with_a_different_outcome_status_or_error_is_never_folded() {
+    for (a, b) in [
+        (
+            Spec::new(),
+            Spec {
+                status: 1,
+                ..Spec::new()
+            },
+        ),
+        (
+            Spec {
+                status: 1,
+                ..Spec::new()
+            },
+            Spec {
+                status: 2,
+                ..Spec::new()
+            },
+        ),
+    ] {
+        let (w, _) = make(&[a, b]);
+        let f = fold_all(&w, |_| true, None);
+        assert!(f.folds.is_empty());
+        assert_eq!(f.records.len(), 8);
+    }
+    // Two failures with different error codes.
+    let runs: Vec<(String, Vec<String>)> = ["E1", "E2"]
+        .iter()
+        .enumerate()
+        .map(|(i, code)| {
+            let id = run_id(i as u32 + 1);
+            let mut ls = Spec::new().lines(&id);
+            ls.insert(
+                2,
+                line(
+                    &id,
+                    5,
+                    110,
+                    "error",
+                    false,
+                    &format!(",\"code\":\"{code}\""),
+                ),
+            );
+            (id, ls)
+        })
+        .collect();
+    let w = window(&runs);
+    assert!(fold_all(&w, |_| true, None).folds.is_empty());
+    // The same code folds.
+    let runs: Vec<(String, Vec<String>)> = (1..=2)
+        .map(|i| {
+            let id = run_id(i);
+            let mut ls = Spec::new().lines(&id);
+            ls.insert(2, line(&id, 5, 110, "error", false, ",\"code\":\"E1\""));
+            (id, ls)
+        })
+        .collect();
+    assert_eq!(fold_all(&window(&runs), |_| true, None).folds.len(), 1);
+}
+
+#[test]
+fn rd_90c_a_run_with_no_inv_is_never_folded_and_undetermined_runs_fold_by_their_reason() {
+    let no_inv = Spec {
+        inv: None,
+        ..Spec::new()
+    };
+    let (w, _) = make(&[no_inv.clone(), no_inv.clone(), no_inv]);
+    assert!(fold_all(&w, |_| true, None).folds.is_empty());
+    // Two undetermined runs of one inv: one has no end in the window, one an end it cannot use.
+    let id1 = run_id(1);
+    let id2 = run_id(2);
+    let l1: Vec<String> = Spec::new().lines(&id1).into_iter().take(3).collect();
+    let mut l2 = Spec::new().lines(&id2);
+    l2[3] = line(
+        &id2,
+        4,
+        103,
+        "end",
+        false,
+        ",\"status\":\"x\",\"redacted\":false",
+    );
+    let w = window(&[(id1, l1), (id2, l2)]);
+    let f = fold_all(&w, |_| true, None);
+    assert!(f.folds.is_empty(), "{:?}", f.folds);
+}
+
+#[test]
+fn rd_90d_a_redacted_run_and_a_run_the_window_cannot_show_unredacted_never_fold() {
+    let redacted_head = Spec {
+        head_extra: ",\"redacted\":[\"/a\"]",
+        ..Spec::new()
+    };
+    let redacted_end = Spec {
+        end_redacted: true,
+        ..Spec::new()
+    };
+    for odd in [redacted_head, redacted_end] {
+        let (w, _) = make(&[Spec::new(), odd]);
+        assert!(fold_all(&w, |_| true, None).folds.is_empty());
+    }
+    // A redaction event.
+    let id1 = run_id(1);
+    let id2 = run_id(2);
+    let mut l2 = Spec::new().lines(&id2);
+    l2.push(line(
+        &id2,
+        5,
+        110,
+        "redaction",
+        false,
+        ",\"in\":3,\"at\":\"/v\"",
+    ));
+    let w = window(&[(id1.clone(), Spec::new().lines(&id1)), (id2, l2)]);
+    assert!(fold_all(&w, |_| true, None).folds.is_empty());
+    // Two runs whose window holds neither head nor end: nothing shows they are unredacted.
+    let (w, _) = make(&[Spec::new(), Spec::new()]);
+    let f = fold_all(
+        &w,
+        |r| !matches!(r.event.as_deref(), Some("receipt.head" | "end")),
+        None,
+    );
+    assert!(f.folds.is_empty());
+}
+
+#[test]
+fn rd_90e_the_fold_counts_the_records_of_the_runs_it_left_out() {
+    // Twelve runs in four groups of three (four inv values), four records each.
+    let invs = ["sha256:a1", "sha256:a2", "sha256:a3", "sha256:a4"];
+    let specs: Vec<Spec> = (0..12)
+        .map(|i| Spec {
+            inv: Some(invs[i % 4]),
+            ..at(&Spec::new(), 100 + i as u32 * 10)
+        })
+        .collect();
+    let (w, _) = make(&specs);
+    let f = fold_all(&w, |_| true, Some(View::Everything));
+    assert_eq!(f.folded, 8 * 4);
+    assert_eq!(f.folds.len(), 4);
+    assert!(f.folds.values().all(|x| x.others == 2 && x.records == 8));
+    assert_eq!(f.records.len(), 4 * 4);
+}
+
+#[test]
+fn rd_90g_a_thousand_identical_runs_fold_into_one() {
+    let specs: Vec<Spec> = (0..1000).map(|i| at(&Spec::new(), 100 + i)).collect();
+    let (w, ids) = make(&specs);
+    let f = fold_all(&w, |_| true, Some(View::Everything));
+    let fold = &f.folds[&ids[999]];
+    assert_eq!(
+        (fold.others, fold.records, fold.stands_for.len()),
+        (999, 3996, 999)
+    );
+    assert_eq!(f.records.len(), 4);
+}
+
+#[test]
+fn rd_90i_the_count_a_reader_states_from_the_sections_is_the_windows() {
+    // 50 runs: seven groups of one invocation (4, 4, 6, 3, 3, 10, 10 runs) and ten that stand alone.
+    let sizes = [4_usize, 4, 6, 3, 3, 10, 10];
+    let mut specs = Vec::new();
+    let inv_names = ["g1", "g2", "g3", "g4", "g5", "g6", "g7"];
+    for (g, n) in sizes.iter().enumerate() {
+        for k in 0..*n {
+            specs.push(Spec {
+                inv: Some(inv_names[g]),
+                ..at(&Spec::new(), 100 + (g * 20 + k) as u32)
+            });
+        }
+    }
+    let solo = ["s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"];
+    for s in solo {
+        specs.push(Spec {
+            inv: Some(s),
+            ..Spec::new()
+        });
+    }
+    assert_eq!(specs.len(), 50);
+    let (w, _) = make(&specs);
+    let f = fold_all(&w, |_| true, Some(View::Everything));
+    let sections = runs_of(&f).len();
+    let others: usize = f.folds.values().map(|x| x.others).sum();
+    assert_eq!(sections, 17);
+    assert_eq!(sections + others, 50);
+    assert!(f.folds.values().all(|x| x.records == x.others * 4));
+}
+
+#[test]
+fn rd_90k_a_window_with_no_fold_states_one_run_per_section() {
+    let specs: Vec<Spec> = ["a", "b", "c", "d", "e"]
+        .iter()
+        .map(|i| Spec {
+            inv: Some(i),
+            ..Spec::new()
+        })
+        .collect();
+    let (w, _) = make(&specs);
+    let f = fold_all(&w, |_| true, Some(View::Everything));
+    assert!(f.folds.is_empty());
+    assert_eq!(runs_of(&f).len(), 5);
+    assert_eq!(f.folded, 0);
+}
+
+#[test]
+fn nothing_folds_without_outcomes_and_a_held_back_run_never_folds() {
+    let (w, ids) = make(&[Spec::new(), Spec::new()]);
+    let ranked: Vec<&LoadedRecord> = w.records.iter().collect();
+    let f = fold_runs(&ranked, None, None, &BTreeSet::new());
+    assert!(f.folds.is_empty() && f.records.len() == 8);
+    let outcomes = outcomes_of(&ranked);
+    let held = BTreeSet::from([ids[0].clone()]);
+    let f = fold_runs(&ranked, Some(&outcomes), None, &held);
+    assert!(f.folds.is_empty());
+    assert_eq!(f.records.len(), 8);
+}
+
+// ---- RD-100g, RD-123b: resolved ----------------------------------------------------------------
+
+#[test]
+fn rd_100g_runs_of_one_inv_whose_resolved_differs_are_not_folded() {
+    let a = Spec {
+        resolved: "{\"cwd\":\"/a\"}",
+        ..at(&Spec::new(), 100)
+    };
+    let b = Spec {
+        resolved: "{\"cwd\":\"/b\"}",
+        ..at(&Spec::new(), 110)
+    };
+    let b2 = Spec {
+        resolved: "{\"cwd\":\"/b\"}",
+        ..at(&Spec::new(), 120)
+    };
+    let (w, ids) = make(&[a, b, b2]);
+    let f = fold_all(&w, |_| true, None);
+    assert_eq!(f.folds.keys().collect::<Vec<_>>(), vec![&ids[2]]);
+    assert_eq!(f.folds[&ids[2]].stands_for, vec![ids[1].clone()]);
+    assert_eq!(
+        runs_of(&f),
+        BTreeSet::from([ids[0].clone(), ids[2].clone()])
+    );
+}
+
+#[test]
+fn rd_123b_runs_whose_resolved_holds_integers_beyond_2_to_the_53_fold_by_their_exact_digits() {
+    let r = |v: &'static str| Spec {
+        resolved: v,
+        ..Spec::new()
+    };
+    let specs = [
+        Spec {
+            t0: 100,
+            ..r("{\"command\":\"count\",\"limit\":9007199254740993}")
+        },
+        Spec {
+            t0: 110,
+            ..r("{\"command\":\"count\",\"limit\":9007199254740992}")
+        },
+        Spec {
+            t0: 120,
+            ..r("{\"limit\":9007199254740993,\"command\":\"count\"}")
+        },
+    ];
+    let (w, ids) = make(&specs);
+    let f = fold_all(&w, |_| true, None);
+    assert_eq!(f.folds.keys().collect::<Vec<_>>(), vec![&ids[2]]);
+    assert_eq!(f.folds[&ids[2]].stands_for, vec![ids[0].clone()]);
+    // A number is compared by its value, not its spelling.
+    let (w, _) = make(&[
+        Spec {
+            t0: 100,
+            ..r("{\"n\":1.0}")
+        },
+        Spec {
+            t0: 110,
+            ..r("{\"n\":1}")
+        },
+        Spec {
+            t0: 120,
+            ..r("{\"n\":1e0}")
+        },
+    ]);
+    assert_eq!(fold_all(&w, |_| true, None).folds.len(), 1);
+}
+
+// ---- RD-110: a fold never hides a record that differs ------------------------------------------
+
+#[test]
+fn rd_110a_two_runs_whose_results_differ_are_both_returned() {
+    let (w, _) = make(&[
+        Spec {
+            result: "1",
+            ..Spec::new()
+        },
+        Spec {
+            result: "2",
+            ..Spec::new()
+        },
+    ]);
+    let f = fold_all(&w, |_| true, Some(View::Everything));
+    assert!(f.folds.is_empty());
+    assert_eq!(f.records.len(), 8);
+}
+
+#[test]
+fn rd_110b_only_runs_whose_result_records_are_all_equal_fold() {
+    let pair = |a: &'static str, b: &'static str| {
+        let (w, _) = make(&[
+            Spec {
+                result: a,
+                ..at(&Spec::new(), 100)
+            },
+            Spec {
+                result: b,
+                ..at(&Spec::new(), 110)
+            },
+        ]);
+        fold_all(&w, |_| true, None).folds.len()
+    };
+    assert_eq!(
+        pair("{\"a\":1,\"b\":2}", "{\"b\":2,\"a\":1}"),
+        1,
+        "key order"
+    );
+    assert_eq!(
+        pair("{\"a\":{\"x\":1}}", "{\"a\":{\"x\":2}}"),
+        0,
+        "nested value"
+    );
+    assert_eq!(pair("[1]", "[1,2]"), 0, "one against two");
+    assert_eq!(pair("1", "1.0"), 1, "the same number written twice");
+    assert_eq!(
+        pair("9007199254740993", "9007199254740992"),
+        0,
+        "beyond 2^53"
+    );
+    // A result that is one record against two.
+    let id1 = run_id(1);
+    let id2 = run_id(2);
+    let mut l2 = Spec::new().lines(&id2);
+    l2.insert(3, line(&id2, 5, 105, "result", true, ",\"value\":1"));
+    let w = window(&[(id1.clone(), Spec::new().lines(&id1)), (id2, l2)]);
+    assert!(fold_all(&w, |_| true, None).folds.is_empty());
+    // Pages and sidecars: a page's content differs; a sidecar is its bytes and digest alone.
+    let page =
+        |run: &str, content: &str| line(run, 5, 105, "page", false, &format!(",\"n\":{content}"));
+    let side = |run: &str, sha: &str, path: &str| {
+        line(
+            run,
+            6,
+            106,
+            "sidecar",
+            false,
+            &format!(",\"source\":3,\"path\":\"{path}\",\"bytes\":10,\"sha256\":\"{sha}\""),
+        )
+    };
+    for (pa, pb, folds) in [("1", "2", false), ("1", "1", true)] {
+        let (a, b) = (run_id(1), run_id(2));
+        let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+        la.push(page(&a, pa));
+        lb.push(page(&b, pb));
+        let w = window(&[(a, la), (b, lb)]);
+        assert_eq!(
+            fold_all(&w, |_| true, None).folds.len(),
+            usize::from(folds),
+            "{pa} {pb}"
+        );
+    }
+    for (sa, sb, pa, pb, folds) in [
+        ("aa", "bb", "r/1.json", "r/1.json", false),
+        ("aa", "aa", "r/1.json", "r/2.json", true),
+    ] {
+        let (a, b) = (run_id(1), run_id(2));
+        let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+        la.push(side(&a, sa, pa));
+        lb.push(side(&b, sb, pb));
+        let w = window(&[(a, la), (b, lb)]);
+        assert_eq!(
+            fold_all(&w, |_| true, None).folds.len(),
+            usize::from(folds),
+            "{sa} {sb}"
+        );
+    }
+}
+
+#[test]
+fn rd_110c_runs_whose_decisions_differ_do_not_fold_under_a_view_that_states_them() {
+    let steps = (
+        Spec {
+            step: "{\"id\":\"a\"}",
+            ..at(&Spec::new(), 100)
+        },
+        Spec {
+            step: "{\"id\":\"b\"}",
+            ..at(&Spec::new(), 110)
+        },
+    );
+    let (w, _) = make(&[steps.0, steps.1]);
+    for (view, folds) in [
+        (View::HowItDecided, false),
+        (View::Everything, false),
+        (View::WhatRan, true),
+        (View::WhatFailed, true),
+        (View::WhatChanged, true),
+    ] {
+        assert_eq!(
+            fold_all(&w, |_| true, Some(view)).folds.len(),
+            usize::from(folds),
+            "{view:?}"
+        );
+    }
+    // Cache hits that differ.
+    let hit = |run: &str, why: &str| {
+        line(
+            run,
+            5,
+            105,
+            "cache.hit",
+            false,
+            &format!(",\"reason\":\"{why}\""),
+        )
+    };
+    let (a, b) = (run_id(1), run_id(2));
+    let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+    la.push(hit(&a, "x"));
+    lb.push(hit(&b, "y"));
+    let w = window(&[(a, la), (b, lb)]);
+    for (view, folds) in [
+        (View::HowItDecided, false),
+        (View::Everything, false),
+        (View::WhatRan, false),
+        (View::WhatFailed, true),
+        (View::WhatChanged, true),
+    ] {
+        assert_eq!(
+            fold_all(&w, |_| true, Some(view)).folds.len(),
+            usize::from(folds),
+            "{view:?}"
+        );
+    }
+    // Equal decisions fold under every view.
+    let (w, _) = make(&[Spec::new(), Spec::new()]);
+    for view in [
+        View::HowItDecided,
+        View::Everything,
+        View::WhatRan,
+        View::WhatFailed,
+        View::WhatChanged,
+    ] {
+        assert_eq!(
+            fold_all(&w, |_| true, Some(view)).folds.len(),
+            1,
+            "{view:?}"
+        );
+    }
+}
+
+#[test]
+fn rd_110f_and_i_a_fold_lists_its_runs_by_latest_record_then_greater_id_an_undated_run_last() {
+    // Seven runs of one invocation. Latest records out of id order; two pairs tied; one run undated.
+    let times = [500_u32, 300, 500, 400, 400, 100];
+    let mut runs: Vec<(String, Vec<String>)> = Vec::new();
+    for (i, t) in times.iter().enumerate() {
+        let id = run_id(i as u32 + 1);
+        runs.push((id.clone(), at(&Spec::new(), *t - 3).lines(&id)));
+    }
+    // The seventh run's lines carry no usable `t`: t is 0 in a plain integer, so build it undated
+    // by leaving only records the reader dates 0: the earliest of all, listed last.
+    let id7 = run_id(7);
+    runs.push((id7.clone(), at(&Spec::new(), 0).lines(&id7)));
+    let w = window(&runs);
+    let f = fold_all(&w, |_| true, None);
+    let rep = run_id(3);
+    let fold = &f.folds[&rep];
+    // Latest per run: 1:500 2:300 3:500 4:400 5:400 6:100 7:3. The tie at 500 is won by 3 (the
+    // greater id); then 1; the 400 tie by 5, then 4; then 2, 6, 7.
+    let want: Vec<String> = [1, 5, 4, 2, 6, 7].iter().map(|n| run_id(*n)).collect();
+    assert_eq!(fold.stands_for, want);
+    assert_eq!(fold.others, 6);
+}
+
+#[test]
+fn rd_110k_a_fold_names_runs_not_records_a_folded_runs_result_can_sit_at_another_seq() {
+    let (a, b) = (run_id(1), run_id(2));
+    let la = Spec::new().lines(&a);
+    let mut lb = Spec::new().lines(&b);
+    // One more step in b: its result is at seq 4 and its end at 5.
+    lb.insert(
+        2,
+        line(
+            &b,
+            9,
+            102,
+            "receipt.step",
+            false,
+            ",\"step\":{\"id\":\"a\"}",
+        ),
+    );
+    let w = window(&[(a, la), (b, lb)]);
+    let f = fold_all(&w, |_| true, Some(View::WhatChanged));
+    assert_eq!(f.folds.len(), 1);
+}
+
+#[test]
+fn rd_110l_a_session_on_a_tool_s_own_record_is_content_and_on_a_read_s_own_lens_is_identity() {
+    // A tool's own results that differ only in `session` are two results.
+    let pair = |a: &'static str, b: &'static str| {
+        let (w, _) = make(&[
+            Spec {
+                result: a,
+                ..at(&Spec::new(), 100)
+            },
+            Spec {
+                result: b,
+                ..at(&Spec::new(), 110)
+            },
+        ]);
+        fold_all(&w, |_| true, Some(View::Everything)).folds.len()
+    };
+    assert_eq!(pair("1", "1"), 1);
+    // The value of a result is data: `session` nested inside is content too.
+    assert_eq!(pair("{\"session\":\"a\"}", "{\"session\":\"b\"}"), 0);
+    assert_eq!(pair("{\"session\":\"a\"}", "{\"session\":\"a\"}"), 1);
+    // A read's own lens: `session` and `query` are identity; its other members are its result.
+    let lens = |run: &str, extra: &str| line(run, 5, 105, "lens", false, extra);
+    let tool_lens = |run: &str, extra: &str| line(run, 5, 105, "lens", true, extra);
+    let cases: Vec<(&str, &str, bool, bool)> = vec![
+        (
+            ",\"session\":\"x\",\"n\":1",
+            ",\"session\":\"y\",\"n\":1",
+            false,
+            true,
+        ),
+        (",\"n\":1", ",\"session\":\"y\",\"n\":1", false, true),
+        (
+            ",\"query\":{\"run\":\"a\",\"seq\":1},\"n\":1",
+            ",\"query\":{\"run\":\"b\",\"seq\":9},\"n\":1",
+            false,
+            true,
+        ),
+        (",\"n\":1", ",\"n\":2", false, false),
+        (
+            ",\"n\":{\"session\":\"x\"}",
+            ",\"n\":{\"session\":\"y\"}",
+            false,
+            false,
+        ),
+        // A tool's own record that happens to be named `lens`: compared whole.
+        (",\"session\":\"x\"", ",\"session\":\"y\"", true, false),
+        (",\"query\":1", ",\"query\":2", true, false),
+        (",\"session\":\"x\"", ",\"session\":\"x\"", true, true),
+    ];
+    for (ea, eb, tool, folds) in cases {
+        let (a, b) = (run_id(1), run_id(2));
+        let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+        let mk = if tool { tool_lens } else { lens };
+        la.push(mk(&a, ea));
+        lb.push(mk(&b, eb));
+        let w = window(&[(a, la), (b, lb)]);
+        assert_eq!(
+            fold_all(&w, |_| true, Some(View::Everything)).folds.len(),
+            usize::from(folds),
+            "{ea} / {eb} tool={tool}"
+        );
+    }
+}
+
+// ---- RD-112: the window decides --------------------------------------------------------------
+
+#[test]
+fn rd_112a_a_window_that_closes_inside_two_runs_compares_what_it_holds() {
+    // A answers 1 and, much later, 2, then ends; B answers 1 and ends after that.
+    let (a, b) = (run_id(1), run_id(2));
+    let la = vec![
+        line(&a, 1, 100, "receipt.head", false, ",\"inv\":\"sha256:aa\""),
+        line(&a, 2, 101, "result", true, ",\"value\":1"),
+        line(&a, 3, 500, "result", true, ",\"value\":2"),
+        line(&a, 4, 501, "end", false, ",\"status\":0,\"redacted\":false"),
+    ];
+    let lb = vec![
+        line(&b, 1, 102, "receipt.head", false, ",\"inv\":\"sha256:aa\""),
+        line(&b, 2, 103, "result", true, ",\"value\":1"),
+        line(&b, 3, 200, "end", false, ",\"status\":0,\"redacted\":false"),
+    ];
+    let w = window(&[(a.clone(), la), (b.clone(), lb)]);
+    // The window closes at t 150: it holds both runs' head and first result, and no end.
+    let cut = fold_all(&w, |r| r.t.is_some_and(|t| t <= 150), None);
+    assert_eq!(cut.folds.keys().collect::<Vec<_>>(), vec![&b]);
+    assert_eq!((cut.folds[&b].others, cut.folds[&b].records), (1, 2));
+    assert_eq!(cut.folds[&b].stands_for, vec![a.clone()]);
+    // Both whole: the results differ, so nothing folds.
+    assert!(fold_all(&w, |_| true, None).folds.is_empty());
+}
+
+#[test]
+fn rd_112b_a_window_that_opens_after_a_runs_head_folds_on_what_follows() {
+    // The heads are outside the window; `receipt.inputs` carries the `inv`; the ends say unredacted.
+    let (a, b) = (run_id(1), run_id(2));
+    let mk = |run: &str, first: Option<(u32, &str)>, t: u32| {
+        let mut ls = vec![line(
+            run,
+            1,
+            t,
+            "receipt.head",
+            false,
+            ",\"inv\":\"sha256:aa\"",
+        )];
+        if let Some((ft, v)) = first {
+            ls.push(line(run, 2, ft, "result", true, &format!(",\"value\":{v}")));
+        }
+        ls.push(line(
+            run,
+            3,
+            t + 20,
+            "receipt.inputs",
+            false,
+            ",\"inv\":\"sha256:aa\"",
+        ));
+        ls.push(line(run, 4, t + 21, "result", true, ",\"value\":2"));
+        ls.push(line(
+            run,
+            5,
+            t + 22,
+            "end",
+            false,
+            ",\"status\":0,\"redacted\":false",
+        ));
+        ls
+    };
+    let w = window(&[
+        (a.clone(), mk(&a, Some((101, "1")), 100)),
+        (b.clone(), mk(&b, None, 200)),
+    ]);
+    // The window opens after A's first result: no head of either run is in it.
+    let cut = fold_all(&w, |r| r.t.is_some_and(|t| t >= 110), None);
+    assert_eq!(cut.folds.keys().collect::<Vec<_>>(), vec![&b]);
+    assert_eq!((cut.folds[&b].others, cut.folds[&b].records), (1, 3));
+    assert!(fold_all(&w, |_| true, None).folds.is_empty());
+}
+
+#[test]
+fn rd_112c_two_runs_the_window_shows_to_have_failed_fold_across_its_closing_edge() {
+    let (a, b) = (run_id(1), run_id(2));
+    let mk = |run: &str, t: u32, extra_result: bool| {
+        let mut ls = vec![
+            line(run, 1, t, "receipt.head", false, ",\"inv\":\"sha256:aa\""),
+            line(run, 2, t + 1, "error", false, ",\"code\":\"E1\""),
+            line(run, 3, t + 2, "result", true, ",\"value\":1"),
+        ];
+        if extra_result {
+            ls.push(line(run, 4, t + 400, "result", true, ",\"value\":2"));
+        }
+        ls.push(line(
+            run,
+            5,
+            t + 500,
+            "end",
+            false,
+            ",\"status\":2,\"redacted\":false",
+        ));
+        ls
+    };
+    let w = window(&[
+        (a.clone(), mk(&a, 100, true)),
+        (b.clone(), mk(&b, 200, false)),
+    ]);
+    let cut = fold_all(&w, |r| r.t.is_some_and(|t| t <= 350), None);
+    assert_eq!(cut.folds.keys().collect::<Vec<_>>(), vec![&b]);
+    assert_eq!((cut.folds[&b].others, cut.folds[&b].records), (1, 3));
+    assert!(fold_all(&w, |_| true, None).folds.is_empty());
+}
+
+#[test]
+fn rd_112d_a_run_redacted_only_after_the_window_closes_folds_the_window_shows_nothing_redacted() {
+    let (a, b) = (run_id(1), run_id(2));
+    let head = |run: &str, t: u32| line(run, 1, t, "receipt.head", false, ",\"inv\":\"sha256:aa\"");
+    let la = vec![
+        head(&a, 100),
+        line(&a, 2, 101, "result", true, ",\"value\":1"),
+        line(
+            &a,
+            3,
+            600,
+            "redaction",
+            false,
+            ",\"in\":2,\"at\":\"/value\"",
+        ),
+        line(&a, 4, 601, "end", false, ",\"status\":0,\"redacted\":true"),
+    ];
+    let lb = vec![
+        head(&b, 110),
+        line(&b, 2, 111, "result", true, ",\"value\":1"),
+        line(&b, 3, 700, "end", false, ",\"status\":0,\"redacted\":false"),
+    ];
+    let w = window(&[(a, la), (b.clone(), lb)]);
+    let cut = fold_all(&w, |r| r.t.is_some_and(|t| t <= 200), None);
+    assert_eq!(cut.folds.keys().collect::<Vec<_>>(), vec![&b]);
+    assert_eq!((cut.folds[&b].others, cut.folds[&b].records), (1, 2));
+    assert!(fold_all(&w, |_| true, None).folds.is_empty());
+}
+
+// ---- #165: a window clock that steps back --------------------------------------------------------
+
+#[test]
+fn flyingrobots_parley_vous_165_what_a_window_holds_of_a_run_is_decided_by_membership_not_by_time()
+{
+    // A run whose clock steps back at seq 3: its `t` runs 100, 200, 50, 300.
+    let a = run_id(1);
+    let ls = vec![
+        line(&a, 1, 100, "receipt.head", false, ",\"inv\":\"sha256:aa\""),
+        line(&a, 2, 200, "result", true, ",\"value\":1"),
+        line(&a, 3, 50, "result", true, ",\"value\":2"),
+        line(&a, 4, 300, "end", false, ",\"status\":0,\"redacted\":false"),
+    ];
+    let w = window(&[(a, ls)]);
+    let run: Vec<LoadedRecord> = w.records.clone();
+    // A window by time, [90, 250], holds seq 1, 2 and the stepped-back seq 3's neighbour only.
+    let by_time: BTreeSet<u64> = run
+        .iter()
+        .filter(|r| r.t.is_some_and(|t| (90..=250).contains(&t)))
+        .map(|r| r.seq)
+        .collect();
+    assert_eq!(by_time, BTreeSet::from([1, 2]));
+    let c = coverage(&run, &by_time);
+    assert_eq!(
+        (c.whole, c.head_in_window, c.end_in_window),
+        (false, true, false)
+    );
+    // A window holding the first and the last record and not the middle is not the whole run: a
+    // reader that looked only at the first and last record would have called it whole.
+    let ends_only = BTreeSet::from([1, 2, 4]);
+    let c = coverage(&run, &ends_only);
+    assert_eq!(
+        (c.whole, c.head_in_window, c.end_in_window),
+        (false, true, true)
+    );
+    let all: BTreeSet<u64> = run.iter().map(|r| r.seq).collect();
+    assert!(coverage(&run, &all).whole);
+    // A window that holds neither head nor end says so.
+    let middle = BTreeSet::from([2, 3]);
+    let c = coverage(&run, &middle);
+    assert_eq!((c.head_in_window, c.end_in_window), (false, false));
+}

@@ -39,6 +39,7 @@ mod bounds;
 mod bundle;
 mod defect;
 mod file;
+mod fold;
 mod lines;
 mod load;
 mod locate;
@@ -58,6 +59,7 @@ pub use file::{
     FileRead, LineOutcome, PairStatus, ReadError, ReadOptions, Record, Source, Violation,
     read_receipt_file, scan_line,
 };
+pub use fold::{Coverage, Folding, Outcome, RunFold, View, coverage, fold_runs};
 pub use lines::{
     CHUNK_BYTES, LineBuffer, RawLine, Split, read_lines, read_lines_chunked, split_lines,
 };
