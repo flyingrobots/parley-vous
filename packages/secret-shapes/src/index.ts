@@ -1,5 +1,5 @@
 import patterns from "./patterns.json";
-import { compileSecretPatterns, matchCompiledSecretShape } from "./matcher.ts";
+import { compileSecretPatterns } from "./matcher.ts";
 
 /** One published or recognizable credential shape. */
 export interface SecretPattern {
@@ -12,5 +12,5 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = Object.freeze(patterns)
 
 /** Return the first supported detector name, or null. The match text stays with the caller. */
 export function findSecretShape(value: string): string | null {
-  return matchCompiledSecretShape(value, compileSecretPatterns(SECRET_PATTERNS));
+  return compileSecretPatterns(SECRET_PATTERNS)(value);
 }

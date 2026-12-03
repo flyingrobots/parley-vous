@@ -29,8 +29,7 @@ import { refuse, type HistoryRefusal } from "../refusal.ts";
 import { SECRET_PATTERNS, type SecretPattern } from "./secret-patterns.ts";
 import {
   compileSecretPatterns as compile,
-  matchCompiledSecretShape as matchOf,
-  type CompiledSecretPattern as Compiled,
+  type SecretShapeMatcher,
 } from "@flyingrobots/secret-shapes/matcher";
 
 /** The code of the warning a refusal by this built-in raises. */
@@ -50,7 +49,12 @@ const ENVELOPE = new Set(["event", "t", "seq", "run", "_schema"]);
 /** RFC 6901: `~` is `~0` and `/` is `~1`, so a pointer is unambiguous about which key it names. */
 const token = (key: string) => key.replace(/~/g, "~0").replace(/\//g, "~1");
 
-function scan(value: unknown, at: string, patterns: readonly Compiled[]): SuspectedSecret | null {
+// Retain the refusal transform's source and therefore its recorded source digest.
+function matchOf(value: string, match: SecretShapeMatcher): string | null {
+  return match(value);
+}
+
+function scan(value: unknown, at: string, patterns: SecretShapeMatcher): SuspectedSecret | null {
   if (typeof value === "string") {
     const hit = matchOf(value, patterns);
     return hit === null ? null : { pattern: hit, at };
@@ -84,7 +88,7 @@ function scan(value: unknown, at: string, patterns: readonly Compiled[]): Suspec
  */
 export function findSuspectedSecret(record: Record<string, unknown>, patterns: readonly SecretPattern[] = SECRET_PATTERNS): SuspectedSecret | null {
   const compiled = compile(patterns);
-  if (compiled.length === 0) return null;
+  if (patterns.length === 0) return null;
   for (const [k, v] of Object.entries(record)) {
     if (ENVELOPE.has(k)) continue;
     const hit = scan(v, `/${token(k)}`, compiled);

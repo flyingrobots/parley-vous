@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { SECRET_PATTERNS, findSecretShape } from "../src/index.ts";
+import { compileSecretPatterns } from "../src/matcher.ts";
 
 const SAMPLES: Record<string, { yes: string; no: string }> = {
   "aws.access_key_id": { yes: "AKIA" + "IOSFODNN7EXAMPLE", no: "AKIA" + "iosfodnn7example" },
@@ -21,4 +22,11 @@ test("the shared matcher returns just the reviewed shape name", () => {
     expect(findSecretShape(samples.no)).toBeNull();
   }
   expect(findSecretShape("0123456789abcdef".repeat(2) + "01234567")).toBeNull();
+});
+
+
+test("callers receive a callable without the shared compiled expressions", () => {
+  const matcher = compileSecretPatterns(SECRET_PATTERNS);
+  expect(typeof matcher).toBe("function");
+  expect(Reflect.ownKeys(matcher).every((key) => typeof key === "string" && !/^\d+$/.test(key))).toBe(true);
 });
