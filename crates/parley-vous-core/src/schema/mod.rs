@@ -13,6 +13,7 @@ mod declared;
 
 pub use declared::{Declared, WRITER_KEYWORDS, evaluate_declared, subset_gap};
 
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -733,6 +734,18 @@ impl Shape {
     }
 }
 
+/// The items with each repeat dropped, in the order first seen.
+fn first_seen<T: Ord + Clone>(items: Vec<T>) -> Vec<T> {
+    let mut seen: BTreeSet<T> = BTreeSet::new();
+    let mut kept: Vec<T> = Vec::with_capacity(items.len());
+    for item in items {
+        if seen.insert(item.clone()) {
+            kept.push(item);
+        }
+    }
+    kept
+}
+
 /// Validates `value` against `schema`, exactly: an integer of any size is compared by its value,
 /// never by a double. A keyword the evaluator does not decide (`$ref`, `contains`, ...) makes the
 /// verdict [`Verdict::Undecided`] unless a conclusive failure is found, which always wins.
@@ -745,13 +758,9 @@ pub fn validate_against(schema: &Value, value: &Value) -> Verdict {
     let out = run(schema, value, "");
     if out.invalid() {
         // One sentence per failure of the reader's: members that fail the same way say it once.
-        let mut sentences: Vec<String> = Vec::new();
-        for issue in out.errors {
-            if !sentences.contains(&issue.sentence) {
-                sentences.push(issue.sentence);
-            }
-        }
-        Verdict::Invalid(sentences)
+        Verdict::Invalid(first_seen(
+            out.errors.into_iter().map(|i| i.sentence).collect(),
+        ))
     } else if out.undecided.is_empty() {
         Verdict::Valid
     } else {
@@ -804,5 +813,51 @@ mod table_tests {
         let table = [("then", Shape::Single, Treatment::Descends)];
         assert!(branch_in(&table, "then", map).is_some());
         assert!(branch("then", map).is_some());
+    }
+
+    use core::cmp::Ordering;
+    use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+    static COMPARISONS: AtomicU64 = AtomicU64::new(0);
+
+    #[derive(Clone, Debug)]
+    struct Counted(u64);
+
+    impl PartialEq for Counted {
+        fn eq(&self, other: &Self) -> bool {
+            self.cmp(other) == Ordering::Equal
+        }
+    }
+    impl Eq for Counted {}
+    impl PartialOrd for Counted {
+        fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+    impl Ord for Counted {
+        fn cmp(&self, other: &Self) -> Ordering {
+            COMPARISONS.fetch_add(1, Relaxed);
+            self.0.cmp(&other.0)
+        }
+    }
+
+    #[test]
+    fn dropping_repeats_costs_n_log_n_comparisons_and_keeps_first_seen_order() {
+        let n = 4096_u64;
+        // Every value twice, the second run in reverse: n distinct, 2n items.
+        let items: Vec<Counted> = (0..n).chain((0..n).rev()).map(Counted).collect();
+        COMPARISONS.store(0, Relaxed);
+        let kept = first_seen(items);
+        let spent = COMPARISONS.load(Relaxed);
+        assert_eq!(
+            kept.iter().map(|c| c.0).collect::<Vec<_>>(),
+            (0..n).collect::<Vec<_>>()
+        );
+        // 2n items, each a lookup and at most one insert in a tree of at most n: about 4 * n * log2(n).
+        let bound = 6 * n * 12;
+        assert!(
+            spent <= bound,
+            "{spent} comparisons for {n} distinct items (bound {bound})"
+        );
     }
 }
