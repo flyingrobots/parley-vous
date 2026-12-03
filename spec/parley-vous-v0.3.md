@@ -664,6 +664,69 @@ A reader that ships no schema for a line's `_schema.id`, for example a tool-owne
 line and pass it through, and **SHOULD** report that it did not validate it. Checking that the line
 carries the §1.3 envelope fields is not validation against a schema and is permitted.
 
+### 4.7 Formats
+
+A message schema constrains some strings by a **format**: a name the schema's `format` keyword
+carries. The seven names below are defined here, in plain prose, and a format is **not** a
+regular expression: no schema of this protocol uses `pattern`, and an implementation decides each
+format by reading the string, never by compiling a pattern. A string is a sequence of Unicode
+code points; a "character" below is one code point, "ASCII" means U+0000 to U+007F, and a
+**segment** is the text between two separators (or between a separator and an end of the string).
+Every format is decided on the string alone: it asks nothing of the filesystem, and it is
+case-sensitive. A format holds or fails; it never reports a position.
+
+A reader that validates a line **MUST** decide each of these seven formats as defined here, and
+**MUST** treat a string a format rejects as invalid, exactly as it treats a missing required field.
+A format name outside this list is not defined by this protocol, and a reader **MUST NOT** report a
+string as valid against it as if it were.
+The format keyword never replaces the other constraints of a field: a field that also has
+`minLength` is held to both.
+
+| Name | A string has this format when |
+| --- | --- |
+| `parley-vous-sha256` | it is exactly 64 characters, each one of `0` to `9` or `a` to `f` (lowercase) |
+| `parley-vous-code` | it has two or more segments separated by `.`, each segment of one or more characters from `a` to `z`, `0` to `9` and `_` |
+| `parley-vous-startup-code` | it has the `parley-vous-code` format and its first segment is exactly `startup` |
+| `parley-vous-semver` | it has exactly three segments separated by `.`, each a non-empty run of ASCII digits (`0` to `9`) that is either exactly `0` or does not begin with `0` |
+| `parley-vous-absolute-path` | its first character is `/` |
+| `parley-vous-relative-path` | it has the rules below |
+| `json-pointer` | it is a JSON Pointer as RFC 6901 §3 gives it, under the rules below |
+
+- **`parley-vous-sha256`**: nothing else: no prefix, no space, no uppercase digit, not 63 or 65
+  characters.
+- **`parley-vous-code`**: the separator is the single character `.`. A string with no `.`, an empty
+  segment (`a..b`, `.a`, `a.`), a hyphen, an uppercase letter or any non-ASCII character is
+  rejected. Every segment is non-empty, so the string is at least three characters long.
+- **`parley-vous-startup-code`**: `startup` alone is rejected (it has one segment), as is
+  `startup.`; `startup.failed` and `startup.a.b` hold. A code whose first segment only begins with
+  `startup` (`startups.failed`) is rejected.
+- **`parley-vous-semver`**: the core `MAJOR.MINOR.PATCH` form of §4.5 and nothing else: no
+  prerelease, no build metadata, no leading `v`, no sign, no space. A number has no length limit
+  (the format decides spelling, not magnitude). `01.2.3` is rejected, `0.0.0` and `10.20.30` hold.
+- **`parley-vous-absolute-path`**: only the first character is looked at; the rest is any text,
+  including none. A Windows drive letter does not make a path absolute here. A field that must
+  also be longer than the bare `/` says so with `minLength`.
+- **`parley-vous-relative-path`**: a path relative to a stated directory that **MUST NOT** leave it
+  (§5). The string is split at each `/` into segments. It has this format when it is not empty, it
+  does not begin with `/`, **no segment is empty** (so no `//` and no trailing `/`), **no segment is
+  `.` or `..`**, and it contains no character from U+0000 to U+001F. Any other character is
+  allowed, non-ASCII characters and `\` included: this format decides spelling, so a program that
+  joins the path to a directory still has to confirm, by the file system's own rules, that the
+  result stays inside it. `01JD/7.json` and `a/.hidden` hold; `.`, `..`, `a/./b`, `a/../b`, `../a`,
+  `a/`, `a//b`, `/a` and the empty string are rejected. (The ruling of 2026-12-02: a `.` segment
+  and an empty segment are rejected, which the regular expression this format replaces allowed.)
+- **`json-pointer`**: the empty string is a JSON Pointer (it names the whole value); any other
+  JSON Pointer begins with `/`, and the rest is split at each `/` into reference tokens, each of
+  which is any text (possibly empty) in which every `~` is followed by `0` or `1` (`~0` stands for
+  `~` and `~1` for `/`). `/a/b`, `/`, `/~0` and `/~1x` hold; `a`, `/~`, `/a~` and `/~2` are
+  rejected. The URI-fragment form (`#/a`) is not a JSON Pointer here, and a `%` is an ordinary
+  character. A field that must not be the whole value says so with `minLength`. This name has no
+  `parley-vous-` prefix because the format is not Parley-vous's own.
+
+`conformance/formats/cases.jsonl` holds the normative examples, one string with its verdict per
+case under each name. These seven are the only formats this protocol's schemas use; a new format is
+a change to this table and to the conformance cases, and adds nothing implicit.
+
 ---
 
 ## 5. Receipts
