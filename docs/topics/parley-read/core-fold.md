@@ -8,7 +8,7 @@ The Rust core folds the runs of a window that are one invocation with one result
 
 | Part | Compared as |
 | --- | --- |
-| `inv` | The head's, or else a `receipt.inputs`'s, as text |
+| `inv` | The first protocol `receipt.head`'s, as text; when there is no such head, or its `inv` is missing, empty or not a string, the first protocol `receipt.inputs` with a non-empty string `inv` supplies it; with neither, the run does not fold |
 | The outcome and, for an undetermined run, its reason | `failed`, `undetermined`, `succeeded`; `no_end_in_window` (no `end` in the window) or `end_status_unusable` |
 | The `end` statuses | In `seq` order, each by its exact value |
 | The codes of every `error`, `warning` and `startup.failed` | In `seq` order |
@@ -26,15 +26,15 @@ Evidence that supplies something comes only from a protocol record (`identity::i
 
 The fold classifies a run's records once (`fold.rs`, `Role`), and every comparison reads only the records of its own role, so no record is in two comparisons and none is in one it does not belong to. A record is in a protocol role only when it is the protocol's own record of that event (`identity::is_protocol_record`).
 
-| Role | Which records | Contributes to |
+| Role | Which records | Compared as (the row of Table 1) |
 | --- | --- | --- |
-| Head | the protocol's `receipt.head` | the `inv` and the `resolved` |
-| Inputs | the protocol's `receipt.inputs` | the `inv`, when the head is outside the window |
-| End | the protocol's `end` | the statuses, the outcome's reason, and the proof of no redaction |
-| Code | the protocol's `error`, `warning`, `startup.failed` | the code sequence |
-| Decision | the protocol's `receipt.step`, `cache.hit` | the decisions, only under a view that holds the event |
-| Result | a tool's own record, a `page`, a `sidecar` and a `lens` (the protocol's compared as Table 1 says), a known event under any `_schema.id` other than `parley-vous.<event>` (even another `parley-vous.*` id), a record with no event token, and one whose token the protocol does not define | the results, whole |
-| Outside | the protocol's own `run`, `command`, `schema`, `redaction`, `query` | no comparison (a claim of redaction is read by token, apart from the comparisons) |
+| Head | the protocol's `receipt.head` | `inv`; the head's `resolved` |
+| Inputs | the protocol's `receipt.inputs` | `inv`, when the head does not supply it |
+| End | the protocol's `end` | The `end` statuses; the outcome and its reason; the proof of no redaction |
+| Code | the protocol's `error`, `warning`, `startup.failed` | The codes |
+| Decision | the protocol's `receipt.step`, `cache.hit` | Every decision record, only under a view that holds the event |
+| Result | a tool's own record; a `page`, a `sidecar` and a `lens`; a known event under any `_schema.id` other than `parley-vous.<event>` (even another `parley-vous.*` id); a record with no event token; one whose token the protocol does not define | Every result record, by that row's rules (the envelope's `t`, `seq` and `run` dropped, a protocol `lens` without `session` and `query`, a protocol `sidecar` by `bytes` and `sha256`, any other record in full) |
+| Outside | the protocol's own `run`, `command`, `schema`, `redaction`, `query` | None (a claim of redaction is read by token, apart from the comparisons) |
 
 _Table 2. The roles._ A protocol record of a role whose comparison does not apply is still that role: a `receipt.step` under a view that does not hold it contributes to nothing, and is not a result.
 
