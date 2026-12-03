@@ -14,8 +14,10 @@
 //! is always a construct the writer cannot evaluate, including one the TypeScript writer's engine
 //! can; the specification wins where they differ.
 //!
-//! A gap names a keyword, a pointer into the schema or a fixed phrase, never a value from the
-//! schema, and a verdict never carries a value from the record.
+//! A gap from the subset check is a fixed phrase: it quotes nothing the schema says, a keyword name
+//! or a format included (spec §5.3), and a verdict never carries a value from the record. (A gap
+//! the evaluator itself finds, in a schema inside the subset, names a keyword of its own table and
+//! the RFC 6901 pointer where it arose.)
 
 use alloc::format;
 use alloc::string::String;
@@ -69,6 +71,14 @@ pub const WRITER_KEYWORDS: &[&str] = &[
 /// What a `pattern` is reported as: it names no part of the pattern.
 const PATTERN_GAP: &str =
     "pattern, which this writer cannot evaluate: the protocol has no regular expressions";
+
+/// What a keyword outside the subset is reported as: a gap never quotes the schema, a keyword
+/// name included (spec §5.3).
+const OUTSIDE: &str = "a keyword outside the subset";
+/// What a `$schema` this writer does not evaluate is reported as.
+const DIALECT: &str = "a dialect this writer does not support";
+/// The one dialect the evaluator implements: the protocol's (spec §4.2) and every shipped schema's.
+const DIALECT_2020_12: &str = "https://json-schema.org/draft/2020-12/schema";
 
 const TYPE_NAMES: [&str; 7] = [
     "null", "boolean", "object", "array", "number", "string", "integer",
@@ -132,8 +142,13 @@ fn gap_in(node: &Value, at: &str) -> Option<String> {
             return Some(String::from(PATTERN_GAP));
         }
         if !WRITER_KEYWORDS.contains(&key.as_str()) {
-            return Some(key.clone());
+            return Some(String::from(OUTSIDE));
         }
+    }
+    if let Some(held) = map.get("$schema")
+        && held.as_str() != Some(DIALECT_2020_12)
+    {
+        return Some(String::from(DIALECT));
     }
     if let Some(held) = map.get("type") {
         let names = match held {
@@ -172,7 +187,7 @@ fn gap_in(node: &Value, at: &str) -> Option<String> {
             return Some(String::from("format that is not a string"));
         };
         if format::check(name, "").is_none() {
-            return Some(format!("format {name}"));
+            return Some(String::from("a format outside the seven of spec §4.7"));
         }
     }
     if map.get("items").is_some_and(Value::is_array) {

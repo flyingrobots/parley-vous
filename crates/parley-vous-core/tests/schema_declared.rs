@@ -238,9 +238,9 @@ fn a_keyword_outside_the_subset_is_named_wherever_it_sits() {
         assert!(!WRITER_KEYWORDS.contains(&keyword), "{keyword}");
         let deep =
             format!(r#"{{"properties":{{"never":{{"anyOf":[{{"not":{{"{keyword}":1}}}}]}}}}}}"#);
-        assert_eq!(subset_gap(&json(&deep)).as_deref(), Some(keyword), "{deep}");
+        assert_eq!(subset_gap(&json(&deep)).as_deref(), Some(OUTSIDE), "{deep}");
         // The record does not carry `never`: it is still found.
-        assert_eq!(gaps(&deep, "{}"), [keyword]);
+        assert_eq!(gaps(&deep, "{}"), [OUTSIDE]);
     }
 }
 
@@ -389,4 +389,74 @@ fn the_reader_still_calls_a_pattern_a_fault_of_the_schema() {
         evaluate_declared(&schema, &json(r#""a""#)),
         Declared::Undecided { .. }
     ));
+}
+
+const OUTSIDE: &str = "a keyword outside the subset";
+const DIALECT: &str = "a dialect this writer does not support";
+const SENTINEL: &str = "zq7kx9sentinel";
+
+#[test]
+fn only_the_2020_12_dialect_is_evaluated() {
+    let ok = r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"integer"}"#;
+    assert_eq!(declared(ok, "1"), Declared::Valid);
+    // Draft 6 gives `if` and `then` no assertion: the core would reject every instance.
+    let draft6 = r#"{"$schema":"http://json-schema.org/draft-06/schema#","if":true,"then":false}"#;
+    assert_eq!(gaps(draft6, "1"), [DIALECT]);
+    for bad in [
+        r#"{"$schema":"http://json-schema.org/draft-07/schema#"}"#,
+        r#"{"$schema":5}"#,
+        r#"{"$schema":null}"#,
+        r#"{"$schema":"https://json-schema.org/draft/2020-12/schema#"}"#,
+        r#"{"properties":{"a":{"$schema":"http://json-schema.org/draft-04/schema#"}}}"#,
+        r#"{"anyOf":[{"not":{"$schema":["x"]}}]}"#,
+    ] {
+        assert_eq!(gaps(bad, "{}"), [DIALECT], "{bad}");
+    }
+    assert_eq!(
+        declared(r#"{"type":"string"}"#, r#""a""#),
+        Declared::Valid,
+        "no $schema is the default"
+    );
+}
+
+#[test]
+fn a_gap_never_quotes_the_schema() {
+    let named =
+        |keyword: &str, value: &str| format!(r#"{{"properties":{{"a":{{"{keyword}":{value}}}}}}}"#);
+    let schemas = [
+        named("format", &format!(r#""{SENTINEL}""#)),
+        named(SENTINEL, "1"),
+        named("$schema", &format!(r#""{SENTINEL}""#)),
+        named("type", &format!(r#"["{SENTINEL}"]"#)),
+        format!(r#"{{"properties":{{"{SENTINEL}":{{"enum":5}}}}}}"#),
+        format!(r#"{{"properties":{{"{SENTINEL}":{{"format":"{SENTINEL}"}}}}}}"#),
+        format!(r#"{{"required":["{SENTINEL}",1]}}"#),
+    ];
+    for schema in schemas {
+        let found = subset_gap(&json(&schema)).unwrap();
+        assert!(!found.contains(SENTINEL), "{schema}: {found}");
+        for gap in gaps(&schema, &format!(r#"{{"a":1,"{SENTINEL}":1}}"#)) {
+            assert!(!gap.contains(SENTINEL), "{schema}: {gap}");
+        }
+    }
+}
+
+#[test]
+fn an_unknown_format_is_a_fixed_diagnostic() {
+    let gap = subset_gap(&json(r#"{"format":"email"}"#)).unwrap();
+    assert!(!gap.contains("email"), "{gap}");
+}
+
+#[test]
+fn the_reader_has_one_violation_per_failing_object_and_the_writer_one_pointer_per_member() {
+    let schema = json(r#"{"properties":{"a":{}},"additionalProperties":false}"#);
+    let record = json(r#"{"a":1,"x":1,"y":2,"z":3}"#);
+    let Verdict::Invalid(sentences) = validate_against(&schema, &record) else {
+        panic!()
+    };
+    assert_eq!(sentences, ["/ must NOT have additional properties"]);
+    let Declared::Invalid { pointers, .. } = evaluate_declared(&schema, &record) else {
+        panic!()
+    };
+    assert_eq!(pointers, ["/x", "/y", "/z"]);
 }

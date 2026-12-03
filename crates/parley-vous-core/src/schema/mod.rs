@@ -744,7 +744,14 @@ pub fn validate_against(schema: &Value, value: &Value) -> Verdict {
     }
     let out = run(schema, value, "");
     if out.invalid() {
-        Verdict::Invalid(out.errors.into_iter().map(|i| i.sentence).collect())
+        // One sentence per failure of the reader's: members that fail the same way say it once.
+        let mut sentences: Vec<String> = Vec::new();
+        for issue in out.errors {
+            if !sentences.contains(&issue.sentence) {
+                sentences.push(issue.sentence);
+            }
+        }
+        Verdict::Invalid(sentences)
     } else if out.undecided.is_empty() {
         Verdict::Valid
     } else {
