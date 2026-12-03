@@ -331,13 +331,36 @@ pub trait Filesystem {
     /// call before anything is written through it.
     ///
     /// **The file appears whole or not at all, and the adapter owns its cleanup.** The core never
-    /// removes anything after a failed create, because by then the name may be another file's. A
-    /// host creates the file so that its name appears only when every byte is written: on Linux
-    /// with `O_TMPFILE` and `linkat` (no replacing link), elsewhere by writing a unique temporary
-    /// name in the held directory and `renameat` without replacing, and on any failure removing
-    /// the temporary file by its identity (`fstat` before `unlinkat`), never by looking the name up
-    /// again. A directory the call made on the way stays. On any error nothing the call created
-    /// is left under `relative`.
+    /// removes anything after a failed create, because by then the name may be another file's. The
+    /// call is two separate steps, and a host does both:
+    ///
+    /// 1. **Exclusive staging.** The bytes are written where nothing else can name them.
+    ///    - On Linux: `openat(directory, ".", O_TMPFILE | O_WRONLY)` on the directory of the last
+    ///      component, without `O_EXCL` (a file opened with it cannot be linked afterwards), then
+    ///      write every byte and `fsync` as the host's durability calls for. Until it is
+    ///      published the file has no name.
+    ///    - Elsewhere, where there is no `O_TMPFILE`: make a private staging directory beneath the
+    ///      held directory (a unique name, mode `0700`, created by this call and owned by this
+    ///      process), create the file inside it with `O_CREAT | O_EXCL | O_NOFOLLOW`, and write
+    ///      every byte. No other process can place an entry in a directory it was never given.
+    /// 2. **Atomic no-replace publication.** The file gets its final name in one step that fails
+    ///    if anything is already there.
+    ///    - On Linux: `linkat(fd, "", directory, name, AT_EMPTY_PATH)` (or through
+    ///      `/proc/self/fd`), which fails with `EEXIST` and never replaces.
+    ///    - Elsewhere: a move that refuses to replace: macOS `renamex_np(RENAME_EXCL)`, Linux
+    ///      `renameat2(RENAME_NOREPLACE)`, or `link` of the staged file to the final name followed
+    ///      by `unlink` of the staging name, since `link` fails on an existing name. Plain
+    ///      `renameat` is **not** acceptable: it replaces whatever is at the final name.
+    ///
+    /// **On failure**, at either step, nothing is ever left under `relative`. With `O_TMPFILE` the
+    /// file never had a name, so the host only closes the descriptor. With a staging directory the
+    /// host removes that directory's own contents and the directory, which only this call could
+    /// have written to, and **never anything at the final name**, which the host did not create
+    /// and does not look up again. A directory of `relative` that the call made on the way stays.
+    ///
+    /// A host that can do neither (no `O_TMPFILE` and no staging directory with a no-replace
+    /// publication) must report [`Filesystem::creates_anchored`] as `false`: the core then keeps
+    /// every large record inline and is never asked for this operation.
     ///
     /// # Errors
     ///
