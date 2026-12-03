@@ -14,8 +14,8 @@
 mod read_common;
 
 use parley_vous_core::digest::sha256_hex;
-use parley_vous_core::memory::{MemoryEnvironment, MemoryFilesystem};
-use parley_vous_core::port::Filesystem;
+use parley_vous_core::memory::{Fault, MemoryEnvironment, MemoryFilesystem, Op, Paths};
+use parley_vous_core::port::{Filesystem, FsErrorKind};
 use parley_vous_core::read::{
     Bundle, DefectCode, Load, LoadOptions, LocateOptions, Lookup, ReplayReason, SidecarState,
     load_receipts,
@@ -443,20 +443,28 @@ fn flyingrobots_parley_vous_197_a_line_that_names_no_run_rules_out_every_run_of_
 }
 
 #[test]
-fn a_receipt_that_could_not_be_read_rules_the_run_out() {
+fn a_receipt_that_could_not_be_read_rules_the_run_out_though_a_copy_is_whole() {
     let (mut fs, env) = world_with_home();
-    put(
-        &mut fs,
-        &format!("{RECEIPTS}/{RUN}.jsonl"),
-        &lines(&[rec(RUN, 1, 1, ""), ok_end(RUN, 2)]),
-    );
-    // The same run in a second place that cannot be read: its lines are missing.
-    put(
-        &mut fs,
-        &format!("{RECEIPTS}/{RUN2}.jsonl"),
-        &[0xff, 0xfe, b'\n'],
-    );
-    let l = load(&fs, &env);
-    assert!(!bundle(&l, RUN).replay.unavailable);
-    assert!(l.bundles.iter().all(|b| b.run != RUN2) || bundle(&l, RUN2).replay.unavailable);
+    let whole = lines(&[rec(RUN, 1, 1, ""), ok_end(RUN, 2)]);
+    put(&mut fs, &format!("{RECEIPTS}/{RUN}.jsonl"), &whole);
+    put(&mut fs, "/work/h/seg.jsonl", &whole);
+    fs.inject(
+        Op::ReadAt,
+        Paths::Exactly(&format!("{RECEIPTS}/{RUN}.jsonl")),
+        Fault::Refuse(FsErrorKind::Other, "denied".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec![String::from("h/seg.jsonl")],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    let l = load_with(&fs, &env, &opts);
+    let b = bundle(&l, RUN);
+    assert_eq!(reasons(b), vec!["receipt.unreadable"]);
+    assert!(b.replay.unavailable);
 }
