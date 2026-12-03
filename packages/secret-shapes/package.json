@@ -8,9 +8,15 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./patterns.json": "./src/patterns.json"
+    "./patterns.json": "./src/patterns.json",
+    "./matcher": "./src/matcher.ts"
   },
-  "files": ["src", "README.md", "LICENSE", "NOTICE"],
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/flyingrobots/parley-vous.git",

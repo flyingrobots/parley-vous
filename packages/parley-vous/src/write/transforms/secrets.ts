@@ -27,6 +27,11 @@
 
 import { refuse, type HistoryRefusal } from "../refusal.ts";
 import { SECRET_PATTERNS, type SecretPattern } from "./secret-patterns.ts";
+import {
+  compileSecretPatterns as compile,
+  matchCompiledSecretShape as matchOf,
+  type CompiledSecretPattern as Compiled,
+} from "@flyingrobots/secret-shapes/matcher";
 
 /** The code of the warning a refusal by this built-in raises. */
 export const SUSPECTED_SECRET_CODE = "history.suspected_secret";
@@ -42,33 +47,8 @@ export interface SuspectedSecret {
 /** The envelope is the writer's and is never scanned (§1.3). */
 const ENVELOPE = new Set(["event", "t", "seq", "run", "_schema"]);
 
-interface Compiled { readonly name: string; readonly re: RegExp }
-
-/**
- * One compile per pattern list, keyed by the list itself: the default list is compiled once for
- * the process, and a caller's list once per list. A per-call compile would be ten `RegExp`
- * constructions per line of a segment.
- */
-const compiledFor = new WeakMap<readonly SecretPattern[], readonly Compiled[]>();
-
-function compile(patterns: readonly SecretPattern[]): readonly Compiled[] {
-  const had = compiledFor.get(patterns);
-  if (had !== undefined) return had;
-  // No flags: no `g`, so no `lastIndex` carried from one line to the next, and case-sensitive,
-  // because every shape here is a prefix its vendor assigns in one case.
-  const made = patterns.map((p) => ({ name: p.name, re: new RegExp(p.regex) }));
-  compiledFor.set(patterns, made);
-  return made;
-}
-
 /** RFC 6901: `~` is `~0` and `/` is `~1`, so a pointer is unambiguous about which key it names. */
 const token = (key: string) => key.replace(/~/g, "~0").replace(/\//g, "~1");
-
-/** The first shape a string matches, or `null`. */
-function matchOf(value: string, patterns: readonly Compiled[]): string | null {
-  for (const p of patterns) if (p.re.test(value)) return p.name;
-  return null;
-}
 
 function scan(value: unknown, at: string, patterns: readonly Compiled[]): SuspectedSecret | null {
   if (typeof value === "string") {
