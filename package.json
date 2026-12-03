@@ -17,7 +17,7 @@
   },
   "config": {
     "wesley": "0.3.0-alpha.4",
-    "wesleyParleyVous": "0.1.0-alpha.1"
+    "wesleyParleyVous": "0.1.0-alpha.2"
   },
   "devDependencies": {
     "ajv": "^8.17.1",

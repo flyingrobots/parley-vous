@@ -9,7 +9,7 @@
   },
   "generators": {
     "wesley": "0.3.0-alpha.4",
-    "wesleyParleyVous": "0.1.0-alpha.1"
+    "wesleyParleyVous": "0.1.0-alpha.2"
   },
   "schemas": {
     "schemas/parley-vous.cache.hit.schema.json": "ccc5526a45ce711c407690606d0a78035b07f89f66227792427e0a909ba1c8eb",
@@ -37,6 +37,6 @@
   },
   "messages": {
     "path": "crates/parley-vous-core/src/messages/generated.rs",
-    "sha256": "8030d9cc9c80565439853b1312a1dda6b55588256611a1635d80b36cedcb3730"
+    "sha256": "3126e373080f083b6620fecf8344b68e8b03bc21581de9cf464724d589ec985e"
   }
 }
