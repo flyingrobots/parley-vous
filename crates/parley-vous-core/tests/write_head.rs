@@ -602,9 +602,9 @@ fn a_declared_variable_is_collected_whatever_its_spelling() {
 
 #[test]
 fn a_secret_that_is_a_piece_of_the_marker_never_damages_a_marker_or_a_flag_name() {
-    // (`e` and `t` are in the text of the pointers the head publishes, `/effects/bookkeeping/0/scope`:
-    // a head that must publish one is refused, which `a_pointer_that_is_itself_a_secret...` pins.)
-    for secret in ["red", "]", "acted", "ed"] {
+    // `e` and `t` occur in the writer's own pointer text (`/effects/bookkeeping/0/scope`): that is
+    // never a reason to refuse, so the head is written and the marker is not damaged.
+    for secret in ["red", "e", "]", "acted", "t", "ed"] {
         let mut c = case(&["t", "count", "--token", secret, "--other", "plain"]);
         c.inputs = vec![InputDecl {
             path: "dir/in.txt",
@@ -1185,4 +1185,32 @@ fn a_secret_that_is_a_letter_of_a_flag_name_leaves_the_flag_name_alone() {
     let (out, indexes) = redact_argv(&argv, &SecretSet::new(["e"]), names(&["--token"]).flags());
     assert_eq!(out, strings(&["t", "--token", "[redacted]", "x"]));
     assert_eq!(indexes, vec![2]);
+}
+
+#[test]
+fn a_secret_inside_the_writers_own_pointer_text_beside_a_tool_key_is_allowed() {
+    // `ects` is in `effects`, next to the tool's key `pin` and not over it.
+    let mut c = case(&["t", "count"]);
+    c.effects.extra.insert("pin".into(), json!("hunter2"));
+    let declared = names(&["T_A", "T_B"]);
+    let e = env(&[("T_A", "hunter2"), ("T_B", "ects")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    let line = written_line(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
+    let json: Value = serde_json::from_str(line.text()).unwrap();
+    assert_eq!(json["effects"]["pin"], "[redacted]");
+    assert!(line.redacted_at().iter().any(|p| p == "/effects/pin"));
+}
+
+#[test]
+fn a_secret_that_overlaps_a_tool_key_in_a_pointer_refuses_the_head() {
+    // `s/pin` spans the writer's `/` and the tool's key.
+    let mut c = case(&["t", "count"]);
+    c.effects.extra.insert("pin".into(), json!("hunter2"));
+    let declared = names(&["T_A", "T_B"]);
+    let e = env(&[("T_A", "hunter2"), ("T_B", "s/pin")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    assert_eq!(
+        head_with(&c, &declared, &supplied).unwrap_err(),
+        parley_vous_core::write::Refusal::PointerCarriesSecret
+    );
 }

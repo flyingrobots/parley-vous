@@ -931,6 +931,24 @@ fn a_pointer_that_is_itself_a_secret_refuses_the_record_and_a_marker_in_one_is_l
         Refusal::PointerCarriesSecret
     );
     assert_eq!(before, snapshot(&w, &run));
+    // A secret that spans the separator and a tool's key is refused too.
+    let mut w = world();
+    let mut run = started(&mut w, &["r/inn"], &Map::new());
+    let spanning = record(
+        r#"{"event":"result","outer":{"inner":"r/inn"},"_schema":{"id":"x.result","version":"1.0.0"}}"#,
+    );
+    assert_eq!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &spanning,
+            &Scrub::Tool
+        )
+        .unwrap_err(),
+        Refusal::PointerCarriesSecret
+    );
     // A pointer that holds the marker is written as the scrub found it, though `red` is a piece of
     // the marker.
     let mut w = world();

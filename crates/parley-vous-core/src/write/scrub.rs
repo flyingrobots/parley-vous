@@ -20,7 +20,7 @@ use serde_json::{Map, Value};
 
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::secrets::{REDACTED, SecretSet};
-use crate::write::shape::{matches, pointer};
+use crate::write::shape::{escape, matches};
 
 /// How a record is scrubbed.
 #[derive(Debug, Clone, Copy)]
@@ -77,6 +77,20 @@ pub(crate) fn scrub_body(
     secrets: &SecretSet,
     how: &Scrub<'_>,
 ) -> Result<(Map<String, Value>, Vec<String>), Refusal> {
+    let (out, pointers) = scrub_body_pointers(body, secrets, how)?;
+    Ok((out, pointers.into_iter().map(Pointer::into_text).collect()))
+}
+
+/// As [`scrub_body`], keeping which characters of each pointer came from the tool's member names.
+///
+/// # Errors
+///
+/// As [`scrub_body`].
+pub(crate) fn scrub_body_pointers(
+    body: &Map<String, Value>,
+    secrets: &SecretSet,
+    how: &Scrub<'_>,
+) -> Result<(Map<String, Value>, Vec<Pointer>), Refusal> {
     if secrets.is_empty() {
         return Ok((body.clone(), Vec::new()));
     }
@@ -84,6 +98,7 @@ pub(crate) fn scrub_body(
         secrets,
         full: matches!(how, Scrub::Tool),
         path: Vec::new(),
+        names: Vec::new(),
         found: Vec::new(),
     };
     let verbatim: &[&str] = match how {
@@ -91,9 +106,9 @@ pub(crate) fn scrub_body(
         Scrub::Writer { verbatim } => verbatim,
     };
     let out = walker.members(body, verbatim)?;
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen: Vec<Pointer> = Vec::new();
     for pointer in walker.found {
-        if !seen.contains(&pointer) {
+        if !seen.iter().any(|p| p.text == pointer.text) {
             seen.push(pointer);
         }
     }
@@ -111,7 +126,7 @@ pub(crate) fn scrub_value(
     value: &Value,
     secrets: &SecretSet,
     how: &Scrub<'_>,
-) -> Result<(Value, Vec<String>), Refusal> {
+) -> Result<(Value, Vec<Pointer>), Refusal> {
     if secrets.is_empty() {
         return Ok((value.clone(), Vec::new()));
     }
@@ -119,34 +134,71 @@ pub(crate) fn scrub_value(
         secrets,
         full: matches!(how, Scrub::Tool),
         path: Vec::new(),
+        names: Vec::new(),
         found: Vec::new(),
     };
     let out = walker.value(value)?;
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen: Vec<Pointer> = Vec::new();
     for pointer in walker.found {
-        if !seen.contains(&pointer) {
+        if !seen.iter().any(|p| p.text == pointer.text) {
             seen.push(pointer);
         }
     }
     Ok((out, seen))
 }
 
-/// Whether every pointer in `pointers` can be published: the whole pointer is what a reader
-/// sees, escapes, slashes and indexes included, and it may equal or contain a secret the member
-/// names did not (`token/suffix` is `token~1suffix`; a secret `/note` is the pointer to `note`).
-/// The marker `[redacted]` is neutralised first, since a secret that is a piece of it is no leak.
-/// One function for every verbatim pointer a writer publishes (a redaction event's `at`, the
-/// head's `redacted.resolved`, the effects' places).
+/// A JSON Pointer a writer publishes, with which of its bytes came from the tool's member names.
+/// The rest is the writer's own text: separators, array indexes and protocol member names.
+#[derive(Debug, Clone)]
+pub(crate) struct Pointer {
+    text: String,
+    /// One flag per byte of `text`: true for a byte from a tool's member name.
+    tool: Vec<bool>,
+}
+
+impl Pointer {
+    /// The pointer under `prefix`, which is the writer's own text.
+    pub(crate) fn prefixed(self, prefix: &str) -> Self {
+        let mut tool = alloc::vec![false; prefix.len()];
+        tool.extend(self.tool);
+        Self {
+            text: format!("{prefix}{}", self.text),
+            tool,
+        }
+    }
+
+    pub(crate) fn into_text(self) -> String {
+        self.text
+    }
+}
+
+/// Whether every pointer in `pointers` can be published. A reader sees the whole pointer, escapes
+/// and separators included, and a declared secret in it that overlaps text the tool chose (a key
+/// `note` under a secret `/note`; `token/suffix` escaped to `token~1suffix`; a secret spanning a
+/// `/` and a key) is a secret in the receipt. An occurrence inside the writer's own words (its
+/// member names, separators, indexes) is not: those are never scrubbed or refused (owner's ruling
+/// of 2026-12-02), so one short secret cannot stop every run. The marker `[redacted]` is
+/// neutralised first, since a secret that is a piece of it is no leak. One function for every
+/// verbatim pointer a writer publishes (a redaction event's `at`, the head's `redacted.resolved`,
+/// the effects' places).
 ///
 /// # Errors
 ///
 /// [`Refusal::PointerCarriesSecret`]: the receipt cannot both record the place and not leak it.
-pub(crate) fn check_publishable(secrets: &SecretSet, pointers: &[String]) -> Result<(), Refusal> {
-    if pointers
-        .iter()
-        .any(|p| secrets.occurs_in(&p.replace(REDACTED, "\u{1}")))
-    {
-        return Err(Refusal::PointerCarriesSecret);
+pub(crate) fn check_publishable(secrets: &SecretSet, pointers: &[Pointer]) -> Result<(), Refusal> {
+    for pointer in pointers {
+        let neutral = pointer
+            .text
+            .replace(REDACTED, &"\u{1}".repeat(REDACTED.len()));
+        let leaks = secrets.spans(&neutral).into_iter().any(|(start, end)| {
+            pointer
+                .tool
+                .get(start..end)
+                .is_some_and(|bytes| bytes.iter().any(|from_tool| *from_tool))
+        });
+        if leaks {
+            return Err(Refusal::PointerCarriesSecret);
+        }
     }
     Ok(())
 }
@@ -156,7 +208,9 @@ struct Walker<'a> {
     /// Tool mode: scalars and member names are scrubbed too.
     full: bool,
     path: Vec<String>,
-    found: Vec<String>,
+    /// Whether each segment of `path` is a member name (not an array index).
+    names: Vec<bool>,
+    found: Vec<Pointer>,
 }
 
 impl Walker<'_> {
@@ -171,7 +225,17 @@ impl Walker<'_> {
     }
 
     fn mark(&mut self) {
-        self.found.push(pointer(&self.path));
+        let mut text = String::new();
+        let mut tool: Vec<bool> = Vec::new();
+        for (segment, is_name) in self.path.iter().zip(&self.names) {
+            text.push('/');
+            tool.push(false);
+            let escaped = escape(segment);
+            // Only the names of a tool's own record are the tool's text.
+            tool.extend(core::iter::repeat_n(self.full && *is_name, escaped.len()));
+            text.push_str(&escaped);
+        }
+        self.found.push(Pointer { text, tool });
     }
 
     /// An object's members scrubbed, those named in `verbatim` left as given.
@@ -184,6 +248,7 @@ impl Walker<'_> {
         for (name, member) in members {
             let renamed = self.name(name);
             self.path.push(renamed.clone());
+            self.names.push(true);
             let kept = match member {
                 _ if verbatim.contains(&name.as_str()) => member.clone(),
                 Value::String(_) if !self.full && exempt(&self.path) => member.clone(),
@@ -193,6 +258,7 @@ impl Walker<'_> {
                 self.mark();
             }
             self.path.pop();
+            self.names.pop();
             if out.insert(renamed, kept).is_some() {
                 return Err(Refusal::Invalid(Violation::RepeatedName));
             }
@@ -233,8 +299,10 @@ impl Walker<'_> {
                 let mut out = Vec::with_capacity(items.len());
                 for (index, item) in items.iter().enumerate() {
                     self.path.push(format!("{index}"));
+                    self.names.push(false);
                     out.push(self.value(item)?);
                     self.path.pop();
+                    self.names.pop();
                 }
                 Value::Array(out)
             }
