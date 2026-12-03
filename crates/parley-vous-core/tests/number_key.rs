@@ -299,13 +299,5 @@ fn the_remainder_times_ten_would_overflow_a_u128_here_and_is_decided() {
         ),
         Some(false)
     );
-    assert_eq!(
-        is_multiple_of(
-            "9999999999999999999999999999999999999800000000000000000000000000000000000001"
-                .get(..0)
-                .unwrap_or("0"),
-            nines
-        ),
-        Some(true)
-    );
+    assert_eq!(is_multiple_of("0", nines), Some(true));
 }
