@@ -30,8 +30,13 @@ the entry under it names each schema version it releases, and those are separate
   `redaction` event; reports `uncaught.exception`; and ends with `end`, whose `redacted` and
   status are the run's. A sink that fails is reported once as an `error` to the sinks that still
   work and makes the status 4, which takes precedence over a reported error; a receipt removed
-  while its run writes is not created again; `end(0)` after a reported error and any line after
-  `end` are refused (`Refusal::StatusContradictsError`, `Refusal::AfterEnd`). `receiptExtra`
+  while its run writes is not created again; a run is a head once and first, then lines, then `end` once (`Refusal::OutOfOrder`,
+  `Refusal::AfterEnd`); the events the writer owns, `end` among them, are never a tool's record
+  (`Refusal::ReservedEvent`); `end` refuses `3`, `2` without a reported error and `0` after one
+  (`Refusal::ReservedStatus`, `Refusal::StatusContradictsError`); a record whose `sidecar`
+  reference a declared secret would rewrite stays inline; a relocation warning that cannot be
+  written, and every sink failure found while reporting another, are reported and make the
+  status 4. `receiptExtra`
   (rows PE-17e, PE-19c) and the rest of the slice's carried cases are the next part. Nothing calls
   it yet and nothing is published.
 

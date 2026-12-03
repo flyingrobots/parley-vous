@@ -172,6 +172,11 @@ impl LineWriter {
         self.secrets == *secrets
     }
 
+    /// Whether a declared secret occurs in `text`.
+    pub(crate) fn holds_secret_in(&self, text: &str) -> bool {
+        self.secrets.occurs_in(text)
+    }
+
     /// The run's identity.
     pub fn run(&self) -> &RunId {
         &self.run

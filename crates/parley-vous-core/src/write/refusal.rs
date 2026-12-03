@@ -93,6 +93,16 @@ pub enum Refusal {
         /// What the clock said, in milliseconds since the epoch.
         reading: i64,
     },
+    /// The record's event is one the writer owns (`run`, `startup.failed`, `receipt.head`,
+    /// `sidecar`, `redaction`, `end`): each has its own method, and a tool's record never takes
+    /// its name. Nothing is written and no `seq` is taken.
+    ReservedEvent,
+    /// A call out of order: a line before the head, a second head, or `end` before the head.
+    OutOfOrder,
+    /// `end` with a status the protocol reserves and the run has not earned: `3` is a startup
+    /// failure and no run that bootstrapped has it, and `2` is a reported structured error (spec
+    /// §3.4).
+    ReservedStatus,
     /// The run has ended: nothing follows `end`, on any stream, an error included (spec §3.3).
     AfterEnd,
     /// `end` with status 0 after an `error` was reported: a run that reported an error ends 2
@@ -164,6 +174,9 @@ impl fmt::Display for Refusal {
                 f,
                 "the clock read {reading} ms, which a line cannot hold as t (0 to 2^53-1)"
             ),
+            Self::ReservedEvent => f.write_str("the event is one the writer owns"),
+            Self::OutOfOrder => f.write_str("the run's head must be written once, before any line"),
+            Self::ReservedStatus => f.write_str("the status is reserved by spec §3.4"),
             Self::AfterEnd => f.write_str("the run has ended; nothing follows end (spec §3.3)"),
             Self::StatusContradictsError => {
                 f.write_str("a run that reported an error cannot end with status 0 (spec §3.4)")

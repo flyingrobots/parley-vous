@@ -470,3 +470,252 @@ fn a_receipt_removed_while_its_run_writes_ends_the_run_four_and_is_not_created_a
     let stdout = lines(&w, StreamName::Stdout);
     assert_eq!(stdout.last().unwrap()["status"], 4);
 }
+
+// --- after the first review ---
+
+/// A started run whose head is not yet written, with the head to write.
+fn prepared(
+    w: &mut World,
+    secrets: &[&str],
+) -> (
+    Run,
+    parley_vous_core::write::Head,
+    parley_vous_core::write::Supplied,
+) {
+    let cfg = config(secrets);
+    let reserved = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut MemoryRandomness::from_seed(11),
+        &mut w.streams,
+        &cfg,
+    )
+    .unwrap();
+    let began = reserved
+        .bootstrap(&mut w.fs, &mut w.clock, &mut w.streams, &cfg)
+        .unwrap();
+    let argv = vec!["count".to_owned()];
+    let mut env = w.env.clone();
+    let vars: Vec<String> = (0..secrets.len()).map(|i| format!("SECRET_{i}")).collect();
+    for (name, value) in vars.iter().zip(secrets) {
+        env.set_var(name, value);
+    }
+    let declared = DeclaredSecrets::classify(vars.iter().map(String::as_str));
+    let supplied = collect_secret_values(&argv, &declared, &env).unwrap();
+    let head = build_head(
+        &HeadInput {
+            tool: "count",
+            version: "0.1.0",
+            inv: None,
+            session: None,
+            argv: &argv,
+            resolved: &Map::new(),
+            inputs: &[],
+            effects: effects(),
+            dry_run: false,
+        },
+        &declared,
+        &supplied,
+    )
+    .unwrap();
+    (Run::new(began), head, supplied)
+}
+
+fn snapshot(w: &World, run: &Run) -> (usize, usize, Vec<u8>, u64) {
+    (
+        w.streams.written(StreamName::Stdout).len(),
+        w.streams.written(StreamName::Stderr).len(),
+        w.fs.read(&run.started().place.path).unwrap(),
+        run.started().writer.next_seq(),
+    )
+}
+
+#[test]
+fn the_events_the_writer_owns_are_refused_before_a_seq_or_a_byte() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    for event in [
+        "end",
+        "run",
+        "receipt.head",
+        "sidecar",
+        "redaction",
+        "startup.failed",
+    ] {
+        let before = snapshot(&w, &run);
+        let r = record(&format!(
+            r#"{{"event":"{event}","_schema":{{"id":"x.y","version":"1.0.0"}}}}"#
+        ));
+        for route in [Route::Stdout, Route::Stderr, Route::Receipt] {
+            assert_eq!(
+                run.emit(
+                    &mut w.fs,
+                    &mut w.clock,
+                    &mut w.streams,
+                    route,
+                    &r,
+                    &Scrub::Tool
+                )
+                .unwrap_err(),
+                Refusal::ReservedEvent,
+                "{event}"
+            );
+        }
+        assert_eq!(before, snapshot(&w, &run), "{event}");
+        assert!(!run.has_ended());
+    }
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+}
+
+#[test]
+fn the_head_is_written_once_and_first() {
+    let mut w = world();
+    let (mut run, head, supplied) = prepared(&mut w, &[]);
+    let before = snapshot(&w, &run);
+    assert_eq!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &result(1),
+            &Scrub::Tool
+        )
+        .unwrap_err(),
+        Refusal::OutOfOrder
+    );
+    assert_eq!(
+        run.end(&mut w.fs, &mut w.clock, &mut w.streams, 0)
+            .unwrap_err(),
+        Refusal::OutOfOrder
+    );
+    assert!(
+        run.uncaught(&mut w.fs, &mut w.clock, &mut w.streams, "x")
+            .is_err()
+    );
+    assert_eq!(before, snapshot(&w, &run));
+    run.write_head(&mut w.fs, &mut w.clock, &mut w.streams, &head, &supplied)
+        .unwrap();
+    let once = snapshot(&w, &run);
+    assert_eq!(
+        run.write_head(&mut w.fs, &mut w.clock, &mut w.streams, &head, &supplied)
+            .unwrap_err(),
+        Refusal::OutOfOrder
+    );
+    assert_eq!(once, snapshot(&w, &run));
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(events(&receipt(&w, &run)), ["receipt.head", "end"]);
+}
+
+#[test]
+fn a_secret_that_overlaps_the_sidecar_reference_keeps_the_record_inline() {
+    // The record is `seq` 2, so the path `<run>/2.json` would be scrubbed to `<run>[redacted]json`,
+    // which names no file; the receipt's own path (`<run>.jsonl`) does not hold the secret.
+    let mut w = world();
+    let mut run = started(&mut w, &["/2."], &Map::new());
+    let emitted = run
+        .emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &big(1),
+            &Scrub::Tool,
+        )
+        .unwrap();
+    assert!(emitted.sidecar.is_none());
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "result", "end"]);
+    assert_eq!(r[1]["blob"].as_str().unwrap().len(), 70_000);
+    let dir = format!(
+        "{}/{}",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    assert!(w.fs.metadata(&dir).is_err(), "nothing was stored");
+}
+
+/// Reads fine, then not at all: a clock that fails at one point of a run.
+struct Flaky {
+    good: u32,
+}
+
+impl parley_vous_core::port::Clock for Flaky {
+    fn wall(&mut self) -> UnixMillis {
+        if self.good == 0 {
+            return UnixMillis::new(-1);
+        }
+        self.good -= 1;
+        UnixMillis::new(1_796_181_228_333)
+    }
+
+    fn monotonic(&mut self) -> MonotonicNanos {
+        MonotonicNanos::new(0)
+    }
+}
+
+#[test]
+fn a_relocation_warning_that_cannot_be_written_is_a_protocol_output_failure() {
+    let mut w = world();
+    w.fs.create_dir_all("/work/.parley-vous", Access::Default)
+        .unwrap();
+    w.fs.create_new("/work/.parley-vous/.gitignore", b"*.log\n", Access::Default)
+        .unwrap();
+    let (mut run, head, supplied) = prepared(&mut w, &[]);
+    // The head's line reads the clock once; the warning's reading is the one that fails.
+    run.write_head(
+        &mut w.fs,
+        &mut Flaky { good: 1 },
+        &mut w.streams,
+        &head,
+        &supplied,
+    )
+    .unwrap();
+    assert_eq!(run.status_now(), 4);
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "end"]);
+    assert_eq!(r.last().unwrap()["status"], 4);
+}
+
+#[test]
+fn only_a_run_that_earned_a_reserved_status_ends_with_it() {
+    // §3.4: 3 is a startup failure, 2 a reported structured error, 4 a failed sink.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    for status in [3, 2] {
+        assert_eq!(
+            run.end(&mut w.fs, &mut w.clock, &mut w.streams, status)
+                .unwrap_err(),
+            Refusal::ReservedStatus,
+            "{status}"
+        );
+    }
+    assert!(!run.has_ended());
+    assert_eq!(end(&mut w, &mut run, 1), 1, "a tool's own status");
+    // A recorded sink failure takes precedence over a status the run could not earn.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    w.streams.refuse(StreamName::Stdout);
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    assert_eq!(end(&mut w, &mut run, 2), 4);
+}
+
+#[test]
+fn a_second_sink_failure_found_while_reporting_the_first_is_reported_too() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    w.streams.refuse(StreamName::Stdout);
+    w.streams.refuse(StreamName::Stderr);
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    assert_eq!(
+        events(&r),
+        ["receipt.head", "result", "error", "error", "end"]
+    );
+    assert_eq!(r[2]["code"], "sink.stdout_failed");
+    assert_eq!(r[3]["code"], "sink.stderr_failed");
+}

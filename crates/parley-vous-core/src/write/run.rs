@@ -60,6 +60,16 @@ pub enum Route {
     Receipt,
 }
 
+/// The events the writer owns, each with a method of its own.
+const RESERVED_EVENTS: [&str; 6] = [
+    "run",
+    "startup.failed",
+    "receipt.head",
+    "sidecar",
+    "redaction",
+    "end",
+];
+
 /// A sink of a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Sink {
@@ -67,6 +77,7 @@ enum Sink {
     Stderr,
     Receipt,
     Sidecar,
+    Warning,
 }
 
 impl Sink {
@@ -77,6 +88,7 @@ impl Sink {
             Self::Stderr => "sink.stderr_failed",
             Self::Receipt => "sink.receipt_failed",
             Self::Sidecar => "sink.sidecar_failed",
+            Self::Warning => "sink.warning_failed",
         }
     }
 
@@ -89,6 +101,7 @@ impl Sink {
             Self::Sidecar => {
                 "a record could not be stored beside the receipt; it is kept inline in the receipt"
             }
+            Self::Warning => "the receipt.relocated warning could not be written",
         }
     }
 }
@@ -108,10 +121,14 @@ pub struct Run {
     phase: Phase,
 }
 
-/// Whether `end` has begun.
+/// Where a run is: the head once, then lines, then `end` once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
-    Running,
+    /// Bootstrapped: the head is next.
+    Started,
+    /// The head is the receipt's first line: lines and `end` may follow.
+    HeadWritten,
+    /// `end` has begun.
     Ended,
 }
 
@@ -143,7 +160,7 @@ impl Run {
             failed: false,
             reported_error: false,
             redacted: false,
-            phase: Phase::Running,
+            phase: Phase::Started,
         }
     }
 
@@ -185,10 +202,13 @@ impl Run {
         head: &Head,
         supplied: &Supplied,
     ) -> Result<(), Refusal> {
-        if self.has_ended() {
-            return Err(Refusal::AfterEnd);
+        match self.phase {
+            Phase::Started => {}
+            Phase::HeadWritten => return Err(Refusal::OutOfOrder),
+            Phase::Ended => return Err(Refusal::AfterEnd),
         }
         let line = head.line(&mut self.started.writer, clock, supplied)?;
+        self.phase = Phase::HeadWritten;
         self.redacted |= head.redacted_any();
         let mut failures = self.deliver(fs, streams, &line, Route::Receipt);
         let relocation = self.started.write_relocation(fs, clock, streams);
@@ -197,6 +217,9 @@ impl Run {
         }
         if relocation.stderr_failure.is_some() {
             failures.extend(self.kill(Sink::Stderr));
+        }
+        if relocation.refusal.is_some() {
+            failures.extend(self.kill(Sink::Warning));
         }
         self.record_redactions(fs, clock, &line, &mut failures);
         if let Some(relocated) = &relocation.line {
@@ -226,8 +249,9 @@ impl Run {
         record: &Record,
         scrub: &Scrub<'_>,
     ) -> Result<Emitted, Refusal> {
-        if self.has_ended() {
-            return Err(Refusal::AfterEnd);
+        self.require_lines()?;
+        if RESERVED_EVENTS.contains(&record.event()) {
+            return Err(Refusal::ReservedEvent);
         }
         let line = self.started.writer.line(clock, record, scrub)?;
         if record.event() == "error" {
@@ -236,7 +260,10 @@ impl Run {
         let mut failures: Vec<Sink> = Vec::new();
         failures.extend(self.deliver_stream(streams, &line, route));
         let mut sidecar = None;
-        if line.text().len() > SIDECAR_THRESHOLD && self.alive(Sink::Receipt) {
+        if line.text().len() > SIDECAR_THRESHOLD
+            && self.alive(Sink::Receipt)
+            && self.sidecar_reference_survives(&line)
+        {
             match self.store_sidecar(fs, clock, &line) {
                 Ok(event) => {
                     failures.extend(self.deliver_receipt(fs, &event));
@@ -296,11 +323,15 @@ impl Run {
         streams: &mut S,
         status: u8,
     ) -> Result<Ended, Refusal> {
-        if self.has_ended() {
-            return Err(Refusal::AfterEnd);
+        self.require_lines()?;
+        if status == 3 {
+            return Err(Refusal::ReservedStatus);
         }
         if status == 0 && self.reported_error {
             return Err(Refusal::StatusContradictsError);
+        }
+        if status == 2 && !self.reported_error && !self.failed {
+            return Err(Refusal::ReservedStatus);
         }
         let status = if self.failed {
             SINK_FAILED_STATUS
@@ -340,10 +371,19 @@ impl Run {
         })
     }
 
+    /// Lines and `end` need the head before them and nothing after `end`.
+    fn require_lines(&self) -> Result<(), Refusal> {
+        match self.phase {
+            Phase::HeadWritten => Ok(()),
+            Phase::Started => Err(Refusal::OutOfOrder),
+            Phase::Ended => Err(Refusal::AfterEnd),
+        }
+    }
+
     /// Marks `sink` dead, and says whether this is news.
     fn kill(&mut self, sink: Sink) -> Option<Sink> {
         self.failed = true;
-        if sink != Sink::Sidecar {
+        if !matches!(sink, Sink::Sidecar | Sink::Warning) {
             if self.dead.contains(&sink) {
                 return None;
             }
@@ -399,6 +439,15 @@ impl Run {
             return None;
         }
         self.kill(Sink::Receipt)
+    }
+
+    /// Whether the `sidecar` event for `line` would name what is stored: the event is scrubbed
+    /// like any line, and a declared secret inside its `path` (`json`, a digit of the `seq`) would
+    /// rewrite the reference to a name no file has. Then the record stays inline, which a sidecar
+    /// is optional for (spec §5).
+    fn sidecar_reference_survives(&self, line: &Line) -> bool {
+        let relative = alloc::format!("{}/{}.json", self.started.writer.run().as_str(), line.seq());
+        !self.started.writer.holds_secret_in(&relative)
     }
 
     /// Stores `line`'s record beside the receipt and builds the `sidecar` event that stands in
@@ -489,7 +538,11 @@ impl Run {
         streams: &mut S,
         failures: &[Sink],
     ) {
-        for sink in failures {
+        // A failure found while reporting is reported too, once: each sink dies once.
+        let mut queue: Vec<Sink> = failures.to_vec();
+        let mut next = 0;
+        while let Some(sink) = queue.get(next).copied() {
+            next += 1;
             let Ok(record) = error_record(sink.code(), sink.problem()) else {
                 continue;
             };
@@ -500,8 +553,7 @@ impl Run {
             else {
                 continue;
             };
-            // A failure while reporting is not reported again: it is in the status already.
-            let _ = self.deliver(fs, streams, &line, Route::Stderr);
+            queue.extend(self.deliver(fs, streams, &line, Route::Stderr));
         }
     }
 }
