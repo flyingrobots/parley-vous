@@ -157,7 +157,7 @@ impl Record {
 
 /// Whether the object, counted as level 1, has a container below `limit` levels. Iterative: the
 /// walk has no depth of its own to overflow.
-fn nests_beyond(members: &Map<String, Value>, limit: usize) -> bool {
+pub(crate) fn nests_beyond(members: &Map<String, Value>, limit: usize) -> bool {
     let mut stack: Vec<(&Value, usize)> = members.values().map(|v| (v, 2)).collect();
     while let Some((value, level)) = stack.pop() {
         match value {

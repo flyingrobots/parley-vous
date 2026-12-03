@@ -793,3 +793,49 @@ fn debug_prints_neither_values_nor_names_so_a_credential_equal_to_a_name_is_safe
     assert!(!format!("{supplied:?}").contains("netrc"));
     assert!(!format!("{supplied:#?}").contains("netrc"));
 }
+
+#[test]
+#[allow(
+    clippy::mem_forget,
+    reason = "serde_json drops a value by recursing: dropping the deep value would overflow the test"
+)]
+fn a_resolved_or_effects_value_nested_beyond_the_limit_is_refused_not_a_stack_overflow() {
+    let declared = names(&["T"]);
+    let supplied = collect_secret_values(&strings(&["t"]), &declared, &env(&[("T", "x")])).unwrap();
+    for levels in [126, 1_000, 100_000] {
+        for in_effects in [false, true] {
+            let mut deep = Value::String("x".into());
+            for _ in 0..levels {
+                deep = Value::Array(vec![deep]);
+            }
+            let c = case(&["t"]);
+            let mut resolved = c.resolved;
+            let mut effects = effects();
+            if in_effects {
+                effects.extra.insert("deep".into(), deep);
+            } else {
+                resolved.insert("deep".into(), deep);
+            }
+            let input = HeadInput {
+                tool: "t",
+                version: "0.0.1",
+                inv: None,
+                session: None,
+                argv: &c.argv,
+                resolved: &resolved,
+                inputs: &[],
+                effects,
+                dry_run: false,
+            };
+            let refused = build_head(&input, &declared, &supplied);
+            assert_eq!(
+                refused.unwrap_err(),
+                parley_vous_core::write::Refusal::TooDeep,
+                "{levels} levels, effects: {in_effects}"
+            );
+            // Dropping the deep value would itself recurse: the test leaves it be.
+            std::mem::forget(input);
+            std::mem::forget(resolved);
+        }
+    }
+}

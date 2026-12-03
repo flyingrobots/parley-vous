@@ -28,8 +28,9 @@ use crate::messages::{HeadEffects, HeadRedacted, InputDescriptor, ReceiptHead, S
 use crate::port::Clock;
 use crate::write::declared::{DeclaredSecrets, Supplied, redact_argv};
 use crate::write::line::{Line, LineWriter};
-use crate::write::record::Record;
+use crate::write::record::{Record, nests_beyond};
 use crate::write::refusal::{Refusal, Violation};
+use crate::write::render::MAX_DEPTH;
 use crate::write::scrub::{Scrub, scrub_body};
 
 /// A declared input of the run, as the head describes it: where it is, what it is for, and the
@@ -92,13 +93,24 @@ const ORDER: [&str; 10] = [
 ///
 /// # Errors
 ///
-/// A [`Refusal`] when the head cannot be built: a name that two members of the tool's `resolved`
+/// [`Refusal::TooDeep`] when `resolved`, or the effects' extra members, nest beyond what the core
+/// writes (checked before anything recurses over them); otherwise a [`Refusal`] when the head cannot
+/// be built: a name that two members of the tool's `resolved`
 /// come to share once a secret is replaced in them (§1.5 rule 2).
 pub fn build_head(
     input: &HeadInput<'_>,
     declared: &DeclaredSecrets,
     supplied: &Supplied,
 ) -> Result<Head, Refusal> {
+    // Before anything clones or walks the caller's JSON: `serde_json` recurses to clone, scrub and
+    // drop a value, so one nested far enough would overflow the stack. `resolved` and the
+    // effects' own members sit one level below the head's object. The caller keeps its values, so
+    // refusing is all there is to do.
+    if nests_beyond(input.resolved, MAX_DEPTH - 1)
+        || nests_beyond(&input.effects.extra, MAX_DEPTH - 1)
+    {
+        return Err(Refusal::TooDeep);
+    }
     let secrets = supplied.values();
     let (argv, argv_indexes) = redact_argv(input.argv, secrets, declared.flags());
     let (resolved, resolved_pointers) = scrub_body(input.resolved, secrets, &Scrub::Tool)?;
