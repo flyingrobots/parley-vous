@@ -56,6 +56,14 @@ the entry under it names each schema version it releases, and those are separate
   behind; a `.parley-vous` that is a live link to a directory is followed (the port documents it and
   git tracks only the link); on a filesystem without hard links every run relocates and says so.
 
+- **The head scrubs the effects a tool chose, and its Debug prints no value** (flyingrobots/parley-vous#222,
+  repair of slice 3a). `build_head` scrubs the effects' members that are not the protocol's own
+  (`reads`, `writes`, `network`, `idempotent`, `bookkeeping`) in full, names, numbers and booleans
+  included, as `resolved` is, so a declared PIN cannot appear as a number or a key there; the
+  protocol's own members keep the writer's exemptions, and the head's `redacted` has no place for
+  these pointers. `Debug` of `HeadInput`, `Head` and `Record`, which hold the tool's values, counts
+  members and prints none.
+
 - **The core builds the receipt head and holds a run's secrets** (flyingrobots/parley-vous#222,
   third slice). `write::DeclaredSecrets` sorts every command's declared names into flags,
   variables and credential sources (a secret is declared when any command declares it, whichever

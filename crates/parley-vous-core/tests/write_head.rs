@@ -889,3 +889,253 @@ fn a_resolved_or_effects_value_nested_beyond_the_limit_is_refused_not_a_stack_ov
         }
     }
 }
+
+// --- the effects' tool-controlled members, and Debug of the head's input ---
+
+#[test]
+fn the_effects_members_a_tool_chose_are_scrubbed_in_full_and_the_protocols_own_are_not() {
+    let mut c = case(&["t", "count"]);
+    c.effects.extra.insert("pin".into(), json!(123_456));
+    c.effects.extra.insert("flag".into(), json!(false));
+    c.effects.extra.insert("key123456".into(), json!("x"));
+    c.effects
+        .extra
+        .insert("note".into(), json!(["see 123456", {"123456": 1}]));
+    let declared = names(&["T_A", "T_B"]);
+    let e = env(&[("T_A", "123456"), ("T_B", "false")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    let line = written(
+        &head_with(&c, &declared, &supplied).unwrap(),
+        supplied.values(),
+    );
+    let effects = &line["effects"];
+    assert_eq!(effects["pin"], "[redacted]");
+    assert_eq!(effects["flag"], "[redacted]");
+    assert_eq!(effects["key[redacted]"], "x");
+    assert_eq!(
+        effects["note"],
+        json!(["see [redacted]", {"[redacted]": 1}])
+    );
+    // The protocol's own members: the flags stay booleans, the bookkeeping keeps its tokens.
+    assert_eq!(effects["network"], false);
+    assert_eq!(effects["idempotent"], true);
+    assert_eq!(effects["bookkeeping"][0]["op"], "create");
+    assert!(!line.to_string().contains("123456"));
+}
+
+#[test]
+fn a_secret_that_is_a_piece_of_the_marker_does_not_damage_the_effects() {
+    let mut c = case(&["t", "count"]);
+    c.effects.extra.insert("note".into(), json!("a red b"));
+    let declared = names(&["T"]);
+    let e = env(&[("T", "red")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    let line = written(
+        &head_with(&c, &declared, &supplied).unwrap(),
+        supplied.values(),
+    );
+    assert_eq!(line["effects"]["note"], "a [redacted] b");
+}
+
+#[test]
+fn debug_of_the_head_input_the_head_and_a_record_prints_no_caller_value() {
+    let mut c = case(&["t", "count", "--token=SECRET-ARGV"]);
+    c.resolved.insert("k".into(), json!("SECRET-RESOLVED"));
+    c.effects.extra.insert("x".into(), json!("SECRET-EFFECT"));
+    c.inputs = vec![InputDecl {
+        path: "SECRET-PATH",
+        role: Some("SECRET-ROLE"),
+        sha256: None,
+    }];
+    let input = HeadInput {
+        tool: "t",
+        version: "0.0.1",
+        inv: None,
+        session: None,
+        argv: &c.argv,
+        resolved: &c.resolved,
+        inputs: &c.inputs,
+        effects: c.effects.clone(),
+        dry_run: false,
+    };
+    let declared = names(&["--token"]);
+    let supplied = collect_secret_values(&c.argv, &declared, &env(&[])).unwrap();
+    let h = build_head(&input, &declared, &supplied).unwrap();
+    let record = Record::parse(
+        r#"{"event":"SECRET-EVENT","k":"SECRET-RECORD","_schema":{"id":"x.y","version":"1"}}"#,
+    )
+    .unwrap();
+    for text in [
+        format!("{input:?}"),
+        format!("{input:#?}"),
+        format!("{h:?}"),
+        format!("{h:#?}"),
+        format!("{record:?}"),
+        format!("{record:#?}"),
+    ] {
+        assert!(!text.contains("SECRET"), "{text}");
+    }
+}
+
+fn written_line(h: &Head, secrets: &SecretSet) -> parley_vous_core::write::Line {
+    let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
+    let run = RunId::generate(&mut clock, &mut MemoryRandomness::from_seed(1));
+    let mut w = LineWriter::new(run, secrets.clone());
+    let first =
+        Record::parse(r#"{"event":"run","_schema":{"id":"x.start","version":"1.0.0"}}"#).unwrap();
+    w.line(&mut clock, &first, &Scrub::Writer { verbatim: &[] })
+        .unwrap();
+    h.line(&mut w, &mut clock).unwrap()
+}
+
+#[test]
+fn a_bookkeeping_entrys_extension_members_are_the_tools_and_scrubbed_in_full() {
+    let mut c = case(&["t", "count"]);
+    c.effects.extra.insert(
+        "bookkeeping".into(),
+        json!([
+            {"op": "create", "scope": "/work/123456", "note": 123_456, "k123456": true, "ok": false},
+            {"op": "delete", "scope": "/s"}
+        ]),
+    );
+    let declared = names(&["T_A", "T_B"]);
+    let e = env(&[("T_A", "123456"), ("T_B", "false")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    let line = written(
+        &head_with(&c, &declared, &supplied).unwrap(),
+        supplied.values(),
+    );
+    let first = &line["effects"]["bookkeeping"][0];
+    assert_eq!(first["op"], "create");
+    assert_eq!(first["scope"], "/work/[redacted]");
+    assert_eq!(first["note"], "[redacted]");
+    assert_eq!(first["k[redacted]"], true);
+    assert_eq!(first["ok"], "[redacted]");
+    assert_eq!(
+        line["effects"]["bookkeeping"][1],
+        json!({"op": "delete", "scope": "/s"})
+    );
+    assert!(!line.to_string().contains("123456"));
+}
+
+#[test]
+fn the_places_the_effects_were_redacted_are_on_the_line_for_redaction_events() {
+    let mut c = case(&["t", "count"]);
+    c.effects.reads = Some(strings(&["<cwd>/123456"]));
+    c.effects.extra.insert("pin".into(), json!(123_456));
+    c.effects.extra.insert(
+        "bookkeeping".into(),
+        json!([{"op": "create", "scope": "/s", "note": 123_456}]),
+    );
+    let declared = names(&["T"]);
+    let e = env(&[("T", "123456")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    let line = written_line(
+        &head_with(&c, &declared, &supplied).unwrap(),
+        supplied.values(),
+    );
+    let at = line.redacted_at();
+    for pointer in [
+        "/effects/reads/0",
+        "/effects/pin",
+        "/effects/bookkeeping/0/note",
+    ] {
+        assert!(at.iter().any(|p| p == pointer), "{pointer} in {at:?}");
+    }
+}
+
+#[test]
+fn an_extra_member_under_a_typed_effects_name_is_refused_before_the_two_are_merged() {
+    for name in ["network", "reads", "writes", "idempotent"] {
+        let mut c = case(&["t", "count"]);
+        c.effects.extra.insert(name.into(), json!("x"));
+        let declared = names(&["T"]);
+        let supplied = collect_secret_values(&c.argv, &declared, &env(&[("T", "zzz")])).unwrap();
+        assert_eq!(
+            head_with(&c, &declared, &supplied).unwrap_err(),
+            parley_vous_core::write::Refusal::Invalid(
+                parley_vous_core::write::Violation::RepeatedName
+            ),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_bookkeeping_value_that_is_not_the_protocols_shape_is_scrubbed_in_full_not_refused() {
+    let declared = names(&["T"]);
+    let e = env(&[("T", "audit")]);
+    let cases = [
+        (json!(["audit", 1]), json!(["[redacted]", 1])),
+        (json!("audit"), json!("[redacted]")),
+        (
+            json!([{"op": "audit", "scope": "/s"}, {"op": "create", "scope": "/s"}]),
+            json!([{"op": "[redacted]", "scope": "/s"}, {"op": "create", "scope": "/s"}]),
+        ),
+    ];
+    for (given, expected) in cases {
+        let mut c = case(&["t", "count"]);
+        c.effects.extra.insert("bookkeeping".into(), given);
+        let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+        let line = written(
+            &head_with(&c, &declared, &supplied).unwrap(),
+            supplied.values(),
+        );
+        assert_eq!(line["effects"]["bookkeeping"], expected);
+    }
+    // And with nothing to replace, the value is carried as given.
+    let mut c = case(&["t", "count"]);
+    c.effects.extra.insert("bookkeeping".into(), json!(["x"]));
+    let supplied = collect_secret_values(&c.argv, &declared, &env(&[])).unwrap();
+    let line = written(
+        &head_with(&c, &declared, &supplied).unwrap(),
+        supplied.values(),
+    );
+    assert_eq!(line["effects"]["bookkeeping"], json!(["x"]));
+}
+
+#[test]
+fn a_bare_bookkeeping_entry_is_scrubbed_without_a_member_name_to_rename() {
+    // A secret equal to a name the scrub might have made up must change nothing.
+    for secret in ["v", "effects", "inputs"] {
+        let mut c = case(&["t", "count"]);
+        c.effects
+            .extra
+            .insert("bookkeeping".into(), json!(["keep"]));
+        let declared = names(&["T"]);
+        let e = env(&[("T", secret)]);
+        let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+        let line = written_line(
+            &head_with(&c, &declared, &supplied).unwrap(),
+            supplied.values(),
+        );
+        let json: Value = serde_json::from_str(line.text()).unwrap();
+        assert_eq!(json["effects"]["bookkeeping"], json!(["keep"]), "{secret}");
+        assert!(
+            !line
+                .redacted_at()
+                .iter()
+                .any(|p| p.starts_with("/effects/bookkeeping")),
+            "{secret}: {:?}",
+            line.redacted_at()
+        );
+    }
+    let mut c = case(&["t", "count"]);
+    c.effects
+        .extra
+        .insert("bookkeeping".into(), json!(["keep", {"a": "keep"}]));
+    let declared = names(&["T"]);
+    let supplied = collect_secret_values(&c.argv, &declared, &env(&[("T", "keep")])).unwrap();
+    let line = written_line(
+        &head_with(&c, &declared, &supplied).unwrap(),
+        supplied.values(),
+    );
+    let json: Value = serde_json::from_str(line.text()).unwrap();
+    assert_eq!(
+        json["effects"]["bookkeeping"],
+        json!(["[redacted]", {"a": "[redacted]"}])
+    );
+    for pointer in ["/effects/bookkeeping/0", "/effects/bookkeeping/1/a"] {
+        assert!(line.redacted_at().iter().any(|p| p == pointer), "{pointer}");
+    }
+}
