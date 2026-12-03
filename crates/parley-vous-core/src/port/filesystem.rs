@@ -340,9 +340,19 @@ pub trait Filesystem {
     ///      write every byte and `fsync` as the host's durability calls for. Until it is
     ///      published the file has no name.
     ///    - Elsewhere, where there is no `O_TMPFILE`: make a private staging directory beneath the
-    ///      held directory (a unique name, mode `0700`, created by this call and owned by this
-    ///      process), create the file inside it with `O_CREAT | O_EXCL | O_NOFOLLOW`, and write
-    ///      every byte. No other process can place an entry in a directory it was never given.
+    ///      held directory (mode `0700`, created by this call, owned by this process, with an
+    ///      **unguessable name**: at least 128 bits from the host's secure random source, in a
+    ///      form such as `.staging-<hex>`), create the file inside it with
+    ///      `O_CREAT | O_EXCL | O_NOFOLLOW`, and write every byte. The name is random so that
+    ///      no one can plant an entry at it first, and `mkdirat` is exclusive, so a name that
+    ///      exists is a failure and not a directory to reuse.
+    ///
+    ///    **Threat model.** These guarantees hold against other users, whom mode `0700` keeps out
+    ///    of the staging directory, and against other processes that are not adversarial (a
+    ///    concurrent run, a tool scanning the directory): none of them can name, replace or
+    ///    remove what this call is writing. They do **not** hold against a process of the same
+    ///    user that means harm: it can already read and write everything this process can, the
+    ///    receipt included, so it is out of scope.
     /// 2. **Atomic no-replace publication.** The file gets its final name in one step that fails
     ///    if anything is already there.
     ///    - On Linux: `linkat(fd, "", directory, name, AT_EMPTY_PATH)` (or through
@@ -352,7 +362,20 @@ pub trait Filesystem {
     ///      by `unlink` of the staging name, since `link` fails on an existing name. Plain
     ///      `renameat` is **not** acceptable: it replaces whatever is at the final name.
     ///
-    /// **On failure**, at either step, nothing is ever left under `relative`. With `O_TMPFILE` the
+    ///    **The commit point** is the publication itself: the successful `linkat`, `renamex_np` or
+    ///    `renameat2`, or, for the `link` fallback, the successful `link` (the staging name's
+    ///    `unlink` after it is clean-up, not part of the commit). Before it, an error means
+    ///    nothing exists at `relative` and the call returns that error. From it on the file is at
+    ///    `relative`, whole, and **the call reports success** even if removing the staging entry
+    ///    or the staging directory then fails: the leftover is a name inside the private staging
+    ///    directory under the held directory (`.staging-*`), which no reader of the bundle lists
+    ///    as a receipt or a sidecar; the host leaves it and may remove it on a later call that
+    ///    finds a staging directory it owns and no process using it, and it never turns the
+    ///    result into an error, since the caller would then wrongly treat a published file as
+    ///    absent.
+    ///
+    /// **On failure** (an error is returned only before the commit point), nothing is ever left
+    /// under `relative`. With `O_TMPFILE` the
     /// file never had a name, so the host only closes the descriptor. With a staging directory the
     /// host removes that directory's own contents and the directory, which only this call could
     /// have written to, and **never anything at the final name**, which the host did not create
