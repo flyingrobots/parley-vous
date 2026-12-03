@@ -40,4 +40,5 @@ pub mod messages;
 pub mod number;
 pub mod port;
 pub mod read;
+pub mod schema;
 pub mod write;
