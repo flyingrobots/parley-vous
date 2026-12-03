@@ -1240,3 +1240,93 @@ fn a_tool_s_own_sidecar_event_is_never_read_from_disk() {
         );
     }
 }
+
+/// A line whose event is `sidecar` under the pair `id` as written (a raw JSON value).
+fn sidecar_line(run: &str, id: Option<&str>, path: &str) -> String {
+    let schema = id.map_or(String::new(), |i| {
+        format!(",\"_schema\":{{\"id\":{i},\"version\":\"1.0.0\"}}")
+    });
+    format!(
+        "{{\"event\":\"sidecar\",\"t\":105,\"seq\":5,\"run\":\"{run}\",\"source\":3,\"path\":\"{path}\",\"bytes\":10,\"sha256\":\"aa\"{schema}}}"
+    )
+}
+
+#[test]
+fn a_sidecar_event_is_the_protocols_only_by_its_exact_pair_or_by_naming_none() {
+    // The exact id `parley-vous.sidecar` is the protocol's; an id that names another pair, the
+    // protocol's or a tool's, is not (the event is that pair's, under a name that happens to be
+    // `sidecar`); a line that names no pair, or an id that is not a string, is unattributable and
+    // is checked as the protocol's, so that a reference nothing can attribute is not trusted.
+    for (id, resolved) in [
+        (Some("\"parley-vous.sidecar\""), true),
+        (None, true),
+        (Some("5"), true),
+        (Some("null"), true),
+        (Some("\"parley-vous.page\""), false),
+        (Some("\"parley-vous.sidecar.v2\""), false),
+        (Some("\"t.sidecar\""), false),
+    ] {
+        let one = run_id(1);
+        let (mut fs, env) = world_with_home();
+        let mut ls = Spec::new().lines(&one);
+        ls.push(sidecar_line(&one, id, "r/none.json"));
+        put(&mut fs, &format!("{RECEIPTS}/{one}.jsonl"), &lines(&ls));
+        // A read of the named path is refused: whoever resolves it would show.
+        fs.inject(
+            Op::Read,
+            Paths::Exactly(&format!("{RECEIPTS}/r/none.json")),
+            Fault::Refuse(FsErrorKind::Other, "must not read".to_owned()),
+            0,
+            None,
+        )
+        .unwrap();
+        let l = load_receipts(&fs, &env, &LoadOptions::default()).unwrap();
+        let b = &l.bundles[0];
+        assert_eq!(b.sidecars.len(), usize::from(resolved), "{id:?}");
+        assert!(
+            b.defects
+                .iter()
+                .any(|d| d.code.as_str().starts_with("sidecar."))
+                == resolved,
+            "{id:?}: {:?}",
+            b.defects
+        );
+    }
+}
+
+#[test]
+fn a_projection_s_tool_sidecar_does_not_account_for_a_record_the_projection_omits() {
+    // The projection carries a tool's own `sidecar` event whose `source` is 2, and omits seq 2.
+    // Only a protocol sidecar stands in for the record it stores, so seq 2 stays withheld.
+    let one = run_id(1);
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{one}.jsonl"),
+        &lines(&Spec::new().lines(&one)),
+    );
+    let tool = line(
+        &one,
+        5,
+        105,
+        "sidecar",
+        true,
+        ",\"source\":2,\"path\":\"r/x.json\",\"bytes\":1,\"sha256\":\"aa\"",
+    );
+    let seg = vec![
+        read_common::transform(&one, 9, "narrow", &"a".repeat(64)),
+        Spec::new().lines(&one).remove(0),
+        tool,
+    ];
+    put(&mut fs, "/work/h/seg.jsonl", &lines(&seg));
+    let opts = LoadOptions {
+        locate: parley_vous_core::read::LocateOptions {
+            history: vec![String::from("h/seg.jsonl")],
+            ..parley_vous_core::read::LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    let l = load_receipts(&fs, &env, &opts).unwrap();
+    let note = &l.bundles[0].projections[0];
+    assert!(note.withheld.contains(&2), "{:?}", note.withheld);
+}
