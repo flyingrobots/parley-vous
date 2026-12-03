@@ -15,7 +15,9 @@ boolean, so reading the file with an ordinary JSON parser loses nothing.
 | --- | --- | --- |
 | `numbers` | [`numbers/cases.jsonl`](numbers/README.md) | How a JSON number is held, and the text an exact writer emits for it (the number readers and writers) |
 | `lines` | `lines/cases.jsonl` | Which whole lines are valid under spec §1.5: integers, repeated member names and `null` (below) |
+| `formats` | `formats/cases.jsonl` | Which strings have each of the seven formats of spec §4.7 (below) |
 | `locations` | `locations/state-keys.jsonl` | The state key of a canonical repository root (spec §5, "The state key, exactly") |
+| `ignore` | `ignore/negations.jsonl`, `ignore/contents.jsonl` | Which `.gitignore` lines can re-include `receipts`, and which whole files the writer uses or treats as a user's (spec §5.2); written by `scripts/ignore-vectors.ts` from the TypeScript writer's verdicts, which real git fixed; the Rust core, the TypeScript writer (`scripts/ignore-vectors.test.ts`) and the Python writer (`tests/test_ignore_vectors.py`) run them |
 
 ## `lines/cases.jsonl`: what makes a line invalid
 
@@ -98,3 +100,22 @@ One JSON object per line with three string fields: `name` (unique), `root` (a ca
 | The Python writer | `packages/parley-emit-py/tests/test_state_keys.py` |
 
 The vectors pin step 4 only. A wrong-case spelling cannot be a vector: it needs a case-insensitive volume, and a root in a vector does not exist, so the case of step 3 is tested by each implementation on a real filesystem where the volume allows it (the Python writer's `test_state_keys.py` does, and on a case-sensitive volume checks the other half: a wrong-case spelling names nothing and keeps its text). Steps 1 to 3 (the worktree root, canonicalisation, a failed probe) need a filesystem, and the core's tests for them are in `read_locate.rs`.
+
+## `formats/cases.jsonl`: the seven string formats
+
+The normative examples of spec §4.7. Each case is one string and one name, so a runner builds
+nothing. No case uses a regular expression, and neither may an implementation.
+
+| Field | Meaning |
+| --- | --- |
+| `name` | The case's name; unique; it begins with the format's name |
+| `format` | One of `parley-vous-sha256`, `parley-vous-code`, `parley-vous-startup-code`, `parley-vous-semver`, `parley-vous-absolute-path`, `parley-vous-relative-path`, `json-pointer` |
+| `value` | The string under test, exactly. It is a JSON string, so a control character is escaped in the file |
+| `valid` | Whether `value` has the format (a boolean) |
+
+A format decides the string alone: `valid` says nothing of a field's `minLength` or of whether a
+path exists. Every format has cases of both verdicts, and the edge cases the rules name: the empty
+string, 63 and 65 characters, uppercase hex, a leading zero, an empty segment, a `.` and a `..`
+segment, `//`, a trailing `/`, a control character and non-ASCII text. A name that is not one of the
+seven has no verdict. The Rust core's `format` module runs every case
+(`crates/parley-vous-core/tests/format_vectors.rs`); the legacy TypeScript and Python packages and the repository's tools check none of the six `parley-vous-*` formats (they accept any string under those names) and run none of these cases, until they become thin over the core (#243, #218). `json-pointer` is still checked by the writers and the TypeScript reader.

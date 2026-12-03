@@ -368,8 +368,8 @@ fn a_constant_is_not_enforced() {
 }
 
 #[test]
-fn a_pattern_and_a_minimum_length_are_not_enforced() {
-    // `code` has a `pattern`, `run` and `receipt` have `minLength` and a leading `/`.
+fn a_format_and_a_minimum_length_are_not_enforced() {
+    // `code` has a `format`, `run` has `minLength` and `receipt` an absolute-path `format`.
     let error: Error = from_line(
         &error_line(r#""x":1"#)
             .replace(r#""code":"x.y""#, r#""code":"BAD CODE""#)

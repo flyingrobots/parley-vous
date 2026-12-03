@@ -2,7 +2,7 @@
 // initial working directory, once hygiene is established; otherwise the XDG state directory keyed
 // by a digest of the repository root; otherwise nothing, which is a startup failure. A location
 // whose path carries a declared secret value is never chosen (§5.3: the path would print it).
-import { closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, realpathSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { sha256 } from "./inv.ts";
@@ -14,7 +14,7 @@ export interface Location {
   readonly receiptDir: string;
   readonly receiptPath: string;
   readonly fd: number;
-  readonly warning?: { code: string; problem: string; remedy: string };
+  readonly warning?: { code: string; problem: string; remedy: string; remedy_target?: string };
 }
 export interface LocationFailure { readonly code: "startup.receipt_unwritable" | "startup.secret_in_path"; readonly problem: string; readonly remedy: string }
 
@@ -140,27 +140,70 @@ function globMatches(glob: readonly GlobToken[], ti: number, text: string, si: n
   return globMatches(glob, ti + 1, text, si + 1);
 }
 
+/** A `receipt.relocated` warning (spec §5 "Say why"): the cause, what to do, and what it applies to. */
+type Relocated = NonNullable<Location["warning"]>;
+
+/**
+ * A fallback's explanation. The causes and their words are the core's (place.rs), so the three
+ * writers say the same thing: `problem` is the cause and its consequence, `remedy` the lever and the
+ * alternative of leaving the receipt where it went, `remedy_target` the path the lever applies to.
+ */
+function relocated(why: string, fix: string, target?: string): Relocated {
+  return { code: "receipt.relocated", problem: `${why}, so the receipt went to the state directory`, remedy: `${fix}, or leave the receipt where it went`, ...(target === undefined ? {} : { remedy_target: target }) };
+}
+
+/** A cause thrown out of the repository location's steps, to be reported and not to stop the run. */
+class Relocation extends Error { constructor(readonly warning: Relocated) { super(warning.problem); } }
+
+const FIX_IGNORE = "make .parley-vous/.gitignore a line consisting of * with no negation that can match receipts";
+
 /**
  * §5.2: `.parley-vous/.gitignore` containing `*`, create-if-absent and never overwrite. The file is
- * written whole to a temporary name and linked into place, so no process can read it empty.
- * Null when the file is ours to rely on; otherwise why it is a user's file: no line `*`, or a
- * negation that can re-include `receipts/` (flyingrobots/parley#109).
+ * written whole to a temporary name and linked into place, so no process can read it empty. The
+ * temporary file is created exclusively and removed only when this call made it. Throws a
+ * `Relocation` saying why when the file is not ours to rely on: a user's file (no line `*`, or a
+ * negation that can re-include `receipts/`, flyingrobots/parley#109), a symbolic link (git does not
+ * read one), or one that cannot be read or made.
  */
-function hygiene(parleyDir: string, nonce: string): string | null {
-  mkdirSync(parleyDir, { recursive: true });
+function hygiene(parleyDir: string, nonce: string): void {
+  try { mkdirSync(parleyDir, { recursive: true }); } catch {
+    let isFile = false;
+    try { isFile = !statSync(parleyDir).isDirectory(); } catch { /* a link that does not resolve, or absent */ }
+    throw new Relocation(isFile
+      ? relocated(`${parleyDir} is not a directory`, "remove or rename it so .parley-vous can be a directory", parleyDir)
+      : relocated(`${parleyDir} could not be used as a directory (a link that does not resolve, a read-only directory or no permission)`, "make .parley-vous a writable directory", parleyDir));
+  }
   const file = join(parleyDir, ".gitignore");
+  const notCreated = (what: string) => new Relocation(relocated(`${file} could not be created (${what})`, "make .parley-vous writable on a filesystem that has hard links", file));
+  const unreadable = () => new Relocation(relocated(`${file} could not be read (a directory, a link that does not resolve, or no permission)`, "make .parley-vous/.gitignore a readable file consisting of *", file));
   if (!existsSync(file)) {
     const tmp = join(parleyDir, `.gitignore.${nonce}.tmp`);
-    const fd = openSync(tmp, "wx");
-    try { writeSync(fd, "*\n"); } finally { closeSync(fd); }
-    try { linkSync(tmp, file); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") { unlinkSafe(tmp); throw e; } } finally { unlinkSafe(tmp); }
+    let fd: number;
+    try { fd = openSync(tmp, "wx"); } catch (e) {
+      throw notCreated((e as NodeJS.ErrnoException).code === "EEXIST" ? `the temporary file ${tmp} it is made from is already there and is not this run's` : "the temporary file or its hard link could not be made: no permission, or a filesystem without hard links");
+    }
+    // From here the temporary file is this call's, and only this call's is removed.
+    try {
+      try { writeSync(fd, "*\n"); } finally { closeSync(fd); }
+      try { linkSync(tmp, file); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; /* taken: the read below decides */ }
+    } catch {
+      throw notCreated("the temporary file or its hard link could not be made: no permission, or a filesystem without hard links");
+    } finally { unlinkSafe(tmp); }
   }
-  const lines = readFileSync(file, "utf8").split(/\r?\n/);
-  if (!lines.includes("*")) return `${file} exists without a line consisting of *`;
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch { throw unreadable(); }
+  // Git does not read a `.gitignore` that is a symbolic link (it reports "Too many levels of symbolic
+  // links" and ignores the file), so a link is never the writer's own, whatever it points to.
+  if (lstatSync(file).isSymbolicLink()) throw new Relocation(relocated(`${file} is a symbolic link, which git does not read as a .gitignore, so it cannot be relied on to keep receipts out of git add`, "replace .parley-vous/.gitignore with a regular file consisting of *", file));
+  // A line ends at a newline, and git strips a CR before it, and at the end of the file where no
+  // newline follows: `*\r` is the line `*`.
+  const lines = text.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
+  const user = (why: string) => new Relocation(relocated(`${why}, so it is a user's file and was left alone`, FIX_IGNORE, file));
+  if (!lines.includes("*")) throw user(`${file} exists without a line consisting of *`);
   const negation = lines.find(negationReachesReceipts);
-  if (negation === undefined) return null;
-  if (!negation.startsWith("!")) return `${file} has a line consisting of *, but also a line holding a NUL byte, which this writer cannot rule out as a negation that re-includes receipts/, where git add would stage a receipt`;
-  return `${file} has a line consisting of *, but its negation ${negation} can re-include receipts/, or cannot be evaluated by this writer and so counts as one that can; git add would then stage a receipt`;
+  if (negation === undefined) return;
+  if (!negation.startsWith("!")) throw user(`${file} has a line consisting of *, but also a line holding a NUL byte, which this writer cannot rule out as a negation that re-includes receipts/, where git add would stage a receipt`);
+  throw user(`${file} has a line consisting of *, but its negation ${negation} can re-include receipts/, or cannot be evaluated by this writer and so counts as one that can; git add would then stage a receipt`);
 }
 
 function reserve(receiptDir: string, run: string): { receiptPath: string; fd: number } {
@@ -173,16 +216,21 @@ export function chooseLocation(opts: { cwd: string; run: string; env: Record<str
   const cwd = resolve(opts.cwd);
   const secrets = opts.secrets ?? new Set<string>();
   let warning: Location["warning"];
-  const repoDir = join(cwd, ".parley-vous", "receipts");
-  if (carriesSecret(join(repoDir, `${opts.run}.jsonl`), secrets)) {
-    warning = { code: "receipt.relocated", problem: "the receipt path under the working directory would carry a declared secret value, so the receipt went to the state directory", remedy: "run from a directory whose path does not contain the secret, or leave the receipt where it went" };
+  const parley = join(cwd, ".parley-vous");
+  const repoDir = join(parley, "receipts");
+  // Every name this run puts on disk there, not only the receipt's.
+  if ([join(repoDir, `${opts.run}.jsonl`), join(parley, ".gitignore"), join(parley, `.gitignore.${opts.run}.tmp`)].some((p) => carriesSecret(p, secrets))) {
+    warning = relocated("a file the writer would create under the working directory would have a name carrying a declared secret value", "run from a directory whose path does not contain the secret");
   } else {
     try {
-      const why = hygiene(join(cwd, ".parley-vous"), opts.run);
-      if (why === null) return { where: "repo", receiptDir: repoDir, ...reserve(repoDir, opts.run) };
-      warning = { code: "receipt.relocated", problem: `${why}, so it is a user's file and was left alone; the receipt went to the state directory`, remedy: "make .parley-vous/.gitignore a line consisting of * with no negation that can match receipts, or leave the receipt where it went" };
-    } catch {
-      // The working directory is not usable; fall back silently (the bootstrap line says where).
+      hygiene(parley, opts.run);
+      try { mkdirSync(repoDir, { recursive: true }); } catch { throw new Relocation(relocated(`${repoDir} could not be used as a directory (a link that does not resolve, or no permission)`, "make .parley-vous/receipts a writable directory", repoDir)); }
+      const receiptPath = join(repoDir, `${opts.run}.jsonl`);
+      let fd: number;
+      try { fd = openSync(receiptPath, "wx"); } catch { throw new Relocation(relocated(`${receiptPath} could not be created (the name is taken, a link that does not resolve, or no permission)`, "make .parley-vous/receipts writable", receiptPath)); }
+      return { where: "repo", receiptDir: repoDir, receiptPath, fd };
+    } catch (e) {
+      warning = e instanceof Relocation ? e.warning : relocated(`${parley} could not be used`, "make .parley-vous a writable directory", parley);
     }
   }
   let stateDir: string;

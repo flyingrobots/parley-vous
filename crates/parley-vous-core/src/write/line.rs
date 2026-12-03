@@ -10,7 +10,7 @@ use crate::port::{Clock, Randomness, UnixMillis};
 use crate::write::check::check_line;
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
-use crate::write::render::render_line;
+use crate::write::render::{LineParts, render_line};
 use crate::write::scrub::{Scrub, scrub_body};
 use crate::write::secrets::SecretSet;
 use crate::write::shape::shape_for;
@@ -25,7 +25,7 @@ fn run_id_time(reading: UnixMillis) -> u64 {
 }
 
 /// A reading as a line's `t`: the reading exactly, if it is a time a line can hold (0 to 2^53-1).
-fn line_time(reading: UnixMillis) -> Result<u64, Refusal> {
+pub(crate) fn line_time(reading: UnixMillis) -> Result<u64, Refusal> {
     u64::try_from(reading.get())
         .ok()
         .filter(|t| *t <= MAX_T)
@@ -37,6 +37,11 @@ fn line_time(reading: UnixMillis) -> Result<u64, Refusal> {
 const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 const MAX_T: u64 = 9_007_199_254_740_991;
+
+/// The run id of the one `startup.failed` line of a run for which no run id free of a declared
+/// secret could be chosen (spec §3.2): twenty-six zeros, a valid ULID of time 0. It is public, so it
+/// is named even when a declared secret (`0`) occurs in it: the envelope is never redacted (§5.3).
+pub const PLACEHOLDER_RUN_ID: &str = "00000000000000000000000000";
 
 /// The identity of one run: a ULID, 10 characters of millisecond time then 16 of randomness, in
 /// Crockford base32, so run ids sort by the time they were made (spec §2.1).
@@ -70,6 +75,12 @@ impl RunId {
                 .map(|b| char::from(CROCKFORD.get(usize::from(b & 31)).copied().unwrap_or(b'0'))),
         );
         Self(id)
+    }
+
+    /// The placeholder a startup failure names when no candidate id is free of a declared secret
+    /// ([`PLACEHOLDER_RUN_ID`]).
+    pub fn placeholder() -> Self {
+        Self(String::from(PLACEHOLDER_RUN_ID))
     }
 
     /// The id as text.
@@ -192,11 +203,15 @@ impl LineWriter {
             String::from("version"),
             Value::String(String::from(record.schema_version())),
         );
-        let text = match render_line(
-            record.event(),
+        let parts = LineParts {
+            event: record.event(),
             t,
             seq,
-            self.run.as_str(),
+            run: self.run.as_str(),
+            order: record.order(),
+        };
+        let text = match render_line(
+            &parts,
             &body,
             &Value::Object(stamp),
             shape_for(record.schema_id(), record.schema_version()),

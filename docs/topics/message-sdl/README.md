@@ -87,7 +87,6 @@ ships, the directive is replaced with Wesley's canonical form. The column
 | `@parley_vous_enum(values)` | field | `enum` with values that are not GraphQL names (`what-ran`, `count-only`); legal names use a GraphQL `enum` | flyingrobots/wesley#854 |
 | `@parley_vous_open` | object | no `additionalProperties` | flyingrobots/wesley#855 |
 | `@parley_vous_closed` | object | `additionalProperties: false` | flyingrobots/wesley#855 |
-| `@parley_vous_pattern(regex)` | field | `pattern` | flyingrobots/wesley#857 |
 | `@parley_vous_minLength(value)` | field | `minLength` | flyingrobots/wesley#857 |
 | `@parley_vous_format(name)` | field | `format` | flyingrobots/wesley#857 |
 | `@parley_vous_minimum(value)` | field | `minimum` | flyingrobots/wesley#857 |

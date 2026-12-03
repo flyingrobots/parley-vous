@@ -1033,7 +1033,7 @@ describe("RD-125 a tool's integers beyond the safe range survive the writer, the
     const other = folded.folded!.stands_for[0]!;
     const opened = await openRecords({ asker: { tool: "t" }, view: "everything", window: WINDOW, records: [{ run: other, seq: results[0]!.seq }] }, { cwd: dir, env }) as OpenAnswer;
     expect(exactJson(opened.opened[0]!.record!.record.id)).toBe("9007199254740993");
-  });
+  }, 60_000); // real processes: 3 s alone, over the default 5 s when the machine is busy
 
   test("a bigint that is a declared secret is redacted by the writer, and the integers beside it reach the reader exactly", async () => {
     const { dir, env } = scratch();
@@ -1050,7 +1050,7 @@ describe("RD-125 a tool's integers beyond the safe range survive the writer, the
     const text = readFileSync(answer.receipt, "utf8");
     expect(text).not.toContain(secret);
     expect(text).toContain(`"resolved":{"command":"ids","limit":18446744073709551615,"floor":-9007199254740993}`);
-  });
+  }, 60_000); // real processes: 3 s alone, over the default 5 s when the machine is busy
 });
 
 describe("RD-126 the review of the 0.3.0 candidate (case 2026-11-25): what the reader could not compare, it never calls the same", () => {

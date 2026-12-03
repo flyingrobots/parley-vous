@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, utimesSync, writeFileSync, statSync } from "node:fs";
+import { appendFileSync, symlinkSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, utimesSync, writeFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -552,6 +552,38 @@ describe("PE-6 repository hygiene", () => {
     }
   });
 
+  test("a .gitignore that is a symbolic link is never the writer's own, because git does not read one", async () => {
+    // flyingrobots/parley-vous#222 (review of the core's placement): git ignores a `.gitignore` that
+    // is a symbolic link ("Too many levels of symbolic links"), so a link to a file holding `*`
+    // does not keep receipts out of `git add`. The receipt goes to the state directory.
+    const git = (cwd: string, ...args: string[]) => {
+      const p = Bun.spawnSync(["git", "-C", cwd, ...args], { env: { PATH: process.env.PATH ?? "", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", HOME: tmpdir() } });
+      return p.stdout.toString();
+    };
+    const { dir, env, state } = scratch();
+    git(dir, "init", "-q");
+    writeFileSync(join(dir, "shared-ignore"), "*\n");
+    mkdirSync(join(dir, ".parley-vous"));
+    symlinkSync(join(dir, "shared-ignore"), join(dir, ".parley-vous", ".gitignore"));
+    const r = await runCount(dir, env, ["count"], () => {});
+    expect(r.path!.startsWith(join(state, "parley-vous"))).toBe(true);
+    const warning = r.stderr.objs.find((o) => o.code === "receipt.relocated") as { problem: string } | undefined;
+    expect(warning?.problem).toContain("symbolic link");
+    expect(git(dir, "add", "-A", "-n", ".")).not.toContain(".parley-vous/receipts/");
+  });
+
+  test("a last line `*` ending in CR with no final newline is the line `*`, as git reads it", async () => {
+    // Real git strips the CR at the end of the file, so `*\r` is `*`: the receipt stays in the
+    // repository. The core, this writer and the Python writer give one answer (vectors in
+    // conformance/ignore).
+    for (const [text, kept] of [["*\r", true], ["*\n!keep\r", true], ["*\n!receipts\r", false]] as const) {
+      const { dir, env, state } = scratch();
+      mkdirSync(join(dir, ".parley-vous")); writeFileSync(join(dir, ".parley-vous", ".gitignore"), text);
+      const r = await runCount(dir, env, ["count"], () => {});
+      expect([text, r.path!.startsWith(kept ? join(dir, ".parley-vous") : join(state, "parley-vous"))]).toEqual([text, true]);
+    }
+  });
+
   // PE-6f (spec §5.2, "a program that cannot tell whether a negation matches MUST treat it as one
   // that does"): the oracle is real git. Each content is written to `.parley-vous/.gitignore` in a fresh
   // repository, the writer runs, and `git add -A -n` must not list the receipt the writer wrote.
@@ -1016,6 +1048,43 @@ describe("PE-14 secrets never reach a stream (F-1, F-2, F-3)", () => {
     expect(s.stderr.objs).toEqual([expect.objectContaining({ event: "startup.failed", code: "startup.secret_in_path" })]);
     expect(s.stderr.text.includes("receipts")).toBe(false);
     expect(existsSync(join(dir, ".parley-vous", "receipts")) ? readdirSync(join(dir, ".parley-vous", "receipts")).length : 0).toBe(0);
+  });
+
+  // Spec §3.2 (draft, flyingrobots/parley-vous#222): when no run id free of a declared secret can be
+  // chosen, the one startup line names the public placeholder, never a candidate, which would print
+  // the secret on stderr. Every candidate carries the secret here because the clock is pinned and
+  // the secret is a piece of the id's time part.
+  const PLACEHOLDER = "00000000000000000000000000";
+
+  test("no run id free of a declared secret: the startup line names the public placeholder and the secret is on no stream", async () => {
+    const T = 1_796_181_228_333;
+    const secret = ulid(T).slice(1, 7);
+    const { dir, env } = scratch();
+    const s = streams();
+    const status = await main(tool(), ["t", "count", "--token", secret], async () => {}, { cwd: dir, env, ...s, now: () => T });
+    expect(status).toBe(3);
+    expect(s.stdout.lines).toEqual([]);
+    expect(s.stderr.objs).toEqual([expect.objectContaining({ event: "startup.failed", code: "startup.secret_in_path", run: PLACEHOLDER, seq: 0 })]);
+    expect(s.stderr.text.includes(secret)).toBe(false);
+    expect(existsSync(join(dir, ".parley-vous"))).toBe(false);
+  });
+
+  test("a declared secret the placeholder itself holds changes nothing: the line still names it", async () => {
+    const { dir, env } = scratch();
+    const s = streams();
+    const status = await main(tool(), ["t", "count", "--token", "0"], async () => {}, { cwd: dir, env, ...s, now: () => 0 });
+    expect(status).toBe(3);
+    expect(s.stderr.objs).toEqual([expect.objectContaining({ code: "startup.secret_in_path", run: PLACEHOLDER })]);
+  });
+
+  test("every other startup failure keeps the run's own id", async () => {
+    const { dir, env } = scratch();
+    const s = streams();
+    await main(tool(), ["t", "count", "--token", "receipts"], async () => {}, { cwd: dir, env, ...s });
+    const line = s.stderr.objs[0] as { run: string; code: string };
+    expect(line.code).toBe("startup.secret_in_path");
+    expect(line.run).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(line.run).not.toBe(PLACEHOLDER);
   });
 
   test("a secret that collides with an envelope word redacts payload values only", async () => {
@@ -2615,19 +2684,17 @@ describe("PE-29 a record redaction made invalid is never published (flyingrobots
     expect(r.violations).toEqual([]);
   });
 
-  test("a tool's own error whose code or typed field the secret lands in is refused, not published invalid", async () => {
+  test("a tool's own error whose typed field the secret lands in is refused, not published invalid", async () => {
     const { dir, env } = scratch("42", "true");
     const r = await runCount(dir, { ...env, T_TOKEN: "true" }, ["count", "--token", "42"], (run) => {
-      try { run.error({ code: "http.42", problem: "the fetch failed" }); } catch (e) { if (!(e instanceof ParleyRedactionConflict)) throw e; }
       run.error({ code: "fetch.failed", problem: "the fetch failed", retryable: true });
     });
     expect(r.status).toBe(4);
     const cs = conflicts(r);
     expect(cs.map((c) => c.detail)).toEqual([
-      { schema: { id: "parley-vous.error", version: "1.0.0" }, at: ["/code"], redacted: ["/code"] },
       { schema: { id: "parley-vous.error", version: "1.0.0" }, at: ["/retryable"], redacted: ["/retryable"] },
     ]);
-    expect(r.stderr.objs.map((o) => o.code)).toEqual(["redaction.schema_conflict", "redaction.schema_conflict"]);
+    expect(r.stderr.objs.map((o) => o.code)).toEqual(["redaction.schema_conflict"]);
     expectGapless(r);
     expect(r.violations).toEqual([]);
   });

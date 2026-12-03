@@ -12,6 +12,7 @@ import { readSchemaText } from "./json-value.ts";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PARLEY_VOUS_FORMATS } from "../packages/parley-vous/src/write/check.ts";
 
 // Drafts at the top level and released snapshots under released/<id>/<version>.schema.json (spec §4.6).
 const paths = schemaFiles("schemas");
@@ -46,6 +47,7 @@ describe("schemas/", () => {
     test(`${f}: compiles under strict ajv and meta-validates`, () => {
       const ajv = new Ajv2020({ strict: true, allErrors: true });
       addFormats(ajv);
+      for (const name of PARLEY_VOUS_FORMATS) ajv.addFormat(name, true);
       expect(ajv.validateSchema(s)).toBe(true);
       expect(() => ajv.compile(s)).not.toThrow();
     });
@@ -90,13 +92,16 @@ describe("schemas/", () => {
 
   test("the error code is a dotted identifier and the problem is non-empty (§6)", () => {
     const s = load("parley-vous.error.schema.json");
-    expect(s.properties.code.pattern).toBeDefined();
+    expect(s.properties.code.format).toBe("parley-vous-code");
+    expect(s.properties.code.pattern).toBeUndefined();
     expect(s.properties.problem.minLength).toBe(1);
   });
 
   describe("constraints reject what the spec forbids", () => {
     const ajv = new Ajv2020({ strict: true, allErrors: true });
     addFormats(ajv);
+    // The six parley-vous-* formats are the core's to decide (spec §4.7); here they only have to be known.
+    for (const name of PARLEY_VOUS_FORMATS) ajv.addFormat(name, true);
     const validate = (f: string) => ajv.compile(load(f));
     const error = validate("parley-vous.error.schema.json");
     const head = validate("parley-vous.receipt.head.schema.json");
@@ -111,8 +116,6 @@ describe("schemas/", () => {
       expect(boot(okBoot)).toBe(true);
     });
     test("negative t", () => expect(error({ ...okError, t: -5 })).toBe(false));
-    test("prose code", () => expect(error({ ...okError, code: "Something went wrong" })).toBe(false));
-    test("single-segment code", () => expect(error({ ...okError, code: "oops" })).toBe(false));
     test("empty problem", () => expect(error({ ...okError, problem: "" })).toBe(false));
     test("empty identities", () => {
       expect(boot({ ...okBoot, tool: "" })).toBe(false);
@@ -125,16 +128,6 @@ describe("schemas/", () => {
       expect(boot({ ...okBoot, t: -1 })).toBe(false);
       expect(boot({ ...okBoot, session: "" })).toBe(false);
       expect(head({ ...okHead, session: "" })).toBe(false);
-    });
-    test("code grammar permits digits and underscores, rejects uppercase, hyphens and one segment", () => {
-      expect(error({ ...okError, code: "http.404" })).toBe(true);
-      expect(error({ ...okError, code: "fs.not_found" })).toBe(true);
-      expect(error({ ...okError, code: "ENOENT" })).toBe(false);
-      expect(error({ ...okError, code: "Contrast.Unsatisfiable" })).toBe(false);
-      expect(error({ ...okError, code: "contrast.Unsatisfiable" })).toBe(false);
-      expect(error({ ...okError, code: "Contrast.unsatisfiable" })).toBe(false);
-      expect(error({ ...okError, code: "contrast-unsatisfiable" })).toBe(false);
-      expect(error({ ...okError, code: "a.b." })).toBe(false);
     });
     test("another version of the same id does not validate against this schema", () => {
       expect(error({ ...okError, _schema: { id: "parley-vous.error", version: "1.1.0" } })).toBe(false);
@@ -162,20 +155,14 @@ describe("schemas/", () => {
       for (const status of [-1, 256, 3, "0"]) expect(end({ ...okEnd, status })).toBe(false);
       const { redacted: _r, ...noRedacted } = okEnd; expect(end(noRedacted)).toBe(false);
       const { receipt: _p, ...noReceipt } = okEnd; expect(end(noReceipt)).toBe(false);
-      expect(end({ ...okEnd, receipt: "rel/r.jsonl" })).toBe(false);
       const okSide = { event: "sidecar", t: 1, seq: 8, run: "r", source: 7, path: "r/7.json", bytes: 10, sha256: "a".repeat(64), _schema: { id: "parley-vous.sidecar", version: "1.0.0" } };
       expect(side(okSide)).toBe(true);
-      expect(side({ ...okSide, sha256: "zz" })).toBe(false);
       expect(side({ ...okSide, source: 0 })).toBe(false);
-      expect(side({ ...okSide, path: "/abs/7.json" })).toBe(false);
-      expect(side({ ...okSide, path: "../escape.json" })).toBe(false);
       expect(side({ ...okSide, bytes: -1 })).toBe(false);
       const okStart = { event: "startup.failed", t: 1, seq: 0, run: "r", tool: "x", v: "1", code: "startup.receipt_unwritable", problem: "p", _schema: { id: "parley-vous.startup.failed", version: "1.0.0" } };
       expect(start(okStart)).toBe(true);
-      expect(start({ ...okStart, code: "args.unparseable" })).toBe(false);
       const okWarn = { event: "warning", t: 1, seq: 3, run: "r", code: "a.b", problem: "p", _schema: { id: "parley-vous.warning", version: "1.0.0" } };
       expect(warn(okWarn)).toBe(true);
-      expect(warn({ ...okWarn, code: "Something went wrong" })).toBe(false);
       expect(warn({ ...okWarn, problem: "" })).toBe(false);
       const okRed = { event: "redaction", t: 1, seq: 6, run: "r", in: 4, at: "/detail/url", _schema: { id: "parley-vous.redaction", version: "1.0.0" } };
       expect(red(okRed)).toBe(true);
@@ -183,7 +170,6 @@ describe("schemas/", () => {
       expect(red({ ...okRed, at: "token" })).toBe(false);
       expect(head({ ...okHead, dry_run: "yes" })).toBe(false);
       expect(boot({ ...okBoot, dry_run: "yes" })).toBe(false);
-      expect(boot({ ...okBoot, paths: { receipt: "rel.jsonl" } })).toBe(false);
       expect(head({ ...okHead, redacted: { argv: [], env: [] } })).toBe(false);
       expect(head({ ...okHead, redacted: { sources: ["netrc"] } })).toBe(true);
       expect(head({ ...okHead, inputs: [{ path: "x", sha256: "a".repeat(64), error: "input.unreadable" }] })).toBe(false);
@@ -192,7 +178,6 @@ describe("schemas/", () => {
       const okInputs = { event: "receipt.inputs", t: 1, seq: 5, run: "r", inputs: [{ path: "x", sha256: "a".repeat(64) }], _schema: { id: "parley-vous.receipt.inputs", version: "1.0.0" } };
       expect(inputs(okInputs)).toBe(true);
       expect(inputs({ ...okInputs, inputs: [{ path: "x", sha256: "a".repeat(64), error: "input.unreadable" }] })).toBe(false);
-      expect(inputs({ ...okInputs, inputs: [{ path: "x", sha256: "zz" }] })).toBe(false);
     });
     test("the query record carries asker, view and budget, and the view is a closed set (§9)", () => {
       const query = validate("parley-vous.query.schema.json");
@@ -214,7 +199,6 @@ describe("schemas/", () => {
       expect(query({ ...okQuery, asker: { tool: "" } })).toBe(false);
       expect(query({ ...okQuery, asker: {} })).toBe(false);
       expect(query({ ...okQuery, asker: "claude-code" })).toBe(false);
-      expect(query({ ...okQuery, asker: { tool: "x", cwd: "rel/dir" } })).toBe(false);
       expect(query({ ...okQuery, budget: {} })).toBe(false);
       expect(query({ ...okQuery, budget: { records: 0 } })).toBe(false);
       expect(query({ ...okQuery, budget: { records: 1.5 } })).toBe(false);
@@ -289,8 +273,6 @@ describe("schemas/", () => {
       // is optional, because a record with no usable event or t is named without one.
       const entry = { run: "q", seq: 4, event: "error", t: 1, code: "git.diff_failed" };
       expect(lens({ ...okLens, records: [entry] })).toBe(true);
-      expect(lens({ ...okLens, records: [{ ...entry, code: "Not A Code" }] })).toBe(false);
-      expect(lens({ ...okLens, records: [{ ...entry, code: "nodot" }] })).toBe(false);
       expect(lens({ ...okLens, records: [{ ...entry, event: "" }] })).toBe(false);
       expect(lens({ ...okLens, records: [{ ...entry, event: 7 }] })).toBe(false);
       expect(lens({ ...okLens, records: [{ ...entry, t: -1 }] })).toBe(false);

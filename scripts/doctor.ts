@@ -10,6 +10,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { readFileSync, existsSync } from "node:fs";
 import { loadSchemas } from "./check-examples.ts";
+import { PARLEY_VOUS_FORMATS } from "../packages/parley-vous/src/write/check.ts";
 
 export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.doctor", version: "1.1.0" } as const;
 export type Stream = "stdout" | "stderr" | "receipt";
@@ -45,7 +46,7 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
   const out: Violation[] = [];
   const V = (rule: string, section: string, stream: Source, line: number, problem: string) => out.push({ event: "doctor.violation", rule, section, stream, line, problem });
   const index = loadSchemas(schemasDir);
-  const ajv = new Ajv2020({ strict: false, allErrors: true }); addFormats(ajv);
+  const ajv = new Ajv2020({ strict: false, allErrors: true }); addFormats(ajv); for (const name of PARLEY_VOUS_FORMATS) ajv.addFormat(name, true); // spec §4.7: the core decides them
   const compiled = new Map<string, ReturnType<typeof ajv.compile>>();
   const validateExact = (key: string, obj: unknown) => { let v = compiled.get(key); if (!v) { v = ajv.compile(index.byKey.get(key)!); compiled.set(key, v); } return v(obj) ? null : (v.errors ?? []).map((e) => `${e.instancePath || "/"} ${e.message}`).join("; "); };
 
