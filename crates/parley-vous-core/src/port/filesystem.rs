@@ -85,6 +85,23 @@ pub enum Access {
     OwnerOnly,
 }
 
+/// A directory the host holds open, named by a number the host chose. It means nothing to the
+/// core but "that directory": see [`Filesystem::open_dir`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DirHandle(u64);
+
+impl DirHandle {
+    /// The handle the host numbers `id`.
+    pub const fn new(id: u64) -> Self {
+        Self(id)
+    }
+
+    /// The host's number for it.
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
 /// What [`Filesystem::append`] does when the file does not exist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IfAbsent {
@@ -256,47 +273,89 @@ pub trait Filesystem {
     /// written, flushed or closed, in which case it may exist and hold some or all of `bytes`.
     fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError>;
 
-    /// Whether [`Filesystem::create_new_in`] is anchored to the bundle it names (see there). The
-    /// core stores a sidecar only when this is true, and keeps the record inline otherwise: a
-    /// host that cannot anchor creation is never asked to write a sidecar, because a write that
-    /// followed a swapped link has already disclosed the record and cannot be undone. The default
-    /// is `false`.
+    /// Whether this host holds directories open: [`Filesystem::open_dir`],
+    /// [`Filesystem::create_new_in`] and [`Filesystem::append_in`] work. The core stores a sidecar
+    /// only when this is true, and keeps the record inline otherwise: a write that followed a
+    /// swapped link has already disclosed the record and cannot be undone. The default is `false`.
     fn creates_anchored(&self) -> bool {
         false
     }
 
-    /// Creates the file at `relative` beneath `root`, making any directory of `relative` that is
-    /// missing, and writes `bytes` to it, only if nothing is there. `root` is the bundle's
-    /// directory, an absolute path the run holds; `relative` is one or more `/`-separated names,
-    /// none empty, `.` or `..`, the last being the file. Only called when
-    /// [`Filesystem::creates_anchored`] is true.
+    /// Opens the directory at `path` and returns a handle to **that directory**, not to the name.
+    /// The core calls it once, at receipt placement, right after the receipt was created in the
+    /// directory, with the directory's canonical path (any link on the way, a symlinked
+    /// `receipts` among them, was accepted and resolved by the core's own placement). From then
+    /// on every create or append inside the bundle goes through the handle, and **no operation
+    /// resolves the bundle's root by path again**: an ancestor replaced by a link afterwards
+    /// cannot redirect anything, because the handle still names the directory that was opened.
     ///
-    /// **Adapter obligation.** The core checks the bundle and then calls this; a link swapped in
-    /// at **any** component of `relative` between the two must not redirect a write or the
-    /// creation of a directory. A host opens `root` once, without following a link at its own name
-    /// (`O_DIRECTORY | O_NOFOLLOW`), and resolves `relative` beneath that handle with containment
-    /// enforced on every component: on Linux with `openat2(RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS)`,
-    /// elsewhere by walking one component at a time with `openat(O_NOFOLLOW | O_DIRECTORY)` from
-    /// the handle, creating a missing directory with `mkdirat` and the file last with `O_EXCL`. A
-    /// component that is a symbolic link, to anything, fails the call before anything is written
-    /// through it.
+    /// **Lifetime.** The handle is valid until [`Filesystem::close_dir`] or the end of the run,
+    /// whichever comes first; the core closes it once, when the run ends or is abandoned. A host
+    /// maps the handle to an open directory (a file descriptor or a handle, `O_DIRECTORY`) and
+    /// keeps it open until then.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when there is no such directory; [`FsErrorKind::Other`] when it
+    /// is not a directory, or when the host cannot hold one open, which the default says.
+    fn open_dir(&mut self, path: &str) -> Result<DirHandle, FsError> {
+        let _ = path;
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot hold a directory open"),
+        ))
+    }
+
+    /// Releases `dir`. A handle closed, or one the host does not know, is ignored.
+    fn close_dir(&mut self, dir: DirHandle) {
+        let _ = dir;
+    }
+
+    /// Creates the file at `relative` beneath the directory `dir` holds open, making any directory
+    /// of `relative` that is missing, and writes `bytes` to it, only if nothing is there.
+    /// `relative` is one or more `/`-separated names, none empty, `.` or `..`, the last being the
+    /// file. Only called when [`Filesystem::creates_anchored`] is true.
+    ///
+    /// **Adapter obligation.** Resolve `relative` beneath the handle with containment enforced on
+    /// **every** component: on Linux with `openat2(RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS)` relative
+    /// to the descriptor, elsewhere by walking one component at a time with
+    /// `openat(O_NOFOLLOW | O_DIRECTORY)` from it, creating a missing directory with `mkdirat` and
+    /// the file last with `O_EXCL`. A component that is a symbolic link, to anything, fails the
+    /// call before anything is written through it.
     ///
     /// # Errors
     ///
     /// As [`Filesystem::create_new`]; [`FsErrorKind::InvalidPath`] for a `relative` that is not
     /// names; [`FsErrorKind::Other`] when a component is a link, or is not a directory where one
-    /// is needed, or when the host cannot anchor the creation, which the default says.
+    /// is needed, when `dir` is not open, or when the host cannot do this, which the default says.
     fn create_new_in(
         &mut self,
-        root: &str,
+        dir: DirHandle,
         relative: &str,
         bytes: &[u8],
         access: Access,
     ) -> Result<(), FsError> {
-        let _ = (root, relative, bytes, access);
+        let _ = (dir, relative, bytes, access);
         Err(FsError::new(
             FsErrorKind::Other,
             String::from("this host cannot create a file beneath an open directory"),
+        ))
+    }
+
+    /// Appends all of `bytes` to the existing file at `relative` beneath the directory `dir` holds
+    /// open, in one write, and never creates it (a receipt that was removed is not created
+    /// again). The same obligation as [`Filesystem::create_new_in`]: no component, the file
+    /// included, may be a link.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when the file is not there; otherwise as
+    /// [`Filesystem::create_new_in`] and [`Filesystem::append`].
+    fn append_in(&mut self, dir: DirHandle, relative: &str, bytes: &[u8]) -> Result<(), FsError> {
+        let _ = (dir, relative, bytes);
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot append beneath an open directory"),
         ))
     }
 

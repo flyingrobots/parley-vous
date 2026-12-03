@@ -38,7 +38,9 @@ use alloc::vec::Vec;
 
 use crate::location::{Where, resolve_cwd, state_receipt_dir};
 use crate::messages::{SchemaRef, Warning};
-use crate::port::{Access, EntryKind, Environment, Filesystem, FsErrorKind};
+use crate::port::{
+    Access, DirHandle, EntryKind, Environment, Filesystem, FsError, FsErrorKind, IfAbsent,
+};
 use crate::write::ignore::{IgnoreVerdict, ignore_verdict};
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
@@ -200,6 +202,40 @@ pub struct Place {
     /// Files this run created and could not remove: the temporary ignore file, when its removal
     /// failed. Empty when nothing is left.
     pub left_behind: Vec<String>,
+    /// The receipt directory, held open since placement ([`Filesystem::open_dir`]), when the host
+    /// can. Everything the run creates inside the bundle later goes through it, and nothing
+    /// resolves the directory by path again; the run closes it when it ends. `None` for a host
+    /// that cannot hold a directory open: the receipt is appended to by path and no sidecar is
+    /// stored.
+    pub handle: Option<DirHandle>,
+}
+
+impl Place {
+    /// Appends `bytes` to the receipt, which exists: through the open directory when there is
+    /// one, otherwise by path. A receipt that is gone is not created again.
+    ///
+    /// # Errors
+    ///
+    /// The host's.
+    pub(crate) fn append<F: Filesystem>(&self, fs: &mut F, bytes: &[u8]) -> Result<(), FsError> {
+        match self.handle {
+            Some(dir) => {
+                let name = self.path.rsplit('/').next().unwrap_or(&self.path);
+                fs.append_in(dir, name, bytes)
+            }
+            None => fs.append(&self.path, bytes, IfAbsent::Fail),
+        }
+    }
+}
+
+/// Holds the directory `dir`, where the receipt was just created, open for the run's life: the
+/// canonical path, which resolves any link placement accepted, is opened once, here.
+fn hold<F: Filesystem>(fs: &mut F, dir: &str) -> Option<DirHandle> {
+    if !fs.creates_anchored() {
+        return None;
+    }
+    let canonical = fs.canonicalize(dir).ok()?;
+    fs.open_dir(&canonical).ok()
 }
 
 const RELOCATED: &str = "receipt.relocated";
@@ -447,12 +483,14 @@ fn try_repo<F: Filesystem>(
             Some(&repo_path),
         ));
     }
+    let handle = hold(fs, &repo_dir);
     Ok(Place {
         kind: Where::Repo,
         dir: repo_dir,
         path: repo_path,
         relocated: None,
         left_behind: Vec::new(),
+        handle,
     })
 }
 
@@ -531,11 +569,13 @@ pub fn place_receipt<F: Filesystem, E: Environment>(
             "make the state directory writable or set XDG_STATE_HOME to a writable absolute path",
         )
     })?;
+    let handle = hold(fs, &state_dir);
     Ok(Place {
         kind: Where::State,
         dir: state_dir,
         path: state_path,
         relocated: Some(*relocation),
         left_behind: left.files,
+        handle,
     })
 }

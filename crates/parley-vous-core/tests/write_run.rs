@@ -1059,7 +1059,7 @@ fn a_sidecar_directory_that_is_a_link_out_of_the_bundle_is_not_written_through()
 
 // --- after the eleventh review: what the writer publishes about redactions ---
 
-use parley_vous_core::port::{ByteWindow, FsError, IfAbsent, Metadata};
+use parley_vous_core::port::{ByteWindow, DirHandle, FsError, IfAbsent, Metadata};
 
 /// A filesystem that logs every write it is asked for, can swap one directory for a link when a
 /// file is created in it, and says whether it can create inside a directory it holds open.
@@ -1111,19 +1111,29 @@ impl Filesystem for Swapping {
     fn creates_anchored(&self) -> bool {
         self.anchored
     }
+    fn open_dir(&mut self, path: &str) -> Result<DirHandle, FsError> {
+        self.writes.push(format!("open_dir {path}"));
+        self.inner.open_dir(path)
+    }
+    fn close_dir(&mut self, dir: DirHandle) {
+        self.inner.close_dir(dir);
+    }
     fn create_new_in(
         &mut self,
-        root: &str,
+        dir: DirHandle,
         relative: &str,
         bytes: &[u8],
         access: Access,
     ) -> Result<(), FsError> {
-        self.writes.push(format!("create_new_in {root} {relative}"));
-        // The swap happens after the core's check and before the host opens anything: the first
-        // component beneath the root, an ancestor of the file, becomes a link.
-        let first = relative.split('/').next().unwrap_or("");
-        self.swap_now(&format!("{root}/{first}"));
-        self.inner.create_new_in(root, relative, bytes, access)
+        self.writes.push(format!("create_new_in {relative}"));
+        // The swap happens after the core's check and before the host walks the components: a
+        // directory beneath the handle, an ancestor of the file, becomes a link.
+        let swap = self.swap.clone();
+        self.swap_now(&swap);
+        self.inner.create_new_in(dir, relative, bytes, access)
+    }
+    fn append_in(&mut self, dir: DirHandle, relative: &str, bytes: &[u8]) -> Result<(), FsError> {
+        self.inner.append_in(dir, relative, bytes)
     }
     fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
         self.inner.append(path, bytes, if_absent)
@@ -1394,4 +1404,78 @@ fn a_clock_refusal_of_a_record_is_a_failed_port_even_when_the_run_goes_on() {
     emit(&mut w, &mut run, Route::Stdout, &result(2));
     assert_eq!(run.status_now(), 4);
     assert_eq!(end(&mut w, &mut run, 0), 4);
+}
+
+// --- the directory held open since placement ---
+
+#[test]
+fn an_ancestor_above_the_root_swapped_after_placement_redirects_nothing() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let place = run.started().place.clone();
+    assert!(
+        place.handle.is_some(),
+        "the directory was opened at placement"
+    );
+    // Another entry is put where the repository's `.parley-vous` was; the directory itself, held
+    // open, is the same directory under its new name.
+    w.fs.create_dir_all("/hidden", Access::Default).unwrap();
+    w.fs.create_dir_all("/elsewhere", Access::Default).unwrap();
+    w.fs.move_dir("/work/.parley-vous", "/hidden/pv").unwrap();
+    w.fs.symlink("/work/.parley-vous", "/elsewhere").unwrap();
+    emit(&mut w, &mut run, Route::Stdout, &big(1));
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(
+        w.fs.list_dir("/elsewhere").unwrap().len(),
+        0,
+        "nothing landed outside"
+    );
+    let run_id = run.started().writer.run().as_str().to_owned();
+    let moved = "/hidden/pv/receipts";
+    let stored = w.fs.read(&format!("{moved}/{run_id}/2.json")).unwrap();
+    assert!(
+        stored.len() > 65_536,
+        "the sidecar is in the directory that was placed"
+    );
+    let receipt =
+        String::from_utf8(w.fs.read(&format!("{moved}/{run_id}.jsonl")).unwrap()).unwrap();
+    let events: Vec<String> = receipt
+        .lines()
+        .map(|l| {
+            serde_json::from_str::<Value>(l).unwrap()["event"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(events, ["receipt.head", "sidecar", "end"]);
+}
+
+#[test]
+fn a_symlinked_receipts_directory_accepted_at_placement_gets_its_sidecar_where_it_resolves() {
+    let mut w = world();
+    w.fs.create_dir_all("/work/.parley-vous", Access::Default)
+        .unwrap();
+    w.fs.create_new("/work/.parley-vous/.gitignore", b"*\n", Access::Default)
+        .unwrap();
+    w.fs.create_dir_all("/work/real-receipts", Access::Default)
+        .unwrap();
+    w.fs.symlink("/work/.parley-vous/receipts", "/work/real-receipts")
+        .unwrap();
+    let mut run = started(&mut w, &[], &Map::new());
+    assert_eq!(
+        run.started().place.kind,
+        parley_vous_core::location::Where::Repo
+    );
+    emit(&mut w, &mut run, Route::Stdout, &big(1));
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let run_id = run.started().writer.run().as_str().to_owned();
+    assert!(
+        w.fs.read(&format!("/work/real-receipts/{run_id}/2.json"))
+            .unwrap()
+            .len()
+            > 65_536
+    );
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "sidecar", "end"]);
 }

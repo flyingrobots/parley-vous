@@ -21,7 +21,7 @@ use alloc::string::String;
 
 use crate::messages::{ReceiptPaths, RunBootstrap, SchemaRef, StartupFailed};
 use crate::port::{
-    Clock, Environment, Filesystem, FsError, IfAbsent, Randomness, StreamError, StreamName, Streams,
+    Clock, Environment, Filesystem, FsError, Randomness, StreamError, StreamName, Streams,
 };
 use crate::write::line::{Line, LineWriter, RunId, line_time};
 use crate::write::place::{Place, StartupCode, StartupFailure, place_receipt};
@@ -288,7 +288,7 @@ impl Reserved {
         let line = match written {
             Ok(line) => line,
             Err(refusal) => {
-                let receipt_left = remove_receipt(fs, &self.place.path);
+                let receipt_left = remove_receipt(fs, &self.place);
                 return Err(StartError::Refused {
                     refusal,
                     receipt_left,
@@ -317,7 +317,7 @@ impl Reserved {
         config: &StartConfig<'_>,
         failure: StartupFailure,
     ) -> StartFailed {
-        let receipt_left = remove_receipt(fs, &self.place.path);
+        let receipt_left = remove_receipt(fs, &self.place);
         match say(&mut self.writer, clock, streams, config, failure.clone()) {
             Ok(mut failed) => {
                 failed.receipt_left = receipt_left;
@@ -338,11 +338,14 @@ impl Reserved {
 
 /// Removes the receipt this run reserved; the path comes back when it could not be removed (and is
 /// still there), so the caller is told rather than left to assume "no receipt".
-fn remove_receipt<F: Filesystem>(fs: &mut F, path: &str) -> Option<String> {
-    if fs.remove_file(path).is_err() && fs.metadata(path).is_ok() {
-        return Some(String::from(path));
+fn remove_receipt<F: Filesystem>(fs: &mut F, place: &Place) -> Option<String> {
+    let path = place.path.as_str();
+    let left = fs.remove_file(path).is_err() && fs.metadata(path).is_ok();
+    // The run is over: the directory held since placement is let go.
+    if let Some(dir) = place.handle {
+        fs.close_dir(dir);
     }
-    None
+    left.then(|| String::from(path))
 }
 
 /// What writing the `receipt.relocated` warning came to. Each sink is reported on its own: a
@@ -402,8 +405,7 @@ impl Started {
         };
         self.warned = true;
         written.receipt_failure = if to_receipt {
-            fs.append(&self.place.path, &line.to_bytes(), IfAbsent::Fail)
-                .err()
+            self.place.append(fs, &line.to_bytes()).err()
         } else {
             None
         };

@@ -70,6 +70,9 @@ pub struct MemoryFilesystem {
     faults: RefCell<Faults>,
     /// Directories holding an entry whose name is not UTF-8.
     not_unicode: BTreeSet<String>,
+    /// The directories held open, by handle, at the path they have now.
+    handles: BTreeMap<u64, String>,
+    next_handle: u64,
 }
 
 fn error(kind: FsErrorKind, what: &str, path: &str) -> FsError {
@@ -123,7 +126,41 @@ impl MemoryFilesystem {
             now,
             faults: RefCell::new(Faults::default()),
             not_unicode: BTreeSet::new(),
+            handles: BTreeMap::new(),
+            next_handle: 0,
         }
+    }
+
+    /// Moves the directory `from`, with everything under it, to `to`, and keeps every handle on
+    /// it: a directory held open stays that directory when its name changes, as it does on a real
+    /// filesystem. A test uses it to put another entry where a directory was.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when `from` does not exist; [`FsErrorKind::AlreadyExists`] when
+    /// `to` does.
+    pub fn move_dir(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        if !self.nodes.contains_key(from) {
+            return Err(error(FsErrorKind::NotFound, "no such directory: ", from));
+        }
+        if self.nodes.contains_key(to) {
+            return Err(error(FsErrorKind::AlreadyExists, "exists: ", to));
+        }
+        let under =
+            |key: &str| key == from || key.strip_prefix(from).is_some_and(|r| r.starts_with('/'));
+        let moved = |key: &str| alloc::format!("{to}{}", key.strip_prefix(from).unwrap_or(""));
+        let keys: Vec<String> = self.nodes.keys().filter(|k| under(k)).cloned().collect();
+        for key in keys {
+            if let Some(node) = self.nodes.remove(&key) {
+                self.nodes.insert(moved(&key), node);
+            }
+        }
+        for path in self.handles.values_mut() {
+            if under(path) {
+                *path = moved(path);
+            }
+        }
+        Ok(())
     }
 
     /// Sets the time every later change is stamped with.

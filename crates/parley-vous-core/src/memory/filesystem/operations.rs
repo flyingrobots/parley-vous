@@ -7,7 +7,7 @@ use super::{MemoryFilesystem, Node, error};
 use crate::memory::fault::{Fault, Op};
 use crate::memory::path::{Last, child, child_prefix, normalised, resolve};
 use crate::port::{
-    Access, ByteWindow, EntryKind, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata,
+    Access, ByteWindow, DirHandle, EntryKind, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata,
 };
 
 impl MemoryFilesystem {
@@ -196,48 +196,41 @@ impl Filesystem for MemoryFilesystem {
         true
     }
 
+    fn open_dir(&mut self, path: &str) -> Result<DirHandle, FsError> {
+        let key = resolve(&self.nodes, path, Last::Follow)?;
+        if !matches!(self.nodes.get(&key), Some(Node::Directory { .. })) {
+            return Err(error(FsErrorKind::Other, "not a directory: ", path));
+        }
+        let id = self.next_handle;
+        self.next_handle += 1;
+        self.handles.insert(id, key);
+        Ok(DirHandle::new(id))
+    }
+
+    fn close_dir(&mut self, dir: DirHandle) {
+        self.handles.remove(&dir.get());
+    }
+
     fn create_new_in(
         &mut self,
-        root: &str,
+        dir: DirHandle,
         relative: &str,
         bytes: &[u8],
         access: Access,
     ) -> Result<(), FsError> {
-        let names: Vec<&str> = relative.split('/').collect();
-        if names
-            .iter()
-            .any(|name| name.is_empty() || *name == "." || *name == "..")
-        {
-            return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
+        let (parent, last) = self.walk_beneath(dir, relative, Some(access))?;
+        self.create_new(&alloc::format!("{parent}/{last}"), bytes, access)
+    }
+
+    fn append_in(&mut self, dir: DirHandle, relative: &str, bytes: &[u8]) -> Result<(), FsError> {
+        let (parent, last) = self.walk_beneath(dir, relative, None)?;
+        let path = alloc::format!("{parent}/{last}");
+        // The file itself is not a link either.
+        let key = resolve(&self.nodes, &path, Last::NoFollow)?;
+        if matches!(self.nodes.get(&key), Some(Node::Symlink { .. })) {
+            return Err(error(FsErrorKind::Other, "a link is not followed: ", &path));
         }
-        // The root is opened without following a link at its own name; every component beneath
-        // it is checked as it is reached, and a link is never followed.
-        let held = resolve(&self.nodes, root, Last::NoFollow)?;
-        if !matches!(self.nodes.get(&held), Some(Node::Directory { .. })) {
-            return Err(error(FsErrorKind::Other, "not a directory: ", root));
-        }
-        let mut current = String::from(root);
-        for (index, name) in names.iter().enumerate() {
-            let next = if current == "/" {
-                alloc::format!("/{name}")
-            } else {
-                alloc::format!("{current}/{name}")
-            };
-            if index + 1 == names.len() {
-                return self.create_new(&next, bytes, access);
-            }
-            let key = resolve(&self.nodes, &next, Last::NoFollow)?;
-            match self.nodes.get(&key) {
-                Some(Node::Directory { .. }) => {}
-                None => self.create_dir_all(&next, access)?,
-                Some(Node::Symlink { .. }) => {
-                    return Err(error(FsErrorKind::Other, "a link is not followed: ", &next));
-                }
-                Some(_) => return Err(error(FsErrorKind::Other, "not a directory: ", &next)),
-            }
-            current = next;
-        }
-        Err(error(FsErrorKind::InvalidPath, "not names: ", relative))
+        self.append(&path, bytes, IfAbsent::Fail)
     }
 
     fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
@@ -347,5 +340,63 @@ impl Filesystem for MemoryFilesystem {
         }
         self.collect_unnamed();
         outcome
+    }
+}
+
+impl MemoryFilesystem {
+    /// The directory of `relative` beneath the one `dir` holds open, and the last name: every
+    /// component on the way is checked as it is reached and a link is never followed. A missing
+    /// directory is made when `make` says with what access.
+    fn walk_beneath(
+        &mut self,
+        dir: DirHandle,
+        relative: &str,
+        make: Option<Access>,
+    ) -> Result<(String, String), FsError> {
+        let names: Vec<&str> = relative.split('/').collect();
+        if names
+            .iter()
+            .any(|name| name.is_empty() || *name == "." || *name == "..")
+        {
+            return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
+        }
+        let Some(mut current) = self.handles.get(&dir.get()).cloned() else {
+            return Err(error(
+                FsErrorKind::Other,
+                "not an open directory: ",
+                relative,
+            ));
+        };
+        let Some((last, middle)) = names.split_last() else {
+            return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
+        };
+        for name in middle {
+            let next = if current == "/" {
+                alloc::format!("/{name}")
+            } else {
+                alloc::format!("{current}/{name}")
+            };
+            let key = resolve(&self.nodes, &next, Last::NoFollow)?;
+            match (self.nodes.get(&key), make) {
+                (Some(Node::Directory { .. }), _) => {}
+                (None, Some(access)) => self.create_dir_all(&next, access)?,
+                (None, None) => {
+                    return Err(error(FsErrorKind::NotFound, "no such directory: ", &next));
+                }
+                (Some(Node::Symlink { .. }), _) => {
+                    return Err(error(FsErrorKind::Other, "a link is not followed: ", &next));
+                }
+                (Some(_), _) => return Err(error(FsErrorKind::Other, "not a directory: ", &next)),
+            }
+            current = next;
+        }
+        Ok((
+            if current == "/" {
+                String::new()
+            } else {
+                current
+            },
+            String::from(*last),
+        ))
     }
 }

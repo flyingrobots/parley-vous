@@ -45,7 +45,7 @@ use serde_json::Map;
 
 use crate::digest::sha256_hex;
 use crate::messages::{End, Error, Redaction, SchemaRef, Sidecar};
-use crate::port::{Access, Clock, Filesystem, IfAbsent, StreamName, Streams};
+use crate::port::{Access, Clock, Filesystem, StreamName, Streams};
 use crate::write::declared::Supplied;
 use crate::write::head::Head;
 use crate::write::line::Line;
@@ -329,7 +329,7 @@ impl Run {
         let mut sidecar = None;
         if line.text().len() > SIDECAR_THRESHOLD
             && self.alive(Sink::Receipt)
-            && fs.creates_anchored()
+            && self.started.place.handle.is_some()
             && self.sidecar_reference_survives(&line)
         {
             match self.store_sidecar(fs, clock, &line) {
@@ -445,6 +445,10 @@ impl Run {
         // From here its contents are fixed and nothing follows it (spec §3.3).
         self.phase = Phase::Ended;
         let failures = self.deliver(fs, streams, &line, Route::Stdout);
+        // The directory held open since placement is let go with the last line.
+        if let Some(dir) = self.started.place.handle.take() {
+            fs.close_dir(dir);
+        }
         let exit = if failures.is_empty() {
             status
         } else {
@@ -532,10 +536,7 @@ impl Run {
             return Err(None);
         }
         // `Fail`: a receipt that was removed while the run was writing is not created again.
-        if fs
-            .append(&self.started.place.path, &line.to_bytes(), IfAbsent::Fail)
-            .is_ok()
-        {
+        if self.started.place.append(fs, &line.to_bytes()).is_ok() {
             return Ok(());
         }
         Err(self.kill(Sink::Receipt))
@@ -564,8 +565,11 @@ impl Run {
         // the receipt's own directory by the port's `create_new_in`, which a host anchors to a
         // handle for it and checks on every component, so a link swapped in anywhere on the way
         // is never written through.
+        let Some(dir) = self.started.place.handle else {
+            return Err(Vec::new());
+        };
         let stored = fs
-            .create_new_in(&self.started.place.dir, &relative, bytes, Access::Default)
+            .create_new_in(dir, &relative, bytes, Access::Default)
             .map_err(|_| ());
         if stored.is_err() {
             return Err(Vec::from_iter(self.kill(Sink::Sidecar)));
