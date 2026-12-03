@@ -9,13 +9,13 @@ The Rust core says, for each bundle, whether anything about it rules replay out,
 | Reason (`ReplayReason::as_str`) | When | Rule |
 | --- | --- | --- |
 | `sidecar.missing`, `sidecar.digest_mismatch`, `sidecar.bytes_mismatch`, `sidecar.escapes_bundle`, `sidecar.unparseable`, `sidecar.unreadable`, `sidecar.wrong_record` | A `sidecar` event whose file is not an intact one | §5: a missing sidecar or a digest mismatch makes the bundle unavailable for replay; the others leave the record it holds not restored |
-| `sidecar.unchecked` | The load ran with sidecar resolution off | §5.4: replay requires intact sidecars, and nothing established that they are |
+| `sidecar.unchecked` | The load ran with sidecar resolution off, or a `sidecar` event that is a record of the bundle has no integrity result (a projection can carry one the whole copies do not) | §5.4: replay requires intact sidecars, and nothing established that they are |
 | `receipt.no_end` | No newline-terminated `end` | §5.4: nothing establishes termination |
 | `end.multiple` | More than one `end` record | §3.3, §5.4: the termination is not one event |
 | `end.status_nonzero` | An `end` whose `status` is not exactly the number zero | §5.4: replay requires a successful outcome |
 | `receipt.redacted` | The head carries `redacted`, a `redaction` event exists, or `end.redacted` is true | §5.3, §3.3: a reader must not replay from a receipt that carries `redacted` |
 | `end.unverified` | The `end` was not validated against its schema: no schema reference, an unknown version, an undecided keyword, or validation off | Nothing positive was shown about the outcome |
-| `end.not_last` | A record has a higher `seq` than the `end` | §3.3: nothing follows `end` |
+| `end.not_last` | A record has a higher `seq` than the `end`; a projection's own `history.transform` line is not one | §3.3: nothing follows `end` |
 | `end.redaction_unstated` | The `end` does not state `redacted: false`: absent, `null` or not a boolean | §2.3: replay is cleared by what the receipt states, not by what it leaves out |
 | `record.invalid` | The `end` does not hold its schema | The end is the evidence of the outcome; one that is malformed is not positive evidence |
 | `copies.disagree`, `copies.projected_disagree` | Two copies of one event differ | §1.3: the reader does not know what the record says |

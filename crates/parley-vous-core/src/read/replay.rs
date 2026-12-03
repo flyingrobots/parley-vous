@@ -218,9 +218,11 @@ fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, Replay)
             _ => false,
         });
     // The highest `seq` of the run, once: each end is compared with it, not with every record.
+    // A projection's own transform line names the projection, not the run's sequence.
     let last_seq = bundle
         .records
         .iter()
+        .filter(|r| r.event.as_deref() != Some("history.transform"))
         .map(|r| {
             *work += 1;
             r.seq
@@ -236,6 +238,17 @@ fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, Replay)
     for sidecar in &bundle.sidecars {
         if sidecar.state != SidecarState::Intact {
             add(ReplayReason::Sidecar(sidecar.state));
+        }
+    }
+    // A `sidecar` event that is a record of the bundle and has no integrity result (a projection
+    // can carry one the whole copies do not, and only the whole copies' are resolved) is a
+    // reference nothing has checked.
+    let resolved: alloc::collections::BTreeSet<u64> =
+        bundle.sidecars.iter().map(|s| s.seq).collect();
+    for record in &bundle.records {
+        *work += 1;
+        if record.event.as_deref() == Some("sidecar") && !resolved.contains(&record.seq) {
+            add(ReplayReason::Sidecar(SidecarState::Unchecked));
         }
     }
     if !bundle.terminated {
