@@ -920,6 +920,8 @@ _SUPPORTED = _ANNOTATIONS | frozenset([
     "pattern", "format", "not", "anyOf", "allOf", "oneOf", "if", "then", "else",
 ])
 _FORMATS = {"json-pointer": re.compile(r"^(?:/(?:[^~/]|~0|~1)*)*\Z")}
+# Parley-vous's own formats (spec §4.7) are decided by the core; this package accepts any string.
+_FORMATS.update({n: re.compile(r"[\s\S]*\Z") for n in ("parley-vous-sha256", "parley-vous-code", "parley-vous-startup-code", "parley-vous-semver", "parley-vous-absolute-path", "parley-vous-relative-path")})
 _SUBSCHEMA = ("items", "not", "if", "then", "else", "additionalProperties")
 _SUBSCHEMA_LISTS = ("anyOf", "allOf", "oneOf")
 

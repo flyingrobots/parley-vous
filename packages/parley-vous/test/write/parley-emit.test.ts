@@ -2684,19 +2684,17 @@ describe("PE-29 a record redaction made invalid is never published (flyingrobots
     expect(r.violations).toEqual([]);
   });
 
-  test("a tool's own error whose code or typed field the secret lands in is refused, not published invalid", async () => {
+  test("a tool's own error whose typed field the secret lands in is refused, not published invalid", async () => {
     const { dir, env } = scratch("42", "true");
     const r = await runCount(dir, { ...env, T_TOKEN: "true" }, ["count", "--token", "42"], (run) => {
-      try { run.error({ code: "http.42", problem: "the fetch failed" }); } catch (e) { if (!(e instanceof ParleyRedactionConflict)) throw e; }
       run.error({ code: "fetch.failed", problem: "the fetch failed", retryable: true });
     });
     expect(r.status).toBe(4);
     const cs = conflicts(r);
     expect(cs.map((c) => c.detail)).toEqual([
-      { schema: { id: "parley-vous.error", version: "1.0.0" }, at: ["/code"], redacted: ["/code"] },
       { schema: { id: "parley-vous.error", version: "1.0.0" }, at: ["/retryable"], redacted: ["/retryable"] },
     ]);
-    expect(r.stderr.objs.map((o) => o.code)).toEqual(["redaction.schema_conflict", "redaction.schema_conflict"]);
+    expect(r.stderr.objs.map((o) => o.code)).toEqual(["redaction.schema_conflict"]);
     expectGapless(r);
     expect(r.violations).toEqual([]);
   });

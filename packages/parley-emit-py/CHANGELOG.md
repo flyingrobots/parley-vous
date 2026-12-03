@@ -10,6 +10,10 @@ release's digest is recorded on its GitHub release (tag `parley-emit-py-vX.Y.Z`)
 
 ## [Unreleased]
 
+### Changed
+
+- The schemas now carry named `format`s in place of `pattern`s (spec §4.7). The writer decides none of the six `parley-vous-*` names and accepts any string under them; the Rust core decides them.
+
 ### Fixed
 
 - **Every fallback to the state directory says why, in all its causes** (spec §5 "Say why", draft under Unreleased; flyingrobots/parley-vous#222). The writer explained only two causes of a `receipt.relocated` fallback (a user's ignore file and a declared secret in the path) and fell back without a word for the rest. It now writes the warning, with the core's causes and words and a `remedy_target`, for each: a secret in the name of any file it would create, a user's ignore file (no line `*`, a negation that can match `receipts`, a NUL), an ignore file that is a symbolic link, that cannot be read or cannot be made (the temporary file taken, no permission, no hard links), `.parley-vous` not a directory or unusable, `receipts` unusable, the receipt not creatable. The temporary ignore file is removed only when this run made it. Tests plant each cause (`relocation.test.ts` / `tests/test_relocation.py`), with a fixed run id so a file can be put at the receipt's own name.

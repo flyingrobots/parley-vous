@@ -136,7 +136,7 @@ describe("parley doctor", () => {
     ["status 2 with no error", (c) => ({ stdout: edit(c.stdout, 2, (o) => ({ ...o, status: 2 })), receipt: edit(c.receipt, 6, (o) => ({ ...o, status: 2 })) }), ["R7.status2_no_error"]],
     ["an event after end", (c) => ({ receipt: c.receipt + '{"event":"receipt.step","t":1795326412402,"seq":8,"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","decision":"late","because":"x","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n' }), ["R7.after_end", "R7.end_not_final", "R7.receipt_no_end"]],
     ["unknown exact pair is reported, never validated", (c) => ({ stderr: edit(c.stderr, 0, (o) => ({ ...o, _schema: { id: "parley-vous.warning", version: "1.4.0" } })), receipt: edit(c.receipt, 2, (o) => ({ ...o, _schema: { id: "parley-vous.warning", version: "1.4.0" } })) }), ["R3.unknown_pair", "R3.unknown_pair"]],
-    ["a line that fails its exact schema", (c) => ({ stderr: edit(c.stderr, 0, (o) => ({ ...o, code: "Bad Code" })), receipt: edit(c.receipt, 2, (o) => ({ ...o, code: "Bad Code" })) }), ["R3.invalid", "R3.invalid"]],
+    ["a line that fails its exact schema", (c) => ({ stderr: edit(c.stderr, 0, (o) => ({ ...o, problem: "" })), receipt: edit(c.receipt, 2, (o) => ({ ...o, problem: "" })) }), ["R3.invalid", "R3.invalid"]],
     ["missing envelope field", (c) => ({ receipt: edit(c.receipt, 3, (o) => { const { run, ...rest } = o; return rest; }) }), ["R2.envelope", "R3.invalid", "R6.run"]],
     ["receipt head from another tool", (c) => ({ receipt: edit(c.receipt, 0, (o) => ({ ...o, v: "0.3.0" })) }), ["R5.head_tool"]],
     ["announced receipt does not exist", (c) => ({ receipt: undefined, receiptPresent: false }), ["R5.receipt_missing"]],
