@@ -18,6 +18,8 @@ The Rust core folds the runs of a window that are one invocation with one result
 
 _Table 1. What the fold compares._ A number is compared by its exact value (`1`, `1.0` and `1e0` are one number; `9007199254740993` and `…992` are two), an object by its members whatever their order, and a string as text. The text of the key is built from `number::value_key`, so no number is rounded or thrown on (RD-123).
 
+A tool's own event named `sidecar` (`t.sidecar`) is an ordinary record: the loader resolves only a `parley-vous.sidecar` event (`bundle.rs`, slice 3's code, fixed here because the fold depends on it), so a `t.sidecar` has no file to find, no defect, and is compared whole.
+
 ## What never folds
 
 A run with no `inv` (a discovery run); a redacted run (a head that carries `redacted`, an `end` that says `redacted: true`, or a `redaction` event); a run the window cannot show to be unredacted, because it holds neither its head nor an `end` saying `redacted: false` (§1.2a); a run whose bundle is not foldable (`Bundle::foldable`: a line quarantined, torn, held back or unreadable, or a sidecar that cannot be used, so a line is missing from its sequence) and a run `fold_bundles` was given no bundle for (it is not known to be foldable); a run named in `held_back` or marked `LoadedRecord::run_held_back`; and every run when no outcomes are stated. A read that states `fold: false` calls nothing, which is the query's (slice 6).

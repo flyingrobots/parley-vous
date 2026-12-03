@@ -825,6 +825,18 @@ struct SidecarEvent {
 /// Resolves every `sidecar` event held, folds each record restored back in at the `seq` it
 /// names (§5), and says how many were restored. Run before the projections are folded: a restored
 /// record is the receipt's own, and a projection of it never beats it.
+/// Whether a record is a `sidecar` event of the protocol (`parley-vous.sidecar`, §5): a tool's own
+/// event that happens to be named `sidecar` (`t.sidecar`) is an ordinary record, with no file to
+/// find and nothing to restore.
+pub(super) fn is_protocol_sidecar(base: &Map<String, Value>) -> bool {
+    str_of(base, "event") == Some("sidecar")
+        && base
+            .get("_schema")
+            .and_then(|s| s.get("id"))
+            .and_then(Value::as_str)
+            == Some("parley-vous.sidecar")
+}
+
 fn restore_sidecars(
     fs: &impl Filesystem,
     run: &str,
@@ -834,7 +846,7 @@ fn restore_sidecars(
 ) -> (Vec<SidecarResolution>, usize) {
     let events: Vec<SidecarEvent> = held
         .iter()
-        .filter(|(_, e)| str_of(&e.base, "event") == Some("sidecar"))
+        .filter(|(_, e)| is_protocol_sidecar(&e.base))
         .map(|(seq, e)| SidecarEvent {
             seq: *seq,
             kind: e.kind,
