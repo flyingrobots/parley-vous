@@ -21,7 +21,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use parley_vous_core::memory::{MemoryEnvironment, MemoryFilesystem};
 use parley_vous_core::read::{
-    LoadOptions, LoadedRecord, Outcome, View, coverage, fold_runs, load_receipts,
+    Bundle, LoadOptions, LoadedRecord, Outcome, View, coverage, fold_bundles, fold_runs,
+    load_receipts,
 };
 use read_common::{RECEIPTS, lines, put, world};
 
@@ -144,14 +145,13 @@ fn outcomes_of(records: &[&LoadedRecord]) -> BTreeMap<String, Outcome> {
         let o = out.entry(r.run.clone()).or_insert(Outcome::Undetermined);
         match r.event.as_deref() {
             Some("error" | "startup.failed") => *o = Outcome::Failed,
-            Some("end") => {
-                let zero = r.value.get("status").and_then(serde_json::Value::as_u64) == Some(0);
-                if !zero {
-                    *o = Outcome::Failed;
-                } else if *o == Outcome::Undetermined {
-                    *o = Outcome::Succeeded;
-                }
-            }
+            Some("end") => match r.value.get("status").and_then(serde_json::Value::as_u64) {
+                Some(0) if *o == Outcome::Undetermined => *o = Outcome::Succeeded,
+                Some(0) => {}
+                Some(_) => *o = Outcome::Failed,
+                // A status that is not a number is unusable: the outcome stays undetermined.
+                None => {}
+            },
             _ => {}
         }
     }
@@ -271,22 +271,33 @@ fn rd_90c_a_run_with_no_inv_is_never_folded_and_undetermined_runs_fold_by_their_
     };
     let (w, _) = make(&[no_inv.clone(), no_inv.clone(), no_inv]);
     assert!(fold_all(&w, |_| true, None).folds.is_empty());
-    // Two undetermined runs of one inv: one has no end in the window, one an end it cannot use.
-    let id1 = run_id(1);
-    let id2 = run_id(2);
-    let l1: Vec<String> = Spec::new().lines(&id1).into_iter().take(3).collect();
-    let mut l2 = Spec::new().lines(&id2);
-    l2[3] = line(
-        &id2,
-        4,
-        103,
-        "end",
-        false,
-        ",\"status\":\"x\",\"redacted\":false",
-    );
-    let w = window(&[(id1, l1), (id2, l2)]);
-    let f = fold_all(&w, |_| true, None);
-    assert!(f.folds.is_empty(), "{:?}", f.folds);
+    // Two undetermined runs of one inv whose reasons differ: one has no end in the window, one an
+    // end whose status it cannot use. They are two sections.
+    let (id1, id2, id3) = (run_id(1), run_id(2), run_id(3));
+    let no_end = |id: &str| -> Vec<String> { Spec::new().lines(id).into_iter().take(3).collect() };
+    let unusable = |id: &str| -> Vec<String> {
+        let mut l = Spec::new().lines(id);
+        l[3] = line(
+            id,
+            4,
+            103,
+            "end",
+            false,
+            ",\"status\":\"x\",\"redacted\":false",
+        );
+        l
+    };
+    let w = window(&[(id1.clone(), no_end(&id1)), (id2.clone(), unusable(&id2))]);
+    let ranked: Vec<&LoadedRecord> = w.records.iter().collect();
+    let outcomes = outcomes_of(&ranked);
+    assert_eq!(outcomes[&id1], Outcome::Undetermined);
+    assert_eq!(outcomes[&id2], Outcome::Undetermined);
+    assert!(fold_all(&w, |_| true, None).folds.is_empty());
+    // Two undetermined runs of one reason do fold.
+    let w = window(&[(id2.clone(), unusable(&id2)), (id3.clone(), unusable(&id3))]);
+    assert_eq!(fold_all(&w, |_| true, None).folds.len(), 1);
+    let w = window(&[(id1.clone(), no_end(&id1)), (id3.clone(), no_end(&id3))]);
+    assert_eq!(fold_all(&w, |_| true, None).folds.len(), 1);
 }
 
 #[test]
@@ -694,22 +705,35 @@ fn rd_110f_and_i_a_fold_lists_its_runs_by_latest_record_then_greater_id_an_undat
 fn rd_110k_a_fold_names_runs_not_records_a_folded_runs_result_can_sit_at_another_seq() {
     let (a, b) = (run_id(1), run_id(2));
     let la = Spec::new().lines(&a);
+    // b took one more step: its result is at seq 4 and its end at seq 5, where a's are at 3 and 4.
     let mut lb = Spec::new().lines(&b);
-    // One more step in b: its result is at seq 4 and its end at 5.
     lb.insert(
         2,
         line(
             &b,
-            9,
+            3,
             102,
             "receipt.step",
             false,
             ",\"step\":{\"id\":\"a\"}",
         ),
     );
-    let w = window(&[(a, la), (b, lb)]);
+    lb[3] = line(&b, 4, 102, "result", true, ",\"value\":1");
+    lb[4] = line(&b, 5, 103, "end", false, ",\"status\":0,\"redacted\":false");
+    let w = window(&[(a.clone(), la), (b.clone(), lb)]);
+    let seq_of = |run: &str, event: &str| {
+        w.records
+            .iter()
+            .find(|r| r.run == run && r.event.as_deref() == Some(event))
+            .map(|r| r.seq)
+    };
+    assert_ne!(seq_of(&a, "result"), seq_of(&b, "result"));
+    assert_ne!(seq_of(&a, "end"), seq_of(&b, "end"));
+    // Under `what-changed` the extra step is not compared, and the runs fold.
     let f = fold_all(&w, |_| true, Some(View::WhatChanged));
     assert_eq!(f.folds.len(), 1);
+    let (rep, fold) = f.folds.iter().next().unwrap();
+    assert_eq!((rep.as_str(), fold.stands_for.len()), (b.as_str(), 1));
 }
 
 #[test]
@@ -951,4 +975,118 @@ fn flyingrobots_parley_vous_165_what_a_window_holds_of_a_run_is_decided_by_membe
     let middle = BTreeSet::from([2, 3]);
     let c = coverage(&run, &middle);
     assert_eq!((c.head_in_window, c.end_in_window), (false, false));
+}
+
+// ---- Codex round 1 on PR 275 ------------------------------------------------------------------
+
+fn load_of(runs: &[(String, Vec<String>)]) -> parley_vous_core::read::Load {
+    let (mut fs, env) = world_with_home();
+    for (run, ls) in runs {
+        put(&mut fs, &format!("{RECEIPTS}/{run}.jsonl"), &lines(ls));
+    }
+    load_receipts(&fs, &env, &LoadOptions::default()).unwrap()
+}
+
+fn fold_bundles_of(
+    bundles: &[Bundle],
+    present: &[Bundle],
+) -> parley_vous_core::read::Folding<'static> {
+    // The ranked records are the loader's, in a leaked list for the test's sake.
+    let all: Vec<&'static LoadedRecord> = Box::leak(Box::new(
+        bundles
+            .iter()
+            .flat_map(|b| b.records.clone())
+            .collect::<Vec<_>>(),
+    ))
+    .iter()
+    .collect();
+    let outcomes = outcomes_of(&all);
+    fold_bundles(present, &all, Some(&outcomes), None)
+}
+
+#[test]
+fn a_run_whose_bundle_is_not_foldable_never_folds_and_a_run_without_a_bundle_never_folds() {
+    let (a, b, c) = (run_id(1), run_id(2), run_id(3));
+    let mut with_junk = Spec::new().lines(&b);
+    with_junk.push("this is not json".to_owned());
+    let l = load_of(&[
+        (a.clone(), Spec::new().lines(&a)),
+        (b.clone(), with_junk),
+        (c.clone(), Spec::new().lines(&c)),
+    ]);
+    let bundle = |run: &str| l.bundles.iter().find(|x| x.run == run).unwrap();
+    assert!(!bundle(&b).foldable());
+    assert!(bundle(&a).foldable() && bundle(&c).foldable());
+    // a and c fold; b is a run with a missing line and stands alone.
+    let f = fold_bundles_of(&l.bundles, &l.bundles);
+    assert_eq!(f.folds.keys().collect::<Vec<_>>(), vec![&c]);
+    assert_eq!(f.folds[&c].stands_for, vec![a.clone()]);
+    assert!(f.records.iter().any(|r| r.run == b));
+    // A run the caller gave no bundle for is not known to be foldable: it never folds.
+    let without_c: Vec<Bundle> = l.bundles.iter().filter(|x| x.run != c).cloned().collect();
+    let f = fold_bundles_of(&l.bundles, &without_c);
+    assert!(f.folds.is_empty());
+}
+
+#[test]
+fn a_tool_sidecar_is_compared_whole_and_a_protocol_sidecar_by_its_bytes_and_digest() {
+    let side = |run: &str, id_tool: bool, path: &str, extra: &str| {
+        line(
+            run,
+            5,
+            105,
+            "sidecar",
+            id_tool,
+            &format!(",\"source\":3,\"path\":\"{path}\",\"bytes\":10,\"sha256\":\"aa\"{extra}"),
+        )
+    };
+    for (tool, pa, pb, extra_b, folds) in [
+        (false, "r/1.json", "r/2.json", "", true),
+        (true, "r/1.json", "r/2.json", "", false),
+        (true, "r/1.json", "r/1.json", ",\"note\":1", false),
+        (true, "r/1.json", "r/1.json", "", true),
+    ] {
+        let (a, b) = (run_id(1), run_id(2));
+        let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+        la.push(side(&a, tool, pa, ""));
+        lb.push(side(&b, tool, pb, extra_b));
+        let w = window(&[(a, la), (b, lb)]);
+        assert_eq!(
+            fold_all(&w, |_| true, None).folds.len(),
+            usize::from(folds),
+            "tool={tool} {pa} {pb} {extra_b}"
+        );
+    }
+}
+
+#[test]
+fn an_unrecognised_event_with_a_protocol_schema_id_is_part_of_the_result() {
+    // An event token the protocol does not define, under a `parley-vous.*` id: not the tool's,
+    // and not a token the fold may ignore, so two runs that differ in it do not fold.
+    for (va, vb, folds) in [(1, 2, false), (1, 1, true)] {
+        let (a, b) = (run_id(1), run_id(2));
+        let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+        la.push(line(
+            &a,
+            5,
+            105,
+            "future.event",
+            false,
+            &format!(",\"n\":{va}"),
+        ));
+        lb.push(line(
+            &b,
+            5,
+            105,
+            "future.event",
+            false,
+            &format!(",\"n\":{vb}"),
+        ));
+        let w = window(&[(a, la), (b, lb)]);
+        assert_eq!(
+            fold_all(&w, |_| true, None).folds.len(),
+            usize::from(folds),
+            "{va} {vb}"
+        );
+    }
 }

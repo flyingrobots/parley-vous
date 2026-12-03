@@ -27,7 +27,7 @@ use alloc::vec::Vec;
 
 use serde_json::Value;
 
-use super::bundle::LoadedRecord;
+use super::bundle::{Bundle, LoadedRecord};
 use crate::number::value_key;
 
 /// What the ranking establishes about a run's outcome (spec §3.3, §3.4).
@@ -405,6 +405,17 @@ pub fn fold_runs<'a>(
         folds,
         folded,
     }
+}
+
+/// Folds the runs of a ranked window, the ones whose bundles are foldable (a stub: the bundles are
+/// not consulted).
+pub fn fold_bundles<'a>(
+    _bundles: &[Bundle],
+    ranked: &[&'a LoadedRecord],
+    outcomes: Option<&BTreeMap<String, Outcome>>,
+    view: Option<View>,
+) -> Folding<'a> {
+    fold_runs(ranked, outcomes, view, &BTreeSet::new())
 }
 
 /// How much of a run a window holds, decided by which of the run's records the window holds and
