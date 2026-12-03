@@ -675,9 +675,45 @@ fn a_relocation_warning_that_cannot_be_written_is_a_protocol_output_failure() {
     .unwrap();
     assert_eq!(run.status_now(), 4);
     assert_eq!(end(&mut w, &mut run, 0), 4);
+    // The diagnostic could not be built with the clock that just refused: it waits, and the next
+    // valid reading before `end` writes it, ahead of `end`.
     let r = receipt(&w, &run);
-    assert_eq!(events(&r), ["receipt.head", "end"]);
-    assert_eq!(r.last().unwrap()["status"], 4);
+    assert_eq!(events(&r), ["receipt.head", "error", "end"]);
+    assert_eq!(r[1]["code"], "sink.warning_failed");
+    assert_eq!(r[2]["status"], 4);
+    assert_eq!(
+        lines(&w, StreamName::Stderr)[0]["code"],
+        "sink.warning_failed"
+    );
+}
+
+#[test]
+fn end_waits_for_a_diagnostic_a_sink_can_take_and_a_clock_that_never_recovers_cannot_end() {
+    let mut w = world();
+    w.fs.create_dir_all("/work/.parley-vous", Access::Default)
+        .unwrap();
+    w.fs.create_new("/work/.parley-vous/.gitignore", b"*.log\n", Access::Default)
+        .unwrap();
+    let (mut run, head, supplied) = prepared(&mut w, &[]);
+    run.write_head(
+        &mut w.fs,
+        &mut Flaky { good: 1 },
+        &mut w.streams,
+        &head,
+        &supplied,
+    )
+    .unwrap();
+    let before = snapshot(&w, &run);
+    // The clock is still bad: the diagnostic cannot be written, so `end` is not written either.
+    assert!(matches!(
+        run.end(&mut w.fs, &mut Flaky { good: 0 }, &mut w.streams, 0),
+        Err(Refusal::ClockOutOfRange { .. })
+    ));
+    assert!(!run.has_ended());
+    assert_eq!(before, snapshot(&w, &run));
+    // Once the clock recovers the run can still close its receipt.
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    assert_eq!(events(&receipt(&w, &run)), ["receipt.head", "error", "end"]);
 }
 
 #[test]
