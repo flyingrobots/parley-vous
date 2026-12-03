@@ -1349,3 +1349,24 @@ fn every_table_position_must_hold_the_shape_the_table_declares() {
         Verdict::Invalid(_)
     ));
 }
+
+#[test]
+fn items_as_a_tuple_is_undecided_and_as_one_schema_is_decided() {
+    // Independent of the table's entry: the tuple form is well formed and not decided here.
+    assert!(matches!(
+        validate_against(&json!({"items": [{}]}), &json!([1])),
+        Verdict::Undecided(_)
+    ));
+    assert_eq!(
+        validate_against(&json!({"items": {}}), &json!([1])),
+        Verdict::Valid
+    );
+    assert!(matches!(
+        validate_against(&json!({"items": {"type": "string"}}), &json!([1])),
+        Verdict::Invalid(_)
+    ));
+    assert!(
+        positions().any(|(k, s, _)| k == "items" && s == Shape::SingleOrListed),
+        "items holds a schema or a tuple"
+    );
+}
