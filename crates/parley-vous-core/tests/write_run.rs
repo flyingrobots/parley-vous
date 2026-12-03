@@ -1059,7 +1059,7 @@ fn a_sidecar_directory_that_is_a_link_out_of_the_bundle_is_not_written_through()
 
 // --- after the eleventh review: what the writer publishes about redactions ---
 
-use parley_vous_core::port::{ByteWindow, DirHandle, FsError, IfAbsent, Metadata};
+use parley_vous_core::port::{ByteWindow, CreateInError, DirHandle, FsError, IfAbsent, Metadata};
 
 /// A filesystem that logs every write it is asked for, can swap one directory for a link when a
 /// file is created in it, and says whether it can create inside a directory it holds open.
@@ -1071,6 +1071,8 @@ struct Swapping {
     writes: Vec<String>,
     /// A path prefix under which `open_dir` fails.
     fail_open: String,
+    /// `create_new_in` refuses, having created nothing, with a kind that is not `AlreadyExists`.
+    refuse_create: bool,
 }
 
 impl Swapping {
@@ -1132,8 +1134,15 @@ impl Filesystem for Swapping {
         relative: &str,
         bytes: &[u8],
         access: Access,
-    ) -> Result<(), FsError> {
+    ) -> Result<(), CreateInError> {
         self.writes.push(format!("create_new_in {relative}"));
+        if self.refuse_create {
+            // A host that maps a refused link to `Other`, having created nothing.
+            return Err(CreateInError::nothing(FsError::new(
+                parley_vous_core::port::FsErrorKind::Other,
+                "refused".into(),
+            )));
+        }
         // The swap happens after the core's check and before the host walks the components: a
         // directory beneath the handle, an ancestor of the file, becomes a link.
         let swap = self.swap.clone();
@@ -1220,6 +1229,7 @@ fn swapping(anchored: bool) -> Swapping {
         anchored,
         writes: Vec::new(),
         fail_open: String::new(),
+        refuse_create: false,
     }
 }
 
@@ -1551,8 +1561,11 @@ fn abandoning_after_the_directory_moved_removes_the_reservation_from_that_direct
     let name = path.rsplit('/').next().unwrap().to_owned();
     w.fs.create_dir_all("/hidden", Access::Default).unwrap();
     w.fs.create_dir_all("/elsewhere", Access::Default).unwrap();
+    // Where the old pathname resolves once `.parley-vous` is a link to `/elsewhere`.
+    w.fs.create_dir_all("/elsewhere/receipts", Access::Default)
+        .unwrap();
     w.fs.create_new(
-        &format!("/elsewhere/{name}"),
+        &format!("/elsewhere/receipts/{name}"),
         b"someone else's",
         Access::Default,
     )
@@ -1577,8 +1590,47 @@ fn abandoning_after_the_directory_moved_removes_the_reservation_from_that_direct
         "removed where it was"
     );
     assert_eq!(
-        w.fs.read(&format!("/elsewhere/{name}")).unwrap(),
+        w.fs.read(&format!("/elsewhere/receipts/{name}")).unwrap(),
         b"someone else's",
         "nothing outside was touched"
+    );
+}
+
+#[test]
+fn a_create_that_made_nothing_never_removes_what_was_already_at_the_name() {
+    // A dangling link sits at the receipt's name; the host refuses the create (reporting `Other`)
+    // having made nothing. The link is not the core's to remove.
+    let mut fs = swapping(true);
+    fs.inner
+        .create_dir_all("/work/.parley-vous/receipts", Access::Default)
+        .unwrap();
+    fs.inner
+        .create_new("/work/.parley-vous/.gitignore", b"*\n", Access::Default)
+        .unwrap();
+    // The run id the clock and the seed will give.
+    let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
+    let id =
+        parley_vous_core::write::RunId::generate(&mut clock, &mut MemoryRandomness::from_seed(11));
+    let name = format!("{}.jsonl", id.as_str());
+    fs.inner
+        .symlink(&format!("/work/.parley-vous/receipts/{name}"), "/nowhere")
+        .unwrap();
+    fs.refuse_create = true;
+    let mut env = MemoryEnvironment::new("/work");
+    env.set_var("XDG_STATE_HOME", "/state");
+    let mut streams = MemoryStreams::new();
+    let reserved = reserve_run(
+        &mut fs,
+        &env,
+        &mut clock,
+        &mut MemoryRandomness::from_seed(11),
+        &mut streams,
+        &config(&[]),
+    );
+    let _ = reserved;
+    let names = fs.inner.list_dir("/work/.parley-vous/receipts").unwrap();
+    assert!(
+        names.contains(&name),
+        "the link that was there is still there: {names:?}"
     );
 }

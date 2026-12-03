@@ -7,7 +7,8 @@ use super::{MemoryFilesystem, Node, error};
 use crate::memory::fault::{Fault, Op};
 use crate::memory::path::{Last, child, child_prefix, normalised, resolve};
 use crate::port::{
-    Access, ByteWindow, DirHandle, EntryKind, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata,
+    Access, ByteWindow, CreateInError, DirHandle, EntryKind, Filesystem, FsError, FsErrorKind,
+    IfAbsent, Metadata,
 };
 
 impl MemoryFilesystem {
@@ -220,9 +221,26 @@ impl Filesystem for MemoryFilesystem {
         relative: &str,
         bytes: &[u8],
         access: Access,
-    ) -> Result<(), FsError> {
-        let (parent, last) = self.walk_beneath(dir, relative, Some(access))?;
-        self.create_new(&alloc::format!("{parent}/{last}"), bytes, access)
+    ) -> Result<(), CreateInError> {
+        let (parent, last) = self
+            .walk_beneath(dir, relative, Some(access))
+            .map_err(CreateInError::nothing)?;
+        let path = alloc::format!("{parent}/{last}");
+        // Anything at the name before the call, a dangling link included, was not made by it.
+        let was_there = resolve(&self.nodes, &path, Last::NoFollow)
+            .is_ok_and(|key| self.nodes.contains_key(&key));
+        match self.create_new(&path, bytes, access) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                let now_there = resolve(&self.nodes, &path, Last::NoFollow)
+                    .is_ok_and(|key| self.nodes.contains_key(&key));
+                if now_there && !was_there {
+                    Err(CreateInError::after_creating(e))
+                } else {
+                    Err(CreateInError::nothing(e))
+                }
+            }
+        }
     }
 
     fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {

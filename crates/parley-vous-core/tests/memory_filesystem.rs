@@ -542,6 +542,7 @@ fn create_new_in_makes_missing_directories_and_never_follows_a_link_on_the_way()
         assert_eq!(
             fs.create_new_in(work, relative, b"x", Access::Default)
                 .unwrap_err()
+                .error()
                 .kind(),
             FsErrorKind::Other,
             "{relative}"
@@ -553,6 +554,7 @@ fn create_new_in_makes_missing_directories_and_never_follows_a_link_on_the_way()
         assert_eq!(
             fs.create_new_in(work, relative, b"x", Access::Default)
                 .unwrap_err()
+                .error()
                 .kind(),
             FsErrorKind::InvalidPath,
             "{relative:?}"
@@ -562,6 +564,7 @@ fn create_new_in_makes_missing_directories_and_never_follows_a_link_on_the_way()
     assert_eq!(
         fs.create_new_in(work, "run/1.json", b"b", Access::Default)
             .unwrap_err()
+            .error()
             .kind(),
         FsErrorKind::AlreadyExists
     );
@@ -578,6 +581,7 @@ fn a_handle_names_a_directory_not_a_path() {
     assert_eq!(
         fs.create_new_in(held, "b", b"2", Access::Default)
             .unwrap_err()
+            .error()
             .kind(),
         FsErrorKind::Other
     );
@@ -612,4 +616,23 @@ fn remove_in_removes_beneath_the_handle_and_follows_no_link() {
     fs.symlink("/work/e/link", "/elsewhere").unwrap();
     assert!(fs.remove_in(held, "link/g").is_err());
     assert_eq!(fs.read("/elsewhere/g").unwrap(), b"x");
+}
+
+#[test]
+fn create_new_in_says_whether_it_made_the_file_that_failed() {
+    let mut fs = with_work_dir();
+    let work = fs.open_dir("/work").unwrap();
+    // A dangling link at the name: refused, nothing made.
+    fs.symlink("/work/dangling", "/nowhere").unwrap();
+    let refused = fs
+        .create_new_in(work, "dangling", b"x", Access::Default)
+        .unwrap_err();
+    assert!(!refused.created());
+    // Taken by a file: refused, nothing made.
+    fs.create_new("/work/taken", b"x", Access::Default).unwrap();
+    assert!(
+        !fs.create_new_in(work, "taken", b"y", Access::Default)
+            .unwrap_err()
+            .created()
+    );
 }

@@ -85,6 +85,52 @@ pub enum Access {
     OwnerOnly,
 }
 
+/// How [`Filesystem::create_new_in`] failed, and whether it left a file behind: a failure after the
+/// file was created (it may hold some or all of the bytes) is told from one that created nothing
+/// (the name was taken, a link was refused, a component was not a directory). The core removes
+/// what a call created and nothing else, so it never removes what it did not make.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreateInError {
+    error: FsError,
+    created: bool,
+}
+
+impl CreateInError {
+    /// A failure that created nothing.
+    pub fn nothing(error: FsError) -> Self {
+        Self {
+            error,
+            created: false,
+        }
+    }
+
+    /// A failure after this call created the file: it exists and may be partly written.
+    pub fn after_creating(error: FsError) -> Self {
+        Self {
+            error,
+            created: true,
+        }
+    }
+
+    /// What went wrong.
+    pub fn error(&self) -> &FsError {
+        &self.error
+    }
+
+    /// Whether this call created a file that is still there.
+    pub fn created(&self) -> bool {
+        self.created
+    }
+}
+
+impl fmt::Display for CreateInError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.error.fmt(f)
+    }
+}
+
+impl core::error::Error for CreateInError {}
+
 /// A directory the host holds open, named by a number the host chose. It means nothing to the
 /// core but "that directory": see [`Filesystem::open_dir`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -273,21 +319,28 @@ pub trait Filesystem {
     /// written, flushed or closed, in which case it may exist and hold some or all of `bytes`.
     fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError>;
 
-    /// Whether this host holds directories open: [`Filesystem::open_dir`],
-    /// [`Filesystem::create_new_in`] and [`Filesystem::append_in`] work. The core stores a sidecar
-    /// only when this is true, and keeps the record inline otherwise: a write that followed a
-    /// swapped link has already disclosed the record and cannot be undone. The default is `false`.
+    /// Whether this host holds directories open. A host that returns `true` **must implement
+    /// every one** of [`Filesystem::open_dir`], [`Filesystem::close_dir`],
+    /// [`Filesystem::create_new_in`], [`Filesystem::append_in`] and [`Filesystem::remove_in`], each
+    /// under the containment obligation stated there: the core creates, appends to and removes the
+    /// receipt only through them, and stores a sidecar through them. A host that returns `false`
+    /// (the default) is never asked for any of them; its receipt is created and appended to by
+    /// path and its large records stay inline, because a write that followed a swapped link has
+    /// already disclosed the record and cannot be undone.
     fn creates_anchored(&self) -> bool {
         false
     }
 
     /// Opens the directory at `path` and returns a handle to **that directory**, not to the name.
-    /// The core calls it once, at receipt placement, right after the receipt was created in the
-    /// directory, with the directory's canonical path (any link on the way, a symlinked
-    /// `receipts` among them, was accepted and resolved by the core's own placement). From then
-    /// on every create or append inside the bundle goes through the handle, and **no operation
-    /// resolves the bundle's root by path again**: an ancestor replaced by a link afterwards
-    /// cannot redirect anything, because the handle still names the directory that was opened.
+    /// The core calls it once, at receipt placement, **before** the receipt exists, with the
+    /// canonical path of the receipt directory (any link on the way, a symlinked `receipts`
+    /// among them, was accepted and resolved by the core's own placement); it then creates the
+    /// receipt itself through the handle. From then on every create, append or removal inside the
+    /// bundle goes through the handle, and **no operation resolves the bundle's root by path
+    /// again**: an ancestor replaced by a link afterwards cannot redirect anything, because the
+    /// handle still names the directory that was opened. A host that returns
+    /// [`Filesystem::creates_anchored`] and cannot open this directory fails the location, and the
+    /// core takes its fallback; it never switches to creating by path.
     ///
     /// **Lifetime.** The handle is valid until [`Filesystem::close_dir`] or the end of the run,
     /// whichever comes first; the core closes it once, when the run ends or is abandoned. A host
@@ -325,8 +378,11 @@ pub trait Filesystem {
     ///
     /// # Errors
     ///
-    /// As [`Filesystem::create_new`]; [`FsErrorKind::InvalidPath`] for a `relative` that is not
-    /// names; [`FsErrorKind::Other`] when a component is a link, or is not a directory where one
+    /// A [`CreateInError`] that says whether this call created a file that is still there
+    /// ([`CreateInError::created`]): only then does the core remove it, so a host reports `false`
+    /// for a name that was already taken, a link it refused, a component that is not a directory,
+    /// and every other failure before the file existed. As [`Filesystem::create_new`];
+    /// [`FsErrorKind::InvalidPath`] for a `relative` that is not names; [`FsErrorKind::Other`] when a component is a link, or is not a directory where one
     /// is needed, when `dir` is not open, or when the host cannot do this, which the default says.
     fn create_new_in(
         &mut self,
@@ -334,12 +390,12 @@ pub trait Filesystem {
         relative: &str,
         bytes: &[u8],
         access: Access,
-    ) -> Result<(), FsError> {
+    ) -> Result<(), CreateInError> {
         let _ = (dir, relative, bytes, access);
-        Err(FsError::new(
+        Err(CreateInError::nothing(FsError::new(
             FsErrorKind::Other,
             String::from("this host cannot create a file beneath an open directory"),
-        ))
+        )))
     }
 
     /// Removes the file at `relative` beneath the directory `dir` holds open, under the same

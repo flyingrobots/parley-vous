@@ -278,7 +278,9 @@ fn create_receipt<F: Filesystem>(
     match fs.create_new_in(held, name, b"", Access::Default) {
         Ok(()) => Ok(Some(held)),
         Err(e) => {
-            if !there_before && e.kind() != FsErrorKind::AlreadyExists {
+            // Only what this call made is removed: a name something else held, a dangling link
+            // the host refused included, is never touched.
+            if e.created() {
                 let _ = fs.remove_in(held, name);
             }
             fs.close_dir(held);
