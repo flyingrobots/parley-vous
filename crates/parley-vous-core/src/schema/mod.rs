@@ -7,7 +7,7 @@
 //! compared by its exact value, and a `format` is one of the seven names of spec §4.7, decided by
 //! plain code: there is no regular expression anywhere (owner ruling, 2026-12-02), so a schema
 //! with a `pattern` is a fault of the schema for the reader and "cannot evaluate" for the writer.
-//! [`declared`] holds the writer's side: the subset a tool's declared schema may use.
+//! `declared` holds the writer's side: the subset a tool's declared schema may use.
 
 mod declared;
 
