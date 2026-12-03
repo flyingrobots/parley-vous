@@ -425,8 +425,8 @@ enum SizeBound {
     Beyond,
 }
 
-/// A size bound (`minLength`, `maxItems`, ...) decided by its exact value: `Some(Some(n))` when it
-/// fits a `u64`, `Some(None)` when it is a whole number beyond any size an instance can have, and
+/// A size bound (`minLength`, `maxItems`, ...) decided by its exact value: `Some(SizeBound::Exact(n))` when it
+/// fits a `u64`, `Some(SizeBound::Beyond)` when it is a whole number beyond any size an instance can have, and
 /// `None` when it is absent or not a non-negative whole number (a fault of the schema, reported by
 /// the schema pass, never an ignored bound).
 fn size_bound(map: &Map<String, Value>, keyword: &str) -> Option<SizeBound> {
@@ -718,23 +718,55 @@ fn schema_faults(schema: &Value, at: &str, out: &mut Vec<String>) {
             {
                 out.push(format!("{} uses the unknown format \"{name}\"", at_of(at)));
             }
-        } else {
-            match position(key) {
-                Some(Shape::Named) => {
-                    for (name, sub) in value.as_object().into_iter().flatten() {
+        } else if let Some(shape) = position(key) {
+            if !holds(shape, value) {
+                out.push(format!(
+                    "{} has {key} that is not {}",
+                    at_of(at),
+                    shape.describe()
+                ));
+                continue;
+            }
+            match (shape, value) {
+                (Shape::Named, Value::Object(members)) => {
+                    for (name, sub) in members {
                         schema_faults(sub, &child(&here, name), out);
                     }
                 }
-                Some(Shape::Single | Shape::SingleOrListed | Shape::Listed) => match value {
-                    Value::Array(items) => {
-                        for (i, sub) in items.iter().enumerate() {
-                            schema_faults(sub, &child(&here, &i.to_string()), out);
-                        }
+                (_, Value::Array(subs)) => {
+                    for (i, sub) in subs.iter().enumerate() {
+                        schema_faults(sub, &child(&here, &i.to_string()), out);
                     }
-                    other => schema_faults(other, &here, out),
-                },
-                None => {}
+                }
+                (_, other) => schema_faults(other, &here, out),
             }
+        }
+    }
+}
+
+/// Whether `value` is a schema: an object or a boolean.
+fn is_schema(value: &Value) -> bool {
+    matches!(value, Value::Object(_) | Value::Bool(_))
+}
+
+/// Whether `value` has the shape the table declares for the position, checked once, for every
+/// position, from the table.
+fn holds(shape: Shape, value: &Value) -> bool {
+    match (shape, value) {
+        (Shape::Named, Value::Object(members)) => members.values().all(is_schema),
+        (Shape::Listed | Shape::SingleOrListed, Value::Array(subs)) => subs.iter().all(is_schema),
+        (Shape::Single | Shape::SingleOrListed, other) => is_schema(other),
+        _ => false,
+    }
+}
+
+impl Shape {
+    fn describe(self) -> &'static str {
+        match self {
+            Self::Named => "an object whose members are schemas",
+            Self::Single => "a schema",
+            Self::SingleOrListed => "a schema or an array of schemas",
+            Self::Listed => "an array of schemas",
         }
     }
 }
