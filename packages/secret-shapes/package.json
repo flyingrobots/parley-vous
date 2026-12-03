@@ -1,0 +1,26 @@
+{
+  "name": "@flyingrobots/secret-shapes",
+  "version": "0.1.0",
+  "description": "Conservative credential shape data and a redacted string matcher",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./patterns.json": "./src/patterns.json"
+  },
+  "files": ["src", "README.md", "LICENSE", "NOTICE"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flyingrobots/parley-vous.git",
+    "directory": "packages/secret-shapes"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "engines": {
+    "bun": ">=1.2"
+  }
+}
