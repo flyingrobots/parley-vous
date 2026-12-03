@@ -1,19 +1,20 @@
 //! The line vectors, `conformance/lines/cases.jsonl` (spec §1.5), through the reader's own path:
-//! `read::scan_line`, which applies rules 1 and 2 and the reader's limit, and then, for the pair
-//! the core ships a type for, `messages::from_line` as `End` or `Error`, which stands in for the
-//! schema validation of the reader's later pull request (flyingrobots/parley-vous#223).
+//! `read::scan_line`, which applies rules 1 and 2 and the reader's limit, and the reader's schema
+//! validation (`Validator`), which applies rule 3 and every bound; and, as a second opinion, the
+//! generated types (`messages::from_line` as `End` or `Error`).
 //!
-//! Each case holds a whole line. A case is accepted when the line is a record with no violation
-//! and the type reads it, and its `value`, when it has one, is what the record states for `field`.
-//! The generated types refuse a `null` where the schema forbids it, so no case is read by both;
-//! four `null` cases are read by the reader alone, pinned by name below, until its schema
-//! validation. A case the spec calls valid that is refused must never happen. With `PARLEY_VECTORS_REPORT`
-//! set, each case run is appended to that file for `scripts/line-vectors.test.ts`.
+//! Each case holds a whole line. A case is accepted when the line is a record with no violation,
+//! the schema for its pair does not refuse it and the type reads it, and its `value`, when it has
+//! one, is what the record states for `field`. The reader alone refuses every invalid case, with no
+//! pin: the generated types refuse a `null` where the schema forbids it (wesley-parley-vous#19),
+//! and so does the validation. A case the spec calls valid that is refused must never happen. With
+//! `PARLEY_VECTORS_REPORT` set, each case run is appended to that file for
+//! `scripts/line-vectors.test.ts`.
 
 #![allow(clippy::expect_used, clippy::panic, reason = "test code fails loudly")]
 
 use parley_vous_core::messages::{End, Error, from_line};
-use parley_vous_core::read::{LineOutcome, scan_line};
+use parley_vous_core::read::{LineOutcome, Validation, Validator, scan_line};
 use serde_json::Value;
 
 /// Invalid cases the core still reads through the reader and the generated types: none. The two
@@ -22,35 +23,24 @@ use serde_json::Value;
 /// forbids it (wesley-parley-vous#19).
 const READ_THOUGH_INVALID: &[&str] = &[];
 
-/// Invalid cases `scan_line` alone still reads as a clean record: a `null` where only the field's
-/// type forbids it, which the reader has no type for until its schema validation (slice 4 of
-/// flyingrobots/parley-vous#223). The generated types refuse all four `null` cases today.
-/// The `null` in an integer field of a shipped pair is not here: the reader refuses it itself.
-const SCAN_READS_THOUGH_INVALID: &[(&str, &str)] = &[
-    (
-        "null-in-a-required-boolean",
-        "slice 4: needs the field's type",
-    ),
-    (
-        "null-in-a-required-string",
-        "slice 4: needs the field's type",
-    ),
-    (
-        "null-in-an-optional-string",
-        "slice 4: needs the field's type",
-    ),
-    (
-        "null-in-an-optional-boolean",
-        "slice 4: needs the field's type",
-    ),
-];
+/// Invalid cases the reader alone (scan and validation against the shipped schemas) still reads:
+/// none. The four `null` cases it used to read, where only the field's type forbids `null`, are
+/// refused by the schema validation of slice 4 of flyingrobots/parley-vous#223.
+const SCAN_READS_THOUGH_INVALID: &[(&str, &str)] = &[];
 
-/// Whether `scan_line` alone accepts the line: a record with no violation.
+/// Whether the reader alone accepts the line: a record with no violation that the schema for its
+/// pair does not refuse.
 fn scan_accepts(line: &str) -> bool {
-    matches!(
-        scan_line("/vectors.jsonl", 1, line.as_bytes()),
-        LineOutcome::Record(r) if r.violations.is_empty()
-    )
+    match scan_line("/vectors.jsonl", 1, line.as_bytes()) {
+        LineOutcome::Record(r) => {
+            r.violations.is_empty()
+                && !matches!(
+                    Validator::shipped().validate(&r.value),
+                    Validation::Invalid { .. }
+                )
+        }
+        LineOutcome::Defect(_) => false,
+    }
 }
 
 fn cases() -> Vec<Value> {

@@ -1,0 +1,57 @@
+# The core's reader: validating records and exact numbers
+
+The Rust core validates each record a bundle holds against the schema for the exact `(id, version)` the record names, and decides every number by its exact value, whatever its size or spelling. This page is the reference for slice 4 of flyingrobots/parley-vous#223 (`crates/parley-vous-core/src/read/validate.rs`, `src/number.rs`), and the ledger of how it matches the TypeScript reader's rows. The rules are spec §4.5, §4.6 and §1.5; bundles are in [core-bundles.md](core-bundles.md).
+
+## What a record's validation says
+
+`Validator::validate` gives each merged record one of four states, as spec §4.5 and §4.6 ask, and `load_receipts` puts it on `LoadedRecord::validation` and counts it in `Load::counts`. Table 1 lists them.
+
+| State | When | Defect of the bundle |
+| --- | --- | --- |
+| `Validated` | A `parley-vous.*` pair the core ships, and its schema holds the record | none |
+| `Invalid` | The schema refuses the record, or `t` or `seq` is outside 0 to 2^53-1 on any pair (§1.5) | `record.invalid` (§4.5), on the record's first line, with the errors |
+| `Partial` | A `parley-vous.*` pair the core ships no schema for (only the envelope is checked), or a schema keyword the evaluator cannot decide and no constraint found to fail | `record.unknown_pair`, or `record.number_undecided` |
+| `Unvalidated` | A tool's own pair (§4.6), or a line with no `_schema` | none |
+
+_Table 1. The four states. An invalid or partial record is still a record: its run is still foldable. That is a verdict on the record's contract, not a line missing from the run._
+
+Validation is against the **exact** pair (§4.5): another version's schema is not validation, even the latest of the same major. The shipped schemas are the repository's own top-level `schemas/*.schema.json`, embedded as they are; `rd_10a_…` compares the set with the directory, and a test fails when a schema uses a keyword or a pattern the evaluator does not know. The records validated are the merged ones, so a field a later copy added is validated, and a record restored from a sidecar is validated as its own pair.
+
+## The evaluator
+
+It decides the keywords the shipped schemas use (`type`, `const`, `enum`, `properties`, `required`, `additionalProperties`, `items`, `minItems`, `minLength`, `minimum`, `maximum`, `pattern`, `format: json-pointer`, `not`, `anyOf`, `if`/`then`/`else`, `minProperties`), and the common ones beside them for a caller's schema (`exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `maxLength`, `maxItems`, `uniqueItems`, `maxProperties`, `dependentRequired`, `oneOf`, `allOf`). An unknown keyword is an annotation, as JSON Schema says; `$ref`, `$dynamicRef`, `contains`, `patternProperties`, `propertyNames`, `dependentSchemas`, `unevaluated*`, `prefixItems` and an array `items` are **undecided**, never guessed. A conclusive failure always wins over an undecided keyword, and `anyOf`, `oneOf`, `not`, `if` and `allOf` carry the third value as the TypeScript reader's do (RD-121e).
+
+A number is compared by `number::compare`, of any size and exponent, with no float: `9007199254740993` is greater than `9007199254740992`, `1e400` is an integer, `9007199254740993` is a multiple of `0.5` and not of `2`. `integer` is about the value (`5.0` and `1e3` are integers; spec §1.5 makes `5.0` invalid *on a line* in an integer field, which the line scan decides, not the schema). A name every object inherits in some languages (`toString`, `constructor`, `__proto__`) is a present member only when the object has it (#200). Two subschemas with one relative `$id` are not a problem: `$id` is not resolved (#204). The six patterns are matched by hand, as ECMAScript matches them (`$` is the end of the string only, `.` does not match a line terminator); a regular expression engine is a dependency six patterns do not justify.
+
+## Where the core is not the TypeScript reader
+
+| Case | TypeScript reader | Core | Whose |
+| --- | --- | --- | --- |
+| A record holding an integer beyond 2^53-1 | Decided by `decide.ts`; `partial` with `number_undecided` when a constraint cannot be decided exactly (#172) | Always decided: `integer`, the bounds, `const`, `enum` and `multipleOf` are exact; `partial` only for a keyword in the list above | The TypeScript reader's #172 is repaired by design: the core holds numbers as text |
+| A number a double cannot hold (RD-122, RD-126) | The line is held back, its run never folded | A record whose number keeps its digits; two such numbers are compared by value | Slice 3's Table 3; the fold's rule is slice 7b's |
+| A `format` other than `json-pointer`, numeric included | Ajv-formats; a numeric format on a big integer is undecided | An annotation | The core's: the shipped schemas use `json-pointer` only |
+| `t` or `seq` below 0 on a pair the core ships no schema for, or none | Only above 2^53-1 is refused | Also below 0 (§1.3, §1.5: an integer from 0) | The core's reading of the spec |
+| The order and wording of the errors of a record with several | Ajv's, keyword by keyword as it visits them | The same wording for the keywords here (`must be <= 255`, `must be integer`, `must have required property 'x'`), in the order the evaluator visits: type, const, enum, the value's kind, then the combinators | A difference of order only |
+| A repeated member name or `1.0` in an integer field | Quarantined by the line scan | The same (slice 1) | none |
+
+_Table 2. Where the core differs from the TypeScript reader's validation._
+
+## Test plan rows and the core's tests
+
+Table 3 maps each row of this rule area to its test, in `crates/parley-vous-core/tests/read_validate.rs` and `number_key.rs`.
+
+| Rows | Core test |
+| --- | --- |
+| RD-7a to RD-7e | `rd_7a_…` to `rd_7e_…` |
+| RD-10a, RD-10b | `rd_10a_…`, `rd_10b_…`, and the keyword and pattern drift test |
+| RD-12a, RD-12b | `rd_12a_…` (every line of the writer's fixtures validates), `rd_12b_…`. RD-12c (replay) is slice 5's |
+| RD-120e to RD-120i | `rd_120h_…` (the digits that went in come out), `rd_120i_…` (a number of any size is judged in bounded time), and the property tests of `number::value_key` and `compare` in `number_key.rs`; RD-120a to RD-120d (folding, copies, sidecars) are slices 7b and 3 |
+| RD-121a to RD-121g | `rd_121a_…` to `rd_121g_…` and `the_exact_value_of_an_integer_…` |
+| RD-122a to RD-122d | not applicable to the core, which holds such numbers (Table 2); a `seq` past 2^53-1 and a `t` past it are slice 1's and RD-121c's |
+| RD-123 (part, finished by 7b) | the exact digits of a value are kept (`rd_120h_…`); the byte bounds and the sections that measure them are slice 7b's |
+| RD-124a to RD-124c | `rd_124_…`: the 50 cases, 39 exact (the loaded value states the corpus's `emit`) and 11 unrepresentable (held as written) |
+| RD-125a, RD-125b | real writer processes of a TypeScript tool; the core writer's own slice's, once it runs one |
+| #172, #200, #204 | the tests named for them |
+| The four `null` line vectors | `line_vectors.rs`: refused by the reader alone, no pin |
+
+_Table 3. The rows this slice covers and the core tests behind them._
