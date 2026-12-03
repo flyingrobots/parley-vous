@@ -1135,3 +1135,13 @@ fn the_table_says_exactly_what_the_evaluator_does_with_each_position() {
         positions().map(|(_, _, t)| format!("{t:?}")).collect();
     assert_eq!(treatments.len(), 3, "{treatments:?}");
 }
+
+#[test]
+fn then_and_else_are_rows_of_the_table_that_descend() {
+    for keyword in ["then", "else"] {
+        assert!(
+            positions().any(|(k, _, t)| k == keyword && t == Treatment::Descends),
+            "{keyword}"
+        );
+    }
+}

@@ -319,8 +319,8 @@ fn conditional(
     out: &mut Outcome,
 ) {
     let c = run(condition, value, at);
-    let then = map.get("then").map(|s| run(s, value, at));
-    let otherwise = map.get("else").map(|s| run(s, value, at));
+    let then = branch("then", map).map(|s| run(s, value, at));
+    let otherwise = branch("else", map).map(|s| run(s, value, at));
     let take = |branch: Option<Outcome>, out: &mut Outcome, which: &str| {
         if let Some(r) = branch {
             if r.invalid() {
@@ -575,6 +575,46 @@ const POSITIONS: &[(&str, Shape, Treatment)] = &[
 /// does with them.
 pub fn positions() -> impl Iterator<Item = (&'static str, Shape, Treatment)> {
     POSITIONS.iter().copied()
+}
+
+/// The subschema a branch keyword (`then`, `else`) holds, only when the table says the evaluator
+/// descends into it.
+fn branch<'a>(keyword: &str, map: &'a Map<String, Value>) -> Option<&'a Value> {
+    branch_in(POSITIONS, keyword, map)
+}
+
+fn branch_in<'a>(
+    table: &[(&str, Shape, Treatment)],
+    keyword: &str,
+    map: &'a Map<String, Value>,
+) -> Option<&'a Value> {
+    let listed = table.iter().find(|(k, _, _)| *k == keyword);
+    match listed {
+        Some((_, _, Treatment::Descends)) => map.get(keyword),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod table_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_branch_is_evaluated_only_where_the_table_says_it_descends() {
+        let schema = json!({"if": true, "then": {"type": "string"}});
+        let Value::Object(map) = &schema else {
+            panic!()
+        };
+        for treatment in [Treatment::Undecided, Treatment::DefinitionsOnly] {
+            let table = [("then", Shape::Single, treatment)];
+            assert!(branch_in(&table, "then", map).is_none());
+        }
+        assert!(branch_in(&[], "then", map).is_none());
+        let table = [("then", Shape::Single, Treatment::Descends)];
+        assert!(branch_in(&table, "then", map).is_some());
+        assert!(branch("then", map).is_some());
+    }
 }
 
 fn position(keyword: &str) -> Option<Shape> {
