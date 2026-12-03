@@ -146,7 +146,11 @@ fn outcomes_of(records: &[&LoadedRecord]) -> BTreeMap<String, Outcome> {
         match r.event.as_deref() {
             Some("error" | "startup.failed") => *o = Outcome::Failed,
             Some("end") => match r.value.get("status").and_then(serde_json::Value::as_u64) {
-                Some(0) if *o == Outcome::Undetermined => *o = Outcome::Succeeded,
+                Some(0) => {
+                    if *o == Outcome::Undetermined {
+                        *o = Outcome::Succeeded;
+                    }
+                }
                 Some(_) => *o = Outcome::Failed,
                 // A status that is not a number is unusable: the outcome stays undetermined.
                 _ => {}
@@ -1093,4 +1097,39 @@ fn an_unrecognised_event_with_a_protocol_schema_id_is_part_of_the_result() {
             "{va} {vb}"
         );
     }
+}
+
+#[test]
+fn a_tool_s_own_sidecar_is_an_ordinary_record_the_loader_does_not_resolve_and_the_runs_fold() {
+    // `t.sidecar` is the tool's own event: nothing to resolve, no file to find, no defect, and two
+    // identical runs of it fold like any other.
+    let tool_sidecar = |run: &str| {
+        line(
+            run,
+            5,
+            105,
+            "sidecar",
+            true,
+            ",\"source\":3,\"path\":\"r/none.json\",\"bytes\":10,\"sha256\":\"aa\"",
+        )
+    };
+    let (one, two) = (run_id(1), run_id(2));
+    let (mut l1, mut l2) = (Spec::new().lines(&one), Spec::new().lines(&two));
+    l1.push(tool_sidecar(&one));
+    l2.push(tool_sidecar(&two));
+    let l = load_of(&[(one.clone(), l1), (two.clone(), l2)]);
+    for b in &l.bundles {
+        assert!(b.sidecars.is_empty(), "{}: no sidecar resolved", b.run);
+        assert!(
+            b.defects
+                .iter()
+                .all(|d| !d.code.as_str().starts_with("sidecar.")),
+            "{}: {:?}",
+            b.run,
+            b.defects
+        );
+        assert!(b.foldable());
+    }
+    let f = fold_bundles_of(&l.bundles, &l.bundles);
+    assert_eq!(f.folds.len(), 1);
 }
