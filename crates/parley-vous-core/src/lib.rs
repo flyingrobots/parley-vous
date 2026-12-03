@@ -18,6 +18,8 @@
 //!
 //! [`digest`] is SHA-256, over the audited `sha2` crate, for the state directory's key (spec §5).
 //!
+//! [`format`] decides the seven string formats of spec §4.7, as plain code.
+//!
 //! [`location`] holds what the reader and the writer share about where receipts are: the two
 //! locations, the state key and path normalisation (spec §5).
 //!
@@ -38,6 +40,7 @@ extern crate alloc;
 extern crate alloc as std;
 
 pub mod digest;
+pub mod format;
 pub mod location;
 pub mod memory;
 pub mod messages;

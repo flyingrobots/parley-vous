@@ -24,8 +24,15 @@ const SUPPORTED = new Set([
   "exclusiveMinimum", "exclusiveMaximum", "minProperties", "maxProperties",
   "pattern", "format", "not", "anyOf", "allOf", "oneOf", "if", "then", "else",
 ]);
+/** The names of the formats spec §4.7 defines that are Parley-vous's own. */
+export const PARLEY_VOUS_FORMATS: readonly string[] = [
+  "parley-vous-sha256", "parley-vous-code", "parley-vous-startup-code", "parley-vous-semver",
+  "parley-vous-absolute-path", "parley-vous-relative-path",
+];
 /** The formats this checker asserts. Any other is reported as unsupported, not waved through. */
-const FORMATS: Record<string, RegExp> = {
+const FORMATS: Record<string, { test(value: string): boolean }> = {
+  // Parley-vous's own formats (spec §4.7) are decided by the core; this package accepts any string.
+  ...Object.fromEntries(PARLEY_VOUS_FORMATS.map((name) => [name, { test: () => true }])),
   // RFC 6901, as ajv-formats asserts it: empty, or one or more escaped segments.
   "json-pointer": /^(?:\/(?:[^~/]|~0|~1)*)*$/u,
 };

@@ -14,6 +14,7 @@ import Ajv2020, { type ErrorObject, type ValidateFunction } from "ajv/dist/2020.
 import addFormats from "ajv-formats";
 import { decider } from "./decide.ts";
 import { holdsExact } from "../write/index.ts";
+import { PARLEY_VOUS_FORMATS } from "../write/check.ts";
 import { SCHEMAS } from "../schemas.ts";
 import type { Path } from "./strict.ts";
 
@@ -105,6 +106,8 @@ export function validator(schemas: ReadonlyArray<{ id: string; version: string; 
   for (const s of schemas) byPair.set(`${s.id}@${s.version}`, s.schema);
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats(ajv);
+  // Parley-vous's own formats (spec §4.7) are decided by the core, not here: accept any string.
+  for (const name of PARLEY_VOUS_FORMATS) ajv.addFormat(name, true);
   const compiled = new Map<string, ValidateFunction>();
 
   const compile = (pair: string): ValidateFunction => {

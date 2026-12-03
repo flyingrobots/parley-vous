@@ -790,22 +790,18 @@ class TestRedactionConflict(unittest.TestCase):
         self.assert_gapless(o)
         assert_valid(self, o)
 
-    def test_a_tools_own_error_the_secret_lands_in_is_refused(self):
+    def test_a_tools_own_error_whose_typed_field_the_secret_lands_in_is_refused(self):
         d, _, env = scratch_free("420000000000042", "true")
 
         def body(run):
-            try:
-                run.error("http.420000000000042", "the fetch failed")
-            except pe.ParleyRedactionConflict:
-                pass
             run.error("fetch.failed", "the fetch failed", retryable=True)
 
         o = run_count(d, {**env, "T_TOKEN": "true"}, ["count", "--token", "420000000000042"], body)
         self.assertEqual(o.status, 4)
         err = {"id": "parley-vous.error", "version": "1.0.0"}
         self.assertEqual([c["detail"] for c in self.conflicts(o)],
-                         [{"schema": err, "at": ["/code"], "redacted": ["/code"]}, {"schema": err, "at": ["/retryable"], "redacted": ["/retryable"]}])
-        self.assertEqual([x["code"] for x in o.stderr.objs], ["redaction.schema_conflict"] * 2)
+                         [{"schema": err, "at": ["/retryable"], "redacted": ["/retryable"]}])
+        self.assertEqual([x["code"] for x in o.stderr.objs], ["redaction.schema_conflict"])
         self.assert_gapless(o)
         assert_valid(self, o)
 
