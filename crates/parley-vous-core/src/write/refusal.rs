@@ -93,8 +93,8 @@ pub enum Refusal {
         /// What the clock said, in milliseconds since the epoch.
         reading: i64,
     },
-    /// The record was scrubbed with another set of declared secrets than the writer holds (a head
-    /// built before a credential joined the writer's set, or after one left): what was scrubbed
+    /// The record was built from another supplied-secret state than the one it is written with (a head
+    /// built before a credential joined, or before a source supplied a value already known): what was scrubbed
     /// is not what the writer would scrub, so it is not written. Nothing is written and no `seq`
     /// is taken. Rebuild the record with the writer's set.
     SecretsDiffer,
@@ -160,7 +160,7 @@ impl fmt::Display for Refusal {
                 "the clock read {reading} ms, which a line cannot hold as t (0 to 2^53-1)"
             ),
             Self::SecretsDiffer => f.write_str(
-                "the record was scrubbed with another set of declared secrets than the writer holds",
+                "the record was built from another supplied-secret state than the one it is written with",
             ),
             Self::TooDeep => f.write_str("the record nests deeper than the core writes"),
             Self::Unreadable(why) => write!(f, "the record is not JSON the core reads: {why}"),

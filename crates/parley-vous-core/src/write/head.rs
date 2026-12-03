@@ -97,9 +97,10 @@ pub struct Head {
     redacted: Option<HeadRedacted>,
     /// Where the effects held a replaced value, as JSON Pointers into the head.
     effects_redacted: Vec<String>,
-    /// The set of secrets every member was scrubbed with. [`Head::line`] writes most members as
-    /// they are, so it writes them only through a writer that scrubs with this very set.
-    secrets: SecretSet,
+    /// The whole supplied-secret state the head was built from: values, present variables and
+    /// present sources. [`Head::line`] writes most members as they are, so it writes them only
+    /// against this very state.
+    supplied: Supplied,
 }
 
 /// The head's top-level members, in the order the TypeScript and Python writers write them. Only
@@ -226,7 +227,7 @@ pub fn build_head(
         record: Record::from_message(&message)?.ordered(&ORDER),
         redacted,
         effects_redacted: effects_pointers,
-        secrets: secrets.clone(),
+        supplied: supplied.clone(),
     })
 }
 
@@ -436,15 +437,23 @@ impl Head {
     ///
     /// # Errors
     ///
-    /// [`Refusal::SecretsDiffer`] when the writer's secrets are not the set the head was built
-    /// with (nothing is written, no `seq` is taken); otherwise as [`LineWriter::line`].
-    pub fn line<C: Clock>(&self, writer: &mut LineWriter, clock: &mut C) -> Result<Line, Refusal> {
-        // Before the clock is read or a `seq` taken. The head's members were scrubbed once, with
-        // its own set, and are written as they are: a writer that holds more secrets (a
-        // credential that joined after the head was built) would let one through in the clear.
-        // Writing the head only through the set it was built with makes that impossible by
-        // construction; re-scrubbing here instead would damage the markers and lose the pointers.
-        if !writer.scrubs_with(&self.secrets) {
+    /// [`Refusal::SecretsDiffer`] when `supplied` is not the state the head was built from, or the
+    /// writer does not scrub with its values (nothing is written, no `seq` is taken); otherwise as [`LineWriter::line`].
+    pub fn line<C: Clock>(
+        &self,
+        writer: &mut LineWriter,
+        clock: &mut C,
+        supplied: &Supplied,
+    ) -> Result<Line, Refusal> {
+        // Before the clock is read or a `seq` taken. The head's members were scrubbed once, from
+        // one supplied-secret state, and are written as they are. A state that differs in values
+        // (a credential that joined after the head was built) would let one through in the clear;
+        // one that differs only in which variables or sources are present (a source supplying a
+        // value already known) would leave `redacted` stale. Writing the head only against the
+        // state it was built from, through a writer that scrubs with that state's values, makes
+        // both impossible by construction; re-scrubbing here instead would damage the markers and
+        // lose the pointers.
+        if !self.supplied.same_state(supplied) || !writer.scrubs_with(supplied.values()) {
             return Err(Refusal::SecretsDiffer);
         }
         let line = writer.line(
