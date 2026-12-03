@@ -372,6 +372,19 @@ impl Started {
         clock: &mut C,
         streams: &mut S,
     ) -> RelocationWritten {
+        self.write_relocation_to(fs, clock, streams, true)
+    }
+
+    /// As [`Started::write_relocation`], but with `to_receipt` false the receipt is not appended
+    /// to: a receipt whose head could not be written must not start with the warning (the head is
+    /// its first line, §5). The warning still takes its `seq` and goes to stderr.
+    pub fn write_relocation_to<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        to_receipt: bool,
+    ) -> RelocationWritten {
         let mut written = RelocationWritten::default();
         let Some(why) = self.place.relocated.as_ref().filter(|_| !self.warned) else {
             return written;
@@ -388,9 +401,12 @@ impl Started {
             }
         };
         self.warned = true;
-        written.receipt_failure = fs
-            .append(&self.place.path, &line.to_bytes(), IfAbsent::Fail)
-            .err();
+        written.receipt_failure = if to_receipt {
+            fs.append(&self.place.path, &line.to_bytes(), IfAbsent::Fail)
+                .err()
+        } else {
+            None
+        };
         written.stderr_failure = streams.write(StreamName::Stderr, &line.to_bytes()).err();
         written.line = Some(line);
         written

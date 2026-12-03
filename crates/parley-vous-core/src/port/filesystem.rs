@@ -256,6 +256,49 @@ pub trait Filesystem {
     /// written, flushed or closed, in which case it may exist and hold some or all of `bytes`.
     fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError>;
 
+    /// Creates the file `name` (one path component, no separator) in the directory `dir`, a
+    /// canonical path the core has just verified lies inside its bundle, and writes `bytes` to it,
+    /// only if nothing is there.
+    ///
+    /// **Adapter obligation.** The core checks `dir` and then calls this; a link swapped in for
+    /// `dir` between the two must not redirect the write. A host therefore opens `dir` without
+    /// following a link at its last component (`O_NOFOLLOW | O_DIRECTORY`) and creates `name`
+    /// relative to that handle (`openat` with `O_EXCL`), and fails if `dir` is not a directory.
+    /// The default below is the best a host without that can do from the other methods: it
+    /// creates by path, then checks that the created file's canonical path is `dir/name`, and if not removes what it created and fails. It narrows the race and reports it; it
+    /// does not close it, so a host should override it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Filesystem::create_new`]; [`FsErrorKind::Other`] when the file ended up outside `dir`.
+    fn create_new_in(
+        &mut self,
+        dir: &str,
+        name: &str,
+        bytes: &[u8],
+        access: Access,
+    ) -> Result<(), FsError> {
+        let path = if dir == "/" {
+            alloc::format!("/{name}")
+        } else {
+            alloc::format!("{dir}/{name}")
+        };
+        self.create_new(&path, bytes, access)?;
+        // `dir` is canonical, so the file is where it was meant to be only if its own canonical
+        // path is `dir/name` exactly: a link swapped in for `dir` resolves elsewhere.
+        if self
+            .canonicalize(&path)
+            .is_ok_and(|canonical| canonical == path)
+        {
+            return Ok(());
+        }
+        let _ = self.remove_file(&path);
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("the file was created outside the directory it was checked in"),
+        ))
+    }
+
     /// Appends all of `bytes` to the file at `path` in one write, so the append cannot be split
     /// by another writer's whole append. `if_absent` says what happens when there is no file.
     ///

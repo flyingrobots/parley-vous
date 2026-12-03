@@ -1162,3 +1162,17 @@ fn a_source_that_supplies_a_value_already_known_still_makes_a_stale_head_refused
     assert_eq!(json["redacted"]["sources"], json!(["netrc"]));
     assert_eq!(json["redacted"]["env"], json!(["TOKEN"]));
 }
+
+#[test]
+fn a_redaction_pointer_that_escaping_would_make_a_secret_refuses_the_head() {
+    let mut c = case(&["t", "count"]);
+    c.resolved
+        .insert("token/suffix".into(), json!("token~1suffix"));
+    let declared = names(&["T"]);
+    let e = env(&[("T", "token~1suffix")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    assert_eq!(
+        head_with(&c, &declared, &supplied).unwrap_err(),
+        parley_vous_core::write::Refusal::PointerCarriesSecret
+    );
+}

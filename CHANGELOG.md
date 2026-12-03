@@ -32,8 +32,8 @@ the entry under it names each schema version it releases, and those are separate
   work and makes the status 4, which takes precedence over a reported error; a receipt removed
   while its run writes is not created again; a run is a head once and first, then lines, then `end` once (`Refusal::OutOfOrder`,
   `Refusal::AfterEnd`); the events the writer owns, `end` among them, are never a tool's record
-  (`Refusal::ReservedEvent`); `end` refuses `3`, `2` without a reported error and `0` after one
-  (`Refusal::ReservedStatus`, `Refusal::StatusContradictsError`); a record whose `sidecar`
+  (`Refusal::ReservedEvent`); `end` refuses `3`, `2` with neither a reported error nor a recorded sink failure (a failed sink ends 4) and `0` after an error
+  (`Refusal::ReservedStatus`, `Refusal::StatusContradictsError`); a pointer that escaping would turn into a secret refuses the record, a clock refusal is a failed port (status 4), `end.redacted` is true only for a redaction event or head `redacted` that was written, a sidecar is created through the port's `create_new_in` in a verified directory, and a record whose `sidecar`
   reference a declared secret would rewrite stays inline; a relocation warning that cannot be
   written, and every sink failure found while reporting another, are reported and make the
   status 4. `receiptExtra`

@@ -103,6 +103,11 @@ pub enum Refusal {
     /// failure and no run that bootstrapped has it, and `2` is a reported structured error (spec
     /// §3.4).
     ReservedStatus,
+    /// A JSON Pointer that records where a secret was replaced would itself carry a declared
+    /// secret once escaped (a member named `token/suffix` is `token~1suffix` in a pointer, which
+    /// a secret `token~1suffix` equals). The receipt cannot both record the place and not leak
+    /// it, so the record is refused whole: nothing is written and no `seq` is taken.
+    PointerCarriesSecret,
     /// The run has ended: nothing follows `end`, on any stream, an error included (spec §3.3).
     AfterEnd,
     /// `end` with status 0 after an `error` was reported: a run that reported an error ends 2
@@ -177,6 +182,9 @@ impl fmt::Display for Refusal {
             Self::ReservedEvent => f.write_str("the event is one the writer owns"),
             Self::OutOfOrder => f.write_str("the run's head must be written once, before any line"),
             Self::ReservedStatus => f.write_str("the status is reserved by spec §3.4"),
+            Self::PointerCarriesSecret => f.write_str(
+                "the pointer to a replaced value would carry a declared secret",
+            ),
             Self::AfterEnd => f.write_str("the run has ended; nothing follows end (spec §3.3)"),
             Self::StatusContradictsError => {
                 f.write_str("a run that reported an error cannot end with status 0 (spec §3.4)")

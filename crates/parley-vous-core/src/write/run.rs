@@ -3,6 +3,21 @@
 //! `redaction` events, the terminal `end` and the exit status (spec §1.2, §3.3, §3.4, §5, §5.3,
 //! §5.4).
 //!
+//! # What a run publishes about redactions
+//!
+//! One invariant, which every rule below serves:
+//!
+//! > Nothing written to any sink contains a declared secret; every replacement made in any line
+//! > written is recorded as a redaction event pointing at it; `end.redacted` is true if and only if
+//! > a redaction event or a head `redacted` field was actually written.
+//!
+//! So: a diagnostic the run writes is a line like any other, and a secret replaced in it is
+//! recorded; a redaction event's pointer is not scrubbed again, and a pointer that, once escaped,
+//! would carry a secret refuses the record ([`Refusal::PointerCarriesSecret`]) because the receipt
+//! cannot both record the place and not leak it; a redaction event the receipt could not take (or
+//! the head that carries `redacted`) does not make `end.redacted` true; and a clock that cannot
+//! give a time is a failed port (status 4), not a reason to drop an event.
+//!
 //! A [`Run`] takes a [`Started`] and the three ports it writes through on every call; it keeps no
 //! port. Every line is built by the run's one [`LineWriter`], so there is one `seq` and nothing is
 //! written twice under two.
@@ -211,7 +226,8 @@ impl Run {
     /// | [`Refusal::OutOfOrder`] | none: nothing written, no `seq` | the head is written already: carry on with [`Run::emit`] and [`Run::end`] |
     /// | [`Refusal::AfterEnd`] | none | the run is closed: nothing to retry |
     /// | [`Refusal::SecretsDiffer`] | none | rebuild the head from the supplied-secret state the run's writer holds, and call again |
-    /// | [`Refusal::ClockOutOfRange`] | none | call again when the clock reads a time a line can hold |
+    /// | [`Refusal::ClockOutOfRange`] | none; the run ends with status 4 from now on (a failed port, spec §5.4) | call again when the clock reads a time a line can hold |
+    /// | [`Refusal::PointerCarriesSecret`] | none | a redaction pointer in the head would carry a secret: rename the field |
     /// | any other refusal of [`Head::line`] | none | the head is not one the writer can write: build another |
     ///
     /// Until a head is written, `emit` and `end` refuse with [`Refusal::OutOfOrder`], so a run whose
@@ -230,11 +246,17 @@ impl Run {
             Phase::HeadWritten => return Err(Refusal::OutOfOrder),
             Phase::Ended => return Err(Refusal::AfterEnd),
         }
-        let line = head.line(&mut self.started.writer, clock, supplied)?;
+        let line = head
+            .line(&mut self.started.writer, clock, supplied)
+            .map_err(|e| self.port_refusal(e))?;
         self.phase = Phase::HeadWritten;
-        self.redacted |= head.redacted_any();
-        let mut failures = self.deliver(fs, streams, &line, Route::Receipt);
-        let relocation = self.started.write_relocation(fs, clock, streams);
+        let written = self.deliver_receipt(fs, &line);
+        // The head's `redacted` field counts once it is in the receipt.
+        self.redacted |= head.redacted_any() && written.is_ok();
+        let mut failures: Vec<Sink> = written.err().flatten().into_iter().collect();
+        let relocation =
+            self.started
+                .write_relocation_to(fs, clock, streams, self.alive(Sink::Receipt));
         if relocation.receipt_failure.is_some() {
             failures.extend(self.kill(Sink::Receipt));
         }
@@ -274,7 +296,8 @@ impl Run {
     /// | [`Refusal::OutOfOrder`] | none: nothing written, no `seq` | write the head ([`Run::write_head`]), then call again |
     /// | [`Refusal::AfterEnd`] | none | the run is closed: nothing to retry |
     /// | [`Refusal::ReservedEvent`] | none | use another event name; the run can still end |
-    /// | [`Refusal::ClockOutOfRange`] while queued diagnostics are written | diagnostics before it stay written | call again when the clock recovers |
+    /// | [`Refusal::ClockOutOfRange`] while queued diagnostics are written | diagnostics before it stay written; the run ends with status 4 from now on (a failed port, spec §5.4), even if the call is repeated and succeeds | call again when the clock recovers |
+    /// | [`Refusal::PointerCarriesSecret`] | none: nothing written, no `seq` | the record names a field whose escaped pointer would carry a secret: rename the field or do not pass that value as a secret |
     /// | [`Refusal::ClockOutOfRange`] while building the record itself | queued diagnostics were written first and stay written; the record is not written | call again with the same record when the clock recovers. The reserved-name and event-secret checks, and scrubbing, run before the clock is read; rendering and the final line checks run after it, so the retry can still return any refusal of rendering or of the final line check, for example a number it cannot hold, a repeated name given through `Record::ordered`, or a schema violation such as a forbidden `null` |
     /// | any other refusal of [`LineWriter::line`](super::LineWriter::line) for the record (a number it cannot hold, nesting, a repeated name, a secret as the event) | queued diagnostics were written first and stay written; the record is not written | change the record, or end the run: it can still close its receipt |
     pub fn emit<F: Filesystem, C: Clock, S: Streams>(
@@ -292,8 +315,13 @@ impl Run {
         }
         // A diagnostic that waited for a clock is written ahead of this record, and this record
         // waits for it: a clock that refuses here refuses the record, which is as it was.
-        self.drain(fs, clock, streams)?;
-        let line = self.started.writer.line(clock, record, scrub)?;
+        self.drain(fs, clock, streams)
+            .map_err(|e| self.port_refusal(e))?;
+        let line = self
+            .started
+            .writer
+            .line(clock, record, scrub)
+            .map_err(|e| self.port_refusal(e))?;
         if record.event() == "error" {
             self.reported_error = true;
         }
@@ -306,16 +334,16 @@ impl Run {
         {
             match self.store_sidecar(fs, clock, &line) {
                 Ok(event) => {
-                    failures.extend(self.deliver_receipt(fs, &event));
+                    failures.extend(self.deliver_receipt(fs, &event).err().flatten());
                     sidecar = Some(event);
                 }
                 Err(sidecar_failures) => {
                     failures.extend(sidecar_failures);
-                    failures.extend(self.deliver_receipt(fs, &line));
+                    failures.extend(self.deliver_receipt(fs, &line).err().flatten());
                 }
             }
         } else {
-            failures.extend(self.deliver_receipt(fs, &line));
+            failures.extend(self.deliver_receipt(fs, &line).err().flatten());
         }
         self.queue_redactions(&line);
         self.report(fs, clock, streams, &failures);
@@ -387,7 +415,8 @@ impl Run {
         }
         // A diagnostic a sink can still take is written before `end`, which fixes the run's
         // contents: with a clock that still refuses, so does `end`, and the run stays open.
-        self.drain(fs, clock, streams)?;
+        self.drain(fs, clock, streams)
+            .map_err(|e| self.port_refusal(e))?;
         let status = if self.failed {
             SINK_FAILED_STATUS
         } else {
@@ -411,7 +440,8 @@ impl Run {
         let line = self
             .started
             .writer
-            .line(clock, &record, &Scrub::Writer { verbatim: &[] })?;
+            .line(clock, &record, &Scrub::Writer { verbatim: &[] })
+            .map_err(|e| self.port_refusal(e))?;
         // From here its contents are fixed and nothing follows it (spec §3.3).
         self.phase = Phase::Ended;
         let failures = self.deliver(fs, streams, &line, Route::Stdout);
@@ -424,6 +454,15 @@ impl Run {
             status: exit,
             line: Some(line),
         })
+    }
+
+    /// A clock that cannot give a time a line can hold is a failed port (spec §5.4): the run ends
+    /// with status 4 even if a retry succeeds, since the caller may have dropped what was refused.
+    fn port_refusal(&mut self, refusal: Refusal) -> Refusal {
+        if matches!(refusal, Refusal::ClockOutOfRange { .. }) {
+            self.failed = true;
+        }
+        refusal
     }
 
     /// Lines and `end` need the head before them and nothing after `end`.
@@ -461,7 +500,7 @@ impl Run {
     ) -> Vec<Sink> {
         let mut failed: Vec<Sink> = Vec::new();
         failed.extend(self.deliver_stream(streams, line, route));
-        failed.extend(self.deliver_receipt(fs, line));
+        failed.extend(self.deliver_receipt(fs, line).err().flatten());
         failed
     }
 
@@ -482,18 +521,24 @@ impl Run {
         self.kill(sink)
     }
 
-    fn deliver_receipt<F: Filesystem>(&mut self, fs: &mut F, line: &Line) -> Option<Sink> {
+    /// Appends `line` to the receipt. `Ok` is a line that was written; `Err` is one that was not:
+    /// with the sink that failed just now, or `None` when the receipt was dead already.
+    fn deliver_receipt<F: Filesystem>(
+        &mut self,
+        fs: &mut F,
+        line: &Line,
+    ) -> Result<(), Option<Sink>> {
         if !self.alive(Sink::Receipt) {
-            return None;
+            return Err(None);
         }
         // `Fail`: a receipt that was removed while the run was writing is not created again.
         if fs
             .append(&self.started.place.path, &line.to_bytes(), IfAbsent::Fail)
             .is_ok()
         {
-            return None;
+            return Ok(());
         }
-        self.kill(Sink::Receipt)
+        Err(self.kill(Sink::Receipt))
     }
 
     /// Whether the `sidecar` event for `line` would name what is stored: the event is scrubbed
@@ -515,24 +560,27 @@ impl Run {
     ) -> Result<Line, Vec<Sink>> {
         let dir = join(&self.started.place.dir, self.started.writer.run().as_str());
         let relative = alloc::format!("{}/{}.json", self.started.writer.run().as_str(), line.seq());
-        let path = join(&self.started.place.dir, &relative);
         let bytes = line.text().as_bytes();
         // The bundle moves as one: the directory, links resolved, must lie inside the receipt's
-        // own (the rule the reader holds a sidecar to), before a byte is written through it.
-        let receipts = &self.started.place.dir;
-        let inside = |fs: &F| {
-            fs.canonicalize(&dir)
-                .is_ok_and(|canonical| strictly_inside(fs, receipts, &canonical))
-        };
-        let exists = fs.canonicalize(&dir).is_ok();
-        let stored = if exists && !inside(fs) {
-            Err(())
-        } else {
-            fs.create_dir_all(&dir, Access::Default).map_err(|_| ())
-        };
-        let stored = stored
-            .and_then(|()| if inside(fs) { Ok(()) } else { Err(()) })
-            .and_then(|()| fs.create_new(&path, bytes, Access::Default).map_err(|_| ()));
+        // own (the rule the reader holds a sidecar to), and the file is created in the directory
+        // that was verified, by the port's `create_new_in`, which a host anchors to it.
+        let receipts = self.started.place.dir.clone();
+        let verified = (|| {
+            if fs.canonicalize(&dir).is_err() {
+                fs.create_dir_all(&dir, Access::Default).map_err(|_| ())?;
+            }
+            let canonical = fs.canonicalize(&dir).map_err(|_| ())?;
+            if strictly_inside(fs, &receipts, &canonical) {
+                Ok(canonical)
+            } else {
+                Err(())
+            }
+        })();
+        let name = alloc::format!("{}.json", line.seq());
+        let stored = verified.and_then(|canonical| {
+            fs.create_new_in(&canonical, &name, bytes, Access::Default)
+                .map_err(|_| ())
+        });
         if stored.is_err() {
             return Err(Vec::from_iter(self.kill(Sink::Sidecar)));
         }
@@ -565,7 +613,6 @@ impl Run {
     /// failure, and `end` is not written while one still waits.
     fn queue_redactions(&mut self, line: &Line) {
         for place in line.redacted_at() {
-            self.redacted = true;
             self.pending.push(Pending::Redaction {
                 seq: line.seq(),
                 at: place.clone(),
@@ -619,11 +666,20 @@ impl Run {
             let scrub = Scrub::Writer { verbatim: &["at"] };
             let line = self.started.writer.line(clock, &record, &scrub)?;
             self.pending.remove(0);
-            let route = match item {
-                Pending::Diagnostic(_) => Route::Stderr,
-                Pending::Redaction { .. } => Route::Receipt,
+            let found = match item {
+                Pending::Diagnostic(_) => {
+                    let found = self.deliver(fs, streams, &line, Route::Stderr);
+                    // A diagnostic is a line like any other: a secret replaced in it is recorded.
+                    self.queue_redactions(&line);
+                    found
+                }
+                Pending::Redaction { .. } => {
+                    let written = self.deliver_receipt(fs, &line);
+                    // `end.redacted` is true once a redaction event is in the receipt.
+                    self.redacted |= written.is_ok();
+                    written.err().flatten().into_iter().collect()
+                }
             };
-            let found = self.deliver(fs, streams, &line, route);
             self.pending
                 .extend(found.into_iter().map(Pending::Diagnostic));
         }

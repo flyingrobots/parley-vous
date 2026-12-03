@@ -1011,3 +1011,279 @@ fn a_sidecar_directory_that_is_a_link_out_of_the_bundle_is_not_written_through()
     );
     assert_eq!(r[2]["code"], "sink.sidecar_failed");
 }
+
+// --- after the eleventh review: what the writer publishes about redactions ---
+
+use parley_vous_core::port::{ByteWindow, FsError, IfAbsent, Metadata};
+
+/// A filesystem that swaps one directory for a link between a check and the create that follows:
+/// the swap happens when the sidecar file is created.
+struct Swapping {
+    inner: MemoryFilesystem,
+    swap: String,
+    to: String,
+}
+
+impl Swapping {
+    fn swap_now(&mut self, path: &str) {
+        if path.starts_with(&self.swap) && self.inner.metadata(&self.swap).is_ok() {
+            self.inner.remove_dir_all(&self.swap).unwrap();
+            self.inner.symlink(&self.swap, &self.to).unwrap();
+        }
+    }
+}
+
+impl Filesystem for Swapping {
+    fn read(&self, path: &str) -> Result<Vec<u8>, FsError> {
+        self.inner.read(path)
+    }
+    fn read_at(&self, path: &str, window: ByteWindow) -> Result<Vec<u8>, FsError> {
+        self.inner.read_at(path, window)
+    }
+    fn metadata(&self, path: &str) -> Result<Metadata, FsError> {
+        self.inner.metadata(path)
+    }
+    fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
+        self.inner.list_dir(path)
+    }
+    fn canonicalize(&self, path: &str) -> Result<String, FsError> {
+        self.inner.canonicalize(path)
+    }
+    fn create_dir_all(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        self.inner.create_dir_all(path, access)
+    }
+    fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
+        self.swap_now(path);
+        self.inner.create_new(path, bytes, access)
+    }
+    fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
+        self.inner.append(path, bytes, if_absent)
+    }
+    fn hard_link(&mut self, existing: &str, new: &str) -> Result<(), FsError> {
+        self.inner.hard_link(existing, new)
+    }
+    fn remove_file(&mut self, path: &str) -> Result<(), FsError> {
+        self.inner.remove_file(path)
+    }
+    fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError> {
+        self.inner.remove_dir_all(path)
+    }
+}
+
+#[test]
+fn a_pointer_that_escaping_would_make_a_secret_refuses_the_record_before_a_seq() {
+    let mut w = world();
+    let mut run = started(&mut w, &["token~1suffix"], &Map::new());
+    let before = snapshot(&w, &run);
+    let r = record(
+        r#"{"event":"result","token/suffix":"token~1suffix","_schema":{"id":"x.result","version":"1.0.0"}}"#,
+    );
+    assert_eq!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &r,
+            &Scrub::Tool
+        )
+        .unwrap_err(),
+        Refusal::PointerCarriesSecret
+    );
+    assert_eq!(before, snapshot(&w, &run), "nothing written, no seq");
+    // The same field named plainly is recorded as before.
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+}
+
+#[test]
+fn a_sidecar_directory_swapped_between_the_check_and_the_create_is_not_written_through() {
+    let w = world();
+    let mut fs = Swapping {
+        inner: w.fs,
+        swap: String::new(),
+        to: "/elsewhere".into(),
+    };
+    fs.inner
+        .create_dir_all("/elsewhere", Access::Default)
+        .unwrap();
+    let mut w = World {
+        fs: MemoryFilesystem::new(UnixNanos::new(0)),
+        ..world()
+    };
+    let _ = &mut w;
+    // The run is driven through the double.
+    let mut env = MemoryEnvironment::new("/work");
+    env.set_var("XDG_STATE_HOME", "/state");
+    let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
+    let mut streams = MemoryStreams::new();
+    let cfg = config(&[]);
+    let reserved = reserve_run(
+        &mut fs,
+        &env,
+        &mut clock,
+        &mut MemoryRandomness::from_seed(11),
+        &mut streams,
+        &cfg,
+    )
+    .unwrap();
+    let began = reserved
+        .bootstrap(&mut fs, &mut clock, &mut streams, &cfg)
+        .unwrap();
+    let mut run = Run::new(began);
+    let argv = vec!["count".to_owned()];
+    let declared = DeclaredSecrets::classify([]);
+    let supplied = collect_secret_values(&argv, &declared, &env).unwrap();
+    let head = build_head(
+        &HeadInput {
+            tool: "count",
+            version: "0.1.0",
+            inv: None,
+            session: None,
+            argv: &argv,
+            resolved: &Map::new(),
+            inputs: &[],
+            effects: effects(),
+            dry_run: false,
+        },
+        &declared,
+        &supplied,
+    )
+    .unwrap();
+    run.write_head(&mut fs, &mut clock, &mut streams, &head, &supplied)
+        .unwrap();
+    // The bundle's directory exists and is a real one when the core checks it.
+    let dir = format!(
+        "{}/{}",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    fs.inner.create_dir_all(&dir, Access::Default).unwrap();
+    fs.swap = dir;
+    run.emit(
+        &mut fs,
+        &mut clock,
+        &mut streams,
+        Route::Stdout,
+        &big(1),
+        &Scrub::Tool,
+    )
+    .unwrap();
+    assert!(
+        fs.inner.list_dir("/elsewhere").unwrap().is_empty(),
+        "nothing landed outside"
+    );
+    assert_eq!(run.status_now(), 4, "the failed sidecar is reported");
+}
+
+#[test]
+fn end_says_redacted_only_when_a_redaction_event_or_the_heads_field_was_written() {
+    let mut w = world();
+    let (mut run, head, supplied) = prepared(&mut w, &["hunter2"]);
+    // The head, which carries `redacted`, is not written: the receipt refuses its append, and with
+    // the receipt dead no redaction event is written either. Stdout still works.
+    let path = run.started().place.path.clone();
+    w.fs.inject(
+        parley_vous_core::memory::Op::Append,
+        parley_vous_core::memory::Paths::Exactly(&path),
+        parley_vous_core::memory::Fault::Refuse(
+            parley_vous_core::port::FsErrorKind::Other,
+            "no".into(),
+        ),
+        0,
+        None,
+    )
+    .unwrap();
+    run.write_head(&mut w.fs, &mut w.clock, &mut w.streams, &head, &supplied)
+        .unwrap();
+    emit(
+        &mut w,
+        &mut run,
+        Route::Stdout,
+        &record(
+            r#"{"event":"result","note":"hunter2","_schema":{"id":"x.result","version":"1.0.0"}}"#,
+        ),
+    );
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let last = lines(&w, StreamName::Stdout).pop().unwrap();
+    assert_eq!(last["event"], "end");
+    assert_eq!(
+        last["redacted"], false,
+        "nothing about a redaction was written"
+    );
+}
+
+#[test]
+fn a_sink_diagnostic_that_had_a_secret_replaced_is_recorded_as_a_redaction() {
+    // The secret `writing` is in the fixed text of the stdout diagnostic.
+    let mut w = world();
+    let mut run = started(&mut w, &["writing"], &Map::new());
+    w.streams.refuse(StreamName::Stdout);
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    let error = r.iter().find(|l| l["event"] == "error").unwrap();
+    assert!(error["problem"].as_str().unwrap().contains("[redacted]"));
+    let event = r
+        .iter()
+        .find(|l| l["event"] == "redaction")
+        .expect("recorded");
+    assert_eq!(
+        (event["in"].as_i64(), event["at"].as_str()),
+        (error["seq"].as_i64(), Some("/problem"))
+    );
+    assert_eq!(r.last().unwrap()["redacted"], true);
+}
+
+#[test]
+fn the_relocation_warning_is_not_appended_to_a_receipt_whose_head_failed() {
+    let mut w = world();
+    w.fs.create_dir_all("/work/.parley-vous", Access::Default)
+        .unwrap();
+    w.fs.create_new("/work/.parley-vous/.gitignore", b"*.log\n", Access::Default)
+        .unwrap();
+    let (mut run, head, supplied) = prepared(&mut w, &[]);
+    // The head's append fails once; the receipt exists and could take a later append.
+    let path = run.started().place.path.clone();
+    w.fs.inject(
+        parley_vous_core::memory::Op::Append,
+        parley_vous_core::memory::Paths::Exactly(&path),
+        parley_vous_core::memory::Fault::Refuse(
+            parley_vous_core::port::FsErrorKind::Other,
+            "no".into(),
+        ),
+        0,
+        Some(1),
+    )
+    .unwrap();
+    run.write_head(&mut w.fs, &mut w.clock, &mut w.streams, &head, &supplied)
+        .unwrap();
+    assert_eq!(
+        w.fs.read(&path).unwrap().len(),
+        0,
+        "the receipt does not start with the warning"
+    );
+    assert_eq!(
+        lines(&w, StreamName::Stderr)[0]["code"],
+        "receipt.relocated"
+    );
+}
+
+#[test]
+fn a_clock_refusal_of_a_record_is_a_failed_port_even_when_the_run_goes_on() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    assert!(
+        run.emit(
+            &mut w.fs,
+            &mut Hiccup { refused: false },
+            &mut w.streams,
+            Route::Stdout,
+            &result(1),
+            &Scrub::Tool
+        )
+        .is_err()
+    );
+    emit(&mut w, &mut run, Route::Stdout, &result(2));
+    assert_eq!(run.status_now(), 4);
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+}
