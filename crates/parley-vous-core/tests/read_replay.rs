@@ -724,3 +724,63 @@ fn the_end_must_be_the_last_record_of_the_run() {
     let l = load(&fs, &env);
     assert!(!bundle(&l, RUN).replay.unavailable);
 }
+
+// ---- a sidecar reference that only a projection holds, and a projection's own transform line -----
+
+const SHA_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+/// A run whose receipt is whole and successful, and a history segment projecting it with
+/// `projected` lines after a transform line at `transform_seq`.
+fn with_projection(
+    transform_seq: u32,
+    projected: Vec<String>,
+) -> (MemoryFilesystem, MemoryEnvironment, LoadOptions) {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), ok_end(RUN, 5)]),
+    );
+    let mut seg = vec![read_common::transform(RUN, transform_seq, "narrow", SHA_A)];
+    seg.extend(projected);
+    put(&mut fs, "/work/h/seg.jsonl", &lines(&seg));
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec![String::from("h/seg.jsonl")],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    (fs, env, opts)
+}
+
+#[test]
+fn a_sidecar_reference_that_only_a_projection_holds_has_no_integrity_result_and_blocks_replay() {
+    // The projection carries a `sidecar` event at a seq the whole receipt does not have; the
+    // loader checks the sidecars of the whole copies, so nothing says that file is intact.
+    let (fs, env, opts) = with_projection(0, vec![sidecar_event(3, 2, "r/2.json", STORED)]);
+    let l = load_with(&fs, &env, &opts);
+    let b = bundle(&l, RUN);
+    assert!(
+        b.records.iter().any(|r| r.seq == 5),
+        "the projected sidecar event is a record"
+    );
+    assert!(b.sidecars.is_empty(), "and no sidecar was resolved for it");
+    assert!(b.replay.unavailable);
+    assert!(
+        reasons(b).contains(&"sidecar.unchecked"),
+        "{:?}",
+        reasons(b)
+    );
+}
+
+#[test]
+fn a_projections_own_transform_line_is_not_a_record_after_the_end() {
+    // The transform line names the projection, not the run's sequence: a whole, successful
+    // receipt with a history projection beside it is still replayable.
+    let (fs, env, opts) = with_projection(9, vec![]);
+    let l = load_with(&fs, &env, &opts);
+    let b = bundle(&l, RUN);
+    assert_eq!(reasons(b), Vec::<&str>::new());
+    assert!(!b.replay.unavailable);
+}
