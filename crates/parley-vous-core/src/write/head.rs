@@ -31,7 +31,7 @@ use crate::write::line::{Line, LineWriter};
 use crate::write::record::{Record, nests_beyond};
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::render::MAX_DEPTH;
-use crate::write::scrub::{Scrub, scrub_body};
+use crate::write::scrub::{Scrub, scrub_body, scrub_value};
 use crate::write::secrets::SecretSet;
 
 /// A declared input of the run, as the head describes it: where it is, what it is for, and the
@@ -333,15 +333,9 @@ fn scrub_effects(
                     }
                 }
                 Extension::Whole(value) => {
-                    let mut wrapper = Map::new();
-                    wrapper.insert(String::from("v"), value);
-                    let (mut done, found) = scrub_body(&wrapper, secrets, &Scrub::Tool)?;
-                    pointers.extend(
-                        found
-                            .into_iter()
-                            .map(|p| alloc::format!("{at}{}", p.strip_prefix("/v").unwrap_or(""))),
-                    );
-                    *entry = done.remove("v").unwrap_or(Value::Null);
+                    let (done, found) = scrub_value(&value, secrets, &Scrub::Tool)?;
+                    pointers.extend(found.into_iter().map(|p| alloc::format!("{at}{p}")));
+                    *entry = done;
                 }
             }
         }

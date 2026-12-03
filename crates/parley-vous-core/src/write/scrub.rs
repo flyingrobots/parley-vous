@@ -100,6 +100,37 @@ pub(crate) fn scrub_body(
     Ok((out, seen))
 }
 
+/// A bare value with every secret replaced, and the JSON Pointer of each place that changed,
+/// relative to the value itself (the value is the empty pointer): no member name is made up for
+/// it, so none can be renamed.
+///
+/// # Errors
+///
+/// As [`scrub_body`].
+pub(crate) fn scrub_value(
+    value: &Value,
+    secrets: &SecretSet,
+    how: &Scrub<'_>,
+) -> Result<(Value, Vec<String>), Refusal> {
+    if secrets.is_empty() {
+        return Ok((value.clone(), Vec::new()));
+    }
+    let mut walker = Walker {
+        secrets,
+        full: matches!(how, Scrub::Tool),
+        path: Vec::new(),
+        found: Vec::new(),
+    };
+    let out = walker.value(value)?;
+    let mut seen: Vec<String> = Vec::new();
+    for pointer in walker.found {
+        if !seen.contains(&pointer) {
+            seen.push(pointer);
+        }
+    }
+    Ok((out, seen))
+}
+
 struct Walker<'a> {
     secrets: &'a SecretSet,
     /// Tool mode: scalars and member names are scrubbed too.

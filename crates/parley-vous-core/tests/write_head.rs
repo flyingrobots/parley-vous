@@ -1093,3 +1093,49 @@ fn a_bookkeeping_value_that_is_not_the_protocols_shape_is_scrubbed_in_full_not_r
     );
     assert_eq!(line["effects"]["bookkeeping"], json!(["x"]));
 }
+
+#[test]
+fn a_bare_bookkeeping_entry_is_scrubbed_without_a_member_name_to_rename() {
+    // A secret equal to a name the scrub might have made up must change nothing.
+    for secret in ["v", "effects", "inputs"] {
+        let mut c = case(&["t", "count"]);
+        c.effects
+            .extra
+            .insert("bookkeeping".into(), json!(["keep"]));
+        let declared = names(&["T"]);
+        let e = env(&[("T", secret)]);
+        let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+        let line = written_line(
+            &head_with(&c, &declared, &supplied).unwrap(),
+            supplied.values(),
+        );
+        let json: Value = serde_json::from_str(line.text()).unwrap();
+        assert_eq!(json["effects"]["bookkeeping"], json!(["keep"]), "{secret}");
+        assert!(
+            !line
+                .redacted_at()
+                .iter()
+                .any(|p| p.starts_with("/effects/bookkeeping")),
+            "{secret}: {:?}",
+            line.redacted_at()
+        );
+    }
+    let mut c = case(&["t", "count"]);
+    c.effects
+        .extra
+        .insert("bookkeeping".into(), json!(["keep", {"a": "keep"}]));
+    let declared = names(&["T"]);
+    let supplied = collect_secret_values(&c.argv, &declared, &env(&[("T", "keep")])).unwrap();
+    let line = written_line(
+        &head_with(&c, &declared, &supplied).unwrap(),
+        supplied.values(),
+    );
+    let json: Value = serde_json::from_str(line.text()).unwrap();
+    assert_eq!(
+        json["effects"]["bookkeeping"],
+        json!(["[redacted]", {"a": "[redacted]"}])
+    );
+    for pointer in ["/effects/bookkeeping/0", "/effects/bookkeeping/1/a"] {
+        assert!(line.redacted_at().iter().any(|p| p == pointer), "{pointer}");
+    }
+}
