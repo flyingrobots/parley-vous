@@ -198,25 +198,46 @@ impl Filesystem for MemoryFilesystem {
 
     fn create_new_in(
         &mut self,
-        dir: &str,
-        name: &str,
+        root: &str,
+        relative: &str,
         bytes: &[u8],
         access: Access,
     ) -> Result<(), FsError> {
-        if name.is_empty() || name.contains('/') {
-            return Err(error(FsErrorKind::InvalidPath, "not one name: ", name));
+        let names: Vec<&str> = relative.split('/').collect();
+        if names
+            .iter()
+            .any(|name| name.is_empty() || *name == "." || *name == "..")
+        {
+            return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
         }
-        // The directory is opened without following a link at its own name.
-        let held = resolve(&self.nodes, dir, Last::NoFollow)?;
+        // The root is opened without following a link at its own name; every component beneath
+        // it is checked as it is reached, and a link is never followed.
+        let held = resolve(&self.nodes, root, Last::NoFollow)?;
         if !matches!(self.nodes.get(&held), Some(Node::Directory { .. })) {
-            return Err(error(FsErrorKind::Other, "not a directory: ", dir));
+            return Err(error(FsErrorKind::Other, "not a directory: ", root));
         }
-        let path = if dir == "/" {
-            alloc::format!("/{name}")
-        } else {
-            alloc::format!("{dir}/{name}")
-        };
-        self.create_new(&path, bytes, access)
+        let mut current = String::from(root);
+        for (index, name) in names.iter().enumerate() {
+            let next = if current == "/" {
+                alloc::format!("/{name}")
+            } else {
+                alloc::format!("{current}/{name}")
+            };
+            if index + 1 == names.len() {
+                return self.create_new(&next, bytes, access);
+            }
+            let key = resolve(&self.nodes, &next, Last::NoFollow)?;
+            match self.nodes.get(&key) {
+                Some(Node::Directory { .. }) => {}
+                None => self.create_dir_all(&next, access)?,
+                Some(Node::Symlink { .. }) => {
+                    return Err(error(FsErrorKind::Other, "a link is not followed: ", &next));
+                }
+                Some(_) => return Err(error(FsErrorKind::Other, "not a directory: ", &next)),
+            }
+            current = next;
+        }
+        Err(error(FsErrorKind::InvalidPath, "not names: ", relative))
     }
 
     fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {

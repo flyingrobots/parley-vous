@@ -1214,3 +1214,22 @@ fn a_secret_that_overlaps_a_tool_key_in_a_pointer_refuses_the_head() {
         parley_vous_core::write::Refusal::PointerCarriesSecret
     );
 }
+
+#[test]
+fn a_secret_that_crosses_the_markers_edge_in_a_pointer_refuses_the_head() {
+    // The key `xTOKEN` is scrubbed to `x[redacted]` and the pointer is `/x[redacted]`: the second
+    // declared value, `x[redacted]`, is that text, and it is the tool's key.
+    let mut c = case(&["t", "count"]);
+    c.resolved.insert("xTOKEN".into(), json!("v"));
+    let declared = names(&["T_A", "T_B"]);
+    let e = env(&[("T_A", "TOKEN"), ("T_B", "x[redacted]")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    assert_eq!(
+        head_with(&c, &declared, &supplied).unwrap_err(),
+        parley_vous_core::write::Refusal::PointerCarriesSecret
+    );
+    // A secret wholly inside the marker, `red`, is no leak.
+    let e = env(&[("T_A", "TOKEN"), ("T_B", "red")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    assert!(head_with(&c, &declared, &supplied).is_ok());
+}

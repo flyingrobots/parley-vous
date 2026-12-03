@@ -43,7 +43,6 @@ use alloc::vec::Vec;
 
 use serde_json::Map;
 
-use crate::contain::strictly_inside;
 use crate::digest::sha256_hex;
 use crate::messages::{End, Error, Redaction, SchemaRef, Sidecar};
 use crate::port::{Access, Clock, Filesystem, IfAbsent, StreamName, Streams};
@@ -559,29 +558,15 @@ impl Run {
         clock: &mut C,
         line: &Line,
     ) -> Result<Line, Vec<Sink>> {
-        let dir = join(&self.started.place.dir, self.started.writer.run().as_str());
         let relative = alloc::format!("{}/{}.json", self.started.writer.run().as_str(), line.seq());
         let bytes = line.text().as_bytes();
-        // The bundle moves as one: the directory, links resolved, must lie inside the receipt's
-        // own (the rule the reader holds a sidecar to), and the file is created in the directory
-        // that was verified, by the port's `create_new_in`, which a host anchors to it.
-        let receipts = self.started.place.dir.clone();
-        let verified = (|| {
-            if fs.canonicalize(&dir).is_err() {
-                fs.create_dir_all(&dir, Access::Default).map_err(|_| ())?;
-            }
-            let canonical = fs.canonicalize(&dir).map_err(|_| ())?;
-            if strictly_inside(fs, &receipts, &canonical) {
-                Ok(canonical)
-            } else {
-                Err(())
-            }
-        })();
-        let name = alloc::format!("{}.json", line.seq());
-        let stored = verified.and_then(|canonical| {
-            fs.create_new_in(&canonical, &name, bytes, Access::Default)
-                .map_err(|_| ())
-        });
+        // The bundle moves as one: the file, and the directory for the run, are created beneath
+        // the receipt's own directory by the port's `create_new_in`, which a host anchors to a
+        // handle for it and checks on every component, so a link swapped in anywhere on the way
+        // is never written through.
+        let stored = fs
+            .create_new_in(&self.started.place.dir, &relative, bytes, Access::Default)
+            .map_err(|_| ());
         if stored.is_err() {
             return Err(Vec::from_iter(self.kill(Sink::Sidecar)));
         }
@@ -688,14 +673,6 @@ impl Run {
                 .extend(found.into_iter().map(Pending::Diagnostic));
         }
         Ok(())
-    }
-}
-
-fn join(dir: &str, name: &str) -> String {
-    if dir == "/" {
-        alloc::format!("/{name}")
-    } else {
-        alloc::format!("{dir}/{name}")
     }
 }
 

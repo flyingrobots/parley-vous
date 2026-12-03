@@ -527,3 +527,41 @@ fn list_dir_returns_names_in_descending_byte_order() {
     }
     assert_eq!(fs.list_dir("/work").unwrap(), ["c", "b", "a"]);
 }
+
+#[test]
+fn create_new_in_makes_missing_directories_and_never_follows_a_link_on_the_way() {
+    let mut fs = with_work_dir();
+    fs.create_new_in("/work", "run/1.json", b"a", Access::Default)
+        .unwrap();
+    assert_eq!(fs.read("/work/run/1.json").unwrap(), b"a");
+    // A link at an ancestor, a middle component or the file's own directory is refused.
+    fs.create_dir_all("/elsewhere", Access::Default).unwrap();
+    fs.symlink("/work/linked", "/elsewhere").unwrap();
+    for relative in ["linked/1.json", "linked/deeper/1.json"] {
+        assert_eq!(
+            fs.create_new_in("/work", relative, b"x", Access::Default)
+                .unwrap_err()
+                .kind(),
+            FsErrorKind::Other,
+            "{relative}"
+        );
+    }
+    assert_eq!(fs.list_dir("/elsewhere").unwrap().len(), 0);
+    // Names only.
+    for relative in ["", "a//b", "../x", "./x", "a/"] {
+        assert_eq!(
+            fs.create_new_in("/work", relative, b"x", Access::Default)
+                .unwrap_err()
+                .kind(),
+            FsErrorKind::InvalidPath,
+            "{relative:?}"
+        );
+    }
+    // The file is created exclusively.
+    assert_eq!(
+        fs.create_new_in("/work", "run/1.json", b"b", Access::Default)
+            .unwrap_err()
+            .kind(),
+        FsErrorKind::AlreadyExists
+    );
+}

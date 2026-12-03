@@ -177,8 +177,8 @@ impl Pointer {
 /// `note` under a secret `/note`; `token/suffix` escaped to `token~1suffix`; a secret spanning a
 /// `/` and a key) is a secret in the receipt. An occurrence inside the writer's own words (its
 /// member names, separators, indexes) is not: those are never scrubbed or refused (owner's ruling
-/// of 2026-12-02), so one short secret cannot stop every run. The marker `[redacted]` is
-/// neutralised first, since a secret that is a piece of it is no leak. One function for every
+/// of 2026-12-02), so one short secret cannot stop every run. An occurrence wholly inside a
+/// marker `[redacted]` is no leak; one that crosses a marker's edge into the tool's text is. One function for every
 /// verbatim pointer a writer publishes (a redaction event's `at`, the head's `redacted.resolved`,
 /// the effects' places).
 ///
@@ -187,15 +187,26 @@ impl Pointer {
 /// [`Refusal::PointerCarriesSecret`]: the receipt cannot both record the place and not leak it.
 pub(crate) fn check_publishable(secrets: &SecretSet, pointers: &[Pointer]) -> Result<(), Refusal> {
     for pointer in pointers {
-        let neutral = pointer
+        // The pointer as published: the marker is not masked, since a secret may cross its edge
+        // into text the tool chose. Only an occurrence wholly inside a marker is no leak.
+        let markers: Vec<(usize, usize)> = pointer
             .text
-            .replace(REDACTED, &"\u{1}".repeat(REDACTED.len()));
-        let leaks = secrets.spans(&neutral).into_iter().any(|(start, end)| {
-            pointer
-                .tool
-                .get(start..end)
-                .is_some_and(|bytes| bytes.iter().any(|from_tool| *from_tool))
-        });
+            .match_indices(REDACTED)
+            .map(|(at, found)| (at, at + found.len()))
+            .collect();
+        let leaks = secrets
+            .spans(&pointer.text)
+            .into_iter()
+            .any(|(start, end)| {
+                let inside_a_marker = markers
+                    .iter()
+                    .any(|(m_start, m_end)| *m_start <= start && end <= *m_end);
+                !inside_a_marker
+                    && pointer
+                        .tool
+                        .get(start..end)
+                        .is_some_and(|bytes| bytes.iter().any(|from_tool| *from_tool))
+            });
         if leaks {
             return Err(Refusal::PointerCarriesSecret);
         }

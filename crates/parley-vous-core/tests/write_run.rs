@@ -1113,15 +1113,17 @@ impl Filesystem for Swapping {
     }
     fn create_new_in(
         &mut self,
-        dir: &str,
-        name: &str,
+        root: &str,
+        relative: &str,
         bytes: &[u8],
         access: Access,
     ) -> Result<(), FsError> {
-        self.writes.push(format!("create_new_in {dir} {name}"));
-        // The swap happens after the core's check and before the host opens the directory.
-        self.swap_now(dir);
-        self.inner.create_new_in(dir, name, bytes, access)
+        self.writes.push(format!("create_new_in {root} {relative}"));
+        // The swap happens after the core's check and before the host opens anything: the first
+        // component beneath the root, an ancestor of the file, becomes a link.
+        let first = relative.split('/').next().unwrap_or("");
+        self.swap_now(&format!("{root}/{first}"));
+        self.inner.create_new_in(root, relative, bytes, access)
     }
     fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
         self.inner.append(path, bytes, if_absent)

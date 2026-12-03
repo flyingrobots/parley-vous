@@ -256,7 +256,7 @@ pub trait Filesystem {
     /// written, flushed or closed, in which case it may exist and hold some or all of `bytes`.
     fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError>;
 
-    /// Whether [`Filesystem::create_new_in`] is anchored to the directory it names (see there). The
+    /// Whether [`Filesystem::create_new_in`] is anchored to the bundle it names (see there). The
     /// core stores a sidecar only when this is true, and keeps the record inline otherwise: a
     /// host that cannot anchor creation is never asked to write a sidecar, because a write that
     /// followed a swapped link has already disclosed the record and cannot be undone. The default
@@ -265,30 +265,38 @@ pub trait Filesystem {
         false
     }
 
-    /// Creates the file `name` (one path component, no separator) in the directory `dir`, a
-    /// canonical path the core has just verified lies inside its bundle, and writes `bytes` to it,
-    /// only if nothing is there. Only called when [`Filesystem::creates_anchored`] is true.
+    /// Creates the file at `relative` beneath `root`, making any directory of `relative` that is
+    /// missing, and writes `bytes` to it, only if nothing is there. `root` is the bundle's
+    /// directory, an absolute path the run holds; `relative` is one or more `/`-separated names,
+    /// none empty, `.` or `..`, the last being the file. Only called when
+    /// [`Filesystem::creates_anchored`] is true.
     ///
-    /// **Adapter obligation.** The core checks `dir` and then calls this; a link swapped in for
-    /// `dir` between the two must not redirect the write. A host opens `dir` without following a
-    /// link at its last component (`O_NOFOLLOW | O_DIRECTORY`) and creates `name` relative to that
-    /// handle (`openat` with `O_EXCL`), failing if `dir` is not a directory.
+    /// **Adapter obligation.** The core checks the bundle and then calls this; a link swapped in
+    /// at **any** component of `relative` between the two must not redirect a write or the
+    /// creation of a directory. A host opens `root` once, without following a link at its own name
+    /// (`O_DIRECTORY | O_NOFOLLOW`), and resolves `relative` beneath that handle with containment
+    /// enforced on every component: on Linux with `openat2(RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS)`,
+    /// elsewhere by walking one component at a time with `openat(O_NOFOLLOW | O_DIRECTORY)` from
+    /// the handle, creating a missing directory with `mkdirat` and the file last with `O_EXCL`. A
+    /// component that is a symbolic link, to anything, fails the call before anything is written
+    /// through it.
     ///
     /// # Errors
     ///
-    /// As [`Filesystem::create_new`]; [`FsErrorKind::Other`] when `dir` is not a directory (a link
-    /// to one included) or when the host cannot anchor the creation, which the default says.
+    /// As [`Filesystem::create_new`]; [`FsErrorKind::InvalidPath`] for a `relative` that is not
+    /// names; [`FsErrorKind::Other`] when a component is a link, or is not a directory where one
+    /// is needed, or when the host cannot anchor the creation, which the default says.
     fn create_new_in(
         &mut self,
-        dir: &str,
-        name: &str,
+        root: &str,
+        relative: &str,
         bytes: &[u8],
         access: Access,
     ) -> Result<(), FsError> {
-        let _ = (dir, name, bytes, access);
+        let _ = (root, relative, bytes, access);
         Err(FsError::new(
             FsErrorKind::Other,
-            String::from("this host cannot create a file inside an open directory"),
+            String::from("this host cannot create a file beneath an open directory"),
         ))
     }
 
