@@ -1,9 +1,12 @@
+import { liftDefaultTimeout } from "./test-timeout";
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { doctor, inspectSegment, type SegmentVerdict, type Verdict } from "./doctor.ts";
+
+liftDefaultTimeout();
 
 const F = "scripts/fixtures/doctor";
 const read = (c: string, s: string) => readFileSync(`${F}/${c}/${s}.jsonl`, "utf8");

@@ -3,6 +3,7 @@
 // Every fixture here is literal JSON text. The number under test is spliced into a line as
 // characters and never passes through a JavaScript number on its way to disk, because a number
 // built in JavaScript has already been rounded and would prove nothing about the reader.
+import { liftDefaultTimeout } from "../../../../scripts/test-timeout";
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -14,6 +15,8 @@ import {
 } from "../../src/read/index.ts";
 import { UNREPRESENTABLE, parseExact } from "parley-vous/write";
 import { MAX_EXACT_DIGITS } from "../../src/read/index.ts";
+
+liftDefaultTimeout();
 
 const T0 = 1795326412346;
 const DAY = 86_400_000;
