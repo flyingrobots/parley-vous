@@ -683,7 +683,7 @@ fn an_input_descriptors_keys_are_never_renamed_by_a_secret_equal_to_them() {
 fn a_single_dash_flag_is_a_flag_and_a_second_declared_flag_is_collected() {
     let declared = names(&["-n", "--token", "--key"]);
     assert_eq!(declared.flags(), ["-n", "--token", "--key"]);
-    assert!(declared.sources().is_empty());
+    assert_eq!(declared.sources(), [] as [String; 0]);
     let supplied = collect_secret_values(
         &strings(&[
             "t",
