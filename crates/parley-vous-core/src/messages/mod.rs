@@ -11,10 +11,9 @@
 //! value keeps a number as it was written (see the tests), so the core can apply the spec's rule (A):
 //! numbers by mathematical value.
 //!
-//! The generated code names `::std::string::String` and `::std::vec::Vec`. The core is
-//! `no_std`, so `::std` is the `alloc` crate under that name (`extern crate alloc as std` in
-//! `lib.rs`, which warns that `std::` means `alloc` in this crate); it is `alloc`'s `String` and
-//! `Vec` that these types hold.
+//! The generated code names `::alloc::` and `::core::` paths, and never `::std::`; the crate root
+//! declares `extern crate alloc;`, and the core is `no_std`, so it is `alloc`'s `String` and `Vec`
+//! that these types hold.
 //!
 //! # Read a line with [`from_line`]
 //!
