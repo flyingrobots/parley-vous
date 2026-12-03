@@ -119,5 +119,4 @@ path exists. Every format has cases of both verdicts, and the edge cases the rul
 string, 63 and 65 characters, uppercase hex, a leading zero, an empty segment, a `.` and a `..`
 segment, `//`, a trailing `/`, a control character and non-ASCII text. A name that is not one of the
 seven has no verdict. The Rust core's `format` module runs every case
-(`crates/parley-vous-core/tests/format_vectors.rs`); the TypeScript and Python packages decide no
-format (they accept any string under these names) and run none of it.
+(`crates/parley-vous-core/tests/format_vectors.rs`); the legacy TypeScript and Python packages and the repository's tools check none of the six `parley-vous-*` formats (they accept any string under those names) and run none of these cases, until they become thin over the core (#243, #218). `json-pointer` is still checked by the writers and the TypeScript reader.
