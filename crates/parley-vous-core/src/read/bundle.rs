@@ -584,11 +584,14 @@ fn read_inside(
 }
 
 /// Whether a stored record is the one the event expects: the run's, at `source`, with an
-/// `event` of its own that is not a sidecar.
+/// `event` of its own that is not a protocol `sidecar` event (a sidecar does not store a
+/// sidecar). A record of a tool's own that is named `sidecar` is an ordinary record and may be
+/// stored (§5): it is accepted by what it is, not by the name of its event.
 fn is_the_record(stored: &Map<String, Value>, run: &str, source: u64) -> bool {
     str_of(stored, "run") == Some(run)
         && plain_u64(stored.get("seq")) == Some(source)
-        && str_of(stored, "event").is_some_and(|e| e != "sidecar")
+        && str_of(stored, "event").is_some()
+        && !is_protocol_sidecar(stored)
 }
 
 /// Resolves one `sidecar` event against the bytes beside the receipt (§5).
@@ -825,6 +828,22 @@ struct SidecarEvent {
 /// Resolves every `sidecar` event held, folds each record restored back in at the `seq` it
 /// names (§5), and says how many were restored. Run before the projections are folded: a restored
 /// record is the receipt's own, and a projection of it never beats it.
+/// Whether a record is a `sidecar` event of the protocol (§5), the one place the reader decides
+/// it: an event named `sidecar` whose `_schema.id` is exactly `parley-vous.sidecar`. An id that
+/// names another pair, the protocol's (`parley-vous.page`) or a tool's (`t.sidecar`, §4.6), makes
+/// it that pair's record under a name that happens to be `sidecar`: an ordinary record, with no
+/// file to find and nothing to restore. A line with no string `_schema.id` (none at all, or one
+/// that is not a string) is taken for the protocol's and goes through the ordinary resolution: if
+/// its path, size, digest, run and `seq` checks pass it is marked intact and the record it points
+/// at is folded in, exactly as for a line that names `parley-vous.sidecar`.
+pub(super) fn is_protocol_sidecar(base: &Map<String, Value>) -> bool {
+    str_of(base, "event") == Some("sidecar")
+        && match base.get("_schema").and_then(|s| s.get("id")) {
+            Some(Value::String(id)) => id == "parley-vous.sidecar",
+            _ => true,
+        }
+}
+
 fn restore_sidecars(
     fs: &impl Filesystem,
     run: &str,
@@ -834,7 +853,7 @@ fn restore_sidecars(
 ) -> (Vec<SidecarResolution>, usize) {
     let events: Vec<SidecarEvent> = held
         .iter()
-        .filter(|(_, e)| str_of(&e.base, "event") == Some("sidecar"))
+        .filter(|(_, e)| is_protocol_sidecar(&e.base))
         .map(|(seq, e)| SidecarEvent {
             seq: *seq,
             kind: e.kind,
@@ -894,7 +913,7 @@ fn mark_withheld(notes: &mut [Projection], raws: &[Raw<'_>], held: &BTreeMap<u64
         let carried: Vec<u64> = own.iter().map(|r| r.seq).collect();
         let stored: Vec<u64> = own
             .iter()
-            .filter(|r| str_of(r.obj, "event") == Some("sidecar"))
+            .filter(|r| is_protocol_sidecar(r.obj))
             .filter_map(|r| plain_u64(r.obj.get("source")))
             .collect();
         note.withheld = known
