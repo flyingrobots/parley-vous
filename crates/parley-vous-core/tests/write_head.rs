@@ -1115,6 +1115,12 @@ fn a_head_is_written_only_against_the_state_it_was_built_from() {
         h.line(&mut w, &mut clock, &after).unwrap_err(),
         parley_vous_core::write::Refusal::SecretsDiffer
     );
+    // The same head with the state it was built from is refused too, because the writer scrubs
+    // with other values: the writer's own values are checked, not only the state passed in.
+    assert_eq!(
+        h.line(&mut w, &mut clock, &before).unwrap_err(),
+        parley_vous_core::write::Refusal::SecretsDiffer
+    );
     // Rebuilt with the writer's set, it is written, scrubbed, as seq 1.
     let h = head_with(&c, &declared, &after).unwrap();
     let line = h.line(&mut w, &mut clock, &after).unwrap();
