@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 
 use super::number::values_equal;
 use super::shipped::SHIPPED;
+use crate::format;
 use crate::number::{compare, is_integer, is_multiple_of};
 
 /// The identity a line advertises: `_schema.id` and `_schema.version`.
@@ -94,7 +95,6 @@ pub const SUPPORTED_KEYWORDS: &[&str] = &[
     "minLength",
     "minimum",
     "maximum",
-    "pattern",
     "format",
     "not",
     "anyOf",
@@ -102,75 +102,6 @@ pub const SUPPORTED_KEYWORDS: &[&str] = &[
     "then",
     "else",
 ];
-
-/// The patterns the evaluator matches, each by hand (a regular expression engine is a dependency
-/// the six patterns of the shipped schemas do not justify); a test holds the schemas to them.
-pub const SUPPORTED_PATTERNS: &[&str] = &[
-    "^(?!/)(?!.*(^|/)\\.\\.(/|$)).+$",
-    "^startup\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
-    "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
-    "^/",
-    "^[0-9a-f]{64}$",
-    "^[a-z0-9_]+(\\.[a-z0-9_]+)+$",
-];
-
-fn word(s: &str) -> bool {
-    !s.is_empty()
-        && s.bytes()
-            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
-}
-
-fn number_part(s: &str) -> bool {
-    s == "0"
-        || (s.starts_with(|c: char| matches!(c, '1'..='9'))
-            && s.bytes().all(|b| b.is_ascii_digit()))
-}
-
-/// Matches `pattern` against `s` as ECMAScript would, for the patterns of [`SUPPORTED_PATTERNS`];
-/// `None` for any other.
-fn matches_pattern(pattern: &str, s: &str) -> Option<bool> {
-    let index = SUPPORTED_PATTERNS.iter().position(|p| *p == pattern)?;
-    Some(match index {
-        // A relative path with no `..` component: `.` stops at a line terminator.
-        0 => {
-            !s.is_empty()
-                && !s.contains(['\n', '\r', '\u{2028}', '\u{2029}'])
-                && !s.starts_with('/')
-                && !s.split('/').any(|c| c == "..")
-        }
-        1 => s
-            .strip_prefix("startup.")
-            .is_some_and(|rest| rest.split('.').all(word)),
-        2 => {
-            let parts: Vec<&str> = s.split('.').collect();
-            parts.len() == 3 && parts.iter().all(|p| number_part(p))
-        }
-        3 => s.starts_with('/'),
-        4 => s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
-        _ => {
-            let parts: Vec<&str> = s.split('.').collect();
-            parts.len() >= 2 && parts.iter().all(|p| word(p))
-        }
-    })
-}
-
-/// RFC 6901: empty, or `/` segments in which `~` is followed by `0` or `1`.
-fn is_json_pointer(s: &str) -> bool {
-    if s.is_empty() {
-        return true;
-    }
-    s.starts_with('/') && {
-        let mut chars = s.chars();
-        let mut ok = true;
-        while let Some(c) = chars.next() {
-            if c == '~' && !matches!(chars.next(), Some('0' | '1')) {
-                ok = false;
-                break;
-            }
-        }
-        ok
-    }
-}
 
 /// What evaluating found: the conclusive failures and the keywords that could not be decided.
 #[derive(Default)]
@@ -235,6 +166,13 @@ fn eval(schema: &Value, value: &Value, at: &str, out: &mut Outcome) {
         Value::Object(map) => map,
         _ => return,
     };
+    if map.contains_key("pattern") {
+        fail(
+            out,
+            at,
+            "uses pattern, which is not supported: the protocol has no regular expressions",
+        );
+    }
     for keyword in UNDECIDED_KEYWORDS {
         if map.contains_key(*keyword) {
             out.undecided.push(format!("{} {keyword}", at_of(at)));
@@ -334,15 +272,14 @@ fn string(map: &Map<String, Value>, s: &str, at: &str, out: &mut Outcome) {
             &format!("must NOT have more than {max} characters"),
         );
     }
-    if let Some(pattern) = map.get("pattern").and_then(Value::as_str) {
-        match matches_pattern(pattern, s) {
+    if let Some(name) = map.get("format").and_then(Value::as_str) {
+        match format::check(name, s) {
             Some(true) => {}
-            Some(false) => fail(out, at, &format!("must match pattern \"{pattern}\"")),
-            None => out.undecided.push(format!("{} pattern", at_of(at))),
+            Some(false) => fail(out, at, &format!("must match format \"{name}\"")),
+            // The protocol defines seven formats and no other (spec §4.7): a name that is not
+            // one is an error of the schema, never silently accepted.
+            None => fail(out, at, &format!("uses the unknown format \"{name}\"")),
         }
-    }
-    if map.get("format").and_then(Value::as_str) == Some("json-pointer") && !is_json_pointer(s) {
-        fail(out, at, "must match format \"json-pointer\"");
     }
 }
 

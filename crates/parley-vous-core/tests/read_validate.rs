@@ -15,8 +15,8 @@
 mod read_common;
 
 use parley_vous_core::read::{
-    Bundle, DefectCode, Load, LoadOptions, SUPPORTED_KEYWORDS, SUPPORTED_PATTERNS, UnvalidatedWhy,
-    Validation, Validator, Verdict, load_receipts, validate_against,
+    Bundle, DefectCode, Load, LoadOptions, SUPPORTED_KEYWORDS, UnvalidatedWhy, Validation,
+    Validator, Verdict, load_receipts, validate_against,
 };
 use read_common::{RECEIPTS, RUN, end, lines, ok_end, put, rec, result, world};
 use serde_json::{Value, json};
@@ -154,7 +154,7 @@ fn rd_10b_every_shipped_schema_is_a_protocol_message() {
 }
 
 #[test]
-fn every_keyword_and_pattern_of_the_shipped_schemas_is_one_the_evaluator_decides() {
+fn every_keyword_of_the_shipped_schemas_is_one_the_evaluator_decides_and_none_is_a_pattern() {
     fn walk(
         node: &Value,
         keywords: &mut std::collections::BTreeSet<String>,
@@ -204,13 +204,11 @@ fn every_keyword_and_pattern_of_the_shipped_schemas_is_one_the_evaluator_decides
         SUPPORTED_KEYWORDS.iter().map(|s| (*s).to_owned()).collect();
     let missing: Vec<_> = keywords.difference(&known).collect();
     assert_eq!(missing, Vec::<&String>::new());
-    let known: std::collections::BTreeSet<String> =
-        SUPPORTED_PATTERNS.iter().map(|s| (*s).to_owned()).collect();
-    assert_eq!(
-        patterns.difference(&known).collect::<Vec<_>>(),
-        Vec::<&String>::new()
+    assert!(
+        !keywords.contains("pattern"),
+        "the protocol has no regular expressions"
     );
-    assert_ne!(SUPPORTED_PATTERNS.len(), 0);
+    assert!(patterns.is_empty(), "{patterns:?}");
 }
 
 #[test]
@@ -674,45 +672,109 @@ fn flyingrobots_parley_vous_172_a_record_holding_an_integer_beyond_the_range_is_
     );
 }
 
+const FORMATS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../conformance/formats/cases.jsonl"
+);
+
+/// A record of a shipped pair whose one field has the format `format`, holding `text`.
+fn record_with(format: &str, text: &str) -> Value {
+    let sha = "0".repeat(64);
+    match format {
+        "parley-vous-sha256" => {
+            json!({"event":"history.transform","t":1,"seq":1,"run":RUN,"name":"n","sha256":text,"_schema":{"id":"parley-vous.history.transform","version":"1.0.0"}})
+        }
+        "parley-vous-code" => {
+            json!({"event":"error","t":1,"seq":1,"run":RUN,"code":text,"problem":"p","_schema":{"id":"parley-vous.error","version":"1.0.0"}})
+        }
+        "parley-vous-startup-code" => {
+            json!({"event":"startup.failed","t":1,"seq":0,"run":RUN,"tool":"t","v":"1","code":text,"problem":"p","_schema":{"id":"parley-vous.startup.failed","version":"1.0.0"}})
+        }
+        "parley-vous-semver" => {
+            json!({"event":"schema","t":1,"seq":1,"run":RUN,"id":"x","version":text,"schema":{},"_schema":{"id":"parley-vous.schema","version":"1.0.0"}})
+        }
+        "parley-vous-absolute-path" => {
+            json!({"event":"run","t":1,"seq":0,"tool":"t","v":"1","run":RUN,"paths":{"receipt":text},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}})
+        }
+        "parley-vous-relative-path" => {
+            json!({"event":"sidecar","t":1,"seq":2,"run":RUN,"source":1,"path":text,"bytes":1,"sha256":sha,"_schema":{"id":"parley-vous.sidecar","version":"1.0.0"}})
+        }
+        "json-pointer" => {
+            json!({"event":"redaction","t":1,"seq":2,"run":RUN,"in":1,"at":text,"_schema":{"id":"parley-vous.redaction","version":"1.0.0"}})
+        }
+        other => panic!("no record for {other}"),
+    }
+}
+
 #[test]
-fn a_pattern_the_schemas_use_is_matched_as_ecmascript_matches_it() {
-    let p = "^(?!/)(?!.*(^|/)\\.\\.(/|$)).+$";
-    let schema = json!({"type": "string", "pattern": p});
-    for (s, ok) in [
-        ("a/b", true),
-        ("a", true),
-        ("/a", false),
-        ("a/../b", false),
-        ("..", false),
-        ("a/..", false),
-        ("../a", false),
-        ("a..b", true),
-        ("a/.../b", true),
-        ("", false),
-        ("a\nb", false),
-        ("a/.b", true),
-    ] {
-        assert_eq!(
-            validate_against(&schema, &json!(s)) == Verdict::Valid,
-            ok,
-            "{s:?}"
+fn every_conformance_format_case_is_decided_by_the_validation_of_a_real_record_field() {
+    let validator = Validator::shipped();
+    let cases = std::fs::read_to_string(FORMATS).unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut n = 0;
+    for case in cases.lines() {
+        let case: Value = serde_json::from_str(case).unwrap();
+        let (format, text, valid) = (
+            case["format"].as_str().unwrap(),
+            case["value"].as_str().unwrap(),
+            case["valid"].as_bool().unwrap(),
+        );
+        seen.insert(format.to_owned());
+        let marker = format!("must match format \"{format}\"");
+        let found = match validator.validate(&record_with(format, text)) {
+            Validation::Validated { .. } => Vec::new(),
+            Validation::Invalid { errors, .. } => errors,
+            other => panic!("{}: {other:?}", case["name"]),
+        };
+        let refused = found.iter().any(|e| e.contains(&marker));
+        // The field's other constraints (a `minLength`) may refuse a valid string; its format never does.
+        assert_eq!(refused, !valid, "{}: {found:?}", case["name"]);
+        n += 1;
+    }
+    assert_eq!(seen.len(), 7);
+    assert!(n >= 100, "{n}");
+}
+
+#[test]
+fn an_unknown_format_is_a_named_error_never_silently_accepted() {
+    let schema = json!({"type": "string", "format": "email"});
+    assert_eq!(
+        validate_against(&schema, &json!("a@b")),
+        Verdict::Invalid(vec!["/ uses the unknown format \"email\"".to_owned()])
+    );
+    // A format binds strings only.
+    assert_eq!(
+        validate_against(&json!({"format": "email"}), &json!(1)),
+        Verdict::Valid
+    );
+}
+
+#[test]
+fn a_schema_with_pattern_is_refused_as_unsupported_whatever_the_value() {
+    let schema = json!({"type": "string", "pattern": "^a"});
+    for value in [json!("abc"), json!("b"), json!(1)] {
+        let Verdict::Invalid(errors) = validate_against(&schema, &value) else {
+            panic!("{value}")
+        };
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains("pattern") && e.contains("not supported")),
+            "{errors:?}"
         );
     }
-    let semver = json!({"pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"});
-    for (s, ok) in [
-        ("1.0.0", true),
-        ("0.10.20", true),
-        ("01.0.0", false),
-        ("1.0", false),
-        ("1.0.0.0", false),
-        ("1.0.0\n", false),
-    ] {
-        assert_eq!(
-            validate_against(&semver, &json!(s)) == Verdict::Valid,
-            ok,
-            "{s:?}"
-        );
-    }
+}
+
+#[test]
+fn a_run_with_a_record_that_failed_validation_still_folds_and_carries_the_defect() {
+    // Owner's ruling (2026-12-02): an invalid record is a verdict on its contract, not a line missing.
+    let l = load_lines(&[end(RUN, "1", "4", "\"x\"")]);
+    let b = only(&l);
+    assert!(b.foldable());
+    assert_eq!(
+        b.defects.iter().map(|d| d.code).collect::<Vec<_>>(),
+        vec![DefectCode::RecordInvalid]
+    );
 }
 
 // ---- RD-120, RD-124: numbers kept as written -----------------------------------------------------------
