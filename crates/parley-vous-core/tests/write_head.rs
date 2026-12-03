@@ -794,6 +794,56 @@ fn debug_prints_neither_values_nor_names_so_a_credential_equal_to_a_name_is_safe
     assert!(!format!("{supplied:#?}").contains("netrc"));
 }
 
+/// The head object and its `resolved` or `effects` object are two levels, so a value of
+/// `MAX_DEPTH - 2` nested arrays makes a line exactly `MAX_DEPTH` deep and is built, and one more
+/// level is refused. Pins the boundary: a guard tightened by one would refuse a valid head here.
+#[test]
+fn a_resolved_or_effects_value_at_the_limit_is_built_and_one_level_more_is_refused() {
+    use parley_vous_core::write::{MAX_DEPTH, Refusal};
+    let declared = names(&["T"]);
+    let supplied = collect_secret_values(&strings(&["t"]), &declared, &env(&[("T", "x")])).unwrap();
+    for (levels, built) in [(MAX_DEPTH - 2, true), (MAX_DEPTH - 1, false)] {
+        for in_effects in [false, true] {
+            let mut deep = Value::String("x".into());
+            for _ in 0..levels {
+                deep = Value::Array(vec![deep]);
+            }
+            let c = case(&["t"]);
+            let mut resolved = c.resolved;
+            let mut effects = effects();
+            if in_effects {
+                effects.extra.insert("deep".into(), deep);
+            } else {
+                resolved.insert("deep".into(), deep);
+            }
+            let input = HeadInput {
+                tool: "t",
+                version: "0.0.1",
+                inv: None,
+                session: None,
+                argv: &c.argv,
+                resolved: &resolved,
+                inputs: &[],
+                effects,
+                dry_run: false,
+            };
+            let result = build_head(&input, &declared, &supplied);
+            if built {
+                assert!(
+                    result.is_ok(),
+                    "{levels} levels, effects: {in_effects}: {result:?}"
+                );
+            } else {
+                assert_eq!(
+                    result.unwrap_err(),
+                    Refusal::TooDeep,
+                    "{levels} levels, effects: {in_effects}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 #[allow(
     clippy::mem_forget,
