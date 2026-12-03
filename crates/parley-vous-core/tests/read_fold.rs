@@ -1535,3 +1535,35 @@ fn a_tool_owned_head_gives_no_inv_even_beside_a_protocol_end_that_proves_no_reda
         0
     );
 }
+
+#[test]
+fn swapping_a_protocol_error_for_one_under_another_pair_changes_the_fold() {
+    // Two runs whose `error` lines say the same thing: when both are the protocol's they fold;
+    // when one is under `parley-vous.future-result` it is a result of that run and the other's is
+    // a code, so they do not.
+    let error = |run: &str, id: &str| {
+        format!(
+            "{{\"event\":\"error\",\"t\":106,\"seq\":6,\"run\":\"{run}\",\"code\":\"E1\",\"_schema\":{{\"id\":\"{id}\",\"version\":\"1.0.0\"}}}}"
+        )
+    };
+    for (ia, ib, folds) in [
+        ("parley-vous.error", "parley-vous.error", true),
+        ("parley-vous.error", "parley-vous.future-result", false),
+        ("parley-vous.future-result", "parley-vous.error", false),
+        (
+            "parley-vous.future-result",
+            "parley-vous.future-result",
+            true,
+        ),
+    ] {
+        let (a, b) = (run_id(1), run_id(2));
+        let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+        la.push(error(&a, ia));
+        lb.push(error(&b, ib));
+        assert_eq!(
+            fold_count(&[(a, la), (b, lb)]),
+            usize::from(folds),
+            "{ia} / {ib}"
+        );
+    }
+}
