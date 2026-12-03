@@ -347,6 +347,18 @@ pub trait Filesystem {
     ///      no one can plant an entry at it first, and `mkdirat` is exclusive, so a name that
     ///      exists is a failure and not a directory to reuse.
     ///
+    ///    **Precondition: the held directory is not writable by other users.** Mode `0700`
+    ///    protects what is inside the staging directory, not its directory entry: another user
+    ///    with write access to a parent that is not sticky can rename or replace that entry. The
+    ///    host therefore verifies, on the held handle (`fstat`), before it stages anything, that
+    ///    the directory is owned by this process's user and has no group or other write
+    ///    permission, or is sticky; the same check keeps other users from renaming or replacing
+    ///    the receipt itself. A directory that fails it is one the host will not anchor in: it
+    ///    fails [`Filesystem::open_dir`] for it, so placement takes its fallback for the location
+    ///    as it does for any directory the run cannot use safely. A host that cannot make this
+    ///    check (no `fstat` of the handle) must report [`Filesystem::creates_anchored`] as
+    ///    `false`, which keeps every large record inline.
+    ///
     ///    **Threat model.** These guarantees hold against other users, whom mode `0700` keeps out
     ///    of the staging directory, and against other processes that are not adversarial (a
     ///    concurrent run, a tool scanning the directory): none of them can name, replace or
@@ -374,12 +386,15 @@ pub trait Filesystem {
     ///    result into an error, since the caller would then wrongly treat a published file as
     ///    absent.
     ///
-    /// **On failure** (an error is returned only before the commit point), nothing is ever left
-    /// under `relative`. With `O_TMPFILE` the
-    /// file never had a name, so the host only closes the descriptor. With a staging directory the
-    /// host removes that directory's own contents and the directory, which only this call could
-    /// have written to, and **never anything at the final name**, which the host did not create
-    /// and does not look up again. A directory of `relative` that the call made on the way stays.
+    /// **On failure** (an error is returned only before the commit point), the call has published
+    /// nothing at `relative` and has left anything that was already there untouched: a file, a
+    /// link, or the file another process published first when the publication failed with
+    /// `EEXIST`. An error does **not** mean nothing exists at `relative`, and the core does not
+    /// read it so. With `O_TMPFILE` the file never had a name, so the host only closes the
+    /// descriptor. With a staging directory the host removes that directory's own contents and
+    /// the directory, which only this call could have written to, and **never anything at the
+    /// final name**, which the host did not create and does not look up again. A directory of
+    /// `relative` that the call made on the way stays.
     ///
     /// A host that can do neither (no `O_TMPFILE` and no staging directory with a no-replace
     /// publication) must report [`Filesystem::creates_anchored`] as `false`: the core then keeps
@@ -390,7 +405,8 @@ pub trait Filesystem {
     /// As [`Filesystem::create_new`]; [`FsErrorKind::InvalidPath`] for a `relative` that is not
     /// names; [`FsErrorKind::Other`] when a component is a link, or is not a directory where one
     /// is needed, when `dir` is not open, or when the host cannot do this, which the default says.
-    /// On any error the call has left nothing it created: see the obligation above.
+    /// On any error the call published nothing at `relative` and touched nothing already there:
+    /// see the obligation above.
     fn create_new_in(
         &mut self,
         dir: DirHandle,
