@@ -323,13 +323,33 @@ fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, Replay)
 
 #[cfg(test)]
 mod tests {
-    use super::{Bundle, ReplayReason, is_success, rule_counting};
+    use super::{Bundle, ReplayReason, has_unchecked_sidecar, is_success, rule_counting};
     use crate::read::bundle::LoadedRecord;
     use crate::read::file::PairStatus;
     use crate::read::validate::{UnvalidatedWhy, Validation};
     use alloc::borrow::ToOwned;
     use alloc::vec::Vec;
     use serde_json::{Value, json};
+
+    #[test]
+    fn a_tool_s_own_sidecar_event_is_not_an_unchecked_protocol_sidecar() {
+        let mut tool = record(2, "sidecar");
+        tool.value =
+            json!({"event": "sidecar", "_schema": {"id": "t.sidecar", "version": "1.0.0"}});
+        let mut protocol = record(3, "sidecar");
+        protocol.value = json!({"event": "sidecar", "_schema": {"id": "parley-vous.sidecar", "version": "1.0.0"}});
+        let mut work = 0;
+        let only_tool = Bundle {
+            records: alloc::vec![tool.clone()],
+            ..Bundle::default()
+        };
+        assert!(!has_unchecked_sidecar(&only_tool, &mut work));
+        let both = Bundle {
+            records: alloc::vec![tool, protocol],
+            ..Bundle::default()
+        };
+        assert!(has_unchecked_sidecar(&both, &mut work));
+    }
 
     fn record(seq: u64, event: &str) -> LoadedRecord {
         LoadedRecord {
