@@ -764,42 +764,93 @@ def _glob_matches(glob: Sequence[Any], ti: int, text: str, si: int) -> bool:
     return _glob_matches(glob, ti + 1, text, si + 1)
 
 
-def _hygiene(parley_dir: str, nonce: str) -> Optional[str]:
+def _relocated(why: str, fix: str, target: Optional[str] = None) -> Record:
+    """A `receipt.relocated` warning (spec section 5, "Say why"). The causes and their words are the
+    core's (crates/parley-vous-core/src/write/place.rs), so the three writers say the same thing:
+    `problem` is the cause and its consequence, `remedy` the lever and the alternative of leaving the
+    receipt where it went, `remedy_target` the path the lever applies to."""
+    w: Record = {"code": "receipt.relocated", "problem": f"{why}, so the receipt went to the state directory", "remedy": f"{fix}, or leave the receipt where it went"}
+    if target is not None:
+        w["remedy_target"] = target
+    return w
+
+
+class _Relocation(Exception):
+    """A cause the repository location is not used, to be reported and not to stop the run."""
+
+    def __init__(self, warning: Record):
+        super().__init__(warning["problem"])
+        self.warning = warning
+
+
+_FIX_IGNORE = "make .parley-vous/.gitignore a line consisting of * with no negation that can match receipts"
+
+
+def _hygiene(parley_dir: str, nonce: str) -> None:
     """Spec section 5.2: `.parley-vous/.gitignore` holding a line `*`, create-if-absent and never
     overwritten. Written whole to a temporary name and linked into place, so no process reads it
-    empty. None when the file is ours to rely on; otherwise why it is a user's file: no line `*`,
-    or a negation that can re-include `receipts/` (flyingrobots/parley#109)."""
-    os.makedirs(parley_dir, exist_ok=True)
+    empty; the temporary file is created exclusively and removed only when this call made it.
+    Raises `_Relocation` saying why when the file is not ours to rely on: a user's file (no line `*`,
+    or a negation that can re-include `receipts/`, flyingrobots/parley#109), a symbolic link (git does
+    not read one), or one that cannot be read or made."""
+    try:
+        os.makedirs(parley_dir, exist_ok=True)
+    except OSError:
+        is_file = os.path.exists(parley_dir) and not os.path.isdir(parley_dir)
+        if is_file:
+            raise _Relocation(_relocated(f"{parley_dir} is not a directory", "remove or rename it so .parley-vous can be a directory", parley_dir))
+        raise _Relocation(_relocated(f"{parley_dir} could not be used as a directory (a link that does not resolve, a read-only directory or no permission)", "make .parley-vous a writable directory", parley_dir))
     f = os.path.join(parley_dir, ".gitignore")
+
+    def not_created(what: str) -> _Relocation:
+        return _Relocation(_relocated(f"{f} could not be created ({what})", "make .parley-vous writable on a filesystem that has hard links", f))
+
+    unreadable = _Relocation(_relocated(f"{f} could not be read (a directory, a link that does not resolve, or no permission)", "make .parley-vous/.gitignore a readable file consisting of *", f))
     if not os.path.exists(f):
         tmp = os.path.join(parley_dir, f".gitignore.{nonce}.tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
         try:
-            os.write(fd, b"*\n")
-        finally:
-            os.close(fd)
-        try:
-            os.link(tmp, f)
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
         except FileExistsError:
-            pass
+            raise not_created(f"the temporary file {tmp} it is made from is already there and is not this run's")
+        except OSError:
+            raise not_created("the temporary file or its hard link could not be made: no permission, or a filesystem without hard links")
+        # From here the temporary file is this call's, and only this call's is removed.
+        try:
+            try:
+                os.write(fd, b"*\n")
+            finally:
+                os.close(fd)
+            try:
+                os.link(tmp, f)
+            except FileExistsError:
+                pass  # taken: the read below decides
+        except OSError:
+            raise not_created("the temporary file or its hard link could not be made: no permission, or a filesystem without hard links")
         finally:
             _unlink_safe(tmp)
+    try:
+        with open(f, "r", encoding="utf-8", errors="replace", newline="") as fh:
+            text = fh.read()
+    except OSError:
+        raise unreadable
     # Git does not read a `.gitignore` that is a symbolic link (it reports "Too many levels of symbolic
     # links" and ignores the file), so a link is never the writer's own, whatever it points to.
     if os.path.islink(f):
-        return f"{f} is a symbolic link, which git does not read as a .gitignore, so it cannot be relied on to keep receipts out of git add"
-    with open(f, "r", encoding="utf-8", errors="replace", newline="") as fh:
-        # A line ends at a newline, and git strips a CR before it, and at the end of the file where no
-        # newline follows: `*\r` is the line `*`.
-        lines = [x[:-1] if x.endswith("\r") else x for x in fh.read().split("\n")]
+        raise _Relocation(_relocated(f"{f} is a symbolic link, which git does not read as a .gitignore, so it cannot be relied on to keep receipts out of git add", "replace .parley-vous/.gitignore with a regular file consisting of *", f))
+    # A line ends at a newline, and git strips a CR before it, and at the end of the file where no
+    # newline follows: `*\r` is the line `*`.
+    lines = [x[:-1] if x.endswith("\r") else x for x in text.split("\n")]
+
+    def user(why: str) -> _Relocation:
+        return _Relocation(_relocated(f"{why}, so it is a user's file and was left alone", _FIX_IGNORE, f))
+
     if "*" not in lines:
-        return f"{f} exists without a line consisting of *"
+        raise user(f"{f} exists without a line consisting of *")
     for line in lines:
         if _negation_reaches_receipts(line):
             if not line.startswith("!"):
-                return f"{f} has a line consisting of *, but also a line holding a NUL byte, which this writer cannot rule out as a negation that re-includes receipts/, where git add would stage a receipt"
-            return f"{f} has a line consisting of *, but its negation {line} can re-include receipts/, or cannot be evaluated by this writer and so counts as one that can; git add would then stage a receipt"
-    return None
+                raise user(f"{f} has a line consisting of *, but also a line holding a NUL byte, which this writer cannot rule out as a negation that re-includes receipts/, where git add would stage a receipt")
+            raise user(f"{f} has a line consisting of *, but its negation {line} can re-include receipts/, or cannot be evaluated by this writer and so counts as one that can; git add would then stage a receipt")
 
 
 def _reserve(receipt_dir: str, run: str) -> Tuple[str, int]:
@@ -816,18 +867,28 @@ class _Location:
 def _choose_location(cwd: str, run: str, env: Mapping[str, str], home: Optional[str], secrets: Set[str]) -> Union[_Location, Record]:
     cwd = os.path.abspath(cwd)
     warning: Optional[Record] = None
-    repo_dir = os.path.join(cwd, ".parley-vous", "receipts")
-    if carries_secret(os.path.join(repo_dir, f"{run}.jsonl"), secrets):
-        warning = {"code": "receipt.relocated", "problem": "the receipt path under the working directory would carry a declared secret value, so the receipt went to the state directory", "remedy": "run from a directory whose path does not contain the secret, or leave the receipt where it went"}
+    parley = os.path.join(cwd, ".parley-vous")
+    repo_dir = os.path.join(parley, "receipts")
+    # Every name this run puts on disk there, not only the receipt's.
+    if any(carries_secret(p, secrets) for p in (os.path.join(repo_dir, f"{run}.jsonl"), os.path.join(parley, ".gitignore"), os.path.join(parley, f".gitignore.{run}.tmp"))):
+        warning = _relocated("a file the writer would create under the working directory would have a name carrying a declared secret value", "run from a directory whose path does not contain the secret")
     else:
         try:
-            why = _hygiene(os.path.join(cwd, ".parley-vous"), run)
-            if why is None:
+            _hygiene(parley, run)
+            try:
+                os.makedirs(repo_dir, exist_ok=True)
+            except OSError:
+                raise _Relocation(_relocated(f"{repo_dir} could not be used as a directory (a link that does not resolve, or no permission)", "make .parley-vous/receipts a writable directory", repo_dir))
+            receipt = os.path.join(repo_dir, f"{run}.jsonl")
+            try:
                 path, fd = _reserve(repo_dir, run)
-                return _Location("repo", repo_dir, path, fd)
-            warning = {"code": "receipt.relocated", "problem": f"{why}, so it is a user's file and was left alone; the receipt went to the state directory", "remedy": "make .parley-vous/.gitignore a line consisting of * with no negation that can match receipts, or leave the receipt where it went"}
+            except OSError:
+                raise _Relocation(_relocated(f"{receipt} could not be created (the name is taken, a link that does not resolve, or no permission)", "make .parley-vous/receipts writable", receipt))
+            return _Location("repo", repo_dir, path, fd)
+        except _Relocation as e:
+            warning = e.warning
         except OSError:
-            pass  # the working directory is not usable; fall back silently (the bootstrap line says where)
+            warning = _relocated(f"{parley} could not be used", "make .parley-vous a writable directory", parley)
     try:
         state_dir = state_receipt_dir(cwd, env, home)
     except OSError:
@@ -2383,7 +2444,7 @@ def _main(tool: Tool, argv: List[str], handler: Callable[[Run, List[str]], Any],
         return run.end()
     if location.warning:
         w = location.warning
-        run.writer_warning(w["code"], w["problem"], remedy=w["remedy"])
+        run.writer_warning(w["code"], w["problem"], remedy=w["remedy"], remedy_target=w.get("remedy_target"))
 
     _retain(run, tool.name, location.receipt_dir, tool.retention["count"], dry_run, int(now()))
 

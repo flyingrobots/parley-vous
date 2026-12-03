@@ -190,3 +190,24 @@ fn a_clock_the_line_cannot_hold_is_a_refusal_and_takes_no_seq() {
     assert!(written.line.is_none() && written.refusal.is_some());
     assert_eq!(started.writer.next_seq(), 2);
 }
+
+#[test]
+fn the_warning_is_written_once_whatever_is_called_again() {
+    let mut w = world(Some(b"*.log\n"));
+    let c = config(&[]);
+    let mut started = started_with_a_head(&mut w, &c);
+    let first = started.write_relocation(&mut w.fs, &mut w.clock, &mut w.streams);
+    assert!(first.line.is_some());
+    let again = started.write_relocation(&mut w.fs, &mut w.clock, &mut w.streams);
+    assert!(again.line.is_none() && again.refusal.is_none() && again.receipt_failure.is_none());
+    let receipt = String::from_utf8(w.fs.read(&started.place.path).unwrap()).unwrap();
+    assert_eq!(receipt.matches("receipt.relocated").count(), 1, "{receipt}");
+    assert_eq!(started.writer.next_seq(), 3, "no second seq was taken");
+    assert_eq!(
+        w.streams
+            .written(StreamName::Stderr)
+            .split(|b| *b == b'\n')
+            .count(),
+        2
+    );
+}

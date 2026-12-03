@@ -305,8 +305,15 @@ fn hygiene<F: Filesystem>(
                 Ok(()) => fs.hard_link(&tmp, &file),
                 Err(e) => Err(e.clone()),
             };
-            // What is at the temporary name now was made by this call, whether or not it says so.
-            if fs.remove_file(&tmp).is_err() && fs.metadata(&tmp).is_ok() {
+            // What is at the temporary name is this call's when its create succeeded, or failed some
+            // way other than "taken" (the port says a failed create "may exist"). When the create
+            // was refused because the name is taken, whatever is there is someone else's: the
+            // look above can be a moment out of date, and that file is never removed.
+            let ours = made
+                .as_ref()
+                .err()
+                .is_none_or(|e| e.kind() != FsErrorKind::AlreadyExists);
+            if ours && fs.remove_file(&tmp).is_err() && fs.metadata(&tmp).is_ok() {
                 left.files.push(tmp);
             }
             match linked {

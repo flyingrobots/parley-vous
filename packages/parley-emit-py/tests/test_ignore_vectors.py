@@ -42,7 +42,11 @@ class IgnoreVectors(unittest.TestCase):
                     os.mkdir(parley)
                     with open(os.path.join(parley, ".gitignore"), "w", encoding="utf-8", newline="") as f:
                         f.write(case["content"])
-                    why = pe._hygiene(parley, "01M81NYC9E28S33150VJB00001")
+                    why = None
+                    try:
+                        pe._hygiene(parley, "01M81NYC9E28S33150VJB00001")
+                    except pe._Relocation as e:
+                        why = e.warning["problem"]
                     self.assertEqual("use" if why is None else "relocate", case["verdict"], why)
                     if case["verdict"] == "relocate":
                         self.assertEqual("no-star" if "exists without a line" in why else "negation", case["reason"])

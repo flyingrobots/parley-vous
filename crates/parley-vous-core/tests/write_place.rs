@@ -747,3 +747,34 @@ fn an_error_probing_for_git_is_the_same_as_the_entry_not_being_there_and_a_root_
     let placed = place(&mut fs, &world().1, &[]).unwrap();
     assert!(placed.dir.contains("8a5edab282632443"), "{}", placed.dir);
 }
+
+#[test]
+fn a_file_that_appears_at_the_temporary_name_after_the_look_is_never_removed() {
+    // The precheck says the temporary name is free, and another program's file is there by the time
+    // the exclusive create runs: the create refuses it, and what is there is not this run's.
+    let tmp = format!("/work/.parley-vous/.gitignore.{RUN}.tmp");
+    let (mut fs, env) = world();
+    fs.create_dir_all("/work/.parley-vous", Access::Default)
+        .unwrap();
+    fs.create_new(&tmp, b"theirs\n", Access::Default).unwrap();
+    // The look is blind to it once, as if the file arrived a moment later.
+    fs.inject(
+        Op::Metadata,
+        Paths::Exactly(&tmp),
+        Fault::Refuse(FsErrorKind::NotFound, "not yet".into()),
+        0,
+        Some(1),
+    )
+    .unwrap();
+    let placed = place(&mut fs, &env, &[]).unwrap();
+    assert_eq!(placed.kind, Where::State);
+    assert_eq!(
+        placed.relocated.unwrap().cause,
+        RelocationCause::IgnoreFileNotCreated
+    );
+    assert_eq!(
+        fs.read(&tmp).unwrap(),
+        b"theirs\n",
+        "not this run's, so not removed"
+    );
+}
