@@ -41,8 +41,21 @@ fn seqs(b: &Bundle) -> Vec<u64> {
     b.records.iter().map(|r| r.seq).collect()
 }
 
+/// The defects of a bundle except the verdicts on a record's contract (`record.*`), which these
+/// tests are not about.
 fn codes(b: &Bundle) -> Vec<DefectCode> {
-    b.defects.iter().map(|d| d.code).collect()
+    b.defects
+        .iter()
+        .map(|d| d.code)
+        .filter(|c| {
+            !matches!(
+                c,
+                DefectCode::RecordInvalid
+                    | DefectCode::RecordUnknownPair
+                    | DefectCode::RecordUndecided
+            )
+        })
+        .collect()
 }
 
 // ---- RD-2b, RD-5, RD-6, RD-11a -------------------------------------------------------------------

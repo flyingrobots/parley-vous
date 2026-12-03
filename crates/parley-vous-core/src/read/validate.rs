@@ -1,9 +1,15 @@
 //! Validating a record against the schema for its exact pair (spec §4.5, §4.6).
 
-use alloc::string::String;
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
+
+use super::number::values_equal;
+use super::shipped::SHIPPED;
+use crate::number::{compare, is_integer, is_multiple_of};
 
 /// The identity a line advertises: `_schema.id` and `_schema.version`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,45 +74,658 @@ pub enum Verdict {
     Undecided(Vec<String>),
 }
 
-/// The keywords the evaluator decides.
-pub const SUPPORTED_KEYWORDS: &[&str] = &[];
+/// The keywords the evaluator decides, or reads as annotations: every keyword of a shipped schema
+/// is one of these, which a test holds the schemas to.
+pub const SUPPORTED_KEYWORDS: &[&str] = &[
+    "$id",
+    "$schema",
+    "title",
+    "description",
+    "type",
+    "const",
+    "enum",
+    "properties",
+    "required",
+    "additionalProperties",
+    "items",
+    "minItems",
+    "maxItems",
+    "minProperties",
+    "minLength",
+    "minimum",
+    "maximum",
+    "pattern",
+    "format",
+    "not",
+    "anyOf",
+    "if",
+    "then",
+    "else",
+];
 
-/// The patterns the evaluator matches, each by hand.
-pub const SUPPORTED_PATTERNS: &[&str] = &[];
+/// The patterns the evaluator matches, each by hand (a regular expression engine is a dependency
+/// the six patterns of the shipped schemas do not justify); a test holds the schemas to them.
+pub const SUPPORTED_PATTERNS: &[&str] = &[
+    "^(?!/)(?!.*(^|/)\\.\\.(/|$)).+$",
+    "^startup\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+    "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+    "^/",
+    "^[0-9a-f]{64}$",
+    "^[a-z0-9_]+(\\.[a-z0-9_]+)+$",
+];
 
-/// The shipped schemas, ready to validate against.
-#[derive(Debug, Default)]
-pub struct Validator {}
+fn word(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
+}
 
-impl Validator {
-    /// A validator over the schemas the core ships.
-    pub fn shipped() -> Self {
-        Self {}
+fn number_part(s: &str) -> bool {
+    s == "0"
+        || (s.starts_with(|c: char| matches!(c, '1'..='9'))
+            && s.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Matches `pattern` against `s` as ECMAScript would, for the patterns of [`SUPPORTED_PATTERNS`];
+/// `None` for any other.
+fn matches_pattern(pattern: &str, s: &str) -> Option<bool> {
+    let index = SUPPORTED_PATTERNS.iter().position(|p| *p == pattern)?;
+    Some(match index {
+        // A relative path with no `..` component: `.` stops at a line terminator.
+        0 => {
+            !s.is_empty()
+                && !s.contains(['\n', '\r', '\u{2028}', '\u{2029}'])
+                && !s.starts_with('/')
+                && !s.split('/').any(|c| c == "..")
+        }
+        1 => s
+            .strip_prefix("startup.")
+            .is_some_and(|rest| rest.split('.').all(word)),
+        2 => {
+            let parts: Vec<&str> = s.split('.').collect();
+            parts.len() == 3 && parts.iter().all(|p| number_part(p))
+        }
+        3 => s.starts_with('/'),
+        4 => s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+        _ => {
+            let parts: Vec<&str> = s.split('.').collect();
+            parts.len() >= 2 && parts.iter().all(|p| word(p))
+        }
+    })
+}
+
+/// RFC 6901: empty, or `/` segments in which `~` is followed by `0` or `1`.
+fn is_json_pointer(s: &str) -> bool {
+    if s.is_empty() {
+        return true;
+    }
+    s.starts_with('/') && {
+        let mut chars = s.chars();
+        let mut ok = true;
+        while let Some(c) = chars.next() {
+            if c == '~' && !matches!(chars.next(), Some('0' | '1')) {
+                ok = false;
+                break;
+            }
+        }
+        ok
+    }
+}
+
+/// What evaluating found: the conclusive failures and the keywords that could not be decided.
+#[derive(Default)]
+struct Outcome {
+    errors: Vec<String>,
+    undecided: Vec<String>,
+}
+
+impl Outcome {
+    fn valid(&self) -> bool {
+        self.errors.is_empty() && self.undecided.is_empty()
     }
 
-    /// The `(id, version)` of each schema shipped.
-    pub fn pairs(&self) -> Vec<(String, String)> {
-        Vec::new()
+    fn invalid(&self) -> bool {
+        !self.errors.is_empty()
     }
+}
 
-    /// Whether the core ships the schema for exactly this pair.
-    pub fn has(&self, id: &str, version: &str) -> bool {
-        let _ = (id, version);
-        false
+fn at_of(at: &str) -> &str {
+    if at.is_empty() { "/" } else { at }
+}
+
+fn child(at: &str, key: &str) -> String {
+    format!("{at}/{}", key.replace('~', "~0").replace('/', "~1"))
+}
+
+fn type_is(name: &str, value: &Value) -> bool {
+    match (name, value) {
+        ("string", Value::String(_))
+        | ("boolean", Value::Bool(_))
+        | ("object", Value::Object(_))
+        | ("array", Value::Array(_))
+        | ("null", Value::Null)
+        | ("number", Value::Number(_)) => true,
+        ("integer", Value::Number(n)) => is_integer(&n.to_string()).unwrap_or(false),
+        _ => false,
     }
+}
 
-    /// Validates `record`, as a record the loader holds.
-    pub fn validate(&self, record: &Value) -> Validation {
-        let _ = record;
-        Validation::Unvalidated {
-            schema: None,
-            why: UnvalidatedWhy::NoSchemaRef,
+/// Keywords whose verdict the evaluator does not decide: said, never guessed.
+const UNDECIDED_KEYWORDS: &[&str] = &[
+    "$ref",
+    "$dynamicRef",
+    "$recursiveRef",
+    "contains",
+    "patternProperties",
+    "propertyNames",
+    "dependentSchemas",
+    "unevaluatedProperties",
+    "unevaluatedItems",
+    "prefixItems",
+    "additionalItems",
+];
+
+fn eval(schema: &Value, value: &Value, at: &str, out: &mut Outcome) {
+    let map = match schema {
+        Value::Bool(false) => {
+            out.errors
+                .push(format!("{} boolean schema is false", at_of(at)));
+            return;
+        }
+        Value::Object(map) => map,
+        _ => return,
+    };
+    for keyword in UNDECIDED_KEYWORDS {
+        if map.contains_key(*keyword) {
+            out.undecided.push(format!("{} {keyword}", at_of(at)));
+        }
+    }
+    if let Some(Value::Array(items)) = map.get("items") {
+        let _ = items;
+        out.undecided.push(format!("{} items", at_of(at)));
+    }
+    common(map, value, at, out);
+    match value {
+        Value::Number(n) => numeric(map, &n.to_string(), at, out),
+        Value::String(s) => string(map, s, at, out),
+        Value::Array(items) => array(map, items, at, out),
+        Value::Object(members) => object(map, members, at, out),
+        _ => {}
+    }
+    combinators(map, value, at, out);
+}
+
+fn fail(out: &mut Outcome, at: &str, message: &str) {
+    out.errors.push(format!("{} {message}", at_of(at)));
+}
+
+fn common(map: &Map<String, Value>, value: &Value, at: &str, out: &mut Outcome) {
+    match map.get("type") {
+        Some(Value::String(t)) if !type_is(t, value) => fail(out, at, &format!("must be {t}")),
+        Some(Value::Array(types)) => {
+            let names: Vec<&str> = types.iter().filter_map(Value::as_str).collect();
+            if !names.iter().any(|t| type_is(t, value)) {
+                fail(out, at, &format!("must be {}", names.join(",")));
+            }
+        }
+        _ => {}
+    }
+    if let Some(expected) = map.get("const")
+        && !values_equal(expected, value)
+    {
+        fail(out, at, "must be equal to constant");
+    }
+    if let Some(Value::Array(allowed)) = map.get("enum")
+        && !allowed.iter().any(|a| values_equal(a, value))
+    {
+        fail(out, at, "must be equal to one of the allowed values");
+    }
+}
+
+fn numeric(map: &Map<String, Value>, text: &str, at: &str, out: &mut Outcome) {
+    use core::cmp::Ordering::{Equal, Greater, Less};
+    type Bound = (&'static str, &'static str, fn(core::cmp::Ordering) -> bool);
+    let bounds: [Bound; 4] = [
+        ("minimum", ">=", |o| o != Less),
+        ("maximum", "<=", |o| o != Greater),
+        ("exclusiveMinimum", ">", |o| o == Greater),
+        ("exclusiveMaximum", "<", |o| o == Less),
+    ];
+    for (keyword, symbol, holds) in bounds {
+        if let Some(Value::Number(limit)) = map.get(keyword) {
+            let limit = limit.to_string();
+            match compare(text, &limit) {
+                Some(order) if !holds(order) => {
+                    fail(out, at, &format!("must be {symbol} {limit}"));
+                }
+                Some(_) => {}
+                None => out.undecided.push(format!("{} {keyword}", at_of(at))),
+            }
+        }
+    }
+    let _ = Equal;
+    if let Some(Value::Number(divisor)) = map.get("multipleOf") {
+        let divisor = divisor.to_string();
+        match is_multiple_of(text, &divisor) {
+            Some(false) => fail(out, at, &format!("must be multiple of {divisor}")),
+            Some(true) => {}
+            None => out.undecided.push(format!("{} multipleOf", at_of(at))),
         }
     }
 }
 
-/// Validates `value` against `schema`, exactly.
+fn string(map: &Map<String, Value>, s: &str, at: &str, out: &mut Outcome) {
+    let length = s.chars().count();
+    if let Some(min) = map.get("minLength").and_then(Value::as_u64)
+        && u64::try_from(length).unwrap_or(u64::MAX) < min
+    {
+        fail(
+            out,
+            at,
+            &format!("must NOT have fewer than {min} characters"),
+        );
+    }
+    if let Some(max) = map.get("maxLength").and_then(Value::as_u64)
+        && u64::try_from(length).unwrap_or(u64::MAX) > max
+    {
+        fail(
+            out,
+            at,
+            &format!("must NOT have more than {max} characters"),
+        );
+    }
+    if let Some(pattern) = map.get("pattern").and_then(Value::as_str) {
+        match matches_pattern(pattern, s) {
+            Some(true) => {}
+            Some(false) => fail(out, at, &format!("must match pattern \"{pattern}\"")),
+            None => out.undecided.push(format!("{} pattern", at_of(at))),
+        }
+    }
+    if map.get("format").and_then(Value::as_str) == Some("json-pointer") && !is_json_pointer(s) {
+        fail(out, at, "must match format \"json-pointer\"");
+    }
+}
+
+fn array(map: &Map<String, Value>, items: &[Value], at: &str, out: &mut Outcome) {
+    let count = u64::try_from(items.len()).unwrap_or(u64::MAX);
+    if let Some(min) = map.get("minItems").and_then(Value::as_u64)
+        && count < min
+    {
+        fail(out, at, &format!("must NOT have fewer than {min} items"));
+    }
+    if let Some(max) = map.get("maxItems").and_then(Value::as_u64)
+        && count > max
+    {
+        fail(out, at, &format!("must NOT have more than {max} items"));
+    }
+    if map.get("uniqueItems") == Some(&Value::Bool(true)) {
+        'outer: for (j, b) in items.iter().enumerate() {
+            for (i, a) in items.iter().enumerate().take(j) {
+                if values_equal(a, b) {
+                    fail(
+                        out,
+                        at,
+                        &format!(
+                            "must NOT have duplicate items (items ## {j} and {i} are identical)"
+                        ),
+                    );
+                    break 'outer;
+                }
+            }
+        }
+    }
+    if let Some(sub @ (Value::Object(_) | Value::Bool(_))) = map.get("items") {
+        for (i, item) in items.iter().enumerate() {
+            eval(sub, item, &child(at, &i.to_string()), out);
+        }
+    }
+}
+
+fn object(map: &Map<String, Value>, members: &Map<String, Value>, at: &str, out: &mut Outcome) {
+    if let Some(Value::Array(required)) = map.get("required") {
+        for name in required.iter().filter_map(Value::as_str) {
+            // Only a member the object has: no name is inherited.
+            if !members.contains_key(name) {
+                fail(out, at, &format!("must have required property '{name}'"));
+            }
+        }
+    }
+    let count = u64::try_from(members.len()).unwrap_or(u64::MAX);
+    if let Some(min) = map.get("minProperties").and_then(Value::as_u64)
+        && count < min
+    {
+        fail(
+            out,
+            at,
+            &format!("must NOT have fewer than {min} properties"),
+        );
+    }
+    if let Some(max) = map.get("maxProperties").and_then(Value::as_u64)
+        && count > max
+    {
+        fail(
+            out,
+            at,
+            &format!("must NOT have more than {max} properties"),
+        );
+    }
+    let properties = map.get("properties").and_then(Value::as_object);
+    if let Some(properties) = properties {
+        for (name, sub) in properties {
+            if let Some(member) = members.get(name) {
+                eval(sub, member, &child(at, name), out);
+            }
+        }
+    }
+    match map.get("additionalProperties") {
+        Some(Value::Bool(false)) => {
+            if members
+                .keys()
+                .any(|k| !properties.is_some_and(|p| p.contains_key(k)))
+            {
+                fail(out, at, "must NOT have additional properties");
+            }
+        }
+        Some(sub @ Value::Object(_)) => {
+            for (name, member) in members {
+                if !properties.is_some_and(|p| p.contains_key(name)) {
+                    eval(sub, member, &child(at, name), out);
+                }
+            }
+        }
+        _ => {}
+    }
+    if let Some(Value::Object(dependent)) = map.get("dependentRequired") {
+        for (name, needs) in dependent {
+            if members.contains_key(name) {
+                for need in needs
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
+                    if !members.contains_key(need) {
+                        fail(
+                            out,
+                            at,
+                            &format!("must have property {need} when property {name} is present"),
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn run(schema: &Value, value: &Value, at: &str) -> Outcome {
+    let mut out = Outcome::default();
+    eval(schema, value, at, &mut out);
+    out
+}
+
+fn combinators(map: &Map<String, Value>, value: &Value, at: &str, out: &mut Outcome) {
+    if let Some(Value::Array(all)) = map.get("allOf") {
+        for sub in all {
+            let r = run(sub, value, at);
+            out.errors.extend(r.errors);
+            out.undecided.extend(r.undecided);
+        }
+    }
+    if let Some(Value::Array(any)) = map.get("anyOf") {
+        let results: Vec<Outcome> = any.iter().map(|s| run(s, value, at)).collect();
+        if !results.iter().any(Outcome::valid) {
+            if results.iter().any(|r| !r.invalid()) {
+                out.undecided.push(format!("{} anyOf", at_of(at)));
+            } else {
+                fail(out, at, "must match a schema in anyOf");
+            }
+        }
+    }
+    if let Some(Value::Array(one)) = map.get("oneOf") {
+        let results: Vec<Outcome> = one.iter().map(|s| run(s, value, at)).collect();
+        let valid = results.iter().filter(|r| r.valid()).count();
+        let open = results
+            .iter()
+            .filter(|r| !r.invalid() && !r.valid())
+            .count();
+        if valid > 1 {
+            fail(out, at, "must match exactly one schema in oneOf");
+        } else if open > 0 {
+            out.undecided.push(format!("{} oneOf", at_of(at)));
+        } else if valid == 0 {
+            fail(out, at, "must match exactly one schema in oneOf");
+        }
+    }
+    if let Some(sub) = map.get("not") {
+        let r = run(sub, value, at);
+        if r.valid() {
+            fail(out, at, "must NOT be valid");
+        } else if !r.invalid() {
+            out.undecided.push(format!("{} not", at_of(at)));
+        }
+    }
+    if let Some(condition) = map.get("if") {
+        let c = run(condition, value, at);
+        let then = map.get("then").map(|s| run(s, value, at));
+        let otherwise = map.get("else").map(|s| run(s, value, at));
+        let take = |branch: Option<Outcome>, out: &mut Outcome, which: &str| {
+            if let Some(r) = branch {
+                if r.invalid() {
+                    fail(out, at, &format!("must match \"{which}\" schema"));
+                    out.errors.extend(r.errors);
+                }
+                out.undecided.extend(r.undecided);
+            }
+        };
+        if c.valid() {
+            take(then, out, "then");
+        } else if c.invalid() {
+            take(otherwise, out, "else");
+        } else {
+            // The condition cannot be decided: the record is invalid only when both branches fail.
+            let fails = |b: &Option<Outcome>| b.as_ref().is_some_and(Outcome::invalid);
+            let sound = |b: &Option<Outcome>| b.as_ref().is_none_or(Outcome::valid);
+            if fails(&then) && fails(&otherwise) {
+                fail(out, at, "must match \"then\" and \"else\" schemas");
+            } else if !(sound(&then) && sound(&otherwise)) {
+                out.undecided.push(format!("{} if", at_of(at)));
+            }
+        }
+    }
+}
+
+/// Validates `value` against `schema`, exactly: an integer of any size is compared by its value,
+/// never by a double. A keyword the evaluator does not decide (`$ref`, `contains`, ...) makes the
+/// verdict [`Verdict::Undecided`] unless a conclusive failure is found, which always wins.
 pub fn validate_against(schema: &Value, value: &Value) -> Verdict {
-    let _ = (schema, value);
-    Verdict::Valid
+    let out = run(schema, value, "");
+    if out.invalid() {
+        Verdict::Invalid(out.errors)
+    } else if out.undecided.is_empty() {
+        Verdict::Valid
+    } else {
+        Verdict::Undecided(out.undecided)
+    }
+}
+
+/// The identity of a schema from its `$id`: the name and the version are the last two segments.
+fn pair_of_id(schema: &Value) -> Option<(String, String)> {
+    let id = schema.get("$id")?.as_str()?;
+    let (rest, version) = id.rsplit_once('/')?;
+    let name = rest.rsplit('/').next()?;
+    Some((name.to_owned(), version.to_owned()))
+}
+
+/// The shipped schemas, ready to validate against.
+#[derive(Debug)]
+pub struct Validator {
+    schemas: Vec<(String, String, Value)>,
+}
+
+impl Default for Validator {
+    fn default() -> Self {
+        Self::shipped()
+    }
+}
+
+/// The fields §1.3 puts on every line.
+const ENVELOPE_KEYS: [&str; 5] = ["event", "t", "seq", "run", "_schema"];
+
+fn envelope_gaps(record: &Value) -> Vec<String> {
+    let Some(map) = record.as_object() else {
+        return ENVELOPE_KEYS.iter().map(|k| (*k).to_owned()).collect();
+    };
+    let mut missing: Vec<String> = ENVELOPE_KEYS
+        .iter()
+        .filter(|k| !map.contains_key(**k))
+        .map(|k| (*k).to_owned())
+        .collect();
+    let count = |key: &str| {
+        map.get(key).and_then(Value::as_number).is_some_and(|n| {
+            let t = n.to_string();
+            is_integer(&t) == Some(true)
+                && compare(&t, "0").is_some_and(|o| o != core::cmp::Ordering::Less)
+        })
+    };
+    for key in ["t", "seq"] {
+        if map.contains_key(key) && !count(key) {
+            missing.push(key.to_owned());
+        }
+    }
+    if map
+        .get("run")
+        .is_some_and(|r| r.as_str().is_none_or(str::is_empty))
+    {
+        missing.push("run".to_owned());
+    }
+    if map.get("event").is_some_and(|e| !e.is_string()) {
+        missing.push("event".to_owned());
+    }
+    if let Some(stamp) = map.get("_schema")
+        && !(stamp.get("id").is_some_and(Value::is_string)
+            && stamp.get("version").is_some_and(Value::is_string))
+    {
+        missing.push("_schema".to_owned());
+    }
+    missing.sort();
+    missing.dedup();
+    missing
+}
+
+fn schema_ref(record: &Value) -> Option<SchemaRef> {
+    let stamp = record.get("_schema")?;
+    let (id, version) = (stamp.get("id")?.as_str()?, stamp.get("version")?.as_str()?);
+    (!id.is_empty() && !version.is_empty()).then(|| SchemaRef {
+        id: id.to_owned(),
+        version: version.to_owned(),
+    })
+}
+
+/// What spec §1.5 says of `t` and `seq` on any line, whatever its schema: an integer from 0 to 2^53-1.
+fn envelope_bound(record: &Value) -> Vec<String> {
+    let mut errors = Vec::new();
+    for key in ["t", "seq"] {
+        if let Some(Value::Number(n)) = record.get(key) {
+            let text = n.to_string();
+            if compare(&text, "9007199254740991") == Some(core::cmp::Ordering::Greater) {
+                errors.push(format!("/{key} must be <= 9007199254740991"));
+            } else if compare(&text, "0") == Some(core::cmp::Ordering::Less) {
+                errors.push(format!("/{key} must be >= 0"));
+            }
+        }
+    }
+    errors
+}
+
+impl Validator {
+    /// A validator over the schemas the core ships.
+    pub fn shipped() -> Self {
+        let schemas = SHIPPED
+            .iter()
+            .filter_map(|(_, text)| {
+                let schema: Value = serde_json::from_str(text).ok()?;
+                let (id, version) = pair_of_id(&schema)?;
+                Some((id, version, schema))
+            })
+            .collect();
+        Self { schemas }
+    }
+
+    /// The `(id, version)` of each schema shipped.
+    pub fn pairs(&self) -> Vec<(String, String)> {
+        self.schemas
+            .iter()
+            .map(|(i, v, _)| (i.clone(), v.clone()))
+            .collect()
+    }
+
+    /// Whether the core ships the schema for exactly this pair.
+    pub fn has(&self, id: &str, version: &str) -> bool {
+        self.schemas.iter().any(|(i, v, _)| i == id && v == version)
+    }
+
+    /// Validates `record`, as a record the loader holds (spec §4.5, §4.6).
+    ///
+    /// Full validation is against the schema for the *exact* pair. With none shipped, the envelope
+    /// is checked and the result is [`Validation::Partial`]; a tool's own pair, or no pair, is
+    /// [`Validation::Unvalidated`]. On every line `t` and `seq` are bound to 0 to 2^53-1 (§1.5).
+    pub fn validate(&self, record: &Value) -> Validation {
+        let outside = envelope_bound(record);
+        let Some(schema) = schema_ref(record) else {
+            return if outside.is_empty() {
+                Validation::Unvalidated {
+                    schema: None,
+                    why: UnvalidatedWhy::NoSchemaRef,
+                }
+            } else {
+                Validation::Invalid {
+                    schema: SchemaRef {
+                        id: String::new(),
+                        version: String::new(),
+                    },
+                    errors: outside,
+                }
+            };
+        };
+        if !schema.id.starts_with("parley-vous.") {
+            return if outside.is_empty() {
+                Validation::Unvalidated {
+                    schema: Some(schema),
+                    why: UnvalidatedWhy::ToolOwned,
+                }
+            } else {
+                Validation::Invalid {
+                    schema,
+                    errors: outside,
+                }
+            };
+        }
+        let Some((_, _, document)) = self
+            .schemas
+            .iter()
+            .find(|(i, v, _)| *i == schema.id && *v == schema.version)
+        else {
+            return if outside.is_empty() {
+                Validation::Partial {
+                    missing: envelope_gaps(record),
+                    schema,
+                    undecided: Vec::new(),
+                }
+            } else {
+                Validation::Invalid {
+                    schema,
+                    errors: outside,
+                }
+            };
+        };
+        match validate_against(document, record) {
+            Verdict::Valid => Validation::Validated { schema },
+            Verdict::Invalid(errors) => Validation::Invalid { schema, errors },
+            Verdict::Undecided(undecided) => Validation::Partial {
+                missing: envelope_gaps(record),
+                schema,
+                undecided,
+            },
+        }
+    }
 }

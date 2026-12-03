@@ -8,6 +8,7 @@
     clippy::expect_used,
     clippy::panic,
     clippy::indexing_slicing,
+    clippy::unreadable_literal,
     reason = "test code fails loudly"
 )]
 
@@ -209,7 +210,7 @@ fn every_keyword_and_pattern_of_the_shipped_schemas_is_one_the_evaluator_decides
         patterns.difference(&known).collect::<Vec<_>>(),
         Vec::<&String>::new()
     );
-    assert!(!SUPPORTED_PATTERNS.is_empty());
+    assert_ne!(SUPPORTED_PATTERNS.len(), 0);
 }
 
 #[test]
@@ -300,7 +301,7 @@ fn rd_121a_an_end_whose_status_is_beyond_the_range_is_invalid_not_undecided() {
         vec![DefectCode::RecordInvalid]
     );
     assert_eq!((l.counts.invalid, l.counts.partial), (1, 0));
-    assert!(b.records[0].value["status"].to_string() == "9007199254740993");
+    assert_eq!(b.records[0].value["status"].to_string(), "9007199254740993");
 }
 
 #[test]
@@ -766,13 +767,18 @@ fn rd_124_the_numeric_corpus_is_held_as_the_corpus_pins() {
                 .iter()
                 .map(|t| t.as_str().unwrap().to_owned())
                 .collect();
-            let shown = got.to_string();
+            assert_ne!(tokens.len(), 0);
+            for t in &tokens {
+                assert!(
+                    parley_vous_core::number::value_key(t).is_some(),
+                    "{}: {t}",
+                    case["id"]
+                );
+            }
+            let written: Value = serde_json::from_str(token).unwrap();
             assert!(
-                tokens.iter().all(|t| shown.contains(
-                    &parley_vous_core::number::value_key(t)
-                        .map_or_else(|| t.clone(), |_| t.to_ascii_lowercase().replace("e+", "e"))
-                ) || shown.contains(t.as_str())),
-                "{}: {shown}",
+                parley_vous_core::read::values_agree(got, &written),
+                "{}",
                 case["id"]
             );
         }

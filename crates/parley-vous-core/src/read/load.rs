@@ -8,6 +8,7 @@ use super::bundle::{Bundle, Source, build_bundle};
 use super::defect::{Defect, DefectCode};
 use super::file::ReadError;
 use super::locate::{LocateError, LocateOptions, Located, Where, read_located};
+use super::validate::{Validation, Validator};
 use crate::port::{Environment, Filesystem};
 
 /// What to load.
@@ -18,6 +19,8 @@ pub struct LoadOptions {
     /// Resolve and check sidecars; on by default. Off reports the `sidecar` events and restores
     /// no record.
     pub sidecars: bool,
+    /// Validate each record against the schema for its exact pair (§4.5); on by default.
+    pub validate: bool,
 }
 
 impl Default for LoadOptions {
@@ -25,6 +28,7 @@ impl Default for LoadOptions {
         Self {
             locate: LocateOptions::default(),
             sidecars: true,
+            validate: true,
         }
     }
 }
@@ -165,6 +169,7 @@ pub fn load_receipts(
             index
         })
         .collect();
+    let validator = opts.validate.then(Validator::shipped);
     for (run, indexes) in sources_by_run {
         let sources: Vec<Source<'_>> = indexes
             .iter()
@@ -176,8 +181,36 @@ pub fn load_receipts(
             })
             .collect();
         let attributed = defects_by_run.remove(&run).unwrap_or_default();
-        load.bundles
-            .push(build_bundle(fs, &run, &sources, attributed, opts.sidecars));
+        load.bundles.push(build_bundle(
+            fs,
+            &run,
+            &sources,
+            attributed,
+            opts.sidecars,
+            validator.as_ref(),
+        ));
     }
+    load.counts = count(&load);
     Ok(load)
+}
+
+fn count(load: &Load) -> Counts {
+    let mut counts = Counts {
+        bundles: load.bundles.len(),
+        quarantined: load.quarantined.len(),
+        ..Counts::default()
+    };
+    for bundle in &load.bundles {
+        counts.records += bundle.records.len();
+        counts.duplicates += bundle.duplicates;
+        for r in &bundle.records {
+            match r.validation {
+                Validation::Validated { .. } => counts.validated += 1,
+                Validation::Invalid { .. } => counts.invalid += 1,
+                Validation::Partial { .. } => counts.partial += 1,
+                Validation::Unvalidated { .. } => counts.unvalidated += 1,
+            }
+        }
+    }
+    counts
 }

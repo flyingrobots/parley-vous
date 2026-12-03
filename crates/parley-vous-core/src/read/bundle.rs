@@ -16,7 +16,7 @@ use super::locate::Where;
 use super::number::values_equal;
 use super::path::normalise;
 use super::scan::{READER_DEPTH_LIMIT, Top, inspect};
-use super::validate::{UnvalidatedWhy, Validation};
+use super::validate::{UnvalidatedWhy, Validation, Validator};
 use crate::digest::sha256_hex;
 use crate::messages::from_line;
 use crate::port::{Filesystem, FsErrorKind};
@@ -881,6 +881,51 @@ fn mark_withheld(notes: &mut [Projection], raws: &[Raw<'_>], held: &BTreeMap<u64
     }
 }
 
+/// Validates each record, as merged, against the schema for its pair (§4.5), and reports what is
+/// wrong as a defect of the bundle on the record's first line. A record that is invalid, or only
+/// partly checked, is still a record and its run is still foldable: that is a verdict on the
+/// record's contract, not a line missing from the run.
+fn validate_records(
+    validator: &Validator,
+    run: &str,
+    records: &mut [LoadedRecord],
+    defects: &mut Vec<Defect>,
+) {
+    for r in records {
+        r.validation = validator.validate(&r.value);
+        let found = match &r.validation {
+            Validation::Invalid { schema, errors } => Some((
+                DefectCode::RecordInvalid,
+                format!("{}@{}: {}", schema.id, schema.version, errors.join("; ")),
+            )),
+            Validation::Partial {
+                schema, undecided, ..
+            } if undecided.is_empty() => Some((
+                DefectCode::RecordUnknownPair,
+                format!(
+                    "no schema for {}@{}; reported as partial, never as validated",
+                    schema.id, schema.version
+                ),
+            )),
+            Validation::Partial {
+                schema, undecided, ..
+            } => Some((
+                DefectCode::RecordUndecided,
+                format!(
+                    "{}@{}: the schema holds a keyword the core could not decide ({}), and no constraint was found to fail",
+                    schema.id,
+                    schema.version,
+                    undecided.join(", ")
+                ),
+            )),
+            Validation::Validated { .. } | Validation::Unvalidated { .. } => None,
+        };
+        if let Some((code, problem)) = found {
+            defects.push(defect(code, "§4.5", &r.file, r.line, run, problem));
+        }
+    }
+}
+
 /// What is missing from a run's sequence: every quarantined line, the unterminated fragment and
 /// every held-back line (except a blank line, which holds no event), a receipt that could not be
 /// read, and a sidecar that could not be used.
@@ -908,6 +953,7 @@ pub(super) fn build_bundle(
     sources: &[Source<'_>],
     attributed: Vec<Defect>,
     read_sidecars: bool,
+    validator: Option<&Validator>,
 ) -> Bundle {
     let mut defects = attributed;
     let (raws, bundle_sources) = gather(run, sources);
@@ -958,6 +1004,10 @@ pub(super) fn build_bundle(
             value: Value::Object(e.base),
         })
         .collect();
+    let mut records = records;
+    if let Some(validator) = validator {
+        validate_records(validator, run, &mut records, &mut defects);
+    }
     let fold_refusals = fold_refusals_of(&defects);
     let terminated = records.iter().any(|r| r.event.as_deref() == Some("end"));
     let duplicates = (raws.len() + restored).saturating_sub(records.len());

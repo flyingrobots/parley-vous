@@ -154,3 +154,71 @@ fn text_that_is_not_a_number_has_no_key() {
         assert_eq!(value_key(t), None, "{t:?}");
     }
 }
+
+#[test]
+fn compare_orders_numbers_exactly_whatever_their_size() {
+    use core::cmp::Ordering::{Equal, Greater, Less};
+    use parley_vous_core::number::compare;
+    let mut seed = 0xDEAD_BEEF_1234_5678_u64;
+    for _ in 0..20_000 {
+        let (a, b) = (spelling(&mut seed), spelling(&mut seed));
+        assert_eq!(
+            compare(&a.token, &b.token),
+            Some(a.scaled.cmp(&b.scaled)),
+            "{} {}",
+            a.token,
+            b.token
+        );
+    }
+    for (a, b, want) in [
+        ("1e9223372036854775807", "10e9223372036854775807", Less),
+        ("-1e99999999999999999999", "1e-99999999999999999999", Less),
+        ("1e99999999999999999999", "1e99999999999999999998", Greater),
+        ("-1e99999999999999999999", "-1e99999999999999999998", Less),
+        ("0e99999999999999999999", "-0", Equal),
+        ("9007199254740993", "9007199254740992", Greater),
+        ("9007199254740993.0", "9.007199254740993e15", Equal),
+        ("0.1", "0.10000000000000001", Less),
+        ("-0.1", "-0.10000000000000001", Greater),
+    ] {
+        assert_eq!(compare(a, b), Some(want), "{a} {b}");
+    }
+    assert_eq!(compare("x", "1"), None);
+}
+
+#[test]
+fn whole_numbers_and_multiples_are_decided_exactly() {
+    use parley_vous_core::number::{is_integer, is_multiple_of};
+    for (t, whole) in [
+        ("5.0", true),
+        ("1e3", true),
+        ("1e400", true),
+        ("0.5", false),
+        ("1e-400", false),
+        ("-0", true),
+        ("0e-9", true),
+        ("120e-1", true),
+        ("125e-2", false),
+    ] {
+        assert_eq!(is_integer(t), Some(whole), "{t}");
+    }
+    for (v, d, want) in [
+        ("9007199254740993", "2", Some(false)),
+        ("9007199254740994", "2", Some(true)),
+        ("9007199254740993", "0.5", Some(true)),
+        ("1.5", "0.5", Some(true)),
+        ("0.25", "0.5", Some(false)),
+        ("1e400", "8", Some(true)),
+        ("1e400", "3", Some(false)),
+        ("0", "7", Some(true)),
+        ("5", "0", None),
+        ("6e-1", "3e-1", Some(true)),
+        (
+            "7",
+            "0.0000000000000000000000000000000000000000000001",
+            Some(true),
+        ),
+    ] {
+        assert_eq!(is_multiple_of(v, d), want, "{v} {d}");
+    }
+}
