@@ -859,3 +859,49 @@ fn end_that_is_refused_by_the_clock_after_some_diagnostics_leaves_that_progress_
     assert_eq!(events(&r), ["receipt.head", "error", "error", "end"]);
     assert_eq!(r[2]["code"], "sink.stdout_failed");
 }
+
+#[test]
+fn a_record_refused_after_a_successful_drain_leaves_the_diagnostics_written_and_not_the_record() {
+    let mut w = world();
+    let mut run = run_with_a_waiting_diagnostic(&mut w);
+    let seq_before = run.started().writer.next_seq();
+    // A number the writer cannot hold exactly: refused when the record's line is built, which is
+    // after the queued diagnostic was written.
+    let unwritable = record(
+        r#"{"event":"result","n":0.10000000000000001,"_schema":{"id":"x.result","version":"1.0.0"}}"#,
+    );
+    assert!(matches!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &unwritable,
+            &Scrub::Tool
+        ),
+        Err(Refusal::Unrepresentable { .. })
+    ));
+    let r = receipt(&w, &run);
+    assert_eq!(
+        events(&r),
+        ["receipt.head", "error"],
+        "the diagnostic stays written"
+    );
+    assert_eq!(
+        run.started().writer.next_seq(),
+        seq_before + 1,
+        "and took its seq"
+    );
+    assert_eq!(
+        lines(&w, StreamName::Stdout).len(),
+        1,
+        "the record was not written (only the bootstrap)"
+    );
+    // Not written again, and the run can go on.
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    assert_eq!(
+        events(&receipt(&w, &run)),
+        ["receipt.head", "error", "result", "end"]
+    );
+}

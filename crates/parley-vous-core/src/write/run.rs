@@ -196,17 +196,17 @@ impl Run {
     ///
     /// # Errors
     ///
-    /// Each refusal writes nothing and takes no `seq`.
+    /// | Refusal | Side effects | Recovery |
+    /// | --- | --- | --- |
+    /// | [`Refusal::OutOfOrder`] | none: nothing written, no `seq` | the head is written already: carry on with [`Run::emit`] and [`Run::end`] |
+    /// | [`Refusal::AfterEnd`] | none | the run is closed: nothing to retry |
+    /// | [`Refusal::SecretsDiffer`] | none | rebuild the head from the supplied-secret state the run's writer holds, and call again |
+    /// | [`Refusal::ClockOutOfRange`] | none | call again when the clock reads a time a line can hold |
+    /// | any other refusal of [`Head::line`] | none | the head is not one the writer can write: build another |
     ///
-    /// - [`Refusal::OutOfOrder`]: the head was written already. Nothing to retry; carry on with
-    ///   [`Run::emit`] and [`Run::end`].
-    /// - [`Refusal::AfterEnd`]: the run has ended.
-    /// - The refusals of [`Head::line`]: [`Refusal::SecretsDiffer`] (rebuild the head from the
-    ///   supplied-secret state the run's writer holds, then call again), [`Refusal::ClockOutOfRange`]
-    ///   (call again when the clock reads a time a line can hold), and the others of
-    ///   [`LineWriter::line`](super::LineWriter::line). Until a head is written, `emit` and `end`
-    ///   refuse with [`Refusal::OutOfOrder`], so a run whose head cannot be built cannot close its
-    ///   receipt: the receipt it reserved is then the caller's to remove.
+    /// Until a head is written, `emit` and `end` refuse with [`Refusal::OutOfOrder`], so a run whose
+    /// head cannot be built cannot close its receipt: the receipt it reserved is the caller's to
+    /// remove.
     pub fn write_head<F: Filesystem, C: Clock, S: Streams>(
         &mut self,
         fs: &mut F,
@@ -248,22 +248,24 @@ impl Run {
     /// Writes one record: to the stream its route names and to the receipt, as one event. A record
     /// of event `error` is a reported error and makes the run's status 2.
     ///
+    /// A sink that fails is not an error here: it is reported in the run and in its status.
+    ///
+    /// The requested record is never written when this returns an error, and takes no `seq`.
+    /// Before it is built, though, queued diagnostics of earlier failures are written. So **a
+    /// refusal that comes after the drain begins can leave diagnostics written and their `seq`s
+    /// taken**, whether the drain's own clock refused or the record's own refusal came after a
+    /// successful drain: the run is open, the diagnostics are not written again, and the call may
+    /// be repeated or the run ended.
+    ///
     /// # Errors
     ///
-    /// A sink that fails is not an error here: it is reported in the run and in its status. No
-    /// refusal writes this record or takes its `seq`. The checks before the drain (phase, owned
-    /// events) write nothing at all. A clock that refuses during the drain of earlier diagnostics
-    /// ([`Refusal::ClockOutOfRange`]) can leave the diagnostics written before it, in order; the
-    /// record is then not written and the call may be repeated.
-    ///
-    /// - [`Refusal::OutOfOrder`]: no head yet. Call [`Run::write_head`] first, then this again.
-    /// - [`Refusal::AfterEnd`]: the run has ended. Nothing can follow `end`.
-    /// - [`Refusal::ReservedEvent`]: the event is one the writer owns. Use another name; the run
-    ///   is as it was and can still end.
-    /// - The refusals of [`LineWriter::line`](super::LineWriter::line): the record is not one the
-    ///   writer can write (a number it cannot hold, nesting, a repeated name, a secret as the
-    ///   event). Change the record, or end the run: it is as it was and can still close its
-    ///   receipt. [`Refusal::ClockOutOfRange`] is retried when the clock recovers.
+    /// | Refusal | Side effects | Recovery |
+    /// | --- | --- | --- |
+    /// | [`Refusal::OutOfOrder`] | none: nothing written, no `seq` | write the head ([`Run::write_head`]), then call again |
+    /// | [`Refusal::AfterEnd`] | none | the run is closed: nothing to retry |
+    /// | [`Refusal::ReservedEvent`] | none | use another event name; the run can still end |
+    /// | [`Refusal::ClockOutOfRange`] while queued diagnostics are written | diagnostics before it stay written | call again when the clock recovers |
+    /// | any refusal of [`LineWriter::line`](super::LineWriter::line) for the record (a number it cannot hold, nesting, a repeated name, a secret as the event, the clock's) | queued diagnostics were written first and stay written | change the record, or end the run: it can still close its receipt |
     pub fn emit<F: Filesystem, C: Clock, S: Streams>(
         &mut self,
         fs: &mut F,
@@ -339,30 +341,22 @@ impl Run {
     /// status. A sink that failed before makes the status 4 whatever `status` is; a write that
     /// fails during `end` makes the exit status 4 and leaves the `end` as it was written.
     ///
-    /// The checks run in this order. [`Refusal::OutOfOrder`], [`Refusal::AfterEnd`],
-    /// [`Refusal::ReservedStatus`] and [`Refusal::StatusContradictsError`] come first and are
-    /// **side-effect-free**: nothing is written, no `seq` is taken and the run stays open, so the
-    /// caller calls `end` again with another status. The checks for `3`, `0` after an error and `2`
-    /// with no error and no failed sink come before the override to `4` for a recorded sink
-    /// failure, so a caller cannot name `3` and have it hidden by the failure.
-    ///
-    /// Then queued diagnostics are written, and a clock refusal there, or at `end` itself, can
-    /// leave **partial progress**: the diagnostics written before the refusal stay written, in
-    /// order, the run is still open and `end` can be called again, which writes the rest and then
-    /// `end`. `end` is not written while a diagnostic a sink can take is still waiting.
+    /// The checks run in the order of the table. The `3`, `0` after an error and `2` with no
+    /// error and no failed sink checks come before the override to `4` for a recorded sink
+    /// failure, so a caller cannot name `3` and have it hidden by the failure. `end` is not
+    /// written while a diagnostic a sink can take is still waiting: with a clock that never
+    /// recovers neither can be built and the run cannot close (the exit status is then 4, for the
+    /// caller to use).
     ///
     /// # Errors
     ///
-    /// - [`Refusal::OutOfOrder`]: no head yet. Write it, then end.
-    /// - [`Refusal::AfterEnd`]: the run has ended.
-    /// - [`Refusal::ReservedStatus`]: `3`, or `2` with no reported error. Pass `1`..`255` that is
-    ///   the tool's own, `0`, or `2` after an error.
-    /// - [`Refusal::StatusContradictsError`]: `0` after a reported error. Pass `2`.
-    /// - The refusals of [`LineWriter::line`](super::LineWriter::line), the clock's among them,
-    ///   for a diagnostic still queued from an earlier failure or for `end` itself (partial
-    ///   progress, above). With a clock that never recovers neither can be built and the run
-    ///   cannot close (the exit status is then 4 for the caller to use). Retry when the clock
-    ///   reads a time a line can hold.
+    /// | Refusal | Side effects | Recovery |
+    /// | --- | --- | --- |
+    /// | [`Refusal::OutOfOrder`] | none: nothing written, no `seq`, the run stays open | write the head ([`Run::write_head`]) first, then end |
+    /// | [`Refusal::AfterEnd`] | none | the run is closed: nothing to retry |
+    /// | [`Refusal::ReservedStatus`] (`3`, or `2` with no reported error) | none, the run stays open | call again with an allowed status: `0`, `2` after a reported error, or the tool's own |
+    /// | [`Refusal::StatusContradictsError`] (`0` after a reported error) | none, the run stays open | call again with `2` |
+    /// | [`Refusal::ClockOutOfRange`] (or another refusal of [`LineWriter::line`](super::LineWriter::line)) while queued diagnostics are written, or for `end` itself | **partial progress**: diagnostics written before it stay written, in order; the run is open | call `end` again when the clock recovers: it writes the rest, then `end` |
     pub fn end<F: Filesystem, C: Clock, S: Streams>(
         &mut self,
         fs: &mut F,
