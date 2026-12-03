@@ -37,6 +37,7 @@ extern crate alloc as std;
 pub mod digest;
 pub mod memory;
 pub mod messages;
+pub mod number;
 pub mod port;
 pub mod read;
 pub mod write;

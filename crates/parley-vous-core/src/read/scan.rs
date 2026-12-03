@@ -494,3 +494,56 @@ pub(super) fn inspect(text: &str) -> Result<Inspection, NotJson> {
         }
     }
 }
+
+/// The string value of the top-level member `key` of a line that may be torn or not JSON, read as
+/// far as it goes: `None` unless the line shows exactly one such member with a complete string
+/// value. One pass with a depth counter and no recursion, so a torn tail of a line names the run
+/// it was writing when it can (spec §1.4, §1.5: "attributed to the run when it can be").
+pub(super) fn lenient_top_level_string(text: &str, key: &str) -> Option<String> {
+    let mut s = Scanner {
+        text,
+        bytes: text.as_bytes(),
+        at: 0,
+        lone_surrogate: false,
+    };
+    let mut depth = 0_usize;
+    let mut found: Option<String> = None;
+    let mut seen = 0_usize;
+    while let Some(byte) = s.peek() {
+        match byte {
+            b'{' | b'[' => {
+                depth += 1;
+                s.at += 1;
+            }
+            b'}' | b']' => {
+                depth = depth.saturating_sub(1);
+                s.at += 1;
+            }
+            b'"' => {
+                let Ok(name) = s.string(true) else {
+                    break;
+                };
+                if depth != 1 {
+                    continue;
+                }
+                s.skip_whitespace();
+                if s.peek() != Some(b':') {
+                    continue;
+                }
+                s.at += 1;
+                s.skip_whitespace();
+                if name.text == key {
+                    seen += 1;
+                    if s.peek() == Some(b'"')
+                        && let Ok(value) = s.string(true)
+                        && !value.lone
+                    {
+                        found = Some(value.text);
+                    }
+                }
+            }
+            _ => s.at += 1,
+        }
+    }
+    if seen == 1 { found } else { None }
+}

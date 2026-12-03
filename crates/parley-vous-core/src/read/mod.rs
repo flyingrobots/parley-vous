@@ -5,9 +5,9 @@
 //! newlines and split into lines exactly as spec §1.4 and §5.4 say, each line is checked against
 //! the rules of spec §1.5, and a line that is not a record is quarantined with a [`Defect`].
 //! [`locate_receipt_files`] and [`read_located`] find a working directory's receipts, in both
-//! locations the writer may have used, and read them (spec §5; slice 2). Folding and validating
-//! bundles, the replay ruling and the query come in later pull requests (see the plan in the pull
-//! request that added this module).
+//! locations the writer may have used, and read them (spec §5; slice 2). [`load_receipts`] folds what they find into [`Bundle`]s, one per run
+//! (slice 3). Validating records, the replay ruling and the query come in later pull requests (see the plan in the
+//! pull request that added this module).
 //!
 //! # What a line becomes
 //!
@@ -36,14 +36,20 @@
 //! (`bounds.rs`), which a test compares with the schemas themselves so it cannot drift.
 
 mod bounds;
+mod bundle;
 mod defect;
 mod file;
 mod lines;
+mod load;
 mod locate;
+mod number;
 mod path;
 mod scan;
 
 pub use bounds::{MAX_INTEGER, integer_places};
+pub use bundle::{
+    Bundle, BundleSource, FoldRefusal, LoadedRecord, Projection, SidecarResolution, SidecarState,
+};
 pub use defect::{Defect, DefectCode};
 pub use file::{
     FileRead, LineOutcome, PairStatus, ReadError, ReadOptions, Record, Source, Violation,
@@ -52,6 +58,7 @@ pub use file::{
 pub use lines::{
     CHUNK_BYTES, LineBuffer, RawLine, Split, read_lines, read_lines_chunked, split_lines,
 };
+pub use load::{FileSummary, Load, LoadOptions, load_receipts};
 pub use locate::{
     Loaded, LocateError, LocateOptions, Located, LocatedFile, Presence, ReceiptLocation, Where,
     locate_receipt_files, read_located, receipt_locations, repo_receipt_dir, resolve_cwd,

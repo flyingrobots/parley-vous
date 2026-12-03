@@ -24,8 +24,8 @@
 //
 // What this module does not do: query, rank, or recompute `inv`. It hands back what the receipts
 // say, with each claim labelled by how well it is established (§1.2a).
-import { readFileSync, readdirSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { readFileSync, readdirSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { MAX_EXACT_DIGITS, exactText, parseExact, sha256 } from "../write/index.ts";
 import { readFileLines } from "./lines.ts";
 import { isFile, receiptLocations, type LocateOptions, type ReceiptLocation, type Where } from "./locate.ts";
@@ -41,7 +41,7 @@ export type DefectCode =
   | "record.invalid" | "record.unknown_pair" | "record.number_undecided"
   | "copies.disagree" | "copies.projected_disagree"
   | "sidecar.missing" | "sidecar.unreadable" | "sidecar.digest_mismatch"
-  | "sidecar.bytes_mismatch" | "sidecar.escapes_bundle" | "sidecar.unparseable"
+  | "sidecar.bytes_mismatch" | "sidecar.escapes_bundle" | "sidecar.unparseable" | "sidecar.wrong_record"
   | "sidecar.number_unrepresentable"
   | "receipt.unreadable" | "history.unreadable";
 
@@ -91,6 +91,8 @@ export interface Defect {
 export type SidecarState =
   | "intact" | "missing" | "unreadable" | "digest_mismatch" | "bytes_mismatch"
   | "escapes_bundle" | "unparseable"
+  /** The stored record is not the one the event expects: another run, another `seq`, or a sidecar event. */
+  | "wrong_record"
   /** The stored bytes are the declared ones and hold a number this reader cannot represent exactly, so no record is restored. */
   | "number_unrepresentable"
   /** Resolution was switched off, so nothing about the stored bytes was established either way. */
@@ -497,7 +499,7 @@ function fold(held: Map<number, Held>, seq: number, obj: Record<string, unknown>
   seen.fromSidecar = seen.fromSidecar || fromSidecar;
   for (const [key, value] of Object.entries(obj)) {
     if (!(key in seen.base)) { seen.base[key] = value; continue; }
-    if (exactText(seen.base[key]) !== exactText(value)) {
+    if (stable(seen.base[key]) !== stable(value)) {
       defects.push(defect("copies.disagree", "§1.3", file, line, `seq ${seq}: copies of one event disagree on ${key}`, { run }));
     }
   }
@@ -551,10 +553,20 @@ function resolveSidecar(seq: number, held: Held, read: boolean): { resolution: S
   // §1.2a — a reader must not take one kind of evidence for another.
   if (!read) return { resolution: { source, seq, path, resolved: target, state: "unchecked", declared } };
 
-  let bytes: Buffer;
-  try { bytes = readFileSync(target); } catch (e) {
+  // A symbolic link in the path is resolved before anything is read: the file must still lie inside
+  // the receipt's directory, so a link out of it is refused with nothing of its target shown.
+  let real: string;
+  try { real = realpathSync(target); } catch (e) {
     const missing = (e as NodeJS.ErrnoException).code === "ENOENT";
     return at(missing ? "missing" : "unreadable", { resolved: target });
+  }
+  let realDir: string;
+  try { realDir = realpathSync(dirname(held.file)); } catch { realDir = resolve(dirname(held.file)); }
+  if (within(realDir, relative(realDir, real)) === null) return at("escapes_bundle");
+  let bytes: Buffer;
+  try { bytes = readFileSync(real); } catch (e) {
+    const missing = (e as NodeJS.ErrnoException).code === "ENOENT";
+    return at(missing ? "missing" : "unreadable", { resolved: real });
   }
   const actual = { bytes: bytes.length, sha256: sha256(bytes) };
   if (actual.sha256 !== declared.sha256) return at("digest_mismatch", { resolved: target, actual });
@@ -569,9 +581,13 @@ function resolveSidecar(seq: number, held: Held, read: boolean): { resolution: S
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     return at("unparseable", { resolved: target, actual });
   }
+  // The stored record is the run's, at `source`, with an event of its own that is not a sidecar.
+  const record = parsed as Record<string, unknown>;
+  const expected = record.run === obj.run && record.seq === source && typeof record.event === "string" && record.event !== "sidecar" && source !== seq;
+  if (!expected) return at("wrong_record", { resolved: target, actual });
   return {
     resolution: { source, seq, path, resolved: target, state: "intact", declared, actual },
-    stored: parsed as Record<string, unknown>,
+    stored: record,
   };
 }
 
@@ -745,6 +761,7 @@ function sidecarProblem(s: SidecarResolution): string {
     case "digest_mismatch": return `the sidecar at ${s.path} does not match its declared sha256; the bundle is unavailable for replay`;
     case "bytes_mismatch": return `the sidecar at ${s.path} is ${String(s.actual?.bytes)} bytes, not the declared ${String(s.declared.bytes)}`;
     case "escapes_bundle": return `the sidecar path ${s.path} is absolute or leaves the receipt's directory and was not read`;
+    case "wrong_record": return `the sidecar at ${s.path} holds a record that is not the one its event expects (another run, another seq, or a sidecar event)`;
     case "unparseable": return `the sidecar at ${s.path} is not a JSON object, so it holds no record`;
     case "number_unrepresentable": return `the sidecar at ${s.path} holds a number this reader cannot represent exactly, so the record it holds is not restored with the number rounded; the stored bytes are the declared ones`;
     case "unreadable": return `the sidecar event does not name a source, path, bytes and sha256, or its file could not be read`;

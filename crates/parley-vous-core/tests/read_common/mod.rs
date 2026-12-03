@@ -49,3 +49,30 @@ pub fn result(run: &str, seq: u32, value: &str) -> String {
         "{{\"event\":\"result\",\"t\":1,\"seq\":{seq},\"run\":\"{run}\",\"value\":{value},\"_schema\":{{\"id\":\"t.count\",\"version\":\"1.0.0\"}}}}"
     )
 }
+
+/// A line of a tool's own pair with `t` and extra members as written (`extra` starts with `,`
+/// when it holds any).
+pub fn rec(run: &str, seq: u32, t: u32, extra: &str) -> String {
+    format!(
+        "{{\"event\":\"x\",\"t\":{t},\"seq\":{seq},\"run\":\"{run}\"{extra},\"_schema\":{{\"id\":\"t.x\",\"version\":\"1.0.0\"}}}}"
+    )
+}
+
+/// The opening line of a projected copy of `run` (§8): the transform's name and digest.
+pub fn transform(run: &str, seq: u32, name: &str, sha: &str) -> String {
+    format!(
+        "{{\"event\":\"history.transform\",\"t\":1,\"seq\":{seq},\"run\":\"{run}\",\"name\":\"{name}\",\"sha256\":\"{sha}\",\"_schema\":{{\"id\":\"parley-vous.history.transform\",\"version\":\"1.0.0\"}}}}"
+    )
+}
+
+/// Lines joined, each with its newline.
+pub fn lines(lines: &[String]) -> Vec<u8> {
+    let mut out = String::new();
+    for l in lines {
+        out.push_str(l);
+        out.push('\n');
+    }
+    out.into_bytes()
+}
+
+pub const RECEIPTS: &str = "/work/.parley-vous/receipts";

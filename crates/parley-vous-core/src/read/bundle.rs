@@ -1,0 +1,986 @@
+//! Receipt bundles: the lines of one run, folded (spec §1.3, §5, §8).
+
+use alloc::borrow::ToOwned;
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
+
+use serde_json::{Map, Value};
+
+use super::bounds::{MAX_INTEGER, shipped};
+use super::defect::{Defect, DefectCode};
+use super::file::{FileRead, PairStatus, Record, Violation};
+use super::locate::Where;
+use super::number::values_equal;
+use super::path::normalise;
+use super::scan::{READER_DEPTH_LIMIT, Top, inspect};
+use crate::digest::sha256_hex;
+use crate::messages::from_line;
+use crate::port::{Filesystem, FsErrorKind};
+
+/// A receipt file a run's records were read from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BundleSource {
+    /// Where it was found.
+    pub kind: Where,
+    /// Its normalised path.
+    pub receipt: String,
+}
+
+/// A copy of a run that says it is a projection of the receipt copy (§8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Projection {
+    /// The file whose copy of this run is a projection.
+    pub file: String,
+    /// Where that file was found.
+    pub kind: Where,
+    /// The transform's name, as its `parley-vous.history.transform` line states it.
+    pub name: String,
+    /// The SHA-256 of the transform's source, as that line states it.
+    pub sha256: String,
+    /// The `seq` the transform line itself took.
+    pub seq: u64,
+    /// The `seq` values where this copy's body differed from the record and the record was
+    /// returned instead.
+    pub superseded: Vec<u64>,
+    /// The `seq` values a copy read elsewhere carries and this copy does not.
+    pub withheld: Vec<u64>,
+    /// True when no unprojected copy of the run was read.
+    pub sole: bool,
+}
+
+/// What became of a `sidecar` event's stored file (§5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SidecarState {
+    /// The bytes are the declared ones and hold one JSON object: restored.
+    Intact,
+    /// Not at its path.
+    Missing,
+    /// The event does not say enough, or the file could not be read.
+    Unreadable,
+    /// The bytes do not match the declared `sha256`.
+    DigestMismatch,
+    /// The bytes match the digest and not the declared length.
+    BytesMismatch,
+    /// The path is absolute or leaves the receipt's directory; never read.
+    EscapesBundle,
+    /// The bytes are not one JSON object this reader reads.
+    Unparseable,
+    /// The stored record is not the one the event expects: another run, another `seq`, no
+    /// `event`, or the event itself.
+    WrongRecord,
+    /// Resolution was off, so nothing was established.
+    Unchecked,
+}
+
+/// One `sidecar` event and what the reader found of its file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SidecarResolution {
+    /// The `seq` of the record the sidecar holds, when the event states one.
+    pub source: Option<u64>,
+    /// The `seq` of the `sidecar` event itself, a record in its own right.
+    pub seq: u64,
+    /// The path as declared, relative to the receipt's directory.
+    pub path: String,
+    /// The normalised path it resolved to; `None` when it would leave the bundle.
+    pub resolved: Option<String>,
+    /// What was found.
+    pub state: SidecarState,
+    /// The declared `bytes`.
+    pub declared_bytes: Option<u64>,
+    /// The declared `sha256`.
+    pub declared_sha256: Option<String>,
+    /// The stored bytes' length and SHA-256, when they could be read.
+    pub actual: Option<(u64, String)>,
+}
+
+/// One event of a run: copies folded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LoadedRecord {
+    /// The run.
+    pub run: String,
+    /// The `seq`.
+    pub seq: u64,
+    /// The record's `event`, when a string.
+    pub event: Option<String>,
+    /// The record's `t`, when a plain integer in range.
+    pub t: Option<u64>,
+    /// The file the first copy came from.
+    pub file: String,
+    /// The first copy's line (a restored record: its `sidecar` event's line).
+    pub line: usize,
+    /// How many lines carried this `(run, seq)`.
+    pub copies: usize,
+    /// Restored from a sidecar.
+    pub from_sidecar: bool,
+    /// Every copy came from a projection (§8).
+    pub projected: bool,
+    /// The transforms whose copies this body came from.
+    pub projected_by: Vec<String>,
+    /// The record, copies merged.
+    pub value: Value,
+    /// The integers of any copy that break their bounds (spec §1.5).
+    pub violations: Vec<Violation>,
+    /// What the core knows of the record's pair.
+    pub pair: PairStatus,
+    /// The run had a line held back, so this record's run is never folded into another.
+    pub run_held_back: bool,
+}
+
+/// Everything read of one run.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Bundle {
+    /// The run.
+    pub run: String,
+    /// The files its records were read from, in the order read.
+    pub sources: Vec<BundleSource>,
+    /// One record per `(run, seq)`, ascending by `seq`.
+    pub records: Vec<LoadedRecord>,
+    /// Its `sidecar` events, resolved.
+    pub sidecars: Vec<SidecarResolution>,
+    /// The copies of it that say they are projections, one note per file.
+    pub projections: Vec<Projection>,
+    /// The lines kept that are not records and name this run, and what was found wrong while
+    /// folding: copies that disagree, sidecars that cannot be used.
+    pub defects: Vec<Defect>,
+    /// How many extra copies of an event were folded into one record.
+    pub duplicates: usize,
+    /// A newline-terminated `end` was read: the run reported termination (§5.4).
+    pub terminated: bool,
+    /// Why a fold must refuse this run (owner's ruling of 2026-12-02): a line of the run was
+    /// quarantined or held back, so a line is missing from its sequence and nothing says the run
+    /// is the same as another. The records stay readable. A fold (slice 7b) MUST NOT fold a run
+    /// whose refusals are not empty, into another or another into it.
+    pub fold_refusals: Vec<FoldRefusal>,
+}
+
+/// A line that is missing from a run's sequence, which a fold must not paper over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoldRefusal {
+    /// What became of the line: [`DefectCode::Quarantined`], [`DefectCode::NoEnvelope`],
+    /// [`DefectCode::Unterminated`] or [`DefectCode::BeyondReaderLimit`].
+    pub code: DefectCode,
+    /// The file it was in.
+    pub file: String,
+    /// Its line.
+    pub line: usize,
+}
+
+// ---- building one bundle -------------------------------------------------------------------------
+
+/// A file read, as the bundles see it.
+pub(super) struct Source<'a> {
+    pub(super) kind: Where,
+    pub(super) read: &'a FileRead,
+    /// The indexes into `read.records` of each run's records, built once per file so a bundle
+    /// does not scan every record of every file.
+    pub(super) by_run: &'a BTreeMap<String, Vec<usize>>,
+}
+
+/// What a source's `parley-vous.history.transform` line says about one run's copy in it (§8).
+#[derive(Clone)]
+struct Transform {
+    file: String,
+    kind: Where,
+    name: String,
+    sha256: String,
+    seq: u64,
+}
+
+struct Raw<'a> {
+    kind: Where,
+    file: &'a str,
+    line: usize,
+    seq: u64,
+    obj: &'a Map<String, Value>,
+    record: &'a Record,
+    projection: Option<Transform>,
+}
+
+struct Held {
+    base: Map<String, Value>,
+    kind: Where,
+    file: String,
+    line: usize,
+    copies: usize,
+    from_sidecar: bool,
+    projected_by: Vec<String>,
+    violations: Vec<Violation>,
+    pair: PairStatus,
+}
+
+const ENVELOPE: [&str; 5] = ["event", "t", "seq", "run", "_schema"];
+
+fn str_of<'a>(obj: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
+    obj.get(key).and_then(Value::as_str)
+}
+
+fn plain_u64(value: Option<&Value>) -> Option<u64> {
+    value
+        .and_then(Value::as_u64)
+        .filter(|n| *n <= u64::try_from(MAX_INTEGER).unwrap_or(0))
+}
+
+fn defect(
+    code: DefectCode,
+    section: &'static str,
+    file: &str,
+    line: usize,
+    run: &str,
+    problem: String,
+) -> Defect {
+    Defect {
+        code,
+        section,
+        file: file.to_owned(),
+        line,
+        problem,
+        run: Some(run.to_owned()),
+        seq: None,
+        raw: Vec::new(),
+        run_is_escaped: false,
+    }
+}
+
+fn add_violations(into: &mut Vec<Violation>, from: &[Violation]) {
+    for v in from {
+        if !into.contains(v) {
+            into.push(v.clone());
+        }
+    }
+}
+
+/// One copy of an event, on its way into the fold.
+struct Incoming<'a> {
+    obj: &'a Map<String, Value>,
+    kind: Where,
+    file: &'a str,
+    line: usize,
+    from_sidecar: bool,
+    projected_by: &'a [String],
+    violations: &'a [Violation],
+    pair: PairStatus,
+}
+
+/// How much of a value a defect quotes: enough to see what each copy said, not a megabyte.
+const QUOTE_LIMIT: usize = 400;
+
+fn quote(value: &Value) -> String {
+    let text = value.to_string();
+    if text.len() <= QUOTE_LIMIT {
+        return text;
+    }
+    let cut = (0..=QUOTE_LIMIT)
+        .rev()
+        .find(|n| text.is_char_boundary(*n))
+        .unwrap_or(0);
+    format!(
+        "{}… ({} bytes)",
+        text.get(..cut).unwrap_or_default(),
+        text.len()
+    )
+}
+
+/// Folds a copy into the event at its `seq` (§1.3): the first copy is the record, a later copy
+/// contributes the fields it alone carries, and a disagreement on a shared field is a defect of
+/// the writer and not a second event. The defect says what each copy stated and which one stands;
+/// the first copy in the bundle's order (see [`build_bundle`]) is the record.
+fn fold(
+    held: &mut BTreeMap<u64, Held>,
+    seq: u64,
+    run: &str,
+    defects: &mut Vec<Defect>,
+    copy: &Incoming<'_>,
+) {
+    let Some(seen) = held.get_mut(&seq) else {
+        held.insert(
+            seq,
+            Held {
+                base: copy.obj.clone(),
+                kind: copy.kind,
+                file: copy.file.to_owned(),
+                line: copy.line,
+                copies: 1,
+                from_sidecar: copy.from_sidecar,
+                projected_by: copy.projected_by.to_vec(),
+                violations: copy.violations.to_vec(),
+                pair: copy.pair,
+            },
+        );
+        return;
+    };
+    seen.copies += 1;
+    seen.from_sidecar |= copy.from_sidecar;
+    add_violations(&mut seen.violations, copy.violations);
+    for (key, value) in copy.obj {
+        match seen.base.get(key) {
+            None => {
+                seen.base.insert(key.clone(), value.clone());
+            }
+            Some(have) if values_equal(have, value) => {}
+            Some(have) => defects.push(defect(
+                DefectCode::CopiesDisagree,
+                "§1.3",
+                copy.file,
+                copy.line,
+                run,
+                format!(
+                    "seq {seq}: copies of one event disagree on {key}: the copy at line {} of {} stands and states {}; the copy at line {} states {}, which is not used",
+                    seen.line,
+                    seen.file,
+                    quote(have),
+                    copy.line,
+                    quote(value)
+                ),
+            )),
+        }
+    }
+}
+
+fn envelope_defect(key: &str, r: &Raw<'_>, run: &str) -> Defect {
+    defect(
+        DefectCode::CopiesDisagree,
+        "§1.3",
+        r.file,
+        r.line,
+        run,
+        format!(
+            "seq {}: a projected copy disagrees with the record on {key}, which a projection never changes",
+            r.seq
+        ),
+    )
+}
+
+fn objects_equal(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .all(|(k, v)| b.get(k).is_some_and(|w| values_equal(v, w)))
+}
+
+/// Folds the projected copies over the records already held, and returns one note per source (§8).
+///
+/// Where a copy from an unprojected source is already held, that body is the record and a
+/// projected copy that differs from it is *superseded*, not a writer's disagreement. A `seq` no
+/// unprojected copy carries is taken from the projected copies and marked as theirs. Two projected
+/// copies of one `(run, seq)` are folded in an order fixed by the transform's name, its digest and
+/// the file, never the order the files were read in, and a disagreement between them is its own
+/// code: neither is the less projected one.
+fn fold_projections(
+    run: &str,
+    raws: &[Raw<'_>],
+    held: &mut BTreeMap<u64, Held>,
+    defects: &mut Vec<Defect>,
+    sole: bool,
+) -> Vec<Projection> {
+    let mut projected: Vec<&Raw<'_>> = raws.iter().filter(|r| r.projection.is_some()).collect();
+    projected.sort_by(|a, b| {
+        let (x, y) = (a.projection.as_ref(), b.projection.as_ref());
+        let key = |t: Option<&Transform>| {
+            t.map_or_else(Default::default, |t| {
+                (t.name.clone(), t.sha256.clone(), t.file.clone())
+            })
+        };
+        key(x).cmp(&key(y)).then(a.line.cmp(&b.line))
+    });
+    let mut notes: Vec<Projection> = Vec::new();
+    for r in projected {
+        let Some(t) = r.projection.as_ref() else {
+            continue;
+        };
+        let at = notes
+            .iter()
+            .position(|n| n.file == t.file)
+            .unwrap_or_else(|| {
+                notes.push(Projection {
+                    file: t.file.clone(),
+                    kind: t.kind,
+                    name: t.name.clone(),
+                    sha256: t.sha256.clone(),
+                    seq: t.seq,
+                    superseded: Vec::new(),
+                    withheld: Vec::new(),
+                    sole,
+                });
+                notes.len() - 1
+            });
+        let Some(seen) = held.get_mut(&r.seq) else {
+            held.insert(
+                r.seq,
+                Held {
+                    base: r.obj.clone(),
+                    kind: r.kind,
+                    file: r.file.to_owned(),
+                    line: r.line,
+                    copies: 1,
+                    from_sidecar: false,
+                    projected_by: vec![t.name.clone()],
+                    violations: r.record.violations.clone(),
+                    pair: r.record.pair,
+                },
+            );
+            continue;
+        };
+        seen.copies += 1;
+        if seen.projected_by.is_empty() {
+            for key in ENVELOPE {
+                if let (Some(a), Some(b)) = (r.obj.get(key), seen.base.get(key))
+                    && !values_equal(a, b)
+                {
+                    defects.push(envelope_defect(key, r, run));
+                }
+            }
+            if !objects_equal(&seen.base, r.obj)
+                && let Some(note) = notes.get_mut(at)
+                && !note.superseded.contains(&r.seq)
+            {
+                note.superseded.push(r.seq);
+            }
+            continue;
+        }
+        if !seen.projected_by.contains(&t.name) {
+            seen.projected_by.push(t.name.clone());
+        }
+        for (key, value) in r.obj {
+            match seen.base.get(key) {
+                None => {
+                    seen.base.insert(key.clone(), value.clone());
+                }
+                Some(have) if values_equal(have, value) => {}
+                Some(_) if ENVELOPE.contains(&key.as_str()) => {
+                    defects.push(envelope_defect(key, r, run));
+                }
+                Some(_) => defects.push(defect(
+                    DefectCode::CopiesProjectedDisagree,
+                    "§8",
+                    r.file,
+                    r.line,
+                    run,
+                    format!("seq {}: two projections of one event disagree on {key}, and neither copy is the less projected one, so neither is preferred", r.seq),
+                )),
+            }
+        }
+    }
+    notes
+}
+
+/// The pair a record names, as far as the core knows it.
+fn pair_of_value(obj: &Map<String, Value>) -> PairStatus {
+    let schema = obj.get("_schema").and_then(Value::as_object);
+    let id = schema.and_then(|s| str_of(s, "id"));
+    let version = schema.and_then(|s| str_of(s, "version"));
+    match (id, version) {
+        (Some(id), Some(version)) => {
+            if shipped(id, version).is_some() {
+                PairStatus::Shipped
+            } else if id.starts_with("parley-vous.") {
+                PairStatus::Unshipped
+            } else {
+                PairStatus::ToolOwned
+            }
+        }
+        _ => PairStatus::NoSchemaRef,
+    }
+}
+
+fn dir_of(file: &str) -> &str {
+    match file.rsplit_once('/') {
+        Some(("", _)) | None => "/",
+        Some((dir, _)) => dir,
+    }
+}
+
+/// The normalised path of a sidecar's file, when it stays strictly inside `dir` (§5).
+fn within(dir: &str, path: &str) -> Option<String> {
+    if path.starts_with('/') {
+        return None;
+    }
+    let target = normalise(dir, path).ok()?;
+    let prefix = if dir == "/" {
+        String::from("/")
+    } else {
+        format!("{dir}/")
+    };
+    (target != dir && target.starts_with(&prefix)).then_some(target)
+}
+
+fn parse_stored(bytes: &[u8]) -> Option<Map<String, Value>> {
+    let text = core::str::from_utf8(bytes).ok()?;
+    let ins = inspect(text).ok()?;
+    if ins.top != Top::Object
+        || ins.repeated_total > 0
+        || ins.depth > READER_DEPTH_LIMIT
+        || ins.lone_surrogate
+        || ins.reserved_key
+    {
+        return None;
+    }
+    match from_line::<Value>(text).ok()? {
+        Value::Object(map) => Some(map),
+        _ => None,
+    }
+}
+
+/// The canonical path and bytes of the sidecar file at `target`, which must lie strictly inside
+/// the canonical `dir` once every symbolic link is resolved. The error is the state and the path
+/// to report; a file outside is refused before any byte of it is read.
+fn read_inside(
+    fs: &impl Filesystem,
+    dir: &str,
+    target: &str,
+) -> Result<(String, Vec<u8>), (SidecarState, Option<String>)> {
+    let state_of = |e: &crate::port::FsError| {
+        if e.kind() == FsErrorKind::NotFound {
+            SidecarState::Missing
+        } else {
+            SidecarState::Unreadable
+        }
+    };
+    let canonical = fs
+        .canonicalize(target)
+        .map_err(|e| (state_of(&e), Some(target.to_owned())))?;
+    let canonical_dir = fs.canonicalize(dir).unwrap_or_else(|_| dir.to_owned());
+    let prefix = if canonical_dir == "/" {
+        String::from("/")
+    } else {
+        format!("{canonical_dir}/")
+    };
+    if canonical == canonical_dir || !canonical.starts_with(&prefix) {
+        return Err((SidecarState::EscapesBundle, None));
+    }
+    let stored = fs
+        .read(&canonical)
+        .map_err(|e| (state_of(&e), Some(canonical.clone())))?;
+    Ok((canonical, stored))
+}
+
+/// Whether a stored record is the one the event expects: the run's, at `source`, with an
+/// `event` of its own that is not a sidecar.
+fn is_the_record(stored: &Map<String, Value>, run: &str, source: u64) -> bool {
+    str_of(stored, "run") == Some(run)
+        && plain_u64(stored.get("seq")) == Some(source)
+        && str_of(stored, "event").is_some_and(|e| e != "sidecar")
+}
+
+/// Resolves one `sidecar` event against the bytes beside the receipt (§5).
+///
+/// The bytes are beside the receipt: an event only a history segment carries is not resolved
+/// (`Unchecked`), because the segment's directory is not the receipt's. The path is resolved
+/// lexically, then through the port's `canonicalize`, and the canonical file must lie under the
+/// canonical receipt directory, so a symbolic link out of it is refused before any byte is read
+/// and nothing of its target (length, digest) is shown.
+fn resolve_sidecar(
+    fs: &impl Filesystem,
+    run: &str,
+    event: &SidecarEvent,
+    read: bool,
+) -> (SidecarResolution, Option<Map<String, Value>>) {
+    let (seq, obj) = (event.seq, &event.base);
+    let source = plain_u64(obj.get("source"));
+    let path = str_of(obj, "path")
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned);
+    let declared_bytes = plain_u64(obj.get("bytes"));
+    let declared_sha256 = str_of(obj, "sha256").map(str::to_owned);
+    let at = |state: SidecarState, resolved: Option<String>, actual: Option<(u64, String)>| {
+        SidecarResolution {
+            source,
+            seq,
+            path: path.clone().unwrap_or_default(),
+            resolved,
+            state,
+            declared_bytes,
+            declared_sha256: declared_sha256.clone(),
+            actual,
+        }
+    };
+    let (Some(source), Some(path), Some(sha), Some(bytes)) = (
+        source,
+        path.as_deref(),
+        declared_sha256.as_deref(),
+        declared_bytes,
+    ) else {
+        return (at(SidecarState::Unreadable, None, None), None);
+    };
+    if source == seq {
+        return (at(SidecarState::WrongRecord, None, None), None);
+    }
+    if event.kind == Where::History {
+        return (at(SidecarState::Unchecked, None, None), None);
+    }
+    let dir = dir_of(&event.file);
+    let Some(target) = within(dir, path) else {
+        return (at(SidecarState::EscapesBundle, None, None), None);
+    };
+    if !read {
+        return (at(SidecarState::Unchecked, Some(target), None), None);
+    }
+    let (canonical, stored) = match read_inside(fs, dir, &target) {
+        Ok(found) => found,
+        Err((state, resolved)) => return (at(state, resolved, None), None),
+    };
+    let actual = (
+        u64::try_from(stored.len()).unwrap_or(u64::MAX),
+        sha256_hex(&stored),
+    );
+    if actual.1 != sha {
+        return (
+            at(SidecarState::DigestMismatch, Some(canonical), Some(actual)),
+            None,
+        );
+    }
+    if actual.0 != bytes {
+        return (
+            at(SidecarState::BytesMismatch, Some(canonical), Some(actual)),
+            None,
+        );
+    }
+    match parse_stored(&stored) {
+        Some(map) if is_the_record(&map, run, source) => (
+            at(SidecarState::Intact, Some(canonical), Some(actual)),
+            Some(map),
+        ),
+        Some(_) => (
+            at(SidecarState::WrongRecord, Some(canonical), Some(actual)),
+            None,
+        ),
+        None => (
+            at(SidecarState::Unparseable, Some(canonical), Some(actual)),
+            None,
+        ),
+    }
+}
+
+fn sidecar_problem(s: &SidecarResolution) -> (DefectCode, String) {
+    let source = s.source.map_or_else(String::new, |n| n.to_string());
+    match s.state {
+        SidecarState::Missing => (
+            DefectCode::SidecarMissing,
+            format!("the sidecar holding seq {source} is not at {}", s.path),
+        ),
+        SidecarState::DigestMismatch => (
+            DefectCode::SidecarDigestMismatch,
+            format!(
+                "the sidecar at {} does not match its declared sha256",
+                s.path
+            ),
+        ),
+        SidecarState::BytesMismatch => (
+            DefectCode::SidecarBytesMismatch,
+            format!(
+                "the sidecar at {} is not the declared number of bytes",
+                s.path
+            ),
+        ),
+        SidecarState::EscapesBundle => (
+            DefectCode::SidecarEscapesBundle,
+            format!(
+                "the sidecar path {} is absolute or leaves the receipt's directory and was not read",
+                s.path
+            ),
+        ),
+        SidecarState::Unparseable => (
+            DefectCode::SidecarUnparseable,
+            format!(
+                "the sidecar at {} is not one JSON object this reader reads, so it holds no record",
+                s.path
+            ),
+        ),
+        SidecarState::WrongRecord => (
+            DefectCode::SidecarWrongRecord,
+            format!(
+                "the sidecar at {} holds a record that is not the one its event expects",
+                s.path
+            ),
+        ),
+        SidecarState::Unreadable | SidecarState::Intact | SidecarState::Unchecked => (
+            DefectCode::SidecarUnreadable,
+            String::from(
+                "the sidecar event does not name a source, path, bytes and sha256, or its file could not be read",
+            ),
+        ),
+    }
+}
+
+fn transform_of(source: &Source<'_>, run: &str) -> Option<Transform> {
+    let (read, kind) = (source.read, source.kind);
+    let r = source
+        .by_run
+        .get(run)?
+        .iter()
+        .filter_map(|i| read.records.get(*i))
+        .find(|r| str_of_value(&r.value, "event") == Some("history.transform"))?;
+    Some(Transform {
+        file: read.path.clone(),
+        kind,
+        name: str_of_value(&r.value, "name")
+            .unwrap_or_default()
+            .to_owned(),
+        sha256: str_of_value(&r.value, "sha256")
+            .unwrap_or_default()
+            .to_owned(),
+        seq: r.seq,
+    })
+}
+
+fn str_of_value<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v.get(key).and_then(Value::as_str)
+}
+
+/// Where a file is read from decides which copy is the record: the receipts (repo, then state)
+/// before the history stream (§8: the receipt copy is the record).
+fn rank(kind: Where) -> u8 {
+    match kind {
+        Where::Repo => 0,
+        Where::State => 1,
+        Where::History => 2,
+    }
+}
+
+/// The lines of `run` in each source, with the source's projection mark (§8), and the sources
+/// that hold any. The sources are taken in a fixed order, kind then path, never the order they
+/// were read or named in, so which copy is the record is not an accident of reading. Only a
+/// history file can be a projection.
+fn gather<'a>(run: &str, sources: &'a [Source<'a>]) -> (Vec<Raw<'a>>, Vec<BundleSource>) {
+    let mut ordered: Vec<&Source<'a>> = sources.iter().collect();
+    ordered.sort_by(|a, b| (rank(a.kind), &a.read.path).cmp(&(rank(b.kind), &b.read.path)));
+    let mut raws = Vec::new();
+    let mut found = Vec::new();
+    for source in ordered {
+        let transform = if source.kind == Where::History {
+            transform_of(source, run)
+        } else {
+            None
+        };
+        let mut any = false;
+        for r in source
+            .by_run
+            .get(run)
+            .into_iter()
+            .flatten()
+            .filter_map(|i| source.read.records.get(*i))
+        {
+            let Some(obj) = r.value.as_object() else {
+                continue;
+            };
+            any = true;
+            raws.push(Raw {
+                kind: source.kind,
+                file: &source.read.path,
+                line: r.line,
+                seq: r.seq,
+                obj,
+                record: r,
+                projection: transform.clone(),
+            });
+        }
+        if any {
+            found.push(BundleSource {
+                kind: source.kind,
+                receipt: source.read.path.clone(),
+            });
+        }
+    }
+    (raws, found)
+}
+
+/// A `sidecar` event as held, before it is resolved.
+struct SidecarEvent {
+    seq: u64,
+    kind: Where,
+    file: String,
+    line: usize,
+    base: Map<String, Value>,
+}
+
+/// Resolves every `sidecar` event held, folds each record restored back in at the `seq` it
+/// names (§5), and says how many were restored. Run before the projections are folded: a restored
+/// record is the receipt's own, and a projection of it never beats it.
+fn restore_sidecars(
+    fs: &impl Filesystem,
+    run: &str,
+    held: &mut BTreeMap<u64, Held>,
+    defects: &mut Vec<Defect>,
+    read: bool,
+) -> (Vec<SidecarResolution>, usize) {
+    let events: Vec<SidecarEvent> = held
+        .iter()
+        .filter(|(_, e)| str_of(&e.base, "event") == Some("sidecar"))
+        .map(|(seq, e)| SidecarEvent {
+            seq: *seq,
+            kind: e.kind,
+            file: e.file.clone(),
+            line: e.line,
+            base: e.base.clone(),
+        })
+        .collect();
+    let mut sidecars = Vec::new();
+    let mut restored = 0_usize;
+    for event in events {
+        let (resolution, stored) = resolve_sidecar(fs, run, &event, read);
+        let state = resolution.state;
+        let source = resolution.source;
+        let problem = sidecar_problem(&resolution);
+        sidecars.push(resolution);
+        if state == SidecarState::Unchecked {
+            continue;
+        }
+        if state != SidecarState::Intact {
+            let mut d = defect(problem.0, "§5", &event.file, event.line, run, problem.1);
+            d.seq = source;
+            defects.push(d);
+            continue;
+        }
+        if let (Some(stored), Some(source)) = (stored, source) {
+            restored += 1;
+            let copy = Incoming {
+                obj: &stored,
+                kind: event.kind,
+                file: &event.file,
+                line: event.line,
+                from_sidecar: true,
+                projected_by: &[],
+                violations: &[],
+                pair: pair_of_value(&stored),
+            };
+            fold(held, source, run, defects, &copy);
+        }
+    }
+    (sidecars, restored)
+}
+
+/// Says, for each projection note, which `seq` values the projection withheld: the ones read
+/// elsewhere that it neither carries nor accounts for with a `sidecar` event (§5, §8).
+fn mark_withheld(notes: &mut [Projection], raws: &[Raw<'_>], held: &BTreeMap<u64, Held>) {
+    let known: Vec<u64> = held
+        .iter()
+        .filter(|(_, e)| str_of(&e.base, "event") != Some("history.transform"))
+        .map(|(seq, _)| *seq)
+        .collect();
+    for note in notes {
+        let own: Vec<&Raw<'_>> = raws
+            .iter()
+            .filter(|r| r.projection.as_ref().is_some_and(|t| t.file == note.file))
+            .collect();
+        let carried: Vec<u64> = own.iter().map(|r| r.seq).collect();
+        let stored: Vec<u64> = own
+            .iter()
+            .filter(|r| str_of(r.obj, "event") == Some("sidecar"))
+            .filter_map(|r| plain_u64(r.obj.get("source")))
+            .collect();
+        note.withheld = known
+            .iter()
+            .copied()
+            .filter(|seq| !carried.contains(seq) && !stored.contains(seq))
+            .collect();
+        note.superseded.sort_unstable();
+    }
+}
+
+/// What is missing from a run's sequence: every quarantined line, the unterminated fragment and
+/// every held-back line (except a blank line, which holds no event), a receipt that could not be
+/// read, and a sidecar that could not be used.
+fn fold_refusals_of(defects: &[Defect]) -> Vec<FoldRefusal> {
+    defects
+        .iter()
+        .filter(|d| {
+            (d.code.is_quarantine() && d.code != DefectCode::Blank)
+                || d.code.is_held_back()
+                || d.code.is_missing_evidence()
+        })
+        .map(|d| FoldRefusal {
+            code: d.code,
+            file: d.file.clone(),
+            line: d.line,
+        })
+        .collect()
+}
+
+/// Builds the bundle of `run` from the sources that hold lines of it and the defects that count
+/// against it.
+pub(super) fn build_bundle(
+    fs: &impl Filesystem,
+    run: &str,
+    sources: &[Source<'_>],
+    attributed: Vec<Defect>,
+    read_sidecars: bool,
+) -> Bundle {
+    let mut defects = attributed;
+    let (raws, bundle_sources) = gather(run, sources);
+    let mut held: BTreeMap<u64, Held> = BTreeMap::new();
+    // The receipt copy is the record and a projection is a view of it: copies from sources that
+    // say nothing about a transform are folded first and alone, and a projected copy never adds
+    // a field to them.
+    let mut whole = 0_usize;
+    for r in raws.iter().filter(|r| r.projection.is_none()) {
+        whole += 1;
+        let copy = Incoming {
+            obj: r.obj,
+            kind: r.kind,
+            file: r.file,
+            line: r.line,
+            from_sidecar: false,
+            projected_by: &[],
+            violations: &r.record.violations,
+            pair: r.record.pair,
+        };
+        fold(&mut held, r.seq, run, &mut defects, &copy);
+    }
+    let (sidecars, restored) = restore_sidecars(fs, run, &mut held, &mut defects, read_sidecars);
+    let mut notes = fold_projections(run, &raws, &mut held, &mut defects, whole == 0);
+    mark_withheld(&mut notes, &raws, &held);
+
+    let run_held_back = defects.iter().any(|d| d.code.is_held_back());
+    let records: Vec<LoadedRecord> = held
+        .into_iter()
+        .map(|(seq, e)| LoadedRecord {
+            run: run.to_owned(),
+            seq,
+            event: str_of(&e.base, "event").map(str::to_owned),
+            t: plain_u64(e.base.get("t")),
+            file: e.file,
+            line: e.line,
+            copies: e.copies,
+            from_sidecar: e.from_sidecar,
+            projected: !e.projected_by.is_empty(),
+            projected_by: e.projected_by,
+            violations: e.violations,
+            pair: e.pair,
+            run_held_back,
+            value: Value::Object(e.base),
+        })
+        .collect();
+    let fold_refusals = fold_refusals_of(&defects);
+    let terminated = records.iter().any(|r| r.event.as_deref() == Some("end"));
+    let duplicates = (raws.len() + restored).saturating_sub(records.len());
+    Bundle {
+        run: run.to_owned(),
+        sources: bundle_sources,
+        records,
+        sidecars,
+        projections: notes,
+        defects,
+        duplicates,
+        terminated,
+        fold_refusals,
+    }
+}
+
+impl Bundle {
+    /// Whether a fold may fold this run: false when a line of it is missing from its sequence
+    /// (see [`Bundle::fold_refusals`]).
+    pub fn foldable(&self) -> bool {
+        self.fold_refusals.is_empty()
+    }
+
+    /// The defects that are quarantined lines or fragments naming this run (wrong text).
+    pub fn quarantined(&self) -> impl Iterator<Item = &Defect> {
+        self.defects.iter().filter(|d| d.code.is_quarantine())
+    }
+
+    /// The lines this reader held back from this run (spec §1.5): it never folds the run.
+    pub fn held_back(&self) -> impl Iterator<Item = &Defect> {
+        self.defects.iter().filter(|d| d.code.is_held_back())
+    }
+}
