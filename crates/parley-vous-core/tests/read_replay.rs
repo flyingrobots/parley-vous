@@ -425,7 +425,7 @@ fn rd_126c_in_a_history_segment_each_deep_line_rules_out_the_run_its_text_names(
     assert!(replay.unavailable);
     assert_eq!(
         replay.reasons,
-        vec![ReplayReason::Missing(DefectCode::BeyondReaderLimit)]
+        vec![ReplayReason::Defect(DefectCode::BeyondReaderLimit)]
     );
     let Lookup::SeqNotFound { held_back: Some(d) } = l.lookup(third, 1) else {
         panic!("{:?}", l.lookup(third, 1))
@@ -482,4 +482,170 @@ fn a_receipt_that_could_not_be_read_rules_the_run_out_though_a_copy_is_whole() {
     let b = bundle(&l, RUN);
     assert_eq!(reasons(b), vec!["receipt.unreadable"]);
     assert!(b.replay.unavailable);
+}
+
+// ---- Codex round 1: replay clears only on positive, unambiguous evidence --------------------------
+
+/// A complete run (a record and a good end) with `extra` lines after, in one receipt.
+fn with_lines(extra: &[String]) -> (MemoryFilesystem, MemoryEnvironment) {
+    let (mut fs, env) = world_with_home();
+    let mut all = vec![rec(RUN, 1, 1, ""), ok_end(RUN, 2)];
+    all.extend_from_slice(extra);
+    put(&mut fs, &format!("{RECEIPTS}/{RUN}.jsonl"), &lines(&all));
+    (fs, env)
+}
+
+#[test]
+fn a_line_missing_from_the_run_s_sequence_blocks_replay_whatever_the_end_says() {
+    for (name, extra, want) in [
+        (
+            "quarantined",
+            "this is not json".to_owned(),
+            "line.quarantined",
+        ),
+        (
+            "no envelope",
+            format!("{{\"event\":\"x\",\"run\":\"{RUN}\"}}"),
+            "line.no_envelope",
+        ),
+    ] {
+        let (fs, env) = with_lines(&[extra]);
+        let l = load(&fs, &env);
+        let b = bundle(&l, RUN);
+        assert!(!b.foldable(), "{name}");
+        assert_eq!(reasons(b), vec![want], "{name}");
+        assert!(b.replay.unavailable, "{name}");
+    }
+    // An unterminated fragment is a missing line too.
+    let (mut fs, env) = world_with_home();
+    let mut bytes = lines(&[rec(RUN, 1, 1, ""), ok_end(RUN, 2)]);
+    bytes.extend_from_slice(b"{\"event\":\"x\"");
+    put(&mut fs, &format!("{RECEIPTS}/{RUN}.jsonl"), &bytes);
+    let l = load(&fs, &env);
+    assert_eq!(reasons(bundle(&l, RUN)), vec!["line.unterminated"]);
+}
+
+#[test]
+fn only_a_redacted_that_is_exactly_false_clears_replay() {
+    let good = ok_end(RUN, 2);
+    for (spelling, want) in [
+        ("\"redacted\":false", None),
+        ("\"redacted\":true", Some("receipt.redacted")),
+        ("\"redacted\":null", Some("end.redaction_unstated")),
+        ("\"redacted\":\"false\"", Some("end.redaction_unstated")),
+        ("\"redacted\":0", Some("end.redaction_unstated")),
+        ("\"redacted\":[]", Some("end.redaction_unstated")),
+    ] {
+        let end = good.replace("\"redacted\":false", spelling);
+        let (mut fs, env) = world_with_home();
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/{RUN}.jsonl"),
+            &lines(&[rec(RUN, 1, 1, ""), end]),
+        );
+        let l = load(&fs, &env);
+        let b = bundle(&l, RUN);
+        let got: Vec<&str> = reasons(b)
+            .into_iter()
+            .filter(|r| r.starts_with("end.redaction") || *r == "receipt.redacted")
+            .collect();
+        assert_eq!(got, want.into_iter().collect::<Vec<_>>(), "{spelling}");
+    }
+    // No `redacted` at all.
+    let end = good.replace(",\"redacted\":false", "");
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), end]),
+    );
+    let l = load(&fs, &env);
+    assert!(reasons(bundle(&l, RUN)).contains(&"end.redaction_unstated"));
+}
+
+#[test]
+fn conflicting_termination_evidence_blocks_replay() {
+    // Two ends at different seqs.
+    let (fs, env) = with_lines(&[ok_end(RUN, 3)]);
+    let l = load(&fs, &env);
+    assert!(reasons(bundle(&l, RUN)).contains(&"end.multiple"));
+    // Two copies of the end at one seq that disagree, in the receipt and a history segment.
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), ok_end(RUN, 2)]),
+    );
+    put(
+        &mut fs,
+        "/work/h/seg.jsonl",
+        &lines(&[end(RUN, "9", "2", "0")]),
+    );
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec![String::from("h/seg.jsonl")],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    let l = load_with(&fs, &env, &opts);
+    let b = bundle(&l, RUN);
+    assert!(
+        b.defects
+            .iter()
+            .any(|d| d.code == DefectCode::CopiesDisagree)
+    );
+    assert!(reasons(b).contains(&"copies.disagree"), "{:?}", reasons(b));
+    // Copies that disagree on any record the replay needs block it, not only on the end.
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), ok_end(RUN, 2)]),
+    );
+    put(&mut fs, "/work/h/seg.jsonl", &lines(&[rec(RUN, 1, 7, "")]));
+    let l = load_with(&fs, &env, &opts);
+    assert!(reasons(bundle(&l, RUN)).contains(&"copies.disagree"));
+}
+
+#[test]
+fn an_end_the_schema_refuses_blocks_replay() {
+    // The end is a record of its own pair: one that does not hold it is not positive evidence.
+    let bad = ok_end(RUN, 2).replace("\"receipt\":\"/p\",", "");
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), bad]),
+    );
+    let l = load(&fs, &env);
+    assert_eq!(reasons(bundle(&l, RUN)), vec!["record.invalid"]);
+}
+
+#[test]
+fn a_run_known_only_by_a_held_back_line_never_answers_run_not_found() {
+    let (mut fs, env) = world_with_home();
+    let third = "01M81NYC9E28S33150VJB00003";
+    put(
+        &mut fs,
+        "/work/h/seg.jsonl",
+        &lines(&[deep(
+            &format!("\"event\":\"x\",\"t\":1,\"seq\":4,\"run\":\"{third}\","),
+            128,
+        )]),
+    );
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec![String::from("h/seg.jsonl")],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    let l = load_with(&fs, &env, &opts);
+    assert!(matches!(
+        l.lookup(third, 4),
+        Lookup::SeqNotFound { held_back: Some(_) }
+    ));
+    assert_eq!(l.lookup(third, 5), Lookup::SeqNotFound { held_back: None });
+    assert_eq!(l.lookup(RUN2, 1), Lookup::RunNotFound);
 }

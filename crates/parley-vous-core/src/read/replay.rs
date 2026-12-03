@@ -22,8 +22,13 @@ pub enum ReplayReason {
     StatusNonzero,
     /// The receipt carries `redacted` (§5.3).
     Redacted,
-    /// A line or a file of the run is missing from what was read: the defect's code.
-    Missing(DefectCode),
+    /// More than one `end` record: the termination is not one event.
+    EndMultiple,
+    /// The `end` does not state `redacted: false`: absent, `null` or not a boolean.
+    RedactionUnstated,
+    /// A line, a file or a record of the run is missing, malformed or in conflict in what was
+    /// read: the defect's code.
+    Defect(DefectCode),
 }
 
 impl ReplayReason {
@@ -34,7 +39,9 @@ impl ReplayReason {
             Self::NoEnd => "receipt.no_end",
             Self::StatusNonzero => "end.status_nonzero",
             Self::Redacted => "receipt.redacted",
-            Self::Missing(code) => code.as_str(),
+            Self::EndMultiple => "end.multiple",
+            Self::RedactionUnstated => "end.redaction_unstated",
+            Self::Defect(code) => code.as_str(),
         }
     }
 }
@@ -155,7 +162,7 @@ impl Load {
         }
         self.held_back_line(run, None).map(|d| Replay {
             unavailable: true,
-            reasons: alloc::vec![ReplayReason::Missing(d.code)],
+            reasons: alloc::vec![ReplayReason::Defect(d.code)],
         })
     }
 }
@@ -207,7 +214,7 @@ pub(super) fn rule(bundle: &Bundle) -> (Option<u64>, bool, Replay) {
     // are not among the bundle's.
     for d in &bundle.defects {
         if d.code.is_held_back() || d.code == DefectCode::ReceiptUnreadable {
-            add(ReplayReason::Missing(d.code));
+            add(ReplayReason::Defect(d.code));
         }
     }
     (
@@ -218,4 +225,39 @@ pub(super) fn rule(bundle: &Bundle) -> (Option<u64>, bool, Replay) {
             reasons,
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_success;
+    use serde_json::{Value, json};
+
+    fn number(text: &str) -> Value {
+        serde_json::from_str(text).unwrap()
+    }
+
+    /// The status is a number decided by its value. A line cannot carry an integer field written
+    /// with an exponent (§1.5, the line is quarantined first), so this is the rule itself, held
+    /// for any number a caller of the ruling could pass.
+    #[test]
+    fn exact_zero_is_a_success_in_every_spelling_and_nothing_else_is() {
+        for zero in ["0", "0.0", "-0", "0e1000", "0e-1000", "0.000e5"] {
+            assert!(is_success(Some(&number(zero))), "{zero}");
+        }
+        for other in [
+            "1e-1000",
+            "-1e-1000",
+            "1e1000",
+            "1",
+            "-1",
+            "0.5",
+            "9007199254740993",
+        ] {
+            assert!(!is_success(Some(&number(other))), "{other}");
+        }
+        for not_a_number in [json!("0"), json!(null), json!(false), json!([0])] {
+            assert!(!is_success(Some(&not_a_number)), "{not_a_number}");
+        }
+        assert!(!is_success(None));
+    }
 }
