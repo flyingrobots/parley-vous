@@ -1145,3 +1145,145 @@ fn then_and_else_are_rows_of_the_table_that_descend() {
         );
     }
 }
+
+#[test]
+fn the_bots_exact_examples_at_the_current_head() {
+    // number.rs: rest * 10 overflow (fixed in the round-1 commit; the exact example).
+    let divisor = "99999999999999999999999999999999999999";
+    assert_eq!(
+        parley_vous_core::number::is_multiple_of(
+            "499999999999999999999999999999999999995",
+            divisor
+        ),
+        Some(true)
+    );
+    let schema: Value = serde_json::from_str(&format!("{{\"multipleOf\":{divisor}}}")).unwrap();
+    let value: Value = serde_json::from_str("499999999999999999999999999999999999995").unwrap();
+    assert_eq!(validate_against(&schema, &value), Verdict::Valid);
+    // patternProperties beside additionalProperties: undecided, not invalid.
+    assert!(matches!(
+        validate_against(
+            &json!({"patternProperties": {"^x": {}}, "additionalProperties": false}),
+            &json!({"x": 1})
+        ),
+        Verdict::Undecided(_)
+    ));
+    // An annotation holding a `format` at the top of the schema is data.
+    assert_eq!(
+        validate_against(
+            &json!({"type": "string", "x-note": {"format": "email"}}),
+            &json!("hello")
+        ),
+        Verdict::Valid
+    );
+    assert_eq!(
+        validate_against(
+            &json!({"type": "string", "x-note": {"pattern": "^a"}}),
+            &json!("hello")
+        ),
+        Verdict::Valid
+    );
+}
+
+fn num(text: &str) -> Value {
+    serde_json::from_str(text).unwrap()
+}
+
+#[test]
+fn a_size_bound_is_decided_by_its_exact_value_whatever_its_spelling() {
+    let beyond = "18446744073709551616";
+    // (keyword, an instance of the right type, empty or short)
+    let instances = [
+        ("minLength", json!("")),
+        ("maxLength", json!("abc")),
+        ("minItems", json!([])),
+        ("maxItems", json!([1, 2, 3])),
+        ("minProperties", json!({})),
+        ("maxProperties", json!({"a": 1})),
+    ];
+    for (keyword, instance) in &instances {
+        let min = keyword.starts_with("min");
+        for spelling in [beyond, "1e30", "100000000000000000000.0"] {
+            let schema = json!({ *keyword: num(spelling) });
+            let verdict = validate_against(&schema, instance);
+            if min {
+                assert!(
+                    matches!(verdict, Verdict::Invalid(_)),
+                    "{keyword} {spelling}"
+                );
+            } else {
+                assert_eq!(verdict, Verdict::Valid, "{keyword} {spelling}");
+            }
+        }
+        // A whole number written with a fraction or an exponent is the same bound.
+        for spelling in ["1.0", "1e0", "0.1e1", "10e-1"] {
+            let schema = json!({ *keyword: num(spelling) });
+            let verdict = validate_against(&schema, instance);
+            let expect_invalid = match *keyword {
+                "minLength" | "minItems" | "minProperties" => true,
+                "maxLength" => matches!(instance, Value::String(s) if s.len() > 1),
+                "maxItems" => true,
+                _ => false,
+            };
+            assert_eq!(
+                matches!(verdict, Verdict::Invalid(_)),
+                expect_invalid,
+                "{keyword} {spelling}: {verdict:?}"
+            );
+        }
+        // A bound that is not a non-negative whole number is a fault in the schema.
+        for spelling in ["-1", "1.5", "1e-1", "\"3\"", "null"] {
+            let schema = json!({ *keyword: num(spelling) });
+            let verdict = validate_against(&schema, instance);
+            let Verdict::Invalid(errors) = verdict else {
+                panic!("{keyword} {spelling}: {verdict:?}")
+            };
+            assert!(
+                errors
+                    .iter()
+                    .any(|e| e.contains(keyword) && e.contains("non-negative integer")),
+                "{keyword} {spelling}: {errors:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_size_bound_fault_is_found_inside_a_combinator_too() {
+    let schema = json!({"not": {"minLength": 1.5}});
+    assert!(matches!(
+        validate_against(&schema, &json!("a")),
+        Verdict::Invalid(_)
+    ));
+}
+
+#[test]
+fn items_applies_only_after_the_prefix() {
+    let schema = json!({"prefixItems": [{}], "items": false});
+    assert_eq!(validate_against(&schema, &json!([1])), Verdict::Valid);
+    assert_eq!(validate_against(&schema, &json!([])), Verdict::Valid);
+    assert!(matches!(
+        validate_against(&schema, &json!([1, 2])),
+        Verdict::Invalid(_)
+    ));
+    let schema = json!({"prefixItems": [{"type": "string"}, {"type": "integer"}], "items": {"type": "boolean"}});
+    assert_eq!(
+        validate_against(&schema, &json!(["a", 1, true])),
+        Verdict::Valid
+    );
+    assert!(matches!(
+        validate_against(&schema, &json!([1, 1, true])),
+        Verdict::Invalid(_)
+    ));
+    assert!(matches!(
+        validate_against(&schema, &json!(["a", 1, 2])),
+        Verdict::Invalid(_)
+    ));
+    // Without items, the prefix alone; a short array is fine.
+    let schema = json!({"prefixItems": [{"type": "string"}, {"type": "integer"}]});
+    assert_eq!(validate_against(&schema, &json!(["a"])), Verdict::Valid);
+    assert!(matches!(
+        validate_against(&schema, &json!(["a", "b"])),
+        Verdict::Invalid(_)
+    ));
+}
