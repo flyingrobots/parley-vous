@@ -16,7 +16,7 @@ The Rust core groups the lines of every receipt file it finds into bundles, one 
 | `terminated` | A newline-terminated `end` was read (§5.4) |
 | `fold_refusals`, `foldable()` | The lines of the run that are missing from its sequence (below); `foldable()` is false when there is one |
 
-_Table 1. What a bundle holds. The replay ruling, a record's validation state and `status` are not here: they are slices 5 and 4._
+_Table 1. What a bundle holds. A record's validation state is `core-validate.md`'s, and the replay ruling, `status` and `redacted` are `core-replay.md`'s._
 
 A run has a bundle when at least one record of it was read. A line that names a run with no record anywhere is in `Load::quarantined` and is no bundle's.
 
