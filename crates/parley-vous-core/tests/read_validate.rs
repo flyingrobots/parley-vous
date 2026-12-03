@@ -1072,7 +1072,7 @@ fn descent_case(keyword: &str) -> (Value, Value) {
 fn schema_at(keyword: &str, shape: Shape, sub: &Value) -> Value {
     let held = match shape {
         Shape::Named => json!({"a": sub}),
-        Shape::Single => sub.clone(),
+        Shape::Single | Shape::SingleOrListed => sub.clone(),
         Shape::Listed => json!([sub]),
     };
     json!({ keyword: held })
@@ -1280,6 +1280,70 @@ fn items_applies_only_after_the_prefix() {
     assert_eq!(validate_against(&schema, &json!(["a"])), Verdict::Valid);
     assert!(matches!(
         validate_against(&schema, &json!(["a", "b"])),
+        Verdict::Invalid(_)
+    ));
+}
+
+#[test]
+fn a_malformed_prefix_items_is_a_schema_fault_whatever_wraps_it() {
+    for held in [
+        json!([null]),
+        json!("x"),
+        json!({}),
+        json!([1]),
+        json!(null),
+    ] {
+        for wrap in 0..3 {
+            let inner = json!({"prefixItems": held, "items": false});
+            let schema = match wrap {
+                0 => inner,
+                1 => json!({"anyOf": [inner, {}]}),
+                _ => json!({"not": {"not": inner}}),
+            };
+            let verdict = validate_against(&schema, &json!([1]));
+            let Verdict::Invalid(errors) = verdict else {
+                panic!("{schema}: {verdict:?}")
+            };
+            assert!(
+                errors
+                    .iter()
+                    .any(|e| e.contains("prefixItems") && e.contains("schema")),
+                "{schema}: {errors:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_table_position_must_hold_the_shape_the_table_declares() {
+    for (keyword, shape, _) in positions() {
+        let malformed: Vec<Value> = match shape {
+            Shape::Named => vec![json!([]), json!("x"), json!({"a": 1}), json!({"a": null})],
+            Shape::Single => vec![json!(1), json!("x"), json!(null), json!([{}])],
+            Shape::Listed => vec![json!({}), json!("x"), json!([1]), json!([null])],
+            Shape::SingleOrListed => vec![json!(1), json!("x"), json!(null), json!([1])],
+        };
+        for held in malformed {
+            let schema = json!({ keyword: held });
+            let verdict = validate_against(&schema, &json!(1));
+            let Verdict::Invalid(errors) = verdict else {
+                panic!("{schema}: {verdict:?}")
+            };
+            assert!(
+                errors.iter().any(|e| e.contains(keyword)),
+                "{schema}: {errors:?}"
+            );
+        }
+        // And the right shape is accepted.
+        let good = schema_at(keyword, shape, &json!({}));
+        assert!(
+            !matches!(validate_against(&good, &json!(1)), Verdict::Invalid(_)),
+            "{good}"
+        );
+    }
+    let schema = json!({"allOf": [1]});
+    assert!(matches!(
+        validate_against(&schema, &json!(1)),
         Verdict::Invalid(_)
     ));
 }

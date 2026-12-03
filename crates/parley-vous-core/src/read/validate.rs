@@ -577,8 +577,10 @@ fn run(schema: &Value, value: &Value, at: &str) -> Outcome {
 pub enum Shape {
     /// A map from names to subschemas (`properties`).
     Named,
-    /// One subschema, or a list of them (`items`, `not`).
+    /// One subschema (`not`, `if`).
     Single,
+    /// One subschema, or a list of them (`items`).
+    SingleOrListed,
     /// A list of subschemas (`allOf`).
     Listed,
 }
@@ -604,7 +606,7 @@ pub enum Treatment {
 const POSITIONS: &[(&str, Shape, Treatment)] = &[
     ("properties", Shape::Named, Treatment::Descends),
     ("additionalProperties", Shape::Single, Treatment::Descends),
-    ("items", Shape::Single, Treatment::Descends),
+    ("items", Shape::SingleOrListed, Treatment::Descends),
     ("allOf", Shape::Listed, Treatment::Descends),
     ("anyOf", Shape::Listed, Treatment::Descends),
     ("oneOf", Shape::Listed, Treatment::Descends),
@@ -723,7 +725,7 @@ fn schema_faults(schema: &Value, at: &str, out: &mut Vec<String>) {
                         schema_faults(sub, &child(&here, name), out);
                     }
                 }
-                Some(Shape::Single | Shape::Listed) => match value {
+                Some(Shape::Single | Shape::SingleOrListed | Shape::Listed) => match value {
                     Value::Array(items) => {
                         for (i, sub) in items.iter().enumerate() {
                             schema_faults(sub, &child(&here, &i.to_string()), out);
