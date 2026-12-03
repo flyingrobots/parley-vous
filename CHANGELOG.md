@@ -55,6 +55,22 @@ the entry under it names each schema version it releases, and those are separate
   behind; a `.parley-vous` that is a live link to a directory is followed (the port documents it and
   git tracks only the link); on a filesystem without hard links every run relocates and says so.
 
+- **The core builds the receipt head and holds a run's secrets** (flyingrobots/parley-vous#222,
+  third slice). `write::DeclaredSecrets` sorts every command's declared names into flags,
+  variables and credential sources (a secret is declared when any command declares it, whichever
+  runs); `write::collect_secret_values` collects the values from `argv` (a flag's next argument, or
+  the text after `=`) and from the environment, with the names of the declared variables that are
+  present (`Supplied`); `write::redact_argv` redacts `argv` as spec §5.3 says (the element after a
+  declared flag even when empty, `--name=[redacted]`, a secret inside any other element) and returns
+  the indexes. `write::build_head` builds the `receipt.head` record: the redacted `argv`, the tool's
+  `resolved` scrubbed in full with the JSON Pointers of every replacement, the input descriptors
+  scrubbed by value and never by name, the effects, and `redacted` (`argv`, `resolved`, `inputs`,
+  `env`, `sources`), present and non-empty exactly when a declared secret was supplied, even an
+  empty one. `Head::line` gives it its envelope as `seq` 1, leaving `resolved` and `redacted` as they
+  were built. Writing the head to the receipt, and calling `Started::write_relocation` after it, are
+  the sinks part. A declared variable that is set to bytes that are not UTF-8 is an `EnvError`: the
+  run cannot know the value it must replace, and an adapter ends it at startup.
+
 ### Changed in the schemas
 
 - **A line's validity: integers, repeated names, `null`** (flyingrobots/parley-vous#256). The
