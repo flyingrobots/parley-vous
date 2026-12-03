@@ -18,7 +18,7 @@ use parley_vous_core::read::{
     Bundle, DefectCode, Load, LoadOptions, SUPPORTED_KEYWORDS, Shape, Treatment, UnvalidatedWhy,
     Validation, Validator, Verdict, load_receipts, positions, validate_against,
 };
-use read_common::{RECEIPTS, RUN, end, lines, ok_end, put, rec, result, world};
+use read_common::{RECEIPTS, RUN, end, lines, ok_end, put, result, world};
 use serde_json::{Value, json};
 
 fn load_lines(ls: &[String]) -> Load {
@@ -848,21 +848,44 @@ fn rd_124_the_numeric_corpus_is_held_as_the_corpus_pins() {
     assert_eq!((exact, unrepresentable), (39, 11));
 }
 
+/// The time one linear pass over `tokens` takes on this machine, now: parsing each as JSON. The
+/// bounded-time tests below compare their work with it instead of with a clock on the wall, so a
+/// loaded machine slows the measure and the baseline alike, and only an algorithm whose cost
+/// grows with the value of an exponent (a billion zeros written out) fails: that costs thousands
+/// of times a parse, and the budget is [`LINEAR_BUDGET`] times it.
+fn linear_baseline(tokens: &[&str]) -> std::time::Duration {
+    let started = std::time::Instant::now();
+    for token in tokens {
+        let _ = serde_json::from_str::<Value>(token);
+    }
+    started.elapsed().max(std::time::Duration::from_millis(1))
+}
+
+/// How many times a linear pass the exact decisions may cost: a handful of passes over the digits
+/// and the evaluation of a few keywords, with a wide margin for noise. An expansion of
+/// `1e1000000000` is a thousand times past it.
+const LINEAR_BUDGET: u32 = 500;
+
 #[test]
 fn rd_120i_a_number_of_any_size_is_judged_in_bounded_time() {
-    let started = std::time::Instant::now();
-    for token in [
+    let tokens = [
         "1e1000000000",
         "-1e1000000000",
         "1e-1000000000",
         &"1".repeat(2_000_000),
         &format!("{}.5", "1".repeat(2_000_000)),
         &format!("1e{}", "9".repeat(400)),
-    ] {
+    ];
+    let baseline = linear_baseline(&tokens);
+    let started = std::time::Instant::now();
+    for token in tokens {
         assert!(parley_vous_core::number::value_key(token).is_some());
-        let _ = rec(RUN, 1, 1, "");
     }
-    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+    let took = started.elapsed();
+    assert!(
+        took < baseline * LINEAR_BUDGET,
+        "{took:?} against {baseline:?}"
+    );
 }
 
 #[test]
@@ -963,7 +986,6 @@ fn variant(v: &Verdict) -> &'static str {
 
 #[test]
 fn large_numbers_are_decided_by_numeric_constraints_in_bounded_time() {
-    let started = std::time::Instant::now();
     let huge_digits = "1".repeat(2_000_000);
     let huge_fraction = format!("{}.5", "1".repeat(2_000_000));
     let long_exponent = format!("1e{}", "9".repeat(400));
@@ -999,9 +1021,15 @@ fn large_numbers_are_decided_by_numeric_constraints_in_bounded_time() {
         // Past 36 digits of exponent it is not decided.
         (&multiple_of_one, &forty_nines, "undecided"),
     ];
-    for (schema, token, want) in cases {
-        let v: Value = serde_json::from_str(token).unwrap();
-        let verdict = validate_against(schema, &v);
+    let tokens: Vec<&str> = cases.iter().map(|(_, token, _)| *token).collect();
+    let baseline = linear_baseline(&tokens);
+    let parsed: Vec<Value> = tokens
+        .iter()
+        .map(|t| serde_json::from_str(t).unwrap())
+        .collect();
+    let started = std::time::Instant::now();
+    for ((schema, token, want), v) in cases.into_iter().zip(&parsed) {
+        let verdict = validate_against(schema, v);
         assert_eq!(
             variant(&verdict),
             want,
@@ -1009,7 +1037,11 @@ fn large_numbers_are_decided_by_numeric_constraints_in_bounded_time() {
             token.chars().take(30).collect::<String>()
         );
     }
-    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+    let took = started.elapsed();
+    assert!(
+        took < baseline * LINEAR_BUDGET,
+        "{took:?} against {baseline:?}"
+    );
 }
 
 #[test]
