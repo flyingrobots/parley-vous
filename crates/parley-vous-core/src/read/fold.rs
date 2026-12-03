@@ -103,8 +103,6 @@ pub struct Folding<'a> {
     pub folded: usize,
 }
 
-const PROTOCOL_PREFIX: &str = "parley-vous.";
-
 /// The event tokens the protocol itself defines; any other is a tool's own.
 const PROTOCOL_EVENTS: &[&str] = &[
     "run",
@@ -128,35 +126,20 @@ const PROTOCOL_EVENTS: &[&str] = &[
 /// The events whose codes are part of a run's result.
 const CODED: &[&str] = &["error", "warning", "startup.failed"];
 
-/// A record of the tool's own rather than of the protocol: its `_schema` names an id outside the
-/// protocol, or, with none, its event is not a protocol token.
-fn tool_owned(record: &LoadedRecord) -> bool {
-    let id = record
-        .value
-        .get("_schema")
-        .and_then(|s| s.get("id"))
-        .and_then(Value::as_str);
-    match id {
-        Some(id) => !id.starts_with(PROTOCOL_PREFIX),
-        None => record
-            .event
-            .as_deref()
-            .is_none_or(|e| !PROTOCOL_EVENTS.contains(&e)),
-    }
-}
-
-/// Whether a record carries a run's result: a record of the tool's own, a `page`, a `sidecar`
-/// standing in for one, or the `lens` a read answered with. A record with no event token, or one
-/// the protocol does not define, counts too, so nothing the reader cannot attribute is left out.
+/// Whether a record carries a run's result, as the complement of what the fold compares by its
+/// own rule: every record is compared exactly once. The protocol's own records of a known event
+/// (`receipt.head`, `end`, `error`, ...) are compared by their rules (the key, the statuses, the
+/// codes, the decisions); a `page`, a `sidecar` and a `lens` are results; and every other record is
+/// a result whole: a tool's own, one that only carries a protocol event's name under another pair
+/// (an `end` under `parley-vous.future-result`), one with no event token, and one whose token the
+/// protocol does not define.
 fn is_result(record: &LoadedRecord) -> bool {
-    // By event name on purpose: a tool's own `sidecar` is a result of the tool's too, and so is a
-    // protocol one; which of the two it is decides how it is compared (`payload`), not whether.
-    matches!(record.event.as_deref(), Some("page" | "sidecar" | "lens"))
-        || tool_owned(record)
-        || record
-            .event
-            .as_deref()
-            .is_none_or(|e| !PROTOCOL_EVENTS.contains(&e))
+    let Some(event) = record.event.as_deref() else {
+        return true;
+    };
+    matches!(event, "page" | "sidecar" | "lens")
+        || !PROTOCOL_EVENTS.contains(&event)
+        || !record.is_protocol(event)
 }
 
 /// A value as text with every object's members in key order and every number as its exact key, so
