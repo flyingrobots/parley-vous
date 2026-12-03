@@ -27,6 +27,8 @@ _Table 1. The reasons. The one principle: replay is cleared only by positive, un
 
 The status is decided by its exact value: every spelling of zero is success; a status beyond 2^53-1 is a status other than zero, and `Bundle::status`, which holds only a plain integer in range, is `None` for it.
 
+Only a protocol `end` terminates a run or states its status and redaction (the same predicate as the fold's, `identity.rs`); a claim of redaction on a head, an `end` or a `redaction` event blocks by event token, whoever's the record.
+
 ## A run known only by a held-back line
 
 A run whose only line in a file is held back has no bundle: there is no record to hold. `Load::replay_of(run)` answers for it all the same, `unavailable` with `line.beyond_reader_limit`, so a load never lets such a run look replayable, and `None` for a run the load knows nothing of. `Load::lookup` finds its line by `(run, seq)` (`SeqNotFound` with the defect, or with none for a `seq` the line does not name: never `RunNotFound` for a run it holds back).

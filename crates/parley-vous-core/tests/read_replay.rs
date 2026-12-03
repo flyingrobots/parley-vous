@@ -860,3 +860,35 @@ fn a_second_identical_transform_line_in_the_same_file_is_not_the_opener() {
     assert!(!at8.opener_only);
     assert_eq!(reasons(b), vec!["end.not_last"]);
 }
+
+// ---- #295: replay clears only on protocol evidence --------------------------------------------
+
+#[test]
+fn a_tool_owned_end_is_not_a_termination() {
+    // A tool's own event named `end` (its pair is `t.end`) is an ordinary record: it neither
+    // terminates the run nor states its status or redaction.
+    let tool_end = "{\"event\":\"end\",\"t\":1,\"seq\":2,\"run\":\"01M81NYC9E28S33150VJB00001\",\"status\":0,\"redacted\":false,\"_schema\":{\"id\":\"t.end\",\"version\":\"1.0.0\"}}";
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), tool_end.to_owned()]),
+    );
+    let l = load(&fs, &env);
+    let b = bundle(&l, RUN);
+    assert!(!b.terminated);
+    assert_eq!(reasons(b), vec!["receipt.no_end"]);
+}
+
+#[test]
+fn an_end_under_another_protocol_pair_is_not_a_termination() {
+    let wrong = ok_end(RUN, 2).replace("\"id\":\"parley-vous.end\"", "\"id\":\"parley-vous.page\"");
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), wrong]),
+    );
+    let l = load(&fs, &env);
+    assert!(!bundle(&l, RUN).terminated);
+}
