@@ -1054,6 +1054,7 @@ fn descent_case(keyword: &str) -> (Value, Value) {
         "properties" => (json!({"properties": {"a": strings}}), json!({"a": 1})),
         "additionalProperties" => (json!({"additionalProperties": strings}), json!({"a": 1})),
         "items" => (json!({"items": strings}), json!([1])),
+        "prefixItems" => (json!({"prefixItems": [strings]}), json!([1])),
         "not" => (json!({"not": strings}), json!("x")),
         // `then` is evaluated with the `if` that selects it.
         "if" | "then" => (json!({"if": true, "then": strings}), json!(1)),
@@ -1219,12 +1220,7 @@ fn a_size_bound_is_decided_by_its_exact_value_whatever_its_spelling() {
         for spelling in ["1.0", "1e0", "0.1e1", "10e-1"] {
             let schema = json!({ *keyword: num(spelling) });
             let verdict = validate_against(&schema, instance);
-            let expect_invalid = match *keyword {
-                "minLength" | "minItems" | "minProperties" => true,
-                "maxLength" => matches!(instance, Value::String(s) if s.len() > 1),
-                "maxItems" => true,
-                _ => false,
-            };
+            let expect_invalid = *keyword != "maxProperties";
             assert_eq!(
                 matches!(verdict, Verdict::Invalid(_)),
                 expect_invalid,
@@ -1250,7 +1246,7 @@ fn a_size_bound_is_decided_by_its_exact_value_whatever_its_spelling() {
 
 #[test]
 fn a_size_bound_fault_is_found_inside_a_combinator_too() {
-    let schema = json!({"not": {"minLength": 1.5}});
+    let schema = json!({"anyOf": [{"minLength": 1.5}, {}]});
     assert!(matches!(
         validate_against(&schema, &json!("a")),
         Verdict::Invalid(_)

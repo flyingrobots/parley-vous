@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 use super::number::values_equal;
 use super::shipped::SHIPPED;
 use crate::format;
-use crate::number::{compare, is_integer, is_multiple_of};
+use crate::number::{compare, is_integer, is_multiple_of, value_key};
 
 /// The identity a line advertises: `_schema.id` and `_schema.version`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -201,7 +201,14 @@ fn descend(
             }
         }
         "additionalProperties" => additional_properties(held, map, value, at, out),
-        "items" => items(held, value, at, out),
+        "items" => items(held, map, value, at, out),
+        "prefixItems" => {
+            if let (Value::Array(subs), Value::Array(elements)) = (held, value) {
+                for (i, (sub, element)) in subs.iter().zip(elements).enumerate() {
+                    eval(sub, element, &child(at, &i.to_string()), out);
+                }
+            }
+        }
         "allOf" => {
             for sub in held.as_array().into_iter().flatten() {
                 let r = run(sub, value, at);
@@ -226,12 +233,17 @@ fn descend(
     }
 }
 
-fn items(held: &Value, value: &Value, at: &str, out: &mut Outcome) {
+fn items(held: &Value, map: &Map<String, Value>, value: &Value, at: &str, out: &mut Outcome) {
     match (held, value) {
         // The list form (a tuple) is not decided here.
         (Value::Array(_), _) => out.undecided.push(format!("{} items", at_of(at))),
         (sub @ (Value::Object(_) | Value::Bool(_)), Value::Array(elements)) => {
-            for (i, element) in elements.iter().enumerate() {
+            // `items` applies only after the prefix `prefixItems` declares (2020-12).
+            let prefix = map
+                .get("prefixItems")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            for (i, element) in elements.iter().enumerate().skip(prefix) {
                 eval(sub, element, &child(at, &i.to_string()), out);
             }
         }
@@ -405,20 +417,69 @@ fn numeric(map: &Map<String, Value>, text: &str, at: &str, out: &mut Outcome) {
     }
 }
 
+/// A size bound that is a whole number: one that fits a `u64`, or one beyond any size an instance
+/// can have.
+#[derive(Clone, Copy)]
+enum SizeBound {
+    Exact(u64),
+    Beyond,
+}
+
+/// A size bound (`minLength`, `maxItems`, ...) decided by its exact value: `Some(Some(n))` when it
+/// fits a `u64`, `Some(None)` when it is a whole number beyond any size an instance can have, and
+/// `None` when it is absent or not a non-negative whole number (a fault of the schema, reported by
+/// the schema pass, never an ignored bound).
+fn size_bound(map: &Map<String, Value>, keyword: &str) -> Option<SizeBound> {
+    let Some(Value::Number(n)) = map.get(keyword) else {
+        return None;
+    };
+    let key = value_key(&n.to_string())?;
+    if key == "0" {
+        return Some(SizeBound::Exact(0));
+    }
+    if key.starts_with('-') || is_integer(&key) != Some(true) {
+        return None;
+    }
+    let (digits, exponent) = key.split_once('e')?;
+    // A whole number's key has no negative exponent, since its trailing zeros are stripped.
+    let exponent = exponent.parse::<u32>().ok();
+    let width = exponent.and_then(|e| u32::try_from(digits.len()).ok()?.checked_add(e));
+    let exact = width
+        .filter(|w| *w <= 20)
+        .and_then(|_| digits.parse::<u128>().ok())
+        .and_then(|d| d.checked_mul(10u128.checked_pow(exponent?)?))
+        .and_then(|v| u64::try_from(v).ok());
+    Some(exact.map_or(SizeBound::Beyond, SizeBound::Exact))
+}
+
+/// Whether `count` is below the `minimum` bound named `keyword`, and the bound as written.
+fn below(map: &Map<String, Value>, keyword: &str, count: u64) -> Option<String> {
+    let bound = size_bound(map, keyword)?;
+    match bound {
+        SizeBound::Exact(min) if count >= min => None,
+        _ => map.get(keyword).map(ToString::to_string),
+    }
+}
+
+/// Whether `count` is above the `maximum` bound named `keyword`, and the bound as written.
+fn above(map: &Map<String, Value>, keyword: &str, count: u64) -> Option<String> {
+    match size_bound(map, keyword)? {
+        SizeBound::Exact(max) if count > max => map.get(keyword).map(ToString::to_string),
+        _ => None,
+    }
+}
+
 fn string(map: &Map<String, Value>, s: &str, at: &str, out: &mut Outcome) {
     let length = s.chars().count();
-    if let Some(min) = map.get("minLength").and_then(Value::as_u64)
-        && u64::try_from(length).unwrap_or(u64::MAX) < min
-    {
+    let length = u64::try_from(length).unwrap_or(u64::MAX);
+    if let Some(min) = below(map, "minLength", length) {
         fail(
             out,
             at,
             &format!("must NOT have fewer than {min} characters"),
         );
     }
-    if let Some(max) = map.get("maxLength").and_then(Value::as_u64)
-        && u64::try_from(length).unwrap_or(u64::MAX) > max
-    {
+    if let Some(max) = above(map, "maxLength", length) {
         fail(
             out,
             at,
@@ -435,14 +496,10 @@ fn string(map: &Map<String, Value>, s: &str, at: &str, out: &mut Outcome) {
 
 fn array(map: &Map<String, Value>, items: &[Value], at: &str, out: &mut Outcome) {
     let count = u64::try_from(items.len()).unwrap_or(u64::MAX);
-    if let Some(min) = map.get("minItems").and_then(Value::as_u64)
-        && count < min
-    {
+    if let Some(min) = below(map, "minItems", count) {
         fail(out, at, &format!("must NOT have fewer than {min} items"));
     }
-    if let Some(max) = map.get("maxItems").and_then(Value::as_u64)
-        && count > max
-    {
+    if let Some(max) = above(map, "maxItems", count) {
         fail(out, at, &format!("must NOT have more than {max} items"));
     }
     if map.get("uniqueItems") == Some(&Value::Bool(true)) {
@@ -473,18 +530,14 @@ fn object(map: &Map<String, Value>, members: &Map<String, Value>, at: &str, out:
         }
     }
     let count = u64::try_from(members.len()).unwrap_or(u64::MAX);
-    if let Some(min) = map.get("minProperties").and_then(Value::as_u64)
-        && count < min
-    {
+    if let Some(min) = below(map, "minProperties", count) {
         fail(
             out,
             at,
             &format!("must NOT have fewer than {min} properties"),
         );
     }
-    if let Some(max) = map.get("maxProperties").and_then(Value::as_u64)
-        && count > max
-    {
+    if let Some(max) = above(map, "maxProperties", count) {
         fail(
             out,
             at,
@@ -566,7 +619,7 @@ const POSITIONS: &[(&str, Shape, Treatment)] = &[
     ("propertyNames", Shape::Single, Treatment::Undecided),
     ("unevaluatedProperties", Shape::Single, Treatment::Undecided),
     ("unevaluatedItems", Shape::Single, Treatment::Undecided),
-    ("prefixItems", Shape::Listed, Treatment::Undecided),
+    ("prefixItems", Shape::Listed, Treatment::Descends),
     ("$defs", Shape::Named, Treatment::DefinitionsOnly),
     ("definitions", Shape::Named, Treatment::DefinitionsOnly),
 ];
@@ -627,10 +680,29 @@ fn position(keyword: &str) -> Option<Shape> {
 /// What the schema itself gets wrong, found before any instance is evaluated so that no combinator
 /// (`not`, `anyOf`, `if`) can invert or hide it: a `pattern` (the protocol has no regular
 /// expression) and a `format` name outside the seven of spec §4.7.
+const SIZE_BOUNDS: [&str; 6] = [
+    "minLength",
+    "maxLength",
+    "minItems",
+    "maxItems",
+    "minProperties",
+    "maxProperties",
+];
+
 fn schema_faults(schema: &Value, at: &str, out: &mut Vec<String>) {
     let Value::Object(map) = schema else {
         return;
     };
+    for keyword in SIZE_BOUNDS {
+        if let Some(held) = map.get(keyword)
+            && size_bound(map, keyword).is_none()
+        {
+            out.push(format!(
+                "{} has {keyword} {held}, which is not a non-negative integer",
+                at_of(at)
+            ));
+        }
+    }
     for (key, value) in map {
         let here = child(at, key);
         if key == "pattern" {
