@@ -64,7 +64,7 @@
 //!   integer fields, and reports a record that breaks one as having a violation.
 //! - **Constants.** `event`, `_schema.id` and `_schema.version` may be any string, so a type does
 //!   not check that a line is the message it is read as.
-//! - **`pattern` and `minLength`**: a `code` of any text, an empty `run`, a relative `receipt`.
+//! - **`format` and `minLength`** (the formats are in [`crate::format`], spec §4.7): a `code` of any text, an empty `run`, a relative `receipt`.
 //! - **Conditions.** `if`/`then` (a page with `has_more` and no `cursor`) and `not` (an input with
 //!   both `sha256` and `error`).
 //!

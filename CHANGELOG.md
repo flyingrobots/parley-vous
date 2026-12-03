@@ -9,7 +9,10 @@ the entry under it names each schema version it releases, and those are separate
 
 ### Changed in the spec
 
+- **Every fallback says why; a symbolic link is not a `.gitignore`; a CR is not part of a line** (spec §5, §5.2, §3.2, drafts under Unreleased; flyingrobots/parley-vous#222, owner's ruling of 2026-12-02 and the review of the core's placement). §5 now requires a `receipt.relocated` warning whenever the receipt goes to the state location although the repository location is the default (before: only §5.2's SHOULD for a user's ignore file), written after the head as one event to the receipt and stderr. §5.2 says that a `.gitignore` that is a symbolic link is a user's file, since git does not read one, and that a CR at the end of a line or of the file is not part of the line, as git reads it. §3.2 says plainly that the zero placeholder is not a run identity and a reader must not group by it. The TypeScript and Python writers gain the link rule, the CR rule and the warning for every cause. No schema moves.
+- **A startup line's run id when no id is free of a secret** (spec §3.2, draft under Unreleased; flyingrobots/parley-vous#222, owner's ruling of 2026-12-02). A program that cannot choose a run id free of a declared secret named the last candidate in the `startup.failed` line, which printed the secret, since the envelope is never redacted. The line now names the placeholder `00000000000000000000000000`, public and used even if a declared secret (`0`) occurs in it. No schema moves.
 - **The state key, exactly** (spec §5, draft under Unreleased; flyingrobots/parley-vous#223, owner's ruling of 2026-12-02). §5 said the receipt fallback is keyed by "a digest of the canonical path of the git worktree root" and stopped there, so the hash, its length and what is digested were the TypeScript writer's code alone. It now states, in five steps, the hash (SHA-256), the length (16 hex digits), the exact input (the canonical worktree root, UTF-8, no other normalisation), how the root is found (by name, through the working directory's own symbolic links, a `.git` file or directory), what an error probing for `.git` or canonicalising the root means (not there; the root keeps its text), and that a relative or empty `XDG_STATE_HOME` is ignored. `conformance/locations/state-keys.jsonl` holds root-to-key vectors that the Rust core, the TypeScript writer and reader and the Python writer run. The Python writer's key followed `os.path.realpath` and so differed from the others for a missing root under a symbolic link and for a wrong-case spelling on a case-insensitive volume; it now follows step 3. No schema moves.
+- **No regular expression in the protocol: seven named string formats** (spec §4.7, new; the schemas, drafts under Unreleased; owner's ruling of 2026-12-02). Fifteen fields carried a `pattern`, six distinct regular expressions, whose meaning was whatever a validator's regular-expression engine made of them. They now carry a named `format` (`@parley_vous_format`, which the pinned generator already renders as `format`), and §4.7 defines each of the seven names in plain prose, with no regular-expression notation: `parley-vous-sha256`, `parley-vous-code`, `parley-vous-startup-code`, `parley-vous-semver`, `parley-vous-absolute-path`, `parley-vous-relative-path` and `json-pointer` (the existing format of `receipt.head` `resolved` and `redaction` `at`, whose spelling is unchanged). `@parley_vous_pattern` is removed from the SDL. One rule is stricter than the expression it replaces: a `parley-vous-relative-path` (a sidecar's `path`) has no empty segment and no `.` segment (`a//b`, `a/`, `a/./b` are refused) and no character below U+0020 (the expression refused a line break only), beside the `..` and leading `/` it already refused. Every message schema that carried a pattern (`command`, `end`, `error`, `history.transform`, `lens`, `query`, `receipt.head`, `receipt.inputs`, `run.bootstrap`, `schema`, `sidecar`, `startup.failed`, `warning`) is a draft, so no version moves (§4.5). `conformance/formats/cases.jsonl` holds the normative cases; the Rust core's `format` module decides each name as plain code and runs them all. Nothing calls it yet. The legacy TypeScript and Python packages and the repository's tools (`scripts/`) check none of the six `parley-vous-*` formats: they accept any string under those names, so they no longer refuse a malformed digest, code, version or path in a line, until they become thin over the core (#243, #218). `json-pointer` is still checked by the writers and the TypeScript reader.
 
 ### Changed in the core
 
@@ -22,6 +25,77 @@ the entry under it names each schema version it releases, and those are separate
 - **The reader folds receipts into bundles** (flyingrobots/parley-vous#223, third slice). `read::load_receipts` locates and reads the files and groups their lines by run: copies of one `(run, seq)` fold under spec §1.3 (numbers compared by value, a disagreement a defect), the receipt copy wins over a history projection (§8), sidecars are resolved beside the receipt and the records they hold restored (§5), and each defect is attributed to the run it names, or, for a held-back line, a quarantined line or an unterminated fragment that names none (after a torn line is read for the run it was writing), to every run of its file. A line quarantined for its text (a `seq` above 2^53-1 among them) or held back is a line missing from its run's sequence: the bundle records it in `fold_refusals` and a fold must not fold the run (owner's ruling of 2026-12-02), while the run's other records stay readable and it is not held back whole. A sidecar with a repeated member name or that is not an object is `sidecar.unparseable`. Where the core differs is in `docs/topics/parley-read/core-bundles.md`. Nothing calls it yet and nothing is published. The exact value of a number (sign, significant digits, a power of ten as exact decimal text of any length: no threshold) is now one shared module, `number::value_key`, moved from the writer, which both compare and render by. A sidecar's stored record must be the run's own at `source`, and a file outside the canonical receipts directory is never read; the TypeScript reader had both defects and is repaired, with copies whose nested members are in another order no longer disagreeing. A run whose receipt could not be read, or whose sidecar cannot be used, or that has a quarantined line or fragment that names no run, is not foldable.
 
 - **The reader locates receipts** (flyingrobots/parley-vous#223, second slice). `read::locate_receipt_files` and `read_located` find both receipt locations for a working directory (`.parley-vous/receipts`, and the state directory keyed as spec §5 now states it: the first 16 hex digits of the SHA-256 of the canonical worktree root), list the regular `*.jsonl` files sorted by name, and read them and any history segments the caller names, resolved against the stated working directory, through the ports and creating nothing. A location the port cannot inspect is `Unknown`, not absent, a component of its path that is not a directory means absent, and a directory that cannot be listed, a state base the environment cannot give and a history name that cannot be resolved are problems beside what can be read, not a throw. `digest::sha256_hex` is new, over the audited `sha2` crate (0.10.9, `no_std`). The TypeScript reader resolved a named history segment against the process's working directory even when `cwd` was stated; it now uses the stated one. Where the core differs is in `docs/topics/parley-read/core-locate.md`. Nothing calls it yet and nothing is published.
+
+- **The core places the receipt and starts a run** (flyingrobots/parley-vous#222, second slice).
+  `write::place_receipt` chooses where the receipt goes and creates it, empty and exclusively
+  (spec §5, §3.1): `.parley-vous/receipts/<run>.jsonl` under the initial working directory when the
+  ignore-file rule (§5.2) holds there, otherwise the state directory, whose path comes from the
+  derivation the reader shares (`location::state_receipt_dir`, the exact §5 key), otherwise a startup
+  failure that names both causes. The ignore file is written whole to a temporary name (created
+  exclusively, and removed only when this run made it) and linked into place, never overwritten, and
+  judged by `write::ignore_verdict`: no line `*`, a negation that can match `receipts` or that the
+  writer cannot evaluate, or a symbolic link (git does not read one) is a user's file. Nothing is
+  created through a link that does not resolve, a receipt that a failed create may have left is
+  removed (and nothing this run did not create), and every path given to a port is normalised.
+  `write::reserve_run`, `Reserved::bootstrap` or `Reserved::abandon` start a run: a run id free of a
+  declared secret (seventeen tried, as the other writers), a session free of one, the receipt
+  reserved, then the bootstrap line on stdout (`seq` 0, the first line, naming the absolute path of
+  the receipt that exists) or the one `startup.failed` line on stderr and status 3, with no receipt
+  and nothing on stdout; a startup line for a run with no id free of a secret names the public
+  placeholder `00000000000000000000000000` (spec §3.2). A bootstrap the clock refuses removes the
+  receipt, and an abandon names the receipt it could not remove and the refusal that kept it from
+  writing its line. The members of those two lines follow the specification's example.
+  **Every fallback to the state directory is explained** (owner ruling of 2026-12-02): `Place::relocated`
+  is a `Relocation` with one of eleven causes, a `problem`, a `remedy` and a `remedy_target`, and
+  `Started::write_relocation` writes the `receipt.relocated` warning after the head, to the receipt
+  and stderr as one event (spec §5, draft). The TypeScript and Python writers now explain every cause too, with the same code and words (their changelogs say so).
+  `conformance/ignore/` holds the verdicts on 173 `.gitignore` negation lines and 47 whole files
+  (33 relocated, 14 used; the TypeScript writer's, held to by `scripts/ignore-vectors.test.ts`, and
+  run by the core and the Python writer; real git fixed them), generated by
+  `scripts/ignore-vectors.ts`, and `conformance/locations/state-keys.jsonl` also runs through the
+  writer's placement. The state key, the locations and path normalisation moved to
+  `parley_vous_core::location`, which the reader keeps re-exporting under its own names. Decisions:
+  a stdout that refuses the bootstrap line is held in `Started::stdout_failure` for the report after
+  the head; a clock a line cannot hold is `StartError::Refused`, a failed port, with nothing left
+  behind; a `.parley-vous` that is a live link to a directory is followed (the port documents it and
+  git tracks only the link); on a filesystem without hard links every run relocates and says so.
+
+- **The head scrubs the effects a tool chose, and its Debug prints no value** (flyingrobots/parley-vous#222,
+  repair of slice 3a). `build_head` scrubs the effects' members that are not the protocol's own
+  (`reads`, `writes`, `network`, `idempotent`, `bookkeeping`) in full, names, numbers and booleans
+  included, as `resolved` is, so a declared PIN cannot appear as a number or a key there; the
+  protocol's own members keep the writer's exemptions, and the head's `redacted` has no place for
+  these pointers. `Debug` of `HeadInput`, `Head` and `Record`, which hold the tool's values, counts
+  members and prints none.
+
+- **The core builds the receipt head and holds a run's secrets** (flyingrobots/parley-vous#222,
+  third slice). `write::DeclaredSecrets` sorts every command's declared names into flags,
+  variables and credential sources (a secret is declared when any command declares it, whichever
+  runs); `write::collect_secret_values` collects the values from `argv` (a flag's next argument, or
+  the text after `=`) and from the environment, with the names of the declared variables that are
+  present (`Supplied`); `write::redact_argv` redacts `argv` as spec §5.3 says (the element after a
+  declared flag even when empty, `--name=[redacted]`, a secret inside any other element) and returns
+  the indexes. `write::build_head` builds the `receipt.head` record: the redacted `argv`, the tool's
+  `resolved` scrubbed in full with the JSON Pointers of every replacement, the input descriptors
+  scrubbed by value and never by name, the effects, and `redacted` (`argv`, `resolved`, `inputs`,
+  `env`, `sources`), present and non-empty exactly when a declared secret was supplied, even an
+  empty one. `Head::line` gives it its envelope as `seq` 1, leaving `resolved` and `redacted` as they
+  were built (`argv`, `inputs`, `resolved` and `redacted` are scrubbed once, as they are built, so
+  a secret that is a piece of `[redacted]` cannot damage a marker or a declared flag's name).
+  `Supplied::with_credentials` takes `(source name, credential)` pairs for what a running command
+  resolved from its declared sources: the values join the set and the names are
+  `redacted.sources`, so a credential is replaced wherever the receipt would carry it. Every name
+  that is not a flag is read as a variable, whatever its spelling. An input's `sha256` is carried
+  into the head when the program has read the input. `Debug` of `Supplied` and `SecretSet` never
+  prints a value. Writing the head to the receipt, and calling `Started::write_relocation` after
+  it, are the sinks part. A declared variable that cannot be read as text (not UTF-8) is an
+  `UnreadableVariable`, whose text names the variable and never its value or the host's message:
+  the run cannot know the value it must replace, and an adapter ends it at startup (awaiting the
+  owner's confirmation). Differences from the TypeScript writer, deliberate: only the head's
+  top-level members are in its order (nested ones are sorted); a name collision after a
+  replacement is refused (`RepeatedName`) where TypeScript drops a member; `redacted.resolved`
+  lists one pointer per place; a number secret replaces equal numbers by value; overlapping
+  secrets leave no tail; a secret equal to the marker is recorded.
 
 ### Changed in the schemas
 

@@ -19,7 +19,7 @@ use crate::write::refusal::Refusal;
 use crate::write::render::MAX_DEPTH;
 
 /// What to write: an event, its schema pair and its body.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Record {
     event: String,
     schema_id: String,
@@ -29,6 +29,18 @@ pub struct Record {
     /// Kept to name them if the line is refused; the record is not refused here, because only the
     /// writer knows which of them is a declared secret and must not be named.
     unrepresentable: Vec<String>,
+    /// Body members to write first, in this order (see [`Record::ordered`]).
+    order: Vec<&'static str>,
+}
+
+impl core::fmt::Debug for Record {
+    /// Counts the body's members and names nothing: a record holds the tool's own values, its
+    /// event included, which may be declared secrets until the writer scrubs them.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Record")
+            .field("members", &self.body.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Record {
@@ -90,6 +102,7 @@ impl Record {
             schema_version,
             body: members,
             unrepresentable: Vec::new(),
+            order: Vec::new(),
         })
     }
 
@@ -130,6 +143,19 @@ impl Record {
         &self.schema_version
     }
 
+    /// The record with these body members written first, in this order, after the envelope; the
+    /// rest follow as before. A line whose members the specification's example shows in an order
+    /// (the bootstrap and the startup line) keeps it, as the other writers do.
+    #[must_use]
+    pub fn ordered(mut self, first: &[&'static str]) -> Self {
+        self.order = first.to_vec();
+        self
+    }
+
+    pub(crate) fn order(&self) -> &[&'static str] {
+        &self.order
+    }
+
     pub(crate) fn unrepresentable(&self) -> &[String] {
         &self.unrepresentable
     }
@@ -141,7 +167,7 @@ impl Record {
 
 /// Whether the object, counted as level 1, has a container below `limit` levels. Iterative: the
 /// walk has no depth of its own to overflow.
-fn nests_beyond(members: &Map<String, Value>, limit: usize) -> bool {
+pub(crate) fn nests_beyond(members: &Map<String, Value>, limit: usize) -> bool {
     let mut stack: Vec<(&Value, usize)> = members.values().map(|v| (v, 2)).collect();
     while let Some((value, level)) = stack.pop() {
         match value {

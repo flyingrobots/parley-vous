@@ -1,7 +1,8 @@
 //! The writer's rules, written once (flyingrobots/parley-vous#222).
 //!
 //! The writer is built in parts, one pull request each, so that every rule has its tests when it
-//! lands. This module holds the first: writing one line.
+//! lands. This module holds the first two: writing one line, and placing the receipt and starting a
+//! run (below, "Starting a run").
 //!
 //! - A [`Record`] is what to write: an event, its schema pair and its body, with no envelope.
 //! - A [`LineWriter`] gives it one: `t` from the clock port, the next `seq` of the run's single
@@ -20,7 +21,9 @@
 //!
 //! # Writing a line, in order
 //!
-//! 1. `RunId::generate(&mut clock, &mut randomness)` makes the run id once, and
+//! 1. To start a whole run use [`reserve_run`] (below), which makes the run id, the writer and the
+//!    receipt together and writes the bootstrap line first. A caller that writes lines on its own
+//!    (a test, a tool that never starts a run) does it by hand: `RunId::generate(&mut clock, &mut randomness)` makes the run id once, and
 //!    `LineWriter::new(run, secrets)` takes the secrets the run declared (an empty value is
 //!    dropped). A run has one writer, and it is not `Clone`.
 //! 2. Build a [`Record`]: [`Record::parse`] from the JSON text of an object that names its `event`
@@ -59,6 +62,26 @@
 //! # Ok::<(), parley_vous_core::write::Refusal>(())
 //! ```
 //!
+//! # Starting a run
+//!
+//! [`reserve_run`] chooses a run id free of a declared secret, refuses a session that carries one,
+//! and creates the receipt ([`place_receipt`]: repository location, ignore-file rule
+//! ([`ignore_verdict`]), state fallback, nothing created through a link). Then
+//! [`Reserved::bootstrap`] writes the bootstrap line, the first line of the run and `seq` 0, to
+//! stdout, or [`Reserved::abandon`] removes the receipt and writes the one `startup.failed` line to
+//! stderr (a [`StartFailed`], status [`STARTUP_FAILED_STATUS`]). The receipt head, which takes
+//! `seq` 1, is the next part. Every fallback to the state directory has a
+//! [`Place::relocated`], a `receipt.relocated` warning (a [`RelocationCause`], and
+//! [`Relocation::to_record`]) the run writes once the head is in place.
+//!
+//! # Secrets and the head
+//!
+//! [`DeclaredSecrets::classify`] takes every command's declared names;
+//! [`collect_secret_values`] reads the values from `argv` and the environment ([`Supplied`]), and
+//! those values are the [`SecretSet`] the run's [`LineWriter`] scrubs with. [`build_head`] builds
+//! the receipt head: `argv` redacted ([`redact_argv`]), `resolved` scrubbed, and `redacted`
+//! recording every place; [`Head::line`] makes it `seq` 1.
+//!
 //! # What each refusal means for the caller
 //!
 //! A refusal writes nothing and takes no `seq`, and never carries a declared secret from the record. (The clock's reading in [`Refusal::ClockOutOfRange`] is the clock's, public like `t`, and is named even if a secret equals it.) What the run
@@ -74,8 +97,12 @@
 pub mod number;
 
 mod check;
+mod declared;
+mod head;
+mod ignore;
 mod line;
 mod measure;
+mod place;
 mod record;
 mod refusal;
 mod render;
@@ -83,11 +110,22 @@ mod scrub;
 mod secrets;
 mod shape;
 mod shape_table;
+mod start;
 
 pub use check::check_line;
-pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, RunId};
+pub use declared::{
+    DeclaredSecrets, Supplied, UnreadableVariable, collect_secret_values, redact_argv,
+};
+pub use head::{Head, HeadInput, InputDecl, build_head};
+pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
+pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, PLACEHOLDER_RUN_ID, RunId};
+pub use place::{Place, Relocation, RelocationCause, StartupCode, StartupFailure, place_receipt};
 pub use record::Record;
 pub use refusal::{IntegerFault, Refusal, Violation};
 pub use render::{MAX_DEPTH, render_value};
 pub use scrub::Scrub;
 pub use secrets::{REDACTED, SecretSet};
+pub use start::{
+    RelocationWritten, Reserved, STARTUP_FAILED_STATUS, StartConfig, StartError, StartFailed,
+    Started, reserve_run,
+};

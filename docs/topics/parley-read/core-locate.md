@@ -1,6 +1,6 @@
 # The core's reader: locating receipts
 
-The Rust core works out where a working directory's receipts are, lists them, and reads them, through the filesystem and environment ports and without creating anything. This page is the reference for slice 2 of flyingrobots/parley-vous#223 (`crates/parley-vous-core/src/read/locate.rs`), and the ledger of how it matches the TypeScript reader's rows. The rules are spec §5 and §5.2; lines and quarantine are in [core-lines.md](core-lines.md).
+The Rust core works out where a working directory's receipts are, lists them, and reads them, through the filesystem and environment ports and without creating anything. This page is the reference for slice 2 of flyingrobots/parley-vous#223 (`crates/parley-vous-core/src/read/locate.rs`, with the state key, the two locations and path normalisation in `crates/parley-vous-core/src/location`, which the writer shares and `read` re-exports), and the ledger of how it matches the TypeScript reader's rows. The rules are spec §5 and §5.2; lines and quarantine are in [core-lines.md](core-lines.md).
 
 ## Where receipts are
 

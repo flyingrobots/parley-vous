@@ -31,26 +31,46 @@ pub fn render_value(value: &Value) -> Result<String, Refusal> {
     renderer.finish()
 }
 
+/// What a line is made of besides its body and schema stamp.
+#[derive(Clone, Copy)]
+pub(crate) struct LineParts<'a> {
+    pub(crate) event: &'a str,
+    pub(crate) t: u64,
+    pub(crate) seq: u64,
+    pub(crate) run: &'a str,
+    /// Body members to write first, in this order; the others follow in the map's order.
+    pub(crate) order: &'a [&'static str],
+}
+
 /// Writes a line: the envelope members first (`event`, `t`, `seq`, `run`), then the body in its
 /// own order, then `_schema`, so a line always opens with its event and ends with its schema.
 ///
 /// A number at a field the shape calls an integer is written exactly as it was held, so that
 /// a line holding `1.0` there shows it to the check that follows and is refused, not mended.
 pub(crate) fn render_line(
-    event: &str,
-    t: u64,
-    seq: u64,
-    run: &str,
+    parts: &LineParts<'_>,
     body: &Map<String, Value>,
     schema: &Value,
     shape: &Shape,
 ) -> Result<String, Refusal> {
+    let LineParts {
+        event,
+        t,
+        seq,
+        run,
+        order,
+    } = *parts;
     let mut renderer = Renderer::new(Some(shape));
     renderer.out.push_str("{\"event\":");
     renderer.string(event);
     let _ = write!(renderer.out, ",\"t\":{t},\"seq\":{seq},\"run\":");
     renderer.string(run);
-    for (name, member) in body {
+    // The members a record asked to have first, in that order, then the rest as the map holds them.
+    let first = order.iter().filter_map(|name| body.get_key_value(*name));
+    let rest = body
+        .iter()
+        .filter(|(name, _)| !order.contains(&name.as_str()));
+    for (name, member) in first.chain(rest) {
         renderer.out.push(',');
         renderer.string(name);
         renderer.out.push(':');

@@ -1,0 +1,446 @@
+//! This module owns the receipt head (spec §5, §5.3): the receipt's first line, which echoes the
+//! raw `argv` after redaction, the resolved interpretation, a descriptor per declared input and
+//! the command's effects, and records every redaction of a declared secret in `redacted`.
+//!
+//! What is redacted where, and how the head says so:
+//!
+//! - `argv`: [`redact_argv`], with the indexes in `redacted.argv`.
+//! - `resolved`: the tool's own object, scrubbed in full (strings, scalars and names), with the JSON
+//!   Pointers of every replacement in `redacted.resolved`.
+//! - the input descriptors: `path` and `role` are the protocol's names and are never renamed, their
+//!   values are the tool's and are scrubbed; the indexes are in `redacted.inputs`.
+//! - the variables that were present, and the sources that were resolved, by name, in
+//!   `redacted.env` and `redacted.sources`, whether or not their values reached the receipt.
+//!
+//! `redacted` is present, and non-empty, whenever any declared secret was supplied, and absent
+//! otherwise. A declared secret that reaches a later line is replaced there too and needs no entry
+//! here, because the head already says the receipt is partial (§5.3).
+//!
+//! The head is written to the receipt by the part that writes it; [`Head::line`] gives it its
+//! envelope as the run's `seq` 1.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use serde_json::{Map, Value};
+
+use crate::messages::{HeadEffects, HeadRedacted, InputDescriptor, ReceiptHead, SchemaRef};
+use crate::port::Clock;
+use crate::write::declared::{DeclaredSecrets, Supplied, redact_argv};
+use crate::write::line::{Line, LineWriter};
+use crate::write::record::{Record, nests_beyond};
+use crate::write::refusal::{Refusal, Violation};
+use crate::write::render::MAX_DEPTH;
+use crate::write::scrub::{Scrub, scrub_body, scrub_value};
+use crate::write::secrets::SecretSet;
+
+/// A declared input of the run, as the head describes it: where it is, what it is for, and the
+/// digest of the content when the program has already read it. A digest that arrives later rides
+/// `receipt.inputs` (§2.2, §5).
+#[derive(Debug, Clone, Copy)]
+pub struct InputDecl<'a> {
+    /// The input's path, or `-` for standard input.
+    pub path: &'a str,
+    /// What it is for, when the tool says.
+    pub role: Option<&'a str>,
+    /// The SHA-256 of the input's content, as lowercase hexadecimal, when it has been read. It is
+    /// the program's own computed value, not a secret, and is written as given.
+    pub sha256: Option<&'a str>,
+}
+
+/// What the head says of the run, before any secret is replaced.
+pub struct HeadInput<'a> {
+    /// The program's name.
+    pub tool: &'a str,
+    /// The program's own version.
+    pub version: &'a str,
+    /// The identity of the question, when known at this point (§2.2).
+    pub inv: Option<&'a str>,
+    /// The session, when there is one.
+    pub session: Option<&'a str>,
+    /// The raw arguments as received.
+    pub argv: &'a [String],
+    /// The tool's interpretation of them, after defaults and the environment.
+    pub resolved: &'a Map<String, Value>,
+    /// The declared inputs.
+    pub inputs: &'a [InputDecl<'a>],
+    /// The command's declared effects, with the bookkeeping the run may perform.
+    pub effects: HeadEffects,
+    /// Whether this is a dry run.
+    pub dry_run: bool,
+}
+
+impl core::fmt::Debug for HeadInput<'_> {
+    /// Counts what the caller handed over and prints none of it: `argv`, `resolved`, the inputs and
+    /// the effects hold the tool's own values, secrets among them, before the head redacts them.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("HeadInput")
+            .field("argv", &self.argv.len())
+            .field("resolved", &self.resolved.len())
+            .field("inputs", &self.inputs.len())
+            .field("dry_run", &self.dry_run)
+            .finish_non_exhaustive()
+    }
+}
+
+impl core::fmt::Debug for Head {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Head")
+            .field("redacted", &self.redacted.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+/// A receipt head, redacted, ready to take its envelope.
+pub struct Head {
+    record: Record,
+    redacted: Option<HeadRedacted>,
+    /// Where the effects held a replaced value, as JSON Pointers into the head.
+    effects_redacted: Vec<String>,
+}
+
+/// The head's top-level members, in the order the TypeScript and Python writers write them. Only
+/// the top level matches: nested members (`resolved`, `effects`) are in key order, since the core's
+/// maps are sorted.
+const ORDER: [&str; 10] = [
+    "tool", "v", "inv", "session", "argv", "resolved", "redacted", "inputs", "effects", "dry_run",
+];
+
+/// Builds the head: every declared secret replaced as the module's description says, and the
+/// places recorded.
+///
+/// `declared` is every command's names and `supplied` what they collected, with the credential
+/// sources of the running command that the adapter resolved and found a credential for
+/// ([`Supplied::with_credentials`]): both `redacted.sources` and the secret set come from it.
+///
+/// # Errors
+///
+/// [`Refusal::TooDeep`] when `resolved`, or the effects' extra members, nest beyond what the core
+/// writes (checked before anything recurses over them); otherwise a [`Refusal`] when the head cannot
+/// be built: a name that two members of the tool's `resolved`
+/// come to share once a secret is replaced in them (§1.5 rule 2).
+pub fn build_head(
+    input: &HeadInput<'_>,
+    declared: &DeclaredSecrets,
+    supplied: &Supplied,
+) -> Result<Head, Refusal> {
+    // Before anything clones or walks the caller's JSON: `serde_json` recurses to clone, scrub and
+    // drop a value, so one nested far enough would overflow the stack. `resolved` and the
+    // effects' own members sit one level below the head's object. The caller keeps its values, so
+    // refusing is all there is to do.
+    if nests_beyond(input.resolved, MAX_DEPTH - 1)
+        || nests_beyond(&input.effects.extra, MAX_DEPTH - 1)
+    {
+        return Err(Refusal::TooDeep);
+    }
+    let secrets = supplied.values();
+    let (effects, effects_pointers) = scrub_effects(&input.effects, secrets)?;
+    let (argv, argv_indexes) = redact_argv(input.argv, secrets, declared.flags());
+    let (resolved, resolved_pointers) = scrub_body(input.resolved, secrets, &Scrub::Tool)?;
+    // `path` and `role` are the protocol's own names and are never renamed; their values are the
+    // tool's and are scrubbed.
+    let descriptors = descriptor_values(input.inputs);
+    let mut holder = Map::new();
+    holder.insert(String::from("inputs"), Value::Array(descriptors));
+    let (scrubbed, input_pointers) =
+        scrub_body(&holder, secrets, &Scrub::Writer { verbatim: &[] })?;
+    let mut input_indexes: Vec<i64> = Vec::new();
+    for pointer in &input_pointers {
+        let index = pointer
+            .strip_prefix("/inputs/")
+            .and_then(|rest| rest.split('/').next())
+            .and_then(|digits| digits.parse::<i64>().ok());
+        if let Some(index) = index
+            && !input_indexes.contains(&index)
+        {
+            input_indexes.push(index);
+        }
+    }
+    let mut inputs: Vec<InputDescriptor> = match scrubbed.get("inputs") {
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(|item| serde_json::from_value(item.clone()).ok())
+            .collect(),
+        _ => Vec::new(),
+    };
+    // The descriptors are never dropped: a count that differs is a defect in this function.
+    if inputs.len() != input.inputs.len() {
+        return Err(Refusal::Invalid(Violation::Type {
+            at: String::from("/inputs"),
+        }));
+    }
+    for (descriptor, decl) in inputs.iter_mut().zip(input.inputs) {
+        descriptor.sha256 = decl.sha256.map(String::from);
+    }
+    let names = |list: &[String]| -> Option<Vec<String>> {
+        (!list.is_empty()).then(|| {
+            list.iter()
+                .map(|name| secrets.replace(name).unwrap_or_else(|| name.clone()))
+                .collect()
+        })
+    };
+    let redacted = HeadRedacted {
+        argv: (!argv_indexes.is_empty()).then(|| {
+            argv_indexes
+                .iter()
+                .filter_map(|i| i64::try_from(*i).ok())
+                .collect()
+        }),
+        resolved: (!resolved_pointers.is_empty()).then_some(resolved_pointers),
+        env: names(supplied.present_env()),
+        inputs: (!input_indexes.is_empty()).then_some(input_indexes),
+        sources: names(supplied.present_sources()),
+        extra: Map::new(),
+    };
+    let any = redacted.argv.is_some()
+        || redacted.resolved.is_some()
+        || redacted.env.is_some()
+        || redacted.inputs.is_some()
+        || redacted.sources.is_some();
+    let redacted = any.then_some(redacted);
+    let message = ReceiptHead {
+        event: String::from("receipt.head"),
+        t: 0,
+        seq: 0,
+        run: String::new(),
+        tool: String::from(input.tool),
+        v: String::from(input.version),
+        inv: input.inv.map(String::from),
+        session: input.session.map(String::from),
+        argv,
+        resolved,
+        inputs,
+        effects: Some(effects),
+        schema: SchemaRef {
+            id: String::from(ReceiptHead::SCHEMA_ID),
+            version: String::from(ReceiptHead::SCHEMA_VERSION),
+        },
+        redacted: redacted.clone(),
+        dry_run: input.dry_run.then_some(true),
+        extra: Map::new(),
+    };
+    Ok(Head {
+        record: Record::from_message(&message)?.ordered(&ORDER),
+        redacted,
+        effects_redacted: effects_pointers,
+    })
+}
+
+/// The input descriptors as JSON, before they are scrubbed: `path` and `role`, which are the
+/// protocol's names.
+fn descriptor_values(inputs: &[InputDecl<'_>]) -> Vec<Value> {
+    inputs
+        .iter()
+        .map(|decl| {
+            let mut descriptor = Map::new();
+            descriptor.insert(String::from("path"), Value::String(String::from(decl.path)));
+            if let Some(role) = decl.role {
+                descriptor.insert(String::from("role"), Value::String(String::from(role)));
+            }
+            Value::Object(descriptor)
+        })
+        .collect()
+}
+
+/// The effects' members the protocol types: the scopes and the two flags.
+const TYPED_EFFECTS: [&str; 4] = ["reads", "writes", "network", "idempotent"];
+
+/// The fields the protocol defines for a bookkeeping entry; any other member of an entry is the
+/// tool's.
+const BOOKKEEPING_FIELDS: [&str; 2] = ["op", "scope"];
+
+/// The effects with every declared secret replaced, and the JSON Pointer (into the head) of each
+/// place. The protocol's own members (the scopes, the two flags, and a bookkeeping entry's `op` and
+/// `scope`, whose `op` token stays) are scrubbed as the writer scrubs what it built; every other
+/// member, an extension of a bookkeeping entry included, is the tool's and is scrubbed in full,
+/// names, numbers and booleans included, as `resolved` is. The head's `redacted` has no place for
+/// these pointers, so they are the line's [`Line::redacted_at`]: spec §5.3 has the writer follow
+/// the head with a `redaction` event naming `in: 1` for each.
+fn scrub_effects(
+    effects: &HeadEffects,
+    secrets: &SecretSet,
+) -> Result<(HeadEffects, Vec<String>), Refusal> {
+    // Before anything is merged into one map: a member the tool added under a typed name would
+    // be taken for the typed field, one of the two silently lost (§1.5 rule 2).
+    if TYPED_EFFECTS
+        .iter()
+        .any(|name| effects.extra.contains_key(*name))
+    {
+        return Err(Refusal::Invalid(Violation::RepeatedName));
+    }
+    let invalid = || {
+        Refusal::Invalid(Violation::Type {
+            at: String::from("/effects"),
+        })
+    };
+    let mut pointers: Vec<String> = Vec::new();
+    // The protocol's own members, and the protocol's fields of each bookkeeping entry, in one
+    // holder so the writer's positions apply.
+    let mut owned = Map::new();
+    if let Some(reads) = &effects.reads {
+        owned.insert(String::from("reads"), json_strings(reads));
+    }
+    if let Some(writes) = &effects.writes {
+        owned.insert(String::from("writes"), json_strings(writes));
+    }
+    if let Some(network) = effects.network {
+        owned.insert(String::from("network"), Value::Bool(network));
+    }
+    if let Some(idempotent) = effects.idempotent {
+        owned.insert(String::from("idempotent"), Value::Bool(idempotent));
+    }
+    let mut extensions: Vec<Extension> = Vec::new();
+    let mut bookkeeping_shape = false;
+    let mut tool = Map::new();
+    for (name, value) in &effects.extra {
+        match (name.as_str(), value) {
+            ("bookkeeping", Value::Array(entries)) => {
+                bookkeeping_shape = true;
+                let (protocol, ext) = split_bookkeeping(entries);
+                extensions = ext;
+                owned.insert(String::from("bookkeeping"), Value::Array(protocol));
+            }
+            _ => {
+                tool.insert(name.clone(), value.clone());
+            }
+        }
+    }
+    let mut holder = Map::new();
+    holder.insert(String::from("effects"), Value::Object(owned));
+    let (holder, found) = scrub_body(&holder, secrets, &Scrub::Writer { verbatim: &[] })?;
+    pointers.extend(found);
+    let Some(Value::Object(mut merged)) = holder.get("effects").cloned() else {
+        return Err(invalid());
+    };
+    if bookkeeping_shape {
+        let Some(Value::Array(entries)) = merged.get_mut("bookkeeping") else {
+            return Err(invalid());
+        };
+        for (index, (entry, ext)) in entries.iter_mut().zip(extensions).enumerate() {
+            let at = alloc::format!("/effects/bookkeeping/{index}");
+            match ext {
+                Extension::Fields(ext) => {
+                    let (ext, found) = scrub_body(&ext, secrets, &Scrub::Tool)?;
+                    pointers.extend(found.into_iter().map(|p| alloc::format!("{at}{p}")));
+                    let Value::Object(own) = entry else {
+                        return Err(invalid());
+                    };
+                    for (k, v) in ext {
+                        if own.contains_key(&k) {
+                            return Err(Refusal::Invalid(Violation::RepeatedName));
+                        }
+                        own.insert(k, v);
+                    }
+                }
+                Extension::Whole(value) => {
+                    let (done, found) = scrub_value(&value, secrets, &Scrub::Tool)?;
+                    pointers.extend(found.into_iter().map(|p| alloc::format!("{at}{p}")));
+                    *entry = done;
+                }
+            }
+        }
+    }
+    let (tool, found) = scrub_body(&tool, secrets, &Scrub::Tool)?;
+    pointers.extend(found.into_iter().map(|p| alloc::format!("/effects{p}")));
+    for (name, value) in tool {
+        if merged.contains_key(&name) {
+            return Err(Refusal::Invalid(Violation::RepeatedName));
+        }
+        merged.insert(name, value);
+    }
+    let effects = serde_json::from_value(Value::Object(merged)).map_err(|_| invalid())?;
+    Ok((effects, pointers))
+}
+
+/// What of a bookkeeping entry is the tool's.
+enum Extension {
+    /// The members of an entry shaped as the protocol's bookkeeping beyond `op` and `scope`.
+    Fields(Map<String, Value>),
+    /// An entry that is not shaped as the protocol's bookkeeping: all of it is the tool's, and a
+    /// schema-valid value is never refused for being one.
+    Whole(Value),
+}
+
+/// Whether `entry` is shaped as a protocol bookkeeping entry: an object with a string `scope` and
+/// an `op` that is one of the protocol's three tokens.
+fn is_protocol_bookkeeping(entry: &Value) -> bool {
+    entry.as_object().is_some_and(|members| {
+        members.get("scope").is_some_and(Value::is_string)
+            && members
+                .get("op")
+                .and_then(Value::as_str)
+                .is_some_and(|op| matches!(op, "create" | "append" | "delete"))
+    })
+}
+
+/// A bookkeeping list's entries split into the protocol's fields, kept for the writer's own
+/// positions, and what is the tool's.
+fn split_bookkeeping(entries: &[Value]) -> (Vec<Value>, Vec<Extension>) {
+    let mut protocol: Vec<Value> = Vec::new();
+    let mut extensions: Vec<Extension> = Vec::new();
+    for entry in entries {
+        match entry {
+            Value::Object(members) if is_protocol_bookkeeping(entry) => {
+                let mut own = Map::new();
+                let mut ext = Map::new();
+                for (k, v) in members {
+                    if BOOKKEEPING_FIELDS.contains(&k.as_str()) {
+                        own.insert(k.clone(), v.clone());
+                    } else {
+                        ext.insert(k.clone(), v.clone());
+                    }
+                }
+                protocol.push(Value::Object(own));
+                extensions.push(Extension::Fields(ext));
+            }
+            other => {
+                protocol.push(Value::Null);
+                extensions.push(Extension::Whole(other.clone()));
+            }
+        }
+    }
+    (protocol, extensions)
+}
+
+fn json_strings(items: &[String]) -> Value {
+    Value::Array(items.iter().map(|s| Value::String(s.clone())).collect())
+}
+
+impl Head {
+    /// The head as a record, scrubbed by the writer when it is written: its `argv`, `effects`,
+    /// `inputs`, `resolved` and `redacted` are already as they are to be written ([`Head::line`] leaves them
+    /// alone: text that holds a `[redacted]` is scrubbed once, never again).
+    pub fn record(&self) -> &Record {
+        &self.record
+    }
+
+    /// What the head records as redacted, when anything was.
+    pub fn redacted(&self) -> Option<&HeadRedacted> {
+        self.redacted.as_ref()
+    }
+
+    /// Whether the head says the receipt is redacted: `end.redacted` is true whenever it does (or
+    /// any `redaction` event was written, §3.3).
+    pub fn redacted_any(&self) -> bool {
+        self.redacted.is_some()
+    }
+
+    /// Gives the head its envelope: the receipt's first line, the run's `seq` 1 after the bootstrap
+    /// line. The `argv`, `effects`, `inputs`, `resolved` and `redacted` members were scrubbed as they were
+    /// built and are written as they are (the effects' places are in [`Line::redacted_at`], to be
+    /// recorded in `redaction` events naming `in: 1`); every other string is scrubbed as a writer-built record's is.
+    ///
+    /// # Errors
+    ///
+    /// As [`LineWriter::line`].
+    pub fn line<C: Clock>(&self, writer: &mut LineWriter, clock: &mut C) -> Result<Line, Refusal> {
+        let line = writer.line(
+            clock,
+            &self.record,
+            &Scrub::Writer {
+                verbatim: &["argv", "effects", "inputs", "redacted", "resolved"],
+            },
+        )?;
+        Ok(line.with_redacted_at(&self.effects_redacted))
+    }
+}

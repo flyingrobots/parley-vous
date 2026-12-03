@@ -201,7 +201,7 @@
               },
               "version": {
                 "type": "string",
-                "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+                "format": "parley-vous-semver"
               }
             }
           },
@@ -274,8 +274,8 @@
         },
         "receipt": {
           "type": "string",
-          "pattern": "^/",
           "minLength": 2,
+          "format": "parley-vous-absolute-path",
           "description": "The receipt path, absolute, as the bootstrap line declared it."
         },
         "redacted": {
@@ -339,7 +339,7 @@
         },
         "code": {
           "type": "string",
-          "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$",
+          "format": "parley-vous-code",
           "description": "Stable identifier: two or more dot-separated segments of lowercase letters, digits and underscores (spec §6). Never a prose message."
         },
         "problem": {
@@ -426,7 +426,7 @@
         },
         "sha256": {
           "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
+          "format": "parley-vous-sha256",
           "description": "SHA-256, hex, of the transform's source text as the runtime renders it. It tells two projections apart and pins which one wrote this copy; it is not a build identity, and nothing fetches it."
         },
         "_schema": {
@@ -525,8 +525,8 @@
             },
             "cwd": {
               "type": "string",
-              "pattern": "^/",
-              "minLength": 2
+              "minLength": 2,
+              "format": "parley-vous-absolute-path"
             },
             "task": {
               "type": "string",
@@ -803,7 +803,7 @@
               },
               "code": {
                 "type": "string",
-                "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$",
+                "format": "parley-vous-code",
                 "description": "On an error or warning entry, the record's code (spec §6), so failures of one case read as one without opening them (flyingrobots/parley#83). Absent on any other record, and on a code that is not spec §6's shape; never filled in."
               }
             }
@@ -907,7 +907,7 @@
         },
         "version": {
           "type": "string",
-          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+          "format": "parley-vous-semver"
         },
         "schema": {
           "type": "object",
@@ -1070,8 +1070,8 @@
             },
             "cwd": {
               "type": "string",
-              "pattern": "^/",
               "minLength": 2,
+              "format": "parley-vous-absolute-path",
               "description": "Absolute POSIX working directory the read was made from. Inferred from the process; omitted when it is not meaningful."
             },
             "task": {
@@ -1280,11 +1280,11 @@
               },
               "sha256": {
                 "type": "string",
-                "pattern": "^[0-9a-f]{64}$"
+                "format": "parley-vous-sha256"
               },
               "error": {
                 "type": "string",
-                "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$",
+                "format": "parley-vous-code",
                 "description": "Why the input could not be read; no digest then."
               }
             },
@@ -1517,11 +1517,11 @@
               },
               "sha256": {
                 "type": "string",
-                "pattern": "^[0-9a-f]{64}$"
+                "format": "parley-vous-sha256"
               },
               "error": {
                 "type": "string",
-                "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$",
+                "format": "parley-vous-code",
                 "description": "Why the input could not be read; no digest then."
               }
             },
@@ -1762,8 +1762,8 @@
           "properties": {
             "receipt": {
               "type": "string",
-              "pattern": "^/",
               "minLength": 2,
+              "format": "parley-vous-absolute-path",
               "description": "Absolute path of the receipt file for this run (spec §5). The only path the protocol defines; a program may add others it documents."
             }
           },
@@ -1838,8 +1838,8 @@
         },
         "path": {
           "type": "string",
-          "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$)).+$",
           "minLength": 1,
+          "format": "parley-vous-relative-path",
           "description": "Relative to the receipt's directory; never absolute, never escaping it."
         },
         "bytes": {
@@ -1850,7 +1850,7 @@
         },
         "sha256": {
           "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
+          "format": "parley-vous-sha256",
           "description": "SHA-256 of the stored bytes; not the semantic digest of §7.1."
         },
         "_schema": {
@@ -1916,7 +1916,7 @@
         },
         "code": {
           "type": "string",
-          "pattern": "^startup\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$",
+          "format": "parley-vous-startup-code",
           "description": "A §6 code in the startup namespace."
         },
         "problem": {
@@ -1986,7 +1986,7 @@
         },
         "code": {
           "type": "string",
-          "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$",
+          "format": "parley-vous-code",
           "description": "Stable identifier: two or more dot-separated segments of lowercase letters, digits and underscores (spec §6). Never a prose message."
         },
         "problem": {

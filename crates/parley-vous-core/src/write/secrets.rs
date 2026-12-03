@@ -23,12 +23,22 @@ pub const REDACTED: &str = "[redacted]";
 /// replace, and the empty string occurs everywhere. A value that holds a character JSON escapes
 /// (a quote, a backslash, a control character) also holds the spelling it takes inside JSON text,
 /// because the writer sometimes encodes a value as text before it scrubs it as text.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+///
+/// Its `Debug` output counts the values and never prints one.
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct SecretSet {
     values: Vec<String>,
     /// The exact value of each secret that is a number (`number::value_key`), so a number is
     /// found whatever way it is spelt and whether or not the writer can hold it.
     number_keys: Vec<String>,
+}
+
+impl core::fmt::Debug for SecretSet {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SecretSet")
+            .field("values", &self.values.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl SecretSet {

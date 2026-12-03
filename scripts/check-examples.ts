@@ -8,6 +8,7 @@ import addFormats from "ajv-formats";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { readSchemaText, sameJsonValue } from "./json-value.ts";
+import { PARLEY_VOUS_FORMATS } from "../packages/parley-vous/src/write/check.ts";
 
 export { sameJsonValue };
 
@@ -109,6 +110,7 @@ export function check(roots: string[], schemasDir: string): Verdict[] {
   const index = loadSchemas(schemasDir);
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats(ajv);
+  for (const name of PARLEY_VOUS_FORMATS) ajv.addFormat(name, true); // spec §4.7: the core decides them
   const compiled = new Map<string, ReturnType<typeof ajv.compile>>();
   const out: Verdict[] = [];
   const files = roots.flatMap(walkMarkdown);
