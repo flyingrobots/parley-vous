@@ -289,14 +289,14 @@ fn scrub_effects(
     if let Some(idempotent) = effects.idempotent {
         owned.insert(String::from("idempotent"), Value::Bool(idempotent));
     }
-    let mut extensions: Vec<Map<String, Value>> = Vec::new();
+    let mut extensions: Vec<Extension> = Vec::new();
     let mut bookkeeping_shape = false;
     let mut tool = Map::new();
     for (name, value) in &effects.extra {
         match (name.as_str(), value) {
             ("bookkeeping", Value::Array(entries)) => {
                 bookkeeping_shape = true;
-                let (protocol, ext) = split_bookkeeping(entries)?;
+                let (protocol, ext) = split_bookkeeping(entries);
                 extensions = ext;
                 owned.insert(String::from("bookkeeping"), Value::Array(protocol));
             }
@@ -317,20 +317,32 @@ fn scrub_effects(
             return Err(invalid());
         };
         for (index, (entry, ext)) in entries.iter_mut().zip(extensions).enumerate() {
-            let (ext, found) = scrub_body(&ext, secrets, &Scrub::Tool)?;
-            pointers.extend(
-                found
-                    .into_iter()
-                    .map(|p| alloc::format!("/effects/bookkeeping/{index}{p}")),
-            );
-            let Value::Object(own) = entry else {
-                return Err(invalid());
-            };
-            for (k, v) in ext {
-                if own.contains_key(&k) {
-                    return Err(Refusal::Invalid(Violation::RepeatedName));
+            let at = alloc::format!("/effects/bookkeeping/{index}");
+            match ext {
+                Extension::Fields(ext) => {
+                    let (ext, found) = scrub_body(&ext, secrets, &Scrub::Tool)?;
+                    pointers.extend(found.into_iter().map(|p| alloc::format!("{at}{p}")));
+                    let Value::Object(own) = entry else {
+                        return Err(invalid());
+                    };
+                    for (k, v) in ext {
+                        if own.contains_key(&k) {
+                            return Err(Refusal::Invalid(Violation::RepeatedName));
+                        }
+                        own.insert(k, v);
+                    }
                 }
-                own.insert(k, v);
+                Extension::Whole(value) => {
+                    let mut wrapper = Map::new();
+                    wrapper.insert(String::from("v"), value);
+                    let (mut done, found) = scrub_body(&wrapper, secrets, &Scrub::Tool)?;
+                    pointers.extend(
+                        found
+                            .into_iter()
+                            .map(|p| alloc::format!("{at}{}", p.strip_prefix("/v").unwrap_or(""))),
+                    );
+                    *entry = done.remove("v").unwrap_or(Value::Null);
+                }
             }
         }
     }
@@ -346,31 +358,54 @@ fn scrub_effects(
     Ok((effects, pointers))
 }
 
-/// A bookkeeping list's entries split into the protocol's fields and the tool's extensions.
-type Split = (Vec<Value>, Vec<Map<String, Value>>);
+/// What of a bookkeeping entry is the tool's.
+enum Extension {
+    /// The members of an entry shaped as the protocol's bookkeeping beyond `op` and `scope`.
+    Fields(Map<String, Value>),
+    /// An entry that is not shaped as the protocol's bookkeeping: all of it is the tool's, and a
+    /// schema-valid value is never refused for being one.
+    Whole(Value),
+}
 
-fn split_bookkeeping(entries: &[Value]) -> Result<Split, Refusal> {
+/// Whether `entry` is shaped as a protocol bookkeeping entry: an object with a string `scope` and
+/// an `op` that is one of the protocol's three tokens.
+fn is_protocol_bookkeeping(entry: &Value) -> bool {
+    entry.as_object().is_some_and(|members| {
+        members.get("scope").is_some_and(Value::is_string)
+            && members
+                .get("op")
+                .and_then(Value::as_str)
+                .is_some_and(|op| matches!(op, "create" | "append" | "delete"))
+    })
+}
+
+/// A bookkeeping list's entries split into the protocol's fields, kept for the writer's own
+/// positions, and what is the tool's.
+fn split_bookkeeping(entries: &[Value]) -> (Vec<Value>, Vec<Extension>) {
     let mut protocol: Vec<Value> = Vec::new();
-    let mut extensions: Vec<Map<String, Value>> = Vec::new();
+    let mut extensions: Vec<Extension> = Vec::new();
     for entry in entries {
-        let Value::Object(members) = entry else {
-            return Err(Refusal::Invalid(Violation::Type {
-                at: String::from("/effects/bookkeeping"),
-            }));
-        };
-        let mut own = Map::new();
-        let mut ext = Map::new();
-        for (k, v) in members {
-            if BOOKKEEPING_FIELDS.contains(&k.as_str()) {
-                own.insert(k.clone(), v.clone());
-            } else {
-                ext.insert(k.clone(), v.clone());
+        match entry {
+            Value::Object(members) if is_protocol_bookkeeping(entry) => {
+                let mut own = Map::new();
+                let mut ext = Map::new();
+                for (k, v) in members {
+                    if BOOKKEEPING_FIELDS.contains(&k.as_str()) {
+                        own.insert(k.clone(), v.clone());
+                    } else {
+                        ext.insert(k.clone(), v.clone());
+                    }
+                }
+                protocol.push(Value::Object(own));
+                extensions.push(Extension::Fields(ext));
+            }
+            other => {
+                protocol.push(Value::Null);
+                extensions.push(Extension::Whole(other.clone()));
             }
         }
-        protocol.push(Value::Object(own));
-        extensions.push(ext);
     }
-    Ok((protocol, extensions))
+    (protocol, extensions)
 }
 
 fn json_strings(items: &[String]) -> Value {

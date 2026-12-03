@@ -1060,3 +1060,36 @@ fn an_extra_member_under_a_typed_effects_name_is_refused_before_the_two_are_merg
         );
     }
 }
+
+#[test]
+fn a_bookkeeping_value_that_is_not_the_protocols_shape_is_scrubbed_in_full_not_refused() {
+    let declared = names(&["T"]);
+    let e = env(&[("T", "audit")]);
+    let cases = [
+        (json!(["audit", 1]), json!(["[redacted]", 1])),
+        (json!("audit"), json!("[redacted]")),
+        (
+            json!([{"op": "audit", "scope": "/s"}, {"op": "create", "scope": "/s"}]),
+            json!([{"op": "[redacted]", "scope": "/s"}, {"op": "create", "scope": "/s"}]),
+        ),
+    ];
+    for (given, expected) in cases {
+        let mut c = case(&["t", "count"]);
+        c.effects.extra.insert("bookkeeping".into(), given);
+        let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+        let line = written(
+            &head_with(&c, &declared, &supplied).unwrap(),
+            supplied.values(),
+        );
+        assert_eq!(line["effects"]["bookkeeping"], expected);
+    }
+    // And with nothing to replace, the value is carried as given.
+    let mut c = case(&["t", "count"]);
+    c.effects.extra.insert("bookkeeping".into(), json!(["x"]));
+    let supplied = collect_secret_values(&c.argv, &declared, &env(&[])).unwrap();
+    let line = written(
+        &head_with(&c, &declared, &supplied).unwrap(),
+        supplied.values(),
+    );
+    assert_eq!(line["effects"]["bookkeeping"], json!(["x"]));
+}
