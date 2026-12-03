@@ -1,0 +1,462 @@
+//! The replay ruling (spec §2.3, §5.3, §5.4) and the opening of a record with it, through the
+//! in-memory ports. Oracle: the spec and the TypeScript reader's rows RD-8b, RD-9a to RD-9g,
+//! RD-32b, RD-126a to RD-126c, RD-122c (the half that is not a number), and #197
+//! (`docs/topics/parley-read/test-plan.md`).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "test code fails loudly"
+)]
+
+mod read_common;
+
+use parley_vous_core::digest::sha256_hex;
+use parley_vous_core::memory::{MemoryEnvironment, MemoryFilesystem};
+use parley_vous_core::port::Filesystem;
+use parley_vous_core::read::{
+    Bundle, DefectCode, Load, LoadOptions, LocateOptions, Lookup, ReplayReason, SidecarState,
+    load_receipts,
+};
+use read_common::{RECEIPTS, RUN, RUN2, end, lines, ok_end, put, rec, world};
+
+fn world_with_home() -> (MemoryFilesystem, MemoryEnvironment) {
+    let (fs, mut env) = world();
+    env.set_home_dir(Some("/home/u"));
+    (fs, env)
+}
+
+fn load_with(fs: &MemoryFilesystem, env: &MemoryEnvironment, opts: &LoadOptions) -> Load {
+    load_receipts(fs, env, opts).unwrap()
+}
+
+fn load(fs: &MemoryFilesystem, env: &MemoryEnvironment) -> Load {
+    load_with(fs, env, &LoadOptions::default())
+}
+
+fn bundle<'a>(l: &'a Load, run: &str) -> &'a Bundle {
+    l.bundles.iter().find(|b| b.run == run).unwrap()
+}
+
+fn reasons(b: &Bundle) -> Vec<&'static str> {
+    b.replay.reasons.iter().map(|r| r.as_str()).collect()
+}
+
+const STORED: &[u8] = b"{\"event\":\"x\",\"t\":2,\"seq\":2,\"run\":\"01M81NYC9E28S33150VJB00001\",\"big\":\"payload\"}\n";
+
+fn sidecar_event(seq: u32, source: u32, path: &str, stored: &[u8]) -> String {
+    format!(
+        "{{\"event\":\"sidecar\",\"t\":1,\"seq\":{seq},\"run\":\"{RUN}\",\"source\":{source},\"path\":\"{path}\",\"bytes\":{},\"sha256\":\"{}\",\"_schema\":{{\"id\":\"parley-vous.sidecar\",\"version\":\"1.0.0\"}}}}",
+        stored.len(),
+        sha256_hex(stored)
+    )
+}
+
+/// A complete run, terminated with status 0, whose second record is in a sidecar at `r/2.json`.
+fn complete(path: &str, stored: &[u8]) -> (MemoryFilesystem, MemoryEnvironment) {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            sidecar_event(3, 2, path, stored),
+            ok_end(RUN, 4),
+        ]),
+    );
+    if !path.contains("..") && !path.starts_with('/') {
+        put(&mut fs, &format!("{RECEIPTS}/{path}"), stored);
+    }
+    (fs, env)
+}
+
+fn head(run: &str, extra: &str) -> String {
+    format!(
+        "{{\"event\":\"receipt.head\",\"t\":1,\"seq\":0,\"run\":\"{run}\"{extra},\"_schema\":{{\"id\":\"parley-vous.receipt.head\",\"version\":\"1.0.0\"}}}}"
+    )
+}
+
+// ---- RD-9g, RD-9a to RD-9f, RD-8b ----------------------------------------------------------------
+
+#[test]
+fn rd_9g_an_intact_complete_successful_unredacted_bundle_is_not_ruled_out() {
+    let (fs, env) = complete("r/2.json", STORED);
+    let l = load(&fs, &env);
+    let b = bundle(&l, RUN);
+    assert_eq!(b.sidecars[0].state, SidecarState::Intact);
+    assert_eq!(
+        (b.terminated, b.status, b.redacted, b.replay.unavailable),
+        (true, Some(0), false, false)
+    );
+    assert!(b.replay.reasons.is_empty());
+}
+
+#[test]
+fn rd_9a_a_sidecar_with_a_wrong_digest_marks_its_bundle_unavailable_for_replay() {
+    let (mut fs, env) = complete("r/2.json", STORED);
+    fs.remove_file(&format!("{RECEIPTS}/r/2.json")).unwrap();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/r/2.json"),
+        b"{\"edited\":true}\n",
+    );
+    let l = load(&fs, &env);
+    let b = bundle(&l, RUN);
+    assert!(b.replay.unavailable);
+    assert_eq!(reasons(b), vec!["sidecar.digest_mismatch"]);
+}
+
+#[test]
+fn rd_9b_a_missing_sidecar_marks_its_bundle_unavailable_for_replay() {
+    let (mut fs, env) = complete("r/2.json", STORED);
+    fs.remove_file(&format!("{RECEIPTS}/r/2.json")).unwrap();
+    let l = load(&fs, &env);
+    assert_eq!(reasons(bundle(&l, RUN)), vec!["sidecar.missing"]);
+    assert!(bundle(&l, RUN).replay.unavailable);
+}
+
+#[test]
+fn rd_9c_a_sidecar_path_that_would_leave_the_bundle_is_never_read_and_rules_replay_out() {
+    let (mut fs, env) = complete("../escape.json", STORED);
+    put(&mut fs, &format!("{RECEIPTS}/../escape.json"), STORED);
+    let l = load(&fs, &env);
+    let b = bundle(&l, RUN);
+    assert_eq!(b.sidecars[0].state, SidecarState::EscapesBundle);
+    assert!(b.records.iter().all(|r| !r.from_sidecar));
+    assert_eq!(reasons(b), vec!["sidecar.escapes_bundle"]);
+}
+
+#[test]
+fn rd_9d_a_receipt_with_no_end_is_unavailable_for_replay() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, "")]),
+    );
+    let l = load(&fs, &env);
+    let b = bundle(&l, RUN);
+    assert_eq!(
+        (b.terminated, b.status, b.replay.unavailable),
+        (false, None, true)
+    );
+    assert_eq!(reasons(b), vec!["receipt.no_end"]);
+}
+
+#[test]
+fn rd_9e_a_redacted_receipt_is_unavailable_for_replay_by_each_of_the_three_ways() {
+    let redacted_end = ok_end(RUN, 2).replace("\"redacted\":false", "\"redacted\":true");
+    let redaction = format!(
+        "{{\"event\":\"redaction\",\"t\":1,\"seq\":2,\"run\":\"{RUN}\",\"in\":1,\"at\":\"/a\",\"_schema\":{{\"id\":\"parley-vous.redaction\",\"version\":\"1.0.0\"}}}}"
+    );
+    for (name, file) in [
+        ("end.redacted", vec![rec(RUN, 1, 1, ""), redacted_end]),
+        (
+            "head.redacted",
+            vec![head(RUN, ",\"redacted\":[\"/a\"]"), ok_end(RUN, 2)],
+        ),
+        (
+            "a redaction event",
+            vec![rec(RUN, 1, 1, ""), redaction, ok_end(RUN, 3)],
+        ),
+    ] {
+        let (mut fs, env) = world_with_home();
+        put(&mut fs, &format!("{RECEIPTS}/{RUN}.jsonl"), &lines(&file));
+        let l = load(&fs, &env);
+        let b = bundle(&l, RUN);
+        assert!(b.redacted, "{name}");
+        assert_eq!(reasons(b), vec!["receipt.redacted"], "{name}");
+    }
+}
+
+#[test]
+fn rd_9f_a_status_that_is_not_exactly_zero_is_unavailable_for_replay() {
+    for status in ["2", "1", "255", "\"0\"", "null", "0.5"] {
+        let (mut fs, env) = world_with_home();
+        put(
+            &mut fs,
+            &format!("{RECEIPTS}/{RUN}.jsonl"),
+            &lines(&[rec(RUN, 1, 1, ""), end(RUN, "1", "2", status)]),
+        );
+        let l = load(&fs, &env);
+        let b = bundle(&l, RUN);
+        assert_eq!(reasons(b), vec!["end.status_nonzero"], "{status}");
+        assert!(b.terminated, "{status}");
+    }
+    // The exact value decides: every spelling of zero is success; a status beyond the safe
+    // range is a status other than zero, and `status` cannot state it.
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[end(RUN, "1", "2", "0")]),
+    );
+    let l = load(&fs, &env);
+    assert!(!bundle(&l, RUN).replay.unavailable);
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[end(RUN, "1", "2", "18446744073709551615")]),
+    );
+    let l = load(&fs, &env);
+    let b = bundle(&l, RUN);
+    assert_eq!((b.status, reasons(b)), (None, vec!["end.status_nonzero"]));
+}
+
+#[test]
+fn rd_8b_with_sidecar_resolution_off_a_sidecar_is_unchecked_and_replay_is_ruled_out() {
+    let (fs, env) = complete("r/2.json", STORED);
+    let opts = LoadOptions {
+        sidecars: false,
+        ..LoadOptions::default()
+    };
+    let l = load_with(&fs, &env, &opts);
+    let b = bundle(&l, RUN);
+    assert_eq!(b.sidecars[0].state, SidecarState::Unchecked);
+    assert!(b.records.iter().all(|r| !r.from_sidecar));
+    assert!(
+        !b.defects.iter().any(|d| matches!(
+            d.code,
+            DefectCode::SidecarMissing | DefectCode::SidecarDigestMismatch
+        )),
+        "{:?}",
+        b.defects
+    );
+    assert_eq!(reasons(b), vec!["sidecar.unchecked"]);
+    assert!(b.replay.unavailable);
+}
+
+#[test]
+fn every_reason_is_named_once_and_in_the_order_found() {
+    // Two bad sidecars of one state are one reason; no end, redacted head: all four, once each.
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            head(RUN, ",\"redacted\":[\"/a\"]"),
+            sidecar_event(3, 1, "r/1.json", STORED),
+            sidecar_event(4, 2, "r/2.json", STORED),
+        ]),
+    );
+    let l = load(&fs, &env);
+    assert_eq!(
+        reasons(bundle(&l, RUN)),
+        vec!["sidecar.missing", "receipt.no_end", "receipt.redacted"]
+    );
+}
+
+// ---- RD-32b, #197: the opened record's ruling ----------------------------------------------------
+
+#[test]
+fn rd_32b_a_record_whose_bundle_is_unavailable_for_replay_still_opens_and_says_so() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, "")]),
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN2}.jsonl"),
+        &lines(&[rec(RUN2, 1, 1, ""), end(RUN2, "1", "2", "2")]),
+    );
+    let l = load(&fs, &env);
+    for (run, seq, why) in [
+        (RUN, 1, "receipt.no_end"),
+        (RUN2, 1, "end.status_nonzero"),
+        (RUN2, 2, "end.status_nonzero"),
+    ] {
+        let Lookup::Opened { record, ruling } = l.lookup(run, seq) else {
+            panic!("{run} {seq}")
+        };
+        assert_eq!((record.run.as_str(), record.seq), (run, seq));
+        assert!(ruling.replay.unavailable, "{run}");
+        assert_eq!(
+            ruling
+                .replay
+                .reasons
+                .iter()
+                .map(|r| r.as_str())
+                .collect::<Vec<_>>(),
+            vec![why]
+        );
+        assert_eq!(ruling.terminated, run == RUN2);
+    }
+}
+
+#[test]
+fn an_open_record_of_a_whole_run_says_replay_is_not_ruled_out() {
+    let (fs, env) = complete("r/2.json", STORED);
+    let l = load(&fs, &env);
+    let Lookup::Opened { record, ruling } = l.lookup(RUN, 2) else {
+        panic!()
+    };
+    assert!(record.from_sidecar);
+    assert_eq!(
+        (
+            ruling.terminated,
+            ruling.status,
+            ruling.redacted,
+            ruling.replay.unavailable
+        ),
+        (true, Some(0), false, false)
+    );
+}
+
+#[test]
+fn a_run_or_seq_that_is_not_there_is_not_found_and_a_held_back_line_says_why() {
+    let (mut fs, env) = world_with_home();
+    let held = format!(
+        "{{\"event\":\"x\",\"t\":1,\"seq\":9,\"run\":\"{RUN}\",\"x\":{}{}}}",
+        "[".repeat(127),
+        "]".repeat(127)
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), held]),
+    );
+    let l = load(&fs, &env);
+    assert_eq!(l.lookup(RUN2, 1), Lookup::RunNotFound);
+    assert_eq!(l.lookup(RUN, 7), Lookup::SeqNotFound { held_back: None });
+    let Lookup::SeqNotFound { held_back: Some(d) } = l.lookup(RUN, 9) else {
+        panic!()
+    };
+    assert_eq!(d.code, DefectCode::BeyondReaderLimit);
+}
+
+#[test]
+fn rd_122c_the_record_a_broken_sidecar_holds_answers_sidecar_unavailable_with_the_ruling() {
+    let (mut fs, env) = complete("r/2.json", STORED);
+    fs.remove_file(&format!("{RECEIPTS}/r/2.json")).unwrap();
+    let l = load(&fs, &env);
+    let Lookup::SidecarUnavailable { sidecar, ruling } = l.lookup(RUN, 2) else {
+        panic!("{:?}", l.lookup(RUN, 2))
+    };
+    assert_eq!(sidecar.state, SidecarState::Missing);
+    assert_eq!(
+        ruling.replay.reasons,
+        vec![ReplayReason::Sidecar(SidecarState::Missing)]
+    );
+    // The sidecar event is a record in its own right and opens.
+    assert!(matches!(l.lookup(RUN, 3), Lookup::Opened { .. }));
+}
+
+// ---- RD-126a to RD-126c, #197: a line held back rules the run out ------------------------------
+
+fn deep(prefix: &str, levels: usize) -> String {
+    format!(
+        "{{{prefix}\"x\":{}{}}}",
+        "[".repeat(levels - 1),
+        "]".repeat(levels - 1)
+    )
+}
+
+#[test]
+fn rd_126a_a_held_back_run_is_unavailable_for_replay_and_a_whole_one_is_open() {
+    let (mut fs, env) = world_with_home();
+    let held = deep(
+        &format!("\"event\":\"x\",\"t\":1,\"seq\":9,\"run\":\"{RUN}\","),
+        128,
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), ok_end(RUN, 2), held]),
+    );
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN2}.jsonl"),
+        &lines(&[rec(RUN2, 1, 1, ""), ok_end(RUN2, 2)]),
+    );
+    let l = load(&fs, &env);
+    let held = bundle(&l, RUN);
+    assert_eq!(reasons(held), vec!["line.beyond_reader_limit"]);
+    assert!(held.replay.unavailable && held.records.iter().all(|r| r.run_held_back));
+    let whole = bundle(&l, RUN2);
+    assert!(!whole.replay.unavailable && whole.records.iter().all(|r| !r.run_held_back));
+}
+
+#[test]
+fn rd_126c_in_a_history_segment_each_deep_line_rules_out_the_run_its_text_names() {
+    let (mut fs, env) = world_with_home();
+    let third = "01M81NYC9E28S33150VJB00003";
+    let line = |run: &str, seq: u32, levels: usize| {
+        deep(
+            &format!("\"event\":\"x\",\"t\":1,\"seq\":{seq},\"run\":\"{run}\","),
+            levels,
+        )
+    };
+    put(
+        &mut fs,
+        "/work/h/seg.jsonl",
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            ok_end(RUN, 2),
+            rec(RUN2, 1, 1, ""),
+            ok_end(RUN2, 2),
+            line(RUN, 3, 128),
+            line(RUN2, 3, 200),
+            line(third, 1, 128),
+        ]),
+    );
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec![String::from("h/seg.jsonl")],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    let l = load_with(&fs, &env, &opts);
+    for run in [RUN, RUN2, third] {
+        let b = bundle(&l, run);
+        assert!(b.replay.unavailable, "{run}");
+        assert!(reasons(b).contains(&"line.beyond_reader_limit"), "{run}");
+        assert!(b.records.iter().all(|r| r.run_held_back), "{run}");
+    }
+}
+
+#[test]
+fn flyingrobots_parley_vous_197_a_line_that_names_no_run_rules_out_every_run_of_its_file() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            ok_end(RUN, 2),
+            rec(RUN2, 1, 1, ""),
+            ok_end(RUN2, 2),
+            deep("\"event\":\"x\",", 128),
+        ]),
+    );
+    let l = load(&fs, &env);
+    for run in [RUN, RUN2] {
+        let b = bundle(&l, run);
+        assert!(b.replay.unavailable, "{run}");
+        assert_eq!(reasons(b), vec!["line.beyond_reader_limit"], "{run}");
+    }
+}
+
+#[test]
+fn a_receipt_that_could_not_be_read_rules_the_run_out() {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), ok_end(RUN, 2)]),
+    );
+    // The same run in a second place that cannot be read: its lines are missing.
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN2}.jsonl"),
+        &[0xff, 0xfe, b'\n'],
+    );
+    let l = load(&fs, &env);
+    assert!(!bundle(&l, RUN).replay.unavailable);
+    assert!(l.bundles.iter().all(|b| b.run != RUN2) || bundle(&l, RUN2).replay.unavailable);
+}

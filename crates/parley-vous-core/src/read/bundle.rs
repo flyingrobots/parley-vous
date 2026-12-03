@@ -15,6 +15,7 @@ use super::file::{FileRead, PairStatus, Record, Violation};
 use super::locate::Where;
 use super::number::values_equal;
 use super::path::normalise;
+use super::replay::{Replay, rule};
 use super::scan::{READER_DEPTH_LIMIT, Top, inspect};
 use super::validate::{UnvalidatedWhy, Validation, Validator};
 use crate::digest::sha256_hex;
@@ -152,6 +153,13 @@ pub struct Bundle {
     pub duplicates: usize,
     /// A newline-terminated `end` was read: the run reported termination (§5.4).
     pub terminated: bool,
+    /// `end.status`, when it is a plain integer in range.
+    pub status: Option<u64>,
+    /// The receipt is partial: the head carries `redacted`, a `redaction` event was emitted, or
+    /// `end.redacted` is true (§3.3, §5.3).
+    pub redacted: bool,
+    /// Whether anything in the bundle rules replay out (§2.3, §5.3, §5.4).
+    pub replay: Replay,
     /// Why a fold must refuse this run (owner's ruling of 2026-12-02): a line of the run was
     /// quarantined or held back, so a line is missing from its sequence and nothing says the run
     /// is the same as another. The records stay readable. A fold (slice 7b) MUST NOT fold a run
@@ -1011,7 +1019,7 @@ pub(super) fn build_bundle(
     let fold_refusals = fold_refusals_of(&defects);
     let terminated = records.iter().any(|r| r.event.as_deref() == Some("end"));
     let duplicates = (raws.len() + restored).saturating_sub(records.len());
-    Bundle {
+    let mut bundle = Bundle {
         run: run.to_owned(),
         sources: bundle_sources,
         records,
@@ -1020,8 +1028,16 @@ pub(super) fn build_bundle(
         defects,
         duplicates,
         terminated,
+        status: None,
+        redacted: false,
+        replay: Replay::default(),
         fold_refusals,
-    }
+    };
+    let (status, redacted, replay) = rule(&bundle);
+    bundle.status = status;
+    bundle.redacted = redacted;
+    bundle.replay = replay;
+    bundle
 }
 
 impl Bundle {

@@ -44,6 +44,7 @@ mod load;
 mod locate;
 mod number;
 mod path;
+mod replay;
 mod scan;
 mod shipped;
 mod validate;
@@ -68,6 +69,7 @@ pub use locate::{
 };
 pub use number::values_agree;
 pub use path::{PathError, normalise};
+pub use replay::{Lookup, Replay, ReplayReason, Ruling};
 pub use scan::READER_DEPTH_LIMIT;
 pub use validate::{
     SUPPORTED_KEYWORDS, SchemaRef, Shape, Treatment, UnvalidatedWhy, Validation, Validator,
