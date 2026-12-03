@@ -147,10 +147,9 @@ fn outcomes_of(records: &[&LoadedRecord]) -> BTreeMap<String, Outcome> {
             Some("error" | "startup.failed") => *o = Outcome::Failed,
             Some("end") => match r.value.get("status").and_then(serde_json::Value::as_u64) {
                 Some(0) if *o == Outcome::Undetermined => *o = Outcome::Succeeded,
-                Some(0) => {}
                 Some(_) => *o = Outcome::Failed,
                 // A status that is not a number is unusable: the outcome stays undetermined.
-                None => {}
+                _ => {}
             },
             _ => {}
         }
@@ -1006,24 +1005,29 @@ fn fold_bundles_of(
 
 #[test]
 fn a_run_whose_bundle_is_not_foldable_never_folds_and_a_run_without_a_bundle_never_folds() {
-    let (a, b, c) = (run_id(1), run_id(2), run_id(3));
-    let mut with_junk = Spec::new().lines(&b);
+    let (one, two, three) = (run_id(1), run_id(2), run_id(3));
+    let mut with_junk = Spec::new().lines(&two);
     with_junk.push("this is not json".to_owned());
     let l = load_of(&[
-        (a.clone(), Spec::new().lines(&a)),
-        (b.clone(), with_junk),
-        (c.clone(), Spec::new().lines(&c)),
+        (one.clone(), Spec::new().lines(&one)),
+        (two.clone(), with_junk),
+        (three.clone(), Spec::new().lines(&three)),
     ]);
     let bundle = |run: &str| l.bundles.iter().find(|x| x.run == run).unwrap();
-    assert!(!bundle(&b).foldable());
-    assert!(bundle(&a).foldable() && bundle(&c).foldable());
-    // a and c fold; b is a run with a missing line and stands alone.
+    assert!(!bundle(&two).foldable());
+    assert!(bundle(&one).foldable() && bundle(&three).foldable());
+    // one and three fold; two is a run with a missing line and stands alone.
     let f = fold_bundles_of(&l.bundles, &l.bundles);
-    assert_eq!(f.folds.keys().collect::<Vec<_>>(), vec![&c]);
-    assert_eq!(f.folds[&c].stands_for, vec![a.clone()]);
-    assert!(f.records.iter().any(|r| r.run == b));
+    assert_eq!(f.folds.keys().collect::<Vec<_>>(), vec![&three]);
+    assert_eq!(f.folds[&three].stands_for, vec![one.clone()]);
+    assert!(f.records.iter().any(|r| r.run == two));
     // A run the caller gave no bundle for is not known to be foldable: it never folds.
-    let without_c: Vec<Bundle> = l.bundles.iter().filter(|x| x.run != c).cloned().collect();
+    let without_c: Vec<Bundle> = l
+        .bundles
+        .iter()
+        .filter(|x| x.run != three)
+        .cloned()
+        .collect();
     let f = fold_bundles_of(&l.bundles, &without_c);
     assert!(f.folds.is_empty());
 }

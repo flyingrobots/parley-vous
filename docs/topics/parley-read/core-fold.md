@@ -2,7 +2,7 @@
 
 The Rust core folds the runs of a window that are one invocation with one result: `fold_runs` names each group once, by its most recent run, which says how many other runs it stands for, how many of their records the fold left out, and which runs they are. This page is the reference for slice 7b of flyingrobots/parley-vous#223. The rules are spec §2.3 (a divergence is not a repeat) and §9, and flyingrobots/parley#79, #90, #100, #133 and #146.
 
-`fold_runs(ranked, outcomes, view, held_back)` is pure. `ranked` is the window's records in rank order, `outcomes` is the ranking's verdict per run (without it nothing folds), `view` is the view the answer is for, and `held_back` names runs that never fold, beside the runs the loader marked (`LoadedRecord::run_held_back`). It returns `Folding`: the ranked records without the folded-away runs' records, in the ranking's order; each representative's `RunFold { others, records, stands_for }`; and how many records the fold left out.
+`fold_bundles(bundles, ranked, outcomes, view)` folds the runs whose bundles are foldable and calls `fold_runs(ranked, outcomes, view, held_back)`, which is pure. `ranked` is the window's records in rank order, `outcomes` is the ranking's verdict per run (without it nothing folds), `view` is the view the answer is for, and `held_back` names runs that never fold, beside the runs the loader marked (`LoadedRecord::run_held_back`). It returns `Folding`: the ranked records without the folded-away runs' records, in the ranking's order; each representative's `RunFold { others, records, stands_for }`; and how many records the fold left out.
 
 ## What two runs must share to fold
 
@@ -13,14 +13,14 @@ The Rust core folds the runs of a window that are one invocation with one result
 | The `end` statuses | In `seq` order, each by its exact value |
 | The codes of every `error`, `warning` and `startup.failed` | In `seq` order |
 | The head's `resolved` | Whole, by exact value and member, so one `inv` with two interpretations never states one run's for another (RD-100g) |
-| Every result record | A tool's own record, each `page`, each `sidecar` by its `bytes` and `sha256` alone, and a read's own `lens`, in `seq` order, without the envelope's `t`, `seq` and `run`; a read's own `lens` also without `session` and `query` |
+| Every result record | A tool's own record, each `page`, each protocol `sidecar` by its `bytes` and `sha256` alone (a tool's own `t.sidecar` is compared whole), an event token the protocol does not define under a `parley-vous.*` id, and a read's own `lens`, in `seq` order, without the envelope's `t`, `seq` and `run`; a read's own `lens` also without `session` and `query` |
 | Every decision record, under a view that holds it | `receipt.step` under `how-it-decided` and `everything`; `cache.hit` under those and `what-ran` |
 
 _Table 1. What the fold compares._ A number is compared by its exact value (`1`, `1.0` and `1e0` are one number; `9007199254740993` and `…992` are two), an object by its members whatever their order, and a string as text. The text of the key is built from `number::value_key`, so no number is rounded or thrown on (RD-123).
 
 ## What never folds
 
-A run with no `inv` (a discovery run); a redacted run (a head that carries `redacted`, an `end` that says `redacted: true`, or a `redaction` event); a run the window cannot show to be unredacted, because it holds neither its head nor an `end` saying `redacted: false` (§1.2a); a run with a line held back (`LoadedRecord::run_held_back`, or named in `held_back`); and every run when no outcomes are stated. A read that states `fold: false` calls nothing, which is the query's (slice 6).
+A run with no `inv` (a discovery run); a redacted run (a head that carries `redacted`, an `end` that says `redacted: true`, or a `redaction` event); a run the window cannot show to be unredacted, because it holds neither its head nor an `end` saying `redacted: false` (§1.2a); a run whose bundle is not foldable (`Bundle::foldable`: a line quarantined, torn, held back or unreadable, or a sidecar that cannot be used, so a line is missing from its sequence) and a run `fold_bundles` was given no bundle for (it is not known to be foldable); a run named in `held_back` or marked `LoadedRecord::run_held_back`; and every run when no outcomes are stated. A read that states `fold: false` calls nothing, which is the query's (slice 6).
 
 ## The representative and the order
 
@@ -54,7 +54,7 @@ The digest (its sections, `loss`, the byte budget and its search, `RUN_SECTION_B
 | --- | --- |
 | RD-90a | `rd_90a_…`: five identical runs, the most recent named, 4 others, 16 records, the ids most recent first |
 | RD-90b | `rd_90b_…`: a different outcome, status or error code never folds; the same code does |
-| RD-90c, RD-90d | `rd_90c_…`, `rd_90d_…` (a redacted head, a redacted end, a `redaction`, and runs with neither head nor end) |
+| RD-90c, RD-90d | `rd_90c_…` (no `inv`; two undetermined runs, one with no end and one with an unusable status, do not fold, and two of one reason do), `rd_90d_…` (a redacted head, a redacted end, a `redaction`, and runs with neither head nor end) |
 | RD-90e | `rd_90e_…`: the records the fold left out. The budget's loss and the schema's refusals are the digest's |
 | RD-90f | The digest's byte search: slice 7a |
 | RD-90g | `rd_90g_…`: a thousand identical runs of four records fold into one with 999 ids and 3996 records. The grouping is one pass with an ordered map; the 500 ms bound is a wall clock and is not asserted |
@@ -67,7 +67,7 @@ The digest (its sections, `loss`, the byte budget and its search, `RUN_SECTION_B
 | RD-110d, RD-110e, RD-110h | `fold: false`, `query.fold_invalid` and the shipped schemas: the query's and the digest's |
 | RD-110f, RD-110i | `rd_110f_and_i_…`: the ids, most recent first, ties to the greater id, an undated run last. The drill-down opening them is slice 8 |
 | RD-110g, RD-110j | The ids against the section's and the budget's bounds: slice 7a |
-| RD-110k | `rd_110k_…` |
+| RD-110k | `rd_110k_…`: the second run's result and end sit at other `seq`s (asserted) and the runs fold |
 | RD-110l | `rd_110l_…`: `session` on a tool's own record is content; on a read's own `lens` it and `query` are identity; a tool's own record named `lens` is compared whole |
 | RD-112a to RD-112d | `rd_112a_…` to `rd_112d_…`: the window decides, the closing edge, the opening edge, a redaction past the edge. The section's `head: "not_in_window"` and `no_end_in_window` are the section's: `coverage` is what they are decided from |
 | RD-123 (the fold's comparison) | `rd_123b_…`; the byte bounds are the digest's |

@@ -12,8 +12,8 @@
 //! startup-failure codes in `seq` order, the head's `resolved`, every result record (a tool's own,
 //! each `page`, each `sidecar`'s `bytes` and `sha256`, a read's own `lens` without its `session`
 //! and `query`), and, under a view that states decisions, every `receipt.step` and `cache.hit`.
-//! A run with no `inv`, a redacted run, a run the window cannot show to be unredacted, a run with a
-//! line held back, and every run when no outcomes are stated never fold. The comparison is by the
+//! A run with no `inv`, a redacted run, a run the window cannot show to be unredacted, a run whose
+//! bundle is not foldable, and every run when no outcomes are stated never fold. The comparison is by the
 //! exact value of every number, whatever its spelling or size, and by object members whatever
 //! their order.
 //!
@@ -151,7 +151,10 @@ fn tool_owned(record: &LoadedRecord) -> bool {
 fn is_result(record: &LoadedRecord) -> bool {
     matches!(record.event.as_deref(), Some("page" | "sidecar" | "lens"))
         || tool_owned(record)
-        || record.event.is_none()
+        || record
+            .event
+            .as_deref()
+            .is_none_or(|e| !PROTOCOL_EVENTS.contains(&e))
 }
 
 /// A value as text with every object's members in key order and every number as its exact key, so
@@ -198,7 +201,9 @@ fn payload(record: &LoadedRecord, out: &mut String) {
         canonical(&record.value, out);
         return;
     };
-    if record.event.as_deref() == Some("sidecar") {
+    // A protocol sidecar is its stored bytes' length and digest; a tool's own record that is named
+    // `sidecar` is compared whole, like any other record of the tool's.
+    if record.event.as_deref() == Some("sidecar") && !tool_owned(record) {
         let mut stated = serde_json::Map::new();
         stated.insert("event".to_owned(), Value::String("sidecar".to_owned()));
         for key in ["bytes", "sha256"] {
@@ -407,15 +412,29 @@ pub fn fold_runs<'a>(
     }
 }
 
-/// Folds the runs of a ranked window, the ones whose bundles are foldable (a stub: the bundles are
-/// not consulted).
+/// Folds the runs of a ranked window, and only the runs whose bundles are foldable
+/// ([`Bundle::foldable`]): a run with a line quarantined, torn, held back or unreadable, or a
+/// sidecar that cannot be used, has a line missing from its sequence and nothing says it is the
+/// same as another. A run in `ranked` that `bundles` does not hold is not known to be foldable,
+/// so it never folds either.
 pub fn fold_bundles<'a>(
-    _bundles: &[Bundle],
+    bundles: &[Bundle],
     ranked: &[&'a LoadedRecord],
     outcomes: Option<&BTreeMap<String, Outcome>>,
     view: Option<View>,
 ) -> Folding<'a> {
-    fold_runs(ranked, outcomes, view, &BTreeSet::new())
+    let foldable: BTreeSet<&str> = bundles
+        .iter()
+        .filter(|b| b.foldable())
+        .map(|b| b.run.as_str())
+        .collect();
+    let never: BTreeSet<String> = ranked
+        .iter()
+        .map(|r| r.run.as_str())
+        .filter(|run| !foldable.contains(run))
+        .map(ToOwned::to_owned)
+        .collect();
+    fold_runs(ranked, outcomes, view, &never)
 }
 
 /// How much of a run a window holds, decided by which of the run's records the window holds and
