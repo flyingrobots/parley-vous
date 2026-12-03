@@ -1330,3 +1330,36 @@ fn a_projection_s_tool_sidecar_does_not_account_for_a_record_the_projection_omit
     let note = &l.bundles[0].projections[0];
     assert!(note.withheld.contains(&2), "{:?}", note.withheld);
 }
+
+#[test]
+fn a_sidecar_event_that_names_no_pair_is_resolved_and_its_stored_record_is_folded_in() {
+    // The success path of the fallback: no `_schema` at all, a stored file whose size, digest, run
+    // and `seq` all check out. The event is taken for the protocol's, marked intact, and the record
+    // it points at joins the bundle.
+    let one = run_id(1);
+    let stored = format!(
+        "{{\"event\":\"x\",\"t\":2,\"seq\":3,\"run\":\"{one}\",\"big\":\"payload\",\"_schema\":{{\"id\":\"t.x\",\"version\":\"1.0.0\"}}}}\n"
+    );
+    let event = format!(
+        "{{\"event\":\"sidecar\",\"t\":105,\"seq\":5,\"run\":\"{one}\",\"source\":3,\"path\":\"r/3.json\",\"bytes\":{},\"sha256\":\"{}\"}}",
+        stored.len(),
+        sha256_hex(stored.as_bytes())
+    );
+    let (mut fs, env) = world_with_home();
+    let mut ls = Spec::new().lines(&one);
+    // Seq 3 is stored, not in the receipt.
+    ls.remove(2);
+    ls.push(event);
+    put(&mut fs, &format!("{RECEIPTS}/{one}.jsonl"), &lines(&ls));
+    put(&mut fs, &format!("{RECEIPTS}/r/3.json"), stored.as_bytes());
+    let l = load_receipts(&fs, &env, &LoadOptions::default()).unwrap();
+    let b = &l.bundles[0];
+    assert_eq!(b.sidecars.len(), 1);
+    assert_eq!(
+        b.sidecars[0].state,
+        parley_vous_core::read::SidecarState::Intact
+    );
+    let restored = b.records.iter().find(|r| r.seq == 3).expect("folded in");
+    assert!(restored.from_sidecar);
+    assert!(b.foldable());
+}

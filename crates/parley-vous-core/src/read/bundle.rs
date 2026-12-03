@@ -832,9 +832,10 @@ struct SidecarEvent {
 /// it: an event named `sidecar` whose `_schema.id` is exactly `parley-vous.sidecar`. An id that
 /// names another pair, the protocol's (`parley-vous.page`) or a tool's (`t.sidecar`, §4.6), makes
 /// it that pair's record under a name that happens to be `sidecar`: an ordinary record, with no
-/// file to find and nothing to restore. A line that names no pair, or whose id is not a string,
-/// cannot be attributed to anyone, and is taken for the protocol's, so that a reference nothing
-/// can attribute is checked and never trusted.
+/// file to find and nothing to restore. A line with no string `_schema.id` (none at all, or one
+/// that is not a string) is taken for the protocol's and goes through the ordinary resolution: if
+/// its path, size, digest, run and `seq` checks pass it is marked intact and the record it points
+/// at is folded in, exactly as for a line that names `parley-vous.sidecar`.
 pub(super) fn is_protocol_sidecar(base: &Map<String, Value>) -> bool {
     str_of(base, "event") == Some("sidecar")
         && match base.get("_schema").and_then(|s| s.get("id")) {
