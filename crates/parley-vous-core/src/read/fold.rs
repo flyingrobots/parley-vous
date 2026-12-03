@@ -27,7 +27,7 @@ use alloc::vec::Vec;
 
 use serde_json::Value;
 
-use super::bundle::{Bundle, LoadedRecord, is_protocol_sidecar};
+use super::bundle::{Bundle, LoadedRecord};
 use crate::number::value_key;
 
 /// What the ranking establishes about a run's outcome (spec §3.3, §3.4).
@@ -205,7 +205,7 @@ fn payload(record: &LoadedRecord, out: &mut String) {
     };
     // A protocol sidecar is its stored bytes' length and digest; a tool's own record that is named
     // `sidecar` is compared whole, like any other record of the tool's.
-    if record.value.as_object().is_some_and(is_protocol_sidecar) {
+    if record.is_protocol("sidecar") {
         let mut stated = serde_json::Map::new();
         stated.insert("event".to_owned(), Value::String("sidecar".to_owned()));
         for key in ["bytes", "sha256"] {
@@ -217,7 +217,7 @@ fn payload(record: &LoadedRecord, out: &mut String) {
         canonical(&Value::Object(stated), out);
         return;
     }
-    let lens = record.event.as_deref() == Some("lens") && !tool_owned(record);
+    let lens = record.is_protocol("lens");
     let kept: serde_json::Map<String, Value> = members
         .iter()
         .filter(|(k, _)| {
@@ -237,32 +237,33 @@ fn non_empty(value: Option<&Value>) -> Option<&str> {
 /// The key two runs must share to fold, or `None` when the run never folds.
 fn fold_key(own: &[&LoadedRecord], outcome: Option<Outcome>, view: Option<View>) -> Option<String> {
     let outcome = outcome?;
-    let head = own
+    // Evidence that supplies something is the protocol's: the first protocol head gives the `inv`
+    // and the `resolved`, a protocol `receipt.inputs` the `inv` when the head is outside the window,
+    // and the protocol `end`s the statuses and, with no head, the proof of no redaction. A claim of
+    // redaction is read by event token, on every head and every end of the window, whoever's.
+    let head = own.iter().find(|r| r.is_protocol("receipt.head"));
+    let inputs = own
         .iter()
-        .find(|r| r.event.as_deref() == Some("receipt.head"));
-    let inputs = own.iter().find(|r| {
-        r.event.as_deref() == Some("receipt.inputs") && non_empty(r.value.get("inv")).is_some()
-    });
+        .find(|r| r.is_protocol("receipt.inputs") && non_empty(r.value.get("inv")).is_some());
     let inv = non_empty(head.and_then(|h| h.value.get("inv")))
         .or_else(|| non_empty(inputs.and_then(|i| i.value.get("inv"))))?;
     let ends: Vec<&&LoadedRecord> = {
-        let mut ends: Vec<&&LoadedRecord> = own
-            .iter()
-            .filter(|r| r.event.as_deref() == Some("end"))
-            .collect();
+        let mut ends: Vec<&&LoadedRecord> = own.iter().filter(|r| r.is_protocol("end")).collect();
         ends.sort_by_key(|r| r.seq);
         ends
     };
-    let redacted = head.is_some_and(|h| h.value.get("redacted").is_some())
-        || ends
-            .iter()
-            .any(|e| e.value.get("redacted") == Some(&Value::Bool(true)))
-        || own.iter().any(|r| r.event.as_deref() == Some("redaction"));
+    let redacted = own.iter().any(|r| match r.event.as_deref() {
+        Some("receipt.head") => r.value.get("redacted").is_some(),
+        Some("end") => r.value.get("redacted") == Some(&Value::Bool(true)),
+        Some("redaction") => true,
+        _ => false,
+    });
     if redacted {
         return None;
     }
-    // Not redacted only on evidence: the head says so by carrying no `redacted`, or an `end` says
-    // `redacted: false`. A window holding neither cannot tell (§1.2a), so the run does not fold.
+    // Not redacted only on evidence: a protocol head says so by carrying no `redacted`, or a
+    // protocol `end` says `redacted: false`. A window holding neither cannot tell (§1.2a), so the
+    // run does not fold.
     if head.is_none()
         && !ends
             .iter()
@@ -457,7 +458,7 @@ pub struct Coverage {
 pub fn coverage(run: &[LoadedRecord], window: &BTreeSet<u64>) -> Coverage {
     let held = |event: &str| {
         run.iter()
-            .filter(|r| r.event.as_deref() == Some(event))
+            .filter(|r| r.is_protocol(event))
             .all(|r| window.contains(&r.seq))
     };
     Coverage {

@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 use super::bounds::{MAX_INTEGER, shipped};
 use super::defect::{Defect, DefectCode};
 use super::file::{FileRead, PairStatus, Record, Violation};
+use super::identity::is_protocol_record;
 use super::locate::Where;
 use super::number::values_equal;
 use super::path::normalise;
@@ -416,7 +417,7 @@ fn is_opener(r: &Raw<'_>, t: &Transform) -> bool {
     r.file == t.file
         && r.line == t.line
         && r.seq == t.seq
-        && str_of(r.obj, "event") == Some("history.transform")
+        && is_protocol_record(r.obj, "history.transform")
 }
 
 fn fold_projections(
@@ -617,7 +618,7 @@ fn is_the_record(stored: &Map<String, Value>, run: &str, source: u64) -> bool {
     str_of(stored, "run") == Some(run)
         && plain_u64(stored.get("seq")) == Some(source)
         && str_of(stored, "event").is_some()
-        && !is_protocol_sidecar(stored)
+        && !is_protocol_record(stored, "sidecar")
 }
 
 /// Resolves one `sidecar` event against the bytes beside the receipt (§5).
@@ -767,7 +768,11 @@ fn transform_of(source: &Source<'_>, run: &str) -> Option<Transform> {
         .get(run)?
         .iter()
         .filter_map(|i| read.records.get(*i))
-        .find(|r| str_of_value(&r.value, "event") == Some("history.transform"))?;
+        .find(|r| {
+            r.value
+                .as_object()
+                .is_some_and(|m| is_protocol_record(m, "history.transform"))
+        })?;
     Some(Transform {
         file: read.path.clone(),
         kind,
@@ -855,22 +860,6 @@ struct SidecarEvent {
 /// Resolves every `sidecar` event held, folds each record restored back in at the `seq` it
 /// names (§5), and says how many were restored. Run before the projections are folded: a restored
 /// record is the receipt's own, and a projection of it never beats it.
-/// Whether a record is a `sidecar` event of the protocol (§5), the one place the reader decides
-/// it: an event named `sidecar` whose `_schema.id` is exactly `parley-vous.sidecar`. An id that
-/// names another pair, the protocol's (`parley-vous.page`) or a tool's (`t.sidecar`, §4.6), makes
-/// it that pair's record under a name that happens to be `sidecar`: an ordinary record, with no
-/// file to find and nothing to restore. A line with no string `_schema.id` (none at all, or one
-/// that is not a string) is taken for the protocol's and goes through the ordinary resolution: if
-/// its path, size, digest, run and `seq` checks pass it is marked intact and the record it points
-/// at is folded in, exactly as for a line that names `parley-vous.sidecar`.
-pub(super) fn is_protocol_sidecar(base: &Map<String, Value>) -> bool {
-    str_of(base, "event") == Some("sidecar")
-        && match base.get("_schema").and_then(|s| s.get("id")) {
-            Some(Value::String(id)) => id == "parley-vous.sidecar",
-            _ => true,
-        }
-}
-
 fn restore_sidecars(
     fs: &impl Filesystem,
     run: &str,
@@ -880,7 +869,7 @@ fn restore_sidecars(
 ) -> (Vec<SidecarResolution>, usize) {
     let events: Vec<SidecarEvent> = held
         .iter()
-        .filter(|(_, e)| is_protocol_sidecar(&e.base))
+        .filter(|(_, e)| is_protocol_record(&e.base, "sidecar"))
         .map(|(seq, e)| SidecarEvent {
             seq: *seq,
             kind: e.kind,
@@ -930,7 +919,7 @@ fn restore_sidecars(
 fn mark_withheld(notes: &mut [Projection], raws: &[Raw<'_>], held: &BTreeMap<u64, Held>) {
     let known: Vec<u64> = held
         .iter()
-        .filter(|(_, e)| str_of(&e.base, "event") != Some("history.transform"))
+        .filter(|(_, e)| !is_protocol_record(&e.base, "history.transform"))
         .map(|(seq, _)| *seq)
         .collect();
     for note in notes {
@@ -941,7 +930,7 @@ fn mark_withheld(notes: &mut [Projection], raws: &[Raw<'_>], held: &BTreeMap<u64
         let carried: Vec<u64> = own.iter().map(|r| r.seq).collect();
         let stored: Vec<u64> = own
             .iter()
-            .filter(|r| is_protocol_sidecar(r.obj))
+            .filter(|r| is_protocol_record(r.obj, "sidecar"))
             .filter_map(|r| plain_u64(r.obj.get("source")))
             .collect();
         note.withheld = known
@@ -1083,7 +1072,7 @@ pub(super) fn build_bundle(
         validate_records(validator, run, &mut records, &mut defects);
     }
     let fold_refusals = fold_refusals_of(&defects);
-    let terminated = records.iter().any(|r| r.event.as_deref() == Some("end"));
+    let terminated = records.iter().any(|r| r.is_protocol("end"));
     let duplicates = (raws.len() + restored).saturating_sub(records.len());
     let mut bundle = Bundle {
         run: run.to_owned(),
@@ -1104,6 +1093,17 @@ pub(super) fn build_bundle(
     bundle.redacted = redacted;
     bundle.replay = replay;
     bundle
+}
+
+impl LoadedRecord {
+    /// Whether this is the protocol's `event` record: its event is `event` and its `_schema.id`
+    /// is exactly `parley-vous.<event>` (or names none), not a tool's own record that carries the
+    /// event's name.
+    pub fn is_protocol(&self, event: &str) -> bool {
+        self.value
+            .as_object()
+            .is_some_and(|m| is_protocol_record(m, event))
+    }
 }
 
 impl Bundle {
