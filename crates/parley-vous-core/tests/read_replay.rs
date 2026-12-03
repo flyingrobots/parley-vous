@@ -724,3 +724,139 @@ fn the_end_must_be_the_last_record_of_the_run() {
     let l = load(&fs, &env);
     assert!(!bundle(&l, RUN).replay.unavailable);
 }
+
+// ---- a sidecar reference that only a projection holds, and a projection's own transform line -----
+
+const SHA_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+/// A run whose receipt is whole and successful, and a history segment projecting it with
+/// `projected` lines after a transform line at `transform_seq`.
+fn with_projection(
+    transform_seq: u32,
+    projected: Vec<String>,
+) -> (MemoryFilesystem, MemoryEnvironment, LoadOptions) {
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), ok_end(RUN, 5)]),
+    );
+    let mut seg = vec![read_common::transform(RUN, transform_seq, "narrow", SHA_A)];
+    seg.extend(projected);
+    put(&mut fs, "/work/h/seg.jsonl", &lines(&seg));
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec![String::from("h/seg.jsonl")],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    (fs, env, opts)
+}
+
+#[test]
+fn a_sidecar_reference_that_only_a_projection_holds_has_no_integrity_result_and_blocks_replay() {
+    // The projection carries a `sidecar` event at a seq the whole receipt does not have; the
+    // loader checks the sidecars of the whole copies, so nothing says that file is intact.
+    let (fs, env, opts) = with_projection(8, vec![sidecar_event(3, 2, "r/2.json", STORED)]);
+    let l = load_with(&fs, &env, &opts);
+    let b = bundle(&l, RUN);
+    let projected = b
+        .records
+        .iter()
+        .find(|r| r.seq == 3)
+        .expect("seq 3 is a record");
+    assert_eq!(
+        (projected.event.as_deref(), projected.projected),
+        (Some("sidecar"), true),
+        "the projected sidecar event is a record, from the projection alone"
+    );
+    assert!(b.sidecars.is_empty(), "and no sidecar was resolved for it");
+    assert!(b.replay.unavailable);
+    assert!(
+        reasons(b).contains(&"sidecar.unchecked"),
+        "{:?}",
+        reasons(b)
+    );
+}
+
+#[test]
+fn a_projections_own_transform_line_is_not_a_record_after_the_end() {
+    // The transform line names the projection, not the run's sequence: a whole, successful
+    // receipt with a history projection beside it is still replayable.
+    let (fs, env, opts) = with_projection(9, vec![]);
+    let l = load_with(&fs, &env, &opts);
+    let b = bundle(&l, RUN);
+    assert_eq!(reasons(b), Vec::<&str>::new());
+    assert!(!b.replay.unavailable);
+}
+
+#[test]
+fn only_the_projection_opener_the_loader_recognises_is_exempt_from_end_ordering() {
+    // A `history.transform` in a receipt, after a successful end, is a record after the end.
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            ok_end(RUN, 5),
+            read_common::transform(RUN, 9, "narrow", SHA_A),
+        ]),
+    );
+    let l = load(&fs, &env);
+    assert_eq!(reasons(bundle(&l, RUN)), vec!["end.not_last"]);
+    // In a history file only the first transform is the opener; a second one is a record after
+    // the end like any other.
+    let (fs, env, opts) = with_projection(8, vec![read_common::transform(RUN, 12, "again", SHA_A)]);
+    let l = load_with(&fs, &env, &opts);
+    assert_eq!(reasons(bundle(&l, RUN)), vec!["end.not_last"]);
+}
+
+#[test]
+fn an_identical_line_in_another_history_file_is_not_an_opener_of_its_own_file() {
+    // File A opens with its transform at seq 8. File B, a different projection, opens with its
+    // own transform at seq 3 and then carries a byte-identical copy of A's opener at seq 8: that
+    // copy is an ordinary record of B, so the record at seq 8 is not only openers.
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), ok_end(RUN, 5)]),
+    );
+    let a = read_common::transform(RUN, 8, "narrow", SHA_A);
+    put(&mut fs, "/work/h/a.jsonl", &lines(std::slice::from_ref(&a)));
+    put(
+        &mut fs,
+        "/work/h/b.jsonl",
+        &lines(&[read_common::transform(RUN, 3, "other", SHA_A), a]),
+    );
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec![String::from("h/a.jsonl"), String::from("h/b.jsonl")],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    let l = load_with(&fs, &env, &opts);
+    let b = bundle(&l, RUN);
+    let at8 = b.records.iter().find(|r| r.seq == 8).unwrap();
+    assert!(!at8.opener_only, "one ordinary copy anywhere");
+    let at3 = b.records.iter().find(|r| r.seq == 3).unwrap();
+    assert!(at3.opener_only, "B's own opener");
+    assert_eq!(reasons(b), vec!["end.not_last"]);
+}
+
+#[test]
+fn a_second_identical_transform_line_in_the_same_file_is_not_the_opener() {
+    // The file's mark is the first transform line, at its line number. A byte-identical second
+    // line in the same file, with the same seq, is an ordinary copy of the record, so the record
+    // is not only openers and it is a record after the end.
+    let (fs, env, opts) = with_projection(8, vec![read_common::transform(RUN, 8, "narrow", SHA_A)]);
+    let l = load_with(&fs, &env, &opts);
+    let b = bundle(&l, RUN);
+    let at8 = b.records.iter().find(|r| r.seq == 8).unwrap();
+    assert_eq!(at8.copies, 2);
+    assert!(!at8.opener_only);
+    assert_eq!(reasons(b), vec!["end.not_last"]);
+}

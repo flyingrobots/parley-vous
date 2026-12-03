@@ -117,6 +117,10 @@ pub struct SidecarResolution {
 
 /// One event of a run: copies folded.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a separate fact about where a record's copies came from"
+)]
 pub struct LoadedRecord {
     /// The run.
     pub run: String,
@@ -146,6 +150,10 @@ pub struct LoadedRecord {
     pub pair: PairStatus,
     /// The run had a line held back, so this record's run is never folded into another.
     pub run_held_back: bool,
+    /// Every copy of this record is the opening `history.transform` line of its own projected
+    /// file, the one the loader took as that file's mark (§8): the line names the projection, not
+    /// a place in the run's sequence. One ordinary copy anywhere makes it `false`.
+    pub opener_only: bool,
     /// What validating the merged record found (spec §4.5, §4.6).
     pub validation: Validation,
 }
@@ -215,6 +223,8 @@ struct Transform {
     name: String,
     sha256: String,
     seq: u64,
+    /// The line the mark is on: the opener is that line and no other of the file.
+    line: usize,
 }
 
 struct Raw<'a> {
@@ -237,6 +247,7 @@ struct Held {
     projected_by: Vec<String>,
     violations: Vec<Violation>,
     pair: PairStatus,
+    only_openers: bool,
 }
 
 const ENVELOPE: [&str; 5] = ["event", "t", "seq", "run", "_schema"];
@@ -290,6 +301,8 @@ struct Incoming<'a> {
     projected_by: &'a [String],
     violations: &'a [Violation],
     pair: PairStatus,
+    /// This copy is the opening transform line of its own projected file.
+    opener: bool,
 }
 
 /// How much of a value a defect quotes: enough to see what each copy said, not a megabyte.
@@ -335,11 +348,13 @@ fn fold(
                 projected_by: copy.projected_by.to_vec(),
                 violations: copy.violations.to_vec(),
                 pair: copy.pair,
+                only_openers: copy.opener,
             },
         );
         return;
     };
     seen.copies += 1;
+    seen.only_openers &= copy.opener;
     seen.from_sidecar |= copy.from_sidecar;
     add_violations(&mut seen.violations, copy.violations);
     for (key, value) in copy.obj {
@@ -395,6 +410,15 @@ fn objects_equal(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
 /// copies of one `(run, seq)` are folded in an order fixed by the transform's name, its digest and
 /// the file, never the order the files were read in, and a disagreement between them is its own
 /// code: neither is the less projected one.
+/// Whether `r` is the opening `history.transform` line of its own projected file: the first one
+/// the loader took as the file's mark, at the `seq` that mark states.
+fn is_opener(r: &Raw<'_>, t: &Transform) -> bool {
+    r.file == t.file
+        && r.line == t.line
+        && r.seq == t.seq
+        && str_of(r.obj, "event") == Some("history.transform")
+}
+
 fn fold_projections(
     run: &str,
     raws: &[Raw<'_>],
@@ -446,11 +470,13 @@ fn fold_projections(
                     projected_by: vec![t.name.clone()],
                     violations: r.record.violations.clone(),
                     pair: r.record.pair,
+                    only_openers: is_opener(r, t),
                 },
             );
             continue;
         };
         seen.copies += 1;
+        seen.only_openers &= is_opener(r, t);
         if seen.projected_by.is_empty() {
             for key in ENVELOPE {
                 if let (Some(a), Some(b)) = (r.obj.get(key), seen.base.get(key))
@@ -752,6 +778,7 @@ fn transform_of(source: &Source<'_>, run: &str) -> Option<Transform> {
             .unwrap_or_default()
             .to_owned(),
         seq: r.seq,
+        line: r.line,
     })
 }
 
@@ -888,6 +915,7 @@ fn restore_sidecars(
                 line: event.line,
                 from_sidecar: true,
                 projected_by: &[],
+                opener: false,
                 violations: &[],
                 pair: pair_of_value(&stored),
             };
@@ -1015,6 +1043,7 @@ pub(super) fn build_bundle(
             line: r.line,
             from_sidecar: false,
             projected_by: &[],
+            opener: false,
             violations: &r.record.violations,
             pair: r.record.pair,
         };
@@ -1041,6 +1070,7 @@ pub(super) fn build_bundle(
             violations: e.violations,
             pair: e.pair,
             run_held_back,
+            opener_only: e.only_openers,
             validation: Validation::Unvalidated {
                 schema: None,
                 why: UnvalidatedWhy::NoSchemaRef,
