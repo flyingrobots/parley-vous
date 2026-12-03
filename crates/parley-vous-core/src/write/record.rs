@@ -34,11 +34,10 @@ pub struct Record {
 }
 
 impl core::fmt::Debug for Record {
-    /// Names the event and counts the body's members: a record holds the tool's own values, which
-    /// may be declared secrets until the writer scrubs them.
+    /// Counts the body's members and names nothing: a record holds the tool's own values, its
+    /// event included, which may be declared secrets until the writer scrubs them.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Record")
-            .field("event", &self.event)
             .field("members", &self.body.len())
             .finish_non_exhaustive()
     }

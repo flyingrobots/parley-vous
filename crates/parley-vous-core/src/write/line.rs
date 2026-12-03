@@ -122,6 +122,16 @@ impl Line {
         self.t
     }
 
+    /// This line, naming further places a secret was replaced before the line was built (each once).
+    pub(crate) fn with_redacted_at(mut self, places: &[String]) -> Self {
+        for place in places {
+            if !self.redacted_at.contains(place) {
+                self.redacted_at.push(place.clone());
+            }
+        }
+        self
+    }
+
     /// Where a declared secret was replaced in the record, as JSON Pointers into it, each once, in
     /// the order the scrub found them. Each is to be recorded in a `redaction` event naming this
     /// line's `seq` (spec §5.3).

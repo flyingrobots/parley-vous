@@ -95,6 +95,8 @@ impl core::fmt::Debug for Head {
 pub struct Head {
     record: Record,
     redacted: Option<HeadRedacted>,
+    /// Where the effects held a replaced value, as JSON Pointers into the head.
+    effects_redacted: Vec<String>,
 }
 
 /// The head's top-level members, in the order the TypeScript and Python writers write them. Only
@@ -132,20 +134,12 @@ pub fn build_head(
         return Err(Refusal::TooDeep);
     }
     let secrets = supplied.values();
-    let effects = scrub_effects(&input.effects, secrets)?;
+    let (effects, effects_pointers) = scrub_effects(&input.effects, secrets)?;
     let (argv, argv_indexes) = redact_argv(input.argv, secrets, declared.flags());
     let (resolved, resolved_pointers) = scrub_body(input.resolved, secrets, &Scrub::Tool)?;
     // `path` and `role` are the protocol's own names and are never renamed; their values are the
     // tool's and are scrubbed.
-    let mut descriptors = Vec::new();
-    for decl in input.inputs {
-        let mut descriptor = Map::new();
-        descriptor.insert(String::from("path"), Value::String(String::from(decl.path)));
-        if let Some(role) = decl.role {
-            descriptor.insert(String::from("role"), Value::String(String::from(role)));
-        }
-        descriptors.push(Value::Object(descriptor));
-    }
+    let descriptors = descriptor_values(input.inputs);
     let mut holder = Map::new();
     holder.insert(String::from("inputs"), Value::Array(descriptors));
     let (scrubbed, input_pointers) =
@@ -228,48 +222,159 @@ pub fn build_head(
     Ok(Head {
         record: Record::from_message(&message)?.ordered(&ORDER),
         redacted,
+        effects_redacted: effects_pointers,
     })
 }
 
-/// The effects' protocol-owned members a tool does not choose: the typed fields and the bookkeeping.
-const OWNED_EFFECTS: [&str; 5] = ["reads", "writes", "network", "idempotent", "bookkeeping"];
+/// The input descriptors as JSON, before they are scrubbed: `path` and `role`, which are the
+/// protocol's names.
+fn descriptor_values(inputs: &[InputDecl<'_>]) -> Vec<Value> {
+    inputs
+        .iter()
+        .map(|decl| {
+            let mut descriptor = Map::new();
+            descriptor.insert(String::from("path"), Value::String(String::from(decl.path)));
+            if let Some(role) = decl.role {
+                descriptor.insert(String::from("role"), Value::String(String::from(role)));
+            }
+            Value::Object(descriptor)
+        })
+        .collect()
+}
 
-/// The effects with every declared secret replaced. The protocol's own members (the scopes, the
-/// two flags, the bookkeeping, whose `op` tokens stay) are scrubbed as the writer scrubs what it
-/// built; every other member is the tool's, and is scrubbed in full, names, numbers and booleans
-/// included, as `resolved` is. The head's `redacted` has no place for these pointers.
-fn scrub_effects(effects: &HeadEffects, secrets: &SecretSet) -> Result<HeadEffects, Refusal> {
+/// The effects' members the protocol types: the scopes and the two flags.
+const TYPED_EFFECTS: [&str; 4] = ["reads", "writes", "network", "idempotent"];
+
+/// The fields the protocol defines for a bookkeeping entry; any other member of an entry is the
+/// tool's.
+const BOOKKEEPING_FIELDS: [&str; 2] = ["op", "scope"];
+
+/// The effects with every declared secret replaced, and the JSON Pointer (into the head) of each
+/// place. The protocol's own members (the scopes, the two flags, and a bookkeeping entry's `op` and
+/// `scope`, whose `op` token stays) are scrubbed as the writer scrubs what it built; every other
+/// member, an extension of a bookkeeping entry included, is the tool's and is scrubbed in full,
+/// names, numbers and booleans included, as `resolved` is. The head's `redacted` has no place for
+/// these pointers, so they are the line's [`Line::redacted_at`]: spec §5.3 has the writer follow
+/// the head with a `redaction` event naming `in: 1` for each.
+fn scrub_effects(
+    effects: &HeadEffects,
+    secrets: &SecretSet,
+) -> Result<(HeadEffects, Vec<String>), Refusal> {
+    // Before anything is merged into one map: a member the tool added under a typed name would
+    // be taken for the typed field, one of the two silently lost (§1.5 rule 2).
+    if TYPED_EFFECTS
+        .iter()
+        .any(|name| effects.extra.contains_key(*name))
+    {
+        return Err(Refusal::Invalid(Violation::RepeatedName));
+    }
     let invalid = || {
         Refusal::Invalid(Violation::Type {
             at: String::from("/effects"),
         })
     };
-    let Value::Object(all) = serde_json::to_value(effects).map_err(|_| invalid())? else {
-        return Err(invalid());
-    };
+    let mut pointers: Vec<String> = Vec::new();
+    // The protocol's own members, and the protocol's fields of each bookkeeping entry, in one
+    // holder so the writer's positions apply.
     let mut owned = Map::new();
+    if let Some(reads) = &effects.reads {
+        owned.insert(String::from("reads"), json_strings(reads));
+    }
+    if let Some(writes) = &effects.writes {
+        owned.insert(String::from("writes"), json_strings(writes));
+    }
+    if let Some(network) = effects.network {
+        owned.insert(String::from("network"), Value::Bool(network));
+    }
+    if let Some(idempotent) = effects.idempotent {
+        owned.insert(String::from("idempotent"), Value::Bool(idempotent));
+    }
+    let mut extensions: Vec<Map<String, Value>> = Vec::new();
+    let mut bookkeeping_shape = false;
     let mut tool = Map::new();
-    for (name, value) in all {
-        if OWNED_EFFECTS.contains(&name.as_str()) {
-            owned.insert(name, value);
-        } else {
-            tool.insert(name, value);
+    for (name, value) in &effects.extra {
+        match (name.as_str(), value) {
+            ("bookkeeping", Value::Array(entries)) => {
+                bookkeeping_shape = true;
+                let (protocol, ext) = split_bookkeeping(entries)?;
+                extensions = ext;
+                owned.insert(String::from("bookkeeping"), Value::Array(protocol));
+            }
+            _ => {
+                tool.insert(name.clone(), value.clone());
+            }
         }
     }
     let mut holder = Map::new();
     holder.insert(String::from("effects"), Value::Object(owned));
-    let (holder, _) = scrub_body(&holder, secrets, &Scrub::Writer { verbatim: &[] })?;
-    let (tool, _) = scrub_body(&tool, secrets, &Scrub::Tool)?;
+    let (holder, found) = scrub_body(&holder, secrets, &Scrub::Writer { verbatim: &[] })?;
+    pointers.extend(found);
     let Some(Value::Object(mut merged)) = holder.get("effects").cloned() else {
         return Err(invalid());
     };
+    if bookkeeping_shape {
+        let Some(Value::Array(entries)) = merged.get_mut("bookkeeping") else {
+            return Err(invalid());
+        };
+        for (index, (entry, ext)) in entries.iter_mut().zip(extensions).enumerate() {
+            let (ext, found) = scrub_body(&ext, secrets, &Scrub::Tool)?;
+            pointers.extend(
+                found
+                    .into_iter()
+                    .map(|p| alloc::format!("/effects/bookkeeping/{index}{p}")),
+            );
+            let Value::Object(own) = entry else {
+                return Err(invalid());
+            };
+            for (k, v) in ext {
+                if own.contains_key(&k) {
+                    return Err(Refusal::Invalid(Violation::RepeatedName));
+                }
+                own.insert(k, v);
+            }
+        }
+    }
+    let (tool, found) = scrub_body(&tool, secrets, &Scrub::Tool)?;
+    pointers.extend(found.into_iter().map(|p| alloc::format!("/effects{p}")));
     for (name, value) in tool {
         if merged.contains_key(&name) {
             return Err(Refusal::Invalid(Violation::RepeatedName));
         }
         merged.insert(name, value);
     }
-    serde_json::from_value(Value::Object(merged)).map_err(|_| invalid())
+    let effects = serde_json::from_value(Value::Object(merged)).map_err(|_| invalid())?;
+    Ok((effects, pointers))
+}
+
+/// A bookkeeping list's entries split into the protocol's fields and the tool's extensions.
+type Split = (Vec<Value>, Vec<Map<String, Value>>);
+
+fn split_bookkeeping(entries: &[Value]) -> Result<Split, Refusal> {
+    let mut protocol: Vec<Value> = Vec::new();
+    let mut extensions: Vec<Map<String, Value>> = Vec::new();
+    for entry in entries {
+        let Value::Object(members) = entry else {
+            return Err(Refusal::Invalid(Violation::Type {
+                at: String::from("/effects/bookkeeping"),
+            }));
+        };
+        let mut own = Map::new();
+        let mut ext = Map::new();
+        for (k, v) in members {
+            if BOOKKEEPING_FIELDS.contains(&k.as_str()) {
+                own.insert(k.clone(), v.clone());
+            } else {
+                ext.insert(k.clone(), v.clone());
+            }
+        }
+        protocol.push(Value::Object(own));
+        extensions.push(ext);
+    }
+    Ok((protocol, extensions))
+}
+
+fn json_strings(items: &[String]) -> Value {
+    Value::Array(items.iter().map(|s| Value::String(s.clone())).collect())
 }
 
 impl Head {
@@ -292,19 +397,21 @@ impl Head {
     }
 
     /// Gives the head its envelope: the receipt's first line, the run's `seq` 1 after the bootstrap
-    /// line. The `argv`, `inputs`, `resolved` and `redacted` members were scrubbed as they were built and are
-    /// written as they are; every other string is scrubbed as a writer-built record's is.
+    /// line. The `argv`, `effects`, `inputs`, `resolved` and `redacted` members were scrubbed as they were
+    /// built and are written as they are (the effects' places are in [`Line::redacted_at`], to be
+    /// recorded in `redaction` events naming `in: 1`); every other string is scrubbed as a writer-built record's is.
     ///
     /// # Errors
     ///
     /// As [`LineWriter::line`].
     pub fn line<C: Clock>(&self, writer: &mut LineWriter, clock: &mut C) -> Result<Line, Refusal> {
-        writer.line(
+        let line = writer.line(
             clock,
             &self.record,
             &Scrub::Writer {
                 verbatim: &["argv", "effects", "inputs", "redacted", "resolved"],
             },
-        )
+        )?;
+        Ok(line.with_redacted_at(&self.effects_redacted))
     }
 }
