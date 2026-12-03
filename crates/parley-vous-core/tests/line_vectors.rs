@@ -5,7 +5,7 @@
 //!
 //! Each case holds a whole line. A case is accepted when the line is a record with no violation
 //! and the type reads it, and its `value`, when it has one, is what the record states for `field`.
-//! The generated types refuse a `null` where the schema forbids it, so no case is read by both;
+//! The generated types refuse a `null` where the schema forbids it, so no invalid case is read by both;
 //! four `null` cases are read by the reader alone, pinned by name below, until its schema
 //! validation. A case the spec calls valid that is refused must never happen. With `PARLEY_VECTORS_REPORT`
 //! set, each case run is appended to that file for `scripts/line-vectors.test.ts`.
