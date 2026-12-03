@@ -7,7 +7,10 @@
 // the workflow's checks job runs the root `bun test` with no module. Each case runs one suite in a
 // child `bun test` with the variables removed.
 
+import { liftDefaultTimeout } from "../../../scripts/test-timeout";
 import { describe, expect, test } from "bun:test";
+
+liftDefaultTimeout();
 
 const suites = [
   { file: "boundary.test.ts", variable: "PARLEY_VOUS_WASM_MODULE" },
