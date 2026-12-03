@@ -1048,7 +1048,8 @@ fn a_format_or_pattern_inside_an_annotation_is_data_not_a_keyword() {
 
 #[test]
 fn every_keyword_the_evaluator_descends_into_is_a_known_subschema_position() {
-    use parley_vous_core::read::SUBSCHEMA_KEYWORDS;
+    use parley_vous_core::read::subschema_keywords;
+    let known: Vec<&str> = subschema_keywords().collect();
     for keyword in [
         "properties",
         "additionalProperties",
@@ -1061,6 +1062,6 @@ fn every_keyword_the_evaluator_descends_into_is_a_known_subschema_position() {
         "then",
         "else",
     ] {
-        assert!(SUBSCHEMA_KEYWORDS.contains(&keyword), "{keyword}");
+        assert!(known.contains(&keyword), "{keyword}");
     }
 }

@@ -472,63 +472,94 @@ fn combinators(map: &Map<String, Value>, value: &Value, at: &str, out: &mut Outc
     }
 }
 
-/// Every keyword whose value holds subschemas: the one table the evaluator and the pass that finds
-/// a schema's faults share. Stub.
-pub const SUBSCHEMA_KEYWORDS: &[&str] = &[];
+/// Where a keyword holds subschemas.
+#[derive(Clone, Copy)]
+enum Position {
+    /// A map from names to subschemas (`properties`).
+    Named,
+    /// One subschema, or a list of them (`items`, `not`).
+    Single,
+    /// A list of subschemas (`allOf`).
+    Listed,
+}
 
-/// Keywords whose members are subschemas by name, not keywords.
-const NAMED_SUBSCHEMAS: &[&str] = &[
-    "properties",
-    "$defs",
-    "definitions",
-    "patternProperties",
-    "dependentSchemas",
+/// Every keyword whose value holds subschemas, and how: the one table the evaluator and the pass that
+/// finds a schema's faults share, so that a keyword the evaluator descends into is a place the pass
+/// searches, and anything else (an annotation, `const`, `default`, `examples`, an unknown keyword)
+/// is data, never searched.
+const POSITIONS: &[(&str, Position)] = &[
+    ("properties", Position::Named),
+    ("patternProperties", Position::Named),
+    ("dependentSchemas", Position::Named),
+    ("$defs", Position::Named),
+    ("definitions", Position::Named),
+    ("additionalProperties", Position::Single),
+    ("additionalItems", Position::Single),
+    ("items", Position::Single),
+    ("contains", Position::Single),
+    ("propertyNames", Position::Single),
+    ("unevaluatedProperties", Position::Single),
+    ("unevaluatedItems", Position::Single),
+    ("not", Position::Single),
+    ("if", Position::Single),
+    ("then", Position::Single),
+    ("else", Position::Single),
+    ("allOf", Position::Listed),
+    ("anyOf", Position::Listed),
+    ("oneOf", Position::Listed),
+    ("prefixItems", Position::Listed),
 ];
 
-/// Keywords whose values are data, not subschemas.
-const DATA_KEYWORDS: &[&str] = &[
-    "const",
-    "enum",
-    "default",
-    "examples",
-    "required",
-    "dependentRequired",
-];
+/// The keywords whose values hold subschemas.
+pub fn subschema_keywords() -> impl Iterator<Item = &'static str> {
+    POSITIONS.iter().map(|(keyword, _)| *keyword)
+}
+
+fn position(keyword: &str) -> Option<Position> {
+    POSITIONS
+        .iter()
+        .find(|(k, _)| *k == keyword)
+        .map(|(_, p)| *p)
+}
 
 /// What the schema itself gets wrong, found before any instance is evaluated so that no combinator
 /// (`not`, `anyOf`, `if`) can invert or hide it: a `pattern` (the protocol has no regular
 /// expression) and a `format` name outside the seven of spec §4.7.
 fn schema_faults(schema: &Value, at: &str, out: &mut Vec<String>) {
-    match schema {
-        Value::Object(map) => {
-            for (key, value) in map {
-                let here = child(at, key);
-                if key == "pattern" {
-                    out.push(format!(
-                        "{} uses pattern, which is not supported: the protocol has no regular expressions",
-                        at_of(at)
-                    ));
-                } else if key == "format" {
-                    if let Some(name) = value.as_str()
-                        && format::check(name, "").is_none()
-                    {
-                        out.push(format!("{} uses the unknown format \"{name}\"", at_of(at)));
-                    }
-                } else if NAMED_SUBSCHEMAS.contains(&key.as_str()) {
+    let Value::Object(map) = schema else {
+        return;
+    };
+    for (key, value) in map {
+        let here = child(at, key);
+        if key == "pattern" {
+            out.push(format!(
+                "{} uses pattern, which is not supported: the protocol has no regular expressions",
+                at_of(at)
+            ));
+        } else if key == "format" {
+            if let Some(name) = value.as_str()
+                && format::check(name, "").is_none()
+            {
+                out.push(format!("{} uses the unknown format \"{name}\"", at_of(at)));
+            }
+        } else {
+            match position(key) {
+                Some(Position::Named) => {
                     for (name, sub) in value.as_object().into_iter().flatten() {
                         schema_faults(sub, &child(&here, name), out);
                     }
-                } else if !DATA_KEYWORDS.contains(&key.as_str()) {
-                    schema_faults(value, &here, out);
                 }
+                Some(Position::Single | Position::Listed) => match value {
+                    Value::Array(items) => {
+                        for (i, sub) in items.iter().enumerate() {
+                            schema_faults(sub, &child(&here, &i.to_string()), out);
+                        }
+                    }
+                    other => schema_faults(other, &here, out),
+                },
+                None => {}
             }
         }
-        Value::Array(items) => {
-            for (i, sub) in items.iter().enumerate() {
-                schema_faults(sub, &child(at, &i.to_string()), out);
-            }
-        }
-        _ => {}
     }
 }
 
