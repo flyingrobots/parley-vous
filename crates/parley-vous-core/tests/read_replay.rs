@@ -761,9 +761,15 @@ fn a_sidecar_reference_that_only_a_projection_holds_has_no_integrity_result_and_
     let (fs, env, opts) = with_projection(8, vec![sidecar_event(3, 2, "r/2.json", STORED)]);
     let l = load_with(&fs, &env, &opts);
     let b = bundle(&l, RUN);
-    assert!(
-        b.records.iter().any(|r| r.seq == 5),
-        "the projected sidecar event is a record"
+    let projected = b
+        .records
+        .iter()
+        .find(|r| r.seq == 3)
+        .expect("seq 3 is a record");
+    assert_eq!(
+        (projected.event.as_deref(), projected.projected),
+        (Some("sidecar"), true),
+        "the projected sidecar event is a record, from the projection alone"
     );
     assert!(b.sidecars.is_empty(), "and no sidecar was resolved for it");
     assert!(b.replay.unavailable);
@@ -805,4 +811,38 @@ fn only_the_projection_opener_the_loader_recognises_is_exempt_from_end_ordering(
     let (fs, env, opts) = with_projection(8, vec![read_common::transform(RUN, 12, "again", SHA_A)]);
     let l = load_with(&fs, &env, &opts);
     assert_eq!(reasons(bundle(&l, RUN)), vec!["end.not_last"]);
+}
+
+#[test]
+fn an_identical_line_in_another_history_file_is_not_an_opener_of_its_own_file() {
+    // File A opens with its transform at seq 8. File B, a different projection, opens with its
+    // own transform at seq 3 and then carries a byte-identical copy of A's opener at seq 8: that
+    // copy is an ordinary record of B, so the record at seq 8 is not only openers.
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[rec(RUN, 1, 1, ""), ok_end(RUN, 5)]),
+    );
+    let a = read_common::transform(RUN, 8, "narrow", SHA_A);
+    put(&mut fs, "/work/h/a.jsonl", &lines(std::slice::from_ref(&a)));
+    put(
+        &mut fs,
+        "/work/h/b.jsonl",
+        &lines(&[read_common::transform(RUN, 3, "other", SHA_A), a]),
+    );
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            history: vec![String::from("h/a.jsonl"), String::from("h/b.jsonl")],
+            ..LocateOptions::default()
+        },
+        ..LoadOptions::default()
+    };
+    let l = load_with(&fs, &env, &opts);
+    let b = bundle(&l, RUN);
+    let at8 = b.records.iter().find(|r| r.seq == 8).unwrap();
+    assert!(!at8.opener_only, "one ordinary copy anywhere");
+    let at3 = b.records.iter().find(|r| r.seq == 3).unwrap();
+    assert!(at3.opener_only, "B's own opener");
+    assert_eq!(reasons(b), vec!["end.not_last"]);
 }

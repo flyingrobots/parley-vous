@@ -356,6 +356,7 @@ mod tests {
             violations: Vec::new(),
             pair: PairStatus::Shipped,
             run_held_back: false,
+            opener_only: false,
             validation: Validation::Unvalidated {
                 schema: None,
                 why: UnvalidatedWhy::NoSchemaRef,
