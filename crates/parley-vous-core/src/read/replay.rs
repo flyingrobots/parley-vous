@@ -217,6 +217,16 @@ fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, Replay)
             Some("redaction") => true,
             _ => false,
         });
+    // The highest `seq` of the run, once: each end is compared with it, not with every record.
+    let last_seq = bundle
+        .records
+        .iter()
+        .map(|r| {
+            *work += 1;
+            r.seq
+        })
+        .max()
+        .unwrap_or(0);
     let mut reasons: Vec<ReplayReason> = Vec::new();
     let mut add = |reason: ReplayReason| {
         if !reasons.contains(&reason) {
@@ -254,10 +264,8 @@ fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, Replay)
         }
         // The end is the last record of the run (§3.3): a record after it is not what the run
         // reported as its termination.
-        if bundle.records.iter().any(|r| {
-            *work += 1;
-            r.seq > end.seq
-        }) {
+        *work += 1;
+        if end.seq < last_seq {
             add(ReplayReason::EndNotLast);
         }
     }
@@ -301,17 +309,17 @@ mod tests {
     use crate::read::bundle::LoadedRecord;
     use crate::read::file::PairStatus;
     use crate::read::validate::{UnvalidatedWhy, Validation};
-    use alloc::string::ToString;
+    use alloc::borrow::ToOwned;
     use alloc::vec::Vec;
     use serde_json::{Value, json};
 
     fn record(seq: u64, event: &str) -> LoadedRecord {
         LoadedRecord {
-            run: "r".to_string(),
+            run: "r".to_owned(),
             seq,
-            event: Some(event.to_string()),
+            event: Some(event.to_owned()),
             t: Some(1),
-            file: "f".to_string(),
+            file: "f".to_owned(),
             line: 1,
             copies: 1,
             from_sidecar: false,
