@@ -20,6 +20,8 @@ const NAMES: [&str; 7] = [
     "json-pointer",
 ];
 
+type Decide = fn(&str) -> bool;
+
 fn rows() -> Vec<Value> {
     let path = format!(
         "{}/../../conformance/formats/cases.jsonl",
@@ -85,7 +87,7 @@ fn names_are_unique_and_a_name_outside_the_seven_is_unknown() {
 
 #[test]
 fn each_function_agrees_with_check() {
-    let funcs: [(&str, fn(&str) -> bool); 7] = [
+    let funcs: [(&str, Decide); 7] = [
         ("parley-vous-sha256", format::sha256),
         ("parley-vous-code", format::code),
         ("parley-vous-startup-code", format::startup_code),
