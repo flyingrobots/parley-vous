@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use serde_json::Value;
 
 use super::bounds::MAX_INTEGER;
-use super::bundle::{Bundle, LoadedRecord, SidecarResolution, SidecarState};
+use super::bundle::{Bundle, LoadedRecord, SidecarResolution, SidecarState, is_protocol_sidecar};
 use super::defect::{Defect, DefectCode};
 use super::load::Load;
 use super::validate::Validation;
@@ -185,17 +185,6 @@ fn is_success(status: Option<&Value>) -> bool {
     matches!(status, Some(Value::Number(n)) if value_key(&n.to_string()).as_deref() == Some("0"))
 }
 
-/// Whether a record's `_schema.id` is outside the protocol: a tool's own event named `sidecar` is
-/// an ordinary record, not a reference to a file.
-fn tool_owned_schema(record: &LoadedRecord) -> bool {
-    record
-        .value
-        .get("_schema")
-        .and_then(|s| s.get("id"))
-        .and_then(Value::as_str)
-        .is_some_and(|id| !id.starts_with("parley-vous."))
-}
-
 /// Whether a `sidecar` event that is a record of the bundle has no integrity result: a projection
 /// can carry one the whole copies do not, and only the whole copies' are resolved, so it is a
 /// reference nothing has checked.
@@ -204,9 +193,7 @@ fn has_unchecked_sidecar(bundle: &Bundle, work: &mut u64) -> bool {
         bundle.sidecars.iter().map(|s| s.seq).collect();
     bundle.records.iter().any(|record| {
         *work += 1;
-        record.event.as_deref() == Some("sidecar")
-            && !tool_owned_schema(record)
-            && !resolved.contains(&record.seq)
+        record.value.as_object().is_some_and(is_protocol_sidecar) && !resolved.contains(&record.seq)
     })
 }
 

@@ -223,6 +223,8 @@ struct Transform {
     name: String,
     sha256: String,
     seq: u64,
+    /// The line the mark is on: the opener is that line and no other of the file.
+    line: usize,
 }
 
 struct Raw<'a> {
@@ -411,7 +413,10 @@ fn objects_equal(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
 /// Whether `r` is the opening `history.transform` line of its own projected file: the first one
 /// the loader took as the file's mark, at the `seq` that mark states.
 fn is_opener(r: &Raw<'_>, t: &Transform) -> bool {
-    r.file == t.file && r.seq == t.seq && str_of(r.obj, "event") == Some("history.transform")
+    r.file == t.file
+        && r.line == t.line
+        && r.seq == t.seq
+        && str_of(r.obj, "event") == Some("history.transform")
 }
 
 fn fold_projections(
@@ -773,6 +778,7 @@ fn transform_of(source: &Source<'_>, run: &str) -> Option<Transform> {
             .unwrap_or_default()
             .to_owned(),
         seq: r.seq,
+        line: r.line,
     })
 }
 
