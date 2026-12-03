@@ -214,15 +214,16 @@ fn payload(record: &LoadedRecord, out: &mut String) {
     let kept: serde_json::Map<String, Value> = members
         .iter()
         .filter(|(k, _)| {
-            !matches!(k.as_str(), "t" | "seq" | "run")
-                && !(lens && matches!(k.as_str(), "query" | "session"))
+            let envelope = matches!(k.as_str(), "t" | "seq" | "run");
+            let identity = lens && matches!(k.as_str(), "query" | "session");
+            !(envelope || identity)
         })
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     canonical(&Value::Object(kept), out);
 }
 
-fn non_empty<'a>(value: Option<&'a Value>) -> Option<&'a str> {
+fn non_empty(value: Option<&Value>) -> Option<&str> {
     value.and_then(Value::as_str).filter(|s| !s.is_empty())
 }
 
@@ -328,18 +329,81 @@ fn latest(own: &[&LoadedRecord]) -> Option<u64> {
     own.iter().filter_map(|r| r.t).max()
 }
 
-/// Folds the runs of a ranked window that are one invocation with one result (a stub: nothing
-/// folds).
+/// Folds the runs of a ranked window that are one invocation with one result. Pure: it reads,
+/// writes and mutates nothing. `ranked` is the whole window in rank order and `outcomes` the
+/// ranking's verdict per run over it; without `outcomes` nothing folds. `view` is the view the
+/// answer is for: under one whose surface holds the decision records, runs must agree on those
+/// too; without it only results are compared. `held_back` names runs that never fold, beside the
+/// runs the loader marked (`LoadedRecord::run_held_back`).
 pub fn fold_runs<'a>(
     ranked: &[&'a LoadedRecord],
-    _outcomes: Option<&BTreeMap<String, Outcome>>,
-    _view: Option<View>,
-    _held_back: &BTreeSet<String>,
+    outcomes: Option<&BTreeMap<String, Outcome>>,
+    view: Option<View>,
+    held_back: &BTreeSet<String>,
 ) -> Folding<'a> {
-    Folding {
+    let none = || Folding {
         records: ranked.to_vec(),
         folds: BTreeMap::new(),
         folded: 0,
+    };
+    let Some(outcomes) = outcomes else {
+        return none();
+    };
+    let mut by_run: BTreeMap<&str, Vec<&LoadedRecord>> = BTreeMap::new();
+    for record in ranked {
+        by_run.entry(record.run.as_str()).or_default().push(record);
+    }
+    let mut groups: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    for (run, own) in &by_run {
+        if held_back.contains(*run) || own.iter().any(|r| r.run_held_back) {
+            continue;
+        }
+        if let Some(key) = fold_key(own, outcomes.get(*run).copied(), view) {
+            groups.entry(key).or_default().push(run);
+        }
+    }
+    let mut away: BTreeSet<&str> = BTreeSet::new();
+    let mut folds = BTreeMap::new();
+    let mut folded = 0;
+    for mut group in groups.into_values() {
+        if group.len() < 2 {
+            continue;
+        }
+        // Most recent first: the later latest dated record, ties to the greater run id, a run
+        // with no dated record last.
+        group.sort_by(|a, b| {
+            let at = |run: &&str| by_run.get(*run).and_then(|own| latest(own));
+            at(b).cmp(&at(a)).then_with(|| b.cmp(a))
+        });
+        let mut ids = group.into_iter();
+        let Some(best) = ids.next() else { continue };
+        let rest: Vec<&str> = ids.collect();
+        let mut records = 0;
+        for run in &rest {
+            away.insert(run);
+            records += by_run.get(run).map_or(0, Vec::len);
+        }
+        folds.insert(
+            best.to_owned(),
+            RunFold {
+                others: rest.len(),
+                records,
+                stands_for: rest.iter().map(|r| (*r).to_owned()).collect(),
+            },
+        );
+        folded += records;
+    }
+    if away.is_empty() {
+        return none();
+    }
+    Folding {
+        records: ranked
+            .iter()
+            .filter(|r| !away.contains(r.run.as_str()))
+            .copied()
+            .collect(),
+        folds,
+        folded,
     }
 }
 
@@ -358,10 +422,15 @@ pub struct Coverage {
 
 /// What `window` holds of `run`, the run's records in full. A record is in the window when the
 /// window holds its `seq`.
-pub fn coverage(_run: &[LoadedRecord], _window: &BTreeSet<u64>) -> Coverage {
+pub fn coverage(run: &[LoadedRecord], window: &BTreeSet<u64>) -> Coverage {
+    let held = |event: &str| {
+        run.iter()
+            .filter(|r| r.event.as_deref() == Some(event))
+            .all(|r| window.contains(&r.seq))
+    };
     Coverage {
-        whole: true,
-        head_in_window: true,
-        end_in_window: true,
+        whole: run.iter().all(|r| window.contains(&r.seq)),
+        head_in_window: held("receipt.head"),
+        end_in_window: held("end"),
     }
 }

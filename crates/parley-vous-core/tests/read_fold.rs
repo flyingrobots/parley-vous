@@ -9,6 +9,11 @@
     clippy::indexing_slicing,
     reason = "test code fails loudly"
 )]
+#![allow(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "run numbers in these tests are far below u32::MAX"
+)]
 
 mod read_common;
 
@@ -140,7 +145,7 @@ fn outcomes_of(records: &[&LoadedRecord]) -> BTreeMap<String, Outcome> {
         match r.event.as_deref() {
             Some("error" | "startup.failed") => *o = Outcome::Failed,
             Some("end") => {
-                let zero = r.value.get("status").and_then(|s| s.as_u64()) == Some(0);
+                let zero = r.value.get("status").and_then(serde_json::Value::as_u64) == Some(0);
                 if !zero {
                     *o = Outcome::Failed;
                 } else if *o == Outcome::Undetermined {
@@ -662,15 +667,23 @@ fn rd_110f_and_i_a_fold_lists_its_runs_by_latest_record_then_greater_id_an_undat
         let id = run_id(i as u32 + 1);
         runs.push((id.clone(), at(&Spec::new(), *t - 3).lines(&id)));
     }
-    // The seventh run's lines carry no usable `t`: t is 0 in a plain integer, so build it undated
-    // by leaving only records the reader dates 0: the earliest of all, listed last.
+    // The seventh run's lines state no `t` at all: it has no dated record, and is listed last.
     let id7 = run_id(7);
-    runs.push((id7.clone(), at(&Spec::new(), 0).lines(&id7)));
+    let undated: Vec<String> = Spec::new()
+        .lines(&id7)
+        .into_iter()
+        .map(|l| {
+            let (before, after) = l.split_once("\"t\":").unwrap();
+            let (_, rest) = after.split_once(',').unwrap();
+            format!("{before}{rest}")
+        })
+        .collect();
+    runs.push((id7, undated));
     let w = window(&runs);
     let f = fold_all(&w, |_| true, None);
     let rep = run_id(3);
     let fold = &f.folds[&rep];
-    // Latest per run: 1:500 2:300 3:500 4:400 5:400 6:100 7:3. The tie at 500 is won by 3 (the
+    // Latest per run: 1:500 2:300 3:500 4:400 5:400 6:100, 7 undated. The tie at 500 is won by 3 (the
     // greater id); then 1; the 400 tie by 5, then 4; then 2, 6, 7.
     let want: Vec<String> = [1, 5, 4, 2, 6, 7].iter().map(|n| run_id(*n)).collect();
     assert_eq!(fold.stands_for, want);
