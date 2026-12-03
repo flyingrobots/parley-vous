@@ -74,6 +74,14 @@
 //! [`Place::relocated`], a `receipt.relocated` warning (a [`RelocationCause`], and
 //! [`Relocation::to_record`]) the run writes once the head is in place.
 //!
+//! # Secrets and the head
+//!
+//! [`DeclaredSecrets::classify`] takes every command's declared names;
+//! [`collect_secret_values`] reads the values from `argv` and the environment ([`Supplied`]), and
+//! those values are the [`SecretSet`] the run's [`LineWriter`] scrubs with. [`build_head`] builds
+//! the receipt head: `argv` redacted ([`redact_argv`]), `resolved` scrubbed, and `redacted`
+//! recording every place; [`Head::line`] makes it `seq` 1.
+//!
 //! # What each refusal means for the caller
 //!
 //! A refusal writes nothing and takes no `seq`, and never carries a declared secret from the record. (The clock's reading in [`Refusal::ClockOutOfRange`] is the clock's, public like `t`, and is named even if a secret equals it.) What the run
@@ -89,6 +97,8 @@
 pub mod number;
 
 mod check;
+mod declared;
+mod head;
 mod ignore;
 mod line;
 mod measure;
@@ -103,6 +113,10 @@ mod shape_table;
 mod start;
 
 pub use check::check_line;
+pub use declared::{
+    DeclaredSecrets, Supplied, UnreadableVariable, collect_secret_values, redact_argv,
+};
+pub use head::{Head, HeadInput, InputDecl, build_head};
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
 pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, PLACEHOLDER_RUN_ID, RunId};
 pub use place::{Place, Relocation, RelocationCause, StartupCode, StartupFailure, place_receipt};

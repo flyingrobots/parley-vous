@@ -56,6 +56,35 @@ the entry under it names each schema version it releases, and those are separate
   behind; a `.parley-vous` that is a live link to a directory is followed (the port documents it and
   git tracks only the link); on a filesystem without hard links every run relocates and says so.
 
+- **The core builds the receipt head and holds a run's secrets** (flyingrobots/parley-vous#222,
+  third slice). `write::DeclaredSecrets` sorts every command's declared names into flags,
+  variables and credential sources (a secret is declared when any command declares it, whichever
+  runs); `write::collect_secret_values` collects the values from `argv` (a flag's next argument, or
+  the text after `=`) and from the environment, with the names of the declared variables that are
+  present (`Supplied`); `write::redact_argv` redacts `argv` as spec §5.3 says (the element after a
+  declared flag even when empty, `--name=[redacted]`, a secret inside any other element) and returns
+  the indexes. `write::build_head` builds the `receipt.head` record: the redacted `argv`, the tool's
+  `resolved` scrubbed in full with the JSON Pointers of every replacement, the input descriptors
+  scrubbed by value and never by name, the effects, and `redacted` (`argv`, `resolved`, `inputs`,
+  `env`, `sources`), present and non-empty exactly when a declared secret was supplied, even an
+  empty one. `Head::line` gives it its envelope as `seq` 1, leaving `resolved` and `redacted` as they
+  were built (`argv`, `inputs`, `resolved` and `redacted` are scrubbed once, as they are built, so
+  a secret that is a piece of `[redacted]` cannot damage a marker or a declared flag's name).
+  `Supplied::with_credentials` takes `(source name, credential)` pairs for what a running command
+  resolved from its declared sources: the values join the set and the names are
+  `redacted.sources`, so a credential is replaced wherever the receipt would carry it. Every name
+  that is not a flag is read as a variable, whatever its spelling. An input's `sha256` is carried
+  into the head when the program has read the input. `Debug` of `Supplied` and `SecretSet` never
+  prints a value. Writing the head to the receipt, and calling `Started::write_relocation` after
+  it, are the sinks part. A declared variable that cannot be read as text (not UTF-8) is an
+  `UnreadableVariable`, whose text names the variable and never its value or the host's message:
+  the run cannot know the value it must replace, and an adapter ends it at startup (awaiting the
+  owner's confirmation). Differences from the TypeScript writer, deliberate: only the head's
+  top-level members are in its order (nested ones are sorted); a name collision after a
+  replacement is refused (`RepeatedName`) where TypeScript drops a member; `redacted.resolved`
+  lists one pointer per place; a number secret replaces equal numbers by value; overlapping
+  secrets leave no tail; a secret equal to the marker is recorded.
+
 ### Changed in the schemas
 
 - **A line's validity: integers, repeated names, `null`** (flyingrobots/parley-vous#256). The
