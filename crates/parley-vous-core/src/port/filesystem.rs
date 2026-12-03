@@ -85,52 +85,6 @@ pub enum Access {
     OwnerOnly,
 }
 
-/// How [`Filesystem::create_new_in`] failed, and whether it left a file behind: a failure after the
-/// file was created (it may hold some or all of the bytes) is told from one that created nothing
-/// (the name was taken, a link was refused, a component was not a directory). The core removes
-/// what a call created and nothing else, so it never removes what it did not make.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CreateInError {
-    error: FsError,
-    created: bool,
-}
-
-impl CreateInError {
-    /// A failure that created nothing.
-    pub fn nothing(error: FsError) -> Self {
-        Self {
-            error,
-            created: false,
-        }
-    }
-
-    /// A failure after this call created the file: it exists and may be partly written.
-    pub fn after_creating(error: FsError) -> Self {
-        Self {
-            error,
-            created: true,
-        }
-    }
-
-    /// What went wrong.
-    pub fn error(&self) -> &FsError {
-        &self.error
-    }
-
-    /// Whether this call created a file that is still there.
-    pub fn created(&self) -> bool {
-        self.created
-    }
-}
-
-impl fmt::Display for CreateInError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.error.fmt(f)
-    }
-}
-
-impl core::error::Error for CreateInError {}
-
 /// A directory the host holds open, named by a number the host chose. It means nothing to the
 /// core but "that directory": see [`Filesystem::open_dir`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -376,26 +330,33 @@ pub trait Filesystem {
     /// the file last with `O_EXCL`. A component that is a symbolic link, to anything, fails the
     /// call before anything is written through it.
     ///
+    /// **The file appears whole or not at all, and the adapter owns its cleanup.** The core never
+    /// removes anything after a failed create, because by then the name may be another file's. A
+    /// host creates the file so that its name appears only when every byte is written: on Linux
+    /// with `O_TMPFILE` and `linkat` (no replacing link), elsewhere by writing a unique temporary
+    /// name in the held directory and `renameat` without replacing, and on any failure removing
+    /// the temporary file by its identity (`fstat` before `unlinkat`), never by looking the name up
+    /// again. A directory the call made on the way stays. On any error nothing the call created
+    /// is left under `relative`.
+    ///
     /// # Errors
     ///
-    /// A [`CreateInError`] that says whether this call created a file that is still there
-    /// ([`CreateInError::created`]): only then does the core remove it, so a host reports `false`
-    /// for a name that was already taken, a link it refused, a component that is not a directory,
-    /// and every other failure before the file existed. As [`Filesystem::create_new`];
-    /// [`FsErrorKind::InvalidPath`] for a `relative` that is not names; [`FsErrorKind::Other`] when a component is a link, or is not a directory where one
+    /// As [`Filesystem::create_new`]; [`FsErrorKind::InvalidPath`] for a `relative` that is not
+    /// names; [`FsErrorKind::Other`] when a component is a link, or is not a directory where one
     /// is needed, when `dir` is not open, or when the host cannot do this, which the default says.
+    /// On any error the call has left nothing it created: see the obligation above.
     fn create_new_in(
         &mut self,
         dir: DirHandle,
         relative: &str,
         bytes: &[u8],
         access: Access,
-    ) -> Result<(), CreateInError> {
+    ) -> Result<(), FsError> {
         let _ = (dir, relative, bytes, access);
-        Err(CreateInError::nothing(FsError::new(
+        Err(FsError::new(
             FsErrorKind::Other,
             String::from("this host cannot create a file beneath an open directory"),
-        )))
+        ))
     }
 
     /// Removes the file at `relative` beneath the directory `dir` holds open, under the same

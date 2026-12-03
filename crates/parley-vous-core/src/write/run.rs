@@ -570,12 +570,7 @@ impl Run {
         };
         let stored = fs
             .create_new_in(dir, &relative, bytes, Access::Default)
-            .map_err(|e| {
-                // A sidecar this call began and could not finish is not left half written.
-                if e.created() {
-                    let _ = fs.remove_in(dir, &relative);
-                }
-            });
+            .map_err(|_| ());
         if stored.is_err() {
             return Err(Vec::from_iter(self.kill(Sink::Sidecar)));
         }

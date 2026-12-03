@@ -7,7 +7,7 @@
     reason = "test code fails loudly"
 )]
 
-use parley_vous_core::memory::MemoryFilesystem;
+use parley_vous_core::memory::{Fault, MemoryFilesystem, Op, Paths};
 use parley_vous_core::port::{
     Access, ByteWindow, EntryKind, Filesystem, FsErrorKind, IfAbsent, Metadata, UnixNanos,
 };
@@ -542,7 +542,6 @@ fn create_new_in_makes_missing_directories_and_never_follows_a_link_on_the_way()
         assert_eq!(
             fs.create_new_in(work, relative, b"x", Access::Default)
                 .unwrap_err()
-                .error()
                 .kind(),
             FsErrorKind::Other,
             "{relative}"
@@ -554,7 +553,6 @@ fn create_new_in_makes_missing_directories_and_never_follows_a_link_on_the_way()
         assert_eq!(
             fs.create_new_in(work, relative, b"x", Access::Default)
                 .unwrap_err()
-                .error()
                 .kind(),
             FsErrorKind::InvalidPath,
             "{relative:?}"
@@ -564,7 +562,6 @@ fn create_new_in_makes_missing_directories_and_never_follows_a_link_on_the_way()
     assert_eq!(
         fs.create_new_in(work, "run/1.json", b"b", Access::Default)
             .unwrap_err()
-            .error()
             .kind(),
         FsErrorKind::AlreadyExists
     );
@@ -581,7 +578,6 @@ fn a_handle_names_a_directory_not_a_path() {
     assert_eq!(
         fs.create_new_in(held, "b", b"2", Access::Default)
             .unwrap_err()
-            .error()
             .kind(),
         FsErrorKind::Other
     );
@@ -619,20 +615,34 @@ fn remove_in_removes_beneath_the_handle_and_follows_no_link() {
 }
 
 #[test]
-fn create_new_in_says_whether_it_made_the_file_that_failed() {
+fn a_create_new_in_that_fails_partway_leaves_nothing_it_created() {
     let mut fs = with_work_dir();
     let work = fs.open_dir("/work").unwrap();
-    // A dangling link at the name: refused, nothing made.
-    fs.symlink("/work/dangling", "/nowhere").unwrap();
-    let refused = fs
-        .create_new_in(work, "dangling", b"x", Access::Default)
-        .unwrap_err();
-    assert!(!refused.created());
-    // Taken by a file: refused, nothing made.
-    fs.create_new("/work/taken", b"x", Access::Default).unwrap();
+    fs.inject(
+        Op::CreateNew,
+        Paths::Exactly("/work/run/1.json"),
+        Fault::PartialWrite {
+            written: 1,
+            message: "disk full".into(),
+        },
+        0,
+        None,
+    )
+    .unwrap();
     assert!(
-        !fs.create_new_in(work, "taken", b"y", Access::Default)
-            .unwrap_err()
-            .created()
+        fs.create_new_in(work, "run/1.json", b"abc", Access::Default)
+            .is_err()
+    );
+    assert!(fs.metadata("/work/run/1.json").is_err(), "no partial file");
+    // What was at a name before the call is not touched by a refused one.
+    fs.symlink("/work/dangling", "/nowhere").unwrap();
+    assert!(
+        fs.create_new_in(work, "dangling", b"x", Access::Default)
+            .is_err()
+    );
+    assert!(
+        fs.list_dir("/work")
+            .unwrap()
+            .contains(&"dangling".to_owned())
     );
 }

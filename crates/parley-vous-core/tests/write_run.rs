@@ -1059,7 +1059,7 @@ fn a_sidecar_directory_that_is_a_link_out_of_the_bundle_is_not_written_through()
 
 // --- after the eleventh review: what the writer publishes about redactions ---
 
-use parley_vous_core::port::{ByteWindow, CreateInError, DirHandle, FsError, IfAbsent, Metadata};
+use parley_vous_core::port::{ByteWindow, DirHandle, FsError, IfAbsent, Metadata};
 
 /// A filesystem that logs every write it is asked for, can swap one directory for a link when a
 /// file is created in it, and says whether it can create inside a directory it holds open.
@@ -1134,14 +1134,14 @@ impl Filesystem for Swapping {
         relative: &str,
         bytes: &[u8],
         access: Access,
-    ) -> Result<(), CreateInError> {
+    ) -> Result<(), FsError> {
         self.writes.push(format!("create_new_in {relative}"));
         if self.refuse_create {
             // A host that maps a refused link to `Other`, having created nothing.
-            return Err(CreateInError::nothing(FsError::new(
+            return Err(FsError::new(
                 parley_vous_core::port::FsErrorKind::Other,
                 "refused".into(),
-            )));
+            ));
         }
         // The swap happens after the core's check and before the host walks the components: a
         // directory beneath the handle, an ancestor of the file, becomes a link.
@@ -1632,5 +1632,76 @@ fn a_create_that_made_nothing_never_removes_what_was_already_at_the_name() {
     assert!(
         names.contains(&name),
         "the link that was there is still there: {names:?}"
+    );
+}
+
+#[test]
+fn a_sidecar_whose_write_fails_partway_leaves_no_partial_file_and_the_record_inline() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let path = format!(
+        "{}/{}/2.json",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    w.fs.inject(
+        parley_vous_core::memory::Op::CreateNew,
+        parley_vous_core::memory::Paths::Exactly(&path),
+        parley_vous_core::memory::Fault::PartialWrite {
+            written: 100,
+            message: "disk full".into(),
+        },
+        0,
+        None,
+    )
+    .unwrap();
+    emit(&mut w, &mut run, Route::Stdout, &big(1));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    assert!(w.fs.metadata(&path).is_err(), "no partial sidecar remains");
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "result", "error", "end"]);
+    assert_eq!(
+        r[1]["blob"].as_str().unwrap().len(),
+        70_000,
+        "the record stays inline"
+    );
+    assert_eq!(r[2]["code"], "sink.sidecar_failed");
+}
+
+#[test]
+fn a_receipt_whose_create_fails_partway_leaves_no_partial_file_and_placement_falls_back() {
+    let mut w = world();
+    let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
+    let id =
+        parley_vous_core::write::RunId::generate(&mut clock, &mut MemoryRandomness::from_seed(11));
+    let repo = format!("/work/.parley-vous/receipts/{}.jsonl", id.as_str());
+    w.fs.inject(
+        parley_vous_core::memory::Op::CreateNew,
+        parley_vous_core::memory::Paths::Exactly(&repo),
+        parley_vous_core::memory::Fault::PartialWrite {
+            written: 0,
+            message: "disk full".into(),
+        },
+        0,
+        None,
+    )
+    .unwrap();
+    let cfg = config(&[]);
+    let reserved = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut MemoryRandomness::from_seed(11),
+        &mut w.streams,
+        &cfg,
+    )
+    .unwrap();
+    assert_eq!(
+        reserved.place().kind,
+        parley_vous_core::location::Where::State
+    );
+    assert!(
+        w.fs.metadata(&repo).is_err(),
+        "no partial receipt remains in the repository"
     );
 }

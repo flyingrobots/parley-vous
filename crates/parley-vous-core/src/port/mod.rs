@@ -19,8 +19,7 @@ mod streams;
 pub use clock::{Clock, MonotonicNanos, UnixMillis, UnixNanos};
 pub use environment::{EnvError, EnvErrorKind, Environment};
 pub use filesystem::{
-    Access, ByteWindow, CreateInError, DirHandle, EntryKind, Filesystem, FsError, FsErrorKind,
-    IfAbsent, Metadata,
+    Access, ByteWindow, DirHandle, EntryKind, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata,
 };
 pub use randomness::Randomness;
 pub use streams::{StreamError, StreamName, Streams};

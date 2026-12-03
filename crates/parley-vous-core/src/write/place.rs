@@ -275,18 +275,13 @@ fn create_receipt<F: Filesystem>(
     let canonical = fs.canonicalize(dir).map_err(|_| ())?;
     let held = fs.open_dir(&canonical).map_err(|_| ())?;
     let name = path.rsplit('/').next().unwrap_or(path);
-    match fs.create_new_in(held, name, b"", Access::Default) {
-        Ok(()) => Ok(Some(held)),
-        Err(e) => {
-            // Only what this call made is removed: a name something else held, a dangling link
-            // the host refused included, is never touched.
-            if e.created() {
-                let _ = fs.remove_in(held, name);
-            }
-            fs.close_dir(held);
-            Err(())
-        }
+    // The host leaves nothing it created when a create fails, and what is at the name now may be
+    // another's: nothing is removed here.
+    if fs.create_new_in(held, name, b"", Access::Default).is_err() {
+        fs.close_dir(held);
+        return Err(());
     }
+    Ok(Some(held))
 }
 
 /// Establishes §5.2 in `parley`: the ignore file exists, is a regular file, and is the writer's to

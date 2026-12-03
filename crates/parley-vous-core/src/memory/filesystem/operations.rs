@@ -7,8 +7,7 @@ use super::{MemoryFilesystem, Node, error};
 use crate::memory::fault::{Fault, Op};
 use crate::memory::path::{Last, child, child_prefix, normalised, resolve};
 use crate::port::{
-    Access, ByteWindow, CreateInError, DirHandle, EntryKind, Filesystem, FsError, FsErrorKind,
-    IfAbsent, Metadata,
+    Access, ByteWindow, DirHandle, EntryKind, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata,
 };
 
 impl MemoryFilesystem {
@@ -221,26 +220,23 @@ impl Filesystem for MemoryFilesystem {
         relative: &str,
         bytes: &[u8],
         access: Access,
-    ) -> Result<(), CreateInError> {
-        let (parent, last) = self
-            .walk_beneath(dir, relative, Some(access))
-            .map_err(CreateInError::nothing)?;
+    ) -> Result<(), FsError> {
+        let (parent, last) = self.walk_beneath(dir, relative, Some(access))?;
         let path = alloc::format!("{parent}/{last}");
-        // Anything at the name before the call, a dangling link included, was not made by it.
+        // The file appears whole or not at all, and what a failed call made is taken back here, by
+        // what it made: a name that held anything before the call (a dangling link included) is
+        // not touched.
         let was_there = resolve(&self.nodes, &path, Last::NoFollow)
             .is_ok_and(|key| self.nodes.contains_key(&key));
-        match self.create_new(&path, bytes, access) {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                let now_there = resolve(&self.nodes, &path, Last::NoFollow)
-                    .is_ok_and(|key| self.nodes.contains_key(&key));
-                if now_there && !was_there {
-                    Err(CreateInError::after_creating(e))
-                } else {
-                    Err(CreateInError::nothing(e))
-                }
-            }
+        let outcome = self.create_new(&path, bytes, access);
+        if outcome.is_err()
+            && !was_there
+            && let Ok(key) = resolve(&self.nodes, &path, Last::NoFollow)
+            && let Some(Node::File { inode }) = self.nodes.remove(&key)
+        {
+            self.files.remove(&inode);
         }
+        outcome
     }
 
     fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
