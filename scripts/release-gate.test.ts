@@ -3,6 +3,7 @@
 // the workflows are thin and what they do lives in scripts/release-gate.ts and
 // scripts/clean-consumer.ts, exercised here on throwaway repositories with real git history. The
 // ledger is docs/topics/release/test-plan.md.
+import "./test-timeout";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020.js";
 import { spawnSync } from "node:child_process";

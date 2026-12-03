@@ -4,6 +4,7 @@
 // without history would test nothing. The package copies in each fixture are written by the
 // repository's real sync scripts, so the bundle format under test is the one the packages ship.
 // The ledger is docs/workflows/release-spec/test-plan.md.
+import "./test-timeout";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020.js";
 import { spawnSync } from "node:child_process";

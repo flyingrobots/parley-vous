@@ -4,6 +4,7 @@
 // what `bun run generate` writes, the exactness of the generator versions, and the properties of
 // spec/generate/Dockerfile that make the pipeline hermetic. No test here needs Docker: the image is
 // injected.
+import "./test-timeout";
 import { describe, expect, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

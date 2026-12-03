@@ -3,6 +3,7 @@
 // Every fixture here is literal JSON text. The number under test is spliced into a line as
 // characters and never passes through a JavaScript number on its way to disk, because a number
 // built in JavaScript has already been rounded and would prove nothing about the reader.
+import "../../../../scripts/test-timeout";
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";

@@ -7,6 +7,7 @@
 // the workflow's checks job runs the root `bun test` with no module. Each case runs one suite in a
 // child `bun test` with the variables removed.
 
+import "../../../scripts/test-timeout";
 import { describe, expect, test } from "bun:test";
 
 const suites = [

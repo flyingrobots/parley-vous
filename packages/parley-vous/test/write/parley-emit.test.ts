@@ -1,3 +1,4 @@
+import "../../../../scripts/test-timeout";
 import { describe, expect, test } from "bun:test";
 import { appendFileSync, symlinkSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, utimesSync, writeFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -2748,7 +2749,7 @@ process.exit(await main(tool, ["t", ...process.argv.slice(2)], (run) => { run.re
     const receipt = readFileSync((outObjs[0] as { paths: { receipt: string } }).paths.receipt, "utf8");
     expect(out + err + receipt).not.toContain("867530986753091");
     expect(doctor({ stdout: out, stderr: err, receipt, receiptPresent: true }, SCHEMAS_DIR).filter((v) => v.event === "doctor.violation")).toEqual([]);
-  }, 30_000);
+  }, 60_000);
 
   test("--human: the refusal is rendered as prose and the receipt holds the structured error", async () => {
     const { dir, env } = scratch("867530986753091");

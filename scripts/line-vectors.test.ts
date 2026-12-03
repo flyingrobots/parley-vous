@@ -4,6 +4,7 @@
 // once, with the verdict the file gives it, unless the consumer pins the case by name as a gap
 // of its own (and the reader and the writer pin none). A consumer that stops running a case, or
 // stops asserting, no longer produces that report.
+import "./test-timeout";
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";

@@ -3,6 +3,7 @@
 //
 // The fixtures here are deliberately the same shapes as parley-read.test.ts's, written out again
 // rather than imported: a test file is not a module, and the cases below read on their own.
+import "../../../../scripts/test-timeout";
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
