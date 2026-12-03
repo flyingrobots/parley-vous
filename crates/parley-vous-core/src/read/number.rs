@@ -18,6 +18,12 @@ pub(super) fn numbers_equal(a: &str, b: &str) -> bool {
 
 /// Whether two values state the same thing: objects by their members whatever their order,
 /// numbers by value, everything else as it is.
+pub fn values_agree(a: &Value, b: &Value) -> bool {
+    values_equal(a, b)
+}
+
+/// Whether two values state the same thing: objects by their members whatever their order,
+/// numbers by value, everything else as it is.
 pub(super) fn values_equal(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => numbers_equal(&x.to_string(), &y.to_string()),

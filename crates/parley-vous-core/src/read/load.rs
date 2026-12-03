@@ -58,6 +58,29 @@ pub struct Load {
     /// Defects that belong to no bundle: a file that could not be read, a location that could not
     /// be worked out.
     pub defects: Vec<Defect>,
+    /// How many of each there are.
+    pub counts: Counts,
+}
+
+/// What a load found, counted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Counts {
+    /// Bundles.
+    pub bundles: usize,
+    /// Records, folded.
+    pub records: usize,
+    /// Records validated against their exact pair.
+    pub validated: usize,
+    /// Records the schema (or the bound on `t` and `seq`) refused.
+    pub invalid: usize,
+    /// Records only partly checked.
+    pub partial: usize,
+    /// Records not validated: a tool's own, or no pair.
+    pub unvalidated: usize,
+    /// Lines kept that are not records.
+    pub quarantined: usize,
+    /// Extra copies folded.
+    pub duplicates: usize,
 }
 
 /// Every run in both receipt locations of a working directory, and in the history segments

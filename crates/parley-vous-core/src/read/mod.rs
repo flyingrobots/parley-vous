@@ -45,6 +45,8 @@ mod locate;
 mod number;
 mod path;
 mod scan;
+mod shipped;
+mod validate;
 
 pub use bounds::{MAX_INTEGER, integer_places};
 pub use bundle::{
@@ -58,11 +60,16 @@ pub use file::{
 pub use lines::{
     CHUNK_BYTES, LineBuffer, RawLine, Split, read_lines, read_lines_chunked, split_lines,
 };
-pub use load::{FileSummary, Load, LoadOptions, load_receipts};
+pub use load::{Counts, FileSummary, Load, LoadOptions, load_receipts};
 pub use locate::{
     Loaded, LocateError, LocateOptions, Located, LocatedFile, Presence, ReceiptLocation, Where,
     locate_receipt_files, read_located, receipt_locations, repo_receipt_dir, resolve_cwd,
     resolve_named, state_receipt_dir,
 };
+pub use number::values_agree;
 pub use path::{PathError, normalise};
 pub use scan::READER_DEPTH_LIMIT;
+pub use validate::{
+    SUPPORTED_KEYWORDS, SUPPORTED_PATTERNS, SchemaRef, UnvalidatedWhy, Validation, Validator,
+    Verdict, validate_against,
+};

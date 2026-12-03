@@ -54,6 +54,13 @@ pub enum DefectCode {
     SidecarUnparseable,
     /// A sidecar whose stored record is not the one its event expects.
     SidecarWrongRecord,
+    /// A record that breaks the schema for its pair, or the bound on `t` and `seq` (§4.5, §1.5).
+    RecordInvalid,
+    /// A record of a `parley-vous.*` pair the core ships no schema for: only its envelope was
+    /// checked (§4.5).
+    RecordUnknownPair,
+    /// A record whose schema holds a keyword the core could not decide, and no conclusive failure.
+    RecordUndecided,
 }
 
 impl DefectCode {
@@ -78,6 +85,9 @@ impl DefectCode {
             Self::SidecarEscapesBundle => "sidecar.escapes_bundle",
             Self::SidecarUnparseable => "sidecar.unparseable",
             Self::SidecarWrongRecord => "sidecar.wrong_record",
+            Self::RecordInvalid => "record.invalid",
+            Self::RecordUnknownPair => "record.unknown_pair",
+            Self::RecordUndecided => "record.number_undecided",
         }
     }
 
@@ -101,6 +111,9 @@ impl DefectCode {
                 | Self::SidecarEscapesBundle
                 | Self::SidecarUnparseable
                 | Self::SidecarWrongRecord
+                | Self::RecordInvalid
+                | Self::RecordUnknownPair
+                | Self::RecordUndecided
         )
     }
 

@@ -16,6 +16,7 @@ use super::locate::Where;
 use super::number::values_equal;
 use super::path::normalise;
 use super::scan::{READER_DEPTH_LIMIT, Top, inspect};
+use super::validate::{UnvalidatedWhy, Validation};
 use crate::digest::sha256_hex;
 use crate::messages::from_line;
 use crate::port::{Filesystem, FsErrorKind};
@@ -127,6 +128,8 @@ pub struct LoadedRecord {
     pub pair: PairStatus,
     /// The run had a line held back, so this record's run is never folded into another.
     pub run_held_back: bool,
+    /// What validating the merged record found (spec §4.5, §4.6).
+    pub validation: Validation,
 }
 
 /// Everything read of one run.
@@ -948,6 +951,10 @@ pub(super) fn build_bundle(
             violations: e.violations,
             pair: e.pair,
             run_held_back,
+            validation: Validation::Unvalidated {
+                schema: None,
+                why: UnvalidatedWhy::NoSchemaRef,
+            },
             value: Value::Object(e.base),
         })
         .collect();

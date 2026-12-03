@@ -1,0 +1,798 @@
+//! Validating records against the schemas for their exact pairs, exactly (spec §4.5, §4.6, §1.5),
+//! through the in-memory ports. Oracle: the schemas under `schemas/` and the TypeScript reader's
+//! rows RD-7, RD-10, RD-12, RD-120, RD-121 and RD-124 (`docs/topics/parley-read/test-plan.md`), and
+//! the carried cases flyingrobots/parley-vous#172, #200 and #204.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "test code fails loudly"
+)]
+
+mod read_common;
+
+use parley_vous_core::read::{
+    Bundle, DefectCode, Load, LoadOptions, SUPPORTED_KEYWORDS, SUPPORTED_PATTERNS, UnvalidatedWhy,
+    Validation, Validator, Verdict, load_receipts, validate_against,
+};
+use read_common::{RECEIPTS, RUN, end, lines, ok_end, put, rec, result, world};
+use serde_json::{Value, json};
+
+fn load_lines(ls: &[String]) -> Load {
+    let (mut fs, mut env) = world();
+    env.set_home_dir(Some("/home/u"));
+    put(&mut fs, &format!("{RECEIPTS}/{RUN}.jsonl"), &lines(ls));
+    load_receipts(&fs, &env, &LoadOptions::default()).unwrap()
+}
+
+fn only(l: &Load) -> &Bundle {
+    &l.bundles[0]
+}
+
+fn validation(line: &str) -> Validation {
+    let l = load_lines(&[line.to_owned()]);
+    only(&l).records[0].validation.clone()
+}
+
+fn value(line: &str) -> Value {
+    serde_json::from_str(line).unwrap()
+}
+
+fn errors(v: &Validation) -> Vec<String> {
+    match v {
+        Validation::Invalid { errors, .. } => errors.clone(),
+        other => panic!("not invalid: {other:?}"),
+    }
+}
+
+const REPO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+
+// ---- RD-7: the states ----------------------------------------------------------------------------------
+
+#[test]
+fn rd_7a_a_line_is_validated_against_the_schema_for_its_exact_pair() {
+    let l = load_lines(&[ok_end(RUN, 1)]);
+    assert!(
+        matches!(&only(&l).records[0].validation, Validation::Validated { schema } if schema.id == "parley-vous.end" && schema.version == "1.0.0")
+    );
+    assert_eq!(
+        (
+            l.counts.validated,
+            l.counts.invalid,
+            l.counts.partial,
+            l.counts.unvalidated
+        ),
+        (1, 0, 0, 0)
+    );
+}
+
+#[test]
+fn rd_7b_a_parley_line_of_a_version_the_core_does_not_ship_is_partial_never_validated() {
+    let line = ok_end(RUN, 1).replace("\"1.0.0\"", "\"9.9.9\"");
+    let l = load_lines(&[line]);
+    assert!(
+        matches!(&only(&l).records[0].validation, Validation::Partial { undecided, .. } if undecided.is_empty())
+    );
+    assert_eq!(
+        only(&l).defects.iter().map(|d| d.code).collect::<Vec<_>>(),
+        vec![DefectCode::RecordUnknownPair]
+    );
+    assert_eq!(l.counts.partial, 1);
+}
+
+#[test]
+fn rd_7c_a_tool_owned_line_is_passed_through_as_unvalidated() {
+    let l = load_lines(&[result(RUN, 1, "1")]);
+    assert!(matches!(
+        &only(&l).records[0].validation,
+        Validation::Unvalidated {
+            why: UnvalidatedWhy::ToolOwned,
+            ..
+        }
+    ));
+    assert_eq!(only(&l).records.len(), 1);
+    assert_eq!(l.counts.unvalidated, 1);
+}
+
+#[test]
+fn rd_7d_a_line_that_breaks_its_schema_is_invalid_with_the_validators_message() {
+    let v = validation(&end(RUN, "1", "4", "\"x\""));
+    assert_eq!(errors(&v), vec!["/status must be integer".to_owned()]);
+    let l = load_lines(&[end(RUN, "1", "4", "\"x\"")]);
+    assert_eq!(
+        only(&l).defects.iter().map(|d| d.code).collect::<Vec<_>>(),
+        vec![DefectCode::RecordInvalid]
+    );
+    assert_eq!(l.counts.invalid, 1);
+}
+
+#[test]
+fn rd_7e_a_line_with_no_schema_is_unvalidated() {
+    let l = load_lines(&[format!("{{\"run\":\"{RUN}\",\"seq\":1,\"t\":1}}")]);
+    assert!(matches!(
+        &only(&l).records[0].validation,
+        Validation::Unvalidated {
+            schema: None,
+            why: UnvalidatedWhy::NoSchemaRef
+        }
+    ));
+}
+
+// ---- RD-10, RD-12: the shipped schemas ----------------------------------------------------------------
+
+#[test]
+fn rd_10a_the_shipped_schemas_are_the_repositorys() {
+    let mut on_disk: Vec<(String, String)> = Vec::new();
+    for entry in std::fs::read_dir(format!("{REPO}/schemas")).unwrap() {
+        let path = entry.unwrap().path();
+        if !path.to_string_lossy().ends_with(".schema.json") {
+            continue;
+        }
+        let schema: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let id = schema["$id"].as_str().unwrap();
+        let (rest, version) = id.rsplit_once('/').unwrap();
+        on_disk.push((
+            rest.rsplit('/').next().unwrap().to_owned(),
+            version.to_owned(),
+        ));
+    }
+    on_disk.sort();
+    let mut shipped = Validator::shipped().pairs();
+    shipped.sort();
+    assert_eq!(shipped.len(), 17);
+    assert_eq!(shipped, on_disk);
+}
+
+#[test]
+fn rd_10b_every_shipped_schema_is_a_protocol_message() {
+    for (id, _) in Validator::shipped().pairs() {
+        assert!(id.starts_with("parley-vous."), "{id}");
+    }
+}
+
+#[test]
+fn every_keyword_and_pattern_of_the_shipped_schemas_is_one_the_evaluator_decides() {
+    fn walk(
+        node: &Value,
+        keywords: &mut std::collections::BTreeSet<String>,
+        patterns: &mut std::collections::BTreeSet<String>,
+        in_properties: bool,
+    ) {
+        match node {
+            Value::Object(map) => {
+                for (key, child) in map {
+                    if !in_properties {
+                        keywords.insert(key.clone());
+                    }
+                    if key == "pattern" {
+                        patterns.insert(child.as_str().unwrap().to_owned());
+                    }
+                    // The members of `properties` are names, not keywords.
+                    walk(
+                        child,
+                        keywords,
+                        patterns,
+                        key == "properties" && !in_properties,
+                    );
+                }
+            }
+            Value::Array(items) => items
+                .iter()
+                .for_each(|c| walk(c, keywords, patterns, false)),
+            _ => {}
+        }
+    }
+    let (mut keywords, mut patterns) = (
+        std::collections::BTreeSet::new(),
+        std::collections::BTreeSet::new(),
+    );
+    for entry in std::fs::read_dir(format!("{REPO}/schemas")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.to_string_lossy().ends_with(".schema.json") {
+            walk(
+                &serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap(),
+                &mut keywords,
+                &mut patterns,
+                false,
+            );
+        }
+    }
+    let known: std::collections::BTreeSet<String> =
+        SUPPORTED_KEYWORDS.iter().map(|s| (*s).to_owned()).collect();
+    let missing: Vec<_> = keywords.difference(&known).collect();
+    assert_eq!(missing, Vec::<&String>::new());
+    let known: std::collections::BTreeSet<String> =
+        SUPPORTED_PATTERNS.iter().map(|s| (*s).to_owned()).collect();
+    assert_eq!(
+        patterns.difference(&known).collect::<Vec<_>>(),
+        Vec::<&String>::new()
+    );
+    assert!(!SUPPORTED_PATTERNS.is_empty());
+}
+
+#[test]
+fn rd_12a_the_lines_a_writer_leaves_behind_validate() {
+    let dir = format!("{}/tests/fixtures/writer", env!("CARGO_MANIFEST_DIR"));
+    let validator = Validator::shipped();
+    let mut checked = 0;
+    for name in [
+        "help.jsonl",
+        "startup-failed.stderr.jsonl",
+        "files.stdout.jsonl",
+        "files.receipt.jsonl",
+        "schema.jsonl",
+    ] {
+        for line in std::fs::read_to_string(format!("{dir}/{name}"))
+            .unwrap()
+            .lines()
+        {
+            let v = value(line);
+            let id = v["_schema"]["id"].as_str().unwrap();
+            let got = validator.validate(&v);
+            if id.starts_with("parley-vous.") {
+                assert!(
+                    matches!(got, Validation::Validated { .. }),
+                    "{name}: {line}: {got:?}"
+                );
+                checked += 1;
+            } else {
+                assert!(
+                    matches!(
+                        got,
+                        Validation::Unvalidated {
+                            why: UnvalidatedWhy::ToolOwned,
+                            ..
+                        }
+                    ),
+                    "{name}"
+                );
+            }
+        }
+    }
+    assert!(checked >= 8, "{checked}");
+}
+
+#[test]
+fn rd_12b_a_record_restored_from_a_sidecar_is_validated_as_its_own_pair() {
+    use parley_vous_core::digest::sha256_hex;
+    let stored = format!(
+        "{{\"event\":\"error\",\"t\":2,\"seq\":2,\"run\":\"{RUN}\",\"code\":\"x.y\",\"problem\":\"p\",\"_schema\":{{\"id\":\"parley-vous.error\",\"version\":\"1.0.0\"}}}}"
+    );
+    let event = format!(
+        "{{\"event\":\"sidecar\",\"t\":1,\"seq\":3,\"run\":\"{RUN}\",\"source\":2,\"path\":\"r/2.json\",\"bytes\":{},\"sha256\":\"{}\",\"_schema\":{{\"id\":\"parley-vous.sidecar\",\"version\":\"1.0.0\"}}}}",
+        stored.len(),
+        sha256_hex(stored.as_bytes())
+    );
+    let (mut fs, mut env) = world();
+    env.set_home_dir(Some("/home/u"));
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[event]),
+    );
+    put(&mut fs, &format!("{RECEIPTS}/r/2.json"), stored.as_bytes());
+    let l = load_receipts(&fs, &env, &LoadOptions::default()).unwrap();
+    let b = only(&l);
+    assert_eq!(
+        b.records
+            .iter()
+            .map(|r| matches!(r.validation, Validation::Validated { .. }))
+            .collect::<Vec<_>>(),
+        vec![true, true]
+    );
+}
+
+// ---- RD-121: exactness, the bounds, what binds -------------------------------------------------------------
+
+#[test]
+fn rd_121a_an_end_whose_status_is_beyond_the_range_is_invalid_not_undecided() {
+    let line = end(RUN, "1", "4", "9007199254740993");
+    let l = load_lines(&[line]);
+    let b = only(&l);
+    assert_eq!(
+        errors(&b.records[0].validation),
+        vec!["/status must be <= 255".to_owned()]
+    );
+    assert_eq!(
+        b.defects.iter().map(|d| d.code).collect::<Vec<_>>(),
+        vec![DefectCode::RecordInvalid]
+    );
+    assert_eq!((l.counts.invalid, l.counts.partial), (1, 0));
+    assert!(b.records[0].value["status"].to_string() == "9007199254740993");
+}
+
+#[test]
+fn rd_121b_an_unrelated_integer_beyond_the_range_never_erases_an_ordinary_failure() {
+    let base = end(RUN, "1", "4", "0").replace(
+        "\"redacted\":false",
+        "\"redacted\":false,\"free\":{\"id\":9007199254740993}",
+    );
+    assert!(matches!(validation(&base), Validation::Validated { .. }));
+    assert_eq!(
+        errors(&validation(&base.replace("\"status\":0", "\"status\":256"))),
+        vec!["/status must be <= 255".to_owned()]
+    );
+    assert_eq!(
+        errors(&validation(&base.replace(",\"receipt\":\"/p\"", ""))),
+        vec!["/ must have required property 'receipt'".to_owned()]
+    );
+    assert_eq!(
+        errors(&validation(
+            &base.replace("\"status\":0", "\"status\":\"x\"")
+        )),
+        vec!["/status must be integer".to_owned()]
+    );
+    assert_eq!(
+        errors(&validation(&base.replace("\"status\":0", "\"status\":3"))),
+        vec!["/status must NOT be valid".to_owned()]
+    );
+    let both = base
+        .replace("\"status\":0", "\"status\":256")
+        .replace(",\"receipt\":\"/p\"", "");
+    assert_eq!(errors(&validation(&both)).len(), 2);
+}
+
+#[test]
+fn rd_121c_t_beyond_the_range_or_below_zero_is_invalid_on_every_pair() {
+    let head = |t: &str| {
+        format!(
+            "{{\"event\":\"receipt.head\",\"t\":{t},\"seq\":1,\"run\":\"{RUN}\",\"tool\":\"x\",\"v\":\"1\",\"argv\":[],\"resolved\":{{}},\"inputs\":[],\"_schema\":{{\"id\":\"parley-vous.receipt.head\",\"version\":\"1.0.0\"}}}}"
+        )
+    };
+    assert_eq!(
+        errors(&validation(&head("9007199254740993"))),
+        vec!["/t must be <= 9007199254740991".to_owned()]
+    );
+    assert_eq!(
+        errors(&validation(&head("-1"))),
+        vec!["/t must be >= 0".to_owned()]
+    );
+    // A pair the core ships no schema for, and a tool's own: the envelope's bound still binds.
+    let unknown = ok_end(RUN, 1)
+        .replace("\"1.0.0\"", "\"9.9.9\"")
+        .replace("\"t\":1", "\"t\":9007199254740993");
+    assert_eq!(
+        errors(&validation(&unknown)),
+        vec!["/t must be <= 9007199254740991".to_owned()]
+    );
+    let tool = result(RUN, 1, "1").replace("\"t\":1", "\"t\":9007199254740993");
+    assert_eq!(
+        errors(&validation(&tool)),
+        vec!["/t must be <= 9007199254740991".to_owned()]
+    );
+    assert_eq!(
+        load_lines(&[head("9007199254740993")]).bundles[0].records[0].t,
+        None
+    );
+}
+
+#[test]
+fn the_exact_value_of_an_integer_decides_a_bound_whatever_its_spelling_or_size() {
+    let max255 = json!({"type": "integer", "maximum": 255});
+    for (text, valid) in [
+        ("255", true),
+        ("256", false),
+        ("2.55e2", true),
+        ("2.56e2", false),
+        ("1e400", false),
+        ("-1e400", true),
+        ("9007199254740993", false),
+        ("0e999", true),
+    ] {
+        let v: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(
+            validate_against(&max255, &v) == Verdict::Valid,
+            valid,
+            "{text}"
+        );
+    }
+    // `integer` is about the value, not the spelling: `5.0` and `1e3` are integers, `0.5` is not.
+    let int = json!({"type": "integer"});
+    for (text, valid) in [
+        ("5.0", true),
+        ("1e3", true),
+        ("1e400", true),
+        ("0.5", false),
+        ("1e-400", false),
+        ("-0", true),
+    ] {
+        let v: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(
+            validate_against(&int, &v) == Verdict::Valid,
+            valid,
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn rd_121d_a_callers_schema_is_decided_exactly_with_the_validators_messages() {
+    let cases: Vec<(Value, &str, Verdict)> = vec![
+        (
+            json!({"type": "integer", "minimum": 0}),
+            "-9007199254740993",
+            Verdict::Invalid(vec!["/ must be >= 0".into()]),
+        ),
+        (
+            json!({"exclusiveMaximum": 9007199254740993_u64}),
+            "9007199254740993",
+            Verdict::Invalid(vec!["/ must be < 9007199254740993".into()]),
+        ),
+        (
+            json!({"exclusiveMinimum": 9007199254740992_u64}),
+            "9007199254740993",
+            Verdict::Valid,
+        ),
+        (
+            json!({"multipleOf": 2}),
+            "9007199254740993",
+            Verdict::Invalid(vec!["/ must be multiple of 2".into()]),
+        ),
+        (json!({"multipleOf": 2}), "9007199254740994", Verdict::Valid),
+        (
+            json!({"multipleOf": 0.5}),
+            "9007199254740993",
+            Verdict::Valid,
+        ),
+        (
+            json!({"const": 9007199254740993_u64}),
+            "9007199254740993.0",
+            Verdict::Valid,
+        ),
+        (
+            json!({"const": 9007199254740993_u64}),
+            "9007199254740992",
+            Verdict::Invalid(vec!["/ must be equal to constant".into()]),
+        ),
+        (
+            json!({"enum": [1, 9007199254740993_u64]}),
+            "9007199254740993",
+            Verdict::Valid,
+        ),
+        (
+            json!({"enum": [1, 9007199254740993_u64]}),
+            "9007199254740994",
+            Verdict::Invalid(vec!["/ must be equal to one of the allowed values".into()]),
+        ),
+        (
+            json!({"type": ["string", "null"]}),
+            "9007199254740993",
+            Verdict::Invalid(vec!["/ must be string,null".into()]),
+        ),
+        (
+            json!({"type": ["integer", "string"]}),
+            "9007199254740993",
+            Verdict::Valid,
+        ),
+        (
+            json!({"type": "string"}),
+            "9007199254740993",
+            Verdict::Invalid(vec!["/ must be string".into()]),
+        ),
+    ];
+    for (schema, text, want) in cases {
+        let v: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(validate_against(&schema, &v), want, "{schema} {text}");
+    }
+    // Objects and arrays holding the integer.
+    let schema = json!({"type": "object", "required": ["n"], "additionalProperties": false, "properties": {"n": {"type": "array", "minItems": 2, "maxItems": 2, "uniqueItems": true, "items": {"type": "integer", "maximum": 9007199254740993_u64}}}, "minProperties": 1});
+    let ok: Value = serde_json::from_str("{\"n\":[9007199254740993,9007199254740992]}").unwrap();
+    assert_eq!(validate_against(&schema, &ok), Verdict::Valid);
+    let bad: Value =
+        serde_json::from_str("{\"n\":[9007199254740993,9007199254740993],\"x\":1}").unwrap();
+    let Verdict::Invalid(e) = validate_against(&schema, &bad) else {
+        panic!()
+    };
+    assert!(
+        e.iter().any(|m| m.contains("additional properties"))
+            && e.iter()
+                .any(|m| m.contains("duplicate") || m.contains("unique")),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn rd_121e_anyof_not_oneof_if_and_allof_over_an_integer_with_branches_that_pass_fail_or_are_undecided()
+ {
+    let v: Value = serde_json::from_str("9007199254740993").unwrap();
+    let pass = json!({"maximum": 9007199254740993_u64});
+    let fail = json!({"maximum": 255});
+    let undecided = json!({"$ref": "#/$defs/x"});
+    let verdict = |schema: Value| validate_against(&schema, &v);
+    assert_eq!(verdict(json!({"anyOf": [fail, pass]})), Verdict::Valid);
+    assert!(matches!(
+        verdict(json!({"anyOf": [fail, fail]})),
+        Verdict::Invalid(_)
+    ));
+    assert!(matches!(
+        verdict(json!({"anyOf": [fail, undecided]})),
+        Verdict::Undecided(_)
+    ));
+    assert_eq!(verdict(json!({"not": fail})), Verdict::Valid);
+    assert!(matches!(verdict(json!({"not": pass})), Verdict::Invalid(_)));
+    assert!(matches!(
+        verdict(json!({"not": undecided})),
+        Verdict::Undecided(_)
+    ));
+    assert_eq!(verdict(json!({"oneOf": [fail, pass]})), Verdict::Valid);
+    assert!(matches!(
+        verdict(json!({"oneOf": [pass, pass]})),
+        Verdict::Invalid(_)
+    ));
+    assert!(matches!(
+        verdict(json!({"oneOf": [fail, fail]})),
+        Verdict::Invalid(_)
+    ));
+    assert!(matches!(
+        verdict(json!({"oneOf": [pass, undecided]})),
+        Verdict::Undecided(_)
+    ));
+    assert_eq!(
+        verdict(json!({"if": pass, "then": pass, "else": fail})),
+        Verdict::Valid
+    );
+    assert!(matches!(
+        verdict(json!({"if": fail, "then": pass, "else": fail})),
+        Verdict::Invalid(_)
+    ));
+    assert!(matches!(
+        verdict(json!({"if": undecided, "then": fail, "else": fail})),
+        Verdict::Invalid(_)
+    ));
+    assert!(matches!(
+        verdict(json!({"if": undecided, "then": pass, "else": fail})),
+        Verdict::Undecided(_)
+    ));
+    assert_eq!(
+        verdict(json!({"if": undecided, "then": pass, "else": pass})),
+        Verdict::Valid
+    );
+    assert!(matches!(
+        verdict(json!({"allOf": [pass, fail, undecided]})),
+        Verdict::Invalid(_)
+    ));
+    assert!(matches!(
+        verdict(json!({"allOf": [pass, undecided]})),
+        Verdict::Undecided(_)
+    ));
+}
+
+#[test]
+fn rd_121f_what_cannot_be_decided_stays_undecided_and_never_hides_a_failure() {
+    let v: Value = serde_json::from_str("9007199254740993").unwrap();
+    for keyword in [
+        json!({"$ref": "other.json"}),
+        json!({"$dynamicRef": "#x"}),
+        json!({"contains": {"type": "string"}}),
+        json!({"patternProperties": {"a": {}}}),
+        json!({"unevaluatedProperties": false}),
+    ] {
+        assert!(
+            matches!(validate_against(&keyword, &v), Verdict::Undecided(_)),
+            "{keyword}"
+        );
+        // Beside a conclusive failure the verdict is invalid.
+        let mut both = keyword.clone();
+        both["type"] = json!("string");
+        assert!(
+            matches!(validate_against(&both, &v), Verdict::Invalid(_)),
+            "{both}"
+        );
+    }
+    // An unknown keyword is an annotation, as JSON Schema says, and does not make it undecided.
+    assert_eq!(
+        validate_against(&json!({"x-note": 1, "type": "integer"}), &v),
+        Verdict::Valid
+    );
+}
+
+#[test]
+fn rd_121g_a_value_with_no_such_integer_is_decided_as_before() {
+    assert_eq!(
+        validate_against(&json!({"type": "integer", "maximum": 10}), &json!(5)),
+        Verdict::Valid
+    );
+    assert_eq!(
+        validate_against(&json!({"type": "integer"}), &json!(5.0)),
+        Verdict::Valid
+    );
+    assert!(matches!(
+        validate_against(&json!({"type": "integer"}), &json!("9007199254740993")),
+        Verdict::Invalid(_)
+    ));
+}
+
+#[test]
+fn flyingrobots_parley_vous_200_an_inherited_name_is_not_a_present_member() {
+    // A name every object inherits in some languages is not present unless the object has it.
+    for name in [
+        "toString",
+        "constructor",
+        "__proto__",
+        "hasOwnProperty",
+        "valueOf",
+    ] {
+        let schema = json!({"type": "object", "required": [name]});
+        let absent: Value = serde_json::from_str("{\"a\":9007199254740993}").unwrap();
+        assert_eq!(
+            validate_against(&schema, &absent),
+            Verdict::Invalid(vec![format!("/ must have required property '{name}'")]),
+            "{name}"
+        );
+        let present: Value =
+            serde_json::from_str(&format!("{{\"{name}\":9007199254740993}}")).unwrap();
+        assert_eq!(
+            validate_against(&schema, &present),
+            Verdict::Valid,
+            "{name} present"
+        );
+    }
+    // And a `properties` entry for such a name applies only to a member that has it.
+    let schema = json!({"properties": {"toString": {"type": "integer"}}});
+    assert_eq!(
+        validate_against(&schema, &json!({"a": "x"})),
+        Verdict::Valid
+    );
+    assert!(matches!(
+        validate_against(&schema, &json!({"toString": "x"})),
+        Verdict::Invalid(_)
+    ));
+}
+
+#[test]
+fn flyingrobots_parley_vous_204_two_subschemas_with_one_relative_id_do_not_make_a_failure_undecidable()
+ {
+    let schema = json!({"properties": {"a": {"$id": "x", "type": "string"}, "b": {"$id": "x", "type": "integer"}}});
+    let v: Value = serde_json::from_str("{\"a\":9007199254740993,\"b\":\"s\"}").unwrap();
+    let Verdict::Invalid(e) = validate_against(&schema, &v) else {
+        panic!()
+    };
+    assert_eq!(
+        e,
+        vec![
+            "/a must be string".to_owned(),
+            "/b must be integer".to_owned()
+        ]
+    );
+}
+
+#[test]
+fn flyingrobots_parley_vous_172_a_record_holding_an_integer_beyond_the_range_is_evaluated_not_set_aside()
+ {
+    // The shipped schema for an `end`, a status past the range: decided, never "not evaluated".
+    let v = validation(&end(RUN, "1", "4", "18446744073709551615"));
+    assert_eq!(errors(&v), vec!["/status must be <= 255".to_owned()]);
+    let l = load_lines(&[end(RUN, "1", "4", "18446744073709551615")]);
+    assert!(
+        !only(&l)
+            .defects
+            .iter()
+            .any(|d| d.code == DefectCode::RecordUndecided)
+    );
+}
+
+#[test]
+fn a_pattern_the_schemas_use_is_matched_as_ecmascript_matches_it() {
+    let p = "^(?!/)(?!.*(^|/)\\.\\.(/|$)).+$";
+    let schema = json!({"type": "string", "pattern": p});
+    for (s, ok) in [
+        ("a/b", true),
+        ("a", true),
+        ("/a", false),
+        ("a/../b", false),
+        ("..", false),
+        ("a/..", false),
+        ("../a", false),
+        ("a..b", true),
+        ("a/.../b", true),
+        ("", false),
+        ("a\nb", false),
+        ("a/.b", true),
+    ] {
+        assert_eq!(
+            validate_against(&schema, &json!(s)) == Verdict::Valid,
+            ok,
+            "{s:?}"
+        );
+    }
+    let semver = json!({"pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"});
+    for (s, ok) in [
+        ("1.0.0", true),
+        ("0.10.20", true),
+        ("01.0.0", false),
+        ("1.0", false),
+        ("1.0.0.0", false),
+        ("1.0.0\n", false),
+    ] {
+        assert_eq!(
+            validate_against(&semver, &json!(s)) == Verdict::Valid,
+            ok,
+            "{s:?}"
+        );
+    }
+}
+
+// ---- RD-120, RD-124: numbers kept as written -----------------------------------------------------------
+
+#[test]
+fn rd_120h_the_digits_that_went_in_come_out_unquoted() {
+    let digits = [
+        "9007199254740992",
+        "9007199254740993",
+        "-9007199254740993",
+        "18446744073709551615",
+        "170141183460469231731687303715884105727",
+        "-1",
+        "0",
+        "9007199254740991",
+    ];
+    let big = format!("1{}", "0".repeat(400));
+    for d in digits.iter().copied().chain(std::iter::once(big.as_str())) {
+        let l = load_lines(&[result(RUN, 1, &format!("[{d},{{\"v\":{d}}}]"))]);
+        let v = &only(&l).records[0].value["value"];
+        assert_eq!(v.to_string(), format!("[{d},{{\"v\":{d}}}]"));
+    }
+}
+
+#[test]
+fn rd_124_the_numeric_corpus_is_held_as_the_corpus_pins() {
+    let text = std::fs::read_to_string(format!("{REPO}/conformance/numbers/cases.jsonl")).unwrap();
+    let (mut exact, mut unrepresentable) = (0, 0);
+    for case in text.lines() {
+        let case: Value = serde_json::from_str(case).unwrap();
+        let token = case["text"].as_str().unwrap();
+        let l = load_lines(&[result(RUN, 1, token)]);
+        let b = only(&l);
+        assert_eq!(b.records.len(), 1, "{}", case["id"]);
+        assert_eq!(b.defects.len(), 0, "{}", case["id"]);
+        let got = &b.records[0].value["value"];
+        if case["outcome"] == "exact" {
+            exact += 1;
+            // The loaded value states the same value as the corpus's `emit`.
+            let emit: Value = serde_json::from_str(case["emit"].as_str().unwrap()).unwrap();
+            assert!(
+                parley_vous_core::read::values_agree(got, &emit),
+                "{}: {got} against {emit}",
+                case["id"]
+            );
+        } else {
+            unrepresentable += 1;
+            // The core holds numbers as text: what a double cannot hold is held as it was written.
+            let tokens: Vec<_> = case["tokens"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t.as_str().unwrap().to_owned())
+                .collect();
+            let shown = got.to_string();
+            assert!(
+                tokens.iter().all(|t| shown.contains(
+                    &parley_vous_core::number::value_key(t)
+                        .map_or_else(|| t.clone(), |_| t.to_ascii_lowercase().replace("e+", "e"))
+                ) || shown.contains(t.as_str())),
+                "{}: {shown}",
+                case["id"]
+            );
+        }
+    }
+    assert_eq!((exact, unrepresentable), (39, 11));
+}
+
+#[test]
+fn rd_120i_a_number_of_any_size_is_judged_in_bounded_time() {
+    let started = std::time::Instant::now();
+    for token in [
+        "1e1000000000",
+        "-1e1000000000",
+        "1e-1000000000",
+        &"1".repeat(2_000_000),
+        &format!("{}.5", "1".repeat(2_000_000)),
+        &format!("1e{}", "9".repeat(400)),
+    ] {
+        assert!(parley_vous_core::number::value_key(token).is_some());
+        let _ = rec(RUN, 1, 1, "");
+    }
+    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+}
