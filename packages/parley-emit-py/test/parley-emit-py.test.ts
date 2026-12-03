@@ -4,7 +4,7 @@
 // against the Python checker, and the TypeScript writer's inv derivation against the Python one.
 // `bun test` at the repository root runs this file, so the gate fails when the Python writer stops
 // conforming.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -15,6 +15,9 @@ import addFormats from "ajv-formats";
 import { doctor } from "../../../scripts/doctor.ts";
 import { loadReceipts } from "../../parley-vous/src/read/index.ts";
 import { computeInv, SCHEMAS } from "../../parley-vous/src/write/index.ts";
+
+// Real processes: seconds alone, over the default 5 s when the machine is busy (flyingrobots/parley-vous#273).
+setDefaultTimeout(60_000);
 
 const PKG = resolve(import.meta.dir, "..");
 const ROOT = resolve(PKG, "../..");

@@ -4,10 +4,13 @@
 // what `bun run generate` writes, the exactness of the generator versions, and the properties of
 // spec/generate/Dockerfile that make the pipeline hermetic. No test here needs Docker: the image is
 // injected.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// Real processes: seconds alone, over the default 5 s when the machine is busy (flyingrobots/parley-vous#273).
+setDefaultTimeout(60_000);
 import {
   BUNDLE, DOCKERFILE, IMAGE_MESSAGES, MANIFEST, MESSAGES, SCHEMAS, SDL, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
   manifestText, readConfig, run, runImage, writeOutput, type Deps, type Problem,

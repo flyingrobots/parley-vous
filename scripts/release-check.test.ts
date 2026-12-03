@@ -4,7 +4,7 @@
 // without history would test nothing. The package copies in each fixture are written by the
 // repository's real sync scripts, so the bundle format under test is the one the packages ship.
 // The ledger is docs/workflows/release-spec/test-plan.md.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import Ajv2020 from "ajv/dist/2020.js";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -12,6 +12,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { RETIRED_SNAPSHOTS, checkRelease, human, stamp, type Line, type PackageLine, type Phase, type Refusal } from "./release-check.ts";
 import { VOUS, PY, READ, REPO, SLOW, acceptOnMain, addDrafts, buildReleased, commit, edit, get, git, put, releaseDrafts, run, schemaDoc, snap, sync, text, top } from "./release-fixtures.ts";
+
+// Real processes: seconds alone, over the default 5 s when the machine is busy (flyingrobots/parley-vous#273).
+setDefaultTimeout(60_000);
 
 const PHASES: Phase[] = ["development", "candidate", "publication"];
 const scratch = mkdtempSync(join(tmpdir(), "parley-release-check-"));

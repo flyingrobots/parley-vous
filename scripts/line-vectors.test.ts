@@ -4,11 +4,14 @@
 // once, with the verdict the file gives it, unless the consumer pins the case by name as a gap
 // of its own (and the reader and the writer pin none). A consumer that stops running a case, or
 // stops asserting, no longer produces that report.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setDefaultTimeout } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// Real processes: seconds alone, over the default 5 s when the machine is busy (flyingrobots/parley-vous#273).
+setDefaultTimeout(60_000);
 
 interface Case { name: string; rule: string; line: string; valid: boolean; field?: string; value?: string; pair?: string }
 const FILE = "conformance/lines/cases.jsonl";
