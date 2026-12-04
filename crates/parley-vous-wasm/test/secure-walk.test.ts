@@ -113,6 +113,33 @@ describe("the secure-path walk", () => {
     expect(refused("/srv/f", false, { "/": dir(ROOT, 0o755), "/srv": dir(THEM, 0o755) })).toBe("/srv belongs to another user");
   });
 
+  test("a link target that starts with U+FEFF is walked as written: the BOM is part of the name the open follows", () => {
+    const tree = {
+      ...BASE,
+      "/tmp/mine/open": dir(ME, 0o700),
+      "/tmp/mine/\uFEFFopen": dir(ME, 0o777),
+      "/tmp/mine/l": link(ME, "\uFEFFopen"),
+    };
+    expect(refused("/tmp/mine/l/f", false, tree)).toBe("/tmp/mine/\uFEFFopen is writable by group or other");
+  });
+
+  test("a link that vanishes before it is read reports the filesystem's own error, not a decoding one", () => {
+    const gone = Object.assign(new Error("ENOENT: no such file or directory, readlink"), { code: "ENOENT" });
+    const v: PathView = {
+      ...view({ ...BASE, "/tmp/mine/l": link(ME, "x") }),
+      readlink: () => {
+        throw gone;
+      },
+    };
+    let thrown: unknown;
+    try {
+      secureWalk("/tmp/mine/l/f", false, v);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBe(gone);
+  });
+
   test("a missing final name passes, for an exclusive create to make", () => {
     for (const followFinal of [false, true]) expect(refused("/tmp/mine/new", followFinal, BASE)).toBe("passed");
   });
