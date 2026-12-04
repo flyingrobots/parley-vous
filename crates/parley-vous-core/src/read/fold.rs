@@ -251,7 +251,7 @@ fn restored_here(sidecar: &LoadedRecord, records: &[(Role, &&LoadedRecord)]) -> 
     };
     records
         .iter()
-        .any(|(_, r)| r.from_sidecar && r.seq == source)
+        .any(|(_, r)| r.seq == source && r.restored_by.contains(&sidecar.seq))
 }
 
 /// The key two runs must share to fold, or `None` when the run never folds.
@@ -519,6 +519,7 @@ mod tests {
             line: 1,
             copies: 1,
             from_sidecar: false,
+            restored_by: Vec::new(),
             projected: false,
             projected_by: Vec::new(),
             value,
