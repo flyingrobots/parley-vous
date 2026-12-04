@@ -129,6 +129,19 @@ describe("REL-3a a pending changelog heading", () => {
     expect(versionHeadings("\`\`\`\nx\n\`\`\`\n## [1.2.3] — unreleased\n").map((h) => h.form)).toEqual(["pending"]);
   });
 
+  test("CRLF line endings do not hide a heading, and a line that cannot open or close a fence does not change it", () => {
+    expect(versionHeadings("## [1.2.3] — 2026-12-04\r\n").map((h) => h.form)).toEqual(["dated"]);
+    expect(versionHeadings("# C\r\n\r\n## [1.2.3] — unreleased\r\n## [1.2.2] — 2026-12-03\r\n").map((h) => h.form)).toEqual(["pending", "dated"]);
+    expect(headingState("\r\n## [1.2.3] — unreleased\r\n", "1.2.3")).toBe("pending");
+    // A backtick fence's info string holds no backtick, so this line opens nothing and hides nothing.
+    expect(versionHeadings("```literal `x`\n## [1.2.3] — unreleased\n").map((h) => h.form)).toEqual(["pending"]);
+    // A tilde fence may have a backtick in its info string.
+    expect(versionHeadings("~~~ a `b`\n## [1.2.3] — unreleased\n~~~\n")).toEqual([]);
+    // A closing delimiter takes only spaces or tabs after it: a no-break space makes it text, so the fence stays open.
+    expect(versionHeadings("```\n```\u00a0\n## [1.2.3] — 2026-12-04\n```\n")).toEqual([]);
+    expect(versionHeadings("```\n```\t \n## [1.2.3] — 2026-12-04\n").map((h) => h.form)).toEqual(["dated"]);
+  });
+
   // The workflow's own step, run: a pending heading must make it fail and a dated one must not, so
   // a step that calls the rule and ignores its answer does not pass this.
   test("the release workflow's sanity step exits 0 for a dated heading and non-zero for a pending one", () => {
