@@ -27,7 +27,7 @@ Four decisions make up the contract, and each has a recommended option. In short
 | 3. Calling rules | Integer handles issued by the core and never reused; the outcome of an operation is a value in the result bytes; a trap discards the instance; the package pins the module's digest and the module reports its `schemaSetDigest` | WIT resources; stateless calls that carry the run's state each time; reusing an instance after a trap | The shipped module is a core module, not a component, and a trap leaves the heap in an unknown state |
 | 4. Exact values | The encodings of Table 7, each with a named refusal | A floating-point reading anywhere; `null` standing for an omitted member | The protocol compares numbers by value and tells `null` from absence |
 
-_Table 1. The four decisions, the option recommended for each, what it rejects and why. The owner decides each one; Table 9 lists what is open._
+_Table 1. The four decisions, the option recommended for each, what it rejects and why. The owner decides each one; Table 10 lists what is open._
 
 The recommendation costs one extension of the generator (non-message payloads, see [Consequences](#consequences-and-work-this-creates)) and one new export on the module (`identity`). It needs no new dependency in the core and no change to the specification.
 
@@ -89,11 +89,11 @@ Recommendation: **A.** "Bridge JSON" is JSON text with these rules, none of whic
 
 - The bytes are UTF-8 with no byte-order mark, and exactly one JSON value, which is an object.
 - A member name repeats nowhere, at any depth. The core's entry point `messages::from_line` refuses a repeated name, and so does the specification (§1.5, rule 2). A producer never writes one.
-- A number is written as the plain digits its value needs: an integer as digits, never with a fraction or an exponent, and a non-integral number only when it is a double's own value (see Decision 4). The core's `write::render_value` writes it; an adapter writes the same text.
+- A number is its exact token: an integer as plain digits, never with a fraction or an exponent, and a non-integral number as the decimal digits it states, of any length, so `0.10000000000000001` crosses as exactly that. The bridge refuses no decimal for what it is, because it carries a value and does not decide what the value may be used for. What an operation then does with it is the operation's rule, and it returns as an outcome: the writer refuses a number no double states when it renders a line (`write::render_value` names the token, which is the outcome of that emit), and the reader keeps it and lists it (`Record::unrepresentable_numbers`, flyingrobots/parley-vous#173). An adapter writes a token as Table 8 says.
 - Member order is the generated type's declared order. Nothing relies on it, and a reader accepts any order.
 - No other canonical form is claimed. RFC 8785 is not used: it defines numbers through IEEE doubles, which is the loss this decision exists to avoid.
 
-An input the core reads with this entry point and finds unreadable is refused with an outcome (Decision 3), never a trap: the core reads the bytes, so a bad payload is the caller's fault and the core is intact.
+An input the core reads with this entry point and finds unreadable is refused with the outcome `bridge.payload_unreadable` (Decision 3), never a trap: the bytes may be invalid UTF-8, not JSON, nested beyond what the core reads or an object with a repeated member name, inside a `list<u8>` that was lowered correctly. The core reads the bytes, so a bad payload is the caller's fault and the instance is intact. This is not the "Trust" rule of the boundary, which concerns invalid ABI values (a WIT `string` that is not UTF-8, an out-of-range code or discriminant) and stays undefined and trapping.
 
 ## Decision 3: the calling rules
 
@@ -123,10 +123,11 @@ A core outcome is any answer the protocol defines, including a refusal: a record
 
 | Failure | Where it surfaces | Instance afterwards |
 | --- | --- | --- |
-| A refusal, a withheld record, an invalid payload, an unknown handle | An outcome value; the call returns normally | Usable |
+| A refusal, a withheld record, an unknown handle | An outcome value; the call returns normally | Usable |
+| A payload that is not bridge JSON: invalid UTF-8, not JSON, too deep, a repeated member name, inside a correctly lowered `list<u8>` | The checked outcome `bridge.payload_unreadable`; the call returns normally | Usable |
 | A port reports an error its trait can express (a missing file, a failed write) | The core handles it by the protocol's rules and returns the outcome | Usable |
 | An import throws, a clock or randomness fails, the core panics, memory runs out | A trap; the host's call fails | Discarded |
-| The host lowers an invalid value (bad UTF-8, an out-of-range code) | Undefined today (the "Trust" rule); the adapter validates first, so none occurs | Discarded if it does |
+| The host lowers an invalid ABI value: a WIT `string` that is not UTF-8, an out-of-range code or discriminant | Undefined today (the "Trust" rule); the adapter validates first, so none occurs | Discarded if it does |
 
 _Table 6. Where each kind of failure surfaces and what the instance may do next. A trap is never an answer the protocol defines._
 
@@ -149,16 +150,31 @@ Six distinctions can be lost at a bridge, and a lost distinction is a defect tha
 
 | Distinction | Encoding in the payload | Refusal when a host cannot keep it |
 | --- | --- | --- |
-| An integer beyond 2^53-1 | The integer's digits as a JSON number, never a string and never a float; a host holds it as a `bigint` (TypeScript), an `int` (Python) or the generated type's integer (Rust). The protocol's own bounded fields (`t`, `seq`, §1.5) stay within ±(2^53-1) | A host language with no exact integer, or a value it already rounded, is refused before the call with `bridge.number_unsupported`; the core refuses a bounded field outside its range as the line's own violation |
-| A non-integral number | The digits as written, and a double only when the core does not list the number (`Record::unrepresentable_numbers`, flyingrobots/parley-vous#173) | A host that can hand a listed number over only as a double is refused with `bridge.number_unsupported`; it must hand over the source text or a decimal type |
+| An integer beyond 2^53-1 | The integer's digits as a JSON number, never a string and never a float; a host holds it as a `bigint` (TypeScript), an `int` (Python) or the generated type's integer (Rust). The protocol's own bounded fields (`t`, `seq`, §1.5) stay within ±(2^53-1) | The adapter refuses, before the call, a host number its type cannot state exactly, by Table 8: `bridge.number_unsafe` for a native number that is an integer outside ±(2^53-1), which must arrive as a `bigint`, an `int` or source text; the core refuses a bounded field outside its range as the line's own violation |
+| A non-integral number | The exact token, of any length (Decision 2). A host float is its own double value, written as that double's shortest decimal; a decimal type or source text is its exact digits | The bridge refuses no decimal. A host float that is not finite is refused with `bridge.number_not_finite`; a host type the adapter does not know is refused with `bridge.number_unsupported`. A decimal no double states is the operation's outcome (the writer's `Unrepresentable`, the reader's listing), not a bridge refusal |
 | An omitted member and `null` | An omitted member is absent from the JSON text; `null` is the JSON `null`; a generated type's optional field is absent when unset | A host `undefined` or `None` becomes omission, never `null`; a `null` where the schema forbids it is refused by the core (the line's rule 3, `Violation::Null`) and, where the generated type refuses it first, by the adapter as `bridge.null_not_allowed` |
-| Bytes and text | A payload is text: UTF-8 JSON. Binary data is never a member of a payload; where the protocol holds digests they are lowercase hexadecimal strings, and file contents cross as the `list<u8>` of the port that reads them | A string that is not valid Unicode (a lone surrogate in a JavaScript string, a Python `str` with surrogate escapes) is refused with `bridge.not_unicode`; the core already refuses a lone-surrogate escape in a line it reads |
-| Schema identity | The pair `_schema.id` and `_schema.version` of a protocol message, kept as written and never normalised or defaulted; a bridge payload that is not a message is identified by the operation that takes or returns it | A payload whose operation does not match, or a message whose pair the core does not ship, is the outcome `bridge.unknown_schema`, which names the pair |
+| Bytes and text | A payload is text: UTF-8 JSON. Binary data is never a member of a payload; where the protocol holds digests they are lowercase hexadecimal strings, and file contents cross as the `list<u8>` of the port that reads them | A string that is not valid Unicode (a lone surrogate in a JavaScript string, a Python `str` with surrogate escapes) is refused by the adapter with `bridge.not_unicode`; payload bytes that are not valid UTF-8 are the core's checked `bridge.payload_unreadable`; the core already refuses a lone-surrogate escape in a line it reads |
+| Schema identity | The pair `_schema.id` and `_schema.version` of a protocol message, kept as written and never normalised or defaulted; a bridge payload that is not a message is identified by the operation that takes or returns it | The bridge refuses only what it cannot carry: a payload whose type does not match the operation that takes it is the outcome `bridge.unknown_schema`, naming the operation's expected type and the pair given. A message whose pair the core ships no schema for is not refused: a tool may supply its own schema, the writer holds a tool's record to the document the tool declared, and the reader reports the record as partial or unvalidated when the exact pair is unavailable (§4.5, §4.6). Schema lookup and validation stay the core's protocol behaviour, and the answer reaches the caller as the core gives it |
 | Outcome identity | A stable `code` in the format `parley-vous-code` (for example `redaction.schema_conflict`, `bridge.unknown_handle`), together with the exit `status` the protocol assigns, never the message text | An outcome the adapter does not know is passed through under its code; an adapter never maps an unknown code to success |
 
 _Table 7. Each value distinction with its encoding and its refusal. The codes beginning `bridge.` are the bridge's own; every other code is the protocol's._
 
-Three consequences follow. First, an adapter never uses a language's default JSON parser on a payload, because it would round a number or merge a repeated name: it uses a reader that keeps numbers as text, or a generated type that does. Second, the refusals are raised where the distinction is lost: by the adapter before the call when only the host can know (a rounded number, a lone surrogate, an `undefined`), and by the core when the bytes arrive (a repeated name, a bounded integer out of range). Third, a `bridge.*` code is an outcome of a call or an error of the package, never a line in a receipt, so the protocol's code namespace gains nothing.
+A refusal needs information the adapter has, and a native number does not say how it was produced: a JavaScript `number` that arrives as `9007199254740992` could have been written `9007199254740992` or `9007199254740993`, and a float that arrives as `0.1` could have been typed `0.10000000000000001`. So the rule is by host type, and a caller who means an exact value passes a type that carries it.
+
+| Host type | Accepted as | Refused with |
+| --- | --- | --- |
+| TypeScript `bigint` | The integer, exactly | Never |
+| TypeScript `number`, an integer within ±(2^53-1), or non-integral and finite | Its own double value: an integer's digits, or the double's shortest decimal. A caller who meant another decimal passes source text | A native integer outside ±(2^53-1) (including 9007199254740992): `bridge.number_unsafe`; `NaN` or infinite: `bridge.number_not_finite` |
+| TypeScript source text (an exact-token wrapper the package defines) | Its exact digits | A token that is not a JSON number: `bridge.number_unsupported` |
+| Python `int` | The integer, exactly, whatever its size | Never; `bool` is a boolean, not a number |
+| Python `float` | Its own double value, as its shortest decimal | `nan` or infinite: `bridge.number_not_finite`; a `float` that is integral and outside ±(2^53-1): `bridge.number_unsafe` |
+| Python `decimal.Decimal` | Its exact digits | `NaN` or infinite: `bridge.number_not_finite` |
+| Rust generated integer or `serde_json::Number` (with `arbitrary_precision`) | The integer or the token, exactly | Never |
+| Any other host type | Nothing | `bridge.number_unsupported` |
+
+_Table 8. What each host type may hand over as a number, and the refusal. A native number is its own value and never a claim about what the caller typed; an unsafe native integer is refused and not guessed at._
+
+Three consequences follow. First, an adapter never uses a language's default JSON parser on a payload, because it would round a number or merge a repeated name: it uses a reader that keeps numbers as text, or a generated type that does. Second, the refusals are raised where the distinction is lost: by the adapter before the call when only the host can know (an unsafe native number, a lone surrogate, an `undefined`), and by the core when the bytes arrive (a repeated name, a bounded integer out of range). Third, a `bridge.*` code is an outcome of a call or an error of the package, never a line in a receipt, so the protocol's code namespace gains nothing.
 
 ## Consequences and work this creates
 
@@ -169,10 +185,10 @@ If the owner accepts the recommendation, the following follow. They are named, n
 | A bridge SDL, a non-message payload form in the `wesley-parley-vous` target for Rust, TypeScript and Python, and a `bridgeSetDigest` in the manifest | The generation task (N5) |
 | The exports: one per operation taking and returning bytes, `identity`, `close`, and the handle table | The exports task (N4) |
 | Each package's pinned module digest and its check of `identity` at load | Each package's migration task (flyingrobots/parley-vous#243, #218, #220) |
-| A conformance case per row of Table 7, run through every package | flyingrobots/parley-vous#226 |
+| A conformance case per row of Tables 7 and 8, run through every package | flyingrobots/parley-vous#226 |
 | A line in [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) linking this record from "The WebAssembly boundary" | This change, once accepted |
 
-_Table 8. The work the decision creates and where it lands. Nothing in this change implements it._
+_Table 9. The work the decision creates and where it lands. Nothing in this change implements it._
 
 What the decision does not do: it does not change the specification, any message schema or any package version, and it does not decide the reader's or the writer's operations themselves, only how they are called.
 
@@ -188,7 +204,7 @@ The owner accepted the recommended answer to each question on 2026-12-04; the la
 | Is the 4096-digit cap a bridge refusal or only the core's? | The core's: it is the numeric corpus's limit, and an adapter passes the text through | An adapter-side cap would need the same corpus cases in three languages |
 | Is the module ever a component? | Not decided here; the contract uses no resource, so a later component keeps it | A WIT resource design would revisit Decision 3, option B |
 
-_Table 9. Questions the recommendation leaves to the owner, with the answer assumed and what changes otherwise._
+_Table 10. Questions the recommendation leaves to the owner, with the answer assumed and what changes otherwise._
 
 ## Appendix: sources
 
@@ -202,4 +218,4 @@ _Table 9. Questions the recommendation leaves to the owner, with the answer assu
 | [`wesley-parley-vous`](https://github.com/flyingrobots/wesley-parley-vous) | What the generator renders: JSON Schema, and message types for Rust, TypeScript and Python; no WIT, no emit or read functions |
 | [`generated/manifest.json`](../../generated/manifest.json) | `schemaSetDigest`, the digest a package and the core compare |
 
-_Table 10. The files and records this decision rests on._
+_Table 11. The files and records this decision rests on._
