@@ -86,6 +86,18 @@ impl RunId {
         Self(String::from(PLACEHOLDER_RUN_ID))
     }
 
+    /// `text` as a run id when it has the shape [`RunId::generate`] gives one: a ULID, 26
+    /// characters of Crockford base32 in upper case, the first at most `7` (a 48-bit time).
+    /// Anything else, a `/`, a `.` or a NUL among them, is `None`, so a run id is always a safe
+    /// name for a file.
+    pub fn parse(text: &str) -> Option<Self> {
+        let bytes = text.as_bytes();
+        let shaped = bytes.len() == 26
+            && bytes.iter().all(|b| CROCKFORD.contains(b))
+            && bytes.first().is_some_and(|b| *b <= b'7');
+        shaped.then(|| Self(String::from(text)))
+    }
+
     /// The id as text.
     pub fn as_str(&self) -> &str {
         &self.0

@@ -1,6 +1,6 @@
 """A wasmtime host for the core module built from wit/parley-vous.wit, for tests.
 
-It provides the 18 port imports from a ``Ports`` object, calls the probe and conformance
+It provides the 28 port imports from a ``Ports`` object, calls the probe and conformance
 exports, and lifts and lowers the canonical ABI by hand, as an adapter does
 (flyingrobots/parley-vous#249). Its layouts and codes are Table 1f's and Table 1g's in
 docs/ARCHITECTURE.md. Three checks hold them: test_layout.py compares each lowering and lifting
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import struct
 from dataclasses import dataclass
-from typing import Any, Callable, List, Optional, Tuple
+from typing import Any, Callable, List, Optional, Tuple, Union
 
 from wasmtime import Config, Engine, FuncType, Instance, Linker, Memory, Module, Store, ValType
 
@@ -26,6 +26,7 @@ ENV_ERROR_KINDS = ("not-unicode", "unavailable")
 STREAM_NAMES = ("stdout", "stderr")
 ACCESSES = ("default", "owner-only")
 ENTRY_KINDS = ("file", "directory", "other")
+ENTRY_METADATA_TAGS = ("entry", "link")
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,31 @@ class FileMetadata:
     kind: str
     len: int
     modified: int
+
+
+@dataclass(frozen=True)
+class Entry:
+    """``entry-metadata``'s ``entry``: what ``metadata-in`` found, when it is not a link."""
+
+    metadata: FileMetadata
+
+
+@dataclass(frozen=True)
+class Link:
+    """``entry-metadata``'s ``link``: a symbolic link itself, made at ``modified``."""
+
+    modified: int
+
+
+EntryMetadata = Union[Entry, Link]
+
+
+@dataclass(frozen=True)
+class Placed:
+    """What the probe's ``place-receipt`` returns."""
+
+    path: str
+    anchored: bool
 
 
 @dataclass(frozen=True)
@@ -205,6 +231,48 @@ def _lower_metadata(mem: GuestMemory, at: int, ok: FileMetadata) -> None:
     mem.write(at, struct.pack("<B7xQq", ENTRY_KINDS.index(ok.kind), ok.len, ok.modified))
 
 
+# entry-metadata, inside a result<entry-metadata, fs-error>'s ok at 8: its case at 0, ``entry``'s
+# file-metadata at 8 and ``link``'s s64 at 8.
+def _lower_entry_metadata(mem: GuestMemory, at: int, ok: EntryMetadata) -> None:
+    if isinstance(ok, Entry):
+        mem.write(at, bytes([ENTRY_METADATA_TAGS.index("entry")]))
+        _lower_metadata(mem, at + 8, ok.metadata)
+    else:
+        mem.write(at, bytes([ENTRY_METADATA_TAGS.index("link")]))
+        mem.write(at + 8, struct.pack("<q", ok.modified))
+
+
+def _lift_entry_metadata(mem: GuestMemory, at: int) -> EntryMetadata:
+    if ENTRY_METADATA_TAGS[mem.u8(at)] == "entry":
+        return Entry(_lift_metadata(mem, at + 8))
+    (modified,) = struct.unpack("<q", mem.read(at + 8, 8))
+    return Link(modified)
+
+
+def _handle_bits(dir_: int) -> int:
+    """A handle as the host lowers it: a u32, refused before it is lowered if it is not one."""
+    if not isinstance(dir_, int) or isinstance(dir_, bool) or not 0 <= dir_ <= 0xFFFF_FFFF:
+        raise ValueError(f"{dir_!r} is not a u32 directory handle")
+    return dir_
+
+
+# dir-handle, inside a result<dir-handle, fs-error>'s ok at 8: a u32.
+def _lower_handle(mem: GuestMemory, at: int, dir_: int) -> None:
+    mem.write(at, struct.pack("<I", _handle_bits(dir_)))
+
+
+def _lift_handle(mem: GuestMemory, at: int) -> int:
+    (dir_,) = struct.unpack("<I", mem.read(at, 4))
+    return dir_
+
+
+# result<placed, string>: discriminant at 0; ok's path at 4 and anchored at 12; err's string at 4.
+def _lift_placed_result(mem: GuestMemory, ret: int) -> Any:
+    if mem.u8(ret) == 0:
+        return Ok(Placed(mem.string_at(ret + 4), mem.u8(ret + 12) != 0))
+    return Err(mem.string_at(ret + 4))
+
+
 # result<_, string>: discriminant at 0, the message at 4.
 def _lower_string_error_result(mem: GuestMemory, ret: int, result: Any) -> None:
     if isinstance(result, Ok):
@@ -294,6 +362,38 @@ def _define_imports(linker: Linker, mem: GuestMemory, ports: Any) -> None:
         mem, _u32(ret), ports.home_dir(), lambda at, ok: _lower_option_string(mem, at, ok)))
     define("randomness", "fill", [i32, i32], [], lambda length, ret: mem.set_pair(
         _u32(ret), mem.put_bytes(ports.fill(_u32(length)))))
+    _define_directory_imports(define, mem, ports, text, raw)
+
+
+def _define_directory_imports(define: Callable[..., None], mem: GuestMemory, ports: Any,
+                              text: Callable[[int, int], str], raw: Callable[[int, int], bytes]) -> None:
+    """The filesystem port's directory-handle imports (Table 1d, from ``creates-anchored`` on)."""
+    i32 = ValType.i32()
+    fs = "filesystem"
+
+    def fs_done(ret: int, result: Any) -> None:
+        _lower_fs(mem, _u32(ret), result, lambda at, ok: None)
+
+    def fs_handle(ret: int, result: Any) -> None:
+        _lower_fs(mem, _u32(ret), result, lambda at, ok: _lower_handle(mem, at, ok))
+
+    define(fs, "creates-anchored", [], [i32], lambda: 1 if ports.creates_anchored() else 0)
+    define(fs, "open-dir", [i32] * 3, [], lambda p, n, ret: fs_handle(ret, ports.open_dir(text(p, n))))
+    define(fs, "close-dir", [i32], [], lambda dir_: ports.close_dir(_u32(dir_)))
+    define(fs, "create-new-in", [i32] * 7, [], lambda dir_, p, n, bp, bn, access, ret: fs_done(
+        ret, ports.create_new_in(_u32(dir_), text(p, n), raw(bp, bn), ACCESSES[access])))
+    define(fs, "remove-in", [i32] * 4, [], lambda dir_, p, n, ret: fs_done(
+        ret, ports.remove_in(_u32(dir_), text(p, n))))
+    define(fs, "metadata-in", [i32] * 4, [], lambda dir_, p, n, ret: _lower_fs(
+        mem, _u32(ret), ports.metadata_in(_u32(dir_), text(p, n)), lambda at, ok: _lower_entry_metadata(mem, at, ok)))
+    define(fs, "open-dir-to-read", [i32] * 3, [], lambda p, n, ret: fs_handle(ret, ports.open_dir_to_read(text(p, n))))
+    define(fs, "list-dir-in", [i32] * 4, [], lambda dir_, p, n, ret: _lower_fs(
+        mem, _u32(ret), ports.list_dir_in(_u32(dir_), text(p, n)),
+        lambda at, ok: mem.set_pair(at, mem.put_string_list(ok))))
+    define(fs, "read-in", [i32] * 4, [], lambda dir_, p, n, ret: _lower_fs(
+        mem, _u32(ret), ports.read_in(_u32(dir_), text(p, n)), lambda at, ok: mem.set_pair(at, mem.put_bytes(ok))))
+    define(fs, "append-in", [i32] * 6, [], lambda dir_, p, n, bp, bn, ret: fs_done(
+        ret, ports.append_in(_u32(dir_), text(p, n), raw(bp, bn))))
 
 
 class Probe:
@@ -398,6 +498,46 @@ class Probe:
     def fill(self, length: int) -> bytes:
         return self._via_return_area("fill", [length], self.mem.bytes_at)
 
+    def creates_anchored(self) -> bool:
+        return self.exports[f"{PREFIX}probe#creates-anchored"](self.store) != 0
+
+    def open_dir(self, path: str) -> Any:
+        return self._fs("open-dir", [*self.mem.put_string(path)], lambda at: _lift_handle(self.mem, at))
+
+    def close_dir(self, dir_: int) -> None:
+        self.exports[f"{PREFIX}probe#close-dir"](self.store, _i32(_handle_bits(dir_)))
+
+    def create_new_in(self, dir_: int, relative: str, data: bytes, access: str) -> Any:
+        return self._done("create-new-in", [_handle_bits(dir_), *self.mem.put_string(relative),
+                                            *self.mem.put_bytes(data), ACCESSES.index(access)])
+
+    def remove_in(self, dir_: int, relative: str) -> Any:
+        return self._done("remove-in", [_handle_bits(dir_), *self.mem.put_string(relative)])
+
+    def metadata_in(self, dir_: int, relative: str) -> Any:
+        return self._fs("metadata-in", [_handle_bits(dir_), *self.mem.put_string(relative)],
+                        lambda at: _lift_entry_metadata(self.mem, at))
+
+    def open_dir_to_read(self, path: str) -> Any:
+        return self._fs("open-dir-to-read", [*self.mem.put_string(path)], lambda at: _lift_handle(self.mem, at))
+
+    def list_dir_in(self, dir_: int, relative: str) -> Any:
+        return self._fs("list-dir-in", [_handle_bits(dir_), *self.mem.put_string(relative)],
+                        lambda at: _lift_string_list(self.mem, at))
+
+    def read_in(self, dir_: int, relative: str) -> Any:
+        return self._fs("read-in", [_handle_bits(dir_), *self.mem.put_string(relative)], self.mem.bytes_at)
+
+    def append_in(self, dir_: int, relative: str, data: bytes) -> Any:
+        return self._done("append-in", [_handle_bits(dir_), *self.mem.put_string(relative), *self.mem.put_bytes(data)])
+
+    def digest_tree(self, root: str) -> Any:
+        return self._fs("digest-tree", [*self.mem.put_string(root)], self.mem.string_at)
+
+    def place_receipt(self, run: str) -> Any:
+        return self._via_return_area("place-receipt", [*self.mem.put_string(run)],
+                                     lambda ret: _lift_placed_result(self.mem, ret))
+
     # The conformance exports (docs/ARCHITECTURE.md Tables 1h to 1j).
 
     def send_known(self) -> None:
@@ -413,6 +553,11 @@ class Probe:
     def known_metadata(self, kind: str) -> Any:
         return self._via_return_area("known-metadata", [*self.mem.put_string(kind)],
                                      lambda ret: _lift_fs(self.mem, ret, lambda at: _lift_metadata(self.mem, at)),
+                                     "conformance")
+
+    def known_entry_metadata(self, kind: str) -> Any:
+        return self._via_return_area("known-entry-metadata", [*self.mem.put_string(kind)],
+                                     lambda ret: _lift_fs(self.mem, ret, lambda at: _lift_entry_metadata(self.mem, at)),
                                      "conformance")
 
     def known_var(self, name: str) -> Any:

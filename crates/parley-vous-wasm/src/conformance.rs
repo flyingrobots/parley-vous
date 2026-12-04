@@ -9,18 +9,25 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use parley_vous_core::port::{
-    Access, ByteWindow, Clock, EntryKind, EnvError, EnvErrorKind, Environment, Filesystem, FsError,
-    FsErrorKind, IfAbsent, Metadata, Randomness, StreamError, StreamName, Streams, UnixNanos,
+    Access, ByteWindow, Clock, DirHandle, EntryKind, EnvError, EnvErrorKind, Environment,
+    Filesystem, FsError, FsErrorKind, IfAbsent, Metadata, Randomness, StreamError, StreamName,
+    Streams, UnixNanos,
 };
 
 use crate::Exports;
 use crate::bindings::exports::parley_vous::core::conformance::Guest;
 use crate::bindings::parley_vous::core::types as wit;
-use crate::convert::{env_error_to_wit, fs_error_to_wit, metadata_to_wit, stream_error_to_wit};
+use crate::convert::{
+    entry_metadata_to_wit, env_error_to_wit, fs_error_to_wit, metadata_to_wit, stream_error_to_wit,
+};
 use crate::ports::ImportedPorts;
 
 /// `short-write`'s `written` in Tables 1i and 1j: every byte different.
 const WRITTEN: u64 = 0x1122_3344_5566_7788;
+
+/// The handle `expect-known` passes to every `-in` import (Table 1i): above 2^31, so a host that
+/// reads a `u32` signed records another number.
+const HELD: DirHandle = DirHandle::new(0x8000_0008);
 
 /// The `fs-error-kind` cases by name, in Table 1g's order.
 const FS_ERROR_KINDS: [(&str, FsErrorKind); 6] = [
@@ -73,6 +80,23 @@ impl Guest for Exports {
         );
         let mut random = [0; 33];
         ports.fill(&mut random);
+        // Table 1h's directory-handle rows: each handle names the import it is sent to.
+        let _ = ports.open_dir("/known/open-dir");
+        let _ = ports.open_dir_to_read("/known/open-dir-to-read");
+        ports.close_dir(DirHandle::new(0x8000_0001));
+        let created = DirHandle::new(0x8000_0002);
+        let _ = ports.create_new_in(created, "access/default", b"default", Access::Default);
+        let _ = ports.create_new_in(
+            created,
+            "access/owner-only",
+            b"owner-only",
+            Access::OwnerOnly,
+        );
+        let _ = ports.append_in(DirHandle::new(0x8000_0003), "append-in", b"append-in");
+        let _ = ports.remove_in(DirHandle::new(0x8000_0004), "remove-in");
+        let _ = ports.metadata_in(DirHandle::new(0x8000_0005), "metadata-in");
+        let _ = ports.list_dir_in(DirHandle::new(0x8000_0006), "list-dir-in");
+        let _ = ports.read_in(DirHandle::new(0x8000_0007), "read-in");
     }
 
     fn expect_known() -> Vec<String> {
@@ -80,6 +104,8 @@ impl Guest for Exports {
         expect_metadata(&mut m);
         expect_files(&mut m);
         expect_fs_results(&mut m);
+        expect_dir_handles(&mut m);
+        expect_dir_handle_errors(&mut m);
         expect_environment(&mut m);
         expect_streams_clock_randomness(&mut m);
         m.0
@@ -111,6 +137,20 @@ impl Guest for Exports {
             len,
             UnixNanos::new(modified),
         )))
+    }
+
+    fn known_entry_metadata(kind: String) -> Result<wit::EntryMetadata, wit::FsError> {
+        let metadata = match kind.as_str() {
+            "file" => Metadata::new(EntryKind::File, 0x4142_4344_4546_4748, UnixNanos::new(-8)),
+            "link" => Metadata::link(UnixNanos::new(-9)),
+            _ => {
+                return Err(fs_error_to_wit(&FsError::new(
+                    FsErrorKind::Other,
+                    String::from("unknown name"),
+                )));
+            }
+        };
+        Ok(entry_metadata_to_wit(metadata))
     }
 
     fn known_var(name: String) -> Result<Option<String>, wit::EnvError> {
@@ -310,6 +350,125 @@ fn expect_fs_results(m: &mut Mismatches) {
         let call = format!("remove-file {path}");
         expect_fs_error(m, &call, ports.remove_file(&path), name, kind);
     }
+}
+
+/// Table 1i's directory-handle rows: `creates-anchored` both ways, the handles `open-dir` and
+/// `open-dir-to-read` return, both cases of `metadata-in` and the ok answer of every `-in` import.
+fn expect_dir_handles(m: &mut Mismatches) {
+    let mut ports = ImportedPorts;
+    // No argument tells the two calls apart, so the host answers by their order.
+    m.check(ports.creates_anchored(), "creates-anchored");
+    m.check(!ports.creates_anchored(), "creates-anchored 2");
+    m.check(
+        ports.open_dir("/known/handle").map(DirHandle::get) == Ok(0xF000_0001),
+        "open-dir /known/handle",
+    );
+    m.check(
+        ports.open_dir_to_read("/known/handle").map(DirHandle::get) == Ok(0xF000_0002),
+        "open-dir-to-read /known/handle",
+    );
+    match ports.metadata_in(HELD, "file") {
+        Ok(found) => {
+            m.check(found.kind() == EntryKind::File, "metadata-in file: kind");
+            m.check(
+                found.byte_len() == 0x3132_3334_3536_3738,
+                "metadata-in file: len",
+            );
+            m.check(found.modified().get() == -6, "metadata-in file: modified");
+            m.check(!found.is_link(), "metadata-in file: link");
+        }
+        Err(_) => m.check(false, "metadata-in file: an error"),
+    }
+    match ports.metadata_in(HELD, "link") {
+        Ok(found) => {
+            m.check(found.is_link(), "metadata-in link: link");
+            m.check(found.modified().get() == -7, "metadata-in link: modified");
+        }
+        Err(_) => m.check(false, "metadata-in link: an error"),
+    }
+    m.check(
+        ports.list_dir_in(HELD, "names").as_deref()
+            == Ok(&[String::from("a"), String::new(), String::from("é")][..]),
+        "list-dir-in names",
+    );
+    m.check(
+        ports.read_in(HELD, "bytes").as_deref() == Ok(&[0, 1, 2, 0xff][..]),
+        "read-in bytes",
+    );
+    m.check(
+        ports
+            .create_new_in(HELD, "ok", b"", Access::Default)
+            .is_ok(),
+        "create-new-in ok",
+    );
+    m.check(ports.append_in(HELD, "ok", b"").is_ok(), "append-in ok");
+    m.check(ports.remove_in(HELD, "ok").is_ok(), "remove-in ok");
+}
+
+/// Table 1i's directory-handle error rows: the error branch of every directory-handle import,
+/// so a host that lowers one at the wrong offsets fails whichever import it is lowered for.
+fn expect_dir_handle_errors(m: &mut Mismatches) {
+    let mut ports = ImportedPorts;
+    let name = "short-write";
+    let kind = FsErrorKind::ShortWrite { written: WRITTEN };
+    let path = "/known/err/short-write";
+    let relative = "err/short-write";
+    expect_fs_error(
+        m,
+        "open-dir /known/err/short-write",
+        ports.open_dir(path),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "open-dir-to-read /known/err/short-write",
+        ports.open_dir_to_read(path),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "metadata-in err/short-write",
+        ports.metadata_in(HELD, relative),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "list-dir-in err/short-write",
+        ports.list_dir_in(HELD, relative),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "read-in err/short-write",
+        ports.read_in(HELD, relative),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "create-new-in err/short-write",
+        ports.create_new_in(HELD, relative, b"", Access::Default),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "append-in err/short-write",
+        ports.append_in(HELD, relative, b""),
+        name,
+        kind,
+    );
+    expect_fs_error(
+        m,
+        "remove-in err/short-write",
+        ports.remove_in(HELD, relative),
+        name,
+        kind,
+    );
 }
 
 /// Table 1i's `var`, `current-dir` and `home-dir` rows.

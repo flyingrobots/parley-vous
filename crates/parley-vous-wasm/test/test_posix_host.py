@@ -1,0 +1,388 @@
+"""A host that holds directories open, on a real POSIX filesystem, through the module
+(flyingrobots/parley-vous#309).
+
+``posix_host.PosixPorts`` answers ``creates-anchored`` with true, and the core reaches the receipt
+and a declared tree through the directory-handle imports. Each test acts through the module's probe,
+so what it shows crossed the boundary: the core places the receipt through a held directory and
+lets go of it, digests a tree through a handle opened to read, and every refusal the trait names
+(a link beneath a handle, a directory others can write, a write through a read-only handle, a
+handle that is not open) comes back as the operation's error. Skips without
+PARLEY_VOUS_WASM_MODULE (see test_boundary.py).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import stat
+import tempfile
+import threading
+import unittest
+from typing import Any, Callable, List, Tuple
+
+from wasmtime import Module
+
+from posix_host import PosixPorts
+from required import module_path
+from stub_host import Entry, Err, FileMetadata, FsError, IfAbsent, Link, Ok, Placed, Probe, engine
+
+MODULE_PATH = module_path()
+
+ENGINE = engine()
+MODULE = Module.from_file(ENGINE, MODULE_PATH)
+
+
+def other(result: Any) -> bool:
+    return isinstance(result, Err) and result.error.tag == "other"
+
+
+def content(path: str) -> bytes:
+    with open(path, "rb") as file:
+        return file.read()
+
+
+class HostCase(unittest.TestCase):
+    """Each test gets a canonical directory of its own, this user's with no group or other write."""
+
+    def setUp(self) -> None:
+        self.root = os.path.realpath(tempfile.mkdtemp(prefix="pv-309-"))
+        os.chmod(self.root, 0o700)
+        self.addCleanup(self._remove)
+
+    def _remove(self) -> None:
+        for at, dirs, _ in os.walk(self.root):
+            for name in dirs:
+                if not os.path.islink(os.path.join(at, name)):
+                    os.chmod(os.path.join(at, name), 0o700)
+        shutil.rmtree(self.root)
+
+    def path(self, *names: str) -> str:
+        return os.path.join(self.root, *names)
+
+    def probe(self, **env: Any) -> Tuple[Probe, PosixPorts]:
+        ports = PosixPorts(env.pop("cwd", self.root), env.pop("env", None), env.pop("home", None))
+        return Probe(ENGINE, MODULE, ports), ports
+
+    def held(self, probe: Probe, *names: str) -> int:
+        result = probe.open_dir(self.path(*names))
+        self.assertIsInstance(result, Ok, result)
+        return result.value
+
+
+class AnchoredPlacementTest(HostCase):
+    def test_it_answers_creates_anchored_with_true(self) -> None:
+        probe, _ = self.probe()
+        self.assertTrue(probe.creates_anchored())
+
+    def test_place_receipt_creates_the_receipt_through_a_held_directory_and_lets_it_go(self) -> None:
+        probe, ports = self.probe(home=self.path("home"))
+        receipt = self.path(".parley-vous", "receipts", "01KBX300000000000000000309.jsonl")
+        self.assertEqual(probe.place_receipt("01KBX300000000000000000309"), Ok(Placed(receipt, True)))
+        self.assertEqual(os.stat(receipt).st_size, 0)
+        self.assertEqual(len(ports.issued), 1)
+        self.assertEqual(ports.open_handles(), 0)
+        self.assertEqual([n for n in os.listdir(self.path(".parley-vous", "receipts")) if n.startswith(".staging-")], [])
+
+    def test_a_receipts_directory_others_can_write_fails_the_location_and_the_core_relocates(self) -> None:
+        os.makedirs(self.path("work", ".parley-vous", "receipts"))
+        os.chmod(self.path("work", ".parley-vous", "receipts"), 0o777)
+        probe, ports = self.probe(cwd=self.path("work"), env={"XDG_STATE_HOME": self.path("state")})
+        placed = probe.place_receipt("01KBX300000000000000000309")
+        self.assertIsInstance(placed, Ok, placed)
+        self.assertTrue(placed.value.anchored)
+        self.assertTrue(placed.value.path.startswith(self.path("state") + "/"), placed.value.path)
+        self.assertFalse(os.path.exists(self.path("work", ".parley-vous", "receipts", "01KBX300000000000000000309.jsonl")))
+        self.assertEqual(ports.open_handles(), 0)
+
+
+class OpenDirTest(HostCase):
+    def test_handles_count_from_1_and_are_never_reused(self) -> None:
+        probe, _ = self.probe()
+        first = self.held(probe)
+        probe.close_dir(first)
+        second = self.held(probe)
+        self.assertEqual((first, second), (1, 2))
+
+    def test_a_closed_handle_is_refused_and_closing_it_again_is_ignored(self) -> None:
+        probe, _ = self.probe()
+        dir_ = self.held(probe)
+        probe.close_dir(dir_)
+        probe.close_dir(dir_)
+        self.assertTrue(other(probe.create_new_in(dir_, "x", b"x", "default")))
+        self.assertTrue(other(probe.list_dir_in(dir_, "")))
+        self.assertFalse(os.path.exists(self.path("x")))
+
+    def test_a_directory_others_can_write_fails_open_dir(self) -> None:
+        os.mkdir(self.path("shared"))
+        os.chmod(self.path("shared"), 0o777)
+        probe, _ = self.probe()
+        self.assertTrue(other(probe.open_dir(self.path("shared"))))
+
+    def test_a_directory_below_one_others_can_write_fails_open_dir(self) -> None:
+        os.makedirs(self.path("shared", "mine"))
+        os.chmod(self.path("shared"), 0o777)
+        probe, _ = self.probe()
+        self.assertTrue(other(probe.open_dir(self.path("shared", "mine"))))
+
+    def test_open_dir_of_a_missing_directory_is_not_found_and_of_a_file_other(self) -> None:
+        open(self.path("file"), "wb").close()
+        probe, _ = self.probe()
+        self.assertEqual(probe.open_dir(self.path("none")).error.tag, "not-found")
+        self.assertTrue(other(probe.open_dir(self.path("file"))))
+
+
+class WriteBeneathTest(HostCase):
+    def test_create_new_in_makes_missing_directories_owner_only_and_writes_the_file_whole(self) -> None:
+        probe, _ = self.probe()
+        dir_ = self.held(probe)
+        self.assertEqual(probe.create_new_in(dir_, "run/1.json", b"abc", "owner-only"), Ok(None))
+        self.assertEqual(content(self.path("run", "1.json")), b"abc")
+        self.assertEqual(stat.S_IMODE(os.stat(self.path("run")).st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(os.stat(self.path("run", "1.json")).st_mode), 0o600)
+        self.assertEqual([n for n in os.listdir(self.path("run")) if n.startswith(".staging-")], [])
+
+    def test_create_new_in_never_replaces_what_is_there(self) -> None:
+        with open(self.path("f"), "wb") as file:
+            file.write(b"theirs")
+        os.symlink(self.path("nowhere"), self.path("dangling"))
+        probe, _ = self.probe()
+        dir_ = self.held(probe)
+        for name in ("f", "dangling"):
+            with self.subTest(name):
+                self.assertEqual(probe.create_new_in(dir_, name, b"mine", "default").error.tag, "already-exists")
+        self.assertEqual(content(self.path("f")), b"theirs")
+        self.assertFalse(os.path.exists(self.path("nowhere")))
+
+    def test_a_link_beneath_the_handle_is_never_followed_by_a_write(self) -> None:
+        os.mkdir(self.path("elsewhere"))
+        os.symlink(self.path("elsewhere"), self.path("link"))
+        open(self.path("elsewhere", "f"), "wb").close()
+        probe, _ = self.probe()
+        dir_ = self.held(probe)
+        self.assertTrue(other(probe.create_new_in(dir_, "link/x", b"x", "default")))
+        self.assertTrue(other(probe.append_in(dir_, "link/f", b"x")))
+        self.assertTrue(other(probe.remove_in(dir_, "link/f")))
+        self.assertEqual(os.listdir(self.path("elsewhere")), ["f"])
+        self.assertEqual(os.path.getsize(self.path("elsewhere", "f")), 0)
+
+    def test_remove_in_removes_a_link_itself_not_what_it_leads_to(self) -> None:
+        open(self.path("target"), "wb").close()
+        os.symlink(self.path("target"), self.path("link"))
+        probe, _ = self.probe()
+        dir_ = self.held(probe)
+        self.assertEqual(probe.remove_in(dir_, "link"), Ok(None))
+        self.assertFalse(os.path.lexists(self.path("link")))
+        self.assertTrue(os.path.exists(self.path("target")))
+
+    def test_a_directory_beneath_the_handle_others_can_write_refuses_every_write_through_it(self) -> None:
+        os.mkdir(self.path("shared"))
+        open(self.path("shared", "f"), "wb").close()
+        os.chmod(self.path("shared"), 0o777)
+        probe, _ = self.probe()
+        dir_ = self.held(probe)
+        self.assertTrue(other(probe.create_new_in(dir_, "shared/x", b"x", "default")))
+        self.assertTrue(other(probe.append_in(dir_, "shared/f", b"x")))
+        self.assertTrue(other(probe.remove_in(dir_, "shared/f")))
+        self.assertEqual(sorted(os.listdir(self.path("shared"))), ["f"])
+        self.assertEqual(os.path.getsize(self.path("shared", "f")), 0)
+
+    def test_append_in_appends_to_a_file_and_never_creates_one(self) -> None:
+        with open(self.path("r.jsonl"), "wb") as file:
+            file.write(b"a\n")
+        probe, _ = self.probe()
+        dir_ = self.held(probe)
+        self.assertEqual(probe.append_in(dir_, "r.jsonl", b"b\n"), Ok(None))
+        self.assertEqual(content(self.path("r.jsonl")), b"a\nb\n")
+        self.assertEqual(probe.append_in(dir_, "gone.jsonl", b"x").error.tag, "not-found")
+        self.assertFalse(os.path.exists(self.path("gone.jsonl")))
+
+    def test_a_relative_that_is_not_names_is_an_invalid_path(self) -> None:
+        probe, _ = self.probe()
+        dir_ = self.held(probe)
+        for relative in ("", "../x", "a//b", "a/", "/a", "./a"):
+            with self.subTest(relative):
+                self.assertEqual(probe.create_new_in(dir_, relative, b"x", "default").error.tag, "invalid-path")
+        self.assertEqual(os.listdir(self.root), [])
+
+
+class AppendByPathTest(HostCase):
+    def test_append_create_starts_again_once_when_the_file_is_removed_before_it_is_opened(self) -> None:
+        with open(self.path("h"), "wb") as file:
+            file.write(b"theirs")
+        removals: List[str] = []
+
+        def remove_once(path: str) -> None:
+            if not removals:
+                os.unlink(path)
+            removals.append(path)
+
+        probe, ports = self.probe()
+        ports.before_reopen = remove_once
+        self.assertEqual(probe.append(self.path("h"), b"mine", IfAbsent("create", "owner-only")), Ok(None))
+        self.assertEqual(content(self.path("h")), b"mine")
+        self.assertEqual(removals, [self.path("h")])
+
+
+    def test_append_create_stops_with_other_after_two_attempts_when_the_file_vanishes_each_time(self) -> None:
+        # Another writer makes the file before each create and removes it before each reopen. A
+        # retry past the second attempt would make a third file; the guard fails it, not hangs it.
+        created: List[str] = []
+        removed: List[str] = []
+
+        def make(path: str) -> None:
+            if len(created) == 2:
+                raise AssertionError("a third attempt")
+            created.append(path)
+            with open(path, "wb") as file:
+                file.write(b"theirs")
+
+        def remove(path: str) -> None:
+            removed.append(path)
+            os.unlink(path)
+
+        probe, ports = self.probe()
+        ports.before_create = make
+        ports.before_reopen = remove
+        result = probe.append(self.path("h"), b"mine", IfAbsent("create", "owner-only"))
+        self.assertTrue(other(result), result)
+        self.assertEqual((len(created), len(removed)), (2, 2))
+        self.assertFalse(os.path.exists(self.path("h")))
+
+
+class ReadOnlyHandleTest(HostCase):
+    def test_a_handle_opened_to_read_refuses_every_write(self) -> None:
+        with open(self.path("f"), "wb") as file:
+            file.write(b"kept")
+        probe, _ = self.probe()
+        result = probe.open_dir_to_read(self.root)
+        self.assertIsInstance(result, Ok, result)
+        dir_ = result.value
+        self.assertTrue(other(probe.create_new_in(dir_, "x", b"x", "default")))
+        self.assertTrue(other(probe.append_in(dir_, "f", b"x")))
+        self.assertTrue(other(probe.remove_in(dir_, "f")))
+        self.assertEqual(sorted(os.listdir(self.root)), ["f"])
+        self.assertEqual(content(self.path("f")), b"kept")
+
+    def test_it_reads_a_tree_others_can_write_and_follows_a_link_to_its_root(self) -> None:
+        os.makedirs(self.path("tree", "sub"))
+        with open(self.path("tree", "sub", "f"), "wb") as file:
+            file.write(b"abc")
+        os.chmod(self.path("tree", "sub"), 0o777)
+        os.symlink(self.path("tree"), self.path("declared"))
+        probe, _ = self.probe()
+        dir_ = probe.open_dir_to_read(self.path("declared")).value
+        self.assertEqual(probe.list_dir_in(dir_, ""), Ok(["sub"]))
+        self.assertEqual(probe.list_dir_in(dir_, "sub"), Ok(["f"]))
+        self.assertEqual(probe.read_in(dir_, "sub/f"), Ok(b"abc"))
+        found = probe.metadata_in(dir_, "sub/f")
+        self.assertIsInstance(found.value, Entry)
+        self.assertEqual((found.value.metadata.kind, found.value.metadata.len), ("file", 3))
+
+    def test_beneath_it_a_link_is_reported_as_itself_and_never_followed(self) -> None:
+        os.mkdir(self.path("tree"))
+        os.mkdir(self.path("secret"))
+        with open(self.path("secret", "key"), "wb") as file:
+            file.write(b"credential")
+        os.symlink(self.path("secret", "key"), self.path("tree", "key"))
+        os.symlink(self.path("secret"), self.path("tree", "dir"))
+        probe, _ = self.probe()
+        dir_ = probe.open_dir_to_read(self.path("tree")).value
+        modified = os.lstat(self.path("tree", "key")).st_mtime_ns
+        self.assertEqual(probe.metadata_in(dir_, "key"), Ok(Link(modified)))
+        self.assertTrue(other(probe.read_in(dir_, "key")))
+        self.assertTrue(other(probe.read_in(dir_, "dir/key")))
+        self.assertTrue(other(probe.list_dir_in(dir_, "dir")))
+
+
+DEADLINE_SECONDS = 5
+
+
+class FifoTest(HostCase):
+    """A FIFO swapped in where a file was looked at must be refused, never waited on: an open that
+    blocks would hang the core's tree read until another process opened the other end."""
+
+    def within_deadline(self, call: Callable[[], Any], release: Callable[[], None]) -> Any:
+        """``call``'s result, or a failure when it has not returned by the deadline, after which
+        ``release`` opens the FIFO's other end so the blocked call can end."""
+        outcome: List[Any] = []
+        worker = threading.Thread(target=lambda: outcome.append(call()), daemon=True)
+        worker.start()
+        worker.join(DEADLINE_SECONDS)
+        if worker.is_alive():
+            release()
+            worker.join(DEADLINE_SECONDS)
+            self.fail(f"the call was still blocked after {DEADLINE_SECONDS} s")
+        return outcome[0]
+
+    def release(self, flags: int) -> Callable[[], None]:
+        def open_other_end() -> None:
+            os.close(os.open(self.path("tree", "fifo"), flags | os.O_NONBLOCK))
+        return open_other_end
+
+    def setUp(self) -> None:
+        super().setUp()
+        os.mkdir(self.path("tree"))
+        os.mkfifo(self.path("tree", "fifo"))
+
+    def test_read_in_refuses_a_fifo_without_waiting_for_a_writer(self) -> None:
+        probe, _ = self.probe()
+        dir_ = probe.open_dir_to_read(self.path("tree")).value
+        result = self.within_deadline(lambda: probe.read_in(dir_, "fifo"), self.release(os.O_RDWR))
+        self.assertTrue(other(result), result)
+
+    def test_append_in_refuses_a_fifo_without_waiting_for_a_reader(self) -> None:
+        probe, _ = self.probe()
+        dir_ = self.held(probe, "tree")
+        result = self.within_deadline(lambda: probe.append_in(dir_, "fifo", b"x"), self.release(os.O_RDONLY))
+        self.assertTrue(other(result), result)
+
+
+def tree_digest(files: List[Tuple[str, bytes]]) -> str:
+    """The tree digest by its definition in ``write::digest_tree``, for names with no secret and
+    of ASCII only: SHA-256 over ``name NUL sha256(content) LF``, in the order of the names' components."""
+    lines = b"".join(f"{name}\0{hashlib.sha256(content).hexdigest()}\n".encode()
+                     for name, content in sorted(files, key=lambda f: f[0].split("/")))
+    return hashlib.sha256(lines).hexdigest()
+
+
+class DigestTreeTest(HostCase):
+    def test_the_core_digests_a_tree_through_a_handle_and_closes_it(self) -> None:
+        files = [("a.txt", b"one"), ("a/x", b"two"), ("b/c/d", b""), (".parley-vous", b"a file of that name")]
+        for name, content in files:
+            os.makedirs(os.path.dirname(self.path("tree", name)), exist_ok=True)
+            with open(self.path("tree", name), "wb") as file:
+                file.write(content)
+        os.makedirs(self.path("tree", "b", ".parley-vous"))
+        with open(self.path("tree", "b", ".parley-vous", "skipped"), "wb") as file:
+            file.write(b"state")
+        probe, ports = self.probe()
+        self.assertEqual(probe.digest_tree(self.path("tree")), Ok(tree_digest(files)))
+        self.assertEqual(len(ports.issued), 1)
+        self.assertEqual(ports.open_handles(), 0)
+
+    def test_a_link_inside_the_tree_leaves_it_without_a_digest(self) -> None:
+        os.mkdir(self.path("tree"))
+        with open(self.path("outside"), "wb") as file:
+            file.write(b"credential")
+        os.symlink(self.path("outside"), self.path("tree", "key"))
+        probe, ports = self.probe()
+        self.assertEqual(probe.digest_tree(self.path("tree")),
+                         Err(FsError("other", "a symbolic link inside a tree")))
+        self.assertEqual(ports.open_handles(), 0)
+
+    def test_a_missing_tree_is_not_found(self) -> None:
+        probe, _ = self.probe()
+        self.assertEqual(probe.digest_tree(self.path("none")).error.tag, "not-found")
+
+    def test_metadata_in_reports_a_directory_and_a_file(self) -> None:
+        os.mkdir(self.path("d"))
+        probe, _ = self.probe()
+        dir_ = probe.open_dir_to_read(self.root).value
+        found = probe.metadata_in(dir_, "d")
+        self.assertEqual(found.value.metadata.kind, "directory")
+        self.assertIsInstance(found.value.metadata, FileMetadata)
+
+
+if __name__ == "__main__":
+    unittest.main()

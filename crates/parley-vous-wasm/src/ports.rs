@@ -6,20 +6,40 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use parley_vous_core::port::{
-    Access, ByteWindow, Clock, EnvError, Environment, Filesystem, FsError, IfAbsent, Metadata,
-    MonotonicNanos, Randomness, StreamError, StreamName, Streams, UnixMillis,
+    Access, ByteWindow, Clock, DirHandle, EnvError, Environment, Filesystem, FsError, FsErrorKind,
+    IfAbsent, Metadata, MonotonicNanos, Randomness, StreamError, StreamName, Streams, UnixMillis,
 };
 
+use crate::bindings::parley_vous::core::types as wit;
 use crate::bindings::parley_vous::core::{clock, environment, filesystem, randomness, streams};
 use crate::convert::{
-    access_to_wit, env_error_from_wit, fs_error_from_wit, if_absent_to_wit, metadata_from_wit,
-    stream_to_wit, window_to_wit,
+    access_to_wit, entry_metadata_from_wit, env_error_from_wit, fs_error_from_wit, handle_from_wit,
+    handle_to_wit, if_absent_to_wit, metadata_from_wit, stream_to_wit, window_to_wit,
 };
 use crate::runtime::trap;
 
 /// The host's ports, reached through the module's imports. It holds nothing: the host holds every
-/// resource, and each call completes before it returns.
+/// resource, an open directory included, and each call completes before it returns.
 pub(crate) struct ImportedPorts;
+
+/// The error for a handle no host of this boundary issued, which is never passed to the host.
+fn not_a_handle() -> FsError {
+    FsError::new(
+        FsErrorKind::Other,
+        String::from("not a directory handle this host issued"),
+    )
+}
+
+/// Calls `call` with the host's number for `dir`, or refuses a handle no host could have issued.
+fn with_handle<T>(
+    dir: DirHandle,
+    call: impl FnOnce(u32) -> Result<T, wit::FsError>,
+) -> Result<T, FsError> {
+    let Some(handle) = handle_to_wit(dir) else {
+        return Err(not_a_handle());
+    };
+    call(handle).map_err(fs_error_from_wit)
+}
 
 impl Filesystem for ImportedPorts {
     fn read(&self, path: &str) -> Result<Vec<u8>, FsError> {
@@ -66,6 +86,62 @@ impl Filesystem for ImportedPorts {
 
     fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError> {
         filesystem::remove_dir_all(path).map_err(fs_error_from_wit)
+    }
+
+    fn creates_anchored(&self) -> bool {
+        filesystem::creates_anchored()
+    }
+
+    fn open_dir(&mut self, path: &str) -> Result<DirHandle, FsError> {
+        filesystem::open_dir(path)
+            .map(handle_from_wit)
+            .map_err(fs_error_from_wit)
+    }
+
+    fn close_dir(&mut self, dir: DirHandle) {
+        // A handle no host issued is not open, and closing one that is not open is ignored.
+        if let Some(handle) = handle_to_wit(dir) {
+            filesystem::close_dir(handle);
+        }
+    }
+
+    fn create_new_in(
+        &mut self,
+        dir: DirHandle,
+        relative: &str,
+        bytes: &[u8],
+        access: Access,
+    ) -> Result<(), FsError> {
+        with_handle(dir, |handle| {
+            filesystem::create_new_in(handle, relative, bytes, access_to_wit(access))
+        })
+    }
+
+    fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        with_handle(dir, |handle| filesystem::remove_in(handle, relative))
+    }
+
+    fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
+        with_handle(dir, |handle| filesystem::metadata_in(handle, relative))
+            .map(entry_metadata_from_wit)
+    }
+
+    fn open_dir_to_read(&mut self, path: &str) -> Result<DirHandle, FsError> {
+        filesystem::open_dir_to_read(path)
+            .map(handle_from_wit)
+            .map_err(fs_error_from_wit)
+    }
+
+    fn list_dir_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<String>, FsError> {
+        with_handle(dir, |handle| filesystem::list_dir_in(handle, relative))
+    }
+
+    fn read_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<u8>, FsError> {
+        with_handle(dir, |handle| filesystem::read_in(handle, relative))
+    }
+
+    fn append_in(&mut self, dir: DirHandle, relative: &str, bytes: &[u8]) -> Result<(), FsError> {
+        with_handle(dir, |handle| filesystem::append_in(handle, relative, bytes))
     }
 }
 

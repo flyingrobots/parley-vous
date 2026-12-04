@@ -15,14 +15,20 @@ import {
   GuestMemory,
   STREAM_NAMES,
   ifAbsentFrom,
+  ENTRY_METADATA_TAGS,
+  liftEntryMetadata,
   liftEnvResult,
   liftFsResult,
+  liftHandle,
   liftMetadata,
+  liftPlacedResult,
   liftOptionString,
   liftStreamResult,
   liftStringList,
+  lowerEntryMetadata,
   lowerEnvResult,
   lowerFsResult,
+  lowerHandle,
   lowerMetadata,
   lowerOptionString,
   lowerStringErrorResult,
@@ -65,6 +71,7 @@ describe("Table 1g: the integer codes", () => {
     expect([...ENTRY_KINDS]).toEqual(["file", "directory", "other"]);
     expect([...FS_ERROR_TAGS]).toEqual(["not-found", "already-exists", "short-write", "not-unicode", "invalid-path", "other"]);
     expect([...ENV_ERROR_KINDS]).toEqual(["not-unicode", "unavailable"]);
+    expect([...ENTRY_METADATA_TAGS]).toEqual(["entry", "link"]);
   });
 
   test.each([
@@ -127,6 +134,50 @@ describe("Table 1f: result<T, fs-error>, 32 bytes, align 8", () => {
     expect(hex(1028, 16)).toBe("14 04 00 00 01 00 00 00 15 04 00 00 02 00 00 00");
     expect(hex(1044, 3)).toBe("61 c3 a9");
     expect(liftFsResult(mem, 0, (at) => liftStringList(mem, at))).toEqual({ ok: ["a", "é"] });
+  });
+});
+
+describe("Table 1f: result<dir-handle, fs-error> and result<entry-metadata, fs-error>", () => {
+  test("an ok handle is a u32 at 8, read unsigned", () => {
+    lowerFsResult(mem, 0, { ok: 0xf0000001 }, (at, ok) => lowerHandle(mem, at, ok));
+    expect(hex(0, 12)).toBe(`${Z8} 01 00 00 f0`);
+    expect(liftFsResult(mem, 0, (at) => liftHandle(mem, at))).toEqual({ ok: 0xf0000001 });
+  });
+
+  test("a handle that is not a u32 is refused before it is lowered", () => {
+    expect(() => lowerHandle(mem, 8, 2 ** 32)).toThrow("not a u32");
+    expect(() => lowerHandle(mem, 8, -1)).toThrow("not a u32");
+    expect(hex(8, 4)).toBe("00 00 00 00");
+  });
+
+  test("an entry is case 0 at 8 and its file-metadata at 16: kind 16, len 24, modified 32", () => {
+    const entry = { tag: "entry" as const, metadata: { kind: "other" as const, len: 0x0102030405060708n, modified: -2n } };
+    lowerFsResult(mem, 0, { ok: entry }, (at, ok) => lowerEntryMetadata(mem, at, ok));
+    expect(hex(0, 40)).toBe(`${Z8} 00 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00 08 07 06 05 04 03 02 01 fe ff ff ff ff ff ff ff`);
+    expect(liftFsResult(mem, 0, (at) => liftEntryMetadata(mem, at))).toEqual({ ok: entry });
+  });
+
+  test("a link is case 1 at 8 and its modified at 16", () => {
+    const link = { tag: "link" as const, modified: -7n };
+    lowerFsResult(mem, 0, { ok: link }, (at, ok) => lowerEntryMetadata(mem, at, ok));
+    expect(hex(0, 24)).toBe(`${Z8} 01 00 00 00 00 00 00 00 f9 ff ff ff ff ff ff ff`);
+    expect(liftFsResult(mem, 0, (at) => liftEntryMetadata(mem, at))).toEqual({ ok: link });
+  });
+});
+
+describe("Table 1f: result<placed, string>, 16 bytes, align 4", () => {
+  test("ok is the path at 4 and anchored at 12", () => {
+    put(1025, "2f 72");
+    put(0, "00 00 00 00 01 04 00 00 02 00 00 00 01 00 00 00");
+    expect(liftPlacedResult(mem, 0)).toEqual({ ok: { path: "/r", anchored: true } });
+    put(12, "00");
+    expect(liftPlacedResult(mem, 0)).toEqual({ ok: { path: "/r", anchored: false } });
+  });
+
+  test("err is the problem at 4", () => {
+    put(1025, "6e 6f");
+    put(0, "01 00 00 00 01 04 00 00 02 00 00 00");
+    expect(liftPlacedResult(mem, 0)).toEqual({ err: "no" });
   });
 });
 

@@ -64,7 +64,8 @@ function stubHost(overrides: Partial<Ports>): { ports: Ports; calls: unknown[][]
   const names: (keyof Ports)[] = [
     "read", "readAt", "metadata", "listDir", "canonicalize", "createDirAll", "createNew", "append",
     "hardLink", "removeFile", "removeDirAll", "write", "wall", "monotonic", "var", "currentDir",
-    "homeDir", "fill",
+    "homeDir", "fill", "createsAnchored", "openDir", "closeDir", "createNewIn", "removeIn",
+    "metadataIn", "openDirToRead", "listDirIn", "readIn", "appendIn",
   ];
   const ports = Object.fromEntries(
     names.map((name) => [
@@ -103,7 +104,19 @@ const FS_OPERATIONS: { op: keyof Ports; call: (probe: Probe) => Result<unknown, 
   { op: "hardLink", call: (p) => p.hardLink("/a", "/b") },
   { op: "removeFile", call: (p) => p.removeFile("/a") },
   { op: "removeDirAll", call: (p) => p.removeDirAll("/a") },
+  { op: "openDir", call: (p) => p.openDir("/a") },
+  { op: "createNewIn", call: (p) => p.createNewIn(1, "a", new Uint8Array([1]), "default") },
+  { op: "removeIn", call: (p) => p.removeIn(1, "a") },
+  { op: "metadataIn", call: (p) => p.metadataIn(1, "a") },
+  { op: "openDirToRead", call: (p) => p.openDirToRead("/a") },
+  { op: "listDirIn", call: (p) => p.listDirIn(1, "a") },
+  { op: "readIn", call: (p) => p.readIn(1, "a") },
+  { op: "appendIn", call: (p) => p.appendIn(1, "a", new Uint8Array([1])) },
 ];
+
+/** Handles at the edges of a `u32`: the least, the first a signed read gets wrong, the greatest. */
+const HANDLES = [1, 0x8000_0000, 0xffff_ffff];
+const RELATIVE = "réçu/日本語 🎉";
 
 const ENV_ERRORS: EnvError[] = [
   { kind: "not-unicode", message: "名前 is not UTF-8" },
@@ -120,14 +133,14 @@ if (modulePath === undefined) {
   };
 
   describe("the module's imports and exports", () => {
-    test("it imports exactly the 18 port operations docs/ARCHITECTURE.md lists, each a function", () => {
+    test("it imports exactly the 28 port operations docs/ARCHITECTURE.md lists, each a function", () => {
       const documented = tableRows(readFileSync(architecture, "utf8"), "| Import module |")
         .map(([mod, name]) => `${mod}#${name}`)
         .sort();
       const actual = WebAssembly.Module.imports(module)
         .map((i) => `${i.module}#${i.name}${i.kind === "function" ? "" : ` (${i.kind})`}`)
         .sort();
-      expect(documented).toHaveLength(18);
+      expect(documented).toHaveLength(28);
       expect(actual).toEqual(documented);
     });
 
@@ -250,10 +263,118 @@ if (modulePath === undefined) {
       expect(call(probe)).toEqual({ err });
     });
 
+    test.each([[true], [false]])("creates_anchored returns the host's %p", (anchored) => {
+      const { probe, calls } = probeOf({ createsAnchored: () => anchored });
+      expect(probe.createsAnchored()).toBe(anchored);
+      expect(calls).toEqual([["createsAnchored"]]);
+    });
+
+    test.each(HANDLES.flatMap((dir) => [["openDir" as const, dir], ["openDirToRead" as const, dir]]))(
+      "%s returns the host's handle %p",
+      (op, dir) => {
+        const { probe, calls } = probeOf({ [op]: () => ({ ok: dir }) });
+        expect(probe[op](NON_ASCII)).toEqual({ ok: dir });
+        expect(calls).toEqual([[op, NON_ASCII]]);
+      },
+    );
+
+    test.each(["openDir" as const, "openDirToRead" as const])("%s: a host that issues handle 0 traps the call", (op) => {
+      const { probe } = probeOf({ [op]: () => ({ ok: 0 }) });
+      expect(() => probe[op]("/d")).toThrow(WebAssembly.RuntimeError);
+    });
+
+    test.each(HANDLES)("close_dir passes the handle %p", (dir) => {
+      const { probe, calls } = probeOf({ closeDir: () => {} });
+      probe.closeDir(dir);
+      expect(calls).toEqual([["closeDir", dir]]);
+    });
+
+    test.each([
+      ["no bytes", new Uint8Array(), "default" as const],
+      ["16 MiB", pattern(LARGE), "owner-only" as const],
+    ])("create_new_in passes the handle, the name, %s and its access", (_, bytes, access) => {
+      let seen: unknown[] = [];
+      const { probe } = probeOf({ createNewIn: (...args) => {
+        seen = args;
+        return { ok: null };
+      } });
+      expect(probe.createNewIn(0xffff_ffff, RELATIVE, bytes, access)).toEqual({ ok: null });
+      expect([seen[0], seen[1], seen[3]]).toEqual([0xffff_ffff, RELATIVE, access]);
+      expect(seen[2] instanceof Uint8Array && sameBytes(seen[2], bytes)).toBe(true);
+    });
+
+    test.each([["an empty line", new Uint8Array()], ["a line", utf8.encode('{"t":"ü"}\n')]])("append_in passes the handle, the name and %s", (_, bytes) => {
+      const { probe, calls } = probeOf({ appendIn: () => ({ ok: null }) });
+      expect(probe.appendIn(0x8000_0000, RELATIVE, bytes)).toEqual({ ok: null });
+      expect(calls).toEqual([["appendIn", 0x8000_0000, RELATIVE, bytes]]);
+    });
+
+    test.each(HANDLES)("remove_in passes the handle %p and the name", (dir) => {
+      const { probe, calls } = probeOf({ removeIn: () => ({ ok: null }) });
+      expect(probe.removeIn(dir, RELATIVE)).toEqual({ ok: null });
+      expect(calls).toEqual([["removeIn", dir, RELATIVE]]);
+    });
+
+    test.each([
+      { tag: "entry" as const, metadata: { kind: "file" as const, len: U64_MAX, modified: I64_MIN } },
+      { tag: "entry" as const, metadata: { kind: "directory" as const, len: 0n, modified: I64_MAX } },
+      { tag: "entry" as const, metadata: { kind: "other" as const, len: 7n, modified: -1n } },
+      { tag: "link" as const, modified: I64_MIN },
+      { tag: "link" as const, modified: I64_MAX },
+    ])("metadata_in returns %p", (entry) => {
+      const { probe, calls } = probeOf({ metadataIn: () => ({ ok: entry }) });
+      expect(probe.metadataIn(0x8000_0000, RELATIVE)).toEqual({ ok: entry });
+      expect(calls).toEqual([["metadataIn", 0x8000_0000, RELATIVE]]);
+    });
+
+    test.each([
+      ["the held directory, named by the empty string", ""],
+      ["a name beneath it", RELATIVE],
+    ])("list_dir_in lists %s", (_, relative) => {
+      const names = ["", "réçu", "日本語", "🎉"];
+      const { probe, calls } = probeOf({ listDirIn: () => ({ ok: names }) });
+      expect(probe.listDirIn(0xffff_ffff, relative)).toEqual({ ok: names });
+      expect(calls).toEqual([["listDirIn", 0xffff_ffff, relative]]);
+    });
+
+    test.each([["an empty file", new Uint8Array()], ["a 16 MiB file", pattern(LARGE)]])("read_in returns %s as the host gave it", (_, bytes) => {
+      const { probe, calls } = probeOf({ readIn: () => ({ ok: bytes }) });
+      const result = probe.readIn(1, RELATIVE);
+      expect(calls).toEqual([["readIn", 1, RELATIVE]]);
+      expect("ok" in result && sameBytes(result.ok, bytes)).toBe(true);
+    });
+
+    test("a name that starts with U+FEFF crosses with it", () => {
+      const { probe } = probeOf({ listDir: () => ({ ok: ["\uFEFFa"] }), canonicalize: () => ({ ok: "/\uFEFFb" }) });
+      expect([probe.listDir("/d"), probe.canonicalize("/c")]).toEqual([{ ok: ["\uFEFFa"] }, { ok: "/\uFEFFb" }]);
+    });
+
     test("an empty error message crosses", () => {
       const err: FsError = { kind: { tag: "other" }, message: "" };
       const { probe } = probeOf({ read: () => ({ err }) });
       expect(probe.read("/a")).toEqual({ err });
+    });
+  });
+
+  describe("place-receipt", () => {
+    // A run id is a ULID: 26 characters of Crockford base32, the first at most 7. Anything else
+    // would become part of a receipt's name, so it is refused before the core asks the host for
+    // anything (the stub host fails any call it was not given).
+    test.each([
+      ["a path", "../../etc/x"],
+      ["a separator", "01ARZ3NDEKTSV4RRFFQ69G5F/V"],
+      ["empty", ""],
+      ["too short", "01ARZ3NDEKTSV4RRFFQ69G5FA"],
+      ["too long", "01ARZ3NDEKTSV4RRFFQ69G5FAVX"],
+      ["lowercase", "01arz3ndektsv4rrffq69g5fav"],
+      ["a letter Crockford leaves out", "01ARZ3NDEKTSV4RRFFQ69G5FAU"],
+      ["a time beyond 48 bits", "81ARZ3NDEKTSV4RRFFQ69G5FAV"],
+      ["a NUL", "01ARZ3NDEKTSV4RRFFQ69G5FA\0"],
+    ])("a run that is %s is refused with no call to the host", (_, run) => {
+      const { probe, calls } = probeOf({});
+      const placed = probe.placeReceipt(run);
+      expect("err" in placed && placed.err).toContain("not a run id");
+      expect(calls).toEqual([]);
     });
   });
 

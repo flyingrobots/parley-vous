@@ -14,7 +14,20 @@ from typing import Any, List
 from wasmtime import Module
 
 from required import module_path
-from stub_host import ByteWindow, EnvError, Err, FileMetadata, FsError, IfAbsent, Ok, Probe, StreamError, engine
+from stub_host import (
+    ByteWindow,
+    Entry,
+    EnvError,
+    Err,
+    FileMetadata,
+    FsError,
+    IfAbsent,
+    Link,
+    Ok,
+    Probe,
+    StreamError,
+    engine,
+)
 
 MODULE_PATH = module_path()
 
@@ -23,6 +36,8 @@ MODULE = Module.from_file(ENGINE, MODULE_PATH)
 WRITTEN = 0x1122334455667788
 ERR = "/known/err/"
 FS_ERROR_NAMES = ("not-found", "already-exists", "short-write", "not-unicode", "invalid-path", "other")
+HELD = 0x80000008
+DIRECTORY_OPERATIONS = ("create_new_in", "remove_in", "metadata_in", "list_dir_in", "read_in", "append_in")
 
 
 class KnownHost:
@@ -32,6 +47,7 @@ class KnownHost:
         self.calls: List[tuple] = []
         self.current_dir_calls = 0
         self.home_dir_calls = 0
+        self.anchored_calls = 0
 
     def _record(self, *call: Any) -> None:
         self.calls.append(call)
@@ -143,6 +159,60 @@ class KnownHost:
         self._record("fill", length)
         return bytes((i + 1) & 255 for i in range(length))
 
+    # Table 1i: true, then false, by the order of the calls.
+    def creates_anchored(self) -> bool:
+        self._record("creates_anchored")
+        self.anchored_calls += 1
+        return self.anchored_calls == 1
+
+    def open_dir(self, path: str) -> Any:
+        self._record("open_dir", path)
+        return self._failing(path) or Ok(0xF0000001)
+
+    def open_dir_to_read(self, path: str) -> Any:
+        self._record("open_dir_to_read", path)
+        return self._failing(path) or Ok(0xF0000002)
+
+    def close_dir(self, dir_: int) -> None:
+        self._record("close_dir", dir_)
+
+    def _failing_in(self, relative: str) -> Any:
+        """Table 1i: a relative name under err/ is answered as a path under /known/err/."""
+        return self._failing("/known/" + relative)
+
+    def create_new_in(self, dir_: int, relative: str, data: bytes, access: str) -> Any:
+        self._record("create_new_in", dir_, relative, data, access)
+        return self._failing_in(relative) or Ok(None)
+
+    def append_in(self, dir_: int, relative: str, data: bytes) -> Any:
+        self._record("append_in", dir_, relative, data)
+        return self._failing_in(relative) or Ok(None)
+
+    def remove_in(self, dir_: int, relative: str) -> Any:
+        self._record("remove_in", dir_, relative)
+        return self._failing_in(relative) or Ok(None)
+
+    def metadata_in(self, dir_: int, relative: str) -> Any:
+        self._record("metadata_in", dir_, relative)
+        if self._failing_in(relative):
+            return self._failing_in(relative)
+        if relative == "link":
+            return Ok(Link(-7))
+        return Ok(Entry(FileMetadata("file", 0x3132333435363738, -6)))
+
+    def list_dir_in(self, dir_: int, relative: str) -> Any:
+        self._record("list_dir_in", dir_, relative)
+        return self._failing_in(relative) or Ok(["a", "", "é"])
+
+    def read_in(self, dir_: int, relative: str) -> Any:
+        self._record("read_in", dir_, relative)
+        return self._failing_in(relative) or Ok(b"\x00\x01\x02\xff")
+
+
+def asked(call: tuple) -> tuple:
+    """The part of a recorded call the expected list names: two elements, three for a -in one."""
+    return call[:3] if call[0] in DIRECTORY_OPERATIONS else call[:2]
+
 
 def core() -> tuple:
     host = KnownHost()
@@ -169,6 +239,16 @@ class SendKnownTest(unittest.TestCase):
             ("write", "stderr", b"stderr"),
             ("read_at", "/known/window", ByteWindow(0x0102030405060708, 0x80000001)),
             ("fill", 33),
+            ("open_dir", "/known/open-dir"),
+            ("open_dir_to_read", "/known/open-dir-to-read"),
+            ("close_dir", 0x80000001),
+            ("create_new_in", 0x80000002, "access/default", b"default", "default"),
+            ("create_new_in", 0x80000002, "access/owner-only", b"owner-only", "owner-only"),
+            ("append_in", 0x80000003, "append-in", b"append-in"),
+            ("remove_in", 0x80000004, "remove-in"),
+            ("metadata_in", 0x80000005, "metadata-in"),
+            ("list_dir_in", 0x80000006, "list-dir-in"),
+            ("read_in", 0x80000007, "read-in"),
         ])
 
 
@@ -191,11 +271,19 @@ class ExpectKnownTest(unittest.TestCase):
                ("read_at", "metadata", "list_dir", "canonicalize", "create_dir_all", "create_new", "append",
                 "hard_link", "remove_dir_all")]
             + [("remove_file", ERR + n) for n in FS_ERROR_NAMES]
+            + [("creates_anchored",)] * 2
+            + [("open_dir", "/known/handle"), ("open_dir_to_read", "/known/handle")]
+            + [("metadata_in", HELD, "file"), ("metadata_in", HELD, "link")]
+            + [("list_dir_in", HELD, "names"), ("read_in", HELD, "bytes")]
+            + [(op, HELD, "ok") for op in ("create_new_in", "append_in", "remove_in")]
+            + [("open_dir", ERR + "short-write"), ("open_dir_to_read", ERR + "short-write")]
+            + [(op, HELD, "err/short-write") for op in
+               ("metadata_in", "list_dir_in", "read_in", "create_new_in", "append_in", "remove_in")]
             + [("var", n) for n in ("UNSET", "SET", "NOT-UNICODE", "UNAVAILABLE")]
             + [("current_dir",)] * 3 + [("home_dir",)] * 4
             + [("write", "stdout"), ("write", "stderr"), ("wall",), ("monotonic",), ("fill", 4)]
         )
-        self.assertEqual([call[:2] for call in calls], expected)
+        self.assertEqual([asked(call) for call in calls], expected)
 
 
 class KnownExportsTest(unittest.TestCase):
@@ -213,6 +301,12 @@ class KnownExportsTest(unittest.TestCase):
             with self.subTest(name):
                 probe, _ = core()
                 self.assertEqual(probe.known_metadata(name), Ok(metadata))
+
+    def test_known_entry_metadata(self) -> None:
+        for name, entry in (("file", Entry(FileMetadata("file", 0x4142434445464748, -8))), ("link", Link(-9))):
+            with self.subTest(name):
+                probe, _ = core()
+                self.assertEqual(probe.known_entry_metadata(name), Ok(entry))
 
     def test_known_var(self) -> None:
         for name, answer in (("unset", Ok(None)), ("set", Ok("known — é")),

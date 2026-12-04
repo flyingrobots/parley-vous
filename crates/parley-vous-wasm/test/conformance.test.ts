@@ -10,8 +10,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { envPath, missingInput } from "./required.ts";
-import { EXPECTED, FIXTURE_CANONICAL, FIXTURE_CURRENT_DIR, FIXTURE_HOME_DIR, FIXTURE_LIST, FIXTURE_METADATA, FIXTURE_MONOTONIC, FIXTURE_READ_BYTES, FIXTURE_VAR_SET, FIXTURE_WALL, KNOWN_METADATA, KNOWN_VAR_SET, SENT, WRITTEN } from "./known.ts";
-import { instantiate, type FsError, type FsErrorKind, type Ports } from "./stub-host.ts";
+import { asked, EXPECTED, FIXTURE_CANONICAL, FIXTURE_CURRENT_DIR, FIXTURE_HOME_DIR, FIXTURE_LIST, FIXTURE_METADATA, FIXTURE_METADATA_IN, FIXTURE_MONOTONIC, FIXTURE_OPEN_DIR, FIXTURE_OPEN_DIR_TO_READ, FIXTURE_READ_BYTES, FIXTURE_VAR_SET, FIXTURE_WALL, KNOWN_ENTRY_METADATA, KNOWN_METADATA, KNOWN_VAR_SET, SENT, WRITTEN } from "./known.ts";
+import { instantiate, type EntryMetadata, type FsError, type FsErrorKind, type Ports } from "./stub-host.ts";
 
 const modulePath = envPath("PARLEY_VOUS_WASM_MODULE");
 /** A host that records every call and answers the expect-known fixture of Table 1i. */
@@ -35,8 +35,12 @@ function knownHost(): { ports: Ports; calls: unknown[][] } {
   const failing = (path: string): { err: FsError } | null =>
     path.startsWith("/known/err/") ? { err: fsErrorFor(path.slice("/known/err/".length)) } : null;
   const unit = (path: string) => failing(path) ?? { ok: null };
+  // Table 1i: a relative name under err/ beneath a handle is answered as a path under /known/err/.
+  const failingIn = (relative: string): { err: FsError } | null => failing(`/known/${relative}`);
+  const unitIn = (_dir: number, relative: string) => failingIn(relative) ?? { ok: null };
   let currentDirCalls = 0;
   let homeDirCalls = 0;
+  let anchoredCalls = 0;
   const ports: Ports = {
     read: record("read", (path: string) => {
       if (path === "/known/bytes") return { ok: new Uint8Array(FIXTURE_READ_BYTES) };
@@ -81,6 +85,22 @@ function knownHost(): { ports: Ports; calls: unknown[][] } {
       return { err: { kind: "unavailable" as const, message: "unavailable" } };
     }),
     fill: record("fill", (len: number) => Uint8Array.from({ length: len }, (_, i) => (i + 1) & 255)),
+    // Table 1i: true, then false, by the order of the calls.
+    createsAnchored: record("createsAnchored", () => anchoredCalls++ === 0),
+    openDir: record("openDir", (path: string) => failing(path) ?? { ok: FIXTURE_OPEN_DIR }),
+    openDirToRead: record("openDirToRead", (path: string) => failing(path) ?? { ok: FIXTURE_OPEN_DIR_TO_READ }),
+    closeDir: record("closeDir", () => {}),
+    createNewIn: record("createNewIn", unitIn),
+    appendIn: record("appendIn", unitIn),
+    removeIn: record("removeIn", unitIn),
+    metadataIn: record("metadataIn", (_dir: number, relative: string) => {
+      const error = failingIn(relative);
+      if (error !== null) return error;
+      const found: EntryMetadata = relative === "link" ? FIXTURE_METADATA_IN.link : FIXTURE_METADATA_IN.file;
+      return { ok: found };
+    }),
+    listDirIn: record("listDirIn", (_dir: number, relative: string) => failingIn(relative) ?? { ok: FIXTURE_LIST }),
+    readIn: record("readIn", (_dir: number, relative: string) => failingIn(relative) ?? { ok: new Uint8Array(FIXTURE_READ_BYTES) }),
   };
   return { ports, calls };
 }
@@ -112,7 +132,7 @@ if (modulePath === undefined) {
     test("it asks the documented questions, error branches included, in order", () => {
       const { conformance, calls } = core();
       conformance.expectKnown();
-      expect(calls.map((call) => call.slice(0, 2))).toEqual(EXPECTED);
+      expect(calls.map(asked)).toEqual(EXPECTED);
     });
   });
 
@@ -130,6 +150,10 @@ if (modulePath === undefined) {
 
     test.each(Object.entries(KNOWN_METADATA))("known-metadata %s", (name, metadata) => {
       expect(core().conformance.knownMetadata(name)).toEqual({ ok: metadata });
+    });
+
+    test.each(Object.entries(KNOWN_ENTRY_METADATA))("known-entry-metadata %s", (name, metadata) => {
+      expect(core().conformance.knownEntryMetadata(name)).toEqual({ ok: metadata });
     });
 
     test.each([
