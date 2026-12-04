@@ -128,8 +128,11 @@ pub enum DiscoveryError {
         /// `a version of <version>` (one half of the stamp pins another value, the other half
         /// being the declared one); both joined as `an id of <id> and a version of <version>`;
         /// `another pair` when the document refuses the declared pair without saying what it
-        /// pins instead; or the text "no stamp: the document forbids `_schema`", when the root's
-        /// `additionalProperties` is `false` and its `properties` do not list `_schema`.
+        /// pins instead; or the text "no stamp: the document forbids `_schema`", returned only
+        /// when the document is otherwise in the supported form (it passes the dialect and
+        /// root-constraint checks first, so a `patternProperties` or another unsupported
+        /// constraint is `PairUnverifiable` before this) and its root has `additionalProperties:
+        /// false` without `properties._schema`.
         pinned: String,
     },
     /// A document whose stamp the writer cannot satisfy though it names the declared pair: it
