@@ -1588,3 +1588,19 @@ fn a_foreign_id_error_is_never_in_the_code_sequence() {
     lb.push(error(&b, 6, "E1", "parley-vous.error"));
     assert_eq!(fold_count(&[(a, la), (b, lb)]), 1);
 }
+
+#[test]
+fn two_runs_whose_bootstrap_receipt_paths_differ_still_fold() {
+    // Spec §3.1: the bootstrap line is `event: "run"` under `parley-vous.run.bootstrap`. It names
+    // the run's receipt, which differs from run to run and is no part of what the run did.
+    let bootstrap = |run: &str, path: &str| {
+        format!(
+            "{{\"event\":\"run\",\"t\":99,\"seq\":0,\"run\":\"{run}\",\"tool\":\"count\",\"v\":\"0.1.0\",\"receipt\":\"{path}\",\"_schema\":{{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}}}"
+        )
+    };
+    let (a, b) = (run_id(1), run_id(2));
+    let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
+    la.insert(0, bootstrap(&a, "/work/.parley-vous/receipts/a.jsonl"));
+    lb.insert(0, bootstrap(&b, "/work/.parley-vous/receipts/b.jsonl"));
+    assert_eq!(fold_count(&[(a, la), (b, lb)]), 1);
+}
