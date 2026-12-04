@@ -38,6 +38,7 @@
 //!   begun is carried by the exit status alone.
 //! - **`end`.** One per run; nothing follows it; `end(0)` after a reported error is refused.
 
+use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -54,6 +55,7 @@ use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::scrub::Scrub;
 use crate::write::start::{Started, remove_receipt};
+use crate::write::withhold::{Check, Withheld};
 
 /// The size, in bytes of a line without its newline, above which the receipt stores the record
 /// beside itself (spec §5).
@@ -117,9 +119,7 @@ impl Sink {
             Self::Stdout => "writing to standard output failed; later lines are not written there",
             Self::Stderr => "writing to standard error failed; later lines are not written there",
             Self::Receipt => "writing to the receipt failed; later lines are not written there",
-            Self::Sidecar => {
-                "a record could not be stored beside the receipt; it is kept inline in the receipt"
-            }
+            Self::Sidecar => "a record could not be stored beside the receipt",
             Self::Warning => "the receipt.relocated warning could not be written",
             Self::Clock => {
                 "the clock gave no time a line can hold; a line was refused and the run ends with status 4"
@@ -132,6 +132,12 @@ impl Sink {
 #[derive(Debug)]
 pub struct Run {
     started: Started,
+    /// The schema documents the program holds, by `(id, version)`: a tool's record the scrub
+    /// changed is held to its pair's document (spec §5.3).
+    documents: Documents,
+    /// The sidecar files this run stored, relative to the held directory: with the receipt they
+    /// are one unit, and are taken back with it.
+    sidecars: Vec<String>,
     /// The sinks that failed: nothing more is written to them.
     dead: Vec<Sink>,
     /// Failures not yet told to the run: each is an `error` line still to be written, in order.
@@ -144,6 +150,25 @@ pub struct Run {
     /// The head carries `redacted` or a `redaction` event was written (`end.redacted`, §3.3).
     redacted: bool,
     phase: Phase,
+}
+
+/// The schema documents a run holds. It prints only how many: they are the tool's text.
+#[derive(Default)]
+struct Documents(Vec<(String, String, serde_json::Value)>);
+
+impl Documents {
+    fn find(&self, id: &str, version: &str) -> Option<&serde_json::Value> {
+        self.0
+            .iter()
+            .find(|(i, v, _)| i == id && v == version)
+            .map(|(_, _, document)| document)
+    }
+}
+
+impl core::fmt::Debug for Documents {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_tuple("Documents").field(&self.0.len()).finish()
+    }
 }
 
 /// Something the run still has to write, in order: a diagnostic of a failed sink, or the
@@ -162,7 +187,17 @@ enum Pending {
         fields: Vec<String>,
         schema_id: String,
         schema_version: String,
+        /// Where in the error's own line the schema pair was scrubbed before it was queued
+        /// (`/record_schema/id`, `/record_schema/version`): recorded in `redaction` events.
+        replaced: Vec<String>,
     },
+    /// A record withheld because redaction left it invalid under its declared schema, or because
+    /// that document cannot be evaluated (spec §5.3): the structured error that stands in for it.
+    Schema(Box<Withheld>),
+    /// A record to write as it is, for the unit test of the branch that drops one that cannot be
+    /// built.
+    #[cfg(test)]
+    Raw(Record),
 }
 
 impl core::fmt::Debug for Pending {
@@ -179,6 +214,9 @@ impl core::fmt::Debug for Pending {
                 .debug_struct("Withheld")
                 .field("fields", &fields.len())
                 .finish_non_exhaustive(),
+            Self::Schema(_) => f.debug_struct("Schema").finish_non_exhaustive(),
+            #[cfg(test)]
+            Self::Raw(_) => f.debug_struct("Raw").finish_non_exhaustive(),
         }
     }
 }
@@ -218,6 +256,8 @@ impl Run {
     pub fn new(started: Started) -> Self {
         Self {
             started,
+            documents: Documents::default(),
+            sidecars: Vec::new(),
             dead: Vec::new(),
             pending: VecDeque::new(),
             failed: false,
@@ -232,6 +272,21 @@ impl Run {
         &self.started
     }
 
+    /// Tells the run it holds the schema document for the pair `(id, version)`. A tool's record of
+    /// that pair that the scrub changed is then held to the document before any copy is written:
+    /// when redaction made it invalid, or the document cannot be evaluated, the record is
+    /// withheld ([`Refusal::Withheld`], status 4, spec §5.3) and a structured error stands in
+    /// for it. A record of a pair with no document, and a record the scrub did not change, are
+    /// written as before.
+    pub fn hold_schema(&mut self, id: &str, version: &str, document: serde_json::Value) {
+        self.documents
+            .0
+            .retain(|(i, v, _)| !(i == id && v == version));
+        self.documents
+            .0
+            .push((String::from(id), String::from(version), document));
+    }
+
     /// Gives the run up without ending it: removes the receipt this run reserved and releases the
     /// directory held open since placement, even if the removal fails (the path comes back when
     /// the receipt is still there). It writes no line, `startup.failed` included. A caller that
@@ -243,6 +298,13 @@ impl Run {
     pub fn abort<F: Filesystem>(self, fs: &mut F) -> Option<String> {
         if self.phase == Phase::Ended {
             return None;
+        }
+        // The receipt and its sidecars are one unit (spec §5): the files this run stored go with
+        // it, through the held directory, before the directory is let go.
+        if let Some(dir) = self.started.place.handle {
+            for relative in &self.sidecars {
+                let _ = fs.remove_in(dir, relative);
+            }
         }
         remove_receipt(fs, &self.started.place)
     }
@@ -369,11 +431,25 @@ impl Run {
         if RESERVED_EVENTS.contains(&record.event()) {
             return Err(Refusal::ReservedEvent);
         }
+        // Standard error is for errors and warnings only (spec §1.2, §6).
+        if route == Route::Stderr && !matches!(record.event(), "error" | "warning") {
+            return Err(Refusal::WrongRoute);
+        }
         // A diagnostic that waited for a clock is written ahead of this record, and this record
         // waits for it: a clock that refuses here refuses the record, which is as it was.
         self.drain(fs, clock, streams)
             .map_err(|e| self.port_refusal(e))?;
-        let line = match self.started.writer.line(clock, record, scrub) {
+        let check = Check {
+            document: self
+                .documents
+                .find(record.schema_id(), record.schema_version()),
+            receipt_only: &[],
+        };
+        let line = match self
+            .started
+            .writer
+            .line_checked(clock, record, scrub, &check)
+        {
             Ok(line) => line,
             Err(refusal) => return Err(self.output_refusal(refusal, record)),
         };
@@ -391,6 +467,7 @@ impl Run {
         let mut sidecar = None;
         if line.text().len() > SIDECAR_THRESHOLD
             && self.alive(Sink::Receipt)
+            && self.alive(Sink::Sidecar)
             && self.started.place.handle.is_some()
             && self.sidecar_reference_survives(&line)
         {
@@ -411,6 +488,7 @@ impl Run {
                             line.seq()
                         );
                         let _ = fs.remove_in(dir, &relative);
+                        self.sidecars.retain(|stored| *stored != relative);
                     }
                     failures.extend(written.err().flatten());
                 }
@@ -442,6 +520,12 @@ impl Run {
         streams: &mut S,
         problem: &str,
     ) -> Result<Emitted, Refusal> {
+        // §6: a problem is never empty.
+        let problem = if problem.is_empty() {
+            "an uncaught failure reported no message"
+        } else {
+            problem
+        };
         let record = error_record("uncaught.exception", problem)?;
         self.emit(
             fs,
@@ -554,6 +638,13 @@ impl Run {
     /// naming the fields that broke their schema and the record's schema pair (spec §3.4, §5.3,
     /// §5.4). The refusals that say the caller built the record wrong change nothing.
     fn output_refusal(&mut self, refusal: Refusal, record: &Record) -> Refusal {
+        // A record redaction made invalid under its declared schema: the structured error that
+        // stands in for it names the fields and the schema pair, from what the check found.
+        if let Refusal::Withheld(withheld) = &refusal {
+            self.failed = true;
+            self.pending.push_back(Pending::Schema(withheld.clone()));
+            return refusal;
+        }
         if matches!(
             refusal,
             Refusal::Unrepresentable { .. }
@@ -571,11 +662,22 @@ impl Run {
             {
                 fields.push(at.clone());
             }
-            // The schema pair is the tool's text: only its scrubbed form is kept.
+            // The schema pair is the tool's text: only its scrubbed form is kept, and where it was
+            // scrubbed, so the error's own line records the replacement (spec §5.3).
+            let schema_id = self.started.writer.scrubbed(record.schema_id());
+            let schema_version = self.started.writer.scrubbed(record.schema_version());
+            let mut replaced = Vec::new();
+            if schema_id != record.schema_id() {
+                replaced.push(String::from("/record_schema/id"));
+            }
+            if schema_version != record.schema_version() {
+                replaced.push(String::from("/record_schema/version"));
+            }
             self.pending.push_back(Pending::Withheld {
                 fields,
-                schema_id: self.started.writer.scrubbed(record.schema_id()),
-                schema_version: self.started.writer.scrubbed(record.schema_version()),
+                schema_id,
+                schema_version,
+                replaced,
             });
             return refusal;
         }
@@ -610,7 +712,7 @@ impl Run {
     /// Marks `sink` dead, and says whether this is news.
     fn kill(&mut self, sink: Sink) -> Option<Sink> {
         self.failed = true;
-        if !matches!(sink, Sink::Sidecar | Sink::Warning | Sink::Clock) {
+        if !matches!(sink, Sink::Warning | Sink::Clock) {
             if self.dead.contains(&sink) {
                 return None;
             }
@@ -722,6 +824,7 @@ impl Run {
         if stored.is_err() {
             return Err(Vec::from_iter(self.kill(Sink::Sidecar)));
         }
+        self.sidecars.push(relative.clone());
         let message = Sidecar {
             event: String::from("sidecar"),
             t: 0,
@@ -746,6 +849,7 @@ impl Run {
         // stored, which no reference will name, is taken back through the same handle.
         built.map_err(|_| {
             let _ = fs.remove_in(dir, &relative);
+            self.sidecars.retain(|stored| *stored != relative);
             Vec::from_iter(self.kill(Sink::Sidecar))
         })
     }
@@ -794,9 +898,11 @@ impl Run {
     ) -> Result<(), Refusal> {
         while let Some(item) = self.pending.front().cloned() {
             let sinks_left = match item {
-                Pending::Diagnostic(_) | Pending::Withheld { .. } => {
+                Pending::Diagnostic(_) | Pending::Withheld { .. } | Pending::Schema(_) => {
                     self.alive(Sink::Stderr) || self.alive(Sink::Receipt)
                 }
+                #[cfg(test)]
+                Pending::Raw(_) => true,
                 Pending::Redaction { .. } => self.alive(Sink::Receipt),
             };
             let built = match &item {
@@ -805,7 +911,11 @@ impl Run {
                     fields,
                     schema_id,
                     schema_version,
+                    ..
                 } => withheld_record(fields, schema_id, schema_version),
+                Pending::Schema(withheld) => withheld.to_record(),
+                #[cfg(test)]
+                Pending::Raw(record) => Ok(record.clone()),
                 Pending::Redaction { seq, at } => redaction_record(*seq, at),
             };
             // Nowhere to say it, or not a record that can be built: it is dropped.
@@ -830,7 +940,14 @@ impl Run {
             };
             self.pending.pop_front();
             let found = match item {
-                Pending::Diagnostic(_) | Pending::Withheld { .. } => {
+                Pending::Diagnostic(_) | Pending::Withheld { .. } | Pending::Schema(_) => {
+                    // Where the error's own line was scrubbed before it was built is recorded too.
+                    let replaced: Vec<String> = match &item {
+                        Pending::Withheld { replaced, .. } => replaced.clone(),
+                        Pending::Schema(withheld) => withheld.replaced_at().to_vec(),
+                        _ => Vec::new(),
+                    };
+                    let line = line.with_redacted_at(&replaced);
                     let found = self.deliver(fs, streams, &line, Route::Stderr);
                     // A diagnostic is a line like any other: a secret replaced in it is recorded.
                     self.queue_redactions(&line);
@@ -842,6 +959,8 @@ impl Run {
                     self.redacted |= may_hold;
                     written.err().flatten().into_iter().collect()
                 }
+                #[cfg(test)]
+                Pending::Raw(_) => self.deliver(fs, streams, &line, Route::Stderr),
             };
             self.pending
                 .extend(found.into_iter().map(Pending::Diagnostic));
@@ -933,4 +1052,130 @@ fn error_record_with(
         extra,
     };
     Record::from_message(&message)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing,
+        reason = "test code fails loudly"
+    )]
+
+    use super::*;
+    use crate::memory::{
+        MemoryClock, MemoryEnvironment, MemoryFilesystem, MemoryRandomness, MemoryStreams,
+    };
+    use crate::messages::HeadEffects;
+    use crate::port::{MonotonicNanos, UnixMillis, UnixNanos};
+    use crate::write::declared::{DeclaredSecrets, collect_secret_values};
+    use crate::write::head::{HeadInput, build_head};
+    use crate::write::secrets::SecretSet;
+    use crate::write::start::{StartConfig, reserve_run};
+
+    /// A run through the in-memory ports, its head written.
+    fn started() -> (Run, MemoryFilesystem, MemoryClock, MemoryStreams) {
+        let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+        fs.create_dir_all("/work", Access::Default).unwrap();
+        let mut env = MemoryEnvironment::new("/work");
+        env.set_var("XDG_STATE_HOME", "/state");
+        let mut clock =
+            MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
+        let mut streams = MemoryStreams::new();
+        let config = StartConfig {
+            tool: "t",
+            version: "0.1.0",
+            session: None,
+            inv: None,
+            dry_run: false,
+            secrets: SecretSet::none(),
+            early_failure: None,
+        };
+        let reserved = reserve_run(
+            &mut fs,
+            &env,
+            &mut clock,
+            &mut MemoryRandomness::from_seed(3),
+            &mut streams,
+            &config,
+        )
+        .unwrap();
+        let started = reserved
+            .bootstrap(&mut fs, &mut clock, &mut streams, &config)
+            .unwrap();
+        let mut run = Run::new(started);
+        let argv = alloc::vec![String::from("t")];
+        let declared = DeclaredSecrets::classify([]);
+        let supplied = collect_secret_values(&argv, &declared, &env).unwrap();
+        let head = build_head(
+            &HeadInput {
+                tool: "t",
+                version: "0.1.0",
+                inv: None,
+                session: None,
+                argv: &argv,
+                resolved: &Map::new(),
+                inputs: &[],
+                effects: HeadEffects {
+                    reads: None,
+                    writes: None,
+                    network: None,
+                    idempotent: None,
+                    extra: Map::new(),
+                },
+                dry_run: false,
+            },
+            &declared,
+            &supplied,
+        )
+        .unwrap();
+        run.write_head(&mut fs, &mut clock, &mut streams, &head, &supplied)
+            .unwrap();
+        (run, fs, clock, streams)
+    }
+
+    #[test]
+    fn an_internal_record_that_can_never_be_built_is_dropped_and_blocks_nothing() {
+        let (mut run, mut fs, mut clock, mut streams) = started();
+        // A `null` where the error's schema forbids one: the writer refuses it for good.
+        let never = Record::parse(
+            r#"{"event":"error","code":null,"problem":"p","_schema":{"id":"parley-vous.error","version":"1.0.0"}}"#,
+        )
+        .unwrap();
+        run.pending.push_back(Pending::Raw(never));
+        let next = Record::parse(
+            r#"{"event":"result","n":1,"_schema":{"id":"x.result","version":"1.0.0"}}"#,
+        )
+        .unwrap();
+        run.emit(
+            &mut fs,
+            &mut clock,
+            &mut streams,
+            Route::Stdout,
+            &next,
+            &Scrub::Tool,
+        )
+        .unwrap();
+        assert!(run.pending.is_empty(), "the item is gone, not retried");
+        assert_eq!(run.status_now(), 4, "a failed output keeps its status");
+        assert!(
+            streams.written(StreamName::Stderr).is_empty(),
+            "the refused diagnostic is nowhere"
+        );
+        let receipt = String::from_utf8(fs.read(&run.started().place.path).unwrap()).unwrap();
+        assert_eq!(
+            receipt.lines().count(),
+            2,
+            "the head and the next record: {receipt}"
+        );
+        assert!(
+            receipt
+                .lines()
+                .nth(1)
+                .unwrap()
+                .contains(r#""event":"result""#)
+        );
+    }
 }

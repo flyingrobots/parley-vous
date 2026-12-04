@@ -579,7 +579,7 @@ fn a_handle_names_a_directory_not_a_path() {
         fs.create_new_in(held, "b", b"2", Access::Default)
             .unwrap_err()
             .kind(),
-        FsErrorKind::Other
+        FsErrorKind::NotFound
     );
     fs.create_dir_all("/work/d", Access::Default).unwrap();
     assert!(fs.create_new_in(held, "b", b"2", Access::Default).is_err());

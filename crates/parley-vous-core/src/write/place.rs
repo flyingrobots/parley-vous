@@ -241,6 +241,17 @@ pub struct Place {
 }
 
 impl Place {
+    /// Lets go of the directory held open since placement, and keeps the receipt. A caller that
+    /// places a receipt and goes no further than that (it never starts a [`Run`](crate::write::Run))
+    /// calls this once it is done: the handle is the host's open directory, and nothing but a run
+    /// that ends or is abandoned lets go of it otherwise. Calling it again, or on a placement
+    /// that held nothing, does nothing.
+    pub fn release<F: Filesystem>(&mut self, fs: &mut F) {
+        if let Some(dir) = self.handle.take() {
+            fs.close_dir(dir);
+        }
+    }
+
     /// Appends `bytes` to the receipt, which exists: through the open directory when there is
     /// one, otherwise by path. A receipt that is gone is not created again.
     ///
@@ -563,6 +574,10 @@ fn both_failed(repo: &Relocation, state: &str, state_fix: &str) -> StartupFailur
 /// base (no usable `XDG_STATE_HOME` and no home directory), or the working directory is unknown.
 /// The failure names the repository cause and the state cause. A receipt this call created is not
 /// left behind by a failure.
+///
+/// On a host that holds directories open the returned [`Place`] holds the receipt's directory
+/// open ([`Place::handle`]), for a run that goes on to use it. A caller that does not start a run
+/// calls [`Place::release`] when it is done with the placement.
 pub fn place_receipt<F: Filesystem, E: Environment>(
     fs: &mut F,
     env: &E,

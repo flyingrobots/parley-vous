@@ -131,7 +131,7 @@ impl MemoryFilesystem {
             })
             .ok_or_else(|| {
                 FsError::new(
-                    FsErrorKind::Other,
+                    FsErrorKind::NotFound,
                     String::from("the directory held open is gone"),
                 )
             })

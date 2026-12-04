@@ -415,6 +415,8 @@ fn a_sidecar_that_cannot_be_written_leaves_the_record_inline_and_the_run_ends_fo
         lines(&w, StreamName::Stderr)[0]["code"],
         "sink.sidecar_failed"
     );
+    // The report does not claim the fallback succeeded: the receipt had not taken it yet.
+    assert!(!r[2]["problem"].as_str().unwrap().contains("inline"));
 }
 
 #[test]
@@ -1813,8 +1815,10 @@ fn a_receipt_directory_another_user_could_write_fails_the_location() {
 
 #[test]
 fn a_diagnostic_that_can_never_be_written_is_dropped_and_the_run_goes_on() {
-    // The stdout diagnostic says `writing`, a secret; the pointer to its replaced text is
-    // `/problem`, also a secret: that internal record can never be published, and no retry helps.
+    // The stdout diagnostic says `writing`, a secret, and `/problem` is a secret too: neither
+    // keeps the writer's own diagnostic from being written, and the run goes on to a complete
+    // receipt. (The branch that drops an internal record that can never be built is unit-tested
+    // in `write/run.rs`: no secret can reach it through the public calls.)
     let mut w = world();
     let mut run = started(&mut w, &["writing", "/problem"], &Map::new());
     w.streams.refuse(StreamName::Stdout);
@@ -2238,4 +2242,220 @@ fn a_withheld_record_names_every_field_redaction_broke_not_the_first() {
         .collect();
     fields.sort_unstable();
     assert_eq!(fields, ["/effects/idempotent", "/effects/network"]);
+}
+
+// --- round: the open threads on the sinks ---
+
+fn warning_schema() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../schemas/parley-vous.warning.schema.json"
+    ))
+    .unwrap()
+}
+
+#[test]
+fn a_redacted_record_the_declared_schema_cannot_hold_is_withheld_before_any_copy() {
+    // `input.guessed` becomes `input.[redacted]`, still a string, and no longer a code (§5.3).
+    let mut w = world();
+    let mut run = started(&mut w, &["guessed"], &Map::new());
+    run.hold_schema("parley-vous.warning", "1.0.0", warning_schema());
+    let before = snapshot(&w, &run);
+    let warning = record(
+        r#"{"event":"warning","code":"input.guessed","problem":"p","_schema":{"id":"parley-vous.warning","version":"1.0.0"}}"#,
+    );
+    assert!(matches!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stderr,
+            &warning,
+            &Scrub::Tool
+        ),
+        Err(Refusal::Withheld(_))
+    ));
+    assert_eq!(before, snapshot(&w, &run), "no copy written, no seq");
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    let error = r
+        .iter()
+        .find(|l| {
+            l["code"]
+                .as_str()
+                .is_some_and(|c| c.starts_with("redaction.schema_"))
+        })
+        .expect("the structured error stands in");
+    assert_eq!(error["detail"]["schema"]["id"], "parley-vous.warning");
+    assert!(!r.iter().any(|l| l["event"] == "warning"));
+    assert_eq!(
+        lines(&w, StreamName::Stderr)
+            .iter()
+            .filter(|l| l["event"] == "warning")
+            .count(),
+        0
+    );
+    // A run that holds no document for a pair, and a record nothing was replaced in, are as before.
+    let mut w = world();
+    let mut run = started(&mut w, &["guessed"], &Map::new());
+    emit(&mut w, &mut run, Route::Stderr, &warning);
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+}
+
+#[test]
+fn a_scrubbed_schema_identity_in_a_withheld_error_is_recorded_as_a_redaction() {
+    let mut w = world();
+    let mut run = started(&mut w, &["hunter2"], &Map::new());
+    let refused = record(r#"{"event":"hunter2","_schema":{"id":"x.hunter2","version":"1.0.0"}}"#);
+    assert!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &refused,
+            &Scrub::Tool
+        )
+        .is_err()
+    );
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    let error = r
+        .iter()
+        .find(|l| l["code"] == "output.record_withheld")
+        .unwrap();
+    assert_eq!(error["record_schema"]["id"], "x.[redacted]");
+    let event = r
+        .iter()
+        .find(|l| l["event"] == "redaction" && l["at"] == "/record_schema/id")
+        .expect("the replacement is discoverable");
+    assert_eq!(event["in"], error["seq"]);
+}
+
+#[test]
+fn abort_after_a_sidecar_landed_removes_the_sidecar_with_the_receipt() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let sidecar = format!(
+        "{}/{}/2.json",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    emit(&mut w, &mut run, Route::Stdout, &big(1));
+    assert!(w.fs.metadata(&sidecar).is_ok());
+    let receipt_path = run.started().place.path.clone();
+    assert_eq!(run.abort(&mut w.fs), None);
+    assert!(w.fs.metadata(&receipt_path).is_err());
+    assert!(
+        w.fs.metadata(&sidecar).is_err(),
+        "the receipt and its sidecars are one unit"
+    );
+}
+
+#[test]
+fn a_result_is_not_routed_to_standard_error() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let before = snapshot(&w, &run);
+    assert_eq!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stderr,
+            &result(1),
+            &Scrub::Tool
+        )
+        .unwrap_err(),
+        Refusal::WrongRoute
+    );
+    assert_eq!(before, snapshot(&w, &run));
+}
+
+#[test]
+fn a_failed_sidecar_sink_is_reported_once_and_later_records_go_inline() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let blocked = format!(
+        "{}/{}",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    w.fs.create_new(&blocked, b"in the way", Access::Default)
+        .unwrap();
+    emit(&mut w, &mut run, Route::Stdout, &big(1));
+    emit(&mut w, &mut run, Route::Stdout, &big(2));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    assert_eq!(
+        r.iter()
+            .filter(|l| l["code"] == "sink.sidecar_failed")
+            .count(),
+        1
+    );
+    assert_eq!(
+        r.iter().filter(|l| l["event"] == "result").count(),
+        2,
+        "both inline"
+    );
+}
+
+#[test]
+fn an_uncaught_failure_with_no_message_still_has_a_problem() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    run.uncaught(&mut w.fs, &mut w.clock, &mut w.streams, "")
+        .unwrap();
+    let stderr = lines(&w, StreamName::Stderr);
+    assert_eq!(stderr[0]["code"], "uncaught.exception");
+    assert_ne!(stderr[0]["problem"].as_str().unwrap(), "");
+}
+
+#[test]
+fn abandoning_when_the_held_directory_is_gone_reports_no_leftover() {
+    let mut w = world();
+    let cfg = config(&[]);
+    let reserved = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut MemoryRandomness::from_seed(11),
+        &mut w.streams,
+        &cfg,
+    )
+    .unwrap();
+    let dir = reserved.place().dir.clone();
+    w.fs.remove_dir_all(&dir).unwrap();
+    let failed = reserved.abandon(
+        &mut w.fs,
+        &mut w.clock,
+        &mut w.streams,
+        &cfg,
+        parley_vous_core::write::StartupFailure {
+            code: parley_vous_core::write::StartupCode::ReceiptUnwritable,
+            problem: "x".into(),
+            remedy: "y".into(),
+        },
+    );
+    assert_eq!(failed.receipt_left, None);
+}
+
+#[test]
+fn a_placement_with_no_run_releases_its_directory_when_asked() {
+    let mut w = world();
+    let mut place = parley_vous_core::write::place_receipt(
+        &mut w.fs,
+        &w.env,
+        "01M8TBWYSDXG03X4NG1KBTJWA3",
+        &SecretSet::none(),
+    )
+    .unwrap();
+    let held = place.handle.expect("held at placement");
+    place.release(&mut w.fs);
+    assert!(place.handle.is_none());
+    assert!(
+        w.fs.create_new_in(held, "x", b"x", Access::Default)
+            .is_err()
+    );
+    assert!(w.fs.metadata(&place.path).is_ok(), "the receipt stays");
 }

@@ -100,6 +100,9 @@ pub enum Refusal {
     /// `sidecar`, `redaction`, `end`): each has its own method, and a tool's record never takes
     /// its name. Nothing is written and no `seq` is taken.
     ReservedEvent,
+    /// A record routed to a stream that is not its own: stderr is for errors and warnings only
+    /// (spec §1.2, §6). Nothing is written and no `seq` is taken.
+    WrongRoute,
     /// A call out of order: a line before the head, a second head, or `end` before the head.
     OutOfOrder,
     /// `end` with a status the protocol reserves and the run has not earned: `3` is a startup
@@ -193,6 +196,7 @@ impl fmt::Display for Refusal {
                 f,
                 "the clock read {reading} ms, which a line cannot hold as t (0 to 2^53-1)"
             ),
+            Self::WrongRoute => f.write_str("only errors and warnings go to standard error"),
             Self::ReservedEvent => f.write_str("the event is one the writer owns"),
             Self::OutOfOrder => f.write_str("the run's head must be written once, before any line"),
             Self::ReservedStatus => f.write_str("the status is reserved by spec §3.4"),

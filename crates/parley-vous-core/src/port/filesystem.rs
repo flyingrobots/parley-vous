@@ -450,7 +450,8 @@ pub trait Filesystem {
     ///
     /// # Errors
     ///
-    /// [`FsErrorKind::NotFound`] when the file is not there; otherwise as
+    /// [`FsErrorKind::NotFound`] when the file is not there, or when the directory `dir` holds
+    /// open is gone (a receipt removed with its directory leaves nothing to report); otherwise as
     /// [`Filesystem::create_new_in`] and [`Filesystem::append`].
     fn append_in(&mut self, dir: DirHandle, relative: &str, bytes: &[u8]) -> Result<(), FsError> {
         let _ = (dir, relative, bytes);
