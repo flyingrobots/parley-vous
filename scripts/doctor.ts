@@ -121,10 +121,11 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
   const unbootstrapped = !boot && !startup && input.receipt !== undefined;
   if (unbootstrapped) { const named = receipt[0]?.obj?.run; run = typeof named === "string" ? named : null; }
   // The named-run rule on this path. The named run is the receipt head's `run`, and every R7 and R8
-  // judgement is about it alone. A line of another run gives R6.run and nothing else: it never
-  // satisfies a requirement of the named run, never draws an R7 or R8 finding of its own, and its
-  // status, `redacted` and errors are never used. The receipt is complete only if its physical last
-  // line is an `end` of the named run. With no run named, every line is evidence.
+  // judgement is about it alone. A line of another run is reported as R6.run and is excluded from
+  // the named run's evidence: it never satisfies or receives the named run's R7 or R8 judgements, and
+  // its status, `redacted` and errors are never used. The checks that stand on their own still apply
+  // to it: R6's copy checks under its own (run, seq), and the receipt's physical last line, which
+  // is complete only if it is an `end` of the named run. With no run named, every line is evidence.
   const ofNamedRun = (l: Line) => !unbootstrapped || run === null || l.obj!.run === run;
 
   // R5 receipt head
@@ -180,11 +181,12 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
     const lastOutN = stdout[stdout.length - 1]?.n ?? 0; const lastRecN = receipt[receipt.length - 1]?.n ?? 0;
     const lastOut = stdout[stdout.length - 1]?.obj; const lastRec = receipt[receipt.length - 1]?.obj;
     const ends = all.filter((l) => l.obj!.event === "end");
+    // The receipt's completeness is its own, judged whether or not stdout ends with end. Its last
+    // line is its last newline-terminated line, parsed or not (§5.4).
+    if (input.receipt !== undefined && (!lastRec || lastRec.event !== "end" || lastRecN !== counts.receipt)) V("R7.receipt_no_end", "§3.3", "receipt", counts.receipt, "last receipt line is not end");
     if (!lastOut || lastOut.event !== "end") V("R7.no_end", "§3.3", "stdout", lastOutN, "last stdout line is not end: incomplete lifecycle evidence, EOF is not success");
     else {
       status = Number.isInteger(lastOut.status) ? (lastOut.status as number) : null;
-      // The receipt's last line is its last newline-terminated line, parsed or not (§5.4).
-      if (input.receipt !== undefined && (!lastRec || lastRec.event !== "end" || lastRecN !== counts.receipt)) V("R7.receipt_no_end", "§3.3", "receipt", counts.receipt, "last receipt line is not end");
       if (input.receipt !== undefined && lastRec?.event === "end" && lastRec.seq !== lastOut.seq) V("R7.end_seq", "§3.3", "receipt", lastRecN, "end seq differs between stdout and receipt");
       const maxSeq = Math.max(...all.map((l) => (Number.isInteger(l.obj!.seq) ? (l.obj!.seq as number) : -1)));
       if (lastOut.seq !== maxSeq) V("R7.end_not_final", "§3.3", "stdout", lastOutN, `end seq ${String(lastOut.seq)} is not the run's final seq ${maxSeq}`);
