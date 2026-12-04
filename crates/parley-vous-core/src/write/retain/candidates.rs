@@ -19,12 +19,10 @@ const HEAD_READ_LIMIT: u64 = 1024 * 1024;
 /// How much of a file retention reads at a time, for the head and for the last line.
 const CHUNK: u32 = 8192;
 
-/// One receipt as retention saw it: its name, where it is now (its name, or in a preview the
-/// quarantine name recovery would give it back from), and its length and modification time.
+/// One receipt as retention saw it: its name, and its length and modification time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Seen {
     pub(super) name: String,
-    pub(super) path: String,
     pub(super) len: u64,
     pub(super) modified: UnixNanos,
 }
@@ -33,29 +31,14 @@ pub(super) struct Seen {
 /// host's and is not used.
 ///
 /// Only a name of the shape this writer gives a receipt counts, a run id and `.jsonl`
-/// ([`RunId::parse`]): the lock, a quarantine name, and any other name are never candidates. In
-/// a preview, `aside` holds the receipts recovery would give back, as `(name, quarantine
-/// name)`, and each counts as if it were back.
-pub(super) fn scan<F: Filesystem>(
-    fs: &F,
-    dir: DirHandle,
-    tool: &str,
-    aside: &[(String, String)],
-) -> Result<Vec<Seen>, ()> {
+/// ([`RunId::parse`]): the lock, a quarantine name, and any other name are never candidates.
+pub(super) fn scan<F: Filesystem>(fs: &F, dir: DirHandle, tool: &str) -> Result<Vec<Seen>, ()> {
     let names = fs.list_dir_in(dir, "").map_err(|_| ())?;
-    let present = names
+    Ok(names
         .into_iter()
         .filter(|name| is_receipt_name(name))
-        .filter_map(|name| observe(fs, dir, &name));
-    let restored = aside.iter().filter_map(|(name, at)| {
-        observe(fs, dir, at).map(|seen| Seen {
-            name: name.clone(),
-            ..seen
-        })
-    });
-    Ok(present
-        .chain(restored)
-        .filter(|seen| head_tool(fs, dir, &seen.path).as_deref() == Some(tool))
+        .filter_map(|name| observe(fs, dir, &name))
+        .filter(|seen| head_tool(fs, dir, &seen.name).as_deref() == Some(tool))
         .collect())
 }
 
@@ -85,7 +68,7 @@ pub(super) fn choose<F: Filesystem>(
         // Re-observed here: another run may have appended since the scan. One that changed is
         // skipped, never re-placed in the order: its new time could make it the newest, and
         // adopting it would break oldest first.
-        let Some(now) = observe(fs, dir, &candidate.path) else {
+        let Some(now) = observe(fs, dir, &candidate.name) else {
             continue;
         };
         if now.len != candidate.len || now.modified != candidate.modified {
@@ -93,7 +76,7 @@ pub(super) fn choose<F: Filesystem>(
         }
         // The name may now hold another file: whose it is is read again, not carried from the
         // scan.
-        if head_tool(fs, dir, &candidate.path).as_deref() != Some(tool) {
+        if head_tool(fs, dir, &candidate.name).as_deref() != Some(tool) {
             continue;
         }
         if eligible(fs, dir, candidate, reference) {
@@ -123,7 +106,6 @@ pub(super) fn observe<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Opti
     let meta = fs.metadata_in(dir, name).ok()?;
     (!meta.is_link() && meta.kind() == EntryKind::File).then(|| Seen {
         name: String::from(name),
-        path: String::from(name),
         len: meta.byte_len(),
         modified: meta.modified(),
     })
@@ -190,7 +172,7 @@ pub(super) enum SidecarName {
 }
 
 /// What is at the sidecar name `stem` beneath the held directory, looked at without following a
-/// link. A live pass and a preview decide by it alike.
+/// link.
 pub(super) fn sidecar_name<F: Filesystem>(fs: &F, dir: DirHandle, stem: &str) -> SidecarName {
     match fs.metadata_in(dir, stem) {
         Err(e) if e.kind() == FsErrorKind::NotFound => SidecarName::Absent,
@@ -209,7 +191,7 @@ fn has_ended<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> bool {
         return false;
     }
     let offset = seen.len.saturating_sub(u64::from(CHUNK));
-    let Ok(tail) = fs.read_at_in(dir, &seen.path, ByteWindow::new(offset, CHUNK)) else {
+    let Ok(tail) = fs.read_at_in(dir, &seen.name, ByteWindow::new(offset, CHUNK)) else {
         return false;
     };
     let Some(body) = tail.strip_suffix(b"\n") else {

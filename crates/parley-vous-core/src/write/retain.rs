@@ -25,10 +25,13 @@
 //!    one it cannot remove is reported ([`Retained::lock_left`]).
 //! 5. **Only this tool's receipts.** Only a name of the shape this writer gives a receipt is a
 //!    candidate: a run id ([`RunId::parse`](crate::write::RunId::parse)) and `.jsonl`; the lock,
-//!    a quarantine name and any other name never are. Such a file counts when its first line is the
-//!    protocol's `receipt.head` (the reader's identity rule: no `_schema.id`, or exactly the shipped
-//!    one) whose `tool` is this run's, exactly as its head publishes it (`/tool` is
-//!    never scrubbed, so a secret that overlaps the name does not change whose a receipt is). An
+//!    a quarantine name and any other name never are. Such a file counts when its first line is
+//!    the protocol's `receipt.head` by the reader's identity rule (`read::identity`): its event
+//!    is `receipt.head` and its `_schema.id`, when that is a string, is exactly the shipped one;
+//!    with no string `_schema.id` (absent, `null` or not a string) the event alone decides. Its
+//!    `tool` must be this run's, exactly as its head publishes it (`/tool` is never scrubbed, so
+//!    a secret that overlaps the name does not change whose a receipt is). The same rule decides
+//!    an `end`. An
 //!    empty file, a first line that is not JSON or not a head, or a first line longer than
 //!    1 MiB, is not this tool's and is left alone.
 //! 6. **Never this run's own receipt, and never one in flight.** The run's own receipt counts
@@ -66,11 +69,14 @@
 //!     interrupted pass left under quarantine names, the receipt before its sidecars, never
 //!     replacing anything and never deleting any of it ([`Recovery`]); the `delete` module's
 //!     table says what each leftover means and what becomes of it.
-//! 11. **A dry run mutates nothing** (spec §4.3): it takes no lock, recovers nothing and deletes
-//!     nothing. It is a dry run when the bootstrap line or the head says so, whichever does. It
-//!     previews what a live pass from the same state would do: nothing while the lock is held,
-//!     and otherwise a decision made as if recovery had given back every receipt it would; its
-//!     steps say "would restore" and "would delete".
+//! 11. **A dry run is the live pass on an overlay, and mutates nothing** (spec §4.3). It is a
+//!     dry run when the bootstrap line or the head says so, whichever does. The very code of a
+//!     live pass (the lock, recovery, the decision, the deletions) runs against an overlay of the
+//!     host's filesystem (the `overlay` module) that reads through to the host and keeps every
+//!     change to itself, so nothing reaches the host and the dry run cannot decide otherwise
+//!     than a live pass from the same state: a lock held on the host makes it `Locked`. What
+//!     that pass did is reported as what would be done: `WouldDelete`, and steps that say "would
+//!     restore" and "would delete".
 //! 12. **A recovery that cannot list the directory stops the pass**: nothing is scanned or
 //!     deleted ([`NotRetained::Unlisted`]), and the lock is released.
 //!
@@ -83,10 +89,12 @@ use core::num::NonZeroU64;
 
 mod candidates;
 mod delete;
+mod overlay;
 mod step;
 
-use candidates::{Seen, SidecarName, choose, observe, scan, sidecar_name};
-use delete::{Deleting, Restorations};
+use candidates::{Seen, choose, observe, scan};
+use delete::Deleting;
+use overlay::Overlay;
 
 use serde_json::Value;
 
@@ -350,8 +358,24 @@ pub(crate) fn retain_bundles<F: Filesystem, R: Randomness>(
         return Pass::not_performed(NotRetained::Undeclared);
     }
     if declared.dry_run {
-        return preview(fs, randomness, place, declared, policy, dir);
+        // Spec §4.3: the live pass itself, on an overlay that keeps every change from the host,
+        // reported as what it would do.
+        let mut overlay = Overlay::new(&*fs);
+        return live_pass(&mut overlay, randomness, place, declared, policy, dir).into_dry_run();
     }
+    live_pass(fs, randomness, place, declared, policy, dir)
+}
+
+/// One pass that acts: the lock, recovery, the decision and the deletions, and the lock let go
+/// on every path. A dry run runs it on an [`Overlay`].
+fn live_pass<F: Filesystem, R: Randomness>(
+    fs: &mut F,
+    randomness: &mut R,
+    place: &Place,
+    declared: &Declared,
+    policy: Retention,
+    dir: DirHandle,
+) -> Pass {
     let own = place.path.rsplit('/').next().unwrap_or_default();
     match fs.create_new_in(
         dir,
@@ -366,17 +390,9 @@ pub(crate) fn retain_bundles<F: Filesystem, R: Randomness>(
         Err(_) => return Pass::not_performed(NotRetained::LockFailed),
     }
     // A recovery that cannot list the directory stops the pass: nothing is scanned or deleted.
-    let (recovery, outcome) = match delete::recover(fs, dir, &declared.tool, true) {
-        Some((recovery, _restorations)) => {
-            let outcome = decide(
-                fs,
-                randomness,
-                place,
-                declared,
-                policy,
-                dir,
-                &Restorations::default(),
-            );
+    let (recovery, outcome) = match delete::recover(fs, dir, &declared.tool) {
+        Some(recovery) => {
+            let outcome = decide(fs, randomness, place, declared, policy, dir);
             (recovery, outcome)
         }
         None => (
@@ -397,30 +413,31 @@ pub(crate) fn retain_bundles<F: Filesystem, R: Randomness>(
     }
 }
 
-/// A dry run (spec §4.3): no lock, no recovery, nothing moved. It says what a live pass from
-/// this state would do: nothing while the lock is held, and otherwise a decision made as if
-/// recovery had given back every receipt it would give back.
-fn preview<F: Filesystem, R: Randomness>(
-    fs: &mut F,
-    randomness: &mut R,
-    place: &Place,
-    declared: &Declared,
-    policy: Retention,
-    dir: DirHandle,
-) -> Pass {
-    match fs.metadata_in(dir, LOCK_NAME) {
-        Err(e) if e.kind() == FsErrorKind::NotFound => {}
-        Ok(_) => return Pass::not_performed(NotRetained::Locked),
-        Err(_) => return Pass::not_performed(NotRetained::LockFailed),
-    }
-    let Some((recovery, restorations)) = delete::recover(fs, dir, &declared.tool, false) else {
-        return Pass::not_performed(NotRetained::Unlisted);
-    };
-    let outcome = decide(fs, randomness, place, declared, policy, dir, &restorations);
-    Pass {
-        recovery,
-        outcome,
-        lock_left: None,
+impl Pass {
+    /// What a pass run on an overlay did, as what a dry run would do: deletions become
+    /// `WouldDelete`, a recovery becomes what would be given back, and no lock is left.
+    fn into_dry_run(self) -> Self {
+        let outcome = match self.outcome {
+            RetentionOutcome::Deleted {
+                counted,
+                receipts,
+                spared,
+                ..
+            } => RetentionOutcome::WouldDelete {
+                counted,
+                receipts,
+                spared,
+            },
+            other => other,
+        };
+        Self {
+            recovery: Recovery {
+                dry_run: true,
+                ..self.recovery
+            },
+            outcome,
+            lock_left: None,
+        }
     }
 }
 
@@ -432,10 +449,9 @@ fn decide<F: Filesystem, R: Randomness>(
     declared: &Declared,
     policy: Retention,
     dir: DirHandle,
-    restorations: &Restorations,
 ) -> RetentionOutcome {
     let own = place.path.rsplit('/').next().unwrap_or_default();
-    let Ok(found) = scan(fs, dir, &declared.tool, &restorations.receipts) else {
+    let Ok(found) = scan(fs, dir, &declared.tool) else {
         return RetentionOutcome::NotPerformed(NotRetained::Unlisted);
     };
     let counted = u64::try_from(found.len()).unwrap_or(u64::MAX);
@@ -452,25 +468,6 @@ fn decide<F: Filesystem, R: Randomness>(
     let chosen = choose(fs, dir, &declared.tool, &candidates, excess, reference);
     if chosen.is_empty() {
         return RetentionOutcome::InFlight { counted };
-    }
-    if declared.dry_run {
-        // A live pass spares a bundle whose sidecar name holds a stranger: so does the preview,
-        // looking at what recovery would put at the stem where it would put something.
-        let (spared, receipts): (Vec<String>, Vec<String>) =
-            chosen.into_iter().map(|seen| seen.name).partition(|name| {
-                let stem = name.strip_suffix(".jsonl").unwrap_or(name);
-                let at = restorations
-                    .sidecars
-                    .iter()
-                    .find(|(original, _)| original == stem)
-                    .map_or(stem, |(_, aside)| aside.as_str());
-                sidecar_name(fs, dir, at) == SidecarName::Stranger
-            });
-        return RetentionOutcome::WouldDelete {
-            counted,
-            receipts,
-            spared,
-        };
     }
     let deleting = Deleting {
         dir,

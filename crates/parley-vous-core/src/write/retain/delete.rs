@@ -56,8 +56,9 @@
 //! rule, so not a tool's record under that event), its `run` is the stem and its `tool` this
 //! tool's. A tool name alone does not identify it, since another run of the tool may hold the
 //! name, and a receipt given back from `.held` may have been replaced before it was moved aside. Whatever cannot go back stays
-//! under its quarantine name and is reported as stranded. A dry run takes no lock and moves
-//! nothing: it reports what recovery would give back.
+//! under its quarantine name and is reported as stranded. Entries are grouped by token and
+//! stem, so each bundle has its own decision. A dry run runs this same recovery on an overlay
+//! (the parent module's rule 11), so it moves nothing on the host.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -303,58 +304,32 @@ fn give_name_back<F: Filesystem>(
 }
 
 /// Gives back, without replacing anything, what earlier passes left under quarantine names
-/// beneath the held directory, and deletes none of it. See the module's "Recovery". With
-/// `perform` false nothing is moved, and the recovery says what a pass would give back: a name
-/// that is free now would be given back. Besides the recovery it says what is (or would be)
-/// given back, for a preview to decide on. `None` when the directory cannot be listed: the pass
-/// then stops.
-pub(super) fn recover<F: Filesystem>(
-    fs: &mut F,
-    dir: DirHandle,
-    tool: &str,
-    perform: bool,
-) -> Option<(Recovery, Restorations)> {
-    let mut recovery = Recovery {
-        dry_run: !perform,
-        ..Recovery::default()
-    };
+/// beneath the held directory, and deletes none of it. See the module's "Recovery". Entries are
+/// grouped by token and stem, so each bundle has its own decision. `None` when the directory
+/// cannot be listed: the pass then stops.
+pub(super) fn recover<F: Filesystem>(fs: &mut F, dir: DirHandle, tool: &str) -> Option<Recovery> {
+    let mut recovery = Recovery::default();
     let mut names = fs.list_dir_in(dir, "").ok()?;
-    let mut restorations = Restorations::default();
     names.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     let parts: Vec<Part<'_>> = names.iter().filter_map(|name| parse(name)).collect();
-    let mut tokens: Vec<&str> = parts.iter().map(|part| part.token).collect();
-    tokens.dedup();
-    for token in tokens {
+    let mut bundles: Vec<(&str, &str)> = parts.iter().map(|p| (p.token, p.stem)).collect();
+    bundles.sort_unstable();
+    bundles.dedup();
+    for (token, stem) in bundles {
+        let same = |p: &&Part<'_>| p.token == token && p.stem == stem;
         let bundle = Aside {
-            held: parts.iter().find(|p| p.token == token && p.held),
-            sidecars: parts.iter().find(|p| p.token == token && !p.held),
+            held: parts.iter().filter(same).find(|p| p.held),
+            sidecars: parts.iter().filter(same).find(|p| !p.held),
         };
-        recover_bundle(
-            fs,
-            dir,
-            tool,
-            perform,
-            &bundle,
-            &mut recovery,
-            &mut restorations,
-        );
+        recover_bundle(fs, dir, tool, &bundle, &mut recovery);
     }
     recovery
         .restored
         .sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-    Some((recovery, restorations))
+    Some(recovery)
 }
 
-/// What recovery gives back (or would): each as `(name, quarantine name)`.
-#[derive(Debug, Default)]
-pub(super) struct Restorations {
-    /// Receipts, under `<stem>.jsonl`.
-    pub(super) receipts: Vec<(String, String)>,
-    /// Sidecar entries, under `<stem>`.
-    pub(super) sidecars: Vec<(String, String)>,
-}
-
-/// The parts of one bundle left aside under one token.
+/// The parts of one bundle left aside under one token and stem.
 struct Aside<'a> {
     held: Option<&'a Part<'a>>,
     sidecars: Option<&'a Part<'a>>,
@@ -366,19 +341,12 @@ fn recover_bundle<F: Filesystem>(
     fs: &mut F,
     dir: DirHandle,
     tool: &str,
-    perform: bool,
     bundle: &Aside<'_>,
     recovery: &mut Recovery,
-    restorations: &mut Restorations,
 ) {
     let move_back = |fs: &mut F, part: &Part<'_>, recovery: &mut Recovery| {
         let original = part.original();
-        let back = if perform {
-            fs.rename_in(dir, part.name, &original).is_ok()
-        } else {
-            fs.metadata_in(dir, &original)
-                .is_err_and(|e| e.kind() == FsErrorKind::NotFound)
-        };
+        let back = fs.rename_in(dir, part.name, &original).is_ok();
         if back {
             recovery.restored.push(original);
         } else {
@@ -386,20 +354,11 @@ fn recover_bundle<F: Filesystem>(
         }
         back
     };
-    // The receipt the sidecars would follow: the one given back from `.held` (read where it is
-    // now, or in a preview where it would come from), or, with none aside, the one at its name.
+    // The receipt the sidecars would follow: the one just given back from `.held`, or, with
+    // none aside, the one at its name. The receipt goes back first, whatever it is: its name is
+    // its own.
     let owner = match bundle.held {
-        // The receipt goes back first, whatever it is: its name is its own.
-        Some(part) => move_back(fs, part, recovery).then(|| {
-            restorations
-                .receipts
-                .push((part.original(), String::from(part.name)));
-            if perform {
-                part.original()
-            } else {
-                String::from(part.name)
-            }
-        }),
+        Some(part) => move_back(fs, part, recovery).then(|| part.original()),
         None => bundle
             .sidecars
             .map(|part| alloc::format!("{}.jsonl", part.stem)),
@@ -411,11 +370,9 @@ fn recover_bundle<F: Filesystem>(
     // head's `run` is the stem, its `tool` this tool's), since a run id is unique and a tool name
     // is not. A receipt replaced before it was moved aside is given its name back, alone.
     let theirs = owner.is_some_and(|at| head_is_of_run(fs, dir, &at, tool, part.stem));
-    if theirs && move_back(fs, part, recovery) {
-        restorations
-            .sidecars
-            .push((part.original(), String::from(part.name)));
-    } else if !theirs {
+    if theirs {
+        move_back(fs, part, recovery);
+    } else {
         recovery.stranded.push(part.stranded());
     }
 }
