@@ -8,7 +8,7 @@ import { liftDefaultTimeout } from "./test-timeout";
 import { describe, expect, test } from "bun:test";
 import { symlinkSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   BUNDLE, DOCKERFILE, IMAGE_MESSAGES, MANIFEST, MESSAGES, SCHEMAS, SDL, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
   manifestText, readConfig, releasedContext, run, runImage, writeOutput, type Deps, type Problem,
@@ -316,6 +316,44 @@ describe("the generator versions are exact, and the build args come from them (M
     expect(releasedContext(rootLink)).toMatchObject({ code: "generate.released_symlink" });
     // The same tree without the links is accepted.
     expect(releasedContext(r)).toHaveProperty("dir");
+  });
+  test("a symbolic link at schemas itself, or at an ancestor of the released tree, is refused by name, even when the linked tree holds the same bytes", () => {
+    const r = repoWith({ [SNAP("1.0.0")]: "{}\n" });
+    // schemas is a link to a byte-identical copy of the directory.
+    const linked = tmp("schemaslink");
+    cpSync(r, linked, { recursive: true, filter: (src) => src !== join(r, SCHEMAS) });
+    const target = tmp("schemastarget");
+    cpSync(join(r, SCHEMAS), target, { recursive: true });
+    symlinkSync(target, join(linked, SCHEMAS));
+    expect(releasedContext(linked)).toMatchObject({ code: "generate.released_symlink", error: expect.stringContaining(SCHEMAS) });
+    // Even a baseline with no snapshot: the directory the generator writes into must not be a link.
+    const bare = repoWith({});
+    const bareLinked = tmp("bareschemaslink");
+    cpSync(bare, bareLinked, { recursive: true, filter: (src) => src !== join(bare, SCHEMAS) });
+    const bareTarget = tmp("baretarget");
+    mkdirSync(join(bare, SCHEMAS), { recursive: true });
+    cpSync(join(bare, SCHEMAS), bareTarget, { recursive: true });
+    symlinkSync(bareTarget, join(bareLinked, SCHEMAS));
+    expect(releasedContext(bareLinked)).toMatchObject({ code: "generate.released_symlink" });
+  });
+  test("write mode refuses to write through a symbolic link at schemas, generated or the Rust module's directory, and writes nothing", () => {
+    for (const link of [SCHEMAS, "generated", dirname(MESSAGES)]) {
+      const r = root();
+      const outside = tmp("outside");
+      cpSync(join(r, link), outside, { recursive: true });
+      const keep = readdirSync(outside).sort();
+      const moved = tmp("moved");
+      cpSync(r, moved, { recursive: true, filter: (src) => src !== join(r, link) });
+      symlinkSync(outside, join(moved, link));
+      const lines: Record<string, unknown>[] = [];
+      let built = false;
+      const code = run([], { root: moved, image: () => { built = true; return { dir: image(".") }; }, out: (l) => lines.push(l) });
+      expect(code, link).toBe(2);
+      expect(lines[0], link).toMatchObject({ event: "error", code: "generate.output_symlink" });
+      expect(built, "refused before the image is built").toBe(false);
+      expect(readdirSync(outside).sort(), link).toEqual(keep);
+      expect(() => writeOutput(moved, image("."))).toThrow(/symbolic link/);
+    }
   });
   test("a baseline that cannot be resolved is refused whatever the tree holds, never an empty baseline", () => {
     const notGit = root();
