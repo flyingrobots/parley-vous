@@ -161,6 +161,9 @@ pub enum RetentionOutcome {
         counted: u64,
         /// The receipt file names, oldest first.
         receipts: Vec<String>,
+        /// The receipt file names a live pass would spare: something other than a directory is
+        /// at their sidecar name.
+        spared: Vec<String>,
     },
     /// Bundles were deleted.
     Deleted {
@@ -444,6 +447,7 @@ fn decide<F: Filesystem, R: Randomness>(
         return RetentionOutcome::WouldDelete {
             counted,
             receipts: chosen.into_iter().map(|seen| seen.name).collect(),
+            spared: Vec::new(),
         };
     }
     let deleting = Deleting {

@@ -355,6 +355,7 @@ fn a_dry_run_deletes_nothing_and_says_so() {
         RetentionOutcome::WouldDelete {
             counted: 4,
             receipts: vec![file("A1"), file("A2"), file("A3")],
+            spared: vec![],
         }
     );
     assert!(names(&w.fs).is_superset(&set(&[&file("A1"), &file("A2"), &file("A3")])));
@@ -2014,6 +2015,7 @@ fn a_dry_run_leaves_the_tree_byte_identical_and_says_what_it_would_do() {
         RetentionOutcome::WouldDelete {
             counted: 4,
             receipts: vec![file("OLDER"), file("SWAP")],
+            spared: vec![],
         }
     );
     assert_eq!(retained.recovery.restored, vec![rid("SWAP"), file("SWAP")]);
@@ -2162,6 +2164,7 @@ fn a_dry_run_the_bootstrap_announced_deletes_nothing_whatever_the_head_says() {
         RetentionOutcome::WouldDelete {
             counted: 2,
             receipts: vec![file("OLD")],
+            spared: vec![],
         }
     );
 }
@@ -2218,10 +2221,17 @@ fn decision_from(locked: bool, dry_run: bool) -> (String, Vec<String>) {
     );
     let retained = retain(&mut w, &mut run, 1);
     let decision = match retained.outcome {
-        RetentionOutcome::WouldDelete { counted, receipts }
+        RetentionOutcome::WouldDelete {
+            counted,
+            receipts,
+            spared,
+        }
         | RetentionOutcome::Deleted {
-            counted, receipts, ..
-        } => format!("{counted} {receipts:?}"),
+            counted,
+            receipts,
+            spared,
+            ..
+        } => format!("{counted} {receipts:?} spared {spared:?}"),
         other => format!("{other:?}"),
     };
     (decision, retained.recovery.restored)
@@ -2318,4 +2328,178 @@ fn a_file_put_at_the_sidecar_name_after_the_look_goes_back_and_spares_the_bundle
     );
     assert!(exists(&fs, &format!("{DIR}/{}", file("OLD"))));
     assert_eq!(quarantined(&fs), Vec::<String>::new());
+}
+
+/// A quarantine entry beneath the receipt directory, holding a completed receipt of this tool.
+fn plant_quarantined(fs: &mut MemoryFilesystem, name: &str) {
+    plant_bytes(
+        fs,
+        name,
+        (planted("NOTE", "count") + END_LINE).as_bytes(),
+        -DAY_MS,
+    );
+}
+
+const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+// Round 6, finding 1: only a quarantine name the writer generates is recovered: a 32-digit
+// lowercase token and a run id. Anything else is never renamed.
+#[test]
+fn a_quarantine_name_the_writer_cannot_generate_is_never_recovered() {
+    let mut w = world();
+    let unrelated = [
+        format!(".retention-{TOKEN}-notes.held"),
+        format!(".retention-{}-{}.held", TOKEN.to_uppercase(), rid("NOTE")),
+        format!(
+            ".retention-{}-{}.held",
+            TOKEN.get(1..).unwrap(),
+            rid("NOTE")
+        ),
+    ];
+    for name in &unrelated {
+        plant_quarantined(&mut w.fs, name);
+    }
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 10);
+    assert_eq!(retained.recovery, Recovery::default());
+    for name in &unrelated {
+        assert!(exists(&w.fs, &format!("{DIR}/{name}")), "{name}");
+    }
+    assert!(!exists(&w.fs, &format!("{DIR}/notes.jsonl")));
+    assert!(!exists(&w.fs, &format!("{DIR}/{}", file("NOTE"))));
+}
+
+// Round 6, finding 1: and a dry run does not offer to recover one.
+#[test]
+fn a_dry_run_offers_no_recovery_of_a_name_the_writer_cannot_generate() {
+    let mut w = world();
+    plant_quarantined(&mut w.fs, &format!(".retention-{TOKEN}-notes.held"));
+    let mut run = start(
+        &mut w,
+        Start {
+            dry_run: true,
+            ..tool("count", 1)
+        },
+    );
+    let retained = retain(&mut w, &mut run, 10);
+    assert_eq!(retained.recovery.restored, Vec::<String>::new());
+    assert_eq!(retained.recovery.stranded, Vec::<Stranded>::new());
+}
+
+// Round 6, finding 2: sidecars aside go back only behind the receipt of their own run, by its
+// head's `run`, not by a matching tool name.
+#[test]
+fn sidecars_aside_behind_another_runs_receipt_stay_stranded() {
+    let mut w = world();
+    // A receipt of this tool at the name, written by another run (its head says `R`).
+    plant_bytes(
+        &mut w.fs,
+        &file("SWAP"),
+        (head_line("count") + STEP_LINE).as_bytes(),
+        -HOUR_MS,
+    );
+    let aside = format!(".retention-{TOKEN}-{}.sidecars", rid("SWAP"));
+    w.fs.create_dir_all(&format!("{DIR}/{aside}"), Access::OwnerOnly)
+        .unwrap();
+    w.fs.create_new(&format!("{DIR}/{aside}/1.json"), b"{}", Access::OwnerOnly)
+        .unwrap();
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 10);
+    assert!(
+        exists(&w.fs, &format!("{DIR}/{aside}/1.json")),
+        "{:?}",
+        retained.recovery
+    );
+    assert!(!exists(&w.fs, &format!("{DIR}/{}", rid("SWAP"))));
+    assert_eq!(
+        retained.recovery.stranded,
+        vec![Stranded {
+            receipt: rid("SWAP"),
+            quarantined_as: aside,
+        }]
+    );
+}
+
+/// The decision of a pass with a count of 1 over a completed old receipt whose sidecar name
+/// holds a file (`link` false) or a link, dry or live.
+fn decision_over_a_strange_stem(link: bool, dry_run: bool) -> String {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -2 * DAY_MS, true);
+    if link {
+        w.fs.symlink(&format!("{DIR}/{}", rid("OLD")), "/nowhere")
+            .unwrap();
+    } else {
+        plant_bytes(&mut w.fs, &rid("OLD"), b"a file", -2 * DAY_MS);
+    }
+    let mut run = start(
+        &mut w,
+        Start {
+            dry_run,
+            ..tool("count", 1)
+        },
+    );
+    match retain(&mut w, &mut run, 1).outcome {
+        RetentionOutcome::WouldDelete {
+            counted,
+            receipts,
+            spared,
+        }
+        | RetentionOutcome::Deleted {
+            counted,
+            receipts,
+            spared,
+            ..
+        } => format!("{counted} {receipts:?} spared {spared:?}"),
+        other => format!("{other:?}"),
+    }
+}
+
+// Round 6, finding 3: the preview spares what a live pass spares: a file at the stem.
+#[test]
+fn a_dry_run_spares_a_bundle_with_a_file_at_its_sidecar_name_as_a_live_pass_does() {
+    assert_eq!(
+        decision_over_a_strange_stem(false, true),
+        decision_over_a_strange_stem(false, false)
+    );
+}
+
+// Round 6, finding 3: and a link at the stem.
+#[test]
+fn a_dry_run_spares_a_bundle_with_a_link_at_its_sidecar_name_as_a_live_pass_does() {
+    assert_eq!(
+        decision_over_a_strange_stem(true, true),
+        decision_over_a_strange_stem(true, false)
+    );
+}
+
+// Round 6, finding 4: `in_receipt` is the step's own append. Here it lands, and the `redaction`
+// event that follows it (the step holds a declared secret) is refused.
+#[test]
+fn a_step_that_landed_is_in_the_receipt_though_its_redaction_failed() {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -2 * DAY_MS, true);
+    let mut run = start(
+        &mut w,
+        Start {
+            secrets: &["retention"],
+            ..tool("count", 1)
+        },
+    );
+    w.fs.inject(
+        Op::Append,
+        Paths::Under(DIR),
+        Fault::Refuse(FsErrorKind::Other, "disk full".into()),
+        1,
+        Some(1),
+    )
+    .unwrap();
+    let retained = retain(&mut w, &mut run, 1);
+    let step = retained.step.unwrap().unwrap();
+    assert!(
+        step.line.text().contains("[redacted]"),
+        "the step had a secret replaced"
+    );
+    assert!(step.in_receipt, "the step's own append landed");
+    let receipt = String::from_utf8(w.fs.read(&run.started().place.path).unwrap()).unwrap();
+    assert!(receipt.contains(step.line.text()));
 }

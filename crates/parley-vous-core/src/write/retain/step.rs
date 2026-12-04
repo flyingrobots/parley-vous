@@ -90,7 +90,9 @@ impl RetentionOutcome {
                     ),
                 )
             }
-            Self::WouldDelete { counted, receipts } => {
+            Self::WouldDelete {
+                counted, receipts, ..
+            } => {
                 counts(&mut detail, *counted, count);
                 detail.insert(String::from("receipts"), strings(receipts));
                 (
