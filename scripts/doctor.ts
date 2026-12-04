@@ -114,13 +114,20 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
     }
   }
 
+  // A receipt with no bootstrap and no startup failure beside it: a failed bootstrap write (§3.4)
+  // can leave an empty stdout and a receipt that ends with status 4. R4 has reported the missing
+  // bootstrap; R5, R6 and R7 judge the receipt as when it is checked alone, under the run its head
+  // names (or its first line's, when the head is missing).
+  const unbootstrapped = !boot && !startup && input.receipt !== undefined;
+  if (unbootstrapped) { const named = receipt[0]?.obj?.run; run = typeof named === "string" ? named : null; }
+
   // R5 receipt head
-  if (boot && input.receipt !== undefined) {
+  if ((boot || unbootstrapped) && input.receipt !== undefined) {
     const headLine = receipt[0]; const head = headLine?.obj;
     if (!headLine || !head || head.event !== "receipt.head") V("R5.head_first", "§5", "receipt", headLine?.n ?? 0, "first receipt line is not receipt.head");
     else {
-      if (head.run !== boot.run) V("R5.head_run", "§5", "receipt", headLine.n, "receipt head run differs from bootstrap");
-      if (head.tool !== boot.tool || head.v !== boot.v) V("R5.head_tool", "§5", "receipt", headLine.n, "receipt head tool/v differ from bootstrap");
+      if (boot && head.run !== boot.run) V("R5.head_run", "§5", "receipt", headLine.n, "receipt head run differs from bootstrap");
+      if (boot && (head.tool !== boot.tool || head.v !== boot.v)) V("R5.head_tool", "§5", "receipt", headLine.n, "receipt head tool/v differ from bootstrap");
       if (head.seq !== 1 && head.seq !== undefined && !(Number.isInteger(head.seq) && (head.seq as number) >= 1)) V("R5.head_seq", "§1.3", "receipt", headLine.n, "receipt head seq is at least 1");
     }
   } else if (boot && input.receiptPresent === false) V("R5.receipt_missing", "§3.1", "receipt", 0, `receipt announced at ${String((boot.paths as Record<string, unknown> | undefined)?.receipt)} does not exist`);
@@ -173,6 +180,27 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
         const o = l.obj!; if (!Number.isInteger(o.seq)) continue;
         if (!recSeqs.has(o.seq) && !sidecarFor.has(o.seq)) V("R9.not_retained", "§5", l.stream, l.n, `${String(o.event)} seq ${String(o.seq)} has no copy or sidecar in the receipt`);
       }
+    }
+  }
+
+  // R7's receipt part with no bootstrap: the receipt ends with `end`, which carries the run's final
+  // `seq`, nothing follows it, and its status agrees with the errors on stderr and in the receipt
+  // (a copy of one error, one `seq`, counts once).
+  if (unbootstrapped) {
+    const lastRec = receipt[receipt.length - 1];
+    if (!lastRec || lastRec.obj!.event !== "end") V("R7.receipt_no_end", "§3.3", "receipt", lastRec?.n ?? 0, "last receipt line is not end: incomplete lifecycle evidence, EOF is not success");
+    const end = receipt.find((l) => l.obj!.event === "end");
+    if (end) {
+      const e = end.obj!;
+      const seqOf = (o: Record<string, unknown>): number | null => (typeof o.seq === "number" && Number.isInteger(o.seq) ? o.seq : null);
+      status = typeof e.status === "number" && Number.isInteger(e.status) ? e.status : null;
+      const endSeq = seqOf(e);
+      const maxSeq = Math.max(...all.map((l) => seqOf(l.obj!) ?? -1));
+      if (endSeq !== maxSeq) V("R7.end_not_final", "§3.3", "receipt", end.n, `end seq ${String(e.seq)} is not the run's final seq ${maxSeq}`);
+      if (endSeq !== null) for (const l of all) { const seq = seqOf(l.obj!); if (seq !== null && seq > endSeq) V("R7.after_end", "§3.3", l.stream, l.n, "event after end"); }
+      const errors = new Set([...stderr, ...receipt].filter((l) => l.obj!.event === "error").map((l) => l.obj!.seq)).size;
+      if (status === 2 && errors === 0) V("R7.status2_no_error", "§3.4", "receipt", end.n, "status 2 but no structured error was recorded");
+      if (status === 0 && errors > 0) V("R7.status0_with_error", "§3.4", "receipt", end.n, "status 0 but an error was recorded; a recovered condition is a warning");
     }
   }
 
