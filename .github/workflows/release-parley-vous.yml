@@ -3,7 +3,7 @@ name: Release parley-vous
 # A tag `parley-vous-vX.Y.Z` on main releases packages/parley-vous in four jobs, each needing the one
 # before:
 #
-#   sanity   the tag, the manifest, the whole test gate, the manifest npm would send
+#   sanity   the tag, the dated changelog heading, the manifest, the whole test gate, the manifest npm would send
 #   gate     packs the tarball ONCE and runs the release gate on that file (scripts/release-gate.ts):
 #            the publication phase of the release-eligibility check, against the package's previous
 #            release tag. It writes the release report. Nothing public exists before it passes.
@@ -61,10 +61,18 @@ jobs:
           fi
           echo "version $TAG_VERSION"
 
-      - name: Verify the changelog names this version
+      # A dated heading says a version was cut; the pending form (`## [X.Y.Z] — unreleased`) is for a
+      # version that moved in a pull request and has not been released (flyingrobots/parley-vous#174).
+      # The rule is scripts/changelog-heading.ts, the same one the changelog test and the gate use.
+      - name: Verify the changelog dates this version
         run: |
           TAG_VERSION="${GITHUB_REF_NAME#parley-vous-v}"
-          grep -q "^## \[$TAG_VERSION\]" "$PACKAGE_DIR/CHANGELOG.md" || { echo "::error::$PACKAGE_DIR/CHANGELOG.md has no heading for $TAG_VERSION"; exit 1; }
+          TAG_VERSION="$TAG_VERSION" PACKAGE_DIR="$PACKAGE_DIR" bun -e "
+            import { whyNotReleasable } from './scripts/changelog-heading.ts';
+            const log = await Bun.file(process.env.PACKAGE_DIR + '/CHANGELOG.md').text();
+            const why = whyNotReleasable(log, process.env.TAG_VERSION);
+            if (why !== null) { console.error('::error::' + process.env.PACKAGE_DIR + '/CHANGELOG.md: ' + why); process.exit(1); }
+          "
 
       - name: Verify package.json has the required fields
         run: |

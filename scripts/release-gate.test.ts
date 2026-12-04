@@ -250,6 +250,17 @@ describe("the release gate (flyingrobots/parley#147)", () => {
     expect(refused(gate({ package: "parley-vous", repo: dir }))).toEqual(["gate.changelog_heading_missing"]);
     expect(refused(gate({ package: "parley-read", repo: dir }))).toEqual([]);
 
+    // A version moved before its release may say so with the pending form; a release is not cut
+    // while it stands, and the refusal says why (flyingrobots/parley-vous#174).
+    edit(dir, "packages/parley-vous/CHANGELOG.md", /^## \[0\.4\.0\]$/m, "## [0.4.0] — unreleased");
+    commit(dir, "a pending heading");
+    acceptOnMain(dir);
+    const pending = gate({ package: "parley-vous", repo: dir });
+    expect(refused(pending)).toEqual(["gate.changelog_heading_missing"]);
+    expect(pending.report.gate.refusals[0]?.problem).toContain("pending");
+    expect(pending.report.gate.refusals[0]?.problem).toContain("0.4.0");
+    expect(refused(gate({ package: "parley-read", repo: dir }))).toEqual([]);
+
     const ahead = fixture("released");
     commit(ahead, "a commit the default branch does not have");
     const off = gate({ package: "parley-read", repo: ahead });
