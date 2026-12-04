@@ -14,7 +14,7 @@ const schemas = join(root, "schemas");
 const scratch = join(root, ".parley-vous", "interactive-tests");
 const token = "private-fixture-value";
 
-type Mode = "success" | "failure" | "interrupt" | "headless" | "blocked";
+type Mode = "success" | "failure" | "interrupt" | "headless" | "blocked" | "repeat" | "help" | "schema" | "startup" | "callback" | "default";
 type Capture = {
   status: number;
   terminal: string;
@@ -107,7 +107,7 @@ function assertRun(c: Capture, redirects: string, status: number, interrupted = 
 
 const posixTest = process.platform === "win32" ? test.skip : test;
 for (const [label, redirects] of [
-  ["both streams on the terminal", ""], ["only stdout redirected", "out"],
+  ["both streams on the terminal", "none"], ["only stdout redirected", "out"],
   ["only stderr redirected", "err"], ["both streams redirected", "out,err"],
 ] as const) {
   posixTest(`interactive writer: ${label}`, () => {
@@ -157,6 +157,50 @@ posixTest("interactive writer: a capture directory symlink is refused without to
   expect(readFileSync(join(target, "existing.jsonl"), "utf8")).toBe("keep me\n");
 }, 12000);
 
+posixTest("interactive writer: repeated sessions close terminal descriptors without waiting for keys", () => {
+  const c = capture("repeat", "none", workdir());
+  expect(c.status, c.terminal).toBe(0);
+  expect(c.terminal.trim().split(/\r?\n/)).toEqual(Array(8).fill("display-without-key"));
+  expect(c.restored).toBe(true);
+}, 12000);
+
+for (const mode of ["help", "schema", "startup", "callback"] as const) {
+  posixTest(`interactive writer: capture paths are available for ${mode}`, () => {
+    const c = capture(mode, "none", workdir());
+    const discovery = mode === "help" || mode === "schema";
+    expect(c.status, c.terminal).toBe(discovery ? 0 : 3);
+    expect(c.restored).toBe(true);
+    const display = c.terminal.trim();
+    expect(display).toMatch(/^capture-paths [^\r\n]+$/);
+    const paths = JSON.parse(display.slice("capture-paths ".length));
+    const out = readFileSync(paths.stdout, "utf8");
+    const err = readFileSync(paths.stderr, "utf8");
+    expect(out + err).not.toContain(token);
+    if (discovery) {
+      const records = lines(out);
+      expect(records[0].event).toBe("run");
+      expect(records.at(-1)).toMatchObject({ event: "end", status: 0 });
+      expect(records).toContainEqual(expect.objectContaining({ event: mode }));
+      expect(err).toBe("");
+    } else {
+      expect(out).toBe("");
+      expect(lines(err)).toEqual([expect.objectContaining({
+        event: "startup.failed", seq: 0,
+        code: mode === "startup" ? "startup.arguments_invalid" : "startup.interactive_capture_callback",
+      })]);
+    }
+  }, 12000);
+}
+
+posixTest("ordinary main writes to inherited destinations without creating captures", () => {
+  const cwd = workdir();
+  const c = capture("default", "out,err", cwd);
+  expect(c.status, c.stderr).toBe(0);
+  expect(c.terminal + c.stderr).toBe("");
+  expect(lines(c.stdout).map((record) => record.event)).toEqual(["run", "end"]);
+  expect(readdirSync(join(cwd, "logs"))).toEqual([]);
+}, 12000);
+
 const artifact = process.env.PARLEY_INTERACTIVE_ARTIFACT;
 // Enable explicitly with the artifact path and a Node 22 binary. The default offline install accepts dependency
 // tarballs in PARLEY_INTERACTIVE_DEPENDENCIES. CI opts into registry dependency resolution.
@@ -186,5 +230,10 @@ test.skipIf(process.platform === "win32" || !artifact)("interactive writer: Node
   expect(installed.integrity).toBe(`sha512-${createHash("sha512").update(bytes).digest("base64")}`);
   console.log(`Packed parley-vous@${installed.version} SHA-256 ${createHash("sha256").update(bytes).digest("hex")} (${offline ? "offline local tarballs" : "registry dependencies"})`);
   for (const file of ["interactive.mjs", "interactive-result.json"]) copyFileSync(join(fixtures, file), join(cwd, file));
-  assertRun(capture("success", "out,err", cwd, node, "parley-vous/write", join(cwd, "interactive.mjs")), "out,err", 0);
+  const fixture = join(cwd, "interactive.mjs");
+  assertRun(capture("success", "out,err", cwd, node, "parley-vous/write", fixture), "out,err", 0);
+  const repeated = capture("repeat", "none", workdir(), node, "parley-vous/write", fixture);
+  expect(repeated.status, repeated.terminal).toBe(0);
+  expect(repeated.terminal.trim().split(/\r?\n/)).toEqual(Array(8).fill("display-without-key"));
+  expect(repeated.restored).toBe(true);
 }, 40000);
