@@ -1065,6 +1065,12 @@ fn a_pin_anywhere_but_the_roots_stamp_property_is_refused_as_unverifiable_naming
         json!({"$ref": "#/$defs/stamp", "$defs": {"stamp": other.clone()}}),
         json!({"allOf": [{"$ref": "#/$defs/stamp"}]}),
         json!({"$dynamicRef": "#x"}),
+        // `_schema` named as a string in a root applicator: required, a dependency, a name.
+        json!({"not": {"required": ["_schema"]}}),
+        json!({"anyOf": [{"required": ["_schema"]}, {"required": ["event"]}]}),
+        json!({"allOf": [{"dependentRequired": {"kind": ["_schema"]}}]}),
+        json!({"if": {"dependentRequired": {"_schema": ["id"]}}, "then": {"type": "object"}}),
+        json!({"oneOf": [{"properties": {"kind": {"const": "_schema"}}}]}),
         // The stamp named in a definition, a root `const` or `enum` that fixes the whole object,
         // a branch whose `additionalProperties` could forbid it.
         json!({"$defs": {"stamp": other.clone()}, "type": "object"}),
@@ -1097,6 +1103,12 @@ fn a_document_that_forbids_the_stamp_or_pins_another_pair_in_the_supported_form_
         json!({"properties": {"id": {"enum": ["count.plan"]}, "version": {"enum": ["2.0.0"]}}}),
         json!({"type": "string"}),
         json!({"additionalProperties": false, "properties": {"id": {"const": "count.plan"}}}),
+        // The writer emits exactly {id, version}: a stamp with another member does not match it,
+        // and one that requires another member cannot be satisfied by it.
+        json!({"const": {"id": "count.plan", "version": "1.0.0", "build": "x"}}),
+        json!({"enum": [{"id": "count.plan", "version": "1.0.0", "build": "x"}]}),
+        json!({"required": ["id", "version", "build"]}),
+        json!({"required": ["build"]}),
     ] {
         mismatch(json!({"properties": {"_schema": stamp}}));
     }

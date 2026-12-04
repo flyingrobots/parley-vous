@@ -554,11 +554,13 @@ const WIDE: [&str; 8] = [
 /// its name: with the root's wide keywords, anything that could constrain `_schema` from a branch.
 const WIDE_IN_BRANCH: [&str; 3] = ["additionalProperties", "const", "enum"];
 
-/// Whether `_schema` is a key anywhere in `value`.
+/// Whether `_schema` is named anywhere in `value`: as a key, or as a string (`required`, a
+/// dependency's names, a `const` or `enum` of `propertyNames`).
 fn mentions_stamp(value: &Value) -> bool {
     match value {
         Value::Object(map) => map.contains_key("_schema") || map.values().any(mentions_stamp),
         Value::Array(items) => items.iter().any(mentions_stamp),
+        Value::String(text) => text == "_schema",
         _ => false,
     }
 }
@@ -695,6 +697,8 @@ fn identity_check(document: &Value, id: &str, version: &str) -> Result<(), Disco
                 p.iter()
                     .any(|(n, sub)| n != "_schema" && mentions_stamp(sub))
             }),
+            // The root's own `required` may name `_schema`: requiring a member is not constraining it.
+            "required" => false,
             _ => mentions_stamp(held),
         };
         let applicator = matches!(
@@ -722,6 +726,33 @@ fn identity_check(document: &Value, id: &str, version: &str) -> Result<(), Disco
         Some(stamp) => stamp_form(stamp, id, version),
         None => Ok(()),
     }
+}
+
+/// Holds the stamp's `properties.id` and `properties.version` to the declared pair, each by exact
+/// string equality; a half this check does not read makes the document unverifiable.
+fn halves_allow(held: &Value, id: &str, version: &str) -> Result<(), DiscoveryError> {
+    let declared = name_of(id, version);
+    let Value::Object(members) = held else {
+        return Err(DiscoveryError::PairUnverifiable { declared });
+    };
+    for (name, sub) in members {
+        let want = match name.as_str() {
+            "id" => id,
+            "version" => version,
+            _ => continue,
+        };
+        if !allows_text(sub, want).map_err(|()| DiscoveryError::PairUnverifiable {
+            declared: declared.clone(),
+        })? {
+            let pinned = match (name.as_str(), named_text(sub)) {
+                ("id", Some(i)) => name_of(&i, version),
+                ("version", Some(v)) => name_of(id, &v),
+                _ => String::from("another pair"),
+            };
+            return Err(DiscoveryError::PairMismatch { declared, pinned });
+        }
+    }
+    Ok(())
 }
 
 /// Reads the root's `properties._schema` subschema directly (the supported form of
@@ -753,10 +784,15 @@ fn stamp_form(stamp: &Value, id: &str, version: &str) -> Result<(), DiscoveryErr
                 } else {
                     held.as_array().ok_or_else(unverifiable)?.iter().collect()
                 };
+                // The stamp the writer emits is exactly {id, version}: JSON equality with the whole
+                // of it, so an entry with a further member does not match.
+                let mut emitted = Map::new();
+                emitted.insert("id".to_owned(), Value::String(id.to_owned()));
+                emitted.insert("version".to_owned(), Value::String(version.to_owned()));
+                let emitted = Value::Object(emitted);
                 let mut any = false;
                 for candidate in &candidates {
-                    let fits = candidate.get("id").and_then(Value::as_str) == Some(id)
-                        && candidate.get("version").and_then(Value::as_str) == Some(version);
+                    let fits = crate::schema::values_equal(candidate, &emitted);
                     any |= fits;
                     if candidates.len() == 1 {
                         named = (
@@ -787,6 +823,17 @@ fn stamp_form(stamp: &Value, id: &str, version: &str) -> Result<(), DiscoveryErr
                 }
             }
             "required" => {
+                // The emitted stamp has `id` and `version` and nothing else: a stamp that requires
+                // another member cannot be satisfied by it.
+                if held.as_array().is_some_and(|r| {
+                    r.iter()
+                        .any(|n| !matches!(n.as_str(), Some("id" | "version")))
+                }) && held
+                    .as_array()
+                    .is_some_and(|r| r.iter().all(Value::is_string))
+                {
+                    return Err(mismatch(String::from("another pair")));
+                }
                 if !held
                     .as_array()
                     .is_some_and(|r| r.iter().all(Value::is_string))
@@ -803,26 +850,7 @@ fn stamp_form(stamp: &Value, id: &str, version: &str) -> Result<(), DiscoveryErr
                     return Err(mismatch(String::from("another pair")));
                 }
             }
-            "properties" => {
-                let Value::Object(members) = held else {
-                    return Err(unverifiable());
-                };
-                for (name, sub) in members {
-                    let want = match name.as_str() {
-                        "id" => id,
-                        "version" => version,
-                        _ => continue,
-                    };
-                    if !allows_text(sub, want).map_err(|()| unverifiable())? {
-                        let pinned = named_text(sub);
-                        return Err(mismatch(match (name.as_str(), pinned) {
-                            ("id", Some(i)) => name_of(&i, version),
-                            ("version", Some(v)) => name_of(id, &v),
-                            _ => String::from("another pair"),
-                        }));
-                    }
-                }
-            }
+            "properties" => halves_allow(held, id, version)?,
             other if ANNOTATIONS.contains(&other) => {}
             _ => return Err(unverifiable()),
         }
