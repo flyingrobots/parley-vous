@@ -1,22 +1,34 @@
-//! The Parley-vous core: the one implementation of every rule the specification states
-//! (`spec/parley-vous-v0.3.md`), shared by every language through an adapter.
+//! The Parley-vous core: where every rule the specification states
+//! (`spec/parley-vous-v0.3.md`) is implemented once, so that each language reaches it through a thin
+//! package. It holds part of the rules today and no package calls it yet: `docs/ARCHITECTURE.md`
+//! lists what is built (Table 2), which package reaches the core and how (Tables 4 to 6), and
+//! what the design does and does not guarantee (Table 8).
 //!
 //! The core performs no I/O of its own. It asks for everything outside it through its
 //! [ports](port): the filesystem, stdout and stderr, the clock, the environment and randomness.
 //! It is `no_std`, so it cannot reach the operating system except through a port, and it is built
-//! for `wasm32-unknown-unknown`, with no system interface, so that the adapters other than
-//! Rust's can load one WebAssembly build of it (flyingrobots/parley-vous#240).
+//! for `wasm32-unknown-unknown`, with no system interface, so that the packages other than
+//! Rust's can load one WebAssembly build of it (flyingrobots/parley-vous#240). That build, in the
+//! `parley-vous-wasm` crate, exports the ports' probe and conformance checks and none of the rules
+//! below.
 //!
 //! [`messages`] holds the message types, generated from the SDL.
 //!
-//! [`mod@write`] holds the writer's rules, built in parts (flyingrobots/parley-vous#222); so far,
-//! writing one line and placing the receipt and starting a run.
+//! [`mod@write`] holds the writer's rules, built in parts (flyingrobots/parley-vous#222): writing
+//! one line, placing the receipt and starting a run, the secrets of a run and the receipt head,
+//! redaction against the declared schema, and discovery and command selection. Not built: sinks,
+//! sidecars, `end` and the exit status, inputs and `inv`, retention, the history stream and the
+//! `--human` rendering decision.
 //!
-//! [`read`] holds the reader's rules, one rule area at a time: the lines of a receipt file and
-//! quarantine, and locating receipts in both places a writer may have put them
-//! (flyingrobots/parley-vous#223).
+//! [`read`] holds the reader's rules, one rule area at a time (flyingrobots/parley-vous#223): the
+//! lines of a receipt file and quarantine, locating receipts in both places a writer may have put
+//! them, bundles, validation of each record, the replay ruling and the folding of runs. Not
+//! built: query and ranking, the digest and drill-down.
 //!
-//! [`digest`] is SHA-256, over the audited `sha2` crate, for the state directory's key (spec §5).
+//! [`schema`] is the schema evaluator the reader and the writer share.
+//!
+//! [`number`] decides the exact value and order of a number, and [`digest`] is SHA-256, over the
+//! audited `sha2` crate, for the state directory's key (spec §5).
 //!
 //! [`format`] decides the seven string formats of spec §4.7, as plain code.
 //!
