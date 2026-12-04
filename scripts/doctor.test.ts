@@ -360,6 +360,14 @@ describe("parley doctor", () => {
     const vs = doctor({ ...c, receipt: [...rs.slice(0, 6), theirEnd(c.receipt, { redacted: false }), rs[6]].join("\n") + "\n" });
     expect(rules(vs)).toEqual(["R6.run"]);
   });
+  test("with the streams, a receipt head of another run does not answer this run's end.redacted", () => {
+    // Codex round 1 on #354: the head's `redacted` is evidence only when the head is the named run's.
+    // With it from another run and the redaction event gone, nothing of this run records a redaction,
+    // so its end's redacted: true with status 0 is R8's finding (fail closed, §3.3).
+    const c = conforming();
+    const receipt = edit(edit(c.receipt, 5, () => null), 0, (o) => ({ ...o, run: JSON.parse(foreign) }));
+    expect(rules(doctor({ ...c, receipt }))).toEqual(["R5.head_run", "R6.run", "R8.redacted_aggregate"]);
+  });
   test("with the streams, a blank line after stdout's end is its last line", () => {
     const c = conforming();
     expect(rules(doctor({ ...c, stdout: c.stdout + "\n" }))).toEqual(["R1.blank", "R7.no_end"]);
