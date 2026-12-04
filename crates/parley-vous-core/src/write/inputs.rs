@@ -48,8 +48,13 @@
 //! digest and `inv` describe bytes the program did not read.
 //!
 //! **Decided, not yet implemented.** The owner decided on 2026-12-04
-//! (flyingrobots/parley-vous#141) that this module will warn once for each declared input that
-//! reaches settlement without being read through the writer, supplied, or marked unreadable. A
+//! (flyingrobots/parley-vous#141) that this module will warn once for each declared file input
+//! that reaches settlement without being read through the writer, supplied, or marked unreadable.
+//! The warning follows the fallback digest, the one the writer takes itself, whichever call
+//! settles the inputs: an explicit finalise or the end of the run (reading of the owner's ruling;
+//! to be confirmed in flyingrobots/parley-vous#333). It covers declared files only: a `tree`
+//! (directory) input is out of scope (flyingrobots/parley-vous#333), and a `stdin` input has its
+//! own rule, [`INPUT_UNREAD`] with no `inv`, when nobody supplied it. A
 //! tool will be able to opt an input out by declaring an intentional digest-at-end acquisition
 //! policy for it, which must be recoverable from the tool's declared policy or recorded
 //! configuration. A dynamic opt-out that existing evidence cannot recover suppresses the console

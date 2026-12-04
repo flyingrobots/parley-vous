@@ -81,7 +81,9 @@ The owner decided on 2026-12-04 ([#141](https://github.com/flyingrobots/parley-v
 
 | Part | What was decided |
 | --- | --- |
-| The warning | One for each declared input that reaches implicit finalisation without being read through `run.read_input`, supplied with `run.input` or marked with `run.input_unreadable` |
+| The warning | One for each declared file input that reaches implicit finalisation without being read through `run.read_input`, supplied with `run.input` or marked with `run.input_unreadable` |
+| Implicit finalisation | The writer takes the fallback digest itself; the warning follows it whichever call finalises the inputs, an explicit `run.finalise_inputs()` or `end` (reading of the owner's ruling; to be confirmed in [#333](https://github.com/flyingrobots/parley-vous/issues/333)) |
+| Inputs covered | Declared files only: a `tree` (directory) input is out of scope ([#333](https://github.com/flyingrobots/parley-vous/issues/333)), and a `stdin` input has its own rule, `error: input.unread` and no `inv` when nothing was supplied |
 | The opt-out | A per-input declaration of an intentional digest-at-end acquisition policy, recoverable from the tool's declared policy or recorded configuration |
 | A dynamic opt-out existing evidence cannot recover | The console warning is suppressed; the receipt warning is kept |
 | Schemas | No new version of `receipt.inputs` or `receipt.head` |
