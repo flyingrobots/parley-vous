@@ -446,6 +446,9 @@ struct Racing {
     /// Once a rename into a quarantine name leaves the receipt's name free, a new receipt takes
     /// it, with a sidecar directory of its own.
     newcomer_between_renames: bool,
+    /// Just before the directory at the receipt's stem is moved aside, a regular file takes its
+    /// place.
+    file_at_stem_before_move: bool,
     /// What the receipt's run appends at the `nth` look, when `replace` is `None`: a step line
     /// unless this says otherwise.
     append_bytes: Option<Vec<u8>>,
@@ -474,6 +477,7 @@ impl Racing {
             newcomer_at_check: false,
             newcomer_done: Cell::new(false),
             newcomer_between_renames: false,
+            file_at_stem_before_move: false,
             append_bytes: None,
             crash_after_rename: None,
             renames: Cell::new(0),
@@ -560,6 +564,17 @@ impl Filesystem for Racing {
         if self.refuse_rename {
             return Err(FsError::new(FsErrorKind::Other, "no atomic rename".into()));
         }
+        if self.file_at_stem_before_move && Some(from) == self.name.strip_suffix(".jsonl") {
+            self.file_at_stem_before_move = false;
+            let fs = self.inner.get_mut();
+            fs.remove_dir_all(&format!("{DIR}/{from}")).unwrap();
+            fs.create_new(
+                &format!("{DIR}/{from}"),
+                b"not a directory",
+                Access::Default,
+            )
+            .unwrap();
+        }
         let first = self.just_before_removal(from);
         let moved = self.inner.get_mut().rename_in(dir, from, to);
         if first && self.take_name && moved.is_ok() {
@@ -599,7 +614,8 @@ impl Filesystem for Racing {
         moved
     }
     fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
-        if relative.starts_with(".retention-") {
+        // The check looks at the receipt under its quarantine name (`.held`).
+        if relative.starts_with(".retention-") && relative.strip_suffix(".held").is_some() {
             assert!(!self.crash_at_check, "the process dies here");
             if self.newcomer_at_check && !self.newcomer_done.replace(true) {
                 let mut fs = self.inner.borrow_mut();
@@ -1983,10 +1999,11 @@ fn a_dry_run_leaves_the_tree_byte_identical_and_says_what_it_would_do() {
     );
     assert_eq!(
         retained.outcome,
-        // The interrupted pass's run, OLDER and the dry run's own; SWAP is aside, not counted.
+        // The interrupted pass's run, OLDER, the dry run's own, and SWAP, which recovery would
+        // give back (round 5, finding 4): the two completed ones go, oldest first.
         RetentionOutcome::WouldDelete {
-            counted: 3,
-            receipts: vec![file("OLDER")],
+            counted: 4,
+            receipts: vec![file("OLDER"), file("SWAP")],
         }
     );
     assert_eq!(retained.recovery.restored, vec![rid("SWAP"), file("SWAP")]);
@@ -2255,4 +2272,40 @@ fn a_step_the_receipt_refused_is_not_reported_as_written() {
     );
     let step = retained.step.unwrap().unwrap();
     assert!(!step.in_receipt, "the receipt refused the step");
+}
+
+// Round 5, finding 1(b): with a file at the stem the bundle is spared before anything moves:
+// neither name is touched, not even to be moved back.
+#[test]
+fn a_file_at_the_sidecar_name_is_never_moved() {
+    let mut fs = memory();
+    plant(&mut fs, "OLD", "count", -2 * DAY_MS, true);
+    plant_bytes(&mut fs, &rid("OLD"), b"not a directory", -2 * DAY_MS);
+    let mut w = world_on(Racing::new(fs, &file("OLD"), 0));
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(w.fs.renames.get(), 0, "{:?}", retained.outcome);
+}
+
+// Round 5, finding 1(b): what moved aside must be the directory that was looked at. A file put
+// at the stem between the look and the move goes back, and the bundle is spared.
+#[test]
+fn a_file_put_at_the_sidecar_name_after_the_look_goes_back_and_spares_the_bundle() {
+    let mut fs = memory();
+    plant(&mut fs, "OLD", "count", -2 * DAY_MS, true);
+    sidecars(&mut fs, "OLD", &["1.json"]);
+    let mut racing = Racing::new(fs, &file("OLD"), 0);
+    racing.file_at_stem_before_move = true;
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let fs = w.fs.inner.into_inner();
+    assert_eq!(
+        fs.read(&format!("{DIR}/{}", rid("OLD"))).unwrap(),
+        b"not a directory",
+        "{:?}",
+        retained.outcome
+    );
+    assert!(exists(&fs, &format!("{DIR}/{}", file("OLD"))));
+    assert_eq!(quarantined(&fs), Vec::<String>::new());
 }
