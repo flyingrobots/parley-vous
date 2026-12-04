@@ -12,7 +12,9 @@
 
 use parley_vous_core::memory::{MemoryClock, MemoryRandomness};
 use parley_vous_core::port::{MonotonicNanos, UnixMillis};
-use parley_vous_core::write::{LineWriter, Record, Refusal, RunId, Scrub, SecretSet};
+use parley_vous_core::write::{
+    LineWriter, PLACEHOLDER_RUN_ID, Record, Refusal, RunId, Scrub, SecretSet,
+};
 use serde_json::{Map, Value, json};
 
 fn writer(secrets: &[&str]) -> (LineWriter, MemoryClock) {
@@ -301,6 +303,43 @@ fn every_line_names_a_run_that_is_a_strict_ulid() {
             matches!(text.as_bytes().first(), Some(b'0'..=b'7')),
             "{text}"
         );
+    }
+}
+
+#[test]
+fn a_run_id_parses_exactly_what_generate_gives() {
+    // Every id `generate` gives parses back to itself, whatever the clock read, and so does the
+    // placeholder; `parse` is the shape check for a run id that names a file (flyingrobots/parley-vous#309).
+    for (reading, seed) in [
+        (0_i64, 1),
+        ((1 << 48) - 1, 2),
+        (1 << 53, 3),
+        (-1, 4),
+        (i64::MAX, 5),
+    ] {
+        let mut now = MemoryClock::new(UnixMillis::new(reading), MonotonicNanos::new(0));
+        let id = RunId::generate(&mut now, &mut MemoryRandomness::from_seed(seed));
+        assert_eq!(
+            RunId::parse(id.as_str()),
+            Some(id.clone()),
+            "{}",
+            id.as_str()
+        );
+    }
+    assert_eq!(RunId::parse(PLACEHOLDER_RUN_ID), Some(RunId::placeholder()));
+    for text in [
+        "",
+        "01ARZ3NDEKTSV4RRFFQ69G5FA",
+        "01ARZ3NDEKTSV4RRFFQ69G5FAVX",
+        "01arz3ndektsv4rrffq69g5fav",
+        "01ARZ3NDEKTSV4RRFFQ69G5FAU",
+        "81ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "01ARZ3NDEKTSV4RRFFQ69G5F/V",
+        "../../../../../../../etc/x",
+        "01ARZ3NDEKTSV4RRFFQ69G5FA\0",
+        "01ARZ3NDEKTSV4RRFFQ69G5FÀ",
+    ] {
+        assert_eq!(RunId::parse(text), None, "{text:?}");
     }
 }
 

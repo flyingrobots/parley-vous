@@ -15,7 +15,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { envPath, missingInput } from "./required.ts";
-import { FIXTURE_CANONICAL, FIXTURE_CURRENT_DIR, FIXTURE_FILL, FIXTURE_HOME_DIR, FIXTURE_LIST, FIXTURE_METADATA, FIXTURE_MONOTONIC, FIXTURE_READ_BYTES, FIXTURE_VAR_SET, FIXTURE_WALL, FS_ERROR_NAMES, KNOWN_METADATA, KNOWN_VAR_SET, SENT, WRITTEN } from "./known.ts";
+import { FIXTURE_CANONICAL, FIXTURE_CURRENT_DIR, FIXTURE_FILL, FIXTURE_HELD, FIXTURE_HOME_DIR, FIXTURE_LIST, FIXTURE_METADATA, FIXTURE_METADATA_IN, FIXTURE_MONOTONIC, FIXTURE_OPEN_DIR, FIXTURE_OPEN_DIR_TO_READ, FIXTURE_READ_BYTES, FIXTURE_VAR_SET, FIXTURE_WALL, FS_ERROR_NAMES, KNOWN_ENTRY_METADATA, KNOWN_METADATA, KNOWN_VAR_SET, SENT, WRITTEN } from "./known.ts";
 
 const witJson = envPath("PARLEY_VOUS_WIT_JSON");
 const architecture = new URL("../../../docs/ARCHITECTURE.md", import.meta.url);
@@ -35,6 +35,14 @@ type Layout = { size: number; align: number; leaves: [string, number][] };
 const PRIMITIVES: Record<string, number> = { bool: 1, u8: 1, s8: 1, u16: 2, s16: 2, u32: 4, s32: 4, f32: 4, char: 4, u64: 8, s64: 8, f64: 8 };
 
 const alignTo = (n: number, align: number): number => Math.ceil(n / align) * align;
+
+/** The core type a result that is one primitive returns directly, with no return area. */
+function directResult(ref: TypeRef | null | undefined): string | null {
+  if (typeof ref !== "string") return null;
+  const size = PRIMITIVES[ref];
+  if (size === undefined) return null;
+  return size === 8 ? "i64" : "i32";
+}
 const join = (prefix: string, leaf: string): string => (prefix && leaf ? `${prefix}.${leaf}` : prefix || leaf);
 const prefixed = (prefix: string, leaves: [string, number][], offset: number): [string, number][] =>
   leaves.map(([path, at]) => [join(prefix, path), at + offset]);
@@ -223,7 +231,7 @@ if (witJson === undefined) {
           return "enum" in kind || "variant" in kind;
         })
         .map(([name]) => name);
-      expect(coded.length).toBe(5 + 1);
+      expect(coded.length).toBe(5 + 2);
       expect(coded.filter((name) => !documented.has(name))).toEqual([]);
     });
   });
@@ -295,10 +303,10 @@ if (witJson === undefined) {
         def.result === undefined || def.result === null ? "" : ` -> ${textOf(def.result)}`
       }`;
       expect(row?.wit).toBe(wit);
-      const scalar = def.result === "s64" || def.result === "u64";
-      const needsReturnArea = def.result !== undefined && def.result !== null && !scalar;
+      const direct = directResult(def.result);
+      const needsReturnArea = def.result !== undefined && def.result !== null && direct === null;
       const names = [...def.params.flatMap((p) => flatten(p.name, p.type)), ...(needsReturnArea ? ["ret"] : [])];
-      expect(row?.core).toBe(`(${names.join(", ")})${scalar ? " -> i64" : ""}`);
+      expect(row?.core).toBe(`(${names.join(", ")})${direct === null ? "" : ` -> ${direct}`}`);
     });
   });
 
@@ -325,10 +333,10 @@ if (witJson === undefined) {
       const row = table1e.find((r) => r.name === name);
       expect(row).toBeDefined();
       const none = def.result === undefined || def.result === null;
-      const scalar = def.result === "s64" || def.result === "u64";
+      const direct = directResult(def.result);
       const names = def.params.flatMap((p) => flatten(p.name, p.type));
-      expect(row?.core).toBe(`(${names.join(", ")})${none ? "" : scalar ? " -> i64" : " -> ret"}`);
-      expect(row?.post).toBe(none || scalar ? "none" : `cabi_post_${name}`);
+      expect(row?.core).toBe(`(${names.join(", ")})${none ? "" : direct !== null ? ` -> ${direct}` : " -> ret"}`);
+      expect(row?.post).toBe(none || direct !== null ? "none" : `cabi_post_${name}`);
     });
   });
 
@@ -342,7 +350,7 @@ if (witJson === undefined) {
 
   /** The comparable content of a table cell: its code spans, numbers, hex byte runs and a few words, in order. */
   function atoms(cell: string): Atom[] {
-    const pattern = /`([^`]*)`|\bbytes((?: [0-9a-f]{2})+)(?![\w`])|(?<![\w.])(-?(?:0x[0-9a-fA-F]+|\d+))(?!\w)|\b(none|some|ok|refused)\b/gi;
+    const pattern = /`([^`]*)`|\bbytes((?: [0-9a-f]{2})+)(?![\w`])|(?<![\w.])(-?(?:0x[0-9a-fA-F]+|\d+))(?!\w)|\b(none|some|ok|refused|true|false)\b/gi;
     const out: Atom[] = [];
     for (const m of cell.matchAll(pattern)) {
       if (m[1] !== undefined) out.push(s(m[1]));
@@ -373,6 +381,10 @@ if (witJson === undefined) {
   const fsErrorRow = (kindPath: Atom): Atom[] => [kindPath];
   const metadataAtoms = (entries: [string, { kind: string; len: bigint; modified: bigint }][]): Atom[] =>
     entries.flatMap(([, m]) => [s(m.kind), n(m.len), n(m.modified)]);
+  type Entry = { tag: "entry"; metadata: { kind: string; len: bigint; modified: bigint } } | { tag: "link"; modified: bigint };
+  const entryAtoms = (entries: Entry[]): Atom[] =>
+    entries.flatMap((e) => (e.tag === "entry" ? [s(e.tag), ...metadataAtoms([["", e.metadata]])] : [s(e.tag), n(e.modified)]));
+  const shortWriteAnswer = [s("short-write"), s("short-write"), s("written"), n(WRITTEN)];
 
   /** Table 1h's rows from SENT: one row per import, its calls' arguments in order. */
   const table1h: Atom[][][] = [];
@@ -405,6 +417,18 @@ if (witJson === undefined) {
       [s("short-write"), s("short-write"), s("written"), n(WRITTEN)],
     ],
     [[s("remove-file")], [s("/known/err/<kind>")], [s("<kind>"), s("short-write"), s("written"), n(WRITTEN)]],
+    [[s("creates-anchored")], [], [w("true"), w("false")]],
+    [[s("open-dir"), s("open-dir-to-read")], [s("/known/handle")], [n(FIXTURE_OPEN_DIR), n(FIXTURE_OPEN_DIR_TO_READ)]],
+    [[s("metadata-in")], [n(FIXTURE_HELD), s("file"), s("link")], entryAtoms([FIXTURE_METADATA_IN.file, FIXTURE_METADATA_IN.link])],
+    [[s("list-dir-in")], [n(FIXTURE_HELD), s("names")], FIXTURE_LIST.filter((item) => item !== "").map(s)],
+    [[s("read-in")], [n(FIXTURE_HELD), s("bytes")], [bytes(FIXTURE_READ_BYTES)]],
+    [["create-new-in", "append-in", "remove-in"].map(s), [n(FIXTURE_HELD), s("ok")], [w("ok")]],
+    [[s("open-dir"), s("open-dir-to-read")], [s("/known/err/short-write")], shortWriteAnswer],
+    [
+      ["metadata-in", "list-dir-in", "read-in", "create-new-in", "append-in", "remove-in"].map(s),
+      [n(FIXTURE_HELD), s("err/short-write")],
+      shortWriteAnswer,
+    ],
     [
       [s("current-dir")],
       [],
@@ -423,6 +447,7 @@ if (witJson === undefined) {
   const table1j: Atom[][][] = [
     [[s("known-fs-error")], [s("fs-error-kind")], [s("known <kind>"), s("short-write"), s("written"), n(WRITTEN)]],
     [[s("known-metadata")], Object.keys(KNOWN_METADATA).map(s), metadataAtoms(Object.entries(KNOWN_METADATA))],
+    [[s("known-entry-metadata")], Object.keys(KNOWN_ENTRY_METADATA).map(s), entryAtoms(Object.values(KNOWN_ENTRY_METADATA))],
     [
       [s("known-var")],
       ["unset", "set", "not-unicode", "unavailable"].map(s),
@@ -454,9 +479,9 @@ if (witJson === undefined) {
       compareTable("| Export | Called with | Returns |", table1j);
     });
 
-    test("the empty string in Table 1i's list-dir row", () => {
+    test.each(["`list-dir`", "`list-dir-in`"])("the empty string in Table 1i's %s row", (name) => {
       expect(FIXTURE_LIST).toContain("");
-      const row = rawRows("| Import called | With | The host answers |").find((cells) => cells[0] === "`list-dir`");
+      const row = rawRows("| Import called | With | The host answers |").find((cells) => cells[0] === name);
       expect(row?.[2]).toContain("the empty string");
     });
 

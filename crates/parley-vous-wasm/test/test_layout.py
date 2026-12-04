@@ -50,6 +50,7 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(h.ENTRY_KINDS, ("file", "directory", "other"))
         self.assertEqual(h.FS_ERROR_TAGS, ("not-found", "already-exists", "short-write", "not-unicode", "invalid-path", "other"))
         self.assertEqual(h.ENV_ERROR_KINDS, ("not-unicode", "unavailable"))
+        self.assertEqual(h.ENTRY_METADATA_TAGS, ("entry", "link"))
 
     def test_if_absent_codes(self) -> None:
         self.assertEqual(h._if_absent(0, 0), h.IfAbsent("fail"))
@@ -92,6 +93,39 @@ class LayoutTest(unittest.TestCase):
                 h._lower_metadata(self.mem, 8, h.FileMetadata(kind, 0, 0))
                 self.assertEqual(self.fake.hex(8, 1), code)
                 self.assertEqual(h._lift_metadata(self.mem, 8).kind, kind)
+
+    def test_handle_image(self) -> None:
+        h._lower_fs(self.mem, 0, h.Ok(0xF0000001), lambda at, ok: h._lower_handle(self.mem, at, ok))
+        self.assertEqual(self.fake.hex(0, 12), f"{Z8} 01 00 00 f0")
+        self.assertEqual(h._lift_fs(self.mem, 0, lambda at: h._lift_handle(self.mem, at)), h.Ok(0xF0000001))
+
+    def test_a_handle_that_is_not_a_u32_is_refused_before_it_is_lowered(self) -> None:
+        for handle in (1 << 32, -1):
+            with self.subTest(handle):
+                with self.assertRaisesRegex(ValueError, "not a u32"):
+                    h._lower_handle(self.mem, 8, handle)
+        self.assertEqual(self.fake.hex(8, 4), "00 00 00 00")
+
+    def test_entry_metadata_entry_image(self) -> None:
+        entry = h.Entry(h.FileMetadata("other", 0x0102030405060708, -2))
+        h._lower_fs(self.mem, 0, h.Ok(entry), lambda at, ok: h._lower_entry_metadata(self.mem, at, ok))
+        self.assertEqual(self.fake.hex(0, 40), f"{Z8} {Z8} 02 00 00 00 00 00 00 00 "
+                                               "08 07 06 05 04 03 02 01 fe ff ff ff ff ff ff ff")
+        self.assertEqual(h._lift_fs(self.mem, 0, lambda at: h._lift_entry_metadata(self.mem, at)), h.Ok(entry))
+
+    def test_entry_metadata_link_image(self) -> None:
+        h._lower_fs(self.mem, 0, h.Ok(h.Link(-7)), lambda at, ok: h._lower_entry_metadata(self.mem, at, ok))
+        self.assertEqual(self.fake.hex(0, 24), f"{Z8} 01 00 00 00 00 00 00 00 f9 ff ff ff ff ff ff ff")
+        self.assertEqual(h._lift_fs(self.mem, 0, lambda at: h._lift_entry_metadata(self.mem, at)), h.Ok(h.Link(-7)))
+
+    def test_placed_result_lift(self) -> None:
+        self.fake.put(1025, "2f 72")
+        self.fake.put(0, "00 00 00 00 01 04 00 00 02 00 00 00 01 00 00 00")
+        self.assertEqual(h._lift_placed_result(self.mem, 0), h.Ok(h.Placed("/r", True)))
+        self.fake.put(12, "00")
+        self.assertEqual(h._lift_placed_result(self.mem, 0), h.Ok(h.Placed("/r", False)))
+        self.fake.put(0, "01 00 00 00 01 04 00 00 02 00 00 00")
+        self.assertEqual(h._lift_placed_result(self.mem, 0), h.Err("/r"))
 
     def test_string_list_image(self) -> None:
         h._lower_fs(self.mem, 0, h.Ok(["a", "é"]), lambda at, ok: self.mem.set_pair(at, self.mem.put_string_list(ok)))

@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Dict, Tuple
 
 HERE = Path(__file__).resolve().parent
-SUITES = ("test_boundary", "test_conformance")
+SUITES = ("test_boundary", "test_conformance", "test_posix_host")
 
 
 def run_without(suite: str, extra: Dict[str, str]) -> Tuple[int, str]:

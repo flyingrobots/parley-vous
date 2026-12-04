@@ -22,6 +22,21 @@ export const KNOWN_METADATA = {
   other: { kind: "other", len: 11n, modified: 13n },
 } as const;
 
+/** Table 1j, `known-entry-metadata`. */
+export const KNOWN_ENTRY_METADATA = {
+  file: { tag: "entry", metadata: { kind: "file", len: 0x4142434445464748n, modified: -8n } },
+  link: { tag: "link", modified: -9n },
+} as const;
+
+/** Table 1i, the directory-handle rows. */
+export const FIXTURE_OPEN_DIR = 0xf0000001;
+export const FIXTURE_OPEN_DIR_TO_READ = 0xf0000002;
+export const FIXTURE_HELD = 0x80000008;
+export const FIXTURE_METADATA_IN = {
+  file: { tag: "entry", metadata: { kind: "file", len: 0x3132333435363738n, modified: -6n } },
+  link: { tag: "link", modified: -7n },
+} as const;
+
 export const FIXTURE_READ_BYTES = [0, 1, 2, 255];
 export const FIXTURE_LIST = ["a", "", "é"];
 export const FIXTURE_CANONICAL = "/canonical/é";
@@ -52,14 +67,24 @@ export const SENT: unknown[][] = [
   ["write", "stderr", utf8.encode("stderr")],
   ["readAt", "/known/window", WINDOW],
   ["fill", 33],
+  ["openDir", "/known/open-dir"],
+  ["openDirToRead", "/known/open-dir-to-read"],
+  ["closeDir", 0x80000001],
+  ["createNewIn", 0x80000002, "access/default", utf8.encode("default"), "default"],
+  ["createNewIn", 0x80000002, "access/owner-only", utf8.encode("owner-only"), "owner-only"],
+  ["appendIn", 0x80000003, "append-in", utf8.encode("append-in")],
+  ["removeIn", 0x80000004, "remove-in"],
+  ["metadataIn", 0x80000005, "metadata-in"],
+  ["listDirIn", 0x80000006, "list-dir-in"],
+  ["readIn", 0x80000007, "read-in"],
 ];
 
 const ERR = "/known/err/";
 
 /**
  * What `expect-known` calls, in order, as the first two elements of each recorded call (Table 1i):
- * the operation and its first argument. A core that dropped a check, or asked a different
- * question, changes this list.
+ * the operation and its first argument, and for a `-in` operation its `relative` as well. A core
+ * that dropped a check, or asked a different question, changes this list.
  */
 export const EXPECTED: unknown[][] = [
   ["metadata", "/known/file"],
@@ -72,6 +97,18 @@ export const EXPECTED: unknown[][] = [
   ...["createDirAll", "createNew", "append", "hardLink", "removeFile", "removeDirAll"].map((op) => [op, "/known/ok"]),
   ...["readAt", "metadata", "listDir", "canonicalize", "createDirAll", "createNew", "append", "hardLink", "removeDirAll"].map((op) => [op, `${ERR}short-write`]),
   ...FS_ERROR_NAMES.map((name) => ["removeFile", `${ERR}${name}`]),
+  ["createsAnchored"],
+  ["createsAnchored"],
+  ["openDir", "/known/handle"],
+  ["openDirToRead", "/known/handle"],
+  ["metadataIn", FIXTURE_HELD, "file"],
+  ["metadataIn", FIXTURE_HELD, "link"],
+  ["listDirIn", FIXTURE_HELD, "names"],
+  ["readIn", FIXTURE_HELD, "bytes"],
+  ...["createNewIn", "appendIn", "removeIn"].map((op) => [op, FIXTURE_HELD, "ok"]),
+  ["openDir", `${ERR}short-write`],
+  ["openDirToRead", `${ERR}short-write`],
+  ...["metadataIn", "listDirIn", "readIn", "createNewIn", "appendIn", "removeIn"].map((op) => [op, FIXTURE_HELD, "err/short-write"]),
   ["var", "UNSET"],
   ["var", "SET"],
   ["var", "NOT-UNICODE"],
@@ -89,3 +126,8 @@ export const EXPECTED: unknown[][] = [
   ["monotonic"],
   ["fill", 4],
 ];
+
+/** The part of a recorded call EXPECTED lists: two elements, three for a `-in` operation. */
+export function asked(call: unknown[]): unknown[] {
+  return call.slice(0, String(call[0]).endsWith("In") ? 3 : 2);
+}
