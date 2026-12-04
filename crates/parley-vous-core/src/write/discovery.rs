@@ -571,7 +571,10 @@ fn level_unverifiable(level: &Map<String, Value>, is_root: bool) -> bool {
     let is_stamp = |v: &Value| v.as_str() == Some("_schema");
     for (key, held) in level {
         let blocks = match key.as_str() {
-            "$ref"
+            // `maxProperties`: a bound on the member count can forbid the stamp the writer adds,
+            // and the check does not count members.
+            "maxProperties"
+            | "$ref"
             | "$dynamicRef"
             | "$recursiveRef"
             | "patternProperties"
@@ -618,7 +621,7 @@ fn level_unverifiable(level: &Map<String, Value>, is_root: bool) -> bool {
 }
 
 /// The annotation keywords, which constrain nothing.
-const ANNOTATIONS: [&str; 7] = [
+const ANNOTATIONS: [&str; 8] = [
     "$comment",
     "title",
     "description",
@@ -626,6 +629,7 @@ const ANNOTATIONS: [&str; 7] = [
     "default",
     "deprecated",
     "readOnly",
+    "writeOnly",
 ];
 
 fn name_of(id: &str, version: &str) -> String {
@@ -745,28 +749,48 @@ fn identity_check(document: &Value, id: &str, version: &str) -> Result<(), Disco
 }
 
 /// Holds the stamp's `properties.id` and `properties.version` to the declared pair, each by exact
-/// string equality; a half this check does not read makes the document unverifiable.
+/// string equality, reading both before it reports: a half that pins another value is named by what
+/// it pins (`an id of x`, `a version of y`, or both), and a half whose own `const` or `enum` allows
+/// the declared value but another constraint (`type`) rejects it is a stamp the writer cannot satisfy,
+/// not a pin of the declared pair. A half this check does not read makes the document unverifiable.
 fn halves_allow(held: &Value, id: &str, version: &str) -> Result<(), DiscoveryError> {
     let declared = name_of(id, version);
     let Value::Object(members) = held else {
         return Err(DiscoveryError::PairUnverifiable { declared });
     };
+    let mut pinned: Vec<String> = Vec::new();
+    let mut unsatisfiable: Vec<&str> = Vec::new();
     for (name, sub) in members {
-        let want = match name.as_str() {
-            "id" => id,
-            "version" => version,
+        let (want, article, field) = match name.as_str() {
+            "id" => (id, "an id", "id"),
+            "version" => (version, "a version", "version"),
             _ => continue,
         };
-        if !allows_text(sub, want).map_err(|()| DiscoveryError::PairUnverifiable {
+        let allowed = allows_text(sub, want).map_err(|()| DiscoveryError::PairUnverifiable {
             declared: declared.clone(),
-        })? {
-            let pinned = match (name.as_str(), named_text(sub)) {
-                ("id", Some(i)) => name_of(&i, version),
-                ("version", Some(v)) => name_of(id, &v),
-                _ => String::from("another pair"),
-            };
-            return Err(DiscoveryError::PairMismatch { declared, pinned });
+        })?;
+        if allowed {
+            continue;
         }
+        match named_text(sub) {
+            Some(other) if other != want => pinned.push(alloc::format!("{article} of {other}")),
+            _ => unsatisfiable.push(field),
+        }
+    }
+    if !pinned.is_empty() {
+        return Err(DiscoveryError::PairMismatch {
+            declared,
+            pinned: pinned.join(" and "),
+        });
+    }
+    if !unsatisfiable.is_empty() {
+        return Err(DiscoveryError::StampNotSatisfiable {
+            declared,
+            why: alloc::format!(
+                "the stamp's {} cannot be satisfied by the string the writer emits",
+                unsatisfiable.join(" and ")
+            ),
+        });
     }
     Ok(())
 }

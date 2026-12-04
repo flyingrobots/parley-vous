@@ -321,13 +321,19 @@ fn a_document_pinning_another_pair_is_a_startup_refusal_naming_both() {
         ..typed("count.plan", false)
     };
     let problem = refusal(&with_emits(vec![wrong_id]), Discovery::Help, Some("plan"));
-    assert!(problem.contains("count.plan@1.0.0") && problem.contains("count.other@1.0.0"));
+    assert!(
+        problem.contains("count.plan@1.0.0") && problem.contains("count.other"),
+        "{problem}"
+    );
     let wrong_version = EmittedType {
         schema: Some(pinned("count.plan", "2.0.0", "")),
         ..typed("count.plan", false)
     };
     let problem = refusal(&with_emits(vec![wrong_version]), Discovery::Schema, None);
-    assert!(problem.contains("count.plan@1.0.0") && problem.contains("count.plan@2.0.0"));
+    assert!(
+        problem.contains("count.plan@1.0.0") && problem.contains("2.0.0"),
+        "{problem}"
+    );
     // The pair it pins is accepted; a document that pins nothing is accepted.
     let right = EmittedType {
         schema: Some(pinned("count.plan", "1.0.0", "")),
@@ -938,7 +944,7 @@ fn every_way_a_document_can_pin_a_pair_is_held_to_the_pair_it_is_declared_for() 
         };
         let problem = refusal(&with_emits(vec![wrong]), Discovery::Help, Some("plan"));
         assert!(
-            problem.contains("count.plan@1.0.0") && problem.contains("count.other@1.0.0"),
+            problem.contains("count.plan@1.0.0") && problem.contains("count.other"),
             "{how}: {problem}"
         );
     }
@@ -948,7 +954,10 @@ fn every_way_a_document_can_pin_a_pair_is_held_to_the_pair_it_is_declared_for() 
             ..typed("count.plan", false)
         };
         let problem = refusal(&with_emits(vec![wrong]), Discovery::Schema, None);
-        assert!(problem.contains("count.plan@2.0.0"), "{how}: {problem}");
+        assert!(
+            problem.contains("count.plan@1.0.0") && problem.contains("2.0.0"),
+            "{how}: {problem}"
+        );
     }
     // The pair it is declared for is accepted, in each spelling; so is a document pinning one half.
     for (how, stamp) in spellings("count.plan", "1.0.0") {
@@ -1071,6 +1080,9 @@ fn a_pin_anywhere_but_the_roots_stamp_property_is_refused_as_unverifiable_naming
         json!({"allOf": [{"dependentRequired": {"kind": ["_schema"]}}]}),
         json!({"if": {"dependentRequired": {"_schema": ["id"]}}, "then": {"type": "object"}}),
         json!({"propertyNames": {"const": "_schema"}}),
+        // A bound on the member count can forbid the stamp the writer adds.
+        json!({"required": ["event", "t", "seq", "run"], "maxProperties": 4}),
+        json!({"anyOf": [{"maxProperties": 4}]}),
         json!({"anyOf": [{"properties": {"_schema": {"const": 1}}}]}),
         json!({"anyOf": [{"propertyNames": {"pattern": "^[a-z]"}}]}),
         json!({"allOf": [{"dependentSchemas": {"kind": {"$ref": "#/$defs/x"}}}]}),
@@ -1157,6 +1169,59 @@ fn a_stamp_the_writer_cannot_satisfy_says_what_is_wrong_not_that_it_pins_the_dec
 }
 
 #[test]
+fn a_stamp_half_names_what_fails_not_a_pair_the_document_rejects() {
+    let problem = |stamp: Value| {
+        let error = discovery_records(
+            &with_emits(vec![plan(json!({"properties": {"_schema": stamp}}))]),
+            Discovery::Help,
+            Some("plan"),
+            &bookkeeping(),
+        )
+        .unwrap_err();
+        (error.clone(), error.startup_failure().problem)
+    };
+    // The id is the declared one but another constraint on it cannot be met by a string: not a pin of the declared pair.
+    let (error, text) =
+        problem(json!({"properties": {"id": {"const": "count.plan", "type": "integer"}}}));
+    assert!(
+        matches!(error, DiscoveryError::StampNotSatisfiable { .. }),
+        "{error:?}"
+    );
+    assert!(
+        text.contains("id") && !text.contains("pins count.plan@1.0.0"),
+        "{text}"
+    );
+    // Only the id fails: the diagnostic names the id, not a pair assembled from the declared version.
+    let (error, text) = problem(
+        json!({"properties": {"id": {"const": "count.other"}, "version": {"const": "1.0.0"}}}),
+    );
+    assert!(
+        matches!(error, DiscoveryError::PairMismatch { .. }),
+        "{error:?}"
+    );
+    assert!(
+        text.contains("an id of count.other") && !text.contains("count.other@1.0.0"),
+        "{text}"
+    );
+    // Only the version fails.
+    let (_, text) = problem(
+        json!({"properties": {"id": {"const": "count.plan"}, "version": {"enum": ["2.0.0"]}}}),
+    );
+    assert!(
+        text.contains("a version of 2.0.0") && !text.contains("count.plan@2.0.0"),
+        "{text}"
+    );
+    // Both fail: both are named.
+    let (_, text) = problem(
+        json!({"properties": {"id": {"const": "count.other"}, "version": {"const": "9.9.9"}}}),
+    );
+    assert!(
+        text.contains("an id of count.other") && text.contains("a version of 9.9.9"),
+        "{text}"
+    );
+}
+
+#[test]
 fn documents_that_say_nothing_harmful_about_the_stamp_verify() {
     let stamp = json!({"_schema": {"type": "object", "required": ["id", "version"], "additionalProperties": false,
         "properties": {"id": {"const": "count.plan"}, "version": {"const": "1.0.0", "description": "the exact version"}}}});
@@ -1182,6 +1247,14 @@ fn documents_that_say_nothing_harmful_about_the_stamp_verify() {
     );
     // A `$ref` on another member never reaches the stamp.
     accepts(json!({"type": "object", "properties": {"a": {"$ref": "#/$defs/d"}}}));
+    // Every annotation of 2020-12 is data, on the stamp and on its halves.
+    accepts(
+        json!({"properties": {"_schema": {"title": "t", "description": "d", "default": {}, "examples": [{}], "deprecated": false,
+        "readOnly": false, "writeOnly": false, "$comment": "c", "const": {"id": "count.plan", "version": "1.0.0"}}}}),
+    );
+    accepts(json!({"properties": {"_schema": {"properties": {
+        "id": {"const": "count.plan", "writeOnly": false, "readOnly": false, "deprecated": false, "title": "t", "examples": ["x"], "default": "y", "$comment": "c", "description": "d"},
+        "version": {"const": "1.0.0", "writeOnly": false}}}}}));
     // `_schema` as DATA is not a member name: a description, a title, an example, a default, or a
     // `const` on another property's value, in a branch or in a property.
     accepts(
