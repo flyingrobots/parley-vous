@@ -172,6 +172,9 @@ pub enum RetentionOutcome {
         /// The absolute path of every part of an unfinished bundle that may remain: the receipt,
         /// or its sidecar directory.
         left: Vec<String>,
+        /// The receipt file names whose sidecar name holds something other than a directory (a
+        /// file, a link): the whole bundle is spared, and nothing at either name is touched.
+        spared: Vec<String>,
         /// Files retention moved aside to check and found were not this tool's eligible receipt,
         /// and could not move back because their name was taken meanwhile: each is left, never
         /// deleted, under its quarantine name.
@@ -200,6 +203,16 @@ impl Stranded {
     }
 }
 
+/// A `receipt.step` the run built, and whether the receipt took it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepWritten {
+    /// The step's line.
+    pub line: Line,
+    /// Whether the receipt took the line: false when the receipt's sink failed, before or while
+    /// it was written, so the decision is not recorded there.
+    pub in_receipt: bool,
+}
+
 /// What [`Run::retain`](crate::write::Run::retain) came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Retained {
@@ -207,13 +220,13 @@ pub struct Retained {
     pub outcome: RetentionOutcome,
     /// The `receipt.step` that records the decision, or why it could not be written; `None` when
     /// there was no decision to record ([`RetentionOutcome::WithinCount`]).
-    pub step: Option<Result<Line, Refusal>>,
+    pub step: Option<Result<StepWritten, Refusal>>,
     /// What the pass did with files an earlier, interrupted pass left under quarantine names,
     /// before it scanned.
     pub recovery: Recovery,
     /// The `receipt.step` that records the recovery, or why it could not be written; `None` when
     /// there was nothing to recover.
-    pub recovery_step: Option<Result<Line, Refusal>>,
+    pub recovery_step: Option<Result<StepWritten, Refusal>>,
     /// The absolute path of the lock this pass took and could not remove: retention stays
     /// disabled there until a person removes it.
     pub lock_left: Option<String>,

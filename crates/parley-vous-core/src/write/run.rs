@@ -68,7 +68,7 @@ use crate::write::head::Head;
 use crate::write::line::{Line, Wanted};
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
-use crate::write::retain::{Declared, Retained, Retention, retain_bundles};
+use crate::write::retain::{Declared, Retained, Retention, StepWritten, retain_bundles};
 use crate::write::scrub::Scrub;
 use crate::write::start::{Started, remove_receipt_file};
 use crate::write::withhold::{Check, Rendered, ScrubbedPointer, Withheld};
@@ -696,7 +696,10 @@ impl Run {
                 &record?,
                 &Scrub::Writer { verbatim: &[] },
             )
-            .map(|emitted| emitted.line)
+            .map(|emitted| StepWritten {
+                line: emitted.line,
+                in_receipt: true,
+            })
         };
         let recovery_step = pass.recovery.step_record().map(&mut record_step);
         let step = pass.outcome.step_record(policy).map(&mut record_step);

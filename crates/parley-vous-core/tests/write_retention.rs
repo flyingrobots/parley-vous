@@ -273,7 +273,7 @@ fn step_of(retained: &Retained) -> Value {
         .expect("a decision is recorded")
         .as_ref()
         .unwrap();
-    serde_json::from_str(line.text()).unwrap()
+    serde_json::from_str(line.line.text()).unwrap()
 }
 
 /// Every `receipt.step` line in `run`'s receipt.
@@ -401,6 +401,7 @@ fn retention_deletes_a_bundles_sidecar_directory_with_its_receipt() {
             receipts: vec![file("OLD")],
             unfinished: vec![],
             left: vec![],
+            spared: vec![],
             stranded: vec![],
         }
     );
@@ -445,6 +446,9 @@ struct Racing {
     /// Once a rename into a quarantine name leaves the receipt's name free, a new receipt takes
     /// it, with a sidecar directory of its own.
     newcomer_between_renames: bool,
+    /// What the receipt's run appends at the `nth` look, when `replace` is `None`: a step line
+    /// unless this says otherwise.
+    append_bytes: Option<Vec<u8>>,
     /// The process dies right after the `n`th rename beneath the handle (counted from 1).
     crash_after_rename: Option<u32>,
     renames: Cell<u32>,
@@ -470,6 +474,7 @@ impl Racing {
             newcomer_at_check: false,
             newcomer_done: Cell::new(false),
             newcomer_between_renames: false,
+            append_bytes: None,
             crash_after_rename: None,
             renames: Cell::new(0),
             crash_after_remove: None,
@@ -623,8 +628,8 @@ impl Filesystem for Racing {
                     fs.create_new(&path, bytes, Access::Default).unwrap();
                 } else {
                     fs.set_time(at(0));
-                    fs.append(&path, STEP_LINE.as_bytes(), IfAbsent::Fail)
-                        .unwrap();
+                    let bytes = self.append_bytes.as_deref().unwrap_or(STEP_LINE.as_bytes());
+                    fs.append(&path, bytes, IfAbsent::Fail).unwrap();
                 }
                 fs.set_time(at(0));
             }
@@ -704,6 +709,7 @@ fn retention_spares_a_receipt_that_moved_since_the_decision() {
             receipts: vec![],
             unfinished: vec![],
             left: vec![],
+            spared: vec![],
             stranded: vec![],
         }
     );
@@ -803,6 +809,7 @@ fn retention_counts_the_runs_own_receipt_and_never_deletes_it() {
             receipts: vec![file("PRIOR")],
             unfinished: vec![],
             left: vec![],
+            spared: vec![],
             stranded: vec![],
         }
     );
@@ -860,6 +867,7 @@ fn the_tools_own_excess_is_still_expired_oldest_first_and_a_neighbours_receipts_
             receipts: vec![file("A000")],
             unfinished: vec![],
             left: vec![],
+            spared: vec![],
             stranded: vec![],
         }
     );
@@ -958,6 +966,7 @@ fn a_bundle_whose_sidecar_removal_fails_partway_is_reported_with_what_remains() 
             receipts: vec![],
             unfinished: vec![file("PART")],
             left: vec![format!("{DIR}/{}", aside[0])],
+            spared: vec![],
             stranded: vec![],
         }
     );
@@ -1003,6 +1012,7 @@ fn a_receipt_that_cannot_be_removed_keeps_its_sidecars() {
             receipts: vec![],
             unfinished: vec![file("STUCK")],
             left: vec![format!("{DIR}/{}", file("STUCK"))],
+            spared: vec![],
             stranded: vec![],
         }
     );
@@ -1044,7 +1054,8 @@ fn a_receipt_name_that_is_a_link_is_neither_counted_nor_followed() {
 
 // Secure path: a link where a sidecar directory would be is removed, not followed.
 #[test]
-fn a_sidecar_directory_that_is_a_link_is_removed_and_its_target_is_untouched() {
+fn a_sidecar_name_that_is_a_link_spares_the_bundle_and_its_target() {
+    // Round 5, finding 1(b): only a directory at the stem is a sidecar directory.
     let mut w = world();
     plant(&mut w.fs, "OLD", "count", -HOUR_MS, true);
     w.fs.create_dir_all("/precious", Access::Default).unwrap();
@@ -1053,8 +1064,19 @@ fn a_sidecar_directory_that_is_a_link_is_removed_and_its_target_is_untouched() {
     w.fs.symlink(&format!("{DIR}/{}", rid("OLD")), "/precious")
         .unwrap();
     let mut run = start(&mut w, tool("count", 1));
-    retain(&mut w, &mut run, 1);
-    assert!(!names(&w.fs).contains("OLD"), "the link is removed");
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Deleted {
+            counted: 2,
+            receipts: vec![],
+            unfinished: vec![],
+            left: vec![],
+            spared: vec![file("OLD")],
+            stranded: vec![],
+        }
+    );
+    assert!(names(&w.fs).is_superset(&set(&[&rid("OLD"), &file("OLD")])));
     assert!(exists(&w.fs, "/precious/keep.txt"));
 }
 
@@ -1264,6 +1286,7 @@ fn another_tools_receipt_swapped_in_before_the_decision_is_not_deleted() {
             receipts: vec![file("NEXT")],
             unfinished: vec![],
             left: vec![],
+            spared: vec![],
             stranded: vec![],
         }
     );
@@ -1282,6 +1305,7 @@ fn another_tools_receipt_swapped_in_before_the_deletion_is_not_deleted() {
             receipts: vec![],
             unfinished: vec![],
             left: vec![],
+            spared: vec![],
             stranded: vec![],
         }
     );
@@ -1360,6 +1384,7 @@ fn another_tools_receipt_swapped_in_after_the_final_owner_read_is_not_deleted() 
             receipts: vec![],
             unfinished: vec![],
             left: vec![],
+            spared: vec![],
             stranded: vec![],
         }
     );
@@ -1399,6 +1424,7 @@ fn a_file_whose_name_was_taken_meanwhile_is_left_under_its_quarantine_name_and_r
             receipts: vec![],
             unfinished: vec![],
             left: vec![],
+            spared: vec![],
             stranded: vec![
                 Stranded {
                     receipt: file("SWAP"),
@@ -1554,7 +1580,7 @@ fn step_of_recovery(retained: &Retained) -> Value {
         .expect("the recovery is recorded")
         .as_ref()
         .unwrap();
-    serde_json::from_str(line.text()).unwrap()
+    serde_json::from_str(line.line.text()).unwrap()
 }
 
 // Codex round 3, finding 2: a valid receipt's sidecars are moved aside with it, so a new receipt
@@ -1972,4 +1998,261 @@ fn a_dry_run_leaves_the_tree_byte_identical_and_says_what_it_would_do() {
         decision.starts_with("retention: would restore"),
         "{decision}"
     );
+}
+
+// Round 5, finding 1(a): only a receipt named by a run id is a candidate. A file named
+// `<run>.jsonl.jsonl` is not, so another tool's receipt `<run>.jsonl` is never taken for its
+// sidecar directory.
+#[test]
+fn a_name_that_is_not_a_run_id_is_never_a_candidate() {
+    let mut w = world();
+    let odd = format!("{}.jsonl", file("ODD"));
+    plant_bytes(
+        &mut w.fs,
+        &odd,
+        (head_line("count") + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    plant(&mut w.fs, "ODD", "other", -2 * DAY_MS, true);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WithinCount { counted: 1 }
+    );
+    assert_eq!(
+        w.fs.read(&format!("{DIR}/{}", file("ODD"))).unwrap(),
+        (head_line("other") + STEP_LINE + END_LINE).into_bytes()
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/{odd}")));
+}
+
+// Round 5, finding 1(c): the lock and quarantine names are never candidates, so a receipt-like
+// file named after the lock never moves it.
+#[test]
+fn a_file_named_after_the_lock_is_never_a_candidate() {
+    let mut w = world();
+    plant_bytes(
+        &mut w.fs,
+        ".retention.lock.jsonl",
+        (head_line("count") + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WithinCount { counted: 1 }
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/.retention.lock.jsonl")));
+}
+
+// Round 5, finding 1(b): a regular file at the stem is not a sidecar directory: the bundle is
+// spared and reported, and neither name is touched.
+#[test]
+fn a_file_at_the_sidecar_name_spares_the_bundle() {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -2 * DAY_MS, true);
+    plant_bytes(&mut w.fs, &rid("OLD"), b"not a directory", -2 * DAY_MS);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Deleted {
+            counted: 2,
+            receipts: vec![],
+            unfinished: vec![],
+            left: vec![],
+            spared: vec![file("OLD")],
+            stranded: vec![],
+        }
+    );
+    assert_eq!(
+        w.fs.read(&format!("{DIR}/{}", rid("OLD"))).unwrap(),
+        b"not a directory"
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("OLD"))));
+    assert_eq!(step_of(&retained)["detail"]["spared"], json!([file("OLD")]));
+}
+
+// Round 5, finding 2: a run whose bootstrap line announced a dry run deletes nothing, whatever
+// its head says.
+#[test]
+fn a_dry_run_the_bootstrap_announced_deletes_nothing_whatever_the_head_says() {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -2 * DAY_MS, true);
+    let cfg = StartConfig {
+        tool: "count",
+        version: "0.1.0",
+        session: None,
+        inv: None,
+        dry_run: true,
+        secrets: SecretSet::new([]),
+        early_failure: None,
+    };
+    let reserved = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut MemoryRandomness::from_seed(1),
+        &mut w.streams,
+        &cfg,
+    )
+    .unwrap();
+    let began = reserved
+        .bootstrap(&mut w.fs, &mut w.clock, &mut w.streams, &cfg)
+        .unwrap();
+    let mut run = Run::new(began);
+    let argv = vec![String::from("count")];
+    let declared = DeclaredSecrets::classify([]);
+    let supplied = collect_secret_values(&argv, &declared, &w.env).unwrap();
+    let head = build_head(
+        &HeadInput {
+            tool: "count",
+            version: "0.1.0",
+            inv: None,
+            session: None,
+            argv: &argv,
+            resolved: &Map::new(),
+            inputs: &[],
+            effects: effects(Some("/work/.parley-vous/receipts/")),
+            dry_run: false,
+        },
+        &declared,
+        &supplied,
+    )
+    .unwrap();
+    run.write_head(&mut w.fs, &mut w.clock, &mut w.streams, &head, &supplied)
+        .unwrap();
+    let retained = retain(&mut w, &mut run, 1);
+    assert!(
+        exists(&w.fs, &format!("{DIR}/{}", file("OLD"))),
+        "{:?}",
+        retained.outcome
+    );
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WouldDelete {
+            counted: 2,
+            receipts: vec![file("OLD")],
+        }
+    );
+}
+
+// Round 5, finding 3: a pass whose recovery cannot list the directory stops there: no scan, no
+// deletion, and its lock is released.
+#[test]
+fn a_pass_whose_recovery_cannot_list_deletes_nothing() {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -2 * DAY_MS, true);
+    let mut run = start(&mut w, tool("count", 1));
+    w.fs.inject(
+        Op::ListDir,
+        Paths::Exactly(DIR),
+        Fault::Refuse(FsErrorKind::Other, "eio".into()),
+        0,
+        Some(1),
+    )
+    .unwrap();
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::NotPerformed(NotRetained::Unlisted)
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("OLD"))));
+    assert!(!exists(&w.fs, LOCK));
+}
+
+/// The starting state of the preview tests: an interrupted pass left `SWAP` aside, and `OLDER`
+/// is older still; with `locked`, another pass holds the lock.
+fn preview_world(locked: bool) -> World<Racing> {
+    let mut w = crashed_pass();
+    w.fs.inner.get_mut().set_time(at(0));
+    plant(w.fs.inner.get_mut(), "OLDER", "count", -3 * DAY_MS, true);
+    if locked {
+        w.fs.inner
+            .get_mut()
+            .create_new(LOCK, b"another pass\n", Access::OwnerOnly)
+            .unwrap();
+    }
+    w
+}
+
+/// The decision of a pass with a count of 1 from `preview_world(locked)`, as `(counted,
+/// receipts)`, or the reason it did nothing; and what it gave or would give back.
+fn decision_from(locked: bool, dry_run: bool) -> (String, Vec<String>) {
+    let mut w = preview_world(locked);
+    let mut run = start(
+        &mut w,
+        Start {
+            dry_run,
+            ..tool("count", 5)
+        },
+    );
+    let retained = retain(&mut w, &mut run, 1);
+    let decision = match retained.outcome {
+        RetentionOutcome::WouldDelete { counted, receipts }
+        | RetentionOutcome::Deleted {
+            counted, receipts, ..
+        } => format!("{counted} {receipts:?}"),
+        other => format!("{other:?}"),
+    };
+    (decision, retained.recovery.restored)
+}
+
+// Round 5, finding 4: the preview decides on the state recovery would produce.
+#[test]
+fn a_dry_run_previews_what_a_live_pass_does_after_recovery() {
+    assert_eq!(decision_from(false, true), decision_from(false, false));
+}
+
+// Round 5, finding 4: with the lock held, the preview says the live pass would do nothing.
+#[test]
+fn a_dry_run_previews_a_held_lock_as_a_pass_that_does_nothing() {
+    assert_eq!(decision_from(true, true), decision_from(true, false));
+}
+
+// Round 5, finding 5: oldest first holds even when a candidate changes after the scan. The
+// oldest receipt was still in flight at the scan and gets its `end` before the decision: it is
+// now the newest, so it is skipped, and its completed neighbour, older than it now, goes.
+#[test]
+fn a_candidate_that_changes_after_the_scan_is_skipped_and_order_holds() {
+    let mut fs = memory();
+    plant(&mut fs, "FIRST", "count", -HOUR_MS, false);
+    plant(&mut fs, "SECOND", "count", -HOUR_MS / 2, true);
+    let mut racing = Racing::new(fs, &file("FIRST"), 2);
+    racing.append_bytes = Some(END_LINE.as_bytes().to_vec());
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 2);
+    let fs = w.fs.inner.into_inner();
+    assert!(
+        exists(&fs, &format!("{DIR}/{}", file("FIRST"))),
+        "{:?}",
+        retained.outcome
+    );
+    assert!(!exists(&fs, &format!("{DIR}/{}", file("SECOND"))));
+}
+
+// Round 5, finding 6: a step the receipt did not take says so.
+#[test]
+fn a_step_the_receipt_refused_is_not_reported_as_written() {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -2 * DAY_MS, true);
+    let mut run = start(&mut w, tool("count", 1));
+    w.fs.inject(
+        Op::Append,
+        Paths::Under(DIR),
+        Fault::Refuse(FsErrorKind::Other, "disk full".into()),
+        0,
+        None,
+    )
+    .unwrap();
+    let retained = retain(&mut w, &mut run, 1);
+    assert!(
+        !exists(&w.fs, &format!("{DIR}/{}", file("OLD"))),
+        "the deletion happened"
+    );
+    let step = retained.step.unwrap().unwrap();
+    assert!(!step.in_receipt, "the receipt refused the step");
 }

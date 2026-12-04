@@ -128,6 +128,7 @@ impl Deleting<'_> {
             receipts: tally.receipts,
             unfinished: tally.unfinished,
             left: tally.left,
+            spared: Vec::new(),
             stranded: tally.stranded,
         }
     }
