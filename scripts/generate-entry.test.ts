@@ -368,7 +368,7 @@ describe("the generator versions are exact, and the build args come from them (M
     expect(releasedContext(bareLinked)).toMatchObject({ code: "generate.released_symlink" });
   });
   test("write mode refuses to write through a symbolic link at schemas, generated or the Rust module's directory, and writes nothing", () => {
-    for (const link of [SCHEMAS, "generated", dirname(MESSAGES)]) {
+    for (const link of [SCHEMAS, "generated", dirname(MESSAGES), ...MODULES.map((m) => dirname(m.path)), dirname(dirname(MODULES[0].path)), dirname(dirname(MODULES[1].path))]) {
       const r = root();
       const outside = tmp("outside");
       cpSync(join(r, link), outside, { recursive: true });
@@ -387,7 +387,7 @@ describe("the generator versions are exact, and the build args come from them (M
     }
   });
   test("write mode refuses to overwrite a symbolic link at a file it writes (the manifest, the bundle, the Rust module, a schema), and the target is left alone", () => {
-    for (const file of [MANIFEST, BUNDLE, MESSAGES, `${SCHEMAS}/parley-vous.error.schema.json`]) {
+    for (const file of [MANIFEST, BUNDLE, MESSAGES, MESSAGES_TS, MESSAGES_PY, `${SCHEMAS}/parley-vous.error.schema.json`]) {
       const r = root();
       const outside = tmp("target");
       const target = join(outside, "target.txt");
@@ -467,6 +467,41 @@ describe("the generator versions are exact, and the build args come from them (M
     expect(code).toBe(2);
     expect(lines[0]).toMatchObject({ event: "error", code: "generate.output_symlink" });
     expect(readFileSync(target, "utf8")).toBe("untouched\n");
+  });
+  test("the wheel fetch stops at the first wheel that fails its download or its checksum, whatever else is in the && chain", () => {
+    const text = readFileSync(DOCKERFILE, "utf8").replace(/\\\n/g, " ");
+    const loop = /for wheel in .*?;\s*done/s.exec(text.slice(text.indexOf("cargo install wesley-parley-vous")))![0]!;
+    const bin = tmp("fetchbin");
+    // Stubs: curl writes the file it was asked to, sha256sum fails for the wheel named in FAIL, python3 records its calls.
+    writeFileSync(join(bin, "curl"), '#!/bin/bash\nwhile [ $# -gt 0 ]; do case "$1" in --output) shift; o="$1"; echo x > "$1";; esac; shift; done\n[ -n "${CURL_FAIL:-}" ] && [[ "$o" == *"$CURL_FAIL"* ]] && exit 22\nexit 0\n', { mode: 0o755 });
+    writeFileSync(join(bin, "sha256sum"), '#!/bin/bash\nread -r line; case "$line" in *"$FAIL"*) [ -n "$FAIL" ] && exit 1;; esac; exit 0\n', { mode: 0o755 });
+    writeFileSync(join(bin, "python3"), '#!/bin/bash\necho "$@" >> "$CALLS"\n', { mode: 0o755 });
+    const attempt = (env: Record<string, string>) => {
+      const calls = join(bin, `calls-${Math.random().toString(36).slice(2)}`);
+      writeFileSync(calls, "");
+      // The loop sits inside an && chain, as it does in the Dockerfile, where `set -e` does not apply.
+      const script = `true && ${loop} && echo reached`;
+      const r = Bun.spawnSync(["bash", "-eu", "-o", "pipefail", "-c", script], { env: { PATH: `${bin}:${process.env.PATH}`, WESLEY_PARLEY_VOUS_PY: "0.1.0a2", WESLEY_PYTHON: "0.1.0a1", CALLS: calls, FAIL: "", ...env }, stdout: "pipe", stderr: "pipe" });
+      return { code: r.exitCode, out: r.stdout.toString(), calls: readFileSync(calls, "utf8") };
+    };
+    const ok = attempt({});
+    expect(ok.code).toBe(0);
+    expect(ok.out).toContain("reached");
+    expect(ok.calls.trim().split("\n")).toHaveLength(2);
+    // The FIRST wheel's checksum is wrong: nothing after it runs, and the chain does not go on.
+    const first = attempt({ FAIL: "wesley_parley_vous" });
+    expect(first.code).not.toBe(0);
+    expect(first.out).not.toContain("reached");
+    expect(first.calls, "no wheel is unpacked after a failed checksum").toBe("");
+    // The second wheel's is wrong: the first was unpacked, the build still fails.
+    const second = attempt({ FAIL: "wesley_python" });
+    expect(second.code).not.toBe(0);
+    expect(second.out).not.toContain("reached");
+    // The first wheel's download fails: the same.
+    const download = attempt({ CURL_FAIL: "wesley_parley_vous" });
+    expect(download.code).not.toBe(0);
+    expect(download.out).not.toContain("reached");
+    expect(download.calls).toBe("");
   });
   test("a baseline that cannot be resolved is refused whatever the tree holds, never an empty baseline", () => {
     const notGit = root();

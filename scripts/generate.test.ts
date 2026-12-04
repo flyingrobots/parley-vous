@@ -71,8 +71,13 @@ describe("the committed generated files are fresh (what bun test runs)", () => {
       expect(codes(ps)).toEqual([`${key}.stale`]);
       expect(ps[0]!.path).toBe(path);
       const gone = fixture();
-      writeFileSync(join(gone, path), "");
-      expect(codes(checkFresh(gone))).toEqual([`${key}.stale`]);
+      require("node:fs").unlinkSync(join(gone, path));
+      const missing = checkFresh(gone);
+      expect(codes(missing)).toEqual([`${key}.missing`]);
+      expect(missing[0]!.path).toBe(path);
+      const emptied = fixture();
+      writeFileSync(join(emptied, path), "");
+      expect(codes(checkFresh(emptied))).toEqual([`${key}.stale`]);
       const noManifestEntry = fixture();
       const m = JSON.parse(readFileSync(join(noManifestEntry, MANIFEST), "utf8"));
       delete m[key];
