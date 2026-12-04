@@ -2170,3 +2170,72 @@ fn a_withheld_record_names_its_fields_and_its_schema() {
         "the record itself is nowhere"
     );
 }
+
+// --- round 26 ---
+
+#[test]
+fn a_run_that_withheld_a_record_never_prints_the_tools_strings_in_debug() {
+    // The secret is the record's event and part of its schema id: the record is refused, and what
+    // the run keeps of it (scrubbed) is not printed either.
+    let mut w = world();
+    let mut run = started(&mut w, &["hunter2"], &Map::new());
+    let refused = record(r#"{"event":"hunter2","_schema":{"id":"x.hunter2","version":"1.0.0"}}"#);
+    assert_eq!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &refused,
+            &Scrub::Tool
+        )
+        .unwrap_err(),
+        Refusal::EventCarriesSecret
+    );
+    for text in [format!("{run:?}"), format!("{run:#?}")] {
+        assert!(!text.contains("hunter2"), "{text}");
+    }
+    // What is written of it is scrubbed too.
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    let error = r
+        .iter()
+        .find(|l| l["code"] == "output.record_withheld")
+        .unwrap();
+    assert!(!error.to_string().contains("hunter2"), "{error}");
+}
+
+#[test]
+fn a_withheld_record_names_every_field_redaction_broke_not_the_first() {
+    let mut w = world();
+    let mut run = started(&mut w, &["true"], &Map::new());
+    let command = record(
+        r#"{"event":"command","name":"n","intent":"i","effects":{"reads":[],"writes":[],"network":true,"idempotent":true,"bookkeeping":[]},"secrets":[],"emits":[],"_schema":{"id":"parley-vous.command","version":"1.0.0"}}"#,
+    );
+    assert!(matches!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &command,
+            &Scrub::Tool
+        ),
+        Err(Refusal::Invalid(_))
+    ));
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    let error = r
+        .iter()
+        .find(|l| l["code"] == "output.record_withheld")
+        .unwrap();
+    let mut fields: Vec<&str> = error["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f.as_str().unwrap())
+        .collect();
+    fields.sort_unstable();
+    assert_eq!(fields, ["/effects/idempotent", "/effects/network"]);
+}

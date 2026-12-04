@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use serde_json::{Map, Value};
 
 use crate::port::{Clock, Randomness, UnixMillis};
-use crate::write::check::check_line;
+use crate::write::check::{check_line, violations_of};
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 use crate::write::render::{LineParts, render_line};
@@ -159,6 +159,8 @@ pub struct LineWriter {
     run: RunId,
     next_seq: u64,
     secrets: SecretSet,
+    /// Every place the last refused line broke its schema, as JSON Pointers (spec §5.3).
+    refused_at: Vec<String>,
 }
 
 impl LineWriter {
@@ -168,7 +170,21 @@ impl LineWriter {
             run,
             next_seq: 0,
             secrets,
+            refused_at: Vec::new(),
         }
+    }
+
+    /// Every place the last line the writer refused for breaking its schema broke it, as JSON
+    /// Pointers, and forgets them.
+    pub(crate) fn take_refused_at(&mut self) -> Vec<String> {
+        core::mem::take(&mut self.refused_at)
+    }
+
+    /// `text` with every declared secret replaced.
+    pub(crate) fn scrubbed(&self, text: &str) -> String {
+        self.secrets
+            .replace(text)
+            .unwrap_or_else(|| String::from(text))
     }
 
     /// Whether this writer scrubs with exactly `secrets`.
@@ -231,6 +247,7 @@ impl LineWriter {
         scrub: &Scrub<'_>,
         check: &Check<'_>,
     ) -> Result<Line, Refusal> {
+        self.refused_at.clear();
         if matches!(scrub, Scrub::Tool) && self.secrets.occurs_in(record.event()) {
             return Err(Refusal::EventCarriesSecret);
         }
@@ -300,7 +317,10 @@ impl LineWriter {
             }
             Err(other) => return Err(other),
         };
-        check_line(&text)?;
+        if let Err(refusal) = check_line(&text) {
+            self.refused_at = violations_of(&text);
+            return Err(refusal);
+        }
         self.next_seq += 1;
         Ok(Line {
             text,

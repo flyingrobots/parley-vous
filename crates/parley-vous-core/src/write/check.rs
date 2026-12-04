@@ -52,6 +52,71 @@ pub fn check_line(text: &str) -> Result<(), Refusal> {
     walk(&value, shape_for(stamp("id"), stamp("version")), &mut path)
 }
 
+/// The JSON Pointer of every place the line breaks its schema's shape: a forbidden `null`, a typed
+/// field of another kind, an integer field that is not a whole number in range. [`check_line`]
+/// stops at the first; this keeps going, so a refusal can name them all (spec §5.3). A line that
+/// is not readable has none to name.
+pub(crate) fn violations_of(text: &str) -> Vec<String> {
+    let Ok(value) = from_line::<Value>(text) else {
+        return Vec::new();
+    };
+    let stamp = |name: &str| {
+        value
+            .get("_schema")
+            .and_then(|schema| schema.get(name))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+    };
+    let mut found = Vec::new();
+    collect(
+        &value,
+        shape_for(stamp("id"), stamp("version")),
+        &mut Vec::new(),
+        &mut found,
+    );
+    found
+}
+
+fn collect(value: &Value, shape: &Shape, path: &mut Vec<String>, found: &mut Vec<String>) {
+    // A node that breaks its shape is named and not descended into, as `walk` stops there.
+    let wrong = match value {
+        Value::Null => shape.forbids_null(path),
+        Value::Number(number) => {
+            shape.integer_at(path).is_some_and(|field| {
+                integer_fault(&number.to_string(), field.min, field.max).is_some()
+            }) || shape
+                .kind_at(path)
+                .is_some_and(|want| value_kind(value).is_some_and(|k| want != k))
+        }
+        other => {
+            shape.integer_at(path).is_some()
+                || value_kind(other)
+                    .is_some_and(|k| shape.kind_at(path).is_some_and(|want| want != k))
+        }
+    };
+    if wrong {
+        found.push(pointer(path));
+        return;
+    }
+    match value {
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                path.push(format!("{index}"));
+                collect(item, shape, path, found);
+                path.pop();
+            }
+        }
+        Value::Object(members) => {
+            for (name, member) in members {
+                path.push(name.clone());
+                collect(member, shape, path, found);
+                path.pop();
+            }
+        }
+        _ => {}
+    }
+}
+
 fn walk(value: &Value, shape: &Shape, path: &mut Vec<String>) -> Result<(), Refusal> {
     match value {
         Value::Null if shape.forbids_null(path) => {

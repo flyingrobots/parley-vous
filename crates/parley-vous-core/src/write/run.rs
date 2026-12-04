@@ -149,7 +149,7 @@ pub struct Run {
 /// Something the run still has to write, in order: a diagnostic of a failed sink, or the
 /// `redaction` event of a place a secret was replaced. Each waits for a clock that can build its
 /// line; none is a sink failure.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 enum Pending {
     Diagnostic(Sink),
     Redaction {
@@ -163,6 +163,24 @@ enum Pending {
         schema_id: String,
         schema_version: String,
     },
+}
+
+impl core::fmt::Debug for Pending {
+    /// Names the kind and counts what it holds: a pending item carries the tool's own strings (a
+    /// schema pair, pointers into its record), and none of them is printed.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Diagnostic(sink) => f.debug_tuple("Diagnostic").field(sink).finish(),
+            Self::Redaction { seq, .. } => f
+                .debug_struct("Redaction")
+                .field("seq", seq)
+                .finish_non_exhaustive(),
+            Self::Withheld { fields, .. } => f
+                .debug_struct("Withheld")
+                .field("fields", &fields.len())
+                .finish_non_exhaustive(),
+        }
+    }
 }
 
 /// Where a run is: the head once, then lines, then `end` once.
@@ -544,16 +562,20 @@ impl Run {
                 | Refusal::PointerCarriesSecret
         ) {
             self.failed = true;
-            let fields = match &refusal {
-                Refusal::Invalid(
+            // Every place the line broke its schema, not the first the check found.
+            let mut fields = self.started.writer.take_refused_at();
+            if fields.is_empty()
+                && let Refusal::Invalid(
                     Violation::Type { at } | Violation::Null { at } | Violation::Integer { at, .. },
-                ) => alloc::vec![at.clone()],
-                _ => Vec::new(),
-            };
+                ) = &refusal
+            {
+                fields.push(at.clone());
+            }
+            // The schema pair is the tool's text: only its scrubbed form is kept.
             self.pending.push_back(Pending::Withheld {
                 fields,
-                schema_id: String::from(record.schema_id()),
-                schema_version: String::from(record.schema_version()),
+                schema_id: self.started.writer.scrubbed(record.schema_id()),
+                schema_version: self.started.writer.scrubbed(record.schema_version()),
             });
             return refusal;
         }
