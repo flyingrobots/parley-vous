@@ -253,6 +253,15 @@ the candidates to test, not rules. Until then, a program that supplies `inv` **M
 and its scope, and **MUST** obey the constraints below, which are what make any derivation
 worth having.
 
+The derivation the Parley-vous core supplies is documented in its [`inv`
+reference](../crates/parley-vous-core/src/write/inv.rs): SHA-256 over the UTF-8 bytes of a compact
+JSON preimage whose object members, in every object at any depth and inside arrays, are ordered by
+their names as sequences of unsigned UTF-16 code units (the property ordering of RFC 8785 §3.2.3),
+with array order kept and no Unicode normalization. That is RFC 8785's property ordering only, not
+its canonicalization: numbers are written exactly, as the numeric corpus pins them. The vectors are
+[`conformance/inv/key-order.jsonl`](../conformance/README.md). A program **MAY** supply another
+derivation instead, if it documents it as above.
+
 `inv` **MUST** be derived from:
 
 - tool name and version;
