@@ -61,7 +61,7 @@ use serde_json::Map;
 
 use crate::digest::sha256_hex;
 use crate::messages::{End, Error, Redaction, SchemaRef, Sidecar};
-use crate::port::{Access, Clock, Filesystem, FsErrorKind, StreamName, Streams};
+use crate::port::{Access, Clock, Filesystem, FsErrorKind, Randomness, StreamName, Streams};
 use crate::write::copies::{Copies, with_receipt_extra};
 use crate::write::declared::Supplied;
 use crate::write::head::Head;
@@ -677,14 +677,16 @@ impl Run {
     /// [`Refusal::OutOfOrder`] before the head and [`Refusal::AfterEnd`] after `end`: nothing is
     /// listed or deleted. A refusal of the step's own line (the clock's) is in [`Retained::step`],
     /// after the deletions it would have recorded.
-    pub fn retain<F: Filesystem, C: Clock, S: Streams>(
+    pub fn retain<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
         &mut self,
         fs: &mut F,
         clock: &mut C,
         streams: &mut S,
+        randomness: &mut R,
         policy: Retention,
     ) -> Result<Retained, Refusal> {
         self.require_lines()?;
+        let _ = randomness;
         let outcome = retain_bundles(fs, &self.started.place, &self.declared, policy);
         let step = outcome.step_record(policy).map(|record| {
             let record = record?;

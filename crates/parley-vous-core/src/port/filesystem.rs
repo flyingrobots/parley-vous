@@ -306,7 +306,7 @@ pub trait Filesystem {
     /// tree is separate: [`Filesystem::open_dir_to_read`] says what it asks of a host, whatever
     /// this returns.) Retention (spec §5.1) lists, looks at, reads and deletes receipts only
     /// through the handle as well, with [`Filesystem::list_dir_in`], [`Filesystem::metadata_in`],
-    /// [`Filesystem::read_at_in`], [`Filesystem::remove_in`] and
+    /// [`Filesystem::read_at_in`], [`Filesystem::rename_in`], [`Filesystem::remove_in`] and
     /// [`Filesystem::remove_dir_all_in`]: a host that returns `false`, or refuses any of them,
     /// has no retention, and never one by path.
     ///
@@ -629,6 +629,36 @@ pub trait Filesystem {
         Err(FsError::new(
             FsErrorKind::Other,
             String::from("this host cannot remove a directory beneath an open directory"),
+        ))
+    }
+
+    /// Gives the entry at `from` beneath the directory `dir` holds open the name `to` beneath the
+    /// same directory, in one atomic step that **never replaces** anything at `to`. Retention
+    /// moves a receipt it has chosen to a name only it knows before it reads the receipt's owner
+    /// a last time and deletes it, so the file it deletes is the file it checked (spec §5.1).
+    ///
+    /// **Adapter obligation.** Both names are resolved beneath the handle with containment on
+    /// every component and no link followed, as [`Filesystem::remove_in`] resolves one; the entry
+    /// at `from` is moved itself, a link included, never what it points to. The move is a single
+    /// no-replace rename relative to the held descriptor: Linux `renameat2(RENAME_NOREPLACE)`,
+    /// macOS `renameatx_np(RENAME_EXCL)`. Plain `renameat` is **not** acceptable, since it
+    /// replaces what is at `to`, and neither is `link` then `unlink`, which leaves two names for
+    /// a moment and cannot move a directory. A handle opened to read
+    /// ([`Filesystem::open_dir_to_read`]) is refused. A host that cannot make the move atomic
+    /// refuses, which the default does, and then has no retention.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when nothing is at `from`, or when the directory `dir` holds is
+    /// gone; [`FsErrorKind::AlreadyExists`] when anything is at `to`, a dangling link included,
+    /// and nothing moved; [`FsErrorKind::InvalidPath`] for a name that is not names;
+    /// [`FsErrorKind::Other`] when a component on the way is a link, or when the host cannot do
+    /// this, which the default says. On any error nothing moved.
+    fn rename_in(&mut self, dir: DirHandle, from: &str, to: &str) -> Result<(), FsError> {
+        let _ = (dir, from, to);
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot rename beneath an open directory"),
         ))
     }
 

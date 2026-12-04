@@ -111,7 +111,9 @@ fn error(kind: FsErrorKind, what: &str, path: &str) -> FsError {
 fn reports(op: Op, kind: FsErrorKind) -> bool {
     match kind {
         FsErrorKind::NotFound | FsErrorKind::Other => true,
-        FsErrorKind::AlreadyExists => matches!(op, Op::CreateNew | Op::Append | Op::HardLink),
+        FsErrorKind::AlreadyExists => {
+            matches!(op, Op::CreateNew | Op::Append | Op::HardLink | Op::Rename)
+        }
         FsErrorKind::NotUnicode => op == Op::ListDir,
         FsErrorKind::ShortWrite { .. } | FsErrorKind::InvalidPath => false,
     }
@@ -125,13 +127,14 @@ fn scope_is_normalised(paths: Paths<'_>) -> Result<(), FsError> {
 }
 
 /// The operations a read-only directory refuses.
-const WRITES: [Op; 6] = [
+const WRITES: [Op; 7] = [
     Op::CreateDirAll,
     Op::CreateNew,
     Op::Append,
     Op::HardLink,
     Op::RemoveFile,
     Op::RemoveDirAll,
+    Op::Rename,
 ];
 
 impl MemoryFilesystem {

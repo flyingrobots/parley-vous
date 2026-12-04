@@ -262,6 +262,36 @@ impl Filesystem for MemoryFilesystem {
         self.remove_dir_all(&alloc::format!("{parent}/{last}"))
     }
 
+    fn rename_in(&mut self, dir: DirHandle, from: &str, to: &str) -> Result<(), FsError> {
+        let (from_dir, from_last) = self.walk_beneath(dir, from, None)?;
+        let (to_dir, to_last) = self.walk_beneath(dir, to, None)?;
+        // The entry itself moves, a link included; nothing at `to` is ever replaced.
+        let source = resolve(
+            &self.nodes,
+            &alloc::format!("{from_dir}/{from_last}"),
+            Last::NoFollow,
+        )?;
+        if !self.nodes.contains_key(&source) {
+            return Err(error(FsErrorKind::NotFound, "no such entry: ", from));
+        }
+        let target = self.vacant(&alloc::format!("{to_dir}/{to_last}"))?;
+        self.fault(Op::Rename, &target)?;
+        let prefix = child_prefix(&source);
+        let moving: Vec<String> = self
+            .nodes
+            .keys()
+            .filter(|key| **key == source || key.starts_with(&prefix))
+            .cloned()
+            .collect();
+        for key in moving {
+            if let Some(node) = self.nodes.remove(&key) {
+                let rest = key.get(source.len()..).unwrap_or("");
+                self.nodes.insert(alloc::format!("{target}{rest}"), node);
+            }
+        }
+        Ok(())
+    }
+
     fn create_new_in(
         &mut self,
         dir: DirHandle,

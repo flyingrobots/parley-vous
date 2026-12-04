@@ -140,7 +140,20 @@ pub enum RetentionOutcome {
         /// The absolute path of every part of an unfinished bundle that may remain: the receipt,
         /// or its sidecar directory.
         left: Vec<String>,
+        /// Files retention moved aside to check and found were not this tool's eligible receipt,
+        /// and could not move back because their name was taken meanwhile: each is left, never
+        /// deleted, under its quarantine name.
+        stranded: Vec<Stranded>,
     },
+}
+
+/// A file retention moved aside, found it must not delete, and could not give its name back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stranded {
+    /// The name it had, beneath the receipt directory, now held by another file.
+    pub receipt: String,
+    /// The name it is left under, beneath the receipt directory.
+    pub quarantined_as: String,
 }
 
 /// What [`Run::retain`](crate::write::Run::retain) came to.
@@ -365,6 +378,7 @@ fn delete<F: Filesystem>(
         receipts,
         unfinished,
         left,
+        stranded: Vec::new(),
     }
 }
 

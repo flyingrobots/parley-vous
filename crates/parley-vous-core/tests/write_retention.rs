@@ -31,7 +31,7 @@ use parley_vous_core::port::{
 };
 use parley_vous_core::write::{
     DeclaredSecrets, HeadInput, NotRetained, Refusal, Retained, Retention, RetentionOutcome, Run,
-    SecretSet, StartConfig, build_head, collect_secret_values, reserve_run,
+    SecretSet, StartConfig, Stranded, build_head, collect_secret_values, reserve_run,
 };
 use serde_json::{Map, Value, json};
 
@@ -52,6 +52,7 @@ struct World<F> {
     env: MemoryEnvironment,
     clock: MemoryClock,
     streams: MemoryStreams,
+    randomness: MemoryRandomness,
 }
 
 fn memory() -> MemoryFilesystem {
@@ -73,6 +74,7 @@ fn world_on<F: Filesystem>(fs: F) -> World<F> {
         env,
         clock: MemoryClock::new(UnixMillis::new(NOW_MS), MonotonicNanos::new(0)),
         streams: MemoryStreams::new(),
+        randomness: MemoryRandomness::from_seed(99),
     }
 }
 
@@ -173,8 +175,14 @@ fn keep(count: u64) -> Retention {
 }
 
 fn retain<F: Filesystem>(w: &mut World<F>, run: &mut Run, count: u64) -> Retained {
-    run.retain(&mut w.fs, &mut w.clock, &mut w.streams, keep(count))
-        .unwrap()
+    run.retain(
+        &mut w.fs,
+        &mut w.clock,
+        &mut w.streams,
+        &mut w.randomness,
+        keep(count),
+    )
+    .unwrap()
 }
 
 fn end<F: Filesystem>(w: &mut World<F>, run: &mut Run) -> u8 {
@@ -373,6 +381,7 @@ fn retention_deletes_a_bundles_sidecar_directory_with_its_receipt() {
             receipts: vec!["OLD.jsonl".into()],
             unfinished: vec![],
             left: vec![],
+            stranded: vec![],
         }
     );
     assert!(!exists(&w.fs, &format!("{DIR}/OLD.jsonl")));
@@ -394,6 +403,12 @@ struct Racing {
     /// What happens to the receipt at the `nth` look: `None` appends a line, as its run writing;
     /// `Some(bytes)` replaces it with another file holding `bytes`, stamped with the time it had.
     replace: Option<Vec<u8>>,
+    /// Bytes that replace the receipt just before retention first moves or removes it by name:
+    /// after every look and every read of its owner.
+    before_removal: Option<Vec<u8>>,
+    /// Once the receipt has been moved away, a new file takes its name.
+    take_name: bool,
+    removal_seen: Cell<bool>,
 }
 
 impl Racing {
@@ -405,7 +420,31 @@ impl Racing {
             nth,
             seen: Cell::new(0),
             replace: None,
+            before_removal: None,
+            take_name: false,
+            removal_seen: Cell::new(false),
         }
+    }
+}
+
+impl Racing {
+    /// Replaces the receipt with `before_removal`'s bytes the first time it is about to be moved
+    /// or removed by name, and says whether this was that time.
+    fn just_before_removal(&mut self, relative: &str) -> bool {
+        if relative != self.name || self.removal_seen.get() {
+            return false;
+        }
+        self.removal_seen.set(true);
+        if let Some(bytes) = &self.before_removal {
+            let fs = self.inner.get_mut();
+            let path = format!("{DIR}/{relative}");
+            let was = fs.metadata(&path).unwrap().modified();
+            fs.remove_file(&path).unwrap();
+            fs.set_time(was);
+            fs.create_new(&path, bytes, Access::Default).unwrap();
+            fs.set_time(at(0));
+        }
+        true
     }
 }
 
@@ -452,7 +491,19 @@ impl Filesystem for Racing {
             .create_new_in(dir, relative, bytes, access)
     }
     fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        self.just_before_removal(relative);
         self.inner.get_mut().remove_in(dir, relative)
+    }
+    fn rename_in(&mut self, dir: DirHandle, from: &str, to: &str) -> Result<(), FsError> {
+        let first = self.just_before_removal(from);
+        let moved = self.inner.get_mut().rename_in(dir, from, to);
+        if first && self.take_name && moved.is_ok() {
+            self.inner
+                .get_mut()
+                .create_new(&format!("{DIR}/{from}"), b"newcomer\n", Access::Default)
+                .unwrap();
+        }
+        moved
     }
     fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
         if relative == self.name {
@@ -548,6 +599,7 @@ fn retention_spares_a_receipt_that_moved_since_the_decision() {
             receipts: vec![],
             unfinished: vec![],
             left: vec![],
+            stranded: vec![],
         }
     );
 }
@@ -646,6 +698,7 @@ fn retention_counts_the_runs_own_receipt_and_never_deletes_it() {
             receipts: vec!["PRIOR.jsonl".into()],
             unfinished: vec![],
             left: vec![],
+            stranded: vec![],
         }
     );
     assert_eq!(end(&mut w, &mut run), 0);
@@ -702,6 +755,7 @@ fn the_tools_own_excess_is_still_expired_oldest_first_and_a_neighbours_receipts_
             receipts: vec!["A000.jsonl".into()],
             unfinished: vec![],
             left: vec![],
+            stranded: vec![],
         }
     );
     assert!(!exists(&w.fs, &format!("{DIR}/A000")));
@@ -785,6 +839,7 @@ fn a_bundle_whose_sidecar_removal_fails_partway_is_reported_with_what_remains() 
             receipts: vec![],
             unfinished: vec!["PART.jsonl".into()],
             left: vec![format!("{DIR}/PART")],
+            stranded: vec![],
         }
     );
     assert!(
@@ -824,6 +879,7 @@ fn a_receipt_that_cannot_be_removed_keeps_its_sidecars() {
             receipts: vec![],
             unfinished: vec!["STUCK.jsonl".into()],
             left: vec![format!("{DIR}/STUCK.jsonl")],
+            stranded: vec![],
         }
     );
     assert!(exists(&w.fs, &format!("{DIR}/STUCK/1.json")));
@@ -956,7 +1012,13 @@ fn retention_after_end_is_refused_and_deletes_nothing() {
     plant(&mut w.fs, "OLD", "count", -HOUR_MS, true);
     let mut run = start(&mut w, tool("count", 1));
     assert_eq!(end(&mut w, &mut run), 0);
-    let refused = run.retain(&mut w.fs, &mut w.clock, &mut w.streams, keep(1));
+    let refused = run.retain(
+        &mut w.fs,
+        &mut w.clock,
+        &mut w.streams,
+        &mut w.randomness,
+        keep(1),
+    );
     assert_eq!(refused, Err(Refusal::AfterEnd));
     assert!(exists(&w.fs, &format!("{DIR}/OLD.jsonl")));
 }
@@ -1070,6 +1132,7 @@ fn another_tools_receipt_swapped_in_before_the_decision_is_not_deleted() {
             receipts: vec!["NEXT.jsonl".into()],
             unfinished: vec![],
             left: vec![],
+            stranded: vec![],
         }
     );
 }
@@ -1087,6 +1150,7 @@ fn another_tools_receipt_swapped_in_before_the_deletion_is_not_deleted() {
             receipts: vec![],
             unfinished: vec![],
             left: vec![],
+            stranded: vec![],
         }
     );
 }
@@ -1120,4 +1184,102 @@ fn an_end_shaped_suffix_of_a_long_last_line_does_not_complete_a_receipt() {
         retained.outcome
     );
     assert_eq!(retained.outcome, RetentionOutcome::InFlight { counted: 2 });
+}
+
+/// This tool's completed receipt, two days old, replaced by another tool's completed receipt of
+/// the same length and time at the last moment: after retention's final look and owner read,
+/// just before it moves or removes the file. With `take_name`, a new file takes the name once
+/// retention has moved the file aside.
+fn retention_with_a_last_moment_swap(take_name: bool) -> (Retained, MemoryFilesystem) {
+    let mut fs = memory();
+    plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
+    sidecars(&mut fs, "SWAP", &["1.json"]);
+    let mut racing = Racing::new(fs, "SWAP.jsonl", 0);
+    racing.before_removal = Some((head_line("other") + STEP_LINE + END_LINE).into_bytes());
+    racing.take_name = take_name;
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    (retained, w.fs.inner.into_inner())
+}
+
+/// Every file beneath the receipt directory whose content begins with another tool's head.
+fn theirs(fs: &MemoryFilesystem) -> Vec<String> {
+    names(fs)
+        .into_iter()
+        .filter(|n| {
+            fs.read(&format!("{DIR}/{n}"))
+                .is_ok_and(|b| b.starts_with(head_line("other").as_bytes()))
+        })
+        .collect()
+}
+
+// Codex round 2: the file deleted is the file whose owner was checked. Another tool's receipt
+// put at the name after the final owner read is not deleted: it is moved back, and its name is
+// its own again.
+#[test]
+fn another_tools_receipt_swapped_in_after_the_final_owner_read_is_not_deleted() {
+    let (retained, fs) = retention_with_a_last_moment_swap(false);
+    assert_eq!(theirs(&fs), ["SWAP.jsonl"], "{:?}", retained.outcome);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Deleted {
+            counted: 2,
+            receipts: vec![],
+            unfinished: vec![],
+            left: vec![],
+            stranded: vec![],
+        }
+    );
+}
+
+// Codex round 2: when the name was taken meanwhile, the file is left under its quarantine name,
+// never deleted, and the step and the outcome name both.
+#[test]
+fn a_file_whose_name_was_taken_meanwhile_is_left_under_its_quarantine_name_and_reported() {
+    let (retained, fs) = retention_with_a_last_moment_swap(true);
+    let kept = theirs(&fs);
+    assert_eq!(kept.len(), 1, "{:?}", retained.outcome);
+    let quarantined = kept[0].clone();
+    assert_ne!(quarantined, "SWAP.jsonl");
+    assert!(
+        quarantined.strip_suffix(".jsonl").is_none(),
+        "a quarantine name is never a receipt's"
+    );
+    assert_eq!(
+        fs.read(&format!("{DIR}/SWAP.jsonl")).unwrap(),
+        b"newcomer\n"
+    );
+    assert!(
+        exists(&fs, &format!("{DIR}/SWAP/1.json")),
+        "no sidecar goes"
+    );
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Deleted {
+            counted: 2,
+            receipts: vec![],
+            unfinished: vec![],
+            left: vec![],
+            stranded: vec![Stranded {
+                receipt: "SWAP.jsonl".into(),
+                quarantined_as: quarantined.clone(),
+            }],
+        }
+    );
+    assert_eq!(
+        step_of(&retained)["detail"]["stranded"],
+        json!([{"receipt": "SWAP.jsonl", "quarantined_as": quarantined}])
+    );
+}
+
+// Codex round 2: a deletion goes through a quarantine name and leaves nothing behind there.
+#[test]
+fn a_deleted_bundle_leaves_no_quarantine_name_behind() {
+    let mut w = world();
+    plant(&mut w.fs, "GONE", "count", -2 * DAY_MS, true);
+    sidecars(&mut w.fs, "GONE", &["1.json"]);
+    let mut run = start(&mut w, tool("count", 1));
+    retain(&mut w, &mut run, 1);
+    assert_eq!(names(&w.fs), set(&[&own(&run)]));
 }
