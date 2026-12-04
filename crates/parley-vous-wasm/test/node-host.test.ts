@@ -1,0 +1,149 @@
+// A host that cannot hold a directory open, on a real filesystem, through the module
+// (flyingrobots/parley-vous#309): `node-host.ts` over Bun's `node:fs`, which has no `openat`. It
+// answers `creates-anchored` with false and refuses every directory-handle operation, and the
+// core takes its documented fallback: the receipt is created by path and holds no directory, and a
+// declared tree has no digest. The host's own secure-path rule, which the core relies on for a
+// receipt created by path, refuses a directory others can write, and the core relocates.
+//
+// Runs only when PARLEY_VOUS_WASM_MODULE names the built module (see boundary.test.ts).
+
+import { afterEach, describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { nodePorts } from "./node-host.ts";
+import { envPath, missingInput } from "./required.ts";
+import { instantiate, type Ports } from "./stub-host.ts";
+
+const modulePath = envPath("PARLEY_VOUS_WASM_MODULE");
+const utf8 = new TextEncoder();
+
+/** A directory of this test's own, this user's with no group or other write, canonical. */
+function scratch(): string {
+  const dir = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "pv-309-")));
+  chmodSync(dir, 0o700);
+  made.push(dir);
+  return dir;
+}
+const made: string[] = [];
+afterEach(() => {
+  for (const dir of made.splice(0)) {
+    chmodSync(dir, 0o700);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** `ports`, recording the name of every operation the module calls. */
+function recording(ports: Ports): { ports: Ports; names: string[] } {
+  const names: string[] = [];
+  const wrapped = Object.fromEntries(
+    Object.entries(ports).map(([name, op]) => [
+      name,
+      (...args: unknown[]) => {
+        names.push(name);
+        return (op as (...a: unknown[]) => unknown)(...args); // checked: every member of Ports is a function
+      },
+    ]),
+  ) as unknown as Ports; // checked: every member of `ports` is copied above
+  return { ports: wrapped, names };
+}
+
+const OTHER = (message: string) => ({ err: { kind: { tag: "other" as const }, message } });
+
+if (modulePath === undefined) {
+  missingInput("PARLEY_VOUS_WASM_MODULE", "the node:fs host through the module");
+} else {
+  const module = new WebAssembly.Module(readFileSync(modulePath));
+  const probeOver = (ports: Ports) => instantiate(module, ports).probe;
+
+  describe("a host that cannot hold a directory open", () => {
+    test("answers creates-anchored with false through the module", () => {
+      expect(probeOver(nodePorts({ cwd: scratch() })).createsAnchored()).toBe(false);
+    });
+
+    test("refuses open-dir and open-dir-to-read with other", () => {
+      const dir = scratch();
+      const probe = probeOver(nodePorts({ cwd: dir }));
+      expect(probe.openDir(dir)).toEqual(OTHER("this host cannot hold a directory open"));
+      expect(probe.openDirToRead(dir)).toEqual(OTHER("this host cannot hold a directory open to read"));
+    });
+
+    test("refuses every -in operation with other and writes nothing", () => {
+      const dir = scratch();
+      const probe = probeOver(nodePorts({ cwd: dir }));
+      expect([
+        probe.createNewIn(1, "x", utf8.encode("x"), "default"),
+        probe.appendIn(1, "x", utf8.encode("x")),
+        probe.removeIn(1, "x"),
+        probe.metadataIn(1, "x"),
+        probe.listDirIn(1, ""),
+        probe.readIn(1, "x"),
+      ].map((result) => ("err" in result ? result.err.kind.tag : "ok"))).toEqual(["other", "other", "other", "other", "other", "other"]);
+      expect(existsSync(join(dir, "x"))).toBe(false);
+    });
+
+    test("place-receipt creates the receipt by path, empty, and holds no directory", () => {
+      const work = scratch();
+      const host = recording(nodePorts({ cwd: work, home: join(work, "home") }));
+      const placed = probeOver(host.ports).placeReceipt("run-309");
+      const receipt = join(work, ".parley-vous", "receipts", "run-309.jsonl");
+      expect(placed).toEqual({ ok: { path: receipt, anchored: false } });
+      expect(statSync(receipt).size).toBe(0);
+      expect(host.names).toContain("createNew");
+      expect(host.names.filter((name) => name === "openDir" || name.endsWith("In"))).toEqual([]);
+    });
+
+    test("a declared tree has no digest: digest-tree returns the host's refusal", () => {
+      const tree = scratch();
+      writeFileSync(join(tree, "a"), "a");
+      expect(probeOver(nodePorts({ cwd: tree })).digestTree(tree)).toEqual(OTHER("this host cannot hold a directory open to read"));
+    });
+  });
+
+  describe("the secure-path rule a host that creates by path applies", () => {
+    test("create-new in a directory others can write is refused with other, and nothing is created", () => {
+      const dir = scratch();
+      const shared = join(dir, "shared");
+      mkdirSync(shared);
+      chmodSync(shared, 0o777);
+      const probe = probeOver(nodePorts({ cwd: dir }));
+      const result = probe.createNew(join(shared, "f"), utf8.encode("x"), "default");
+      expect("err" in result && result.err.kind.tag).toBe("other");
+      expect(existsSync(join(shared, "f"))).toBe(false);
+    });
+
+    test("append in a directory others can write is refused with other, and nothing is created", () => {
+      const dir = scratch();
+      const shared = join(dir, "shared");
+      mkdirSync(shared);
+      chmodSync(shared, 0o777);
+      const probe = probeOver(nodePorts({ cwd: dir }));
+      const result = probe.append(join(shared, "h"), utf8.encode("x"), { tag: "create", access: "owner-only" });
+      expect("err" in result && result.err.kind.tag).toBe("other");
+      expect(existsSync(join(shared, "h"))).toBe(false);
+    });
+
+    test("create-new and append in this user's own directory succeed", () => {
+      const dir = scratch();
+      const probe = probeOver(nodePorts({ cwd: dir }));
+      expect(probe.createNew(join(dir, "f"), utf8.encode("x"), "owner-only")).toEqual({ ok: null });
+      expect(probe.append(join(dir, "f"), utf8.encode("y"), { tag: "fail" })).toEqual({ ok: null });
+      expect(readFileSync(join(dir, "f"), "utf8")).toBe("xy");
+      expect(statSync(join(dir, "f")).mode & 0o777).toBe(0o600);
+    });
+
+    test("place-receipt relocates to the state directory when the working directory is others' to write", () => {
+      const root = scratch();
+      const work = join(root, "work");
+      const state = join(root, "state");
+      mkdirSync(work);
+      chmodSync(work, 0o777);
+      const placed = probeOver(nodePorts({ cwd: work, env: { XDG_STATE_HOME: state } })).placeReceipt("run-309");
+      expect("ok" in placed && placed.ok.anchored).toBe(false);
+      const path = "ok" in placed ? placed.ok.path : "";
+      expect(path.startsWith(`${state}/`)).toBe(true);
+      expect(statSync(path).size).toBe(0);
+      expect(existsSync(join(work, ".parley-vous", "receipts", "run-309.jsonl"))).toBe(false);
+    });
+  });
+}

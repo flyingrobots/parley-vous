@@ -26,11 +26,13 @@ from wasmtime import MemoryType, Module, Trap, WasmtimeError
 from required import module_path
 from stub_host import (
     ByteWindow,
+    Entry,
     EnvError,
     Err,
     FileMetadata,
     FsError,
     IfAbsent,
+    Link,
     Ok,
     Probe,
     StreamError,
@@ -51,8 +53,12 @@ I64_MAX = (1 << 63) - 1
 PORT_NAMES = (
     "read", "read_at", "metadata", "list_dir", "canonicalize", "create_dir_all", "create_new",
     "append", "hard_link", "remove_file", "remove_dir_all", "write", "wall", "monotonic", "var",
-    "current_dir", "home_dir", "fill",
+    "current_dir", "home_dir", "fill", "creates_anchored", "open_dir", "close_dir", "create_new_in",
+    "remove_in", "metadata_in", "open_dir_to_read", "list_dir_in", "read_in", "append_in",
 )
+# Handles at the edges of a u32: the least, the first a signed read gets wrong, the greatest.
+HANDLES = (1, 0x8000_0000, 0xFFFF_FFFF)
+RELATIVE = "réçu/日本語 🎉"
 
 
 def pattern(length: int) -> bytes:
@@ -119,6 +125,14 @@ FS_OPERATIONS: Dict[str, Callable[[Probe], Any]] = {
     "hard_link": lambda p: p.hard_link("/a", "/b"),
     "remove_file": lambda p: p.remove_file("/a"),
     "remove_dir_all": lambda p: p.remove_dir_all("/a"),
+    "open_dir": lambda p: p.open_dir("/a"),
+    "create_new_in": lambda p: p.create_new_in(1, "a", b"\x01", "default"),
+    "remove_in": lambda p: p.remove_in(1, "a"),
+    "metadata_in": lambda p: p.metadata_in(1, "a"),
+    "open_dir_to_read": lambda p: p.open_dir_to_read("/a"),
+    "list_dir_in": lambda p: p.list_dir_in(1, "a"),
+    "read_in": lambda p: p.read_in(1, "a"),
+    "append_in": lambda p: p.append_in(1, "a", b"\x01"),
 }
 
 
@@ -139,10 +153,10 @@ def func_signature(func_type: Any) -> Tuple[List[str], List[str]]:
 
 
 class ImportsTest(unittest.TestCase):
-    def test_imports_exactly_the_18_documented_port_operations(self) -> None:
+    def test_imports_exactly_the_28_documented_port_operations(self) -> None:
         documented = sorted(f"{row[0]}#{row[1]}" for row in table_rows("| Import module |"))
         actual = sorted(f"{i.module}#{i.name}" for i in MODULE.imports)
-        self.assertEqual(len(documented), 18)
+        self.assertEqual(len(documented), 28)
         self.assertEqual(actual, documented)
 
     def test_each_import_has_its_documented_core_signature(self) -> None:
@@ -242,6 +256,79 @@ class FilesystemTest(unittest.TestCase):
                 probe, calls = probe_of(**{op: lambda path: Ok(None)})
                 self.assertEqual(getattr(probe, op)(NON_ASCII), Ok(None))
                 self.assertEqual(calls, [(op, NON_ASCII)])
+
+    def test_creates_anchored_returns_the_hosts_answer(self) -> None:
+        for anchored in (True, False):
+            with self.subTest(anchored):
+                probe, calls = probe_of(creates_anchored=lambda a=anchored: a)
+                self.assertEqual(probe.creates_anchored(), anchored)
+                self.assertEqual(calls, [("creates_anchored",)])
+
+    def test_open_dir_and_open_dir_to_read_return_the_hosts_handle(self) -> None:
+        for op in ("open_dir", "open_dir_to_read"):
+            for handle in HANDLES:
+                with self.subTest(op=op, handle=handle):
+                    probe, calls = probe_of(**{op: lambda path, h=handle: Ok(h)})
+                    self.assertEqual(getattr(probe, op)(NON_ASCII), Ok(handle))
+                    self.assertEqual(calls, [(op, NON_ASCII)])
+
+    def test_a_host_that_issues_handle_0_traps_the_call(self) -> None:
+        for op in ("open_dir", "open_dir_to_read"):
+            with self.subTest(op):
+                probe, _ = probe_of(**{op: lambda path: Ok(0)})
+                with self.assertRaises((Trap, WasmtimeError)):
+                    getattr(probe, op)("/d")
+
+    def test_close_dir_passes_the_handle(self) -> None:
+        for handle in HANDLES:
+            with self.subTest(handle):
+                probe, calls = probe_of(close_dir=lambda d: None)
+                probe.close_dir(handle)
+                self.assertEqual(calls, [("close_dir", handle)])
+
+    def test_create_new_in_passes_the_handle_name_bytes_and_access(self) -> None:
+        for label, data, access in (("empty", b"", "default"), ("16 MiB", pattern(LARGE), "owner-only")):
+            with self.subTest(label):
+                probe, calls = probe_of(create_new_in=lambda d, r, b, a: Ok(None))
+                self.assertEqual(probe.create_new_in(0xFFFF_FFFF, RELATIVE, data, access), Ok(None))
+                self.assertEqual(calls, [("create_new_in", 0xFFFF_FFFF, RELATIVE, data, access)])
+
+    def test_append_in_passes_the_handle_name_and_bytes(self) -> None:
+        for data in (b"", '{"t":"ü"}\n'.encode()):
+            with self.subTest(empty=not data):
+                probe, calls = probe_of(append_in=lambda d, r, b: Ok(None))
+                self.assertEqual(probe.append_in(0x8000_0000, RELATIVE, data), Ok(None))
+                self.assertEqual(calls, [("append_in", 0x8000_0000, RELATIVE, data)])
+
+    def test_remove_in_passes_the_handle_and_name(self) -> None:
+        for handle in HANDLES:
+            with self.subTest(handle):
+                probe, calls = probe_of(remove_in=lambda d, r: Ok(None))
+                self.assertEqual(probe.remove_in(handle, RELATIVE), Ok(None))
+                self.assertEqual(calls, [("remove_in", handle, RELATIVE)])
+
+    def test_metadata_in_returns_an_entry_or_a_link(self) -> None:
+        for entry in (Entry(FileMetadata("file", U64_MAX, I64_MIN)), Entry(FileMetadata("directory", 0, I64_MAX)),
+                      Entry(FileMetadata("other", 7, -1)), Link(I64_MIN), Link(I64_MAX)):
+            with self.subTest(entry):
+                probe, calls = probe_of(metadata_in=lambda d, r, e=entry: Ok(e))
+                self.assertEqual(probe.metadata_in(0x8000_0000, RELATIVE), Ok(entry))
+                self.assertEqual(calls, [("metadata_in", 0x8000_0000, RELATIVE)])
+
+    def test_list_dir_in_lists_the_held_directory_or_a_name_beneath_it(self) -> None:
+        names = ["", "réçu", "日本語", "🎉"]
+        for relative in ("", RELATIVE):
+            with self.subTest(relative):
+                probe, calls = probe_of(list_dir_in=lambda d, r: Ok(names))
+                self.assertEqual(probe.list_dir_in(0xFFFF_FFFF, relative), Ok(names))
+                self.assertEqual(calls, [("list_dir_in", 0xFFFF_FFFF, relative)])
+
+    def test_read_in_returns_the_hosts_bytes(self) -> None:
+        for label, data in (("empty", b""), ("16 MiB", pattern(LARGE))):
+            with self.subTest(label):
+                probe, calls = probe_of(read_in=lambda d, r, b=data: Ok(b))
+                self.assertEqual(probe.read_in(1, RELATIVE), Ok(data))
+                self.assertEqual(calls, [("read_in", 1, RELATIVE)])
 
     def test_every_operation_returns_every_error_kind(self) -> None:
         for op, call in FS_OPERATIONS.items():
