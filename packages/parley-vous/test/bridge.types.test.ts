@@ -45,7 +45,7 @@ describe("the generated bridge payload types", () => {
 // --- What the payload itself refuses is a compile error; what the message holds is not. ---
 
 // @ts-expect-error an embedded message is a JSON object, not its text.
-export const asText: Bridge.EmitRequest = { record: JSON.stringify(record), route: "stdout" };
+export const asText: Bridge.EmitRequest = { record: '{"event":"result"}', route: "stdout" };
 // @ts-expect-error a route is one of stdout, stderr and receipt.
 export const badRoute: Bridge.EmitRequest = { record, route: "stdin" };
 // @ts-expect-error every outcome payload names its outcome.

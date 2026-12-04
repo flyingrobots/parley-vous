@@ -24,7 +24,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { DOCKERFILE, MANIFEST, MESSAGES, SCHEMAS, SDL } from "./generate.ts";
+import { BRIDGE_SDL, DOCKERFILE, MANIFEST, MESSAGES, SCHEMAS, SDL } from "./generate.ts";
 
 /** The message every case plants. */
 export const ID = "parley-vous.end";
@@ -108,7 +108,7 @@ export const CASES: Case[] = [
 /** A copy of the pipeline's inputs as a git repository whose origin/main is the baseline, with the case planted. */
 function tree(c: Case): string {
   const root = mkdtempSync(join(tmpdir(), `parley-versions-${c.name}-`));
-  for (const p of ["package.json", SDL, DOCKERFILE, SCHEMAS, "generated", MESSAGES]) {
+  for (const p of ["package.json", SDL, BRIDGE_SDL, DOCKERFILE, SCHEMAS, "generated", MESSAGES]) {
     mkdirSync(join(root, p, ".."), { recursive: true });
     // The real schemas/released/, if there is one, is not copied: each fixture builds its own released set.
     cpSync(join(REPO, p), join(root, p), { recursive: true, filter: (src) => src !== join(REPO, SCHEMAS, "released") });

@@ -39,6 +39,30 @@ files: `lens`, `query`, `receipt.head`, `receipt.inputs`, `redaction`, `run.boot
 `sidecar`, for example `minItems` after `items`). Member order is not part of a JSON value. The
 packages' copies were synced.
 
+## The bridge SDL
+
+The bridge's payloads, the requests and results that cross between the core and a language
+package and are not protocol messages (ADR 0001, Decision 1), are stated in a second file,
+[`spec/parley-vous-bridge.graphql`](../../../spec/parley-vous-bridge.graphql), so that a change
+to the bridge never moves the specification's version or a message schema's. The same image
+lowers it on its own and renders it as the protocol SDL is rendered (flyingrobots/parley-vous#330).
+
+| What | Where, and how it is held |
+| --- | --- |
+| The payloads | `ToolDeclaration`, `StartConfiguration`, `EmitRequest`, `EmitOutcome`, `EndOutcome`, `ReadRequest` and `ReadAnswer`, each `@parley_vous_payload` and closed. A payload has no `event`, no `_schema`, no id and no version: the operation that takes or returns it identifies it (ADR 0001, Table 7) |
+| An embedded protocol message | A field typed `ProtocolMessage`, `@parley_vous_scalar(json: "object")`, as the owner decided on 2026-12-04 (flyingrobots/parley-vous#330): the record to emit, the line written, the sidecar line, the `end` line, the query record and the reader's answer. Its schema is `type: object` and nothing more, so a payload that is valid against its schema says nothing about the message in it; the core's schema lookup, validation, warning and redaction decide that, and the bridge adds no refusal ADR 0002 did not accept. The payload carries the message as it is, under ADR 0001's transport rules: its fields, its exact values, `null` apart from absence, and its `_schema` pair. Rust holds it as `serde_json::Map` with `arbitrary_precision` and reads it with `messages::from_line`; TypeScript as `Record<string, unknown>`; Python as `Dict[str, Any]`. Neither of the last two parses anything: they are types only |
+| The payload schemas | `generated/bridge/<Type>.schema.json`, one per payload, from `wesley-parley-vous json-schema` with no `--bundle`: no `$id`, and not in the bundle, which stays the 17 messages' |
+| The payload types | Rust: `crates/parley-vous-core/src/bridge/generated.rs`, which the core includes as `bridge`. TypeScript: `packages/parley-vous/src/bridge.generated.ts`. Python: `packages/parley-emit-py/parley_vous_bridge.py`. No export or package uses them yet (flyingrobots/parley-vous#311 and the packages' migrations) |
+| What records the generation | `generated/manifest.json` `bridge`: the bridge SDL's digest, each payload schema's, each module's, and `bridgeSetDigest`, the digest of the set of payload schemas, built as `schemaSetDigest` is. It is the bridge's own digest, which the core's `identity` export will report (ADR 0001, Decision 3) |
+| What `bun test` checks | `bridge.sdl.stale`, `bridge.schema.stale`, `.missing`, `.unrecorded` and `.id` (a payload schema with an `$id`), `bridge.set_digest`, and `bridge.rust`, `bridge.typescript` and `bridge.python` `.stale` and `.missing` (`scripts/generate.test.ts`); and what the files must say (`scripts/bridge-sdl.test.ts`) |
+| What CI checks | `bun run generate:check`, as for the messages: the image's payload schemas and modules must equal the committed ones byte for byte |
+
+_Table 2. The bridge SDL and what holds its generated files._
+
+The bridge SDL declares the interim directives it uses, each declared exactly as the protocol SDL
+declares it, and `@parley_vous_payload`, which only it uses. `scripts/message-sdl.test.ts` holds
+both files' declarations to the table below.
+
 ## How the file is organised
 
 It is one file because Wesley 0.3.0-alpha.4 keeps only the last of several `--schema` flags
@@ -80,6 +104,7 @@ ships, the directive is replaced with Wesley's canonical form. The column
 | Directive | On | Renders as | Wesley issue |
 | --- | --- | --- | --- |
 | `@parley_vous_message(id, version, title)` | object | a message document: `$schema` 2020-12, `$id` `https://flyingrobots.dev/parley-vous/schemas/<id>/<version>`, `title`, the type's description, `type: object` | flyingrobots/wesley#856 |
+| `@parley_vous_payload` | object | a bridge payload, in the bridge SDL only: `$schema` 2020-12, `title` (the type name), the type's description, `type: object`; no `$id`, not in the bundle; no `SCHEMA_ID` in Rust and no `Line` member. It is the generator's own directive, not a stand-in for a Wesley construct | flyingrobots/wesley-parley-vous#35 |
 | `@parley_vous_int64` | scalar | `type: integer`; Rust needs 64 bits | flyingrobots/wesley#850 |
 | `@parley_vous_scalar(json)` | scalar | `"any"`: no keyword at all; `"object"`: `type: object` | flyingrobots/wesley#851 |
 | `@parley_vous_optional` | field | left out of `required`, and never `null` | flyingrobots/wesley#852 |

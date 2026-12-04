@@ -8,11 +8,7 @@
 //!
 //! The expected value is read by `common`, a JSON reader that shares no code with `serde_json`.
 
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test code fails loudly"
-)]
+#![allow(clippy::expect_used, clippy::panic, reason = "test code fails loudly")]
 
 mod common;
 

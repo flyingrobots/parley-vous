@@ -100,8 +100,9 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
       for (const v of Object.values(o)) walk(v, payload);
     };
     for (const p of payloads) walk(schemaOf(p), p);
-    // The tool's declared schema document is the one other bare object, typed SchemaDocument.
-    expect(bare.sort()).toEqual([...embedded, "ToolDeclaration.schema"].sort());
+    // The tool's declared schema document is the one other bare object, typed SchemaDocument: once
+    // in a command's emits and once in its errors.
+    expect(bare.sort()).toEqual([...embedded, "ToolDeclaration.schema", "ToolDeclaration.schema"].sort());
     for (const e of embedded) {
       const [p, f] = e.split(".") as [string, string];
       const s = schemaOf(p).properties[f];

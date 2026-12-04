@@ -92,7 +92,7 @@ describe("which command runs the image (M-F-1)", () => {
     writeFileSync(f, forged);
     const schemas: Record<string, Buffer> = {};
     for (const n of readdirSync(join(r, SCHEMAS))) if (n.endsWith(".schema.json")) schemas[`${SCHEMAS}/${n}`] = readFileSync(join(r, SCHEMAS, n));
-    writeFileSync(join(r, MANIFEST), manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), schemas, bundle: readFileSync(join(r, BUNDLE)), messages: readFileSync(join(r, MESSAGES)), typescript: readFileSync(join(r, MESSAGES_TS)), python: readFileSync(join(r, MESSAGES_PY)) })));
+    writeFileSync(join(r, MANIFEST), manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), schemas, bundle: readFileSync(join(r, BUNDLE)), messages: readFileSync(join(r, MESSAGES)), typescript: readFileSync(join(r, MESSAGES_TS)), python: readFileSync(join(r, MESSAGES_PY)), bridge: bridgeArgs(r, image(r)) })));
     expect(checkFresh(r)).toEqual([]);
     const h = harness(r, () => ({ dir: image(".") }));
     expect(run(["--check"], h.deps)).toBe(1);
@@ -738,7 +738,8 @@ describe("the Dockerfile keeps the pipeline hermetic (M-F-2)", () => {
   test("the one offline step renders the bridge SDL apart: payload schemas with no bundle, and the three modules from the bridge's own model", () => {
     const gen = lines.find((l) => /\bwesley schema lower\b/.test(l))!;
     const bridgeIr = /--schema spec\/parley-vous-bridge\.graphql --json > (\S+)/.exec(gen)![1]!;
-    expect(gen).toContain(`wesley-parley-vous json-schema --ir ${bridgeIr} --out out/${IMAGE_BRIDGE_SCHEMAS} &&`);
+    // No --bundle: the bundle is the messages' (flyingrobots/parley-vous#215), and a payload is in none.
+    expect(gen).toMatch(new RegExp(`wesley-parley-vous json-schema --ir ${bridgeIr} --out out/${IMAGE_BRIDGE_SCHEMAS}\\s+&&`));
     for (const m of BRIDGE_MODULES.filter((x) => x.key !== "python")) expect(gen).toContain(`wesley-parley-vous ${m.key} --ir ${bridgeIr} --out out/${m.image}`);
     const model = new RegExp(`wesley-parley-vous model --ir ${bridgeIr} > (\\S+)`).exec(gen)![1]!;
     expect(model).not.toBe("model.json");

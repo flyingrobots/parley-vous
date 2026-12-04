@@ -20,6 +20,19 @@ the entry under it names each schema version it releases, and those are separate
 
 ### Added to the core
 
+- **The bridge's payload types are generated from a bridge SDL of their own** (ADR 0001, Decision 1;
+  flyingrobots/parley-vous#330). `spec/parley-vous-bridge.graphql` states the seven payloads that
+  cross between the core and a language package and are not protocol messages (`ToolDeclaration`,
+  `StartConfiguration`, `EmitRequest`, `EmitOutcome`, `EndOutcome`, `ReadRequest`, `ReadAnswer`).
+  The hermetic image lowers it apart from the protocol SDL and writes one JSON Schema per payload
+  under `generated/bridge/` (no `$id`, not in the bundle) and the payload types in Rust
+  (`parley_vous_core::bridge`), TypeScript (`packages/parley-vous/src/bridge.generated.ts`) and
+  Python (`packages/parley-emit-py/parley_vous_bridge.py`). The manifest pins them under `bridge`,
+  with `bridgeSetDigest`, and `bun test` and `generate:check` fail when one is stale. An embedded
+  protocol message is a JSON object carried as it is (owner decision of 2026-12-04): its payload
+  checks nothing inside it, so a valid payload says nothing about the message. No export or package
+  uses the types yet (flyingrobots/parley-vous#311). No spec, schema or package version moves.
+
 - **The core runs a run after its bootstrap line** (flyingrobots/parley-vous#222, fourth slice, first
   part). `write::Run` writes the receipt head as the receipt's first line and then, as spec §5
   requires, the `receipt.relocated` warning (`Started::write_relocation`, `seq` 2) when placement fell back to the state directory (a repository placement writes no relocation warning); routes each

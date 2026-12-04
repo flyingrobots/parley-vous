@@ -41,6 +41,7 @@ function imageOut(): string {
   cpSync(MESSAGES, join(out, IMAGE_MESSAGES));
   cpSync(MESSAGES_TS, join(out, IMAGE_MESSAGES_TS));
   cpSync(MESSAGES_PY, join(out, IMAGE_MESSAGES_PY));
+  bridgeImage(out);
   return out;
 }
 /** The bridge's outputs, copied from the committed files into an image's layout under `out`. */
