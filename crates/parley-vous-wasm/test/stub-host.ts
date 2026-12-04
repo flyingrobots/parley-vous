@@ -1,4 +1,4 @@
-// A host for the core module built from wit/parley-vous.wit, for tests: it provides the 18
+// A host for the core module built from wit/parley-vous.wit, for tests: it provides the 28
 // port imports from a `Ports` object, calls the probe and conformance exports, and lifts and
 // lowers the canonical ABI by hand, as an adapter does (flyingrobots/parley-vous#249). Its
 // layouts and codes are Table 1f's and Table 1g's in docs/ARCHITECTURE.md. Three checks hold
@@ -23,6 +23,12 @@ export type Access = "default" | "owner-only";
 export type IfAbsent = { tag: "fail" } | { tag: "create"; access: Access };
 export type EntryKind = "file" | "directory" | "other";
 export type FileMetadata = { kind: EntryKind; len: bigint; modified: bigint };
+/** What `metadata-in` reports: a symbolic link itself, or anything else. */
+export type EntryMetadata = { tag: "entry"; metadata: FileMetadata } | { tag: "link"; modified: bigint };
+/** A directory the host holds open: a `u32` the host issued, never 0. */
+export type DirHandle = number;
+/** What the probe's `place-receipt` returns. */
+export type Placed = { path: string; anchored: boolean };
 export type ByteWindow = { offset: bigint; maxLen: number };
 export type Result<T, E> = { ok: T } | { err: E };
 export type Done = Result<null, FsError>;
@@ -47,6 +53,16 @@ export interface Ports {
   currentDir(): Result<string, EnvError>;
   homeDir(): Result<string | null, EnvError>;
   fill(len: number): Uint8Array;
+  createsAnchored(): boolean;
+  openDir(path: string): Result<DirHandle, FsError>;
+  closeDir(dir: DirHandle): void;
+  createNewIn(dir: DirHandle, relative: string, bytes: Uint8Array, access: Access): Done;
+  removeIn(dir: DirHandle, relative: string): Done;
+  metadataIn(dir: DirHandle, relative: string): Result<EntryMetadata, FsError>;
+  openDirToRead(path: string): Result<DirHandle, FsError>;
+  listDirIn(dir: DirHandle, relative: string): Result<string[], FsError>;
+  readIn(dir: DirHandle, relative: string): Result<Uint8Array, FsError>;
+  appendIn(dir: DirHandle, relative: string, bytes: Uint8Array): Done;
 }
 
 /** The probe exports, lifted: each returns what the core's port trait returned. */
@@ -69,6 +85,18 @@ export interface Probe {
   currentDir(): Result<string, EnvError>;
   homeDir(): Result<string | null, EnvError>;
   fill(len: number): Uint8Array;
+  createsAnchored(): boolean;
+  openDir(path: string): Result<DirHandle, FsError>;
+  closeDir(dir: DirHandle): void;
+  createNewIn(dir: DirHandle, relative: string, bytes: Uint8Array, access: Access): Done;
+  removeIn(dir: DirHandle, relative: string): Done;
+  metadataIn(dir: DirHandle, relative: string): Result<EntryMetadata, FsError>;
+  openDirToRead(path: string): Result<DirHandle, FsError>;
+  listDirIn(dir: DirHandle, relative: string): Result<string[], FsError>;
+  readIn(dir: DirHandle, relative: string): Result<Uint8Array, FsError>;
+  appendIn(dir: DirHandle, relative: string, bytes: Uint8Array): Done;
+  digestTree(root: string): Result<string, FsError>;
+  placeReceipt(run: string): Result<Placed, string>;
 }
 
 /** The conformance exports, lifted. */
@@ -77,6 +105,7 @@ export interface Conformance {
   expectKnown(): string[];
   knownFsError(kind: string): Done;
   knownMetadata(kind: string): Result<FileMetadata, FsError>;
+  knownEntryMetadata(kind: string): Result<EntryMetadata, FsError>;
   knownVar(name: string): Result<string | null, EnvError>;
   knownStreamError(stream: string): Result<null, StreamError>;
 }
@@ -94,10 +123,12 @@ export const ENV_ERROR_KINDS: readonly EnvErrorKind[] = ["not-unicode", "unavail
 export const STREAM_NAMES: readonly StreamName[] = ["stdout", "stderr"];
 export const ACCESSES: readonly Access[] = ["default", "owner-only"];
 export const ENTRY_KINDS: readonly EntryKind[] = ["file", "directory", "other"];
+export const ENTRY_METADATA_TAGS = ["entry", "link"] as const;
 
 const PREFIX = "parley-vous:core/";
 const utf8 = new TextEncoder();
-const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+// A string that starts with U+FEFF keeps it: the default decoder would drop it as a byte-order mark.
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 type WasmFunction = (...args: (number | bigint)[]) => unknown;
 
@@ -267,6 +298,43 @@ export function liftMetadata(mem: GuestMemory, at: number): FileMetadata {
   };
 }
 
+// entry-metadata, inside a result<entry-metadata, fs-error>'s ok at 8: its case at 0, `entry`'s
+// file-metadata at 8 and `link`'s s64 at 8.
+export function lowerEntryMetadata(mem: GuestMemory, at: number, ok: EntryMetadata): void {
+  const v = mem.view();
+  v.setUint8(at, code(ENTRY_METADATA_TAGS, ok.tag, "entry-metadata"));
+  if (ok.tag === "entry") lowerMetadata(mem, at + 8, ok.metadata);
+  else v.setBigInt64(at + 8, ok.modified, true);
+}
+
+export function liftEntryMetadata(mem: GuestMemory, at: number): EntryMetadata {
+  const tag = caseAt(ENTRY_METADATA_TAGS, mem.view().getUint8(at), "entry-metadata");
+  if (tag === "entry") return { tag, metadata: liftMetadata(mem, at + 8) };
+  return { tag, modified: mem.view().getBigInt64(at + 8, true) };
+}
+
+/** A handle as the host lowers it: a `u32`, refused before it is lowered if it is not one. */
+export function handleBits(dir: DirHandle): number {
+  if (!Number.isInteger(dir) || dir < 0 || dir > 0xffff_ffff) throw new Error(`${dir} is not a u32 directory handle`);
+  return dir | 0;
+}
+
+// dir-handle, inside a result<dir-handle, fs-error>'s ok at 8: a u32.
+export function lowerHandle(mem: GuestMemory, at: number, dir: DirHandle): void {
+  mem.view().setUint32(at, handleBits(dir) >>> 0, true);
+}
+
+export function liftHandle(mem: GuestMemory, at: number): DirHandle {
+  return mem.view().getUint32(at, true);
+}
+
+// result<placed, string>: discriminant at 0; ok's path at 4 and anchored at 12; err's string at 4.
+export function liftPlacedResult(mem: GuestMemory, ret: number): Result<Placed, string> {
+  const v = mem.view();
+  if (v.getUint8(ret) === 0) return { ok: { path: mem.stringAt(ret + 4), anchored: v.getUint8(ret + 12) !== 0 } };
+  return { err: mem.stringAt(ret + 4) };
+}
+
 export function liftStringList(mem: GuestMemory, at: number): string[] {
   const v = mem.view();
   const ptr = v.getUint32(at, true);
@@ -326,6 +394,22 @@ function hostImports(mem: GuestMemory, ports: Ports): WebAssembly.Imports {
         fsDone(ret, ports.hardLink(str(ep, en), str(np, nn))),
       "remove-file": (p: number, n: number, ret: number) => fsDone(ret, ports.removeFile(str(p, n))),
       "remove-dir-all": (p: number, n: number, ret: number) => fsDone(ret, ports.removeDirAll(str(p, n))),
+      "creates-anchored": () => (ports.createsAnchored() ? 1 : 0),
+      "open-dir": (p: number, n: number, ret: number) =>
+        lowerFsResult(mem, ret, ports.openDir(str(p, n)), (at, ok) => lowerHandle(mem, at, ok)),
+      "close-dir": (dir: number) => ports.closeDir(dir >>> 0),
+      "create-new-in": (dir: number, p: number, n: number, bp: number, bn: number, access: number, ret: number) =>
+        fsDone(ret, ports.createNewIn(dir >>> 0, str(p, n), mem.bytes(bp, bn), caseAt(ACCESSES, access, "access"))),
+      "remove-in": (dir: number, p: number, n: number, ret: number) => fsDone(ret, ports.removeIn(dir >>> 0, str(p, n))),
+      "metadata-in": (dir: number, p: number, n: number, ret: number) =>
+        lowerFsResult(mem, ret, ports.metadataIn(dir >>> 0, str(p, n)), (at, ok) => lowerEntryMetadata(mem, at, ok)),
+      "open-dir-to-read": (p: number, n: number, ret: number) =>
+        lowerFsResult(mem, ret, ports.openDirToRead(str(p, n)), (at, ok) => lowerHandle(mem, at, ok)),
+      "list-dir-in": (dir: number, p: number, n: number, ret: number) =>
+        lowerFsResult(mem, ret, ports.listDirIn(dir >>> 0, str(p, n)), (at, ok) => mem.setPair(at, mem.putStringList(ok))),
+      "read-in": (dir: number, p: number, n: number, ret: number) => fsBytes(ret, ports.readIn(dir >>> 0, str(p, n))),
+      "append-in": (dir: number, p: number, n: number, bp: number, bn: number, ret: number) =>
+        fsDone(ret, ports.appendIn(dir >>> 0, str(p, n), mem.bytes(bp, bn))),
     },
     [`${PREFIX}streams`]: {
       // result<_, string>: discriminant at 0, the message at 4.
@@ -381,6 +465,7 @@ export function instantiate(module: WebAssembly.Module, ports: Ports): Core {
   const known = <T>(name: string, args: (number | bigint)[], lift: (ret: number) => T): T => call("conformance", name, args, lift);
   const fsBytes = (ret: number): Result<Uint8Array, FsError> => liftFsResult(mem, ret, (at) => mem.bytesAt(at));
   const fsDone = (ret: number): Done => liftFsResult(mem, ret, () => null);
+  const fsHandle = (ret: number): Result<DirHandle, FsError> => liftFsResult(mem, ret, (at) => liftHandle(mem, at));
   const envOption = (ret: number): Result<string | null, EnvError> => liftEnvResult(mem, ret, (at) => liftOptionString(mem, at));
 
   const probe: Probe = {
@@ -410,6 +495,24 @@ export function instantiate(module: WebAssembly.Module, ports: Ports): Core {
     currentDir: () => viaReturnArea("current-dir", [], (ret) => liftEnvResult(mem, ret, (at) => mem.stringAt(at))),
     homeDir: () => viaReturnArea("home-dir", [], envOption),
     fill: (len) => viaReturnArea("fill", [len | 0], (ret) => mem.bytesAt(ret)),
+    createsAnchored: () => i32(fn("creates-anchored")(), "creates-anchored") !== 0,
+    openDir: (path) => viaReturnArea("open-dir", mem.putString(path), fsHandle),
+    closeDir: (dir) => {
+      fn("close-dir")(handleBits(dir));
+    },
+    createNewIn: (dir, relative, bytes, access) =>
+      viaReturnArea("create-new-in", [handleBits(dir), ...mem.putString(relative), ...mem.putBytes(bytes), code(ACCESSES, access, "access")], fsDone),
+    removeIn: (dir, relative) => viaReturnArea("remove-in", [handleBits(dir), ...mem.putString(relative)], fsDone),
+    metadataIn: (dir, relative) =>
+      viaReturnArea("metadata-in", [handleBits(dir), ...mem.putString(relative)], (ret) => liftFsResult(mem, ret, (at) => liftEntryMetadata(mem, at))),
+    openDirToRead: (path) => viaReturnArea("open-dir-to-read", mem.putString(path), fsHandle),
+    listDirIn: (dir, relative) =>
+      viaReturnArea("list-dir-in", [handleBits(dir), ...mem.putString(relative)], (ret) => liftFsResult(mem, ret, (at) => liftStringList(mem, at))),
+    readIn: (dir, relative) => viaReturnArea("read-in", [handleBits(dir), ...mem.putString(relative)], fsBytes),
+    appendIn: (dir, relative, bytes) =>
+      viaReturnArea("append-in", [handleBits(dir), ...mem.putString(relative), ...mem.putBytes(bytes)], fsDone),
+    digestTree: (root) => viaReturnArea("digest-tree", mem.putString(root), (ret) => liftFsResult(mem, ret, (at) => mem.stringAt(at))),
+    placeReceipt: (run) => viaReturnArea("place-receipt", mem.putString(run), (ret) => liftPlacedResult(mem, ret)),
   };
   const conformance: Conformance = {
     sendKnown: () => {
@@ -418,6 +521,8 @@ export function instantiate(module: WebAssembly.Module, ports: Ports): Core {
     expectKnown: () => known("expect-known", [], (ret) => liftStringList(mem, ret)),
     knownFsError: (kind) => known("known-fs-error", mem.putString(kind), fsDone),
     knownMetadata: (kind) => known("known-metadata", mem.putString(kind), (ret) => liftFsResult(mem, ret, (at) => liftMetadata(mem, at))),
+    knownEntryMetadata: (kind) =>
+      known("known-entry-metadata", mem.putString(kind), (ret) => liftFsResult(mem, ret, (at) => liftEntryMetadata(mem, at))),
     knownVar: (name) => known("known-var", mem.putString(name), envOption),
     knownStreamError: (stream) => known("known-stream-error", mem.putString(stream), (ret) => liftStreamResult(mem, ret)),
   };

@@ -2,13 +2,16 @@
 //!
 //! The writer is built in parts, one pull request each, so that every rule has its tests when it
 //! lands. This module holds writing one line, placing the receipt and starting a run (below,
-//! "Starting a run"), the secrets of a run and the receipt head ("Secrets and the head"),
-//! redaction against the declared schema ([`LineWriter::line_checked`]), and discovery and command
-//! selection ("Discovery and the command"). Not built yet: sinks, sidecars, the `end` line and the
-//! exit status (flyingrobots/parley-vous#279), inputs and `inv` (#281), retention (#282), the
-//! history stream and its transforms (#283 to #285) and the `--human` rendering decision (#287).
-//! No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each capability to the
-//! package code that still decides it.
+//! "Starting a run"), the secrets of a run and the receipt head ("Secrets and the head"), a run
+//! after its bootstrap line: the sinks, sidecars, `redaction` events, `receiptExtra`, `end` and
+//! the exit status ("A run after its bootstrap line"), redaction against the declared schema
+//! ([`LineWriter::line_checked`]), discovery and command selection ("Discovery and the command"),
+//! and the declared inputs and `inv` ("Inputs and `inv`"). Not built: retention
+//! (flyingrobots/parley-vous#282), the history stream and its transforms (#283, #284, #285), the
+//! `--human` rendering decision (#287), validating a tool record the scrub left unchanged against
+//! its schema document (#328), and the warning for a declared input not read through the writer
+//! (#333). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
+//! capability to the package code that still decides it.
 //!
 //! - A [`Record`] is what to write: an event, its schema pair and its body, with no envelope.
 //! - A [`LineWriter`] gives it one: `t` from the clock port, the next `seq` of the run's single
@@ -19,7 +22,7 @@
 //! - [`check_line`] holds a finished line to spec §1.5. The writer runs it on every line. For a
 //!   repository message (every schema in `schemas/` has a row in the writer's table) a line it
 //!   writes never needs a reader's refusal; for a tool's own pair only rule 2 and `t` and `seq`
-//!   are held until the schema check lands. A record it cannot write is a [`Refusal`], with no
+//!   are held until the schema check lands (#328). A record it cannot write is a [`Refusal`], with no
 //!   `seq` taken.
 //!
 //! - [`LineWriter::line_checked`] holds a tool's record the scrub changed to the schema document
@@ -82,7 +85,7 @@
 //! [`Reserved::bootstrap`] writes the bootstrap line, the first line of the run and `seq` 0, to
 //! stdout, or [`Reserved::abandon`] removes the receipt and writes the one `startup.failed` line to
 //! stderr (a [`StartFailed`], status [`STARTUP_FAILED_STATUS`]). The receipt head, which takes
-//! `seq` 1, is the next part. Every fallback to the state directory has a
+//! `seq` 1, comes next ("Secrets and the head"). Every fallback to the state directory has a
 //! [`Place::relocated`], a `receipt.relocated` warning (a [`RelocationCause`], and
 //! [`Relocation::to_record`]) the run writes once the head is in place.
 //!
@@ -138,8 +141,10 @@
 //! # What each refusal means for the caller
 //!
 //! A refusal writes nothing and takes no `seq`, and never carries a declared secret from the record. (The clock's reading in [`Refusal::ClockOutOfRange`] is the clock's, public like `t`, and is named even if a secret equals it.) What the run
-//! does about it is the part that ends a run (spec §3.3, §3.4, §5.4); until it lands, this is
-//! what each means.
+//! does about it is [`Run`]'s (spec §3.3, §3.4, §5.4): the tables on [`Run::emit`] and
+//! [`Run::end`] give each case in full ([`Run::write_head`] gives [`Refusal::SecretsDiffer`], and
+//! [`Run::emit_with_receipt_extra`] gives [`Refusal::CopiesDisagree`]), and this is what each
+//! means in short.
 //!
 //! | Refusal | Cause | The run |
 //! | --- | --- | --- |

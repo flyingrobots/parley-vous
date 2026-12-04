@@ -28,6 +28,16 @@ interface types {
   /// `Metadata`: what `metadata` reports. `modified` is nanoseconds since the Unix epoch.
   record file-metadata { kind: entry-kind, len: u64, modified: s64 }
 
+  /// `Metadata` as `metadata-in` reports it, which never follows a link: `link` is a symbolic
+  /// link itself (`Metadata::link`, kind `other`, `is_link` true), carrying when it was made in
+  /// nanoseconds since the Unix epoch, and `entry` is anything else.
+  variant entry-metadata { entry(file-metadata), link(s64) }
+
+  /// `DirHandle`: a directory the host holds open, numbered by the host. The host never issues 0
+  /// and never issues a number twice in one instance, so a closed handle stays closed; the core
+  /// traps on 0. The handle is valid until `close-dir` or the run's end, whichever comes first.
+  type dir-handle = u32;
+
   /// `ByteWindow`: up to `max-len` bytes starting `offset` bytes into a file.
   record byte-window { offset: u64, max-len: u32 }
 
@@ -45,11 +55,37 @@ interface types {
 
   /// `StreamError`: the stream a write was for and the host's description.
   record stream-error { %stream: stream-name, message: string }
+
+  /// What the probe's `place-receipt` returns: where the core created the receipt, and whether it
+  /// held the receipt's directory open (`Place::handle`) rather than creating it by path.
+  record placed { path: string, anchored: bool }
 }
 
-/// The filesystem port: `Filesystem`. Every path is a normalised absolute path as UTF-8.
+/// The filesystem port: `Filesystem`. Every path is a normalised absolute path as UTF-8, and every
+/// `relative` is one or more `/`-separated names beneath a held directory (`list-dir-in` also
+/// takes the empty string, the held directory itself).
+///
+/// The functions from `creates-anchored` on are the directory-handle operations, and they carry
+/// two capabilities a host reports apart:
+///
+/// - Writing beneath a held directory. `creates-anchored` says whether the host can: when true it
+///   implements `open-dir`, `create-new-in`, `append-in`, `remove-in`, `metadata-in` and
+///   `close-dir` under the trait's containment and secure-path obligations, and the core creates,
+///   appends to and removes the receipt only through them. The core releases the directory with
+///   `close-dir` once, when the run ends or is abandoned; the host keeps it open until then. When false the core never calls those for a receipt: it
+///   creates and appends by path, which the host then guards with the secure-path rule, and keeps
+///   large records inline.
+/// - Reading beneath a held directory. `open-dir-to-read`, `list-dir-in`, `metadata-in`, `read-in`
+///   and `close-dir` serve a declared tree whatever `creates-anchored` says. The core releases the
+///   handle with `close-dir` as soon as the tree is digested, whether or not that succeeded. A host that cannot hold a
+///   directory open to read refuses `open-dir-to-read` with `other`, and the tree has no digest. A
+///   handle `open-dir-to-read` issued refuses `create-new-in`, `append-in` and `remove-in`.
+///
+/// A host that can do neither answers false and refuses every operation here with `other`, as the
+/// trait's defaults do. A handle the host did not issue, or has closed, is refused with `other`;
+/// `close-dir` ignores one.
 interface filesystem {
-  use types.{access, if-absent, file-metadata, byte-window, fs-error};
+  use types.{access, if-absent, file-metadata, entry-metadata, dir-handle, byte-window, fs-error};
 
   read: func(path: string) -> result<list<u8>, fs-error>;
   read-at: func(path: string, window: byte-window) -> result<list<u8>, fs-error>;
@@ -62,6 +98,16 @@ interface filesystem {
   hard-link: func(existing: string, new: string) -> result<_, fs-error>;
   remove-file: func(path: string) -> result<_, fs-error>;
   remove-dir-all: func(path: string) -> result<_, fs-error>;
+  creates-anchored: func() -> bool;
+  open-dir: func(path: string) -> result<dir-handle, fs-error>;
+  close-dir: func(dir: dir-handle);
+  create-new-in: func(dir: dir-handle, relative: string, bytes: list<u8>, access: access) -> result<_, fs-error>;
+  remove-in: func(dir: dir-handle, relative: string) -> result<_, fs-error>;
+  metadata-in: func(dir: dir-handle, relative: string) -> result<entry-metadata, fs-error>;
+  open-dir-to-read: func(path: string) -> result<dir-handle, fs-error>;
+  list-dir-in: func(dir: dir-handle, relative: string) -> result<list<string>, fs-error>;
+  read-in: func(dir: dir-handle, relative: string) -> result<list<u8>, fs-error>;
+  append-in: func(dir: dir-handle, relative: string, bytes: list<u8>) -> result<_, fs-error>;
 }
 
 /// The streams port: `Streams`. The error is the host's description; the core knows which
@@ -96,12 +142,14 @@ interface randomness {
 }
 
 /// Until the core has rules (flyingrobots/parley-vous#222, flyingrobots/parley-vous#223), the
-/// module exports this probe and `conformance`. Each probe function calls the port operation of
-/// the same name through the core's port trait, over the imports, and returns what the trait
-/// returned. An echo proves transport and ownership, not codes or field order: a host that lowers
-/// and lifts with the same wrong table gets its own value back. `conformance` checks those.
+/// module exports this probe and `conformance`. Each probe function up to `fill` calls the port
+/// operation of the same name through the core's port trait, over the imports, and returns what
+/// the trait returned. An echo proves transport and ownership, not codes or field order: a host
+/// that lowers and lifts with the same wrong table gets its own value back. `conformance` checks
+/// those. The last two call a rule of the core over the ports, so a host can see which of the
+/// core's paths its answers take.
 interface probe {
-  use types.{stream-name, access, if-absent, file-metadata, byte-window, fs-error, env-error, stream-error};
+  use types.{stream-name, access, if-absent, file-metadata, entry-metadata, dir-handle, byte-window, fs-error, env-error, stream-error, placed};
 
   read: func(path: string) -> result<list<u8>, fs-error>;
   read-at: func(path: string, window: byte-window) -> result<list<u8>, fs-error>;
@@ -121,6 +169,23 @@ interface probe {
   current-dir: func() -> result<string, env-error>;
   home-dir: func() -> result<option<string>, env-error>;
   fill: func(len: u32) -> list<u8>;
+  creates-anchored: func() -> bool;
+  open-dir: func(path: string) -> result<dir-handle, fs-error>;
+  close-dir: func(dir: dir-handle);
+  create-new-in: func(dir: dir-handle, relative: string, bytes: list<u8>, access: access) -> result<_, fs-error>;
+  remove-in: func(dir: dir-handle, relative: string) -> result<_, fs-error>;
+  metadata-in: func(dir: dir-handle, relative: string) -> result<entry-metadata, fs-error>;
+  open-dir-to-read: func(path: string) -> result<dir-handle, fs-error>;
+  list-dir-in: func(dir: dir-handle, relative: string) -> result<list<string>, fs-error>;
+  read-in: func(dir: dir-handle, relative: string) -> result<list<u8>, fs-error>;
+  append-in: func(dir: dir-handle, relative: string, bytes: list<u8>) -> result<_, fs-error>;
+  /// The core's `write::digest_tree` of the directory at `root`, with nothing excluded and no
+  /// secret declared: the tree's digest, or the error that left it without one.
+  digest-tree: func(root: string) -> result<string, fs-error>;
+  /// The core's `write::place_receipt` for the run `run`, with no secret declared: where the
+  /// receipt was created, empty, or the startup failure's problem. The directory it held open is
+  /// let go before this returns.
+  place-receipt: func(run: string) -> result<placed, string>;
 }
 
 /// Known answers, fixed in the core by Rust variant and field name rather than by code, so a host
@@ -128,7 +193,7 @@ interface probe {
 /// runs them through its own lifting and lowering, with a recording implementation of the ports
 /// in place of its real one. `docs/ARCHITECTURE.md` lists every call and every answer.
 interface conformance {
-  use types.{file-metadata, fs-error, env-error, stream-error};
+  use types.{file-metadata, entry-metadata, fs-error, env-error, stream-error};
 
   /// Calls imports with fixed arguments, each path naming the value it carries; ignores the
   /// results. The host records what it received and compares it with the documented list.
@@ -141,6 +206,8 @@ interface conformance {
   known-fs-error: func(kind: string) -> result<_, fs-error>;
   /// The metadata of the `entry-kind` named `kind`, with documented `len` and `modified`.
   known-metadata: func(kind: string) -> result<file-metadata, fs-error>;
+  /// `file` is an `entry` and `link` a `link`, with documented values.
+  known-entry-metadata: func(kind: string) -> result<entry-metadata, fs-error>;
   /// `unset` is none, `set` is some, and `not-unicode` and `unavailable` are those errors.
   known-var: func(name: string) -> result<option<string>, env-error>;
   /// A write to the stream named `stream`, refused with the message `known <stream>`.

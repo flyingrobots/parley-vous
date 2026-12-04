@@ -1,0 +1,376 @@
+// The port implementation a stub host gives the module to act on a real filesystem through Bun's
+// `node:fs` (flyingrobots/parley-vous#309). `node:fs` has no `openat`: it can open a directory but
+// cannot resolve a name beneath the descriptor, so it cannot keep the containment obligation of
+// the trait's directory-handle operations. So this host reports only what it can do: it answers
+// `creates-anchored` with false, refuses `open-dir`, `open-dir-to-read` and every `-in` operation
+// with `other`, as the trait's defaults do, and applies the secure-path rule in `create-new` and
+// `append`, as `Filesystem::creates_anchored` requires of a host that creates by path. Its
+// environment is what the test gives it, so a run's placement reads no real variable.
+
+import {
+  closeSync,
+  constants,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeSync,
+} from "node:fs";
+import { randomFillSync } from "node:crypto";
+import type { Access, ByteWindow, DirHandle, Done, EntryMetadata, FileMetadata, FsError, IfAbsent, Ports, Result } from "./stub-host.ts";
+
+// A name or a link target is decoded keeping a leading U+FEFF, which is part of the name the
+// system follows, where the default decoder would drop it as a byte-order mark.
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const FILE_MODE: Record<Access, number> = { default: 0o666, "owner-only": 0o600 };
+const DIR_MODE: Record<Access, number> = { default: 0o777, "owner-only": 0o700 };
+const STICKY = 0o1000;
+
+/** An operation's refusal, carried out of a walk as the error it returns. */
+class Refused extends Error {
+  constructor(readonly error: FsError) {
+    super(error.message);
+  }
+}
+
+const other = (message: string): Refused => new Refused({ kind: { tag: "other" }, message });
+
+function errnoCode(error: unknown): string | undefined {
+  if (typeof error === "object" && error !== null && "code" in error && typeof error.code === "string") return error.code;
+  return undefined;
+}
+
+/** The port's error for a thrown one: the kinds the trait names, else `other`. */
+function fsError(error: unknown): FsError {
+  if (error instanceof Refused) return error.error;
+  const message = error instanceof Error ? error.message : String(error);
+  const code = errnoCode(error);
+  if (code === "ENOENT") return { kind: { tag: "not-found" }, message };
+  if (code === "EEXIST") return { kind: { tag: "already-exists" }, message };
+  return { kind: { tag: "other" }, message };
+}
+
+function normalised(path: string): boolean {
+  if (path === "/") return true;
+  if (!path.startsWith("/") || path.includes("\0")) return false;
+  return path.slice(1).split("/").every((name) => name !== "" && name !== "." && name !== "..");
+}
+
+function byPath<T>(path: string, act: () => Result<T, FsError>): Result<T, FsError> {
+  if (!normalised(path)) return { err: { kind: { tag: "invalid-path" }, message: path } };
+  try {
+    return act();
+  } catch (error) {
+    return { err: fsError(error) };
+  }
+}
+
+function metadataOf(st: { isFile(): boolean; isDirectory(): boolean; size: bigint; mtimeNs: bigint }): FileMetadata {
+  const kind = st.isFile() ? "file" : st.isDirectory() ? "directory" : "other";
+  return { kind, len: st.size, modified: st.mtimeNs };
+}
+
+/** Every directory from `/` down to `dir`, each a prefix of it. */
+function chain(dir: string): string[] {
+  const prefixes = ["/"];
+  let at = "";
+  for (const name of dir.split("/").filter((n) => n !== "")) {
+    at = `${at}/${name}`;
+    prefixes.push(at);
+  }
+  return prefixes;
+}
+
+/** What the secure-path walk needs to know of one name, without following it. */
+export type PathEntry = { uid: number; mode: number; kind: "directory" | "link" | "other" };
+
+/** The filesystem as the secure-path walk sees it: injectable, so a test can give it owners. */
+export interface PathView {
+  /** This process's user. */
+  user: number;
+  /** What is at `path` itself, a link not followed, or null when nothing is. */
+  lstat(path: string): PathEntry | null;
+  /** The bytes of the link at `path`, which are what the system follows. */
+  readlink(path: string): Uint8Array;
+}
+
+const realView = (): PathView => ({
+  user: process.getuid?.() ?? -1,
+  lstat: (path) => {
+    let st;
+    try {
+      st = lstatSync(path);
+    } catch (error) {
+      if (errnoCode(error) === "ENOENT") return null;
+      throw error;
+    }
+    return { uid: st.uid, mode: st.mode, kind: st.isSymbolicLink() ? "link" : st.isDirectory() ? "directory" : "other" };
+  },
+  readlink: (path) => new Uint8Array(readlinkSync(path, { encoding: "buffer" })),
+});
+
+/** The link expansions one walk allows; the core never relies on more (the port's module docs). */
+const MAX_LINKS = 32;
+
+/**
+ * Whether a directory passes the rule, given whether the one holding it is a shared sticky
+ * directory; true when it is one itself, so the next entry must be this user's.
+ */
+function directoryPasses(at: string, entry: PathEntry, belowSticky: boolean, user: number): boolean {
+  const writable = (entry.mode & 0o022) !== 0;
+  if (belowSticky && entry.uid !== user) throw other(`${at} is in a shared directory and not this user's`);
+  if (entry.uid !== user && entry.uid !== 0) throw other(`${at} belongs to another user`);
+  if (writable && !(entry.uid === 0 && (entry.mode & STICKY) !== 0)) throw other(`${at} is writable by group or other`);
+  return writable;
+}
+
+/**
+ * The secure-path rule of `Filesystem::creates_anchored`, for a host that creates by path. It walks
+ * `path` from `/` one name at a time, as the operating system will resolve it, looking at each
+ * name without following it: every directory it passes through is this user's or root's and not
+ * writable by group or other, except a root-owned sticky directory (`/tmp`), in which every entry
+ * it passes through, a link included, must be this user's (root's, for a link), since the owner
+ * of an entry there can replace it. A link is judged in the directory that holds it, which the
+ * walk has already checked, and then followed, so the directories it leads through are checked
+ * too, however many links there are. With `followFinal`, a link at the last name is followed as
+ * well (`append` writes through one); without it, the walk stops at the last name (`create-new`
+ * never follows one). A missing last name passes, for an exclusive create; a missing directory on
+ * the way is refused with `not-found` before anything is opened, since in a shared directory
+ * another user could make it in between. A link target that is not UTF-8 is refused.
+ */
+export function secureWalk(path: string, followFinal: boolean, view: PathView): void {
+  const root = view.lstat("/");
+  if (root === null) throw other("there is no /");
+  const rootShared = directoryPasses("/", root, false, view.user);
+  let at = "/";
+  let shared = rootShared;
+  const above: { at: string; shared: boolean }[] = [];
+  let rest = path.split("/").filter((name) => name !== "");
+  let links = 0;
+  while (rest.length > 0) {
+    const [name = "", ...tail] = rest;
+    rest = tail;
+    if (name === ".") continue;
+    if (name === "..") {
+      const up = above.pop();
+      if (up !== undefined) ({ at, shared } = up);
+      continue;
+    }
+    const here = at === "/" ? `/${name}` : `${at}/${name}`;
+    const entry = view.lstat(here);
+    const last = rest.length === 0;
+    if (entry === null) {
+      // A missing last name is what an exclusive create makes. A missing directory on the way is
+      // refused now: in a shared directory another user could make it before the open.
+      if (last) return;
+      throw new Refused({ kind: { tag: "not-found" }, message: `${here} does not exist` });
+    }
+    const owned = entry.uid === view.user || (entry.kind === "link" && entry.uid === 0);
+    if (shared && !owned) throw other(`${here} is in a shared directory and not this user's`);
+    if (entry.kind === "link") {
+      if (last && !followFinal) return;
+      if (++links > MAX_LINKS) throw other(`${path} passes through more than ${MAX_LINKS} links`);
+      // Read as bytes and refused unless UTF-8: text decoded with replacement would name another
+      // path than the one the system follows.
+      // A filesystem error reading the link (it vanished since lstat) reaches the error mapper as
+      // it is; only the decoding is this walk's refusal.
+      const bytes = view.readlink(here);
+      let target: string;
+      try {
+        target = strictUtf8.decode(bytes);
+      } catch {
+        throw other(`${here} leads to a target that is not UTF-8`);
+      }
+      if (target.startsWith("/")) {
+        above.length = 0;
+        at = "/";
+        shared = rootShared;
+      }
+      rest = [...target.split("/").filter((n) => n !== ""), ...rest];
+      continue;
+    }
+    if (last || entry.kind !== "directory") return;
+    above.push({ at, shared });
+    shared = directoryPasses(here, entry, shared, view.user);
+    at = here;
+  }
+}
+
+function checkSecurePath(path: string, followFinal: boolean): void {
+  secureWalk(path, followFinal, realView());
+}
+
+function writeAll(fd: number, bytes: Uint8Array): void {
+  let at = 0;
+  while (at < bytes.length) at += writeSync(fd, bytes, at, bytes.length - at);
+}
+
+const cannot = (what: string): { err: FsError } => ({ err: { kind: { tag: "other" }, message: `this host cannot ${what}` } });
+
+/**
+ * The ports over a real filesystem through `node:fs`, which cannot hold a directory open. Two
+ * hooks let a test interleave another process with `append`'s create: `beforeCreate` is called
+ * with the path before each exclusive create, and `beforeReopen` between that create finding a
+ * name and the open of that name.
+ */
+export function nodePorts(options: {
+  cwd: string;
+  env?: Record<string, string>;
+  home?: string | null;
+  beforeCreate?: (path: string) => void;
+  beforeReopen?: (path: string) => void;
+}): Ports {
+  const env = options.env ?? {};
+  return {
+    read: (path) => byPath(path, () => ({ ok: new Uint8Array(readFileSync(path)) })),
+    readAt: (path, window: ByteWindow) =>
+      byPath(path, () => {
+        const fd = openSync(path, "r");
+        try {
+          const buffer = new Uint8Array(window.maxLen);
+          let got = 0;
+          while (got < buffer.length) {
+            const n = readSync(fd, buffer, got, buffer.length - got, window.offset + BigInt(got));
+            if (n === 0) break;
+            got += n;
+          }
+          return { ok: buffer.slice(0, got) };
+        } finally {
+          closeSync(fd);
+        }
+      }),
+    metadata: (path) => byPath(path, () => ({ ok: metadataOf(statSync(path, { bigint: true })) })),
+    listDir: (path) =>
+      byPath<string[]>(path, () => {
+        const names: string[] = [];
+        for (const raw of readdirSync(path, { encoding: "buffer" })) {
+          try {
+            names.push(strictUtf8.decode(raw));
+          } catch {
+            return { err: { kind: { tag: "not-unicode" }, message: path } };
+          }
+        }
+        return { ok: names };
+      }),
+    canonicalize: (path) => byPath(path, () => ({ ok: realpathSync(path) })),
+    createDirAll: (path, access) =>
+      byPath(path, () => {
+        // Anything in the way, a dangling link included, is `other`: `already-exists` would read
+        // as "already a directory".
+        try {
+          for (const at of chain(path).slice(1)) {
+            let exists = true;
+            try {
+              lstatSync(at);
+            } catch (error) {
+              if (errnoCode(error) !== "ENOENT") throw error;
+              exists = false;
+            }
+            if (!exists) mkdirSync(at, DIR_MODE[access]);
+            else if (!statSync(at).isDirectory()) throw other(`${at} is not a directory`);
+          }
+          return { ok: null };
+        } catch (error) {
+          throw error instanceof Refused ? error : other(fsError(error).message);
+        }
+      }),
+    createNew: (path, bytes, access) =>
+      byPath(path, () => {
+        checkSecurePath(path, false);
+        const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, FILE_MODE[access]);
+        try {
+          writeAll(fd, bytes);
+        } finally {
+          closeSync(fd);
+        }
+        return { ok: null };
+      }),
+    append: (path, bytes, ifAbsent: IfAbsent) =>
+      byPath(path, () => {
+        // Both `if-absent` cases may open an existing file through a final link, so the walk
+        // follows it and checks where it leads.
+        checkSecurePath(path, true);
+        const write = (fd: number): Done => {
+          let written: number;
+          try {
+            written = writeSync(fd, bytes);
+          } finally {
+            closeSync(fd);
+          }
+          return written === bytes.length ? { ok: null } : { err: { kind: { tag: "short-write", written: BigInt(written) }, message: path } };
+        };
+        const plain = constants.O_WRONLY | constants.O_APPEND;
+        if (ifAbsent.tag === "fail") return write(openSync(path, plain));
+        for (let attempt = 0; attempt < 2; attempt++) {
+          options.beforeCreate?.(path);
+          try {
+            return write(openSync(path, plain | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, FILE_MODE[ifAbsent.access]));
+          } catch (error) {
+            if (errnoCode(error) !== "EEXIST") throw error;
+          }
+          options.beforeReopen?.(path);
+          try {
+            return write(openSync(path, plain));
+          } catch (error) {
+            if (errnoCode(error) !== "ENOENT") throw error;
+            let found;
+            try {
+              found = lstatSync(path);
+            } catch (missing) {
+              if (errnoCode(missing) !== "ENOENT") throw missing;
+              continue; // removed between the two opens: start again, once
+            }
+            if (found.isSymbolicLink()) return { err: { kind: { tag: "already-exists" }, message: `${path} is a dangling link` } };
+          }
+        }
+        throw other(`${path} changed twice while it was appended to`);
+      }),
+    hardLink: (existing, created) =>
+      normalised(created)
+        ? byPath(existing, () => {
+            linkSync(existing, created);
+            return { ok: null };
+          })
+        : { err: { kind: { tag: "invalid-path" }, message: created } },
+    removeFile: (path) =>
+      byPath(path, () => {
+        if (lstatSync(path).isDirectory()) throw other(`${path} is a directory`);
+        unlinkSync(path);
+        return { ok: null };
+      }),
+    removeDirAll: (path) =>
+      byPath(path, () => {
+        if (path === "/") throw other("the root is never removed");
+        const st = lstatSync(path);
+        if (st.isSymbolicLink()) unlinkSync(path);
+        else if (st.isDirectory()) rmSync(path, { recursive: true });
+        else throw other(`${path} is not a directory`);
+        return { ok: null };
+      }),
+    write: () => ({ ok: null }),
+    wall: () => BigInt(Date.now()),
+    monotonic: () => process.hrtime.bigint(),
+    var: (name) => ({ ok: env[name] ?? null }),
+    currentDir: () => ({ ok: options.cwd }),
+    homeDir: () => ({ ok: options.home ?? null }),
+    fill: (len) => randomFillSync(new Uint8Array(len)),
+    createsAnchored: () => false,
+    openDir: () => cannot("hold a directory open"),
+    closeDir: () => {},
+    createNewIn: () => cannot("create a file beneath an open directory"),
+    removeIn: () => cannot("remove a file beneath an open directory"),
+    metadataIn: (): Result<EntryMetadata, FsError> => cannot("look beneath an open directory"),
+    openDirToRead: (): Result<DirHandle, FsError> => cannot("hold a directory open to read"),
+    listDirIn: () => cannot("list beneath an open directory"),
+    readIn: () => cannot("read beneath an open directory"),
+    appendIn: () => cannot("append beneath an open directory"),
+  };
+}

@@ -333,6 +333,73 @@ describe("parley doctor", () => {
     const vs = doctor({ receipt: edit(c.receipt, 3, (o) => ({ ...o, seq: 5, run: JSON.parse(foreign) })) });
     expect(rules(vs)).toEqual(["R6.run"]);
   });
+  // flyingrobots/parley-vous#350: the named-run rule on the bootstrapped path (the run the bootstrap
+  // names) and in a receipt alone (the run its head names). A line of another run is R6.run and is
+  // never the named run's R7, R8 or R9 evidence; the physical last line of stdout and of the receipt
+  // must still be an `end` of the named run (§3.3, §5, §5.4).
+  const theirError = (seq: number) => `{"event":"error","t":1795326412400,"seq":${seq},"run":${foreign},"code":"x.failed","problem":"another run's error","_schema":{"id":"x.error","version":"1.0.0"}}`;
+  const theirEnd = (r: string, extra: Record<string, unknown> = {}) => edit(lines(r)[6]! + "\n", 0, (o) => ({ ...o, run: JSON.parse(foreign), ...extra })).trimEnd();
+  const status2 = (o: Record<string, unknown>) => ({ ...o, status: 2 });
+  test("with the streams, an error of another run neither moves the final seq nor answers status 2", () => {
+    const c = conforming();
+    const vs = doctor({ stdout: edit(c.stdout, 2, status2), stderr: c.stderr + theirError(99) + "\n", receipt: edit(c.receipt, 6, status2) });
+    expect(rules(vs)).toEqual(["R6.run", "R7.status2_no_error"]);
+  });
+  test("with the streams, an end of another run as stdout's last line does not end this run's stdout", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: c.stdout + theirEnd(c.receipt) + "\n" });
+    expect(rules(vs)).toEqual(["R6.run", "R7.no_end"]);
+  });
+  test("with the streams, an end of another run as the receipt's last line does not end this run's receipt", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, receipt: c.receipt + theirEnd(c.receipt, { seq: 8 }) + "\n" });
+    expect(rules(vs)).toEqual(["R6.run", "R7.receipt_no_end"]);
+  });
+  test("with the streams, an end of another run in the receipt is not this run's second end, nor judged by R8", () => {
+    const c = conforming(); const rs = lines(c.receipt);
+    const vs = doctor({ ...c, receipt: [...rs.slice(0, 6), theirEnd(c.receipt, { redacted: false }), rs[6]].join("\n") + "\n" });
+    expect(rules(vs)).toEqual(["R6.run"]);
+  });
+  test("with the streams, a receipt head of another run does not answer this run's end.redacted", () => {
+    // Codex round 1 on #354: the head's `redacted` is evidence only when the head is the named run's.
+    // With it from another run and the redaction event gone, nothing of this run records a redaction,
+    // so its end's redacted: true with status 0 is R8's finding (fail closed, §3.3).
+    const c = conforming();
+    const receipt = edit(edit(c.receipt, 5, () => null), 0, (o) => ({ ...o, run: JSON.parse(foreign) }));
+    expect(rules(doctor({ ...c, receipt }))).toEqual(["R5.head_run", "R6.run", "R8.redacted_aggregate"]);
+  });
+  test("with the streams, a blank line after stdout's end is its last line", () => {
+    const c = conforming();
+    expect(rules(doctor({ ...c, stdout: c.stdout + "\n" }))).toEqual(["R1.blank", "R7.no_end"]);
+  });
+  test("with the streams, a malformed line after stdout's end is its last line", () => {
+    const c = conforming();
+    expect(rules(doctor({ ...c, stdout: c.stdout + "garbage\n" }))).toEqual(["R1.stdout_not_json", "R7.no_end"]);
+  });
+  test("in a receipt alone, an error of another run neither moves the final seq nor answers status 2", () => {
+    const c = conforming(); const rs = lines(c.receipt);
+    const vs = doctor({ receipt: [...rs.slice(0, 6), theirError(99), edit(rs[6]! + "\n", 0, status2).trimEnd()].join("\n") + "\n" });
+    expect(rules(vs)).toEqual(["R6.run", "R7.status2_no_error"]);
+  });
+  test("in a receipt alone, an end of another run as its last line leaves it without a final end", () => {
+    const c = conforming();
+    expect(rules(doctor({ receipt: c.receipt + theirEnd(c.receipt, { seq: 8 }) + "\n" }))).toEqual(["R6.run", "R7.receipt_no_end"]);
+  });
+  test("in a receipt alone, an end of another run before this run's does not stand in for it in R8", () => {
+    // The other run's end agrees with the redaction evidence and comes first; this run's end, which
+    // says redacted: false of a redacted receipt, is the one judged.
+    const c = conforming(); const rs = lines(c.receipt);
+    const ours = edit(rs[6]! + "\n", 0, (o) => ({ ...o, redacted: false })).trimEnd();
+    expect(rules(doctor({ receipt: [...rs.slice(0, 6), theirEnd(c.receipt), ours].join("\n") + "\n" }))).toEqual(["R6.run", "R8.redacted_aggregate"]);
+  });
+  test("in a receipt alone, a redaction of another run does not answer this run's end.redacted", () => {
+    // This run's head carries no `redacted` and its redaction event is gone, so its end must say
+    // redacted: false; the other run's redaction is not this run's evidence.
+    const c = conforming(); const rs = lines(unredacted(c.receipt, 0));
+    const theirRedaction = edit(lines(c.receipt)[5]! + "\n", 0, (o) => ({ ...o, run: JSON.parse(foreign) })).trimEnd();
+    const ours = edit(rs[5]! + "\n", 0, (o) => ({ ...o, redacted: false })).trimEnd();
+    expect(rules(doctor({ receipt: [...rs.slice(0, 5), theirRedaction, ours].join("\n") + "\n" }))).toEqual(["R6.run"]);
+  });
   test("with an empty stdout capture, a receipt of a million events is judged without overflowing", () => {
     // Spreading a million values into one call exceeds the engine's stack (Bun 1.4.5 throws a
     // RangeError at 1,000,000 and not at 500,000), so the final seq is found without one.
@@ -342,6 +409,75 @@ describe("parley doctor", () => {
     const vs = doctor({ ...c, stdout: "", receipt: [...rs.slice(0, 6), ...notes].join("\n") + "\n" + end });
     expect(rules(vs)).toEqual(["R4.no_bootstrap"]);
     expect(summary(vs)).toMatchObject({ status: 0, lines: { receipt: n + 7 } });
+  });
+  // flyingrobots/parley-vous#346: the same million events on the other paths. Each mode finds a
+  // run's extreme seq without spreading one argument per line.
+  const million = 1_000_000;
+  const millionNotes = () => Array.from({ length: million }, (_, i) => `{"event":"x.note","t":1795326412400,"seq":${7 + i},"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","_schema":{"id":"x.note","version":"1.0.0"}}`);
+  const millionReceipt = (r: string) => { const rs = lines(r); return [...rs.slice(0, 6), ...millionNotes()].join("\n") + "\n" + edit(rs[6] + "\n", 0, (o) => ({ ...o, seq: 7 + million })); };
+  test("with the streams, a receipt of a million events is judged without overflowing", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: edit(c.stdout, 2, (o) => ({ ...o, seq: 7 + million })), receipt: millionReceipt(c.receipt) });
+    expect(rules(vs)).toEqual([]);
+    expect(summary(vs)).toMatchObject({ status: 0, lines: { receipt: million + 7 } });
+  });
+  test("a receipt alone of a million events is judged without overflowing", () => {
+    const vs = doctor({ receipt: millionReceipt(read("conforming", "receipt")) });
+    expect(rules(vs)).toEqual([]);
+    expect(summary(vs)).toMatchObject({ status: 0, lines: { receipt: million + 7 } });
+  });
+  test("a segment holding a run of a million events is read without overflowing", () => {
+    // seq 7 to 1,000,006 are present; seq 1 to 6 are not, so the lowest seq is 7 and there are no gaps.
+    const vs = inspectSegment(millionNotes().join("\n") + "\n");
+    expect(vs.at(-1)).toEqual({ event: "doctor.segment", passed: true, lines: million, runs: 1, projected: 0, gaps: 0, torn: 0, incomplete: 1 });
+  });
+  // flyingrobots/parley-vous#346: a message names a line's value by `describe`, never by String(),
+  // which walks a nested array by recursion (JSON.parse reads 100,000 levels; String() overflows).
+  const deepArray = nestArray(100_000);
+  test("a bootstrap line whose event is a deeply nested array is R4.first_not_bootstrap without overflowing", () => {
+    const c = conforming(); const first = lines(c.stdout)[0]!.replace('"event":"run"', `"event":${deepArray}`);
+    const vs = doctor({ ...c, stdout: replaceLine(c.stdout, 0, first) });
+    // R3: the bootstrap's schema wants a string event; R9: a line that is not the bootstrap needs a copy.
+    expect(rules(vs)).toEqual(["R3.invalid", "R4.first_not_bootstrap", "R9.not_retained"]);
+  });
+  test("a startup failure whose run is a deeply nested array is judged without overflowing", () => {
+    const s = read("startup-failed", "stderr");
+    const vs = doctor({ stdout: read("startup-failed", "stdout"), stderr: lines(s)[0]!.replace(/"run":"[^"]*"/, `"run":${deepArray}`) + "\n" });
+    // A run that is not a string is no run id, so the line is R6.run, as it was before; the
+    // summary names the run by its kind.
+    expect(rules(vs)).toEqual(["R3.invalid", "R6.run"]);
+    expect(summary(vs)).toMatchObject({ event: "doctor.summary", run: "an array" });
+  });
+  test("a missing receipt announced at a deeply nested array is R5.receipt_missing without overflowing", () => {
+    const c = conforming(); const first = lines(c.stdout)[0]!.replace(/"paths":\{[^}]*\}/, `"paths":{"receipt":${deepArray}}`);
+    const vs = doctor({ ...c, stdout: replaceLine(c.stdout, 0, first), receipt: undefined, receiptPresent: false });
+    expect(vs.filter((v) => v.event === "doctor.violation").map((v) => [v.rule, v.problem])).toEqual([["R3.invalid", expect.any(String)], ["R5.receipt_missing", "receipt announced at an array does not exist"]]);
+  });
+  test("with the streams, an end whose seq is a deeply nested array is R7.end_not_final without overflowing", () => {
+    const c = conforming(); const end = lines(c.stdout)[2]!.replace('"seq":7', `"seq":${deepArray}`);
+    const vs = doctor({ ...c, stdout: replaceLine(c.stdout, 2, end) });
+    expect(rules(vs)).toEqual(["R2.seq", "R3.invalid", "R7.end_not_final", "R7.end_seq"]);
+  });
+  test("with the streams, a line not retained whose event is a deeply nested array is R9.not_retained without overflowing", () => {
+    // stderr's warning (seq 3) with its receipt copy removed, so nothing retains it.
+    const c = conforming(); const warning = lines(c.stderr)[0]!.replace('"event":"warning"', `"event":${deepArray}`);
+    const vs = doctor({ ...c, stderr: warning + "\n", receipt: edit(c.receipt, 2, () => null) });
+    expect(rules(vs)).toEqual(["R3.invalid", "R9.not_retained"]);
+  });
+  test("in a receipt alone, a line whose run is a deeply nested array is R6.run without overflowing", () => {
+    const c = conforming();
+    expect(rules(doctor({ receipt: replaceLine(c.receipt, 3, note(4, deepArray)) }))).toEqual(["R6.run"]);
+  });
+  test("in a receipt alone, an end whose seq is a deeply nested array is R7.end_not_final without overflowing", () => {
+    const c = conforming(); const end = lines(c.receipt)[6]!.replace('"seq":7', `"seq":${deepArray}`);
+    expect(rules(doctor({ receipt: replaceLine(c.receipt, 6, end) }))).toEqual(["R2.seq", "R3.invalid", "R7.end_not_final"]);
+  });
+  test("in a receipt alone whose seqs are all negative, the end at the greatest of them is final", () => {
+    // Codex round 1 on #352: the final seq is the greatest integer seq present (-2 here), not a floor
+    // of -1. Each negative seq is R2.seq's finding (§1.3), and R3's for the head and end schemas.
+    const rs = lines(read("conforming", "receipt"));
+    const receipt = [edit(rs[0]! + "\n", 0, (o) => ({ ...o, seq: -3 })), edit(rs[6]! + "\n", 0, (o) => ({ ...o, seq: -2 }))].join("");
+    expect(rules(doctor({ receipt }))).toEqual(["R2.seq", "R2.seq", "R3.invalid", "R3.invalid"]);
   });
   test("a receipt alone that does not exist is a violation, not a pass", () => {
     expect(rules(doctor({ receipt: undefined, receiptPresent: false }))).toEqual(["R5.receipt_missing"]);
