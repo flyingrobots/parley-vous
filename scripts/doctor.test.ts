@@ -271,6 +271,28 @@ describe("parley doctor", () => {
     const vs = doctor({ ...c, stdout: "", receipt: [...rs.slice(0, 6), theirs, ours].join("\n") + "\n" });
     expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run", "R8.redacted_aggregate"]);
   });
+  test("with an empty stdout capture, a receipt whose only end is another run's has no end of its own", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", receipt: edit(c.receipt, 6, (o) => ({ ...o, run: JSON.parse(foreign) })) });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run", "R7.receipt_no_end"]);
+  });
+  test("with an empty stdout capture, another run's end after this run's is not judged by R8", () => {
+    // The last line is the other run's end, so the receipt is incomplete for this run (R7); that
+    // end's redacted: false is not this run's evidence and is not judged against this receipt.
+    const c = conforming();
+    const theirs = edit(lines(c.receipt)[6]! + "\n", 0, (o) => ({ ...o, run: JSON.parse(foreign), redacted: false }));
+    const vs = doctor({ ...c, stdout: "", receipt: c.receipt + theirs });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run", "R7.receipt_no_end"]);
+  });
+  test("with an empty stdout capture, lines of another run through a valid receipt are R6.run each and nothing else", () => {
+    const c = conforming(); const rs = lines(c.receipt);
+    const theirError = `{"event":"error","t":1795326412400,"seq":99,"run":${foreign},"code":"x.failed","problem":"another run's error","_schema":{"id":"x.error","version":"1.0.0"}}`;
+    const theirEnd = edit(rs[6]! + "\n", 0, (o) => ({ ...o, run: JSON.parse(foreign), status: 2, redacted: false })).trimEnd();
+    const theirRedaction = edit(rs[5]! + "\n", 0, (o) => ({ ...o, run: JSON.parse(foreign) })).trimEnd();
+    const receipt = [rs[0], rs[1], note(2, foreign), rs[2], theirError, rs[3], theirEnd, rs[4], theirRedaction, rs[5], rs[6]].join("\n") + "\n";
+    const vs = doctor({ ...c, stdout: "", receipt });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run", "R6.run", "R6.run", "R6.run"]);
+  });
   test("a receipt line of another run at a result's seq is not that result's copy (R9)", () => {
     const c = conforming();
     const vs = doctor({ ...c, receipt: edit(c.receipt, 1, (o) => ({ ...o, run: JSON.parse(foreign) })) });
