@@ -142,7 +142,9 @@
 //!
 //! A refusal writes nothing and takes no `seq`, and never carries a declared secret from the record. (The clock's reading in [`Refusal::ClockOutOfRange`] is the clock's, public like `t`, and is named even if a secret equals it.) What the run
 //! does about it is [`Run`]'s (spec §3.3, §3.4, §5.4): the tables on [`Run::emit`] and
-//! [`Run::end`] give each case in full, and this is what each means in short.
+//! [`Run::end`] give each case in full ([`Run::write_head`] gives [`Refusal::SecretsDiffer`], and
+//! [`Run::emit_with_receipt_extra`] gives [`Refusal::CopiesDisagree`]), and this is what each
+//! means in short.
 //!
 //! | Refusal | Cause | The run |
 //! | --- | --- | --- |
