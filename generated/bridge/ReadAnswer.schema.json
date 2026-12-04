@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReadAnswer",
+  "description": "The reader's answer.",
+  "type": "object",
+  "required": [
+    "outcome"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "outcome": {
+      "type": "object",
+      "required": [
+        "code"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "format": "parley-vous-code",
+          "description": "The outcome's stable code (ADR 0001, Decision 3 and Table 7): the operation's code for what happened, a refusal's included. An adapter passes a code it does not know through under that code, and never maps it to success."
+        },
+        "pointers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "json-pointer"
+          },
+          "minItems": 1,
+          "description": "The JSON Pointers (RFC 6901) the outcome names, such as the members of a payload that do not match; never a value."
+        }
+      },
+      "description": "What happened: the read answered, or why it could not."
+    },
+    "answer": {
+      "type": "object",
+      "description": "The answer, a parley-vous.lens or a parley-vous.page line as the reader wrote it; absent when the read did not answer."
+    }
+  }
+}

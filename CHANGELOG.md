@@ -22,6 +22,19 @@ the entry under it names each schema version it releases, and those are separate
 
 ### Added to the core
 
+- **The bridge's payload types are generated from a bridge SDL of their own** (ADR 0001, Decision 1;
+  flyingrobots/parley-vous#330). `spec/parley-vous-bridge.graphql` states the seven payloads that
+  cross between the core and a language package and are not protocol messages (`ToolDeclaration`,
+  `StartConfiguration`, `EmitRequest`, `EmitOutcome`, `EndOutcome`, `ReadRequest`, `ReadAnswer`).
+  The hermetic image lowers it apart from the protocol SDL and writes one JSON Schema per payload
+  under `generated/bridge/` (no `$id`, not in the bundle) and the payload types in Rust
+  (`parley_vous_core::bridge`), TypeScript (`packages/parley-vous/src/bridge.generated.ts`) and
+  Python (`packages/parley-emit-py/parley_vous_bridge.py`). The manifest pins them under `bridge`,
+  with `bridgeSetDigest`, and `bun test` and `generate:check` fail when one is stale. An embedded
+  protocol message is a JSON object carried as it is (owner decision of 2026-12-04): its payload
+  checks nothing inside it, so a valid payload says nothing about the message. No export or package
+  uses the types yet (flyingrobots/parley-vous#311). No spec, schema or package version moves.
+
 - **Discovery refuses a declaration that misdescribes a pair** (flyingrobots/parley-vous#305, spec §4.1, §4.2, §4.5). A tool-owned pair a described command can emit with no schema document, a document whose `_schema` stamp, checked as below, does not allow the pair it is declared for (discovery checks the stamp, not whether the document accepts any record at all: a `false` subschema such as `allOf: [false]` is not judged), and two different documents for one pair are `startup.declaration_invalid` refusals naming the pair. The first is a change: such a pair was a `schema.unavailable` warning and the discovery run went on; `schema.unavailable` is now only for a repository-owned pair the core ships no document of. **The supported form for a document's identity** is the root's `properties._schema`: its `const` or `enum`, or its `properties.id` and `properties.version` each a `const` or `enum` (with `type`, `required`, a boolean `additionalProperties` there); that is read directly. Only schemas that apply to the root object instance can constrain its `_schema`: the root and, recursively, its in-place applicators (`allOf`, `anyOf`, `oneOf`, `not`, `if`, `then`, `else`, `dependentSchemas` values) are scanned, and nothing else (`properties.<other>`, `items`, `$defs`, ...). A document that, at those levels, holds a `$ref`, names `_schema` as a member (a `required` other than the root's own: a root `required: ["_schema"]` verifies), holds `patternProperties`, `unevaluatedProperties`, a constraining `propertyNames`, a member-count bound (`minProperties` or `maxProperties`, since a bound can forbid the stamp the writer adds, `not` included), a branch `additionalProperties`, an embedded resource below the root (`$id` or `$schema`, which may switch dialect), a `const` or `enum`, or uses another dialect, is refused as unverifiable, naming the pair and nothing of the document; a `pattern` or `format` on any other member verifies. Once a document passes the dialect and unverifiable checks, a root `additionalProperties: false` with no `properties._schema` forbids the stamp and is a mismatch; one that also holds, say, `maxProperties` is unverifiable first.
 
 - **The core runs a run after its bootstrap line** (flyingrobots/parley-vous#222, fourth slice, first

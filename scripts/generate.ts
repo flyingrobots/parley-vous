@@ -16,7 +16,8 @@
 // generated/manifest.json records what generation saw and wrote: the SDL's digest, the Dockerfile's,
 // the four generator versions, each schema file's digest and the bundle's, and the digest of the
 // set of schemas the bundle holds (`schemaSetDigest`, not a released snapshot), and the Rust module of
-// the message types (`MESSAGES`, in the core crate, which includes it) with its digest, and the TypeScript and Python modules (`MODULES`) with theirs. The offline check
+// the message types (`MESSAGES`, in the core crate, which includes it) with its digest, and the TypeScript and Python modules (`MODULES`) with theirs,
+// and, under `bridge`, the bridge SDL's digest, its payload schemas, their `bridgeSetDigest` and its three modules (`BRIDGE_MODULES`). The offline check
 // recomputes all of them from the working tree, so an SDL edited without regenerating, a generated file edited by hand, or a generator
 // version changed in package.json without regenerating, fails `bun test`. It cannot prove the files
 // are what the SDL generates: only the Docker run can, and CI runs it.
@@ -58,6 +59,24 @@ export const MODULES = [
   { key: "python", path: MESSAGES_PY, image: IMAGE_MESSAGES_PY, label: "Python module" },
 ] as const;
 export const MANIFEST = "generated/manifest.json";
+/**
+ * The bridge SDL (ADR 0001, Decision 1; flyingrobots/parley-vous#330): the payloads that cross the
+ * bridge between the core and a language package and are not protocol messages. It is lowered on
+ * its own, and its outputs are not the protocol's: one JSON Schema per payload under
+ * `generated/bridge/`, with no `$id` (a payload has no identity) and not in the bundle, and three
+ * modules, each where its consumer reads it. The manifest pins them under `bridge`, with
+ * `bridgeSetDigest`, the digest of the set of payload schemas, built as `schemaSetDigest` is.
+ */
+export const BRIDGE_SDL = "spec/parley-vous-bridge.graphql";
+export const BRIDGE_SCHEMAS = "generated/bridge";
+/** Where the image writes the payload schemas, in its own layout. */
+export const IMAGE_BRIDGE_SCHEMAS = "bridge/schemas";
+/** The bridge's modules: manifest key under `bridge`, committed path, the image's path, what to call it. */
+export const BRIDGE_MODULES = [
+  { key: "rust", path: "crates/parley-vous-core/src/bridge/generated.rs", image: "bridge/payloads.rs", label: "bridge Rust module" },
+  { key: "typescript", path: "packages/parley-vous/src/bridge.generated.ts", image: "bridge/payloads.ts", label: "bridge TypeScript module" },
+  { key: "python", path: "packages/parley-emit-py/parley_vous_bridge.py", image: "bridge/payloads.py", label: "bridge Python module" },
+] as const;
 
 export interface Problem { code: string; path: string; problem: string }
 export interface Config { wesley: string; wesleyParleyVous: string; wesleyParleyVousPy: string; wesleyPython: string }
@@ -70,7 +89,19 @@ export interface Manifest {
   messages: { path: string; sha256: string };
   typescript: { path: string; sha256: string };
   python: { path: string; sha256: string };
+  bridge: BridgeManifest;
 }
+/** The bridge's part of the manifest: its SDL, its payload schemas and their set digest, its modules. */
+export interface BridgeManifest {
+  sdl: { path: string; sha256: string };
+  schemas: Record<string, string>;
+  bridgeSetDigest: string;
+  rust: { path: string; sha256: string };
+  typescript: { path: string; sha256: string };
+  python: { path: string; sha256: string };
+}
+/** What generation read and wrote for the bridge, as bytes. */
+export interface BridgeOutput { sdl: Buffer; schemas: Record<string, Buffer>; rust: Buffer; typescript: Buffer; python: Buffer }
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 const bytes = (root: string, p: string): Buffer | null => { try { return readFileSync(join(root, p)); } catch { return null; } };
@@ -88,10 +119,10 @@ export function readConfig(root: string): Config {
   return { wesley: c.wesley, wesleyParleyVous: c.wesleyParleyVous, wesleyParleyVousPy: c.wesleyParleyVousPy, wesleyPython: c.wesleyPython };
 }
 
-/** The top-level message schema files of a tree, as `schemas/<name>`; `released/` is not generated. */
-function schemaNames(dir: string): string[] {
+/** The top-level schema files of a directory, as `<prefix>/<name>`; a subdirectory (`released/`) is not generated. */
+function schemaNames(dir: string, prefix: string = SCHEMAS): string[] {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith(".schema.json")).map((e) => `${SCHEMAS}/${e.name}`).sort();
+  return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith(".schema.json")).map((e) => `${prefix}/${e.name}`).sort();
 }
 
 /**
@@ -103,9 +134,15 @@ export function schemaSetDigest(schemas: Record<string, string>): string {
   return sha(Object.keys(schemas).sort().map((k) => `${k} ${schemas[k]}\n`).join(""));
 }
 
-export function buildManifest(args: { sdl: Buffer; dockerfile: Buffer; generators: Config; schemas: Record<string, Buffer>; bundle: Buffer; messages: Buffer; typescript: Buffer; python: Buffer }): Manifest {
-  const schemas: Record<string, string> = {};
-  for (const k of Object.keys(args.schemas).sort()) schemas[k] = sha(args.schemas[k]!);
+export function buildManifest(args: { sdl: Buffer; dockerfile: Buffer; generators: Config; schemas: Record<string, Buffer>; bundle: Buffer; messages: Buffer; typescript: Buffer; python: Buffer; bridge: BridgeOutput }): Manifest {
+  const digests = (files: Record<string, Buffer>) => {
+    const out: Record<string, string> = {};
+    for (const k of Object.keys(files).sort()) out[k] = sha(files[k]!);
+    return out;
+  };
+  const schemas = digests(args.schemas);
+  const payloads = digests(args.bridge.schemas);
+  const [rust, typescript, python] = BRIDGE_MODULES;
   return {
     sdl: { path: SDL, sha256: sha(args.sdl) },
     dockerfile: { path: DOCKERFILE, sha256: sha(args.dockerfile) },
@@ -115,6 +152,14 @@ export function buildManifest(args: { sdl: Buffer; dockerfile: Buffer; generator
     messages: { path: MESSAGES, sha256: sha(args.messages) },
     typescript: { path: MESSAGES_TS, sha256: sha(args.typescript) },
     python: { path: MESSAGES_PY, sha256: sha(args.python) },
+    bridge: {
+      sdl: { path: BRIDGE_SDL, sha256: sha(args.bridge.sdl) },
+      schemas: payloads,
+      bridgeSetDigest: schemaSetDigest(payloads),
+      rust: { path: rust.path, sha256: sha(args.bridge.rust) },
+      typescript: { path: typescript.path, sha256: sha(args.bridge.typescript) },
+      python: { path: python.path, sha256: sha(args.bridge.python) },
+    },
   };
 }
 export const manifestText = (m: Manifest) => JSON.stringify(m, null, 2) + "\n";
@@ -124,7 +169,7 @@ export function checkFresh(root: string): Problem[] {
   const out: Problem[] = [];
   const mt = bytes(root, MANIFEST);
   let m: Manifest;
-  try { m = JSON.parse(mt!.toString("utf8")); if (!m?.schemas || !m.bundle || !m.sdl || !m.messages || !m.typescript || !m.python) throw new Error("incomplete"); }
+  try { m = JSON.parse(mt!.toString("utf8")); if (!m?.schemas || !m.bundle || !m.sdl || !m.messages || !m.typescript || !m.python || !m.bridge?.schemas || !m.bridge.sdl || BRIDGE_MODULES.some((mod) => !m.bridge[mod.key])) throw new Error("incomplete"); }
   catch { return [{ code: "manifest.unreadable", path: MANIFEST, problem: `no readable manifest; ${REGEN}` }]; }
 
   const sdl = bytes(root, SDL);
@@ -164,14 +209,93 @@ export function checkFresh(root: string): Problem[] {
   }
   if (m.messages.path !== MESSAGES) out.push({ code: "messages.path", path: MANIFEST, problem: `the manifest places the Rust module at ${m.messages.path}, not ${MESSAGES}` });
   if (m.bundle?.schemaSetDigest !== schemaSetDigest(m.schemas)) out.push({ code: "bundle.schema_set", path: MANIFEST, problem: "the manifest's schemaSetDigest is not the digest of the schemas it records" });
+  out.push(...checkBridgeFresh(root, m.bridge));
   return out;
 }
 
-/** What an image run wrote (`schemas/`, the bundle and the Rust module under `outDir`), read. */
-function readOutput(outDir: string): { schemas: Record<string, Buffer>; bundle: Buffer | null; messages: Buffer | null; typescript: Buffer | null; python: Buffer | null } {
+/** Whether `name` is a GraphQL name, as a payload's type name is: decided by plain code, no pattern. */
+function isTypeName(name: string): boolean {
+  if (name === "") return false;
+  for (let i = 0; i < name.length; i++) {
+    const c = name.charCodeAt(i);
+    const letter = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+    const digit = c >= 48 && c <= 57;
+    if (!letter && !(digit && i > 0)) return false;
+  }
+  return true;
+}
+
+/**
+ * Why a manifest's `bridge.schemas` entry must not be read, or null. The manifest is input: an
+ * entry is read only when it is a plain `<Type>.schema.json` directly under `generated/bridge`
+ * (no `..`, no absolute path, no subdirectory) and, looked at with lstat from the checkout root
+ * without following a link, a regular file inside the checkout. So the check never reads outside
+ * the checkout, and never opens a FIFO or a device, which could block it. A missing file is not
+ * refused here: it is `bridge.schema.missing`.
+ */
+function bridgeEntryRefusal(root: string, p: string): Problem | null {
+  const prefix = `${BRIDGE_SCHEMAS}/`;
+  const suffix = ".schema.json";
+  const name = p.startsWith(prefix) ? p.slice(prefix.length) : "";
+  if (!name.endsWith(suffix) || name.includes("/") || name.includes("\\") || !isTypeName(name.slice(0, -suffix.length))) {
+    return { code: "bridge.schema.path", path: p, problem: `the manifest records a payload schema that is not a <Type>.schema.json directly under ${BRIDGE_SCHEMAS}; it is not read; ${REGEN}` };
+  }
+  const notRegular = (why: string): Problem => ({ code: "bridge.schema.not_regular", path: p, problem: `${why}; a payload schema is a regular file inside the checkout, and it is not read; ${REGEN}` });
+  const link = linkedPath(root, p);
+  if (link) return notRegular(`${link} is a symbolic link or leaves the checkout`);
+  let st;
+  try { st = lstatSync(join(root, p)); } catch { return null; }
+  return st.isFile() ? null : notRegular("it is not a regular file");
+}
+
+/** The cheap check of the bridge's files against the manifest's `bridge` section. */
+function checkBridgeFresh(root: string, b: BridgeManifest): Problem[] {
+  const out: Problem[] = [];
+  const sdl = bytes(root, BRIDGE_SDL);
+  if (!sdl || sha(sdl) !== b.sdl.sha256) out.push({ code: "bridge.sdl.stale", path: BRIDGE_SDL, problem: `the bridge SDL is not the one the payload files were made from; ${REGEN}` });
+  if (b.sdl.path !== BRIDGE_SDL) out.push({ code: "bridge.sdl.path", path: MANIFEST, problem: `the manifest places the bridge SDL at ${b.sdl.path}, not ${BRIDGE_SDL}` });
+  for (const [p, digest] of Object.entries(b.schemas)) {
+    const refused = bridgeEntryRefusal(root, p);
+    if (refused) { out.push(refused); continue; }
+    const f = bytes(root, p);
+    if (!f) { out.push({ code: "bridge.schema.missing", path: p, problem: `the manifest records it and it is gone; ${REGEN}` }); continue; }
+    if (sha(f) !== digest) out.push({ code: "bridge.schema.stale", path: p, problem: `it is not what was generated (edited by hand, or the bridge SDL regenerated it differently); ${REGEN}` });
+    try {
+      if ("$id" in JSON.parse(f.toString("utf8"))) out.push({ code: "bridge.schema.id", path: p, problem: "a payload schema carries an $id; a payload has no identity, and is known by the operation that takes it (ADR 0001)" });
+    } catch { out.push({ code: "bridge.schema.unreadable", path: p, problem: "the payload schema is not JSON" }); }
+  }
+  for (const p of schemaNames(join(root, BRIDGE_SCHEMAS), BRIDGE_SCHEMAS)) if (!(p in b.schemas)) out.push({ code: "bridge.schema.unrecorded", path: p, problem: `a payload schema the manifest does not record; ${REGEN}, or remove it` });
+  if (b.bridgeSetDigest !== schemaSetDigest(b.schemas)) out.push({ code: "bridge.set_digest", path: MANIFEST, problem: "the manifest's bridgeSetDigest is not the digest of the payload schemas it records" });
+  for (const mod of BRIDGE_MODULES) {
+    const f = bytes(root, mod.path);
+    if (!f) out.push({ code: `bridge.${mod.key}.missing`, path: mod.path, problem: `the generated ${mod.label} is gone; ${REGEN}` });
+    else if (sha(f) !== b[mod.key].sha256) out.push({ code: `bridge.${mod.key}.stale`, path: mod.path, problem: `the ${mod.label} is not what was generated (edited by hand, or the bridge SDL regenerated it differently); ${REGEN}` });
+    if (b[mod.key].path !== mod.path) out.push({ code: `bridge.${mod.key}.path`, path: MANIFEST, problem: `the manifest places the ${mod.label} at ${b[mod.key].path}, not ${mod.path}` });
+  }
+  return out;
+}
+
+/** The bridge's output of an image run: payload schemas by their committed path, and each module, or null. */
+interface BridgeMade { schemas: Record<string, Buffer>; rust: Buffer | null; typescript: Buffer | null; python: Buffer | null }
+
+/** What an image run wrote (`schemas/`, the bundle, the modules and the bridge's files under `outDir`), read. */
+function readOutput(outDir: string): { schemas: Record<string, Buffer>; bundle: Buffer | null; messages: Buffer | null; typescript: Buffer | null; python: Buffer | null; bridge: BridgeMade } {
   const schemas: Record<string, Buffer> = {};
   for (const p of schemaNames(join(outDir, SCHEMAS))) schemas[p] = readFileSync(join(outDir, p));
-  return { schemas, bundle: bytes(outDir, BUNDLE), messages: bytes(outDir, IMAGE_MESSAGES), typescript: bytes(outDir, IMAGE_MESSAGES_TS), python: bytes(outDir, IMAGE_MESSAGES_PY) };
+  const payloads: Record<string, Buffer> = {};
+  for (const p of schemaNames(join(outDir, IMAGE_BRIDGE_SCHEMAS), IMAGE_BRIDGE_SCHEMAS)) payloads[`${BRIDGE_SCHEMAS}/${p.slice(IMAGE_BRIDGE_SCHEMAS.length + 1)}`] = readFileSync(join(outDir, p));
+  const [rust, typescript, python] = BRIDGE_MODULES;
+  const bridge = { schemas: payloads, rust: bytes(outDir, rust.image), typescript: bytes(outDir, typescript.image), python: bytes(outDir, python.image) };
+  return { schemas, bundle: bytes(outDir, BUNDLE), messages: bytes(outDir, IMAGE_MESSAGES), typescript: bytes(outDir, IMAGE_MESSAGES_TS), python: bytes(outDir, IMAGE_MESSAGES_PY), bridge };
+}
+
+/** The bridge's output as `buildManifest` takes it, or why it is incomplete. */
+function bridgeOutput(root: string, made: BridgeMade): BridgeOutput | string {
+  if (Object.keys(made.schemas).length === 0) return "the image wrote no bridge payload schema";
+  for (const mod of BRIDGE_MODULES) if (!made[mod.key]) return `the image wrote no ${mod.label}`;
+  const sdl = bytes(root, BRIDGE_SDL);
+  if (!sdl) return `the bridge SDL ${BRIDGE_SDL} is gone`;
+  return { sdl, schemas: made.schemas, rust: made.rust!, typescript: made.typescript!, python: made.python! };
 }
 
 /** The Docker check: what the image wrote against what is committed, byte for byte. */
@@ -206,8 +330,26 @@ export function compareOutput(root: string, outDir: string): Problem[] {
       else if (!have.equals(f)) out.push({ code: "output.differs", path: mod.path, problem: `the committed ${mod.label} differs from what the SDL generates; ${REGEN}` });
     }
   }
+  const committedPayloads = new Set(schemaNames(join(root, BRIDGE_SCHEMAS), BRIDGE_SCHEMAS));
+  for (const [p, b] of Object.entries(made.bridge.schemas)) {
+    const have = bytes(root, p);
+    if (!have) out.push({ code: "output.unrecorded", path: p, problem: `the bridge SDL generates it and it is not committed; ${REGEN}` });
+    else if (!have.equals(b)) out.push({ code: "output.differs", path: p, problem: `the committed payload schema differs from what the bridge SDL generates; ${REGEN}` });
+  }
+  for (const p of committedPayloads) if (!(p in made.bridge.schemas)) out.push({ code: "output.missing", path: p, problem: `committed, but the bridge SDL no longer generates it; ${REGEN}` });
+  for (const mod of BRIDGE_MODULES) {
+    const f = made.bridge[mod.key];
+    if (!f) out.push({ code: "output.missing", path: mod.path, problem: `the image wrote no ${mod.label}` });
+    else {
+      const have = bytes(root, mod.path);
+      if (!have) out.push({ code: "output.unrecorded", path: mod.path, problem: `the ${mod.label} is not committed; ${REGEN}` });
+      else if (!have.equals(f)) out.push({ code: "output.differs", path: mod.path, problem: `the committed ${mod.label} differs from what the bridge SDL generates; ${REGEN}` });
+    }
+  }
   if (out.length === 0) {
-    const want = manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle!, messages: made.messages!, typescript: made.typescript!, python: made.python! }));
+    const bridge = bridgeOutput(root, made.bridge);
+    if (typeof bridge === "string") return [{ code: "output.missing", path: BRIDGE_SDL, problem: bridge }];
+    const want = manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle!, messages: made.messages!, typescript: made.typescript!, python: made.python!, bridge }));
     if (bytes(root, MANIFEST)?.toString("utf8") !== want) out.push({ code: "manifest.differs", path: MANIFEST, problem: `the manifest is not the one these outputs, this SDL and these versions give; ${REGEN}` });
   }
   return out;
@@ -256,18 +398,56 @@ export function outputRefusal(root: string, writing: string[] = []): { code: str
   };
   // Every directory it creates or writes into, and every file it writes: the module destinations
   // under packages/ included, and the directories above them, which the walk from the root covers.
-  const paths = [SCHEMAS, "generated", dirname(MESSAGES), ...MODULES.map((m) => dirname(m.path)), BUNDLE, MESSAGES, ...MODULES.map((m) => m.path), MANIFEST];
+  const paths = [SCHEMAS, "generated", BRIDGE_SCHEMAS, dirname(MESSAGES), ...MODULES.map((m) => dirname(m.path)), ...BRIDGE_MODULES.map((m) => dirname(m.path)), BUNDLE, MESSAGES, ...MODULES.map((m) => m.path), ...BRIDGE_MODULES.map((m) => m.path), MANIFEST];
   for (const path of paths) {
     const r = link(path);
     if (r) return r;
   }
-  let present: string[] = [];
-  try {
-    present = readdirSync(join(root, SCHEMAS)).filter((n) => n.endsWith(".schema.json")).map((n) => `${SCHEMAS}/${n}`);
-  } catch (e) {
-    const code = (e as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT" && code !== "ENOTDIR") {
-      return { code: "generate.output_unreadable", error: `${SCHEMAS} cannot be listed (${code ?? String(e)}); generating cannot tell what it would overwrite` };
+  // Every destination has the type writing needs, before anything is written: a directory it
+  // writes into, and each directory above it, is a directory or absent; a file it writes is a
+  // regular file or absent. Otherwise a later write would fail after earlier outputs were replaced,
+  // leaving the manifest describing the previous generation (Codex round 1 on #335, finding 2).
+  // Only ENOENT is absence. ENOTDIR means a component above is not a directory, which the walk
+  // over each directory's components refuses first, since every file's parent is among them. Any
+  // other error (EACCES on a directory with no search permission, for one) is a refusal: generating
+  // cannot tell what is there, and would fail part-way (Codex round 2 on #335, finding 1).
+  const kind = (path: string): "file" | "directory" | "other" | null | { unreadable: string } => {
+    try {
+      const st = lstatSync(join(root, path));
+      // A symbolic link is the link checks' to refuse, by name, as generate.output_symlink.
+      if (st.isSymbolicLink()) return null;
+      return st.isFile() ? "file" : st.isDirectory() ? "directory" : "other";
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      return code === "ENOENT" || code === "ENOTDIR" ? null : { unreadable: code ?? String(e) };
+    }
+  };
+  const unreadable = (path: string, why: string) => ({ code: "generate.output_unreadable", error: `${path} cannot be examined (${why}); generating cannot tell what it would overwrite` });
+  const dirs = [SCHEMAS, "generated", BRIDGE_SCHEMAS, dirname(MESSAGES), ...MODULES.map((m) => dirname(m.path)), ...BRIDGE_MODULES.map((m) => dirname(m.path))];
+  for (const dir of dirs) {
+    const parts = dir.split("/");
+    for (let i = 1; i <= parts.length; i++) {
+      const at = parts.slice(0, i).join("/");
+      const k = kind(at);
+      if (k !== null && typeof k === "object") return unreadable(at, k.unreadable);
+      if (k !== null && k !== "directory") return { code: "generate.output_not_directory", error: `${at} is not a directory; generating writes into it, so it would fail part-way, after replacing other outputs` };
+    }
+  }
+  const files = [BUNDLE, MESSAGES, ...MODULES.map((m) => m.path), ...BRIDGE_MODULES.map((m) => m.path), MANIFEST, ...writing];
+  for (const file of files) {
+    const k = kind(file);
+    if (k !== null && typeof k === "object") return unreadable(file, k.unreadable);
+    if (k !== null && k !== "file") return { code: "generate.output_not_file", error: `${file} is not a regular file; generating writes it, so it would fail part-way, after replacing other outputs` };
+  }
+  const present: string[] = [];
+  for (const dir of [SCHEMAS, BRIDGE_SCHEMAS]) {
+    try {
+      present.push(...readdirSync(join(root, dir)).filter((n) => n.endsWith(".schema.json")).map((n) => `${dir}/${n}`));
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") {
+        return { code: "generate.output_unreadable", error: `${dir} cannot be listed (${code ?? String(e)}); generating cannot tell what it would overwrite` };
+      }
     }
   }
   for (const path of [...present, ...writing]) {
@@ -287,9 +467,11 @@ export function writeOutput(root: string, outDir: string): { schemas: number } {
   const made = readOutput(outDir);
   if (!made.bundle || Object.keys(made.schemas).length === 0) throw new Error("the image wrote no schemas or no bundle");
   if (!made.messages) throw new Error("the image wrote no Rust module");
-  const refused = outputRefusal(root, Object.keys(made.schemas));
+  const refused = outputRefusal(root, [...Object.keys(made.schemas), ...Object.keys(made.bridge.schemas)]);
   if (refused) throw new OutputRefused(refused.code, refused.error);
   for (const mod of MODULES) if (!made[mod.key]) throw new Error(`the image wrote no ${mod.label}`);
+  const bridge = bridgeOutput(root, made.bridge);
+  if (typeof bridge === "string") throw new Error(bridge);
   mkdirSync(join(root, SCHEMAS), { recursive: true });
   mkdirSync(dirname(join(root, MESSAGES)), { recursive: true });
   mkdirSync(join(root, "generated"), { recursive: true });
@@ -301,7 +483,14 @@ export function writeOutput(root: string, outDir: string): { schemas: number } {
     mkdirSync(dirname(join(root, mod.path)), { recursive: true });
     writeFileSync(join(root, mod.path), made[mod.key]!);
   }
-  writeFileSync(join(root, MANIFEST), manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle, messages: made.messages, typescript: made.typescript!, python: made.python! })));
+  mkdirSync(join(root, BRIDGE_SCHEMAS), { recursive: true });
+  for (const p of schemaNames(join(root, BRIDGE_SCHEMAS), BRIDGE_SCHEMAS)) if (!(p in bridge.schemas)) unlinkSync(join(root, p));
+  for (const [p, b] of Object.entries(bridge.schemas)) writeFileSync(join(root, p), b);
+  for (const mod of BRIDGE_MODULES) {
+    mkdirSync(dirname(join(root, mod.path)), { recursive: true });
+    writeFileSync(join(root, mod.path), bridge[mod.key]);
+  }
+  writeFileSync(join(root, MANIFEST), manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle, messages: made.messages, typescript: made.typescript!, python: made.python!, bridge })));
   return { schemas: Object.keys(made.schemas).length };
 }
 
@@ -426,6 +615,7 @@ export function runImage(root: string, spawn: typeof spawnSync = spawnSync, base
   const info = spawn("docker", ["info", "--format", "{{.ServerVersion}}"], { encoding: "utf8" });
   if (info.error || info.status !== 0) return { error: "Docker is not available (`docker info` failed); the pipeline runs in an image" };
   assertUniqueTypes(readFileSync(join(root, SDL), "utf8"), SDL);
+  assertUniqueTypes(readFileSync(join(root, BRIDGE_SDL), "utf8"), BRIDGE_SDL);
   const cfg = readConfig(root);
   const released = releasedContext(root, baseline);
   if ("error" in released) return released;

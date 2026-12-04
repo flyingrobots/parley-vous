@@ -72,6 +72,14 @@ the candidate's own), so a message version that breaks spec §4.5 fails `bun run
 `release-parley-emit-py.yml`) and in their dry runs, and by hand. The pinned generators are `config.wesley`, `config.wesleyParleyVous`, `config.wesleyParleyVousPy`
 and `config.wesleyPython` in `package.json`. See [Message SDL](docs/topics/message-sdl/README.md).
 
+The bridge's payloads (ADR 0001) are not protocol, so they have an SDL of their own,
+`spec/parley-vous-bridge.graphql`, which the same image lowers separately into
+`generated/bridge/*.schema.json` (no `$id`, not in the bundle), `crates/parley-vous-core/src/bridge/generated.rs`,
+`packages/parley-vous/src/bridge.generated.ts` and `packages/parley-emit-py/parley_vous_bridge.py`, pinned
+under the manifest's `bridge` with `bridgeSetDigest`. The same rules hold: never edit them by
+hand, regenerate on any edit, commit with the SDL. An embedded protocol message is a
+`ProtocolMessage`, a JSON object carried as it is; never give a payload a stricter type for one.
+
 ## The libraries
 
 `packages/` holds the conforming implementations as Bun workspace packages: `parley-vous` is the

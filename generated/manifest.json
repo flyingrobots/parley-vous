@@ -5,12 +5,12 @@
   },
   "dockerfile": {
     "path": "spec/generate/Dockerfile",
-    "sha256": "f925b558dbb0bda5f372281bad6b1292091b956f7eaeb27fca9386187211e327"
+    "sha256": "95892c6e692055de33c7a8203523e7b9c3baa10b9167752a8eff8eb98080c19e"
   },
   "generators": {
     "wesley": "0.3.0-alpha.4",
-    "wesleyParleyVous": "0.1.0-alpha.2",
-    "wesleyParleyVousPy": "0.1.0a2",
+    "wesleyParleyVous": "0.1.0-alpha.3",
+    "wesleyParleyVousPy": "0.1.0a3",
     "wesleyPython": "0.1.0a1"
   },
   "schemas": {
@@ -48,5 +48,33 @@
   "python": {
     "path": "packages/parley-emit-py/parley_vous_messages.py",
     "sha256": "129cd5e508105174354ab14def3304095dedfbe7347ee08f0b9a20d65b5c98ea"
+  },
+  "bridge": {
+    "sdl": {
+      "path": "spec/parley-vous-bridge.graphql",
+      "sha256": "eb60b00f84473e9fda876343031bac55a187cd7cc998081f24c4cb1ef1d6902e"
+    },
+    "schemas": {
+      "generated/bridge/EmitOutcome.schema.json": "8647037446d608bbf78315e820f88a6ad5f0c38427820469d3f528d6c61fb72d",
+      "generated/bridge/EmitRequest.schema.json": "1fc9745c154099746ac9dbcff623f430a8b7db77447848458b1f9005f1311f34",
+      "generated/bridge/EndOutcome.schema.json": "9c164f8d2025125e4517e8fd411c72312603bfe69a2cd4a3628c1498a0c7f09f",
+      "generated/bridge/ReadAnswer.schema.json": "3b028671dfea6054e4b3d96948e7276ac6b2121a58b51618d9f13b01442ce62a",
+      "generated/bridge/ReadRequest.schema.json": "ed81506d692213352a68eb79e22b45a52eae78b06e55055f2f78d990cf7f7909",
+      "generated/bridge/StartConfiguration.schema.json": "0cb96a9ee9d888c13686f15a3c284a8493a57af06d71a73302ae51378a1a72c0",
+      "generated/bridge/ToolDeclaration.schema.json": "da4a2c6ef93c0362acd193037848270d21a90e48819e344c0ce6d7967e1df5b8"
+    },
+    "bridgeSetDigest": "8a3e36882ea41d215ff26c06f236f9437d4bd12c6834882470bda158c8be98f0",
+    "rust": {
+      "path": "crates/parley-vous-core/src/bridge/generated.rs",
+      "sha256": "7c4e42cff18f7474f53af0cf38a55fb4d90e4ea5f7a4bf3ecf82f81945c43cd6"
+    },
+    "typescript": {
+      "path": "packages/parley-vous/src/bridge.generated.ts",
+      "sha256": "256368d32dd653dac9682bd760258656e97acde9df903590f351ea2014b95a06"
+    },
+    "python": {
+      "path": "packages/parley-emit-py/parley_vous_bridge.py",
+      "sha256": "6c643f7154ca3c028a41f9f2a6bf1b9750cefb17d67f8e7e8488f265ed9c44f0"
+    }
   }
 }

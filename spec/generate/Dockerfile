@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 #
 # Generates Parley-vous's JSON Schemas and its Rust, TypeScript and Python message types from the SDL
-# (spec §4.4), hermetically. The SDL is the source; this image is the only thing that turns it into
-# the files under schemas/, the bundle and the three modules under generated/.
+# (spec §4.4), and the bridge's payload schemas and types from the bridge SDL (ADR 0001), hermetically.
+# The SDLs are the source; this image is the only thing that turns them into the files under
+# schemas/, the bundle and the three modules under generated/, and the bridge's under bridge/.
 #
 # The one step that uses the network is the install of the generators: two from the crates.io
 # registry, each at exactly the version package.json `config` names (`wesley`, `wesleyParleyVous`),
@@ -37,7 +38,7 @@ RUN --network=none test -n "${WESLEY}" && test -n "${WESLEY_PARLEY_VOUS}" && tes
 RUN cargo install wesley-cli --locked --version "=${WESLEY}" --root /opt/generators \
  && cargo install wesley-parley-vous --locked --version "=${WESLEY_PARLEY_VOUS}" --root /opt/generators \
  && mkdir -p /opt/pygen \
- && for wheel in "wesley-parley-vous wesley_parley_vous-${WESLEY_PARLEY_VOUS_PY}-py3-none-any.whl c1eb9798969637f75025b0b70d85f484ab78048d7b017517b3f5c163ef10dc1a" \
+ && for wheel in "wesley-parley-vous wesley_parley_vous-${WESLEY_PARLEY_VOUS_PY}-py3-none-any.whl 04a94c37421db2313f0700aba6189adc68ea6240f59371b859c20e1661097480" \
                  "wesley-python wesley_python-${WESLEY_PYTHON}-py3-none-any.whl eb2f180c54b2ba91054e6c8f26de83a7436f0c614bb7f9182a74717013258d7d"; do \
       set -- ${wheel}; \
       curl --fail --silent --show-error --location --output "/tmp/$2" "https://files.pythonhosted.org/packages/py3/${2:0:1}/$1/$2" || exit 1; \
@@ -54,6 +55,9 @@ RUN --network=none useradd --create-home --uid 10001 generate && mkdir /work && 
 USER generate
 WORKDIR /work
 COPY --from=spec --chown=generate parley-vous.graphql spec/parley-vous.graphql
+# The bridge SDL (ADR 0001, Decision 1; flyingrobots/parley-vous#330): the payloads that cross the
+# bridge and are not protocol, lowered on their own below.
+COPY --from=spec --chown=generate parley-vous-bridge.graphql spec/parley-vous-bridge.graphql
 # The released snapshots the BASELINE holds (schemas/released/<id>/<version>.schema.json, spec §4.6), for the version
 # check below; empty before the first release.
 COPY --from=released --chown=generate . released
@@ -67,16 +71,26 @@ COPY --from=released --chown=generate . released
 # flyingrobots/parley-vous#122): a released version must be its snapshot, and an unreleased one must
 # be bumped as far as its change needs over the latest release. A failure fails the build, naming the
 # message. The rules are the generator's own; nothing here restates them.
+# Last, the bridge SDL is lowered to an IR of its own (one lowering per SDL: Wesley keeps only the
+# last of several --schema flags, flyingrobots/wesley#846) and rendered into one JSON Schema per
+# payload (no $id, no bundle) and the Rust, TypeScript and Python payload types, the Python module
+# from the bridge's own model.
 # The step first proves it is offline: its only network interface is loopback.
 RUN --network=none test "$(ls /sys/class/net)" = lo \
- && mkdir -p out/schemas out/generated \
+ && mkdir -p out/schemas out/generated out/bridge/schemas \
  && wesley schema lower --schema spec/parley-vous.graphql --json > ir.json \
  && wesley-parley-vous json-schema --ir ir.json --out out/schemas --bundle out/generated/parley-vous.schema.json \
  && wesley-parley-vous rust --ir ir.json --out out/generated/messages.rs \
  && wesley-parley-vous typescript --ir ir.json --out out/generated/messages.ts \
  && wesley-parley-vous model --ir ir.json > model.json \
  && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/opt/pygen python3 -m wesley_parley_vous python --model model.json --out out/generated/messages.py \
- && wesley-parley-vous versions --ir ir.json --released released
+ && wesley-parley-vous versions --ir ir.json --released released \
+ && wesley schema lower --schema spec/parley-vous-bridge.graphql --json > bridge-ir.json \
+ && wesley-parley-vous json-schema --ir bridge-ir.json --out out/bridge/schemas \
+ && wesley-parley-vous rust --ir bridge-ir.json --out out/bridge/payloads.rs \
+ && wesley-parley-vous typescript --ir bridge-ir.json --out out/bridge/payloads.ts \
+ && wesley-parley-vous model --ir bridge-ir.json > bridge-model.json \
+ && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/opt/pygen python3 -m wesley_parley_vous python --model bridge-model.json --out out/bridge/payloads.py
 
 FROM scratch AS out
 COPY --from=generate /work/out/ /

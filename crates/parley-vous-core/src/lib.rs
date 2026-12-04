@@ -14,6 +14,10 @@
 //!
 //! [`messages`] holds the message types, generated from the SDL.
 //!
+//! [`bridge`] holds the bridge's payload types, generated from the bridge SDL (ADR 0001): what
+//! crosses between the core and a language package and is not a protocol message. No export uses
+//! them yet (flyingrobots/parley-vous#311).
+//!
 //! [`mod@write`] holds the writer's rules, built in parts (flyingrobots/parley-vous#222): writing
 //! one line, placing the receipt and starting a run, the secrets of a run and the receipt head,
 //! redaction against the declared schema, discovery and command selection, sinks, sidecars, `end`
@@ -44,6 +48,7 @@
 
 extern crate alloc;
 
+pub mod bridge;
 mod contain;
 pub mod digest;
 pub mod format;
