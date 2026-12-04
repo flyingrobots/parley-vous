@@ -1976,8 +1976,11 @@ fn tree(fs: &MemoryFilesystem, skip: &[&str]) -> Vec<(String, Option<Vec<u8>>)> 
             if let Ok(bytes) = fs.read(&path) {
                 out.push((path, Some(bytes)));
             } else {
-                out.push((path.clone(), None));
-                todo.push(path);
+                // A directory is walked; anything else unreadable (a dangling link) is listed.
+                if fs.list_dir(&path).is_ok() {
+                    todo.push(path.clone());
+                }
+                out.push((path, None));
             }
         }
     }
@@ -2219,22 +2222,39 @@ fn decision_from(locked: bool, dry_run: bool) -> (String, Vec<String>) {
             ..tool("count", 5)
         },
     );
+    let own_stem = own(&run).strip_suffix(".jsonl").unwrap().to_owned();
+    let before = tree(&w.fs.inner.borrow(), &[&own_stem]);
     let retained = retain(&mut w, &mut run, 1);
-    let decision = match retained.outcome {
+    if dry_run {
+        let after = tree(&w.fs.inner.borrow(), &[&own_stem]);
+        assert_eq!(before, after, "a dry run changes nothing");
+    }
+    (summary(&retained.outcome).1, retained.recovery.restored)
+}
+
+/// An outcome as `(kind, decision)`: the decision is the same text for a dry run's
+/// `WouldDelete` and a live pass's `Deleted`, so the two compare; the kind tells them apart.
+fn summary(outcome: &RetentionOutcome) -> (&'static str, String) {
+    match outcome {
         RetentionOutcome::WouldDelete {
             counted,
             receipts,
             spared,
-        }
-        | RetentionOutcome::Deleted {
+        } => (
+            "WouldDelete",
+            format!("{counted} {receipts:?} spared {spared:?}"),
+        ),
+        RetentionOutcome::Deleted {
             counted,
             receipts,
             spared,
             ..
-        } => format!("{counted} {receipts:?} spared {spared:?}"),
-        other => format!("{other:?}"),
-    };
-    (decision, retained.recovery.restored)
+        } => (
+            "Deleted",
+            format!("{counted} {receipts:?} spared {spared:?}"),
+        ),
+        other => ("other", format!("{other:?}")),
+    }
 }
 
 // Round 5, finding 4: the preview decides on the state recovery would produce.
@@ -2422,7 +2442,7 @@ fn sidecars_aside_behind_another_runs_receipt_stay_stranded() {
 
 /// The decision of a pass with a count of 1 over a completed old receipt whose sidecar name
 /// holds a file (`link` false) or a link, dry or live.
-fn decision_over_a_strange_stem(link: bool, dry_run: bool) -> String {
+fn decision_over_a_strange_stem(link: bool, dry_run: bool) -> (&'static str, String) {
     let mut w = world();
     plant(&mut w.fs, "OLD", "count", -2 * DAY_MS, true);
     if link {
@@ -2438,28 +2458,25 @@ fn decision_over_a_strange_stem(link: bool, dry_run: bool) -> String {
             ..tool("count", 1)
         },
     );
-    match retain(&mut w, &mut run, 1).outcome {
-        RetentionOutcome::WouldDelete {
-            counted,
-            receipts,
-            spared,
-        }
-        | RetentionOutcome::Deleted {
-            counted,
-            receipts,
-            spared,
-            ..
-        } => format!("{counted} {receipts:?} spared {spared:?}"),
-        other => format!("{other:?}"),
+    let own_stem = own(&run).strip_suffix(".jsonl").unwrap().to_owned();
+    let before = tree(&w.fs, &[&own_stem]);
+    let outcome = retain(&mut w, &mut run, 1).outcome;
+    if dry_run {
+        assert_eq!(
+            before,
+            tree(&w.fs, &[&own_stem]),
+            "a dry run changes nothing"
+        );
     }
+    summary(&outcome)
 }
 
 // Round 6, finding 3: the preview spares what a live pass spares: a file at the stem.
 #[test]
 fn a_dry_run_spares_a_bundle_with_a_file_at_its_sidecar_name_as_a_live_pass_does() {
     assert_eq!(
-        decision_over_a_strange_stem(false, true),
-        decision_over_a_strange_stem(false, false)
+        decision_over_a_strange_stem(false, true).1,
+        decision_over_a_strange_stem(false, false).1
     );
 }
 
@@ -2467,8 +2484,8 @@ fn a_dry_run_spares_a_bundle_with_a_file_at_its_sidecar_name_as_a_live_pass_does
 #[test]
 fn a_dry_run_spares_a_bundle_with_a_link_at_its_sidecar_name_as_a_live_pass_does() {
     assert_eq!(
-        decision_over_a_strange_stem(true, true),
-        decision_over_a_strange_stem(true, false)
+        decision_over_a_strange_stem(true, true).1,
+        decision_over_a_strange_stem(true, false).1
     );
 }
 
@@ -2628,7 +2645,9 @@ fn an_end_under_a_foreign_schema_does_not_complete_a_receipt() {
 
 /// The decision of a pass with a count of 1 over a completed receipt of this tool left aside
 /// with a regular file in place of its sidecar directory, dry or live.
-fn decision_over_a_bundle_aside_with_a_strange_sidecar_entry(dry_run: bool) -> String {
+fn decision_over_a_bundle_aside_with_a_strange_sidecar_entry(
+    dry_run: bool,
+) -> (&'static str, String) {
     let mut w = world();
     plant_aside(
         &mut w.fs,
@@ -2643,28 +2662,32 @@ fn decision_over_a_bundle_aside_with_a_strange_sidecar_entry(dry_run: bool) -> S
             ..tool("count", 1)
         },
     );
-    match retain(&mut w, &mut run, 1).outcome {
-        RetentionOutcome::WouldDelete {
-            counted,
-            receipts,
-            spared,
-        }
-        | RetentionOutcome::Deleted {
-            counted,
-            receipts,
-            spared,
-            ..
-        } => format!("{counted} {receipts:?} spared {spared:?}"),
-        other => format!("{other:?}"),
+    let own_stem = own(&run).strip_suffix(".jsonl").unwrap().to_owned();
+    let before = tree(&w.fs, &[&own_stem]);
+    let outcome = retain(&mut w, &mut run, 1).outcome;
+    if dry_run {
+        assert_eq!(
+            before,
+            tree(&w.fs, &[&own_stem]),
+            "a dry run changes nothing"
+        );
     }
+    summary(&outcome)
 }
 
 // Round 7, finding 3: the preview checks what recovery would put at the stem.
 #[test]
 fn a_dry_run_spares_a_bundle_whose_sidecar_entry_recovery_would_restore_as_a_file() {
+    // Round 8, finding C: concretely, in each mode. Two receipts counted (this run's and the
+    // one recovery gives back), none deleted, that one spared.
+    let expected = format!("2 [] spared [{:?}]", file("ASIDE"));
     assert_eq!(
         decision_over_a_bundle_aside_with_a_strange_sidecar_entry(true),
-        decision_over_a_bundle_aside_with_a_strange_sidecar_entry(false)
+        ("WouldDelete", expected.clone())
+    );
+    assert_eq!(
+        decision_over_a_bundle_aside_with_a_strange_sidecar_entry(false),
+        ("Deleted", expected)
     );
 }
 
@@ -2690,4 +2713,76 @@ fn a_dry_run_step_records_what_it_would_spare() {
             .contains("something other than a directory"),
         "{step}"
     );
+}
+
+/// The decision of a pass with a count of 1 over a receipt of this tool left aside under one
+/// token, and, under a later token, a regular file left aside for the same stem's sidecars.
+fn decision_over_split_tokens(dry_run: bool) -> (&'static str, String) {
+    let mut w = world();
+    let stem = rid("SPLIT");
+    plant_bytes(
+        &mut w.fs,
+        &format!(".retention-{TOKEN}-{stem}.held"),
+        (planted("SPLIT", "count") + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let later = "f".repeat(32);
+    plant_bytes(
+        &mut w.fs,
+        &format!(".retention-{later}-{stem}.sidecars"),
+        b"a file",
+        -2 * DAY_MS,
+    );
+    let mut run = start(
+        &mut w,
+        Start {
+            dry_run,
+            ..tool("count", 1)
+        },
+    );
+    let own_stem = own(&run).strip_suffix(".jsonl").unwrap().to_owned();
+    let before = tree(&w.fs, &[&own_stem]);
+    let outcome = retain(&mut w, &mut run, 1).outcome;
+    if dry_run {
+        assert_eq!(
+            before,
+            tree(&w.fs, &[&own_stem]),
+            "a dry run changes nothing"
+        );
+    }
+    summary(&outcome)
+}
+
+// Round 8, finding A: the dry run is the live pass on an overlay, so it decides as a live pass
+// does where recovery spans two tokens for one stem.
+#[test]
+fn a_dry_run_decides_as_a_live_pass_where_a_bundle_is_split_across_tokens() {
+    let expected = format!("2 [] spared [{:?}]", file("SPLIT"));
+    assert_eq!(
+        decision_over_split_tokens(false),
+        ("Deleted", expected.clone())
+    );
+    assert_eq!(decision_over_split_tokens(true), ("WouldDelete", expected));
+}
+
+// Round 8, finding B: quarantine entries are grouped by token and stem, so two bundles under one
+// token are each recovered.
+#[test]
+fn two_bundles_under_one_token_are_each_recovered() {
+    let mut w = world();
+    for label in ["ONE", "TWO"] {
+        plant_bytes(
+            &mut w.fs,
+            &format!(".retention-{TOKEN}-{}.held", rid(label)),
+            (planted(label, "count") + END_LINE).as_bytes(),
+            -2 * DAY_MS,
+        );
+    }
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 10);
+    let mut expected = vec![file("ONE"), file("TWO")];
+    expected.sort();
+    assert_eq!(retained.recovery.restored, expected);
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("ONE"))));
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("TWO"))));
 }
