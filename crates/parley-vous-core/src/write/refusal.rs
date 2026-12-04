@@ -8,9 +8,12 @@
 //! clock's, not the record's, and is as public as `t` is: it is never scrubbed, and it is named
 //! even when a declared secret happens to equal it.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
+
+use crate::write::withhold::Withheld;
 
 /// How an integer field broke spec §1.5 rule 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,6 +127,11 @@ pub enum Refusal {
     /// is not what the writer would scrub, so it is not written. Nothing is written and no `seq`
     /// is taken. Rebuild the record with the writer's set.
     SecretsDiffer,
+    /// The record was withheld in place of being written: redaction made it invalid under its
+    /// declared schema, or the writer holds the schema document and cannot evaluate it (spec
+    /// §5.3). No `seq` was taken and nothing was written. The [`Withheld`] builds the structured
+    /// error that stands in for it, and the run closes with status 4.
+    Withheld(Box<Withheld>),
     /// The record nests deeper than the core writes (`write::MAX_DEPTH` levels).
     TooDeep,
     /// The text of a record is not JSON this core reads: not JSON, a lone surrogate, nesting
@@ -198,6 +206,7 @@ impl fmt::Display for Refusal {
             Self::SecretsDiffer => f.write_str(
                 "the record was built from another supplied-secret state than the one it is written with",
             ),
+            Self::Withheld(withheld) => withheld.fmt(f),
             Self::TooDeep => f.write_str("the record nests deeper than the core writes"),
             Self::Unreadable(why) => write!(f, "the record is not JSON the core reads: {why}"),
         }

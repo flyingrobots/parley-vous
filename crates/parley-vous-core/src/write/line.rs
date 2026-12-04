@@ -14,6 +14,7 @@ use crate::write::render::{LineParts, render_line};
 use crate::write::scrub::{Pointer, Scrub, check_publishable, scrub_body_pointers};
 use crate::write::secrets::SecretSet;
 use crate::write::shape::shape_for;
+use crate::write::withhold::{Check, judge};
 
 /// The latest time a run id's 48 bits hold: 2^48-1 ms, in the year 10889.
 pub const MAX_RUN_ID_MILLIS: i64 = (1 << 48) - 1;
@@ -122,8 +123,11 @@ impl Line {
         self.t
     }
 
-    /// This line, naming further places a secret was replaced before the line was built (each once).
-    pub(crate) fn with_redacted_at(mut self, places: &[String]) -> Self {
+    /// This line, naming further places a secret was replaced before the line was built (each
+    /// once): a value the caller scrubbed itself, as a withheld record's error does
+    /// ([`Withheld::replaced_at`](crate::write::Withheld::replaced_at)).
+    #[must_use]
+    pub fn with_redacted_at(mut self, places: &[String]) -> Self {
         for place in places {
             if !self.redacted_at.contains(place) {
                 self.redacted_at.push(place.clone());
@@ -208,6 +212,25 @@ impl LineWriter {
         record: &Record,
         scrub: &Scrub<'_>,
     ) -> Result<Line, Refusal> {
+        self.line_checked(clock, record, scrub, &Check::NONE)
+    }
+
+    /// [`LineWriter::line`], holding a tool's record the scrub changed to the schema document the
+    /// writer holds for its pair (spec §5.3, [`Check`]). When redaction made it invalid, or the
+    /// document cannot be evaluated, nothing is written, no `seq` is taken, and the refusal is
+    /// [`Refusal::Withheld`]. A record the scrub did not change, a pair with no document and a
+    /// writer-built record are written as `line` writes them.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`LineWriter::line`], and [`Refusal::Withheld`].
+    pub fn line_checked<C: Clock + ?Sized>(
+        &mut self,
+        clock: &mut C,
+        record: &Record,
+        scrub: &Scrub<'_>,
+        check: &Check<'_>,
+    ) -> Result<Line, Refusal> {
         if matches!(scrub, Scrub::Tool) && self.secrets.occurs_in(record.event()) {
             return Err(Refusal::EventCarriesSecret);
         }
@@ -216,6 +239,39 @@ impl LineWriter {
         let redacted_at: Vec<String> = found.into_iter().map(Pointer::into_text).collect();
         let t = line_time(clock.wall())?;
         let seq = self.next_seq;
+        if matches!(scrub, Scrub::Tool) && check.document.is_some() && !redacted_at.is_empty() {
+            let mut head = Map::new();
+            head.insert(
+                String::from("event"),
+                Value::String(String::from(record.event())),
+            );
+            head.insert(String::from("t"), Value::from(t));
+            head.insert(String::from("seq"), Value::from(seq));
+            head.insert(
+                String::from("run"),
+                Value::String(String::from(self.run.as_str())),
+            );
+            let mut stamp = Map::new();
+            stamp.insert(
+                String::from("id"),
+                Value::String(String::from(record.schema_id())),
+            );
+            stamp.insert(
+                String::from("version"),
+                Value::String(String::from(record.schema_version())),
+            );
+            head.insert(String::from("_schema"), Value::Object(stamp));
+            judge(
+                &self.secrets,
+                check,
+                record.body(),
+                &body,
+                &head,
+                &redacted_at,
+                (record.schema_id(), record.schema_version()),
+            )
+            .map_err(Refusal::Withheld)?;
+        }
         let mut stamp = Map::new();
         stamp.insert(
             String::from("id"),
