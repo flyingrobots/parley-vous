@@ -145,9 +145,9 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
     for (const l of all) {
       const o = l.obj!;
       if (run !== null && o.run !== run) V("R6.run", "§1.3", l.stream, l.n, `run ${describe(o.run)} is not this run's ${run}`);
-      if (!Number.isInteger(o.seq) || typeof o.run !== "string") continue;
+      const key = eventKey(o);
+      if (key === null) continue;
       const seq = o.seq as number;
-      const key = `${seq}\u0000${o.run}`;
       const group = bySeq.get(key);
       if (group) group.lines.push(l); else bySeq.set(key, { seq, lines: [l] });
     }
@@ -186,10 +186,12 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
     }
     // R9 receipt copies of results, errors and warnings
     if (input.receipt !== undefined) {
-      const recSeqs = new Set(receipt.map((l) => l.obj!.seq)); const sidecarFor = new Set(receipt.filter((l) => l.obj!.event === "sidecar").map((l) => l.obj!.source));
+      // A copy is the same event, (run, seq); a sidecar stands for its `source` seq of its own run.
+      const copies = new Set(receipt.map((l) => eventKey(l.obj!)));
+      const sidecarFor = new Set(receipt.filter((l) => l.obj!.event === "sidecar").map((l) => eventKey({ run: l.obj!.run, seq: l.obj!.source })));
       for (const l of [...stdout.filter((x) => x.obj!.event !== "run"), ...stderr]) {
-        const o = l.obj!; if (!Number.isInteger(o.seq)) continue;
-        if (!recSeqs.has(o.seq) && !sidecarFor.has(o.seq)) V("R9.not_retained", "§5", l.stream, l.n, `${String(o.event)} seq ${String(o.seq)} has no copy or sidecar in the receipt`);
+        const o = l.obj!; const key = eventKey(o); if (key === null) continue;
+        if (!copies.has(key) && !sidecarFor.has(key)) V("R9.not_retained", "§5", l.stream, l.n, `${String(o.event)} seq ${String(o.seq)} has no copy or sidecar in the receipt`);
       }
     }
   }
@@ -202,7 +204,7 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
   if (unbootstrapped) {
     const ours = (l: Line) => run === null || l.obj!.run === run;
     const mine = all.filter(ours); const myReceipt = receipt.filter(ours);
-    const lastRec = myReceipt[myReceipt.length - 1];
+    const lastRec = receipt[receipt.length - 1]; // §5: complete by its actual last line, whatever run it names
     if (!lastRec || lastRec.obj!.event !== "end") V("R7.receipt_no_end", "§3.3", "receipt", lastRec?.n ?? 0, "last receipt line is not end: incomplete lifecycle evidence, EOF is not success");
     const end = myReceipt.find((l) => l.obj!.event === "end");
     if (end) {
@@ -230,15 +232,17 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
 
   // R8 redacted aggregate: every `end` present, on stdout and in the receipt, whether or not
   // stdout held a bootstrap line or R7 found an `end` missing. Copies of one event (one `seq`)
-  // are judged once, stdout's first; R6 reports copies that disagree.
+  // are judged once, stdout's first; one event is one (run, seq), as in R6, which reports copies that
+  // disagree. An `end` whose run is not a string is no copy of another and is judged alone.
   if (input.receipt !== undefined) {
     const headRedacted = receipt[0]?.obj?.event === "receipt.head" && receipt[0].obj!.redacted !== undefined;
     const anyRedaction = receipt.some((l) => l.obj!.event === "redaction");
-    const judged = new Set<unknown>();
+    const judged = new Set<string>();
     for (const l of [...stdout, ...receipt]) {
       const o = l.obj!;
-      if (o.event !== "end" || typeof o.redacted !== "boolean" || judged.has(o.seq)) continue;
-      judged.add(o.seq);
+      if (o.event !== "end" || typeof o.redacted !== "boolean") continue;
+      const key = eventKey(o);
+      if (key !== null) { if (judged.has(key)) continue; judged.add(key); }
       const endStatus = typeof o.status === "number" && Number.isInteger(o.status) ? o.status : null;
       if (!redactedAgrees(o.redacted, headRedacted || anyRedaction, endStatus)) V("R8.redacted_aggregate", "§3.3", l.stream, l.n, `end.redacted is ${String(o.redacted)} but the receipt says ${headRedacted || anyRedaction}`);
     }
@@ -252,6 +256,14 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
 
   const summary: Summary = { event: "doctor.summary", passed: out.length === 0, violations: out.length, lines: counts, run, status, partial };
   return [...out, summary];
+}
+
+/**
+ * An event's identity, its (run, seq) (spec §1.3), as a key: R6, R8 and R9 name one event by it.
+ * A line whose run is not a string or whose seq is not an integer has none, and is judged alone.
+ */
+function eventKey(o: Record<string, unknown>): string | null {
+  return typeof o.run === "string" && typeof o.seq === "number" && Number.isInteger(o.seq) ? `${o.seq}\u0000${o.run}` : null;
 }
 
 /**
@@ -309,13 +321,13 @@ function receiptAlone(receipt: Line[], V: (rule: string, section: string, stream
   if (!head || head.event !== "receipt.head") V("R5.head_first", "§5", "receipt", rs[0]?.n ?? 0, "first receipt line is not receipt.head");
   const first = head?.run;
   const run = typeof first === "string" ? first : null; // the head's run, or the first line's when the head is missing
-  const seen = new Set<number>();
+  const seen = new Set<string>(); // one event is one (run, seq), as in the doctor's R6
   for (const r of rs) {
     if (run !== null && r.obj.run !== run) V("R6.run", "§1.3", "receipt", r.n, `run ${String(r.obj.run)} is not this run's ${run}`);
-    const seq = seqOf(r.obj);
-    if (seq === null) continue;
-    if (seen.has(seq)) V("R6.duplicate", "§1.3", "receipt", r.n, `seq ${seq} appears twice on receipt`);
-    seen.add(seq);
+    const key = eventKey(r.obj);
+    if (key === null) continue;
+    if (seen.has(key)) V("R6.duplicate", "§1.3", "receipt", r.n, `seq ${String(r.obj.seq)} appears twice on receipt`);
+    seen.add(key);
   }
   const last = rs[rs.length - 1];
   if (!last || last.obj.event !== "end") V("R7.receipt_no_end", "§3.3", "receipt", last?.n ?? 0, "last receipt line is not end: incomplete lifecycle evidence, EOF is not success");
