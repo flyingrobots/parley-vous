@@ -433,7 +433,8 @@ describe("the generator versions are exact, and the build args come from them (M
   /** Every file generating writes, with its bytes: what a refused write must leave as it was. */
   const outputs = (r: string): Record<string, string> => {
     const out: Record<string, string> = {};
-    const files = [MANIFEST, BUNDLE, MESSAGES, ...MODULES.map((m) => m.path), ...BRIDGE_MODULES.map((m) => m.path), ...readdirSync(join(r, SCHEMAS)).filter((n) => n.endsWith(".schema.json")).map((n) => `${SCHEMAS}/${n}`)];
+    const listed = (dir: string) => existsSync(join(r, dir)) && require("node:fs").statSync(join(r, dir)).isDirectory() ? readdirSync(join(r, dir)).filter((n) => n.endsWith(".schema.json")).map((n) => `${dir}/${n}`) : [];
+    const files = [MANIFEST, BUNDLE, MESSAGES, ...MODULES.map((m) => m.path), ...BRIDGE_MODULES.map((m) => m.path), ...listed(SCHEMAS), ...listed(BRIDGE_SCHEMAS)];
     for (const f of files) if (existsSync(join(r, f)) && require("node:fs").statSync(join(r, f)).isFile()) out[f] = readFileSync(join(r, f)).toString("base64");
     return out;
   };
@@ -442,8 +443,42 @@ describe("the generator versions are exact, and the build args come from them (M
     const out = image(".");
     for (const f of [BUNDLE, IMAGE_MESSAGES, ...MODULES.map((m) => m.image), ...BRIDGE_MODULES.map((m) => m.image)]) writeFileSync(join(out, f), readFileSync(join(out, f), "utf8") + "\n");
     for (const n of readdirSync(join(out, SCHEMAS))) writeFileSync(join(out, SCHEMAS, n), readFileSync(join(out, SCHEMAS, n), "utf8") + "\n");
+    for (const n of readdirSync(join(out, IMAGE_BRIDGE_SCHEMAS))) writeFileSync(join(out, IMAGE_BRIDGE_SCHEMAS, n), readFileSync(join(out, IMAGE_BRIDGE_SCHEMAS, n), "utf8") + "\n");
     return out;
   };
+  test("the snapshot sees the payload schemas, and the image changes every one of them (Codex round 2, finding 2)", () => {
+    const r = root();
+    const snapped = Object.keys(outputs(r)).filter((f) => f.startsWith(`${BRIDGE_SCHEMAS}/`));
+    expect(snapped.sort()).toEqual(readdirSync(join(r, BRIDGE_SCHEMAS)).map((n) => `${BRIDGE_SCHEMAS}/${n}`).sort());
+    expect(snapped.length).toBe(7);
+    const out = changedImage();
+    for (const n of readdirSync(join(out, IMAGE_BRIDGE_SCHEMAS))) expect(readFileSync(join(out, IMAGE_BRIDGE_SCHEMAS, n)).equals(readFileSync(join(r, BRIDGE_SCHEMAS, n))), n).toBe(false);
+  });
+  const asRoot = typeof process.getuid === "function" && process.getuid() === 0;
+  test.skipIf(asRoot)("a destination directory with no search permission is refused by name before any write, not read as absent (Codex round 2, finding 1)", () => {
+    const r = root();
+    const out = changedImage();
+    const locked = join(r, dirname(BRIDGE_MODULES[0].path));
+    const before = outputs(r);
+    const fs = require("node:fs");
+    let thrown: unknown = null;
+    const lines: Record<string, unknown>[] = [];
+    let built = false;
+    let code: number | null = null;
+    fs.chmodSync(locked, 0o000);
+    try {
+      try { writeOutput(r, out); } catch (e) { thrown = e; }
+      code = run([], { root: r, image: () => { built = true; return { dir: out }; }, out: (l) => lines.push(l) });
+    } finally {
+      fs.chmodSync(locked, 0o755);
+    }
+    expect(thrown).toMatchObject({ code: "generate.output_unreadable" });
+    expect(String((thrown as Error).message)).toContain(BRIDGE_MODULES[0].path);
+    expect(code).toBe(2);
+    expect(lines[0]).toMatchObject({ event: "error", code: "generate.output_unreadable" });
+    expect(built, "refused before the image is built").toBe(false);
+    expect(outputs(r)).toEqual(before);
+  });
   for (const [what, block, code] of [
     ["generated/bridge is a regular file", BRIDGE_SCHEMAS, "generate.output_not_directory"],
     ["the bridge Rust module's directory is a regular file", dirname(BRIDGE_MODULES[0].path), "generate.output_not_directory"],
