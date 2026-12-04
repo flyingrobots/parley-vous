@@ -479,3 +479,92 @@ fn a_receipt_member_under_a_verbatim_name_is_scrubbed_on_the_receipt_route_too()
         )
     );
 }
+
+/// A writer-built `progress` record of a tool's own pair.
+fn progress() -> Record {
+    record(r#"{"event":"progress","done":1,"_schema":{"id":"t.progress","version":"1.0.0"}}"#)
+}
+
+#[test]
+fn a_receipt_member_at_a_writer_exempt_path_is_scrubbed_as_tool_text() {
+    // `/name` is a writer-built record's own position, never scrubbed when the builder supplied
+    // it. A receipt-only `name` is the extra's, not the builder's: it is scrubbed as a tool's text
+    // and recorded (spec §5.3; coordinator's ruling on flyingrobots/parley-vous#349, option B).
+    for route in [Route::Stdout, Route::Receipt] {
+        let mut w = world();
+        let mut run = started(&mut w, &["hunter2"]);
+        run.emit_with_receipt_extra(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            route,
+            &progress(),
+            &extra(json!({"name": "hunter2"})),
+            &Scrub::Writer { verbatim: &[] },
+        )
+        .unwrap();
+        assert_eq!(end(&mut w, &mut run, 0), 0);
+        let text = receipt_text(&w, &run);
+        assert!(!text.contains("hunter2"), "{route:?}: {text}");
+        let stdout = stream_text(&w, StreamName::Stdout);
+        assert!(!stdout.contains("hunter2"), "{route:?}: {stdout}");
+        let receipt = parsed(&text);
+        let line = the_event(&receipt, "progress");
+        assert_eq!(line["name"], "[redacted]", "{route:?}");
+        let redaction = the_event(&receipt, "redaction");
+        assert_eq!(
+            (redaction["in"].clone(), redaction["at"].as_str()),
+            (line["seq"].clone(), Some("/name")),
+            "{route:?}"
+        );
+        assert_eq!(the_event(&receipt, "end")["redacted"], true, "{route:?}");
+    }
+}
+
+#[test]
+fn a_writer_built_record_whose_receipt_member_redaction_breaks_its_schema_is_withheld() {
+    // The held schema wants a five-character `note` when present. The receipt-only `note` is a
+    // five-character declared secret: valid as handed over, `[redacted]` (ten) once scrubbed.
+    // Spec §5.3: neither copy is written, no `seq` is taken, and the run ends 4 with the error
+    // that stands in for the record.
+    let five = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {"note": {"type": "string", "minLength": 5, "maxLength": 5}}
+    });
+    for route in [Route::Stdout, Route::Receipt] {
+        let mut w = world();
+        let mut run = started(&mut w, &["abcde"]);
+        run.hold_schema("t.progress", "1.0.0", five.clone());
+        let before = snapshot(&w, &run);
+        let refusal = run
+            .emit_with_receipt_extra(
+                &mut w.fs,
+                &mut w.clock,
+                &mut w.streams,
+                route,
+                &progress(),
+                &extra(json!({"note": "abcde"})),
+                &Scrub::Writer { verbatim: &[] },
+            )
+            .expect_err("withheld");
+        assert!(
+            matches!(refusal, Refusal::Withheld(_)),
+            "{route:?}: {refusal:?}"
+        );
+        assert_eq!(snapshot(&w, &run), before, "{route:?}: no copy, no seq");
+        assert_eq!(end(&mut w, &mut run, 0), 4, "{route:?}");
+        let text = receipt_text(&w, &run);
+        assert!(!text.contains("abcde"), "{route:?}: {text}");
+        let receipt = parsed(&text);
+        assert!(
+            receipt.iter().all(|l| l["event"] != "progress"),
+            "{route:?}: {receipt:?}"
+        );
+        assert_eq!(
+            the_event(&receipt, "error")["code"],
+            "redaction.schema_conflict",
+            "{route:?}"
+        );
+    }
+}
