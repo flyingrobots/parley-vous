@@ -5,11 +5,13 @@
   },
   "dockerfile": {
     "path": "spec/generate/Dockerfile",
-    "sha256": "89cb4e7ea82eaed9c49a868a1cf8f8bcaa84be9619a404ce83d2b08dbc1b66e3"
+    "sha256": "eed42306fb7c2f2efe58f6664e08699558aa6015e5a5ec06643862b854e399b7"
   },
   "generators": {
     "wesley": "0.3.0-alpha.4",
-    "wesleyParleyVous": "0.1.0-alpha.2"
+    "wesleyParleyVous": "0.1.0-alpha.2",
+    "wesleyParleyVousPy": "0.1.0a2",
+    "wesleyPython": "0.1.0a1"
   },
   "schemas": {
     "schemas/parley-vous.cache.hit.schema.json": "ccc5526a45ce711c407690606d0a78035b07f89f66227792427e0a909ba1c8eb",
@@ -38,5 +40,13 @@
   "messages": {
     "path": "crates/parley-vous-core/src/messages/generated.rs",
     "sha256": "3126e373080f083b6620fecf8344b68e8b03bc21581de9cf464724d589ec985e"
+  },
+  "typescript": {
+    "path": "packages/parley-vous/src/messages.generated.ts",
+    "sha256": "84857b56b493759a70b0572881faf390caf5feb30432b5d7fb482ced29d07617"
+  },
+  "python": {
+    "path": "packages/parley-emit-py/parley_vous_messages.py",
+    "sha256": "6da9b53ddde0b91eae9cc930cc7b056cb4268d1ec9eb3aea71d5c374d61b395e"
   }
 }

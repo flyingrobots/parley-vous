@@ -53,8 +53,10 @@ python3 -m unittest discover -s crates/parley-vous-wasm/test -p 'test_*.py'   # 
 
 The SDL, `spec/parley-vous.graphql`, is the source of every message shape. `bun run generate`
 (needs Docker) builds `spec/generate/Dockerfile` and writes `schemas/*.schema.json`, the bundle
-`generated/parley-vous.schema.json`, the core's Rust message types
-`crates/parley-vous-core/src/messages/generated.rs` and `generated/manifest.json`; commit them with the SDL change,
+`generated/parley-vous.schema.json`, the message types in Rust
+(`crates/parley-vous-core/src/messages/generated.rs`), TypeScript
+(`packages/parley-vous/src/messages.generated.ts`) and Python
+(`packages/parley-emit-py/parley_vous_messages.py`), and `generated/manifest.json`; commit them with the SDL change,
 never edit them by hand, and then, in this order, commit them, run `bun run sync-schemas` in each
 package, and commit that (a package's pin names the commit it was synced at, which must hold the
 schemas it copied). Any SDL edit, a comment included, needs a regeneration. The bundle is
@@ -63,8 +65,8 @@ packaging, not a schema: no `$id`, no version, not under `schemas/`, pinned by t
 the cheap check against the manifest, with no Docker, and cannot show the files are what the SDL
 generates; `bun run generate:check` regenerates in the image and compares byte for byte, in CI's
 `generate` job, in the release gates of both packages (`release-parley-vous.yml`,
-`release-parley-emit-py.yml`) and in their dry runs, and by hand. The pinned generators are `config.wesley` and `config.wesleyParleyVous` in
-`package.json`. See [Message SDL](docs/topics/message-sdl/README.md).
+`release-parley-emit-py.yml`) and in their dry runs, and by hand. The pinned generators are `config.wesley`, `config.wesleyParleyVous`, `config.wesleyParleyVousPy`
+and `config.wesleyPython` in `package.json`. See [Message SDL](docs/topics/message-sdl/README.md).
 
 ## The libraries
 

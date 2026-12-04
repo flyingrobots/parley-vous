@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-// Generates Parley-vous's JSON Schemas and Rust message types from the SDL (flyingrobots/parley-vous#119,
-// #123), and checks that what is committed is what the SDL generates.
+// Generates Parley-vous's JSON Schemas and its Rust, TypeScript and Python message types from the SDL
+// (flyingrobots/parley-vous#119, #123, #310), and checks that what is committed is what the SDL generates.
 //
 //   bun run generate                       build the hermetic image, write the outputs and the manifest
 //   bun run generate:check                 build it again and compare with what is committed (CI)
@@ -14,9 +14,9 @@
 // set of schemas it was generated from.
 //
 // generated/manifest.json records what generation saw and wrote: the SDL's digest, the Dockerfile's,
-// the two generator versions, each schema file's digest and the bundle's, and the digest of the
+// the four generator versions, each schema file's digest and the bundle's, and the digest of the
 // set of schemas the bundle holds (`schemaSetDigest`, not a released snapshot), and the Rust module of
-// the message types (`MESSAGES`, in the core crate, which includes it) with its digest. The offline check
+// the message types (`MESSAGES`, in the core crate, which includes it) with its digest, and the TypeScript and Python modules (`MODULES`) with theirs. The offline check
 // recomputes all of them from the working tree, so an SDL edited without regenerating, a generated file edited by hand, or a generator
 // version changed in package.json without regenerating, fails `bun test`. It cannot prove the files
 // are what the SDL generates: only the Docker run can, and CI runs it.
@@ -39,10 +39,26 @@ export const BUNDLE = "generated/parley-vous.schema.json";
 export const MESSAGES = "crates/parley-vous-core/src/messages/generated.rs";
 /** Where the image writes the same module, in its own layout. */
 export const IMAGE_MESSAGES = "generated/messages.rs";
+/**
+ * Where the generated TypeScript and Python message types live, for the packages that will use them
+ * (flyingrobots/parley-vous#120, #121; nothing imports them yet). The TypeScript module sits in the
+ * `parley-vous` package's source, beside the code that will import it, so `bun run typecheck`
+ * checks it; the Python module sits beside the Python writer's module, the package that becomes
+ * `parley-vous-py`. Each is the image's own file, byte for byte.
+ */
+export const MESSAGES_TS = "packages/parley-vous/src/messages.generated.ts";
+export const MESSAGES_PY = "packages/parley-emit-py/parley_vous_messages.py";
+export const IMAGE_MESSAGES_TS = "generated/messages.ts";
+export const IMAGE_MESSAGES_PY = "generated/messages.py";
+/** The modules beyond the Rust one: manifest key, committed path, the image's path, what to call it. */
+export const MODULES = [
+  { key: "typescript", path: MESSAGES_TS, image: IMAGE_MESSAGES_TS, label: "TypeScript module" },
+  { key: "python", path: MESSAGES_PY, image: IMAGE_MESSAGES_PY, label: "Python module" },
+] as const;
 export const MANIFEST = "generated/manifest.json";
 
 export interface Problem { code: string; path: string; problem: string }
-export interface Config { wesley: string; wesleyParleyVous: string }
+export interface Config { wesley: string; wesleyParleyVous: string; wesleyParleyVousPy: string; wesleyPython: string }
 export interface Manifest {
   sdl: { path: string; sha256: string };
   dockerfile: { path: string; sha256: string };
@@ -50,6 +66,8 @@ export interface Manifest {
   schemas: Record<string, string>;
   bundle: { path: string; sha256: string; schemaSetDigest: string };
   messages: { path: string; sha256: string };
+  typescript: { path: string; sha256: string };
+  python: { path: string; sha256: string };
 }
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
@@ -61,7 +79,11 @@ export function readConfig(root: string): Config {
   for (const k of ["wesley", "wesleyParleyVous"] as const) {
     if (typeof c[k] !== "string" || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(c[k])) throw new Error(`package.json config.${k} must be one exact version, not ${JSON.stringify(c[k])}`);
   }
-  return { wesley: c.wesley, wesleyParleyVous: c.wesleyParleyVous };
+  // The Python renderers are PyPI packages, whose versions are PEP 440: `0.1.0a2`, not `0.1.0-alpha.2`.
+  for (const k of ["wesleyParleyVousPy", "wesleyPython"] as const) {
+    if (typeof c[k] !== "string" || !/^\d+\.\d+\.\d+((a|b|rc)\d+)?$/.test(c[k])) throw new Error(`package.json config.${k} must be one exact PyPI version, not ${JSON.stringify(c[k])}`);
+  }
+  return { wesley: c.wesley, wesleyParleyVous: c.wesleyParleyVous, wesleyParleyVousPy: c.wesleyParleyVousPy, wesleyPython: c.wesleyPython };
 }
 
 /** The top-level message schema files of a tree, as `schemas/<name>`; `released/` is not generated. */
@@ -79,7 +101,7 @@ export function schemaSetDigest(schemas: Record<string, string>): string {
   return sha(Object.keys(schemas).sort().map((k) => `${k} ${schemas[k]}\n`).join(""));
 }
 
-export function buildManifest(args: { sdl: Buffer; dockerfile: Buffer; generators: Config; schemas: Record<string, Buffer>; bundle: Buffer; messages: Buffer }): Manifest {
+export function buildManifest(args: { sdl: Buffer; dockerfile: Buffer; generators: Config; schemas: Record<string, Buffer>; bundle: Buffer; messages: Buffer; typescript: Buffer; python: Buffer }): Manifest {
   const schemas: Record<string, string> = {};
   for (const k of Object.keys(args.schemas).sort()) schemas[k] = sha(args.schemas[k]!);
   return {
@@ -89,6 +111,8 @@ export function buildManifest(args: { sdl: Buffer; dockerfile: Buffer; generator
     schemas,
     bundle: { path: BUNDLE, sha256: sha(args.bundle), schemaSetDigest: schemaSetDigest(schemas) },
     messages: { path: MESSAGES, sha256: sha(args.messages) },
+    typescript: { path: MESSAGES_TS, sha256: sha(args.typescript) },
+    python: { path: MESSAGES_PY, sha256: sha(args.python) },
   };
 }
 export const manifestText = (m: Manifest) => JSON.stringify(m, null, 2) + "\n";
@@ -98,7 +122,7 @@ export function checkFresh(root: string): Problem[] {
   const out: Problem[] = [];
   const mt = bytes(root, MANIFEST);
   let m: Manifest;
-  try { m = JSON.parse(mt!.toString("utf8")); if (!m?.schemas || !m.bundle || !m.sdl || !m.messages) throw new Error("incomplete"); }
+  try { m = JSON.parse(mt!.toString("utf8")); if (!m?.schemas || !m.bundle || !m.sdl || !m.messages || !m.typescript || !m.python) throw new Error("incomplete"); }
   catch { return [{ code: "manifest.unreadable", path: MANIFEST, problem: `no readable manifest; ${REGEN}` }]; }
 
   const sdl = bytes(root, SDL);
@@ -106,7 +130,7 @@ export function checkFresh(root: string): Problem[] {
   const df = bytes(root, DOCKERFILE);
   if (!df || sha(df) !== m.dockerfile?.sha256) out.push({ code: "dockerfile.stale", path: DOCKERFILE, problem: `the pipeline is not the one that made the generated files; ${REGEN}` });
   const cfg = readConfig(root);
-  for (const k of ["wesley", "wesleyParleyVous"] as const) {
+  for (const k of ["wesley", "wesleyParleyVous", "wesleyParleyVousPy", "wesleyPython"] as const) {
     if (m.generators?.[k] !== cfg[k]) out.push({ code: "generator.stale", path: "package.json", problem: `config.${k} is ${cfg[k]} but the files were generated with ${m.generators?.[k]}; ${REGEN}` });
   }
 
@@ -130,16 +154,22 @@ export function checkFresh(root: string): Problem[] {
   const rs = bytes(root, MESSAGES);
   if (!rs) out.push({ code: "messages.missing", path: MESSAGES, problem: `the generated Rust module is gone; ${REGEN}` });
   else if (sha(rs) !== m.messages.sha256) out.push({ code: "messages.stale", path: MESSAGES, problem: `the Rust module is not what was generated (edited by hand, or the SDL regenerated it differently); ${REGEN}` });
+  for (const mod of MODULES) {
+    const f = bytes(root, mod.path);
+    if (!f) out.push({ code: `${mod.key}.missing`, path: mod.path, problem: `the generated ${mod.label} is gone; ${REGEN}` });
+    else if (sha(f) !== m[mod.key].sha256) out.push({ code: `${mod.key}.stale`, path: mod.path, problem: `the ${mod.label} is not what was generated (edited by hand, or the SDL regenerated it differently); ${REGEN}` });
+    if (m[mod.key].path !== mod.path) out.push({ code: `${mod.key}.path`, path: MANIFEST, problem: `the manifest places the ${mod.label} at ${m[mod.key].path}, not ${mod.path}` });
+  }
   if (m.messages.path !== MESSAGES) out.push({ code: "messages.path", path: MANIFEST, problem: `the manifest places the Rust module at ${m.messages.path}, not ${MESSAGES}` });
   if (m.bundle?.schemaSetDigest !== schemaSetDigest(m.schemas)) out.push({ code: "bundle.schema_set", path: MANIFEST, problem: "the manifest's schemaSetDigest is not the digest of the schemas it records" });
   return out;
 }
 
 /** What an image run wrote (`schemas/`, the bundle and the Rust module under `outDir`), read. */
-function readOutput(outDir: string): { schemas: Record<string, Buffer>; bundle: Buffer | null; messages: Buffer | null } {
+function readOutput(outDir: string): { schemas: Record<string, Buffer>; bundle: Buffer | null; messages: Buffer | null; typescript: Buffer | null; python: Buffer | null } {
   const schemas: Record<string, Buffer> = {};
   for (const p of schemaNames(join(outDir, SCHEMAS))) schemas[p] = readFileSync(join(outDir, p));
-  return { schemas, bundle: bytes(outDir, BUNDLE), messages: bytes(outDir, IMAGE_MESSAGES) };
+  return { schemas, bundle: bytes(outDir, BUNDLE), messages: bytes(outDir, IMAGE_MESSAGES), typescript: bytes(outDir, IMAGE_MESSAGES_TS), python: bytes(outDir, IMAGE_MESSAGES_PY) };
 }
 
 /** The Docker check: what the image wrote against what is committed, byte for byte. */
@@ -165,8 +195,17 @@ export function compareOutput(root: string, outDir: string): Problem[] {
     if (!have) out.push({ code: "output.unrecorded", path: MESSAGES, problem: `the Rust module is not committed; ${REGEN}` });
     else if (!have.equals(made.messages)) out.push({ code: "output.differs", path: MESSAGES, problem: `the committed Rust module differs from what the SDL generates; ${REGEN}` });
   }
+  for (const mod of MODULES) {
+    const f = made[mod.key];
+    if (!f) out.push({ code: "output.missing", path: mod.path, problem: `the image wrote no ${mod.label}` });
+    else {
+      const have = bytes(root, mod.path);
+      if (!have) out.push({ code: "output.unrecorded", path: mod.path, problem: `the ${mod.label} is not committed; ${REGEN}` });
+      else if (!have.equals(f)) out.push({ code: "output.differs", path: mod.path, problem: `the committed ${mod.label} differs from what the SDL generates; ${REGEN}` });
+    }
+  }
   if (out.length === 0) {
-    const want = manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle!, messages: made.messages! }));
+    const want = manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle!, messages: made.messages!, typescript: made.typescript!, python: made.python! }));
     if (bytes(root, MANIFEST)?.toString("utf8") !== want) out.push({ code: "manifest.differs", path: MANIFEST, problem: `the manifest is not the one these outputs, this SDL and these versions give; ${REGEN}` });
   }
   return out;
@@ -177,6 +216,7 @@ export function writeOutput(root: string, outDir: string): { schemas: number } {
   const made = readOutput(outDir);
   if (!made.bundle || Object.keys(made.schemas).length === 0) throw new Error("the image wrote no schemas or no bundle");
   if (!made.messages) throw new Error("the image wrote no Rust module");
+  for (const mod of MODULES) if (!made[mod.key]) throw new Error(`the image wrote no ${mod.label}`);
   mkdirSync(join(root, SCHEMAS), { recursive: true });
   mkdirSync(dirname(join(root, MESSAGES)), { recursive: true });
   mkdirSync(join(root, "generated"), { recursive: true });
@@ -184,7 +224,11 @@ export function writeOutput(root: string, outDir: string): { schemas: number } {
   for (const [p, b] of Object.entries(made.schemas)) writeFileSync(join(root, p), b);
   writeFileSync(join(root, BUNDLE), made.bundle);
   writeFileSync(join(root, MESSAGES), made.messages);
-  writeFileSync(join(root, MANIFEST), manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle, messages: made.messages })));
+  for (const mod of MODULES) {
+    mkdirSync(dirname(join(root, mod.path)), { recursive: true });
+    writeFileSync(join(root, mod.path), made[mod.key]!);
+  }
+  writeFileSync(join(root, MANIFEST), manifestText(buildManifest({ sdl: bytes(root, SDL)!, dockerfile: bytes(root, DOCKERFILE)!, generators: readConfig(root), schemas: made.schemas, bundle: made.bundle, messages: made.messages, typescript: made.typescript!, python: made.python! })));
   return { schemas: Object.keys(made.schemas).length };
 }
 
@@ -201,11 +245,12 @@ export function assertUniqueTypes(sdl: string, path: string): void {
   }
 }
 
-/** The `docker build` arguments: the two generator versions are the build args the Dockerfile installs from. */
+/** The `docker build` arguments: the four generator versions are the build args the Dockerfile installs from. */
 export function dockerBuildArgs(cfg: Config, dest: string): string[] {
   return [
     "build", "--progress=plain", "-f", DOCKERFILE, "--build-context", "spec=spec",
     "--build-arg", `WESLEY=${cfg.wesley}`, "--build-arg", `WESLEY_PARLEY_VOUS=${cfg.wesleyParleyVous}`,
+    "--build-arg", `WESLEY_PARLEY_VOUS_PY=${cfg.wesleyParleyVousPy}`, "--build-arg", `WESLEY_PYTHON=${cfg.wesleyPython}`,
     "--target", "out", "--output", `type=local,dest=${dest}`, "spec/generate",
   ];
 }
