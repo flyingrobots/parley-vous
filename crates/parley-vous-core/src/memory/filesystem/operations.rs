@@ -245,6 +245,23 @@ impl Filesystem for MemoryFilesystem {
         self.read(&path)
     }
 
+    fn read_at_in(
+        &self,
+        dir: DirHandle,
+        relative: &str,
+        window: ByteWindow,
+    ) -> Result<Vec<u8>, FsError> {
+        let path = self.beneath_no_link(dir, relative)?;
+        self.read_at(&path, window)
+    }
+
+    fn remove_dir_all_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        // Every component on the way is checked and none followed; `remove_dir_all` removes a
+        // link at the last name, and every link inside, without following it.
+        let (parent, last) = self.walk_beneath(dir, relative, None)?;
+        self.remove_dir_all(&alloc::format!("{parent}/{last}"))
+    }
+
     fn create_new_in(
         &mut self,
         dir: DirHandle,

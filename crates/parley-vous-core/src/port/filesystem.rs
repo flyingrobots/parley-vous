@@ -301,7 +301,11 @@ pub trait Filesystem {
     /// appended to by path and its large records stay inline, because a write that followed a
     /// swapped link has already disclosed the record and cannot be undone. (Reading a declared
     /// tree is separate: [`Filesystem::open_dir_to_read`] says what it asks of a host, whatever
-    /// this returns.)
+    /// this returns.) Retention (spec §5.1) lists, looks at, reads and deletes receipts only
+    /// through the handle as well, with [`Filesystem::list_dir_in`], [`Filesystem::metadata_in`],
+    /// [`Filesystem::read_at_in`], [`Filesystem::remove_in`] and
+    /// [`Filesystem::remove_dir_all_in`]: a host that returns `false`, or refuses any of them,
+    /// has no retention, and never one by path.
     ///
     /// **One trust rule (the secure-path rule of OpenSSH's `StrictModes`).** Walk from the
     /// directory that holds the entry up to `/`. Each directory must be owned by this process's
@@ -570,6 +574,58 @@ pub trait Filesystem {
         Err(FsError::new(
             FsErrorKind::Other,
             String::from("this host cannot read beneath an open directory"),
+        ))
+    }
+
+    /// The bytes of the file at `relative` beneath the directory `dir` holds open inside `window`,
+    /// as [`Filesystem::read_at`] gives them, found as [`Filesystem::read_in`] finds the file: no
+    /// component, the file included, is followed if it is a link. Retention reads a receipt's
+    /// head and its last line through it (spec §5.1), so it never reads a whole receipt to learn
+    /// whose it is, and never reads one through a link.
+    ///
+    /// A host that refuses, which the default does, is one whose receipts retention cannot tell
+    /// apart: it counts none and deletes none.
+    ///
+    /// # Errors
+    ///
+    /// As [`Filesystem::read_in`].
+    fn read_at_in(
+        &self,
+        dir: DirHandle,
+        relative: &str,
+        window: ByteWindow,
+    ) -> Result<Vec<u8>, FsError> {
+        let _ = (dir, relative, window);
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot read beneath an open directory"),
+        ))
+    }
+
+    /// Removes the directory at `relative` beneath the directory `dir` holds open, and everything
+    /// under it, as [`Filesystem::remove_dir_all`] removes one: retention removes a receipt's
+    /// sidecars this way once the receipt is gone (spec §5, §5.1).
+    ///
+    /// **Adapter obligation.** The same containment as [`Filesystem::remove_in`], on every
+    /// component and at every depth: `relative` is resolved beneath the handle with no component
+    /// followed if it is a link; a link at `relative` itself is removed, not followed; and the
+    /// removal walks the directory through descriptors (`openat(O_NOFOLLOW | O_DIRECTORY)` on each
+    /// subdirectory, `unlinkat` on each entry, `AT_REMOVEDIR` for a directory), so a link inside is
+    /// removed and what it points to is never touched. A handle opened to read
+    /// ([`Filesystem::open_dir_to_read`]) is refused. The removal is not atomic: when it fails
+    /// partway, some entries may already be gone and the rest remain.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when nothing is at `relative`, or when the directory `dir` holds
+    /// is gone; [`FsErrorKind::Other`] when it is a file, when a component on the way is a link,
+    /// when an entry could not be removed (some may already be gone), or when the host cannot do
+    /// this, which the default says.
+    fn remove_dir_all_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        let _ = (dir, relative);
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot remove a directory beneath an open directory"),
         ))
     }
 

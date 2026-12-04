@@ -68,6 +68,7 @@ use crate::write::head::Head;
 use crate::write::line::{Line, Wanted};
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
+use crate::write::retain::{Declared, Retained, Retention, retain_bundles};
 use crate::write::scrub::Scrub;
 use crate::write::start::{Started, remove_receipt_file};
 use crate::write::withhold::{Check, Rendered, ScrubbedPointer, Withheld};
@@ -165,6 +166,8 @@ pub struct Run {
     /// A head that carries `redacted`, or a `redaction` event, may have reached the receipt
     /// (`end.redacted`, §3.3). Set fail closed and never cleared.
     redacted: bool,
+    /// What the head declared that retention needs; empty until the head is written.
+    declared: Declared,
     phase: Phase,
 }
 
@@ -281,6 +284,7 @@ impl Run {
             failed: false,
             reported_error: false,
             redacted: false,
+            declared: Declared::default(),
             phase: Phase::Started,
         }
     }
@@ -416,6 +420,8 @@ impl Run {
             .line(&mut self.started.writer, clock, supplied)
             .map_err(|e| self.clock_refusal(e))?;
         self.phase = Phase::HeadWritten;
+        let writer = &self.started.writer;
+        self.declared = Declared::of(head, |text| writer.scrubbed(text));
         let (written, may_hold) = self.deliver_receipt_detail(fs, &line);
         // The head's `redacted` field counts once the receipt may hold it: fail closed, since a
         // false claim hides a redaction and a true one only says the receipt is redacted.
@@ -651,6 +657,45 @@ impl Run {
                 sidecar,
             },
         })
+    }
+
+    /// Applies the retention policy to this tool's receipts in the run's receipt directory (spec
+    /// §5.1), and records the decision as a `receipt.step` in the receipt. The rules, and the
+    /// order they are applied in, are those of [`Retention`]'s module: only beneath the directory
+    /// held since placement and never through a link, only under a `delete` bookkeeping effect
+    /// the head declared, only this tool's receipts, never the run's own receipt or one still in
+    /// flight, oldest first, nothing on a dry run, and each bundle as one, the receipt first.
+    ///
+    /// Within the count nothing is recorded. A deletion that fails is not a sink failure and does
+    /// not change the exit status: the step and [`Retained::outcome`] say what remains.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::OutOfOrder`] before the head and [`Refusal::AfterEnd`] after `end`: nothing is
+    /// listed or deleted. A refusal of the step's own line (the clock's) is in [`Retained::step`],
+    /// after the deletions it would have recorded.
+    pub fn retain<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        policy: Retention,
+    ) -> Result<Retained, Refusal> {
+        self.require_lines()?;
+        let outcome = retain_bundles(fs, &self.started.place, &self.declared, policy);
+        let step = outcome.step_record(policy).map(|record| {
+            let record = record?;
+            self.emit(
+                fs,
+                clock,
+                streams,
+                Route::Receipt,
+                &record,
+                &Scrub::Writer { verbatim: &[] },
+            )
+            .map(|emitted| emitted.line)
+        });
+        Ok(Retained { outcome, step })
     }
 
     /// Reports an uncaught failure of the tool as the `error` the protocol requires, code

@@ -1,0 +1,883 @@
+//! Retention (spec §5.1), through the in-memory ports: the TypeScript writer's rows PE-5a, 5b,
+//! 16a to 16f and 26a to 26d, the carried cases of a bundle whose removal fails partway, of the
+//! listing the core must sort, of a believed future clock (flyingrobots/parley-vous#208) and of
+//! the run's own receipt (flyingrobots/parley-vous#209), and the secure-path and declaration
+//! rules: retention deletes only beneath the directory the run holds, never through a link, and
+//! only under a `delete` bookkeeping effect the run declared.
+//!
+//! The oracle of every expected value is spec §5.1 and the rows of
+//! `docs/topics/parley-emit/test-plan.md`. Times are the filesystem's: the in-memory filesystem
+//! stamps each change with the time the test sets, which is how a test says how old a receipt is.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code fails loudly"
+)]
+
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
+use std::num::NonZeroU64;
+
+use parley_vous_core::memory::{
+    Fault, MemoryClock, MemoryEnvironment, MemoryFilesystem, MemoryRandomness, MemoryStreams, Op,
+    Paths,
+};
+use parley_vous_core::messages::HeadEffects;
+use parley_vous_core::port::{
+    Access, ByteWindow, DirHandle, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata,
+    MonotonicNanos, UnixMillis, UnixNanos,
+};
+use parley_vous_core::write::{
+    DeclaredSecrets, HeadInput, NotRetained, Refusal, Retained, Retention, RetentionOutcome, Run,
+    SecretSet, StartConfig, build_head, collect_secret_values, reserve_run,
+};
+use serde_json::{Map, Value, json};
+
+const DIR: &str = "/work/.parley-vous/receipts";
+/// The test's "now", in milliseconds since the epoch.
+const NOW_MS: i64 = 1_796_181_228_333;
+const NS_PER_MS: i64 = 1_000_000;
+const HOUR_MS: i64 = 60 * 60 * 1000;
+const DAY_MS: i64 = 24 * HOUR_MS;
+
+/// The filesystem's time `ms` milliseconds after the test's "now" (negative: before it).
+fn at(ms: i64) -> UnixNanos {
+    UnixNanos::new((NOW_MS + ms) * NS_PER_MS)
+}
+
+struct World<F> {
+    fs: F,
+    env: MemoryEnvironment,
+    clock: MemoryClock,
+    streams: MemoryStreams,
+}
+
+fn memory() -> MemoryFilesystem {
+    let mut fs = MemoryFilesystem::new(at(-30 * DAY_MS));
+    fs.create_dir_all(DIR, Access::Default).unwrap();
+    fs.set_time(at(0));
+    fs
+}
+
+fn world() -> World<MemoryFilesystem> {
+    world_on(memory())
+}
+
+fn world_on<F: Filesystem>(fs: F) -> World<F> {
+    let mut env = MemoryEnvironment::new("/work");
+    env.set_var("XDG_STATE_HOME", "/state");
+    World {
+        fs,
+        env,
+        clock: MemoryClock::new(UnixMillis::new(NOW_MS), MonotonicNanos::new(0)),
+        streams: MemoryStreams::new(),
+    }
+}
+
+/// How a run is started.
+#[derive(Clone, Copy)]
+struct Start<'a> {
+    tool: &'a str,
+    seed: u64,
+    dry_run: bool,
+    /// The `delete` scope the head declares, if any.
+    delete: Option<&'a str>,
+}
+
+fn tool(name: &str, seed: u64) -> Start<'_> {
+    Start {
+        tool: name,
+        seed,
+        dry_run: false,
+        delete: Some("/work/.parley-vous/receipts/"),
+    }
+}
+
+fn effects(delete: Option<&str>) -> HeadEffects {
+    let mut bookkeeping = vec![json!({"op": "create", "scope": "/work/.parley-vous/receipts/"})];
+    if let Some(scope) = delete {
+        bookkeeping.push(json!({"op": "delete", "scope": scope}));
+    }
+    let mut extra = Map::new();
+    extra.insert("bookkeeping".into(), Value::Array(bookkeeping));
+    HeadEffects {
+        reads: Some(vec![]),
+        writes: Some(vec![]),
+        network: Some(false),
+        idempotent: Some(true),
+        extra,
+    }
+}
+
+/// A started run, its head written.
+fn start<F: Filesystem>(w: &mut World<F>, how: Start<'_>) -> Run {
+    let cfg = StartConfig {
+        tool: how.tool,
+        version: "0.1.0",
+        session: None,
+        inv: None,
+        dry_run: how.dry_run,
+        secrets: SecretSet::new([]),
+        early_failure: None,
+    };
+    let reserved = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut MemoryRandomness::from_seed(how.seed),
+        &mut w.streams,
+        &cfg,
+    )
+    .unwrap();
+    let began = reserved
+        .bootstrap(&mut w.fs, &mut w.clock, &mut w.streams, &cfg)
+        .unwrap();
+    let mut run = Run::new(began);
+    let argv = vec![how.tool.to_owned()];
+    let declared = DeclaredSecrets::classify([]);
+    let supplied = collect_secret_values(&argv, &declared, &w.env).unwrap();
+    let head = build_head(
+        &HeadInput {
+            tool: how.tool,
+            version: "0.1.0",
+            inv: None,
+            session: None,
+            argv: &argv,
+            resolved: &Map::new(),
+            inputs: &[],
+            effects: effects(how.delete),
+            dry_run: how.dry_run,
+        },
+        &declared,
+        &supplied,
+    )
+    .unwrap();
+    run.write_head(&mut w.fs, &mut w.clock, &mut w.streams, &head, &supplied)
+        .unwrap();
+    run
+}
+
+fn keep(count: u64) -> Retention {
+    Retention::by_count(NonZeroU64::new(count).unwrap())
+}
+
+fn retain<F: Filesystem>(w: &mut World<F>, run: &mut Run, count: u64) -> Retained {
+    run.retain(&mut w.fs, &mut w.clock, &mut w.streams, keep(count))
+        .unwrap()
+}
+
+fn end<F: Filesystem>(w: &mut World<F>, run: &mut Run) -> u8 {
+    run.end(&mut w.fs, &mut w.clock, &mut w.streams, 0)
+        .unwrap()
+        .status
+}
+
+fn head_line(tool: &str) -> String {
+    format!(
+        r#"{{"event":"receipt.head","t":1,"seq":1,"run":"R","tool":"{tool}","v":"1.0.0","argv":[],"resolved":{{}},"inputs":[],"_schema":{{"id":"parley-vous.receipt.head","version":"1.0.0"}}}}"#
+    ) + "\n"
+}
+
+const STEP_LINE: &str = "{\"event\":\"receipt.step\",\"t\":2,\"seq\":2,\"run\":\"R\",\"decision\":\"d\",\"because\":\"b\",\"_schema\":{\"id\":\"parley-vous.receipt.step\",\"version\":\"1.0.0\"}}\n";
+
+const END_LINE: &str = "{\"event\":\"end\",\"t\":3,\"seq\":3,\"run\":\"R\",\"status\":0,\"receipt\":\"/r\",\"redacted\":false,\"_schema\":{\"id\":\"parley-vous.end\",\"version\":\"1.0.0\"}}\n";
+
+/// A receipt of `tool` named `<stem>.jsonl`, last written `ms` milliseconds from now, complete
+/// (its last line is `end`) or not.
+fn plant(fs: &mut MemoryFilesystem, stem: &str, tool: &str, ms: i64, complete: bool) {
+    let mut text = head_line(tool) + STEP_LINE;
+    if complete {
+        text.push_str(END_LINE);
+    }
+    plant_bytes(fs, &format!("{stem}.jsonl"), text.as_bytes(), ms);
+}
+
+fn plant_bytes(fs: &mut MemoryFilesystem, name: &str, bytes: &[u8], ms: i64) {
+    fs.set_time(at(ms));
+    fs.create_new(&format!("{DIR}/{name}"), bytes, Access::Default)
+        .unwrap();
+    fs.set_time(at(0));
+}
+
+/// A sidecar directory `<stem>/` holding `files`.
+fn sidecars(fs: &mut MemoryFilesystem, stem: &str, files: &[&str]) {
+    for file in files {
+        fs.create_dir_all(&format!("{DIR}/{stem}"), Access::OwnerOnly)
+            .unwrap();
+        fs.create_new(&format!("{DIR}/{stem}/{file}"), b"{}", Access::OwnerOnly)
+            .unwrap();
+    }
+}
+
+fn names(fs: &MemoryFilesystem) -> BTreeSet<String> {
+    fs.list_dir(DIR).unwrap().into_iter().collect()
+}
+
+fn exists(fs: &MemoryFilesystem, path: &str) -> bool {
+    fs.metadata(path).is_ok()
+}
+
+fn own(run: &Run) -> String {
+    run.started()
+        .place
+        .path
+        .rsplit('/')
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+fn step_of(retained: &Retained) -> Value {
+    let line = retained
+        .step
+        .as_ref()
+        .expect("a decision is recorded")
+        .as_ref()
+        .unwrap();
+    serde_json::from_str(line.text()).unwrap()
+}
+
+/// Every `receipt.step` line in `run`'s receipt.
+fn steps(fs: &MemoryFilesystem, run: &Run) -> Vec<Value> {
+    String::from_utf8(fs.read(&run.started().place.path).unwrap())
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .filter(|l| l["event"] == "receipt.step")
+        .collect()
+}
+
+fn set(items: &[&str]) -> BTreeSet<String> {
+    items.iter().map(|s| (*s).to_owned()).collect()
+}
+
+// PE-5a, and the carried case of the listing the core sorts: the in-memory listing comes in
+// descending byte order, so a core that took the host's order would delete the newest.
+#[test]
+fn retention_by_count_deletes_the_oldest_bundles() {
+    let mut w = world();
+    let mut receipts = Vec::new();
+    let mut last = None;
+    for i in 0..5_i64 {
+        w.fs.set_time(at(i * 1000));
+        w.clock.set_wall(UnixMillis::new(NOW_MS + i * 1000));
+        let mut run = start(&mut w, tool("count", u64::try_from(i).unwrap() + 1));
+        receipts.push(own(&run));
+        last = Some(retain(&mut w, &mut run, 3));
+        assert_eq!(end(&mut w, &mut run), 0);
+    }
+    let kept: BTreeSet<String> = receipts[2..].iter().cloned().collect();
+    let left: BTreeSet<String> = names(&w.fs)
+        .into_iter()
+        .filter(|n| n.ends_with(".jsonl"))
+        .collect();
+    assert_eq!(left, kept, "the two oldest are gone; the current run is kept");
+    let step = step_of(&last.unwrap());
+    assert_eq!(step["decision"], "retention: deleted 1 receipt bundle(s)");
+    assert_eq!(step["detail"]["receipts"], json!([receipts[1]]));
+}
+
+// PE-5b.
+#[test]
+fn a_dry_run_deletes_nothing_and_says_so() {
+    let mut w = world();
+    for (i, stem) in ["A1", "A2", "A3"].into_iter().enumerate() {
+        plant(&mut w.fs, stem, "count", -HOUR_MS + i64::try_from(i).unwrap(), true);
+    }
+    let mut run = start(
+        &mut w,
+        Start {
+            dry_run: true,
+            ..tool("count", 1)
+        },
+    );
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WouldDelete {
+            counted: 4,
+            receipts: vec!["A1.jsonl".into(), "A2.jsonl".into(), "A3.jsonl".into()],
+        }
+    );
+    assert!(names(&w.fs).is_superset(&set(&["A1.jsonl", "A2.jsonl", "A3.jsonl"])));
+    assert_eq!(
+        step_of(&retained)["decision"],
+        "retention: would delete 3 receipt bundle(s)"
+    );
+    let bootstrap: Value = serde_json::from_str(run.started().bootstrap.text()).unwrap();
+    let head: Value = serde_json::from_str(
+        String::from_utf8(w.fs.read(&run.started().place.path).unwrap())
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!((bootstrap["dry_run"].clone(), head["dry_run"].clone()), (json!(true), json!(true)));
+}
+
+// PE-16a.
+#[test]
+fn retention_never_deletes_a_receipt_that_has_not_ended() {
+    let mut w = world();
+    let mut open = start(&mut w, tool("count", 1));
+    w.fs.set_time(at(1000));
+    w.clock.set_wall(UnixMillis::new(NOW_MS + 1000));
+    let mut other = start(&mut w, tool("count", 2));
+    let retained = retain(&mut w, &mut other, 1);
+    assert_eq!(retained.outcome, RetentionOutcome::InFlight { counted: 2 });
+    assert_eq!(end(&mut w, &mut other), 0);
+    assert_eq!(end(&mut w, &mut open), 0, "the open run's receipt survives and ends 0");
+    assert!(exists(&w.fs, &open.started().place.path));
+}
+
+// PE-16b.
+#[test]
+fn retention_deletes_a_bundles_sidecar_directory_with_its_receipt() {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -HOUR_MS, true);
+    sidecars(&mut w.fs, "OLD", &["7.json", "9.json"]);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Deleted {
+            counted: 2,
+            receipts: vec!["OLD.jsonl".into()],
+            unfinished: vec![],
+            left: vec![],
+        }
+    );
+    assert!(!exists(&w.fs, &format!("{DIR}/OLD.jsonl")));
+    assert!(!exists(&w.fs, &format!("{DIR}/OLD")), "the sidecar directory went too");
+}
+
+/// A filesystem that appends to one receipt when it is looked at for the `nth` time through the
+/// held directory: another run writing between retention's scan, decision and deletion. It can
+/// also say it cannot hold a directory open.
+struct Racing {
+    inner: RefCell<MemoryFilesystem>,
+    anchored: bool,
+    name: String,
+    nth: u32,
+    seen: Cell<u32>,
+}
+
+impl Racing {
+    fn new(fs: MemoryFilesystem, name: &str, nth: u32) -> Self {
+        Self {
+            inner: RefCell::new(fs),
+            anchored: true,
+            name: name.to_owned(),
+            nth,
+            seen: Cell::new(0),
+        }
+    }
+}
+
+impl Filesystem for Racing {
+    fn read(&self, path: &str) -> Result<Vec<u8>, FsError> {
+        self.inner.borrow().read(path)
+    }
+    fn read_at(&self, path: &str, window: ByteWindow) -> Result<Vec<u8>, FsError> {
+        self.inner.borrow().read_at(path, window)
+    }
+    fn metadata(&self, path: &str) -> Result<Metadata, FsError> {
+        self.inner.borrow().metadata(path)
+    }
+    fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
+        self.inner.borrow().list_dir(path)
+    }
+    fn canonicalize(&self, path: &str) -> Result<String, FsError> {
+        self.inner.borrow().canonicalize(path)
+    }
+    fn create_dir_all(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        self.inner.get_mut().create_dir_all(path, access)
+    }
+    fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
+        self.inner.get_mut().create_new(path, bytes, access)
+    }
+    fn creates_anchored(&self) -> bool {
+        self.anchored
+    }
+    fn open_dir(&mut self, path: &str) -> Result<DirHandle, FsError> {
+        self.inner.get_mut().open_dir(path)
+    }
+    fn close_dir(&mut self, dir: DirHandle) {
+        self.inner.get_mut().close_dir(dir);
+    }
+    fn create_new_in(
+        &mut self,
+        dir: DirHandle,
+        relative: &str,
+        bytes: &[u8],
+        access: Access,
+    ) -> Result<(), FsError> {
+        self.inner
+            .get_mut()
+            .create_new_in(dir, relative, bytes, access)
+    }
+    fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        self.inner.get_mut().remove_in(dir, relative)
+    }
+    fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
+        if relative == self.name {
+            self.seen.set(self.seen.get() + 1);
+            if self.seen.get() == self.nth {
+                let mut fs = self.inner.borrow_mut();
+                fs.set_time(at(0));
+                fs.append(&format!("{DIR}/{relative}"), STEP_LINE.as_bytes(), IfAbsent::Fail)
+                    .unwrap();
+            }
+        }
+        self.inner.borrow().metadata_in(dir, relative)
+    }
+    fn open_dir_to_read(&mut self, path: &str) -> Result<DirHandle, FsError> {
+        self.inner.get_mut().open_dir_to_read(path)
+    }
+    fn list_dir_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<String>, FsError> {
+        self.inner.borrow().list_dir_in(dir, relative)
+    }
+    fn read_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<u8>, FsError> {
+        self.inner.borrow().read_in(dir, relative)
+    }
+    fn read_at_in(
+        &self,
+        dir: DirHandle,
+        relative: &str,
+        window: ByteWindow,
+    ) -> Result<Vec<u8>, FsError> {
+        self.inner.borrow().read_at_in(dir, relative, window)
+    }
+    fn remove_dir_all_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        self.inner.get_mut().remove_dir_all_in(dir, relative)
+    }
+    fn append_in(&mut self, dir: DirHandle, relative: &str, bytes: &[u8]) -> Result<(), FsError> {
+        self.inner.get_mut().append_in(dir, relative, bytes)
+    }
+    fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
+        self.inner.get_mut().append(path, bytes, if_absent)
+    }
+    fn hard_link(&mut self, existing: &str, new: &str) -> Result<(), FsError> {
+        self.inner.get_mut().hard_link(existing, new)
+    }
+    fn remove_file(&mut self, path: &str) -> Result<(), FsError> {
+        self.inner.get_mut().remove_file(path)
+    }
+    fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError> {
+        self.inner.get_mut().remove_dir_all(path)
+    }
+}
+
+/// An incomplete receipt two days old whose run appends to it when retention looks at it for the
+/// `nth` time: 1 is the scan, 2 the decision, 3 the check just before the deletion.
+fn racing_retention(nth: u32) -> (Retained, bool) {
+    let mut fs = memory();
+    plant(&mut fs, "SLOW", "count", -2 * DAY_MS, false);
+    let mut w = world_on(Racing::new(fs, "SLOW.jsonl", nth));
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let survives = w.fs.inner.borrow().metadata(&format!("{DIR}/SLOW.jsonl")).is_ok();
+    (retained, survives)
+}
+
+// PE-16c, the age read at the decision: the run appends after the scan and before the decision.
+#[test]
+fn retention_rereads_a_receipts_age_at_the_decision() {
+    let (retained, survives) = racing_retention(2);
+    assert!(survives, "{:?}", retained.outcome);
+    assert_eq!(retained.outcome, RetentionOutcome::InFlight { counted: 2 });
+}
+
+// PE-16c, the receipt compared again before its deletion: the run appends after the decision.
+#[test]
+fn retention_spares_a_receipt_that_moved_since_the_decision() {
+    let (retained, survives) = racing_retention(3);
+    assert!(survives, "{:?}", retained.outcome);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Deleted {
+            counted: 2,
+            receipts: vec![],
+            unfinished: vec![],
+            left: vec![],
+        }
+    );
+}
+
+// The control for both: a run that does not append loses its two-day-old receipt.
+#[test]
+fn an_incomplete_receipt_nobody_appends_to_is_deleted_once_stale() {
+    let (retained, survives) = racing_retention(u32::MAX);
+    assert!(!survives, "{:?}", retained.outcome);
+}
+
+// PE-16d.
+#[test]
+fn retention_spares_an_incomplete_receipt_written_within_the_grace_period() {
+    let mut w = world();
+    plant(&mut w.fs, "BUSY", "count", -HOUR_MS, false);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(retained.outcome, RetentionOutcome::InFlight { counted: 2 });
+    assert!(exists(&w.fs, &format!("{DIR}/BUSY.jsonl")));
+    let step = step_of(&retained);
+    assert_eq!(step["decision"], "retention: nothing to delete");
+    assert!(
+        step["because"]
+            .as_str()
+            .unwrap()
+            .contains("every receipt past the count is still in flight"),
+        "{step}"
+    );
+}
+
+// PE-16e.
+#[test]
+fn retention_deletes_a_complete_receipt_beyond_the_count_whatever_its_age() {
+    let mut w = world();
+    plant(&mut w.fs, "DONE", "count", -HOUR_MS, true);
+    sidecars(&mut w.fs, "DONE", &["4.json"]);
+    let mut run = start(&mut w, tool("count", 1));
+    retain(&mut w, &mut run, 1);
+    assert!(!exists(&w.fs, &format!("{DIR}/DONE.jsonl")));
+    assert!(!exists(&w.fs, &format!("{DIR}/DONE")));
+}
+
+/// Whether an incomplete receipt last written `ms` before the run's own receipt survives
+/// retention with a count of 1.
+fn incomplete_survives(ms: i64) -> bool {
+    let mut w = world();
+    plant(&mut w.fs, "CRASHED", "count", -ms, false);
+    let mut run = start(&mut w, tool("count", 1));
+    retain(&mut w, &mut run, 1);
+    exists(&w.fs, &format!("{DIR}/CRASHED.jsonl"))
+}
+
+// PE-16f, the boundary: unmodified for exactly 24 hours is still in flight.
+#[test]
+fn retention_spares_an_incomplete_receipt_unmodified_for_exactly_the_grace_period() {
+    assert!(incomplete_survives(DAY_MS));
+}
+
+// PE-16f, past the boundary: its run is treated as crashed.
+#[test]
+fn retention_deletes_an_incomplete_receipt_once_it_is_unmodified_past_the_grace_period() {
+    assert!(!incomplete_survives(DAY_MS + 1));
+}
+
+// flyingrobots/parley-vous#208: the grace period is judged by the filesystem's clock, so a clock
+// port that believes it is far in the future does not expire a receipt still being written.
+#[test]
+fn a_believed_future_clock_does_not_expire_a_receipt_still_being_written() {
+    let mut w = world();
+    plant(&mut w.fs, "LIVE", "count", -60_000, false);
+    w.clock.set_wall(UnixMillis::new((1 << 48) - 1));
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert!(exists(&w.fs, &format!("{DIR}/LIVE.jsonl")), "{:?}", retained.outcome);
+    assert_eq!(retained.outcome, RetentionOutcome::InFlight { counted: 2 });
+}
+
+// flyingrobots/parley-vous#209: the count is exceeded, the run's own receipt counts toward it
+// and survives, and the other receipt goes in its place. The own receipt is also spared by the
+// grace period (its age is zero by its own time), so this pins the outcome, not one guard.
+#[test]
+fn retention_counts_the_runs_own_receipt_and_never_deletes_it() {
+    let mut w = world();
+    plant(&mut w.fs, "PRIOR", "count", -HOUR_MS, true);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Deleted {
+            counted: 2,
+            receipts: vec!["PRIOR.jsonl".into()],
+            unfinished: vec![],
+            left: vec![],
+        }
+    );
+    assert_eq!(end(&mut w, &mut run), 0);
+    assert!(exists(&w.fs, &run.started().place.path));
+}
+
+/// `a` receipts of tool A (complete, an hour old and newer) and `b` of tool B (complete, older
+/// than all of A's), each with a sidecar.
+fn neighbours(fs: &mut MemoryFilesystem, a: i64, b: i64) {
+    for i in 0..b {
+        let stem = format!("B{i:03}");
+        plant(fs, &stem, "parley-vous-read", -2 * DAY_MS + i, true);
+        sidecars(fs, &stem, &["1.json"]);
+    }
+    for i in 0..a {
+        let stem = format!("A{i:03}");
+        plant(fs, &stem, "count", -HOUR_MS + i, true);
+        sidecars(fs, &stem, &["1.json"]);
+    }
+}
+
+// PE-26a.
+#[test]
+fn fourteen_reads_beside_fifty_receipts_do_not_push_any_of_the_tools_history_out() {
+    let mut w = world();
+    neighbours(&mut w.fs, 49, 14);
+    let before = names(&w.fs);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 50);
+    assert_eq!(retained.outcome, RetentionOutcome::WithinCount { counted: 50 });
+    assert!(retained.step.is_none());
+    assert!(steps(&w.fs, &run).is_empty(), "no retention decision is recorded");
+    assert!(names(&w.fs).is_superset(&before));
+}
+
+// PE-26b.
+#[test]
+fn the_tools_own_excess_is_still_expired_oldest_first_and_a_neighbours_receipts_are_never_counted()
+ {
+    let mut w = world();
+    neighbours(&mut w.fs, 50, 14);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 50);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Deleted {
+            counted: 51,
+            receipts: vec!["A000.jsonl".into()],
+            unfinished: vec![],
+            left: vec![],
+        }
+    );
+    assert!(!exists(&w.fs, &format!("{DIR}/A000")));
+    for i in 0..14 {
+        assert!(exists(&w.fs, &format!("{DIR}/B{i:03}.jsonl")));
+        assert!(exists(&w.fs, &format!("{DIR}/B{i:03}/1.json")));
+    }
+}
+
+// PE-26c.
+#[test]
+fn a_file_whose_head_cannot_be_read_is_not_the_tools_and_is_left_alone() {
+    let mut w = world();
+    plant_bytes(&mut w.fs, "EMPTY.jsonl", b"", -2 * DAY_MS);
+    plant_bytes(
+        &mut w.fs,
+        "PROSE.jsonl",
+        format!("not json\n{END_LINE}").as_bytes(),
+        -2 * DAY_MS,
+    );
+    plant_bytes(
+        &mut w.fs,
+        "STEP.jsonl",
+        format!("{STEP_LINE}{END_LINE}").as_bytes(),
+        -2 * DAY_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(retained.outcome, RetentionOutcome::WithinCount { counted: 1 });
+    assert!(names(&w.fs).is_superset(&set(&["EMPTY.jsonl", "PROSE.jsonl", "STEP.jsonl"])));
+    assert_eq!(end(&mut w, &mut run), 0);
+}
+
+// PE-26d.
+#[test]
+fn the_decision_counts_the_tools_own_receipts() {
+    let mut w = world();
+    neighbours(&mut w.fs, 3, 5);
+    let mut run = start(&mut w, tool("count", 1));
+    let step = step_of(&retain(&mut w, &mut run, 2));
+    assert_eq!(step["decision"], "retention: deleted 2 receipt bundle(s)");
+    assert_eq!((step["detail"]["counted"].clone(), step["detail"]["count"].clone()), (json!(4), json!(2)));
+    let because = step["because"].as_str().unwrap();
+    assert!(
+        because.contains("this tool has 4 receipts here, 2 over the retention count of 2"),
+        "{because}"
+    );
+}
+
+// The carried case of a bundle whose removal fails partway: the receipt goes first, a sidecar
+// that cannot be removed stays with what is left of its directory, and the step and the outcome
+// say so.
+#[test]
+fn a_bundle_whose_sidecar_removal_fails_partway_is_reported_with_what_remains() {
+    let mut w = world();
+    plant(&mut w.fs, "PART", "count", -HOUR_MS, true);
+    sidecars(&mut w.fs, "PART", &["1.json", "2.json"]);
+    w.fs.inject(
+        Op::RemoveDirAll,
+        Paths::Exactly(&format!("{DIR}/PART/1.json")),
+        Fault::Refuse(FsErrorKind::Other, "busy".into()),
+        0,
+        None,
+    )
+    .unwrap();
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Deleted {
+            counted: 2,
+            receipts: vec![],
+            unfinished: vec!["PART.jsonl".into()],
+            left: vec![format!("{DIR}/PART")],
+        }
+    );
+    assert!(!exists(&w.fs, &format!("{DIR}/PART.jsonl")), "the receipt went first");
+    assert!(exists(&w.fs, &format!("{DIR}/PART/1.json")));
+    let step = step_of(&retained);
+    assert_eq!(step["detail"]["unfinished"], json!(["PART.jsonl"]));
+    assert_eq!(end(&mut w, &mut run), 0, "a failed deletion is not a failed sink");
+}
+
+// The same case at the receipt: one that cannot be removed keeps every sidecar.
+#[test]
+fn a_receipt_that_cannot_be_removed_keeps_its_sidecars() {
+    let mut w = world();
+    plant(&mut w.fs, "STUCK", "count", -HOUR_MS, true);
+    sidecars(&mut w.fs, "STUCK", &["1.json"]);
+    w.fs.inject(
+        Op::RemoveFile,
+        Paths::Exactly(&format!("{DIR}/STUCK.jsonl")),
+        Fault::Refuse(FsErrorKind::Other, "busy".into()),
+        0,
+        None,
+    )
+    .unwrap();
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Deleted {
+            counted: 2,
+            receipts: vec![],
+            unfinished: vec!["STUCK.jsonl".into()],
+            left: vec![format!("{DIR}/STUCK.jsonl")],
+        }
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/STUCK/1.json")));
+}
+
+// Secure path: a name that is a link is not a receipt, and what it points to is not read or
+// deleted.
+#[test]
+fn a_receipt_name_that_is_a_link_is_neither_counted_nor_followed() {
+    let mut w = world();
+    w.fs.create_dir_all("/elsewhere", Access::Default).unwrap();
+    w.fs.set_time(at(-2 * DAY_MS));
+    w.fs.create_new(
+        "/elsewhere/victim.jsonl",
+        (head_line("count") + END_LINE).as_bytes(),
+        Access::Default,
+    )
+    .unwrap();
+    w.fs.symlink(&format!("{DIR}/LINK.jsonl"), "/elsewhere/victim.jsonl")
+        .unwrap();
+    w.fs.set_time(at(0));
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(retained.outcome, RetentionOutcome::WithinCount { counted: 1 });
+    assert!(exists(&w.fs, "/elsewhere/victim.jsonl"));
+    assert!(names(&w.fs).contains("LINK.jsonl"));
+}
+
+// Secure path: a link where a sidecar directory would be is removed, not followed.
+#[test]
+fn a_sidecar_directory_that_is_a_link_is_removed_and_its_target_is_untouched() {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -HOUR_MS, true);
+    w.fs.create_dir_all("/precious", Access::Default).unwrap();
+    w.fs.create_new("/precious/keep.txt", b"keep", Access::Default)
+        .unwrap();
+    w.fs.symlink(&format!("{DIR}/OLD"), "/precious").unwrap();
+    let mut run = start(&mut w, tool("count", 1));
+    retain(&mut w, &mut run, 1);
+    assert!(!names(&w.fs).contains("OLD"), "the link is removed");
+    assert!(exists(&w.fs, "/precious/keep.txt"));
+}
+
+// Declaration: a deletion is a bookkeeping effect the head declares (spec §4.3).
+#[test]
+fn retention_deletes_nothing_the_run_did_not_declare() {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -HOUR_MS, true);
+    let mut run = start(
+        &mut w,
+        Start {
+            delete: None,
+            ..tool("count", 1)
+        },
+    );
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::NotPerformed(NotRetained::Undeclared)
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/OLD.jsonl")));
+    assert_eq!(step_of(&retained)["decision"], "retention: not performed");
+}
+
+// Declaration: a scope covers the directory by whole components, so a sibling that shares a
+// prefix covers nothing.
+#[test]
+fn a_delete_scope_that_only_shares_a_prefix_does_not_cover_the_receipt_directory() {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -HOUR_MS, true);
+    let mut run = start(
+        &mut w,
+        Start {
+            delete: Some("/work/.parley-vous/rec/"),
+            ..tool("count", 1)
+        },
+    );
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::NotPerformed(NotRetained::Undeclared)
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/OLD.jsonl")));
+}
+
+// Declaration: a scope above the receipt directory covers it.
+#[test]
+fn a_delete_scope_above_the_receipt_directory_covers_it() {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -HOUR_MS, true);
+    let mut run = start(
+        &mut w,
+        Start {
+            delete: Some("/work/.parley-vous/"),
+            ..tool("count", 1)
+        },
+    );
+    retain(&mut w, &mut run, 1);
+    assert!(!exists(&w.fs, &format!("{DIR}/OLD.jsonl")));
+}
+
+// Only beneath a held directory: a host that cannot hold one open has no retention.
+#[test]
+fn a_host_that_cannot_hold_the_receipt_directory_open_deletes_nothing() {
+    let mut fs = memory();
+    plant(&mut fs, "OLD", "count", -HOUR_MS, true);
+    let mut racing = Racing::new(fs, "", 0);
+    racing.anchored = false;
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::NotPerformed(NotRetained::NoHeldDirectory)
+    );
+    assert!(w.fs.inner.borrow().metadata(&format!("{DIR}/OLD.jsonl")).is_ok());
+}
+
+#[test]
+fn retention_after_end_is_refused_and_deletes_nothing() {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -HOUR_MS, true);
+    let mut run = start(&mut w, tool("count", 1));
+    assert_eq!(end(&mut w, &mut run), 0);
+    let refused = run.retain(&mut w.fs, &mut w.clock, &mut w.streams, keep(1));
+    assert_eq!(refused, Err(Refusal::AfterEnd));
+    assert!(exists(&w.fs, &format!("{DIR}/OLD.jsonl")));
+}
