@@ -1,6 +1,6 @@
 # ADR 0001: The bridge contract
 
-Status: **draft**, for the owner's decision (flyingrobots/parley-vous#307). Nothing here is implemented, and no package changes behaviour until its own migration task lands.
+Status: **accepted** by the owner on 2026-12-04, as recommended, with the recommended answer to each question in [Questions for the owner](#questions-for-the-owner) (flyingrobots/parley-vous#307). Nothing here is implemented yet, and no package changes behaviour until its own migration task lands.
 
 This record fixes how values cross the bridge between the Parley-vous core and a language package, and how the bridge is called, so that every package and the Rust facade implement one contract. It follows the owner-approved alignment plan of 2026-12-04: one protocol implementation in [`crates/parley-vous-core`](../../crates/parley-vous-core/src/lib.rs), thin idiomatic packages over it, Rust linking the core directly, and every other language reaching it through the WebAssembly boundary of flyingrobots/parley-vous#240 and flyingrobots/parley-vous#249 ([The WebAssembly boundary](../ARCHITECTURE.md#the-webassembly-boundary)).
 
@@ -178,7 +178,7 @@ What the decision does not do: it does not change the specification, any message
 
 ## Questions for the owner
 
-The recommendation holds without these answers, but each could change a detail.
+The owner accepted the recommended answer to each question on 2026-12-04; the last stays open by design.
 
 | Question | Recommended answer | If the answer differs |
 | --- | --- | --- |
