@@ -206,8 +206,17 @@ export function linkedPath(root: string, rel: string): string | null {
  * schema paths the caller says it is about to write.
  */
 export function outputLink(root: string, writing: string[] = []): string | null {
-  const present = existsSync(join(root, SCHEMAS)) ? readdirSync(join(root, SCHEMAS)).filter((n) => n.endsWith(".schema.json")).map((n) => `${SCHEMAS}/${n}`) : [];
-  for (const path of [SCHEMAS, "generated", dirname(MESSAGES), BUNDLE, MESSAGES, MANIFEST, ...present, ...writing]) {
+  // Every fixed path is looked at with lstat first, so a link at `schemas` is named before anything
+  // reads the directory it stands for (a link to a regular file would make the read throw).
+  for (const path of [SCHEMAS, "generated", dirname(MESSAGES), BUNDLE, MESSAGES, MANIFEST]) {
+    const l = linkedPath(root, path);
+    if (l) return l;
+  }
+  let present: string[] = [];
+  try {
+    present = readdirSync(join(root, SCHEMAS)).filter((n) => n.endsWith(".schema.json")).map((n) => `${SCHEMAS}/${n}`);
+  } catch { /* absent, or not a directory: nothing to list */ }
+  for (const path of [...present, ...writing]) {
     const l = linkedPath(root, path);
     if (l) return l;
   }
