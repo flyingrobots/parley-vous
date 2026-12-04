@@ -89,7 +89,7 @@
 import { exactText } from "../write/index.ts";
 import { foldRuns, type RunFold } from "./fold.ts";
 import type { LoadedRecord } from "./load.ts";
-import type { AcceptedQuery, Budget } from "./query.ts";
+import type { AcceptedQuery, Asker, Budget, QueryWindow } from "./query.ts";
 import type { Outcome } from "./rank.ts";
 import type { DroppedField, Lens, LensLoss, RecordId, RecordRef as LensRecordRef, RunReason, RunSection as GeneratedRunSection } from "../messages.generated.ts";
 
@@ -174,10 +174,19 @@ export interface Loss extends Readonly<LensLoss> {
   readonly folded: number;
 }
 
-/** The `parley-vous.lens` payload. The writer owns the envelope (§1.3), so `t`, `seq` and `run` are not here. */
-export interface Digest extends Readonly<Omit<Lens, "t" | "seq" | "run" | "_schema" | "session" | "loss" | "runs" | "records">> {
+/**
+ * The `parley-vous.lens` payload. The writer owns the envelope (§1.3), so `t`, `seq` and `run` are
+ * not here. Every object and array in it is readonly, not only its own fields: `query`, `asker`,
+ * `budget` and `window` are the objects the digest was built from, shared with the caller, so a
+ * write through the digest would change the caller's query.
+ */
+export interface Digest extends Readonly<Omit<Lens, "t" | "seq" | "run" | "_schema" | "session" | "query" | "asker" | "budget" | "window" | "loss" | "runs" | "records">> {
+  /** The recorded query this digest answers, by `(run, seq)`. */
+  readonly query: RecordRef;
+  readonly asker: Asker;
   /** The budget actually applied, the default included: two digests under different budgets are not comparable. */
   readonly budget: Budget;
+  readonly window: QueryWindow;
   /** Echoed from the query, present exactly when the query states it. `false`: nothing was folded. */
   readonly fold?: boolean;
   readonly loss: Loss;
