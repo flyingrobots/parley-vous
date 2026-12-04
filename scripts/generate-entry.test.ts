@@ -10,7 +10,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  BUNDLE, DOCKERFILE, IMAGE_MESSAGES, MANIFEST, MESSAGES, SCHEMAS, SDL, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
+  BUNDLE, DOCKERFILE, IMAGE_MESSAGES, IMAGE_MESSAGES_PY, IMAGE_MESSAGES_TS, MANIFEST, MESSAGES, MESSAGES_PY, MESSAGES_TS, MODULES, SCHEMAS, SDL, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
   manifestText, readConfig, run, runImage, writeOutput, type Deps, type Problem,
 } from "./generate.ts";
 
@@ -21,7 +21,7 @@ const tmp = (what: string) => mkdtempSync(join(tmpdir(), `parley-generate-${what
 /** A copy of what the script reads and writes, to run it against. */
 function root(): string {
   const r = tmp("root");
-  for (const p of ["package.json", SDL, DOCKERFILE, SCHEMAS, "generated", MESSAGES]) {
+  for (const p of ["package.json", SDL, DOCKERFILE, SCHEMAS, "generated", MESSAGES, MESSAGES_TS, MESSAGES_PY]) {
     mkdirSync(join(r, p, ".."), { recursive: true });
     cpSync(p, join(r, p), { recursive: true });
   }
@@ -36,6 +36,8 @@ function image(from = "."): string {
   for (const f of readdirSync(join(from, SCHEMAS))) if (f.endsWith(".schema.json")) cpSync(join(from, SCHEMAS, f), join(out, SCHEMAS, f));
   cpSync(join(from, BUNDLE), join(out, BUNDLE));
   cpSync(join(from, MESSAGES), join(out, IMAGE_MESSAGES));
+  cpSync(join(from, MESSAGES_TS), join(out, IMAGE_MESSAGES_TS));
+  cpSync(join(from, MESSAGES_PY), join(out, IMAGE_MESSAGES_PY));
   return out;
 }
 
@@ -80,7 +82,7 @@ describe("which command runs the image (M-F-1)", () => {
     writeFileSync(f, forged);
     const schemas: Record<string, Buffer> = {};
     for (const n of readdirSync(join(r, SCHEMAS))) if (n.endsWith(".schema.json")) schemas[`${SCHEMAS}/${n}`] = readFileSync(join(r, SCHEMAS, n));
-    writeFileSync(join(r, MANIFEST), manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), schemas, bundle: readFileSync(join(r, BUNDLE)), messages: readFileSync(join(r, MESSAGES)) })));
+    writeFileSync(join(r, MANIFEST), manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), schemas, bundle: readFileSync(join(r, BUNDLE)), messages: readFileSync(join(r, MESSAGES)), typescript: readFileSync(join(r, MESSAGES_TS)), python: readFileSync(join(r, MESSAGES_PY)) })));
     expect(checkFresh(r)).toEqual([]);
     const h = harness(r, () => ({ dir: image(".") }));
     expect(run(["--check"], h.deps)).toBe(1);
@@ -141,7 +143,7 @@ describe("writeOutput", () => {
     expect(readFileSync(join(r, BUNDLE))).toEqual(readFileSync(join(out, BUNDLE)));
     const schemaBytes: Record<string, Buffer> = {};
     for (const n of readdirSync(join(out, SCHEMAS))) schemaBytes[`${SCHEMAS}/${n}`] = readFileSync(join(out, SCHEMAS, n));
-    expect(readFileSync(join(r, MANIFEST), "utf8")).toBe(manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), schemas: schemaBytes, bundle: readFileSync(join(out, BUNDLE)), messages: readFileSync(join(out, IMAGE_MESSAGES)) })));
+    expect(readFileSync(join(r, MANIFEST), "utf8")).toBe(manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), schemas: schemaBytes, bundle: readFileSync(join(out, BUNDLE)), messages: readFileSync(join(out, IMAGE_MESSAGES)), typescript: readFileSync(join(out, IMAGE_MESSAGES_TS)), python: readFileSync(join(out, IMAGE_MESSAGES_PY)) })));
   });
 
   test("removes a schema the generator no longer writes, and leaves a subdirectory and a non-schema file alone", () => {
@@ -162,6 +164,27 @@ describe("writeOutput", () => {
     writeOutput(r, out);
     expect(readFileSync(join(r, MESSAGES))).toEqual(readFileSync(join(out, IMAGE_MESSAGES)));
     expect(checkFresh(r)).toEqual([]);
+  });
+
+  test("writes the TypeScript and Python modules the image generated, each to the path the packages will consume", () => {
+    const r = root();
+    const out = image(".");
+    for (const mod of MODULES) writeFileSync(join(out, mod.image), readFileSync(join(out, mod.image), "utf8") + "// changed\n");
+    writeOutput(r, out);
+    for (const mod of MODULES) expect(readFileSync(join(r, mod.path))).toEqual(readFileSync(join(out, mod.image)));
+    expect(MODULES.map((m) => m.path)).toEqual([MESSAGES_TS, MESSAGES_PY]);
+    expect(checkFresh(r)).toEqual([]);
+  });
+
+  test("refuses an image that wrote no TypeScript or no Python module, and writes nothing", () => {
+    for (const mod of MODULES) {
+      const r = root();
+      const before = readFileSync(join(r, MANIFEST), "utf8");
+      const partial = image(".");
+      require("node:fs").unlinkSync(join(partial, mod.image));
+      expect(() => writeOutput(r, partial)).toThrow(new RegExp(`no ${mod.label}`));
+      expect(readFileSync(join(r, MANIFEST), "utf8")).toBe(before);
+    }
   });
 
   test("refuses an image that wrote no Rust module, and writes nothing", () => {
@@ -218,7 +241,7 @@ describe("the generator versions are exact, and the build args come from them (M
     writeFileSync(join(r, "package.json"), JSON.stringify(p));
     return r;
   };
-  const ok = { wesley: "0.3.0-alpha.4", wesleyParleyVous: "0.1.0-alpha.2" };
+  const ok = { wesley: "0.3.0-alpha.4", wesleyParleyVous: "0.1.0-alpha.2", wesleyParleyVousPy: "0.1.0a2", wesleyPython: "0.1.0a1" };
   test("exact versions are read", () => {
     expect(readConfig(withConfig(ok))).toEqual(ok);
     expect(readConfig(".")).toEqual(ok);
@@ -230,21 +253,31 @@ describe("the generator versions are exact, and the build args come from them (M
       });
     }
   }
+  // The Python renderers are PyPI packages: their versions are PEP 440, exact, and a crates.io spelling is not one.
+  for (const bad of ["^0.1.0", "~=0.1.0a2", ">=0.1.0a2", "==0.1.0a2", "0.1", "latest", "", "0.1.0-alpha.2", "0.1.0a", "0.1.0a2 "]) {
+    for (const key of ["wesleyParleyVousPy", "wesleyPython"] as const) {
+      test(`${key} = ${JSON.stringify(bad)} is refused`, () => {
+        expect(() => readConfig(withConfig({ ...ok, [key]: bad }))).toThrow(new RegExp(`config.${key}`));
+      });
+    }
+  }
   test("a missing version, or a non-string one, is refused", () => {
     expect(() => readConfig(withConfig({ wesley: ok.wesley }))).toThrow(/wesleyParleyVous/);
     expect(() => readConfig(withConfig({ wesleyParleyVous: ok.wesleyParleyVous }))).toThrow(/wesley\b/);
     expect(() => readConfig(withConfig({ wesley: 3, wesleyParleyVous: ok.wesleyParleyVous }))).toThrow(/wesley/);
   });
   test("a change to either version fails the offline check until regenerated", () => {
-    for (const key of ["wesley", "wesleyParleyVous"] as const) {
+    for (const key of ["wesley", "wesleyParleyVous", "wesleyParleyVousPy", "wesleyPython"] as const) {
       const r = withConfig({ ...ok, [key]: "9.9.9" });
       expect(codes(checkFresh(r))).toEqual(["generator.stale"]);
     }
   });
-  test("the docker build args are the two config versions, under the names the Dockerfile's ARGs declare", () => {
+  test("the docker build args are the four config versions, under the names the Dockerfile's ARGs declare", () => {
     const args = dockerBuildArgs(ok, "/out");
     expect(args).toContain("WESLEY=0.3.0-alpha.4");
     expect(args).toContain("WESLEY_PARLEY_VOUS=0.1.0-alpha.2");
+    expect(args).toContain("WESLEY_PARLEY_VOUS_PY=0.1.0a2");
+    expect(args).toContain("WESLEY_PYTHON=0.1.0a1");
     expect(args).toContain("type=local,dest=/out");
     const df = readFileSync(DOCKERFILE, "utf8");
     for (const a of args.filter((x) => /^[A-Z_]+=/.test(x))) expect(df).toContain(`ARG ${a.split("=")[0]}\n`);
@@ -345,7 +378,7 @@ describe("the Dockerfile keeps the pipeline hermetic (M-F-2)", () => {
   test("every cargo install is --locked, at exactly the version of a build arg the script passes", () => {
     const installs = lines.filter((l) => /\bcargo install\b/.test(l)).flatMap((l) => l.split("&&").map((x) => x.trim()).filter((x) => x.startsWith("RUN ") ? /cargo install/.test(x) : x.startsWith("cargo install")));
     expect(installs.length).toBe(2);
-    const args = dockerBuildArgs({ wesley: "1.2.3", wesleyParleyVous: "4.5.6" }, "/o").filter((a) => /^[A-Z_]+=/.test(a)).map((a) => a.split("=")[0]!);
+    const args = dockerBuildArgs({ wesley: "1.2.3", wesleyParleyVous: "4.5.6", wesleyParleyVousPy: "7.8.9", wesleyPython: "1.1.1" }, "/o").filter((a) => /^[A-Z_]+=/.test(a)).map((a) => a.split("=")[0]!);
     const used = new Set<string>();
     for (const i of installs) {
       expect(i, i).toContain("--locked");
@@ -354,7 +387,23 @@ describe("the Dockerfile keeps the pipeline hermetic (M-F-2)", () => {
       expect(args).toContain(m![1]!);
       used.add(m![1]!);
     }
+    // The two Python wheels take the other two build args, by the version in their file names.
+    const wheels = lines.find((l) => /\bcargo install\b/.test(l))!;
+    for (const a of ["WESLEY_PARLEY_VOUS_PY", "WESLEY_PYTHON"]) {
+      expect(wheels, a).toContain(`-\${${a}}-py3-none-any.whl`);
+      used.add(a);
+    }
     expect([...used].sort()).toEqual([...args].sort());
+  });
+  test("each Python wheel is refused unless its SHA-256 matches, is unpacked and never installed", () => {
+    const l = lines.find((x) => /\bcargo install\b/.test(x))!;
+    expect(l).toContain("sha256sum --check --strict");
+    expect(l).toContain("--fail");
+    expect([...l.matchAll(/-py3-none-any\.whl ([0-9a-f]{64})"/g)]).toHaveLength(2);
+    expect(l).not.toMatch(/\bpip3?\b/);
+    expect(text).not.toMatch(/\bpip3?\s+install\b/);
+    // Only files.pythonhosted.org, over https, and at the filename with the pinned version.
+    for (const m of l.matchAll(/https?:\/\/[^/\s"]+/g)) expect(m[0]).toBe("https://files.pythonhosted.org");
   });
   test("the only RUN with a network is the one that installs the generators", () => {
     const runs = lines.filter((l) => /^RUN\b/.test(l));
@@ -375,15 +424,19 @@ describe("the Dockerfile keeps the pipeline hermetic (M-F-2)", () => {
     expect(who).not.toMatch(/^(root|0)$/);
     expect(gen.instrs[at]).toContain('test "$(ls /sys/class/net)" = lo');
   });
-  test("the one offline step also writes the Rust module, from the same IR, with the generator pinned by the build arg", () => {
+  test("the one offline step also writes the Rust, TypeScript and Python modules, from the same IR, with the generator pinned by the build arg", () => {
     const gen = lines.find((l) => /\bwesley schema lower\b/.test(l))!;
     expect(gen).toMatch(/\bwesley-parley-vous rust\b.*--out out\/generated\/messages\.rs/);
     // One lowering, whose output file both renderers read: a second `schema lower`, or a renderer
     // reading another file, would let the two outputs come from different IRs.
     expect(text.match(/\bwesley schema lower\b/g), "the IR is lowered once").toHaveLength(1);
     const ir = /--json > (\S+)/.exec(gen)![1]!;
-    const reads = [...gen.matchAll(/wesley-parley-vous (json-schema|rust)\b[^&]*?--ir (\S+)/g)].map((m) => [m[1], m[2]]);
-    expect(reads, "both renderers read the one IR file").toEqual([["json-schema", ir], ["rust", ir]]);
+    const reads = [...gen.matchAll(/wesley-parley-vous (json-schema|rust|typescript|model)\b[^&]*?--ir (\S+)/g)].map((m) => [m[1], m[2]]);
+    expect(reads, "every renderer reads the one IR file").toEqual([["json-schema", ir], ["rust", ir], ["typescript", ir], ["model", ir]]);
+    // The Python module is rendered from the model that same IR gives, run from the unpacked wheels.
+    expect(gen).toMatch(/wesley-parley-vous model --ir \S+ > model\.json/);
+    expect(gen).toMatch(/PYTHONPATH=\/opt\/pygen python3 -m wesley_parley_vous python --model model\.json --out out\/generated\/messages\.py/);
+    expect(gen).toMatch(/wesley-parley-vous typescript\b.*--out out\/generated\/messages\.ts/);
     expect(gen).toMatch(/^RUN --network=none /);
   });
   test("the exported stage is scratch, so only the generated files leave the image", () => {
