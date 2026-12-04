@@ -45,6 +45,28 @@ impl<F: Filesystem, C: Clock, S: Streams> Ports<'_, F, C, S> {
         .map_err(QueryError::Write)
     }
 
+    /// Emits `record` and says whether the receipt took it ([`Emitted::receipt`]): the writer's
+    /// own outcome for the receipt's copy, inline or as a reference to a stored sidecar.
+    ///
+    /// [`Emitted::receipt`]: crate::write::Emitted::receipt
+    pub(super) fn emit_recorded(
+        &mut self,
+        run: &mut Run,
+        route: Route,
+        record: &Record,
+    ) -> Result<(u64, bool), QueryError> {
+        run.emit(
+            self.fs,
+            self.clock,
+            self.streams,
+            route,
+            record,
+            &Scrub::Tool,
+        )
+        .map(|emitted| (emitted.line.seq(), emitted.receipt))
+        .map_err(QueryError::Write)
+    }
+
     pub(super) fn step(
         &mut self,
         run: &mut Run,

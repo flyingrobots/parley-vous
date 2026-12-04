@@ -267,6 +267,10 @@ pub struct Emitted {
     /// The receipt's copy was stored beside the receipt, which carries a `sidecar` event in its
     /// place.
     pub sidecar: Option<Line>,
+    /// The receipt took the event: its copy, or the `sidecar` reference to the stored copy, was
+    /// appended whole. `false` when the receipt sink failed on this append or had failed before
+    /// (spec §5.4), so no reader will find the event in the receipt.
+    pub receipt: bool,
 }
 
 impl Run {
@@ -602,6 +606,7 @@ impl Run {
         let mut failures: Vec<Sink> = Vec::new();
         failures.extend(self.deliver_stream(streams, stream.as_ref().unwrap_or(&line), route));
         let mut sidecar = None;
+        let took;
         if line.text().len() > SIDECAR_THRESHOLD
             && self.alive(Sink::Receipt)
             && self.alive(Sink::Sidecar)
@@ -612,6 +617,7 @@ impl Run {
                 Ok(event) => {
                     // The reference is returned only once the receipt has taken it.
                     let (written, may_hold) = self.deliver_receipt_detail(fs, &event);
+                    took = written.is_ok();
                     if written.is_ok() {
                         sidecar = Some(event);
                     } else if !may_hold {
@@ -630,11 +636,15 @@ impl Run {
                 }
                 Err(sidecar_failures) => {
                     failures.extend(sidecar_failures);
-                    failures.extend(self.deliver_receipt(fs, &line).err().flatten());
+                    let written = self.deliver_receipt(fs, &line);
+                    took = written.is_ok();
+                    failures.extend(written.err().flatten());
                 }
             }
         } else {
-            failures.extend(self.deliver_receipt(fs, &line).err().flatten());
+            let written = self.deliver_receipt(fs, &line);
+            took = written.is_ok();
+            failures.extend(written.err().flatten());
         }
         // The receipt's copy holds every replacement of the event, each at its place there.
         self.queue_redactions(&line);
@@ -644,11 +654,13 @@ impl Run {
                 line: stream,
                 receipt_copy: Some(line),
                 sidecar,
+                receipt: took,
             },
             None => Emitted {
                 line,
                 receipt_copy: None,
                 sidecar,
+                receipt: took,
             },
         })
     }

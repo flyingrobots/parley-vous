@@ -122,10 +122,12 @@ pub struct QueryAnswer {
     pub load: Load,
     /// The read's exit status (§3.4).
     pub status: u8,
-    /// Whether the read's receipt holds its query record at `query`, as the read's own load found
-    /// it. `false` when the receipt did not take the record (a failed receipt sink, spec §5.4): the
-    /// run then ends with status 4, `query` names a line only stdout carried, and the next read
-    /// will not find it. The answer itself is still the window's, from a complete load.
+    /// Whether the receipt took the query record at `query`, by the writer's own outcome for the
+    /// receipt's copy (`Emitted::receipt`): appended whole, inline or as the `sidecar` reference to
+    /// its stored copy. Never decided by re-reading, so a load that does not restore sidecars, or
+    /// cannot read the receipt, does not change it. `false` when the receipt sink failed (spec
+    /// §5.4): the run then ends with status 4, `query` names a line only stdout carried, and the
+    /// next read will not find it. The answer itself is still the window's.
     pub recorded: bool,
 }
 
@@ -228,7 +230,7 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
 ) -> Result<QueryAnswer, QueryError> {
     let record = Record::from_message(&query_message(&accepted, opts.session.as_deref()))
         .map_err(QueryError::Write)?;
-    let seq = ports.emit(run, Route::Stdout, &record)?;
+    let (seq, recorded) = ports.emit_recorded(run, Route::Stdout, &record)?;
     ports.step(
         run,
         String::from("recorded the read before answering it"),
@@ -280,12 +282,6 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
             },
         }), None),
     )?;
-    let recorded = load.bundles.iter().any(|b| {
-        b.run == own_run
-            && b.records
-                .iter()
-                .any(|r| r.seq == seq && !r.projected && r.is_protocol("query"))
-    });
     let ended = run
         .end(ports.fs, ports.clock, ports.streams, 0)
         .map_err(QueryError::Write)?;
