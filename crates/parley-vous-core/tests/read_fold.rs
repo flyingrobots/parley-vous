@@ -1789,15 +1789,20 @@ fn only_the_sidecar_event_that_resolved_is_skipped_when_two_name_one_source() {
     for (id, ghost) in [(&a, true), (&b, false)] {
         let (mut ls, files) = kept_run(id, &value, Kept::Stored);
         if ghost {
-            // A second event for the same source, whose file is not there; before the `end`.
-            let end = ls.pop().unwrap();
+            // A second event for the same source, whose file is not there: seq 5, before the `end`,
+            // which moves to seq 6; its digest is well formed, so the file's absence is the only
+            // thing wrong with it.
+            let end = ls.pop().unwrap().replace("\"seq\":5", "\"seq\":6");
             ls.push(line(
                 id,
-                6,
+                5,
                 104,
                 "sidecar",
                 false,
-                ",\"source\":3,\"path\":\"r/ghost.json\",\"bytes\":9,\"sha256\":\"aa\"",
+                &format!(
+                    ",\"source\":3,\"path\":\"r/ghost.json\",\"bytes\":9,\"sha256\":\"{}\"",
+                    "ab".repeat(32)
+                ),
             ));
             ls.push(end);
         }
@@ -1811,5 +1816,10 @@ fn only_the_sidecar_event_that_resolved_is_skipped_when_two_name_one_source() {
     let states: Vec<_> = with_ghost.sidecars.iter().map(|x| x.state).collect();
     assert!(states.contains(&parley_vous_core::read::SidecarState::Intact));
     assert!(states.contains(&parley_vous_core::read::SidecarState::Missing));
+    // Only the file is wrong with the second event: no schema defect names it.
+    let invalid_sidecar = with_ghost.defects.iter().any(|d| {
+        d.code == parley_vous_core::read::DefectCode::RecordInvalid && d.problem.contains("sidecar")
+    });
+    assert!(!invalid_sidecar, "{:?}", with_ghost.defects);
     assert_eq!(folds_of(&load), 0, "the unresolved event is not skipped");
 }

@@ -28,8 +28,10 @@ A record over 65,536 bytes **may** be stored in a file beside the receipt, with 
 
 Every other `sidecar` event is compared by its `bytes` and `sha256`. That covers two different cases, which are not the same:
 
-- **The restored record is not in the window** (the window was cut, or the record is outside the ranked records): the sidecar was verified and the bundle can stay eligible for the fold (`fold_bundles`). The key uses the event's length and digest, which cover the record's own run, `t` and `seq`, so two such runs fold only when those digests are equal, which they are not in practice: the fold does not claim an equality it did not compare.
-- **The file cannot be used** (missing, edited, unreadable, not the record the event names): the loader restores nothing and records a defect, so a line is missing from the run's sequence and the bundle is not foldable (`fold_bundles`; `fold_runs` without bundles compares the event by its length and digest, so such a run never reads as equal to one whose record was restored).
+- **The restored record is not in the window** (the window was cut, or the record is outside the ranked records): the sidecar was verified, and the bundle stays eligible for the fold (`fold_bundles`). `fold_runs` has only the event to go on and compares it by its declared `bytes` and `sha256`, exactly as it does for an unusable one, so **equal declarations can fold**: two runs whose events declare the same length and digest are taken to have stored the same bytes. (The digest covers the record's own run, `t` and `seq`, so in practice two runs' declarations are not equal, and such runs stand apart.)
+- **The file cannot be used** (missing, edited, unreadable, not the record the event names): the loader restores nothing and records a defect, so a line is missing from the run's sequence and the bundle is not foldable (`fold_bundles`). `fold_runs` without bundles compares the event by its declared `bytes` and `sha256` too.
+
+So the guarantee is narrower than "a sidecar that cannot be used never reads as equal": it holds when the verified event's restored record **is** in the window, where the two runs are compared by the records they restored and the unrestored one differs from a restored one. A caller that wants unusable sidecars kept apart uses `fold_bundles`.
 
 An event is skipped only by its own restoration: if two events name one `source` and only one resolved, the other is compared by its own `bytes` and `sha256`.
 
