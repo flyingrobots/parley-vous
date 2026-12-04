@@ -337,12 +337,21 @@ function bridgeOutput(root: string, made: BridgeMade): BridgeOutput | string {
   return { sdl, schemas: made.schemas, rust: made.rust!, typescript: made.typescript!, python: made.python! };
 }
 
-/** The Docker check: what the image wrote against what is committed, byte for byte. */
+/**
+ * The Docker check: what the image wrote against what is committed, byte for byte. The checkout's
+ * `schemas/` and `generated/bridge` are listed only when `dirRefusal` passes them, and each schema
+ * is read from the checkout only when `entryRefusal` passes it, as the offline check does
+ * (flyingrobots/parley-vous#347): no name or byte from outside the checkout reaches a diagnostic.
+ */
 export function compareOutput(root: string, outDir: string): Problem[] {
   const out: Problem[] = [];
   const made = readOutput(outDir);
-  const committed = new Set(schemaNames(join(root, SCHEMAS)));
+  const schemasRefused = dirRefusal(root, PROTOCOL_ENTRY);
+  if (schemasRefused) out.push(schemasRefused);
+  const committed = new Set(schemasRefused ? [] : schemaNames(join(root, SCHEMAS)));
   for (const [p, b] of Object.entries(made.schemas)) {
+    const refused = entryRefusal(root, p, PROTOCOL_ENTRY);
+    if (refused) { out.push(refused); continue; }
     const have = bytes(root, p);
     if (!have) out.push({ code: "output.unrecorded", path: p, problem: `the SDL generates it and it is not committed; ${REGEN}` });
     else if (!have.equals(b)) out.push({ code: "output.differs", path: p, problem: `the committed file differs from what the SDL generates; ${REGEN}` });
@@ -369,8 +378,12 @@ export function compareOutput(root: string, outDir: string): Problem[] {
       else if (!have.equals(f)) out.push({ code: "output.differs", path: mod.path, problem: `the committed ${mod.label} differs from what the SDL generates; ${REGEN}` });
     }
   }
-  const committedPayloads = new Set(schemaNames(join(root, BRIDGE_SCHEMAS), BRIDGE_SCHEMAS));
+  const payloadsRefused = dirRefusal(root, BRIDGE_ENTRY);
+  if (payloadsRefused) out.push(payloadsRefused);
+  const committedPayloads = new Set(payloadsRefused ? [] : schemaNames(join(root, BRIDGE_SCHEMAS), BRIDGE_SCHEMAS));
   for (const [p, b] of Object.entries(made.bridge.schemas)) {
+    const refused = entryRefusal(root, p, BRIDGE_ENTRY);
+    if (refused) { out.push(refused); continue; }
     const have = bytes(root, p);
     if (!have) out.push({ code: "output.unrecorded", path: p, problem: `the bridge SDL generates it and it is not committed; ${REGEN}` });
     else if (!have.equals(b)) out.push({ code: "output.differs", path: p, problem: `the committed payload schema differs from what the bridge SDL generates; ${REGEN}` });
