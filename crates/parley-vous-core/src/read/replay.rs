@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use serde_json::Value;
 
 use super::bounds::MAX_INTEGER;
-use super::bundle::{Bundle, LoadedRecord, SidecarResolution, SidecarState, is_protocol_sidecar};
+use super::bundle::{Bundle, LoadedRecord, SidecarResolution, SidecarState};
 use super::defect::{Defect, DefectCode};
 use super::load::Load;
 use super::validate::Validation;
@@ -193,7 +193,7 @@ fn has_unchecked_sidecar(bundle: &Bundle, work: &mut u64) -> bool {
         bundle.sidecars.iter().map(|s| s.seq).collect();
     bundle.records.iter().any(|record| {
         *work += 1;
-        record.value.as_object().is_some_and(is_protocol_sidecar) && !resolved.contains(&record.seq)
+        record.is_protocol("sidecar") && !resolved.contains(&record.seq)
     })
 }
 
@@ -214,21 +214,21 @@ fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, Replay)
     let ends: Vec<&LoadedRecord> = bundle
         .records
         .iter()
-        .filter(|r| r.event.as_deref() == Some("end"))
+        .filter(|r| r.is_protocol("end"))
         .collect();
     let status = ends
         .first()
         .and_then(|e| e.value.get("status"))
         .and_then(Value::as_u64)
         .filter(|s| i64::try_from(*s).is_ok_and(|s| s <= MAX_INTEGER));
-    let redacted = ends
-        .iter()
-        .any(|e| e.value.get("redacted") == Some(&Value::Bool(true)))
-        || bundle.records.iter().any(|r| match r.event.as_deref() {
-            Some("receipt.head") => r.value.get("redacted").is_some(),
-            Some("redaction") => true,
-            _ => false,
-        });
+    // A claim of redaction blocks replay by event token, whoever's the record is: a record that
+    // says it was redacted can only make the ruling more careful.
+    let redacted = bundle.records.iter().any(|r| match r.event.as_deref() {
+        Some("end") => r.value.get("redacted") == Some(&Value::Bool(true)),
+        Some("receipt.head") => r.value.get("redacted").is_some(),
+        Some("redaction") => true,
+        _ => false,
+    });
     // The highest `seq` of the run, once: each end is compared with it, not with every record.
     // A projection's opening transform line names the projection, not the run's sequence; the
     // loader says which records are only that, from the provenance of every copy.
