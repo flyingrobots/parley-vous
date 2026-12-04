@@ -25,6 +25,7 @@
 //! lacks, and either name can be the secret, so every pointer is scrubbed token by token before it
 //! goes into a [`Withheld`].
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::String;
@@ -83,6 +84,10 @@ pub enum Withheld {
         at: Vec<String>,
         /// Where a secret was replaced.
         redacted: Vec<String>,
+        /// Where in the error's own line a replacement was made before the line was built: a
+        /// pointer that named the secret is scrubbed first, so the line's own scrub finds
+        /// nothing, and the places are kept here for the `redaction` events (§5.3).
+        replaced: Vec<String>,
     },
     /// The writer holds the schema document and cannot evaluate it.
     Unchecked {
@@ -124,6 +129,17 @@ impl Withheld {
         match self {
             Self::Conflict { .. } => REDACTION_CONFLICT_CODE,
             Self::Unchecked { .. } => REDACTION_UNCHECKED_CODE,
+        }
+    }
+
+    /// Where in the error's line (`/problem`, `/detail/at/<i>`) a pointer was scrubbed before the
+    /// line was built, so the line's own scrub did not find it. Attach them to the written line
+    /// with [`Line::with_redacted_at`](crate::write::Line::with_redacted_at), so each is recorded
+    /// in a `redaction` event (spec §5.3). Empty when no pointer named a secret.
+    pub fn replaced_at(&self) -> &[String] {
+        match self {
+            Self::Conflict { replaced, .. } => replaced,
+            Self::Unchecked { .. } => &[],
         }
     }
 
@@ -294,7 +310,7 @@ pub(crate) fn judge(
     head: &Map<String, Value>,
     redacted: &[String],
     pair: (&str, &str),
-) -> Result<(), Withheld> {
+) -> Result<(), Box<Withheld>> {
     let event = head
         .get("event")
         .and_then(Value::as_str)
@@ -313,7 +329,7 @@ pub(crate) fn judge(
         match evaluate_declared(document, &after) {
             Declared::Valid => {}
             Declared::Undecided { gaps } => {
-                return Err(Withheld::Unchecked {
+                return Err(Box::new(Withheld::Unchecked {
                     event: String::from(event),
                     id,
                     version,
@@ -321,7 +337,7 @@ pub(crate) fn judge(
                     construct: gaps
                         .first()
                         .map_or_else(String::new, |gap| scrub_gap(gap, secrets)),
-                });
+                }));
             }
             Declared::Invalid {
                 errors,
@@ -361,17 +377,27 @@ pub(crate) fn judge(
     }
     let mut at: Vec<String> = Vec::new();
     let mut at_seen: BTreeSet<String> = BTreeSet::new();
+    let mut changed = false;
+    let mut replaced: Vec<String> = Vec::new();
     for pointer in raw {
         let scrubbed = scrub_pointer(&pointer, secrets);
         if at_seen.insert(scrubbed.clone()) {
+            if scrubbed != pointer {
+                changed = true;
+                replaced.push(format!("/detail/at/{}", at.len()));
+            }
             at.push(scrubbed);
         }
     }
-    Err(Withheld::Conflict {
+    if changed {
+        replaced.insert(0, String::from("/problem"));
+    }
+    Err(Box::new(Withheld::Conflict {
         event: String::from(event),
         id,
         version,
         at,
         redacted: redacted.to_vec(),
-    })
+        replaced,
+    }))
 }

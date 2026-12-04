@@ -1,7 +1,6 @@
 //! This module owns a run's identity and its lines: the run id, the single sequence, the clock
 //! reading each line carries, and the line itself (spec §1.3, §2.1).
 
-use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -124,8 +123,11 @@ impl Line {
         self.t
     }
 
-    /// This line, naming further places a secret was replaced before the line was built (each once).
-    pub(crate) fn with_redacted_at(mut self, places: &[String]) -> Self {
+    /// This line, naming further places a secret was replaced before the line was built (each
+    /// once): a value the caller scrubbed itself, as a withheld record's error does
+    /// ([`Withheld::replaced_at`](crate::write::Withheld::replaced_at)).
+    #[must_use]
+    pub fn with_redacted_at(mut self, places: &[String]) -> Self {
         for place in places {
             if !self.redacted_at.contains(place) {
                 self.redacted_at.push(place.clone());
@@ -261,7 +263,7 @@ impl LineWriter {
                 &redacted_at,
                 (record.schema_id(), record.schema_version()),
             )
-            .map_err(|w| Refusal::Withheld(Box::new(w)))?;
+            .map_err(Refusal::Withheld)?;
         }
         let mut stamp = Map::new();
         stamp.insert(

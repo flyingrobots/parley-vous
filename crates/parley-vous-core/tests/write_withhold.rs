@@ -129,6 +129,7 @@ fn an_integer_field_equal_to_a_secret_withholds_the_result_with_one_structured_e
             version: "1.0.0".into(),
             at: vec!["/value".into()],
             redacted: vec!["/value".into()],
+            replaced: vec![],
         }
     );
     assert_eq!(held.code(), REDACTION_CONFLICT_CODE);
@@ -548,4 +549,43 @@ fn the_receipt_only_projection_drops_only_members_the_record_has() {
     let mut w = world(&["s1", "s2"]);
     write(&mut w, &result(json!({"s2": "v"})), Some(&schema), &["s1"])
         .expect("the stream copy still holds the renamed member");
+}
+
+// Codex review thread on withhold.rs (P1)
+
+#[test]
+fn the_error_line_carries_the_places_a_pointer_was_scrubbed_before_it_was_built() {
+    for secret in ["zq7kx9secret", "zq7/kx9~secret"] {
+        let mut w = world(&[secret]);
+        let schema = json!({"required": [secret], "properties": {secret: {"type": "integer"}}});
+        let held = withheld(write(
+            &mut w,
+            &result(json!({secret: 1})),
+            Some(&schema),
+            &[],
+        ));
+        assert_eq!(held.replaced_at(), ["/problem", "/detail/at/0"], "{secret}");
+        let line = w
+            .writer
+            .line(
+                &mut w.clock,
+                &held.to_record().expect("the error"),
+                &Scrub::Writer { verbatim: &[] },
+            )
+            .expect("writable");
+        // The scrub of the error line finds nothing left to replace: the replacements were made
+        // first, so the places are the withheld record's to name, for the `redaction` events.
+        assert_eq!(line.redacted_at(), [] as [String; 0]);
+        let line = line.with_redacted_at(held.replaced_at());
+        assert_eq!(line.redacted_at(), ["/problem", "/detail/at/0"]);
+    }
+    // No pointer was changed: nothing to name.
+    let mut w = world(&["42"]);
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"value": 42})),
+        Some(&doc(VALUE_INTEGER)),
+        &[],
+    ));
+    assert_eq!(held.replaced_at(), [] as [String; 0]);
 }
