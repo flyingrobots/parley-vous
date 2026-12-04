@@ -859,23 +859,28 @@ fn a_bundle_whose_sidecar_removal_fails_partway_is_reported_with_what_remains() 
     let mut w = world();
     plant(&mut w.fs, "PART", "count", -HOUR_MS, true);
     sidecars(&mut w.fs, "PART", &["1.json", "2.json"]);
+    // The sidecars are removed under their quarantine name, which only retention knows: the
+    // first entry (`2.json`, in the memory filesystem's descending order) goes, the next fails.
     w.fs.inject(
         Op::RemoveDirAll,
-        Paths::Exactly(&format!("{DIR}/PART/1.json")),
+        Paths::Under(DIR),
         Fault::Refuse(FsErrorKind::Other, "busy".into()),
-        0,
+        1,
         None,
     )
     .unwrap();
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
+    let aside = quarantined(&w.fs);
+    assert_eq!(aside.len(), 1, "{:?}", retained.outcome);
+    assert!(aside[0].ends_with("-PART.sidecars"), "{aside:?}");
     assert_eq!(
         retained.outcome,
         RetentionOutcome::Deleted {
             counted: 2,
             receipts: vec![],
             unfinished: vec!["PART.jsonl".into()],
-            left: vec![format!("{DIR}/PART")],
+            left: vec![format!("{DIR}/{}", aside[0])],
             stranded: vec![],
         }
     );
@@ -883,7 +888,11 @@ fn a_bundle_whose_sidecar_removal_fails_partway_is_reported_with_what_remains() 
         !exists(&w.fs, &format!("{DIR}/PART.jsonl")),
         "the receipt went first"
     );
-    assert!(exists(&w.fs, &format!("{DIR}/PART/1.json")));
+    assert!(exists(&w.fs, &format!("{DIR}/{}/1.json", aside[0])));
+    assert!(
+        !exists(&w.fs, &format!("{DIR}/PART")),
+        "what remains is never put back at the stem, which a new receipt may own"
+    );
     let step = step_of(&retained);
     assert_eq!(step["detail"]["unfinished"], json!(["PART.jsonl"]));
     assert_eq!(
@@ -1282,18 +1291,24 @@ fn a_file_whose_name_was_taken_meanwhile_is_left_under_its_quarantine_name_and_r
     let (retained, fs) = retention_with_a_last_moment_swap(true);
     let kept = theirs(&fs);
     assert_eq!(kept.len(), 1, "{:?}", retained.outcome);
-    let quarantined = kept[0].clone();
-    assert_ne!(quarantined, "SWAP.jsonl");
+    let held_aside = kept[0].clone();
+    assert_ne!(held_aside, "SWAP.jsonl");
     assert!(
-        quarantined.strip_suffix(".jsonl").is_none(),
+        held_aside.strip_suffix(".jsonl").is_none(),
         "a quarantine name is never a receipt's"
     );
     assert_eq!(
         fs.read(&format!("{DIR}/SWAP.jsonl")).unwrap(),
         b"newcomer\n"
     );
+    // Its sidecars were moved aside with it, and stay aside with it: the stem may be the
+    // newcomer's.
+    let sidecars_aside = quarantined(&fs)
+        .into_iter()
+        .find(|n| n.ends_with("-SWAP.sidecars"))
+        .expect("the sidecars are aside");
     assert!(
-        exists(&fs, &format!("{DIR}/SWAP/1.json")),
+        exists(&fs, &format!("{DIR}/{sidecars_aside}/1.json")),
         "no sidecar goes"
     );
     assert_eq!(
@@ -1303,15 +1318,24 @@ fn a_file_whose_name_was_taken_meanwhile_is_left_under_its_quarantine_name_and_r
             receipts: vec![],
             unfinished: vec![],
             left: vec![],
-            stranded: vec![Stranded {
-                receipt: "SWAP.jsonl".into(),
-                quarantined_as: quarantined.clone(),
-            }],
+            stranded: vec![
+                Stranded {
+                    receipt: "SWAP.jsonl".into(),
+                    quarantined_as: held_aside.clone(),
+                },
+                Stranded {
+                    receipt: "SWAP".into(),
+                    quarantined_as: sidecars_aside.clone(),
+                },
+            ],
         }
     );
     assert_eq!(
         step_of(&retained)["detail"]["stranded"],
-        json!([{"receipt": "SWAP.jsonl", "quarantined_as": quarantined}])
+        json!([
+            {"receipt": "SWAP.jsonl", "quarantined_as": held_aside},
+            {"receipt": "SWAP", "quarantined_as": sidecars_aside}
+        ])
     );
 }
 
@@ -1421,7 +1445,8 @@ fn a_leftover_whose_name_was_taken_is_left_under_its_quarantine_name_and_reporte
         .iter()
         .map(|s| s.receipt.clone())
         .collect();
-    assert_eq!(stranded, ["SWAP.jsonl"], "{:?}", retained.recovery);
+    // The receipt's name is taken, so its sidecars stay aside with it.
+    assert_eq!(stranded, ["SWAP.jsonl", "SWAP"], "{:?}", retained.recovery);
     let left = &retained.recovery.stranded[0].quarantined_as;
     assert_eq!(
         fs.read(&format!("{DIR}/{left}")).unwrap(),
@@ -1468,4 +1493,32 @@ fn a_receipt_that_takes_the_name_during_the_check_keeps_its_own_sidecars() {
         "the old bundle's sidecar went"
     );
     assert_eq!(quarantined(&fs), Vec::<String>::new());
+}
+
+// Codex round 3, finding 2: when the sidecar directory cannot be moved aside, the receipt goes
+// back under its name and nothing is deleted.
+#[test]
+fn a_sidecar_directory_that_cannot_be_moved_aside_puts_everything_back() {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -2 * DAY_MS, true);
+    sidecars(&mut w.fs, "OLD", &["1.json"]);
+    // A rename meets the fault at its source and then at its target: the receipt's two pass,
+    // the sidecar directory's source fails, once.
+    w.fs.inject(
+        Op::Rename,
+        Paths::Under(DIR),
+        Fault::Refuse(FsErrorKind::Other, "busy".into()),
+        2,
+        Some(1),
+    )
+    .unwrap();
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert!(
+        exists(&w.fs, &format!("{DIR}/OLD.jsonl")),
+        "{:?}",
+        retained.outcome
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/OLD/1.json")));
+    assert_eq!(quarantined(&w.fs), Vec::<String>::new());
 }
