@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   BUNDLE, DOCKERFILE, IMAGE_MESSAGES, MANIFEST, MESSAGES, SCHEMAS, SDL, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
-  manifestText, outputLink, readConfig, releasedContext, run, runImage, writeOutput, type Deps, type Problem,
+  manifestText, outputRefusal, readConfig, releasedContext, run, runImage, writeOutput, type Deps, type Problem,
 } from "./generate.ts";
 
 liftDefaultTimeout();
@@ -384,9 +384,25 @@ describe("the generator versions are exact, and the build args come from them (M
     const lines: Record<string, unknown>[] = [];
     expect(run([], { root: moved, image: () => ({ dir: image(".") }), out: (l) => lines.push(l) })).toBe(2);
     expect(lines[0]).toMatchObject({ event: "error", code: "generate.output_symlink" });
-    expect(() => outputLink(moved)).not.toThrow();
-    expect(outputLink(moved)).toBe(SCHEMAS);
+    expect(() => outputRefusal(moved)).not.toThrow();
+    expect(outputRefusal(moved)).toMatchObject({ code: "generate.output_symlink", error: expect.stringContaining(SCHEMAS) });
+    // The released context, with a baseline that resolves and holds nothing, names the link too.
+    expect(releasedContext(moved, () => ({ resolved: true, snapshots: [] }))).toMatchObject({ code: "generate.released_symlink", error: expect.stringContaining(SCHEMAS) });
     expect(readFileSync(file, "utf8")).toBe("not a directory\n");
+  });
+  test.skipIf(process.getuid?.() === 0)("a schemas directory that cannot be listed is a named refusal, never an empty listing", () => {
+    const moved = root();
+    chmodSync(join(moved, SCHEMAS), 0o000);
+    try {
+      const lines: Record<string, unknown>[] = [];
+      let built = false;
+      expect(run([], { root: moved, image: () => { built = true; return { dir: image(".") }; }, out: (l) => lines.push(l) })).toBe(2);
+      expect(lines[0]).toMatchObject({ event: "error", code: "generate.output_unreadable" });
+      expect(built).toBe(false);
+      expect(outputRefusal(moved)).toMatchObject({ code: "generate.output_unreadable", error: expect.stringContaining(SCHEMAS) });
+    } finally {
+      chmodSync(join(moved, SCHEMAS), 0o755);
+    }
   });
   test("a baseline that cannot be resolved is refused whatever the tree holds, never an empty baseline", () => {
     const notGit = root();
