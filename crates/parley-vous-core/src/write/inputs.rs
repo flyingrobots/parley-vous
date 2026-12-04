@@ -88,7 +88,8 @@ pub enum InputError {
     NotDeclared,
     /// The input has the role `stdin`: supply its bytes with [`Inputs::supply`].
     IsStdin,
-    /// The input has the role `tree`: [`Inputs::read_input`] reads a declared file.
+    /// The input has the role `tree`: it is digested through its directory, so it is neither read
+    /// with [`Inputs::read_input`] nor supplied with [`Inputs::supply`].
     IsTree,
     /// The inputs are settled; a record can no longer change.
     Settled,
@@ -105,7 +106,7 @@ impl fmt::Display for InputError {
         match self {
             Self::NotDeclared => f.write_str("the path is not a declared input of this run"),
             Self::IsStdin => f.write_str("a stdin input is supplied, not read"),
-            Self::IsTree => f.write_str("a tree input is digested, not read"),
+            Self::IsTree => f.write_str("a tree input is digested, not read or supplied"),
             Self::Settled => f.write_str("the inputs are already settled (spec §2.2)"),
             Self::Ambiguous => f.write_str("two declared inputs share a path"),
             Self::BadCode => f.write_str(
@@ -144,7 +145,8 @@ fn with_error(declared: &DeclaredInput, code: &str) -> InputDescriptor {
 }
 
 /// Digests one declared input by its bytes. A relative path is resolved against `cwd`; an
-/// absolute one stands. `supplied` is the bytes the program handed over for it.
+/// absolute one stands. `supplied` is the bytes the program handed over for it; a `tree` is never
+/// digested from them, only through its directory with its `exclude` applied ([`digest_tree`]).
 ///
 /// An input that cannot be read has an `error` and no `sha256`.
 pub fn digest_input(
@@ -155,7 +157,8 @@ pub fn digest_input(
     secrets: &SecretSet,
 ) -> InputDescriptor {
     let is_stdin = declared.role.as_deref() == Some("stdin");
-    if let Some(bytes) = supplied {
+    let is_tree = declared.role.as_deref() == Some("tree");
+    if let Some(bytes) = supplied.filter(|_| !is_tree) {
         return with_digest(declared, sha256_hex(bytes));
     }
     if is_stdin {
@@ -486,12 +489,15 @@ impl Inputs {
     }
 
     /// Gives the bytes of a declared input the writer cannot read itself, such as standard input.
+    /// A `tree` is refused: it is digested through its directory, with its `exclude` applied.
     ///
     /// # Errors
     ///
-    /// [`InputError::NotDeclared`], [`InputError::Settled`].
+    /// [`InputError::NotDeclared`], [`InputError::IsTree`], [`InputError::Settled`].
     pub fn supply(&mut self, path: &str, bytes: &[u8]) -> Result<(), InputError> {
-        self.find(path)?;
+        if self.find(path)?.role.as_deref() == Some("tree") {
+            return Err(InputError::IsTree);
+        }
         self.forget(path);
         self.supplied.insert(String::from(path), bytes.to_vec());
         Ok(())
