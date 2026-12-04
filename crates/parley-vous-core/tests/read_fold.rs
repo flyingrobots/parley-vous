@@ -1617,3 +1617,161 @@ fn two_runs_whose_bootstrap_receipt_paths_differ_still_fold() {
     }
     assert_eq!(fold_count(&[(a, la), (b, lb)]), 1);
 }
+
+// ---- #162: a result stored in a sidecar folds by the record it restores --------------------------
+
+/// How a run's result record is kept.
+#[derive(Clone, Copy)]
+enum Kept {
+    /// In the receipt, as any other record.
+    Inline,
+    /// Over the receipt's threshold: stored beside it, and a `sidecar` event names it.
+    Stored,
+    /// Stored, and the file is gone.
+    StoredThenMissing,
+    /// Stored, and the file was edited after the receipt was written.
+    StoredThenEdited,
+}
+
+/// A run whose `value` is `payload`, kept as `kept` says: its receipt lines, and the sidecar file
+/// it needs (path under the receipts directory, bytes).
+fn kept_run(id: &str, payload: &str, kept: Kept) -> (Vec<String>, Vec<(String, Vec<u8>)>) {
+    let result = line(
+        id,
+        3,
+        102,
+        "result",
+        true,
+        &format!(",\"value\":\"{payload}\""),
+    );
+    let mut ls = Spec::new().lines(id);
+    if matches!(kept, Kept::Inline) {
+        ls[2] = result;
+        return (ls, Vec::new());
+    }
+    // The result is stored, not in the receipt; a `sidecar` event at seq 5 names it.
+    let stored = format!("{result}\n");
+    ls.remove(2);
+    ls.push(line(
+        id,
+        5,
+        105,
+        "sidecar",
+        false,
+        &format!(
+            ",\"source\":3,\"path\":\"r/{id}.json\",\"bytes\":{},\"sha256\":\"{}\"",
+            stored.len(),
+            sha256_hex(stored.as_bytes())
+        ),
+    ));
+    let file = match kept {
+        Kept::StoredThenMissing => Vec::new(),
+        Kept::StoredThenEdited => vec![(
+            format!("r/{id}.json"),
+            stored
+                .replacen("\"value\":\"", "\"value\":\"EDITED", 1)
+                .into_bytes(),
+        )],
+        _ => vec![(format!("r/{id}.json"), stored.into_bytes())],
+    };
+    (ls, file)
+}
+
+fn sidecar_load(runs: &[(&str, &str, Kept)]) -> parley_vous_core::read::Load {
+    let (mut fs, env) = world_with_home();
+    for (id, payload, kept) in runs {
+        let (ls, files) = kept_run(id, payload, *kept);
+        put(&mut fs, &format!("{RECEIPTS}/{id}.jsonl"), &lines(&ls));
+        for (path, bytes) in files {
+            put(&mut fs, &format!("{RECEIPTS}/{path}"), &bytes);
+        }
+    }
+    load_receipts(&fs, &env, &LoadOptions::default()).unwrap()
+}
+
+fn folds_of(load: &parley_vous_core::read::Load) -> usize {
+    let records: Vec<LoadedRecord> = load
+        .bundles
+        .iter()
+        .flat_map(|b| b.records.clone())
+        .collect();
+    let w = Window { records };
+    fold_all(&w, |_| true, Some(View::Everything)).folds.len()
+}
+
+fn big(tag: &str) -> String {
+    // Over the sidecar threshold of 65,536 bytes, and equal for equal tags.
+    format!("{tag}{}", "x".repeat(70_123))
+}
+
+#[test]
+fn two_runs_whose_equal_result_is_stored_in_a_sidecar_fold() {
+    // Each sidecar file holds its own run, `t` and `seq`, so its `sha256` differs from the other's:
+    // the result is the record's body without them, and that is equal.
+    let (a, b) = (run_id(1), run_id(2));
+    let value = big("same");
+    let load = sidecar_load(&[(&a, &value, Kept::Stored), (&b, &value, Kept::Stored)]);
+    for bundle in &load.bundles {
+        assert_eq!(
+            bundle.sidecars[0].state,
+            parley_vous_core::read::SidecarState::Intact
+        );
+    }
+    let digests: Vec<_> = load
+        .bundles
+        .iter()
+        .map(|x| x.sidecars[0].declared_sha256.clone())
+        .collect();
+    assert_ne!(
+        digests[0], digests[1],
+        "the digests differ, as the issue says"
+    );
+    assert_eq!(folds_of(&load), 1);
+}
+
+#[test]
+fn a_result_in_a_sidecar_and_its_twin_in_the_receipt_fold() {
+    // Where a result is stored is not what the run did: a run whose twin of the same record sits
+    // just under the threshold in the receipt is the same invocation with the same result.
+    let (a, b) = (run_id(1), run_id(2));
+    let value = big("same");
+    let load = sidecar_load(&[(&a, &value, Kept::Stored), (&b, &value, Kept::Inline)]);
+    assert_eq!(folds_of(&load), 1);
+}
+
+#[test]
+fn a_stored_result_that_differs_in_a_nested_value_does_not_fold() {
+    let (a, b) = (run_id(1), run_id(2));
+    let load = sidecar_load(&[
+        (&a, &big("one"), Kept::Stored),
+        (&b, &big("two"), Kept::Stored),
+    ]);
+    assert_eq!(folds_of(&load), 0);
+    // And inline against stored, differing.
+    let load = sidecar_load(&[
+        (&a, &big("one"), Kept::Stored),
+        (&b, &big("two"), Kept::Inline),
+    ]);
+    assert_eq!(folds_of(&load), 0);
+}
+
+#[test]
+fn a_sidecar_that_cannot_be_restored_never_reads_as_equal() {
+    let (a, b) = (run_id(1), run_id(2));
+    let value = big("same");
+    for broken in [Kept::StoredThenMissing, Kept::StoredThenEdited] {
+        let load = sidecar_load(&[(&a, &value, Kept::Stored), (&b, &value, broken)]);
+        assert_eq!(folds_of(&load), 0, "records alone");
+        // And by bundles: the run with a sidecar that cannot be used has a line missing.
+        let broken_bundle = load.bundles.iter().find(|x| x.run == b).unwrap();
+        assert!(!broken_bundle.foldable());
+        let f = fold_bundles_of(&load.bundles, &load.bundles);
+        assert!(f.folds.is_empty());
+    }
+    // Two broken ones are no more equal than one: the digests differ, since each covers its run.
+    let load = sidecar_load(&[
+        (&a, &value, Kept::StoredThenMissing),
+        (&b, &value, Kept::StoredThenMissing),
+    ]);
+    assert_eq!(folds_of(&load), 0);
+}
