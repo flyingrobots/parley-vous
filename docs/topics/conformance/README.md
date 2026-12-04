@@ -26,7 +26,7 @@ Capture stdout and stderr separately and pass the receipt the bootstrap line ann
 | R5 | §5 | The receipt's first line is the head, for the same run, tool and version. |
 | R6 | §1.3 | One run, one counter: every line names the run; copies of one event agree on `event`, `t` and every shared field; no stream carries a `seq` twice. |
 | R7 | §3.3, §3.4 | The last line on stdout and in the receipt is `end`, with the run's final `seq`; nothing follows it; status 2 has a structured error and status 0 has none. |
-| R8 | §3.3 | `end.redacted` agrees with the receipt: an `end` that is present carries `true` when the head carries `redacted` or there is any `redaction` event (a receipt with no `end` is R7's finding, and still redacted). `true` with neither passes only in a run that closed with status 4, where a writer's append of one may have left bytes (fail closed). |
+| R8 | §3.3 | Every `end` present, on stdout and in the receipt, agrees with the receipt: it carries `true` when the head carries `redacted` or there is any `redaction` event, and `true` with neither passes only when that `end` has status 4, where a writer's append of one may have left bytes (fail closed). It is checked even when R7 finds an `end` missing; a receipt with no `end` is R7's finding and still redacted. Copies of one `end` are judged once (R6 reports copies that disagree). |
 | R9 | §5 | Every result, error and warning has a copy or a sidecar in the receipt. |
 | R10 | §4.2 | A discovery run (stdout carries a `command` line) that ends with status 0 carries a `schema` line for `parley-vous.startup.failed`, an error type every command can produce. A discovery run that failed part-way is not checked. |
 
