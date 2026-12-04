@@ -202,12 +202,24 @@ export function assertUniqueTypes(sdl: string, path: string): void {
 }
 
 /** The `docker build` arguments: the two generator versions are the build args the Dockerfile installs from. */
-export function dockerBuildArgs(cfg: Config, dest: string): string[] {
+export function dockerBuildArgs(cfg: Config, dest: string, released?: string): string[] {
   return [
     "build", "--progress=plain", "-f", DOCKERFILE, "--build-context", "spec=spec",
+    ...(released === undefined ? [] : ["--build-context", `released=${released}`]),
     "--build-arg", `WESLEY=${cfg.wesley}`, "--build-arg", `WESLEY_PARLEY_VOUS=${cfg.wesleyParleyVous}`,
     "--target", "out", "--output", `type=local,dest=${dest}`, "spec/generate",
   ];
+}
+
+/**
+ * The directory of released snapshots the image checks the schemas against: `schemas/released/`
+ * when the tree has one, an empty temporary directory when it has none. `schemas/released/` is the
+ * repository's release state and is never created to satisfy a tool (`wesley-parley-vous versions`
+ * refuses a missing directory, and no release has been made).
+ */
+export function releasedContext(root: string): string {
+  const dir = join(root, SCHEMAS, "released");
+  return existsSync(dir) ? dir : mkdtempSync(join(tmpdir(), "parley-generate-released-"));
 }
 
 /** Build the image and export what it generated into a new directory under the system temp directory. */
@@ -217,9 +229,18 @@ export function runImage(root: string, spawn: typeof spawnSync = spawnSync): { d
   assertUniqueTypes(readFileSync(join(root, SDL), "utf8"), SDL);
   const cfg = readConfig(root);
   const dir = mkdtempSync(join(tmpdir(), "parley-generate-image-"));
-  const p = spawn("docker", dockerBuildArgs(cfg, dir), { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
+  const p = spawn("docker", dockerBuildArgs(cfg, dir, releasedContext(root)), { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
   if (p.status !== 0) return { error: `docker build failed (exit ${p.status}); its log is above` };
   return { dir };
+}
+
+/** The same build with its log captured, for a caller that reads what the image said: the version gate's cases. */
+export function runImageCaptured(root: string, spawn: typeof spawnSync = spawnSync): { status: number; log: string } | { error: string } {
+  const info = spawn("docker", ["info", "--format", "{{.ServerVersion}}"], { encoding: "utf8" });
+  if (info.error || info.status !== 0) return { error: "Docker is not available (`docker info` failed); the pipeline runs in an image" };
+  const dir = mkdtempSync(join(tmpdir(), "parley-generate-image-"));
+  const p = spawn("docker", dockerBuildArgs(readConfig(root), dir, releasedContext(root)), { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 });
+  return { status: p.status ?? 1, log: `${p.stdout ?? ""}${p.stderr ?? ""}` };
 }
 
 type Line = Record<string, unknown> & { event: string };

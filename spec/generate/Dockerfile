@@ -13,11 +13,12 @@
 # floats; the crates come from crates.io, fixed by `--locked` and the exact versions.
 # scripts/generate-entry.test.ts holds this file to those properties.
 #
-# Build it through `bun run generate` (scripts/generate.ts), which passes the two versions and the
-# SDL's directory as the named context `spec`:
+# Build it through `bun run generate` (scripts/generate.ts), which passes the two versions, the
+# SDL's directory as the named context `spec` and the released snapshots as the named context
+# `released` (schemas/released/ when the tree has one, an empty directory when it has none):
 #
 #   docker build -f spec/generate/Dockerfile --build-context spec=spec \
-#     --build-arg WESLEY=... --build-arg WESLEY_PARLEY_VOUS=... --target out --output type=local,dest=DIR spec/generate
+#     --build-context released=schemas/released --build-arg WESLEY=... --build-arg WESLEY_PARLEY_VOUS=... --target out --output type=local,dest=DIR spec/generate
 
 # rust:1 on Debian bookworm, 1.100.0.
 FROM rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 AS fetch
@@ -37,16 +38,24 @@ RUN --network=none useradd --create-home --uid 10001 generate && mkdir /work && 
 USER generate
 WORKDIR /work
 COPY --from=spec --chown=generate parley-vous.graphql spec/parley-vous.graphql
+# The released snapshots (schemas/released/<id>/<version>.schema.json, spec §4.6), for the version
+# check below; empty before the first release.
+COPY --from=released --chown=generate . released
 # Hermetic from here: no network. The SDL is lowered to Wesley's IR once, and wesley-parley-vous
 # renders that IR into one schema per message and, beside them, the bundle (packaging: it has no root
 # $id and is not a schema identity), and into the Rust module of the message types
 # (flyingrobots/parley-vous#123), which the core includes.
+# Then it checks every message's version against the released snapshots (spec §4.5,
+# flyingrobots/parley-vous#122): a released version must be its snapshot, and an unreleased one must
+# be bumped as far as its change needs over the latest release. A failure fails the build, naming the
+# message. The rules are the generator's own; nothing here restates them.
 # The step first proves it is offline: its only network interface is loopback.
 RUN --network=none test "$(ls /sys/class/net)" = lo \
  && mkdir -p out/schemas out/generated \
  && wesley schema lower --schema spec/parley-vous.graphql --json > ir.json \
  && wesley-parley-vous json-schema --ir ir.json --out out/schemas --bundle out/generated/parley-vous.schema.json \
- && wesley-parley-vous rust --ir ir.json --out out/generated/messages.rs
+ && wesley-parley-vous rust --ir ir.json --out out/generated/messages.rs \
+ && wesley-parley-vous versions --ir ir.json --released released
 
 FROM scratch AS out
 COPY --from=generate /work/out/ /

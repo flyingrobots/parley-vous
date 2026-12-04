@@ -511,6 +511,10 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   file, and the gate refused the run with `gate.dirty_tree`. Found by the first dry run of that
   workflow on a runner, before any tag was pushed (flyingrobots/parley#148).
 
+### Changed in the repository's tooling
+
+- **The generate pipeline checks every message's version against the released snapshots** (spec §4.5, flyingrobots/parley-vous#122). The hermetic image runs `wesley-parley-vous versions` after it renders the schemas, against `schemas/released/` when the tree has one and an empty directory otherwise (the directory is never created for it): a released version must be its snapshot, and an unreleased one must be bumped as far as its change needs and not be below the latest release, or the build fails naming the message. `bun run generate:versions-cases` plants each failure in a temporary tree and runs the real command, in CI's `generate` job. No message schema moves; the Dockerfile changed, so the manifest was regenerated.
+
 ## [0.2.1] — 2026-11-24
 
 The second release of the schemas, with spec `0.2.1`. It releases two schema versions, and the

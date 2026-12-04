@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   BUNDLE, DOCKERFILE, IMAGE_MESSAGES, MANIFEST, MESSAGES, SCHEMAS, SDL, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
-  manifestText, readConfig, run, runImage, writeOutput, type Deps, type Problem,
+  manifestText, readConfig, releasedContext, run, runImage, writeOutput, type Deps, type Problem,
 } from "./generate.ts";
 
 liftDefaultTimeout();
@@ -241,6 +241,20 @@ describe("the generator versions are exact, and the build args come from them (M
       expect(codes(checkFresh(r))).toEqual(["generator.stale"]);
     }
   });
+  test("the released snapshots are a named build context, only when the caller names one", () => {
+    expect(dockerBuildArgs(ok, "/out")).not.toContain("released=/r");
+    const args = dockerBuildArgs(ok, "/out", "/r");
+    expect(args[args.indexOf("released=/r") - 1]).toBe("--build-context");
+  });
+  test("the released context is schemas/released when the tree has one, and an empty temporary directory when not, never a directory created in the tree", () => {
+    const r = root();
+    const empty = releasedContext(r);
+    expect(empty.startsWith(tmpdir())).toBe(true);
+    expect(readdirSync(empty)).toEqual([]);
+    expect(existsSync(join(r, SCHEMAS, "released"))).toBe(false);
+    mkdirSync(join(r, SCHEMAS, "released"));
+    expect(releasedContext(r)).toBe(join(r, SCHEMAS, "released"));
+  });
   test("the docker build args are the two config versions, under the names the Dockerfile's ARGs declare", () => {
     const args = dockerBuildArgs(ok, "/out");
     expect(args).toContain("WESLEY=0.3.0-alpha.4");
@@ -385,6 +399,13 @@ describe("the Dockerfile keeps the pipeline hermetic (M-F-2)", () => {
     const reads = [...gen.matchAll(/wesley-parley-vous (json-schema|rust)\b[^&]*?--ir (\S+)/g)].map((m) => [m[1], m[2]]);
     expect(reads, "both renderers read the one IR file").toEqual([["json-schema", ir], ["rust", ir]]);
     expect(gen).toMatch(/^RUN --network=none /);
+  });
+  test("the one offline step checks the versions against the released snapshots the build context supplies, after the renderers", () => {
+    const gen = lines.find((l) => /\bwesley schema lower\b/.test(l))!;
+    const ir = /--json > (\S+)/.exec(gen)![1]!;
+    expect(gen).toContain(`wesley-parley-vous versions --ir ${ir} --released released`);
+    expect(gen.indexOf("wesley-parley-vous versions"), "the check runs after the renderers").toBeGreaterThan(gen.indexOf("wesley-parley-vous rust"));
+    expect(lines.filter((l) => /^COPY --from=released\b/.test(l))).toEqual(["COPY --from=released --chown=generate . released"]);
   });
   test("the exported stage is scratch, so only the generated files leave the image", () => {
     const last = stages().pop()!;
