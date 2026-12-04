@@ -88,9 +88,14 @@ fn settle(
 
 /// The record as the run writes it: after the bootstrap line, which takes `seq` 0.
 fn line_of(record: &parley_vous_core::write::Record) -> String {
+    line_with_secrets(record, SecretSet::none())
+}
+
+/// As [`line_of`], through a writer that holds `secrets`, as the run's does.
+fn line_with_secrets(record: &parley_vous_core::write::Record, secrets: SecretSet) -> String {
     let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
     let run = RunId::generate(&mut clock, &mut MemoryRandomness::from_seed(1));
-    let mut writer = LineWriter::new(run, SecretSet::none());
+    let mut writer = LineWriter::new(run, secrets);
     let first = parley_vous_core::write::Record::parse(
         r#"{"event":"run","_schema":{"id":"x.start","version":"1.0.0"}}"#,
     )
@@ -1103,4 +1108,64 @@ fn a_root_retargeted_mid_walk_cannot_steer_how_an_entry_is_classified() {
         "the entries of the directory that was opened, classified as that directory holds them"
     );
     assert!(swapped.swap.borrow().is_none(), "the swap was made");
+}
+
+// Codex (GitHub) review thread on flyingrobots/parley-vous#293, inputs.rs: the settled descriptors
+// are scrubbed once; writing the record through the run's writer must not scrub them again.
+
+#[test]
+fn the_written_record_carries_the_settled_descriptors_when_a_secret_is_inside_the_marker() {
+    // `red` occurs in `[redacted]`: a second scrub would turn `[redacted].txt` into
+    // `[[redacted]acted].txt`, which is not the path `inv` was computed over.
+    let mut a = fs();
+    put(&mut a, "/work/red.txt", "hello");
+    let secrets = || SecretSet::new(["red"]);
+    let mut inputs = Inputs::new(CWD, vec![role("red.txt", "red")], secrets()).unwrap();
+    let resolved = resolved();
+    let settled = inputs
+        .settle(&mut a, &question(&resolved))
+        .unwrap()
+        .unwrap();
+    assert_eq!(settled.inputs()[0].path, "[redacted].txt");
+    let text = line_with_secrets(&settled.record().unwrap(), secrets());
+    check_line(&text).unwrap();
+    let message: ReceiptInputs = from_line(&text).unwrap();
+    assert_eq!(
+        message.inputs,
+        settled.inputs(),
+        "the record carries the descriptors as settled"
+    );
+    assert_eq!(message.inv.as_deref(), settled.inv());
+    assert_eq!(
+        question(&resolved)
+            .inv(&SecretSet::none(), &message.inputs)
+            .unwrap()
+            .as_deref(),
+        settled.inv(),
+        "the emitted descriptors recompute to the emitted inv"
+    );
+    // A secret that is not inside a marker is still never written in the clear.
+    assert!(!text.contains("red.txt"), "{text}");
+}
+
+#[test]
+fn a_writer_holding_a_secret_the_settlement_did_not_still_scrubs_the_descriptors() {
+    // The descriptors are written as settled only where the writer finds none of its own secrets
+    // outside a marker: a record settled without `1234` and written by a writer that holds it
+    // never carries it.
+    let mut a = fs();
+    put(&mut a, "/work/pin1234.txt", "hello");
+    let mut inputs =
+        Inputs::new(CWD, vec![role("pin1234.txt", "r1234")], SecretSet::none()).unwrap();
+    let resolved = resolved();
+    let settled = inputs
+        .settle(&mut a, &question(&resolved))
+        .unwrap()
+        .unwrap();
+    let text = line_with_secrets(&settled.record().unwrap(), SecretSet::new(["1234"]));
+    check_line(&text).unwrap();
+    assert!(!text.contains("1234"), "{text}");
+    let message: ReceiptInputs = from_line(&text).unwrap();
+    assert_eq!(message.inputs[0].path, "pin[redacted].txt");
+    assert_eq!(message.inputs[0].role.as_deref(), Some("r[redacted]"));
 }
