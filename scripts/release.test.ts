@@ -321,6 +321,36 @@ describe("REL-8 the release workflows", () => {
     }
   });
 
+  // The version policy (spec §4.5, flyingrobots/parley-vous#122) is enforced by the image, so every
+  // place that runs `generate:check` enforces it: pull requests, both release gates and both dry
+  // runs. Its released history is the baseline's, the merge base with origin/main, which a shallow
+  // clone cannot name: so each job that runs it checks out the whole history. The cases that show
+  // each rejection run on every pull request.
+  test("every job that runs generate:check checks out the full history, in the checks workflow and in both release workflows including their dry runs", () => {
+    const files = ["checks.yml", ...RELEASES.map((r) => r.file)];
+    let seen = 0;
+    for (const file of files) {
+      const w = workflow(file);
+      for (const [name, j] of Object.entries(w.jobs)) {
+        if (!runs(j).some((r) => /\bbun run generate:check\b/.test(r))) continue;
+        seen++;
+        const checkout = j.steps.find((st) => String((st as { uses?: string }).uses ?? "").startsWith("actions/checkout"));
+        expect((checkout as { with?: { "fetch-depth"?: number } } | undefined)?.with?.["fetch-depth"], `${file}: ${name} runs generate:check on a clone with no merge base`).toBe(0);
+      }
+    }
+    // checks.yml's generate job, and in each release workflow the gate's job and the dry run.
+    expect(seen).toBe(1 + 2 * RELEASES.length);
+  });
+  test("the checks workflow's generate job runs the version cases after generate:check, on every pull request", () => {
+    const w = workflow("checks.yml");
+    const steps = runs(w.jobs.generate!);
+    const check = steps.findIndex((r) => /\bbun run generate:check\b/.test(r));
+    const cases = steps.findIndex((r) => /\bbun run generate:versions-cases\b/.test(r));
+    expect(check, "generate:check").toBeGreaterThanOrEqual(0);
+    expect(cases, "generate:versions-cases").toBeGreaterThan(check);
+    expect("pull_request" in (w.on as object), "runs on pull requests").toBe(true);
+  });
+
   // flyingrobots/parley#156: a tag cannot be taken back, so each workflow can be started by hand
   // as a dry run. It packs, runs the gate with no tag, hands the artifact to a second job that
   // checks its digest, and makes nothing public; the tag-triggered jobs do not run.
