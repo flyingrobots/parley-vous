@@ -199,26 +199,37 @@ export function linkedPath(root: string, rel: string): string | null {
 }
 
 /**
- * The first symbolic link among what generating writes through, or null: the directories it writes
- * into and every file it writes or removes, each looked at with lstat from the checkout root. The
- * files are the bundle, the Rust module, the manifest, every schema file already in `schemas/`
- * (a link there is not listed as a file, yet writing its name would write its target) and the
- * schema paths the caller says it is about to write.
+ * Why generating must not write, or null: a symbolic link among what it writes through
+ * (`generate.output_symlink`), or a `schemas` directory that cannot be listed
+ * (`generate.output_unreadable`). The paths are the directories it writes into and every file it
+ * writes or removes, each looked at with lstat from the checkout root, the fixed ones before
+ * `schemas` is read (a link to a regular file would make the read throw): the bundle, the Rust
+ * module, the manifest, every schema file already in `schemas/` (a link there is not listed as a
+ * file, yet writing its name would write its target) and the schema paths the caller says it is
+ * about to write. A listing that fails for any reason but the directory being absent or not a
+ * directory is a refusal and never an empty listing.
  */
-export function outputLink(root: string, writing: string[] = []): string | null {
-  // Every fixed path is looked at with lstat first, so a link at `schemas` is named before anything
-  // reads the directory it stands for (a link to a regular file would make the read throw).
-  for (const path of [SCHEMAS, "generated", dirname(MESSAGES), BUNDLE, MESSAGES, MANIFEST]) {
+export function outputRefusal(root: string, writing: string[] = []): { code: string; error: string } | null {
+  const link = (path: string) => {
     const l = linkedPath(root, path);
-    if (l) return l;
+    return l ? { code: "generate.output_symlink", error: `${l} is a symbolic link; generating would write through it, outside the checkout's own files` } : null;
+  };
+  for (const path of [SCHEMAS, "generated", dirname(MESSAGES), BUNDLE, MESSAGES, MANIFEST]) {
+    const r = link(path);
+    if (r) return r;
   }
   let present: string[] = [];
   try {
     present = readdirSync(join(root, SCHEMAS)).filter((n) => n.endsWith(".schema.json")).map((n) => `${SCHEMAS}/${n}`);
-  } catch { /* absent, or not a directory: nothing to list */ }
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "ENOTDIR") {
+      return { code: "generate.output_unreadable", error: `${SCHEMAS} cannot be listed (${code ?? String(e)}); generating cannot tell what it would overwrite` };
+    }
+  }
   for (const path of [...present, ...writing]) {
-    const l = linkedPath(root, path);
-    if (l) return l;
+    const r = link(path);
+    if (r) return r;
   }
   return null;
 }
@@ -228,8 +239,8 @@ export function writeOutput(root: string, outDir: string): { schemas: number } {
   const made = readOutput(outDir);
   if (!made.bundle || Object.keys(made.schemas).length === 0) throw new Error("the image wrote no schemas or no bundle");
   if (!made.messages) throw new Error("the image wrote no Rust module");
-  const linked = outputLink(root, Object.keys(made.schemas));
-  if (linked) throw new Error(`${linked} is a symbolic link; generating would write outside the checkout's own files through it`);
+  const refused = outputRefusal(root, Object.keys(made.schemas));
+  if (refused) throw new Error(refused.error);
   mkdirSync(join(root, SCHEMAS), { recursive: true });
   mkdirSync(dirname(join(root, MESSAGES)), { recursive: true });
   mkdirSync(join(root, "generated"), { recursive: true });
@@ -400,8 +411,8 @@ export function run(argv: string[], deps: Deps): number {
       return problems.length === 0 ? 0 : 1;
     }
     if (!check) {
-      const linked = outputLink(root);
-      if (linked) return fail("generate.output_symlink", `${linked} is a symbolic link; generating would write through it, outside the checkout's own files`);
+      const refused = outputRefusal(root);
+      if (refused) return fail(refused.code, refused.error);
     }
     const ran = deps.image(root);
     if ("error" in ran) return fail(ran.code ?? "generate.docker_failed", ran.error);
