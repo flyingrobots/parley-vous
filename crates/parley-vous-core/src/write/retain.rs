@@ -16,12 +16,18 @@
 //!    must declare `{"op":"delete"}` with a `scope` that is the receipt directory or a directory
 //!    above it, compared component by component. Otherwise nothing is deleted
 //!    ([`NotRetained::Undeclared`]).
-//! 4. **Only this tool's receipts.** A `.jsonl` file counts when its first line is a
+//! 4. **One pass at a time, fail safe.** A pass that may act first takes an exclusive lock,
+//!    `.retention.lock` beneath the receipt directory, by an exclusive create. If it is there,
+//!    the pass does nothing, recovery included, and says so ([`NotRetained::Locked`]); a lock is
+//!    never broken or aged out, so one left by a pass that stopped (a crash) disables retention
+//!    there until a person removes it. The pass removes its lock when it is done, on every path;
+//!    one it cannot remove is reported ([`Retained::lock_left`]).
+//! 5. **Only this tool's receipts.** A `.jsonl` file counts when its first line is a
 //!    `receipt.head` whose `tool` is this run's, exactly as its head publishes it (`/tool` is
 //!    never scrubbed, so a secret that overlaps the name does not change whose a receipt is). An
 //!    empty file, a first line that is not JSON or not a head, or a first line longer than
 //!    1 MiB, is not this tool's and is left alone.
-//! 5. **Never this run's own receipt, and never one in flight.** The run's own receipt counts
+//! 6. **Never this run's own receipt, and never one in flight.** The run's own receipt counts
 //!    toward the policy and is never a candidate. A receipt whose last line is not a
 //!    newline-terminated `end` is spared until it has gone unmodified for more than 24 hours, by
 //!    **the filesystem's clock**: the age is the run's own receipt's modification time less the
@@ -29,12 +35,12 @@
 //!    years ahead cannot expire a receipt another run is still writing
 //!    (flyingrobots/parley-vous#208). When the run's own receipt cannot be looked at, no
 //!    incomplete receipt is deleted.
-//! 6. **Oldest first, by the core's own order.** Candidates are ordered by modification time, then
+//! 7. **Oldest first, by the core's own order.** Candidates are ordered by modification time, then
 //!    by name in byte order, whatever order the host listed them in.
-//! 7. **Re-read at the decision, and bound to the files checked at the deletion.** The age, the
+//! 8. **Re-read at the decision, and bound to the files checked at the deletion.** The age, the
 //!    `end` and the owner are read at the decision, not at the scan, and a receipt whose length
 //!    or modification time moved since is spared: its run may be alive (flyingrobots/parley#112).
-//!    To delete, the receipt and then its sidecar directory are moved, each in one atomic
+//!    To delete, the sidecar directory and then the receipt are moved, each in one atomic
 //!    no-replace rename beneath the held directory ([`Filesystem::rename_in`]), to quarantine
 //!    names that carry 128 random bits and the original name
 //!    (`.retention-<token>-<stem>.held` and `.retention-<token>-<stem>.sidecars`); the receipt is
@@ -44,19 +50,19 @@
 //!    back; a part whose name was taken meanwhile is left under its quarantine name, never
 //!    deleted, and reported with both names ([`Stranded`]). A host without an atomic rename
 //!    beneath a handle deletes nothing. The details are in the `delete` module.
-//! 8. **The bundle as one.** The receipt goes first, then its sidecar directory. A receipt that
-//!    cannot be removed goes back under its own name, with its sidecars, where the names are
-//!    free; a sidecar directory that cannot be wholly removed stays under its quarantine name
-//!    and is reported.
-//! 9. **Recovery before the scan.** Every pass that may act first gives back what an
-//!    interrupted pass left under quarantine names, never replacing anything and never deleting
-//!    any of it ([`Recovery`]): a receipt to `<stem>.jsonl`, and its sidecars to `<stem>` only
-//!    when the receipt went back in the same pass. What cannot go back is reported as stranded.
-//!    A dry run recovers too, since recovery deletes nothing.
-//! 10. **Not on a dry run** (spec §4.3): the step says what would have been deleted.
+//! 9. **The bundle as one.** The receipt is deleted first, then its sidecar directory. A
+//!    receipt that cannot be removed goes back under its own name, with its sidecars, where the
+//!    names are free; a sidecar directory that cannot be wholly removed stays under its
+//!    quarantine name and is reported.
+//! 10. **Recovery before the scan.** A pass that holds the lock first gives back what an
+//!     interrupted pass left under quarantine names, the receipt before its sidecars, never
+//!     replacing anything and never deleting any of it ([`Recovery`]); the `delete` module's
+//!     table says what each leftover means and what becomes of it.
+//! 11. **A dry run mutates nothing** (spec §4.3): it takes no lock, recovers nothing and deletes
+//!     nothing; its steps say what recovery would give back and what would be deleted.
 //!
-//! No lock between a running program and retention is defined, and the window it leaves is
-//! accepted (spec §5.1).
+//! The lock is between retention passes only. No lock between a running program and retention
+//! is defined, and the window it leaves is accepted (spec §5.1).
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -69,7 +75,9 @@ use delete::Deleting;
 use serde_json::{Map, Value};
 
 use crate::messages::{ReceiptStep, SchemaRef};
-use crate::port::{ByteWindow, DirHandle, EntryKind, Filesystem, Randomness, UnixNanos};
+use crate::port::{
+    Access, ByteWindow, DirHandle, EntryKind, Filesystem, FsErrorKind, Randomness, UnixNanos,
+};
 use crate::write::head::Head;
 use crate::write::line::Line;
 use crate::write::place::Place;
@@ -219,6 +227,8 @@ pub struct Recovery {
     pub restored: Vec<String>,
     /// Those whose name is taken: each is left under its quarantine name.
     pub stranded: Vec<Stranded>,
+    /// A dry run: nothing was moved, and `restored` and `stranded` say what a pass would do.
+    pub dry_run: bool,
 }
 
 /// What a run's head declared that retention needs: whose receipts count, whether this is a dry
@@ -292,36 +302,81 @@ struct Seen {
     modified: UnixNanos,
 }
 
+/// The name of the lock one retention pass holds at a time, beneath the receipt directory. It
+/// does not end in `.jsonl`, so nothing takes it for a receipt.
+pub(crate) const LOCK_NAME: &str = ".retention.lock";
+
+/// What one pass came to: what it recovered, what it decided, and a lock it could not remove.
+pub(crate) struct Pass {
+    pub(crate) recovery: Recovery,
+    pub(crate) outcome: RetentionOutcome,
+    pub(crate) lock_left: Option<String>,
+}
+
+impl Pass {
+    fn not_performed(why: NotRetained) -> Self {
+        Self {
+            recovery: Recovery::default(),
+            outcome: RetentionOutcome::NotPerformed(why),
+            lock_left: None,
+        }
+    }
+}
+
 /// Decides and performs retention for the run whose receipt is at `place`, and says what it did:
-/// first what it recovered of an interrupted pass, then what it decided.
+/// first what it recovered of an interrupted pass, then what it decided. A pass that may act
+/// holds the lock throughout and removes it on every path; a dry run takes no lock and moves
+/// nothing.
 pub(crate) fn retain_bundles<F: Filesystem, R: Randomness>(
     fs: &mut F,
     randomness: &mut R,
     place: &Place,
     declared: &Declared,
     policy: Retention,
-) -> (Recovery, RetentionOutcome) {
+) -> Pass {
     let Some(dir) = place.handle else {
-        return (
-            Recovery::default(),
-            RetentionOutcome::NotPerformed(NotRetained::NoHeldDirectory),
-        );
+        return Pass::not_performed(NotRetained::NoHeldDirectory);
     };
     if !declared.in_receipt {
-        return (
-            Recovery::default(),
-            RetentionOutcome::NotPerformed(NotRetained::HeadNotInReceipt),
-        );
+        return Pass::not_performed(NotRetained::HeadNotInReceipt);
     }
     if !declared.covers(&place.dir) {
-        return (
-            Recovery::default(),
-            RetentionOutcome::NotPerformed(NotRetained::Undeclared),
-        );
+        return Pass::not_performed(NotRetained::Undeclared);
     }
-    let recovery = delete::recover(fs, dir);
+    if declared.dry_run {
+        // Spec §4.3: no lock, no recovery, nothing moved; it says what it would do.
+        return Pass {
+            recovery: delete::recover(fs, dir, &declared.tool, false),
+            outcome: decide(fs, randomness, place, declared, policy, dir),
+            lock_left: None,
+        };
+    }
+    let own = place.path.rsplit('/').next().unwrap_or_default();
+    match fs.create_new_in(
+        dir,
+        LOCK_NAME,
+        alloc::format!("{own}\n").as_bytes(),
+        Access::OwnerOnly,
+    ) {
+        Ok(()) => {}
+        Err(e) if e.kind() == FsErrorKind::AlreadyExists => {
+            return Pass::not_performed(NotRetained::Locked);
+        }
+        Err(_) => return Pass::not_performed(NotRetained::LockFailed),
+    }
+    let recovery = delete::recover(fs, dir, &declared.tool, true);
     let outcome = decide(fs, randomness, place, declared, policy, dir);
-    (recovery, outcome)
+    // On every path from here: nothing above returns early.
+    let lock_left = match fs.remove_in(dir, LOCK_NAME) {
+        Ok(()) => None,
+        Err(e) if e.kind() == FsErrorKind::NotFound => None,
+        Err(_) => Some(alloc::format!("{}/{LOCK_NAME}", place.dir)),
+    };
+    Pass {
+        recovery,
+        outcome,
+        lock_left,
+    }
 }
 
 /// Counts, chooses and deletes, once the pass may act beneath `dir`.
@@ -509,9 +564,14 @@ impl Recovery {
             String::from("stranded"),
             Value::Array(self.stranded.iter().map(Stranded::to_value).collect()),
         );
+        let verb = if self.dry_run {
+            "would restore"
+        } else {
+            "restored"
+        };
         Some(step(
             alloc::format!(
-                "retention: restored {} name(s) an interrupted pass left aside",
+                "retention: {verb} {} name(s) an interrupted pass left aside",
                 self.restored.len()
             ),
             String::from(

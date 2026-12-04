@@ -15,30 +15,40 @@
 //!
 //! # Deleting one bundle
 //!
-//! 1. The receipt is moved to its `.held` name, then the sidecar directory to its `.sidecars`
-//!    name (a missing one is no sidecars). If the sidecar directory cannot be moved, the receipt
-//!    is moved back and nothing is deleted.
+//! A pass deletes only while it holds the retention lock (the parent module's rule 4), so no
+//! other pass moves, restores or deletes beneath the directory at the same time.
+//!
+//! 1. The sidecar directory `<stem>` is moved to its `.sidecars` name (a missing one is no
+//!    sidecars); on an error nothing moved and nothing is deleted. Then the receipt is moved to
+//!    its `.held` name; if it cannot be, the sidecars go back to the stem the receipt still
+//!    holds. Sidecars first: while they sit at the stem the receipt holds its name, so a new
+//!    receipt cannot take the name and find old sidecars there.
 //! 2. The file under the `.held` name is checked: this tool's head, the length and time of the
-//!    decision, still eligible. A file that fails goes back under its name, and its sidecars
+//!    decision, still eligible. A file that fails goes back under its name, then its sidecars
 //!    under theirs, never replacing anything; a part whose name was taken meanwhile is left under
 //!    its quarantine name and reported with both names ([`Stranded`]), never deleted.
-//! 3. The receipt is deleted under its `.held` name; one that cannot be is moved back, with its
+//! 3. The receipt is deleted under its `.held` name; one that cannot be is moved back, then its
 //!    sidecars, and kept whole. Then the sidecar directory is deleted under its `.sidecars` name,
 //!    **never by the original stem**, which a new receipt may own by then. What cannot be deleted
 //!    of it stays under that name and is reported.
 //!
-//! The receipt is moved before its sidecars and deleted before them, so the parts left by an
-//! interrupted pass say how far it got: a `.held` name means the receipt was never deleted, and
-//! a `.sidecars` name with no `.held` of its token means the receipt was.
-//!
 //! # Recovery
 //!
-//! Before it scans, every pass gives back what an earlier one left under quarantine names,
-//! without replacing anything, and **never deletes any of it**: a `.held` file goes back to
-//! `<stem>.jsonl`; a `.sidecars` directory goes back to `<stem>` only when its token's `.held`
-//! file went back in the same pass, since otherwise its receipt was deleted, or its name is
-//! another file's, and the stem may be a new receipt's. Everything else stays and is reported as
-//! stranded. A dry run recovers too: recovery only gives names back.
+//! Before it scans, every pass that holds the lock gives back what an earlier one left under
+//! quarantine names, in the reverse of the order they were moved aside, without replacing
+//! anything, and **never deletes any of it**. After a stop at any step the state is one of:
+//!
+//! | Left | Means | Recovery |
+//! | --- | --- | --- |
+//! | `.sidecars` only, `<stem>.jsonl` this tool's | stopped between the two moves | sidecars to `<stem>` if it is free |
+//! | `.sidecars` and `.held` | stopped after both moves, before the receipt was deleted | the receipt to `<stem>.jsonl`, then the sidecars to `<stem>`, each if free |
+//! | `.held` only | the bundle had no sidecars | the receipt to `<stem>.jsonl` if free |
+//! | `.sidecars` only, no receipt of this tool at `<stem>.jsonl` | the receipt was deleted | nothing: stranded |
+//!
+//! The receipt goes back before its sidecars, so its name is held while they return to the
+//! stem, and sidecars go back only behind a receipt of this tool. Whatever cannot go back stays
+//! under its quarantine name and is reported as stranded. A dry run takes no lock and moves
+//! nothing: it reports what recovery would give back.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -137,21 +147,29 @@ impl Deleting<'_> {
             return;
         }
         let bundle = Bundle::new(&decided.name, &token(randomness));
-        // On any error nothing moved: the file stays under its own name, untouched.
+        // The sidecars first: while they still sit at the stem the receipt holds its name, so no
+        // new receipt can take the name and find them there. On an error nothing moved.
+        let has_sidecars = match fs.rename_in(self.dir, &bundle.stem, &bundle.sidecars) {
+            Ok(()) => true,
+            Err(e) if e.kind() == FsErrorKind::NotFound => false,
+            Err(_) => return,
+        };
         if fs
             .rename_in(self.dir, &bundle.receipt, &bundle.held)
             .is_err()
         {
+            // The receipt never moved: its sidecars go back to the stem it still holds.
+            if has_sidecars {
+                give_name_back(
+                    fs,
+                    self.dir,
+                    &bundle.sidecars,
+                    &bundle.stem,
+                    &mut tally.stranded,
+                );
+            }
             return;
         }
-        let has_sidecars = match fs.rename_in(self.dir, &bundle.stem, &bundle.sidecars) {
-            Ok(()) => true,
-            Err(e) if e.kind() == FsErrorKind::NotFound => false,
-            Err(_) => {
-                self.give_back(fs, &bundle, false, &mut tally.stranded);
-                return;
-            }
-        };
         if !self.still_ours(fs, decided, &bundle.held) {
             self.give_back(fs, &bundle, has_sidecars, &mut tally.stranded);
             return;
@@ -245,35 +263,30 @@ fn give_name_back<F: Filesystem>(
 }
 
 /// Gives back, without replacing anything, what earlier passes left under quarantine names
-/// beneath the held directory, and deletes none of it. See the module's "Recovery".
-pub(super) fn recover<F: Filesystem>(fs: &mut F, dir: DirHandle) -> Recovery {
-    let mut recovery = Recovery::default();
+/// beneath the held directory, and deletes none of it. See the module's "Recovery". With
+/// `perform` false nothing is moved, and the recovery says what a pass would give back: a name
+/// that is free now would be given back.
+pub(super) fn recover<F: Filesystem>(
+    fs: &mut F,
+    dir: DirHandle,
+    tool: &str,
+    perform: bool,
+) -> Recovery {
+    let mut recovery = Recovery {
+        dry_run: !perform,
+        ..Recovery::default()
+    };
     let Ok(mut names) = fs.list_dir_in(dir, "") else {
         return recovery;
     };
     names.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-    let parsed: Vec<(String, Part<'_>)> = names
-        .iter()
-        .filter_map(|name| parse(name).map(|part| (name.clone(), part)))
-        .collect();
-    let mut held_back: Vec<&str> = Vec::new();
-    for (name, part) in parsed.iter().filter(|(_, part)| part.held) {
-        let original = alloc::format!("{}.jsonl", part.stem);
-        if give_name_back(fs, dir, name, &original, &mut recovery.stranded) {
-            recovery.restored.push(original);
-            held_back.push(part.token);
-        }
-    }
-    for (name, part) in parsed.iter().filter(|(_, part)| !part.held) {
-        let original = String::from(part.stem);
-        if !held_back.contains(&part.token) {
-            recovery.stranded.push(Stranded {
-                receipt: original,
-                quarantined_as: name.clone(),
-            });
-        } else if give_name_back(fs, dir, name, &original, &mut recovery.stranded) {
-            recovery.restored.push(original);
-        }
+    let parts: Vec<Part<'_>> = names.iter().filter_map(|name| parse(name)).collect();
+    let mut tokens: Vec<&str> = parts.iter().map(|part| part.token).collect();
+    tokens.dedup();
+    for token in tokens {
+        let held = parts.iter().find(|p| p.token == token && p.held);
+        let sidecars = parts.iter().find(|p| p.token == token && !p.held);
+        recover_bundle(fs, dir, tool, perform, held, sidecars, &mut recovery);
     }
     recovery
         .restored
@@ -281,8 +294,54 @@ pub(super) fn recover<F: Filesystem>(fs: &mut F, dir: DirHandle) -> Recovery {
     recovery
 }
 
+/// Recovers the parts of one bundle, in the reverse of the order they were moved aside: the
+/// receipt, then its sidecars.
+fn recover_bundle<F: Filesystem>(
+    fs: &mut F,
+    dir: DirHandle,
+    tool: &str,
+    perform: bool,
+    held: Option<&Part<'_>>,
+    sidecars: Option<&Part<'_>>,
+    recovery: &mut Recovery,
+) {
+    let move_back = |fs: &mut F, part: &Part<'_>, recovery: &mut Recovery| {
+        let original = part.original();
+        let back = if perform {
+            fs.rename_in(dir, part.name, &original).is_ok()
+        } else {
+            fs.metadata_in(dir, &original)
+                .is_err_and(|e| e.kind() == FsErrorKind::NotFound)
+        };
+        if back {
+            recovery.restored.push(original);
+        } else {
+            recovery.stranded.push(part.stranded());
+        }
+        back
+    };
+    let sidecars_may_go_back = match held {
+        // The receipt was moved aside and never deleted: it goes back first, and its sidecars
+        // only after it, so its name is held while they return to the stem.
+        Some(held) => move_back(fs, held, recovery),
+        // No receipt aside: it was deleted, or the pass stopped before moving it. Only a receipt
+        // of this tool still at its name says the latter.
+        None => sidecars.is_some_and(|part| {
+            head_tool(fs, dir, &alloc::format!("{}.jsonl", part.stem)).as_deref() == Some(tool)
+        }),
+    };
+    if let Some(part) = sidecars {
+        if sidecars_may_go_back {
+            move_back(fs, part, recovery);
+        } else {
+            recovery.stranded.push(part.stranded());
+        }
+    }
+}
+
 /// One part of a bundle under its quarantine name.
 struct Part<'a> {
+    name: &'a str,
     token: &'a str,
     stem: &'a str,
     /// The receipt (`.held`), or its sidecar directory (`.sidecars`).
@@ -301,7 +360,30 @@ fn parse(name: &str) -> Option<Part<'_>> {
         Some(stem) => (stem, true),
         None => (rest.strip_suffix(SIDECARS)?, false),
     };
-    (!stem.is_empty()).then_some(Part { token, stem, held })
+    (!stem.is_empty()).then_some(Part {
+        name,
+        token,
+        stem,
+        held,
+    })
+}
+
+impl Part<'_> {
+    /// The name it stands for: `<stem>.jsonl` for a receipt, `<stem>` for its sidecars.
+    fn original(&self) -> String {
+        if self.held {
+            alloc::format!("{}.jsonl", self.stem)
+        } else {
+            String::from(self.stem)
+        }
+    }
+
+    fn stranded(&self) -> Stranded {
+        Stranded {
+            receipt: self.original(),
+            quarantined_as: String::from(self.name),
+        }
+    }
 }
 
 /// A token only this call knows: 128 bits from the randomness port, as lowercase hexadecimal.

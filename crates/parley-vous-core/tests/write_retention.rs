@@ -1915,8 +1915,9 @@ fn a_dry_run_leaves_the_tree_byte_identical_and_says_what_it_would_do() {
     );
     assert_eq!(
         retained.outcome,
+        // The interrupted pass's run, OLDER and the dry run's own; SWAP is aside, not counted.
         RetentionOutcome::WouldDelete {
-            counted: 2,
+            counted: 3,
             receipts: vec!["OLDER.jsonl".into()],
         }
     );

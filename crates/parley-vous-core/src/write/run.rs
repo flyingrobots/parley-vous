@@ -686,8 +686,7 @@ impl Run {
         policy: Retention,
     ) -> Result<Retained, Refusal> {
         self.require_lines()?;
-        let (recovery, outcome) =
-            retain_bundles(fs, randomness, &self.started.place, &self.declared, policy);
+        let pass = retain_bundles(fs, randomness, &self.started.place, &self.declared, policy);
         let mut record_step = |record: Result<Record, Refusal>| {
             self.emit(
                 fs,
@@ -699,14 +698,14 @@ impl Run {
             )
             .map(|emitted| emitted.line)
         };
-        let recovery_step = recovery.step_record().map(&mut record_step);
-        let step = outcome.step_record(policy).map(&mut record_step);
+        let recovery_step = pass.recovery.step_record().map(&mut record_step);
+        let step = pass.outcome.step_record(policy).map(&mut record_step);
         Ok(Retained {
-            outcome,
+            outcome: pass.outcome,
             step,
-            recovery,
+            recovery: pass.recovery,
             recovery_step,
-            lock_left: None,
+            lock_left: pass.lock_left,
         })
     }
 
