@@ -22,6 +22,10 @@ def session(slave, command):
     signal.signal(signal.SIGINT, lambda *_: None)
     with subprocess.Popen(command) as child:
         status = child.wait()
+    # Darwin marks pending input for reprocessing when canonical mode resumes.
+    # A non-consuming queue query lets the kernel settle that transient state.
+    if sys.platform == "darwin":
+        fcntl.ioctl(slave, termios.FIONREAD, struct.pack("I", 0))
     Path("terminal-restored").write_text(str(termios.tcgetattr(slave) == before))
     return status if status >= 0 else 128 - status
 
