@@ -6,8 +6,8 @@ protocol asks of a program that is not the program's own result: the bootstrap l
 and where it goes, the single sequence across streams, `inv`, redaction, sidecars, hygiene,
 retention, discovery, the `--human` renderer, the top-level handler and the exit status.
 
-It is the second conforming writer, after the TypeScript
-[`@flyingrobots/parley-emit`](../parley-emit/README.md), and it is shaped like it on purpose:
+It is the second conforming writer, after the TypeScript writer in
+[`parley-vous`](../parley-vous/README.md) (which replaced `@flyingrobots/parley-emit`), and it is shaped like it on purpose:
 `define_tool`, `main` and `Run` mirror `defineTool`, `main` and `Run`. Where the two differ, the
 [last section](#how-it-differs-from-the-typescript-writer) says so.
 
