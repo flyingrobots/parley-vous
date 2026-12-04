@@ -26,9 +26,10 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
+import { RETIRED_SNAPSHOTS } from "./release-check.ts";
 
 export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.generate", version: "1.0.0" } as const;
 export const SDL = "spec/parley-vous.graphql";
@@ -172,11 +173,79 @@ export function compareOutput(root: string, outDir: string): Problem[] {
   return out;
 }
 
+/**
+ * The first path, from the checkout root down, that is a symbolic link: each component of `rel` is
+ * looked at with lstat, which does not follow a link, so a link at any ancestor (`schemas` itself,
+ * `schemas/released`, an id's directory) is found and not only one at the last component. A
+ * component that does not exist ends the walk (nothing below it can be a link). A path whose real
+ * location is outside the checkout, with no link named, is reported by its own name too.
+ */
+export function linkedPath(root: string, rel: string): string | null {
+  const parts = rel.split("/");
+  for (let i = 1; i <= parts.length; i++) {
+    const path = parts.slice(0, i).join("/");
+    try {
+      if (lstatSync(join(root, path)).isSymbolicLink()) return path;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const inside = realpathSync(root);
+    const real = realpathSync(join(root, rel));
+    if (real !== inside && !real.startsWith(inside + sep)) return rel;
+  } catch { /* absent: nothing to escape through */ }
+  return null;
+}
+
+/**
+ * Why generating must not write, or null: a symbolic link among what it writes through
+ * (`generate.output_symlink`), or a `schemas` directory that cannot be listed
+ * (`generate.output_unreadable`). The paths are the directories it writes into and every file it
+ * writes or removes, each looked at with lstat from the checkout root, the fixed ones before
+ * `schemas` is read (a link to a regular file would make the read throw): the bundle, the Rust
+ * module, the manifest, every schema file already in `schemas/` (a link there is not listed as a
+ * file, yet writing its name would write its target) and the schema paths the caller says it is
+ * about to write. A listing that fails for any reason but the directory being absent or not a
+ * directory is a refusal and never an empty listing.
+ */
+export function outputRefusal(root: string, writing: string[] = []): { code: string; error: string } | null {
+  const link = (path: string) => {
+    const l = linkedPath(root, path);
+    return l ? { code: "generate.output_symlink", error: `${l} is a symbolic link; generating would write through it, outside the checkout's own files` } : null;
+  };
+  for (const path of [SCHEMAS, "generated", dirname(MESSAGES), BUNDLE, MESSAGES, MANIFEST]) {
+    const r = link(path);
+    if (r) return r;
+  }
+  let present: string[] = [];
+  try {
+    present = readdirSync(join(root, SCHEMAS)).filter((n) => n.endsWith(".schema.json")).map((n) => `${SCHEMAS}/${n}`);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "ENOTDIR") {
+      return { code: "generate.output_unreadable", error: `${SCHEMAS} cannot be listed (${code ?? String(e)}); generating cannot tell what it would overwrite` };
+    }
+  }
+  for (const path of [...present, ...writing]) {
+    const r = link(path);
+    if (r) return r;
+  }
+  return null;
+}
+
+/** A refusal with its stable code, thrown where the caller reports it as the error line it names. */
+export class OutputRefused extends Error {
+  constructor(readonly code: string, message: string) { super(message); }
+}
+
 /** Write an image run's outputs and the manifest into `root`; stale top-level schema files go. */
 export function writeOutput(root: string, outDir: string): { schemas: number } {
   const made = readOutput(outDir);
   if (!made.bundle || Object.keys(made.schemas).length === 0) throw new Error("the image wrote no schemas or no bundle");
   if (!made.messages) throw new Error("the image wrote no Rust module");
+  const refused = outputRefusal(root, Object.keys(made.schemas));
+  if (refused) throw new OutputRefused(refused.code, refused.error);
   mkdirSync(join(root, SCHEMAS), { recursive: true });
   mkdirSync(dirname(join(root, MESSAGES)), { recursive: true });
   mkdirSync(join(root, "generated"), { recursive: true });
@@ -202,22 +271,117 @@ export function assertUniqueTypes(sdl: string, path: string): void {
 }
 
 /** The `docker build` arguments: the two generator versions are the build args the Dockerfile installs from. */
-export function dockerBuildArgs(cfg: Config, dest: string): string[] {
+export function dockerBuildArgs(cfg: Config, dest: string, released?: string): string[] {
   return [
     "build", "--progress=plain", "-f", DOCKERFILE, "--build-context", "spec=spec",
+    ...(released === undefined ? [] : ["--build-context", `released=${released}`]),
     "--build-arg", `WESLEY=${cfg.wesley}`, "--build-arg", `WESLEY_PARLEY_VOUS=${cfg.wesleyParleyVous}`,
-    "--target", "out", "--output", `type=local,dest=${dest}`, "spec/generate",
+    "--no-cache-filter", "generate", "--target", "out", "--output", `type=local,dest=${dest}`, "spec/generate",
   ];
 }
 
+/** A named refusal to build: why the released snapshots cannot be trusted, before any image runs. */
+export interface Refusal { error: string; code: string }
+
+/** What the history the release checker's baseline holds says of `schemas/released/`. */
+export interface Baseline { resolved: boolean; snapshots: string[]; why?: string; show?: (path: string) => Buffer | null }
+
+/** A path of the form `schemas/released/<id>/<version>.schema.json`, decided without a pattern. */
+function isSnapshotPath(p: string): boolean {
+  const parts = p.split("/");
+  return parts.length === 4 && parts[0] === "schemas" && parts[1] === "released" && parts[2] !== "" && parts[3]!.endsWith(".schema.json");
+}
+
+/** The snapshots the working tree holds. */
+export function treeSnapshots(root: string): string[] {
+  const dir = join(root, SCHEMAS, "released");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory())
+    .flatMap((e) => readdirSync(join(dir, e.name)).map((f) => `${SCHEMAS}/released/${e.name}/${f}`)).filter(isSnapshotPath).sort();
+}
+
+/**
+ * The snapshots released at the baseline the release checker uses by default
+ * (scripts/release-check.ts): the merge base of HEAD and origin/main. A tree that is not a git
+ * repository, a shallow one, or one with no origin/main has no baseline, and the caller must not
+ * read that as "nothing was released".
+ */
+export function gitBaseline(root: string, spawn: typeof spawnSync = spawnSync): Baseline {
+  const git = (...args: string[]) => spawn("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 1 << 26 });
+  const inside = git("rev-parse", "--git-dir");
+  if (inside.status !== 0) return { resolved: false, snapshots: [], why: "the tree is not a git repository" };
+  if (String(git("rev-parse", "--is-shallow-repository").stdout).trim() === "true") return { resolved: false, snapshots: [], why: "the clone is shallow, so the baseline has no merge base" };
+  const base = git("merge-base", "HEAD", "origin/main");
+  if (base.status !== 0) return { resolved: false, snapshots: [], why: "there is no merge base of HEAD and origin/main" };
+  const listed = git("ls-tree", "-r", "--name-only", "-z", String(base.stdout).trim(), "--", `${SCHEMAS}/released`);
+  if (listed.status !== 0) return { resolved: false, snapshots: [], why: "the baseline's snapshots could not be listed" };
+  const commit = String(base.stdout).trim();
+  const show = (path: string): Buffer | null => {
+    const r = spawn("git", ["-C", root, "show", `${commit}:${path}`], { maxBuffer: 1 << 26 });
+    return r.status === 0 ? Buffer.from(r.stdout) : null;
+  };
+  return { resolved: true, snapshots: String(listed.stdout).split("\0").filter(isSnapshotPath).sort(), show };
+}
+
+/**
+ * The directory of released snapshots the image checks the schemas against: the BASELINE's, never
+ * the candidate's. Released history is what the release checker's baseline holds (the merge base of
+ * HEAD and origin/main, scripts/release-check.ts), copied out of git into a temporary directory. A
+ * snapshot a candidate adds is not history: it is judged by the release checker's own rules
+ * (`schema.unreleased`, `release.heading_missing`, `snapshot.modified`, ...) and the image never
+ * treats it as released, so a change cannot pass by shipping its own matching snapshot.
+ *
+ * The tree must hold the baseline's snapshots unchanged (but for the old `parley.*` snapshots the
+ * owner retired): one missing, folder or file, is `generate.released_missing`, and one with other
+ * bytes `generate.released_modified`. A baseline that cannot be resolved is
+ * `generate.released_baseline_unresolved`: there is nothing to say that no release exists, so it
+ * never becomes an empty baseline. The directory is empty only when the baseline holds no snapshot.
+ * `schemas/released/` is never created.
+ */
+export function releasedContext(root: string, baseline: (root: string) => Baseline = gitBaseline): { dir: string } | Refusal {
+  const base = baseline(root);
+  if (!base.resolved) {
+    return { code: "generate.released_baseline_unresolved", error: `the baseline cannot show which versions were released (${base.why ?? "unresolved"}); fetch the full history with origin/main` };
+  }
+  const history = base.snapshots.filter((p) => !RETIRED_SNAPSHOTS.has(p));
+  // A link could make a frozen snapshot read as anything: none of schemas, schemas/released, an id's
+  // directory or a snapshot file may be one, nor may the real location leave the checkout. Every
+  // component is looked at from the root with lstat, so a link above the released tree counts, and
+  // `schemas` is looked at even when the baseline holds no snapshot (generating writes into it).
+  const links = [SCHEMAS, join(SCHEMAS, "released"), ...history.flatMap((p) => { const parts = p.split("/"); return [parts.slice(0, 3).join("/"), p]; })]
+    .map((p) => linkedPath(root, p)).filter((p): p is string => p !== null);
+  if (links.length > 0) {
+    return { code: "generate.released_symlink", error: `${[...new Set(links)].slice(0, 3).join(", ")} is a symbolic link; released snapshots are regular files in regular directories inside the checkout, since a link would let a frozen version read as anything` };
+  }
+  const have = new Set(treeSnapshots(root));
+  const gone = history.filter((p) => !have.has(p));
+  if (gone.length > 0) {
+    return { code: "generate.released_missing", error: `the baseline holds ${gone.length} released snapshot(s) the tree lacks (${gone.slice(0, 3).join(", ")}${gone.length > 3 ? ", ..." : ""}); a released version is immutable (spec §4.5), so history that went missing is not an empty baseline` };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "parley-generate-released-"));
+  for (const p of history) {
+    const was = base.show?.(p) ?? null;
+    if (!was) return { code: "generate.released_baseline_unresolved", error: `the baseline's ${p} could not be read` };
+    if (!was.equals(readFileSync(join(root, p)))) {
+      return { code: "generate.released_modified", error: `${p} is a released snapshot whose bytes differ from the baseline's; a released version is immutable (spec §4.5)` };
+    }
+    const parts = p.split("/");
+    mkdirSync(join(dir, parts[2]!), { recursive: true });
+    writeFileSync(join(dir, parts[2]!, parts[3]!), was);
+  }
+  return { dir };
+}
+
 /** Build the image and export what it generated into a new directory under the system temp directory. */
-export function runImage(root: string, spawn: typeof spawnSync = spawnSync): { dir: string } | { error: string } {
+export function runImage(root: string, spawn: typeof spawnSync = spawnSync, baseline: (root: string) => Baseline = gitBaseline): { dir: string } | { error: string; code?: string } {
   const info = spawn("docker", ["info", "--format", "{{.ServerVersion}}"], { encoding: "utf8" });
   if (info.error || info.status !== 0) return { error: "Docker is not available (`docker info` failed); the pipeline runs in an image" };
   assertUniqueTypes(readFileSync(join(root, SDL), "utf8"), SDL);
   const cfg = readConfig(root);
+  const released = releasedContext(root, baseline);
+  if ("error" in released) return released;
   const dir = mkdtempSync(join(tmpdir(), "parley-generate-image-"));
-  const p = spawn("docker", dockerBuildArgs(cfg, dir), { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
+  const p = spawn("docker", dockerBuildArgs(cfg, dir, released.dir), { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
   if (p.status !== 0) return { error: `docker build failed (exit ${p.status}); its log is above` };
   return { dir };
 }
@@ -228,7 +392,7 @@ export const stamp = (v: Line) => ({ ...v, _schema: OUTPUT_SCHEMA });
 export interface Deps {
   root: string;
   /** Builds the image and returns where its output is; injected so a test needs no Docker. */
-  image: (root: string) => { dir: string } | { error: string };
+  image: (root: string) => { dir: string } | { error: string; code?: string };
   out: (line: ReturnType<typeof stamp>) => void;
 }
 
@@ -251,8 +415,12 @@ export function run(argv: string[], deps: Deps): number {
       write({ event: "generate.result", mode: "check", docker: false, ok: problems.length === 0, problems });
       return problems.length === 0 ? 0 : 1;
     }
+    if (!check) {
+      const refused = outputRefusal(root);
+      if (refused) return fail(refused.code, refused.error);
+    }
     const ran = deps.image(root);
-    if ("error" in ran) return fail("generate.docker_failed", ran.error);
+    if ("error" in ran) return fail(ran.code ?? "generate.docker_failed", ran.error);
     if (check) {
       const problems = [...compareOutput(root, ran.dir), ...checkFresh(root)];
       write({ event: "generate.result", mode: "check", docker: true, ok: problems.length === 0, problems });
@@ -263,7 +431,7 @@ export function run(argv: string[], deps: Deps): number {
     write({ event: "generate.result", mode: "generate", docker: true, ok: problems.length === 0, problems, schemas });
     return problems.length === 0 ? 0 : 1;
   } catch (e) {
-    return fail("generate.crashed", e instanceof Error ? e.message : String(e));
+    return e instanceof OutputRefused ? fail(e.code, e.message) : fail("generate.crashed", e instanceof Error ? e.message : String(e));
   }
 }
 
