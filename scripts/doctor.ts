@@ -94,7 +94,7 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
   const receiptOnly = input.stdout === undefined && input.stderr === undefined && (input.receipt !== undefined || input.receiptPresent === false);
   if (receiptOnly) {
     if (input.receipt === undefined) V("R5.receipt_missing", "§3.1", "receipt", 0, "the receipt to check does not exist");
-    const alone = input.receipt === undefined ? { run: null, status: null } : receiptAlone(receipt, V);
+    const alone = input.receipt === undefined ? { run: null, status: null } : receiptAlone(receipt, counts.receipt, V);
     return [...out, { event: "doctor.summary", passed: out.length === 0, violations: out.length, lines: counts, run: alone.run, status: alone.status, partial }];
   }
   const startup = stderr.find((l) => l.obj!.event === "startup.failed");
@@ -162,10 +162,13 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
       const firstLine = ls[0];
       if (!firstLine) continue;
       const first = firstLine.obj!;
+      // Any two copies that both carry a field agree on it (§1.3): each field is compared with the
+      // first value any copy in the group gave it, not only with the first copy's.
+      const fields = new Map<string, unknown>(Object.entries(first));
       for (const l of ls.slice(1)) {
         const o = l.obj!;
         if (o.event !== first.event || o.t !== first.t) { V("R6.copies_disagree", "§1.3", l.stream, l.n, `seq ${seq} appears with different event or t on ${firstLine.stream}:${firstLine.n}`); continue; }
-        for (const k of Object.keys(o)) if (k in first && !sameJson(o[k], first[k])) V("R6.copies_disagree", "§1.3", l.stream, l.n, `seq ${seq}: copies disagree on ${k}`);
+        for (const [k, v] of Object.entries(o)) if (!fields.has(k)) fields.set(k, v); else if (!sameJson(v, fields.get(k))) V("R6.copies_disagree", "§1.3", l.stream, l.n, `seq ${seq}: copies disagree on ${k}`);
         if (ls.some((x) => x.stream === l.stream && x !== l)) V("R6.duplicate", "§1.3", l.stream, l.n, `seq ${seq} appears twice on ${l.stream}`);
       }
     }
@@ -180,7 +183,8 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
     if (!lastOut || lastOut.event !== "end") V("R7.no_end", "§3.3", "stdout", lastOutN, "last stdout line is not end: incomplete lifecycle evidence, EOF is not success");
     else {
       status = Number.isInteger(lastOut.status) ? (lastOut.status as number) : null;
-      if (input.receipt !== undefined && (!lastRec || lastRec.event !== "end")) V("R7.receipt_no_end", "§3.3", "receipt", lastRecN, "last receipt line is not end");
+      // The receipt's last line is its last newline-terminated line, parsed or not (§5.4).
+      if (input.receipt !== undefined && (!lastRec || lastRec.event !== "end" || lastRecN !== counts.receipt)) V("R7.receipt_no_end", "§3.3", "receipt", counts.receipt, "last receipt line is not end");
       if (input.receipt !== undefined && lastRec?.event === "end" && lastRec.seq !== lastOut.seq) V("R7.end_seq", "§3.3", "receipt", lastRecN, "end seq differs between stdout and receipt");
       const maxSeq = Math.max(...all.map((l) => (Number.isInteger(l.obj!.seq) ? (l.obj!.seq as number) : -1)));
       if (lastOut.seq !== maxSeq) V("R7.end_not_final", "§3.3", "stdout", lastOutN, `end seq ${String(lastOut.seq)} is not the run's final seq ${maxSeq}`);
@@ -208,8 +212,10 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
   // Only the named run's lines are evidence here (the named-run rule above; §1.3, §3.4, §5).
   if (unbootstrapped) {
     const mine = all.filter(ofNamedRun); const myReceipt = receipt.filter(ofNamedRun);
-    const lastRec = receipt[receipt.length - 1]; // the physical last line, an `end` of the named run
-    if (!lastRec || lastRec.obj!.event !== "end" || !ofNamedRun(lastRec)) V("R7.receipt_no_end", "§3.3", "receipt", lastRec?.n ?? 0, "last receipt line is not end: incomplete lifecycle evidence, EOF is not success");
+    // The physical last line: the last newline-terminated one, parsed or not (§5.4), is an `end` of
+    // the named run.
+    const lastRec = receipt[receipt.length - 1];
+    if (!lastRec || lastRec.n !== counts.receipt || lastRec.obj!.event !== "end" || !ofNamedRun(lastRec)) V("R7.receipt_no_end", "§3.3", "receipt", counts.receipt, "last receipt line is not end: incomplete lifecycle evidence, EOF is not success");
     const end = myReceipt.find((l) => l.obj!.event === "end");
     if (end) {
       const e = end.obj!;
@@ -318,7 +324,7 @@ function redactedAgrees(redacted: boolean, recorded: boolean, status: number | n
  * errors the receipt holds and its `redacted` with the head and the `redaction` events. R4 and R9
  * need stdout and stderr and are not run, which is why a pass here says less than a full pass.
  */
-function receiptAlone(receipt: Line[], V: (rule: string, section: string, stream: Source, line: number, problem: string) => void): { run: string | null; status: number | null } {
+function receiptAlone(receipt: Line[], lineCount: number, V: (rule: string, section: string, stream: Source, line: number, problem: string) => void): { run: string | null; status: number | null } {
   // Every line here parsed (the caller kept only those), so carry the record beside its line number.
   const rs = receipt.flatMap((l) => (l.obj ? [{ n: l.n, obj: l.obj }] : []));
   const seqOf = (o: Record<string, unknown>): number | null => (typeof o.seq === "number" && Number.isInteger(o.seq) ? o.seq : null);
@@ -335,7 +341,8 @@ function receiptAlone(receipt: Line[], V: (rule: string, section: string, stream
     seen.add(key);
   }
   const last = rs[rs.length - 1];
-  if (!last || last.obj.event !== "end") V("R7.receipt_no_end", "§3.3", "receipt", last?.n ?? 0, "last receipt line is not end: incomplete lifecycle evidence, EOF is not success");
+  // The last line is the last newline-terminated one, parsed or not (§5.4).
+  if (!last || last.n !== lineCount || last.obj.event !== "end") V("R7.receipt_no_end", "§3.3", "receipt", lineCount, "last receipt line is not end: incomplete lifecycle evidence, EOF is not success");
   const end = rs.find((r) => r.obj.event === "end");
   if (!end) return { run, status: null };
   const e = end.obj;
