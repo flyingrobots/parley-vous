@@ -75,6 +75,29 @@ The last call for a path is the record. `read_input` on a file that cannot be re
 input as `input_unreadable` does and raises the `OSError`. It raises `ValueError` for a path that
 is not a declared input, for a `stdin` or `tree` input, and after the inputs are settled.
 
+### Decided, not yet implemented: a warning for a file left to finalisation
+
+The owner decided on 2026-12-04 ([#141](https://github.com/flyingrobots/parley-vous/issues/141)) that the writer will warn about the last row of the table above; until [#333](https://github.com/flyingrobots/parley-vous/issues/333) lands, it does not, and there is no opt-out. The rule will live in the core writer's inputs module (`crates/parley-vous-core/src/write/inputs.rs`) and this package will only expose it.
+
+| Part | What was decided |
+| --- | --- |
+| The warning | The trigger: one warning for each declared file input whose digest the writer took itself at finalisation (an explicit finalise call or `end`), unless an opt-out declares it digest-at-end. A recoverable opt-out (from the tool's declared policy or recorded configuration) suppresses both the console and the receipt warning; a dynamic opt-out that cannot be recovered from existing evidence suppresses only the console warning, and the receipt warning stays (reading of the owner's ruling; to be confirmed in [#333](https://github.com/flyingrobots/parley-vous/issues/333)) |
+| A fallback read that fails | Only the existing `error: input.unreadable`, and no warning, since no digest stands for unread bytes (reading of the owner's ruling; to be confirmed in [#333](https://github.com/flyingrobots/parley-vous/issues/333)) |
+| Inputs covered | Declared files only: a `tree` (directory) input is out of scope ([#333](https://github.com/flyingrobots/parley-vous/issues/333)), and a `stdin` input has its own rule, `error: input.unread` and no `inv` when nothing was supplied |
+| The opt-out | A per-input declaration of an intentional digest-at-end acquisition policy, recoverable from the tool's declared policy or recorded configuration |
+| A dynamic opt-out existing evidence cannot recover | The console warning is suppressed; the receipt warning is kept |
+| Schemas | No new version of `receipt.inputs` or `receipt.head` |
+
+The rule warns by default, and a tool that means to digest at the end says so for each input. Three other options were rejected.
+
+| Rejected option | Why |
+| --- | --- |
+| Silent, as today | Such a receipt cannot be told apart from one whose digest follows the read |
+| Provenance on the descriptor | It needs new versions of `receipt.inputs` and `receipt.head`, and cannot be undone once released |
+| Refuse the run | It breaks tools that rely on the default path, among them footprint and taskalisk |
+
+What a digest proves stays limited, with or without the warning. An end-of-handler digest describes the bytes sampled at that moment, not necessarily the bytes the tool or a subprocess consumed earlier. `read_input` establishes which bytes the helper returned, not whether the application used them. The absence of a warning is not proof of consumption.
+
 ## A record redaction made invalid
 
 Spec §5.3 forbids publishing a record that redaction made invalid under its declared schema
