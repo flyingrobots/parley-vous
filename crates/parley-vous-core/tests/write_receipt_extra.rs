@@ -161,7 +161,7 @@ fn end(w: &mut World, run: &mut Run, status: u8) -> u8 {
 fn the_event<'a>(lines: &'a [Value], event: &str) -> &'a Value {
     let found: Vec<&Value> = lines.iter().filter(|l| l["event"] == event).collect();
     assert_eq!(found.len(), 1, "one {event}: {lines:?}");
-    found[0]
+    found.first().copied().unwrap()
 }
 
 /// What every sink holds and the next `seq`: a refused call changes none of it.
@@ -418,4 +418,64 @@ fn with_receipt_extra_neither_copy_is_written_when_redaction_makes_either_invali
             "redaction.schema_conflict"
         );
     }
+}
+
+#[test]
+fn a_receipt_member_of_a_writer_built_record_is_scrubbed_even_under_a_verbatim_name() {
+    // `verbatim` names members of the record the writer built; a receipt's own member of the same
+    // name is not one of them, and a secret in it is replaced and recorded (spec §5.3).
+    let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
+    let run = RunId::generate(&mut clock, &mut MemoryRandomness::from_seed(1));
+    let mut writer = LineWriter::new(run, SecretSet::new(["hunter2"]));
+    let r =
+        record(r#"{"event":"progress","done":1,"_schema":{"id":"t.progress","version":"1.0.0"}}"#);
+    let copies = writer
+        .copies(
+            &mut clock,
+            &r,
+            &extra(json!({"note": "token hunter2"})),
+            &Scrub::Writer {
+                verbatim: &["note"],
+            },
+            None,
+        )
+        .unwrap();
+    let receipt = copies.receipt();
+    assert!(!receipt.text().contains("hunter2"), "{}", receipt.text());
+    assert_eq!(receipt.redacted_at(), ["/note".to_owned()]);
+}
+
+#[test]
+fn a_receipt_member_under_a_verbatim_name_is_scrubbed_on_the_receipt_route_too() {
+    // With no stream copy the receipt's members join the record's, and are still not the
+    // builder's: a secret in one is replaced and recorded (spec §5.3).
+    let mut w = world();
+    let mut run = started(&mut w, &["hunter2"]);
+    let step = record(
+        r#"{"event":"receipt.step","decision":"read","because":"asked","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}"#,
+    );
+    run.emit_with_receipt_extra(
+        &mut w.fs,
+        &mut w.clock,
+        &mut w.streams,
+        Route::Receipt,
+        &step,
+        &extra(json!({"note": "token hunter2"})),
+        &Scrub::Writer {
+            verbatim: &["note"],
+        },
+    )
+    .unwrap();
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let text = receipt_text(&w, &run);
+    assert!(!text.contains("hunter2"), "{text}");
+    let receipt = parsed(&text);
+    let redaction = the_event(&receipt, "redaction");
+    assert_eq!(
+        (redaction["in"].clone(), redaction["at"].as_str()),
+        (
+            the_event(&receipt, "receipt.step")["seq"].clone(),
+            Some("/note")
+        )
+    );
 }

@@ -51,10 +51,11 @@
 //!    writer does not know which line is the bootstrap, so the part that writes the bootstrap
 //!    line (spec §3.1) makes it the first call, and that part owns the rule that it is.
 //! 4. Write [`Line::to_bytes`] to every stream and the receipt the event goes to: one event, one
-//!    `seq`, one `t`. Where the copies differ (a receipt's extra fields), the part that writes the
-//!    sinks builds the full record once and drops fields for the other copies; calling `line`
-//!    twice would take two `seq`s. For each pointer in [`Line::redacted_at`], a `redaction` line
-//!    naming this line's `seq` follows (spec §5.3).
+//!    `seq`, one `t`. Where the copies differ (a receipt's extra fields, `receiptExtra`),
+//!    [`LineWriter::copies`] writes both at once ([`Copies`]): the receipt's copy is the record
+//!    with them, the stream's the record without them, scrubbed once and each held to its schema;
+//!    calling `line` twice would take two `seq`s. For each pointer in the receipt copy's
+//!    [`Line::redacted_at`], a `redaction` line naming this line's `seq` follows (spec §5.3).
 //!
 //! ```
 //! use parley_vous_core::memory::{MemoryClock, MemoryRandomness};
@@ -102,7 +103,9 @@
 //! `seq` 2. [`Run::emit`] writes a record to the stream its [`Route`] names and to the receipt as
 //! one event (an `error` or a `warning` goes to stderr whatever route is named, so `Route::Receipt`
 //! does not keep one off stderr), stores one over [`SIDECAR_THRESHOLD`] bytes beside the receipt, and
-//! follows a line that had a secret replaced with a `redaction` event; [`Run::uncaught`] reports
+//! follows a line that had a secret replaced with a `redaction` event;
+//! [`Run::emit_with_receipt_extra`] writes a record whose receipt copy carries members the stream's
+//! omits (`receiptExtra`, spec §1.3); [`Run::uncaught`] reports
 //! `uncaught.exception`; [`Run::end`] closes the run and gives the exit status. A sink that fails
 //! is reported once and makes the status 4 (spec §3.4, §5.4).
 //!
@@ -140,7 +143,7 @@
 //!
 //! | Refusal | Cause | The run |
 //! | --- | --- | --- |
-//! | [`Refusal::AfterEnd`], [`Refusal::StatusContradictsError`], [`Refusal::SecretsDiffer`], [`Refusal::Unreadable`], [`Refusal::NoEvent`], [`Refusal::NoSchema`], [`Refusal::OwnedMember`], [`Refusal::TooDeep`] | The record is not one the writer can take; the caller built it wrong | A defect of the caller; no line was attempted |
+//! | [`Refusal::AfterEnd`], [`Refusal::StatusContradictsError`], [`Refusal::SecretsDiffer`], [`Refusal::Unreadable`], [`Refusal::NoEvent`], [`Refusal::NoSchema`], [`Refusal::OwnedMember`], [`Refusal::TooDeep`], [`Refusal::CopiesDisagree`] | The record is not one the writer can take; the caller built it wrong | A defect of the caller; no line was attempted |
 //! | [`Refusal::Unrepresentable`], [`Refusal::Invalid`] | The record would break the numeric rules or spec §1.5 (an integer field spelt or sized wrong, a repeated name, a forbidden `null`, a field redaction made a non-number) | The tool's own output cannot be written: an error line in its place, then status 4 (spec §5.3, §5.4) |
 //! | [`Refusal::EventCarriesSecret`] | A tool's event name holds a declared secret, which the envelope cannot redact | As above |
 //! | [`Refusal::ClockOutOfRange`] | The clock's reading is not a time a line can hold as `t` | A failed port: status 4, and an error line only where a sink still works (spec §5.4) |

@@ -77,6 +77,8 @@ pub enum Refusal {
     Invalid(Violation),
     /// The record carries `name`, which the writer owns: `t`, `seq` or `run` (spec §1.3). The record's
     /// own `_schema` is its stamp and not an owned member; an incomplete one is [`Refusal::NoSchema`].
+    /// The members only a receipt's copy carries (`receiptExtra`) carry none of the four, `_schema`
+    /// included: the stamp is the record's.
     OwnedMember {
         /// The member.
         name: String,
