@@ -29,7 +29,7 @@ describe("inv: RFC 8785 property ordering (conformance/inv/key-order.jsonl)", ()
   });
 
   test("the writer's canonical text of every case is the file's preimage, byte for byte", () => {
-    expect(cases.length).toBeGreaterThanOrEqual(12);
+    expect(cases.length).toBeGreaterThanOrEqual(14);
     const got = cases.map((c) => [c.name, Buffer.from(canonical(preimageOf(c)), "utf8").toString("hex")]);
     expect(got).toEqual(cases.map((c) => [c.name, Buffer.from(c.preimage, "utf8").toString("hex")]));
   });

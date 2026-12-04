@@ -63,7 +63,7 @@ fn the_fixed_vector_is_in_the_file_with_its_text_and_digest() {
 #[test]
 fn every_case_states_the_digest_of_its_own_preimage_bytes() {
     let cases = cases();
-    assert!(cases.len() >= 12);
+    assert!(cases.len() >= 14);
     for case in &cases {
         assert_eq!(
             sha256_hex(field(case, "preimage").as_bytes()),
