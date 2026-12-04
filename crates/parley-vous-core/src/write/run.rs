@@ -8,15 +8,29 @@
 //! One invariant, which every rule below serves:
 //!
 //! > Nothing written to any sink contains a declared secret; every replacement made in any line
-//! > written is recorded as a redaction event pointing at it; `end.redacted` is true if and only if
-//! > a redaction event or a head `redacted` field was actually written.
+//! > written is recorded as a redaction event pointing at it; `end.redacted` is true when a
+//! > redaction event or a head `redacted` field may have reached the receipt, and false only when
+//! > neither can have.
 //!
 //! So: a diagnostic the run writes is a line like any other, and a secret replaced in it is
 //! recorded; a redaction event's pointer is not scrubbed again, and a pointer that, once escaped,
 //! would carry a secret refuses the record ([`Refusal::PointerCarriesSecret`]) because the receipt
-//! cannot both record the place and not leak it; a redaction event the receipt could not take (or
-//! the head that carries `redacted`) does not make `end.redacted` true; and a clock that cannot
-//! give a time is a failed port (status 4), not a reason to drop an event.
+//! cannot both record the place and not leak it; and a clock that cannot give a time is a failed
+//! port (status 4), not a reason to drop an event.
+//!
+//! `end.redacted` fails closed (spec §3.3; owner's ruling on flyingrobots/parley-vous#329):
+//!
+//! - It is set when the append of the head that carries `redacted`, or of a `redaction` event,
+//!   succeeded, or failed in any way not listed below, which may have left bytes:
+//!   [`FsErrorKind::Other`] (the outcome is unknown, a flush or close error among them) and
+//!   [`FsErrorKind::ShortWrite`] with any byte written.
+//! - An outcome that guarantees no byte landed does not set it: [`FsErrorKind::NotFound`],
+//!   [`FsErrorKind::InvalidPath`], a short write of none, or a receipt already dead (no append is
+//!   made).
+//! - It is sticky: nothing clears it once set.
+//! - The failed append is still a failed receipt sink: reported, status 4. `true` says nothing
+//!   about delivery, durability or completeness.
+//! - [`Run::end`] reads it once, to build the one `end` line every sink and [`Ended::line`] carry.
 //!
 //! A [`Run`] takes a [`Started`] and the three ports it writes through on every call; it keeps no
 //! port. Every line is built by the run's one [`LineWriter`], so there is one `seq` and nothing is
@@ -147,7 +161,8 @@ pub struct Run {
     failed: bool,
     /// An `error` line was written: the run ends with status 2 unless a sink failed.
     reported_error: bool,
-    /// The head carries `redacted` or a `redaction` event was written (`end.redacted`, §3.3).
+    /// A head that carries `redacted`, or a `redaction` event, may have reached the receipt
+    /// (`end.redacted`, §3.3). Set fail closed and never cleared.
     redacted: bool,
     phase: Phase,
 }

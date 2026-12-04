@@ -430,8 +430,8 @@ impl Head {
         self.redacted.as_ref()
     }
 
-    /// Whether the head says the receipt is redacted: `end.redacted` is true whenever it does (or
-    /// any `redaction` event was written, §3.3).
+    /// Whether the head says the receipt is redacted: `end.redacted` is true once a head that does
+    /// may have reached the receipt (or any `redaction` event may have, §3.3).
     pub fn redacted_any(&self) -> bool {
         self.redacted.is_some()
     }

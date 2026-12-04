@@ -26,7 +26,7 @@ Capture stdout and stderr separately and pass the receipt the bootstrap line ann
 | R5 | §5 | The receipt's first line is the head, for the same run, tool and version. |
 | R6 | §1.3 | One run, one counter: every line names the run; copies of one event agree on `event`, `t` and every shared field; no stream carries a `seq` twice. |
 | R7 | §3.3, §3.4 | The last line on stdout and in the receipt is `end`, with the run's final `seq`; nothing follows it; status 2 has a structured error and status 0 has none. |
-| R8 | §3.3 | `end.redacted` matches the receipt: the head's `redacted` or any `redaction` event. |
+| R8 | §3.3 | `end.redacted` agrees with the receipt: `true` when the head carries `redacted` or there is any `redaction` event. `true` with neither passes only in a run that closed with status 4, where a writer's append of one may have left bytes (fail closed). |
 | R9 | §5 | Every result, error and warning has a copy or a sidecar in the receipt. |
 | R10 | §4.2 | A discovery run (stdout carries a `command` line) that ends with status 0 carries a `schema` line for `parley-vous.startup.failed`, an error type every command can produce. A discovery run that failed part-way is not checked. |
 
@@ -41,7 +41,7 @@ A run under `--human` writes prose to stdout and stderr, because the caller aske
 such a run is still the record, so `--receipt` without `--stdout` or `--stderr` checks the receipt
 on its own: R1 to R3 on its lines, R5 (the head is first), R6 within the receipt (one run, no
 `seq` twice), R7 (it ends with `end`, which carries the final `seq` and a status that agrees with
-the errors it records) and R8 (`end.redacted` agrees with the head and the `redaction` events). R4
+the errors it records) and R8 (`end.redacted` agrees with the head and the `redaction` events, as above). R4
 and R9 need the streams and are not run, so a pass here says less than a pass over all three: it
 says the record is complete and well formed, not that stdout carried what the receipt says it did.
 A `--receipt` path that does not exist is `R5.receipt_missing`.

@@ -442,9 +442,20 @@ is the run's final sequence number; there is no separate field for it.
   specification's examples reported an error (§6) and closes with `2`.
 - `receipt` repeats the receipt path, so the last line a reader sees names it as well as the
   first.
-- `redacted` is `true` exactly when the receipt head carries `redacted` or any `redaction` event
-  was emitted (§5.3). Every redaction in the run is recorded by one of those two, so this one flag
-  is the aggregate a replay decision (§2.3) reads, not the writer's memory.
+- `redacted` is `true` when a receipt head that carries `redacted`, or any `redaction` event, is
+  known to have reached the receipt, **or** when its append may have written receipt bytes: an
+  append whose outcome is unknown, or one that failed after some of the line landed (§5.3). Every
+  redaction in the run is recorded by one of those two, so this one flag is the aggregate a replay
+  decision (§2.3) reads, not the writer's memory. It fails closed: a wrong `false` hides a
+  redaction, while a needless `true` only says the receipt is to be read as redacted.
+  - The flag is sticky for the run. Once set, a later write that succeeds does not clear it.
+  - An outcome that guarantees no byte of the line reached the receipt (the file is not there, a
+    write stopped before its first byte, no append was made) does not by itself set it.
+  - An append whose outcome is uncertain is still a failed receipt sink (§5.4): it is reported
+    where a sink still works, and the run closes with `4`. `redacted: true` establishes nothing
+    about delivery, durability or completeness.
+  - `end` is one event: every copy of it carries the same `redacted`, fixed with its other
+    contents when its emission begins.
 
 Once emission of `end` begins its contents are fixed. A program **MUST NOT** emit a replacement
 `end` and **MUST NOT** emit any line after it, on any stream, an error line included. A write or
@@ -979,8 +990,13 @@ receipt naming where, after the record it names:
 
 `in` is the `seq` of the affected record (the head, a result, an error, a reasoning line, or the
 stored record a sidecar holds, by its `source`) and `at` is a JSON Pointer within it. The `end`
-event's `redacted` flag (§3.3) is `true` whenever the head carries `redacted` or any `redaction`
-event was emitted, so a replay decision has one place to look.
+event's `redacted` flag (§3.3) is `true` whenever a head that carries `redacted` or any
+`redaction` event reached the receipt, or may have reached it in part, so a replay decision has
+one place to look. A receipt whose `end` says `redacted: true` may therefore hold neither, when
+the write that would have carried one failed with an uncertain outcome, and the run then closed
+with `4` (§3.3, §5.4). The converse does not hold: a head with `redacted` or a `redaction` event
+in the receipt always comes with `redacted: true`. A reader treats any of the three as a redacted
+receipt.
 
 **Redaction and the declared schema.** Replacing a value can leave a record invalid under the
 schema it declares (§4.5): an integer field that held the secret now holds the string
