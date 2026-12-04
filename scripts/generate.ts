@@ -26,7 +26,7 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { RETIRED_SNAPSHOTS } from "./release-check.ts";
@@ -276,6 +276,13 @@ export function releasedContext(root: string, baseline: (root: string) => Baseli
     return { code: "generate.released_baseline_unresolved", error: `the baseline cannot show which versions were released (${base.why ?? "unresolved"}); fetch the full history with origin/main` };
   }
   const history = base.snapshots.filter((p) => !RETIRED_SNAPSHOTS.has(p));
+  // A link could make a frozen snapshot read as anything: none of schemas/released, an id's
+  // directory or a snapshot file may be one (lstat, which does not follow it).
+  const links = [join(SCHEMAS, "released"), ...history.flatMap((p) => { const parts = p.split("/"); return [parts.slice(0, 3).join("/"), p]; })]
+    .filter((p) => { try { return lstatSync(join(root, p)).isSymbolicLink(); } catch { return false; } });
+  if (links.length > 0) {
+    return { code: "generate.released_symlink", error: `${[...new Set(links)].slice(0, 3).join(", ")} is a symbolic link; released snapshots are regular files in regular directories, since a link would let a frozen version read as anything` };
+  }
   const have = new Set(treeSnapshots(root));
   const gone = history.filter((p) => !have.has(p));
   if (gone.length > 0) {

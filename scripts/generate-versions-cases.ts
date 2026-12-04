@@ -166,11 +166,12 @@ function judge(c: Case, mode: "generate" | "check", before: string, root: string
   }
   if (!refused) return run.status === 0 ? null : `a control must pass: exit ${run.status}`;
   if (run.status !== 2) return `expected exit 2 (could not run), got ${run.status}`;
+  // Every rejected invocation, in either mode, leaves the committed outputs as they were.
+  if (digest(root) !== before) return `a refused ${mode} changed the committed outputs`;
   if ("code" in c.expect) {
     return run.out.includes(`"code":"${c.expect.code}"`) ? null : `expected the error code ${c.expect.code}, stdout: ${run.out.trim().slice(0, 300)}`;
   }
   if (!run.out.includes('"code":"generate.docker_failed"')) return `expected generate.docker_failed from the image, stdout: ${run.out.trim().slice(0, 300)}`;
-  if (mode === "generate" && digest(root) !== before) return "a refused generate changed the committed outputs";
   return null;
 }
 

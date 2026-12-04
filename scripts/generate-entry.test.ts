@@ -6,7 +6,7 @@
 // injected.
 import { liftDefaultTimeout } from "./test-timeout";
 import { describe, expect, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { symlinkSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -293,6 +293,29 @@ describe("the generator versions are exact, and the build args come from them (M
   test("a baseline snapshot with other bytes in the tree is refused", () => {
     const r = repoWith({ [SNAP("1.0.0")]: "{}\n" }, { [SNAP("1.0.0")]: "{\"edited\":true}\n" });
     expect(releasedContext(r)).toMatchObject({ code: "generate.released_modified" });
+  });
+  test("a symbolic link at schemas/released, at a snapshot's directory or at a snapshot is refused by name, even when it points at the right bytes", () => {
+    const r = repoWith({ [SNAP("1.0.0")]: "{}\n" });
+    const real = join(r, SNAP("1.0.0"));
+    // The fixture builds each tree from a copy that leaves the real thing out, and links to a copy of it.
+    const aside = tmp("aside");
+    writeFileSync(join(aside, "1.0.0.schema.json"), "{}\n");
+    const fileLink = tmp("filelink");
+    cpSync(r, fileLink, { recursive: true, filter: (src) => src !== real });
+    symlinkSync(join(aside, "1.0.0.schema.json"), join(fileLink, SNAP("1.0.0")));
+    expect(releasedContext(fileLink)).toMatchObject({ code: "generate.released_symlink" });
+    const dirLink = tmp("dirlink");
+    cpSync(r, dirLink, { recursive: true, filter: (src) => src !== join(r, SCHEMAS, "released", "parley-vous.end") });
+    symlinkSync(aside, join(dirLink, SCHEMAS, "released", "parley-vous.end"));
+    expect(releasedContext(dirLink)).toMatchObject({ code: "generate.released_symlink" });
+    const rootLink = tmp("rootlink");
+    cpSync(r, rootLink, { recursive: true, filter: (src) => src !== join(r, SCHEMAS, "released") });
+    const target = tmp("target");
+    cpSync(join(r, SCHEMAS, "released"), target, { recursive: true });
+    symlinkSync(target, join(rootLink, SCHEMAS, "released"));
+    expect(releasedContext(rootLink)).toMatchObject({ code: "generate.released_symlink" });
+    // The same tree without the links is accepted.
+    expect(releasedContext(r)).toHaveProperty("dir");
   });
   test("a baseline that cannot be resolved is refused whatever the tree holds, never an empty baseline", () => {
     const notGit = root();
