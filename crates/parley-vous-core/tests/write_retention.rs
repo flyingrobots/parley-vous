@@ -2503,3 +2503,191 @@ fn a_step_that_landed_is_in_the_receipt_though_its_redaction_failed() {
     let receipt = String::from_utf8(w.fs.read(&run.started().place.path).unwrap()).unwrap();
     assert!(receipt.contains(step.line.text()));
 }
+
+/// A bundle an interrupted pass left aside under `TOKEN`: the receipt `held` (bytes) and, when
+/// `sidecars_dir` says, its sidecar directory holding `1.json`, or else a regular file in its
+/// place.
+fn plant_aside(fs: &mut MemoryFilesystem, label: &str, held: &[u8], sidecars_dir: bool) {
+    let stem = rid(label);
+    plant_bytes(
+        fs,
+        &format!(".retention-{TOKEN}-{stem}.held"),
+        held,
+        -2 * DAY_MS,
+    );
+    let aside = format!("{DIR}/.retention-{TOKEN}-{stem}.sidecars");
+    if sidecars_dir {
+        fs.create_dir_all(&aside, Access::OwnerOnly).unwrap();
+        fs.create_new(&format!("{aside}/1.json"), b"{}", Access::OwnerOnly)
+            .unwrap();
+    } else {
+        fs.create_new(&aside, b"a file", Access::OwnerOnly).unwrap();
+    }
+}
+
+// Round 7, finding 1: a receipt restored from `.held` must be the run's own before its sidecars
+// follow it. One that was replaced before it was moved aside (its head names another run) is
+// given its name back, and the sidecars stay stranded.
+#[test]
+fn sidecars_do_not_follow_a_restored_receipt_of_another_run() {
+    let mut w = world();
+    plant_aside(
+        &mut w.fs,
+        "SWAP",
+        (head_line("count") + STEP_LINE + END_LINE).as_bytes(),
+        true,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 10);
+    assert!(
+        exists(&w.fs, &format!("{DIR}/{}", file("SWAP"))),
+        "{:?}",
+        retained.recovery
+    );
+    assert!(!exists(&w.fs, &format!("{DIR}/{}", rid("SWAP"))));
+    assert_eq!(
+        retained.recovery.stranded,
+        vec![Stranded {
+            receipt: rid("SWAP"),
+            quarantined_as: format!(".retention-{TOKEN}-{}.sidecars", rid("SWAP")),
+        }]
+    );
+}
+
+/// A head line naming a tool-owned schema, with otherwise this tool's `tool` and the run `run`.
+fn foreign_head(run: &str) -> String {
+    format!(
+        r#"{{"event":"receipt.head","t":1,"seq":1,"run":"{run}","tool":"count","v":"1.0.0","argv":[],"resolved":{{}},"inputs":[],"_schema":{{"id":"count.receipt.head","version":"1.0.0"}}}}"#
+    ) + "\n"
+}
+
+// Round 7, finding 2: a first line that names a tool's own schema is not a protocol head,
+// whatever its event, `tool` and `run` say: the file is not a candidate.
+#[test]
+fn a_head_under_a_foreign_schema_is_not_a_candidate() {
+    let mut w = world();
+    plant_bytes(
+        &mut w.fs,
+        &file("ALIEN"),
+        (foreign_head(&rid("ALIEN")) + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WithinCount { counted: 1 }
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("ALIEN"))));
+}
+
+// Round 7, finding 2: nor is it a recovery owner for sidecars left aside.
+#[test]
+fn a_head_under_a_foreign_schema_owns_no_stranded_sidecars() {
+    let mut w = world();
+    plant_bytes(
+        &mut w.fs,
+        &file("ALIEN"),
+        (foreign_head(&rid("ALIEN")) + STEP_LINE).as_bytes(),
+        -HOUR_MS,
+    );
+    let aside = format!(".retention-{TOKEN}-{}.sidecars", rid("ALIEN"));
+    w.fs.create_dir_all(&format!("{DIR}/{aside}"), Access::OwnerOnly)
+        .unwrap();
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 10);
+    assert!(
+        exists(&w.fs, &format!("{DIR}/{aside}")),
+        "{:?}",
+        retained.recovery
+    );
+    assert!(!exists(&w.fs, &format!("{DIR}/{}", rid("ALIEN"))));
+}
+
+// Round 7, finding 2, the same rule for `end`: a last line that names a tool's own schema is not
+// the protocol's `end`, so a receipt it closes is still in flight.
+#[test]
+fn an_end_under_a_foreign_schema_does_not_complete_a_receipt() {
+    let mut w = world();
+    let foreign_end = "{\"event\":\"end\",\"t\":3,\"seq\":3,\"run\":\"R\",\"status\":0,\"receipt\":\"/r\",\"redacted\":false,\"_schema\":{\"id\":\"count.end\",\"version\":\"1.0.0\"}}\n";
+    plant_bytes(
+        &mut w.fs,
+        &file("BUSY"),
+        (planted("BUSY", "count") + foreign_end).as_bytes(),
+        -HOUR_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert!(
+        exists(&w.fs, &format!("{DIR}/{}", file("BUSY"))),
+        "{:?}",
+        retained.outcome
+    );
+    assert_eq!(retained.outcome, RetentionOutcome::InFlight { counted: 2 });
+}
+
+/// The decision of a pass with a count of 1 over a completed receipt of this tool left aside
+/// with a regular file in place of its sidecar directory, dry or live.
+fn decision_over_a_bundle_aside_with_a_strange_sidecar_entry(dry_run: bool) -> String {
+    let mut w = world();
+    plant_aside(
+        &mut w.fs,
+        "ASIDE",
+        (planted("ASIDE", "count") + END_LINE).as_bytes(),
+        false,
+    );
+    let mut run = start(
+        &mut w,
+        Start {
+            dry_run,
+            ..tool("count", 1)
+        },
+    );
+    match retain(&mut w, &mut run, 1).outcome {
+        RetentionOutcome::WouldDelete {
+            counted,
+            receipts,
+            spared,
+        }
+        | RetentionOutcome::Deleted {
+            counted,
+            receipts,
+            spared,
+            ..
+        } => format!("{counted} {receipts:?} spared {spared:?}"),
+        other => format!("{other:?}"),
+    }
+}
+
+// Round 7, finding 3: the preview checks what recovery would put at the stem.
+#[test]
+fn a_dry_run_spares_a_bundle_whose_sidecar_entry_recovery_would_restore_as_a_file() {
+    assert_eq!(
+        decision_over_a_bundle_aside_with_a_strange_sidecar_entry(true),
+        decision_over_a_bundle_aside_with_a_strange_sidecar_entry(false)
+    );
+}
+
+// Round 7, finding 4: the dry-run step records what it would spare, as the live step does.
+#[test]
+fn a_dry_run_step_records_what_it_would_spare() {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -2 * DAY_MS, true);
+    plant_bytes(&mut w.fs, &rid("OLD"), b"a file", -2 * DAY_MS);
+    let mut run = start(
+        &mut w,
+        Start {
+            dry_run: true,
+            ..tool("count", 1)
+        },
+    );
+    let step = step_of(&retain(&mut w, &mut run, 1));
+    assert_eq!(step["detail"]["spared"], json!([file("OLD")]));
+    assert!(
+        step["because"]
+            .as_str()
+            .unwrap()
+            .contains("something other than a directory"),
+        "{step}"
+    );
+}
