@@ -39,6 +39,41 @@
 //!   [`Inputs::settle`] digests whatever is left and gives the `receipt.inputs` record and `inv`.
 //!   The last of `supply`, `read_input` and `unreadable` for a path is the record. After
 //!   [`Inputs::settle`] each is refused.
+//!
+//! # A declared file left to settlement
+//!
+//! Today [`Inputs::settle`] digests a declared file that was not read through
+//! [`Inputs::read_input`], supplied or marked unreadable as it is at settlement, and says nothing.
+//! If the program read the file by its own means and something rewrote it before settlement, the
+//! digest and `inv` describe bytes the program did not read.
+//!
+//! **Decided, not yet implemented.** The owner decided on 2026-12-04
+//! (flyingrobots/parley-vous#141) that this module will warn once for each declared input that
+//! reaches settlement without being read through the writer, supplied, or marked unreadable. A
+//! tool will be able to opt an input out by declaring an intentional digest-at-end acquisition
+//! policy for it, which must be recoverable from the tool's declared policy or recorded
+//! configuration. A dynamic opt-out that existing evidence cannot recover suppresses the console
+//! warning and keeps the receipt warning. No new version of `receipt.inputs` or `receipt.head` is
+//! needed. The thin TypeScript and Python APIs will expose the opt-out and pass the warning
+//! through, deciding nothing themselves. The work is flyingrobots/parley-vous#333; until it lands
+//! there is no warning and no opt-out.
+//!
+//! The options rejected:
+//!
+//! - **Silent**, as today: such a receipt cannot be told apart from one whose digest follows the
+//!   read.
+//! - **Provenance on the descriptor**: it needs new versions of `receipt.inputs` and
+//!   `receipt.head`, and cannot be undone once released.
+//! - **Refuse**: it breaks tools that rely on the default path, among them footprint and
+//!   taskalisk.
+//!
+//! What a digest proves, warning or not:
+//!
+//! - A digest taken at settlement (an end-of-handler digest) describes the bytes sampled at that
+//!   moment, not necessarily the bytes the tool or a subprocess consumed earlier.
+//! - [`Inputs::read_input`] establishes which bytes the helper returned, not whether the
+//!   application used them.
+//! - The absence of a warning is not proof of consumption.
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;

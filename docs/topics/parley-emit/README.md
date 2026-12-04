@@ -123,6 +123,27 @@ input as `inputUnreadable` does and throws the file system's error. It throws `T
 path that is not a declared input, for a `stdin` or `tree` input, and after the inputs are
 settled.
 
+### Decided, not yet implemented: a warning for a file left to finalisation
+
+The owner decided on 2026-12-04 ([#141](https://github.com/flyingrobots/parley-vous/issues/141)) that the writer will warn about the last row of the table above; until [#333](https://github.com/flyingrobots/parley-vous/issues/333) lands, it does not, and there is no opt-out. The rule will live in the core writer's inputs module (`crates/parley-vous-core/src/write/inputs.rs`) and this package will only expose it.
+
+| Part | What was decided |
+| --- | --- |
+| The warning | One for each declared input that reaches implicit finalisation without being read through `run.readInput`, supplied with `run.input` or marked with `run.inputUnreadable` |
+| The opt-out | A per-input declaration of an intentional digest-at-end acquisition policy, recoverable from the tool's declared policy or recorded configuration |
+| A dynamic opt-out existing evidence cannot recover | The console warning is suppressed; the receipt warning is kept |
+| Schemas | No new version of `receipt.inputs` or `receipt.head` |
+
+The rule warns by default, and a tool that means to digest at the end says so for each input. Three other options were rejected.
+
+| Rejected option | Why |
+| --- | --- |
+| Silent, as today | Such a receipt cannot be told apart from one whose digest follows the read |
+| Provenance on the descriptor | It needs new versions of `receipt.inputs` and `receipt.head`, and cannot be undone once released |
+| Refuse the run | It breaks tools that rely on the default path, among them footprint and taskalisk |
+
+What a digest proves stays limited, with or without the warning. An end-of-handler digest describes the bytes sampled at that moment, not necessarily the bytes the tool or a subprocess consumed earlier. `readInput` establishes which bytes the helper returned, not whether the application used them. The absence of a warning is not proof of consumption.
+
 ## The shared history stream
 
 Spec §8, which is informative: a layer that consumes the format. On `main` the writer implements
