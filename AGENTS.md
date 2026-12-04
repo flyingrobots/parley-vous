@@ -61,7 +61,11 @@ schemas it copied). Any SDL edit, a comment included, needs a regeneration. The 
 packaging, not a schema: no `$id`, no version, not under `schemas/`, pinned by the manifest's
 `schemaSetDigest` to the set of schemas it was generated from. Where the checks run: `bun test` runs
 the cheap check against the manifest, with no Docker, and cannot show the files are what the SDL
-generates; `bun run generate:check` regenerates in the image and compares byte for byte, in CI's
+generates; `bun run generate:check` regenerates in the image and compares byte for byte; the same image runs
+`wesley-parley-vous versions` against the released snapshots of the release checker's baseline (never
+the candidate's own), so a message version that breaks spec §4.5 fails `bun run generate` and
+`generate:check` too, and the Docker-free `bun test` tier alone does not certify the version policy
+(`bun run generate:versions-cases` shows each rejection by the generator's own verdict). It runs in CI's
 `generate` job, in the release gates of both packages (`release-parley-vous.yml`,
 `release-parley-emit-py.yml`) and in their dry runs, and by hand. The pinned generators are `config.wesley` and `config.wesleyParleyVous` in
 `package.json`. See [Message SDL](docs/topics/message-sdl/README.md).

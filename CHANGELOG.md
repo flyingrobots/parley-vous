@@ -511,6 +511,10 @@ The protocol is renamed, which is why the spec version moves to `0.3.0`.
   file, and the gate refused the run with `gate.dirty_tree`. Found by the first dry run of that
   workflow on a runner, before any tag was pushed (flyingrobots/parley#148).
 
+### Changed in the repository's tooling
+
+- **The generate pipeline checks every message's version against the released snapshots** (spec §4.5, flyingrobots/parley-vous#122). The hermetic image runs `wesley-parley-vous versions` in the step that renders the schemas, so its success is a dependency of every output and a failure fails `bun run generate` and `bun run generate:check`: a released version must be its snapshot, and an unreleased one must be bumped as far as its change needs and not be below the latest release. The released history is the release checker's baseline (the merge base of `HEAD` and `origin/main`), never a snapshot the candidate adds; history the baseline holds that the tree lacks or has edited is refused (`generate.released_missing`, `generate.released_modified`), and an unresolved baseline is refused (`generate.released_baseline_unresolved`), never read as an empty one; a symbolic link at `schemas` or among the snapshots is `generate.released_symlink`, and generating does not write through a link at an output directory or an output file (`generate.output_symlink`). `schemas/released/` is never created. The pinned generator does not check that a first version is 1.0.0. `bun run generate:versions-cases` shows each rejection by the generator's own verdict in a fixture repository, with a passing control for each; CI's `generate` job runs it. Ordinary local `bun run generate` uses the same image and catches these too, and the Docker-free `bun test` tier alone does not certify the version policy. No message schema moves; the Dockerfile changed, so the manifest was regenerated.
+
 ## [0.2.1] — 2026-11-24
 
 The second release of the schemas, with spec `0.2.1`. It releases two schema versions, and the
