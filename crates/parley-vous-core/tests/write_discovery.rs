@@ -1018,21 +1018,56 @@ fn a_pin_inside_an_all_of_branch_is_held_to_the_declared_pair() {
 }
 
 #[test]
-fn a_document_the_writer_cannot_evaluate_cannot_be_shown_to_be_for_its_pair() {
-    // A `$ref` could hide a pin; so could any construct outside the subset. Unverifiable is refused.
-    for document in [
-        json!({"$ref": "#/$defs/stamp", "$defs": {"stamp": {"properties": {"_schema": {"const": {"id": "count.other", "version": "1.0.0"}}}}}}),
-        json!({"type": "object", "pattern": "^a"}),
-        json!({"$schema": "http://json-schema.org/draft-07/schema#"}),
-    ] {
-        let doc = EmittedType {
-            schema: Some(document),
-            ..typed("count.plan", false)
-        };
-        let problem = refusal(&with_emits(vec![doc]), Discovery::Help, Some("plan"));
+fn a_document_is_refused_as_unverifiable_only_where_the_undecidable_part_can_constrain_the_stamp() {
+    let plan = |document: Value| EmittedType {
+        schema: Some(document),
+        ..typed("count.plan", false)
+    };
+    let accept = |document: Value| {
+        discovery_records(
+            &with_emits(vec![plan(document)]),
+            Discovery::Help,
+            Some("plan"),
+            &bookkeeping(),
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    };
+    // A construct the writer cannot evaluate on a field that is not `_schema`, or on the root as a
+    // string keyword, or in a definition nothing reaches: the document still verifies as not pinning another pair.
+    accept(json!({"type": "object", "properties": {"name": {"type": "string", "pattern": "^a"}}}));
+    accept(
+        json!({"type": "object", "pattern": "^a", "properties": {"when": {"format": "date-time"}}}),
+    );
+    accept(
+        json!({"type": "object", "$defs": {"d": {"pattern": "x"}}, "properties": {"a": {"$ref": "#/$defs/d"}}}),
+    );
+    accept(
+        json!({"allOf": [{"properties": {"name": {"multipleOf": 2}}}], "properties": {"_schema": {"const": {"id": "count.plan", "version": "1.0.0"}}}}),
+    );
+    // Where it can constrain `_schema` it is refused as unverifiable, naming the pair.
+    let hidden = |document: Value| {
+        let problem = refusal(
+            &with_emits(vec![plan(document)]),
+            Discovery::Help,
+            Some("plan"),
+        );
         assert!(
             problem.contains("count.plan@1.0.0") && problem.contains("cannot be evaluated"),
             "{problem}"
         );
-    }
+    };
+    hidden(
+        json!({"properties": {"_schema": {"properties": {"id": {"type": "string", "pattern": "^count"}}}}}),
+    );
+    hidden(
+        json!({"$ref": "#/$defs/stamp", "$defs": {"stamp": {"properties": {"_schema": {"const": {"id": "count.other", "version": "1.0.0"}}}}}}),
+    );
+    hidden(json!({"allOf": [{"$ref": "#/$defs/stamp"}]}));
+    hidden(
+        json!({"anyOf": [{"properties": {"_schema": {"properties": {"version": {"format": "date-time"}}}}}]}),
+    );
+    hidden(
+        json!({"patternProperties": {"^_s": {"const": {"id": "count.other", "version": "1.0.0"}}}}),
+    );
+    hidden(json!({"$schema": "http://json-schema.org/draft-07/schema#"}));
 }

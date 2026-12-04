@@ -127,8 +127,8 @@ pub enum DiscoveryError {
         /// `another pair`: the document refused the declared pair at `_schema`.
         pinned: String,
     },
-    /// A document the writer cannot evaluate: it cannot be shown to be for the pair it is
-    /// declared for, since a construct outside the subset could pin another.
+    /// A document the writer cannot evaluate where it can constrain `_schema`: it cannot be shown
+    /// to be for the pair it is declared for, since what it cannot follow could pin another.
     PairUnverifiable {
         /// The pair it is declared for, as `id@version`.
         declared: String,
@@ -548,12 +548,68 @@ fn fixed(subschema: &Value) -> Option<&Value> {
     }
 }
 
+/// The part of a schema that can constrain the `_schema` member of an object, and nothing else, so
+/// that a construct the writer cannot evaluate elsewhere (a `pattern` on another field, a `format`
+/// it does not know) does not make the document unverifiable. Kept: the `_schema` property whole;
+/// the applicators that apply to the same object, each sliced the same way (`allOf`, `anyOf`,
+/// `oneOf`, `not`, `if`, `then`, `else`); the keywords that fix the whole object (`const`, `enum`,
+/// `type`, `required`, `$schema`); and every construct that could reach `_schema` and that the
+/// writer cannot follow (`$ref`, `additionalProperties`, `patternProperties`, ...), verbatim, so
+/// that it is refused as unverifiable. Everything else is dropped: it cannot constrain `_schema`.
+fn stamp_slice(schema: &Value) -> Value {
+    let Value::Object(map) = schema else {
+        return schema.clone();
+    };
+    let mut out = Map::new();
+    for (key, value) in map {
+        match key.as_str() {
+            "$schema"
+            | "type"
+            | "const"
+            | "enum"
+            | "required"
+            | "additionalProperties"
+            | "$ref"
+            | "$dynamicRef"
+            | "$recursiveRef"
+            | "patternProperties"
+            | "unevaluatedProperties"
+            | "dependentSchemas" => {
+                out.insert(key.clone(), value.clone());
+            }
+            "properties" => {
+                if let Some(stamp) = value.get("_schema") {
+                    let mut only = Map::new();
+                    only.insert("_schema".to_owned(), stamp.clone());
+                    out.insert(key.clone(), Value::Object(only));
+                }
+            }
+            "allOf" | "anyOf" | "oneOf" => {
+                if let Value::Array(branches) = value {
+                    out.insert(
+                        key.clone(),
+                        Value::Array(branches.iter().map(stamp_slice).collect()),
+                    );
+                } else {
+                    out.insert(key.clone(), value.clone());
+                }
+            }
+            "not" | "if" | "then" | "else" => {
+                out.insert(key.clone(), stamp_slice(value));
+            }
+            _ => {}
+        }
+    }
+    Value::Object(out)
+}
+
 /// Whether `document` is for the pair it is declared for, decided by EVALUATING it, not by reading
 /// the ways it can spell a pin: a probe line whose `_schema` is the declared pair is held to the
 /// document, and a refusal at `/_schema` (or under it) means the document pins something else,
 /// through `const`, `enum`, `allOf`, `if` or whatever else the subset can state. A document the
-/// evaluator cannot decide (a construct outside the subset, another dialect) cannot be shown to
-/// be for its pair, and is refused as such. Failures elsewhere in the probe (the members it lacks)
+/// evaluator cannot decide where it can constrain `_schema` ([`stamp_slice`]: a construct outside
+/// the subset there, a `$ref` that may reach it, another dialect) cannot be shown to be for its
+/// pair, and is refused as such; an undecidable construct elsewhere does not matter. Failures elsewhere in the probe (the members it lacks)
 /// are not the document's identity.
 fn identity_check(document: &Value, id: &str, version: &str) -> Result<(), DiscoveryError> {
     let declared = alloc::format!("{id}@{version}");
@@ -562,7 +618,7 @@ fn identity_check(document: &Value, id: &str, version: &str) -> Result<(), Disco
     stamp.insert("version".to_owned(), Value::String(version.to_owned()));
     let mut probe = Map::new();
     probe.insert("_schema".to_owned(), Value::Object(stamp));
-    match crate::schema::evaluate_declared(document, &Value::Object(probe)) {
+    match crate::schema::evaluate_declared(&stamp_slice(document), &Value::Object(probe)) {
         crate::schema::Declared::Undecided { .. } => {
             Err(DiscoveryError::PairUnverifiable { declared })
         }
