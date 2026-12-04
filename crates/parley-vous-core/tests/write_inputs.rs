@@ -15,8 +15,8 @@ use parley_vous_core::digest::sha256_hex;
 use parley_vous_core::memory::{MemoryClock, MemoryFilesystem, MemoryRandomness};
 use parley_vous_core::messages::{InputDescriptor, ReceiptInputs, from_line};
 use parley_vous_core::port::{
-    Access, ByteWindow, Filesystem, FsError, IfAbsent, Metadata, MonotonicNanos, UnixMillis,
-    UnixNanos,
+    Access, ByteWindow, DirHandle, Filesystem, FsError, IfAbsent, Metadata, MonotonicNanos,
+    UnixMillis, UnixNanos,
 };
 use parley_vous_core::write::{
     DeclaredInput, INPUT_UNREAD, INPUT_UNREADABLE, InputError, Inputs, LineWriter, Question, RunId,
@@ -76,7 +76,7 @@ fn question(resolved: &Map<String, Value>) -> Question<'_> {
 }
 
 fn settle(
-    fs: &MemoryFilesystem,
+    fs: &mut MemoryFilesystem,
     declared: Vec<DeclaredInput>,
     secrets: &[&str],
 ) -> (Vec<InputDescriptor>, Option<String>) {
@@ -113,8 +113,8 @@ fn digest(text: &str) -> String {
 fn pe_2a_the_same_inputs_give_the_same_inv() {
     let mut a = fs();
     put(&mut a, "/work/a.txt", "hello");
-    let first = settle(&a, vec![file("a.txt")], &[]);
-    let second = settle(&a, vec![file("a.txt")], &[]);
+    let first = settle(&mut a, vec![file("a.txt")], &[]);
+    let second = settle(&mut a, vec![file("a.txt")], &[]);
     assert!(first.1.is_some());
     assert_eq!(first, second);
     assert_eq!(first.0[0].sha256.as_deref(), Some(digest("hello").as_str()));
@@ -124,9 +124,9 @@ fn pe_2a_the_same_inputs_give_the_same_inv() {
 fn pe_2b_editing_one_input_byte_changes_inv() {
     let mut a = fs();
     put(&mut a, "/work/a.txt", "hello");
-    let before = settle(&a, vec![file("a.txt")], &[]).1;
+    let before = settle(&mut a, vec![file("a.txt")], &[]).1;
     put(&mut a, "/work/a.txt", "hellp");
-    let after = settle(&a, vec![file("a.txt")], &[]).1;
+    let after = settle(&mut a, vec![file("a.txt")], &[]).1;
     assert!(before.is_some() && after.is_some());
     assert_ne!(before, after);
 }
@@ -148,7 +148,7 @@ fn pe_2c_with_no_inputs_inv_is_known_at_the_bootstrap_line_and_settling_emits_no
     );
     assert_eq!(inv.as_deref().map(str::len), Some(64));
     let mut inputs = Inputs::new(CWD, vec![], SecretSet::none()).unwrap();
-    assert!(inputs.settle(&fs(), &q).unwrap().is_none());
+    assert!(inputs.settle(&mut fs(), &q).unwrap().is_none());
 }
 
 #[test]
@@ -157,7 +157,10 @@ fn pe_2d_declared_inputs_settle_into_a_receipt_inputs_record_with_inv() {
     put(&mut a, "/work/a.txt", "hello");
     let mut inputs = Inputs::new(CWD, vec![file("a.txt")], SecretSet::none()).unwrap();
     let resolved = resolved();
-    let settled = inputs.settle(&a, &question(&resolved)).unwrap().unwrap();
+    let settled = inputs
+        .settle(&mut a, &question(&resolved))
+        .unwrap()
+        .unwrap();
     let record = settled.record().unwrap();
     assert_eq!(record.event(), "receipt.inputs");
     let text = line_of(&record);
@@ -177,13 +180,23 @@ fn pe_2d_a_second_settlement_is_nothing() {
     put(&mut a, "/work/a.txt", "hello");
     let mut inputs = Inputs::new(CWD, vec![file("a.txt")], SecretSet::none()).unwrap();
     let resolved = resolved();
-    assert!(inputs.settle(&a, &question(&resolved)).unwrap().is_some());
-    assert!(inputs.settle(&a, &question(&resolved)).unwrap().is_none());
+    assert!(
+        inputs
+            .settle(&mut a, &question(&resolved))
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        inputs
+            .settle(&mut a, &question(&resolved))
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
 fn pe_2e_a_missing_input_is_recorded_unreadable_and_there_is_no_inv() {
-    let (inputs, inv) = settle(&fs(), vec![file("gone.txt")], &[]);
+    let (inputs, inv) = settle(&mut fs(), vec![file("gone.txt")], &[]);
     assert_eq!(inputs[0].error.as_deref(), Some(INPUT_UNREADABLE));
     assert_eq!(inputs[0].sha256, None);
     assert_eq!(inv, None);
@@ -191,7 +204,7 @@ fn pe_2e_a_missing_input_is_recorded_unreadable_and_there_is_no_inv() {
     let mut inputs = Inputs::new(CWD, vec![file("gone.txt")], SecretSet::none()).unwrap();
     let resolved = resolved();
     let record = inputs
-        .settle(&fs(), &question(&resolved))
+        .settle(&mut fs(), &question(&resolved))
         .unwrap()
         .unwrap()
         .record()
@@ -205,7 +218,7 @@ fn pe_2e_a_missing_input_is_recorded_unreadable_and_there_is_no_inv() {
 fn pe_2f_a_declared_secret_that_differs_gives_the_same_inv() {
     let mut a = fs();
     put(&mut a, "/work/a.txt", "hello");
-    let with = |secret: &str| {
+    let mut with = |secret: &str| {
         let resolved =
             json!({"command": "count", "token": secret, "note": format!("uses {secret}")})
                 .as_object()
@@ -213,7 +226,7 @@ fn pe_2f_a_declared_secret_that_differs_gives_the_same_inv() {
                 .clone();
         let mut inputs = Inputs::new(CWD, vec![file("a.txt")], SecretSet::new([secret])).unwrap();
         inputs
-            .settle(&a, &question(&resolved))
+            .settle(&mut a, &question(&resolved))
             .unwrap()
             .unwrap()
             .inv()
@@ -234,7 +247,10 @@ fn pe_2g_an_input_the_program_could_not_read_stays_unread_though_the_file_appear
     put(&mut a, "/work/a.txt", "now it exists");
     put(&mut a, "/work/b.txt", "and this");
     let resolved = resolved();
-    let settled = inputs.settle(&a, &question(&resolved)).unwrap().unwrap();
+    let settled = inputs
+        .settle(&mut a, &question(&resolved))
+        .unwrap()
+        .unwrap();
     assert_eq!(settled.inputs()[0].error.as_deref(), Some(INPUT_UNREADABLE));
     assert_eq!(settled.inputs()[1].error.as_deref(), Some("tool.lost_it"));
     assert!(settled.inputs().iter().all(|i| i.sha256.is_none()));
@@ -257,7 +273,7 @@ fn pe_2g_unreadable_refuses_an_undeclared_path_a_bad_code_and_a_settled_run() {
         Err(InputError::BadCode)
     );
     let resolved = resolved();
-    inputs.settle(&fs(), &question(&resolved)).unwrap();
+    inputs.settle(&mut fs(), &question(&resolved)).unwrap();
     assert_eq!(inputs.unreadable("a.txt", None), Err(InputError::Settled));
 }
 
@@ -266,7 +282,10 @@ fn pe_2g_a_code_that_holds_a_secret_is_replaced_by_the_writers_own() {
     let mut inputs = Inputs::new(CWD, vec![file("a.txt")], SecretSet::new(["s3cr3t"])).unwrap();
     inputs.unreadable("a.txt", Some("tool.s3cr3t")).unwrap();
     let resolved = resolved();
-    let settled = inputs.settle(&fs(), &question(&resolved)).unwrap().unwrap();
+    let settled = inputs
+        .settle(&mut fs(), &question(&resolved))
+        .unwrap()
+        .unwrap();
     assert_eq!(settled.inputs()[0].error.as_deref(), Some(INPUT_UNREADABLE));
 }
 
@@ -281,7 +300,10 @@ fn pe_2h_a_file_read_and_then_rewritten_is_recorded_as_the_bytes_read() {
     bytes[0] = b'J';
     put(&mut a, "/work/a.txt", "rewritten");
     let resolved = resolved();
-    let settled = inputs.settle(&a, &question(&resolved)).unwrap().unwrap();
+    let settled = inputs
+        .settle(&mut a, &question(&resolved))
+        .unwrap()
+        .unwrap();
     assert_eq!(
         settled.inputs()[0].sha256.as_deref(),
         Some(digest("hello").as_str())
@@ -291,7 +313,7 @@ fn pe_2h_a_file_read_and_then_rewritten_is_recorded_as_the_bytes_read() {
     put(&mut still, "/work/a.txt", "hello");
     assert_eq!(
         settled.inv().map(String::from),
-        settle(&still, vec![file("a.txt")], &[]).1
+        settle(&mut still, vec![file("a.txt")], &[]).1
     );
 }
 
@@ -303,7 +325,10 @@ fn pe_2i_a_declared_file_never_read_through_the_writer_is_digested_at_settlement
     // The handler reads it itself and rewrites it; the writer sees the file as it is then.
     put(&mut a, "/work/a.txt", "rewritten");
     let resolved = resolved();
-    let settled = inputs.settle(&a, &question(&resolved)).unwrap().unwrap();
+    let settled = inputs
+        .settle(&mut a, &question(&resolved))
+        .unwrap()
+        .unwrap();
     assert_eq!(
         settled.inputs()[0].sha256.as_deref(),
         Some(digest("rewritten").as_str())
@@ -318,7 +343,10 @@ fn pe_2j_reading_a_missing_file_returns_the_port_error_and_records_it_unreadable
     assert!(matches!(error, InputError::Read(_)));
     put(&mut a, "/work/a.txt", "it appears before end");
     let resolved = resolved();
-    let settled = inputs.settle(&a, &question(&resolved)).unwrap().unwrap();
+    let settled = inputs
+        .settle(&mut a, &question(&resolved))
+        .unwrap()
+        .unwrap();
     assert_eq!(settled.inputs()[0].error.as_deref(), Some(INPUT_UNREADABLE));
     assert_eq!(settled.inputs()[0].sha256, None);
     assert_eq!(settled.inv(), None);
@@ -361,7 +389,10 @@ fn pe_2k_read_input_resolves_and_keeps_its_digest_and_refuses_what_it_cannot_rec
     inputs.read_input(&a, "rel.txt").unwrap();
     put(&mut a, "/work/dir/x", "x");
     let resolved = resolved();
-    let settled = inputs.settle(&a, &question(&resolved)).unwrap().unwrap();
+    let settled = inputs
+        .settle(&mut a, &question(&resolved))
+        .unwrap()
+        .unwrap();
     let got = settled.inputs();
     assert_eq!(got[0].sha256.as_deref(), Some(digest("relative").as_str()));
     assert_eq!(got[1].sha256.as_deref(), Some(digest("absolute").as_str()));
@@ -380,7 +411,10 @@ fn pe_2k_a_later_supply_replaces_a_read_and_the_last_record_wins() {
     inputs.read_input(&a, "a.txt").unwrap();
     inputs.supply("a.txt", b"supplied").unwrap();
     let resolved = resolved();
-    let settled = inputs.settle(&a, &question(&resolved)).unwrap().unwrap();
+    let settled = inputs
+        .settle(&mut a, &question(&resolved))
+        .unwrap()
+        .unwrap();
     assert_eq!(
         settled.inputs()[0].sha256.as_deref(),
         Some(digest("supplied").as_str())
@@ -395,7 +429,10 @@ fn pe_14f_a_secret_in_a_declared_input_path_stays_out_of_inv_and_the_receipt() {
         put(&mut a, &format!("/work/{path}"), "same bytes");
         let mut inputs = Inputs::new(CWD, vec![file(&path)], SecretSet::new([secret])).unwrap();
         let resolved = resolved();
-        let settled = inputs.settle(&a, &question(&resolved)).unwrap().unwrap();
+        let settled = inputs
+            .settle(&mut a, &question(&resolved))
+            .unwrap()
+            .unwrap();
         (
             settled.inv().map(String::from),
             settled.inputs()[0].path.clone(),
@@ -418,7 +455,7 @@ fn tree_fs() -> MemoryFilesystem {
     a
 }
 
-fn tree(a: &MemoryFilesystem, exclude: &[&str]) -> String {
+fn tree(a: &mut MemoryFilesystem, exclude: &[&str]) -> String {
     let exclude: Vec<String> = exclude.iter().map(|e| (*e).to_owned()).collect();
     digest_tree(a, "/work/src", &exclude, &SecretSet::none()).unwrap()
 }
@@ -426,42 +463,45 @@ fn tree(a: &MemoryFilesystem, exclude: &[&str]) -> String {
 #[test]
 fn pe_19a_a_tree_skips_state_and_honours_exclude_and_follows_content() {
     let mut a = tree_fs();
-    let base = tree(&a, &["secret.pem"]);
-    assert_eq!(base, tree(&a, &["secret.pem"]));
+    let base = tree(&mut a, &["secret.pem"]);
+    assert_eq!(base, tree(&mut a, &["secret.pem"]));
     // An edit to the excluded file does not move it; an edit to another file does.
     put(&mut a, "/work/src/secret.pem", "key two");
-    assert_eq!(base, tree(&a, &["secret.pem"]));
+    assert_eq!(base, tree(&mut a, &["secret.pem"]));
     put(&mut a, "/work/src/a.rs", "changed");
-    assert_ne!(base, tree(&a, &["secret.pem"]));
+    assert_ne!(base, tree(&mut a, &["secret.pem"]));
     // Excluding a directory excludes what is under it; a trailing slash is the same entry.
     let mut b = tree_fs();
-    let without_dir = tree(&b, &["b/"]);
+    let without_dir = tree(&mut b, &["b/"]);
     put(&mut b, "/work/src/b/c.rs", "edited");
-    assert_eq!(without_dir, tree(&b, &["b"]));
+    assert_eq!(without_dir, tree(&mut b, &["b"]));
     // Excluded or not, a file differs in the digest only if it is counted.
-    assert_ne!(tree(&tree_fs(), &[]), tree(&tree_fs(), &["secret.pem"]));
+    assert_ne!(
+        tree(&mut tree_fs(), &[]),
+        tree(&mut tree_fs(), &["secret.pem"])
+    );
 }
 
 #[test]
 fn pe_19a_a_declared_tree_input_digests_through_digest_input_and_excludes_by_declaration() {
-    let a = tree_fs();
+    let mut a = tree_fs();
     let declared = DeclaredInput {
         exclude: vec!["secret.pem".into()],
         ..role("src", "tree")
     };
-    let got = digest_input(&a, CWD, &declared, None, &SecretSet::none());
+    let got = digest_input(&mut a, CWD, &declared, None, &SecretSet::none());
     assert_eq!(
         got.sha256.as_deref(),
-        Some(tree(&a, &["secret.pem"]).as_str())
+        Some(tree(&mut a, &["secret.pem"]).as_str())
     );
     // A directory without the role is a tree as well.
-    let plain = digest_input(&a, CWD, &file("src"), None, &SecretSet::none());
-    assert_eq!(plain.sha256.as_deref(), Some(tree(&a, &[]).as_str()));
+    let plain = digest_input(&mut a, CWD, &file("src"), None, &SecretSet::none());
+    assert_eq!(plain.sha256.as_deref(), Some(tree(&mut a, &[]).as_str()));
     // A tree that is a file is unreadable.
     let mut b = fs();
     put(&mut b, "/work/f", "x");
     assert_eq!(
-        digest_input(&b, CWD, &role("f", "tree"), None, &SecretSet::none())
+        digest_input(&mut b, CWD, &role("f", "tree"), None, &SecretSet::none())
             .error
             .as_deref(),
         Some(INPUT_UNREADABLE)
@@ -485,7 +525,7 @@ fn pe_19a_the_tree_digest_is_the_sorted_listing_whatever_order_the_port_lists() 
         expected.push(b'\n');
     }
     assert_eq!(
-        digest_tree(&a, "/work/t", &[], &SecretSet::none()).unwrap(),
+        digest_tree(&mut a, "/work/t", &[], &SecretSet::none()).unwrap(),
         sha256_hex(&expected)
     );
 }
@@ -494,15 +534,15 @@ fn pe_19a_the_tree_digest_is_the_sorted_listing_whatever_order_the_port_lists() 
 fn pe_19a_an_unreadable_entry_or_a_directory_loop_makes_the_tree_unreadable() {
     let mut a = tree_fs();
     a.symlink("/work/src/b/up", "/work/src").unwrap();
-    assert!(digest_tree(&a, "/work/src", &[], &SecretSet::none()).is_err());
+    assert!(digest_tree(&mut a, "/work/src", &[], &SecretSet::none()).is_err());
     let mut dangling = tree_fs();
     dangling
         .symlink("/work/src/dangling", "/work/nowhere")
         .unwrap();
-    assert!(digest_tree(&dangling, "/work/src", &[], &SecretSet::none()).is_err());
+    assert!(digest_tree(&mut dangling, "/work/src", &[], &SecretSet::none()).is_err());
     assert_eq!(
         digest_input(
-            &dangling,
+            &mut dangling,
             CWD,
             &role("src", "tree"),
             None,
@@ -519,14 +559,14 @@ fn pe_19b_a_supplied_stdin_is_digested_and_an_absolute_path_resolves() {
     let mut a = fs();
     put(&mut a, "/abs/in.txt", "absolute");
     let stdin = digest_input(
-        &a,
+        &mut a,
         CWD,
         &role("-", "stdin"),
         Some(b"piped"),
         &SecretSet::none(),
     );
     assert_eq!(stdin.sha256.as_deref(), Some(digest("piped").as_str()));
-    let absolute = digest_input(&a, CWD, &file("/abs/in.txt"), None, &SecretSet::none());
+    let absolute = digest_input(&mut a, CWD, &file("/abs/in.txt"), None, &SecretSet::none());
     assert_eq!(
         absolute.sha256.as_deref(),
         Some(digest("absolute").as_str())
@@ -540,7 +580,10 @@ fn pe_19b_a_supplied_stdin_is_digested_and_an_absolute_path_resolves() {
         .unwrap();
         inputs.supply("-", b"piped").unwrap();
         let resolved = resolved();
-        let settled = inputs.settle(&a, &question(&resolved)).unwrap().unwrap();
+        let settled = inputs
+            .settle(&mut a, &question(&resolved))
+            .unwrap()
+            .unwrap();
         (settled.inputs().to_vec(), settled.inv().map(String::from))
     };
     assert!(inputs.iter().all(|i| i.sha256.is_some()));
@@ -549,7 +592,13 @@ fn pe_19b_a_supplied_stdin_is_digested_and_an_absolute_path_resolves() {
 
 #[test]
 fn pe_19b_a_stdin_nobody_supplied_is_unread() {
-    let got = digest_input(&fs(), CWD, &role("-", "stdin"), None, &SecretSet::none());
+    let got = digest_input(
+        &mut fs(),
+        CWD,
+        &role("-", "stdin"),
+        None,
+        &SecretSet::none(),
+    );
     assert_eq!(got.error.as_deref(), Some(INPUT_UNREAD));
     assert_eq!(got.sha256, None);
 }
@@ -623,18 +672,18 @@ fn pe_35i_an_integer_beyond_the_safe_range_keeps_its_digits_in_the_identity() {
 fn pe_40a_a_tree_digest_skips_a_state_directory_and_counts_a_legacy_one_as_content() {
     let mut a = fs();
     put(&mut a, "/work/t/a", "a");
-    let bare = digest_tree(&a, "/work/t", &[], &SecretSet::none()).unwrap();
+    let bare = digest_tree(&mut a, "/work/t", &[], &SecretSet::none()).unwrap();
     // A file under .parley-vous/receipts/, at any depth, is not content.
     put(&mut a, "/work/t/.parley-vous/receipts/r.jsonl", "receipt");
     put(&mut a, "/work/t/sub/.parley-vous/x", "x");
     put(&mut a, "/work/t/sub/keep", "k");
-    let with_state = digest_tree(&a, "/work/t", &[], &SecretSet::none()).unwrap();
+    let with_state = digest_tree(&mut a, "/work/t", &[], &SecretSet::none()).unwrap();
     let mut b = fs();
     put(&mut b, "/work/t/a", "a");
     put(&mut b, "/work/t/sub/keep", "k");
     assert_eq!(
         with_state,
-        digest_tree(&b, "/work/t", &[], &SecretSet::none()).unwrap()
+        digest_tree(&mut b, "/work/t", &[], &SecretSet::none()).unwrap()
     );
     assert_ne!(with_state, bare);
     // A .parley directory is content.
@@ -642,7 +691,7 @@ fn pe_40a_a_tree_digest_skips_a_state_directory_and_counts_a_legacy_one_as_conte
     put(&mut c, "/work/t/a", "a");
     put(&mut c, "/work/t/.parley/receipts/r.jsonl", "old");
     assert_ne!(
-        digest_tree(&c, "/work/t", &[], &SecretSet::none()).unwrap(),
+        digest_tree(&mut c, "/work/t", &[], &SecretSet::none()).unwrap(),
         bare
     );
 }
@@ -657,11 +706,11 @@ fn the_inv_ignores_where_the_run_was() {
         .append("/elsewhere/x", b"", IfAbsent::Create(Access::Default))
         .unwrap();
     put(&mut other, "/elsewhere/a.txt", "hello");
-    let here = settle(&a, vec![file("a.txt")], &[]).1;
+    let here = settle(&mut a, vec![file("a.txt")], &[]).1;
     let mut inputs = Inputs::new("/elsewhere", vec![file("a.txt")], SecretSet::none()).unwrap();
     let resolved = resolved();
     let there = inputs
-        .settle(&other, &question(&resolved))
+        .settle(&mut other, &question(&resolved))
         .unwrap()
         .unwrap()
         .inv()
@@ -680,22 +729,22 @@ fn a_link_inside_a_tree_makes_the_tree_unreadable_so_it_cannot_bypass_an_exclusi
     a.symlink("/work/src/alias.pem", "/work/src/secret.pem")
         .unwrap();
     let exclude = vec!["secret.pem".to_owned()];
-    assert!(digest_tree(&a, "/work/src", &exclude, &SecretSet::none()).is_err());
+    assert!(digest_tree(&mut a, "/work/src", &exclude, &SecretSet::none()).is_err());
     let declared = DeclaredInput {
         exclude,
         ..role("src", "tree")
     };
-    let got = digest_input(&a, CWD, &declared, None, &SecretSet::none());
+    let got = digest_input(&mut a, CWD, &declared, None, &SecretSet::none());
     assert_eq!(got.error.as_deref(), Some(INPUT_UNREADABLE));
     assert_eq!(got.sha256, None);
     // A link to a directory, and one that points outside the tree, are refused alike.
     let mut b = tree_fs();
     b.symlink("/work/src/dir-alias", "/work/src/b").unwrap();
-    assert!(digest_tree(&b, "/work/src", &[], &SecretSet::none()).is_err());
+    assert!(digest_tree(&mut b, "/work/src", &[], &SecretSet::none()).is_err());
     let mut c = tree_fs();
     put(&mut c, "/elsewhere/f", "x");
     c.symlink("/work/src/out", "/elsewhere/f").unwrap();
-    assert!(digest_tree(&c, "/work/src", &[], &SecretSet::none()).is_err());
+    assert!(digest_tree(&mut c, "/work/src", &[], &SecretSet::none()).is_err());
 }
 
 #[test]
@@ -705,12 +754,12 @@ fn a_secret_in_a_tree_entry_name_stays_out_of_the_tree_digest() {
         put(&mut a, &format!("/work/t/key-{pin}.txt"), "same bytes");
         put(&mut a, "/work/t/other", "o");
         let secrets = SecretSet::new([pin]);
-        let one = digest_tree(&a, "/work/t", &[], &secrets).unwrap();
+        let one = digest_tree(&mut a, "/work/t", &[], &secrets).unwrap();
         // Through a whole run: the same inv for two PINs.
         let mut inputs = Inputs::new(CWD, vec![role("t", "tree")], secrets).unwrap();
         let resolved = resolved();
         let inv = inputs
-            .settle(&a, &question(&resolved))
+            .settle(&mut a, &question(&resolved))
             .unwrap()
             .unwrap()
             .inv()
@@ -726,7 +775,7 @@ fn a_secret_in_a_tree_entry_name_stays_out_of_the_tree_digest() {
     let mut a = fs();
     put(&mut a, "/work/t/key-4729.txt", "same bytes");
     put(&mut a, "/work/t/other", "o");
-    let plain = digest_tree(&a, "/work/t", &[], &SecretSet::none()).unwrap();
+    let plain = digest_tree(&mut a, "/work/t", &[], &SecretSet::none()).unwrap();
     assert_ne!(plain, digest_a);
 }
 
@@ -763,14 +812,14 @@ fn two_declarations_sharing_a_path_are_refused_at_the_start() {
 fn a_regular_file_named_like_the_state_directory_is_content() {
     let mut a = fs();
     put(&mut a, "/work/t/a", "a");
-    let bare = digest_tree(&a, "/work/t", &[], &SecretSet::none()).unwrap();
+    let bare = digest_tree(&mut a, "/work/t", &[], &SecretSet::none()).unwrap();
     put(&mut a, "/work/t/.parley-vous", "not a directory");
-    let one = digest_tree(&a, "/work/t", &[], &SecretSet::none()).unwrap();
+    let one = digest_tree(&mut a, "/work/t", &[], &SecretSet::none()).unwrap();
     assert_ne!(bare, one);
     put(&mut a, "/work/t/.parley-vous", "edited");
     assert_ne!(
         one,
-        digest_tree(&a, "/work/t", &[], &SecretSet::none()).unwrap()
+        digest_tree(&mut a, "/work/t", &[], &SecretSet::none()).unwrap()
     );
 }
 
@@ -791,7 +840,7 @@ fn the_traversal_order_is_pinned_by_a_literal_digest() {
         expected.extend_from_slice(sha256_hex(name.as_bytes()).as_bytes());
         expected.push(b'\n');
     }
-    let got = digest_tree(&a, "/work/o", &[], &SecretSet::none()).unwrap();
+    let got = digest_tree(&mut a, "/work/o", &[], &SecretSet::none()).unwrap();
     assert_eq!(got, sha256_hex(&expected));
     assert_eq!(
         got,
@@ -810,11 +859,11 @@ fn changing_only_a_secret_filename_across_a_sibling_does_not_move_the_digest_or_
         put(&mut a, &format!("/work/t/{pin}.txt"), "same bytes");
         put(&mut a, "/work/t/6000.txt", "sibling");
         let secrets = SecretSet::new([pin]);
-        let one = digest_tree(&a, "/work/t", &[], &secrets).unwrap();
+        let one = digest_tree(&mut a, "/work/t", &[], &secrets).unwrap();
         let mut inputs = Inputs::new(CWD, vec![role("t", "tree")], secrets).unwrap();
         let resolved = resolved();
         let inv = inputs
-            .settle(&a, &question(&resolved))
+            .settle(&mut a, &question(&resolved))
             .unwrap()
             .unwrap()
             .inv()
@@ -835,7 +884,7 @@ fn entries_whose_scrubbed_names_are_equal_are_ordered_by_their_content() {
         let mut a = fs();
         put(&mut a, "/work/t/1111.txt", first);
         put(&mut a, "/work/t/2222.txt", second);
-        digest_tree(&a, "/work/t", &[], &SecretSet::new(["1111", "2222"])).unwrap()
+        digest_tree(&mut a, "/work/t", &[], &SecretSet::new(["1111", "2222"])).unwrap()
     };
     assert_eq!(build("x", "y"), build("y", "x"));
     assert_ne!(build("x", "y"), build("x", "x"));
@@ -853,7 +902,7 @@ fn entries_are_ordered_by_their_scrubbed_paths_so_directories_with_equal_scrubbe
     put(&mut a, "/work/t/1111/a", "a");
     put(&mut a, "/work/t/2222/b", "b");
     put(&mut a, "/work/t/1111/z", "z");
-    let got = digest_tree(&a, "/work/t", &[], &SecretSet::new(["1111", "2222"])).unwrap();
+    let got = digest_tree(&mut a, "/work/t", &[], &SecretSet::new(["1111", "2222"])).unwrap();
     let mut expected = Vec::new();
     for (name, bytes) in [("a", "a"), ("b", "b"), ("z", "z")] {
         expected.extend_from_slice(format!("[redacted]/{name}").as_bytes());
@@ -867,35 +916,42 @@ fn entries_are_ordered_by_their_scrubbed_paths_so_directories_with_equal_scrubbe
 // Codex review of flyingrobots/parley-vous#293, round 2, finding 2: a link put in place between
 // the walk's check of an entry and the read of its bytes.
 
-/// The memory filesystem, with one change made to it at the first read of a file's bytes: the
-/// moment between the walk's check of an entry and its read.
-struct SwapAtFirstRead {
+/// A change made to the filesystem when the bytes of the file at `.0` (relative to the tree) are
+/// first read: the moment between the walk's check of that entry and its read.
+type Swap = (&'static str, fn(&mut MemoryFilesystem));
+
+/// The memory filesystem, with one [`Swap`].
+struct SwapAtRead {
     fs: core::cell::RefCell<MemoryFilesystem>,
-    swap: core::cell::RefCell<Option<fn(&mut MemoryFilesystem)>>,
+    swap: core::cell::RefCell<Option<Swap>>,
 }
 
-impl SwapAtFirstRead {
-    fn new(fs: MemoryFilesystem, swap: Option<fn(&mut MemoryFilesystem)>) -> Self {
+impl SwapAtRead {
+    fn new(fs: MemoryFilesystem, swap: Option<Swap>) -> Self {
         Self {
             fs: core::cell::RefCell::new(fs),
             swap: core::cell::RefCell::new(swap),
         }
     }
 
-    fn swap_once(&self) {
-        if let Some(swap) = self.swap.borrow_mut().take() {
+    /// Makes the change, once, if `relative` names the file it waits for.
+    fn swap_at(&self, relative: &str) {
+        let due = self
+            .swap
+            .borrow()
+            .is_some_and(|(at, _)| relative == at || relative.ends_with(&format!("/{at}")));
+        if due && let Some((_, swap)) = self.swap.borrow_mut().take() {
             swap(&mut self.fs.borrow_mut());
         }
     }
 }
 
-impl Filesystem for SwapAtFirstRead {
+impl Filesystem for SwapAtRead {
     fn read(&self, path: &str) -> Result<Vec<u8>, FsError> {
-        self.swap_once();
+        self.swap_at(path.strip_prefix("/work/src/").unwrap_or(path));
         self.fs.borrow().read(path)
     }
     fn read_at(&self, path: &str, window: ByteWindow) -> Result<Vec<u8>, FsError> {
-        self.swap_once();
         self.fs.borrow().read_at(path, window)
     }
     fn metadata(&self, path: &str) -> Result<Metadata, FsError> {
@@ -925,6 +981,22 @@ impl Filesystem for SwapAtFirstRead {
     fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError> {
         self.fs.get_mut().remove_dir_all(path)
     }
+    fn open_dir_to_read(&mut self, path: &str) -> Result<DirHandle, FsError> {
+        self.fs.get_mut().open_dir_to_read(path)
+    }
+    fn close_dir(&mut self, dir: DirHandle) {
+        self.fs.get_mut().close_dir(dir);
+    }
+    fn list_dir_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<String>, FsError> {
+        self.fs.borrow().list_dir_in(dir, relative)
+    }
+    fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
+        self.fs.borrow().metadata_in(dir, relative)
+    }
+    fn read_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<u8>, FsError> {
+        self.swap_at(relative);
+        self.fs.borrow().read_in(dir, relative)
+    }
 }
 
 /// The tree of `tree_fs`, and a credential outside it with a file named as one inside.
@@ -940,11 +1012,11 @@ fn a_file_replaced_by_a_link_after_the_walk_checked_it_makes_the_tree_unreadable
     // Spec §2.2: a credential's contents MUST NOT contribute to a directory digest. The walk saw a
     // regular file; by the time its bytes are read it is a link to a credential.
     let exclude = vec!["secret.pem".to_owned()];
-    let control = SwapAtFirstRead::new(tree_and_credential(), None);
+    let mut control = SwapAtRead::new(tree_and_credential(), None);
     assert_eq!(
-        digest_tree(&control, "/work/src", &exclude, &SecretSet::none()).unwrap(),
+        digest_tree(&mut control, "/work/src", &exclude, &SecretSet::none()).unwrap(),
         digest_tree(
-            &tree_and_credential(),
+            &mut tree_and_credential(),
             "/work/src",
             &exclude,
             &SecretSet::none()
@@ -952,31 +1024,33 @@ fn a_file_replaced_by_a_link_after_the_walk_checked_it_makes_the_tree_unreadable
         .unwrap(),
         "with nothing swapped, the tree digests as the memory filesystem's own"
     );
-    let swapped = SwapAtFirstRead::new(
+    let mut swapped = SwapAtRead::new(
         tree_and_credential(),
-        Some(|fs: &mut MemoryFilesystem| {
+        Some(("a.rs", |fs: &mut MemoryFilesystem| {
             fs.remove_file("/work/src/a.rs").unwrap();
             fs.symlink("/work/src/a.rs", "/creds/a.rs").unwrap();
-        }),
+        })),
     );
     assert!(
-        digest_tree(&swapped, "/work/src", &exclude, &SecretSet::none()).is_err(),
+        digest_tree(&mut swapped, "/work/src", &exclude, &SecretSet::none()).is_err(),
         "a file that became a link before its read is never followed"
     );
+    assert!(swapped.swap.borrow().is_none(), "the swap was made");
 }
 
 #[test]
 fn a_directory_replaced_by_a_link_after_the_walk_listed_it_makes_the_tree_unreadable() {
     // The same, for a directory of the tree: its entries are read through a link to elsewhere.
-    let swapped = SwapAtFirstRead::new(
+    let mut swapped = SwapAtRead::new(
         tree_and_credential(),
-        Some(|fs: &mut MemoryFilesystem| {
+        Some(("b/c.rs", |fs: &mut MemoryFilesystem| {
             fs.remove_dir_all("/work/src/b").unwrap();
             fs.symlink("/work/src/b", "/creds").unwrap();
-        }),
+        })),
     );
     assert!(
-        digest_tree(&swapped, "/work/src", &[], &SecretSet::none()).is_err(),
+        digest_tree(&mut swapped, "/work/src", &[], &SecretSet::none()).is_err(),
         "a directory that became a link before its files were read is never followed"
     );
+    assert!(swapped.swap.borrow().is_none(), "the swap was made");
 }

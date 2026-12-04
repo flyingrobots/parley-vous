@@ -27,6 +27,11 @@
 //!     tell the core where it leads without following it; spec §2.2 says a program that cannot
 //!     establish the exclusion MUST omit `inv`. (The root a tool declares may itself be a link.)
 //!     Nesting deeper than [`MAX_TREE_DEPTH`] is unreadable too.
+//!   - **Read through one handle.** The tree is opened once
+//!     ([`Filesystem::open_dir_to_read`]) and every entry is listed, looked at and read beneath
+//!     that handle with no link followed, so an entry replaced by a link after it was looked at
+//!     is refused at its read, not followed. A host that cannot hold a directory open has no
+//!     tree digest, and so no `inv`.
 //! - [`Inputs`] is the run's record of its declared inputs: [`Inputs::supply`] gives the bytes of
 //!   one the writer cannot read (standard input), [`Inputs::read_input`] reads a declared file and
 //!   records the digest of the bytes returned, whatever happens to the file afterwards (a tool that
@@ -45,7 +50,7 @@ use serde_json::Map;
 use crate::digest::sha256_hex;
 use crate::location::normalise;
 use crate::messages::{InputDescriptor, ReceiptInputs, SchemaRef};
-use crate::port::{EntryKind, Filesystem, FsError, FsErrorKind};
+use crate::port::{DirHandle, EntryKind, Filesystem, FsError, FsErrorKind};
 use crate::write::inv::{Question, scrub_descriptors};
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
@@ -143,7 +148,7 @@ fn with_error(declared: &DeclaredInput, code: &str) -> InputDescriptor {
 ///
 /// An input that cannot be read has an `error` and no `sha256`.
 pub fn digest_input(
-    fs: &impl Filesystem,
+    fs: &mut impl Filesystem,
     cwd: &str,
     declared: &DeclaredInput,
     supplied: Option<&[u8]>,
@@ -163,7 +168,7 @@ pub fn digest_input(
 }
 
 fn digest_path(
-    fs: &impl Filesystem,
+    fs: &mut impl Filesystem,
     cwd: &str,
     declared: &DeclaredInput,
     secrets: &SecretSet,
@@ -208,36 +213,43 @@ fn excluded(relative: &str, exclude: &[String]) -> bool {
 /// - **Links.** A symbolic link inside the tree, to a file or a directory, makes the tree
 ///   unreadable: no digest, so no `inv`. The declared `root` itself may be a link. A directory
 ///   nested deeper than [`MAX_TREE_DEPTH`] is unreadable too.
+/// - **One handle.** `root` is opened with [`Filesystem::open_dir_to_read`], and every entry is
+///   listed, looked at and read beneath it ([`Filesystem::list_dir_in`],
+///   [`Filesystem::metadata_in`], [`Filesystem::read_in`]) with no link followed, so an entry
+///   replaced by a link after it was looked at is refused, not followed. The handle is closed
+///   before this returns.
 ///
 /// # Errors
 ///
-/// The port's error when an entry cannot be listed, inspected or read; [`FsError`] of kind
-/// `Other` when the tree holds a symbolic link, repeats a directory or nests too deep. One
-/// unreadable entry makes the whole tree unreadable.
+/// The port's error when the root cannot be opened to read (a host that cannot hold a directory
+/// open refuses) or an entry cannot be listed, inspected or read; [`FsError`] of kind `Other`
+/// when the tree holds a symbolic link or nests too deep. One unreadable entry makes the whole
+/// tree unreadable.
 pub fn digest_tree(
-    fs: &impl Filesystem,
+    fs: &mut impl Filesystem,
     root: &str,
     exclude: &[String],
     secrets: &SecretSet,
 ) -> Result<String, FsError> {
-    let mut files: Vec<String> = Vec::new();
-    let mut ancestors: Vec<String> = Vec::new();
-    walk(fs, root, "", exclude, &mut ancestors, &mut files)?;
-    // One entry per file: its name as the preimage holds it (declared secrets replaced, as the
-    // descriptors' paths are: a name that holds one would otherwise let a reader test guesses
-    // against the digest) and its content digest.
+    // Every entry is listed, looked at and read through one handle to the root, with no link
+    // followed beneath it: an entry that becomes a link after it was looked at is refused when it
+    // is read, never followed (spec §2.2: a credential's contents never reach the digest).
+    let held = fs.open_dir_to_read(root)?;
     let mut entries: Vec<(Vec<Vec<u16>>, String, String)> = Vec::new();
-    for relative in &files {
-        let bytes = fs.read(&join(root, relative))?;
-        let named = secrets
-            .replace(relative)
-            .unwrap_or_else(|| relative.clone());
-        let key = named
-            .split('/')
-            .map(|c| c.encode_utf16().collect())
-            .collect();
-        entries.push((key, named, sha256_hex(&bytes)));
-    }
+    let walked = walk(
+        fs,
+        &Tree {
+            held,
+            root,
+            exclude,
+            secrets,
+        },
+        "",
+        0,
+        &mut entries,
+    );
+    fs.close_dir(held);
+    walked?;
     // The order is a function of the scrubbed names and the contents alone, never of a secret:
     // component by component by UTF-16 code unit (which is the depth-first walk of sorted
     // siblings), and entries whose scrubbed names are equal by their content digest. The port's
@@ -253,6 +265,14 @@ pub fn digest_tree(
     Ok(sha256_hex(&preimage))
 }
 
+/// What a walk of one tree holds throughout.
+struct Tree<'a> {
+    held: DirHandle,
+    root: &'a str,
+    exclude: &'a [String],
+    secrets: &'a SecretSet,
+}
+
 fn join(root: &str, relative: &str) -> String {
     let mut out = String::from(root.trim_end_matches('/'));
     out.push('/');
@@ -260,52 +280,71 @@ fn join(root: &str, relative: &str) -> String {
     out
 }
 
+fn link_in_tree() -> FsError {
+    FsError::new(
+        FsErrorKind::Other,
+        String::from("a symbolic link inside a tree"),
+    )
+}
+
+/// Adds every regular file under `relative` (the root when empty) to `entries`: its name as the
+/// preimage holds it (declared secrets replaced, as the descriptors' paths are: a name that holds
+/// one would otherwise let a reader test guesses against the digest), the sort key of that name,
+/// and its content digest.
 fn walk(
     fs: &impl Filesystem,
-    dir: &str,
+    tree: &Tree<'_>,
     relative: &str,
-    exclude: &[String],
-    ancestors: &mut Vec<String>,
-    files: &mut Vec<String>,
+    depth: usize,
+    entries: &mut Vec<(Vec<Vec<u16>>, String, String)>,
 ) -> Result<(), FsError> {
-    let canonical = fs.canonicalize(dir)?;
-    if ancestors.len() >= MAX_TREE_DEPTH || ancestors.contains(&canonical) {
+    // No link is followed beneath the root, so no directory can repeat; only depth is bounded.
+    if depth >= MAX_TREE_DEPTH {
         return Err(FsError::new(
             FsErrorKind::Other,
-            String::from("a directory loop or a tree nested too deep"),
+            String::from("a tree nested too deep"),
         ));
     }
-    let here = canonical.clone();
-    ancestors.push(canonical);
     // The port promises no order, and none is used: `digest_tree` sorts what is found.
-    for name in fs.list_dir(dir)? {
+    for name in fs.list_dir_in(tree.held, relative)? {
         let name_relative = if relative.is_empty() {
             name.clone()
         } else {
             alloc::format!("{relative}/{name}")
         };
-        if excluded(&name_relative, exclude) {
+        if excluded(&name_relative, tree.exclude) {
             continue;
         }
-        let path = join(dir, &name);
-        // A symbolic link is not followed, and not digested: its target is not known to lie outside
-        // the excluded paths, and spec §2.2 has a program that cannot establish the exclusion of a
-        // credential omit `inv`. The port has no `lstat`, so a link is found by its canonical path
-        // not being its parent's canonical path and its name.
-        if fs.canonicalize(&path)? != join(&here, &name) {
-            return Err(FsError::new(
-                FsErrorKind::Other,
-                String::from("a symbolic link inside a tree"),
-            ));
-        }
-        match fs.metadata(&path)?.kind() {
+        // `metadata_in` does not follow a link: it reports one as `Other`, as it does a device.
+        match fs.metadata_in(tree.held, &name_relative)?.kind() {
             EntryKind::Directory if name == STATE_DIRECTORY => {}
-            EntryKind::Directory => walk(fs, &path, &name_relative, exclude, ancestors, files)?,
-            EntryKind::File => files.push(name_relative),
-            EntryKind::Other => {}
+            EntryKind::Directory => walk(fs, tree, &name_relative, depth + 1, entries)?,
+            EntryKind::File => {
+                // Read beneath the handle with no link followed: a file replaced by a link since
+                // it was looked at is refused here.
+                let bytes = fs.read_in(tree.held, &name_relative)?;
+                let named = tree
+                    .secrets
+                    .replace(&name_relative)
+                    .unwrap_or_else(|| name_relative.clone());
+                let key = named
+                    .split('/')
+                    .map(|c| c.encode_utf16().collect())
+                    .collect();
+                entries.push((key, named, sha256_hex(&bytes)));
+            }
+            // A link, or a device, socket or pipe. A link is not followed, and not digested: its
+            // target is not known to lie outside the excluded paths, and spec §2.2 has a program
+            // that cannot establish the exclusion of a credential omit `inv`. What the name leads
+            // to tells the two apart (only to decide; nothing is read through it): a link to a
+            // file or a directory makes the tree unreadable, one that leads nowhere is the
+            // port's error, and anything else is skipped unread.
+            EntryKind::Other => match fs.metadata(&join(tree.root, &name_relative))?.kind() {
+                EntryKind::File | EntryKind::Directory => return Err(link_in_tree()),
+                EntryKind::Other => {}
+            },
         }
     }
-    ancestors.pop();
     Ok(())
 }
 
@@ -515,7 +554,7 @@ impl Inputs {
     /// all the same.
     pub fn settle(
         &mut self,
-        fs: &impl Filesystem,
+        fs: &mut impl Filesystem,
         question: &Question<'_>,
     ) -> Result<Option<Settled>, Refusal> {
         if self.settled || self.declared.is_empty() {
