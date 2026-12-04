@@ -1,0 +1,200 @@
+# Parley-vous's bridge payloads in Wesley SDL (ADR 0001, Decision 1; flyingrobots/parley-vous#330).
+#
+# THE SOURCE of every payload that crosses the bridge between the Parley-vous core and a language
+# package and is not a protocol message: the tool declaration, the start configuration, the emit
+# request and outcome, the end outcome, and the read query and answer. A payload is not protocol, so
+# it is not in spec/parley-vous.graphql: it has no `event`, no `_schema`, no id and no version, and
+# it is in no `Line` union. The bridge moves on its own digest, `bridge.bridgeSetDigest` in
+# generated/manifest.json, never on the specification's version or a message schema's
+# (AGENTS.md, "The three versions, kept apart").
+#
+# `bun run generate` lowers this file on its own, in the hermetic image spec/generate/Dockerfile,
+# and renders one JSON Schema per payload under generated/bridge/ (no `$id`, and not in the
+# bundle), the core's Rust module crates/parley-vous-core/src/bridge/generated.rs, the TypeScript
+# module packages/parley-vous/src/bridge.generated.ts and the Python module
+# packages/parley-emit-py/parley_vous_bridge.py. `bun test` fails when this file changes and the
+# generated files do not, and CI generates again and compares. Any edit, a comment included, needs
+# a regeneration.
+#
+# An embedded protocol message is typed `ProtocolMessage`, a JSON object and nothing more (owner
+# decision of 2026-12-04 on flyingrobots/parley-vous#330). The payload carries the message as it
+# is: its fields, its exact values, an omitted field and a `null` kept apart, and its `_schema`
+# pair, under ADR 0001's transport rules (Decision 2, Table 7). The payload's schema checks only
+# that it is an object, so a payload that is valid against its schema says nothing about the
+# message inside it: the core's own schema lookup, validation, warning and redaction decide that,
+# and it adds no refusal that ADR 0002 did not accept.
+#
+# The conventions are spec/parley-vous.graphql's, which the generator (wesley-parley-vous)
+# enforces: `!` is required, and a field without it carries @parley_vous_optional (absent when
+# unset, never null); a constraint on a list field constrains its items; a nested type has no
+# description of its own. Every payload is closed.
+
+# ---------------------------------------------------------------------------------------------
+# Interim directives. Each stands for a construct Wesley does not have, as in
+# spec/parley-vous.graphql; docs/topics/message-sdl/README.md has the table, and
+# scripts/message-sdl.test.ts holds both files' declarations to it.
+# ---------------------------------------------------------------------------------------------
+
+# A bridge payload: no `event`, no `_schema`, no id, no version, in no `Line`. flyingrobots/wesley-parley-vous#35
+directive @parley_vous_payload on OBJECT
+# A custom scalar's JSON kind: "any" (any JSON value) or "object" (any JSON object). flyingrobots/wesley#851
+directive @parley_vous_scalar(json: String!) on SCALAR
+# Optional means absent when unset, never null. flyingrobots/wesley#852
+directive @parley_vous_optional on FIELD_DEFINITION
+# An object that admits no field it does not name. flyingrobots/wesley#855
+directive @parley_vous_closed on OBJECT
+# String constraints. flyingrobots/wesley#857
+directive @parley_vous_minLength(value: Int!) on FIELD_DEFINITION
+# A named format, defined in plain prose in spec section 4.7 (no regular expression anywhere). flyingrobots/wesley#857
+directive @parley_vous_format(name: String!) on FIELD_DEFINITION
+# Integer constraints. flyingrobots/wesley#857
+directive @parley_vous_minimum(value: Int!) on FIELD_DEFINITION
+# flyingrobots/wesley#857
+directive @parley_vous_maximum(value: Int64!) on FIELD_DEFINITION
+# List constraints. flyingrobots/wesley#857
+directive @parley_vous_minItems(value: Int!) on FIELD_DEFINITION
+
+# ---------------------------------------------------------------------------------------------
+# Scalars
+# ---------------------------------------------------------------------------------------------
+
+"A signed 64-bit integer. Declared for the maximum directive's argument; no field uses it."
+scalar Int64
+"A protocol message or a tool's record, carried as it is: any JSON object. The payload's schema checks nothing inside it; the core's schema lookup and validation decide whether it is valid."
+scalar ProtocolMessage @parley_vous_scalar(json: "object")
+"A JSON Schema document a tool declares for a type of its own, carried as it is."
+scalar SchemaDocument @parley_vous_scalar(json: "object")
+
+# ---------------------------------------------------------------------------------------------
+# Shared shapes
+# ---------------------------------------------------------------------------------------------
+
+type Outcome @parley_vous_closed {
+  "The outcome's stable code (ADR 0001, Decision 3 and Table 7): the operation's code for what happened, a refusal's included. An adapter passes a code it does not know through under that code, and never maps it to success."
+  code: String! @parley_vous_format(name: "parley-vous-code")
+  "The JSON Pointers (RFC 6901) the outcome names, such as the members of a payload that do not match; never a value."
+  pointers: [String!] @parley_vous_optional @parley_vous_minItems(value: 1) @parley_vous_format(name: "json-pointer")
+}
+
+# ---------------------------------------------------------------------------------------------
+# The tool declaration
+# ---------------------------------------------------------------------------------------------
+
+type DeclaredEffects @parley_vous_closed {
+  "What the command reads."
+  reads: [String!]!
+  "The subject-matter writes."
+  writes: [String!]!
+  "Whether it uses the network."
+  network: Boolean!
+  "Whether running it twice changes nothing more."
+  idempotent: Boolean!
+}
+
+type DeclaredType @parley_vous_closed {
+  "The schema's id."
+  id: String! @parley_vous_minLength(value: 1)
+  "The schema's version."
+  version: String! @parley_vous_minLength(value: 1)
+  "The JSON Schema document, for a type of the tool's own; absent for a repository message, whose document is the core's."
+  schema: SchemaDocument @parley_vous_optional
+}
+
+type DeclaredCommand @parley_vous_closed {
+  "The command's name, as the first argument names it."
+  name: String! @parley_vous_minLength(value: 1)
+  "A one-line intent."
+  intent: String! @parley_vous_minLength(value: 1)
+  "What the command declares it may do (spec §4.3)."
+  effects: DeclaredEffects!
+  "The names of the secrets it declares (spec §5.3); never their values."
+  secrets: [String!]!
+  "The result types it can emit."
+  emits: [DeclaredType!]!
+  "The error types it can produce; absent for the writer's own two."
+  errors: [DeclaredType!] @parley_vous_optional
+}
+
+"A tool as it declares itself to the core before a run starts: its name, its version and its commands, in the order it declares them (spec §4.1 to §4.3)."
+type ToolDeclaration @parley_vous_payload @parley_vous_closed {
+  "The program's name, the bootstrap line's tool."
+  tool: String! @parley_vous_minLength(value: 1)
+  "The program's own version, the bootstrap line's v."
+  version: String! @parley_vous_minLength(value: 1)
+  "The commands, in the order the tool declares them."
+  commands: [DeclaredCommand!]! @parley_vous_minItems(value: 1)
+}
+
+# ---------------------------------------------------------------------------------------------
+# The start configuration
+# ---------------------------------------------------------------------------------------------
+
+"How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them."
+type StartConfiguration @parley_vous_payload @parley_vous_closed {
+  "The arguments the program was given after its own name, in order, as received."
+  argv: [String!]!
+  "The session, when the caller supplied one or one was inherited (spec §2.1). Never invented."
+  session: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "The identity of the question, when known before the run starts (spec §2.2)."
+  inv: String @parley_vous_optional @parley_vous_minLength(value: 1)
+}
+
+# ---------------------------------------------------------------------------------------------
+# Emitting a record
+# ---------------------------------------------------------------------------------------------
+
+enum Route {
+  stdout
+  stderr
+  receipt
+}
+
+"A record for a run to write."
+type EmitRequest @parley_vous_payload @parley_vous_closed {
+  "The record as the tool built it: a JSON object naming its event and its _schema pair, with no t, seq or run, which the run gives it. Carried as it is; the core holds it to the rules and the schema its pair names."
+  record: ProtocolMessage!
+  "Where it goes besides the receipt: stdout for a result, stderr for an error or a warning, receipt for the receipt alone (a reasoning step, progress)."
+  route: Route!
+}
+
+"What an emit came to."
+type EmitOutcome @parley_vous_payload @parley_vous_closed {
+  "What happened: the record was written, or why it was not."
+  outcome: Outcome!
+  "The line as the run wrote it, with its t, seq and run, after redaction; absent when nothing was written."
+  line: ProtocolMessage @parley_vous_optional
+  "The sidecar line that stands for the record in the receipt, when the record was stored beside it."
+  sidecar: ProtocolMessage @parley_vous_optional
+}
+
+# ---------------------------------------------------------------------------------------------
+# Ending a run
+# ---------------------------------------------------------------------------------------------
+
+"What ending a run came to."
+type EndOutcome @parley_vous_payload @parley_vous_closed {
+  "What happened: the run ended, or why it could not."
+  outcome: Outcome!
+  "The exit status the process exits with (spec §3.4), when the run ended."
+  status: Int @parley_vous_optional @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 255)
+  "The end line as the run wrote it; absent when none was built."
+  line: ProtocolMessage @parley_vous_optional
+}
+
+# ---------------------------------------------------------------------------------------------
+# Reading
+# ---------------------------------------------------------------------------------------------
+
+"A question for the reader."
+type ReadRequest @parley_vous_payload @parley_vous_closed {
+  "The parley-vous.query record the read writes, built as an emitted record is: event query, its _schema pair, and no t, seq or run, which the read's own run gives it. Carried as it is; the core holds it to its schema."
+  query: ProtocolMessage!
+}
+
+"The reader's answer."
+type ReadAnswer @parley_vous_payload @parley_vous_closed {
+  "What happened: the read answered, or why it could not."
+  outcome: Outcome!
+  "The answer, a parley-vous.lens or a parley-vous.page line as the reader wrote it; absent when the read did not answer."
+  answer: ProtocolMessage @parley_vous_optional
+}

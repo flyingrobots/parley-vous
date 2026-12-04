@@ -9,23 +9,39 @@ import { readFileSync, readdirSync } from "node:fs";
 import { assertUniqueTypes } from "./generate.ts";
 
 describe("interim directives are declared and documented (SDL-5)", () => {
-  test("SDL-5a: the SDL's declarations and the docs table list the same directives and issues", () => {
-    const lines = readFileSync("spec/parley-vous.graphql", "utf8").split("\n");
+  test("SDL-5a: the SDLs' declarations and the docs table list the same directives and issues", () => {
+    // Both SDLs, the protocol's and the bridge's (flyingrobots/parley-vous#330): a directive declared in
+    // both names the same issue, and `@parley_vous_payload` is the generator's own, so its issue is
+    // the generator's.
+    const ISSUE = /flyingrobots\/wesley(?:-parley-vous)?#\d+/g;
     const declared = new Map<string, string[]>();
-    lines.forEach((line, i) => {
-      const m = /^directive @(parley_vous_\w+)/.exec(line);
-      if (!m) return;
-      const issues: string[] = [];
-      for (let j = i - 1; j >= 0 && lines[j]!.startsWith("#"); j--) issues.push(...(lines[j]!.match(/flyingrobots\/wesley#\d+/g) ?? []));
-      declared.set(m[1]!, issues);
-    });
+    for (const file of ["spec/parley-vous.graphql", "spec/parley-vous-bridge.graphql"]) {
+      const lines = readFileSync(file, "utf8").split("\n");
+      lines.forEach((line, i) => {
+        const m = /^directive @(parley_vous_\w+)/.exec(line);
+        if (!m) return;
+        const issues: string[] = [];
+        for (let j = i - 1; j >= 0 && lines[j]!.startsWith("#"); j--) issues.push(...(lines[j]!.match(ISSUE) ?? []));
+        expect({ file, name: m[1], count: issues.length }).toEqual({ file, name: m[1], count: 1 });
+        if (declared.has(m[1]!)) expect({ file, name: m[1], issues }).toEqual({ file, name: m[1], issues: declared.get(m[1]!)! });
+        declared.set(m[1]!, issues);
+      });
+    }
     expect(declared.size).toBeGreaterThan(0);
-    for (const [name, issues] of declared) expect({ name, count: issues.length }).toEqual({ name, count: 1 });
+    expect(declared.has("parley_vous_payload")).toBe(true);
 
     const doc = readFileSync("docs/topics/message-sdl/README.md", "utf8");
     const rows = new Map<string, string>();
-    for (const m of doc.matchAll(/^\| `@(parley_vous_\w+)[^`]*` \|.*\| (flyingrobots\/wesley#\d+) \|$/gm)) rows.set(m[1]!, m[2]!);
+    for (const m of doc.matchAll(/^\| `@(parley_vous_\w+)[^`]*` \|.*\| (flyingrobots\/wesley(?:-parley-vous)?#\d+) \|$/gm)) rows.set(m[1]!, m[2]!);
     expect(Object.fromEntries([...rows].sort())).toEqual(Object.fromEntries([...declared].map(([k, v]) => [k, v[0]!]).sort()));
+  });
+
+  test("a directive both SDLs declare is declared alike in each", () => {
+    const decls = (file: string) => new Map([...readFileSync(file, "utf8").matchAll(/^directive @(parley_vous_\w+)(.*)$/gm)].map((m) => [m[1]!, m[2]!]));
+    const protocol = decls("spec/parley-vous.graphql"), bridge = decls("spec/parley-vous-bridge.graphql");
+    let shared = 0;
+    for (const [name, rest] of bridge) if (protocol.has(name)) { expect({ name, rest }).toEqual({ name, rest: protocol.get(name)! }); shared++; }
+    expect(shared).toBeGreaterThan(0);
   });
 
   test("SDL-1a: the SDL declares exactly the messages the manifest records, one schema each", () => {
@@ -42,6 +58,7 @@ describe("interim directives are declared and documented (SDL-5)", () => {
     expect(() => assertUniqueTypes(sdl, "x.graphql")).toThrow(/type A is defined twice/);
     expect(() => assertUniqueTypes("type A {\n  a: String!\n}\nextend type A {\n  b: String\n}\n", "x.graphql")).not.toThrow();
     expect(() => assertUniqueTypes(readFileSync("spec/parley-vous.graphql", "utf8"), "spec/parley-vous.graphql")).not.toThrow();
+    expect(() => assertUniqueTypes(readFileSync("spec/parley-vous-bridge.graphql", "utf8"), "spec/parley-vous-bridge.graphql")).not.toThrow();
   });
 });
 

@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import { schemaFiles } from "./check-examples.ts";
-import { BUNDLE, IMAGE_MESSAGES, IMAGE_MESSAGES_PY, IMAGE_MESSAGES_TS, MANIFEST, MESSAGES, MESSAGES_PY, MESSAGES_TS, OUTPUT_SCHEMA, checkFresh, compareOutput, readConfig, stamp, type Problem } from "./generate.ts";
+import { BRIDGE_MODULES, BRIDGE_SCHEMAS, BRIDGE_SDL, BUNDLE, IMAGE_BRIDGE_SCHEMAS, IMAGE_MESSAGES, IMAGE_MESSAGES_PY, IMAGE_MESSAGES_TS, MANIFEST, MESSAGES, MESSAGES_PY, MESSAGES_TS, OUTPUT_SCHEMA, checkFresh, compareOutput, readConfig, stamp, type Problem } from "./generate.ts";
 import { readSchemaText, sameJsonValue } from "./json-value.ts";
 
 const tmps: string[] = [];
@@ -24,7 +24,7 @@ const tmps: string[] = [];
 function fixture(): string {
   const root = mkdtempSync(join(tmpdir(), "parley-generate-"));
   tmps.push(root);
-  for (const p of ["package.json", "spec/parley-vous.graphql", "spec/generate/Dockerfile", "schemas", "generated", MESSAGES, MESSAGES_TS, MESSAGES_PY]) {
+  for (const p of ["package.json", "spec/parley-vous.graphql", BRIDGE_SDL, "spec/generate/Dockerfile", "schemas", "generated", MESSAGES, MESSAGES_TS, MESSAGES_PY, ...BRIDGE_MODULES.map((m) => m.path)]) {
     mkdirSync(join(root, p, ".."), { recursive: true });
     cpSync(p, join(root, p), { recursive: true });
   }
@@ -42,6 +42,12 @@ function imageOut(): string {
   cpSync(MESSAGES_TS, join(out, IMAGE_MESSAGES_TS));
   cpSync(MESSAGES_PY, join(out, IMAGE_MESSAGES_PY));
   return out;
+}
+/** The bridge's outputs, copied from the committed files into an image's layout under `out`. */
+function bridgeImage(out: string): void {
+  mkdirSync(join(out, IMAGE_BRIDGE_SCHEMAS), { recursive: true });
+  for (const f of readdirSync(BRIDGE_SCHEMAS)) cpSync(join(BRIDGE_SCHEMAS, f), join(out, IMAGE_BRIDGE_SCHEMAS, f));
+  for (const m of BRIDGE_MODULES) cpSync(m.path, join(out, m.image));
 }
 const codes = (ps: Problem[]) => ps.map((p) => p.code).sort();
 const sdlPath = (root: string) => join(root, "spec/parley-vous.graphql");
@@ -161,6 +167,88 @@ describe("the committed generated files are fresh (what bun test runs)", () => {
   });
 });
 
+describe("the bridge's generated files are fresh (flyingrobots/parley-vous#330)", () => {
+  const SCHEMA = `${BRIDGE_SCHEMAS}/EmitRequest.schema.json`;
+  test("calibration: editing the bridge SDL without regenerating fails, naming it", () => {
+    const root = fixture();
+    writeFileSync(join(root, BRIDGE_SDL), readFileSync(join(root, BRIDGE_SDL), "utf8") + "\n# an edit that changes no payload\n");
+    const ps = checkFresh(root);
+    expect(ps.map((p) => `${p.code} ${p.path}`)).toEqual([`bridge.sdl.stale ${BRIDGE_SDL}`]);
+    expect(ps[0]!.problem).toContain("bun run generate");
+  });
+  test("the bridge SDL gone fails, naming it", () => {
+    const root = fixture();
+    unlinkSync(join(root, BRIDGE_SDL));
+    expect(checkFresh(root).map((p) => `${p.code} ${p.path}`)).toEqual([`bridge.sdl.stale ${BRIDGE_SDL}`]);
+  });
+  for (const mod of BRIDGE_MODULES) {
+    test(`the ${mod.label} edited by hand, or gone, fails the cheap check, naming the file`, () => {
+      const edited = fixture();
+      writeFileSync(join(edited, mod.path), readFileSync(join(edited, mod.path), "utf8") + "\n// edited by hand\n");
+      expect(checkFresh(edited).map((p) => `${p.code} ${p.path}`)).toEqual([`bridge.${mod.key}.stale ${mod.path}`]);
+      const gone = fixture();
+      unlinkSync(join(gone, mod.path));
+      expect(checkFresh(gone).map((p) => `${p.code} ${p.path}`)).toEqual([`bridge.${mod.key}.missing ${mod.path}`]);
+    });
+    test(`the image's ${mod.label} that differs, is not committed, or is not written is reported by the Docker comparison`, () => {
+      const out = imageOut();
+      writeFileSync(join(out, mod.image), readFileSync(join(out, mod.image), "utf8") + "\n// changed\n");
+      expect(compareOutput(".", out).map((p) => `${p.code} ${p.path}`)).toEqual([`output.differs ${mod.path}`]);
+      const none = imageOut();
+      unlinkSync(join(none, mod.image));
+      expect(compareOutput(".", none).map((p) => `${p.code} ${p.path}`)).toEqual([`output.missing ${mod.path}`]);
+      const r = fixture();
+      unlinkSync(join(r, mod.path));
+      expect(compareOutput(r, imageOut()).map((p) => `${p.code} ${p.path}`)).toEqual([`output.unrecorded ${mod.path}`]);
+    });
+  }
+  test("a payload schema edited by hand fails, naming the file", () => {
+    const root = fixture();
+    writeFileSync(join(root, SCHEMA), readFileSync(join(root, SCHEMA), "utf8").replace("record", "recorded"));
+    expect(checkFresh(root).map((p) => `${p.code} ${p.path}`)).toEqual([`bridge.schema.stale ${SCHEMA}`]);
+  });
+  test("a payload schema the manifest does not record, and one it records that is gone, both fail", () => {
+    const extra = fixture();
+    writeFileSync(join(extra, BRIDGE_SCHEMAS, "Extra.schema.json"), "{}\n");
+    expect(checkFresh(extra).map((p) => `${p.code} ${p.path}`)).toEqual([`bridge.schema.unrecorded ${BRIDGE_SCHEMAS}/Extra.schema.json`]);
+    const gone = fixture();
+    unlinkSync(join(gone, SCHEMA));
+    expect(checkFresh(gone).map((p) => `${p.code} ${p.path}`)).toEqual([`bridge.schema.missing ${SCHEMA}`]);
+  });
+  test("a payload schema carrying an $id is refused: a payload has no identity", () => {
+    const root = fixture();
+    const text = readFileSync(join(root, SCHEMA), "utf8").replace("{", '{"$id": "https://flyingrobots.dev/parley-vous/bridge/EmitRequest",');
+    writeFileSync(join(root, SCHEMA), text);
+    expect(codes(checkFresh(root))).toEqual(["bridge.schema.id", "bridge.schema.stale"]);
+  });
+  test("a bridgeSetDigest that is not the digest of the payload schemas the manifest records fails", () => {
+    const root = fixture();
+    const m = JSON.parse(readFileSync(join(root, MANIFEST), "utf8"));
+    m.bridge.bridgeSetDigest = "0".repeat(64);
+    writeFileSync(join(root, MANIFEST), JSON.stringify(m));
+    expect(codes(checkFresh(root))).toEqual(["bridge.set_digest"]);
+  });
+  test("a manifest with no bridge section is unreadable", () => {
+    const root = fixture();
+    const m = JSON.parse(readFileSync(join(root, MANIFEST), "utf8"));
+    delete m.bridge;
+    writeFileSync(join(root, MANIFEST), JSON.stringify(m));
+    expect(codes(checkFresh(root))).toEqual(["manifest.unreadable"]);
+  });
+  test("a payload schema the image writes differently, writes and is not committed, or no longer writes, fails the Docker comparison", () => {
+    const out = imageOut();
+    const made = join(out, IMAGE_BRIDGE_SCHEMAS, "EmitRequest.schema.json");
+    writeFileSync(made, readFileSync(made, "utf8").replace("record", "recorded"));
+    expect(compareOutput(".", out).map((p) => `${p.code} ${p.path}`)).toEqual([`output.differs ${SCHEMA}`]);
+    const more = imageOut();
+    writeFileSync(join(more, IMAGE_BRIDGE_SCHEMAS, "Extra.schema.json"), "{}\n");
+    expect(compareOutput(".", more).map((p) => `${p.code} ${p.path}`)).toEqual([`output.unrecorded ${BRIDGE_SCHEMAS}/Extra.schema.json`]);
+    const fewer = imageOut();
+    unlinkSync(join(fewer, IMAGE_BRIDGE_SCHEMAS, "EmitRequest.schema.json"));
+    expect(compareOutput(".", fewer).map((p) => `${p.code} ${p.path}`)).toEqual([`output.missing ${SCHEMA}`]);
+  });
+});
+
 describe("the bundle is packaging, not a schema identity", () => {
   const bundle = JSON.parse(readFileSync(BUNDLE, "utf8"));
   test("it has no $id of its own, and no version", () => {
@@ -209,6 +297,7 @@ describe("the comparison CI runs after a real generation", () => {
     cpSync(MESSAGES, join(out, IMAGE_MESSAGES));
     cpSync(MESSAGES_TS, join(out, IMAGE_MESSAGES_TS));
     cpSync(MESSAGES_PY, join(out, IMAGE_MESSAGES_PY));
+    bridgeImage(out);
     return out;
   }
 
@@ -238,6 +327,7 @@ describe("the comparison CI runs after a real generation", () => {
     cpSync(join(out2, IMAGE_MESSAGES), join(gone, IMAGE_MESSAGES));
     cpSync(join(out2, IMAGE_MESSAGES_TS), join(gone, IMAGE_MESSAGES_TS));
     cpSync(join(out2, IMAGE_MESSAGES_PY), join(gone, IMAGE_MESSAGES_PY));
+    bridgeImage(gone);
     expect(compareOutput(".", gone).map((p) => `${p.code} ${p.path}`)).toContain("output.missing schemas/parley-vous.page.schema.json");
   });
 });

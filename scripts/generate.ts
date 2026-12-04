@@ -58,6 +58,24 @@ export const MODULES = [
   { key: "python", path: MESSAGES_PY, image: IMAGE_MESSAGES_PY, label: "Python module" },
 ] as const;
 export const MANIFEST = "generated/manifest.json";
+/**
+ * The bridge SDL (ADR 0001, Decision 1; flyingrobots/parley-vous#330): the payloads that cross the
+ * bridge between the core and a language package and are not protocol messages. It is lowered on
+ * its own, and its outputs are not the protocol's: one JSON Schema per payload under
+ * `generated/bridge/`, with no `$id` (a payload has no identity) and not in the bundle, and three
+ * modules, each where its consumer reads it. The manifest pins them under `bridge`, with
+ * `bridgeSetDigest`, the digest of the set of payload schemas, built as `schemaSetDigest` is.
+ */
+export const BRIDGE_SDL = "spec/parley-vous-bridge.graphql";
+export const BRIDGE_SCHEMAS = "generated/bridge";
+/** Where the image writes the payload schemas, in its own layout. */
+export const IMAGE_BRIDGE_SCHEMAS = "bridge/schemas";
+/** The bridge's modules: manifest key under `bridge`, committed path, the image's path, what to call it. */
+export const BRIDGE_MODULES = [
+  { key: "rust", path: "crates/parley-vous-core/src/bridge/generated.rs", image: "bridge/payloads.rs", label: "bridge Rust module" },
+  { key: "typescript", path: "packages/parley-vous/src/bridge.generated.ts", image: "bridge/payloads.ts", label: "bridge TypeScript module" },
+  { key: "python", path: "packages/parley-emit-py/parley_vous_bridge.py", image: "bridge/payloads.py", label: "bridge Python module" },
+] as const;
 
 export interface Problem { code: string; path: string; problem: string }
 export interface Config { wesley: string; wesleyParleyVous: string; wesleyParleyVousPy: string; wesleyPython: string }

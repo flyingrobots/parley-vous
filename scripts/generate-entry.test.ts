@@ -10,7 +10,7 @@ import { symlinkSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, rea
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
-  BUNDLE, DOCKERFILE, IMAGE_MESSAGES, IMAGE_MESSAGES_PY, IMAGE_MESSAGES_TS, MANIFEST, MESSAGES, MESSAGES_PY, MESSAGES_TS, MODULES, SCHEMAS, SDL, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
+  BRIDGE_MODULES, BRIDGE_SCHEMAS, BRIDGE_SDL, BUNDLE, DOCKERFILE, IMAGE_BRIDGE_SCHEMAS, IMAGE_MESSAGES, IMAGE_MESSAGES_PY, IMAGE_MESSAGES_TS, MANIFEST, MESSAGES, MESSAGES_PY, MESSAGES_TS, MODULES, SCHEMAS, SDL, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
   manifestText, outputRefusal, readConfig, releasedContext, run, runImage, writeOutput, type Deps, type Problem,
 } from "./generate.ts";
 
@@ -21,7 +21,7 @@ const tmp = (what: string) => mkdtempSync(join(tmpdir(), `parley-generate-${what
 /** A copy of what the script reads and writes, to run it against. */
 function root(): string {
   const r = tmp("root");
-  for (const p of ["package.json", SDL, DOCKERFILE, SCHEMAS, "generated", MESSAGES, MESSAGES_TS, MESSAGES_PY]) {
+  for (const p of ["package.json", SDL, BRIDGE_SDL, DOCKERFILE, SCHEMAS, "generated", MESSAGES, MESSAGES_TS, MESSAGES_PY, ...BRIDGE_MODULES.map((m) => m.path)]) {
     mkdirSync(join(r, p, ".."), { recursive: true });
     cpSync(p, join(r, p), { recursive: true });
   }
@@ -38,7 +38,17 @@ function image(from = "."): string {
   cpSync(join(from, MESSAGES), join(out, IMAGE_MESSAGES));
   cpSync(join(from, MESSAGES_TS), join(out, IMAGE_MESSAGES_TS));
   cpSync(join(from, MESSAGES_PY), join(out, IMAGE_MESSAGES_PY));
+  mkdirSync(join(out, IMAGE_BRIDGE_SCHEMAS), { recursive: true });
+  for (const f of readdirSync(join(from, BRIDGE_SCHEMAS))) cpSync(join(from, BRIDGE_SCHEMAS, f), join(out, IMAGE_BRIDGE_SCHEMAS, f));
+  for (const m of BRIDGE_MODULES) cpSync(join(from, m.path), join(out, m.image));
   return out;
+}
+/** The bridge's part of `buildManifest`'s arguments, read from an image's output and the tree's SDL. */
+function bridgeArgs(r: string, out: string) {
+  const schemas: Record<string, Buffer> = {};
+  for (const n of readdirSync(join(out, IMAGE_BRIDGE_SCHEMAS))) schemas[`${BRIDGE_SCHEMAS}/${n}`] = readFileSync(join(out, IMAGE_BRIDGE_SCHEMAS, n));
+  const mod = (key: string) => readFileSync(join(out, BRIDGE_MODULES.find((m) => m.key === key)!.image));
+  return { sdl: readFileSync(join(r, BRIDGE_SDL)), schemas, rust: mod("rust"), typescript: mod("typescript"), python: mod("python") };
 }
 
 interface Harness { deps: Deps; lines: any[]; calls: string[] }
@@ -143,7 +153,7 @@ describe("writeOutput", () => {
     expect(readFileSync(join(r, BUNDLE))).toEqual(readFileSync(join(out, BUNDLE)));
     const schemaBytes: Record<string, Buffer> = {};
     for (const n of readdirSync(join(out, SCHEMAS))) schemaBytes[`${SCHEMAS}/${n}`] = readFileSync(join(out, SCHEMAS, n));
-    expect(readFileSync(join(r, MANIFEST), "utf8")).toBe(manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), schemas: schemaBytes, bundle: readFileSync(join(out, BUNDLE)), messages: readFileSync(join(out, IMAGE_MESSAGES)), typescript: readFileSync(join(out, IMAGE_MESSAGES_TS)), python: readFileSync(join(out, IMAGE_MESSAGES_PY)) })));
+    expect(readFileSync(join(r, MANIFEST), "utf8")).toBe(manifestText(buildManifest({ sdl: readFileSync(join(r, SDL)), dockerfile: readFileSync(join(r, DOCKERFILE)), generators: readConfig(r), schemas: schemaBytes, bundle: readFileSync(join(out, BUNDLE)), messages: readFileSync(join(out, IMAGE_MESSAGES)), typescript: readFileSync(join(out, IMAGE_MESSAGES_TS)), python: readFileSync(join(out, IMAGE_MESSAGES_PY)), bridge: bridgeArgs(r, out) })));
   });
 
   test("removes a schema the generator no longer writes, and leaves a subdirectory and a non-schema file alone", () => {
@@ -174,6 +184,40 @@ describe("writeOutput", () => {
     for (const mod of MODULES) expect(readFileSync(join(r, mod.path))).toEqual(readFileSync(join(out, mod.image)));
     expect(MODULES.map((m) => m.path)).toEqual([MESSAGES_TS, MESSAGES_PY]);
     expect(checkFresh(r)).toEqual([]);
+  });
+
+  test("writes the payload schemas and the bridge's modules the image generated, each to its path", () => {
+    const r = root();
+    const out = image(".");
+    for (const m of BRIDGE_MODULES) writeFileSync(join(out, m.image), readFileSync(join(out, m.image), "utf8") + "// changed\n");
+    const schema = join(out, IMAGE_BRIDGE_SCHEMAS, "EmitRequest.schema.json");
+    writeFileSync(schema, readFileSync(schema, "utf8") + "\n");
+    writeOutput(r, out);
+    for (const m of BRIDGE_MODULES) expect(readFileSync(join(r, m.path))).toEqual(readFileSync(join(out, m.image)));
+    expect(readFileSync(join(r, BRIDGE_SCHEMAS, "EmitRequest.schema.json"))).toEqual(readFileSync(schema));
+    expect(checkFresh(r)).toEqual([]);
+  });
+
+  test("removes a payload schema the generator no longer writes", () => {
+    const r = root();
+    writeFileSync(join(r, BRIDGE_SCHEMAS, "Gone.schema.json"), "{}\n");
+    writeOutput(r, image("."));
+    expect(existsSync(join(r, BRIDGE_SCHEMAS, "Gone.schema.json"))).toBe(false);
+    expect(checkFresh(r)).toEqual([]);
+  });
+
+  test("refuses an image that wrote no payload schema or no bridge module, and writes nothing", () => {
+    const partials: string[] = [];
+    for (const m of BRIDGE_MODULES) { const p = image("."); require("node:fs").unlinkSync(join(p, m.image)); partials.push(p); }
+    const noSchemas = image(".");
+    for (const f of readdirSync(join(noSchemas, IMAGE_BRIDGE_SCHEMAS))) require("node:fs").unlinkSync(join(noSchemas, IMAGE_BRIDGE_SCHEMAS, f));
+    partials.push(noSchemas);
+    for (const p of partials) {
+      const r = root();
+      const before = readFileSync(join(r, MANIFEST), "utf8");
+      expect(() => writeOutput(r, p)).toThrow(/bridge/);
+      expect(readFileSync(join(r, MANIFEST), "utf8")).toBe(before);
+    }
   });
 
   test("refuses an image that wrote no TypeScript or no Python module, and writes nothing", () => {
@@ -368,7 +412,7 @@ describe("the generator versions are exact, and the build args come from them (M
     expect(releasedContext(bareLinked)).toMatchObject({ code: "generate.released_symlink" });
   });
   test("write mode refuses to write through a symbolic link at schemas, generated or the Rust module's directory, and writes nothing", () => {
-    for (const link of [SCHEMAS, "generated", dirname(MESSAGES), ...MODULES.map((m) => dirname(m.path)), dirname(dirname(MODULES[0].path)), dirname(dirname(MODULES[1].path))]) {
+    for (const link of [SCHEMAS, "generated", BRIDGE_SCHEMAS, dirname(MESSAGES), dirname(BRIDGE_MODULES[0].path), ...MODULES.map((m) => dirname(m.path)), dirname(dirname(MODULES[0].path)), dirname(dirname(MODULES[1].path))]) {
       const r = root();
       const outside = tmp("outside");
       cpSync(join(r, link), outside, { recursive: true });
@@ -387,7 +431,7 @@ describe("the generator versions are exact, and the build args come from them (M
     }
   });
   test("write mode refuses to overwrite a symbolic link at a file it writes (the manifest, the bundle, the Rust module, a schema), and the target is left alone", () => {
-    for (const file of [MANIFEST, BUNDLE, MESSAGES, MESSAGES_TS, MESSAGES_PY, `${SCHEMAS}/parley-vous.error.schema.json`]) {
+    for (const file of [MANIFEST, BUNDLE, MESSAGES, MESSAGES_TS, MESSAGES_PY, ...BRIDGE_MODULES.map((m) => m.path), `${SCHEMAS}/parley-vous.error.schema.json`, `${BRIDGE_SCHEMAS}/EmitRequest.schema.json`]) {
       const r = root();
       const outside = tmp("target");
       const target = join(outside, "target.txt");
@@ -676,17 +720,33 @@ describe("the Dockerfile keeps the pipeline hermetic (M-F-2)", () => {
   test("the one offline step also writes the Rust, TypeScript and Python modules, from the same IR, with the generator pinned by the build arg", () => {
     const gen = lines.find((l) => /\bwesley schema lower\b/.test(l))!;
     expect(gen).toMatch(/\bwesley-parley-vous rust\b.*--out out\/generated\/messages\.rs/);
-    // One lowering, whose output file both renderers read: a second `schema lower`, or a renderer
-    // reading another file, would let the two outputs come from different IRs.
-    expect(text.match(/\bwesley schema lower\b/g), "the IR is lowered once").toHaveLength(1);
-    const ir = /--json > (\S+)/.exec(gen)![1]!;
+    // One lowering per SDL, whose output file that SDL's renderers read: a second lowering of the
+    // protocol SDL, or a renderer reading another file, would let its outputs come from different IRs.
+    const lowers = [...gen.matchAll(/\bwesley schema lower --schema (\S+) --json > (\S+)/g)].map((m) => [m[1]!, m[2]!]);
+    expect(text.match(/\bwesley schema lower\b/g), "each SDL is lowered once").toHaveLength(2);
+    expect(lowers.map(([sdl]) => sdl), "the protocol SDL, then the bridge SDL").toEqual([SDL, BRIDGE_SDL]);
+    const [ir, bridgeIr] = [lowers[0]![1], lowers[1]![1]];
+    expect(ir).not.toBe(bridgeIr);
     const reads = [...gen.matchAll(/wesley-parley-vous (json-schema|rust|typescript|model)\b[^&]*?--ir (\S+)/g)].map((m) => [m[1], m[2]]);
-    expect(reads, "every renderer reads the one IR file").toEqual([["json-schema", ir], ["rust", ir], ["typescript", ir], ["model", ir]]);
+    expect(reads, "every renderer reads the IR of its own SDL").toEqual([["json-schema", ir], ["rust", ir], ["typescript", ir], ["model", ir], ["json-schema", bridgeIr], ["rust", bridgeIr], ["typescript", bridgeIr], ["model", bridgeIr]]);
     // The Python module is rendered from the model that same IR gives, run from the unpacked wheels.
     expect(gen).toMatch(/wesley-parley-vous model --ir \S+ > model\.json/);
     expect(gen).toMatch(/PYTHONPATH=\/opt\/pygen python3 -m wesley_parley_vous python --model model\.json --out out\/generated\/messages\.py/);
     expect(gen).toMatch(/wesley-parley-vous typescript\b.*--out out\/generated\/messages\.ts/);
     expect(gen).toMatch(/^RUN --network=none /);
+  });
+  test("the one offline step renders the bridge SDL apart: payload schemas with no bundle, and the three modules from the bridge's own model", () => {
+    const gen = lines.find((l) => /\bwesley schema lower\b/.test(l))!;
+    const bridgeIr = /--schema spec\/parley-vous-bridge\.graphql --json > (\S+)/.exec(gen)![1]!;
+    expect(gen).toContain(`wesley-parley-vous json-schema --ir ${bridgeIr} --out out/${IMAGE_BRIDGE_SCHEMAS} &&`);
+    for (const m of BRIDGE_MODULES.filter((x) => x.key !== "python")) expect(gen).toContain(`wesley-parley-vous ${m.key} --ir ${bridgeIr} --out out/${m.image}`);
+    const model = new RegExp(`wesley-parley-vous model --ir ${bridgeIr} > (\\S+)`).exec(gen)![1]!;
+    expect(model).not.toBe("model.json");
+    expect(gen).toContain(`PYTHONPATH=/opt/pygen python3 -m wesley_parley_vous python --model ${model} --out out/${BRIDGE_MODULES[2].image}`);
+    expect(lines.filter((l) => /^COPY --from=spec\b/.test(l))).toEqual([
+      "COPY --from=spec --chown=generate parley-vous.graphql spec/parley-vous.graphql",
+      "COPY --from=spec --chown=generate parley-vous-bridge.graphql spec/parley-vous-bridge.graphql",
+    ]);
   });
   test("the one offline step checks the versions against the released snapshots the build context supplies, after the renderers", () => {
     const gen = lines.find((l) => /\bwesley schema lower\b/.test(l))!;
