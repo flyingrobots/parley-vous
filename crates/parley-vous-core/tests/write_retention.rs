@@ -394,6 +394,10 @@ fn retention_deletes_a_bundles_sidecar_directory_with_its_receipt() {
 /// A filesystem that appends to one receipt when it is looked at for the `nth` time through the
 /// held directory: another run writing between retention's scan, decision and deletion. It can
 /// also say it cannot hold a directory open.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one independent interference a test turns on"
+)]
 struct Racing {
     inner: RefCell<MemoryFilesystem>,
     anchored: bool,
@@ -411,6 +415,13 @@ struct Racing {
     removal_seen: Cell<bool>,
     /// The host cannot rename beneath a handle, as the port's default says.
     refuse_rename: bool,
+    /// The process dies when retention first looks at a file under a quarantine name: after it
+    /// moved the file aside, before it checked it.
+    crash_at_check: bool,
+    /// When retention first looks at a file under a quarantine name, a new receipt takes the
+    /// original name, with a sidecar directory of its own.
+    newcomer_at_check: bool,
+    newcomer_done: Cell<bool>,
 }
 
 impl Racing {
@@ -426,6 +437,9 @@ impl Racing {
             take_name: false,
             removal_seen: Cell::new(false),
             refuse_rename: false,
+            crash_at_check: false,
+            newcomer_at_check: false,
+            newcomer_done: Cell::new(false),
         }
     }
 }
@@ -512,6 +526,23 @@ impl Filesystem for Racing {
         moved
     }
     fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
+        if relative.starts_with(".retention-") {
+            assert!(!self.crash_at_check, "the process dies here");
+            if self.newcomer_at_check && !self.newcomer_done.replace(true) {
+                let mut fs = self.inner.borrow_mut();
+                let stem = self.name.strip_suffix(".jsonl").unwrap();
+                fs.create_new(
+                    &format!("{DIR}/{}", self.name),
+                    (head_line("count") + STEP_LINE).as_bytes(),
+                    Access::Default,
+                )
+                .unwrap();
+                fs.create_dir_all(&format!("{DIR}/{stem}"), Access::OwnerOnly)
+                    .unwrap();
+                fs.create_new(&format!("{DIR}/{stem}/9.json"), b"mine", Access::OwnerOnly)
+                    .unwrap();
+            }
+        }
         if relative == self.name {
             self.seen.set(self.seen.get() + 1);
             if self.seen.get() == self.nth {
@@ -1313,4 +1344,128 @@ fn a_host_that_cannot_rename_beneath_the_handle_deletes_nothing() {
         "{:?}",
         retained.outcome
     );
+}
+
+/// The entries beneath the receipt directory under a quarantine name.
+fn quarantined(fs: &MemoryFilesystem) -> Vec<String> {
+    names(fs)
+        .into_iter()
+        .filter(|n| n.starts_with(".retention-"))
+        .collect()
+}
+
+/// A pass that dies after moving this tool's old completed receipt `SWAP` (with a sidecar) aside
+/// and before checking it.
+fn crashed_pass() -> World<Racing> {
+    let mut fs = memory();
+    plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
+    sidecars(&mut fs, "SWAP", &["1.json"]);
+    let mut racing = Racing::new(fs, "SWAP.jsonl", 0);
+    racing.crash_at_check = true;
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        retain(&mut w, &mut run, 1);
+    }));
+    assert!(died.is_err(), "the pass dies at the check");
+    w.fs.crash_at_check = false;
+    assert_ne!(quarantined(&w.fs.inner.borrow()), Vec::<String>::new());
+    w
+}
+
+// Codex round 3, finding 1: a pass interrupted after it moved a receipt aside leaves it under a
+// name the next pass recovers it from, before it scans; nothing left under a quarantine name is
+// ever deleted.
+#[test]
+fn a_later_pass_restores_what_an_interrupted_pass_left_under_a_quarantine_name() {
+    let mut w = crashed_pass();
+    w.clock.set_wall(UnixMillis::new(NOW_MS + 1000));
+    let mut run = start(&mut w, tool("count", 2));
+    let retained = retain(&mut w, &mut run, 10);
+    let fs = w.fs.inner.into_inner();
+    assert_eq!(
+        fs.read(&format!("{DIR}/SWAP.jsonl")).unwrap(),
+        (head_line("count") + STEP_LINE + END_LINE).into_bytes(),
+        "{:?}",
+        retained.recovery
+    );
+    assert!(
+        exists(&fs, &format!("{DIR}/SWAP/1.json")),
+        "its sidecars too"
+    );
+    assert_eq!(quarantined(&fs), Vec::<String>::new());
+    assert_eq!(
+        retained.recovery.restored,
+        vec![String::from("SWAP"), String::from("SWAP.jsonl")]
+    );
+    assert_eq!(
+        step_of_recovery(&retained)["detail"]["restored"],
+        json!(["SWAP", "SWAP.jsonl"])
+    );
+}
+
+// Codex round 3, finding 1: a leftover whose name was taken meanwhile is left and reported.
+#[test]
+fn a_leftover_whose_name_was_taken_is_left_under_its_quarantine_name_and_reported() {
+    let mut w = crashed_pass();
+    w.fs.inner
+        .get_mut()
+        .create_new(&format!("{DIR}/SWAP.jsonl"), b"newcomer\n", Access::Default)
+        .unwrap();
+    let mut run = start(&mut w, tool("count", 2));
+    let retained = retain(&mut w, &mut run, 10);
+    let fs = w.fs.inner.into_inner();
+    let stranded: Vec<String> = retained
+        .recovery
+        .stranded
+        .iter()
+        .map(|s| s.receipt.clone())
+        .collect();
+    assert_eq!(stranded, ["SWAP.jsonl"], "{:?}", retained.recovery);
+    let left = &retained.recovery.stranded[0].quarantined_as;
+    assert_eq!(
+        fs.read(&format!("{DIR}/{left}")).unwrap(),
+        (head_line("count") + STEP_LINE + END_LINE).into_bytes()
+    );
+    assert_eq!(
+        fs.read(&format!("{DIR}/SWAP.jsonl")).unwrap(),
+        b"newcomer\n"
+    );
+}
+
+fn step_of_recovery(retained: &Retained) -> Value {
+    let line = retained
+        .recovery_step
+        .as_ref()
+        .expect("the recovery is recorded")
+        .as_ref()
+        .unwrap();
+    serde_json::from_str(line.text()).unwrap()
+}
+
+// Codex round 3, finding 2: a valid receipt's sidecars are moved aside with it, so a new receipt
+// that takes the name, with a sidecar directory of its own, keeps both.
+#[test]
+fn a_receipt_that_takes_the_name_during_the_check_keeps_its_own_sidecars() {
+    let mut fs = memory();
+    plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
+    sidecars(&mut fs, "SWAP", &["1.json"]);
+    let mut racing = Racing::new(fs, "SWAP.jsonl", 0);
+    racing.newcomer_at_check = true;
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let fs = w.fs.inner.into_inner();
+    assert_eq!(
+        fs.read(&format!("{DIR}/SWAP/9.json")).unwrap(),
+        b"mine",
+        "{:?}",
+        retained.outcome
+    );
+    assert!(exists(&fs, &format!("{DIR}/SWAP.jsonl")));
+    assert!(
+        !exists(&fs, &format!("{DIR}/SWAP/1.json")),
+        "the old bundle's sidecar went"
+    );
+    assert_eq!(quarantined(&fs), Vec::<String>::new());
 }

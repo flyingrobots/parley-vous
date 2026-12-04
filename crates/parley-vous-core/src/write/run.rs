@@ -68,7 +68,7 @@ use crate::write::head::Head;
 use crate::write::line::{Line, Wanted};
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
-use crate::write::retain::{Declared, Retained, Retention, retain_bundles};
+use crate::write::retain::{Declared, Recovery, Retained, Retention, retain_bundles};
 use crate::write::scrub::Scrub;
 use crate::write::start::{Started, remove_receipt_file};
 use crate::write::withhold::{Check, Rendered, ScrubbedPointer, Withheld};
@@ -699,7 +699,12 @@ impl Run {
             )
             .map(|emitted| emitted.line)
         });
-        Ok(Retained { outcome, step })
+        Ok(Retained {
+            outcome,
+            step,
+            recovery: Recovery::default(),
+            recovery_step: None,
+        })
     }
 
     /// Reports an uncaught failure of the tool as the `error` the protocol requires, code

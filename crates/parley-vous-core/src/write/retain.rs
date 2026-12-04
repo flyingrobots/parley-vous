@@ -187,6 +187,22 @@ pub struct Retained {
     /// The `receipt.step` that records the decision, or why it could not be written; `None` when
     /// there was no decision to record ([`RetentionOutcome::WithinCount`]).
     pub step: Option<Result<Line, Refusal>>,
+    /// What the pass did with files an earlier, interrupted pass left under quarantine names,
+    /// before it scanned.
+    pub recovery: Recovery,
+    /// The `receipt.step` that records the recovery, or why it could not be written; `None` when
+    /// there was nothing to recover.
+    pub recovery_step: Option<Result<Line, Refusal>>,
+}
+
+/// What retention did with files an earlier pass left under quarantine names: none is ever
+/// deleted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Recovery {
+    /// The names given back, beneath the receipt directory.
+    pub restored: Vec<String>,
+    /// Those whose name is taken: each is left under its quarantine name.
+    pub stranded: Vec<Stranded>,
 }
 
 /// What a run's head declared that retention needs: whose receipts count, whether this is a dry

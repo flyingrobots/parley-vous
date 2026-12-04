@@ -208,7 +208,7 @@ pub use record::Record;
 pub use refusal::{IntegerFault, Refusal, Violation};
 pub use render::{MAX_DEPTH, render_value};
 pub use retain::{
-    INCOMPLETE_GRACE_NANOS, NotRetained, Retained, Retention, RetentionOutcome, Stranded,
+    INCOMPLETE_GRACE_NANOS, NotRetained, Recovery, Retained, Retention, RetentionOutcome, Stranded,
 };
 pub use run::{ERROR_STATUS, Emitted, Ended, Route, Run, SIDECAR_THRESHOLD, SINK_FAILED_STATUS};
 pub use scrub::Scrub;

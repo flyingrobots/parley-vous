@@ -1082,3 +1082,29 @@ fn rename_in_on_a_read_only_directory_is_refused() {
     assert!(fs.rename_in(work, "a", "c").is_err());
     assert!(fs.metadata("/work/a").is_ok());
 }
+
+#[test]
+fn rename_in_refuses_to_move_a_directory_beneath_itself() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/a/sub", Access::Default).unwrap();
+    fs.create_new("/work/a/sub/f", b"f", Access::Default)
+        .unwrap();
+    let work = fs.open_dir("/work").unwrap();
+    assert!(fs.rename_in(work, "a", "a/sub/new").is_err());
+    assert!(fs.rename_in(work, "a", "a").is_err());
+    assert_eq!(fs.read("/work/a/sub/f").unwrap(), b"f");
+    assert_eq!(fs.list_dir("/work/a").unwrap(), ["sub"]);
+    assert_eq!(fs.list_dir("/work").unwrap(), ["a"]);
+}
+
+#[test]
+fn rename_in_out_of_a_read_only_directory_is_refused() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/ro", Access::Default).unwrap();
+    fs.create_new("/work/ro/a", b"a", Access::Default).unwrap();
+    let work = fs.open_dir("/work").unwrap();
+    fs.make_read_only("/work/ro").unwrap();
+    assert!(fs.rename_in(work, "ro/a", "out").is_err());
+    assert_eq!(fs.read("/work/ro/a").unwrap(), b"a");
+    assert!(fs.metadata("/work/out").is_err());
+}
