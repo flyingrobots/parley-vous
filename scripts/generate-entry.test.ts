@@ -434,7 +434,7 @@ describe("the generator versions are exact, and the build args come from them (M
   const outputs = (r: string): Record<string, string> => {
     const out: Record<string, string> = {};
     const files = [MANIFEST, BUNDLE, MESSAGES, ...MODULES.map((m) => m.path), ...BRIDGE_MODULES.map((m) => m.path), ...readdirSync(join(r, SCHEMAS)).filter((n) => n.endsWith(".schema.json")).map((n) => `${SCHEMAS}/${n}`)];
-    for (const f of files) if (existsSync(join(r, f))) out[f] = readFileSync(join(r, f)).toString("base64");
+    for (const f of files) if (existsSync(join(r, f)) && require("node:fs").statSync(join(r, f)).isFile()) out[f] = readFileSync(join(r, f)).toString("base64");
     return out;
   };
   /** An image whose every output differs from the committed one, so any write it makes shows. */

@@ -213,6 +213,41 @@ export function checkFresh(root: string): Problem[] {
   return out;
 }
 
+/** Whether `name` is a GraphQL name, as a payload's type name is: decided by plain code, no pattern. */
+function isTypeName(name: string): boolean {
+  if (name === "") return false;
+  for (let i = 0; i < name.length; i++) {
+    const c = name.charCodeAt(i);
+    const letter = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+    const digit = c >= 48 && c <= 57;
+    if (!letter && !(digit && i > 0)) return false;
+  }
+  return true;
+}
+
+/**
+ * Why a manifest's `bridge.schemas` entry must not be read, or null. The manifest is input: an
+ * entry is read only when it is a plain `<Type>.schema.json` directly under `generated/bridge`
+ * (no `..`, no absolute path, no subdirectory) and, looked at with lstat from the checkout root
+ * without following a link, a regular file inside the checkout. So the check never reads outside
+ * the checkout, and never opens a FIFO or a device, which could block it. A missing file is not
+ * refused here: it is `bridge.schema.missing`.
+ */
+function bridgeEntryRefusal(root: string, p: string): Problem | null {
+  const prefix = `${BRIDGE_SCHEMAS}/`;
+  const suffix = ".schema.json";
+  const name = p.startsWith(prefix) ? p.slice(prefix.length) : "";
+  if (!name.endsWith(suffix) || name.includes("/") || name.includes("\\") || !isTypeName(name.slice(0, -suffix.length))) {
+    return { code: "bridge.schema.path", path: p, problem: `the manifest records a payload schema that is not a <Type>.schema.json directly under ${BRIDGE_SCHEMAS}; it is not read; ${REGEN}` };
+  }
+  const notRegular = (why: string): Problem => ({ code: "bridge.schema.not_regular", path: p, problem: `${why}; a payload schema is a regular file inside the checkout, and it is not read; ${REGEN}` });
+  const link = linkedPath(root, p);
+  if (link) return notRegular(`${link} is a symbolic link or leaves the checkout`);
+  let st;
+  try { st = lstatSync(join(root, p)); } catch { return null; }
+  return st.isFile() ? null : notRegular("it is not a regular file");
+}
+
 /** The cheap check of the bridge's files against the manifest's `bridge` section. */
 function checkBridgeFresh(root: string, b: BridgeManifest): Problem[] {
   const out: Problem[] = [];
@@ -220,6 +255,8 @@ function checkBridgeFresh(root: string, b: BridgeManifest): Problem[] {
   if (!sdl || sha(sdl) !== b.sdl.sha256) out.push({ code: "bridge.sdl.stale", path: BRIDGE_SDL, problem: `the bridge SDL is not the one the payload files were made from; ${REGEN}` });
   if (b.sdl.path !== BRIDGE_SDL) out.push({ code: "bridge.sdl.path", path: MANIFEST, problem: `the manifest places the bridge SDL at ${b.sdl.path}, not ${BRIDGE_SDL}` });
   for (const [p, digest] of Object.entries(b.schemas)) {
+    const refused = bridgeEntryRefusal(root, p);
+    if (refused) { out.push(refused); continue; }
     const f = bytes(root, p);
     if (!f) { out.push({ code: "bridge.schema.missing", path: p, problem: `the manifest records it and it is gone; ${REGEN}` }); continue; }
     if (sha(f) !== digest) out.push({ code: "bridge.schema.stale", path: p, problem: `it is not what was generated (edited by hand, or the bridge SDL regenerated it differently); ${REGEN}` });
@@ -365,6 +402,32 @@ export function outputRefusal(root: string, writing: string[] = []): { code: str
   for (const path of paths) {
     const r = link(path);
     if (r) return r;
+  }
+  // Every destination has the type writing needs, before anything is written: a directory it
+  // writes into, and each directory above it, is a directory or absent; a file it writes is a
+  // regular file or absent. Otherwise a later write would fail after earlier outputs were replaced,
+  // leaving the manifest describing the previous generation (Codex round 1 on #335, finding 2).
+  const kind = (path: string): "file" | "directory" | "other" | null => {
+    try {
+      const st = lstatSync(join(root, path));
+      // A symbolic link is the link checks' to refuse, by name, as generate.output_symlink.
+      if (st.isSymbolicLink()) return null;
+      return st.isFile() ? "file" : st.isDirectory() ? "directory" : "other";
+    } catch { return null; }
+  };
+  const dirs = [SCHEMAS, "generated", BRIDGE_SCHEMAS, dirname(MESSAGES), ...MODULES.map((m) => dirname(m.path)), ...BRIDGE_MODULES.map((m) => dirname(m.path))];
+  for (const dir of dirs) {
+    const parts = dir.split("/");
+    for (let i = 1; i <= parts.length; i++) {
+      const at = parts.slice(0, i).join("/");
+      const k = kind(at);
+      if (k !== null && k !== "directory") return { code: "generate.output_not_directory", error: `${at} is not a directory; generating writes into it, so it would fail part-way, after replacing other outputs` };
+    }
+  }
+  const files = [BUNDLE, MESSAGES, ...MODULES.map((m) => m.path), ...BRIDGE_MODULES.map((m) => m.path), MANIFEST, ...writing];
+  for (const file of files) {
+    const k = kind(file);
+    if (k !== null && k !== "file") return { code: "generate.output_not_file", error: `${file} is not a regular file; generating writes it, so it would fail part-way, after replacing other outputs` };
   }
   const present: string[] = [];
   for (const dir of [SCHEMAS, BRIDGE_SCHEMAS]) {
