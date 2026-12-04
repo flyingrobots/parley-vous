@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import { doctor } from "../../../../scripts/doctor.ts";
@@ -31,9 +31,10 @@ function workdir() {
 
 function capture(
   mode: Mode, redirects: string, cwd: string,
-  runtime = process.execPath, entry = source, fixture = join(fixtures, "interactive.mjs"),
+  runtime = process.execPath, entry = source, fixture = join(fixtures, "interactive.mjs"), setup?: (cwd: string) => void,
 ): Capture {
-  if (mode === "blocked") writeFileSync(join(cwd, "logs"), "existing file\n");
+  if (setup) setup(cwd);
+  else if (mode === "blocked") writeFileSync(join(cwd, "logs"), "existing file\n");
   else mkdirSync(join(cwd, "logs"), { mode: 0o700 });
   const child = spawnSync(process.env.PARLEY_INTERACTIVE_PYTHON ?? "python3", [
     "-B", join(fixtures, "interactive-pty.py"), mode, redirects, runtime, fixture, mode, entry,
@@ -138,9 +139,27 @@ for (const mode of ["headless", "blocked"] as const) {
   }, 12000);
 }
 
+posixTest("interactive writer: a capture directory symlink is refused without touching its target", () => {
+  const cwd = workdir();
+  const target = join(cwd, "elsewhere");
+  const c = capture("blocked", "err", cwd, undefined, undefined, undefined, () => {
+    mkdirSync(target);
+    writeFileSync(join(target, "existing.jsonl"), "keep me\n");
+    symlinkSync(target, join(cwd, "logs"));
+  });
+  expect(c.status).toBe(3);
+  expect(c.terminal + c.stdout).toBe("");
+  expect(lines(c.stderr)).toEqual([expect.objectContaining({
+    event: "startup.failed", code: "startup.interactive_sink", seq: 0,
+  })]);
+  expect(lstatSync(join(cwd, "logs")).isSymbolicLink()).toBe(true);
+  expect(readdirSync(target)).toEqual(["existing.jsonl"]);
+  expect(readFileSync(join(target, "existing.jsonl"), "utf8")).toBe("keep me\n");
+}, 12000);
+
 const artifact = process.env.PARLEY_INTERACTIVE_ARTIFACT;
-// Enable explicitly with the artifact path and a Node 22 binary. Before dependencies
-// are released, supply their local tarballs as a JSON array in PARLEY_INTERACTIVE_DEPENDENCIES.
+// Enable explicitly with the artifact path and a Node 22 binary. The default offline install accepts dependency
+// tarballs in PARLEY_INTERACTIVE_DEPENDENCIES. CI opts into registry dependency resolution.
 test.skipIf(process.platform === "win32" || !artifact)("interactive writer: Node 22 runs the packed public export", () => {
   const cwd = workdir();
   const node = process.env.PARLEY_INTERACTIVE_NODE ?? "node";
@@ -158,13 +177,14 @@ test.skipIf(process.platform === "win32" || !artifact)("interactive writer: Node
   writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "interactive-consumer", private: true }));
   const packed = resolve(artifact!);
   const dependencies: string[] = JSON.parse(process.env.PARLEY_INTERACTIVE_DEPENDENCIES ?? "[]");
-  command("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", packed, ...dependencies.map((path) => resolve(path))]);
+  const offline = process.env.PARLEY_INTERACTIVE_REGISTRY !== "1";
+  command("npm", ["install", ...(offline ? ["--offline"] : []), "--ignore-scripts", "--no-audit", "--no-fund", packed, ...dependencies.map((path) => resolve(path))]);
   command("npm", ["ls", "--all", "--offline"]);
   const lock = JSON.parse(readFileSync(join(cwd, "package-lock.json"), "utf8"));
   const bytes = readFileSync(packed);
   const installed = lock.packages["node_modules/parley-vous"];
   expect(installed.integrity).toBe(`sha512-${createHash("sha512").update(bytes).digest("base64")}`);
-  console.log(`Packed parley-vous@${installed.version} SHA-256 ${createHash("sha256").update(bytes).digest("hex")} (offline local tarballs)`);
+  console.log(`Packed parley-vous@${installed.version} SHA-256 ${createHash("sha256").update(bytes).digest("hex")} (${offline ? "offline local tarballs" : "registry dependencies"})`);
   for (const file of ["interactive.mjs", "interactive-result.json"]) copyFileSync(join(fixtures, file), join(cwd, file));
   assertRun(capture("success", "out,err", cwd, node, "parley-vous/write", join(cwd, "interactive.mjs")), "out,err", 0);
 }, 40000);

@@ -15,7 +15,7 @@ import { changelogEntries } from "../../../scripts/release-check.ts";
 const PACKAGE = resolve(import.meta.dir, "..");
 const REPO = resolve(PACKAGE, "../..");
 
-const WRITER = ["DIGEST_KEYS", "HISTORY_DAYS_ENV", "HISTORY_DEFAULT_DAYS", "HISTORY_ENV", "HISTORY_MAX_DAYS", "MAX_EXACT_DIGITS", "ParleyClosed", "ParleyRedactionConflict", "ParleyRedactionUnchecked", "REDACTED", "REDACTION_CONFLICT_CODE", "REDACTION_UNCHECKED_CODE", "Run", "SCHEMAS", "SCHEMA_IDS", "SCHEMA_SOURCE", "SECRET_PATTERNS", "SIDECAR_THRESHOLD", "SUSPECTED_SECRET_CODE", "UNREPRESENTABLE", "bookkeepingFor", "canonical", "carriesSecret", "checkRecord", "chooseLocation", "classifySecrets", "collectSecretValues", "computeInv", "declaredProjection", "defineTool", "digestTree", "exactJson", "exactText", "findSuspectedSecret", "historyBookkeeping", "historyDays", "historyProjection", "holdsExact", "isHistoryFailure", "isHistoryRefusal", "isHistorySink", "isLocationFailure", "main", "openHistory", "parseExact", "redactArgv", "refuse", "refuseSuspectedSecrets", "repoRoot", "resolveHistory", "retainHistory", "schemaSubsetGap", "scrub", "segmentName", "sha256", "stateBase", "transformDigest", "transformName", "ulid", "writeWholeLine"];
+const WRITER = ["DIGEST_KEYS", "HISTORY_DAYS_ENV", "HISTORY_DEFAULT_DAYS", "HISTORY_ENV", "HISTORY_MAX_DAYS", "MAX_EXACT_DIGITS", "ParleyClosed", "ParleyRedactionConflict", "ParleyRedactionUnchecked", "REDACTED", "REDACTION_CONFLICT_CODE", "REDACTION_UNCHECKED_CODE", "Run", "SCHEMAS", "SCHEMA_IDS", "SCHEMA_SOURCE", "SECRET_PATTERNS", "SIDECAR_THRESHOLD", "SUSPECTED_SECRET_CODE", "UNREPRESENTABLE", "bookkeepingFor", "canonical", "carriesSecret", "checkRecord", "chooseLocation", "classifySecrets", "collectSecretValues", "computeInv", "declaredProjection", "defineTool", "digestTree", "exactJson", "exactText", "findSuspectedSecret", "historyBookkeeping", "historyDays", "historyProjection", "holdsExact", "isHistoryFailure", "isHistoryRefusal", "isHistorySink", "isLocationFailure", "main", "mainInteractive", "openHistory", "parseExact", "redactArgv", "refuse", "refuseSuspectedSecrets", "repoRoot", "resolveHistory", "retainHistory", "schemaSubsetGap", "scrub", "segmentName", "sha256", "stateBase", "transformDigest", "transformName", "ulid", "writeWholeLine"];
 const READER = ["BEYOND_READER_LIMIT", "CHANGE_VIEWS", "CHUNK_BYTES", "DEFAULT_BUDGET", "DROPPABLE", "Deadline", "ENVELOPE", "LENS_SCHEMA", "LineBuffer", "MAX_EXACT_DIGITS", "MONOTONIC", "NO_RETENTION", "NUMBER_UNREPRESENTABLE", "OUTCOMES", "OVER_BUDGET", "PROTOCOL_PREFIX", "QUARANTINE_CODES", "QUERY_SCHEMA", "RUN_SECTION_BYTES", "SCHEMAS", "SCHEMA_SOURCE", "TIERS", "UNDETERMINED_REASONS", "UNREPRESENTABLE_WARNING", "VIEWS", "applyBudget", "declineOnRun", "digestBytes", "digestFor", "digestLine", "envelopeGaps", "exactJson", "exactText", "foldRuns", "heldBackRuns", "impliesChange", "isDirectory", "isFile", "lensEntry", "loadReceipts", "onFailureSurface", "onViewSurface", "openOne", "openRecords", "openedBytes", "planOpen", "planQuery", "queryReceipts", "queryRecord", "rankRecords", "readFileLines", "readHistorySegment", "readReceiptFile", "receiptLocations", "recordBytes", "repoReceiptDir", "runOutcomes", "runSection", "schemaRef", "splitLines", "stateReceiptDir", "sufficientBytes", "validator"];
 
 // The one type both former packages exported under one name as two declarations: the writer's
@@ -28,11 +28,11 @@ const atRoot: root.SchemaRef = fromReader;
 const backToWriter: write.SchemaRef = atRoot;
 void backToWriter;
 
-interface Manifest { name: string; version: string; private?: boolean; license?: string; files?: string[]; exports?: Record<string, string>; main?: string; types?: string; dependencies?: Record<string, string>; repository?: { directory?: string } }
+interface Manifest { name: string; version: string; private?: boolean; license?: string; files?: string[]; exports?: Record<string, string | Record<string, string>>; main?: string; types?: string; dependencies?: Record<string, string>; repository?: { directory?: string } }
 const manifest = () => JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8")) as Manifest;
 
 describe("PV-1 one package, two subpaths", () => {
-  test("parley-vous/write exports exactly what @flyingrobots/parley-emit exported", () => {
+  test("parley-vous/write retains the former writer exports and exposes interactive routing", () => {
     expect(Object.keys(write).sort()).toEqual(WRITER);
   });
 
@@ -67,7 +67,11 @@ describe("PV-2 the manifest", () => {
     expect(m.version).toBe("0.1.0");
     expect(m.private).toBeUndefined();
     expect(m.license).toBe("Apache-2.0");
-    expect(m.exports).toEqual({ ".": "./src/index.ts", "./write": "./src/write/index.ts", "./read": "./src/read/index.ts" });
+    expect(m.exports).toEqual({
+      ".": "./src/index.ts",
+      "./write": { types: "./src/write/index.ts", bun: "./src/write/index.ts", node: "./dist/write.js", default: "./src/write/index.ts" },
+      "./read": "./src/read/index.ts",
+    });
     expect(m.main).toBe("./src/index.ts");
     expect(m.types).toBe("./src/index.ts");
     expect(m.repository?.directory).toBe("packages/parley-vous");

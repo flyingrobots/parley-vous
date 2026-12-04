@@ -1,7 +1,7 @@
 # parley-vous
 
 A writer and a reader for the [Parley-vous output protocol](../../spec/parley-vous-v0.3.md), in one
-package for Bun. The writer is what a tool constructs and emits through; the reader opens the
+package for Bun, with a Node 22 entry for the writer. The writer is what a tool constructs and emits through; the reader opens the
 receipts tools have left and answers reads over them.
 
 Spec version `0.3.0`. The package version moves with this code; each message schema moves on its
@@ -11,8 +11,9 @@ own (spec §4.4). This package was two: `@flyingrobots/parley-emit`, the writer,
 
 ## Install
 
-Bun 1.2 or later. The writer has no runtime dependencies; the reader validates with `ajv` and
-`ajv-formats`, which install with it.
+Bun 1.2 or later supports all three exports. Node 22 supports `parley-vous/write` from the
+installed npm package. Its JavaScript entry bundles the credential matcher. The reader validates
+with `ajv` and `ajv-formats`, which install with the package.
 
 ```bash
 bun add parley-vous
@@ -146,6 +147,40 @@ conforming (`bun run doctor --stdout ... --stderr ... --receipt ...`).
 | §1.2 | Every function on `console`, called from the moment `main` starts until it returns, is captured into the run's receipt as a step; text captured before the receipt exists is held and written after the head. This contains libraries that log through `console`; it does not contain a library that writes to a file descriptor directly, or a timer that fires after `end` (see the exceptions below) |
 | §1.1 | `--human` (alias `--humanize`) renders stdout and stderr through the tool's `human` function, falling back to one line per event; the bootstrap line and a successful `end` render as nothing, so `tool --human \| gh pr comment --body-file -` posts only the tool's prose, and a failed `end` names the receipt path; with `humanVerbatim: true` a string the renderer returns is written exactly as it is, on stdout and stderr alike, with no newline added, and `""` writes nothing, so a tool moving to the writer can reproduce its old prose byte for byte, provided its renderer returns the old text for every line it is handed (the writer's own warnings and errors and the failed `end` included) and never throws; a startup failure (exit status 3) is written by the writer itself and never reaches the renderer; the writer puts no line break between a returned string and the next line, so a string without a final newline runs into whatever follows on that stream; a tool that returns `""` for a failed `end` to drop the note takes on telling the human that the run failed and where its receipt is (the `end` line carries `status`, `receipt` and `redacted`); without it, a string gains a final newline; `null` is the default rendering either way (flyingrobots/parley-vous#235); the receipt is unchanged |
 | §8 (informative) | An opt-in second sink: with `PARLEY_VOUS_HISTORY` set or `$XDG_STATE_HOME/parley-vous/history` present, every line of the receipt is also appended to a dated daily segment shared by every tool, repository and agent on the machine, named in `paths.history` and declared in `effects.bookkeeping`. Same bytes, so the same redaction; one whole line per write under `O_APPEND`; retention by whole segment; a stream that cannot be written is a warning and never an error, a sink failure or a different exit status. With a `history.transform` configured the stream copy is a projection of those bytes instead, opening with a `parley-vous.history.transform` line that names it, with the envelope reattached and the body re-validated around the transform. With nothing configured, none of this happens (see below) |
+
+### Interactive terminal applications
+
+Call `mainInteractive(spec, argv, handler, { logDirectory })` on POSIX when your handler needs
+a controlling terminal. Before bootstrap, the writer routes stdout and stderr independently.
+A redirected stream keeps its inherited destination. A terminal-bound stream receives a new
+0600 capture file under `logDirectory`, resolved against the writer's `cwd`. The writer
+creates missing directories, rejects symbolic links and unsafe parent directories, and opens
+each capture exclusively.
+
+The handler receives `(run, args, terminal)`. Use `terminal.output` for display, its
+`resize` event, and its `columns` and `rows` properties. Read keys from `terminal.input`.
+`terminal.paths.stdout` and `terminal.paths.stderr` hold absolute capture paths, or `null`
+for inherited destinations. Capture files remain after the session. The regular receipt and
+redaction rules apply.
+
+The application decides when to enter raw mode and how to cancel its work. Register and remove
+signal listeners in the handler, cancel outstanding waits on interruption, and let the handler
+return or throw. In raw mode, handle the Ctrl-C key byte explicitly if it should cancel the
+application. Leave the terminal streams open for the writer to restore and close. Await the
+returned status before assigning `process.exitCode`. Forced process termination can bypass
+cleanup.
+
+If routing or opening the controlling terminal fails, inherited stderr receives the startup
+diagnostic and the writer returns 3 before creating a receipt or running the handler. Default
+output is a `startup.failed` record at sequence zero. `--human` uses the ordinary prose
+rendering. Use `main` for non-interactive invocations.
+
+From the repository root, run the fixture, press **k**, and resize the terminal. The display
+prints the capture paths, the key, and the new size.
+
+```bash
+bun packages/parley-vous/test/write/fixtures/interactive.mjs success "$PWD/packages/parley-vous/src/write/index.ts"
+```
 
 ### Arguments and flags
 

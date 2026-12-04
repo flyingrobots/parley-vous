@@ -28,6 +28,26 @@ jobs:
       - run: bun test
       - run: bun run check
       - run: bun run typecheck
+  packed-node-writer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - name: Pack and run the interactive writer in a clean Node 22 consumer
+        run: |
+          bun run --cwd packages/parley-vous build:writer
+          npm pack --ignore-scripts --workspace parley-vous --pack-destination "$RUNNER_TEMP"
+          version=$(node -p "require('./packages/parley-vous/package.json').version")
+          export PARLEY_INTERACTIVE_ARTIFACT="$RUNNER_TEMP/parley-vous-$version.tgz"
+          export PARLEY_INTERACTIVE_REGISTRY=1
+          test -s "$PARLEY_INTERACTIVE_ARTIFACT"
+          bun test packages/parley-vous/test/write/interactive.test.ts --test-name-pattern "Node 22 runs the packed public export"
   # The schemas are generated from the SDL (flyingrobots/parley-vous#119) in the hermetic image
   # spec/generate/Dockerfile: `bun test` above runs only the cheap digest check against
   # generated/manifest.json; this job runs the image, with Docker, and compares what it writes

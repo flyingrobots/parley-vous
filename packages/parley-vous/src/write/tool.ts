@@ -126,10 +126,23 @@ export type Handler = (run: Run, args: string[]) => void | Promise<void>;
  * Run a tool: parse the writer-owned flags, bootstrap, write the receipt, run the handler under
  * the top-level handler of §6, and close with `end`. Returns the exit status (§3.4).
  */
-export async function main(spec: ToolSpec, argv: readonly string[], handler: Handler, opts: MainOptions = {}): Promise<number> {
+export function main(spec: ToolSpec, argv: readonly string[], handler: Handler, opts: MainOptions = {}): Promise<number> {
+  return mainWithRouting(spec, argv, handler, opts);
+}
+
+interface OutputRouting {
+  stdout?: Sink;
+  stderr?: Sink;
+  failure?: { code: string; problem: string; remedy: string };
+}
+
+/** Internal entry point for routing that must be ready before any writer output. */
+export async function mainWithRouting(
+  spec: ToolSpec, argv: readonly string[], handler: Handler, opts: MainOptions,
+  route?: (cwd: string, secrets: ReadonlySet<string>) => OutputRouting,
+): Promise<number> {
   const env = opts.env ?? process.env;
   const cwd = resolve(opts.cwd ?? process.cwd());
-  const stdout = opts.stdout ?? fdSink(1), stderr = opts.stderr ?? fdSink(2);
   // Every reading of the clock goes through `readClock` (ulid.ts): one that is not a time a run id
   // can hold (an integer of milliseconds from 0 to 2^48-1), or a throw, is not believed and the
   // system's reading is used, reading by reading. That decides the run id, every `t`, the history
@@ -168,12 +181,16 @@ export async function main(spec: ToolSpec, argv: readonly string[], handler: Han
   // When no run id free of a declared secret could be chosen, the one startup line names the public
   // placeholder, never a candidate that would print the secret (spec §3.2, flyingrobots/parley-vous#222).
   const unfree = carriesSecret(id, secretValues);
+  const routing = route?.(cwd, secretValues);
+  const stdout = (routing ? routing.stdout : opts.stdout) ?? fdSink(1);
+  const stderr = (routing ? routing.stderr : opts.stderr) ?? fdSink(2);
   const startupFailed = (code: string, problem: string, remedy: string): number => {
     const line = { event: "startup.failed", t: now(), seq: 0, run: unfree ? PLACEHOLDER_RUN_ID : id, tool: spec.name, v: spec.version, code, problem: scrubText(problem, secretValues), remedy, _schema: SCHEMA_IDS.startupFailed };
     try { stderr.write(human ? `startup failed ${code}: ${line.problem} (${remedy})\n` : JSON.stringify(line) + "\n"); } catch { /* nothing else can be said */ }
     return 3;
   };
 
+  if (routing?.failure) return startupFailed(routing.failure.code, routing.failure.problem, routing.failure.remedy);
   if (unfree) return startupFailed("startup.secret_in_path", "no run id free of a declared secret value could be chosen", "do not pass a value this short as a declared secret");
   // The bootstrap line's identity fields are never scrubbed. The tool's name and version are public
   // and printed on every startup line regardless, so a secret inside them is not protectable and

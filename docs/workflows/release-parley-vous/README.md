@@ -35,6 +35,11 @@ names the schema identities that block the release, and each `release.refusal` a
 line says why. What it checks is in
 [Releasing the spec and its schemas](../release-spec/README.md#the-release-gate).
 
+The gate invokes the Bun bundler directly to build the Node writer before packing.
+For a local smoke artifact, run `bun run build:writer` in the package directory and then
+`npm pack --ignore-scripts --workspace parley-vous` from the repository root. The packed Node 22
+CI job follows these steps and runs the installed writer export in a clean consumer.
+
 To see the workflow itself work on a runner before the tag exists, start it by hand as a
 [dry run](../release-spec/README.md#the-dry-run-of-a-release-workflow):
 `gh workflow run release-parley-vous.yml --ref main`. It makes nothing public.
