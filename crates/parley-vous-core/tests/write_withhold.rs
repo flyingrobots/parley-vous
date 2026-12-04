@@ -509,3 +509,43 @@ fn a_writer_built_record_is_not_held_to_a_tool_schema() {
         )
         .expect("the writer's own record is not checked");
 }
+
+// Codex round 1
+
+#[test]
+fn a_new_failure_does_not_hide_behind_an_old_one_with_the_same_words() {
+    // The original already breaks the first branch at `/value` ("must be equal to constant");
+    // redaction makes it break the second, at the same pointer and in the same words. They are two
+    // failures of two keywords, and the second is redaction's.
+    let schema = doc(
+        r#"{"allOf":[{"properties":{"value":{"const":"a"}}},{"properties":{"value":{"const":"zz"}}}]}"#,
+    );
+    let mut w = world(&["zz"]);
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"value": "zz"})),
+        Some(&schema),
+        &[],
+    ));
+    assert_eq!(held.pointers(), ["/value"]);
+    // And a failure the original had, in the same place, is still not redaction's.
+    let only_old = doc(r#"{"allOf":[{"properties":{"value":{"const":"a"}}}]}"#);
+    let mut w = world(&["zq7kx9secret"]);
+    write(
+        &mut w,
+        &result(json!({"value": "zz", "note": "zq7kx9secret"})),
+        Some(&only_old),
+        &[],
+    )
+    .expect("already invalid in the same way: written as before");
+}
+
+#[test]
+fn the_receipt_only_projection_drops_only_members_the_record_has() {
+    // `s1` is named receipt-only and the record has no such member; it scrubs to `[redacted]`,
+    // which is what the record's real member `s2` was renamed to. The stream copy must keep it.
+    let schema = doc(r#"{"minProperties":6}"#);
+    let mut w = world(&["s1", "s2"]);
+    write(&mut w, &result(json!({"s2": "v"})), Some(&schema), &["s1"])
+        .expect("the stream copy still holds the renamed member");
+}

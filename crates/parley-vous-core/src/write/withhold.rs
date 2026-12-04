@@ -260,10 +260,16 @@ fn copies(
     let mut all = Vec::new();
     if !receipt_only.is_empty() {
         let mut stream = (original.clone(), scrubbed.clone());
+        // A member is receipt-only by the name the tool gave it, and only if the record has it:
+        // its scrubbed spelling is then the one member it became (two members cannot scrub to one
+        // name: the scrub refuses that). A name the record lacks removes nothing, whatever it
+        // would scrub to, which may be the name of another member.
         for name in receipt_only {
-            stream.0.remove(*name);
-            let renamed = secrets.replace(name);
-            stream.1.remove(renamed.as_deref().unwrap_or(name));
+            if original.contains_key(*name) {
+                stream.0.remove(*name);
+                let renamed = secrets.replace(name);
+                stream.1.remove(renamed.as_deref().unwrap_or(name));
+            }
         }
         all.push(stream);
     }
@@ -317,16 +323,32 @@ pub(crate) fn judge(
                         .map_or_else(String::new, |gap| scrub_gap(gap, secrets)),
                 });
             }
-            Declared::Invalid { errors, pointers } => {
-                let was: BTreeSet<(String, String)> =
+            Declared::Invalid {
+                errors,
+                pointers,
+                locations,
+            } => {
+                // A failure is the same failure when it is in the same place of the record, in
+                // the same place of the schema, in the same words: two keywords that say the
+                // same thing at one pointer are two failures.
+                let was: BTreeSet<(String, String, String)> =
                     match evaluate_declared(document, &envelope(before, head)) {
-                        Declared::Invalid { errors, pointers } => {
-                            pointers.into_iter().zip(errors).collect()
-                        }
+                        Declared::Invalid {
+                            errors,
+                            pointers,
+                            locations,
+                        } => errors
+                            .into_iter()
+                            .zip(pointers)
+                            .zip(locations)
+                            .map(|((e, p), l)| (p, l, e))
+                            .collect(),
                         _ => BTreeSet::new(),
                     };
-                for (pointer, sentence) in pointers.into_iter().zip(errors) {
-                    let known = was.contains(&(pointer.clone(), sentence));
+                for ((sentence, pointer), location) in
+                    errors.into_iter().zip(pointers).zip(locations)
+                {
+                    let known = was.contains(&(pointer.clone(), location, sentence));
                     if !known && raw_seen.insert(pointer.clone()) {
                         raw.push(pointer);
                     }

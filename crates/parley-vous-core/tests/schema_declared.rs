@@ -28,7 +28,9 @@ fn declared(schema: &str, record: &str) -> Declared {
 
 fn invalid(schema: &str, record: &str) -> (Vec<String>, Vec<String>) {
     match declared(schema, record) {
-        Declared::Invalid { errors, pointers } => (errors, pointers),
+        Declared::Invalid {
+            errors, pointers, ..
+        } => (errors, pointers),
         other => panic!("expected Invalid, got {other:?}"),
     }
 }
