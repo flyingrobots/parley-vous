@@ -209,6 +209,40 @@ impl Filesystem for MemoryFilesystem {
 
     fn close_dir(&mut self, dir: DirHandle) {
         self.handles.remove(&dir.get());
+        self.readers.remove(&dir.get());
+    }
+
+    fn open_dir_to_read(&mut self, path: &str) -> Result<DirHandle, FsError> {
+        let key = resolve(&self.nodes, path, Last::Follow)?;
+        let directory = match self.nodes.get(&key) {
+            Some(Node::Directory { id, .. }) => *id,
+            Some(_) => return Err(error(FsErrorKind::Other, "not a directory: ", path)),
+            None => return Err(error(FsErrorKind::NotFound, "no such directory: ", path)),
+        };
+        let id = self.next_handle;
+        self.next_handle += 1;
+        self.handles.insert(id, directory);
+        self.readers.insert(id);
+        Ok(DirHandle::new(id))
+    }
+
+    fn list_dir_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<String>, FsError> {
+        if relative.is_empty() {
+            // The held directory itself: a write handle checks it, as every other operation
+            // through it does; a handle opened to read has containment only.
+            let held = self.held_path(dir)?;
+            if !self.readers.contains(&dir.get()) {
+                self.require_trusted(&held)?;
+            }
+            return self.list_dir(&held);
+        }
+        let path = self.beneath_no_link(dir, relative)?;
+        self.list_dir(&path)
+    }
+
+    fn read_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<u8>, FsError> {
+        let path = self.beneath_no_link(dir, relative)?;
+        self.read(&path)
     }
 
     fn create_new_in(
@@ -246,7 +280,7 @@ impl Filesystem for MemoryFilesystem {
             Some(Node::Symlink { modified, .. }) => {
                 // As `metadata` meets its fault before it answers, so does a lookup of the link.
                 self.fault(Op::Metadata, &key)?;
-                Ok(Metadata::new(EntryKind::Other, 0, *modified))
+                Ok(Metadata::link(*modified))
             }
             _ => self.metadata(&path),
         }
@@ -352,6 +386,18 @@ impl Filesystem for MemoryFilesystem {
 }
 
 impl MemoryFilesystem {
+    /// The path of `relative` beneath the directory `dir` holds open, found as `metadata_in` finds
+    /// it, refused when its last component is a link.
+    fn beneath_no_link(&self, dir: DirHandle, relative: &str) -> Result<String, FsError> {
+        let (parent, last) = self.locate_beneath(dir, relative)?;
+        let path = alloc::format!("{parent}/{last}");
+        let key = resolve(&self.nodes, &path, Last::NoFollow)?;
+        if matches!(self.nodes.get(&key), Some(Node::Symlink { .. })) {
+            return Err(error(FsErrorKind::Other, "a link is not followed: ", &path));
+        }
+        Ok(path)
+    }
+
     /// As [`MemoryFilesystem::walk_beneath`] without making anything: a directory that is missing
     /// is `NotFound`, and a link or an untrusted directory on the way is refused.
     fn locate_beneath(&self, dir: DirHandle, relative: &str) -> Result<(String, String), FsError> {
@@ -363,7 +409,11 @@ impl MemoryFilesystem {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
         }
         let mut current = self.held_path(dir)?;
-        self.require_trusted(&current)?;
+        // A handle opened to read has containment, not the secure-path rule.
+        let trust = !self.readers.contains(&dir.get());
+        if trust {
+            self.require_trusted(&current)?;
+        }
         let Some((last, middle)) = names.split_last() else {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
         };
@@ -375,7 +425,8 @@ impl MemoryFilesystem {
             };
             let key = resolve(&self.nodes, &next, Last::NoFollow)?;
             match self.nodes.get(&key) {
-                Some(Node::Directory { .. }) => self.require_trusted(&next)?,
+                Some(Node::Directory { .. }) if trust => self.require_trusted(&next)?,
+                Some(Node::Directory { .. }) => {}
                 None => return Err(error(FsErrorKind::NotFound, "no such directory: ", &next)),
                 Some(Node::Symlink { .. }) => {
                     return Err(error(FsErrorKind::Other, "a link is not followed: ", &next));
@@ -409,6 +460,12 @@ impl MemoryFilesystem {
             .any(|name| name.is_empty() || *name == "." || *name == "..")
         {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
+        }
+        if self.readers.contains(&dir.get()) {
+            return Err(FsError::new(
+                FsErrorKind::Other,
+                String::from("a directory opened to read is not written through"),
+            ));
         }
         let mut current = self.held_path(dir)?;
         self.require_trusted(&current)?;

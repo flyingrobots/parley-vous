@@ -34,6 +34,10 @@ pub struct Record {
     /// Places (JSON Pointers into the body) whose strings the record's builder wrote already
     /// scrubbed, from a `ScrubbedPointer`: a writer-mode scrub writes them as they are.
     verbatim: Vec<String>,
+    /// Places (JSON Pointers into the body) where the record's builder replaced a declared secret
+    /// before the writer saw it: the line names each among the places it records in `redaction`
+    /// events (spec §5.3), though the writer's scrub, finding a marker there, changes nothing.
+    redacted: Vec<String>,
 }
 
 impl core::fmt::Debug for Record {
@@ -107,6 +111,7 @@ impl Record {
             unrepresentable: Vec::new(),
             order: Vec::new(),
             verbatim: Vec::new(),
+            redacted: Vec::new(),
         })
     }
 
@@ -165,6 +170,17 @@ impl Record {
 
     pub(crate) fn verbatim_places(&self) -> &[String] {
         &self.verbatim
+    }
+
+    /// This record with `places` named as places its builder replaced a declared secret.
+    #[must_use]
+    pub(crate) fn with_redacted_places(mut self, places: Vec<String>) -> Self {
+        self.redacted = places;
+        self
+    }
+
+    pub(crate) fn redacted_places(&self) -> &[String] {
+        &self.redacted
     }
 
     pub(crate) fn order(&self) -> &[&'static str] {

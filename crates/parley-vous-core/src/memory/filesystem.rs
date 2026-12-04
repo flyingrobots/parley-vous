@@ -73,6 +73,11 @@ pub struct MemoryFilesystem {
     not_unicode: BTreeSet<String>,
     /// The directories held open: handle number to directory identity.
     handles: BTreeMap<u64, u64>,
+    /// The handles opened to read beneath ([`Filesystem::open_dir_to_read`]): the secure-path rule
+    /// is not applied through them, and nothing is written through them.
+    ///
+    /// [`Filesystem::open_dir_to_read`]: crate::port::Filesystem::open_dir_to_read
+    readers: BTreeSet<u64>,
     /// The owner and mode bits of a directory that is not the default (this user's, `0o755`), by
     /// directory identity.
     attrs: BTreeMap<u64, (Owner, u32)>,
@@ -170,6 +175,7 @@ impl MemoryFilesystem {
             faults: RefCell::new(Faults::default()),
             not_unicode: BTreeSet::new(),
             handles: BTreeMap::new(),
+            readers: BTreeSet::new(),
             attrs: BTreeMap::new(),
             next_handle: 0,
             next_directory: 1,

@@ -442,9 +442,20 @@ is the run's final sequence number; there is no separate field for it.
   specification's examples reported an error (§6) and closes with `2`.
 - `receipt` repeats the receipt path, so the last line a reader sees names it as well as the
   first.
-- `redacted` is `true` exactly when the receipt head carries `redacted` or any `redaction` event
-  was emitted (§5.3). Every redaction in the run is recorded by one of those two, so this one flag
-  is the aggregate a replay decision (§2.3) reads, not the writer's memory.
+- `redacted` is `true` when a receipt head that carries `redacted`, or any `redaction` event, is
+  known to have reached the receipt, **or** when its append may have written receipt bytes: an
+  append whose outcome is unknown, or one that failed after some of the line landed (§5.3). Every
+  redaction in the run is recorded by one of those two, so this one flag is the aggregate a replay
+  decision (§2.3) reads, not the writer's memory. It fails closed: a wrong `false` hides a
+  redaction, while a needless `true` only says the receipt is to be read as redacted.
+  - The flag is sticky for the run. Once set, a later write that succeeds does not clear it.
+  - An outcome that guarantees no byte of the line reached the receipt (the file is not there, a
+    write stopped before its first byte, no append was made) does not by itself set it.
+  - An append whose outcome is uncertain is still a failed receipt sink (§5.4): it is reported
+    where a sink still works, and the run closes with `4`. `redacted: true` establishes nothing
+    about delivery, durability or completeness.
+  - `end` is one event: every copy of it carries the same `redacted`, fixed with its other
+    contents when its emission begins.
 
 Once emission of `end` begins its contents are fixed. A program **MUST NOT** emit a replacement
 `end` and **MUST NOT** emit any line after it, on any stream, an error line included. A write or
@@ -592,14 +603,32 @@ Schema versions are SemVer in the core `MAJOR.MINOR.PATCH` form only, with no pr
 build metadata, and the number is a promise to readers:
 
 - A **minor** bump **MAY** add optional fields that are safe to ignore. It **MUST** preserve the
-  meaning and the constraints of every field the previous minor defined. It is not a promise
-  that the newer schema accepts every older line: a schema that is open to unknown fields
-  cannot be, because an older line may already carry a value under a name the new minor
-  defines. A reader that lacks the exact schema for a newer minor can still rely on the fields
-  it knows.
-- A **major** bump may remove, rename or retype a field, add a required one, or narrow a
-  constraint. A reader **MUST NOT** report a line of a major it does not support as validated.
-- A **patch** bump changes descriptions only.
+  meaning and the constraints of every field the previous minor defined. A field's meaning is
+  every contractual guarantee about its interpretation, its value and how the value is derived,
+  whether a schema constraint or normative prose, a description included, states it. A
+  guarantee the previous minor made **MUST** hold of every line of the new one; weakening or
+  withdrawing it is a major change, even when every constraint stands. A minor **MAY** add a
+  new mode, a new value with a meaning of its own, only where the previous minor's constraints
+  already accept that value and its released prose already reserves further values and says how
+  a reader handles one it does not know; every guarantee the previous minor made about the
+  values it defined still holds. Widening a closed set, an `enum` or a `const`, narrows no
+  constraint but changes one, so it is a major change. A minor is not a promise that the
+  newer schema accepts every older line: a schema that is open to unknown fields cannot be,
+  because an older line may already carry a value under a name the new minor defines. A reader
+  that lacks the exact schema for a newer minor can still rely on the fields it knows.
+- A **major** bump may remove, rename or retype a field, add a required one, narrow a
+  constraint, widen a closed set, or weaken a guarantee. A reader **MUST NOT** report a line of a major it does not
+  support as validated.
+- A **patch** bump changes descriptions only, by an editorial correction or a clarification
+  that preserves every guarantee of the version before it. "Descriptions only" does not permit
+  a semantic change made in a description: a description that changes a field's meaning is not
+  a patch, and is a minor or a major by the rules above.
+
+These rules on meaning were made explicit on 2026-12-04 (flyingrobots/parley-vous#160) and
+govern every schema version released from then on. `parley.lens` 1.1.0, released before them
+under the protocol's former name, withdrew a guarantee of 1.0.0 as a minor; it stays released as
+a recorded exception (flyingrobots/parley#146), and no version moves for it. A draft under
+`Unreleased` still changes in place, as this section says below.
 
 Parley-vous schemas are **open**: they do not set `additionalProperties: false` anywhere, nested
 objects included, except on `_schema` itself. Each message schema pins both `_schema.id` and
@@ -979,8 +1008,16 @@ receipt naming where, after the record it names:
 
 `in` is the `seq` of the affected record (the head, a result, an error, a reasoning line, or the
 stored record a sidecar holds, by its `source`) and `at` is a JSON Pointer within it. The `end`
-event's `redacted` flag (§3.3) is `true` whenever the head carries `redacted` or any `redaction`
-event was emitted, so a replay decision has one place to look.
+event's `redacted` flag (§3.3) is `true` whenever a head that carries `redacted` or any
+`redaction` event reached the receipt, or may have reached it in part, so a replay decision has
+one place to look. A receipt whose `end` says `redacted: true` may therefore hold neither, when
+the write that would have carried one failed with an uncertain outcome, and the run then closed
+with `4` (§3.3, §5.4). The converse does not hold: when the receipt holds a head with `redacted`
+or a `redaction` event, any `end` present for the run **MUST** carry `redacted: true`. A receipt
+can also hold one and no `end` at all, when a crash or a terminal write failure stops the run
+(incomplete lifecycle evidence, §3.3). Either of the two alone is enough: a reader treats the
+head's field, any `redaction` event, or `end.redacted: true` as a redacted receipt, with or
+without an `end`.
 
 **Redaction and the declared schema.** Replacing a value can leave a record invalid under the
 schema it declares (§4.5): an integer field that held the secret now holds the string

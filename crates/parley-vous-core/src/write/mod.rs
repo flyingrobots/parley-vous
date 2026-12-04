@@ -124,6 +124,14 @@
 //! cloned. A tool that finds its arguments unusable before the bootstrap line gives the run up
 //! with [`StartupFailure::arguments_invalid`] ([`Reserved::abandon`]).
 //!
+//! # Inputs and `inv`
+//!
+//! [`Inputs`] holds what a run declared as inputs (spec §2.2): [`Inputs::supply`] and
+//! [`Inputs::read_input`] record the bytes the program saw, [`Inputs::unreadable`] an input it
+//! could not read, and [`Inputs::settle`] digests the rest ([`digest_input`], [`digest_tree`]) and
+//! gives the `receipt.inputs` record and `inv`. [`Question::inv`] is the derivation, documented in
+//! the [`Question`] type's module; with no inputs it is known at the bootstrap line.
+//!
 //! # What each refusal means for the caller
 //!
 //! A refusal writes nothing and takes no `seq`, and never carries a declared secret from the record. (The clock's reading in [`Refusal::ClockOutOfRange`] is the clock's, public like `t`, and is named even if a secret equals it.) What the run
@@ -143,6 +151,8 @@ mod declared;
 mod discovery;
 mod head;
 mod ignore;
+mod inputs;
+mod inv;
 mod line;
 mod measure;
 mod place;
@@ -167,6 +177,11 @@ pub use discovery::{
 };
 pub use head::{Head, HeadInput, InputDecl, build_head};
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
+pub use inputs::{
+    DeclaredInput, INPUT_UNREAD, INPUT_UNREADABLE, InputError, Inputs, MAX_TREE_DEPTH, Settled,
+    digest_input, digest_tree,
+};
+pub use inv::Question;
 pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, PLACEHOLDER_RUN_ID, RunId};
 pub use place::{Place, Relocation, RelocationCause, StartupCode, StartupFailure, place_receipt};
 pub use record::Record;

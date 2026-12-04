@@ -8,15 +8,29 @@
 //! One invariant, which every rule below serves:
 //!
 //! > Nothing written to any sink contains a declared secret; every replacement made in any line
-//! > written is recorded as a redaction event pointing at it; `end.redacted` is true if and only if
-//! > a redaction event or a head `redacted` field was actually written.
+//! > written is recorded as a redaction event pointing at it; `end.redacted` is true when a
+//! > redaction event or a head `redacted` field may have reached the receipt, and false only when
+//! > neither can have.
 //!
 //! So: a diagnostic the run writes is a line like any other, and a secret replaced in it is
 //! recorded; a redaction event's pointer is not scrubbed again, and a pointer that, once escaped,
 //! would carry a secret refuses the record ([`Refusal::PointerCarriesSecret`]) because the receipt
-//! cannot both record the place and not leak it; a redaction event the receipt could not take (or
-//! the head that carries `redacted`) does not make `end.redacted` true; and a clock that cannot
-//! give a time is a failed port (status 4), not a reason to drop an event.
+//! cannot both record the place and not leak it; and a clock that cannot give a time is a failed
+//! port (status 4), not a reason to drop an event.
+//!
+//! `end.redacted` fails closed (spec §3.3; owner's ruling on flyingrobots/parley-vous#329):
+//!
+//! - It is set when the append of the head that carries `redacted`, or of a `redaction` event,
+//!   succeeded, or failed in any way not listed below, which may have left bytes:
+//!   [`FsErrorKind::Other`] (the outcome is unknown, a flush or close error among them) and
+//!   [`FsErrorKind::ShortWrite`] with any byte written.
+//! - An outcome that guarantees no byte landed does not set it: [`FsErrorKind::NotFound`],
+//!   [`FsErrorKind::InvalidPath`], a short write of none, or a receipt already dead (no append is
+//!   made).
+//! - It is sticky: nothing clears it once set.
+//! - The failed append is still a failed receipt sink: reported, status 4. `true` says nothing
+//!   about delivery, durability or completeness.
+//! - [`Run::end`] reads it once, to build the one `end` line every sink and [`Ended::line`] carry.
 //!
 //! A [`Run`] takes a [`Started`] and the three ports it writes through on every call; it keeps no
 //! port. Every line is built by the run's one [`LineWriter`], so there is one `seq` and nothing is
@@ -147,7 +161,8 @@ pub struct Run {
     failed: bool,
     /// An `error` line was written: the run ends with status 2 unless a sink failed.
     reported_error: bool,
-    /// The head carries `redacted` or a `redaction` event was written (`end.redacted`, §3.3).
+    /// A head that carries `redacted`, or a `redaction` event, may have reached the receipt
+    /// (`end.redacted`, §3.3). Set fail closed and never cleared.
     redacted: bool,
     phase: Phase,
 }
@@ -1297,5 +1312,137 @@ mod tests {
                 l["event"] == "redaction" && l["at"] == "/fields/0" && l["in"] == error["seq"]
             });
         assert!(recorded, "the replacement in the field list is recorded");
+    }
+
+    /// A run with no secret, so its head carries no `redacted`, holding one queued `redaction`
+    /// event whose append to the receipt meets `fault`. Only the event can set `end.redacted`.
+    fn a_redaction_event_meets(
+        fault: crate::memory::Fault,
+    ) -> (Run, MemoryFilesystem, MemoryClock, MemoryStreams) {
+        let (mut run, mut fs, clock, streams) = started();
+        let path = run.started().place.path.clone();
+        fs.inject(
+            crate::memory::Op::Append,
+            crate::memory::Paths::Exactly(&path),
+            fault,
+            0,
+            Some(1),
+        )
+        .unwrap();
+        run.pending.push_back(Pending::Redaction {
+            seq: 1,
+            at: String::from("/argv/0"),
+        });
+        (run, fs, clock, streams)
+    }
+
+    fn end_line(ended: &Ended) -> serde_json::Value {
+        serde_json::from_str(ended.line.as_ref().unwrap().text()).unwrap()
+    }
+
+    #[test]
+    fn a_redaction_event_whose_append_may_have_written_bytes_sets_end_redacted() {
+        // Owner's ruling on flyingrobots/parley-vous#329: fail closed. `Other` is an append whose
+        // outcome is unknown; a partial or short write with bytes, or a failure after the
+        // effect, left some of the line in the receipt.
+        use crate::memory::Fault;
+        for fault in [
+            Fault::Refuse(FsErrorKind::Other, String::from("unknown")),
+            Fault::FailAfterEffect(String::from("closed badly")),
+            Fault::PartialWrite {
+                written: 5,
+                message: String::from("disk full"),
+            },
+            Fault::ShortWrite { written: 5 },
+        ] {
+            let (mut run, mut fs, mut clock, mut streams) = a_redaction_event_meets(fault.clone());
+            let ended = run.end(&mut fs, &mut clock, &mut streams, 0).unwrap();
+            let end = end_line(&ended);
+            assert_eq!(end["redacted"], true, "{fault:?}");
+            // The uncertain append is still a failed receipt sink: reported, and status 4.
+            assert_eq!((ended.status, end["status"].as_u64()), (4, Some(4)));
+            let stderr = String::from_utf8(streams.written(StreamName::Stderr).to_vec()).unwrap();
+            assert!(stderr.contains(r#""event":"error""#), "{fault:?}: {stderr}");
+        }
+    }
+
+    #[test]
+    fn an_append_that_guarantees_no_receipt_bytes_does_not_set_end_redacted() {
+        // The file is not there, or the write stopped before its first byte: the receipt cannot
+        // hold the event, so the failure is reported but claims no redaction.
+        use crate::memory::Fault;
+        for fault in [
+            Fault::Refuse(FsErrorKind::NotFound, String::from("gone")),
+            Fault::ShortWrite { written: 0 },
+        ] {
+            let (mut run, mut fs, mut clock, mut streams) = a_redaction_event_meets(fault.clone());
+            let ended = run.end(&mut fs, &mut clock, &mut streams, 0).unwrap();
+            let end = end_line(&ended);
+            assert_eq!(end["redacted"], false, "{fault:?}");
+            assert_eq!((ended.status, end["status"].as_u64()), (4, Some(4)));
+        }
+        // A receipt already dead takes no append at all: the event queued behind the result
+        // that killed it is dropped, and claims nothing.
+        let (mut run, mut fs, mut clock, mut streams) = started();
+        let path = run.started().place.path.clone();
+        fs.inject(
+            crate::memory::Op::Append,
+            crate::memory::Paths::Exactly(&path),
+            Fault::Refuse(FsErrorKind::Other, String::from("unknown")),
+            0,
+            None,
+        )
+        .unwrap();
+        let next = Record::parse(
+            r#"{"event":"result","n":1,"_schema":{"id":"x.result","version":"1.0.0"}}"#,
+        )
+        .unwrap();
+        run.emit(
+            &mut fs,
+            &mut clock,
+            &mut streams,
+            Route::Stdout,
+            &next,
+            &Scrub::Tool,
+        )
+        .unwrap();
+        run.pending.push_back(Pending::Redaction {
+            seq: 1,
+            at: String::from("/argv/0"),
+        });
+        let ended = run.end(&mut fs, &mut clock, &mut streams, 0).unwrap();
+        assert_eq!(end_line(&ended)["redacted"], false);
+    }
+
+    #[test]
+    fn end_redacted_is_sticky_once_an_append_may_have_written_a_redaction() {
+        // Later writes that succeed (here to stdout, the receipt being dead) do not clear it.
+        let (mut run, mut fs, mut clock, mut streams) = a_redaction_event_meets(
+            crate::memory::Fault::Refuse(FsErrorKind::Other, String::from("unknown")),
+        );
+        for n in 1..=3 {
+            let next = Record::parse(&alloc::format!(
+                r#"{{"event":"result","n":{n},"_schema":{{"id":"x.result","version":"1.0.0"}}}}"#
+            ))
+            .unwrap();
+            run.emit(
+                &mut fs,
+                &mut clock,
+                &mut streams,
+                Route::Stdout,
+                &next,
+                &Scrub::Tool,
+            )
+            .unwrap();
+            assert!(run.redacted, "after result {n}");
+        }
+        let ended = run.end(&mut fs, &mut clock, &mut streams, 0).unwrap();
+        assert_eq!(end_line(&ended)["redacted"], true);
+        let stdout = String::from_utf8(streams.written(StreamName::Stdout).to_vec()).unwrap();
+        assert_eq!(
+            stdout.matches(r#""event":"result""#).count(),
+            3,
+            "the later writes succeeded: {stdout}"
+        );
     }
 }
