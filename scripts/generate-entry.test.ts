@@ -6,7 +6,7 @@
 // injected.
 import { liftDefaultTimeout } from "./test-timeout";
 import { describe, expect, test } from "bun:test";
-import { symlinkSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { symlinkSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -403,6 +403,39 @@ describe("the generator versions are exact, and the build args come from them (M
     } finally {
       chmodSync(join(moved, SCHEMAS), 0o755);
     }
+  });
+  test.skipIf(process.getuid?.() === 0)("a schemas directory that becomes unreadable while the image builds is the named refusal at write time, not generate.crashed", () => {
+    const moved = root();
+    const lines: Record<string, unknown>[] = [];
+    const out = image(".");
+    try {
+      const code = run([], {
+        root: moved,
+        // The preflight has passed; the directory changes while the image builds.
+        image: () => { chmodSync(join(moved, SCHEMAS), 0o000); return { dir: out }; },
+        out: (l) => lines.push(l),
+      });
+      expect(code).toBe(2);
+      expect(lines[0]).toMatchObject({ event: "error", code: "generate.output_unreadable" });
+    } finally {
+      chmodSync(join(moved, SCHEMAS), 0o755);
+    }
+  });
+  test("a link made at a file while the image builds is the named refusal at write time, not generate.crashed", () => {
+    const moved = root();
+    const outside = tmp("target");
+    const target = join(outside, "t.txt");
+    writeFileSync(target, "untouched\n");
+    const lines: Record<string, unknown>[] = [];
+    const out = image(".");
+    const code = run([], {
+      root: moved,
+      image: () => { const f = join(moved, MANIFEST); renameSync(f, join(outside, "gone")); symlinkSync(target, f); return { dir: out }; },
+      out: (l) => lines.push(l),
+    });
+    expect(code).toBe(2);
+    expect(lines[0]).toMatchObject({ event: "error", code: "generate.output_symlink" });
+    expect(readFileSync(target, "utf8")).toBe("untouched\n");
   });
   test("a baseline that cannot be resolved is refused whatever the tree holds, never an empty baseline", () => {
     const notGit = root();

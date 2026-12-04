@@ -234,13 +234,18 @@ export function outputRefusal(root: string, writing: string[] = []): { code: str
   return null;
 }
 
+/** A refusal with its stable code, thrown where the caller reports it as the error line it names. */
+export class OutputRefused extends Error {
+  constructor(readonly code: string, message: string) { super(message); }
+}
+
 /** Write an image run's outputs and the manifest into `root`; stale top-level schema files go. */
 export function writeOutput(root: string, outDir: string): { schemas: number } {
   const made = readOutput(outDir);
   if (!made.bundle || Object.keys(made.schemas).length === 0) throw new Error("the image wrote no schemas or no bundle");
   if (!made.messages) throw new Error("the image wrote no Rust module");
   const refused = outputRefusal(root, Object.keys(made.schemas));
-  if (refused) throw new Error(refused.error);
+  if (refused) throw new OutputRefused(refused.code, refused.error);
   mkdirSync(join(root, SCHEMAS), { recursive: true });
   mkdirSync(dirname(join(root, MESSAGES)), { recursive: true });
   mkdirSync(join(root, "generated"), { recursive: true });
@@ -426,7 +431,7 @@ export function run(argv: string[], deps: Deps): number {
     write({ event: "generate.result", mode: "generate", docker: true, ok: problems.length === 0, problems, schemas });
     return problems.length === 0 ? 0 : 1;
   } catch (e) {
-    return fail("generate.crashed", e instanceof Error ? e.message : String(e));
+    return e instanceof OutputRefused ? fail(e.code, e.message) : fail("generate.crashed", e instanceof Error ? e.message : String(e));
   }
 }
 
