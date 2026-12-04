@@ -104,7 +104,8 @@ export const outcomesCovered: Covers<Messages.RunOutcome, (typeof OUTCOMES)[numb
 export const reasonsCovered: Covers<Messages.RunReason, (typeof UNDETERMINED_REASONS)[number]> = true;
 export const droppableCovered: Covers<Messages.DroppedField, (typeof DROPPABLE)[number]> = true;
 
-// --- The reader's types stay readonly all the way down, as they were before they were generated. ---
+// --- The reader's types stay readonly where they were before they were generated: every named
+// field, nested object and array below. Values inside `resolved` are unknown JSON and are not. ---
 // A digest shares its query, asker, budget and window with the query it answers, so a write
 // through the digest would change the caller's query.
 export function digestIsReadonly(digest: Digest, section: RunSection, fold: RunFold, loss: Loss, entry: LensEntry): void {

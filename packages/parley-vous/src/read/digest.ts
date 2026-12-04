@@ -152,6 +152,7 @@ export const RUN_SECTION_BYTES = 512;
  */
 export interface RunSection extends Readonly<Omit<GeneratedRunSection, "argv" | "resolved" | "folded" | "dropped">> {
   readonly argv?: readonly string[];
+  /** Its top-level keys are readonly; the JSON values under them are `unknown` and not made readonly. */
   readonly resolved?: Readonly<Record<string, unknown>>;
   /** Here `stands_for` is always present, where the message leaves it optional. */
   readonly folded?: RunFold;
@@ -176,9 +177,13 @@ export interface Loss extends Readonly<LensLoss> {
 
 /**
  * The `parley-vous.lens` payload. The writer owns the envelope (§1.3), so `t`, `seq` and `run` are
- * not here. Every object and array in it is readonly, not only its own fields: `query`, `asker`,
- * `budget` and `window` are the objects the digest was built from, shared with the caller, so a
- * write through the digest would change the caller's query.
+ * not here. Its own fields are readonly, and so are the members of `query`, `asker`, `budget`,
+ * `window` and `loss`, the `runs` and `records` arrays, and each run section's and entry's fields
+ * as `RunSection` and `LensEntry` state them. `query`, `asker`, `budget` and `window` are the
+ * objects the digest was built from, shared with the caller, so a write through them would change
+ * the caller's query. Values inside a section's `resolved` are not made readonly: it is the
+ * receipt's own JSON object, typed `unknown` below its top-level keys, so a caller that narrows a
+ * nested value can still change it, and the receipt's record with it.
  */
 export interface Digest extends Readonly<Omit<Lens, "t" | "seq" | "run" | "_schema" | "session" | "query" | "asker" | "budget" | "window" | "loss" | "runs" | "records">> {
   /** The recorded query this digest answers, by `(run, seq)`. */
