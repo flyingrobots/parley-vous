@@ -12,13 +12,17 @@
 
 mod read_query_common;
 
+use parley_vous_core::memory::MemoryEnvironment;
 use parley_vous_core::memory::{Fault, MemoryRandomness, Op, Paths};
 use parley_vous_core::port::{
     Access, Clock, DirHandle, Filesystem, FsErrorKind, MonotonicNanos, UnixMillis,
 };
-use parley_vous_core::read::{QueryOptions, query_receipts};
-use read_query_common::{WIDE, World, request};
+use parley_vous_core::port::{EnvError, Environment};
+use parley_vous_core::read::{QueryError, QueryOptions, QueryOutcome, query_receipts};
+use parley_vous_core::write::Refusal;
+use read_query_common::{RECEIPTS, WIDE, World, request};
 use serde_json::{Value, json};
+use std::cell::Cell;
 
 fn head_effects(w: &World, run: &str) -> Value {
     let load = w.load();
@@ -177,4 +181,105 @@ fn the_head_declares_no_ignore_file_that_was_already_there() {
         effects["bookkeeping"].as_array().unwrap(),
         &vec![entry("create", dir), entry("append", dir)]
     );
+}
+
+#[test]
+fn a_read_whose_head_is_refused_says_whether_its_receipt_was_taken_back() {
+    let (mut left_behind, mut clean) = (0, 0);
+    for good in 0..40 {
+        for stuck in [false, true] {
+            let mut w = World::new();
+            if stuck {
+                w.fs.inject(
+                    Op::RemoveFile,
+                    Paths::Under(RECEIPTS),
+                    Fault::Refuse(FsErrorKind::Other, "no permission".to_owned()),
+                    0,
+                    None,
+                )
+                .unwrap();
+            }
+            let mut clock = FailingClock { good, read: 0 };
+            let outcome = query_receipts(
+                &mut w.fs,
+                &w.env,
+                &mut clock,
+                &mut MemoryRandomness::from_seed(3),
+                &mut w.streams,
+                &request("everything", WIDE),
+                &QueryOptions::default(),
+            );
+            let Err(QueryError::Abandoned { refusal, left }) = outcome else {
+                continue;
+            };
+            assert!(
+                matches!(refusal, Refusal::ClockOutOfRange { .. }),
+                "{refusal:?}"
+            );
+            if stuck {
+                assert_eq!(left.len(), 1, "{left:?}");
+                assert!(
+                    left[0].starts_with(RECEIPTS) && w.exists(&left[0]),
+                    "{left:?}"
+                );
+                left_behind += 1;
+            } else {
+                assert_eq!(left, Vec::<String>::new());
+                clean += 1;
+            }
+        }
+    }
+    assert!(left_behind > 0 && clean > 0, "{left_behind} {clean}");
+}
+
+/// An environment whose working directory moves after it is first read, as another thread's
+/// `chdir` can move a real process's.
+struct Moving {
+    inner: MemoryEnvironment,
+    reads: Cell<u32>,
+}
+
+impl Environment for Moving {
+    fn var(&self, name: &str) -> Result<Option<String>, EnvError> {
+        self.inner.var(name)
+    }
+
+    fn current_dir(&self) -> Result<String, EnvError> {
+        self.reads.set(self.reads.get() + 1);
+        Ok(if self.reads.get() == 1 {
+            "/work".to_owned()
+        } else {
+            "/elsewhere".to_owned()
+        })
+    }
+
+    fn home_dir(&self) -> Result<Option<String>, EnvError> {
+        self.inner.home_dir()
+    }
+}
+
+#[test]
+fn the_receipt_is_placed_in_the_directory_the_read_was_made_against() {
+    let mut w = World::new();
+    w.fs.create_dir_all("/elsewhere", Access::Default).unwrap();
+    let env = Moving {
+        inner: w.env.clone(),
+        reads: Cell::new(0),
+    };
+    let outcome = query_receipts(
+        &mut w.fs,
+        &env,
+        &mut w.clock,
+        &mut w.random,
+        &mut w.streams,
+        &request("everything", WIDE),
+        &QueryOptions::default(),
+    )
+    .unwrap();
+    let QueryOutcome::Answered(answer) = outcome else {
+        panic!("refused")
+    };
+    assert!(answer.receipt.starts_with(RECEIPTS), "{}", answer.receipt);
+    assert!(!w.exists("/elsewhere/.parley-vous"));
+    assert!(answer.load.bundles.iter().any(|b| b.run == answer.run));
 }

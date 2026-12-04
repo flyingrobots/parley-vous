@@ -143,16 +143,24 @@ fn rd_17f_two_records_stamped_the_same_millisecond_are_ordered_by_run_and_seq() 
     let (a, b) = (run_id(7), run_id(3));
     w.receipt(&a, &[head(&a, 1, T0), end(&a, 2, T0, 0)]);
     w.receipt(&b, &[head(&b, 1, T0), end(&b, 2, T0, 0)]);
-    let answer = read(&mut w, "everything");
+    let want = [
+        format!("{b}:1"),
+        format!("{b}:2"),
+        format!("{a}:1"),
+        format!("{a}:2"),
+    ];
+    // The load hands the records over in run and seq order already, so they are ranked reversed:
+    // only the key's run and seq parts can put them back.
+    let load = w.load();
+    let mut records: Vec<&LoadedRecord> =
+        load.bundles.iter().flat_map(|b| b.records.iter()).collect();
+    records.reverse();
     assert_eq!(
-        ids(&answer.ranking.records()),
-        [
-            format!("{b}:1"),
-            format!("{b}:2"),
-            format!("{a}:1"),
-            format!("{a}:2")
-        ]
+        ids(&rank_records(View::Everything, &records).records()),
+        want
     );
+    let answer = read(&mut w, "everything");
+    assert_eq!(ids(&answer.ranking.records()), want);
 }
 
 #[test]
@@ -749,10 +757,14 @@ fn runs_stamped_the_same_millisecond_are_ordered_by_the_bytes_of_their_ids() {
     let (upper, lower) = ("01M81NYC9E28S33150VJBZZZZZ", "01m81nyc9e28s33150vjb00000");
     w.receipt(upper, &[head(upper, 1, T0)]);
     w.receipt(lower, &[head(lower, 1, T0)]);
-    let answer = read(&mut w, "everything");
+    let load = w.load();
+    let mut records: Vec<&LoadedRecord> =
+        load.bundles.iter().flat_map(|b| b.records.iter()).collect();
+    // Ranked in the reverse of the load's order, so the order below is the key's own.
+    records.reverse();
     // By bytes `Z` (0x5A) is before `m` (0x6D); a locale's order would put the lower case first.
     assert_eq!(
-        ids(&answer.ranking.records()),
+        ids(&rank_records(View::Everything, &records).records()),
         [format!("{upper}:1"), format!("{lower}:1")]
     );
 }

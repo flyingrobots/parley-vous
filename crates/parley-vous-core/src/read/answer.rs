@@ -161,6 +161,13 @@ pub enum QueryError {
     /// was written), or a line after the head was refused (the run ended with status 4 where the
     /// writer allowed it, and is otherwise left without an `end`, which says it did not finish).
     Write(Refusal),
+    /// The head could not be built or written, so the run was taken back.
+    Abandoned {
+        /// Why the head was refused.
+        refusal: Refusal,
+        /// What remains of the run's bundle.
+        left: Vec<String>,
+    },
     /// The receipts could not be located; the run reported it and ended with `status`.
     Load {
         /// Why.

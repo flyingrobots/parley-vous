@@ -116,7 +116,15 @@ fn the_head_declares_reads_of_every_history_segment_named() {
     assert!(reads.contains(&"/work/h/a.jsonl"), "{reads:?}");
     assert!(reads.contains(&"/elsewhere/b.jsonl"), "{reads:?}");
     assert!(
-        reads.contains(&format!("{RECEIPTS}/*").as_str()),
+        reads.contains(&format!("{RECEIPTS}/**").as_str()),
+        "{reads:?}"
+    );
+    // Both receipt locations, each with what lies beneath it: a sidecar is under a run's
+    // directory inside the receipt directory (spec §5).
+    assert!(
+        reads
+            .iter()
+            .any(|r| r.starts_with("/state/parley-vous/") && r.ends_with("/receipts/**")),
         "{reads:?}"
     );
 }
