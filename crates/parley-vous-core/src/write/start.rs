@@ -345,7 +345,10 @@ impl Reserved {
 }
 
 /// Removes the receipt file this run reserved, through the held directory when there is one, and
-/// says whether it is still there. It does not let go of the directory.
+/// says whether it may still be there. It fails closed: the receipt counts as gone only when its
+/// absence is established (the remove succeeded, or the remove or a later look said `NotFound`);
+/// any other outcome, a look that fails some other way included, counts it as left. It does not let
+/// go of the directory.
 pub(crate) fn remove_receipt_file<F: Filesystem>(fs: &mut F, place: &Place) -> bool {
     let path = place.path.as_str();
     match place.handle {
@@ -355,7 +358,13 @@ pub(crate) fn remove_receipt_file<F: Filesystem>(fs: &mut F, place: &Place) -> b
             fs.remove_in(dir, name)
                 .is_err_and(|e| e.kind() != FsErrorKind::NotFound)
         }
-        None => fs.remove_file(path).is_err() && fs.metadata(path).is_ok(),
+        None => match fs.remove_file(path) {
+            Ok(()) => false,
+            Err(e) if e.kind() == FsErrorKind::NotFound => false,
+            Err(_) => !fs
+                .metadata(path)
+                .is_err_and(|e| e.kind() == FsErrorKind::NotFound),
+        },
     }
 }
 

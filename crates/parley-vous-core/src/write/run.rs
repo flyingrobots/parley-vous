@@ -321,8 +321,11 @@ impl Run {
     /// it can: **the receipt goes first**, and only when it is gone are the sidecars it names
     /// removed. A receipt that cannot be removed keeps every sidecar, and each that is, or may be, still
     /// there is reported (one already gone is not). A sidecar that cannot be removed after the receipt went is reported alone. The
-    /// return is the absolute path of every part of the bundle that remains: **empty only when
-    /// nothing does**. The directory is released whatever remains.
+    /// return is the absolute path of every part of the bundle that remains or may remain: **empty
+    /// only when nothing does**. It fails closed: a part is left out only when its absence is
+    /// established (its removal succeeded, or the host said `NotFound`), so a listed path may or
+    /// may not still exist, and an unlisted one is known gone. The directory is released whatever
+    /// remains.
     ///
     /// On a run that has ended it does **nothing** and returns nothing left: the receipt is
     /// complete, `end` already released the directory, and a finished receipt is never taken back.

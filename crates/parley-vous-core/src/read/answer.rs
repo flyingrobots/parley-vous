@@ -162,14 +162,18 @@ pub enum QueryError {
     /// writer allowed it, and is otherwise left without an `end`, which says it did not finish).
     Write(Refusal),
     /// The head could not be built or written (a clock that reads no time a line can hold, for
-    /// one), so the run was taken back with [`Run::abort`](crate::write::Run::abort): its
-    /// bootstrap line is on stdout, and its receipt was to be removed.
+    /// one), so the run was taken back with [`Run::abort`](crate::write::Run::abort). The writer
+    /// attempted the bootstrap line on stdout first; stdout may have received nothing, if that
+    /// write failed. The receipt was then to be removed.
     Abandoned {
         /// Why the head was refused.
         refusal: Refusal,
-        /// The absolute path of every part of the run's bundle that remains, its receipt first:
-        /// empty only when cleanup removed everything. A receipt named here is an unfinished one,
-        /// with no head, that the caller is told of rather than left to assume gone.
+        /// The absolute path of every part of the run's bundle that remains or may remain, its
+        /// receipt first: empty only when cleanup established that nothing does. It fails closed,
+        /// as `Run::abort` does: a listed path may or may not still exist (the host could not
+        /// confirm its removal), and an unlisted one is known gone. A receipt named here is an
+        /// unfinished one, with no head, that the caller is told of rather than left to assume
+        /// gone.
         left: Vec<String>,
     },
     /// The receipts could not be located; the run reported it and ended with `status`.
