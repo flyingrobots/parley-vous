@@ -77,24 +77,43 @@ pub(crate) fn violations_of(text: &str) -> Vec<String> {
     found
 }
 
+/// The one rule for a node: the way it breaks its shape, if it does. [`walk`] stops at the first
+/// node that does, and [`collect`] names them all, so the refusal and the diagnostic that names
+/// the fields cannot disagree about which nodes are wrong.
+fn node_violation(value: &Value, shape: &Shape, path: &[String]) -> Option<Violation> {
+    match value {
+        Value::Null if shape.forbids_null(path) => Some(Violation::Null { at: pointer(path) }),
+        other
+            if !matches!(other, Value::Number(_) | Value::Null)
+                && shape.integer_at(path).is_some() =>
+        {
+            Some(Violation::Integer {
+                at: pointer(path),
+                fault: IntegerFault::NotAnInteger,
+            })
+        }
+        other
+            if value_kind(other)
+                .is_some_and(|k| shape.kind_at(path).is_some_and(|want| want != k)) =>
+        {
+            Some(Violation::Type { at: pointer(path) })
+        }
+        Value::Number(number) => {
+            let field = shape.integer_at(path)?;
+            integer_fault(&number.to_string(), field.min, field.max).map(|fault| {
+                Violation::Integer {
+                    at: pointer(path),
+                    fault,
+                }
+            })
+        }
+        _ => None,
+    }
+}
+
 fn collect(value: &Value, shape: &Shape, path: &mut Vec<String>, found: &mut Vec<String>) {
     // A node that breaks its shape is named and not descended into, as `walk` stops there.
-    let wrong = match value {
-        Value::Null => shape.forbids_null(path),
-        Value::Number(number) => {
-            shape.integer_at(path).is_some_and(|field| {
-                integer_fault(&number.to_string(), field.min, field.max).is_some()
-            }) || shape
-                .kind_at(path)
-                .is_some_and(|want| value_kind(value).is_some_and(|k| want != k))
-        }
-        other => {
-            shape.integer_at(path).is_some()
-                || value_kind(other)
-                    .is_some_and(|k| shape.kind_at(path).is_some_and(|want| want != k))
-        }
-    };
-    if wrong {
+    if node_violation(value, shape, path).is_some() {
         found.push(pointer(path));
         return;
     }
@@ -118,36 +137,10 @@ fn collect(value: &Value, shape: &Shape, path: &mut Vec<String>, found: &mut Vec
 }
 
 fn walk(value: &Value, shape: &Shape, path: &mut Vec<String>) -> Result<(), Refusal> {
+    if let Some(violation) = node_violation(value, shape, path) {
+        return Err(Refusal::Invalid(violation));
+    }
     match value {
-        Value::Null if shape.forbids_null(path) => {
-            Err(Refusal::Invalid(Violation::Null { at: pointer(path) }))
-        }
-        other
-            if !matches!(other, Value::Number(_) | Value::Null)
-                && shape.integer_at(path).is_some() =>
-        {
-            Err(Refusal::Invalid(Violation::Integer {
-                at: pointer(path),
-                fault: IntegerFault::NotAnInteger,
-            }))
-        }
-        other
-            if value_kind(other)
-                .is_some_and(|k| shape.kind_at(path).is_some_and(|want| want != k)) =>
-        {
-            Err(Refusal::Invalid(Violation::Type { at: pointer(path) }))
-        }
-        Value::Number(number) => {
-            if let Some(field) = shape.integer_at(path)
-                && let Some(fault) = integer_fault(&number.to_string(), field.min, field.max)
-            {
-                return Err(Refusal::Invalid(Violation::Integer {
-                    at: pointer(path),
-                    fault,
-                }));
-            }
-            Ok(())
-        }
         Value::Array(items) => {
             for (index, item) in items.iter().enumerate() {
                 path.push(format!("{index}"));

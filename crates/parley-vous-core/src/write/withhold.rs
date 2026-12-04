@@ -70,7 +70,11 @@ impl Check<'_> {
 }
 
 /// Why a record was withheld in place of being written (spec §5.3).
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Its `Display` and `Debug` print no string of the tool's: the event, the schema pair and the
+/// pointers are the tool's text, and a declared secret can be in any of them. The code is the
+/// error's, and the fields are for the caller who holds the value.
+#[derive(Clone, PartialEq, Eq)]
 pub enum Withheld {
     /// Redaction made the record invalid under its declared schema.
     Conflict {
@@ -232,9 +236,38 @@ impl Withheld {
 }
 
 impl fmt::Display for Withheld {
-    /// The error's `problem` and its code, with no value in either.
+    /// What happened and the code it is reported as: no string of the record's or its schema's.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}; reported as {}", self.problem(), self.code())
+        write!(f, "a record was withheld; reported as {}", self.code())
+    }
+}
+
+impl fmt::Debug for Withheld {
+    /// The kind only: the fields hold the tool's strings.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Conflict { .. } => f.debug_struct("Conflict").finish_non_exhaustive(),
+            Self::Unchecked { .. } => f.debug_struct("Unchecked").finish_non_exhaustive(),
+        }
+    }
+}
+
+impl Withheld {
+    /// A copy with the record's event and schema pair passed through `scrub`: the copy that leaves
+    /// a run holds no declared secret in its identity. (The pointers are scrubbed already.)
+    #[must_use]
+    pub fn with_identity_scrubbed(&self, scrub: &dyn Fn(&str) -> String) -> Self {
+        let mut copy = self.clone();
+        let (Self::Conflict {
+            event, id, version, ..
+        }
+        | Self::Unchecked {
+            event, id, version, ..
+        }) = &mut copy;
+        *event = scrub(event);
+        *id = scrub(id);
+        *version = scrub(version);
+        copy
     }
 }
 

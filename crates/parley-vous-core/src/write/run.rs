@@ -54,7 +54,7 @@ use crate::write::line::Line;
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::scrub::Scrub;
-use crate::write::start::{Started, remove_receipt};
+use crate::write::start::{Started, remove_receipt_file};
 use crate::write::withhold::{Check, Withheld};
 
 /// The size, in bytes of a line without its newline, above which the receipt stores the record
@@ -287,26 +287,52 @@ impl Run {
             .push((String::from(id), String::from(version), document));
     }
 
-    /// Gives the run up without ending it: removes the receipt this run reserved and releases the
-    /// directory held open since placement, even if the removal fails (the path comes back when
-    /// the receipt is still there). It writes no line, `startup.failed` included. A caller that
-    /// cannot go on after a refused head (it could not rebuild one) calls this instead of
-    /// dropping the run, which would leave the directory held until the process exits.
+    /// Gives the run up without ending it: takes back the receipt this run reserved and the
+    /// sidecars it stored, and releases the directory held open since placement. It writes no
+    /// line, `startup.failed` included. A caller that cannot go on after a refused head (it could
+    /// not rebuild one) calls this instead of dropping the run, which would leave the directory
+    /// held until the process exits.
     ///
-    /// On a run that has ended it does **nothing** and returns `None`: the receipt is complete,
-    /// `end` already released the directory, and a finished receipt is never taken back.
-    pub fn abort<F: Filesystem>(self, fs: &mut F) -> Option<String> {
+    /// The receipt and its sidecars are one bundle (spec §5), and the order keeps it whole where
+    /// it can: **the receipt goes first**, and only when it is gone are the sidecars it names
+    /// removed. A receipt that cannot be removed keeps every sidecar, and all of them are
+    /// reported. A sidecar that cannot be removed after the receipt went is reported alone. The
+    /// return is the absolute path of every part of the bundle that remains: **empty only when
+    /// nothing does**. The directory is released whatever remains.
+    ///
+    /// On a run that has ended it does **nothing** and returns nothing left: the receipt is
+    /// complete, `end` already released the directory, and a finished receipt is never taken back.
+    pub fn abort<F: Filesystem>(self, fs: &mut F) -> Vec<String> {
         if self.phase == Phase::Ended {
-            return None;
+            return Vec::new();
         }
-        // The receipt and its sidecars are one unit (spec §5): the files this run stored go with
-        // it, through the held directory, before the directory is let go.
-        if let Some(dir) = self.started.place.handle {
-            for relative in &self.sidecars {
-                let _ = fs.remove_in(dir, relative);
+        let place = &self.started.place;
+        let mut left = Vec::new();
+        let receipt_left = remove_receipt_file(fs, place);
+        if receipt_left {
+            left.push(place.path.clone());
+        }
+        for relative in &self.sidecars {
+            let path = alloc::format!("{}/{relative}", place.dir);
+            let removed = if receipt_left {
+                // The receipt that names it is still there: the bundle stays whole.
+                false
+            } else if let Some(dir) = place.handle {
+                match fs.remove_in(dir, relative) {
+                    Ok(()) => true,
+                    Err(e) => e.kind() == FsErrorKind::NotFound,
+                }
+            } else {
+                false
+            };
+            if !removed {
+                left.push(path);
             }
         }
-        remove_receipt(fs, &self.started.place)
+        if let Some(dir) = place.handle {
+            fs.close_dir(dir);
+        }
+        left
     }
 
     /// Whether the run has ended: nothing may follow `end`.
@@ -477,7 +503,7 @@ impl Run {
                     let (written, may_hold) = self.deliver_receipt_detail(fs, &event);
                     if written.is_ok() {
                         sidecar = Some(event);
-                    } else if !may_hold && let Some(dir) = self.started.place.handle {
+                    } else if !may_hold {
                         // The append cannot have left the reference (the receipt is gone, or no
                         // byte was written): the file it would name is an orphan, taken back
                         // through the held directory. When the reference may be there, the file
@@ -487,8 +513,7 @@ impl Run {
                             self.started.writer.run().as_str(),
                             line.seq()
                         );
-                        let _ = fs.remove_in(dir, &relative);
-                        self.sidecars.retain(|stored| *stored != relative);
+                        self.retract_sidecar(fs, &relative);
                     }
                     failures.extend(written.err().flatten());
                 }
@@ -642,8 +667,12 @@ impl Run {
         // stands in for it names the fields and the schema pair, from what the check found.
         if let Refusal::Withheld(withheld) = &refusal {
             self.failed = true;
+            // The queued copy is the writer's own to scrub as it writes the error, and so to
+            // record the replacements; the copy that leaves the run holds no secret in its identity.
             self.pending.push_back(Pending::Schema(withheld.clone()));
-            return refusal;
+            let writer = &self.started.writer;
+            let scrubbed = withheld.with_identity_scrubbed(&|text| writer.scrubbed(text));
+            return Refusal::Withheld(Box::new(scrubbed));
         }
         if matches!(
             refusal,
@@ -792,6 +821,22 @@ impl Run {
         }
     }
 
+    /// Takes back a sidecar file this run stored, through the held directory. The ledger forgets it
+    /// only once it is gone (removed, or not there): a removal that failed leaves it on the ledger
+    /// for a later attempt, the abort's among them.
+    fn retract_sidecar<F: Filesystem>(&mut self, fs: &mut F, relative: &str) {
+        let Some(dir) = self.started.place.handle else {
+            return;
+        };
+        let gone = match fs.remove_in(dir, relative) {
+            Ok(()) => true,
+            Err(e) => e.kind() == FsErrorKind::NotFound,
+        };
+        if gone {
+            self.sidecars.retain(|stored| stored != relative);
+        }
+    }
+
     /// Whether the `sidecar` event for `line` would name what is stored: the event is scrubbed
     /// like any line, and a declared secret inside its `path` (`json`, a digit of the `seq`) would
     /// rewrite the reference to a name no file has. Then the record stays inline, which a sidecar
@@ -848,8 +893,7 @@ impl Run {
         // The record stays inline when its stand-in cannot be built, and the file this call
         // stored, which no reference will name, is taken back through the same handle.
         built.map_err(|_| {
-            let _ = fs.remove_in(dir, &relative);
-            self.sidecars.retain(|stored| *stored != relative);
+            self.retract_sidecar(fs, &relative);
             Vec::from_iter(self.kill(Sink::Sidecar))
         })
     }

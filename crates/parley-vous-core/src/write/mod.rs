@@ -91,9 +91,11 @@
 //!
 //! [`Run::new`] takes the [`Started`] run; [`Run::write_head`] writes the head as the receipt's
 //! first line (`seq` 1), the relocation warning after it (`seq` 2, only when placement fell back to
-//! the state directory: from a repository placement the next record takes `seq` 2) and the report
-//! of a stdout that refused the bootstrap line; [`Run::emit`] writes a record to the stream its [`Route`] names and
-//! to the receipt as one event, stores one over [`SIDECAR_THRESHOLD`] bytes beside the receipt, and
+//! the state directory) and the report of a stdout that refused the bootstrap line (which takes
+//! the next `seq`): from a repository placement with a working stdout the first record takes
+//! `seq` 2. [`Run::emit`] writes a record to the stream its [`Route`] names and to the receipt as
+//! one event (an `error` or a `warning` goes to stderr whatever route is named, so `Route::Receipt`
+//! does not keep one off stderr), stores one over [`SIDECAR_THRESHOLD`] bytes beside the receipt, and
 //! follows a line that had a secret replaced with a `redaction` event; [`Run::uncaught`] reports
 //! `uncaught.exception`; [`Run::end`] closes the run and gives the exit status. A sink that fails
 //! is reported once and makes the status 4 (spec §3.4, §5.4).

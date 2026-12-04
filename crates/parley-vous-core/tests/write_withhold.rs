@@ -486,9 +486,10 @@ fn an_ordinary_conflict_is_the_problem_and_the_code() {
         &[],
     ));
     assert_eq!(held.pointers(), ["/value"]);
+    // The Display names no string of the record or its schema: only the code.
     assert_eq!(
         held.to_string(),
-        "the result record was not published: replacing a declared secret at /value left it invalid under count.result@1.0.0 at /value; reported as redaction.schema_conflict"
+        "a record was withheld; reported as redaction.schema_conflict"
     );
 }
 

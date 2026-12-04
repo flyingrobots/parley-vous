@@ -582,11 +582,19 @@ fn a_handle_names_a_directory_not_a_path() {
         FsErrorKind::NotFound
     );
     fs.create_dir_all("/work/d", Access::Default).unwrap();
+    // The replacement has a file of the same name: an append that reached it would succeed.
+    fs.create_new("/work/d/a", b"theirs", Access::Default)
+        .unwrap();
     assert!(fs.create_new_in(held, "b", b"2", Access::Default).is_err());
     assert!(fs.append_in(held, "a", b"x").is_err());
     assert_eq!(
-        fs.list_dir("/work/d").unwrap().len(),
-        0,
+        fs.read("/work/d/a").unwrap(),
+        b"theirs",
+        "the replacement is untouched"
+    );
+    assert_eq!(
+        fs.list_dir("/work/d").unwrap(),
+        ["a"],
         "the replacement was not written"
     );
     // Renamed, it is still itself.

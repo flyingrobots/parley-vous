@@ -22,7 +22,7 @@ the entry under it names each schema version it releases, and those are separate
 
 - **The core runs a run after its bootstrap line** (flyingrobots/parley-vous#222, fourth slice, first
   part). `write::Run` writes the receipt head as the receipt's first line and then, as spec §5
-  requires, the `receipt.relocated` warning (`Started::write_relocation`, `seq` 2) when placement fell back to the state directory (nothing follows the head from a repository placement); routes each
+  requires, the `receipt.relocated` warning (`Started::write_relocation`, `seq` 2) when placement fell back to the state directory (a repository placement writes no relocation warning); routes each
   record to stdout, stderr or the receipt alone, with the receipt's copy one event with the
   stream's; stores a record over 65,536 bytes beside the receipt (`<run>/<seq>.json`, with a
   `sidecar` event of the stored bytes' length and SHA-256 in its place, and the record kept inline

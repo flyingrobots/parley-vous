@@ -1478,9 +1478,8 @@ fn a_clock_refusal_of_a_record_is_a_failed_port_even_when_the_run_goes_on() {
 fn an_ancestor_above_the_root_swapped_after_placement_redirects_nothing() {
     let mut w = world();
     let mut run = started(&mut w, &[], &Map::new());
-    let place = run.started().place.clone();
     assert!(
-        place.handle.is_some(),
+        run.started().place.handle.is_some(),
         "the directory was opened at placement"
     );
     // Another entry is put where the repository's `.parley-vous` was; the directory itself, held
@@ -1814,7 +1813,7 @@ fn a_receipt_directory_another_user_could_write_fails_the_location() {
 // --- the in-scope threads of the sinks review ---
 
 #[test]
-fn a_diagnostic_that_can_never_be_written_is_dropped_and_the_run_goes_on() {
+fn a_declared_slash_problem_secret_does_not_keep_the_stdout_diagnostic_from_the_receipt() {
     // The stdout diagnostic says `writing`, a secret, and `/problem` is a secret too: neither
     // keeps the writer's own diagnostic from being written, and the run goes on to a complete
     // receipt. (The branch that drops an internal record that can never be built is unit-tested
@@ -1833,6 +1832,17 @@ fn a_diagnostic_that_can_never_be_written_is_dropped_and_the_run_goes_on() {
         "{kinds:?}"
     );
     assert_eq!(r.last().unwrap()["status"], 4);
+    // The diagnostic itself reached the receipt, scrubbed.
+    let diagnostic = r
+        .iter()
+        .find(|l| l["code"] == "sink.stdout_failed")
+        .expect("the stdout diagnostic is in the receipt");
+    assert!(
+        diagnostic["problem"]
+            .as_str()
+            .unwrap()
+            .contains("[redacted]")
+    );
 }
 
 #[test]
@@ -1870,7 +1880,7 @@ fn a_run_given_up_after_a_refused_head_releases_its_directory_and_removes_its_re
     );
     let path = run.started().place.path.clone();
     let directory = run.started().place.handle.unwrap();
-    assert_eq!(run.abort(&mut w.fs), None);
+    assert_eq!(run.abort(&mut w.fs), Vec::<String>::new());
     assert!(w.fs.metadata(&path).is_err(), "the receipt is removed");
     assert!(
         w.fs.create_new_in(directory, "x", b"x", Access::Default)
@@ -2048,15 +2058,16 @@ fn a_hundred_redactions_are_drained_in_order() {
     );
     emit(&mut w, &mut run, Route::Stdout, &record(&body));
     assert_eq!(end(&mut w, &mut run, 0), 0);
-    let ats: Vec<String> = receipt(&w, &run)
-        .iter()
-        .filter(|l| l["event"] == "redaction")
-        .map(|l| l["at"].as_str().unwrap().to_owned())
-        .collect();
-    assert_eq!(ats.len(), 100);
-    let mut sorted = ats.clone();
-    sorted.sort();
-    assert_eq!(ats, sorted, "in the order the scrub found them");
+    let r = receipt(&w, &run);
+    let result_seq = r.iter().find(|l| l["event"] == "result").unwrap()["seq"].clone();
+    let events: Vec<&Value> = r.iter().filter(|l| l["event"] == "redaction").collect();
+    let ats: Vec<&str> = events.iter().map(|l| l["at"].as_str().unwrap()).collect();
+    let expected: Vec<String> = (0..100).map(|i| format!("/f{i:03}")).collect();
+    assert_eq!(
+        ats, expected,
+        "each once, in the order the scrub found them"
+    );
+    assert!(events.iter().all(|l| l["in"] == result_seq));
 }
 
 // --- round 24 ---
@@ -2068,7 +2079,7 @@ fn abort_after_end_leaves_the_completed_receipt_alone() {
     assert_eq!(end(&mut w, &mut run, 0), 0);
     let path = run.started().place.path.clone();
     let before = w.fs.read(&path).unwrap();
-    assert_eq!(run.abort(&mut w.fs), None);
+    assert_eq!(run.abort(&mut w.fs), Vec::<String>::new());
     assert_eq!(
         w.fs.read(&path).unwrap(),
         before,
@@ -2183,7 +2194,8 @@ fn a_run_that_withheld_a_record_never_prints_the_tools_strings_in_debug() {
     // the run keeps of it (scrubbed) is not printed either.
     let mut w = world();
     let mut run = started(&mut w, &["hunter2"], &Map::new());
-    let refused = record(r#"{"event":"hunter2","_schema":{"id":"x.hunter2","version":"1.0.0"}}"#);
+    let refused =
+        record(r#"{"event":"hunter2","_schema":{"id":"x.hunter2-visible","version":"1.0.0"}}"#);
     assert_eq!(
         run.emit(
             &mut w.fs,
@@ -2196,10 +2208,14 @@ fn a_run_that_withheld_a_record_never_prints_the_tools_strings_in_debug() {
         .unwrap_err(),
         Refusal::EventCarriesSecret
     );
+    // Not even the scrubbed form of the schema id (`x.[redacted]-visible`) is printed.
     for text in [format!("{run:?}"), format!("{run:#?}")] {
-        assert!(!text.contains("hunter2"), "{text}");
+        assert!(
+            !text.contains("hunter2") && !text.contains("visible"),
+            "{text}"
+        );
     }
-    // What is written of it is scrubbed too.
+    // What is written of it is scrubbed too, and the scrubbed id did reach the queue.
     assert_eq!(end(&mut w, &mut run, 0), 4);
     let r = receipt(&w, &run);
     let error = r
@@ -2207,6 +2223,7 @@ fn a_run_that_withheld_a_record_never_prints_the_tools_strings_in_debug() {
         .find(|l| l["code"] == "output.record_withheld")
         .unwrap();
     assert!(!error.to_string().contains("hunter2"), "{error}");
+    assert_eq!(error["record_schema"]["id"], "x.[redacted]-visible");
 }
 
 #[test]
@@ -2280,13 +2297,10 @@ fn a_redacted_record_the_declared_schema_cannot_hold_is_withheld_before_any_copy
     let r = receipt(&w, &run);
     let error = r
         .iter()
-        .find(|l| {
-            l["code"]
-                .as_str()
-                .is_some_and(|c| c.starts_with("redaction.schema_"))
-        })
+        .find(|l| l["code"] == "redaction.schema_conflict")
         .expect("the structured error stands in");
     assert_eq!(error["detail"]["schema"]["id"], "parley-vous.warning");
+    assert_eq!(error["detail"]["at"], json!(["/code"]));
     assert!(!r.iter().any(|l| l["event"] == "warning"));
     assert_eq!(
         lines(&w, StreamName::Stderr)
@@ -2344,7 +2358,7 @@ fn abort_after_a_sidecar_landed_removes_the_sidecar_with_the_receipt() {
     emit(&mut w, &mut run, Route::Stdout, &big(1));
     assert!(w.fs.metadata(&sidecar).is_ok());
     let receipt_path = run.started().place.path.clone();
-    assert_eq!(run.abort(&mut w.fs), None);
+    assert_eq!(run.abort(&mut w.fs), Vec::<String>::new());
     assert!(w.fs.metadata(&receipt_path).is_err());
     assert!(
         w.fs.metadata(&sidecar).is_err(),
@@ -2384,7 +2398,13 @@ fn a_failed_sidecar_sink_is_reported_once_and_later_records_go_inline() {
     w.fs.create_new(&blocked, b"in the way", Access::Default)
         .unwrap();
     emit(&mut w, &mut run, Route::Stdout, &big(1));
+    // The way is clear now: a second attempt at a sidecar would succeed, and so be seen.
+    w.fs.remove_file(&blocked).unwrap();
     emit(&mut w, &mut run, Route::Stdout, &big(2));
+    assert!(
+        w.fs.metadata(&blocked).is_err(),
+        "no sidecar was attempted again"
+    );
     assert_eq!(end(&mut w, &mut run, 0), 4);
     let r = receipt(&w, &run);
     assert_eq!(
@@ -2458,4 +2478,127 @@ fn a_placement_with_no_run_releases_its_directory_when_asked() {
             .is_err()
     );
     assert!(w.fs.metadata(&place.path).is_ok(), "the receipt stays");
+}
+
+// --- the withheld record's own text, and the bundle's ledger ---
+
+#[test]
+fn a_withheld_value_prints_no_tool_string_and_leaves_the_run_scrubbed() {
+    // The secret is in the schema id of a pair whose document the run holds.
+    let mut w = world();
+    let mut run = started(&mut w, &["hunter2"], &Map::new());
+    run.hold_schema("x.hunter2", "1.0.0", warning_schema());
+    let warning = record(
+        r#"{"event":"warning","code":"input.hunter2","problem":"p","_schema":{"id":"x.hunter2","version":"1.0.0"}}"#,
+    );
+    let refusal = run
+        .emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stderr,
+            &warning,
+            &Scrub::Tool,
+        )
+        .unwrap_err();
+    for text in [
+        format!("{refusal}"),
+        format!("{refusal:?}"),
+        format!("{refusal:#?}"),
+    ] {
+        assert!(!text.contains("hunter2"), "{text}");
+    }
+    let Refusal::Withheld(held) = refusal else {
+        panic!("not withheld");
+    };
+    for text in [format!("{held}"), format!("{held:?}"), format!("{held:#?}")] {
+        assert!(!text.contains("hunter2"), "{text}");
+    }
+    // The copy that leaves the run holds the scrubbed identity.
+    let parley_vous_core::write::Withheld::Conflict { id, .. } = *held else {
+        panic!("a conflict");
+    };
+    assert_eq!(id, "x.[redacted]");
+    // And the error that stands in for it is scrubbed, with the replacement recorded.
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    let error = r
+        .iter()
+        .find(|l| l["code"] == "redaction.schema_conflict")
+        .unwrap();
+    assert!(!error.to_string().contains("hunter2"), "{error}");
+}
+
+fn blocked_sidecar_removal(w: &mut World, run: &Run) -> String {
+    let path = format!(
+        "{}/{}/2.json",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    w.fs.inject(
+        parley_vous_core::memory::Op::RemoveFile,
+        parley_vous_core::memory::Paths::Exactly(&path),
+        parley_vous_core::memory::Fault::Refuse(
+            parley_vous_core::port::FsErrorKind::Other,
+            "no".into(),
+        ),
+        0,
+        None,
+    )
+    .unwrap();
+    path
+}
+
+#[test]
+fn abort_reports_every_part_of_the_bundle_that_remains() {
+    // The receipt goes first: a receipt that cannot be removed keeps its bundle whole, and the
+    // sidecars are left with it, all reported.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    emit(&mut w, &mut run, Route::Stdout, &big(1));
+    let receipt_path = run.started().place.path.clone();
+    w.fs.inject(
+        parley_vous_core::memory::Op::RemoveFile,
+        parley_vous_core::memory::Paths::Exactly(&receipt_path),
+        parley_vous_core::memory::Fault::Refuse(
+            parley_vous_core::port::FsErrorKind::Other,
+            "no".into(),
+        ),
+        0,
+        None,
+    )
+    .unwrap();
+    let sidecar = format!(
+        "{}/{}/2.json",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    let left = run.abort(&mut w.fs);
+    assert_eq!(left, [receipt_path.clone(), sidecar.clone()]);
+    assert!(w.fs.metadata(&receipt_path).is_ok() && w.fs.metadata(&sidecar).is_ok());
+
+    // A sidecar that cannot be removed after the receipt went is reported alone.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    emit(&mut w, &mut run, Route::Stdout, &big(1));
+    let sidecar = blocked_sidecar_removal(&mut w, &run);
+    let receipt_path = run.started().place.path.clone();
+    assert_eq!(run.abort(&mut w.fs), [sidecar]);
+    assert!(w.fs.metadata(&receipt_path).is_err());
+}
+
+#[test]
+fn a_sidecar_whose_removal_failed_stays_on_the_ledger_for_the_abort() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let sidecar = blocked_sidecar_removal(&mut w, &run);
+    // The receipt is gone: the reference definitely did not land, and the orphan cannot be removed
+    // just now.
+    w.fs.remove_file(&run.started().place.path).unwrap();
+    emit(&mut w, &mut run, Route::Stdout, &big(1));
+    assert!(w.fs.metadata(&sidecar).is_ok(), "the removal failed");
+    // The filesystem recovers; the abort retries it.
+    w.fs.clear_faults();
+    assert_eq!(run.abort(&mut w.fs), Vec::<String>::new());
+    assert!(w.fs.metadata(&sidecar).is_err(), "the abort took it back");
 }

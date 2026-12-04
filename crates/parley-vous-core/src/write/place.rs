@@ -217,8 +217,9 @@ impl Relocation {
     }
 }
 
-/// A receipt the writer created, empty, and where.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A receipt the writer created, empty, and where. It is not `Clone`: it owns the directory
+/// handle held open since placement, and a copy could let go of it under the original.
+#[derive(Debug, PartialEq, Eq)]
 pub struct Place {
     /// Which of the two locations.
     pub kind: Where,

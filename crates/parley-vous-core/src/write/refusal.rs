@@ -116,14 +116,19 @@ pub enum Refusal {
     /// to `note`): an occurrence of a secret that overlaps text the tool chose. An occurrence
     /// inside the writer's own words in a pointer (its member names, separators, indexes) is never
     /// refused. The receipt cannot both record the place and not leak
-    /// it, so the record is refused whole: none of it is written and it takes no `seq`. A
-    /// diagnostic that was waiting and was drained earlier in the same call stays written, in
-    /// order, and keeps its `seq`; the withheld record makes the run end with status 4.
+    /// it, so the record is refused whole: none of it is written and it takes no `seq`.
+    ///
+    /// From [`Run::emit`](crate::write::Run::emit): a diagnostic that was waiting and was drained
+    /// earlier in the same call stays written, in order, and keeps its `seq`, and the withheld
+    /// record makes the run end with status 4. From [`Run::write_head`](crate::write::Run::write_head):
+    /// nothing is written and the run is unchanged (no status is recorded: no head exists yet), so
+    /// the caller builds a corrected head and calls again.
     PointerCarriesSecret,
     /// The run has ended: nothing follows `end`, on any stream, an error included (spec §3.3).
     AfterEnd,
     /// `end` with status 0 after an `error` was reported: a run that reported an error ends 2
-    /// (spec §3.4).
+    /// (spec §3.4), unless a failure takes precedence: after a recorded sink or port failure the
+    /// run still refuses `end(0)`, and `end(2)` closes it with status 4, not 2.
     StatusContradictsError,
     /// The record was built from another supplied-secret state than the one it is written with (a head
     /// built before a credential joined, or before a source supplied a value already known): what was scrubbed
