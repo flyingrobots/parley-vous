@@ -125,9 +125,10 @@ pub struct QueryAnswer {
     /// Whether the receipt took the query record at `query`, by the writer's own outcome for the
     /// receipt's copy (`Emitted::receipt`): appended whole, inline or as the `sidecar` reference to
     /// its stored copy. Never decided by re-reading, so a load that does not restore sidecars, or
-    /// cannot read the receipt, does not change it. `false` when the receipt sink failed (spec
-    /// §5.4): the run then ends with status 4, `query` names a line only stdout carried, and the
-    /// next read will not find it. The answer itself is still the window's.
+    /// cannot read the receipt, does not change it. `false` means the receipt did not confirm the
+    /// append (spec §5.4): the run then ends with status 4, and `query` may name a line only stdout
+    /// carried. The next read may or may not find it, since an append can fail after its bytes
+    /// landed. The answer itself is still the window's.
     pub recorded: bool,
 }
 

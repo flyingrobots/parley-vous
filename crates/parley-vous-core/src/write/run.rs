@@ -267,9 +267,11 @@ pub struct Emitted {
     /// The receipt's copy was stored beside the receipt, which carries a `sidecar` event in its
     /// place.
     pub sidecar: Option<Line>,
-    /// The receipt took the event: its copy, or the `sidecar` reference to the stored copy, was
-    /// appended whole. `false` when the receipt sink failed on this append or had failed before
-    /// (spec §5.4), so no reader will find the event in the receipt.
+    /// The receipt confirmed the event: its copy, or the `sidecar` reference to the stored copy,
+    /// was appended whole and the append reported success. `false` means no confirmed append: the
+    /// receipt sink failed on this append or had failed before (spec §5.4). A failure reported
+    /// after the bytes landed (a close or flush error) is also `false`, so a later reader may still
+    /// find the event; `false` never promises it is absent.
     pub receipt: bool,
 }
 
