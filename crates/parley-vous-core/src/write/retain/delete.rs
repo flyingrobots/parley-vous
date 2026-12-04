@@ -24,18 +24,23 @@
 //!    is the sidecar directory, and anything else spares the whole bundle, with neither name
 //!    touched. The sidecar directory is moved to its `.sidecars` name, and what moved is looked
 //!    at again: anything but a directory goes back, and the bundle is spared. On an error nothing
-//!    moved and nothing is deleted. Then the receipt is moved to
-//!    its `.held` name; if it cannot be, the sidecars go back to the stem the receipt still
-//!    holds. Sidecars first: while they sit at the stem the receipt holds its name, so a new
-//!    receipt cannot take the name and find old sidecars there.
+//!    moved and nothing is deleted. Then the receipt is moved to its `.held` name; if it cannot
+//!    be, the sidecars go back to the stem behind the receipt still at its name, by the ownership
+//!    rule below. Sidecars first: while they sit at the stem the receipt holds its name, so a
+//!    new receipt cannot take the name and find old sidecars there.
 //! 2. The file under the `.held` name is checked: this tool's head, the length and time of the
-//!    decision, still eligible. A file that fails goes back under its name, then its sidecars
-//!    under theirs, never replacing anything; a part whose name was taken meanwhile is left under
-//!    its quarantine name and reported with both names ([`Stranded`]), never deleted.
+//!    decision, still eligible. A file that fails goes back under its name, and its sidecars
+//!    behind it by the ownership rule, never replacing anything; a part that cannot go back, or
+//!    sidecars whose receipt is not their run's, is left under its quarantine name and reported
+//!    with both names ([`Stranded`]), never deleted.
 //! 3. The receipt is deleted under its `.held` name; one that cannot be is moved back, then its
-//!    sidecars, and kept whole. Then the sidecar directory is deleted under its `.sidecars` name,
-//!    **never by the original stem**, which a new receipt may own by then. What cannot be deleted
-//!    of it stays under that name and is reported.
+//!    sidecars by the ownership rule, and kept whole. Then the sidecar directory is deleted under
+//!    its `.sidecars` name, **never by the original stem**, which a new receipt may own by then.
+//!    What cannot be deleted of it stays under that name and is reported.
+//!
+//! **The ownership rule.** Sidecars ever return to the stem, in a rollback here or in recovery
+//! below, only behind the receipt of their own run: its first line is the protocol's
+//! `receipt.head`, its `run` is the stem and its `tool` this tool's.
 //!
 //! # Recovery
 //!
@@ -60,11 +65,12 @@
 //! stem, so each bundle has its own decision. A dry run runs this same recovery on an overlay
 //! (the parent module's rule 11), so it moves nothing on the host.
 
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::candidates::{
-    Seen, SidecarName, eligible, head_is_of_run, head_tool, observe, sidecar_name,
+    Judgement, Seen, SidecarName, eligible, head_is_of_run, head_tool, judge, observe, sidecar_name,
 };
 use super::{Recovery, RetentionOutcome, Stranded};
 use crate::port::{DirHandle, EntryKind, Filesystem, FsErrorKind, Randomness, UnixNanos};
@@ -127,16 +133,46 @@ impl Bundle {
 impl Deleting<'_> {
     /// Deletes each chosen bundle that is still the one decided on, through its quarantine
     /// names.
+    /// Walks `candidates`, oldest first, judging each at its decision and deleting each that
+    /// may be, until `excess` receipts are removed or the candidates run out: a bundle spared,
+    /// stranded or not confirmed does not count toward `excess`, and the next one takes its
+    /// place. With nothing eligible, it says whether every candidate was in flight.
     pub(super) fn delete<F: Filesystem, R: Randomness>(
         &self,
         fs: &mut F,
         randomness: &mut R,
-        chosen: Vec<Seen>,
+        candidates: &[Seen],
+        excess: u64,
         counted: u64,
     ) -> RetentionOutcome {
         let mut tally = Tally::default();
-        for decided in chosen {
-            self.delete_one(fs, randomness, &decided, &mut tally);
+        let (mut removed, mut eligible, mut in_flight, mut unconfirmed) =
+            (0_u64, 0_u64, 0_u64, 0_u64);
+        for candidate in candidates {
+            if removed >= excess {
+                break;
+            }
+            match judge(fs, self.dir, self.tool, candidate, self.reference) {
+                Judgement::Eligible => {
+                    eligible = eligible.saturating_add(1);
+                    if self.delete_one(fs, randomness, candidate, &mut tally) {
+                        removed = removed.saturating_add(1);
+                    }
+                }
+                Judgement::InFlight => in_flight = in_flight.saturating_add(1),
+                Judgement::Unconfirmed => unconfirmed = unconfirmed.saturating_add(1),
+            }
+        }
+        if eligible == 0 {
+            return if unconfirmed == 0 {
+                RetentionOutcome::InFlight { counted }
+            } else {
+                RetentionOutcome::NoneConfirmed {
+                    counted,
+                    in_flight,
+                    unconfirmed,
+                }
+            };
         }
         RetentionOutcome::Deleted {
             counted,
@@ -154,13 +190,13 @@ impl Deleting<'_> {
         randomness: &mut R,
         decided: &Seen,
         tally: &mut Tally,
-    ) {
+    ) -> bool {
         // It moved since the decision, or another tool's file is at the name: not ours to touch.
         // This is only a filter; the check that binds is the one under the quarantine name.
         if observe(fs, self.dir, &decided.name).as_ref() != Some(decided)
             || head_tool(fs, self.dir, &decided.name).as_deref() != Some(self.tool)
         {
-            return;
+            return false;
         }
         let bundle = Bundle::new(&decided.name, &token(randomness));
         // Only a directory at the stem is the bundle's sidecar directory. A file, a link or
@@ -170,7 +206,7 @@ impl Deleting<'_> {
             SidecarName::Directory => true,
             SidecarName::Stranger => {
                 tally.spared.push(bundle.receipt);
-                return;
+                return false;
             }
         };
         // The sidecars first: while they still sit at the stem the receipt holds its name, so no
@@ -178,7 +214,7 @@ impl Deleting<'_> {
         if has_sidecars {
             match fs.rename_in(self.dir, &bundle.stem, &bundle.sidecars) {
                 Ok(()) => {}
-                Err(_) => return,
+                Err(_) => return false,
             }
             // What moved must be the directory looked at: anything put at the stem since goes
             // back, and the bundle is spared.
@@ -192,28 +228,23 @@ impl Deleting<'_> {
                     &mut tally.stranded,
                 );
                 tally.spared.push(bundle.receipt);
-                return;
+                return false;
             }
         }
         if fs
             .rename_in(self.dir, &bundle.receipt, &bundle.held)
             .is_err()
         {
-            // The receipt never moved: its sidecars go back to the stem it still holds.
+            // The receipt never moved: its sidecars go back to the stem it still holds, if what
+            // holds the name is still the run's own receipt.
             if has_sidecars {
-                give_name_back(
-                    fs,
-                    self.dir,
-                    &bundle.sidecars,
-                    &bundle.stem,
-                    &mut tally.stranded,
-                );
+                self.return_sidecars(fs, &bundle, &bundle.receipt, &mut tally.stranded);
             }
-            return;
+            return false;
         }
         if !self.still_ours(fs, decided, &bundle.held) {
             self.give_back(fs, &bundle, has_sidecars, &mut tally.stranded);
-            return;
+            return false;
         }
         let receipt_gone = match fs.remove_in(self.dir, &bundle.held) {
             Ok(()) => true,
@@ -229,7 +260,7 @@ impl Deleting<'_> {
             };
             tally.left.push(alloc::format!("{}/{at}", self.dir_path));
             tally.unfinished.push(bundle.receipt);
-            return;
+            return false;
         }
         let sidecars_gone = !has_sidecars
             || match fs.remove_dir_all_in(self.dir, &bundle.sidecars) {
@@ -245,11 +276,13 @@ impl Deleting<'_> {
                 .push(alloc::format!("{}/{}", self.dir_path, bundle.sidecars));
             tally.unfinished.push(bundle.receipt);
         }
+        // The receipt is gone: one fewer of this tool's receipts.
+        true
     }
 
     /// Moves the bundle's parts back under their own names, the receipt first and its sidecars
-    /// only if the receipt went back; each part that cannot go back is stranded. Says whether
-    /// the receipt went back.
+    /// only behind it, if it went back and is the run's own; each part that cannot go back is
+    /// stranded. Says whether the receipt went back.
     fn give_back<F: Filesystem>(
         &self,
         fs: &mut F,
@@ -260,7 +293,7 @@ impl Deleting<'_> {
         let receipt_back = give_name_back(fs, self.dir, &bundle.held, &bundle.receipt, stranded);
         if has_sidecars {
             if receipt_back {
-                give_name_back(fs, self.dir, &bundle.sidecars, &bundle.stem, stranded);
+                self.return_sidecars(fs, bundle, &bundle.receipt, stranded);
             } else {
                 stranded.push(Stranded {
                     receipt: bundle.stem.clone(),
@@ -269,6 +302,27 @@ impl Deleting<'_> {
             }
         }
         receipt_back
+    }
+
+    /// Puts the bundle's sidecars back at its stem behind the receipt now at `receipt_at`, by
+    /// the one ownership rule recovery uses ([`head_is_of_run`]): only when that receipt is the
+    /// run's own (its head's `run` is the stem, its `tool` this tool's). Otherwise, as when the
+    /// stem is taken, they stay under their quarantine name, reported.
+    fn return_sidecars<F: Filesystem>(
+        &self,
+        fs: &mut F,
+        bundle: &Bundle,
+        receipt_at: &str,
+        stranded: &mut Vec<Stranded>,
+    ) {
+        if head_is_of_run(fs, self.dir, receipt_at, self.tool, &bundle.stem) {
+            give_name_back(fs, self.dir, &bundle.sidecars, &bundle.stem, stranded);
+        } else {
+            stranded.push(Stranded {
+                receipt: bundle.stem.clone(),
+                quarantined_as: bundle.sidecars.clone(),
+            });
+        }
     }
 
     /// Whether the file under `held` is the receipt decided on: this tool's head, the same
@@ -311,17 +365,18 @@ pub(super) fn recover<F: Filesystem>(fs: &mut F, dir: DirHandle, tool: &str) -> 
     let mut recovery = Recovery::default();
     let mut names = fs.list_dir_in(dir, "").ok()?;
     names.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-    let parts: Vec<Part<'_>> = names.iter().filter_map(|name| parse(name)).collect();
-    let mut bundles: Vec<(&str, &str)> = parts.iter().map(|p| (p.token, p.stem)).collect();
-    bundles.sort_unstable();
-    bundles.dedup();
-    for (token, stem) in bundles {
-        let same = |p: &&Part<'_>| p.token == token && p.stem == stem;
-        let bundle = Aside {
-            held: parts.iter().filter(same).find(|p| p.held),
-            sidecars: parts.iter().filter(same).find(|p| !p.held),
-        };
-        recover_bundle(fs, dir, tool, &bundle, &mut recovery);
+    // One pass over the entries, grouped by (token, stem): each bundle its own decision.
+    let mut bundles: BTreeMap<(&str, &str), Aside<'_>> = BTreeMap::new();
+    for part in names.iter().filter_map(|name| parse(name)) {
+        let bundle = bundles.entry((part.token, part.stem)).or_default();
+        if part.held {
+            bundle.held = Some(part);
+        } else {
+            bundle.sidecars = Some(part);
+        }
+    }
+    for bundle in bundles.values() {
+        recover_bundle(fs, dir, tool, bundle, &mut recovery);
     }
     recovery
         .restored
@@ -330,9 +385,10 @@ pub(super) fn recover<F: Filesystem>(fs: &mut F, dir: DirHandle, tool: &str) -> 
 }
 
 /// The parts of one bundle left aside under one token and stem.
+#[derive(Default)]
 struct Aside<'a> {
-    held: Option<&'a Part<'a>>,
-    sidecars: Option<&'a Part<'a>>,
+    held: Option<Part<'a>>,
+    sidecars: Option<Part<'a>>,
 }
 
 /// Recovers the parts of one bundle, in the reverse of the order they were moved aside: the
@@ -357,13 +413,14 @@ fn recover_bundle<F: Filesystem>(
     // The receipt the sidecars would follow: the one just given back from `.held`, or, with
     // none aside, the one at its name. The receipt goes back first, whatever it is: its name is
     // its own.
-    let owner = match bundle.held {
+    let owner = match &bundle.held {
         Some(part) => move_back(fs, part, recovery).then(|| part.original()),
         None => bundle
             .sidecars
+            .as_ref()
             .map(|part| alloc::format!("{}.jsonl", part.stem)),
     };
-    let Some(part) = bundle.sidecars else {
+    let Some(part) = &bundle.sidecars else {
         return;
     };
     // One rule for every branch: sidecars go back only behind the receipt of their own run (its

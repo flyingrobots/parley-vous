@@ -50,40 +50,38 @@ fn is_receipt_name(name: &str) -> bool {
             .is_some_and(|stem| RunId::parse(stem).is_some())
 }
 
-/// The oldest of `candidates` that may be deleted, at most `excess` of them, each as observed at
-/// its decision.
-pub(super) fn choose<F: Filesystem>(
+/// What a candidate is at its decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Judgement {
+    /// It may be deleted.
+    Eligible,
+    /// It is still in flight.
+    InFlight,
+    /// It changed, went, or is no longer this tool's since the scan: it is skipped, never
+    /// re-placed in the order.
+    Unconfirmed,
+}
+
+/// Judges `candidate` at its decision, re-observing it: another run may have appended since the
+/// scan. One that changed is skipped, never re-placed in the order, since its new time could
+/// make it the newest and adopting it would break oldest first; and the name may now hold
+/// another file, so whose it is is read again, not carried from the scan.
+pub(super) fn judge<F: Filesystem>(
     fs: &F,
     dir: DirHandle,
     tool: &str,
-    candidates: &[Seen],
-    excess: u64,
+    candidate: &Seen,
     reference: Option<UnixNanos>,
-) -> Vec<Seen> {
-    let mut chosen: Vec<Seen> = Vec::new();
-    for candidate in candidates {
-        if u64::try_from(chosen.len()).unwrap_or(u64::MAX) >= excess {
-            break;
-        }
-        // Re-observed here: another run may have appended since the scan. One that changed is
-        // skipped, never re-placed in the order: its new time could make it the newest, and
-        // adopting it would break oldest first.
-        let Some(now) = observe(fs, dir, &candidate.name) else {
-            continue;
-        };
-        if now.len != candidate.len || now.modified != candidate.modified {
-            continue;
-        }
-        // The name may now hold another file: whose it is is read again, not carried from the
-        // scan.
-        if head_tool(fs, dir, &candidate.name).as_deref() != Some(tool) {
-            continue;
-        }
-        if eligible(fs, dir, candidate, reference) {
-            chosen.push(candidate.clone());
-        }
+) -> Judgement {
+    let unchanged = observe(fs, dir, &candidate.name)
+        .is_some_and(|now| now.len == candidate.len && now.modified == candidate.modified);
+    if !unchanged || head_tool(fs, dir, &candidate.name).as_deref() != Some(tool) {
+        Judgement::Unconfirmed
+    } else if eligible(fs, dir, candidate, reference) {
+        Judgement::Eligible
+    } else {
+        Judgement::InFlight
     }
-    chosen
 }
 
 /// Whether the receipt `seen` may be deleted: its last line is `end`, or it has gone unmodified

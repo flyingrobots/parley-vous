@@ -1349,11 +1349,13 @@ fn another_tools_receipt_swapped_in_before_the_decision_is_not_deleted() {
 fn another_tools_receipt_swapped_in_before_the_deletion_is_not_deleted() {
     let (retained, survives) = retention_with_a_swapped_owner(3);
     assert!(survives, "{:?}", retained.outcome);
+    // Round 9, finding 3: the swapped one is skipped at its deletion and does not use up the
+    // quota, so this tool's next receipt goes in its place.
     assert_eq!(
         retained.outcome,
         RetentionOutcome::Deleted {
             counted: 3,
-            receipts: vec![],
+            receipts: vec![file("NEXT")],
             unfinished: vec![],
             left: vec![],
             spared: vec![],

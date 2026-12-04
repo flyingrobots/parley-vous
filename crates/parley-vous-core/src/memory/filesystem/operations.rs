@@ -295,9 +295,14 @@ impl Filesystem for MemoryFilesystem {
             .cloned()
             .collect();
         for key in moving {
+            let rest = key.get(source.len()..).unwrap_or("");
+            let moved = alloc::format!("{target}{rest}");
+            // A directory's name that is not UTF-8 goes with it: the marker is keyed by path.
+            if self.not_unicode.remove(&key) {
+                self.not_unicode.insert(moved.clone());
+            }
             if let Some(node) = self.nodes.remove(&key) {
-                let rest = key.get(source.len()..).unwrap_or("");
-                self.nodes.insert(alloc::format!("{target}{rest}"), node);
+                self.nodes.insert(moved, node);
             }
         }
         Ok(())

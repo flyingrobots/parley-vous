@@ -42,8 +42,13 @@
 //!    years ahead cannot expire a receipt another run is still writing
 //!    (flyingrobots/parley-vous#208). When the run's own receipt cannot be looked at, no
 //!    incomplete receipt is deleted.
-//! 7. **Oldest first, by the core's own order.** Candidates are ordered by modification time, then
-//!    by name in byte order, whatever order the host listed them in.
+//! 7. **Oldest first, by the core's own order, until the excess is removed.** Candidates are
+//!    ordered by modification time, then by name in byte order, whatever order the host listed
+//!    them in, and walked oldest first until as many receipts as the count is exceeded by are
+//!    removed or the candidates run out: one spared, stranded or not confirmed does not use up
+//!    the quota, and the next eligible one goes in its place. With none eligible, the outcome is
+//!    `InFlight` only when every candidate was in flight; when some changed, went or were no
+//!    longer this tool's after the scan it is `NoneConfirmed`, with both counts.
 //! 8. **Re-read at the decision, and bound to the files checked at the deletion.** The age, the
 //!    `end` and the owner are read at the decision, not at the scan, and a receipt whose length
 //!    or modification time moved since the scan is skipped, never re-placed in the order, so
@@ -73,10 +78,14 @@
 //!     dry run when the bootstrap line or the head says so, whichever does. The very code of a
 //!     live pass (the lock, recovery, the decision, the deletions) runs against an overlay of the
 //!     host's filesystem (the `overlay` module) that reads through to the host and keeps every
-//!     change to itself, so nothing reaches the host and the dry run cannot decide otherwise
-//!     than a live pass from the same state: a lock held on the host makes it `Locked`. What
-//!     that pass did is reported as what would be done: `WouldDelete`, and steps that say "would
-//!     restore" and "would delete".
+//!     change to itself, so nothing reaches the host and the dry run decides as a live pass from
+//!     the same state would: a lock held on the host makes it `Locked`, and a write the host
+//!     does not make (found by a probe that changes nothing) is refused in the overlay as the
+//!     host would refuse it, so on a host without an atomic rename a dry run deletes nothing
+//!     either. What that pass did is reported as what would be done: `WouldDelete`, and steps
+//!     that say "would restore" and "would delete". The parity is of decisions: the overlay
+//!     cannot see a write the host would fail at the time (a full disk, a permission changed
+//!     later), and such a failure can only make a live pass do less than the dry run said.
 //! 12. **A recovery that cannot list the directory stops the pass**: nothing is scanned or
 //!     deleted ([`NotRetained::Unlisted`]), and the lock is released.
 //!
@@ -92,9 +101,9 @@ mod delete;
 mod overlay;
 mod step;
 
-use candidates::{Seen, choose, observe, scan};
+use candidates::{Seen, observe, scan};
 use delete::Deleting;
-use overlay::Overlay;
+use overlay::{Capabilities, Overlay};
 
 use serde_json::Value;
 
@@ -371,7 +380,10 @@ pub(crate) fn retain_bundles<F: Filesystem, R: Randomness>(
     if declared.dry_run {
         // Spec §4.3: the live pass itself, on an overlay that keeps every change from the host,
         // reported as what it would do.
-        let mut overlay = Overlay::new(&*fs);
+        // The overlay makes only the writes the host makes, so a host without an atomic rename
+        // (say) deletes nothing in the dry run either.
+        let can = Capabilities::probe(fs, dir);
+        let mut overlay = Overlay::new(&*fs, can);
         return live_pass(&mut overlay, randomness, place, declared, policy, dir).into_dry_run();
     }
     live_pass(fs, randomness, place, declared, policy, dir)
@@ -476,15 +488,11 @@ fn decide<F: Filesystem, R: Randomness>(
             .cmp(&b.modified)
             .then_with(|| a.name.as_bytes().cmp(b.name.as_bytes()))
     });
-    let chosen = choose(fs, dir, &declared.tool, &candidates, excess, reference);
-    if chosen.is_empty() {
-        return RetentionOutcome::InFlight { counted };
-    }
     let deleting = Deleting {
         dir,
         dir_path: &place.dir,
         tool: &declared.tool,
         reference,
     };
-    deleting.delete(fs, randomness, chosen, counted)
+    deleting.delete(fs, randomness, &candidates, excess, counted)
 }

@@ -308,7 +308,11 @@ pub trait Filesystem {
     /// through the handle as well, with [`Filesystem::list_dir_in`], [`Filesystem::metadata_in`],
     /// [`Filesystem::read_at_in`], [`Filesystem::rename_in`], [`Filesystem::remove_in`] and
     /// [`Filesystem::remove_dir_all_in`]: a host that returns `false`, or refuses any of them,
-    /// has no retention, and never one by path.
+    /// has no retention, and never one by path. A dry run asks which of the writes among them
+    /// ([`Filesystem::create_new_in`], [`Filesystem::rename_in`], [`Filesystem::remove_in`],
+    /// [`Filesystem::remove_dir_all_in`]) a host makes by calling each with an empty name: a host
+    /// that implements one refuses that with [`FsErrorKind::InvalidPath`] before it acts, as each
+    /// operation's errors say, and the trait's default refuses with [`FsErrorKind::Other`].
     ///
     /// **One trust rule (the secure-path rule of OpenSSH's `StrictModes`).** Walk from the
     /// directory that holds the entry up to `/`. Each directory must be owned by this process's
