@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   BUNDLE, DOCKERFILE, IMAGE_MESSAGES, MANIFEST, MESSAGES, SCHEMAS, SDL, assertUniqueTypes, buildManifest, checkFresh, compareOutput, dockerBuildArgs,
-  manifestText, readConfig, releasedContext, run, runImage, writeOutput, type Deps, type Problem,
+  manifestText, outputLink, readConfig, releasedContext, run, runImage, writeOutput, type Deps, type Problem,
 } from "./generate.ts";
 
 liftDefaultTimeout();
@@ -373,6 +373,20 @@ describe("the generator versions are exact, and the build args come from them (M
       expect(() => writeOutput(moved, image("."))).toThrow(/symbolic link/);
       expect(readFileSync(target, "utf8"), file).toBe("untouched\n");
     }
+  });
+  test("a link at schemas to a regular file is the named refusal, not a crash, in write mode and in the released context", () => {
+    const r = root();
+    const moved = tmp("filelinkschemas");
+    cpSync(r, moved, { recursive: true, filter: (src) => src !== join(r, SCHEMAS) });
+    const file = join(tmp("aside"), "a-file");
+    writeFileSync(file, "not a directory\n");
+    symlinkSync(file, join(moved, SCHEMAS));
+    const lines: Record<string, unknown>[] = [];
+    expect(run([], { root: moved, image: () => ({ dir: image(".") }), out: (l) => lines.push(l) })).toBe(2);
+    expect(lines[0]).toMatchObject({ event: "error", code: "generate.output_symlink" });
+    expect(() => outputLink(moved)).not.toThrow();
+    expect(outputLink(moved)).toBe(SCHEMAS);
+    expect(readFileSync(file, "utf8")).toBe("not a directory\n");
   });
   test("a baseline that cannot be resolved is refused whatever the tree holds, never an empty baseline", () => {
     const notGit = root();
