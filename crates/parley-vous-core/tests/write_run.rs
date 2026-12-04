@@ -1350,6 +1350,23 @@ fn end_says_redacted_only_when_a_redaction_event_or_the_heads_field_may_have_bee
             parley_vous_core::memory::Fault::FailAfterEffect("closed badly".into()),
             true,
         ),
+        (
+            parley_vous_core::memory::Fault::PartialWrite {
+                written: 5,
+                message: "disk full".into(),
+            },
+            true,
+        ),
+        (
+            parley_vous_core::memory::Fault::ShortWrite { written: 5 },
+            true,
+        ),
+        // Stopped before its first byte: the receipt cannot hold the head, so nothing is claimed
+        // (owner's ruling on flyingrobots/parley-vous#329).
+        (
+            parley_vous_core::memory::Fault::ShortWrite { written: 0 },
+            false,
+        ),
     ] {
         let mut w = world();
         let (mut run, head, supplied) = prepared(&mut w, &["hunter2"]);
@@ -1386,6 +1403,56 @@ fn end_says_redacted_only_when_a_redaction_event_or_the_heads_field_may_have_bee
     assert_eq!(end(&mut w, &mut run, 0), 4);
     let last = lines(&w, StreamName::Stdout).pop().unwrap();
     assert_eq!(last["redacted"], false, "the receipt held nothing");
+}
+
+#[test]
+fn every_copy_of_end_carries_one_frozen_redacted_flag() {
+    // Owner's ruling on flyingrobots/parley-vous#329: the final logical `end` is one event, and
+    // its `redacted` is fixed when it is built: stdout, the receipt and the line `end` returns
+    // all carry the same value.
+    let mut w = world();
+    let mut run = started(&mut w, &["hunter2"], &Map::new());
+    emit(
+        &mut w,
+        &mut run,
+        Route::Stdout,
+        &record(
+            r#"{"event":"result","note":"hunter2","_schema":{"id":"x.result","version":"1.0.0"}}"#,
+        ),
+    );
+    let ended = run.end(&mut w.fs, &mut w.clock, &mut w.streams, 0).unwrap();
+    let returned: Value = serde_json::from_str(ended.line.as_ref().unwrap().text()).unwrap();
+    let stdout = lines(&w, StreamName::Stdout).pop().unwrap();
+    let receipt = receipt(&w, &run).pop().unwrap();
+    assert_eq!(returned["event"], "end");
+    assert_eq!(returned["redacted"], true);
+    assert_eq!(stdout, returned);
+    assert_eq!(receipt, returned);
+
+    // Fail closed: the receipt took the head uncertainly and died, so stdout's copy is the one
+    // written, and it carries what the returned line does.
+    let mut w = world();
+    let (mut run, head, supplied) = prepared(&mut w, &["hunter2"]);
+    let path = run.started().place.path.clone();
+    w.fs.inject(
+        parley_vous_core::memory::Op::Append,
+        parley_vous_core::memory::Paths::Exactly(&path),
+        parley_vous_core::memory::Fault::Refuse(
+            parley_vous_core::port::FsErrorKind::Other,
+            "unknown".into(),
+        ),
+        0,
+        None,
+    )
+    .unwrap();
+    run.write_head(&mut w.fs, &mut w.clock, &mut w.streams, &head, &supplied)
+        .unwrap();
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    let ended = run.end(&mut w.fs, &mut w.clock, &mut w.streams, 0).unwrap();
+    let returned: Value = serde_json::from_str(ended.line.as_ref().unwrap().text()).unwrap();
+    assert_eq!(returned["redacted"], true);
+    assert_eq!(lines(&w, StreamName::Stdout).pop().unwrap(), returned);
+    assert_eq!(ended.status, 4);
 }
 
 #[test]
