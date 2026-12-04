@@ -7,8 +7,10 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { sha256 } from "./inv.ts";
 import { carriesSecret } from "./redact.ts";
+import type { Bookkeeping } from "../messages.generated.ts";
 
-export interface Bookkeeping { op: "create" | "append" | "delete"; scope: string }
+/** One evidence write a command declares (spec §4.3): the generated `parley-vous.command` part. */
+export type { Bookkeeping };
 export interface Location {
   readonly where: "repo" | "state";
   readonly receiptDir: string;

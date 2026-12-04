@@ -17,8 +17,10 @@ import { holdsExact } from "../write/index.ts";
 import { PARLEY_VOUS_FORMATS } from "../write/check.ts";
 import { SCHEMAS } from "../schemas.ts";
 import type { Path } from "./strict.ts";
+import type { SchemaRef as GeneratedSchemaRef } from "../messages.generated.ts";
 
-export interface SchemaRef { readonly id: string; readonly version: string }
+/** A message type's `(id, version)` pair, as `_schema` carries it (spec §4.5). */
+export type SchemaRef = Readonly<GeneratedSchemaRef>;
 
 /** The fields §1.3 puts on every line. */
 export const ENVELOPE = ["event", "t", "seq", "run", "_schema"] as const;

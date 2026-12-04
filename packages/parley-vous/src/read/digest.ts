@@ -89,20 +89,18 @@
 import { exactText } from "../write/index.ts";
 import { foldRuns, type RunFold } from "./fold.ts";
 import type { LoadedRecord } from "./load.ts";
-import type { AcceptedQuery, Asker, Budget, QueryWindow, View } from "./query.ts";
+import type { AcceptedQuery, Asker, Budget, QueryWindow } from "./query.ts";
 import type { Outcome } from "./rank.ts";
+import type { DroppedField, Lens, LensLoss, RecordId, RecordRef as LensRecordRef, RunReason, RunSection as GeneratedRunSection } from "../messages.generated.ts";
 
 /** The `parley-vous.lens` pair a digest is emitted as; a change to the message moves this version. */
 export const LENS_SCHEMA = { id: "parley-vous.lens", version: "1.0.0" } as const;
 
 /** What kind of statement the loss is. `none` is only ever paired with an excluded count of 0. */
-export type LossBound = "none" | "count-only";
+export type LossBound = LensLoss["bound"];
 
 /** A record named by its identity (§1.3), which is what a lens stores rather than the record itself. */
-export interface RecordRef {
-  readonly run: string;
-  readonly seq: number;
-}
+export type RecordRef = Readonly<RecordId>;
 
 /**
  * One record a digest names: its identity, which is the way back to it, and a fixed summary of it
@@ -112,15 +110,12 @@ export interface RecordRef {
  *   absent when the record carries none.
  * - `t`: the record's POSIX milliseconds as the loader reports them; absent when the record has no
  *   non-negative integer `t`, rather than a made-up one.
- * - `outcome`: what the ranked window establishes about the record's run (`rank.ts`), which is the
- *   window's verdict and not the digest's prefix's; absent when no ranking outcomes were given.
+ * - `code`: an `error` or `warning` record's code (spec §6); absent on any other record and on a
+ *   malformed code.
+ *
+ * It is `parley-vous.lens`'s `records[]` entry, which the generated module names `RecordRef`.
  */
-export interface LensEntry extends RecordRef {
-  readonly event?: string;
-  readonly t?: number;
-  /** An `error` or `warning` record's code (spec §6); absent on any other record and on a malformed code. */
-  readonly code?: string;
-}
+export type LensEntry = Readonly<LensRecordRef>;
 
 /**
  * Why a run's outcome is `undetermined`, from a closed set that covers every way `runOutcomes`
@@ -128,12 +123,12 @@ export interface LensEntry extends RecordRef {
  * number. A missing `end` is not a successful one (§1.2a); the window cannot say whether the run
  * ended later or never did.
  */
-export const UNDETERMINED_REASONS = ["no_end_in_window", "end_status_unusable"] as const;
-export type UndeterminedReason = (typeof UNDETERMINED_REASONS)[number];
+export const UNDETERMINED_REASONS = ["no_end_in_window", "end_status_unusable"] as const satisfies readonly UndeterminedReason[];
+export type UndeterminedReason = RunReason;
 
 /** The fields a section may drop to fit `RUN_SECTION_BYTES`, in the order they are dropped. */
-export const DROPPABLE = ["resolved", "argv", "inv", "v", "tool"] as const;
-export type Droppable = (typeof DROPPABLE)[number];
+export const DROPPABLE = ["resolved", "argv", "inv", "v", "tool"] as const satisfies readonly Droppable[];
+export type Droppable = DroppedField;
 
 /** The most UTF-8 bytes one run section's serialised JSON takes, unless its undroppable fields alone exceed it. */
 export const RUN_SECTION_BYTES = 512;
@@ -155,16 +150,11 @@ export const RUN_SECTION_BYTES = 512;
  *   (flyingrobots/parley#133). Never dropped, and the ids are outside `RUN_SECTION_BYTES`.
  * - `dropped`: the fields left out to fit `RUN_SECTION_BYTES`, in the order they were dropped.
  */
-export interface RunSection {
-  readonly run: string;
-  readonly tool?: string;
-  readonly v?: string;
+export interface RunSection extends Readonly<Omit<GeneratedRunSection, "argv" | "resolved" | "folded" | "dropped">> {
   readonly argv?: readonly string[];
+  /** Its top-level keys are readonly; the JSON values under them are `unknown` and not made readonly. */
   readonly resolved?: Readonly<Record<string, unknown>>;
-  readonly inv?: string;
-  readonly outcome?: Outcome;
-  readonly reason?: UndeterminedReason;
-  readonly head?: "not_in_window";
+  /** Here `stands_for` is always present, where the message leaves it optional. */
   readonly folded?: RunFold;
   readonly dropped?: readonly Droppable[];
 }
@@ -174,25 +164,33 @@ export interface RunSection {
  * — one withheld record can matter more than fifty — which is why `bound` says what kind of
  * statement it is rather than letting a caller read the number as a distortion bound.
  */
-export interface Loss {
-  readonly bound: LossBound;
-  /** Every record of the window the digest does not name, whatever left it out. */
-  readonly excluded: number;
+export interface Loss extends Readonly<LensLoss> {
   /**
-   * How many of `excluded` the fold left out (flyingrobots/parley#79): the records of runs folded
-   * into a representative. It depends on the window, the view and `fold`, never on the budget, and
-   * `excluded − folded` is what the budget cut. Zero is a count, not an absence.
+   * How many of `excluded` (every record of the window the digest does not name, whatever left it
+   * out) the fold left out (flyingrobots/parley#79): the records of runs folded into a
+   * representative. It depends on the window, the view and `fold`, never on the budget, and
+   * `excluded − folded` is what the budget cut. Zero is a count, not an absence, so it is always
+   * present here, where the message leaves it optional.
    */
   readonly folded: number;
 }
 
-/** The `parley-vous.lens` payload. The writer owns the envelope (§1.3), so `t`, `seq` and `run` are not here. */
-export interface Digest {
-  readonly event: "lens";
+/**
+ * The `parley-vous.lens` payload. The writer owns the envelope (§1.3), so `t`, `seq` and `run` are
+ * not here. Its own fields are readonly, and so are the members of `query`, `asker`, `budget`,
+ * `window` and `loss`, the `runs` and `records` arrays, and each run section's and entry's fields
+ * as `RunSection` and `LensEntry` state them. `asker`, `budget` and `window` are the objects the
+ * digest was built from, shared with the caller, so a write through them would change the caller's
+ * query. `query` is the recorded query's identity, `(run, seq)`, a reference of its own: a write
+ * through it would change which query the digest says it answers. Values inside a section's
+ * `resolved` are not made readonly: it is the
+ * receipt's own JSON object, typed `unknown` below its top-level keys, so a caller that narrows a
+ * nested value can still change it, and the receipt's record with it.
+ */
+export interface Digest extends Readonly<Omit<Lens, "t" | "seq" | "run" | "_schema" | "session" | "query" | "asker" | "budget" | "window" | "loss" | "runs" | "records">> {
   /** The recorded query this digest answers, by `(run, seq)`. */
   readonly query: RecordRef;
   readonly asker: Asker;
-  readonly view: View;
   /** The budget actually applied, the default included: two digests under different budgets are not comparable. */
   readonly budget: Budget;
   readonly window: QueryWindow;

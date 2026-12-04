@@ -11,6 +11,7 @@ import { canonicalPlain, computeInvPlain, digestInput, sha256, type InputDecl, t
 import { carriesSecret, changedCarriesSecret, replaceSecrets, scrubPlain, scrubPointer } from "./redact.ts";
 import { isHistoryRefusal, type HistoryRefusal } from "./refusal.ts";
 import { readClock } from "./ulid.ts";
+import type { SchemaRef as GeneratedSchemaRef } from "../messages.generated.ts";
 
 export interface Sink { write(line: string): void }
 export const SIDECAR_THRESHOLD = 65_536;
@@ -64,7 +65,8 @@ export const SCHEMA_IDS = {
   historyTransform: { id: "parley-vous.history.transform", version: "1.0.0" },
 } as const;
 
-export type SchemaRef = { readonly id: string; readonly version: string };
+/** A message type's `(id, version)` pair, as `_schema` carries it (spec §4.5). */
+export type SchemaRef = Readonly<GeneratedSchemaRef>;
 export type Record_ = Record<string, unknown>;
 
 export interface Diagnostic {
