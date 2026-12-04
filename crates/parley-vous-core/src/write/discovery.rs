@@ -375,16 +375,27 @@ pub fn discovery_records(
             verbatim: &[],
         });
     }
-    // Each type once, at the place it was first named, with the document of whichever declaration
-    // supplies one. A document is only borrowed here: nothing is cloned before its nesting is
-    // measured.
+    // The documents come from every command's declarations, whichever commands are described: one
+    // map from each pair to its first declared document, built before anything is selected. A
+    // document is only borrowed here: nothing is cloned before its nesting is measured.
+    let mut documents: Vec<(&str, &str, &Value)> = Vec::new();
+    for (_, spec) in &tool.commands {
+        for t in spec.emits.iter().chain(spec.errors.iter().flatten()) {
+            if let Some(document) = &t.schema
+                && !t.id.starts_with(REPOSITORY_PREFIX)
+                && !documents
+                    .iter()
+                    .any(|(i, v, _)| *i == t.id && *v == t.version)
+            {
+                documents.push((&t.id, &t.version, document));
+            }
+        }
+    }
+    // Then the pairs of the commands described, each once, at the place it was first named.
     let mut types: Vec<(&str, &str, Option<&Value>)> = Vec::new();
     for (_, spec) in &which {
-        for t in &spec.emits {
-            add_type(&mut types, &t.id, &t.version, t.schema.as_ref());
-        }
-        for t in spec.errors.iter().flatten() {
-            add_type(&mut types, &t.id, &t.version, t.schema.as_ref());
+        for t in spec.emits.iter().chain(spec.errors.iter().flatten()) {
+            add_type(&mut types, &t.id, &t.version, None);
         }
         // Every command can produce an error and a startup failure (spec §3.2, §4.2): the writer's
         // two follow the command's own, whatever it declares.
@@ -396,6 +407,12 @@ pub fn discovery_records(
         for id in WRITER_SCHEMAS {
             add_type(&mut types, id, SCHEMA_VERSION, None);
         }
+    }
+    for known in &mut types {
+        known.2 = documents
+            .iter()
+            .find(|(i, v, _)| *i == known.0 && *v == known.1)
+            .map(|(_, _, document)| *document);
     }
     for (id, version, declared) in types {
         let document = match declared {
