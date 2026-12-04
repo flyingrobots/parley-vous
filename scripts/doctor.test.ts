@@ -147,6 +147,202 @@ describe("parley doctor", () => {
     const vs = doctor({ ...c, stdout: "", receipt: edit(c.receipt, 6, (o) => ({ ...o, status: 4, redacted: false })) });
     expect(rules(vs)).toContain("R8.redacted_aggregate");
   });
+  // A failed bootstrap write (§3.4) can leave an empty stdout beside a receipt. R4 reports the
+  // missing bootstrap; the receipt is still judged as it is when checked alone, under the run id
+  // its head names (flyingrobots/parley-vous#337).
+  test("with an empty stdout capture, an intact receipt adds nothing to R4 and names the run and status", () => {
+    const vs = doctor({ ...conforming(), stdout: "" });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap"]);
+    expect(summary(vs)).toMatchObject({ run: "01JD3KN8A3B6C1D4E9F2G7H5J8", status: 0 });
+  });
+  const emptyStdout: [string, (r: string) => string, string[]][] = [
+    ["R5: head not first", (r) => edit(r, 0, () => null), ["R5.head_first"]],
+    ["R5: head seq below 1", (r) => edit(r, 0, (o) => ({ ...o, seq: 0 })), ["R3.invalid", "R5.head_seq"]],
+    ["R6: a line from another run", (r) => edit(r, 3, (o) => ({ ...o, run: "01JD3KS9T4U8V1W5X2Y7Z3A6B9" })), ["R6.run"]],
+    ["R6: a seq repeated in the receipt", (r) => edit(r, 3, (o) => ({ ...o, seq: 5 })), ["R6.copies_disagree"]],
+    ["R6: a line written twice to the receipt", (r) => { const ls = lines(r); ls.splice(4, 0, ls[3] ?? ""); return ls.join("\n") + "\n"; }, ["R6.duplicate"]],
+    ["R7: no end in the receipt", (r) => edit(r, 6, () => null), ["R7.receipt_no_end"]],
+    ["R7: an event after end", (r) => r + '{"event":"receipt.step","t":1795326412402,"seq":8,"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","decision":"late","because":"x","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n', ["R7.after_end", "R7.end_not_final", "R7.receipt_no_end"]],
+    ["R7: status 2 with no error", (r) => edit(r, 6, (o) => ({ ...o, status: 2 })), ["R7.status2_no_error"]],
+    // §3.3: no replacement end and no line after end. The first end carries the final seq and the
+    // receipt's last line is an end, so only the order of the lines shows the second one.
+    ["R7: a second end with a lower seq after the first", (r) => edit(r, 6, (o) => ({ ...o, seq: 8 })) + lines(r)[6] + "\n", ["R7.after_end"]],
+  ];
+  for (const [name, mutate, expected] of emptyStdout) {
+    test(`detects with an empty stdout capture: ${name}`, () => {
+      const c = conforming();
+      expect(rules(doctor({ ...c, stdout: "", receipt: mutate(c.receipt) }))).toEqual(["R4.no_bootstrap", ...expected].sort());
+    });
+  }
+  // A head with no run names no run id, so R6 has no run to compare lines with; a repeated line
+  // and copies that disagree are still R6's findings.
+  const runless = (r: string) => edit(r, 0, (o) => { const { run: _, ...rest } = o; return rest; });
+  test("with an empty stdout capture and a head with no run, a line written twice is R6.duplicate", () => {
+    const c = conforming(); const ls = lines(runless(c.receipt)); ls.splice(4, 0, ls[3] ?? "");
+    const vs = doctor({ ...c, stdout: "", receipt: ls.join("\n") + "\n" });
+    expect(rules(vs)).toEqual(["R2.envelope", "R3.invalid", "R4.no_bootstrap", "R6.duplicate"]);
+  });
+  test("with an empty stdout capture and a head with no run, two events at one seq are R6.copies_disagree", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", receipt: edit(runless(c.receipt), 3, (o) => ({ ...o, seq: 5 })) });
+    expect(rules(vs)).toEqual(["R2.envelope", "R3.invalid", "R4.no_bootstrap", "R6.copies_disagree"]);
+  });
+  test("with an empty stdout capture and a head with no run, lines of two runs at one seq are not copies", () => {
+    // §1.3: a copy is the same (run, seq). The stderr warning is seq 3 of the conforming run; the
+    // receipt's seq 3 belongs to another run, so the two are not copies of one event.
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", receipt: edit(runless(c.receipt), 2, (o) => ({ ...o, run: "01JD3KS9T4U8V1W5X2Y7Z3A6B9" })) });
+    expect(rules(vs)).toEqual(["R2.envelope", "R3.invalid", "R4.no_bootstrap"]);
+  });
+  test("with an empty stdout capture and a head with no run, a deeply nested run is judged without overflowing", () => {
+    // JSON.parse reads 100,000 levels of nesting that JSON.stringify cannot write back (Bun 1.4.5
+    // overflows its stack at 50,000), so R6 must key a run that is not a string without serializing it.
+    const c = conforming(); const depth = 100_000;
+    const deep = '{"a":'.repeat(depth) + "1" + "}".repeat(depth);
+    const note = `{"event":"x.note","t":1795326412400,"seq":8,"run":${deep},"_schema":{"id":"x.note","version":"1.0.0"}}\n`;
+    const vs = doctor({ ...c, stdout: "", receipt: runless(c.receipt) + note });
+    expect(rules(vs)).toEqual(["R2.envelope", "R3.invalid", "R4.no_bootstrap", "R7.after_end", "R7.end_not_final", "R7.receipt_no_end"]);
+    expect(summary(vs).event).toBe("doctor.summary");
+  });
+  // R6's copy contract (flyingrobots/parley-vous#337, Codex round 5): only lines whose run is a
+  // string can be copies of each other, and no value in a line is serialized or compared by
+  // recursion, so a deeply nested value is judged without overflowing the stack.
+  const nest = (depth: number, leaf: string) => '{"a":'.repeat(depth) + leaf + "}".repeat(depth);
+  const nestArray = (depth: number) => "[".repeat(depth) + "]".repeat(depth);
+  const note = (seq: number, run: string, extra = "") => `{"event":"x.note","t":1795326412353,"seq":${seq},"run":${run}${extra},"_schema":{"id":"x.note","version":"1.0.0"}}`;
+  const replaceLine = (r: string, i: number, ...with_: string[]) => { const ls = lines(r); ls.splice(i, 1, ...with_); return ls.join("\n") + "\n"; };
+  test("with an empty stdout capture and a head with no run, two lines at one seq whose runs are not strings are not copies", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", receipt: replaceLine(runless(c.receipt), 3, note(4, "1"), note(4, "2")) });
+    expect(rules(vs)).toEqual(["R2.envelope", "R3.invalid", "R4.no_bootstrap"]);
+  });
+  test("with an empty stdout capture and a head with no run, two lines at one seq with deeply nested runs are judged without overflowing", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", receipt: replaceLine(runless(c.receipt), 3, note(4, nest(100_000, "1")), note(4, nest(100_000, "2"))) });
+    expect(rules(vs)).toEqual(["R2.envelope", "R3.invalid", "R4.no_bootstrap"]);
+  });
+  test("with an empty stdout capture, copies of one event that share a deeply nested field agree without overflowing", () => {
+    const c = conforming(); const run = '"01JD3KN8A3B6C1D4E9F2G7H5J8"'; const deep = `,"x":${nest(100_000, "1")}`;
+    const vs = doctor({ ...c, stdout: "", stderr: note(4, run, deep) + "\n", receipt: replaceLine(c.receipt, 3, note(4, run, deep)) });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap"]);
+  });
+  test("with an empty stdout capture, copies of one event whose deeply nested fields differ disagree", () => {
+    const c = conforming(); const run = '"01JD3KN8A3B6C1D4E9F2G7H5J8"';
+    const vs = doctor({ ...c, stdout: "", stderr: note(4, run, `,"x":${nest(100_000, "1")}`) + "\n", receipt: replaceLine(c.receipt, 3, note(4, run, `,"x":${nest(100_000, "2")}`)) });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.copies_disagree"]);
+  });
+  test("with an empty stdout capture, a line whose run is a deeply nested array is R6.run without overflowing", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", receipt: replaceLine(c.receipt, 3, note(4, nestArray(100_000))) });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run"]);
+  });
+  test("with an empty stdout capture, an end whose seq is a deeply nested array is R7.end_not_final without overflowing", () => {
+    const c = conforming();
+    const end = lines(c.receipt)[6]!.replace('"seq":7', `"seq":${nestArray(100_000)}`);
+    const vs = doctor({ ...c, stdout: "", receipt: replaceLine(c.receipt, 6, end) });
+    expect(rules(vs)).toEqual(["R2.seq", "R3.invalid", "R4.no_bootstrap", "R7.end_not_final"]);
+  });
+  // Once the receipt's head names the run, R6 and R7 judge only that run's lines; a line of another
+  // run is R6.run and nothing else (spec §1.3, §3.4).
+  const foreign = '"01JD3KS9T4U8V1W5X2Y7Z3A6B9"';
+  test("with an empty stdout capture, a line of another run at the receipt's seq is R6.run, not a copy that disagrees", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", stderr: note(4, foreign) + "\n" });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run"]);
+  });
+  test("with an empty stdout capture, an error of another run neither moves the final seq nor answers status 2", () => {
+    const c = conforming();
+    const error = `{"event":"error","t":1795326412400,"seq":99,"run":${foreign},"code":"x.failed","problem":"another run's error","_schema":{"id":"x.error","version":"1.0.0"}}\n`;
+    const vs = doctor({ ...c, stdout: "", stderr: error, receipt: edit(c.receipt, 6, (o) => ({ ...o, status: 2 })) });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run", "R7.status2_no_error"]);
+  });
+  test("with an empty stdout capture, a line of another run after the receipt's end leaves the receipt without a final end", () => {
+    // §5: a receipt is incomplete by its actual last line, whichever run that line names.
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", receipt: c.receipt + note(8, foreign) + "\n" });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run", "R7.receipt_no_end"]);
+  });
+  test("with an empty stdout capture, an end of another run at the same seq does not stand in for this run's end in R8", () => {
+    // An event is its (run, seq): the other run's end agrees with the redaction evidence and comes
+    // first, and this run's end, which says redacted: false of a redacted receipt, is still judged.
+    const c = conforming(); const rs = lines(c.receipt);
+    const theirs = edit(rs[6]! + "\n", 0, (o) => ({ ...o, run: JSON.parse(foreign) })).trimEnd();
+    const ours = edit(rs[6]! + "\n", 0, (o) => ({ ...o, redacted: false })).trimEnd();
+    const vs = doctor({ ...c, stdout: "", receipt: [...rs.slice(0, 6), theirs, ours].join("\n") + "\n" });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run", "R8.redacted_aggregate"]);
+  });
+  test("with an empty stdout capture, a receipt whose only end is another run's has no end of its own", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", receipt: edit(c.receipt, 6, (o) => ({ ...o, run: JSON.parse(foreign) })) });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run", "R7.receipt_no_end"]);
+  });
+  test("with an empty stdout capture, another run's end after this run's is not judged by R8", () => {
+    // The last line is the other run's end, so the receipt is incomplete for this run (R7); that
+    // end's redacted: false is not this run's evidence and is not judged against this receipt.
+    const c = conforming();
+    const theirs = edit(lines(c.receipt)[6]! + "\n", 0, (o) => ({ ...o, run: JSON.parse(foreign), redacted: false }));
+    const vs = doctor({ ...c, stdout: "", receipt: c.receipt + theirs });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run", "R7.receipt_no_end"]);
+  });
+  test("with an empty stdout capture, lines of another run through a valid receipt are R6.run each and nothing else", () => {
+    const c = conforming(); const rs = lines(c.receipt);
+    const theirError = `{"event":"error","t":1795326412400,"seq":99,"run":${foreign},"code":"x.failed","problem":"another run's error","_schema":{"id":"x.error","version":"1.0.0"}}`;
+    const theirEnd = edit(rs[6]! + "\n", 0, (o) => ({ ...o, run: JSON.parse(foreign), status: 2, redacted: false })).trimEnd();
+    const theirRedaction = edit(rs[5]! + "\n", 0, (o) => ({ ...o, run: JSON.parse(foreign) })).trimEnd();
+    const receipt = [rs[0], rs[1], note(2, foreign), rs[2], theirError, rs[3], theirEnd, rs[4], theirRedaction, rs[5], rs[6]].join("\n") + "\n";
+    const vs = doctor({ ...c, stdout: "", receipt });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run", "R6.run", "R6.run", "R6.run"]);
+  });
+  test("with an empty stdout capture, two receipt copies that disagree on a field the first copy lacks disagree", () => {
+    // §1.3: any two copies that both carry a field agree on it, not only each copy and the first.
+    // stderr's warning (seq 3) has no detail; the receipt holds it twice, with two different details.
+    const c = conforming(); const rs = lines(c.receipt);
+    const other = edit(rs[2]! + "\n", 0, (o) => ({ ...o, detail: { url: "[elsewhere]" } })).trimEnd();
+    const vs = doctor({ ...c, stdout: "", receipt: [...rs.slice(0, 3), other, ...rs.slice(3)].join("\n") + "\n" });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.copies_disagree", "R6.duplicate", "R6.duplicate"]);
+  });
+  // §5.4: a newline-terminated line is a line, whatever it holds; an unterminated fragment is not.
+  test("with an empty stdout capture, a blank line after the receipt's end is its last line", () => {
+    const c = conforming();
+    expect(rules(doctor({ ...c, stdout: "", receipt: c.receipt + "\n" }))).toEqual(["R1.blank", "R4.no_bootstrap", "R7.receipt_no_end"]);
+  });
+  test("with an empty stdout capture, an unterminated fragment after the receipt's end is not its last line", () => {
+    const c = conforming();
+    expect(rules(doctor({ ...c, stdout: "", receipt: c.receipt + '{"event"' }))).toEqual(["R1.unterminated", "R4.no_bootstrap"]);
+  });
+  test("a malformed line after the receipt's end is its last line, with the streams", () => {
+    const c = conforming();
+    expect(rules(doctor({ ...c, receipt: c.receipt + "garbage\n" }))).toEqual(["R1.quarantined", "R7.receipt_no_end"]);
+  });
+  test("a blank line after the receipt's end is its last line when stdout has no end", () => {
+    // The receipt's completeness is its own: it is judged whether or not stdout ends with end.
+    const c = conforming();
+    expect(rules(doctor({ ...c, stdout: edit(c.stdout, 2, () => null), receipt: c.receipt + "\n" }))).toEqual(["R1.blank", "R7.no_end", "R7.receipt_no_end"]);
+  });
+  test("a malformed line after the receipt's end is its last line, in a receipt alone", () => {
+    const c = conforming();
+    expect(rules(doctor({ receipt: c.receipt + "garbage\n" }))).toEqual(["R1.quarantined", "R7.receipt_no_end"]);
+  });
+  test("a receipt line of another run at a result's seq is not that result's copy (R9)", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, receipt: edit(c.receipt, 1, (o) => ({ ...o, run: JSON.parse(foreign) })) });
+    expect(rules(vs)).toEqual(["R6.run", "R9.not_retained"]);
+  });
+  test("in a receipt alone, a line of another run at a seq of this run's is R6.run, not a duplicate", () => {
+    const c = conforming();
+    const vs = doctor({ receipt: edit(c.receipt, 3, (o) => ({ ...o, seq: 5, run: JSON.parse(foreign) })) });
+    expect(rules(vs)).toEqual(["R6.run"]);
+  });
+  test("with an empty stdout capture, a receipt of a million events is judged without overflowing", () => {
+    // Spreading a million values into one call exceeds the engine's stack (Bun 1.4.5 throws a
+    // RangeError at 1,000,000 and not at 500,000), so the final seq is found without one.
+    const c = conforming(); const rs = lines(c.receipt); const n = 1_000_000;
+    const notes = Array.from({ length: n }, (_, i) => `{"event":"x.note","t":1795326412400,"seq":${7 + i},"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","_schema":{"id":"x.note","version":"1.0.0"}}`);
+    const end = edit(rs[6] + "\n", 0, (o) => ({ ...o, seq: 7 + n }));
+    const vs = doctor({ ...c, stdout: "", receipt: [...rs.slice(0, 6), ...notes].join("\n") + "\n" + end });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap"]);
+    expect(summary(vs)).toMatchObject({ status: 0, lines: { receipt: n + 7 } });
+  });
   test("a receipt alone that does not exist is a violation, not a pass", () => {
     expect(rules(doctor({ receipt: undefined, receiptPresent: false }))).toEqual(["R5.receipt_missing"]);
   });
