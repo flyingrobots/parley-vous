@@ -204,6 +204,44 @@ describe("parley doctor", () => {
     expect(rules(vs)).toEqual(["R2.envelope", "R3.invalid", "R4.no_bootstrap", "R7.after_end", "R7.end_not_final", "R7.receipt_no_end"]);
     expect(summary(vs).event).toBe("doctor.summary");
   });
+  // R6's copy contract (flyingrobots/parley-vous#337, Codex round 5): only lines whose run is a
+  // string can be copies of each other, and no value in a line is serialized or compared by
+  // recursion, so a deeply nested value is judged without overflowing the stack.
+  const nest = (depth: number, leaf: string) => '{"a":'.repeat(depth) + leaf + "}".repeat(depth);
+  const nestArray = (depth: number) => "[".repeat(depth) + "]".repeat(depth);
+  const note = (seq: number, run: string, extra = "") => `{"event":"x.note","t":1795326412353,"seq":${seq},"run":${run}${extra},"_schema":{"id":"x.note","version":"1.0.0"}}`;
+  const replaceLine = (r: string, i: number, ...with_: string[]) => { const ls = lines(r); ls.splice(i, 1, ...with_); return ls.join("\n") + "\n"; };
+  test("with an empty stdout capture and a head with no run, two lines at one seq whose runs are not strings are not copies", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", receipt: replaceLine(runless(c.receipt), 3, note(4, "1"), note(4, "2")) });
+    expect(rules(vs)).toEqual(["R2.envelope", "R3.invalid", "R4.no_bootstrap"]);
+  });
+  test("with an empty stdout capture and a head with no run, two lines at one seq with deeply nested runs are judged without overflowing", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", receipt: replaceLine(runless(c.receipt), 3, note(4, nest(100_000, "1")), note(4, nest(100_000, "2"))) });
+    expect(rules(vs)).toEqual(["R2.envelope", "R3.invalid", "R4.no_bootstrap"]);
+  });
+  test("with an empty stdout capture, copies of one event that share a deeply nested field agree without overflowing", () => {
+    const c = conforming(); const run = '"01JD3KN8A3B6C1D4E9F2G7H5J8"'; const deep = `,"x":${nest(100_000, "1")}`;
+    const vs = doctor({ ...c, stdout: "", stderr: note(4, run, deep) + "\n", receipt: replaceLine(c.receipt, 3, note(4, run, deep)) });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap"]);
+  });
+  test("with an empty stdout capture, copies of one event whose deeply nested fields differ disagree", () => {
+    const c = conforming(); const run = '"01JD3KN8A3B6C1D4E9F2G7H5J8"';
+    const vs = doctor({ ...c, stdout: "", stderr: note(4, run, `,"x":${nest(100_000, "1")}`) + "\n", receipt: replaceLine(c.receipt, 3, note(4, run, `,"x":${nest(100_000, "2")}`)) });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.copies_disagree"]);
+  });
+  test("with an empty stdout capture, a line whose run is a deeply nested array is R6.run without overflowing", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", receipt: replaceLine(c.receipt, 3, note(4, nestArray(100_000))) });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run"]);
+  });
+  test("with an empty stdout capture, an end whose seq is a deeply nested array is R7.end_not_final without overflowing", () => {
+    const c = conforming();
+    const end = lines(c.receipt)[6]!.replace('"seq":7', `"seq":${nestArray(100_000)}`);
+    const vs = doctor({ ...c, stdout: "", receipt: replaceLine(c.receipt, 6, end) });
+    expect(rules(vs)).toEqual(["R2.seq", "R3.invalid", "R4.no_bootstrap", "R7.end_not_final"]);
+  });
   test("with an empty stdout capture, a receipt of a million events is judged without overflowing", () => {
     // Spreading a million values into one call exceeds the engine's stack (Bun 1.4.5 throws a
     // RangeError at 1,000,000 and not at 500,000), so the final seq is found without one.
