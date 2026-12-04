@@ -88,7 +88,7 @@ impl Question<'_> {
             return Err(Refusal::TooDeep);
         }
         let (resolved, _) = scrub_body(self.resolved, secrets, &Scrub::Tool)?;
-        let inputs = scrub_descriptors(inputs, secrets)?;
+        let (inputs, _) = scrub_descriptors(inputs, secrets)?;
         let mut preimage = Map::new();
         preimage.insert(String::from("tool"), Value::String(String::from(self.tool)));
         preimage.insert(String::from("v"), Value::String(String::from(self.version)));
@@ -118,7 +118,8 @@ impl Question<'_> {
 }
 
 /// The input descriptors with every declared secret replaced in `path` and `role`, which hold the
-/// tool's values; `sha256` and `error` are the writer's own and stay as they are.
+/// tool's values; `sha256` and `error` are the writer's own and stay as they are. With them, the
+/// places a secret was replaced, as JSON Pointers into `{"inputs": [...]}`.
 ///
 /// # Errors
 ///
@@ -126,7 +127,7 @@ impl Question<'_> {
 pub(crate) fn scrub_descriptors(
     inputs: &[InputDescriptor],
     secrets: &SecretSet,
-) -> Result<Vec<InputDescriptor>, Refusal> {
+) -> Result<(Vec<InputDescriptor>, Vec<String>), Refusal> {
     let mut holder = Map::new();
     holder.insert(
         String::from("inputs"),
@@ -150,7 +151,7 @@ pub(crate) fn scrub_descriptors(
                 .collect(),
         ),
     );
-    let (scrubbed, _) = scrub_body(&holder, secrets, &Scrub::Writer { verbatim: &[] })?;
+    let (scrubbed, replaced) = scrub_body(&holder, secrets, &Scrub::Writer { verbatim: &[] })?;
     let invalid = || {
         Refusal::Invalid(Violation::Type {
             at: String::from("/inputs"),
@@ -165,7 +166,7 @@ pub(crate) fn scrub_descriptors(
         .collect();
     // The descriptors are never dropped: a count that differs is a defect in this function.
     if out.len() == inputs.len() {
-        Ok(out)
+        Ok((out, replaced))
     } else {
         Err(invalid())
     }

@@ -363,6 +363,8 @@ impl fmt::Debug for Inputs {
 pub struct Settled {
     inputs: Vec<InputDescriptor>,
     inv: Option<String>,
+    /// The places in the record where settlement replaced a declared secret.
+    redacted: Vec<String>,
 }
 
 impl fmt::Debug for Settled {
@@ -370,6 +372,7 @@ impl fmt::Debug for Settled {
         f.debug_struct("Settled")
             .field("inputs", &self.inputs.len())
             .field("inv", &self.inv.is_some())
+            .field("redacted", &self.redacted.len())
             .finish()
     }
 }
@@ -383,6 +386,13 @@ impl Settled {
     /// The run's `inv`, absent when any input could not be read.
     pub fn inv(&self) -> Option<&str> {
         self.inv.as_deref()
+    }
+
+    /// Where settlement replaced a declared secret, as JSON Pointers into the record
+    /// (`/inputs/<i>/path`, `/inputs/<i>/role`). The record's line names each, so the run records
+    /// it in a `redaction` event (spec §5.3).
+    pub fn redacted_at(&self) -> &[String] {
+        &self.redacted
     }
 
     /// The `receipt.inputs` record, to be written to the receipt only, before `end` (spec §2.2).
@@ -412,7 +422,8 @@ impl Settled {
         // secret `red` turns `[redacted]` into `[[redacted]acted]`) and break the identity. They
         // are the record's verbatim positions, which a writer honours only where none of its own
         // secrets occurs outside a marker, so a writer holding a secret the settlement did not
-        // still scrubs them.
+        // still scrubs them. The places settlement changed are carried to the line, which names
+        // them among its redactions (spec §5.3: a redaction is discoverable in the receipt).
         let mut places = Vec::new();
         for (index, input) in self.inputs.iter().enumerate() {
             places.push(alloc::format!("/inputs/{index}/path"));
@@ -420,7 +431,9 @@ impl Settled {
                 places.push(alloc::format!("/inputs/{index}/role"));
             }
         }
-        Ok(Record::from_message(&message)?.with_verbatim_places(places))
+        Ok(Record::from_message(&message)?
+            .with_verbatim_places(places)
+            .with_redacted_places(self.redacted.clone()))
     }
 }
 
@@ -586,8 +599,13 @@ impl Inputs {
                 }
             })
             .collect();
-        let inputs = scrub_descriptors(&raw, &self.secrets)?;
+        // The scrub's pointers are into `{"inputs": [...]}`, so they are the record's own places.
+        let (inputs, redacted) = scrub_descriptors(&raw, &self.secrets)?;
         let inv = question.inv(&self.secrets, &raw)?;
-        Ok(Some(Settled { inputs, inv }))
+        Ok(Some(Settled {
+            inputs,
+            inv,
+            redacted,
+        }))
     }
 }

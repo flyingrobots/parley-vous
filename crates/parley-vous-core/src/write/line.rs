@@ -281,7 +281,14 @@ impl LineWriter {
             .iter()
             .map(|p| ScrubbedPointer::from_found(p, &self.secrets))
             .collect();
-        let redacted_at: Vec<String> = found.into_iter().map(Pointer::into_text).collect();
+        let mut redacted_at: Vec<String> = found.into_iter().map(Pointer::into_text).collect();
+        // Places the record's builder redacted before the writer saw it are redactions of this
+        // line too, though the scrub found only a marker there.
+        for place in record.redacted_places() {
+            if !redacted_at.contains(place) {
+                redacted_at.push(place.clone());
+            }
+        }
         let t = line_time(clock.wall())?;
         let seq = self.next_seq;
         if matches!(scrub, Scrub::Tool) && check.document.is_some() && !redacted_at.is_empty() {
