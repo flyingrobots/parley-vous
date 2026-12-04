@@ -133,15 +133,21 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
   } else if (boot && input.receiptPresent === false) V("R5.receipt_missing", "§3.1", "receipt", 0, `receipt announced at ${String((boot.paths as Record<string, unknown> | undefined)?.receipt)} does not exist`);
 
   // R6 one run, one counter; mirrored copies agree. A receipt with no bootstrap is checked even when
-  // its head names no run: a repeated line and copies that disagree need no run id.
+  // its head names no run: a repeated line and copies that disagree need no run id. A copy is the
+  // same (run, seq) (§1.3); with a run id, a line of another run is R6.run and grouping by seq is
+  // enough, and without one, each line's own run (missing included) is part of the key.
   if (run !== null || unbootstrapped) {
-    const bySeq = new Map<number, Line[]>();
+    const bySeq = new Map<string, { seq: number; lines: Line[] }>();
     for (const l of all) {
       const o = l.obj!;
       if (run !== null && o.run !== run) V("R6.run", "§1.3", l.stream, l.n, `run ${String(o.run)} is not this run's ${run}`);
-      if (Number.isInteger(o.seq)) { const k = o.seq as number; bySeq.set(k, [...(bySeq.get(k) ?? []), l]); }
+      if (!Number.isInteger(o.seq)) continue;
+      const seq = o.seq as number;
+      const key = run !== null ? String(seq) : JSON.stringify(["run" in o ? o.run : "<missing>", "run" in o, seq]);
+      const group = bySeq.get(key);
+      if (group) group.lines.push(l); else bySeq.set(key, { seq, lines: [l] });
     }
-    for (const [seq, ls] of bySeq) {
+    for (const { seq, lines: ls } of bySeq.values()) {
       if (ls.length < 2) continue;
       const firstLine = ls[0];
       if (!firstLine) continue;
