@@ -253,7 +253,10 @@ export function outputRefusal(root: string, writing: string[] = []): { code: str
     const l = linkedPath(root, path);
     return l ? { code: "generate.output_symlink", error: `${l} is a symbolic link; generating would write through it, outside the checkout's own files` } : null;
   };
-  for (const path of [SCHEMAS, "generated", dirname(MESSAGES), BUNDLE, MESSAGES, MANIFEST]) {
+  // Every directory it creates or writes into, and every file it writes: the module destinations
+  // under packages/ included, and the directories above them, which the walk from the root covers.
+  const paths = [SCHEMAS, "generated", dirname(MESSAGES), ...MODULES.map((m) => dirname(m.path)), BUNDLE, MESSAGES, ...MODULES.map((m) => m.path), MANIFEST];
+  for (const path of paths) {
     const r = link(path);
     if (r) return r;
   }

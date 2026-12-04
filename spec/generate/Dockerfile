@@ -9,7 +9,8 @@
 # with `--locked`, so the crates they build from are the ones their own lockfiles name; and the two
 # pure-Python wheels that render the Python module (`wesleyParleyVousPy`, `wesleyPython`), each
 # downloaded from PyPI at the version `config` names and refused unless its SHA-256, written below,
-# matches. A wheel is a zip of Python source: it is unpacked, never installed, so no installer runs. Every step
+# matches. A wheel is a zip of Python source: it is unpacked, never installed, so no installer runs.
+# The loop is inside a `&&` chain, where `set -e` does not apply, so each command ends `|| exit 1`. Every step
 # after it runs with --network=none, as an ordinary user, and reads only the SDL. The one base image
 # (used by both stages, so the binaries meet the C library they were linked against) and the
 # BuildKit frontend named on the first line are pinned by digest, so nothing the build starts from
@@ -39,9 +40,9 @@ RUN cargo install wesley-cli --locked --version "=${WESLEY}" --root /opt/generat
  && for wheel in "wesley-parley-vous wesley_parley_vous-${WESLEY_PARLEY_VOUS_PY}-py3-none-any.whl c1eb9798969637f75025b0b70d85f484ab78048d7b017517b3f5c163ef10dc1a" \
                  "wesley-python wesley_python-${WESLEY_PYTHON}-py3-none-any.whl eb2f180c54b2ba91054e6c8f26de83a7436f0c614bb7f9182a74717013258d7d"; do \
       set -- ${wheel}; \
-      curl --fail --silent --show-error --location --output "/tmp/$2" "https://files.pythonhosted.org/packages/py3/${2:0:1}/$1/$2" \
-      && echo "$3  /tmp/$2" | sha256sum --check --strict - \
-      && python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "/tmp/$2" /opt/pygen; \
+      curl --fail --silent --show-error --location --output "/tmp/$2" "https://files.pythonhosted.org/packages/py3/${2:0:1}/$1/$2" || exit 1; \
+      echo "$3  /tmp/$2" | sha256sum --check --strict - || exit 1; \
+      python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "/tmp/$2" /opt/pygen || exit 1; \
     done
 
 # The same base image, so the binaries meet the C library they were linked against.
