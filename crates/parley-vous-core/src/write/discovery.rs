@@ -127,6 +127,14 @@ pub enum DiscoveryError {
         /// `another pair`: the document refused the declared pair at `_schema`.
         pinned: String,
     },
+    /// A document whose stamp the writer cannot satisfy though it names the declared pair: it
+    /// constrains the stamp with a member the writer does not emit.
+    StampNotSatisfiable {
+        /// The pair it is declared for, as `id@version`.
+        declared: String,
+        /// What is wrong.
+        why: String,
+    },
     /// A document the writer cannot evaluate where it can constrain `_schema`: it cannot be shown
     /// to be for the pair it is declared for, since what it cannot follow could pin another.
     PairUnverifiable {
@@ -154,6 +162,9 @@ impl DiscoveryError {
             Self::PairMismatch { declared, pinned } => {
                 alloc::format!("the document declared for {declared} pins {pinned}")
             }
+            Self::StampNotSatisfiable { declared, why } => alloc::format!(
+                "the document declared for {declared} cannot be satisfied by the stamp the writer emits: {why}"
+            ),
             Self::PairUnverifiable { declared } => alloc::format!(
                 "the document declared for {declared} cannot be evaluated, so it cannot be shown to be for that pair"
             ),
@@ -554,13 +565,59 @@ const WIDE: [&str; 8] = [
 /// its name: with the root's wide keywords, anything that could constrain `_schema` from a branch.
 const WIDE_IN_BRANCH: [&str; 3] = ["additionalProperties", "const", "enum"];
 
-/// Whether `_schema` is named anywhere in `value`: as a key, or as a string (`required`, a
-/// dependency's names, a `const` or `enum` of `propertyNames`).
-fn mentions_stamp(value: &Value) -> bool {
+/// Whether any string anywhere in `value` is `_schema`.
+fn has_stamp_string(value: &Value) -> bool {
     match value {
-        Value::Object(map) => map.contains_key("_schema") || map.values().any(mentions_stamp),
-        Value::Array(items) => items.iter().any(mentions_stamp),
         Value::String(text) => text == "_schema",
+        Value::Array(items) => items.iter().any(has_stamp_string),
+        Value::Object(map) => map.values().any(has_stamp_string),
+        _ => false,
+    }
+}
+
+/// Whether the keyword `key`, holding `held`, names `_schema` as a MEMBER NAME: in a `required`
+/// list, as a key or a value of `dependentRequired`, as a key of `dependentSchemas`, `properties`
+/// or `patternProperties`, or in a `propertyNames` subschema, or in a subschema it holds. A
+/// `description`, a `title`, an `example`, a `default`, or a `const` on another property's value
+/// that says `_schema` is data and does not.
+fn names_stamp(key: &str, held: &Value) -> bool {
+    let is_stamp = |v: &Value| v.as_str() == Some("_schema");
+    match key {
+        "required" => held
+            .as_array()
+            .is_some_and(|names| names.iter().any(is_stamp)),
+        "dependentRequired" => held.as_object().is_some_and(|map| {
+            map.iter().any(|(k, v)| {
+                k == "_schema" || v.as_array().is_some_and(|names| names.iter().any(is_stamp))
+            })
+        }),
+        "dependentSchemas" | "properties" | "patternProperties" => held
+            .as_object()
+            .is_some_and(|map| map.iter().any(|(k, v)| k == "_schema" || mentions_stamp(v))),
+        "propertyNames" => has_stamp_string(held),
+        "$defs" | "definitions" => held
+            .as_object()
+            .is_some_and(|map| map.values().any(mentions_stamp)),
+        "allOf" | "anyOf" | "oneOf" | "prefixItems" => held
+            .as_array()
+            .is_some_and(|list| list.iter().any(mentions_stamp)),
+        "not"
+        | "if"
+        | "then"
+        | "else"
+        | "additionalProperties"
+        | "unevaluatedProperties"
+        | "items"
+        | "contains" => mentions_stamp(held),
+        _ => false,
+    }
+}
+
+/// Whether a schema names `_schema` as a member name anywhere ([`names_stamp`]).
+fn mentions_stamp(schema: &Value) -> bool {
+    match schema {
+        Value::Object(map) => map.iter().any(|(k, v)| names_stamp(k, v)),
+        Value::Array(items) => items.iter().any(mentions_stamp),
         _ => false,
     }
 }
@@ -699,7 +756,7 @@ fn identity_check(document: &Value, id: &str, version: &str) -> Result<(), Disco
             }),
             // The root's own `required` may name `_schema`: requiring a member is not constraining it.
             "required" => false,
-            _ => mentions_stamp(held),
+            other => names_stamp(other, held),
         };
         let applicator = matches!(
             key.as_str(),
@@ -755,6 +812,70 @@ fn halves_allow(held: &Value, id: &str, version: &str) -> Result<(), DiscoveryEr
     Ok(())
 }
 
+/// Holds a stamp-level `const` or `enum` to the whole stamp the writer emits, `{id, version}`, by
+/// JSON equality: an entry with a further member does not match it.
+fn whole_stamp_allows(
+    key: &str,
+    held: &Value,
+    id: &str,
+    version: &str,
+) -> Result<(), DiscoveryError> {
+    let declared = name_of(id, version);
+    let unverifiable = || DiscoveryError::PairUnverifiable {
+        declared: declared.clone(),
+    };
+    let mismatch = |pinned: String| DiscoveryError::PairMismatch {
+        declared: declared.clone(),
+        pinned,
+    };
+    let mut named: (Option<String>, Option<String>) = (None, None);
+    let candidates: Vec<&Value> = if key == "const" {
+        alloc::vec![held]
+    } else {
+        held.as_array().ok_or_else(unverifiable)?.iter().collect()
+    };
+    // The stamp the writer emits is exactly {id, version}: JSON equality with the whole
+    // of it, so an entry with a further member does not match.
+    let mut emitted = Map::new();
+    emitted.insert("id".to_owned(), Value::String(id.to_owned()));
+    emitted.insert("version".to_owned(), Value::String(version.to_owned()));
+    let emitted = Value::Object(emitted);
+    let mut any = false;
+    for candidate in &candidates {
+        let fits = crate::schema::values_equal(candidate, &emitted);
+        any |= fits;
+        if candidates.len() == 1 {
+            named = (
+                candidate
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+                candidate
+                    .get("version")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+            );
+        }
+    }
+    if !any {
+        // The right pair with a further member: say what is wrong, not that it pins the pair.
+        let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(String::from);
+        if candidates.iter().any(|c| {
+            text(c, "id").as_deref() == Some(id) && text(c, "version").as_deref() == Some(version)
+        }) {
+            return Err(DiscoveryError::StampNotSatisfiable {
+                declared: declared.clone(),
+                why: String::from("the stamp constant has a member other than id and version"),
+            });
+        }
+        return Err(mismatch(match named {
+            (Some(i), Some(v)) => name_of(&i, &v),
+            _ => String::from("another pair"),
+        }));
+    }
+    Ok(())
+}
+
 /// Reads the root's `properties._schema` subschema directly (the supported form of
 /// [`identity_check`]): a stamp that does not allow the declared pair is a mismatch, one that uses a
 /// keyword outside the form is unverifiable.
@@ -775,45 +896,9 @@ fn stamp_form(stamp: &Value, id: &str, version: &str) -> Result<(), DiscoveryErr
             Err(unverifiable())
         };
     };
-    let mut named: (Option<String>, Option<String>) = (None, None);
     for (key, held) in map {
         match key.as_str() {
-            "const" | "enum" => {
-                let candidates: Vec<&Value> = if key == "const" {
-                    alloc::vec![held]
-                } else {
-                    held.as_array().ok_or_else(unverifiable)?.iter().collect()
-                };
-                // The stamp the writer emits is exactly {id, version}: JSON equality with the whole
-                // of it, so an entry with a further member does not match.
-                let mut emitted = Map::new();
-                emitted.insert("id".to_owned(), Value::String(id.to_owned()));
-                emitted.insert("version".to_owned(), Value::String(version.to_owned()));
-                let emitted = Value::Object(emitted);
-                let mut any = false;
-                for candidate in &candidates {
-                    let fits = crate::schema::values_equal(candidate, &emitted);
-                    any |= fits;
-                    if candidates.len() == 1 {
-                        named = (
-                            candidate
-                                .get("id")
-                                .and_then(Value::as_str)
-                                .map(String::from),
-                            candidate
-                                .get("version")
-                                .and_then(Value::as_str)
-                                .map(String::from),
-                        );
-                    }
-                }
-                if !any {
-                    return Err(mismatch(match named {
-                        (Some(i), Some(v)) => name_of(&i, &v),
-                        _ => String::from("another pair"),
-                    }));
-                }
-            }
+            "const" | "enum" => whole_stamp_allows(key, held, id, version)?,
             "type" => {
                 if !type_names(held)
                     .ok_or_else(unverifiable)?
@@ -832,7 +917,10 @@ fn stamp_form(stamp: &Value, id: &str, version: &str) -> Result<(), DiscoveryErr
                     .as_array()
                     .is_some_and(|r| r.iter().all(Value::is_string))
                 {
-                    return Err(mismatch(String::from("another pair")));
+                    return Err(DiscoveryError::StampNotSatisfiable {
+                        declared: declared.clone(),
+                        why: String::from("the stamp requires a member the writer does not emit"),
+                    });
                 }
                 if !held
                     .as_array()

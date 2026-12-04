@@ -1070,7 +1070,10 @@ fn a_pin_anywhere_but_the_roots_stamp_property_is_refused_as_unverifiable_naming
         json!({"anyOf": [{"required": ["_schema"]}, {"required": ["event"]}]}),
         json!({"allOf": [{"dependentRequired": {"kind": ["_schema"]}}]}),
         json!({"if": {"dependentRequired": {"_schema": ["id"]}}, "then": {"type": "object"}}),
-        json!({"oneOf": [{"properties": {"kind": {"const": "_schema"}}}]}),
+        json!({"propertyNames": {"const": "_schema"}}),
+        json!({"anyOf": [{"properties": {"_schema": {"const": 1}}}]}),
+        json!({"allOf": [{"dependentSchemas": {"_schema": {"type": "object"}}}]}),
+        json!({"oneOf": [{"patternProperties": {"x": {"type": "string"}}}]}),
         // The stamp named in a definition, a root `const` or `enum` that fixes the whole object,
         // a branch whose `additionalProperties` could forbid it.
         json!({"$defs": {"stamp": other.clone()}, "type": "object"}),
@@ -1103,12 +1106,6 @@ fn a_document_that_forbids_the_stamp_or_pins_another_pair_in_the_supported_form_
         json!({"properties": {"id": {"enum": ["count.plan"]}, "version": {"enum": ["2.0.0"]}}}),
         json!({"type": "string"}),
         json!({"additionalProperties": false, "properties": {"id": {"const": "count.plan"}}}),
-        // The writer emits exactly {id, version}: a stamp with another member does not match it,
-        // and one that requires another member cannot be satisfied by it.
-        json!({"const": {"id": "count.plan", "version": "1.0.0", "build": "x"}}),
-        json!({"enum": [{"id": "count.plan", "version": "1.0.0", "build": "x"}]}),
-        json!({"required": ["id", "version", "build"]}),
-        json!({"required": ["build"]}),
     ] {
         mismatch(json!({"properties": {"_schema": stamp}}));
     }
@@ -1119,6 +1116,42 @@ fn a_document_that_forbids_the_stamp_or_pins_another_pair_in_the_supported_form_
         named.contains("count.plan@1.0.0") && named.contains("count.other@1.0.0"),
         "{named}"
     );
+}
+
+#[test]
+fn a_stamp_the_writer_cannot_satisfy_says_what_is_wrong_not_that_it_pins_the_declared_pair() {
+    let first = |stamp: Value| {
+        let error = discovery_records(
+            &with_emits(vec![plan(json!({"properties": {"_schema": stamp}}))]),
+            Discovery::Help,
+            Some("plan"),
+            &bookkeeping(),
+        )
+        .unwrap_err();
+        error.startup_failure().problem
+    };
+    let extra_const =
+        first(json!({"const": {"id": "count.plan", "version": "1.0.0", "build": "x"}}));
+    assert!(
+        extra_const.contains("member other than id and version"),
+        "{extra_const}"
+    );
+    assert!(!extra_const.contains("pins"), "{extra_const}");
+    let extra_enum =
+        first(json!({"enum": [{"id": "count.plan", "version": "1.0.0", "build": "x"}]}));
+    assert!(
+        extra_enum.contains("member other than id and version"),
+        "{extra_enum}"
+    );
+    let required = first(json!({"required": ["id", "version", "build"]}));
+    assert!(
+        required.contains("requires a member the writer does not emit")
+            && !required.contains("pins"),
+        "{required}"
+    );
+    // A wrong pair still says what it pins.
+    let wrong = first(json!({"const": {"id": "count.other", "version": "1.0.0"}}));
+    assert!(wrong.contains("pins count.other@1.0.0"), "{wrong}");
 }
 
 #[test]
@@ -1147,6 +1180,21 @@ fn documents_that_say_nothing_harmful_about_the_stamp_verify() {
     );
     // A `$ref` on another member never reaches the stamp.
     accepts(json!({"type": "object", "properties": {"a": {"$ref": "#/$defs/d"}}}));
+    // `_schema` as DATA is not a member name: a description, a title, an example, a default, or a
+    // `const` on another property's value, in a branch or in a property.
+    accepts(
+        json!({"type": "object", "description": "the _schema is the stamp", "title": "_schema",
+        "examples": [{"x": "_schema"}], "default": {"y": "_schema"}, "properties": {"kind": {"const": "_schema", "description": "_schema"}}}),
+    );
+    accepts(
+        json!({"oneOf": [{"properties": {"kind": {"const": "_schema"}}}, {"properties": {"kind": {"enum": ["_schema", "x"]}}}]}),
+    );
+    accepts(
+        json!({"anyOf": [{"description": "_schema", "required": ["event"]}], "not": {"properties": {"note": {"default": "_schema"}}}}),
+    );
+    accepts(
+        json!({"required": ["event", "_schema"], "properties": {"event": {"const": "plan"}, "_schema": stamp["_schema"].clone()}}),
+    );
     // No stamp property and no restriction: it pins nothing.
     accepts(json!({"type": "object"}));
 }
