@@ -6,7 +6,13 @@
 //!
 //! 1. It applies to a **tool's record that the scrub changed**, and only when the writer **holds a
 //!    schema document** for the record's pair ([`Check::document`]). A record the scrub did not
-//!    change is written as before, whatever its schema; a pair with no document is exempt.
+//!    change is written as before, whatever its schema; a pair with no document is exempt. A
+//!    writer-built record is exempt too, except where the scrub changed one of its receipt-only
+//!    members ([`Check::receipt_only`]), which are always a tool's text: it is then judged against
+//!    its builder's members as scrubbed and its receipt members as handed over, so only those
+//!    replacements can withhold it, as [`Withheld::Conflict`] when one made a copy invalid, or as
+//!    [`Withheld::Unchecked`] (rule 3) when a copy cannot be evaluated, whether or not the
+//!    replacement introduced a violation.
 //! 2. Each copy a sink would receive is checked as scrubbed and as handed over. A failure the
 //!    scrubbed copy has and the original did not is one redaction caused: [`Withheld::Conflict`].
 //!    A record already invalid in the same way is not this rule's business.
@@ -59,7 +65,9 @@ pub struct Check<'a> {
     /// The document for the record's `(id, version)`; `None` exempts the record (§5.3).
     pub document: Option<&'a Value>,
     /// Top-level members only the receipt's copy carries (the stream copy is the record without
-    /// them). Both copies are checked, and neither is written when either fails.
+    /// them). Both copies are checked, and neither is written when either fails. These members are
+    /// always scrubbed as a tool's text, even in a writer-built record ([`Scrub::Writer`](crate::write::Scrub::Writer)), and a
+    /// writer-built record whose receipt member the scrub changed is checked too (rule 1).
     pub receipt_only: &'a [&'a str],
 }
 

@@ -62,9 +62,10 @@ use serde_json::Map;
 use crate::digest::sha256_hex;
 use crate::messages::{End, Error, Redaction, SchemaRef, Sidecar};
 use crate::port::{Access, Clock, Filesystem, FsErrorKind, StreamName, Streams};
+use crate::write::copies::{Copies, with_receipt_extra};
 use crate::write::declared::Supplied;
 use crate::write::head::Head;
-use crate::write::line::Line;
+use crate::write::line::{Line, Wanted};
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::scrub::Scrub;
@@ -257,9 +258,14 @@ pub struct Ended {
 /// What one emission came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Emitted {
-    /// The record's line, with the `seq` and `t` of the event.
+    /// The record's line, with the `seq` and `t` of the event: the stream's copy, and the
+    /// receipt's too unless `receipt_copy` holds another.
     pub line: Line,
-    /// The record was stored beside the receipt, which carries a `sidecar` event in its place.
+    /// The receipt's copy, when it carries members the stream's does not
+    /// ([`Run::emit_with_receipt_extra`]): one event with `line`, its `seq` and `t`, other bytes.
+    pub receipt_copy: Option<Line>,
+    /// The receipt's copy was stored beside the receipt, which carries a `sidecar` event in its
+    /// place.
     pub sidecar: Option<Line>,
 }
 
@@ -473,6 +479,77 @@ impl Run {
         scrub: &Scrub<'_>,
     ) -> Result<Emitted, Refusal> {
         self.require_lines()?;
+        self.emit_event(fs, clock, streams, route, record, &[], scrub)
+    }
+
+    /// Writes one record as [`Run::emit`] does, with `receipt_extra` the members only the
+    /// receipt's copy carries (`receiptExtra`, spec §1.3): the stream's copy is the record, the
+    /// receipt's is the record with them, and both are one event with one `seq` and one `t`. A
+    /// member of `receipt_extra` the record also carries (`event` included) must hold an equal
+    /// JSON value and is written once, from the record. The record and the receipt's members are
+    /// scrubbed as one record, so each replacement among them is recorded in a `redaction` event
+    /// naming its place in the receipt's copy (§5.3); both copies are held to the schema document
+    /// the run holds for the pair ([`Run::hold_schema`]) and neither is written when either is
+    /// withheld. The receipt's copy is the one measured against [`SIDECAR_THRESHOLD`] and stored
+    /// beside the receipt. On [`Route::Receipt`] (a record that is not an error or a warning) there
+    /// is no stream copy, and the receipt takes the record with them as one line.
+    ///
+    /// An empty `receipt_extra` is [`Run::emit`]. Whatever `scrub` says, the receipt's own
+    /// members are a tool's text: under [`Scrub::Writer`] the writer's exemptions (`verbatim`,
+    /// its fixed positions such as `/name` and `/code`, its numbers, booleans and names) cover
+    /// only the members the record's builder supplied, so a secret in a receipt member is
+    /// replaced and recorded wherever it sits, on every route, and a writer-built record whose
+    /// receipt member's replacement breaks the document the run holds is withheld (§5.3).
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Run::emit`], and, before anything is written or a queued diagnostic drained,
+    /// as callers' defects that change nothing in the run:
+    ///
+    /// | Refusal | Cause |
+    /// | --- | --- |
+    /// | [`Refusal::OwnedMember`] | `t`, `seq`, `run` or `_schema` in `receipt_extra`: the writer owns them |
+    /// | [`Refusal::CopiesDisagree`] | a shared member holds another value (compared as handed over, before any scrub); `at` names it, scrubbed |
+    /// | [`Refusal::TooDeep`] | `receipt_extra` nests beyond [`MAX_DEPTH`](super::MAX_DEPTH) |
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the three ports, the route and the scrub of `emit`, and the event's two parts"
+    )]
+    pub fn emit_with_receipt_extra<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        route: Route,
+        record: &Record,
+        receipt_extra: &Map<String, serde_json::Value>,
+        scrub: &Scrub<'_>,
+    ) -> Result<Emitted, Refusal> {
+        self.require_lines()?;
+        if receipt_extra.is_empty() {
+            return self.emit_event(fs, clock, streams, route, record, &[], scrub);
+        }
+        let (whole, own) =
+            with_receipt_extra(record, receipt_extra, self.started.writer.secrets())?;
+        let own: Vec<&str> = own.iter().map(String::as_str).collect();
+        self.emit_event(fs, clock, streams, route, &whole, &own, scrub)
+    }
+
+    /// [`Run::emit`] of `record`, whose members named in `receipt_only` are the receipt's alone.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the arguments of `emit_with_receipt_extra`, the extra already merged"
+    )]
+    fn emit_event<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        route: Route,
+        record: &Record,
+        receipt_only: &[&str],
+        scrub: &Scrub<'_>,
+    ) -> Result<Emitted, Refusal> {
         if RESERVED_EVENTS.contains(&record.event()) {
             return Err(Refusal::ReservedEvent);
         }
@@ -488,31 +565,42 @@ impl Run {
         // waits for it: a clock that refuses here refuses the record, which is as it was.
         self.drain(fs, clock, streams)
             .map_err(|e| self.port_refusal(e))?;
-        let check = Check {
-            document: self
-                .documents
-                .find(record.schema_id(), record.schema_version()),
-            receipt_only: &[],
-        };
-        let line = match self
-            .started
-            .writer
-            .line_checked(clock, record, scrub, &check)
-        {
-            Ok(line) => line,
-            Err(refusal) => return Err(self.output_refusal(refusal, record)),
-        };
-        if record.event() == "error" {
-            self.reported_error = true;
-        }
         // Errors and warnings are stderr's (spec §1.2, §6) whatever route the caller named.
         let route = if matches!(record.event(), "error" | "warning") {
             Route::Stderr
         } else {
             route
         };
+        let check = Check {
+            document: self
+                .documents
+                .find(record.schema_id(), record.schema_version()),
+            receipt_only,
+        };
+        // With no stream copy, the receipt's is the one line; its own members are still scrubbed
+        // as a tool's text.
+        let wanted = if route == Route::Receipt {
+            Wanted::ReceiptAlone
+        } else {
+            Wanted::StreamAndReceipt
+        };
+        let copies = match self
+            .started
+            .writer
+            .copies_checked(clock, record, scrub, &check, wanted)
+        {
+            Ok(copies) => copies,
+            Err(refusal) => return Err(self.output_refusal(refusal, record)),
+        };
+        if record.event() == "error" {
+            self.reported_error = true;
+        }
+        let Copies {
+            receipt: line,
+            stream,
+        } = copies;
         let mut failures: Vec<Sink> = Vec::new();
-        failures.extend(self.deliver_stream(streams, &line, route));
+        failures.extend(self.deliver_stream(streams, stream.as_ref().unwrap_or(&line), route));
         let mut sidecar = None;
         if line.text().len() > SIDECAR_THRESHOLD
             && self.alive(Sink::Receipt)
@@ -548,9 +636,21 @@ impl Run {
         } else {
             failures.extend(self.deliver_receipt(fs, &line).err().flatten());
         }
+        // The receipt's copy holds every replacement of the event, each at its place there.
         self.queue_redactions(&line);
         self.report(fs, clock, streams, &failures);
-        Ok(Emitted { line, sidecar })
+        Ok(match stream {
+            Some(stream) => Emitted {
+                line: stream,
+                receipt_copy: Some(line),
+                sidecar,
+            },
+            None => Emitted {
+                line,
+                receipt_copy: None,
+                sidecar,
+            },
+        })
     }
 
     /// Reports an uncaught failure of the tool as the `error` the protocol requires, code

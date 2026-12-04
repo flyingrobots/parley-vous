@@ -183,6 +183,12 @@ impl Record {
         &self.redacted
     }
 
+    /// Adds the body member `name`, for the receipt's own members of an event (`copies`), which
+    /// refuses the names the writer owns and any the record has before it calls this.
+    pub(crate) fn insert_member(&mut self, name: String, value: Value) {
+        self.body.insert(name, value);
+    }
+
     pub(crate) fn order(&self) -> &[&'static str] {
         &self.order
     }
