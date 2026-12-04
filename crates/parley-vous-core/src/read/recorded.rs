@@ -4,19 +4,21 @@
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 
 use serde_json::{Map, Value, json};
 
 use super::answer::{QueryError, QueryOptions};
 use super::fold::View;
-use super::locate::{LocateError, repo_receipt_dir, resolve_named, state_receipt_dir};
+use super::locate::{LocateError, Where, repo_receipt_dir, resolve_named, state_receipt_dir};
 use super::query::AcceptedQuery;
 use crate::messages::{HeadEffects, ReadQuery, ReadQueryView, ReceiptStep, SchemaRef};
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{
-    DeclaredSecrets, ERROR_STATUS, HeadInput, Question, Record, Route, Run, SINK_FAILED_STATUS,
-    Scrub, SecretSet, StartConfig, build_head, collect_secret_values, reserve_run,
+    DeclaredSecrets, ERROR_STATUS, HeadInput, Place, Question, Record, Route, Run,
+    SINK_FAILED_STATUS, Scrub, SecretSet, StartConfig, build_head, collect_secret_values,
+    reserve_run,
 };
 
 /// The three ports a run writes through.
@@ -94,8 +96,8 @@ impl<F: Filesystem, C: Clock, S: Streams> Ports<'_, F, C, S> {
 }
 
 /// Starts the run a read is recorded as and writes its head: the program `opts.reader` names,
-/// command `read`, its `resolved` and `inv` the question. A head the writer refuses takes the
-/// receipt back.
+/// command `read`, its `resolved` and `inv` the question, its bookkeeping the receipt directory
+/// placement chose. A head that cannot be built or written takes the receipt back.
 pub(super) fn start_run<F, E, C, R, S>(
     ports: &mut Ports<'_, F, C, S>,
     env: &E,
@@ -125,22 +127,6 @@ where
     let argv = [reader.name.clone(), String::from("read")];
     let declared = DeclaredSecrets::classify(core::iter::empty::<&str>());
     let supplied = collect_secret_values(&argv, &declared, env).map_err(QueryError::Secrets)?;
-    let head = build_head(
-        &HeadInput {
-            tool: &reader.name,
-            version: &reader.version,
-            inv: inv.as_deref(),
-            session: opts.session.as_deref(),
-            argv: &argv,
-            resolved: &resolved,
-            inputs: &[],
-            effects: effects(ports.fs, env, cwd, &opts.history),
-            dry_run: false,
-        },
-        &declared,
-        &supplied,
-    )
-    .map_err(QueryError::Write)?;
     let config = StartConfig {
         tool: &reader.name,
         version: &reader.version,
@@ -164,6 +150,29 @@ where
             .bootstrap(ports.fs, ports.clock, ports.streams, &config)
             .map_err(QueryError::Start)?,
     );
+    let head = match build_head(
+        &HeadInput {
+            tool: &reader.name,
+            version: &reader.version,
+            inv: inv.as_deref(),
+            session: opts.session.as_deref(),
+            argv: &argv,
+            resolved: &resolved,
+            inputs: &[],
+            effects: effects(ports.fs, env, cwd, &opts.history, &run.started().place),
+            dry_run: false,
+        },
+        &declared,
+        &supplied,
+    ) {
+        Ok(head) => head,
+        Err(refusal) => {
+            // Built once placement is known, so it can declare the directory in use; a head that
+            // cannot be built takes the receipt back, as one that cannot be written does.
+            run.abort(ports.fs);
+            return Err(QueryError::Write(refusal));
+        }
+    };
     if let Err(refusal) = run.write_head(ports.fs, ports.clock, ports.streams, &head, &supplied) {
         // A run whose head cannot be written cannot close its receipt: it is taken back.
         run.abort(ports.fs);
@@ -239,12 +248,13 @@ fn question(accepted: &AcceptedQuery) -> Map<String, Value> {
 
 /// What the read declares it touches: both receipt locations and every history segment named,
 /// each resolved as the loader resolves it (a segment that cannot be resolved is not read), read;
-/// nothing written.
+/// no subject-matter write; and its bookkeeping.
 fn effects<F: Filesystem, E: Environment>(
     fs: &F,
     env: &E,
     cwd: &str,
     history: &[String],
+    place: &Place,
 ) -> HeadEffects {
     let mut reads = Vec::new();
     if let Ok(repo) = repo_receipt_dir(env, Some(cwd)) {
@@ -260,13 +270,33 @@ fn effects<F: Filesystem, E: Environment>(
             reads.push(path);
         }
     }
+    let mut extra = Map::new();
+    extra.insert(String::from("bookkeeping"), bookkeeping(place));
     HeadEffects {
         reads: Some(reads),
         writes: Some(Vec::new()),
         network: Some(false),
         idempotent: Some(true),
-        extra: Map::new(),
+        extra,
     }
+}
+
+/// The evidence writes the read's run performs (spec §4.3): it creates its receipt in the
+/// directory placement chose and appends to it (sidecars, under the same directory, included); in
+/// the repository location placement may also create `.parley-vous/.gitignore` (§5.2). No read
+/// deletes anything: it states no retention, so it never expires the history it reads.
+fn bookkeeping(place: &Place) -> Value {
+    let dir = format!("{}/", place.dir);
+    let mut entries = vec![
+        json!({"op": "create", "scope": dir}),
+        json!({"op": "append", "scope": dir}),
+    ];
+    if place.kind == Where::Repo
+        && let Some((parley, _)) = place.dir.rsplit_once('/')
+    {
+        entries.push(json!({"op": "create", "scope": format!("{parley}/.gitignore")}));
+    }
+    Value::Array(entries)
 }
 
 /// The `parley-vous.query@1.0.0` message of an accepted read, carrying the caller's session when

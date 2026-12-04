@@ -210,11 +210,13 @@ where
     match answer(&mut ports, env, &mut run, accepted, &cwd, opts) {
         Ok(answer) => Ok(QueryOutcome::Answered(Box::new(answer))),
         Err(error) => {
-            if matches!(error, QueryError::Write(_)) {
+            if matches!(error, QueryError::Write(_)) && !run.has_ended() {
                 // A refused line: status 4 where the writer recorded the failure. Otherwise the
                 // run stays without an `end`, which says truthfully that it did not finish.
                 let _ = run.end(ports.fs, ports.clock, ports.streams, SINK_FAILED_STATUS);
             }
+            // A run that could not end still lets go of its directory; its receipt stays.
+            run.release(ports.fs);
             Err(error)
         }
     }

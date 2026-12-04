@@ -366,6 +366,17 @@ impl Run {
         left
     }
 
+    /// Lets go of a run that could not end (its `end` was refused, as by a clock that reads no
+    /// time a line can hold): the receipt and its sidecars stay as written, with no `end`, which
+    /// tells a reader the run did not finish (spec §5.4), and the directory held open since
+    /// placement is released ([`Place::release`]). Unlike [`Run::abort`] it removes nothing. On a
+    /// run that has ended it does nothing: `end` already released the directory.
+    ///
+    /// [`Place::release`]: super::Place::release
+    pub fn release<F: Filesystem>(mut self, fs: &mut F) {
+        self.started.place.release(fs);
+    }
+
     /// Whether the run has ended: nothing may follow `end`.
     pub fn has_ended(&self) -> bool {
         self.phase == Phase::Ended
