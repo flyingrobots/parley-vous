@@ -136,8 +136,8 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
   // its head names no run: a repeated line and copies that disagree need no run id.
   // The copy contract: a copy is the same (run, seq) (§1.3), and only a line whose `run` is a string
   // can be a copy of another. A line whose `run` is missing or not a string is judged alone, never
-  // grouped (R2, R3 and R6.run report its envelope). With a run id, a line of another run is R6.run
-  // and grouping by seq is enough; without one, the line's own run is part of the key. No value in
+  // grouped (R2, R3 and R6.run report its envelope). The key is the line's own (run, seq), so a line
+  // of another run is never compared with this run's; with a run id it is reported as R6.run. No value in
   // a line is serialized or compared by recursion: copies are compared by `sameJson`, which walks
   // with its own stack, and messages describe a value by `describe`, which never recurses.
   if (run !== null || unbootstrapped) {
@@ -147,7 +147,7 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
       if (run !== null && o.run !== run) V("R6.run", "§1.3", l.stream, l.n, `run ${describe(o.run)} is not this run's ${run}`);
       if (!Number.isInteger(o.seq) || typeof o.run !== "string") continue;
       const seq = o.seq as number;
-      const key = run !== null ? String(seq) : `${seq}\u0000${o.run}`;
+      const key = `${seq}\u0000${o.run}`;
       const group = bySeq.get(key);
       if (group) group.lines.push(l); else bySeq.set(key, { seq, lines: [l] });
     }
@@ -197,10 +197,14 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
   // R7's receipt part with no bootstrap: the receipt ends with `end`, which carries the run's final
   // `seq`, nothing follows its first `end` in the receipt or by `seq` on any stream, and its status agrees with the errors on stderr and in the receipt
   // (a copy of one error, one `seq`, counts once).
+  // Once the head names the run, only that run's lines are evidence here; a line of another run is
+  // R6.run and nothing else (§1.3, §3.4). With no run named, every line is.
   if (unbootstrapped) {
-    const lastRec = receipt[receipt.length - 1];
+    const ours = (l: Line) => run === null || l.obj!.run === run;
+    const mine = all.filter(ours); const myReceipt = receipt.filter(ours);
+    const lastRec = myReceipt[myReceipt.length - 1];
     if (!lastRec || lastRec.obj!.event !== "end") V("R7.receipt_no_end", "§3.3", "receipt", lastRec?.n ?? 0, "last receipt line is not end: incomplete lifecycle evidence, EOF is not success");
-    const end = receipt.find((l) => l.obj!.event === "end");
+    const end = myReceipt.find((l) => l.obj!.event === "end");
     if (end) {
       const e = end.obj!;
       const seqOf = (o: Record<string, unknown>): number | null => (typeof o.seq === "number" && Number.isInteger(o.seq) ? o.seq : null);
@@ -208,17 +212,17 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
       const endSeq = seqOf(e);
       // A loop, not a spread into Math.max: a spread of a large receipt exceeds the engine's stack.
       let maxSeq = -1;
-      for (const l of all) { const seq = seqOf(l.obj!); if (seq !== null && seq > maxSeq) maxSeq = seq; }
+      for (const l of mine) { const seq = seqOf(l.obj!); if (seq !== null && seq > maxSeq) maxSeq = seq; }
       if (endSeq !== maxSeq) V("R7.end_not_final", "§3.3", "receipt", end.n, `end seq ${describe(e.seq)} is not the run's final seq ${maxSeq}`);
       // After end is a receipt line below the first `end` (another `end` included, §3.3 allows no
       // replacement), or a line on any stream with a later `seq`. Each line is reported once.
-      for (const l of all) {
+      for (const l of mine) {
         const seq = seqOf(l.obj!);
         const below = l.stream === "receipt" && l.n > end.n;
         const later = endSeq !== null && seq !== null && seq > endSeq;
         if (below || later) V("R7.after_end", "§3.3", l.stream, l.n, "event after end");
       }
-      const errors = new Set([...stderr, ...receipt].filter((l) => l.obj!.event === "error").map((l) => l.obj!.seq)).size;
+      const errors = new Set(mine.filter((l) => l.stream !== "stdout" && l.obj!.event === "error").map((l) => l.obj!.seq)).size;
       if (status === 2 && errors === 0) V("R7.status2_no_error", "§3.4", "receipt", end.n, "status 2 but no structured error was recorded");
       if (status === 0 && errors > 0) V("R7.status0_with_error", "§3.4", "receipt", end.n, "status 0 but an error was recorded; a recovered condition is a warning");
     }
