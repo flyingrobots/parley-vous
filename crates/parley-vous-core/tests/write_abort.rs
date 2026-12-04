@@ -20,8 +20,10 @@ use parley_vous_core::port::{
 use parley_vous_core::write::{Run, SecretSet, StartConfig, reserve_run};
 
 /// The memory filesystem as a host that cannot hold a directory open: the receipt is created,
-/// appended to and removed by path.
-struct PathOnly(MemoryFilesystem);
+/// appended to and removed by path. With the flag set, every `remove_file` fails with `Other`
+/// before it reaches the memory filesystem, which would otherwise answer `NotFound` for a file
+/// that is gone whatever fault is injected.
+struct PathOnly(MemoryFilesystem, bool);
 
 impl Filesystem for PathOnly {
     fn read(&self, path: &str) -> Result<Vec<u8>, FsError> {
@@ -55,6 +57,12 @@ impl Filesystem for PathOnly {
         self.0.hard_link(existing, new)
     }
     fn remove_file(&mut self, path: &str) -> Result<(), FsError> {
+        if self.1 {
+            return Err(FsError::new(
+                FsErrorKind::Other,
+                "permission denied".to_owned(),
+            ));
+        }
         self.0.remove_file(path)
     }
     fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError> {
@@ -112,7 +120,7 @@ fn refuse(fs: &mut MemoryFilesystem, op: Op, path: &str) {
 
 #[test]
 fn a_receipt_whose_removal_and_look_both_fail_is_reported_as_left() {
-    let mut fs = PathOnly(memory());
+    let mut fs = PathOnly(memory(), false);
     let run = started(&mut fs);
     assert_eq!(
         run.started().place.handle,
@@ -129,7 +137,7 @@ fn a_receipt_whose_removal_and_look_both_fail_is_reported_as_left() {
 
 #[test]
 fn a_receipt_whose_removal_fails_and_that_is_found_gone_is_not_reported() {
-    let mut fs = PathOnly(memory());
+    let mut fs = PathOnly(memory(), false);
     let run = started(&mut fs);
     let path = run.started().place.path.clone();
     fs.0.remove_file(&path).unwrap();
@@ -138,8 +146,24 @@ fn a_receipt_whose_removal_fails_and_that_is_found_gone_is_not_reported() {
 }
 
 #[test]
+fn a_receipt_whose_removal_fails_otherwise_but_that_is_looked_up_gone_is_not_reported() {
+    let mut fs = PathOnly(memory(), false);
+    let run = started(&mut fs);
+    let path = run.started().place.path.clone();
+    fs.0.remove_file(&path).unwrap();
+    // The remove fails with Other, so abort must look: the look says NotFound, and absence is
+    // established.
+    fs.1 = true;
+    assert_eq!(
+        fs.remove_file(&path).map_err(|e| e.kind()),
+        Err(FsErrorKind::Other)
+    );
+    assert_eq!(run.abort(&mut fs), Vec::<String>::new());
+}
+
+#[test]
 fn a_receipt_removed_by_path_is_not_reported() {
-    let mut fs = PathOnly(memory());
+    let mut fs = PathOnly(memory(), false);
     let run = started(&mut fs);
     let path = run.started().place.path.clone();
     assert_eq!(run.abort(&mut fs), Vec::<String>::new());
