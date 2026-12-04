@@ -1,8 +1,11 @@
 //! This module owns the filesystem port: receipts, sidecars, the `.gitignore` of §5.2, the
 //! history stream, declared inputs and the directories that hold them.
 //!
-//! Every operation names its file by path and completes before it returns; no handle outlives a
-//! call.
+//! Every operation completes before it returns, and no file handle outlives a call. An operation
+//! names its file by path, except the `_in` operations, which name it relative to a directory the
+//! host holds open: a [`DirHandle`] from [`Filesystem::open_dir`] (the receipt's bundle, held for
+//! the run) or [`Filesystem::open_dir_to_read`] (a declared `tree` input, held while it is
+//! digested). Such a handle outlives the call that opened it, until [`Filesystem::close_dir`].
 //!
 //! Every path the core passes is normalised: absolute, and either `/` or `/` followed by
 //! components none of which is empty, `.` or `..`, with no trailing `/` and no NUL. A host MUST
