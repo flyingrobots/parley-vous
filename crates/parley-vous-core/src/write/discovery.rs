@@ -6,6 +6,7 @@
 //! bootstrap line, receipt and `end`, is the caller's: this module holds no port.
 
 use alloc::borrow::ToOwned;
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -378,16 +379,16 @@ pub fn discovery_records(
     // The documents come from every command's declarations, whichever commands are described: one
     // map from each pair to its first declared document, built before anything is selected. A
     // document is only borrowed here: nothing is cloned before its nesting is measured.
-    let mut documents: Vec<(&str, &str, &Value)> = Vec::new();
+    // Keyed by the pair, first declaration wins: one lookup per declaration, not a scan.
+    let mut documents: BTreeMap<(&str, &str), &Value> = BTreeMap::new();
     for (_, spec) in &tool.commands {
         for t in spec.emits.iter().chain(spec.errors.iter().flatten()) {
             if let Some(document) = &t.schema
                 && !t.id.starts_with(REPOSITORY_PREFIX)
-                && !documents
-                    .iter()
-                    .any(|(i, v, _)| *i == t.id && *v == t.version)
             {
-                documents.push((&t.id, &t.version, document));
+                documents
+                    .entry((t.id.as_str(), t.version.as_str()))
+                    .or_insert(document);
             }
         }
     }
@@ -409,10 +410,7 @@ pub fn discovery_records(
         }
     }
     for known in &mut types {
-        known.2 = documents
-            .iter()
-            .find(|(i, v, _)| *i == known.0 && *v == known.1)
-            .map(|(_, _, document)| *document);
+        known.2 = documents.get(&(known.0, known.1)).copied();
     }
     for (id, version, declared) in types {
         let document = match declared {
