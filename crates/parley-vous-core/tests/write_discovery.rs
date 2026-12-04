@@ -273,25 +273,110 @@ fn pe_10d_a_schema_document_is_published_as_declared_even_when_a_secret_value_oc
     all_validate(&out);
 }
 
-#[test]
-fn a_type_with_no_document_is_a_warning_and_the_run_goes_on() {
+/// A document that pins the pair it is declared for, as the repository's own schemas do.
+fn pinned(id: &str, version: &str, extra: &str) -> Value {
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {"_schema": {"properties": {"id": {"const": id}, "version": {"const": version}}}},
+        "description": extra,
+    })
+}
+
+fn with_emits(emits: Vec<EmittedType>) -> ToolSpec {
     let mut spec = tool();
-    spec.commands[0].1.emits = vec![repo("count.nodoc")];
-    let lines = discovery_records(&spec, Discovery::Help, Some("plan"), &bookkeeping()).unwrap();
-    let out = written(&[], &lines);
-    let warning = out
-        .iter()
-        .find(|l| l["event"] == "warning")
-        .expect("a warning");
-    assert_eq!(warning["code"], "schema.unavailable");
+    spec.commands[0].1.emits = emits;
+    spec
+}
+
+fn refusal(spec: &ToolSpec, discovery: Discovery, command: Option<&str>) -> String {
+    let error = discovery_records(spec, discovery, command, &bookkeeping()).unwrap_err();
+    let failure = error.startup_failure();
+    assert_eq!(failure.code.as_str(), "startup.declaration_invalid");
+    failure.problem
+}
+
+#[test]
+fn a_tool_owned_type_with_no_document_is_a_startup_refusal_naming_the_pair() {
+    let spec = with_emits(vec![repo("count.nodoc")]);
+    for (discovery, command) in [(Discovery::Help, Some("plan")), (Discovery::Schema, None)] {
+        let problem = refusal(&spec, discovery, command);
+        assert!(problem.contains("count.nodoc@1.0.0"), "{problem}");
+    }
+    // Its errors, too.
+    let mut spec = tool();
+    spec.commands[1].1.errors = Some(vec![repo("count.noerr")]);
+    let problem = refusal(&spec, Discovery::Schema, None);
+    assert!(problem.contains("count.noerr@1.0.0"), "{problem}");
+    // A document supplied by another command's declaration of the same pair is a document.
+    let mut spec = tool();
+    spec.commands[0].1.emits = vec![repo("count.edit")];
+    discovery_records(&spec, Discovery::Help, Some("plan"), &bookkeeping()).unwrap();
+}
+
+#[test]
+fn a_document_pinning_another_pair_is_a_startup_refusal_naming_both() {
+    let wrong_id = EmittedType {
+        schema: Some(pinned("count.other", "1.0.0", "")),
+        ..typed("count.plan", false)
+    };
+    let problem = refusal(&with_emits(vec![wrong_id]), Discovery::Help, Some("plan"));
     assert!(
-        warning["problem"]
-            .as_str()
-            .unwrap()
-            .contains("count.nodoc@1.0.0")
+        problem.contains("count.plan@1.0.0") && problem.contains("count.other"),
+        "{problem}"
     );
-    assert!(!ids(&out).contains(&"count.nodoc@1.0.0".to_owned()));
-    all_validate(&out);
+    let wrong_version = EmittedType {
+        schema: Some(pinned("count.plan", "2.0.0", "")),
+        ..typed("count.plan", false)
+    };
+    let problem = refusal(&with_emits(vec![wrong_version]), Discovery::Schema, None);
+    assert!(
+        problem.contains("count.plan@1.0.0") && problem.contains("2.0.0"),
+        "{problem}"
+    );
+    // The pair it pins is accepted; a document that pins nothing is accepted.
+    let right = EmittedType {
+        schema: Some(pinned("count.plan", "1.0.0", "")),
+        ..typed("count.plan", false)
+    };
+    discovery_records(
+        &with_emits(vec![right]),
+        Discovery::Help,
+        Some("plan"),
+        &bookkeeping(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn two_different_documents_for_one_pair_are_refused_and_identical_ones_are_not() {
+    let first = EmittedType {
+        schema: Some(pinned("count.plan", "1.0.0", "a")),
+        ..typed("count.plan", false)
+    };
+    let other = EmittedType {
+        schema: Some(pinned("count.plan", "1.0.0", "b")),
+        ..typed("count.plan", false)
+    };
+    let mut spec = tool();
+    spec.commands[0].1.emits = vec![first.clone()];
+    spec.commands[1].1.emits = vec![other];
+    // Whichever command is described: the declarations conflict, not the selection.
+    for (discovery, command) in [(Discovery::Help, Some("plan")), (Discovery::Schema, None)] {
+        let problem = refusal(&spec, discovery, command);
+        assert!(problem.contains("count.plan@1.0.0"), "{problem}");
+    }
+    // Identical documents are allowed, and the pair is described once.
+    spec.commands[1].1.emits = vec![first];
+    let lines = discovery_records(&spec, Discovery::Schema, None, &bookkeeping()).unwrap();
+    let out = written(&[], &lines);
+    assert_eq!(
+        ids(&out)
+            .iter()
+            .filter(|i| *i == "count.plan@1.0.0")
+            .count(),
+        1
+    );
 }
 
 // ---- PE-27, PE-28: the command is chosen by position -----------------------------------------------
@@ -787,4 +872,456 @@ fn help_for_one_command_takes_a_documents_from_every_commands_declarations() {
     assert_eq!(shared["schema"]["type"], "object");
     // And `plan`'s command line names only its own pairs.
     assert!(!emitted(&lines).contains(&"count.edit@1.0.0".to_owned()));
+}
+
+// Codex round 1
+
+/// A document nested `depth` levels deep, built without recursion.
+fn deep(depth: usize) -> Value {
+    // Built by moving each level into the next: `json!` would serialise it by recursion.
+    let mut value = Value::from(1);
+    for _ in 0..depth {
+        let mut level = serde_json::Map::new();
+        level.insert("a".to_owned(), value);
+        value = Value::Object(level);
+    }
+    value
+}
+
+#[test]
+fn two_identical_deep_documents_for_one_pair_are_refused_not_a_stack_overflow() {
+    let doc = |_: usize| EmittedType {
+        schema: Some(deep(100_000)),
+        ..typed("count.plan", false)
+    };
+    let mut spec = tool();
+    spec.commands[0].1.emits = vec![doc(0)];
+    spec.commands[1].1.emits = vec![doc(1)];
+    for (discovery, command) in [(Discovery::Help, Some("plan")), (Discovery::Schema, None)] {
+        let error = discovery_records(&spec, discovery, command, &bookkeeping()).unwrap_err();
+        assert_eq!(error, DiscoveryError::Refusal(Refusal::TooDeep));
+    }
+    // A value this deep drops by recursion, which would overflow: leak it.
+    #[allow(
+        clippy::mem_forget,
+        reason = "dropping a value this deep overflows the stack"
+    )]
+    std::mem::forget(spec);
+}
+
+/// Each way a document can fix the pair it is for, as the `_schema` member's subschema.
+fn spellings(id: &str, version: &str) -> Vec<(&'static str, Value)> {
+    vec![
+        (
+            "const on the member",
+            json!({"const": {"id": id, "version": version}}),
+        ),
+        (
+            "enum of one on the member",
+            json!({"enum": [{"id": id, "version": version}]}),
+        ),
+        (
+            "const on id and version",
+            json!({"properties": {"id": {"const": id}, "version": {"const": version}}}),
+        ),
+        (
+            "enum of one on id and version",
+            json!({"properties": {"id": {"enum": [id]}, "version": {"enum": [version]}}}),
+        ),
+    ]
+}
+
+fn document_pinning(stamp: &Value) -> Value {
+    json!({"type": "object", "properties": {"_schema": stamp}})
+}
+
+#[test]
+fn every_way_a_document_can_pin_a_pair_is_held_to_the_pair_it_is_declared_for() {
+    for (how, stamp) in spellings("count.other", "1.0.0") {
+        let wrong = EmittedType {
+            schema: Some(document_pinning(&stamp)),
+            ..typed("count.plan", false)
+        };
+        let problem = refusal(&with_emits(vec![wrong]), Discovery::Help, Some("plan"));
+        assert!(
+            problem.contains("count.plan@1.0.0") && problem.contains("count.other"),
+            "{how}: {problem}"
+        );
+    }
+    for (how, stamp) in spellings("count.plan", "2.0.0") {
+        let wrong = EmittedType {
+            schema: Some(document_pinning(&stamp)),
+            ..typed("count.plan", false)
+        };
+        let problem = refusal(&with_emits(vec![wrong]), Discovery::Schema, None);
+        assert!(
+            problem.contains("count.plan@1.0.0") && problem.contains("2.0.0"),
+            "{how}: {problem}"
+        );
+    }
+    // The pair it is declared for is accepted, in each spelling; so is a document pinning one half.
+    for (how, stamp) in spellings("count.plan", "1.0.0") {
+        let right = EmittedType {
+            schema: Some(document_pinning(&stamp)),
+            ..typed("count.plan", false)
+        };
+        discovery_records(
+            &with_emits(vec![right]),
+            Discovery::Help,
+            Some("plan"),
+            &bookkeeping(),
+        )
+        .unwrap_or_else(|e| panic!("{how}: {e:?}"));
+    }
+    let half = EmittedType {
+        schema: Some(document_pinning(
+            &json!({"properties": {"id": {"const": "count.plan"}}}),
+        )),
+        ..typed("count.plan", false)
+    };
+    discovery_records(
+        &with_emits(vec![half]),
+        Discovery::Help,
+        Some("plan"),
+        &bookkeeping(),
+    )
+    .unwrap();
+}
+
+// Codex round 2: identity is decided by evaluating the document, not by reading its spellings.
+
+// Round 3: one bounded contract. The supported form is the root's `properties._schema`, read
+// directly; anything else that could constrain `_schema` is refused as unverifiable, naming the
+// pair; a document that merely says nothing about it, or says it elsewhere harmlessly, verifies.
+
+fn plan(document: Value) -> EmittedType {
+    EmittedType {
+        schema: Some(document),
+        ..typed("count.plan", false)
+    }
+}
+
+fn accepts(document: Value) {
+    discovery_records(
+        &with_emits(vec![plan(document)]),
+        Discovery::Help,
+        Some("plan"),
+        &bookkeeping(),
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+}
+
+fn unverifiable(document: &Value) {
+    let error = discovery_records(
+        &with_emits(vec![plan(document.clone())]),
+        Discovery::Help,
+        Some("plan"),
+        &bookkeeping(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error,
+        DiscoveryError::PairUnverifiable {
+            declared: "count.plan@1.0.0".to_owned()
+        },
+        "{document}"
+    );
+    let problem = error.startup_failure().problem;
+    assert!(
+        problem.contains("count.plan@1.0.0") && problem.contains("cannot be shown"),
+        "{problem}"
+    );
+    // It names the pair and nothing of the document.
+    assert!(!problem.contains("count.other"), "{problem}");
+}
+
+fn mismatch(document: Value) -> String {
+    let error = discovery_records(
+        &with_emits(vec![plan(document)]),
+        Discovery::Help,
+        Some("plan"),
+        &bookkeeping(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, DiscoveryError::PairMismatch { .. }),
+        "{error:?}"
+    );
+    error.startup_failure().problem
+}
+
+const OTHER: &str =
+    r#"{"properties": {"_schema": {"const": {"id": "count.other", "version": "1.0.0"}}}}"#;
+
+#[test]
+fn a_pin_anywhere_but_the_roots_stamp_property_is_refused_as_unverifiable_naming_only_the_pair() {
+    let other: Value = serde_json::from_str(OTHER).unwrap();
+    let ok_stamp = json!({"_schema": {"const": {"id": "count.plan", "version": "1.0.0"}}});
+    for document in [
+        // A pin in a root applicator: reported at the root, so it is not followed.
+        json!({"allOf": [other.clone()]}),
+        json!({"anyOf": [other.clone()]}),
+        json!({"oneOf": [other.clone(), {"properties": ok_stamp}]}),
+        json!({"not": other.clone()}),
+        json!({"if": other.clone(), "then": {"type": "object"}}),
+        json!({"if": {"properties": {"kind": {"const": "a"}}}, "then": other.clone()}),
+        json!({"if": {"properties": {"kind": {"const": "a"}}}, "else": other.clone()}),
+        // A key that applies to member names, however the stamp is spelled.
+        json!({"propertyNames": {"not": {"const": "_schema"}}}),
+        json!({"patternProperties": {"^_s": {"const": 1}}}),
+        json!({"unevaluatedProperties": false}),
+        json!({"dependentSchemas": {"kind": other.clone()}}),
+        json!({"$ref": "#/$defs/stamp", "$defs": {"stamp": other.clone()}}),
+        json!({"allOf": [{"$ref": "#/$defs/stamp"}]}),
+        json!({"$dynamicRef": "#x"}),
+        // `_schema` named as a string in a root applicator: required, a dependency, a name.
+        json!({"not": {"required": ["_schema"]}}),
+        json!({"anyOf": [{"required": ["_schema"]}, {"required": ["event"]}]}),
+        json!({"allOf": [{"dependentRequired": {"kind": ["_schema"]}}]}),
+        json!({"if": {"dependentRequired": {"_schema": ["id"]}}, "then": {"type": "object"}}),
+        json!({"propertyNames": {"const": "_schema"}}),
+        // A bound on the member count can forbid the stamp the writer adds.
+        json!({"required": ["event", "t", "seq", "run"], "maxProperties": 4}),
+        json!({"anyOf": [{"maxProperties": 4}]}),
+        json!({"not": {"minProperties": 1}}),
+        json!({"minProperties": 1}),
+        json!({"if": {"type": "object"}, "then": {"not": {"minProperties": 2}}}),
+        // An embedded resource may switch dialect, whose keywords this check does not read.
+        json!({"allOf": [{"$schema": "http://json-schema.org/draft-07/schema#", "dependencies": {"kind": {"required": ["_schema"]}}}]}),
+        json!({"anyOf": [{"$id": "https://example.invalid/embedded", "type": "object"}]}),
+        json!({"not": {"$schema": "https://json-schema.org/draft/2020-12/schema"}}),
+        json!({"anyOf": [{"properties": {"_schema": {"const": 1}}}]}),
+        json!({"anyOf": [{"propertyNames": {"pattern": "^[a-z]"}}]}),
+        json!({"allOf": [{"dependentSchemas": {"kind": {"$ref": "#/$defs/x"}}}]}),
+        json!({"allOf": [{"dependentSchemas": {"kind": {"required": ["_schema"]}}}]}),
+        json!({"allOf": [{"dependentSchemas": {"_schema": {"type": "object"}}}]}),
+        json!({"oneOf": [{"patternProperties": {"x": {"type": "string"}}}]}),
+        // The stamp named in a definition, a root `const` or `enum` that fixes the whole object,
+        // a branch whose `additionalProperties` could forbid it.
+        json!({"const": {"_schema": {"id": "count.other", "version": "1.0.0"}}}),
+        json!({"enum": [{"_schema": {"id": "count.other", "version": "1.0.0"}}]}),
+        json!({"allOf": [{"additionalProperties": false}]}),
+        json!({"additionalProperties": {"type": "string"}}),
+        // The stamp subschema itself uses a keyword outside the supported form.
+        json!({"properties": {"_schema": {"properties": {"id": {"pattern": "^count"}}}}}),
+        json!({"properties": {"_schema": {"allOf": [{"const": {"id": "count.plan", "version": "1.0.0"}}]}}}),
+        json!({"properties": {"_schema": {"$ref": "#/$defs/s"}}}),
+        // Another dialect.
+        json!({"$schema": "http://json-schema.org/draft-07/schema#"}),
+    ] {
+        unverifiable(&document);
+    }
+}
+
+#[test]
+fn a_document_that_forbids_the_stamp_or_pins_another_pair_in_the_supported_form_is_a_mismatch() {
+    let problem = mismatch(
+        json!({"type": "object", "additionalProperties": false, "properties": {"a": {"type": "string"}}}),
+    );
+    assert!(problem.contains("count.plan@1.0.0"), "{problem}");
+    // Stamp subschemas that do not allow the declared pair, in the supported form.
+    for stamp in [
+        json!({"const": {"id": "count.other", "version": "1.0.0"}}),
+        json!({"enum": [{"id": "count.other", "version": "1.0.0"}, {"id": "count.plan", "version": "2.0.0"}]}),
+        json!({"properties": {"id": {"const": "count.other"}, "version": {"const": "1.0.0"}}}),
+        json!({"properties": {"id": {"enum": ["count.plan"]}, "version": {"enum": ["2.0.0"]}}}),
+        json!({"type": "string"}),
+        json!({"additionalProperties": false, "properties": {"id": {"const": "count.plan"}}}),
+    ] {
+        mismatch(json!({"properties": {"_schema": stamp}}));
+    }
+    let named = mismatch(
+        json!({"properties": {"_schema": {"const": {"id": "count.other", "version": "1.0.0"}}}}),
+    );
+    assert!(
+        named.contains("count.plan@1.0.0") && named.contains("count.other@1.0.0"),
+        "{named}"
+    );
+}
+
+#[test]
+fn a_stamp_the_writer_cannot_satisfy_says_what_is_wrong_not_that_it_pins_the_declared_pair() {
+    let first = |stamp: Value| {
+        let error = discovery_records(
+            &with_emits(vec![plan(json!({"properties": {"_schema": stamp}}))]),
+            Discovery::Help,
+            Some("plan"),
+            &bookkeeping(),
+        )
+        .unwrap_err();
+        error.startup_failure().problem
+    };
+    let extra_const =
+        first(json!({"const": {"id": "count.plan", "version": "1.0.0", "build": "x"}}));
+    assert!(
+        extra_const.contains("member other than id and version"),
+        "{extra_const}"
+    );
+    assert!(!extra_const.contains("pins"), "{extra_const}");
+    let extra_enum =
+        first(json!({"enum": [{"id": "count.plan", "version": "1.0.0", "build": "x"}]}));
+    assert!(
+        extra_enum.contains("member other than id and version"),
+        "{extra_enum}"
+    );
+    let required = first(json!({"required": ["id", "version", "build"]}));
+    assert!(
+        required.contains("requires a member the writer does not emit")
+            && !required.contains("pins"),
+        "{required}"
+    );
+    // A wrong pair still says what it pins.
+    let wrong = first(json!({"const": {"id": "count.other", "version": "1.0.0"}}));
+    assert!(wrong.contains("pins count.other@1.0.0"), "{wrong}");
+}
+
+#[test]
+fn a_stamp_half_names_what_fails_not_a_pair_the_document_rejects() {
+    let problem = |stamp: Value| {
+        let error = discovery_records(
+            &with_emits(vec![plan(json!({"properties": {"_schema": stamp}}))]),
+            Discovery::Help,
+            Some("plan"),
+            &bookkeeping(),
+        )
+        .unwrap_err();
+        (error.clone(), error.startup_failure().problem)
+    };
+    // The id is the declared one but another constraint on it cannot be met by a string: not a pin of the declared pair.
+    let (error, text) =
+        problem(json!({"properties": {"id": {"const": "count.plan", "type": "integer"}}}));
+    assert!(
+        matches!(error, DiscoveryError::StampNotSatisfiable { .. }),
+        "{error:?}"
+    );
+    assert!(
+        text.contains("id") && !text.contains("pins count.plan@1.0.0"),
+        "{text}"
+    );
+    // Only the id fails: the diagnostic names the id, not a pair assembled from the declared version.
+    let (error, text) = problem(
+        json!({"properties": {"id": {"const": "count.other"}, "version": {"const": "1.0.0"}}}),
+    );
+    assert!(
+        matches!(error, DiscoveryError::PairMismatch { .. }),
+        "{error:?}"
+    );
+    assert!(
+        text.contains("an id of count.other") && !text.contains("count.other@1.0.0"),
+        "{text}"
+    );
+    // Only the version fails.
+    let (_, text) = problem(
+        json!({"properties": {"id": {"const": "count.plan"}, "version": {"enum": ["2.0.0"]}}}),
+    );
+    assert!(
+        text.contains("a version of 2.0.0") && !text.contains("count.plan@2.0.0"),
+        "{text}"
+    );
+    // One half pins another value and the other cannot be satisfied: the unsatisfiable half
+    // makes every emitted stamp impossible, and both are reported.
+    let (error, text) = problem(
+        json!({"properties": {"id": {"const": "count.other"}, "version": {"const": "1.0.0", "type": "integer"}}}),
+    );
+    assert!(
+        matches!(error, DiscoveryError::StampNotSatisfiable { .. }),
+        "{error:?}"
+    );
+    assert!(
+        text.contains("version cannot be satisfied") && text.contains("an id of count.other"),
+        "{text}"
+    );
+    // A half pinned by `const` must itself be satisfiable by the value it pins: a const that its own
+    // `type` rejects is unsatisfiable, not a pin of that value; a valid string keeps the named mismatch.
+    let (error, text) =
+        problem(json!({"properties": {"id": {"const": "count.other", "type": "integer"}}}));
+    assert!(
+        matches!(error, DiscoveryError::StampNotSatisfiable { .. }),
+        "{error:?}"
+    );
+    assert!(
+        text.contains("id cannot be satisfied") && !text.contains("count.other"),
+        "{text}"
+    );
+    let (error, text) =
+        problem(json!({"properties": {"version": {"enum": ["9.9.9"], "type": "string"}}}));
+    assert!(
+        matches!(error, DiscoveryError::PairMismatch { .. }) && text.contains("a version of 9.9.9"),
+        "{error:?} {text}"
+    );
+    // Both fail: both are named.
+    let (_, text) = problem(
+        json!({"properties": {"id": {"const": "count.other"}, "version": {"const": "9.9.9"}}}),
+    );
+    assert!(
+        text.contains("an id of count.other") && text.contains("a version of 9.9.9"),
+        "{text}"
+    );
+}
+
+#[test]
+fn documents_that_say_nothing_harmful_about_the_stamp_verify() {
+    let stamp = json!({"_schema": {"type": "object", "required": ["id", "version"], "additionalProperties": false,
+        "properties": {"id": {"const": "count.plan"}, "version": {"const": "1.0.0", "description": "the exact version"}}}});
+    // The shape wesley-parley-vous renders for a tool message: closed or open, with a stamp
+    // property, and cross-field rules (`if`/`then`) that never mention `_schema`.
+    accepts(
+        json!({"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "required": ["event", "_schema"],
+        "properties": {"event": {"const": "plan"}, "_schema": stamp["_schema"].clone(), "mode": {"enum": ["a", "b"]}},
+        "if": {"properties": {"mode": {"const": "a"}}, "required": ["mode"]}, "then": {"required": ["extra"], "properties": {"extra": {"type": "string"}}}}),
+    );
+    // Closed root with the stamp listed: `additionalProperties` never applies to it.
+    accepts(json!({"type": "object", "additionalProperties": false, "properties": stamp.clone()}));
+    accepts(
+        json!({"type": "object", "additionalProperties": false, "properties": {"_schema": {"enum": [{"id": "count.plan", "version": "1.0.0"}]}}}),
+    );
+    // A construct the writer cannot evaluate on any other member, or an applicator that never mentions `_schema`.
+    accepts(
+        json!({"type": "object", "properties": {"name": {"type": "string", "pattern": "^a"}, "when": {"format": "date-time"}}}),
+    );
+    accepts(json!({"type": "object", "pattern": "^a", "properties": {"n": {"multipleOf": 2}}}));
+    accepts(
+        json!({"allOf": [{"properties": {"name": {"maxLength": 3}}}, {"required": ["name"]}], "properties": stamp}),
+    );
+    // A `$ref` on another member never reaches the stamp.
+    accepts(json!({"type": "object", "properties": {"a": {"$ref": "#/$defs/d"}}}));
+    // Every annotation of 2020-12 is data, on the stamp and on its halves.
+    accepts(
+        json!({"properties": {"_schema": {"title": "t", "description": "d", "default": {}, "examples": [{}], "deprecated": false,
+        "readOnly": false, "writeOnly": false, "$comment": "c", "const": {"id": "count.plan", "version": "1.0.0"}}}}),
+    );
+    accepts(json!({"properties": {"_schema": {"properties": {
+        "id": {"const": "count.plan", "writeOnly": false, "readOnly": false, "deprecated": false, "title": "t", "examples": ["x"], "default": "y", "$comment": "c", "description": "d"},
+        "version": {"const": "1.0.0", "writeOnly": false}}}}}));
+    // `_schema` as DATA is not a member name: a description, a title, an example, a default, or a
+    // `const` on another property's value, in a branch or in a property.
+    accepts(
+        json!({"type": "object", "description": "the _schema is the stamp", "title": "_schema",
+        "examples": [{"x": "_schema"}], "default": {"y": "_schema"}, "properties": {"kind": {"const": "_schema", "description": "_schema"}}}),
+    );
+    accepts(
+        json!({"oneOf": [{"properties": {"kind": {"const": "_schema"}}}, {"properties": {"kind": {"enum": ["_schema", "x"]}}}]}),
+    );
+    accepts(
+        json!({"anyOf": [{"description": "_schema", "required": ["event"]}], "not": {"properties": {"note": {"default": "_schema"}}}}),
+    );
+    accepts(
+        json!({"required": ["event", "_schema"], "properties": {"event": {"const": "plan"}, "_schema": stamp["_schema"].clone()}}),
+    );
+    // Only schemas that apply to the ROOT OBJECT can constrain its `_schema`: what other instances
+    // are held to, or what is only reachable through a `$ref` (refused at the root), is not scanned.
+    accepts(
+        json!({"type": "object", "properties": {"details": {"type": "object", "propertyNames": {"description": "_schema", "pattern": "^[a-z]"},
+        "required": ["_schema"], "patternProperties": {"^_": {"const": 1}}, "$ref": "#/$defs/x"}}}),
+    );
+    accepts(
+        json!({"type": "object", "$defs": {"stamp": {"required": ["_schema"], "properties": {"_schema": {"const": 1}}}},
+        "unevaluatedItems": {"required": ["_schema"]}, "items": {"required": ["_schema"]}, "contains": {"required": ["_schema"]},
+        "prefixItems": [{"required": ["_schema"]}], "properties": {"list": {"items": {"propertyNames": {"const": "_schema"}}}}}),
+    );
+    accepts(
+        json!({"type": "object", "additionalProperties": {"required": ["_schema"]}, "properties": stamp}),
+    );
+    // No stamp property and no restriction: it pins nothing.
+    accepts(json!({"type": "object"}));
 }

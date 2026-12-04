@@ -111,6 +111,51 @@ pub enum DiscoveryError {
         /// What is wrong, field by field.
         errors: Vec<String>,
     },
+    /// A tool-owned type a described command can emit has no schema document anywhere (spec
+    /// §4.2: a `schema` line for every emittable type).
+    MissingDocument {
+        /// The pair's id.
+        id: String,
+        /// The pair's version.
+        version: String,
+    },
+    /// A document pins a pair other than the one it is declared for (spec §4.1, §4.2).
+    PairMismatch {
+        /// The pair it is declared for, as `id@version`.
+        declared: String,
+        /// What the document pins instead, in one of five forms: a full pair as `id@version`
+        /// (a stamp-level `const` or `enum` of one that says so); `an id of <id>` or
+        /// `a version of <version>` (one half of the stamp pins another value, the other half
+        /// being the declared one); both joined as `an id of <id> and a version of <version>`;
+        /// `another pair` when the document refuses the declared pair without saying what it
+        /// pins instead; or the text "no stamp: the document forbids `_schema`", returned only
+        /// when the document is otherwise in the supported form (it passes the dialect and
+        /// root-constraint checks first, so a `patternProperties` or another unsupported
+        /// constraint is `PairUnverifiable` before this) and its root has `additionalProperties:
+        /// false` without `properties._schema`.
+        pinned: String,
+    },
+    /// A document whose stamp the writer cannot satisfy though it names the declared pair: it
+    /// constrains the stamp with a member the writer does not emit.
+    StampNotSatisfiable {
+        /// The pair it is declared for, as `id@version`.
+        declared: String,
+        /// What is wrong.
+        why: String,
+    },
+    /// A document the writer cannot evaluate where it can constrain `_schema`: it cannot be shown
+    /// to be for the pair it is declared for, since what it cannot follow could pin another.
+    PairUnverifiable {
+        /// The pair it is declared for, as `id@version`.
+        declared: String,
+    },
+    /// Two declarations give one pair two different documents (spec §4.5: exact pairs).
+    ConflictingDocuments {
+        /// The pair's id.
+        id: String,
+        /// The pair's version.
+        version: String,
+    },
 }
 
 impl DiscoveryError {
@@ -119,6 +164,21 @@ impl DiscoveryError {
     pub fn startup_failure(&self) -> StartupFailure {
         let what = match self {
             Self::Refusal(_) => String::from("a schema document nests deeper than the core writes"),
+            Self::MissingDocument { id, version } => {
+                alloc::format!("{id}@{version} can be emitted and has no schema document")
+            }
+            Self::PairMismatch { declared, pinned } => {
+                alloc::format!("the document declared for {declared} pins {pinned}")
+            }
+            Self::StampNotSatisfiable { declared, why } => alloc::format!(
+                "the document declared for {declared} cannot be satisfied by the stamp the writer emits: {why}"
+            ),
+            Self::PairUnverifiable { declared } => alloc::format!(
+                "the document declared for {declared} cannot be evaluated, so it cannot be shown to be for that pair"
+            ),
+            Self::ConflictingDocuments { id, version } => {
+                alloc::format!("{id}@{version} has two different schema documents")
+            }
             Self::Invalid { event, errors } => {
                 alloc::format!(
                     "the {event} line would break its schema: {}",
@@ -347,7 +407,10 @@ fn warning_record(code: &str, problem: &str, remedy: &str) -> Result<Record, Ref
 /// `--help` with no command; the one named otherwise), then a `schema` line for each type those
 /// commands emit (their results, then their errors, each type once), then, for `--schema`, the
 /// writer's own messages. A type with no document, of the tool's or the repository's, is a
-/// `schema.unavailable` warning in its place and the run goes on.
+/// `schema.unavailable` warning in its place and the run goes on, for a repository pair the core
+/// ships no document of; a tool-owned type with no document anywhere is refused, as is a document
+/// that pins another pair than the one it is declared for, and two different documents for one
+/// pair (identical ones are one).
 ///
 /// `bookkeeping` is what every command line declares of the run's own writes (§4.3). Write each
 /// line with `Scrub::Writer` and the line's `verbatim`: the tool's schema documents are published
@@ -376,22 +439,7 @@ pub fn discovery_records(
             verbatim: &[],
         });
     }
-    // The documents come from every command's declarations, whichever commands are described: one
-    // map from each pair to its first declared document, built before anything is selected. A
-    // document is only borrowed here: nothing is cloned before its nesting is measured.
-    // Keyed by the pair, first declaration wins: one lookup per declaration, not a scan.
-    let mut documents: BTreeMap<(&str, &str), &Value> = BTreeMap::new();
-    for (_, spec) in &tool.commands {
-        for t in spec.emits.iter().chain(spec.errors.iter().flatten()) {
-            if let Some(document) = &t.schema
-                && !t.id.starts_with(REPOSITORY_PREFIX)
-            {
-                documents
-                    .entry((t.id.as_str(), t.version.as_str()))
-                    .or_insert(document);
-            }
-        }
-    }
+    let documents = declared_documents(tool)?;
     // Then the pairs of the commands described, each once, at the place it was first named.
     let mut types: Vec<(&str, &str, Option<&Value>)> = Vec::new();
     for (_, spec) in &which {
@@ -422,6 +470,12 @@ pub fn discovery_records(
             }
             None => validator.document(id, version).cloned(),
         };
+        if document.is_none() && !id.starts_with(REPOSITORY_PREFIX) {
+            return Err(DiscoveryError::MissingDocument {
+                id: String::from(id),
+                version: String::from(version),
+            });
+        }
         let line = match document {
             Some(document) => DiscoveryLine {
                 record: schema_record(id, version, document)?,
@@ -440,6 +494,42 @@ pub fn discovery_records(
         out.push(line);
     }
     Ok(out)
+}
+
+/// The document each tool-owned pair is declared with, from every command's declarations, whichever
+/// commands are described: one map from each pair to its document, built before anything is
+/// selected. A document is only borrowed, and each is measured before anything compares it by
+/// recursion: one nested beyond what the core writes is refused, however many say the same. A
+/// document that pins another pair than the one it is declared for, or two different documents
+/// for one pair, are refused.
+fn declared_documents(tool: &ToolSpec) -> Result<BTreeMap<(&str, &str), &Value>, DiscoveryError> {
+    let mut documents: BTreeMap<(&str, &str), &Value> = BTreeMap::new();
+    for (_, spec) in &tool.commands {
+        for t in spec.emits.iter().chain(spec.errors.iter().flatten()) {
+            let Some(document) = &t.schema else { continue };
+            if t.id.starts_with(REPOSITORY_PREFIX) {
+                continue;
+            }
+            if value_nests_beyond(document, MAX_DEPTH - 1) {
+                return Err(Refusal::TooDeep.into());
+            }
+            identity_check(document, &t.id, &t.version)?;
+            match documents.entry((t.id.as_str(), t.version.as_str())) {
+                alloc::collections::btree_map::Entry::Vacant(slot) => {
+                    slot.insert(document);
+                }
+                alloc::collections::btree_map::Entry::Occupied(known) => {
+                    if !crate::schema::values_equal(known.get(), document) {
+                        return Err(DiscoveryError::ConflictingDocuments {
+                            id: t.id.clone(),
+                            version: t.version.clone(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    Ok(documents)
 }
 
 /// Notes a type: at the place it is first named, with the document of whichever declaration
@@ -464,6 +554,398 @@ fn add_type<'a>(
         }
         None => types.push((id, version, document)),
     }
+}
+
+/// Whether the schema level `level`, which applies to the root object instance itself, could
+/// constrain its `_schema` member by something the identity check does not follow, looking at this
+/// level and, recursively, at the subschemas that apply to the SAME instance in place (`allOf`,
+/// `anyOf`, `oneOf` and `not`, `if`, `then`, `else`, and the values of `dependentSchemas`). A level
+/// is unverifiable when it:
+/// - holds `$ref`, `$dynamicRef` or `$recursiveRef` (references are not followed);
+/// - names `_schema` as a member: in a `required` (except the root's own), as a key or a value of
+///   `dependentRequired`, as a key of `dependentSchemas`, `properties` or `patternProperties`
+///   (except the root's own `properties._schema`, which is the supported form);
+/// - holds `patternProperties`, `unevaluatedProperties`, or a `propertyNames` that constrains
+///   anything beyond annotations, which apply to member names it does not list;
+/// - holds `additionalProperties`, which applies to every member not listed in this level, except
+///   at the root when the root lists `_schema` (the root's own `additionalProperties` is read
+///   separately);
+/// - holds `const` or `enum`, which fix the whole object.
+///
+/// Nothing else is scanned: `properties.<other>`, `items`, `prefixItems`, `contains`,
+/// `additionalProperties` and `unevaluatedItems` subschemas, and `$defs` constrain other instances,
+/// or are reachable only through a `$ref`, which is refused where it applies.
+fn level_unverifiable(level: &Map<String, Value>, is_root: bool) -> bool {
+    let is_stamp = |v: &Value| v.as_str() == Some("_schema");
+    for (key, held) in level {
+        let blocks = match key.as_str() {
+            // `maxProperties`: a bound on the member count can forbid the stamp the writer adds,
+            // and the check does not count members.
+            "maxProperties"
+            | "minProperties"
+            | "$ref"
+            | "$dynamicRef"
+            | "$recursiveRef"
+            | "patternProperties"
+            | "unevaluatedProperties"
+            | "const"
+            | "enum" => true,
+            "propertyNames" => {
+                held.as_object()
+                    .is_some_and(|m| m.keys().any(|k| !ANNOTATIONS.contains(&k.as_str())))
+                    || held == &Value::Bool(false)
+            }
+            // `additionalProperties` below the root applies to members it does not list; an embedded
+            // resource (`$id`, `$schema`) may switch dialect (draft-07 `dependencies`), whose
+            // keywords this check does not read.
+            "additionalProperties" | "$id" | "$schema" => !is_root,
+            "required" => {
+                !is_root
+                    && held
+                        .as_array()
+                        .is_some_and(|names| names.iter().any(is_stamp))
+            }
+            "dependentRequired" => held.as_object().is_some_and(|m| {
+                m.iter().any(|(k, v)| {
+                    k == "_schema" || v.as_array().is_some_and(|names| names.iter().any(is_stamp))
+                })
+            }),
+            "properties" => !is_root && held.as_object().is_some_and(|m| m.contains_key("_schema")),
+            "dependentSchemas" => held.as_object().is_some_and(|m| {
+                m.contains_key("_schema")
+                    || m.values()
+                        .any(|v| v.as_object().is_some_and(|l| level_unverifiable(l, false)))
+            }),
+            "allOf" | "anyOf" | "oneOf" => held.as_array().is_some_and(|list| {
+                list.iter()
+                    .any(|v| v.as_object().is_some_and(|l| level_unverifiable(l, false)))
+            }),
+            "not" | "if" | "then" | "else" => held
+                .as_object()
+                .is_some_and(|l| level_unverifiable(l, false)),
+            _ => false,
+        };
+        if blocks {
+            return true;
+        }
+    }
+    false
+}
+
+/// The annotation keywords, which constrain nothing.
+const ANNOTATIONS: [&str; 8] = [
+    "$comment",
+    "title",
+    "description",
+    "examples",
+    "default",
+    "deprecated",
+    "readOnly",
+    "writeOnly",
+];
+
+fn name_of(id: &str, version: &str) -> String {
+    alloc::format!("{id}@{version}")
+}
+
+/// The type names a `type` keyword holds, or none when it is not a name or a list of them.
+fn type_names(held: &Value) -> Option<Vec<&str>> {
+    match held {
+        Value::String(one) => Some(alloc::vec![one.as_str()]),
+        Value::Array(list) => Some(list.iter().filter_map(Value::as_str).collect()),
+        _ => None,
+    }
+}
+
+/// Whether a subschema for one half of the stamp (`id` or `version`) allows `value`: only `const`,
+/// `enum` and `type` (and annotations) are understood. `Ok(false)` is a mismatch, `Err(())` a
+/// subschema this check does not read.
+fn allows_text(sub: &Value, value: &str) -> Result<bool, ()> {
+    let Value::Object(map) = sub else {
+        return sub.as_bool().ok_or(());
+    };
+    let mut allowed = true;
+    for (key, held) in map {
+        match key.as_str() {
+            "const" => allowed &= held.as_str() == Some(value),
+            "enum" => {
+                allowed &= held
+                    .as_array()
+                    .ok_or(())?
+                    .iter()
+                    .any(|v| v.as_str() == Some(value));
+            }
+            "type" => allowed &= type_names(held).ok_or(())?.contains(&"string"),
+            other if ANNOTATIONS.contains(&other) => {}
+            _ => return Err(()),
+        }
+    }
+    Ok(allowed)
+}
+
+/// What a `const` or an `enum` of one on a half of the stamp says it is, for naming the pair.
+fn named_text(sub: &Value) -> Option<String> {
+    let held = sub
+        .get("const")
+        .or_else(|| match sub.get("enum")?.as_array()?.as_slice() {
+            [only] => Some(only),
+            _ => None,
+        })?;
+    held.as_str().map(String::from)
+}
+
+/// Whether `document` is for the pair it is declared for, by one bounded rule.
+///
+/// **The supported form.** A document constrains the stamp only through the root's
+/// `properties._schema`: its `const` or `enum`, or its `properties.id` and `properties.version`
+/// each a `const` or `enum` (and `type`), and `type`, `required` and `additionalProperties`
+/// (a boolean) there. That form is read directly: a stamp that does not allow the declared pair is
+/// a [`DiscoveryError::PairMismatch`].
+///
+/// **The principle.** Only a schema that applies to the ROOT OBJECT INSTANCE can constrain the
+/// root's `_schema` member: the root schema and, recursively, the subschemas of its in-place
+/// applicators at that same instance (`allOf`, `anyOf`, `oneOf`, `not`, `if`, `then`, `else`, the
+/// values of `dependentSchemas`). Those levels are scanned ([`level_unverifiable`]) and nothing
+/// else is: `properties.<other>`, `items`, `prefixItems`, `contains`, `unevaluatedItems`,
+/// `additionalProperties` subschemas and `$defs` constrain other instances, or are reachable only
+/// through a `$ref`, which is refused where it applies.
+///
+/// **Refused as unverifiable**, with [`DiscoveryError::PairUnverifiable`] naming the pair and
+/// nothing of the document: at one of those levels, a `$ref`, `$dynamicRef` or `$recursiveRef`; a
+/// member-name mention of `_schema` (a `required` other than the root's own, a
+/// `dependentRequired` key or value, a `dependentSchemas`, `properties` or `patternProperties` key,
+/// other than the root's own `properties._schema`); `patternProperties`, `unevaluatedProperties`, or
+/// a `propertyNames` that constrains anything beyond annotations; a member-count bound
+/// (`minProperties`, `maxProperties`); `additionalProperties`, `$id` or `$schema` below the
+/// root; a `const` or `enum`; another dialect; or a stamp subschema using a keyword outside the
+/// supported form. A construct on any other member (a `pattern`, a `format`), and `_schema` as data
+/// (a `description`, a `default`, a `const` on another property), verify. A root
+/// `additionalProperties: false` with no `properties._schema` forbids the stamp and is a mismatch.
+fn identity_check(document: &Value, id: &str, version: &str) -> Result<(), DiscoveryError> {
+    let declared = name_of(id, version);
+    let unverifiable = || DiscoveryError::PairUnverifiable {
+        declared: declared.clone(),
+    };
+    let mismatch = |pinned: String| DiscoveryError::PairMismatch {
+        declared: declared.clone(),
+        pinned,
+    };
+    let root = match document {
+        Value::Bool(true) => return Ok(()),
+        Value::Object(root) => root,
+        _ => return Err(unverifiable()),
+    };
+    if root
+        .get("$schema")
+        .is_some_and(|d| d.as_str() != Some("https://json-schema.org/draft/2020-12/schema"))
+    {
+        return Err(unverifiable());
+    }
+    let stamp = root.get("properties").and_then(|p| p.get("_schema"));
+    // Only what applies to the root object itself can constrain its stamp.
+    if level_unverifiable(root, true) {
+        return Err(unverifiable());
+    }
+    match (root.get("additionalProperties"), stamp) {
+        (Some(Value::Bool(false)), None) => {
+            return Err(mismatch(String::from(
+                "no stamp: the document forbids `_schema`",
+            )));
+        }
+        (Some(Value::Bool(_)) | None, _) | (Some(_), Some(_)) => {}
+        (Some(_), None) => return Err(unverifiable()),
+    }
+    match stamp {
+        Some(stamp) => stamp_form(stamp, id, version),
+        None => Ok(()),
+    }
+}
+
+/// Holds the stamp's `properties.id` and `properties.version` to the declared pair, each by exact
+/// string equality, reading both before it reports: a half that pins another value is named by what
+/// it pins (`an id of x`, `a version of y`, or both), and a half whose own `const` or `enum` allows
+/// the declared value but another constraint (`type`) rejects it is a stamp the writer cannot satisfy,
+/// not a pin of the declared pair. A half this check does not read makes the document unverifiable.
+fn halves_allow(held: &Value, id: &str, version: &str) -> Result<(), DiscoveryError> {
+    let declared = name_of(id, version);
+    let Value::Object(members) = held else {
+        return Err(DiscoveryError::PairUnverifiable { declared });
+    };
+    let mut pinned: Vec<String> = Vec::new();
+    let mut unsatisfiable: Vec<&str> = Vec::new();
+    for (name, sub) in members {
+        let (want, article, field) = match name.as_str() {
+            "id" => (id, "an id", "id"),
+            "version" => (version, "a version", "version"),
+            _ => continue,
+        };
+        let allowed = allows_text(sub, want).map_err(|()| DiscoveryError::PairUnverifiable {
+            declared: declared.clone(),
+        })?;
+        if allowed {
+            continue;
+        }
+        match named_text(sub) {
+            // Pinned to another string that the half's own other constraints allow.
+            Some(other) if other != want && allows_text(sub, &other) == Ok(true) => {
+                pinned.push(alloc::format!("{article} of {other}"));
+            }
+            _ => unsatisfiable.push(field),
+        }
+    }
+    // A half no emitted string can satisfy makes every stamp impossible: it is reported first, and
+    // a half that also pins another value is named beside it.
+    if !unsatisfiable.is_empty() {
+        let mut why = alloc::format!(
+            "the stamp's {} cannot be satisfied by the string the writer emits",
+            unsatisfiable.join(" and ")
+        );
+        if !pinned.is_empty() {
+            why = alloc::format!("{why}; it also pins {}", pinned.join(" and "));
+        }
+        return Err(DiscoveryError::StampNotSatisfiable { declared, why });
+    }
+    if !pinned.is_empty() {
+        return Err(DiscoveryError::PairMismatch {
+            declared,
+            pinned: pinned.join(" and "),
+        });
+    }
+    Ok(())
+}
+
+/// Holds a stamp-level `const` or `enum` to the whole stamp the writer emits, `{id, version}`, by
+/// JSON equality: an entry with a further member does not match it.
+fn whole_stamp_allows(
+    key: &str,
+    held: &Value,
+    id: &str,
+    version: &str,
+) -> Result<(), DiscoveryError> {
+    let declared = name_of(id, version);
+    let unverifiable = || DiscoveryError::PairUnverifiable {
+        declared: declared.clone(),
+    };
+    let mismatch = |pinned: String| DiscoveryError::PairMismatch {
+        declared: declared.clone(),
+        pinned,
+    };
+    let mut named: (Option<String>, Option<String>) = (None, None);
+    let candidates: Vec<&Value> = if key == "const" {
+        alloc::vec![held]
+    } else {
+        held.as_array().ok_or_else(unverifiable)?.iter().collect()
+    };
+    // The stamp the writer emits is exactly {id, version}: JSON equality with the whole
+    // of it, so an entry with a further member does not match.
+    let mut emitted = Map::new();
+    emitted.insert("id".to_owned(), Value::String(id.to_owned()));
+    emitted.insert("version".to_owned(), Value::String(version.to_owned()));
+    let emitted = Value::Object(emitted);
+    let mut any = false;
+    for candidate in &candidates {
+        let fits = crate::schema::values_equal(candidate, &emitted);
+        any |= fits;
+        if candidates.len() == 1 {
+            named = (
+                candidate
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+                candidate
+                    .get("version")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+            );
+        }
+    }
+    if !any {
+        // The right pair with a further member: say what is wrong, not that it pins the pair.
+        let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(String::from);
+        if candidates.iter().any(|c| {
+            text(c, "id").as_deref() == Some(id) && text(c, "version").as_deref() == Some(version)
+        }) {
+            return Err(DiscoveryError::StampNotSatisfiable {
+                declared: declared.clone(),
+                why: String::from("the stamp constant has a member other than id and version"),
+            });
+        }
+        return Err(mismatch(match named {
+            (Some(i), Some(v)) => name_of(&i, &v),
+            _ => String::from("another pair"),
+        }));
+    }
+    Ok(())
+}
+
+/// Reads the root's `properties._schema` subschema directly (the supported form of
+/// [`identity_check`]): a stamp that does not allow the declared pair is a mismatch, one that uses a
+/// keyword outside the form is unverifiable.
+fn stamp_form(stamp: &Value, id: &str, version: &str) -> Result<(), DiscoveryError> {
+    let declared = name_of(id, version);
+    let unverifiable = || DiscoveryError::PairUnverifiable {
+        declared: declared.clone(),
+    };
+    let mismatch = |pinned: String| DiscoveryError::PairMismatch {
+        declared: declared.clone(),
+        pinned,
+    };
+    // Read the stamp subschema directly.
+    let Value::Object(map) = stamp else {
+        return if stamp.as_bool() == Some(true) {
+            Ok(())
+        } else {
+            Err(unverifiable())
+        };
+    };
+    for (key, held) in map {
+        match key.as_str() {
+            "const" | "enum" => whole_stamp_allows(key, held, id, version)?,
+            "type" => {
+                if !type_names(held)
+                    .ok_or_else(unverifiable)?
+                    .contains(&"object")
+                {
+                    return Err(mismatch(String::from("another pair")));
+                }
+            }
+            "required" => {
+                // The emitted stamp has `id` and `version` and nothing else: a stamp that requires
+                // another member cannot be satisfied by it.
+                if held.as_array().is_some_and(|r| {
+                    r.iter()
+                        .any(|n| !matches!(n.as_str(), Some("id" | "version")))
+                }) && held
+                    .as_array()
+                    .is_some_and(|r| r.iter().all(Value::is_string))
+                {
+                    return Err(DiscoveryError::StampNotSatisfiable {
+                        declared: declared.clone(),
+                        why: String::from("the stamp requires a member the writer does not emit"),
+                    });
+                }
+                if !held
+                    .as_array()
+                    .is_some_and(|r| r.iter().all(Value::is_string))
+                {
+                    return Err(unverifiable());
+                }
+            }
+            "additionalProperties" => {
+                let Value::Bool(extra_allowed) = held else {
+                    return Err(unverifiable());
+                };
+                let listed = |name: &str| map.get("properties").and_then(|p| p.get(name)).is_some();
+                if !(*extra_allowed || (listed("id") && listed("version"))) {
+                    return Err(mismatch(String::from("another pair")));
+                }
+            }
+            "properties" => halves_allow(held, id, version)?,
+            other if ANNOTATIONS.contains(&other) => {}
+            _ => return Err(unverifiable()),
+        }
+    }
+    Ok(())
 }
 
 /// The writer's own: ids under this prefix are the repository's.
