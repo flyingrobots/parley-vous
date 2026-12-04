@@ -407,26 +407,36 @@ export function outputRefusal(root: string, writing: string[] = []): { code: str
   // writes into, and each directory above it, is a directory or absent; a file it writes is a
   // regular file or absent. Otherwise a later write would fail after earlier outputs were replaced,
   // leaving the manifest describing the previous generation (Codex round 1 on #335, finding 2).
-  const kind = (path: string): "file" | "directory" | "other" | null => {
+  // Only ENOENT is absence. ENOTDIR means a component above is not a directory, which the walk
+  // over each directory's components refuses first, since every file's parent is among them. Any
+  // other error (EACCES on a directory with no search permission, for one) is a refusal: generating
+  // cannot tell what is there, and would fail part-way (Codex round 2 on #335, finding 1).
+  const kind = (path: string): "file" | "directory" | "other" | null | { unreadable: string } => {
     try {
       const st = lstatSync(join(root, path));
       // A symbolic link is the link checks' to refuse, by name, as generate.output_symlink.
       if (st.isSymbolicLink()) return null;
       return st.isFile() ? "file" : st.isDirectory() ? "directory" : "other";
-    } catch { return null; }
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      return code === "ENOENT" || code === "ENOTDIR" ? null : { unreadable: code ?? String(e) };
+    }
   };
+  const unreadable = (path: string, why: string) => ({ code: "generate.output_unreadable", error: `${path} cannot be examined (${why}); generating cannot tell what it would overwrite` });
   const dirs = [SCHEMAS, "generated", BRIDGE_SCHEMAS, dirname(MESSAGES), ...MODULES.map((m) => dirname(m.path)), ...BRIDGE_MODULES.map((m) => dirname(m.path))];
   for (const dir of dirs) {
     const parts = dir.split("/");
     for (let i = 1; i <= parts.length; i++) {
       const at = parts.slice(0, i).join("/");
       const k = kind(at);
+      if (k !== null && typeof k === "object") return unreadable(at, k.unreadable);
       if (k !== null && k !== "directory") return { code: "generate.output_not_directory", error: `${at} is not a directory; generating writes into it, so it would fail part-way, after replacing other outputs` };
     }
   }
   const files = [BUNDLE, MESSAGES, ...MODULES.map((m) => m.path), ...BRIDGE_MODULES.map((m) => m.path), MANIFEST, ...writing];
   for (const file of files) {
     const k = kind(file);
+    if (k !== null && typeof k === "object") return unreadable(file, k.unreadable);
     if (k !== null && k !== "file") return { code: "generate.output_not_file", error: `${file} is not a regular file; generating writes it, so it would fail part-way, after replacing other outputs` };
   }
   const present: string[] = [];
