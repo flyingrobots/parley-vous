@@ -7,7 +7,7 @@
     reason = "test code fails loudly"
 )]
 
-use parley_vous_core::memory::MemoryFilesystem;
+use parley_vous_core::memory::{Fault, MemoryFilesystem, Op, Owner, Paths, STICKY};
 use parley_vous_core::port::{
     Access, ByteWindow, EntryKind, Filesystem, FsErrorKind, IfAbsent, Metadata, UnixNanos,
 };
@@ -526,4 +526,385 @@ fn list_dir_returns_names_in_descending_byte_order() {
         fs.create_new(name, b"", Access::Default).unwrap();
     }
     assert_eq!(fs.list_dir("/work").unwrap(), ["c", "b", "a"]);
+}
+
+#[test]
+fn create_new_in_makes_missing_directories_and_never_follows_a_link_on_the_way() {
+    let mut fs = with_work_dir();
+    let work = fs.open_dir("/work").unwrap();
+    fs.create_new_in(work, "run/1.json", b"a", Access::Default)
+        .unwrap();
+    assert_eq!(fs.read("/work/run/1.json").unwrap(), b"a");
+    // A link at an ancestor, a middle component or the file's own directory is refused.
+    fs.create_dir_all("/elsewhere", Access::Default).unwrap();
+    fs.symlink("/work/linked", "/elsewhere").unwrap();
+    for relative in ["linked/1.json", "linked/deeper/1.json"] {
+        assert_eq!(
+            fs.create_new_in(work, relative, b"x", Access::Default)
+                .unwrap_err()
+                .kind(),
+            FsErrorKind::Other,
+            "{relative}"
+        );
+    }
+    assert_eq!(fs.list_dir("/elsewhere").unwrap().len(), 0);
+    // Names only.
+    for relative in ["", "a//b", "../x", "./x", "a/"] {
+        assert_eq!(
+            fs.create_new_in(work, relative, b"x", Access::Default)
+                .unwrap_err()
+                .kind(),
+            FsErrorKind::InvalidPath,
+            "{relative:?}"
+        );
+    }
+    // The file is created exclusively.
+    assert_eq!(
+        fs.create_new_in(work, "run/1.json", b"b", Access::Default)
+            .unwrap_err()
+            .kind(),
+        FsErrorKind::AlreadyExists
+    );
+}
+
+#[test]
+fn a_handle_names_a_directory_not_a_path() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/d", Access::Default).unwrap();
+    let held = fs.open_dir("/work/d").unwrap();
+    fs.create_new_in(held, "a", b"1", Access::Default).unwrap();
+    // The directory is removed and another made at its path: a different directory.
+    fs.remove_dir_all("/work/d").unwrap();
+    assert_eq!(
+        fs.create_new_in(held, "b", b"2", Access::Default)
+            .unwrap_err()
+            .kind(),
+        FsErrorKind::NotFound
+    );
+    fs.create_dir_all("/work/d", Access::Default).unwrap();
+    // The replacement has a file of the same name: an append that reached it would succeed.
+    fs.create_new("/work/d/a", b"theirs", Access::Default)
+        .unwrap();
+    assert!(fs.create_new_in(held, "b", b"2", Access::Default).is_err());
+    assert!(fs.append_in(held, "a", b"x").is_err());
+    assert_eq!(
+        fs.read("/work/d/a").unwrap(),
+        b"theirs",
+        "the replacement is untouched"
+    );
+    assert_eq!(
+        fs.list_dir("/work/d").unwrap(),
+        ["a"],
+        "the replacement was not written"
+    );
+    // Renamed, it is still itself.
+    let again = fs.open_dir("/work/d").unwrap();
+    fs.move_dir("/work/d", "/work/e").unwrap();
+    fs.create_new_in(again, "c", b"3", Access::Default).unwrap();
+    assert_eq!(fs.read("/work/e/c").unwrap(), b"3");
+}
+
+#[test]
+fn remove_in_removes_beneath_the_handle_and_follows_no_link() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/d/sub", Access::Default).unwrap();
+    fs.create_new("/work/d/sub/f", b"x", Access::Default)
+        .unwrap();
+    let held = fs.open_dir("/work/d").unwrap();
+    fs.move_dir("/work/d", "/work/e").unwrap();
+    fs.remove_in(held, "sub/f").unwrap();
+    assert!(fs.metadata("/work/e/sub/f").is_err());
+    fs.create_dir_all("/elsewhere", Access::Default).unwrap();
+    fs.create_new("/elsewhere/g", b"x", Access::Default)
+        .unwrap();
+    fs.symlink("/work/e/link", "/elsewhere").unwrap();
+    assert!(fs.remove_in(held, "link/g").is_err());
+    assert_eq!(fs.read("/elsewhere/g").unwrap(), b"x");
+}
+
+#[test]
+fn a_create_new_in_that_fails_partway_leaves_nothing_it_created() {
+    let mut fs = with_work_dir();
+    let work = fs.open_dir("/work").unwrap();
+    fs.inject(
+        Op::CreateNew,
+        Paths::Exactly("/work/run/1.json"),
+        Fault::PartialWrite {
+            written: 1,
+            message: "disk full".into(),
+        },
+        0,
+        None,
+    )
+    .unwrap();
+    assert!(
+        fs.create_new_in(work, "run/1.json", b"abc", Access::Default)
+            .is_err()
+    );
+    assert!(fs.metadata("/work/run/1.json").is_err(), "no partial file");
+    // What was at a name before the call is not touched by a refused one.
+    fs.symlink("/work/dangling", "/nowhere").unwrap();
+    assert!(
+        fs.create_new_in(work, "dangling", b"x", Access::Default)
+            .is_err()
+    );
+    assert!(
+        fs.list_dir("/work")
+            .unwrap()
+            .contains(&"dangling".to_owned())
+    );
+}
+
+#[test]
+fn an_anchored_walk_refuses_a_directory_another_user_could_write() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/untrusted", Access::Default)
+        .unwrap();
+    // A file is already there when the directory stops being one this user alone can write.
+    fs.create_new("/work/untrusted/1.json", b"keep", Access::Default)
+        .unwrap();
+    fs.make_untrusted("/work/untrusted").unwrap();
+    // As the root of a handle.
+    assert!(fs.open_dir("/work/untrusted").is_err());
+    // As a directory the walk passes through: each call fails on the trust check, not because
+    // the file is missing, and the file and its bytes stay.
+    let work = fs.open_dir("/work").unwrap();
+    let refused = [
+        fs.create_new_in(work, "untrusted/2.json", b"x", Access::Default)
+            .unwrap_err(),
+        fs.append_in(work, "untrusted/1.json", b"x").unwrap_err(),
+        fs.remove_in(work, "untrusted/1.json").unwrap_err(),
+    ];
+    for error in &refused {
+        assert_eq!(error.kind(), FsErrorKind::Other);
+        assert!(
+            error.message().contains("only this user can write"),
+            "{error}"
+        );
+    }
+    assert_eq!(fs.read("/work/untrusted/1.json").unwrap(), b"keep");
+    assert_eq!(fs.list_dir("/work/untrusted").unwrap(), ["1.json"]);
+    // A root that becomes untrusted after it was opened is refused on the next call.
+    fs.create_dir_all("/work/later", Access::Default).unwrap();
+    let later = fs.open_dir("/work/later").unwrap();
+    fs.make_untrusted("/work/later").unwrap();
+    assert!(fs.create_new_in(later, "x", b"x", Access::Default).is_err());
+}
+
+#[test]
+fn metadata_in_finds_a_file_through_the_handle_whatever_the_directory_is_called() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/d/sub", Access::Default).unwrap();
+    fs.create_new("/work/d/sub/f", b"abc", Access::Default)
+        .unwrap();
+    let held = fs.open_dir("/work/d").unwrap();
+    fs.move_dir("/work/d", "/work/e").unwrap();
+    assert_eq!(fs.metadata_in(held, "sub/f").unwrap().byte_len(), 3);
+    assert_eq!(
+        fs.metadata_in(held, "sub/none").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+    assert_eq!(
+        fs.metadata_in(held, "nodir/f").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+    // A link on the way is not followed.
+    fs.create_dir_all("/elsewhere", Access::Default).unwrap();
+    fs.create_new("/elsewhere/f", b"x", Access::Default)
+        .unwrap();
+    fs.symlink("/work/e/link", "/elsewhere").unwrap();
+    assert!(fs.metadata_in(held, "link/f").is_err());
+    // A directory made untrusted is refused, whatever is in it, while a trusted path still works.
+    fs.create_new("/work/e/g", b"12", Access::Default).unwrap();
+    fs.make_untrusted("/work/e/sub").unwrap();
+    let refused = fs.metadata_in(held, "sub/f").unwrap_err();
+    assert_eq!(refused.kind(), FsErrorKind::Other);
+    assert!(
+        refused.message().contains("only this user can write"),
+        "{refused}"
+    );
+    assert_eq!(fs.metadata_in(held, "g").unwrap().byte_len(), 2);
+    // A link at the name itself is a name that exists: reported, not followed, never gone.
+    fs.symlink("/work/e/out", "/elsewhere/f").unwrap();
+    fs.symlink("/work/e/dangling", "/nowhere").unwrap();
+    for name in ["out", "dangling"] {
+        assert_eq!(
+            fs.metadata_in(held, name).unwrap().kind(),
+            EntryKind::Other,
+            "{name}"
+        );
+    }
+    fs.remove_dir_all("/work/e").unwrap();
+    assert_eq!(
+        fs.metadata_in(held, "sub/f").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+}
+
+#[test]
+fn metadata_in_of_a_link_reports_the_links_own_time_and_meets_a_metadata_fault() {
+    let mut fs = with_work_dir();
+    let work = fs.open_dir("/work").unwrap();
+    fs.set_time(UnixNanos::new(1_000));
+    fs.symlink("/work/ln", "/nowhere").unwrap();
+    fs.set_time(UnixNanos::new(9_000));
+    // The time the link was made, not the time now.
+    assert_eq!(
+        fs.metadata_in(work, "ln").unwrap().modified(),
+        UnixNanos::new(1_000)
+    );
+    // A refusal injected for the link's own path fires, once, and is then used up.
+    fs.inject(
+        Op::Metadata,
+        Paths::Exactly("/work/ln"),
+        Fault::Refuse(FsErrorKind::Other, "denied".into()),
+        0,
+        Some(1),
+    )
+    .unwrap();
+    assert_eq!(
+        fs.metadata_in(work, "ln").unwrap_err().kind(),
+        FsErrorKind::Other
+    );
+    assert!(
+        fs.metadata_in(work, "ln").is_ok(),
+        "the one-shot fault was consumed"
+    );
+}
+
+// Codex round 36: one rule for a path host and an anchored one
+
+#[test]
+fn a_path_create_or_append_checks_the_whole_chain_from_the_entrys_directory_up() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/loc/receipts", Access::Default)
+        .unwrap();
+    fs.create_new("/work/loc/receipts/r", b"a", Access::Default)
+        .unwrap();
+    fs.append("/work/loc/receipts/r", b"b", IfAbsent::Fail)
+        .unwrap();
+    // A group-writable directory anywhere above the entry is refused, the root's children too.
+    fs.make_untrusted("/work").unwrap();
+    assert!(
+        fs.create_new("/work/loc/receipts/s", b"a", Access::Default)
+            .is_err()
+    );
+    assert!(
+        fs.append("/work/loc/receipts/r", b"c", IfAbsent::Fail)
+            .is_err()
+    );
+}
+
+#[test]
+fn a_link_traversed_on_the_way_is_checked_in_the_directory_that_holds_it() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/loc", Access::Default).unwrap();
+    fs.create_dir_all("/work/real", Access::Default).unwrap();
+    fs.symlink("/work/loc/link", "/work/real").unwrap();
+    // Another user who can write `/work/loc` can repoint the link.
+    fs.make_untrusted("/work/loc").unwrap();
+    assert!(
+        fs.create_new("/work/loc/link/r", b"a", Access::Default)
+            .is_err()
+    );
+    fs.create_new("/work/real/ok", b"a", Access::Default)
+        .unwrap();
+    assert!(
+        fs.append("/work/loc/link/ok", b"b", IfAbsent::Fail)
+            .is_err()
+    );
+}
+
+#[test]
+fn an_anchored_call_does_not_inherit_the_path_check_for_a_directory_above_the_held_one() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/held", Access::Default).unwrap();
+    let held = fs.open_dir("/work/held").unwrap();
+    fs.make_untrusted("/work").unwrap();
+    fs.create_new_in(held, "r", b"a", Access::Default).unwrap();
+    fs.append_in(held, "r", b"b").unwrap();
+    assert_eq!(fs.read("/work/held/r").unwrap(), b"ab");
+}
+
+// Codex round 36 follow-up: the secure-path rule, walked from the entry's directory up to `/`
+
+fn host_with(dirs: &[(&str, Owner, u32)]) -> MemoryFilesystem {
+    let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+    for (path, owner, mode) in dirs {
+        fs.create_dir_all(path, Access::Default).unwrap();
+        fs.set_owner(path, *owner).unwrap();
+        fs.set_mode(path, *mode).unwrap();
+    }
+    fs
+}
+
+#[test]
+fn a_root_owned_home_and_a_users_own_directories_pass() {
+    let mut fs = host_with(&[
+        ("/home", Owner::Root, 0o755),
+        ("/home/u", Owner::User, 0o755),
+        ("/home/u/.parley-vous", Owner::User, 0o755),
+    ]);
+    fs.set_owner("/", Owner::Root).unwrap();
+    fs.create_new("/home/u/.parley-vous/r", b"a", Access::Default)
+        .unwrap();
+    fs.append("/home/u/.parley-vous/r", b"b", IfAbsent::Fail)
+        .unwrap();
+    fs.open_dir("/home/u/.parley-vous").unwrap();
+}
+
+#[test]
+fn a_group_writable_directory_above_the_entry_is_refused() {
+    let mut fs = host_with(&[
+        ("/home/u/.parley-vous/receipts", Owner::User, 0o755),
+        ("/home/u/.parley-vous", Owner::User, 0o775),
+    ]);
+    assert!(
+        fs.create_new("/home/u/.parley-vous/receipts/r", b"a", Access::Default)
+            .is_err()
+    );
+    assert!(fs.open_dir("/home/u/.parley-vous/receipts").is_err());
+}
+
+#[test]
+fn another_users_directory_in_the_chain_is_refused() {
+    let mut fs = host_with(&[
+        ("/home/u/.parley-vous", Owner::User, 0o755),
+        ("/home/u", Owner::Other, 0o755),
+    ]);
+    assert!(
+        fs.create_new("/home/u/.parley-vous/r", b"a", Access::Default)
+            .is_err()
+    );
+}
+
+#[test]
+fn a_root_owned_sticky_directory_is_accepted_when_a_user_directory_is_below_it() {
+    let mut fs = host_with(&[
+        ("/tmp/u/receipts", Owner::User, 0o755),
+        ("/tmp/u", Owner::User, 0o755),
+        ("/tmp", Owner::Root, 0o777 | STICKY),
+    ]);
+    fs.create_new("/tmp/u/receipts/r", b"a", Access::Default)
+        .unwrap();
+    fs.open_dir("/tmp/u/receipts").unwrap();
+}
+
+#[test]
+fn under_a_sticky_directory_another_owner_below_it_is_refused() {
+    let mut fs = host_with(&[
+        ("/tmp/o/receipts", Owner::User, 0o755),
+        ("/tmp/o", Owner::Other, 0o755),
+        ("/tmp", Owner::Root, 0o777 | STICKY),
+    ]);
+    assert!(
+        fs.create_new("/tmp/o/receipts/r", b"a", Access::Default)
+            .is_err()
+    );
+    // A root-owned directory directly below the sticky one is not this user's either.
+    fs.set_owner("/tmp/o", Owner::Root).unwrap();
+    assert!(
+        fs.create_new("/tmp/o/receipts/r", b"a", Access::Default)
+            .is_err()
+    );
 }

@@ -602,6 +602,8 @@ fn a_declared_variable_is_collected_whatever_its_spelling() {
 
 #[test]
 fn a_secret_that_is_a_piece_of_the_marker_never_damages_a_marker_or_a_flag_name() {
+    // `e` and `t` occur in the writer's own pointer text (`/effects/bookkeeping/0/scope`): that is
+    // never a reason to refuse, so the head is written and the marker is not damaged.
     for secret in ["red", "e", "]", "acted", "t", "ed"] {
         let mut c = case(&["t", "count", "--token", secret, "--other", "plain"]);
         c.inputs = vec![InputDecl {
@@ -1078,9 +1080,9 @@ fn a_bare_bookkeeping_entry_is_scrubbed_without_a_member_name_to_rename() {
     let mut c = case(&["t", "count"]);
     c.effects
         .extra
-        .insert("bookkeeping".into(), json!(["keep", {"a": "keep"}]));
+        .insert("bookkeeping".into(), json!(["stay", {"a": "stay"}]));
     let declared = names(&["T"]);
-    let supplied = collect_secret_values(&c.argv, &declared, &env(&[("T", "keep")])).unwrap();
+    let supplied = collect_secret_values(&c.argv, &declared, &env(&[("T", "stay")])).unwrap();
     let line = written_line(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
     let json: Value = serde_json::from_str(line.text()).unwrap();
     assert_eq!(
@@ -1161,4 +1163,73 @@ fn a_source_that_supplies_a_value_already_known_still_makes_a_stale_head_refused
     let json: Value = serde_json::from_str(line.text()).unwrap();
     assert_eq!(json["redacted"]["sources"], json!(["netrc"]));
     assert_eq!(json["redacted"]["env"], json!(["TOKEN"]));
+}
+
+#[test]
+fn a_redaction_pointer_that_escaping_would_make_a_secret_refuses_the_head() {
+    let mut c = case(&["t", "count"]);
+    c.resolved
+        .insert("token/suffix".into(), json!("token~1suffix"));
+    let declared = names(&["T"]);
+    let e = env(&[("T", "token~1suffix")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    assert_eq!(
+        head_with(&c, &declared, &supplied).unwrap_err(),
+        parley_vous_core::write::Refusal::PointerCarriesSecret
+    );
+}
+
+#[test]
+fn a_secret_that_is_a_letter_of_a_flag_name_leaves_the_flag_name_alone() {
+    let argv = strings(&["t", "--token", "e", "x"]);
+    let (out, indexes) = redact_argv(&argv, &SecretSet::new(["e"]), names(&["--token"]).flags());
+    assert_eq!(out, strings(&["t", "--token", "[redacted]", "x"]));
+    assert_eq!(indexes, vec![2]);
+}
+
+#[test]
+fn a_secret_inside_the_writers_own_pointer_text_beside_a_tool_key_is_allowed() {
+    // `ects` is in `effects`, next to the tool's key `pin` and not over it.
+    let mut c = case(&["t", "count"]);
+    c.effects.extra.insert("pin".into(), json!("hunter2"));
+    let declared = names(&["T_A", "T_B"]);
+    let e = env(&[("T_A", "hunter2"), ("T_B", "ects")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    let line = written_line(&head_with(&c, &declared, &supplied).unwrap(), &supplied);
+    let json: Value = serde_json::from_str(line.text()).unwrap();
+    assert_eq!(json["effects"]["pin"], "[redacted]");
+    assert!(line.redacted_at().iter().any(|p| p == "/effects/pin"));
+}
+
+#[test]
+fn a_secret_that_overlaps_a_tool_key_in_a_pointer_refuses_the_head() {
+    // `s/pin` spans the writer's `/` and the tool's key.
+    let mut c = case(&["t", "count"]);
+    c.effects.extra.insert("pin".into(), json!("hunter2"));
+    let declared = names(&["T_A", "T_B"]);
+    let e = env(&[("T_A", "hunter2"), ("T_B", "s/pin")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    assert_eq!(
+        head_with(&c, &declared, &supplied).unwrap_err(),
+        parley_vous_core::write::Refusal::PointerCarriesSecret
+    );
+}
+
+#[test]
+fn a_secret_that_crosses_the_markers_edge_in_a_pointer_refuses_the_head() {
+    // The key `xTOKEN` is scrubbed to `x[redacted]` and the pointer is `/x[redacted]`: the second
+    // declared value, `x[redacted]`, is that text, and it is the tool's key.
+    let mut c = case(&["t", "count"]);
+    c.resolved.insert("xTOKEN".into(), json!("v"));
+    let declared = names(&["T_A", "T_B"]);
+    let e = env(&[("T_A", "TOKEN"), ("T_B", "x[redacted]")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    assert_eq!(
+        head_with(&c, &declared, &supplied).unwrap_err(),
+        parley_vous_core::write::Refusal::PointerCarriesSecret
+    );
+    // A secret wholly inside the marker, `red`, is no leak.
+    let e = env(&[("T_A", "TOKEN"), ("T_B", "red")]);
+    let supplied = collect_secret_values(&c.argv, &declared, &e).unwrap();
+    assert!(head_with(&c, &declared, &supplied).is_ok());
 }

@@ -93,6 +93,19 @@
 //! the receipt head: `argv` redacted ([`redact_argv`]), `resolved` scrubbed, and `redacted`
 //! recording every place; [`Head::line`] makes it `seq` 1.
 //!
+//! # A run after its bootstrap line
+//!
+//! [`Run::new`] takes the [`Started`] run; [`Run::write_head`] writes the head as the receipt's
+//! first line (`seq` 1), the relocation warning after it (`seq` 2, only when placement fell back to
+//! the state directory) and the report of a stdout that refused the bootstrap line (which takes
+//! the next `seq`): from a repository placement with a working stdout the first record takes
+//! `seq` 2. [`Run::emit`] writes a record to the stream its [`Route`] names and to the receipt as
+//! one event (an `error` or a `warning` goes to stderr whatever route is named, so `Route::Receipt`
+//! does not keep one off stderr), stores one over [`SIDECAR_THRESHOLD`] bytes beside the receipt, and
+//! follows a line that had a secret replaced with a `redaction` event; [`Run::uncaught`] reports
+//! `uncaught.exception`; [`Run::end`] closes the run and gives the exit status. A sink that fails
+//! is reported once and makes the status 4 (spec §3.4, §5.4).
+//!
 //! # Discovery and the command
 //!
 //! [`parse_invocation`] sets the writer's own flags (`--human`, `--humanize`, `--dry-run`,
@@ -119,7 +132,7 @@
 //!
 //! | Refusal | Cause | The run |
 //! | --- | --- | --- |
-//! | [`Refusal::SecretsDiffer`], [`Refusal::Unreadable`], [`Refusal::NoEvent`], [`Refusal::NoSchema`], [`Refusal::OwnedMember`], [`Refusal::TooDeep`] | The record is not one the writer can take; the caller built it wrong | A defect of the caller; no line was attempted |
+//! | [`Refusal::AfterEnd`], [`Refusal::StatusContradictsError`], [`Refusal::SecretsDiffer`], [`Refusal::Unreadable`], [`Refusal::NoEvent`], [`Refusal::NoSchema`], [`Refusal::OwnedMember`], [`Refusal::TooDeep`] | The record is not one the writer can take; the caller built it wrong | A defect of the caller; no line was attempted |
 //! | [`Refusal::Unrepresentable`], [`Refusal::Invalid`] | The record would break the numeric rules or spec §1.5 (an integer field spelt or sized wrong, a repeated name, a forbidden `null`, a field redaction made a non-number) | The tool's own output cannot be written: an error line in its place, then status 4 (spec §5.3, §5.4) |
 //! | [`Refusal::EventCarriesSecret`] | A tool's event name holds a declared secret, which the envelope cannot redact | As above |
 //! | [`Refusal::ClockOutOfRange`] | The clock's reading is not a time a line can hold as `t` | A failed port: status 4, and an error line only where a sink still works (spec §5.4) |
@@ -136,6 +149,7 @@ mod place;
 mod record;
 mod refusal;
 mod render;
+mod run;
 mod scrub;
 mod secrets;
 mod shape;
@@ -158,6 +172,7 @@ pub use place::{Place, Relocation, RelocationCause, StartupCode, StartupFailure,
 pub use record::Record;
 pub use refusal::{IntegerFault, Refusal, Violation};
 pub use render::{MAX_DEPTH, render_value};
+pub use run::{ERROR_STATUS, Emitted, Ended, Route, Run, SIDECAR_THRESHOLD, SINK_FAILED_STATUS};
 pub use scrub::Scrub;
 pub use secrets::{REDACTED, SecretSet};
 pub use start::{
@@ -165,5 +180,6 @@ pub use start::{
     Started, reserve_run,
 };
 pub use withhold::{
-    Check, REDACTION_CONFLICT_CODE, REDACTION_UNCHECKED_CODE, WITHHELD_STATUS, Withheld,
+    Check, REDACTION_CONFLICT_CODE, REDACTION_UNCHECKED_CODE, ScrubbedPointer, WITHHELD_STATUS,
+    Withheld,
 };
