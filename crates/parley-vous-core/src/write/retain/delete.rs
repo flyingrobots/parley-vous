@@ -18,8 +18,11 @@
 //! A pass deletes only while it holds the retention lock (the parent module's rule 4), so no
 //! other pass moves, restores or deletes beneath the directory at the same time.
 //!
-//! 1. The sidecar directory `<stem>` is moved to its `.sidecars` name (a missing one is no
-//!    sidecars); on an error nothing moved and nothing is deleted. Then the receipt is moved to
+//! 1. What is at the stem is looked at: nothing there is no sidecars, a directory (not a link)
+//!    is the sidecar directory, and anything else spares the whole bundle, with neither name
+//!    touched. The sidecar directory is moved to its `.sidecars` name, and what moved is looked
+//!    at again: anything but a directory goes back, and the bundle is spared. On an error nothing
+//!    moved and nothing is deleted. Then the receipt is moved to
 //!    its `.held` name; if it cannot be, the sidecars go back to the stem the receipt still
 //!    holds. Sidecars first: while they sit at the stem the receipt holds its name, so a new
 //!    receipt cannot take the name and find old sidecars there.
@@ -54,7 +57,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::{Recovery, RetentionOutcome, Seen, Stranded, eligible, head_tool, observe};
-use crate::port::{DirHandle, Filesystem, FsErrorKind, Randomness, UnixNanos};
+use crate::port::{DirHandle, EntryKind, Filesystem, FsErrorKind, Randomness, UnixNanos};
 
 /// The prefix of every quarantine name.
 const QUARANTINE_PREFIX: &str = ".retention-";
@@ -86,6 +89,7 @@ struct Tally {
     receipts: Vec<String>,
     unfinished: Vec<String>,
     left: Vec<String>,
+    spared: Vec<String>,
     stranded: Vec<Stranded>,
 }
 
@@ -128,7 +132,7 @@ impl Deleting<'_> {
             receipts: tally.receipts,
             unfinished: tally.unfinished,
             left: tally.left,
-            spared: Vec::new(),
+            spared: tally.spared,
             stranded: tally.stranded,
         }
     }
@@ -148,13 +152,38 @@ impl Deleting<'_> {
             return;
         }
         let bundle = Bundle::new(&decided.name, &token(randomness));
+        // Only a directory at the stem is the bundle's sidecar directory. A file, a link or
+        // anything else there spares the whole bundle, and neither name is touched.
+        let has_sidecars = match fs.metadata_in(self.dir, &bundle.stem) {
+            Err(e) if e.kind() == FsErrorKind::NotFound => false,
+            Ok(meta) if !meta.is_link() && meta.kind() == EntryKind::Directory => true,
+            _ => {
+                tally.spared.push(bundle.receipt);
+                return;
+            }
+        };
         // The sidecars first: while they still sit at the stem the receipt holds its name, so no
         // new receipt can take the name and find them there. On an error nothing moved.
-        let has_sidecars = match fs.rename_in(self.dir, &bundle.stem, &bundle.sidecars) {
-            Ok(()) => true,
-            Err(e) if e.kind() == FsErrorKind::NotFound => false,
-            Err(_) => return,
-        };
+        if has_sidecars {
+            match fs.rename_in(self.dir, &bundle.stem, &bundle.sidecars) {
+                Ok(()) => {}
+                Err(_) => return,
+            }
+            // What moved must be the directory looked at: anything put at the stem since goes
+            // back, and the bundle is spared.
+            let moved = fs.metadata_in(self.dir, &bundle.sidecars);
+            if !moved.is_ok_and(|meta| !meta.is_link() && meta.kind() == EntryKind::Directory) {
+                give_name_back(
+                    fs,
+                    self.dir,
+                    &bundle.sidecars,
+                    &bundle.stem,
+                    &mut tally.stranded,
+                );
+                tally.spared.push(bundle.receipt);
+                return;
+            }
+        }
         if fs
             .rename_in(self.dir, &bundle.receipt, &bundle.held)
             .is_err()
@@ -266,20 +295,21 @@ fn give_name_back<F: Filesystem>(
 /// Gives back, without replacing anything, what earlier passes left under quarantine names
 /// beneath the held directory, and deletes none of it. See the module's "Recovery". With
 /// `perform` false nothing is moved, and the recovery says what a pass would give back: a name
-/// that is free now would be given back.
+/// that is free now would be given back. Besides the recovery it gives each receipt given back
+/// (or that would be) as `(name, quarantine name)`, for a preview to count. `None` when the
+/// directory cannot be listed: the pass then stops.
 pub(super) fn recover<F: Filesystem>(
     fs: &mut F,
     dir: DirHandle,
     tool: &str,
     perform: bool,
-) -> Recovery {
+) -> Option<(Recovery, Vec<(String, String)>)> {
     let mut recovery = Recovery {
         dry_run: !perform,
         ..Recovery::default()
     };
-    let Ok(mut names) = fs.list_dir_in(dir, "") else {
-        return recovery;
-    };
+    let mut names = fs.list_dir_in(dir, "").ok()?;
+    let mut receipts = Vec::new();
     names.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     let parts: Vec<Part<'_>> = names.iter().filter_map(|name| parse(name)).collect();
     let mut tokens: Vec<&str> = parts.iter().map(|part| part.token).collect();
@@ -287,16 +317,17 @@ pub(super) fn recover<F: Filesystem>(
     for token in tokens {
         let held = parts.iter().find(|p| p.token == token && p.held);
         let sidecars = parts.iter().find(|p| p.token == token && !p.held);
-        recover_bundle(fs, dir, tool, perform, held, sidecars, &mut recovery);
+        let back = recover_bundle(fs, dir, tool, perform, held, sidecars, &mut recovery);
+        receipts.extend(back);
     }
     recovery
         .restored
         .sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-    recovery
+    Some((recovery, receipts))
 }
 
 /// Recovers the parts of one bundle, in the reverse of the order they were moved aside: the
-/// receipt, then its sidecars.
+/// receipt, then its sidecars. Gives the receipt as `(name, quarantine name)` when it goes back.
 fn recover_bundle<F: Filesystem>(
     fs: &mut F,
     dir: DirHandle,
@@ -305,7 +336,7 @@ fn recover_bundle<F: Filesystem>(
     held: Option<&Part<'_>>,
     sidecars: Option<&Part<'_>>,
     recovery: &mut Recovery,
-) {
+) -> Option<(String, String)> {
     let move_back = |fs: &mut F, part: &Part<'_>, recovery: &mut Recovery| {
         let original = part.original();
         let back = if perform {
@@ -324,7 +355,7 @@ fn recover_bundle<F: Filesystem>(
     let sidecars_may_go_back = match held {
         // The receipt was moved aside and never deleted: it goes back first, and its sidecars
         // only after it, so its name is held while they return to the stem.
-        Some(held) => move_back(fs, held, recovery),
+        Some(part) => move_back(fs, part, recovery),
         // No receipt aside: it was deleted, or the pass stopped before moving it. Only a receipt
         // of this tool still at its name says the latter.
         None => sidecars.is_some_and(|part| {
@@ -337,6 +368,11 @@ fn recover_bundle<F: Filesystem>(
         } else {
             recovery.stranded.push(part.stranded());
         }
+    }
+    // With a receipt aside, `sidecars_may_go_back` says whether it went back.
+    match held {
+        Some(part) if sidecars_may_go_back => Some((part.original(), String::from(part.name))),
+        _ => None,
     }
 }
 

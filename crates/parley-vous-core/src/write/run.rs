@@ -425,6 +425,11 @@ impl Run {
         // declares a deletion, and a receipt that refused it cannot record one.
         if written.is_ok() {
             self.declared = Declared::of(head);
+            // A dry run the bootstrap line announced on stdout stays one, whatever the head says
+            // (spec §4.3): retention honours either.
+            if announces_dry_run(&self.started.bootstrap) {
+                self.declared.announce_dry_run();
+            }
         }
         // The head's `redacted` field counts once the receipt may hold it: fail closed, since a
         // false claim hides a redaction and a true one only says the receipt is redacted.
@@ -688,17 +693,20 @@ impl Run {
         self.require_lines()?;
         let pass = retain_bundles(fs, randomness, &self.started.place, &self.declared, policy);
         let mut record_step = |record: Result<Record, Refusal>| {
-            self.emit(
+            // `emit` is Ok when a sink failed: the receipt took the step only if its sink was
+            // alive before and still is after.
+            let alive_before = self.alive(Sink::Receipt);
+            let emitted = self.emit(
                 fs,
                 clock,
                 streams,
                 Route::Receipt,
                 &record?,
                 &Scrub::Writer { verbatim: &[] },
-            )
-            .map(|emitted| StepWritten {
+            )?;
+            Ok(StepWritten {
                 line: emitted.line,
-                in_receipt: true,
+                in_receipt: alive_before && self.alive(Sink::Receipt),
             })
         };
         let recovery_step = pass.recovery.step_record().map(&mut record_step);
@@ -1199,6 +1207,12 @@ impl Run {
         }
         Ok(())
     }
+}
+
+/// Whether the bootstrap line announced a dry run (`dry_run: true`).
+fn announces_dry_run(bootstrap: &Line) -> bool {
+    serde_json::from_str::<Map<String, serde_json::Value>>(bootstrap.text())
+        .is_ok_and(|line| line.get("dry_run") == Some(&serde_json::Value::Bool(true)))
 }
 
 fn redaction_record(seq: u64, at: &str) -> Result<Record, Refusal> {

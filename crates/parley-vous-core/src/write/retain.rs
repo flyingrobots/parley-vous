@@ -22,7 +22,9 @@
 //!    never broken or aged out, so one left by a pass that stopped (a crash) disables retention
 //!    there until a person removes it. The pass removes its lock when it is done, on every path;
 //!    one it cannot remove is reported ([`Retained::lock_left`]).
-//! 5. **Only this tool's receipts.** A `.jsonl` file counts when its first line is a
+//! 5. **Only this tool's receipts.** Only a name of the shape this writer gives a receipt is a
+//!    candidate: a run id ([`RunId::parse`](crate::write::RunId::parse)) and `.jsonl`; the lock,
+//!    a quarantine name and any other name never are. Such a file counts when its first line is a
 //!    `receipt.head` whose `tool` is this run's, exactly as its head publishes it (`/tool` is
 //!    never scrubbed, so a secret that overlaps the name does not change whose a receipt is). An
 //!    empty file, a first line that is not JSON or not a head, or a first line longer than
@@ -39,7 +41,8 @@
 //!    by name in byte order, whatever order the host listed them in.
 //! 8. **Re-read at the decision, and bound to the files checked at the deletion.** The age, the
 //!    `end` and the owner are read at the decision, not at the scan, and a receipt whose length
-//!    or modification time moved since is spared: its run may be alive (flyingrobots/parley#112).
+//!    or modification time moved since the scan is skipped, never re-placed in the order, so
+//!    oldest first holds: its run may be alive (flyingrobots/parley#112).
 //!    To delete, the sidecar directory and then the receipt are moved, each in one atomic
 //!    no-replace rename beneath the held directory ([`Filesystem::rename_in`]), to quarantine
 //!    names that carry 128 random bits and the original name
@@ -50,16 +53,24 @@
 //!    back; a part whose name was taken meanwhile is left under its quarantine name, never
 //!    deleted, and reported with both names ([`Stranded`]). A host without an atomic rename
 //!    beneath a handle deletes nothing. The details are in the `delete` module.
-//! 9. **The bundle as one.** The receipt is deleted first, then its sidecar directory. A
-//!    receipt that cannot be removed goes back under its own name, with its sidecars, where the
-//!    names are free; a sidecar directory that cannot be wholly removed stays under its
-//!    quarantine name and is reported.
+//! 9. **The bundle as one.** Only a directory at the stem, not a link and not a file, is the
+//!    bundle's sidecar directory: anything else there spares the whole bundle, untouched, and it
+//!    is reported (`spared`); what was moved aside is looked at again, and anything but that
+//!    directory goes back. The receipt is deleted first, then its sidecar directory. A receipt
+//!    that cannot be removed goes back under its own name, with its sidecars, where the names
+//!    are free; a sidecar directory that cannot be wholly removed stays under its quarantine
+//!    name and is reported.
 //! 10. **Recovery before the scan.** A pass that holds the lock first gives back what an
 //!     interrupted pass left under quarantine names, the receipt before its sidecars, never
 //!     replacing anything and never deleting any of it ([`Recovery`]); the `delete` module's
 //!     table says what each leftover means and what becomes of it.
 //! 11. **A dry run mutates nothing** (spec §4.3): it takes no lock, recovers nothing and deletes
-//!     nothing; its steps say what recovery would give back and what would be deleted.
+//!     nothing. It is a dry run when the bootstrap line or the head says so, whichever does. It
+//!     previews what a live pass from the same state would do: nothing while the lock is held,
+//!     and otherwise a decision made as if recovery had given back every receipt it would; its
+//!     steps say "would restore" and "would delete".
+//! 12. **A recovery that cannot list the directory stops the pass**: nothing is scanned or
+//!     deleted ([`NotRetained::Unlisted`]), and the lock is released.
 //!
 //! The lock is between retention passes only. No lock between a running program and retention
 //! is defined, and the window it leaves is accepted (spec §5.1).
@@ -80,6 +91,7 @@ use crate::port::{
 };
 use crate::write::head::Head;
 use crate::write::line::Line;
+use crate::write::line::RunId;
 use crate::write::place::Place;
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
@@ -286,6 +298,11 @@ impl Declared {
         }
     }
 
+    /// Makes this a dry run: the bootstrap line announced one, whatever the head says.
+    pub(crate) fn announce_dry_run(&mut self) {
+        self.dry_run = true;
+    }
+
     /// Whether a declared `delete` scope covers `dir`: the scope is absolute and names `dir` or a
     /// directory above it, by whole components.
     fn covers(&self, dir: &str) -> bool {
@@ -307,10 +324,12 @@ impl Declared {
     }
 }
 
-/// One receipt as retention saw it: its name, and its length and modification time.
+/// One receipt as retention saw it: its name, where it is now (its name, or in a preview the
+/// quarantine name recovery would give it back from), and its length and modification time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Seen {
     name: String,
+    path: String,
     len: u64,
     modified: UnixNanos,
 }
@@ -357,12 +376,7 @@ pub(crate) fn retain_bundles<F: Filesystem, R: Randomness>(
         return Pass::not_performed(NotRetained::Undeclared);
     }
     if declared.dry_run {
-        // Spec §4.3: no lock, no recovery, nothing moved; it says what it would do.
-        return Pass {
-            recovery: delete::recover(fs, dir, &declared.tool, false),
-            outcome: decide(fs, randomness, place, declared, policy, dir),
-            lock_left: None,
-        };
+        return preview(fs, randomness, place, declared, policy, dir);
     }
     let own = place.path.rsplit('/').next().unwrap_or_default();
     match fs.create_new_in(
@@ -377,8 +391,17 @@ pub(crate) fn retain_bundles<F: Filesystem, R: Randomness>(
         }
         Err(_) => return Pass::not_performed(NotRetained::LockFailed),
     }
-    let recovery = delete::recover(fs, dir, &declared.tool, true);
-    let outcome = decide(fs, randomness, place, declared, policy, dir);
+    // A recovery that cannot list the directory stops the pass: nothing is scanned or deleted.
+    let (recovery, outcome) = match delete::recover(fs, dir, &declared.tool, true) {
+        Some((recovery, _)) => {
+            let outcome = decide(fs, randomness, place, declared, policy, dir, &[]);
+            (recovery, outcome)
+        }
+        None => (
+            Recovery::default(),
+            RetentionOutcome::NotPerformed(NotRetained::Unlisted),
+        ),
+    };
     // On every path from here: nothing above returns early.
     let lock_left = match fs.remove_in(dir, LOCK_NAME) {
         Ok(()) => None,
@@ -392,6 +415,33 @@ pub(crate) fn retain_bundles<F: Filesystem, R: Randomness>(
     }
 }
 
+/// A dry run (spec §4.3): no lock, no recovery, nothing moved. It says what a live pass from
+/// this state would do: nothing while the lock is held, and otherwise a decision made as if
+/// recovery had given back every receipt it would give back.
+fn preview<F: Filesystem, R: Randomness>(
+    fs: &mut F,
+    randomness: &mut R,
+    place: &Place,
+    declared: &Declared,
+    policy: Retention,
+    dir: DirHandle,
+) -> Pass {
+    match fs.metadata_in(dir, LOCK_NAME) {
+        Err(e) if e.kind() == FsErrorKind::NotFound => {}
+        Ok(_) => return Pass::not_performed(NotRetained::Locked),
+        Err(_) => return Pass::not_performed(NotRetained::LockFailed),
+    }
+    let Some((recovery, aside)) = delete::recover(fs, dir, &declared.tool, false) else {
+        return Pass::not_performed(NotRetained::Unlisted);
+    };
+    let outcome = decide(fs, randomness, place, declared, policy, dir, &aside);
+    Pass {
+        recovery,
+        outcome,
+        lock_left: None,
+    }
+}
+
 /// Counts, chooses and deletes, once the pass may act beneath `dir`.
 fn decide<F: Filesystem, R: Randomness>(
     fs: &mut F,
@@ -400,9 +450,10 @@ fn decide<F: Filesystem, R: Randomness>(
     declared: &Declared,
     policy: Retention,
     dir: DirHandle,
+    aside: &[(String, String)],
 ) -> RetentionOutcome {
     let own = place.path.rsplit('/').next().unwrap_or_default();
-    let Ok(found) = scan(fs, dir, &declared.tool) else {
+    let Ok(found) = scan(fs, dir, &declared.tool, aside) else {
         return RetentionOutcome::NotPerformed(NotRetained::Unlisted);
     };
     let counted = u64::try_from(found.len()).unwrap_or(u64::MAX);
@@ -437,17 +488,40 @@ fn decide<F: Filesystem, R: Randomness>(
 
 /// This tool's receipts in the held directory, each as first seen. The listing's order is the
 /// host's and is not used.
-fn scan<F: Filesystem>(fs: &F, dir: DirHandle, tool: &str) -> Result<Vec<Seen>, ()> {
+///
+/// Only a name of the shape this writer gives a receipt counts, a run id and `.jsonl`
+/// ([`RunId::parse`]): the lock, a quarantine name, and any other name are never candidates. In
+/// a preview, `aside` holds the receipts recovery would give back, as `(name, quarantine
+/// name)`, and each counts as if it were back.
+fn scan<F: Filesystem>(
+    fs: &F,
+    dir: DirHandle,
+    tool: &str,
+    aside: &[(String, String)],
+) -> Result<Vec<Seen>, ()> {
     let names = fs.list_dir_in(dir, "").map_err(|_| ())?;
-    Ok(names
+    let present = names
         .into_iter()
-        .filter(|name| {
-            name.strip_suffix(".jsonl")
-                .is_some_and(|stem| !stem.is_empty())
+        .filter(|name| is_receipt_name(name))
+        .filter_map(|name| observe(fs, dir, &name));
+    let restored = aside.iter().filter_map(|(name, at)| {
+        observe(fs, dir, at).map(|seen| Seen {
+            name: name.clone(),
+            ..seen
         })
-        .filter_map(|name| observe(fs, dir, &name))
-        .filter(|seen| head_tool(fs, dir, &seen.name).as_deref() == Some(tool))
+    });
+    Ok(present
+        .chain(restored)
+        .filter(|seen| head_tool(fs, dir, &seen.path).as_deref() == Some(tool))
         .collect())
+}
+
+/// Whether `name` is a receipt's name as this writer gives one: a run id and `.jsonl`.
+pub(crate) fn is_receipt_name(name: &str) -> bool {
+    !name.starts_with(".retention")
+        && name
+            .strip_suffix(".jsonl")
+            .is_some_and(|stem| RunId::parse(stem).is_some())
 }
 
 /// The oldest of `candidates` that may be deleted, at most `excess` of them, each as observed at
@@ -465,17 +539,22 @@ fn choose<F: Filesystem>(
         if u64::try_from(chosen.len()).unwrap_or(u64::MAX) >= excess {
             break;
         }
-        // Re-observed here: another run may have appended since the scan.
-        let Some(now) = observe(fs, dir, &candidate.name) else {
+        // Re-observed here: another run may have appended since the scan. One that changed is
+        // skipped, never re-placed in the order: its new time could make it the newest, and
+        // adopting it would break oldest first.
+        let Some(now) = observe(fs, dir, &candidate.path) else {
             continue;
         };
-        // The name may now hold another file: whose it is is read again, not carried from the
-        // scan.
-        if head_tool(fs, dir, &now.name).as_deref() != Some(tool) {
+        if now.len != candidate.len || now.modified != candidate.modified {
             continue;
         }
-        if eligible(fs, dir, &now, reference) {
-            chosen.push(now);
+        // The name may now hold another file: whose it is is read again, not carried from the
+        // scan.
+        if head_tool(fs, dir, &candidate.path).as_deref() != Some(tool) {
+            continue;
+        }
+        if eligible(fs, dir, candidate, reference) {
+            chosen.push(candidate.clone());
         }
     }
     chosen
@@ -501,6 +580,7 @@ fn observe<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Option<Seen> {
     let meta = fs.metadata_in(dir, name).ok()?;
     (!meta.is_link() && meta.kind() == EntryKind::File).then(|| Seen {
         name: String::from(name),
+        path: String::from(name),
         len: meta.byte_len(),
         modified: meta.modified(),
     })
@@ -543,7 +623,7 @@ fn has_ended<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> bool {
         return false;
     }
     let offset = seen.len.saturating_sub(u64::from(CHUNK));
-    let Ok(tail) = fs.read_at_in(dir, &seen.name, ByteWindow::new(offset, CHUNK)) else {
+    let Ok(tail) = fs.read_at_in(dir, &seen.path, ByteWindow::new(offset, CHUNK)) else {
         return false;
     };
     let Some(body) = tail.strip_suffix(b"\n") else {
@@ -650,6 +730,7 @@ impl RetentionOutcome {
                 counted,
                 receipts,
                 unfinished,
+                spared,
                 stranded,
                 ..
             } => {
@@ -659,6 +740,12 @@ impl RetentionOutcome {
                     "{}; the oldest completed bundles are deleted with their sidecars (§5.1)",
                     exceeded(*counted, count)
                 );
+                if !spared.is_empty() {
+                    detail.insert(String::from("spared"), strings(spared));
+                    because.push_str(
+                        "; the bundles in spared have something other than a directory at their sidecar name, so neither name is touched",
+                    );
+                }
                 if !unfinished.is_empty() {
                     detail.insert(String::from("unfinished"), strings(unfinished));
                     because.push_str(
