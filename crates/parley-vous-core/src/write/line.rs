@@ -247,11 +247,17 @@ impl LineWriter {
     /// writer holds for its pair (spec §5.3, [`Check`]). When redaction made it invalid, or the
     /// document cannot be evaluated, nothing is written, no `seq` is taken, and the refusal is
     /// [`Refusal::Withheld`]. A record the scrub did not change, a pair with no document and a
-    /// writer-built record are written as `line` writes them.
+    /// writer-built record are written as `line` writes them, with one exception: the members
+    /// [`Check::receipt_only`] names are the receipt's own and are always scrubbed as a tool's
+    /// text, even under [`Scrub::Writer`], so a writer-built record whose receipt member the
+    /// scrub changed is held to the document too, against its builder's members as scrubbed and
+    /// its receipt members as handed over, and is withheld when that replacement made either copy
+    /// invalid. The line returned is the receipt's copy (the whole record).
     ///
     /// # Errors
     ///
-    /// Those of [`LineWriter::line`], and [`Refusal::Withheld`].
+    /// Those of [`LineWriter::line`], and [`Refusal::Withheld`]: for a tool's record the scrub
+    /// changed, and for a writer-built record whose `receipt_only` member the scrub changed.
     pub fn line_checked<C: Clock + ?Sized>(
         &mut self,
         clock: &mut C,
