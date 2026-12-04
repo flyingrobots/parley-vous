@@ -14,7 +14,10 @@
 use parley_vous_core::digest::sha256_hex;
 use parley_vous_core::memory::{MemoryClock, MemoryFilesystem, MemoryRandomness};
 use parley_vous_core::messages::{InputDescriptor, ReceiptInputs, from_line};
-use parley_vous_core::port::{Access, Filesystem, IfAbsent, MonotonicNanos, UnixMillis, UnixNanos};
+use parley_vous_core::port::{
+    Access, ByteWindow, Filesystem, FsError, IfAbsent, Metadata, MonotonicNanos, UnixMillis,
+    UnixNanos,
+};
 use parley_vous_core::write::{
     DeclaredInput, INPUT_UNREAD, INPUT_UNREADABLE, InputError, Inputs, LineWriter, Question, RunId,
     Scrub, SecretSet, check_line, digest_input, digest_tree,
@@ -859,4 +862,121 @@ fn entries_are_ordered_by_their_scrubbed_paths_so_directories_with_equal_scrubbe
         expected.push(b'\n');
     }
     assert_eq!(got, sha256_hex(&expected));
+}
+
+// Codex review of flyingrobots/parley-vous#293, round 2, finding 2: a link put in place between
+// the walk's check of an entry and the read of its bytes.
+
+/// The memory filesystem, with one change made to it at the first read of a file's bytes: the
+/// moment between the walk's check of an entry and its read.
+struct SwapAtFirstRead {
+    fs: core::cell::RefCell<MemoryFilesystem>,
+    swap: core::cell::RefCell<Option<fn(&mut MemoryFilesystem)>>,
+}
+
+impl SwapAtFirstRead {
+    fn new(fs: MemoryFilesystem, swap: Option<fn(&mut MemoryFilesystem)>) -> Self {
+        Self {
+            fs: core::cell::RefCell::new(fs),
+            swap: core::cell::RefCell::new(swap),
+        }
+    }
+
+    fn swap_once(&self) {
+        if let Some(swap) = self.swap.borrow_mut().take() {
+            swap(&mut self.fs.borrow_mut());
+        }
+    }
+}
+
+impl Filesystem for SwapAtFirstRead {
+    fn read(&self, path: &str) -> Result<Vec<u8>, FsError> {
+        self.swap_once();
+        self.fs.borrow().read(path)
+    }
+    fn read_at(&self, path: &str, window: ByteWindow) -> Result<Vec<u8>, FsError> {
+        self.swap_once();
+        self.fs.borrow().read_at(path, window)
+    }
+    fn metadata(&self, path: &str) -> Result<Metadata, FsError> {
+        self.fs.borrow().metadata(path)
+    }
+    fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
+        self.fs.borrow().list_dir(path)
+    }
+    fn canonicalize(&self, path: &str) -> Result<String, FsError> {
+        self.fs.borrow().canonicalize(path)
+    }
+    fn create_dir_all(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        self.fs.get_mut().create_dir_all(path, access)
+    }
+    fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
+        self.fs.get_mut().create_new(path, bytes, access)
+    }
+    fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
+        self.fs.get_mut().append(path, bytes, if_absent)
+    }
+    fn hard_link(&mut self, existing: &str, new: &str) -> Result<(), FsError> {
+        self.fs.get_mut().hard_link(existing, new)
+    }
+    fn remove_file(&mut self, path: &str) -> Result<(), FsError> {
+        self.fs.get_mut().remove_file(path)
+    }
+    fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError> {
+        self.fs.get_mut().remove_dir_all(path)
+    }
+}
+
+/// The tree of `tree_fs`, and a credential outside it with a file named as one inside.
+fn tree_and_credential() -> MemoryFilesystem {
+    let mut a = tree_fs();
+    put(&mut a, "/creds/c.rs", "the credential");
+    put(&mut a, "/creds/a.rs", "the credential");
+    a
+}
+
+#[test]
+fn a_file_replaced_by_a_link_after_the_walk_checked_it_makes_the_tree_unreadable() {
+    // Spec §2.2: a credential's contents MUST NOT contribute to a directory digest. The walk saw a
+    // regular file; by the time its bytes are read it is a link to a credential.
+    let exclude = vec!["secret.pem".to_owned()];
+    let control = SwapAtFirstRead::new(tree_and_credential(), None);
+    assert_eq!(
+        digest_tree(&control, "/work/src", &exclude, &SecretSet::none()).unwrap(),
+        digest_tree(
+            &tree_and_credential(),
+            "/work/src",
+            &exclude,
+            &SecretSet::none()
+        )
+        .unwrap(),
+        "with nothing swapped, the tree digests as the memory filesystem's own"
+    );
+    let swapped = SwapAtFirstRead::new(
+        tree_and_credential(),
+        Some(|fs: &mut MemoryFilesystem| {
+            fs.remove_file("/work/src/a.rs").unwrap();
+            fs.symlink("/work/src/a.rs", "/creds/a.rs").unwrap();
+        }),
+    );
+    assert!(
+        digest_tree(&swapped, "/work/src", &exclude, &SecretSet::none()).is_err(),
+        "a file that became a link before its read is never followed"
+    );
+}
+
+#[test]
+fn a_directory_replaced_by_a_link_after_the_walk_listed_it_makes_the_tree_unreadable() {
+    // The same, for a directory of the tree: its entries are read through a link to elsewhere.
+    let swapped = SwapAtFirstRead::new(
+        tree_and_credential(),
+        Some(|fs: &mut MemoryFilesystem| {
+            fs.remove_dir_all("/work/src/b").unwrap();
+            fs.symlink("/work/src/b", "/creds").unwrap();
+        }),
+    );
+    assert!(
+        digest_tree(&swapped, "/work/src", &[], &SecretSet::none()).is_err(),
+        "a directory that became a link before its files were read is never followed"
+    );
 }
