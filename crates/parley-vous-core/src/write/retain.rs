@@ -31,14 +31,21 @@
 //!    incomplete receipt is deleted.
 //! 6. **Oldest first, by the core's own order.** Candidates are ordered by modification time, then
 //!    by name in byte order, whatever order the host listed them in.
-//! 7. **Re-read at the decision, compared again before the deletion.** The age, the `end` and
-//!    the owner are read at the decision, not at the scan, and a receipt whose length or
-//!    modification time moved between the decision and its deletion is spared: its run may be
-//!    alive (flyingrobots/parley#112). Its head is read once more just before the deletion, since
-//!    another tool's receipt put at the name with the same length and time differs only there.
+//! 7. **Re-read at the decision, and bound to the file checked at the deletion.** The age, the
+//!    `end` and the owner are read at the decision, not at the scan, and a receipt whose length
+//!    or modification time moved since is spared: its run may be alive (flyingrobots/parley#112).
+//!    To delete, the receipt is first moved in one atomic no-replace rename beneath the held
+//!    directory ([`Filesystem::rename_in`]) to a quarantine name of 128 random bits, then checked
+//!    under that name (this tool's head, the length and time of the decision, still eligible)
+//!    and deleted only if it passes. So the file deleted is the file checked: another file put at
+//!    the name at any moment is either not moved, or moved, found wanting and moved back. When
+//!    its name was taken meanwhile it is left under the quarantine name, never deleted, and
+//!    reported with both names ([`Stranded`]). A host without an atomic rename beneath a handle
+//!    deletes nothing.
 //! 8. **The bundle as one.** The receipt goes first, and only once it is gone is its sidecar
-//!    directory (`<run>/`) removed. A receipt that cannot be removed keeps its sidecars; a
-//!    sidecar directory that cannot be wholly removed is reported with what remains of it.
+//!    directory (`<run>/`) removed. A receipt that cannot be removed is moved back under its own
+//!    name where it can be, and keeps its sidecars; a sidecar directory that cannot be wholly
+//!    removed is reported with what remains of it.
 //! 9. **Not on a dry run** (spec §4.3): the step says what would have been deleted.
 //!
 //! No lock between a running program and retention is defined, and the window it leaves is
@@ -48,10 +55,14 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
+mod delete;
+
+use delete::Deleting;
+
 use serde_json::{Map, Value};
 
 use crate::messages::{ReceiptStep, SchemaRef};
-use crate::port::{ByteWindow, DirHandle, EntryKind, Filesystem, FsErrorKind, UnixNanos};
+use crate::port::{ByteWindow, DirHandle, EntryKind, Filesystem, Randomness, UnixNanos};
 use crate::write::head::Head;
 use crate::write::line::Line;
 use crate::write::place::Place;
@@ -156,6 +167,18 @@ pub struct Stranded {
     pub quarantined_as: String,
 }
 
+impl Stranded {
+    fn to_value(&self) -> Value {
+        let mut both = Map::new();
+        both.insert(String::from("receipt"), Value::String(self.receipt.clone()));
+        both.insert(
+            String::from("quarantined_as"),
+            Value::String(self.quarantined_as.clone()),
+        );
+        Value::Object(both)
+    }
+}
+
 /// What [`Run::retain`](crate::write::Run::retain) came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Retained {
@@ -238,8 +261,9 @@ struct Seen {
 }
 
 /// Decides and performs retention for the run whose receipt is at `place`, and says what it did.
-pub(crate) fn retain_bundles<F: Filesystem>(
+pub(crate) fn retain_bundles<F: Filesystem, R: Randomness>(
     fs: &mut F,
+    randomness: &mut R,
     place: &Place,
     declared: &Declared,
     policy: Retention,
@@ -278,7 +302,13 @@ pub(crate) fn retain_bundles<F: Filesystem>(
             receipts: chosen.into_iter().map(|seen| seen.name).collect(),
         };
     }
-    delete(fs, dir, &place.dir, &declared.tool, chosen, counted)
+    let deleting = Deleting {
+        dir,
+        dir_path: &place.dir,
+        tool: &declared.tool,
+        reference,
+    };
+    deleting.delete(fs, randomness, chosen, counted)
 }
 
 /// This tool's receipts in the held directory, each as first seen. The listing's order is the
@@ -320,66 +350,26 @@ fn choose<F: Filesystem>(
         if head_tool(fs, dir, &now.name).as_deref() != Some(tool) {
             continue;
         }
-        let stale = reference
-            .and_then(|r| r.get().checked_sub(now.modified.get()))
-            .is_some_and(|age| age > INCOMPLETE_GRACE_NANOS);
-        if stale || has_ended(fs, dir, &now) {
+        if eligible(fs, dir, &now, reference) {
             chosen.push(now);
         }
     }
     chosen
 }
 
-/// Deletes each chosen bundle that has not moved since its decision: the receipt, then its
-/// sidecar directory.
-fn delete<F: Filesystem>(
-    fs: &mut F,
+/// Whether the receipt `seen` may be deleted: its last line is `end`, or it has gone unmodified
+/// for more than the grace period by the filesystem's clock (`reference`, the run's own
+/// receipt's time).
+fn eligible<F: Filesystem>(
+    fs: &F,
     dir: DirHandle,
-    dir_path: &str,
-    tool: &str,
-    chosen: Vec<Seen>,
-    counted: u64,
-) -> RetentionOutcome {
-    let mut receipts = Vec::new();
-    let mut unfinished = Vec::new();
-    let mut left = Vec::new();
-    for decided in chosen {
-        // It moved since the decision: its run may be alive. Or another file is at the name with
-        // the same length and time, which only its head tells apart (the port has no file
-        // identity): it is not this tool's to delete.
-        if observe(fs, dir, &decided.name).as_ref() != Some(&decided)
-            || head_tool(fs, dir, &decided.name).as_deref() != Some(tool)
-        {
-            continue;
-        }
-        let receipt_gone = match fs.remove_in(dir, &decided.name) {
-            Ok(()) => true,
-            Err(e) => e.kind() == FsErrorKind::NotFound,
-        };
-        if !receipt_gone {
-            left.push(alloc::format!("{dir_path}/{}", decided.name));
-            unfinished.push(decided.name);
-            continue;
-        }
-        let stem = decided.name.strip_suffix(".jsonl").unwrap_or(&decided.name);
-        let sidecars_gone = match fs.remove_dir_all_in(dir, stem) {
-            Ok(()) => true,
-            Err(e) => e.kind() == FsErrorKind::NotFound,
-        };
-        if sidecars_gone {
-            receipts.push(decided.name);
-        } else {
-            left.push(alloc::format!("{dir_path}/{stem}"));
-            unfinished.push(decided.name);
-        }
-    }
-    RetentionOutcome::Deleted {
-        counted,
-        receipts,
-        unfinished,
-        left,
-        stranded: Vec::new(),
-    }
+    seen: &Seen,
+    reference: Option<UnixNanos>,
+) -> bool {
+    let stale = reference
+        .and_then(|r| r.get().checked_sub(seen.modified.get()))
+        .is_some_and(|age| age > INCOMPLETE_GRACE_NANOS);
+    stale || has_ended(fs, dir, seen)
 }
 
 /// The regular file `name` beneath the held directory, looked at without following a link.
@@ -486,6 +476,7 @@ impl RetentionOutcome {
                 counted,
                 receipts,
                 unfinished,
+                stranded,
                 ..
             } => {
                 counts(&mut detail, *counted, count);
@@ -498,6 +489,15 @@ impl RetentionOutcome {
                     detail.insert(String::from("unfinished"), strings(unfinished));
                     because.push_str(
                         "; the bundles in unfinished could not be wholly removed, and what remains of each is left in place",
+                    );
+                }
+                if !stranded.is_empty() {
+                    detail.insert(
+                        String::from("stranded"),
+                        Value::Array(stranded.iter().map(Stranded::to_value).collect()),
+                    );
+                    because.push_str(
+                        "; the files in stranded were not this tool's receipt when moved aside to check, and their names were taken meanwhile, so each is left under its quarantine name and not deleted",
                     );
                 }
                 (

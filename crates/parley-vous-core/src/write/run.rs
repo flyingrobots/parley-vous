@@ -686,8 +686,7 @@ impl Run {
         policy: Retention,
     ) -> Result<Retained, Refusal> {
         self.require_lines()?;
-        let _ = randomness;
-        let outcome = retain_bundles(fs, &self.started.place, &self.declared, policy);
+        let outcome = retain_bundles(fs, randomness, &self.started.place, &self.declared, policy);
         let step = outcome.step_record(policy).map(|record| {
             let record = record?;
             self.emit(

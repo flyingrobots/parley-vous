@@ -409,6 +409,8 @@ struct Racing {
     /// Once the receipt has been moved away, a new file takes its name.
     take_name: bool,
     removal_seen: Cell<bool>,
+    /// The host cannot rename beneath a handle, as the port's default says.
+    refuse_rename: bool,
 }
 
 impl Racing {
@@ -423,6 +425,7 @@ impl Racing {
             before_removal: None,
             take_name: false,
             removal_seen: Cell::new(false),
+            refuse_rename: false,
         }
     }
 }
@@ -495,6 +498,9 @@ impl Filesystem for Racing {
         self.inner.get_mut().remove_in(dir, relative)
     }
     fn rename_in(&mut self, dir: DirHandle, from: &str, to: &str) -> Result<(), FsError> {
+        if self.refuse_rename {
+            return Err(FsError::new(FsErrorKind::Other, "no atomic rename".into()));
+        }
         let first = self.just_before_removal(from);
         let moved = self.inner.get_mut().rename_in(dir, from, to);
         if first && self.take_name && moved.is_ok() {
@@ -864,7 +870,8 @@ fn a_receipt_that_cannot_be_removed_keeps_its_sidecars() {
     sidecars(&mut w.fs, "STUCK", &["1.json"]);
     w.fs.inject(
         Op::RemoveFile,
-        Paths::Exactly(&format!("{DIR}/STUCK.jsonl")),
+        // Retention removes it under its quarantine name, which only it knows.
+        Paths::Under(DIR),
         Fault::Refuse(FsErrorKind::Other, "busy".into()),
         0,
         None,
@@ -883,6 +890,10 @@ fn a_receipt_that_cannot_be_removed_keeps_its_sidecars() {
         }
     );
     assert!(exists(&w.fs, &format!("{DIR}/STUCK/1.json")));
+    assert!(
+        exists(&w.fs, &format!("{DIR}/STUCK.jsonl")),
+        "under its own name again"
+    );
 }
 
 // Secure path: a name that is a link is not a receipt, and what it points to is not read or
@@ -1282,4 +1293,24 @@ fn a_deleted_bundle_leaves_no_quarantine_name_behind() {
     let mut run = start(&mut w, tool("count", 1));
     retain(&mut w, &mut run, 1);
     assert_eq!(names(&w.fs), set(&[&own(&run)]));
+}
+
+// Codex round 2: a host with no atomic rename beneath a handle deletes nothing.
+#[test]
+fn a_host_that_cannot_rename_beneath_the_handle_deletes_nothing() {
+    let mut fs = memory();
+    plant(&mut fs, "OLD", "count", -2 * DAY_MS, true);
+    let mut racing = Racing::new(fs, "", 0);
+    racing.refuse_rename = true;
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert!(
+        w.fs.inner
+            .borrow()
+            .metadata(&format!("{DIR}/OLD.jsonl"))
+            .is_ok(),
+        "{:?}",
+        retained.outcome
+    );
 }
