@@ -179,9 +179,11 @@ export interface Loss extends Readonly<LensLoss> {
  * The `parley-vous.lens` payload. The writer owns the envelope (§1.3), so `t`, `seq` and `run` are
  * not here. Its own fields are readonly, and so are the members of `query`, `asker`, `budget`,
  * `window` and `loss`, the `runs` and `records` arrays, and each run section's and entry's fields
- * as `RunSection` and `LensEntry` state them. `query`, `asker`, `budget` and `window` are the
- * objects the digest was built from, shared with the caller, so a write through them would change
- * the caller's query. Values inside a section's `resolved` are not made readonly: it is the
+ * as `RunSection` and `LensEntry` state them. `asker`, `budget` and `window` are the objects the
+ * digest was built from, shared with the caller, so a write through them would change the caller's
+ * query. `query` is the recorded query's identity, `(run, seq)`, a reference of its own: a write
+ * through it would change which query the digest says it answers. Values inside a section's
+ * `resolved` are not made readonly: it is the
  * receipt's own JSON object, typed `unknown` below its top-level keys, so a caller that narrows a
  * nested value can still change it, and the receipt's record with it.
  */
