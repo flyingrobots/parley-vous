@@ -45,7 +45,7 @@ use core::num::NonZeroU64;
 use serde_json::{Map, Value};
 
 use crate::messages::{ReceiptStep, SchemaRef};
-use crate::port::Filesystem;
+use crate::port::{ByteWindow, DirHandle, EntryKind, Filesystem, FsErrorKind, UnixNanos};
 use crate::write::head::Head;
 use crate::write::line::Line;
 use crate::write::place::Place;
@@ -56,6 +56,12 @@ use crate::write::refusal::Refusal;
 /// nanoseconds: 24 hours (spec §5.1). A receipt unmodified for exactly this long is spared.
 pub const INCOMPLETE_GRACE_NANOS: i64 = 24 * 60 * 60 * 1_000_000_000;
 
+/// The longest first line retention reads to learn whose a receipt is: a longer one is not a
+/// head it can read, and the file is left alone.
+const HEAD_READ_LIMIT: u64 = 1024 * 1024;
+
+/// How much of a file retention reads at a time, for the head and for the last line.
+const CHUNK: u32 = 8192;
 
 /// A retention policy (spec §5.1): keep at most `count` of this tool's receipts in its receipt
 /// directory, the run's own included.
@@ -154,22 +160,20 @@ impl Declared {
         let tool = body
             .get("tool")
             .and_then(Value::as_str)
-            .map(&scrubbed)
-            .unwrap_or_default();
+            .map_or_else(String::new, &scrubbed);
         let dry_run = body.get("dry_run") == Some(&Value::Bool(true));
         let delete_scopes = body
             .get("effects")
             .and_then(|effects| effects.get("bookkeeping"))
             .and_then(Value::as_array)
-            .map(|entries| {
+            .map_or_else(Vec::new, |entries| {
                 entries
                     .iter()
                     .filter(|entry| entry.get("op").and_then(Value::as_str) == Some("delete"))
                     .filter_map(|entry| entry.get("scope").and_then(Value::as_str))
                     .map(String::from)
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         Self {
             tool,
             dry_run,
@@ -198,16 +202,204 @@ impl Declared {
     }
 }
 
+/// One receipt as retention saw it: its name, and its length and modification time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Seen {
+    name: String,
+    len: u64,
+    modified: UnixNanos,
+}
+
 /// Decides and performs retention for the run whose receipt is at `place`, and says what it did.
-/// Not built yet: nothing is counted or deleted.
 pub(crate) fn retain_bundles<F: Filesystem>(
     fs: &mut F,
     place: &Place,
     declared: &Declared,
     policy: Retention,
 ) -> RetentionOutcome {
-    let _ = (fs, place, declared, policy);
-    RetentionOutcome::NotPerformed(NotRetained::NoHeldDirectory)
+    let Some(dir) = place.handle else {
+        return RetentionOutcome::NotPerformed(NotRetained::NoHeldDirectory);
+    };
+    if !declared.covers(&place.dir) {
+        return RetentionOutcome::NotPerformed(NotRetained::Undeclared);
+    }
+    let own = place.path.rsplit('/').next().unwrap_or_default();
+    let Ok(found) = scan(fs, dir, &declared.tool) else {
+        return RetentionOutcome::NotPerformed(NotRetained::Unlisted);
+    };
+    let counted = u64::try_from(found.len()).unwrap_or(u64::MAX);
+    let Some(excess) = counted.checked_sub(policy.count().get()).filter(|n| *n > 0) else {
+        return RetentionOutcome::WithinCount { counted };
+    };
+    let reference = observe(fs, dir, own).map(|seen| seen.modified);
+    let mut candidates: Vec<Seen> = found.into_iter().filter(|seen| seen.name != own).collect();
+    candidates.sort_by(|a, b| {
+        a.modified
+            .cmp(&b.modified)
+            .then_with(|| a.name.as_bytes().cmp(b.name.as_bytes()))
+    });
+    let chosen = choose(fs, dir, &candidates, excess, reference);
+    if chosen.is_empty() {
+        return RetentionOutcome::InFlight { counted };
+    }
+    if declared.dry_run {
+        return RetentionOutcome::WouldDelete {
+            counted,
+            receipts: chosen.into_iter().map(|seen| seen.name).collect(),
+        };
+    }
+    delete(fs, dir, &place.dir, chosen, counted)
+}
+
+/// This tool's receipts in the held directory, each as first seen. The listing's order is the
+/// host's and is not used.
+fn scan<F: Filesystem>(fs: &F, dir: DirHandle, tool: &str) -> Result<Vec<Seen>, ()> {
+    let names = fs.list_dir_in(dir, "").map_err(|_| ())?;
+    Ok(names
+        .into_iter()
+        .filter(|name| {
+            name.strip_suffix(".jsonl")
+                .is_some_and(|stem| !stem.is_empty())
+        })
+        .filter_map(|name| observe(fs, dir, &name))
+        .filter(|seen| head_tool(fs, dir, &seen.name).as_deref() == Some(tool))
+        .collect())
+}
+
+/// The oldest of `candidates` that may be deleted, at most `excess` of them, each as observed at
+/// its decision.
+fn choose<F: Filesystem>(
+    fs: &F,
+    dir: DirHandle,
+    candidates: &[Seen],
+    excess: u64,
+    reference: Option<UnixNanos>,
+) -> Vec<Seen> {
+    let mut chosen: Vec<Seen> = Vec::new();
+    for candidate in candidates {
+        if u64::try_from(chosen.len()).unwrap_or(u64::MAX) >= excess {
+            break;
+        }
+        // Re-observed here: another run may have appended since the scan.
+        let Some(now) = observe(fs, dir, &candidate.name) else {
+            continue;
+        };
+        let stale = reference
+            .and_then(|r| r.get().checked_sub(now.modified.get()))
+            .is_some_and(|age| age > INCOMPLETE_GRACE_NANOS);
+        if stale || has_ended(fs, dir, &now) {
+            chosen.push(now);
+        }
+    }
+    chosen
+}
+
+/// Deletes each chosen bundle that has not moved since its decision: the receipt, then its
+/// sidecar directory.
+fn delete<F: Filesystem>(
+    fs: &mut F,
+    dir: DirHandle,
+    dir_path: &str,
+    chosen: Vec<Seen>,
+    counted: u64,
+) -> RetentionOutcome {
+    let mut receipts = Vec::new();
+    let mut unfinished = Vec::new();
+    let mut left = Vec::new();
+    for decided in chosen {
+        // It moved since the decision: its run may be alive.
+        if observe(fs, dir, &decided.name).as_ref() != Some(&decided) {
+            continue;
+        }
+        let receipt_gone = match fs.remove_in(dir, &decided.name) {
+            Ok(()) => true,
+            Err(e) => e.kind() == FsErrorKind::NotFound,
+        };
+        if !receipt_gone {
+            left.push(alloc::format!("{dir_path}/{}", decided.name));
+            unfinished.push(decided.name);
+            continue;
+        }
+        let stem = decided.name.strip_suffix(".jsonl").unwrap_or(&decided.name);
+        let sidecars_gone = match fs.remove_dir_all_in(dir, stem) {
+            Ok(()) => true,
+            Err(e) => e.kind() == FsErrorKind::NotFound,
+        };
+        if sidecars_gone {
+            receipts.push(decided.name);
+        } else {
+            left.push(alloc::format!("{dir_path}/{stem}"));
+            unfinished.push(decided.name);
+        }
+    }
+    RetentionOutcome::Deleted {
+        counted,
+        receipts,
+        unfinished,
+        left,
+    }
+}
+
+/// The regular file `name` beneath the held directory, looked at without following a link.
+fn observe<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Option<Seen> {
+    let meta = fs.metadata_in(dir, name).ok()?;
+    (!meta.is_link() && meta.kind() == EntryKind::File).then(|| Seen {
+        name: String::from(name),
+        len: meta.byte_len(),
+        modified: meta.modified(),
+    })
+}
+
+/// The `tool` the first line of `name` names, when that line is a `receipt.head` with a string
+/// `tool` no longer than [`HEAD_READ_LIMIT`]; `None` means "not this tool's" to a caller that
+/// deletes.
+fn head_tool<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Option<String> {
+    let mut first: Vec<u8> = Vec::new();
+    loop {
+        let offset = u64::try_from(first.len()).ok()?;
+        let chunk = fs
+            .read_at_in(dir, name, ByteWindow::new(offset, CHUNK))
+            .ok()?;
+        if chunk.is_empty() {
+            return None;
+        }
+        let end = chunk.iter().position(|byte| *byte == b'\n');
+        first.extend_from_slice(chunk.get(..end.unwrap_or(chunk.len()))?);
+        if u64::try_from(first.len()).ok()? > HEAD_READ_LIMIT {
+            return None;
+        }
+        if end.is_some() {
+            break;
+        }
+    }
+    let head: Map<String, Value> = serde_json::from_slice(&first).ok()?;
+    if head.get("event").and_then(Value::as_str) != Some("receipt.head") {
+        return None;
+    }
+    head.get("tool").and_then(Value::as_str).map(String::from)
+}
+
+/// Whether the receipt's last line is a newline-terminated `end` (spec §3.3, §5.4), read from its
+/// last [`CHUNK`] bytes as `seen` measured it. A last line longer than that is not read as `end`,
+/// which spares the receipt: fail safe.
+fn has_ended<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> bool {
+    if seen.len == 0 {
+        return false;
+    }
+    let offset = seen.len.saturating_sub(u64::from(CHUNK));
+    let Ok(tail) = fs.read_at_in(dir, &seen.name, ByteWindow::new(offset, CHUNK)) else {
+        return false;
+    };
+    let Some(body) = tail.strip_suffix(b"\n") else {
+        return false;
+    };
+    let last = body
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .and_then(|at| body.get(at.saturating_add(1)..))
+        .unwrap_or(body);
+    serde_json::from_slice::<Map<String, Value>>(last)
+        .is_ok_and(|line| line.get("event").and_then(Value::as_str) == Some("end"))
 }
 
 impl RetentionOutcome {
@@ -232,7 +424,10 @@ impl RetentionOutcome {
                 counts(&mut detail, *counted, count);
                 detail.insert(String::from("receipts"), strings(receipts));
                 (
-                    alloc::format!("retention: would delete {} receipt bundle(s)", receipts.len()),
+                    alloc::format!(
+                        "retention: would delete {} receipt bundle(s)",
+                        receipts.len()
+                    ),
                     alloc::format!(
                         "{}; a dry run performs no retention deletion (§4.3)",
                         exceeded(*counted, count)

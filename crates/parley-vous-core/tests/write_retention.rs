@@ -271,9 +271,12 @@ fn retention_by_count_deletes_the_oldest_bundles() {
     let kept: BTreeSet<String> = receipts[2..].iter().cloned().collect();
     let left: BTreeSet<String> = names(&w.fs)
         .into_iter()
-        .filter(|n| n.ends_with(".jsonl"))
+        .filter(|n| n.strip_suffix(".jsonl").is_some())
         .collect();
-    assert_eq!(left, kept, "the two oldest are gone; the current run is kept");
+    assert_eq!(
+        left, kept,
+        "the two oldest are gone; the current run is kept"
+    );
     let step = step_of(&last.unwrap());
     assert_eq!(step["decision"], "retention: deleted 1 receipt bundle(s)");
     assert_eq!(step["detail"]["receipts"], json!([receipts[1]]));
@@ -284,7 +287,13 @@ fn retention_by_count_deletes_the_oldest_bundles() {
 fn a_dry_run_deletes_nothing_and_says_so() {
     let mut w = world();
     for (i, stem) in ["A1", "A2", "A3"].into_iter().enumerate() {
-        plant(&mut w.fs, stem, "count", -HOUR_MS + i64::try_from(i).unwrap(), true);
+        plant(
+            &mut w.fs,
+            stem,
+            "count",
+            -HOUR_MS + i64::try_from(i).unwrap(),
+            true,
+        );
     }
     let mut run = start(
         &mut w,
@@ -315,7 +324,10 @@ fn a_dry_run_deletes_nothing_and_says_so() {
             .unwrap(),
     )
     .unwrap();
-    assert_eq!((bootstrap["dry_run"].clone(), head["dry_run"].clone()), (json!(true), json!(true)));
+    assert_eq!(
+        (bootstrap["dry_run"].clone(), head["dry_run"].clone()),
+        (json!(true), json!(true))
+    );
 }
 
 // PE-16a.
@@ -329,7 +341,11 @@ fn retention_never_deletes_a_receipt_that_has_not_ended() {
     let retained = retain(&mut w, &mut other, 1);
     assert_eq!(retained.outcome, RetentionOutcome::InFlight { counted: 2 });
     assert_eq!(end(&mut w, &mut other), 0);
-    assert_eq!(end(&mut w, &mut open), 0, "the open run's receipt survives and ends 0");
+    assert_eq!(
+        end(&mut w, &mut open),
+        0,
+        "the open run's receipt survives and ends 0"
+    );
     assert!(exists(&w.fs, &open.started().place.path));
 }
 
@@ -351,7 +367,10 @@ fn retention_deletes_a_bundles_sidecar_directory_with_its_receipt() {
         }
     );
     assert!(!exists(&w.fs, &format!("{DIR}/OLD.jsonl")));
-    assert!(!exists(&w.fs, &format!("{DIR}/OLD")), "the sidecar directory went too");
+    assert!(
+        !exists(&w.fs, &format!("{DIR}/OLD")),
+        "the sidecar directory went too"
+    );
 }
 
 /// A filesystem that appends to one receipt when it is looked at for the `nth` time through the
@@ -428,8 +447,12 @@ impl Filesystem for Racing {
             if self.seen.get() == self.nth {
                 let mut fs = self.inner.borrow_mut();
                 fs.set_time(at(0));
-                fs.append(&format!("{DIR}/{relative}"), STEP_LINE.as_bytes(), IfAbsent::Fail)
-                    .unwrap();
+                fs.append(
+                    &format!("{DIR}/{relative}"),
+                    STEP_LINE.as_bytes(),
+                    IfAbsent::Fail,
+                )
+                .unwrap();
             }
         }
         self.inner.borrow().metadata_in(dir, relative)
@@ -479,7 +502,11 @@ fn racing_retention(nth: u32) -> (Retained, bool) {
     let mut w = world_on(Racing::new(fs, "SLOW.jsonl", nth));
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
-    let survives = w.fs.inner.borrow().metadata(&format!("{DIR}/SLOW.jsonl")).is_ok();
+    let survives =
+        w.fs.inner
+            .borrow()
+            .metadata(&format!("{DIR}/SLOW.jsonl"))
+            .is_ok();
     (retained, survives)
 }
 
@@ -577,7 +604,11 @@ fn a_believed_future_clock_does_not_expire_a_receipt_still_being_written() {
     w.clock.set_wall(UnixMillis::new((1 << 48) - 1));
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
-    assert!(exists(&w.fs, &format!("{DIR}/LIVE.jsonl")), "{:?}", retained.outcome);
+    assert!(
+        exists(&w.fs, &format!("{DIR}/LIVE.jsonl")),
+        "{:?}",
+        retained.outcome
+    );
     assert_eq!(retained.outcome, RetentionOutcome::InFlight { counted: 2 });
 }
 
@@ -626,16 +657,22 @@ fn fourteen_reads_beside_fifty_receipts_do_not_push_any_of_the_tools_history_out
     let before = names(&w.fs);
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 50);
-    assert_eq!(retained.outcome, RetentionOutcome::WithinCount { counted: 50 });
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WithinCount { counted: 50 }
+    );
     assert!(retained.step.is_none());
-    assert!(steps(&w.fs, &run).is_empty(), "no retention decision is recorded");
+    assert!(
+        steps(&w.fs, &run).is_empty(),
+        "no retention decision is recorded"
+    );
     assert!(names(&w.fs).is_superset(&before));
 }
 
 // PE-26b.
 #[test]
 fn the_tools_own_excess_is_still_expired_oldest_first_and_a_neighbours_receipts_are_never_counted()
- {
+{
     let mut w = world();
     neighbours(&mut w.fs, 50, 14);
     let mut run = start(&mut w, tool("count", 1));
@@ -675,7 +712,10 @@ fn a_file_whose_head_cannot_be_read_is_not_the_tools_and_is_left_alone() {
     );
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
-    assert_eq!(retained.outcome, RetentionOutcome::WithinCount { counted: 1 });
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WithinCount { counted: 1 }
+    );
     assert!(names(&w.fs).is_superset(&set(&["EMPTY.jsonl", "PROSE.jsonl", "STEP.jsonl"])));
     assert_eq!(end(&mut w, &mut run), 0);
 }
@@ -688,7 +728,13 @@ fn the_decision_counts_the_tools_own_receipts() {
     let mut run = start(&mut w, tool("count", 1));
     let step = step_of(&retain(&mut w, &mut run, 2));
     assert_eq!(step["decision"], "retention: deleted 2 receipt bundle(s)");
-    assert_eq!((step["detail"]["counted"].clone(), step["detail"]["count"].clone()), (json!(4), json!(2)));
+    assert_eq!(
+        (
+            step["detail"]["counted"].clone(),
+            step["detail"]["count"].clone()
+        ),
+        (json!(4), json!(2))
+    );
     let because = step["because"].as_str().unwrap();
     assert!(
         because.contains("this tool has 4 receipts here, 2 over the retention count of 2"),
@@ -723,11 +769,18 @@ fn a_bundle_whose_sidecar_removal_fails_partway_is_reported_with_what_remains() 
             left: vec![format!("{DIR}/PART")],
         }
     );
-    assert!(!exists(&w.fs, &format!("{DIR}/PART.jsonl")), "the receipt went first");
+    assert!(
+        !exists(&w.fs, &format!("{DIR}/PART.jsonl")),
+        "the receipt went first"
+    );
     assert!(exists(&w.fs, &format!("{DIR}/PART/1.json")));
     let step = step_of(&retained);
     assert_eq!(step["detail"]["unfinished"], json!(["PART.jsonl"]));
-    assert_eq!(end(&mut w, &mut run), 0, "a failed deletion is not a failed sink");
+    assert_eq!(
+        end(&mut w, &mut run),
+        0,
+        "a failed deletion is not a failed sink"
+    );
 }
 
 // The same case at the receipt: one that cannot be removed keeps every sidecar.
@@ -776,7 +829,10 @@ fn a_receipt_name_that_is_a_link_is_neither_counted_nor_followed() {
     w.fs.set_time(at(0));
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
-    assert_eq!(retained.outcome, RetentionOutcome::WithinCount { counted: 1 });
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WithinCount { counted: 1 }
+    );
     assert!(exists(&w.fs, "/elsewhere/victim.jsonl"));
     assert!(names(&w.fs).contains("LINK.jsonl"));
 }
@@ -868,7 +924,12 @@ fn a_host_that_cannot_hold_the_receipt_directory_open_deletes_nothing() {
         retained.outcome,
         RetentionOutcome::NotPerformed(NotRetained::NoHeldDirectory)
     );
-    assert!(w.fs.inner.borrow().metadata(&format!("{DIR}/OLD.jsonl")).is_ok());
+    assert!(
+        w.fs.inner
+            .borrow()
+            .metadata(&format!("{DIR}/OLD.jsonl"))
+            .is_ok()
+    );
 }
 
 #[test]

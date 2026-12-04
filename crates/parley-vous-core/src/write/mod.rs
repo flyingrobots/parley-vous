@@ -5,7 +5,7 @@
 //! "Starting a run"), the secrets of a run and the receipt head ("Secrets and the head"),
 //! redaction against the declared schema ([`LineWriter::line_checked`]), and discovery and command
 //! selection ("Discovery and the command"). Not built yet: sinks, sidecars, the `end` line and the
-//! exit status (flyingrobots/parley-vous#279), inputs and `inv` (#281), retention (#282), the
+//! exit status (flyingrobots/parley-vous#279), inputs and `inv` (#281), the
 //! history stream and its transforms (#283 to #285) and the `--human` rendering decision (#287).
 //! No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each capability to the
 //! package code that still decides it.
@@ -134,6 +134,16 @@
 //! could not read, and [`Inputs::settle`] digests the rest ([`digest_input`], [`digest_tree`]) and
 //! gives the `receipt.inputs` record and `inv`. [`Question::inv`] is the derivation, documented in
 //! the [`Question`] type's module; with no inputs it is known at the bootstrap line.
+//!
+//! # Retention
+//!
+//! [`Run::retain`] applies a [`Retention`] policy to the tool's receipts in the run's receipt
+//! directory once the head is written (spec §5.1), and records the decision as a `receipt.step`.
+//! It deletes only beneath the directory held since placement and never through a link, only
+//! under a `delete` bookkeeping effect the head declared, only the tool's own completed bundles
+//! or incomplete ones unmodified for more than [`INCOMPLETE_GRACE_NANOS`] by the filesystem's
+//! clock, never the run's own receipt, oldest first, and nothing on a dry run;
+//! [`RetentionOutcome`] says what it did, and what remains of a bundle it could not finish.
 //!
 //! # What each refusal means for the caller
 //!
