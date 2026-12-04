@@ -81,7 +81,7 @@ The owner decided on 2026-12-04 ([#141](https://github.com/flyingrobots/parley-v
 
 | Part | What was decided |
 | --- | --- |
-| The warning | The trigger: one warning for each declared file input whose digest the writer took itself at finalisation (an explicit finalise call or `end`), unless it is declared digest-at-end (reading of the owner's ruling; to be confirmed in [#333](https://github.com/flyingrobots/parley-vous/issues/333)) |
+| The warning | The trigger: one warning for each declared file input whose digest the writer took itself at finalisation (an explicit finalise call or `end`), unless an opt-out declares it digest-at-end. A recoverable opt-out (from the tool's declared policy or recorded configuration) suppresses both the console and the receipt warning; a dynamic opt-out that cannot be recovered from existing evidence suppresses only the console warning, and the receipt warning stays (reading of the owner's ruling; to be confirmed in [#333](https://github.com/flyingrobots/parley-vous/issues/333)) |
 | A fallback read that fails | Only the existing `error: input.unreadable`, and no warning, since no digest stands for unread bytes (reading of the owner's ruling; to be confirmed in [#333](https://github.com/flyingrobots/parley-vous/issues/333)) |
 | Inputs covered | Declared files only: a `tree` (directory) input is out of scope ([#333](https://github.com/flyingrobots/parley-vous/issues/333)), and a `stdin` input has its own rule, `error: input.unread` and no `inv` when nothing was supplied |
 | The opt-out | A per-input declaration of an intentional digest-at-end acquisition policy, recoverable from the tool's declared policy or recorded configuration |

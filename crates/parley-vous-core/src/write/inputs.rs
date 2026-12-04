@@ -51,7 +51,10 @@
 //! (flyingrobots/parley-vous#141) that a declared file left to settlement, neither read through
 //! the writer, supplied nor marked unreadable, is warned about. The trigger: one warning for each
 //! declared file input whose digest the writer took itself at finalisation (an explicit finalise
-//! call or `end`), unless it is declared digest-at-end. A fallback read that fails gets only the
+//! call or `end`), unless an opt-out declares it digest-at-end. A recoverable opt-out (from the
+//! tool's declared policy or recorded configuration) suppresses both the console and the receipt
+//! warning; a dynamic opt-out that cannot be recovered from existing evidence suppresses only the
+//! console warning, and the receipt warning stays. A fallback read that fails gets only the
 //! existing [`INPUT_UNREADABLE`] error and no warning, since no digest stands for unread bytes
 //! (reading of the owner's ruling; to be confirmed in flyingrobots/parley-vous#333). It covers
 //! declared files only: a `tree`
