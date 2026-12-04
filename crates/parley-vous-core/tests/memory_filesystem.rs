@@ -728,12 +728,15 @@ fn metadata_in_finds_a_file_through_the_handle_whatever_the_directory_is_called(
     fs.symlink("/work/e/out", "/elsewhere/f").unwrap();
     fs.symlink("/work/e/dangling", "/nowhere").unwrap();
     for name in ["out", "dangling"] {
-        assert_eq!(
-            fs.metadata_in(held, name).unwrap().kind(),
-            EntryKind::Other,
-            "{name}"
-        );
+        let link = fs.metadata_in(held, name).unwrap();
+        assert_eq!(link.kind(), EntryKind::Other, "{name}");
+        assert!(link.is_link(), "{name}");
     }
+    // A device is `Other` too, and is not a link; nothing else is either.
+    fs.add_other("/work/e/pipe").unwrap();
+    assert!(!fs.metadata_in(held, "pipe").unwrap().is_link());
+    assert!(!fs.metadata_in(held, "g").unwrap().is_link());
+    assert!(!fs.metadata("/work/e/out").unwrap().is_link());
     fs.remove_dir_all("/work/e").unwrap();
     assert_eq!(
         fs.metadata_in(held, "sub/f").unwrap_err().kind(),

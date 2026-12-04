@@ -240,7 +240,6 @@ pub fn digest_tree(
         fs,
         &Tree {
             held,
-            root,
             exclude,
             secrets,
         },
@@ -268,16 +267,8 @@ pub fn digest_tree(
 /// What a walk of one tree holds throughout.
 struct Tree<'a> {
     held: DirHandle,
-    root: &'a str,
     exclude: &'a [String],
     secrets: &'a SecretSet,
-}
-
-fn join(root: &str, relative: &str) -> String {
-    let mut out = String::from(root.trim_end_matches('/'));
-    out.push('/');
-    out.push_str(relative);
-    out
 }
 
 fn link_in_tree() -> FsError {
@@ -315,8 +306,9 @@ fn walk(
         if excluded(&name_relative, tree.exclude) {
             continue;
         }
-        // `metadata_in` does not follow a link: it reports one as `Other`, as it does a device.
-        match fs.metadata_in(tree.held, &name_relative)?.kind() {
+        // `metadata_in` does not follow a link: it reports one as itself (`is_link`).
+        let entry = fs.metadata_in(tree.held, &name_relative)?;
+        match entry.kind() {
             EntryKind::Directory if name == STATE_DIRECTORY => {}
             EntryKind::Directory => walk(fs, tree, &name_relative, depth + 1, entries)?,
             EntryKind::File => {
@@ -333,16 +325,13 @@ fn walk(
                     .collect();
                 entries.push((key, named, sha256_hex(&bytes)));
             }
-            // A link, or a device, socket or pipe. A link is not followed, and not digested: its
-            // target is not known to lie outside the excluded paths, and spec §2.2 has a program
-            // that cannot establish the exclusion of a credential omit `inv`. What the name leads
-            // to tells the two apart (only to decide; nothing is read through it): a link to a
-            // file or a directory makes the tree unreadable, one that leads nowhere is the
-            // port's error, and anything else is skipped unread.
-            EntryKind::Other => match fs.metadata(&join(tree.root, &name_relative))?.kind() {
-                EntryKind::File | EntryKind::Directory => return Err(link_in_tree()),
-                EntryKind::Other => {}
-            },
+            // A link is not followed, and not digested: its target is not known to lie outside
+            // the excluded paths, and spec §2.2 has a program that cannot establish the exclusion
+            // of a credential omit `inv`. `metadata_in` says which entries are links, from the
+            // held directory alone: no path lookup, which could follow a renamed or retargeted
+            // root elsewhere. A device, socket or pipe is skipped unread.
+            EntryKind::Other if entry.is_link() => return Err(link_in_tree()),
+            EntryKind::Other => {}
         }
     }
     Ok(())

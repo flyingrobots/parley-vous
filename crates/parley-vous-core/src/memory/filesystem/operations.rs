@@ -274,7 +274,7 @@ impl Filesystem for MemoryFilesystem {
             Some(Node::Symlink { modified, .. }) => {
                 // As `metadata` meets its fault before it answers, so does a lookup of the link.
                 self.fault(Op::Metadata, &key)?;
-                Ok(Metadata::new(EntryKind::Other, 0, *modified))
+                Ok(Metadata::link(*modified))
             }
             _ => self.metadata(&path),
         }

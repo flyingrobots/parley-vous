@@ -46,6 +46,7 @@ pub struct Metadata {
     kind: EntryKind,
     len: u64,
     modified: UnixNanos,
+    link: bool,
 }
 
 impl Metadata {
@@ -55,7 +56,25 @@ impl Metadata {
             kind,
             len,
             modified,
+            link: false,
         }
+    }
+
+    /// A symbolic link itself, made at `modified`, as [`Filesystem::metadata_in`] reports one:
+    /// its kind is [`EntryKind::Other`] and [`Metadata::is_link`] is true.
+    pub const fn link(modified: UnixNanos) -> Self {
+        Self {
+            kind: EntryKind::Other,
+            len: 0,
+            modified,
+            link: true,
+        }
+    }
+
+    /// Whether this describes a symbolic link itself, not what it leads to. Only
+    /// [`Filesystem::metadata_in`] reports one; an operation that follows links never does.
+    pub const fn is_link(&self) -> bool {
+        self.link
     }
 
     /// What the path names.
@@ -474,8 +493,10 @@ pub trait Filesystem {
     /// [`FsErrorKind::NotFound`] when it is not there, or when the directory `dir` holds is gone;
     /// otherwise as [`Filesystem::create_new_in`]. **Adapter obligation: `lstat` semantics
     /// beneath the handle** (`fstatat` with `AT_SYMLINK_NOFOLLOW`): a symbolic link at the name,
-    /// dangling or not, is a name that exists and is reported as [`EntryKind::Other`], never
-    /// followed to something outside and never reported as gone. The default refuses, which the core reads as
+    /// dangling or not, is a name that exists and is reported as [`Metadata::link`] (kind
+    /// [`EntryKind::Other`], [`Metadata::is_link`] true), never followed to something outside and
+    /// never reported as gone; anything else is reported with [`Metadata::new`], so a device, a
+    /// socket or a pipe is told from a link without a second lookup. The default refuses, which the core reads as
     /// "cannot tell", never as "gone".
     fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
         let _ = (dir, relative);
