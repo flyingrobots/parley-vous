@@ -17,6 +17,7 @@ boolean, so reading the file with an ordinary JSON parser loses nothing.
 | `lines` | `lines/cases.jsonl` | Which whole lines are valid under spec §1.5: integers, repeated member names and `null` (below) |
 | `formats` | `formats/cases.jsonl` | Which strings have each of the seven formats of spec §4.7 (below) |
 | `locations` | `locations/state-keys.jsonl` | The state key of a canonical repository root (spec §5, "The state key, exactly") |
+| `inv` | `inv/key-order.jsonl` | The member order of the `inv` preimage the Parley-vous derivation hashes: RFC 8785 property ordering (spec §2.2, below) |
 | `ignore` | `ignore/negations.jsonl`, `ignore/contents.jsonl` | Which `.gitignore` lines can re-include `receipts`, and which whole files the writer uses or treats as a user's (spec §5.2); written by `scripts/ignore-vectors.ts` from the TypeScript writer's verdicts, which real git fixed; the Rust core, the TypeScript writer (`scripts/ignore-vectors.test.ts`) and the Python writer (`tests/test_ignore_vectors.py`) run them |
 
 ## `lines/cases.jsonl`: what makes a line invalid
@@ -119,3 +120,31 @@ string, 63 and 65 characters, uppercase hex, a leading zero, an empty segment, a
 segment, `//`, a trailing `/`, a control character and non-ASCII text. A name that is not one of the
 seven has no verdict. The Rust core's `format` module runs every case
 (`crates/parley-vous-core/tests/format_vectors.rs`); the legacy TypeScript and Python packages and the repository's tools check none of the six `parley-vous-*` formats (they accept any string under those names) and run none of these cases, until they become thin over the core (#243, #218). `json-pointer` is still checked by the writers and the TypeScript reader.
+
+## `inv/key-order.jsonl`: the member order of the `inv` preimage
+
+The Parley-vous `inv` derivation orders the members of every object in its preimage by their names
+as sequences of unsigned UTF-16 code units, the property ordering of RFC 8785 §3.2.3, and writes the
+preimage as UTF-8 (flyingrobots/parley-vous#339, the core's `inv` reference in
+`crates/parley-vous-core/src/write/inv.rs`). Each case is a question with no inputs, so a runner
+builds the preimage from four fields and needs no file.
+
+| Field | Meaning |
+| --- | --- |
+| `name` | The case's name; unique. `the-fixed-vector` is the vector of #339 |
+| `tool`, `v`, `command` | The question's tool, version and command |
+| `resolved` | The `resolved` object as JSON text, its members in the order a tool might insert them |
+| `preimage` | The preimage, exactly, without a newline: written by hand from the rule, not by any implementation |
+| `inv` | The SHA-256 of `preimage`'s UTF-8 bytes, as 64 lowercase hex digits |
+
+The cases hold only the integers 1 to 7, which every implementation spells alike, so they pin the
+member order and nothing else: the core and the TypeScript writer still spell some other numbers
+differently (#293), and these cases claim no more than that the two order members alike.
+
+| Consumer | Where |
+| --- | --- |
+| The Rust core | `crates/parley-vous-core/tests/write_inv_order.rs` (`Question::inv`) |
+| The TypeScript writer | `packages/parley-vous/test/write/inv-order.test.ts` (`canonical` for the bytes, `computeInv` for the digest) |
+
+The legacy Python writer (`parley-emit-py`) orders by code point and runs none of these cases; that
+is recorded against #218, its move to the core.

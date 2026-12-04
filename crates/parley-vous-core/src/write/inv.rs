@@ -8,6 +8,30 @@
 //!   { tool, v, command, resolved, inputs: [{ path, role?, sha256 }] }
 //! ```
 //!
+//! # Member order
+//!
+//! "Keys sorted" is the property ordering of RFC 8785 §3.2.3 (flyingrobots/parley-vous#339, the
+//! owner's ruling of 2026-12-04):
+//!
+//! - The members of an object are ordered by their names, compared as sequences of **unsigned
+//!   UTF-16 code units**. At the first unit that differs, the smaller comes first; a name that is a
+//!   proper prefix of another comes before it. So `"𐀀"` (U+10000, units `D800 DC00`) comes before
+//!   `"～"` (U+FF5E), though its UTF-8 bytes and its code point are greater; `""` comes first of
+//!   all, and `"10"` comes before `"2"`.
+//! - The rule applies to every object in the preimage, at every depth, inside arrays as well.
+//!   The order of an array's elements is kept: it is part of the question.
+//! - There is no locale comparison and no Unicode normalization: two names that differ only in
+//!   normalization are two names.
+//! - The order is of the names as decoded; the preimage is still written and hashed as UTF-8, and
+//!   strings and numbers are written as below.
+//!
+//! This is the order the TypeScript writer's `canonical` gives (`Array.prototype.sort` compares
+//! UTF-16 code units). It is RFC 8785's property ordering only, not RFC 8785 canonicalization:
+//! numbers are written as the numeric corpus pins, not as RFC 8785's IEEE-754 doubles. The
+//! vectors are `conformance/inv/key-order.jsonl`, which the core and the TypeScript writer run.
+//!
+//! # The members
+//!
 //! - `resolved` is the tool's interpretation after defaults, with every declared secret replaced
 //!   by `[redacted]` exactly as the head replaces it ([`Scrub::Tool`]): the fact that a secret was
 //!   supplied enters by name, and its value never does.
@@ -22,6 +46,7 @@
 //!   `inv` at all: [`Question::inv`] returns `None`, never a placeholder.
 //!
 //! [`digest_input`]: crate::write::digest_input
+//! [`render_value`]: crate::write::render_value
 //! [`digest_tree`]: crate::write::digest_tree
 
 use alloc::string::String;
@@ -33,7 +58,7 @@ use crate::digest::sha256_hex;
 use crate::messages::InputDescriptor;
 use crate::write::record::nests_beyond;
 use crate::write::refusal::{Refusal, Violation};
-use crate::write::render::{MAX_DEPTH, render_value};
+use crate::write::render::{MAX_DEPTH, render_preimage};
 use crate::write::scrub::{Scrub, scrub_body};
 use crate::write::secrets::SecretSet;
 
@@ -112,7 +137,9 @@ impl Question<'_> {
             })
             .collect();
         preimage.insert(String::from("inputs"), Value::Array(described));
-        let text = render_value(&Value::Object(preimage))?;
+        // The map holds the members in its own order; `render_preimage` writes them in the order
+        // above.
+        let text = render_preimage(&Value::Object(preimage))?;
         Ok(Some(sha256_hex(text.as_bytes())))
     }
 }

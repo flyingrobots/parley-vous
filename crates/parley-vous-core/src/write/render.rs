@@ -3,7 +3,8 @@
 //! The text is compact (no whitespace), keeps each member's name and value as the value holds
 //! them, writes strings as `JSON.stringify` does (`"` and `\` escaped, control characters as
 //! `\b`, `\f`, `\n`, `\r`, `\t` or `\u00xx`, everything else as itself), and writes every number as
-//! `number` decides. Objects keep the order the value holds them in, which is sorted.
+//! `number` decides. Objects keep the order the value holds them in, which is sorted by UTF-8
+//! bytes, except in the `inv` preimage ([`render_preimage`]), whose members are in UTF-16 order.
 
 use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
@@ -27,6 +28,21 @@ pub const MAX_DEPTH: usize = 127;
 /// in document order; [`Refusal::TooDeep`] for a value nested beyond [`MAX_DEPTH`].
 pub fn render_value(value: &Value) -> Result<String, Refusal> {
     let mut renderer = Renderer::new(None);
+    renderer.value(value, 1)?;
+    renderer.finish()
+}
+
+/// Writes `value` as [`render_value`] does, except that the members of every object, at any depth
+/// and inside arrays, are in the order of their names as sequences of unsigned UTF-16 code units,
+/// the property ordering of RFC 8785 §3.2.3: the `inv` preimage (`inv.rs`). The text is still
+/// UTF-8, and array order, escaping and numbers are as [`render_value`] writes them.
+///
+/// # Errors
+///
+/// As [`render_value`].
+pub(crate) fn render_preimage(value: &Value) -> Result<String, Refusal> {
+    let mut renderer = Renderer::new(None);
+    renderer.utf16_members = true;
     renderer.value(value, 1)?;
     renderer.finish()
 }
@@ -90,6 +106,8 @@ struct Renderer<'a> {
     bad: Vec<String>,
     shape: Option<&'a Shape>,
     path: Vec<String>,
+    /// Write each object's members in UTF-16 code-unit order of their names, not the map's order.
+    utf16_members: bool,
 }
 
 impl<'a> Renderer<'a> {
@@ -99,6 +117,7 @@ impl<'a> Renderer<'a> {
             bad: Vec::new(),
             shape,
             path: Vec::new(),
+            utf16_members: false,
         }
     }
 
@@ -144,22 +163,47 @@ impl<'a> Renderer<'a> {
                     return Err(Refusal::TooDeep);
                 }
                 self.out.push('{');
-                for (index, (name, member)) in members.iter().enumerate() {
-                    if index > 0 {
-                        self.out.push(',');
+                if self.utf16_members {
+                    // The map holds its members in UTF-8 byte order, which differs from UTF-16
+                    // order where a name has a character from U+E000 to U+FFFF at the place
+                    // another has one beyond U+FFFF. The members are written in the sorted order
+                    // here, since a map would put them back in its own. A name that is a proper
+                    // prefix of a longer one sorts first, as `Iterator::cmp` orders it.
+                    let mut sorted: Vec<(&String, &Value)> = members.iter().collect();
+                    sorted.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
+                    for (index, (name, member)) in sorted.into_iter().enumerate() {
+                        self.member(index, name, member, depth)?;
                     }
-                    self.string(name);
-                    self.out.push(':');
-                    if self.shape.is_some() {
-                        self.path.push(name.clone());
-                    }
-                    self.value(member, depth + 1)?;
-                    if self.shape.is_some() {
-                        self.path.pop();
+                } else {
+                    for (index, (name, member)) in members.iter().enumerate() {
+                        self.member(index, name, member, depth)?;
                     }
                 }
                 self.out.push('}');
             }
+        }
+        Ok(())
+    }
+
+    /// One member of an object at `depth`, preceded by a comma unless it is the first.
+    fn member(
+        &mut self,
+        index: usize,
+        name: &str,
+        member: &Value,
+        depth: usize,
+    ) -> Result<(), Refusal> {
+        if index > 0 {
+            self.out.push(',');
+        }
+        self.string(name);
+        self.out.push(':');
+        if self.shape.is_some() {
+            self.path.push(String::from(name));
+        }
+        self.value(member, depth + 1)?;
+        if self.shape.is_some() {
+            self.path.pop();
         }
         Ok(())
     }
