@@ -691,3 +691,25 @@ fn a_withheld_moved_to_another_writer_is_checked_against_that_writers_secrets() 
     assert!(!line.contains("\"/value\""), "{line}");
     assert!(line.contains("\"withheld_pointers\":2"), "{line}");
 }
+
+// Codex round 35: a record's verbatim positions are honoured only by a writer that checks them
+
+#[test]
+fn a_record_built_for_one_writer_cannot_leak_through_another() {
+    let mut a = world(&["42"]);
+    let schema = doc(VALUE_INTEGER);
+    let held = withheld(write(
+        &mut a,
+        &result(json!({"value": 42})),
+        Some(&schema),
+        &[],
+    ));
+    let record = held.to_record(&a.writer).expect("the error");
+    // `b` declares `/value`, which the record's verbatim pointers carry as `a` wrote them.
+    let mut b = world(&["/value"]);
+    let line = b
+        .writer
+        .line(&mut b.clock, &record, &Scrub::Writer { verbatim: &[] })
+        .expect("writable");
+    assert!(!line.text().contains("/value"), "{}", line.text());
+}

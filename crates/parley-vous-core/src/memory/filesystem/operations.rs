@@ -189,6 +189,7 @@ impl Filesystem for MemoryFilesystem {
 
     fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
         let key = self.vacant(path)?;
+        self.require_trusted_ancestors(&key)?;
         let fault = self.fault(Op::CreateNew, &key)?;
         let (landed, outcome) = after_fault(bytes, fault);
         self.insert_file(key, landed, access)?;
@@ -285,6 +286,7 @@ impl Filesystem for MemoryFilesystem {
         let key = resolve(&self.nodes, path, Last::Follow)?;
         match (self.nodes.get(&key), if_absent) {
             (Some(Node::File { .. }), _) => {
+                self.require_trusted_ancestors(&key)?;
                 let fault = self.fault(Op::Append, &key)?;
                 self.append_existing(&key, path, bytes, fault)
             }
@@ -301,6 +303,7 @@ impl Filesystem for MemoryFilesystem {
                 // The name is absent or a dangling link (a link to a file or directory was matched
                 // above); vacant() refuses a link at the name itself with AlreadyExists.
                 let key = self.vacant(&own)?;
+                self.require_trusted_ancestors(&key)?;
                 let fault = self.fault(Op::Append, &key)?;
                 let (landed, outcome) = after_fault(bytes, fault);
                 self.insert_file(key, landed, access)?;
@@ -484,6 +487,29 @@ impl MemoryFilesystem {
 }
 
 impl MemoryFilesystem {
+    /// The rule the port states for a host that does not hold directories open: every directory
+    /// on the path of a create or an append must be one only this user can write, since another
+    /// user who could write one could replace the entry the path names.
+    fn require_trusted_ancestors(&self, key: &str) -> Result<(), FsError> {
+        for (at, _) in key.match_indices('/') {
+            let ancestor = if at == 0 {
+                "/"
+            } else {
+                key.get(..at).unwrap_or("/")
+            };
+            if let Some(Node::Directory { id, .. }) = self.nodes.get(ancestor)
+                && self.untrusted.contains(id)
+            {
+                return Err(error(
+                    FsErrorKind::Other,
+                    "not a directory only this user can write: ",
+                    ancestor,
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// A directory the walk passes through must be one only this user can write.
     fn require_trusted(&self, path: &str) -> Result<(), FsError> {
         let key = resolve(&self.nodes, path, Last::NoFollow)?;

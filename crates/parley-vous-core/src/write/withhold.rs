@@ -473,7 +473,7 @@ fn scrub_keeping_markers(name: &str, secrets: &SecretSet) -> (String, bool) {
 }
 
 /// Whether a declared secret occurs in `text` other than wholly inside a marker `[redacted]`.
-fn occurs_outside_markers(secrets: &SecretSet, text: &str) -> bool {
+pub(crate) fn occurs_outside_markers(secrets: &SecretSet, text: &str) -> bool {
     let markers: Vec<(usize, usize)> = text
         .match_indices(REDACTED)
         .map(|(at, found)| (at, at + found.len()))

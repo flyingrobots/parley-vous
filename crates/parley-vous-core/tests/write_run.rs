@@ -2898,3 +2898,96 @@ fn a_field_pointer_whose_placeholder_carries_a_secret_is_omitted_and_counted() {
     assert_eq!(error["withheld_pointers"], json!(1));
     assert!(!error.to_string().contains("has_more"), "{error}");
 }
+
+// --- round 35 ---
+
+#[test]
+fn a_result_routed_to_the_receipt_alone_is_refused_and_writes_nothing() {
+    // Results go to standard output and the receipt (spec §1.2).
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let before = snapshot(&w, &run);
+    assert_eq!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Receipt,
+            &result(1),
+            &Scrub::Tool
+        )
+        .unwrap_err(),
+        Refusal::WrongRoute
+    );
+    assert_eq!(before, snapshot(&w, &run));
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+}
+
+#[test]
+fn end_zero_after_an_error_and_a_sink_failure_ends_four_and_is_not_refused() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    emit(
+        &mut w,
+        &mut run,
+        Route::Stderr,
+        &record(
+            r#"{"event":"error","code":"a.b","problem":"p","_schema":{"id":"parley-vous.error","version":"1.0.0"}}"#,
+        ),
+    );
+    w.streams.refuse(StreamName::Stdout);
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    assert!(run.has_ended());
+}
+
+#[test]
+fn a_head_the_clock_refused_is_followed_by_the_failed_port_error_once_the_head_is_written() {
+    let mut w = world();
+    let (mut run, head, supplied) = prepared(&mut w, &[]);
+    assert!(matches!(
+        run.write_head(
+            &mut w.fs,
+            &mut Hiccup { refused: false },
+            &mut w.streams,
+            &head,
+            &supplied
+        ),
+        Err(Refusal::ClockOutOfRange { .. })
+    ));
+    run.write_head(&mut w.fs, &mut w.clock, &mut w.streams, &head, &supplied)
+        .unwrap();
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "error", "end"]);
+    assert_eq!(r[1]["code"], "port.clock_refused");
+}
+
+#[test]
+fn an_ancestor_another_user_could_write_fails_the_location_on_a_host_that_creates_by_path() {
+    // Round 35: the receipt is created and appended to by path here, so the host's rule for every
+    // directory on the path is all that keeps another user from replacing it.
+    let mut fs = swapping(false);
+    fs.inner
+        .create_dir_all("/work/.parley-vous/receipts", Access::Default)
+        .unwrap();
+    fs.inner
+        .create_new("/work/.parley-vous/.gitignore", b"*\n", Access::Default)
+        .unwrap();
+    fs.inner.make_untrusted("/work/.parley-vous").unwrap();
+    let mut env = MemoryEnvironment::new("/work");
+    env.set_var("XDG_STATE_HOME", "/state");
+    let reserved = reserve_run(
+        &mut fs,
+        &env,
+        &mut MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0)),
+        &mut MemoryRandomness::from_seed(11),
+        &mut MemoryStreams::new(),
+        &config(&[]),
+    )
+    .unwrap();
+    assert_eq!(
+        reserved.place().kind,
+        parley_vous_core::location::Where::State
+    );
+}

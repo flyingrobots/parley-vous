@@ -265,6 +265,8 @@ impl Place {
                 let name = self.path.rsplit('/').next().unwrap_or(&self.path);
                 fs.append_in(dir, name, bytes)
             }
+            // By path: this relies on the host's rule for a host that creates by path (see
+            // `Filesystem::creates_anchored`): every directory on the path is this user's alone.
             None => fs.append(&self.path, bytes, IfAbsent::Fail),
         }
     }

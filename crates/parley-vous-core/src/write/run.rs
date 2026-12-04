@@ -393,7 +393,7 @@ impl Run {
         }
         let line = head
             .line(&mut self.started.writer, clock, supplied)
-            .map_err(|e| self.port_refusal(e))?;
+            .map_err(|e| self.clock_refusal(e))?;
         self.phase = Phase::HeadWritten;
         let (written, may_hold) = self.deliver_receipt_detail(fs, &line);
         // The head's `redacted` field counts once the receipt may hold it: fail closed, since a
@@ -463,6 +463,10 @@ impl Run {
         }
         // Standard error is for errors and warnings only (spec §1.2, §6).
         if route == Route::Stderr && !matches!(record.event(), "error" | "warning") {
+            return Err(Refusal::WrongRoute);
+        }
+        // A result goes to standard output and the receipt (spec §1.2): not to the receipt alone.
+        if route == Route::Receipt && record.event() == "result" {
             return Err(Refusal::WrongRoute);
         }
         // A diagnostic that waited for a clock is written ahead of this record, and this record
@@ -584,7 +588,7 @@ impl Run {
     /// | [`Refusal::OutOfOrder`] | none: nothing written, no `seq`, the run stays open | write the head ([`Run::write_head`]) first, then end |
     /// | [`Refusal::AfterEnd`] | none | the run is closed: nothing to retry |
     /// | [`Refusal::ReservedStatus`] (`3`; `4` unless the run records a failure; or `2` with no reported error and no recorded failure. After a recorded failure `2` is accepted and the status becomes `4`, and `4` is accepted) | none, the run stays open | call again with an allowed status: `0`, `2` after a reported error or a failure, `4` only after a failure, or the tool's own |
-    /// | [`Refusal::StatusContradictsError`] (`0` after a reported error) | none, the run stays open | call again with `2` |
+    /// | [`Refusal::StatusContradictsError`] (`0` after a reported error, with no failure recorded: a failure fixes the status at 4) | none, the run stays open | call again with `2` |
     /// | [`Refusal::ClockOutOfRange`] (or another refusal of [`LineWriter::line`](super::LineWriter::line)) while queued diagnostics are written, or for `end` itself | **partial progress**: diagnostics written before it stay written, in order; the run is open | call `end` again when the clock recovers: it writes the rest, then `end` |
     pub fn end<F: Filesystem, C: Clock, S: Streams>(
         &mut self,
@@ -598,7 +602,9 @@ impl Run {
         if status == 3 || (status == 4 && !self.failed) {
             return Err(Refusal::ReservedStatus);
         }
-        if status == 0 && self.reported_error {
+        // A failed sink fixes the status at 4 (spec §5.4): the tool's own `0` or `2` is not a
+        // contradiction then, since it does not decide the status.
+        if status == 0 && self.reported_error && !self.failed {
             return Err(Refusal::StatusContradictsError);
         }
         if status == 2 && !self.reported_error && !self.failed {

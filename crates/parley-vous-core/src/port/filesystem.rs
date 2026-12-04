@@ -281,6 +281,16 @@ pub trait Filesystem {
     /// (the default) is never asked for any of them; its receipt is created and appended to by
     /// path and its large records stay inline, because a write that followed a swapped link has
     /// already disclosed the record and cannot be undone.
+    ///
+    /// **What a path host must still guarantee.** The core's own placement does not check who owns
+    /// a directory: it has no way to ask. For a host that returns `false`, [`Filesystem::create_new`]
+    /// and [`Filesystem::append`] therefore carry the same rule the anchored walk has: they fail
+    /// with [`FsErrorKind::Other`] unless **every directory on the path** is owned by this
+    /// process's user and has no group or other write permission, because another user who could
+    /// write one could replace the receipt the path names. The core relies on this for the
+    /// receipt's creation and every append to it, and takes the state location when the
+    /// repository's fails it. The threat model is that of [`Filesystem::open_dir`]: a process of
+    /// the same user that means harm is out of scope.
     fn creates_anchored(&self) -> bool {
         false
     }
