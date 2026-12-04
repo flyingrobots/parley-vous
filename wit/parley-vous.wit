@@ -69,13 +69,15 @@ interface types {
 /// two capabilities a host reports apart:
 ///
 /// - Writing beneath a held directory. `creates-anchored` says whether the host can: when true it
-///   implements `open-dir`, `create-new-in`, `append-in`, `remove-in` and `metadata-in` under the
-///   trait's containment and secure-path obligations, and the core creates, appends to and removes
-///   the receipt only through them. When false the core never calls those for a receipt: it
+///   implements `open-dir`, `create-new-in`, `append-in`, `remove-in`, `metadata-in` and
+///   `close-dir` under the trait's containment and secure-path obligations, and the core creates,
+///   appends to and removes the receipt only through them. The core releases the directory with
+///   `close-dir` once, when the run ends or is abandoned; the host keeps it open until then. When false the core never calls those for a receipt: it
 ///   creates and appends by path, which the host then guards with the secure-path rule, and keeps
 ///   large records inline.
-/// - Reading beneath a held directory. `open-dir-to-read`, `list-dir-in`, `metadata-in` and
-///   `read-in` serve a declared tree whatever `creates-anchored` says. A host that cannot hold a
+/// - Reading beneath a held directory. `open-dir-to-read`, `list-dir-in`, `metadata-in`, `read-in`
+///   and `close-dir` serve a declared tree whatever `creates-anchored` says. The core releases the
+///   handle with `close-dir` as soon as the tree is digested, whether or not that succeeded. A host that cannot hold a
 ///   directory open to read refuses `open-dir-to-read` with `other`, and the tree has no digest. A
 ///   handle `open-dir-to-read` issued refuses `create-new-in`, `append-in` and `remove-in`.
 ///

@@ -29,7 +29,7 @@ function view(tree: Record<string, Node>): PathView & { asked: string[] } {
       const node = tree[path];
       return node === undefined ? null : { uid: node.uid, mode: node.mode, kind: node.kind };
     },
-    readlink: (path) => tree[path]?.target ?? "",
+    readlink: (path) => new TextEncoder().encode(tree[path]?.target ?? ""),
   };
 }
 
@@ -113,9 +113,28 @@ describe("the secure-path walk", () => {
     expect(refused("/srv/f", false, { "/": dir(ROOT, 0o755), "/srv": dir(THEM, 0o755) })).toBe("/srv belongs to another user");
   });
 
-  test("a missing name ends the walk, which reads nothing past it", () => {
+  test("a missing final name passes, for an exclusive create to make", () => {
+    for (const followFinal of [false, true]) expect(refused("/tmp/mine/new", followFinal, BASE)).toBe("passed");
+  });
+
+  test("a missing directory on the way is refused before anything is opened: another user could make it in between", () => {
     const v = view(BASE);
-    secureWalk("/tmp/mine/none/deeper/f", false, v);
-    expect(v.asked).toEqual(["/", "/tmp", "/tmp/mine", "/tmp/mine/none"]);
+    expect(() => secureWalk("/tmp/none/f", false, v)).toThrow("/tmp/none does not exist");
+    expect(v.asked).toEqual(["/", "/tmp", "/tmp/none"]);
+    expect(refused("/tmp/mine/none/deeper/f", false, BASE)).toBe("/tmp/mine/none does not exist");
+  });
+
+  test("a missing directory on the way is the not-found the open would have reported", () => {
+    let kind = "";
+    try {
+      secureWalk("/tmp/none/f", false, view(BASE));
+    } catch (error) {
+      kind = (error as { error?: { kind?: { tag?: string } } }).error?.kind?.tag ?? ""; // checked: read only to compare
+    }
+    expect(kind).toBe("not-found");
+  });
+
+  test("a dangling link on the way is refused, its target being a missing directory", () => {
+    expect(refused("/tmp/mine/l/f", false, { ...BASE, "/tmp/mine/l": link(ME, "/tmp/mine/gone") })).toBe("/tmp/mine/gone does not exist");
   });
 });

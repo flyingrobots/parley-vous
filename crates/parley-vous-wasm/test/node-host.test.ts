@@ -159,6 +159,19 @@ if (modulePath === undefined) {
       expect(readFileSync(join(dir, "mine", "target"), "utf8")).toBe("ab");
     });
 
+    test("a link whose target is not UTF-8 is refused, not checked under another name", () => {
+      const dir = scratch();
+      // The target's bytes are what the system follows; read as text they would name U+FFFD.
+      symlinkSync(Buffer.from([0x73, 0xff]), join(dir, "link"));
+      const probe = probeOver(nodePorts({ cwd: dir }));
+      for (const result of [
+        probe.createNew(join(dir, "link", "f"), utf8.encode("x"), "default"),
+        probe.append(join(dir, "link"), utf8.encode("x"), { tag: "fail" }),
+      ]) {
+        expect(result).toEqual({ err: { kind: { tag: "other" }, message: `${join(dir, "link")} leads to a target that is not UTF-8` } });
+      }
+    });
+
     test("place-receipt relocates to the state directory when the working directory is others' to write", () => {
       const root = scratch();
       const work = join(root, "work");

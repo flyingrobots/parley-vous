@@ -96,8 +96,8 @@ export interface PathView {
   user: number;
   /** What is at `path` itself, a link not followed, or null when nothing is. */
   lstat(path: string): PathEntry | null;
-  /** The text of the link at `path`. */
-  readlink(path: string): string;
+  /** The bytes of the link at `path`, which are what the system follows. */
+  readlink(path: string): Uint8Array;
 }
 
 const realView = (): PathView => ({
@@ -112,7 +112,7 @@ const realView = (): PathView => ({
     }
     return { uid: st.uid, mode: st.mode, kind: st.isSymbolicLink() ? "link" : st.isDirectory() ? "directory" : "other" };
   },
-  readlink: (path) => readlinkSync(path, "utf8"),
+  readlink: (path) => new Uint8Array(readlinkSync(path, { encoding: "buffer" })),
 });
 
 /** The link expansions one walk allows; the core never relies on more (the port's module docs). */
@@ -140,7 +140,9 @@ function directoryPasses(at: string, entry: PathEntry, belowSticky: boolean, use
  * walk has already checked, and then followed, so the directories it leads through are checked
  * too, however many links there are. With `followFinal`, a link at the last name is followed as
  * well (`append` writes through one); without it, the walk stops at the last name (`create-new`
- * never follows one). A name that is missing ends the walk: the operation reports it.
+ * never follows one). A missing last name passes, for an exclusive create; a missing directory on
+ * the way is refused with `not-found` before anything is opened, since in a shared directory
+ * another user could make it in between. A link target that is not UTF-8 is refused.
  */
 export function secureWalk(path: string, followFinal: boolean, view: PathView): void {
   const root = view.lstat("/");
@@ -162,14 +164,26 @@ export function secureWalk(path: string, followFinal: boolean, view: PathView): 
     }
     const here = at === "/" ? `/${name}` : `${at}/${name}`;
     const entry = view.lstat(here);
-    if (entry === null) return;
+    const last = rest.length === 0;
+    if (entry === null) {
+      // A missing last name is what an exclusive create makes. A missing directory on the way is
+      // refused now: in a shared directory another user could make it before the open.
+      if (last) return;
+      throw new Refused({ kind: { tag: "not-found" }, message: `${here} does not exist` });
+    }
     const owned = entry.uid === view.user || (entry.kind === "link" && entry.uid === 0);
     if (shared && !owned) throw other(`${here} is in a shared directory and not this user's`);
-    const last = rest.length === 0;
     if (entry.kind === "link") {
       if (last && !followFinal) return;
       if (++links > MAX_LINKS) throw other(`${path} passes through more than ${MAX_LINKS} links`);
-      const target = view.readlink(here);
+      // Read as bytes and refused unless UTF-8: text decoded with replacement would name another
+      // path than the one the system follows.
+      let target: string;
+      try {
+        target = strictUtf8.decode(view.readlink(here));
+      } catch {
+        throw other(`${here} leads to a target that is not UTF-8`);
+      }
       if (target.startsWith("/")) {
         above.length = 0;
         at = "/";

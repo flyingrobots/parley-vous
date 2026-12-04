@@ -43,7 +43,8 @@ the entry under it names each schema version it releases, and those are separate
   opens a file beneath a handle without blocking, so a FIFO is refused rather than waited on;
   `node-host.ts`, on `node:fs`, which has no `openat`, answers false, applies the secure-path rule
   in `create-new` and `append` (one name at a time, each link judged in the directory that holds
-  it and followed, a final one too for `append`), and the core takes its documented fallback (the receipt by path,
+  it and followed, a final one too for `append`; a missing directory on the way and a link
+  target that is not UTF-8 are refused before anything is opened), and the core takes its documented fallback (the receipt by path,
   no tree digest). `docs/ARCHITECTURE.md` lists the imports, exports, layouts, codes and known
   answers. No package loads the module yet, so no installed tool changes. No spec or schema
   version moves.
