@@ -164,6 +164,9 @@ describe("parley doctor", () => {
     ["R7: no end in the receipt", (r) => edit(r, 6, () => null), ["R7.receipt_no_end"]],
     ["R7: an event after end", (r) => r + '{"event":"receipt.step","t":1795326412402,"seq":8,"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","decision":"late","because":"x","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n', ["R7.after_end", "R7.end_not_final", "R7.receipt_no_end"]],
     ["R7: status 2 with no error", (r) => edit(r, 6, (o) => ({ ...o, status: 2 })), ["R7.status2_no_error"]],
+    // §3.3: no replacement end and no line after end. The first end carries the final seq and the
+    // receipt's last line is an end, so only the order of the lines shows the second one.
+    ["R7: a second end with a lower seq after the first", (r) => edit(r, 6, (o) => ({ ...o, seq: 8 })) + lines(r)[6] + "\n", ["R7.after_end"]],
   ];
   for (const [name, mutate, expected] of emptyStdout) {
     test(`detects with an empty stdout capture: ${name}`, () => {
@@ -171,6 +174,16 @@ describe("parley doctor", () => {
       expect(rules(doctor({ ...c, stdout: "", receipt: mutate(c.receipt) }))).toEqual(["R4.no_bootstrap", ...expected].sort());
     });
   }
+  test("with an empty stdout capture, a receipt of a million events is judged without overflowing", () => {
+    // Spreading a million values into one call exceeds the engine's stack (Bun 1.4.5 throws a
+    // RangeError at 1,000,000 and not at 500,000), so the final seq is found without one.
+    const c = conforming(); const rs = lines(c.receipt); const n = 1_000_000;
+    const notes = Array.from({ length: n }, (_, i) => `{"event":"x.note","t":1795326412400,"seq":${7 + i},"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","_schema":{"id":"x.note","version":"1.0.0"}}`);
+    const end = edit(rs[6] + "\n", 0, (o) => ({ ...o, seq: 7 + n }));
+    const vs = doctor({ ...c, stdout: "", receipt: [...rs.slice(0, 6), ...notes].join("\n") + "\n" + end });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap"]);
+    expect(summary(vs)).toMatchObject({ status: 0, lines: { receipt: n + 7 } });
+  });
   test("a receipt alone that does not exist is a violation, not a pass", () => {
     expect(rules(doctor({ receipt: undefined, receiptPresent: false }))).toEqual(["R5.receipt_missing"]);
   });
