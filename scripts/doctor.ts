@@ -304,13 +304,14 @@ function sameJson(a: unknown, b: unknown): boolean {
 }
 
 /**
- * A run's final `seq`: the greatest integer `seq` among its lines, or -1 when none has one. A loop,
- * not a spread into Math.max: one argument per line of a large receipt exceeds the engine's stack.
+ * A run's final `seq`: the greatest integer `seq` among its lines, whatever its sign, or -1 when
+ * none has one. A loop, not a spread into Math.max: one argument per line of a large receipt
+ * exceeds the engine's stack.
  */
 function finalSeq(lines: Record<string, unknown>[]): number {
-  let max = -1;
-  for (const o of lines) if (typeof o.seq === "number" && Number.isInteger(o.seq) && o.seq > max) max = o.seq;
-  return max;
+  let max: number | null = null;
+  for (const o of lines) if (typeof o.seq === "number" && Number.isInteger(o.seq) && (max === null || o.seq > max)) max = o.seq;
+  return max ?? -1;
 }
 
 /** A value for a message: a scalar as itself, anything else by its kind, never by walking it. */
