@@ -314,6 +314,11 @@ describe("parley doctor", () => {
     const c = conforming();
     expect(rules(doctor({ ...c, receipt: c.receipt + "garbage\n" }))).toEqual(["R1.quarantined", "R7.receipt_no_end"]);
   });
+  test("a blank line after the receipt's end is its last line when stdout has no end", () => {
+    // The receipt's completeness is its own: it is judged whether or not stdout ends with end.
+    const c = conforming();
+    expect(rules(doctor({ ...c, stdout: edit(c.stdout, 2, () => null), receipt: c.receipt + "\n" }))).toEqual(["R1.blank", "R7.no_end", "R7.receipt_no_end"]);
+  });
   test("a malformed line after the receipt's end is its last line, in a receipt alone", () => {
     const c = conforming();
     expect(rules(doctor({ receipt: c.receipt + "garbage\n" }))).toEqual(["R1.quarantined", "R7.receipt_no_end"]);
