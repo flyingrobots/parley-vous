@@ -10,7 +10,9 @@
 //!    writer-built record is exempt too, except where the scrub changed one of its receipt-only
 //!    members ([`Check::receipt_only`]), which are always a tool's text: it is then judged against
 //!    its builder's members as scrubbed and its receipt members as handed over, so only those
-//!    replacements can withhold it.
+//!    replacements can withhold it, as [`Withheld::Conflict`] when one made a copy invalid, or as
+//!    [`Withheld::Unchecked`] (rule 3) when a copy cannot be evaluated, whether or not the
+//!    replacement introduced a violation.
 //! 2. Each copy a sink would receive is checked as scrubbed and as handed over. A failure the
 //!    scrubbed copy has and the original did not is one redaction caused: [`Withheld::Conflict`].
 //!    A record already invalid in the same way is not this rule's business.

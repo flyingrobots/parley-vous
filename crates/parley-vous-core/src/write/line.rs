@@ -251,8 +251,10 @@ impl LineWriter {
     /// [`Check::receipt_only`] names are the receipt's own and are always scrubbed as a tool's
     /// text, even under [`Scrub::Writer`], so a writer-built record whose receipt member the
     /// scrub changed is held to the document too, against its builder's members as scrubbed and
-    /// its receipt members as handed over, and is withheld when that replacement made either copy
-    /// invalid. The line returned is the receipt's copy (the whole record).
+    /// its receipt members as handed over. It is then withheld in either of two cases: that
+    /// replacement made either copy invalid ([`Withheld::Conflict`](crate::write::Withheld::Conflict)), or either copy cannot be
+    /// evaluated against the document ([`Withheld::Unchecked`](crate::write::Withheld::Unchecked)), even when the replacement
+    /// introduced no violation. The line returned is the receipt's copy (the whole record).
     ///
     /// # Errors
     ///
