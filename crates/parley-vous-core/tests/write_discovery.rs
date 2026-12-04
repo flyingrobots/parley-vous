@@ -981,93 +981,160 @@ fn every_way_a_document_can_pin_a_pair_is_held_to_the_pair_it_is_declared_for() 
 
 // Codex round 2: identity is decided by evaluating the document, not by reading its spellings.
 
-#[test]
-fn a_pin_inside_an_all_of_branch_is_held_to_the_declared_pair() {
-    let stamp = |branch: Value| json!({"type": "object", "allOf": [branch]});
-    let wrong_const = stamp(
-        json!({"properties": {"_schema": {"const": {"id": "count.other", "version": "1.0.0"}}}}),
-    );
-    let wrong_nested = stamp(
-        json!({"allOf": [{"properties": {"_schema": {"properties": {"version": {"enum": ["9.9.9"]}}}}}]}),
-    );
-    for (how, document) in [
-        ("const in an allOf branch", wrong_const),
-        ("enum in a nested allOf", wrong_nested),
-    ] {
-        let wrong = EmittedType {
-            schema: Some(document),
-            ..typed("count.plan", false)
-        };
-        let problem = refusal(&with_emits(vec![wrong]), Discovery::Help, Some("plan"));
-        assert!(problem.contains("count.plan@1.0.0"), "{how}: {problem}");
-    }
-    let right = stamp(
-        json!({"properties": {"_schema": {"const": {"id": "count.plan", "version": "1.0.0"}}}}),
-    );
-    let ok = EmittedType {
-        schema: Some(right),
+// Round 3: one bounded contract. The supported form is the root's `properties._schema`, read
+// directly; anything else that could constrain `_schema` is refused as unverifiable, naming the
+// pair; a document that merely says nothing about it, or says it elsewhere harmlessly, verifies.
+
+fn plan(document: Value) -> EmittedType {
+    EmittedType {
+        schema: Some(document),
         ..typed("count.plan", false)
-    };
+    }
+}
+
+fn accepts(document: Value) {
     discovery_records(
-        &with_emits(vec![ok]),
+        &with_emits(vec![plan(document)]),
         Discovery::Help,
         Some("plan"),
         &bookkeeping(),
     )
-    .unwrap();
+    .unwrap_or_else(|e| panic!("{e:?}"));
+}
+
+fn unverifiable(document: &Value) {
+    let error = discovery_records(
+        &with_emits(vec![plan(document.clone())]),
+        Discovery::Help,
+        Some("plan"),
+        &bookkeeping(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error,
+        DiscoveryError::PairUnverifiable {
+            declared: "count.plan@1.0.0".to_owned()
+        },
+        "{document}"
+    );
+    let problem = error.startup_failure().problem;
+    assert!(
+        problem.contains("count.plan@1.0.0") && problem.contains("cannot be shown"),
+        "{problem}"
+    );
+    // It names the pair and nothing of the document.
+    assert!(!problem.contains("count.other"), "{problem}");
+}
+
+fn mismatch(document: Value) -> String {
+    let error = discovery_records(
+        &with_emits(vec![plan(document)]),
+        Discovery::Help,
+        Some("plan"),
+        &bookkeeping(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, DiscoveryError::PairMismatch { .. }),
+        "{error:?}"
+    );
+    error.startup_failure().problem
+}
+
+const OTHER: &str =
+    r#"{"properties": {"_schema": {"const": {"id": "count.other", "version": "1.0.0"}}}}"#;
+
+#[test]
+fn a_pin_anywhere_but_the_roots_stamp_property_is_refused_as_unverifiable_naming_only_the_pair() {
+    let other: Value = serde_json::from_str(OTHER).unwrap();
+    let ok_stamp = json!({"_schema": {"const": {"id": "count.plan", "version": "1.0.0"}}});
+    for document in [
+        // A pin in a root applicator: reported at the root, so it is not followed.
+        json!({"allOf": [other.clone()]}),
+        json!({"anyOf": [other.clone()]}),
+        json!({"oneOf": [other.clone(), {"properties": ok_stamp}]}),
+        json!({"not": other.clone()}),
+        json!({"if": other.clone(), "then": {"type": "object"}}),
+        json!({"if": {"properties": {"kind": {"const": "a"}}}, "then": other.clone()}),
+        json!({"if": {"properties": {"kind": {"const": "a"}}}, "else": other.clone()}),
+        // A key that applies to member names, however the stamp is spelled.
+        json!({"propertyNames": {"not": {"const": "_schema"}}}),
+        json!({"patternProperties": {"^_s": {"const": 1}}}),
+        json!({"unevaluatedProperties": false}),
+        json!({"dependentSchemas": {"kind": other.clone()}}),
+        json!({"$ref": "#/$defs/stamp", "$defs": {"stamp": other.clone()}}),
+        json!({"allOf": [{"$ref": "#/$defs/stamp"}]}),
+        json!({"$dynamicRef": "#x"}),
+        // The stamp named in a definition, a root `const` or `enum` that fixes the whole object,
+        // a branch whose `additionalProperties` could forbid it.
+        json!({"$defs": {"stamp": other.clone()}, "type": "object"}),
+        json!({"const": {"_schema": {"id": "count.other", "version": "1.0.0"}}}),
+        json!({"enum": [{"_schema": {"id": "count.other", "version": "1.0.0"}}]}),
+        json!({"allOf": [{"additionalProperties": false}]}),
+        json!({"additionalProperties": {"type": "string"}}),
+        // The stamp subschema itself uses a keyword outside the supported form.
+        json!({"properties": {"_schema": {"properties": {"id": {"pattern": "^count"}}}}}),
+        json!({"properties": {"_schema": {"allOf": [{"const": {"id": "count.plan", "version": "1.0.0"}}]}}}),
+        json!({"properties": {"_schema": {"$ref": "#/$defs/s"}}}),
+        // Another dialect.
+        json!({"$schema": "http://json-schema.org/draft-07/schema#"}),
+    ] {
+        unverifiable(&document);
+    }
 }
 
 #[test]
-fn a_document_is_refused_as_unverifiable_only_where_the_undecidable_part_can_constrain_the_stamp() {
-    let plan = |document: Value| EmittedType {
-        schema: Some(document),
-        ..typed("count.plan", false)
-    };
-    let accept = |document: Value| {
-        discovery_records(
-            &with_emits(vec![plan(document)]),
-            Discovery::Help,
-            Some("plan"),
-            &bookkeeping(),
-        )
-        .unwrap_or_else(|e| panic!("{e:?}"));
-    };
-    // A construct the writer cannot evaluate on a field that is not `_schema`, or on the root as a
-    // string keyword, or in a definition nothing reaches: the document still verifies as not pinning another pair.
-    accept(json!({"type": "object", "properties": {"name": {"type": "string", "pattern": "^a"}}}));
-    accept(
-        json!({"type": "object", "pattern": "^a", "properties": {"when": {"format": "date-time"}}}),
+fn a_document_that_forbids_the_stamp_or_pins_another_pair_in_the_supported_form_is_a_mismatch() {
+    let problem = mismatch(
+        json!({"type": "object", "additionalProperties": false, "properties": {"a": {"type": "string"}}}),
     );
-    accept(
-        json!({"type": "object", "$defs": {"d": {"pattern": "x"}}, "properties": {"a": {"$ref": "#/$defs/d"}}}),
+    assert!(problem.contains("count.plan@1.0.0"), "{problem}");
+    // Stamp subschemas that do not allow the declared pair, in the supported form.
+    for stamp in [
+        json!({"const": {"id": "count.other", "version": "1.0.0"}}),
+        json!({"enum": [{"id": "count.other", "version": "1.0.0"}, {"id": "count.plan", "version": "2.0.0"}]}),
+        json!({"properties": {"id": {"const": "count.other"}, "version": {"const": "1.0.0"}}}),
+        json!({"properties": {"id": {"enum": ["count.plan"]}, "version": {"enum": ["2.0.0"]}}}),
+        json!({"type": "string"}),
+        json!({"additionalProperties": false, "properties": {"id": {"const": "count.plan"}}}),
+    ] {
+        mismatch(json!({"properties": {"_schema": stamp}}));
+    }
+    let named = mismatch(
+        json!({"properties": {"_schema": {"const": {"id": "count.other", "version": "1.0.0"}}}}),
     );
-    accept(
-        json!({"allOf": [{"properties": {"name": {"multipleOf": 2}}}], "properties": {"_schema": {"const": {"id": "count.plan", "version": "1.0.0"}}}}),
+    assert!(
+        named.contains("count.plan@1.0.0") && named.contains("count.other@1.0.0"),
+        "{named}"
     );
-    // Where it can constrain `_schema` it is refused as unverifiable, naming the pair.
-    let hidden = |document: Value| {
-        let problem = refusal(
-            &with_emits(vec![plan(document)]),
-            Discovery::Help,
-            Some("plan"),
-        );
-        assert!(
-            problem.contains("count.plan@1.0.0") && problem.contains("cannot be evaluated"),
-            "{problem}"
-        );
-    };
-    hidden(
-        json!({"properties": {"_schema": {"properties": {"id": {"type": "string", "pattern": "^count"}}}}}),
+}
+
+#[test]
+fn documents_that_say_nothing_harmful_about_the_stamp_verify() {
+    let stamp = json!({"_schema": {"type": "object", "required": ["id", "version"], "additionalProperties": false,
+        "properties": {"id": {"const": "count.plan"}, "version": {"const": "1.0.0", "description": "the exact version"}}}});
+    // The shape wesley-parley-vous renders for a tool message: closed or open, with a stamp
+    // property, and cross-field rules (`if`/`then`) that never mention `_schema`.
+    accepts(
+        json!({"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "required": ["event", "_schema"],
+        "properties": {"event": {"const": "plan"}, "_schema": stamp["_schema"].clone(), "mode": {"enum": ["a", "b"]}},
+        "if": {"properties": {"mode": {"const": "a"}}, "required": ["mode"]}, "then": {"required": ["extra"], "properties": {"extra": {"type": "string"}}}}),
     );
-    hidden(
-        json!({"$ref": "#/$defs/stamp", "$defs": {"stamp": {"properties": {"_schema": {"const": {"id": "count.other", "version": "1.0.0"}}}}}}),
+    // Closed root with the stamp listed: `additionalProperties` never applies to it.
+    accepts(json!({"type": "object", "additionalProperties": false, "properties": stamp.clone()}));
+    accepts(
+        json!({"type": "object", "additionalProperties": false, "properties": {"_schema": {"enum": [{"id": "count.plan", "version": "1.0.0"}]}}}),
     );
-    hidden(json!({"allOf": [{"$ref": "#/$defs/stamp"}]}));
-    hidden(
-        json!({"anyOf": [{"properties": {"_schema": {"properties": {"version": {"format": "date-time"}}}}}]}),
+    // A construct the writer cannot evaluate on any other member, or an applicator that never mentions `_schema`.
+    accepts(
+        json!({"type": "object", "properties": {"name": {"type": "string", "pattern": "^a"}, "when": {"format": "date-time"}}}),
     );
-    hidden(
-        json!({"patternProperties": {"^_s": {"const": {"id": "count.other", "version": "1.0.0"}}}}),
+    accepts(json!({"type": "object", "pattern": "^a", "properties": {"n": {"multipleOf": 2}}}));
+    accepts(
+        json!({"allOf": [{"properties": {"name": {"maxLength": 3}}}, {"required": ["name"]}], "properties": stamp}),
     );
-    hidden(json!({"$schema": "http://json-schema.org/draft-07/schema#"}));
+    // A `$ref` on another member never reaches the stamp.
+    accepts(json!({"type": "object", "properties": {"a": {"$ref": "#/$defs/d"}}}));
+    // No stamp property and no restriction: it pins nothing.
+    accepts(json!({"type": "object"}));
 }
