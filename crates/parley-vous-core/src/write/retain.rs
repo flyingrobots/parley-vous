@@ -9,14 +9,19 @@
 //!    ([`Filesystem::open_dir`]), never by path, and never through a link: a name that is a link
 //!    is not a receipt, and a link where a sidecar directory would be is removed, not followed. A
 //!    host that cannot hold the directory open has no retention ([`NotRetained::NoHeldDirectory`]).
-//! 2. **Only what the run declared.** A deletion is a bookkeeping effect (spec §4.3): the head
+//! 2. **Only after a head the receipt took whole.** A head whose append failed, or was cut
+//!    short, declares nothing in the receipt, and the receipt cannot record a deletion
+//!    ([`NotRetained::HeadNotInReceipt`]).
+//! 3. **Only what the run declared.** A deletion is a bookkeeping effect (spec §4.3): the head
 //!    must declare `{"op":"delete"}` with a `scope` that is the receipt directory or a directory
 //!    above it, compared component by component. Otherwise nothing is deleted
 //!    ([`NotRetained::Undeclared`]).
-//! 3. **Only this tool's receipts.** A `.jsonl` file counts when its first line is a
-//!    `receipt.head` whose `tool` is this run's. An empty file, a first line that is not JSON or
-//!    not a head, or a first line longer than 1 MiB, is not this tool's and is left alone.
-//! 4. **Never this run's own receipt, and never one in flight.** The run's own receipt counts
+//! 4. **Only this tool's receipts.** A `.jsonl` file counts when its first line is a
+//!    `receipt.head` whose `tool` is this run's, exactly as its head publishes it (`/tool` is
+//!    never scrubbed, so a secret that overlaps the name does not change whose a receipt is). An
+//!    empty file, a first line that is not JSON or not a head, or a first line longer than
+//!    1 MiB, is not this tool's and is left alone.
+//! 5. **Never this run's own receipt, and never one in flight.** The run's own receipt counts
 //!    toward the policy and is never a candidate. A receipt whose last line is not a
 //!    newline-terminated `end` is spared until it has gone unmodified for more than 24 hours, by
 //!    **the filesystem's clock**: the age is the run's own receipt's modification time less the
@@ -24,16 +29,17 @@
 //!    years ahead cannot expire a receipt another run is still writing
 //!    (flyingrobots/parley-vous#208). When the run's own receipt cannot be looked at, no
 //!    incomplete receipt is deleted.
-//! 5. **Oldest first, by the core's own order.** Candidates are ordered by modification time, then
+//! 6. **Oldest first, by the core's own order.** Candidates are ordered by modification time, then
 //!    by name in byte order, whatever order the host listed them in.
-//! 6. **Re-read at the decision, compared again before the deletion.** The age and the `end` are
-//!    read at the decision, not at the scan, and a receipt whose length or modification time
-//!    moved between the decision and its deletion is spared: its run may be alive
-//!    (flyingrobots/parley#112).
-//! 7. **The bundle as one.** The receipt goes first, and only once it is gone is its sidecar
+//! 7. **Re-read at the decision, compared again before the deletion.** The age, the `end` and
+//!    the owner are read at the decision, not at the scan, and a receipt whose length or
+//!    modification time moved between the decision and its deletion is spared: its run may be
+//!    alive (flyingrobots/parley#112). Its head is read once more just before the deletion, since
+//!    another tool's receipt put at the name with the same length and time differs only there.
+//! 8. **The bundle as one.** The receipt goes first, and only once it is gone is its sidecar
 //!    directory (`<run>/`) removed. A receipt that cannot be removed keeps its sidecars; a
 //!    sidecar directory that cannot be wholly removed is reported with what remains of it.
-//! 8. **Not on a dry run** (spec §4.3): the step says what would have been deleted.
+//! 9. **Not on a dry run** (spec §4.3): the step says what would have been deleted.
 //!
 //! No lock between a running program and retention is defined, and the window it leaves is
 //! accepted (spec §5.1).
@@ -151,19 +157,23 @@ pub struct Retained {
 /// run, and the `delete` scopes of its bookkeeping.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Declared {
+    /// Set only for a head the receipt took whole: until then nothing is declared there.
+    in_receipt: bool,
     tool: String,
     dry_run: bool,
     delete_scopes: Vec<String>,
 }
 
 impl Declared {
-    /// What `head` declares, as its members will be written.
-    pub(crate) fn of(head: &Head, scrubbed: impl Fn(&str) -> String) -> Self {
+    /// What `head` declares, once the receipt took it whole. Its `tool` is the identity the head
+    /// publishes: the writer writes `/tool` as declared, never scrubbed, and so does every other
+    /// writer's head, so ownership is compared with exactly that text.
+    pub(crate) fn of(head: &Head) -> Self {
         let body = head.record().body();
         let tool = body
             .get("tool")
             .and_then(Value::as_str)
-            .map_or_else(String::new, &scrubbed);
+            .map_or_else(String::new, String::from);
         let dry_run = body.get("dry_run") == Some(&Value::Bool(true));
         let delete_scopes = body
             .get("effects")
@@ -178,6 +188,7 @@ impl Declared {
                     .collect()
             });
         Self {
+            in_receipt: true,
             tool,
             dry_run,
             delete_scopes,
@@ -223,6 +234,9 @@ pub(crate) fn retain_bundles<F: Filesystem>(
     let Some(dir) = place.handle else {
         return RetentionOutcome::NotPerformed(NotRetained::NoHeldDirectory);
     };
+    if !declared.in_receipt {
+        return RetentionOutcome::NotPerformed(NotRetained::HeadNotInReceipt);
+    }
     if !declared.covers(&place.dir) {
         return RetentionOutcome::NotPerformed(NotRetained::Undeclared);
     }
@@ -241,7 +255,7 @@ pub(crate) fn retain_bundles<F: Filesystem>(
             .cmp(&b.modified)
             .then_with(|| a.name.as_bytes().cmp(b.name.as_bytes()))
     });
-    let chosen = choose(fs, dir, &candidates, excess, reference);
+    let chosen = choose(fs, dir, &declared.tool, &candidates, excess, reference);
     if chosen.is_empty() {
         return RetentionOutcome::InFlight { counted };
     }
@@ -251,7 +265,7 @@ pub(crate) fn retain_bundles<F: Filesystem>(
             receipts: chosen.into_iter().map(|seen| seen.name).collect(),
         };
     }
-    delete(fs, dir, &place.dir, chosen, counted)
+    delete(fs, dir, &place.dir, &declared.tool, chosen, counted)
 }
 
 /// This tool's receipts in the held directory, each as first seen. The listing's order is the
@@ -274,6 +288,7 @@ fn scan<F: Filesystem>(fs: &F, dir: DirHandle, tool: &str) -> Result<Vec<Seen>, 
 fn choose<F: Filesystem>(
     fs: &F,
     dir: DirHandle,
+    tool: &str,
     candidates: &[Seen],
     excess: u64,
     reference: Option<UnixNanos>,
@@ -287,6 +302,11 @@ fn choose<F: Filesystem>(
         let Some(now) = observe(fs, dir, &candidate.name) else {
             continue;
         };
+        // The name may now hold another file: whose it is is read again, not carried from the
+        // scan.
+        if head_tool(fs, dir, &now.name).as_deref() != Some(tool) {
+            continue;
+        }
         let stale = reference
             .and_then(|r| r.get().checked_sub(now.modified.get()))
             .is_some_and(|age| age > INCOMPLETE_GRACE_NANOS);
@@ -303,6 +323,7 @@ fn delete<F: Filesystem>(
     fs: &mut F,
     dir: DirHandle,
     dir_path: &str,
+    tool: &str,
     chosen: Vec<Seen>,
     counted: u64,
 ) -> RetentionOutcome {
@@ -310,8 +331,12 @@ fn delete<F: Filesystem>(
     let mut unfinished = Vec::new();
     let mut left = Vec::new();
     for decided in chosen {
-        // It moved since the decision: its run may be alive.
-        if observe(fs, dir, &decided.name).as_ref() != Some(&decided) {
+        // It moved since the decision: its run may be alive. Or another file is at the name with
+        // the same length and time, which only its head tells apart (the port has no file
+        // identity): it is not this tool's to delete.
+        if observe(fs, dir, &decided.name).as_ref() != Some(&decided)
+            || head_tool(fs, dir, &decided.name).as_deref() != Some(tool)
+        {
             continue;
         }
         let receipt_gone = match fs.remove_in(dir, &decided.name) {
@@ -396,11 +421,17 @@ fn has_ended<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> bool {
     let Some(body) = tail.strip_suffix(b"\n") else {
         return false;
     };
-    let last = body
-        .iter()
-        .rposition(|byte| *byte == b'\n')
-        .and_then(|at| body.get(at.saturating_add(1)..))
-        .unwrap_or(body);
+    // The last line is whole only when a newline inside the window precedes it, or the window
+    // starts at the file's first byte; otherwise it began before the window, and its suffix,
+    // whatever it looks like, is not a line.
+    let last = match body.iter().rposition(|byte| *byte == b'\n') {
+        Some(at) => body.get(at.saturating_add(1)..),
+        None if offset == 0 => Some(body),
+        None => None,
+    };
+    let Some(last) = last else {
+        return false;
+    };
     serde_json::from_slice::<Map<String, Value>>(last)
         .is_ok_and(|line| line.get("event").and_then(Value::as_str) == Some("end"))
 }

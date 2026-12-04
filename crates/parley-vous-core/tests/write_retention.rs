@@ -1033,10 +1033,12 @@ fn retention_after_a_short_head_append_deletes_nothing() {
 }
 
 /// This tool's completed receipt, two days old, replaced at the `nth` look (2: the decision, 3:
-/// just before the deletion) by another tool's completed receipt of the same length and time.
+/// just before the deletion) by another tool's completed receipt of the same length and time,
+/// beside a newer completed receipt of this tool; the count leaves room to delete one.
 fn retention_with_a_swapped_owner(nth: u32) -> (Retained, bool) {
     let mut fs = memory();
     plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
+    plant(&mut fs, "NEXT", "count", -DAY_MS, true);
     let mut racing = Racing::new(fs, "SWAP.jsonl", nth);
     let theirs = head_line("other") + STEP_LINE + END_LINE;
     assert_eq!(
@@ -1046,7 +1048,7 @@ fn retention_with_a_swapped_owner(nth: u32) -> (Retained, bool) {
     racing.replace = Some(theirs.into_bytes());
     let mut w = world_on(racing);
     let mut run = start(&mut w, tool("count", 1));
-    let retained = retain(&mut w, &mut run, 1);
+    let retained = retain(&mut w, &mut run, 2);
     let survives =
         w.fs.inner
             .borrow()
@@ -1060,6 +1062,16 @@ fn retention_with_a_swapped_owner(nth: u32) -> (Retained, bool) {
 fn another_tools_receipt_swapped_in_before_the_decision_is_not_deleted() {
     let (retained, survives) = retention_with_a_swapped_owner(2);
     assert!(survives, "{:?}", retained.outcome);
+    // It is not chosen at all, so the slot goes to this tool's next receipt.
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Deleted {
+            counted: 3,
+            receipts: vec!["NEXT.jsonl".into()],
+            unfinished: vec![],
+            left: vec![],
+        }
+    );
 }
 
 // Codex round 1, finding 3: and again just before the deletion, where the length and time alone
@@ -1068,6 +1080,15 @@ fn another_tools_receipt_swapped_in_before_the_decision_is_not_deleted() {
 fn another_tools_receipt_swapped_in_before_the_deletion_is_not_deleted() {
     let (retained, survives) = retention_with_a_swapped_owner(3);
     assert!(survives, "{:?}", retained.outcome);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Deleted {
+            counted: 3,
+            receipts: vec![],
+            unfinished: vec![],
+            left: vec![],
+        }
+    );
 }
 
 // Codex round 1, finding 4: a last line longer than the tail window is not read as `end` from

@@ -420,9 +420,12 @@ impl Run {
             .line(&mut self.started.writer, clock, supplied)
             .map_err(|e| self.clock_refusal(e))?;
         self.phase = Phase::HeadWritten;
-        let writer = &self.started.writer;
-        self.declared = Declared::of(head, |text| writer.scrubbed(text));
         let (written, may_hold) = self.deliver_receipt_detail(fs, &line);
+        // Retention acts on what the receipt declares: only a head the receipt took whole
+        // declares a deletion, and a receipt that refused it cannot record one.
+        if written.is_ok() {
+            self.declared = Declared::of(head);
+        }
         // The head's `redacted` field counts once the receipt may hold it: fail closed, since a
         // false claim hides a redaction and a true one only says the receipt is redacted.
         self.redacted |= head.redacted_any() && may_hold;
