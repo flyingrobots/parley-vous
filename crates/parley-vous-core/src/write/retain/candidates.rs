@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use serde_json::{Map, Value};
 
 use super::INCOMPLETE_GRACE_NANOS;
-use crate::port::{ByteWindow, DirHandle, EntryKind, Filesystem, UnixNanos};
+use crate::port::{ByteWindow, DirHandle, EntryKind, Filesystem, FsErrorKind, UnixNanos};
 use crate::write::line::RunId;
 
 /// The longest first line retention reads to learn whose a receipt is: a longer one is not a
@@ -132,6 +132,27 @@ pub(super) fn observe<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Opti
 /// `tool` no longer than [`HEAD_READ_LIMIT`]; `None` means "not this tool's" to a caller that
 /// deletes.
 pub(super) fn head_tool<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Option<String> {
+    let head = read_head(fs, dir, name)?;
+    head.get("tool").and_then(Value::as_str).map(String::from)
+}
+
+/// Whether the first line of `name` is a `receipt.head` of `tool` written by the run `run`: a
+/// run id is unique, so this identifies the receipt, where a tool name alone does not.
+pub(super) fn head_is_of_run<F: Filesystem>(
+    fs: &F,
+    dir: DirHandle,
+    name: &str,
+    tool: &str,
+    run: &str,
+) -> bool {
+    read_head(fs, dir, name).is_some_and(|head| {
+        head.get("tool").and_then(Value::as_str) == Some(tool)
+            && head.get("run").and_then(Value::as_str) == Some(run)
+    })
+}
+
+/// The first line of `name` when it is a `receipt.head` no longer than [`HEAD_READ_LIMIT`].
+fn read_head<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Option<Map<String, Value>> {
     let mut first: Vec<u8> = Vec::new();
     loop {
         let offset = u64::try_from(first.len()).ok()?;
@@ -151,10 +172,30 @@ pub(super) fn head_tool<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Op
         }
     }
     let head: Map<String, Value> = serde_json::from_slice(&first).ok()?;
-    if head.get("event").and_then(Value::as_str) != Some("receipt.head") {
-        return None;
+    (head.get("event").and_then(Value::as_str) == Some("receipt.head")).then_some(head)
+}
+
+/// What is at a bundle's sidecar name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SidecarName {
+    /// Nothing: the bundle has no sidecars.
+    Absent,
+    /// A directory, not a link: the bundle's sidecar directory.
+    Directory,
+    /// Anything else, or what cannot be looked at: the whole bundle is spared.
+    Stranger,
+}
+
+/// What is at the sidecar name `stem` beneath the held directory, looked at without following a
+/// link. A live pass and a preview decide by it alike.
+pub(super) fn sidecar_name<F: Filesystem>(fs: &F, dir: DirHandle, stem: &str) -> SidecarName {
+    match fs.metadata_in(dir, stem) {
+        Err(e) if e.kind() == FsErrorKind::NotFound => SidecarName::Absent,
+        Ok(meta) if !meta.is_link() && meta.kind() == EntryKind::Directory => {
+            SidecarName::Directory
+        }
+        _ => SidecarName::Stranger,
     }
-    head.get("tool").and_then(Value::as_str).map(String::from)
 }
 
 /// Whether the receipt's last line is a newline-terminated `end` (spec §3.3, §5.4), read from its

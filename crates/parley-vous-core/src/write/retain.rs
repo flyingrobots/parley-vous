@@ -7,8 +7,9 @@
 //! 1. **Only beneath the held directory.** Retention lists, looks at, reads and deletes through
 //!    the receipt directory the run has held open since placement
 //!    ([`Filesystem::open_dir`]), never by path, and never through a link: a name that is a link
-//!    is not a receipt, and a link where a sidecar directory would be is removed, not followed. A
-//!    host that cannot hold the directory open has no retention ([`NotRetained::NoHeldDirectory`]).
+//!    is not a receipt, and a link, a file or anything but a directory at a sidecar name spares
+//!    the whole bundle, untouched (rule 9). A host that cannot hold the directory open has no
+//!    retention ([`NotRetained::NoHeldDirectory`]).
 //! 2. **Only after a head the receipt took whole.** A head whose append failed, or was cut
 //!    short, declares nothing in the receipt, and the receipt cannot record a deletion
 //!    ([`NotRetained::HeadNotInReceipt`]).
@@ -83,7 +84,7 @@ mod candidates;
 mod delete;
 mod step;
 
-use candidates::{Seen, choose, observe, scan};
+use candidates::{Seen, SidecarName, choose, observe, scan, sidecar_name};
 use delete::Deleting;
 
 use serde_json::Value;
@@ -444,10 +445,16 @@ fn decide<F: Filesystem, R: Randomness>(
         return RetentionOutcome::InFlight { counted };
     }
     if declared.dry_run {
+        // A live pass spares a bundle whose sidecar name holds a stranger: so does the preview.
+        let (spared, receipts): (Vec<String>, Vec<String>) =
+            chosen.into_iter().map(|seen| seen.name).partition(|name| {
+                let stem = name.strip_suffix(".jsonl").unwrap_or(name);
+                sidecar_name(fs, dir, stem) == SidecarName::Stranger
+            });
         return RetentionOutcome::WouldDelete {
             counted,
-            receipts: chosen.into_iter().map(|seen| seen.name).collect(),
-            spared: Vec::new(),
+            receipts,
+            spared,
         };
     }
     let deleting = Deleting {

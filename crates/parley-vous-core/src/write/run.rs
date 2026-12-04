@@ -168,6 +168,11 @@ pub struct Run {
     redacted: bool,
     /// What the head declared that retention needs; empty until the head is written.
     declared: Declared,
+    /// Whether the receipt took the last event `emit` wrote: its own append, or its sidecar
+    /// reference's, succeeded (`None` before any). Lines written after it in the same call (`redaction` events, the
+    /// report of a failed sink) do not change it. `Emitted::receipt` (flyingrobots/parley-vous#357)
+    /// carries the same signal publicly and supersedes this field.
+    last_receipt_took: Option<bool>,
     phase: Phase,
 }
 
@@ -285,6 +290,7 @@ impl Run {
             reported_error: false,
             redacted: false,
             declared: Declared::default(),
+            last_receipt_took: None,
             phase: Phase::Started,
         }
     }
@@ -626,6 +632,7 @@ impl Run {
                 Ok(event) => {
                     // The reference is returned only once the receipt has taken it.
                     let (written, may_hold) = self.deliver_receipt_detail(fs, &event);
+                    self.last_receipt_took = Some(written.is_ok());
                     if written.is_ok() {
                         sidecar = Some(event);
                     } else if !may_hold {
@@ -644,11 +651,15 @@ impl Run {
                 }
                 Err(sidecar_failures) => {
                     failures.extend(sidecar_failures);
-                    failures.extend(self.deliver_receipt(fs, &line).err().flatten());
+                    let written = self.deliver_receipt(fs, &line);
+                    self.last_receipt_took = Some(written.is_ok());
+                    failures.extend(written.err().flatten());
                 }
             }
         } else {
-            failures.extend(self.deliver_receipt(fs, &line).err().flatten());
+            let written = self.deliver_receipt(fs, &line);
+            self.last_receipt_took = Some(written.is_ok());
+            failures.extend(written.err().flatten());
         }
         // The receipt's copy holds every replacement of the event, each at its place there.
         self.queue_redactions(&line);
@@ -693,9 +704,9 @@ impl Run {
         self.require_lines()?;
         let pass = retain_bundles(fs, randomness, &self.started.place, &self.declared, policy);
         let mut record_step = |record: Result<Record, Refusal>| {
-            // `emit` is Ok when a sink failed: the receipt took the step only if its sink was
-            // alive before and still is after.
-            let alive_before = self.alive(Sink::Receipt);
+            // `emit` is Ok when a sink failed: whether the receipt took the step is the step's
+            // own append, not the sink's state after the lines that follow it.
+            self.last_receipt_took = None;
             let emitted = self.emit(
                 fs,
                 clock,
@@ -706,7 +717,7 @@ impl Run {
             )?;
             Ok(StepWritten {
                 line: emitted.line,
-                in_receipt: alive_before && self.alive(Sink::Receipt),
+                in_receipt: self.last_receipt_took == Some(true),
             })
         };
         let recovery_step = pass.recovery.step_record().map(&mut record_step);

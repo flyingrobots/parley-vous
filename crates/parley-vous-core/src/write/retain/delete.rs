@@ -11,7 +11,9 @@
 //! is 128 bits from the randomness port as 32 lowercase hexadecimal digits, shared by the two
 //! parts of one bundle. A quarantine name never ends in `.jsonl`, so no retention and no reader
 //! takes it for a receipt, and it names the original, so the original name can always be given
-//! back.
+//! back. Recovery admits only a name of exactly this shape whose stem is a run id
+//! ([`RunId::parse`]): any other `.retention-*` entry is not this module's, and is never
+//! renamed.
 //!
 //! # Deleting one bundle
 //!
@@ -43,22 +45,26 @@
 //!
 //! | Left | Means | Recovery |
 //! | --- | --- | --- |
-//! | `.sidecars` only, `<stem>.jsonl` this tool's | stopped between the two moves | sidecars to `<stem>` if it is free |
+//! | `.sidecars` only, `<stem>.jsonl` the receipt of the run `<stem>` (its head's `run` is the stem, its `tool` this tool's) | stopped between the two moves | sidecars to `<stem>` if it is free |
 //! | `.sidecars` and `.held` | stopped after both moves, before the receipt was deleted | the receipt to `<stem>.jsonl`, then the sidecars to `<stem>`, each if free |
 //! | `.held` only | the bundle had no sidecars | the receipt to `<stem>.jsonl` if free |
-//! | `.sidecars` only, no receipt of this tool at `<stem>.jsonl` | the receipt was deleted | nothing: stranded |
+//! | `.sidecars` only, and no such receipt at `<stem>.jsonl` | the receipt was deleted, and the name may be another run's | nothing: stranded |
 //!
 //! The receipt goes back before its sidecars, so its name is held while they return to the
-//! stem, and sidecars go back only behind a receipt of this tool. Whatever cannot go back stays
+//! stem, and sidecars go back only behind the receipt of their own run: a tool name alone does
+//! not identify it, since another run of the tool may hold the name. Whatever cannot go back stays
 //! under its quarantine name and is reported as stranded. A dry run takes no lock and moves
 //! nothing: it reports what recovery would give back.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::candidates::{Seen, eligible, head_tool, observe};
+use super::candidates::{
+    Seen, SidecarName, eligible, head_is_of_run, head_tool, observe, sidecar_name,
+};
 use super::{Recovery, RetentionOutcome, Stranded};
 use crate::port::{DirHandle, EntryKind, Filesystem, FsErrorKind, Randomness, UnixNanos};
+use crate::write::line::RunId;
 
 /// The prefix of every quarantine name.
 const QUARANTINE_PREFIX: &str = ".retention-";
@@ -155,10 +161,10 @@ impl Deleting<'_> {
         let bundle = Bundle::new(&decided.name, &token(randomness));
         // Only a directory at the stem is the bundle's sidecar directory. A file, a link or
         // anything else there spares the whole bundle, and neither name is touched.
-        let has_sidecars = match fs.metadata_in(self.dir, &bundle.stem) {
-            Err(e) if e.kind() == FsErrorKind::NotFound => false,
-            Ok(meta) if !meta.is_link() && meta.kind() == EntryKind::Directory => true,
-            _ => {
+        let has_sidecars = match sidecar_name(fs, self.dir, &bundle.stem) {
+            SidecarName::Absent => false,
+            SidecarName::Directory => true,
+            SidecarName::Stranger => {
                 tally.spared.push(bundle.receipt);
                 return;
             }
@@ -357,10 +363,17 @@ fn recover_bundle<F: Filesystem>(
         // The receipt was moved aside and never deleted: it goes back first, and its sidecars
         // only after it, so its name is held while they return to the stem.
         Some(part) => move_back(fs, part, recovery),
-        // No receipt aside: it was deleted, or the pass stopped before moving it. Only a receipt
-        // of this tool still at its name says the latter.
+        // No receipt aside: it was deleted, or the pass stopped before moving it. Only the
+        // receipt of that very run still at its name says the latter: its head's `run` is the
+        // stem, and a run id is unique. A receipt of the same tool by another run is not it.
         None => sidecars.is_some_and(|part| {
-            head_tool(fs, dir, &alloc::format!("{}.jsonl", part.stem)).as_deref() == Some(tool)
+            head_is_of_run(
+                fs,
+                dir,
+                &alloc::format!("{}.jsonl", part.stem),
+                tool,
+                part.stem,
+            )
         }),
     };
     if let Some(part) = sidecars {
@@ -398,7 +411,9 @@ fn parse(name: &str) -> Option<Part<'_>> {
         Some(stem) => (stem, true),
         None => (rest.strip_suffix(SIDECARS)?, false),
     };
-    (!stem.is_empty()).then_some(Part {
+    // Only what this module generates: a 32-digit lowercase token and a run id.
+    RunId::parse(stem)?;
+    Some(Part {
         name,
         token,
         stem,
