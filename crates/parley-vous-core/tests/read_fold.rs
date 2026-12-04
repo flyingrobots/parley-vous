@@ -1595,12 +1595,25 @@ fn two_runs_whose_bootstrap_receipt_paths_differ_still_fold() {
     // the run's receipt, which differs from run to run and is no part of what the run did.
     let bootstrap = |run: &str, path: &str| {
         format!(
-            "{{\"event\":\"run\",\"t\":99,\"seq\":0,\"run\":\"{run}\",\"tool\":\"count\",\"v\":\"0.1.0\",\"receipt\":\"{path}\",\"_schema\":{{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}}}"
+            "{{\"event\":\"run\",\"t\":99,\"seq\":0,\"run\":\"{run}\",\"tool\":\"count\",\"v\":\"0.1.0\",\"paths\":{{\"receipt\":\"{path}\"}},\"_schema\":{{\"id\":\"parley-vous.run.bootstrap\",\"version\":\"1.0.0\"}}}}"
         )
     };
     let (a, b) = (run_id(1), run_id(2));
     let (mut la, mut lb) = (Spec::new().lines(&a), Spec::new().lines(&b));
     la.insert(0, bootstrap(&a, "/work/.parley-vous/receipts/a.jsonl"));
     lb.insert(0, bootstrap(&b, "/work/.parley-vous/receipts/b.jsonl"));
+    // The fixture is the shipped shape: each bootstrap line validates against its schema.
+    let validator = parley_vous_core::read::Validator::shipped();
+    for line in [&la[0], &lb[0]] {
+        let value: serde_json::Value = serde_json::from_str(line).unwrap();
+        assert!(
+            matches!(
+                validator.validate(&value),
+                parley_vous_core::read::Validation::Validated { .. }
+            ),
+            "{line}: {:?}",
+            validator.validate(&value)
+        );
+    }
     assert_eq!(fold_count(&[(a, la), (b, lb)]), 1);
 }
