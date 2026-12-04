@@ -153,6 +153,12 @@ describe("REL-3a a pending changelog heading", () => {
     }
   });
 
+  test("a bare CR ends a line too: CR, LF and CRLF all separate lines", () => {
+    expect(versionHeadings("~~~\r~~~\n## [1.2.3] — 2026-12-04\n").map((h) => h.form)).toEqual(["dated"]);
+    expect(versionHeadings("# C\r## [1.2.3] — unreleased\r## [1.2.2] — 2026-12-03\r").map((h) => h.version)).toEqual(["1.2.3", "1.2.2"]);
+    expect(versionHeadings("~~~\r## [1.2.3] — unreleased\r~~~\r\n## [1.2.2] — 2026-12-03\n").map((h) => h.version)).toEqual(["1.2.2"]);
+  });
+
   // The workflow's own step, run: a pending heading must make it fail and a dated one must not, so
   // a step that calls the rule and ignores its answer does not pass this.
   test("the release workflow's sanity step exits 0 for a dated heading and non-zero for a pending one", () => {
