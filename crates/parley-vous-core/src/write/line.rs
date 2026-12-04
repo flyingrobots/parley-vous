@@ -10,7 +10,7 @@ use crate::port::{Clock, Randomness, UnixMillis};
 use crate::write::check::{check_line, violations_of};
 use crate::write::copies::Copies;
 use crate::write::record::Record;
-use crate::write::refusal::Refusal;
+use crate::write::refusal::{Refusal, Violation};
 use crate::write::render::{LineParts, render_line};
 use crate::write::scrub::{Pointer, Scrub, check_publishable, scrub_body_pointers_at};
 use crate::write::secrets::SecretSet;
@@ -259,7 +259,7 @@ impl LineWriter {
         scrub: &Scrub<'_>,
         check: &Check<'_>,
     ) -> Result<Line, Refusal> {
-        self.copies_checked(clock, record, scrub, check)
+        self.copies_checked(clock, record, scrub, check, Wanted::StreamAndReceipt)
             .map(Copies::into_receipt)
     }
 
@@ -298,10 +298,17 @@ impl LineWriter {
     }
 
     /// One event as the copies its sinks receive, with one `seq` and one `t`: the receipt's, the
-    /// whole record, and, when `check.receipt_only` names members the record has, the stream's,
-    /// the record without them (spec §1.3). The record is scrubbed once, so a member holds the
-    /// same text in both copies, and each copy is held to the schema document and to spec §1.5:
-    /// when either fails, neither is returned and no `seq` is taken.
+    /// whole record, and, when `check.receipt_only` names members the record has and `wanted`
+    /// asks for it, the stream's, the record without them (spec §1.3). The record is scrubbed
+    /// once, so a member holds the same text in both copies.
+    ///
+    /// The members `check.receipt_only` names are the receipt's own, never the builder's: they
+    /// are always scrubbed as a tool's text (strings, scalars and names, with no verbatim place
+    /// and none of the writer's own positions), whatever `scrub` says of the rest, so a secret in
+    /// one is replaced and recorded wherever it sits. Each copy is held to the schema document
+    /// (§5.3: a tool's record when the scrub changed it, a writer-built one when the scrub changed
+    /// a receipt member, judged against what the builder handed over) and to §1.5: when either
+    /// fails, neither is returned and no `seq` is taken.
     ///
     /// # Errors
     ///
@@ -312,14 +319,20 @@ impl LineWriter {
         record: &Record,
         scrub: &Scrub<'_>,
         check: &Check<'_>,
+        wanted: Wanted,
     ) -> Result<Copies, Refusal> {
         self.refused_at.clear();
         if matches!(scrub, Scrub::Tool) && self.secrets.occurs_in(record.event()) {
             return Err(Refusal::EventCarriesSecret);
         }
-        let places = self.honoured_places(record);
-        let (body, found) = scrub_body_pointers_at(record.body(), &self.secrets, scrub, &places)?;
-        check_publishable(&self.secrets, &found)?;
+        let parts_scrubbed = self.scrub_parts(record, scrub, check)?;
+        let Scrubbed {
+            body,
+            found,
+            own,
+            receipt_found,
+            before,
+        } = parts_scrubbed;
         let scrubbed_found: Vec<ScrubbedPointer> = found
             .iter()
             .map(|p| ScrubbedPointer::from_found(p, &self.secrets))
@@ -334,14 +347,30 @@ impl LineWriter {
         }
         let t = line_time(clock.wall())?;
         let seq = self.next_seq;
-        if matches!(scrub, Scrub::Tool) && check.document.is_some() && !redacted_at.is_empty() {
+        // With no stream copy, the receipt's is the only one to hold to the document.
+        let judged = Check {
+            document: check.document,
+            receipt_only: match wanted {
+                Wanted::StreamAndReceipt => check.receipt_only,
+                Wanted::ReceiptAlone => &[],
+            },
+        };
+        let changed = match scrub {
+            Scrub::Tool => !redacted_at.is_empty(),
+            Scrub::Writer { .. } => !receipt_found.is_empty(),
+        };
+        if check.document.is_some() && changed {
+            let (original, redacted) = match &before {
+                Some(before) => (before, &receipt_found),
+                None => (record.body(), &scrubbed_found),
+            };
             judge(
                 &self.secrets,
-                check,
-                record.body(),
+                &judged,
+                original,
                 &body,
                 &self.envelope_head(record, t, seq),
-                &scrubbed_found,
+                redacted,
                 (record.schema_id(), record.schema_version()),
             )
             .map_err(Refusal::Withheld)?;
@@ -354,8 +383,7 @@ impl LineWriter {
             order: record.order(),
         };
         let text = render_checked(&self.secrets, &mut self.refused_at, record, &parts, &body)?;
-        let own = receipt_names(record, scrub, check, &self.secrets);
-        let stream = if own.is_empty() {
+        let stream = if own.is_empty() || matches!(wanted, Wanted::ReceiptAlone) {
             None
         } else {
             let mut stream_body = body.clone();
@@ -391,6 +419,73 @@ impl LineWriter {
             stream,
         })
     }
+
+    /// `record`'s body scrubbed: the builder's members as `scrub` says, honouring the verbatim
+    /// places this writer accepts, and the receipt's own members (`check.receipt_only`, those the
+    /// record has) always as a tool's text.
+    fn scrub_parts(
+        &self,
+        record: &Record,
+        scrub: &Scrub<'_>,
+        check: &Check<'_>,
+    ) -> Result<Scrubbed, Refusal> {
+        let places = self.honoured_places(record);
+        let is_own = |name: &str| check.receipt_only.contains(&name);
+        if !record.body().keys().any(|name| is_own(name)) {
+            let (body, found) =
+                scrub_body_pointers_at(record.body(), &self.secrets, scrub, &places)?;
+            check_publishable(&self.secrets, &found)?;
+            return Ok(Scrubbed {
+                body,
+                found,
+                own: Vec::new(),
+                receipt_found: Vec::new(),
+                before: None,
+            });
+        }
+        let (mut builders, mut receipts) = (Map::new(), Map::new());
+        for (name, member) in record.body() {
+            let part = if is_own(name) {
+                &mut receipts
+            } else {
+                &mut builders
+            };
+            part.insert(name.clone(), member.clone());
+        }
+        let (mut body, mut found) =
+            scrub_body_pointers_at(&builders, &self.secrets, scrub, &places)?;
+        let (theirs, their_found) =
+            scrub_body_pointers_at(&receipts, &self.secrets, &Scrub::Tool, &[])?;
+        // A writer-built record is judged against its builder's members as scrubbed and the
+        // receipt's as handed over, so only what the receipt's scrub changed can withhold it.
+        let before = match scrub {
+            Scrub::Tool => None,
+            Scrub::Writer { .. } => {
+                let mut before = body.clone();
+                before.extend(receipts);
+                Some(before)
+            }
+        };
+        let own: Vec<String> = theirs.keys().cloned().collect();
+        for (name, member) in theirs {
+            if body.insert(name, member).is_some() {
+                return Err(Refusal::Invalid(Violation::RepeatedName));
+            }
+        }
+        let receipt_found: Vec<ScrubbedPointer> = their_found
+            .iter()
+            .map(|p| ScrubbedPointer::from_found(p, &self.secrets))
+            .collect();
+        found.extend(their_found);
+        check_publishable(&self.secrets, &found)?;
+        Ok(Scrubbed {
+            body,
+            found,
+            own,
+            receipt_found,
+            before,
+        })
+    }
 }
 
 /// The record's `_schema` stamp: its `id` and `version`.
@@ -407,24 +502,28 @@ fn stamp_of(record: &Record) -> Value {
     Value::Object(stamp)
 }
 
-/// The names, as the scrub writes them, of the members of `record` only the receipt's copy
-/// carries: those `check.receipt_only` names that the record has. A tool's name may have been
-/// replaced; two names never become one, which the scrub refuses.
-fn receipt_names(
-    record: &Record,
-    scrub: &Scrub<'_>,
-    check: &Check<'_>,
-    secrets: &SecretSet,
-) -> Vec<String> {
-    check
-        .receipt_only
-        .iter()
-        .filter(|name| record.body().contains_key(**name))
-        .map(|name| match scrub {
-            Scrub::Tool => secrets.replace(name).unwrap_or_else(|| String::from(*name)),
-            Scrub::Writer { .. } => String::from(*name),
-        })
-        .collect()
+/// Which copies of an event to render.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Wanted {
+    /// The receipt's and, when the receipt has members of its own, the stream's.
+    StreamAndReceipt,
+    /// The receipt's alone: the event goes to no stream.
+    ReceiptAlone,
+}
+
+/// A record's body as scrubbed for its copies.
+struct Scrubbed {
+    /// The whole body, scrubbed.
+    body: Map<String, Value>,
+    /// Every place a secret was replaced, the receipt's members' included.
+    found: Vec<Pointer>,
+    /// The receipt's own members, by the names the scrub gave them.
+    own: Vec<String>,
+    /// The places a secret was replaced in the receipt's own members.
+    receipt_found: Vec<ScrubbedPointer>,
+    /// For a writer-built record with members of the receipt's own: the builder's members as
+    /// scrubbed and the receipt's as handed over, what the record is judged against.
+    before: Option<Map<String, Value>>,
 }
 
 /// Whether the JSON Pointer `place` is the top-level member `name` or inside it.

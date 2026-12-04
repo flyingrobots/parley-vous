@@ -15,14 +15,21 @@
 //!    values, and refused.
 //! 3. An equal shared member is the record's: it is written once, from the record, so the copies
 //!    agree on it byte for byte.
-//! 4. The rest are the receipt's own. The record and they are scrubbed together, as one record,
-//!    so a pointer to a replacement names its place in the receipt's copy, and the stream's copy
-//!    is that scrubbed record without them ([`LineWriter::copies`]). Both copies are held to the
+//! 4. The rest are the receipt's own. They are scrubbed in the same pass as the record, so a
+//!    pointer to a replacement names its place in the receipt's copy, and the stream's copy is
+//!    the scrubbed record without them ([`LineWriter::copies`]). Both copies are held to the
 //!    schema document the writer holds for the pair (spec §5.3) and to §1.5; neither is written
 //!    when either fails.
 //!
-//! The scrub, the verbatim rule and the pointer checks are the line writer's, unchanged: the
-//! receipt's members pass through them as the record's do.
+//! **The receipt's own members are always a tool's text** (fail safe; the coordinator's ruling on
+//! flyingrobots/parley-vous#349, option B). Under [`Scrub::Writer`] the writer's exemptions (the
+//! `verbatim` members, the record's verbatim places, its own fixed positions such as `/name` and
+//! `/code`, and its numbers, booleans and names) are for the members the record's builder
+//! supplied, never for the receipt's: those are scrubbed as [`Scrub::Tool`] scrubs, wherever they
+//! sit, and each replacement is recorded. A writer-built record whose receipt member's
+//! replacement breaks the schema document is withheld, as a tool's record is; it is judged
+//! against its builder's members as scrubbed and the receipt's as handed over. The pointer checks
+//! are the line writer's, unchanged.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -31,7 +38,7 @@ use serde_json::{Map, Value};
 
 use crate::port::Clock;
 use crate::schema::values_equal;
-use crate::write::line::{Line, LineWriter};
+use crate::write::line::{Line, LineWriter, Wanted};
 use crate::write::record::{Record, nests_beyond};
 use crate::write::refusal::Refusal;
 use crate::write::render::MAX_DEPTH;
@@ -85,9 +92,9 @@ impl LineWriter {
     /// [`LineWriter::line`] scrubs, and each held to `document`, the schema document the writer
     /// holds for the record's pair, as [`LineWriter::line_checked`] holds a line.
     ///
-    /// With no member of its own in `receipt_extra`, the copies are one line. Under
-    /// [`Scrub::Writer`] the receipt's members are scrubbed as the record's are, except that
-    /// `verbatim` never names one of them.
+    /// With no member of its own in `receipt_extra`, the copies are one line. Whatever `scrub`
+    /// says, the receipt's own members are scrubbed as a tool's text, with none of the writer's
+    /// exemptions (see the module).
     ///
     /// # Errors
     ///
@@ -105,34 +112,11 @@ impl LineWriter {
     ) -> Result<Copies, Refusal> {
         let (whole, own) = with_receipt_extra(record, receipt_extra, self.secrets())?;
         let own: Vec<&str> = own.iter().map(String::as_str).collect();
-        let kept = verbatim_kept(scrub, &own);
         let check = Check {
             document,
             receipt_only: &own,
         };
-        self.copies_checked(clock, &whole, &scrub_of(scrub, &kept), &check)
-    }
-}
-
-/// The members a writer-built record's scrub leaves as given, less the receipt's own members
-/// `own`: `verbatim` names members of the record its builder wrote, and a receipt's member of the
-/// same name is not one of them, so it is scrubbed.
-pub(crate) fn verbatim_kept<'a>(scrub: &Scrub<'a>, own: &[&str]) -> Vec<&'a str> {
-    match scrub {
-        Scrub::Tool => Vec::new(),
-        Scrub::Writer { verbatim } => verbatim
-            .iter()
-            .copied()
-            .filter(|name| !own.contains(name))
-            .collect(),
-    }
-}
-
-/// `scrub` with `kept` (from [`verbatim_kept`]) as its verbatim members.
-pub(crate) fn scrub_of<'a>(scrub: &Scrub<'_>, kept: &'a [&'a str]) -> Scrub<'a> {
-    match scrub {
-        Scrub::Tool => Scrub::Tool,
-        Scrub::Writer { .. } => Scrub::Writer { verbatim: kept },
+        self.copies_checked(clock, &whole, scrub, &check, Wanted::StreamAndReceipt)
     }
 }
 

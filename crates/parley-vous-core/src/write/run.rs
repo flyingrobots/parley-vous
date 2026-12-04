@@ -62,10 +62,10 @@ use serde_json::Map;
 use crate::digest::sha256_hex;
 use crate::messages::{End, Error, Redaction, SchemaRef, Sidecar};
 use crate::port::{Access, Clock, Filesystem, FsErrorKind, StreamName, Streams};
-use crate::write::copies::{Copies, scrub_of, verbatim_kept, with_receipt_extra};
+use crate::write::copies::{Copies, with_receipt_extra};
 use crate::write::declared::Supplied;
 use crate::write::head::Head;
-use crate::write::line::Line;
+use crate::write::line::{Line, Wanted};
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::scrub::Scrub;
@@ -494,10 +494,12 @@ impl Run {
     /// beside the receipt. On [`Route::Receipt`] (a record that is not an error or a warning) there
     /// is no stream copy, and the receipt takes the record with them as one line.
     ///
-    /// An empty `receipt_extra` is [`Run::emit`]. Under [`Scrub::Writer`] the receipt's members
-    /// are writer-built like the record (strings scrubbed, the writer's own positions, numbers,
-    /// booleans and names not: scrub a tool's value with [`Scrub::Tool`] first), except that
-    /// `verbatim` never names one of them: a receipt member of a `verbatim` name is scrubbed.
+    /// An empty `receipt_extra` is [`Run::emit`]. Whatever `scrub` says, the receipt's own
+    /// members are a tool's text: under [`Scrub::Writer`] the writer's exemptions (`verbatim`,
+    /// its fixed positions such as `/name` and `/code`, its numbers, booleans and names) cover
+    /// only the members the record's builder supplied, so a secret in a receipt member is
+    /// replaced and recorded wherever it sits, on every route, and a writer-built record whose
+    /// receipt member's replacement breaks the document the run holds is withheld (§5.3).
     ///
     /// # Errors
     ///
@@ -530,16 +532,7 @@ impl Run {
         let (whole, own) =
             with_receipt_extra(record, receipt_extra, self.started.writer.secrets())?;
         let own: Vec<&str> = own.iter().map(String::as_str).collect();
-        let kept = verbatim_kept(scrub, &own);
-        self.emit_event(
-            fs,
-            clock,
-            streams,
-            route,
-            &whole,
-            &own,
-            &scrub_of(scrub, &kept),
-        )
+        self.emit_event(fs, clock, streams, route, &whole, &own, scrub)
     }
 
     /// [`Run::emit`] of `record`, whose members named in `receipt_only` are the receipt's alone.
@@ -582,17 +575,19 @@ impl Run {
             document: self
                 .documents
                 .find(record.schema_id(), record.schema_version()),
-            // With no stream copy, the receipt's members are simply the record's.
-            receipt_only: if route == Route::Receipt {
-                &[]
-            } else {
-                receipt_only
-            },
+            receipt_only,
+        };
+        // With no stream copy, the receipt's is the one line; its own members are still scrubbed
+        // as a tool's text.
+        let wanted = if route == Route::Receipt {
+            Wanted::ReceiptAlone
+        } else {
+            Wanted::StreamAndReceipt
         };
         let copies = match self
             .started
             .writer
-            .copies_checked(clock, record, scrub, &check)
+            .copies_checked(clock, record, scrub, &check, wanted)
         {
             Ok(copies) => copies,
             Err(refusal) => return Err(self.output_refusal(refusal, record)),
