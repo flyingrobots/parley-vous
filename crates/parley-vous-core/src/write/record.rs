@@ -31,6 +31,9 @@ pub struct Record {
     unrepresentable: Vec<String>,
     /// Body members to write first, in this order (see [`Record::ordered`]).
     order: Vec<&'static str>,
+    /// Places (JSON Pointers into the body) whose strings the record's builder wrote already
+    /// scrubbed, from a `ScrubbedPointer`: a writer-mode scrub writes them as they are.
+    verbatim: Vec<String>,
 }
 
 impl core::fmt::Debug for Record {
@@ -103,6 +106,7 @@ impl Record {
             body: members,
             unrepresentable: Vec::new(),
             order: Vec::new(),
+            verbatim: Vec::new(),
         })
     }
 
@@ -152,6 +156,17 @@ impl Record {
         self
     }
 
+    /// This record with the strings at `places` marked as already scrubbed.
+    #[must_use]
+    pub(crate) fn with_verbatim_places(mut self, places: Vec<String>) -> Self {
+        self.verbatim = places;
+        self
+    }
+
+    pub(crate) fn verbatim_places(&self) -> &[String] {
+        &self.verbatim
+    }
+
     pub(crate) fn order(&self) -> &[&'static str] {
         &self.order
     }
@@ -169,6 +184,31 @@ impl Record {
 /// walk has no depth of its own to overflow.
 pub(crate) fn nests_beyond(members: &Map<String, Value>, limit: usize) -> bool {
     let mut stack: Vec<(&Value, usize)> = members.values().map(|v| (v, 2)).collect();
+    while let Some((value, level)) = stack.pop() {
+        match value {
+            Value::Array(items) => {
+                if level > limit {
+                    return true;
+                }
+                stack.extend(items.iter().map(|v| (v, level + 1)));
+            }
+            Value::Object(children) => {
+                if level > limit {
+                    return true;
+                }
+                stack.extend(children.values().map(|v| (v, level + 1)));
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Whether `value`, counted as level 1, has a container below `limit` levels. Iterative, like
+/// [`nests_beyond`], so a value nested far past the limit is measured without being walked by
+/// recursion (and, by whoever calls this first, without being cloned).
+pub(crate) fn value_nests_beyond(value: &Value, limit: usize) -> bool {
+    let mut stack: Vec<(&Value, usize)> = alloc::vec![(value, 1)];
     while let Some((value, level)) = stack.pop() {
         match value {
             Value::Array(items) => {

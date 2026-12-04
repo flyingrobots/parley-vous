@@ -12,8 +12,8 @@ use serde_json::{Map, Value};
 use super::bounds::{MAX_INTEGER, shipped};
 use super::defect::{Defect, DefectCode};
 use super::file::{FileRead, PairStatus, Record, Violation};
+use super::identity::is_protocol_record;
 use super::locate::Where;
-use super::number::values_equal;
 use super::path::normalise;
 use super::replay::{Replay, rule};
 use super::scan::{READER_DEPTH_LIMIT, Top, inspect};
@@ -21,6 +21,7 @@ use super::validate::{UnvalidatedWhy, Validation, Validator};
 use crate::digest::sha256_hex;
 use crate::messages::from_line;
 use crate::port::{Filesystem, FsErrorKind};
+use crate::schema::values_equal;
 
 /// A receipt file a run's records were read from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,6 +118,10 @@ pub struct SidecarResolution {
 
 /// One event of a run: copies folded.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a separate fact about where a record's copies came from"
+)]
 pub struct LoadedRecord {
     /// The run.
     pub run: String,
@@ -134,6 +139,10 @@ pub struct LoadedRecord {
     pub copies: usize,
     /// Restored from a sidecar.
     pub from_sidecar: bool,
+    /// The `seq` of each `sidecar` event whose verified stored record this is: empty unless
+    /// `from_sidecar`. A record restored by one event is not restored by another that names the
+    /// same source and did not resolve.
+    pub restored_by: Vec<u64>,
     /// Every copy came from a projection (§8).
     pub projected: bool,
     /// The transforms whose copies this body came from.
@@ -146,6 +155,10 @@ pub struct LoadedRecord {
     pub pair: PairStatus,
     /// The run had a line held back, so this record's run is never folded into another.
     pub run_held_back: bool,
+    /// Every copy of this record is the opening `history.transform` line of its own projected
+    /// file, the one the loader took as that file's mark (§8): the line names the projection, not
+    /// a place in the run's sequence. One ordinary copy anywhere makes it `false`.
+    pub opener_only: bool,
     /// What validating the merged record found (spec §4.5, §4.6).
     pub validation: Validation,
 }
@@ -215,6 +228,8 @@ struct Transform {
     name: String,
     sha256: String,
     seq: u64,
+    /// The line the mark is on: the opener is that line and no other of the file.
+    line: usize,
 }
 
 struct Raw<'a> {
@@ -234,9 +249,11 @@ struct Held {
     line: usize,
     copies: usize,
     from_sidecar: bool,
+    restored_by: Vec<u64>,
     projected_by: Vec<String>,
     violations: Vec<Violation>,
     pair: PairStatus,
+    only_openers: bool,
 }
 
 const ENVELOPE: [&str; 5] = ["event", "t", "seq", "run", "_schema"];
@@ -287,9 +304,13 @@ struct Incoming<'a> {
     file: &'a str,
     line: usize,
     from_sidecar: bool,
+    /// The `seq` of the `sidecar` event that restored this copy, when one did.
+    restored_by: Option<u64>,
     projected_by: &'a [String],
     violations: &'a [Violation],
     pair: PairStatus,
+    /// This copy is the opening transform line of its own projected file.
+    opener: bool,
 }
 
 /// How much of a value a defect quotes: enough to see what each copy said, not a megabyte.
@@ -332,15 +353,19 @@ fn fold(
                 line: copy.line,
                 copies: 1,
                 from_sidecar: copy.from_sidecar,
+                restored_by: copy.restored_by.into_iter().collect(),
                 projected_by: copy.projected_by.to_vec(),
                 violations: copy.violations.to_vec(),
                 pair: copy.pair,
+                only_openers: copy.opener,
             },
         );
         return;
     };
     seen.copies += 1;
+    seen.only_openers &= copy.opener;
     seen.from_sidecar |= copy.from_sidecar;
+    seen.restored_by.extend(copy.restored_by);
     add_violations(&mut seen.violations, copy.violations);
     for (key, value) in copy.obj {
         match seen.base.get(key) {
@@ -395,6 +420,15 @@ fn objects_equal(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
 /// copies of one `(run, seq)` are folded in an order fixed by the transform's name, its digest and
 /// the file, never the order the files were read in, and a disagreement between them is its own
 /// code: neither is the less projected one.
+/// Whether `r` is the opening `history.transform` line of its own projected file: the first one
+/// the loader took as the file's mark, at the `seq` that mark states.
+fn is_opener(r: &Raw<'_>, t: &Transform) -> bool {
+    r.file == t.file
+        && r.line == t.line
+        && r.seq == t.seq
+        && is_protocol_record(r.obj, "history.transform")
+}
+
 fn fold_projections(
     run: &str,
     raws: &[Raw<'_>],
@@ -443,14 +477,17 @@ fn fold_projections(
                     line: r.line,
                     copies: 1,
                     from_sidecar: false,
+                    restored_by: Vec::new(),
                     projected_by: vec![t.name.clone()],
                     violations: r.record.violations.clone(),
                     pair: r.record.pair,
+                    only_openers: is_opener(r, t),
                 },
             );
             continue;
         };
         seen.copies += 1;
+        seen.only_openers &= is_opener(r, t);
         if seen.projected_by.is_empty() {
             for key in ENVELOPE {
                 if let (Some(a), Some(b)) = (r.obj.get(key), seen.base.get(key))
@@ -568,13 +605,7 @@ fn read_inside(
     let canonical = fs
         .canonicalize(target)
         .map_err(|e| (state_of(&e), Some(target.to_owned())))?;
-    let canonical_dir = fs.canonicalize(dir).unwrap_or_else(|_| dir.to_owned());
-    let prefix = if canonical_dir == "/" {
-        String::from("/")
-    } else {
-        format!("{canonical_dir}/")
-    };
-    if canonical == canonical_dir || !canonical.starts_with(&prefix) {
+    if !crate::contain::strictly_inside(fs, dir, &canonical) {
         return Err((SidecarState::EscapesBundle, None));
     }
     let stored = fs
@@ -584,11 +615,14 @@ fn read_inside(
 }
 
 /// Whether a stored record is the one the event expects: the run's, at `source`, with an
-/// `event` of its own that is not a sidecar.
+/// `event` of its own that is not a protocol `sidecar` event (a sidecar does not store a
+/// sidecar). A record of a tool's own that is named `sidecar` is an ordinary record and may be
+/// stored (§5): it is accepted by what it is, not by the name of its event.
 fn is_the_record(stored: &Map<String, Value>, run: &str, source: u64) -> bool {
     str_of(stored, "run") == Some(run)
         && plain_u64(stored.get("seq")) == Some(source)
-        && str_of(stored, "event").is_some_and(|e| e != "sidecar")
+        && str_of(stored, "event").is_some()
+        && !is_protocol_record(stored, "sidecar")
 }
 
 /// Resolves one `sidecar` event against the bytes beside the receipt (§5).
@@ -738,7 +772,11 @@ fn transform_of(source: &Source<'_>, run: &str) -> Option<Transform> {
         .get(run)?
         .iter()
         .filter_map(|i| read.records.get(*i))
-        .find(|r| str_of_value(&r.value, "event") == Some("history.transform"))?;
+        .find(|r| {
+            r.value
+                .as_object()
+                .is_some_and(|m| is_protocol_record(m, "history.transform"))
+        })?;
     Some(Transform {
         file: read.path.clone(),
         kind,
@@ -749,6 +787,7 @@ fn transform_of(source: &Source<'_>, run: &str) -> Option<Transform> {
             .unwrap_or_default()
             .to_owned(),
         seq: r.seq,
+        line: r.line,
     })
 }
 
@@ -834,7 +873,7 @@ fn restore_sidecars(
 ) -> (Vec<SidecarResolution>, usize) {
     let events: Vec<SidecarEvent> = held
         .iter()
-        .filter(|(_, e)| str_of(&e.base, "event") == Some("sidecar"))
+        .filter(|(_, e)| is_protocol_record(&e.base, "sidecar"))
         .map(|(seq, e)| SidecarEvent {
             seq: *seq,
             kind: e.kind,
@@ -868,7 +907,9 @@ fn restore_sidecars(
                 file: &event.file,
                 line: event.line,
                 from_sidecar: true,
+                restored_by: Some(event.seq),
                 projected_by: &[],
+                opener: false,
                 violations: &[],
                 pair: pair_of_value(&stored),
             };
@@ -883,7 +924,7 @@ fn restore_sidecars(
 fn mark_withheld(notes: &mut [Projection], raws: &[Raw<'_>], held: &BTreeMap<u64, Held>) {
     let known: Vec<u64> = held
         .iter()
-        .filter(|(_, e)| str_of(&e.base, "event") != Some("history.transform"))
+        .filter(|(_, e)| !is_protocol_record(&e.base, "history.transform"))
         .map(|(seq, _)| *seq)
         .collect();
     for note in notes {
@@ -894,7 +935,7 @@ fn mark_withheld(notes: &mut [Projection], raws: &[Raw<'_>], held: &BTreeMap<u64
         let carried: Vec<u64> = own.iter().map(|r| r.seq).collect();
         let stored: Vec<u64> = own
             .iter()
-            .filter(|r| str_of(r.obj, "event") == Some("sidecar"))
+            .filter(|r| is_protocol_record(r.obj, "sidecar"))
             .filter_map(|r| plain_u64(r.obj.get("source")))
             .collect();
         note.withheld = known
@@ -995,7 +1036,9 @@ pub(super) fn build_bundle(
             file: r.file,
             line: r.line,
             from_sidecar: false,
+            restored_by: None,
             projected_by: &[],
+            opener: false,
             violations: &r.record.violations,
             pair: r.record.pair,
         };
@@ -1017,11 +1060,13 @@ pub(super) fn build_bundle(
             line: e.line,
             copies: e.copies,
             from_sidecar: e.from_sidecar,
+            restored_by: e.restored_by,
             projected: !e.projected_by.is_empty(),
             projected_by: e.projected_by,
             violations: e.violations,
             pair: e.pair,
             run_held_back,
+            opener_only: e.only_openers,
             validation: Validation::Unvalidated {
                 schema: None,
                 why: UnvalidatedWhy::NoSchemaRef,
@@ -1034,7 +1079,7 @@ pub(super) fn build_bundle(
         validate_records(validator, run, &mut records, &mut defects);
     }
     let fold_refusals = fold_refusals_of(&defects);
-    let terminated = records.iter().any(|r| r.event.as_deref() == Some("end"));
+    let terminated = records.iter().any(|r| r.is_protocol("end"));
     let duplicates = (raws.len() + restored).saturating_sub(records.len());
     let mut bundle = Bundle {
         run: run.to_owned(),
@@ -1055,6 +1100,17 @@ pub(super) fn build_bundle(
     bundle.redacted = redacted;
     bundle.replay = replay;
     bundle
+}
+
+impl LoadedRecord {
+    /// Whether this is the protocol's `event` record: its event is `event` and its `_schema.id`
+    /// is exactly `parley-vous.<event>` (or names none), not a tool's own record that carries the
+    /// event's name.
+    pub fn is_protocol(&self, event: &str) -> bool {
+        self.value
+            .as_object()
+            .is_some_and(|m| is_protocol_record(m, event))
+    }
 }
 
 impl Bundle {

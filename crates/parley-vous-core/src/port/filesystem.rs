@@ -85,6 +85,23 @@ pub enum Access {
     OwnerOnly,
 }
 
+/// A directory the host holds open, named by a number the host chose. It means nothing to the
+/// core but "that directory": see [`Filesystem::open_dir`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DirHandle(u64);
+
+impl DirHandle {
+    /// The handle the host numbers `id`.
+    pub const fn new(id: u64) -> Self {
+        Self(id)
+    }
+
+    /// The host's number for it.
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
 /// What [`Filesystem::append`] does when the file does not exist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IfAbsent {
@@ -255,6 +272,234 @@ pub trait Filesystem {
     /// when its directory does not exist; [`FsErrorKind::Other`] when the file could not be
     /// written, flushed or closed, in which case it may exist and hold some or all of `bytes`.
     fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError>;
+
+    /// Whether this host holds directories open. A host that returns `true` **must implement
+    /// every one** of [`Filesystem::open_dir`], [`Filesystem::close_dir`],
+    /// [`Filesystem::create_new_in`], [`Filesystem::append_in`], [`Filesystem::remove_in`] and [`Filesystem::metadata_in`], each
+    /// under the containment obligation stated there: the core creates, appends to and removes the
+    /// receipt only through them, and stores a sidecar through them. A host that returns `false`
+    /// (the default) is never asked for any of them; its receipt is created and appended to by
+    /// path and its large records stay inline, because a write that followed a swapped link has
+    /// already disclosed the record and cannot be undone.
+    ///
+    /// **One trust rule (the secure-path rule of OpenSSH's `StrictModes`).** Walk from the
+    /// directory that holds the entry up to `/`. Each directory must be owned by this process's
+    /// user or by root (uid 0), and must not be writable by group or other. One exception: a
+    /// root-owned directory with the sticky bit (`/tmp`) is accepted although others can write
+    /// it, because they cannot rename or remove entries they do not own; the directory below it
+    /// must then be this user's. A directory owned by any other user fails, as does one writable
+    /// by group or other without that exception. A link the path traverses is checked in the
+    /// directory that holds it, since whoever can write that directory can repoint it. The rule
+    /// needs no location root.
+    ///
+    /// A host that returns `false` applies it in [`Filesystem::create_new`] and
+    /// [`Filesystem::append`], failing with [`FsErrorKind::Other`], and the core relies on it for
+    /// the receipt's creation and every append to it. An anchored host applies it in
+    /// [`Filesystem::open_dir`] to the held directory and everything above it, and beneath the
+    /// handle (this user's own, no group or other write) in the `_in` operations, which do not
+    /// walk above the held directory again. The threat model is that of
+    /// [`Filesystem::open_dir`]: a process of the same user that means harm is out of scope.
+    fn creates_anchored(&self) -> bool {
+        false
+    }
+
+    /// Opens the directory at `path` and returns a handle to **that directory**, not to the name.
+    /// The core calls it once, at receipt placement, **before** the receipt exists, with the
+    /// canonical path of the receipt directory (any link on the way, a symlinked `receipts`
+    /// among them, was accepted and resolved by the core's own placement); it then creates the
+    /// receipt itself through the handle. From then on every create, append or removal inside the
+    /// bundle goes through the handle, and **no operation resolves the bundle's root by path
+    /// again**: an ancestor replaced by a link afterwards cannot redirect anything, because the
+    /// handle still names the directory that was opened. A host that returns
+    /// [`Filesystem::creates_anchored`] and cannot open this directory fails the location, and the
+    /// core takes its fallback; it never switches to creating by path.
+    ///
+    /// **Lifetime.** The handle is valid until [`Filesystem::close_dir`] or the end of the run,
+    /// whichever comes first; the core closes it once, when the run ends or is abandoned. A host
+    /// maps the handle to an open directory (a file descriptor or a handle, `O_DIRECTORY`) and
+    /// keeps it open until then.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when there is no such directory; [`FsErrorKind::Other`] when it
+    /// is not a directory, or when the host cannot hold one open, which the default says.
+    fn open_dir(&mut self, path: &str) -> Result<DirHandle, FsError> {
+        let _ = path;
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot hold a directory open"),
+        ))
+    }
+
+    /// Releases `dir`. A handle closed, or one the host does not know, is ignored.
+    fn close_dir(&mut self, dir: DirHandle) {
+        let _ = dir;
+    }
+
+    /// Creates the file at `relative` beneath the directory `dir` holds open, making any directory
+    /// of `relative` that is missing, and writes `bytes` to it, only if nothing is there.
+    /// `relative` is one or more `/`-separated names, none empty, `.` or `..`, the last being the
+    /// file. Only called when [`Filesystem::creates_anchored`] is true.
+    ///
+    /// **Adapter obligation.** Resolve `relative` beneath the handle with containment enforced on
+    /// **every** component: on Linux with `openat2(RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS)` relative
+    /// to the descriptor, elsewhere by walking one component at a time with
+    /// `openat(O_NOFOLLOW | O_DIRECTORY)` from it, creating a missing directory with `mkdirat` and
+    /// the file last with `O_EXCL`. A component that is a symbolic link, to anything, fails the
+    /// call before anything is written through it.
+    ///
+    /// **The file appears whole or not at all, and the adapter owns its cleanup.** The core never
+    /// removes anything after a failed create, because by then the name may be another file's. The
+    /// call is two separate steps, and a host does both:
+    ///
+    /// 1. **Exclusive staging.** The bytes are written where nothing else can name them.
+    ///    - On Linux: `openat(directory, ".", O_TMPFILE | O_WRONLY)` on the directory of the last
+    ///      component, without `O_EXCL` (a file opened with it cannot be linked afterwards), then
+    ///      write every byte and `fsync` as the host's durability calls for. Until it is
+    ///      published the file has no name.
+    ///    - Elsewhere, where there is no `O_TMPFILE`: make a private staging directory beneath the
+    ///      held directory (mode `0700`, created by this call, owned by this process, with an
+    ///      **unguessable name**: at least 128 bits from the host's secure random source, in a
+    ///      form such as `.staging-<hex>`), create the file inside it with
+    ///      `O_CREAT | O_EXCL | O_NOFOLLOW`, and write every byte. The name is random so that
+    ///      no one can plant an entry at it first, and `mkdirat` is exclusive, so a name that
+    ///      exists is a failure and not a directory to reuse.
+    ///
+    ///    **One rule for every directory the walk passes through** (the held root, and each
+    ///    component beneath it, such as `<run>/`). Mode `0700` protects what is inside the
+    ///    staging directory, not its directory entry: another user with write access to a
+    ///    directory can rename or replace the entries in it. So the host `fstat`s each directory
+    ///    descriptor as it opens it (`O_NOFOLLOW | O_DIRECTORY`) and requires that its owner is
+    ///    this process's user and that it has no group or other write permission. There is no
+    ///    exception for a sticky directory. The same rule keeps other users from renaming or
+    ///    replacing the receipt itself. A directory that fails it fails the operation: for the
+    ///    root, [`Filesystem::open_dir`] fails and placement takes its fallback for the location;
+    ///    for a directory beneath it, the call fails, the core stores no sidecar and keeps the
+    ///    record inline, and says so. When the core makes such a directory itself (`<run>/`) it
+    ///    asks for [`Access::OwnerOnly`], which the host creates `0700`. A host that cannot make
+    ///    this check on a descriptor must report [`Filesystem::creates_anchored`] as `false`,
+    ///    which keeps every large record inline.
+    ///
+    ///    **Threat model.** These guarantees hold against other users, whom mode `0700` keeps out
+    ///    of the staging directory, and against other processes that are not adversarial (a
+    ///    concurrent run, a tool scanning the directory): none of them can name, replace or
+    ///    remove what this call is writing. They do **not** hold against a process of the same
+    ///    user that means harm: it can already read and write everything this process can, the
+    ///    receipt included, so it is out of scope.
+    /// 2. **Atomic no-replace publication.** The file gets its final name in one step that fails
+    ///    if anything is already there.
+    ///    - On Linux: `linkat(fd, "", directory, name, AT_EMPTY_PATH)` (or through
+    ///      `/proc/self/fd`), which fails with `EEXIST` and never replaces.
+    ///    - Elsewhere: a move that refuses to replace: macOS `renamex_np(RENAME_EXCL)`, Linux
+    ///      `renameat2(RENAME_NOREPLACE)`, or `link` of the staged file to the final name followed
+    ///      by `unlink` of the staging name, since `link` fails on an existing name. Plain
+    ///      `renameat` is **not** acceptable: it replaces whatever is at the final name.
+    ///
+    ///    **The commit point** is the publication itself: the successful `linkat`, `renamex_np` or
+    ///    `renameat2`, or, for the `link` fallback, the successful `link` (the staging name's
+    ///    `unlink` after it is clean-up, not part of the commit). Before it, an error means
+    ///    **this call published nothing** at `relative` (a file another run published there may
+    ///    exist, and stays), and the call returns that error. From it on the file is at
+    ///    `relative`, whole, and **the call reports success** even if removing the staging entry
+    ///    or the staging directory then fails: the leftover is a name inside the private staging
+    ///    directory under the held directory (`.staging-*`), which no reader of the bundle lists
+    ///    as a receipt or a sidecar; the host leaves it and may remove it on a later call that
+    ///    finds a staging directory it owns and no process using it, and it never turns the
+    ///    result into an error, since the caller would then wrongly treat a published file as
+    ///    absent.
+    ///
+    /// **On failure** (an error is returned only before the commit point), the call has published
+    /// nothing at `relative` and has left anything that was already there untouched: a file, a
+    /// link, or the file another process published first when the publication failed with
+    /// `EEXIST`. An error says the call published nothing at `relative`; it does not say the name
+    /// is empty, and the core does not read it so. With `O_TMPFILE` the file never had a name, so
+    /// the host only closes the
+    /// descriptor. With a staging directory the host removes that directory's own contents and
+    /// the directory, which only this call could have written to, and **never anything at the
+    /// final name**, which the host did not create and does not look up again. A directory of
+    /// `relative` that the call made on the way stays.
+    ///
+    /// A host that can do neither (no `O_TMPFILE` and no staging directory with a no-replace
+    /// publication) must report [`Filesystem::creates_anchored`] as `false`: the core then keeps
+    /// every large record inline and is never asked for this operation.
+    ///
+    /// # Errors
+    ///
+    /// As [`Filesystem::create_new`]; [`FsErrorKind::InvalidPath`] for a `relative` that is not
+    /// names; [`FsErrorKind::Other`] when a component is a link, or is not a directory where one
+    /// is needed, when `dir` is not open, or when the host cannot do this, which the default says.
+    /// On any error the call published nothing at `relative` and touched nothing already there:
+    /// see the obligation above.
+    fn create_new_in(
+        &mut self,
+        dir: DirHandle,
+        relative: &str,
+        bytes: &[u8],
+        access: Access,
+    ) -> Result<(), FsError> {
+        let _ = (dir, relative, bytes, access);
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot create a file beneath an open directory"),
+        ))
+    }
+
+    /// Removes the file at `relative` beneath the directory `dir` holds open, under the same
+    /// containment obligation as [`Filesystem::create_new_in`]: no component, the file included,
+    /// is followed if it is a link (a link at the last name is removed, not what it points to).
+    /// The core uses it to take back a receipt it reserved and will not use.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when it is not there; otherwise as
+    /// [`Filesystem::create_new_in`] and [`Filesystem::remove_file`].
+    fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        let _ = (dir, relative);
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot remove a file beneath an open directory"),
+        ))
+    }
+
+    /// What the file at `relative` beneath the directory `dir` holds open is, found the way
+    /// [`Filesystem::create_new_in`] finds it: through the handle, with containment enforced on
+    /// every component and no link followed, never by the bundle's pathname (which a rename or a
+    /// replaced ancestor can make name something else). The core asks it to tell a file that is
+    /// gone from one that remains.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when it is not there, or when the directory `dir` holds is gone;
+    /// otherwise as [`Filesystem::create_new_in`]. **Adapter obligation: `lstat` semantics
+    /// beneath the handle** (`fstatat` with `AT_SYMLINK_NOFOLLOW`): a symbolic link at the name,
+    /// dangling or not, is a name that exists and is reported as [`EntryKind::Other`], never
+    /// followed to something outside and never reported as gone. The default refuses, which the core reads as
+    /// "cannot tell", never as "gone".
+    fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
+        let _ = (dir, relative);
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot look beneath an open directory"),
+        ))
+    }
+
+    /// Appends all of `bytes` to the existing file at `relative` beneath the directory `dir` holds
+    /// open, in one write, and never creates it (a receipt that was removed is not created
+    /// again). The same obligation as [`Filesystem::create_new_in`]: no component, the file
+    /// included, may be a link.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when the file is not there, or when the directory `dir` holds
+    /// open is gone (a receipt removed with its directory leaves nothing to report); otherwise as
+    /// [`Filesystem::create_new_in`] and [`Filesystem::append`].
+    fn append_in(&mut self, dir: DirHandle, relative: &str, bytes: &[u8]) -> Result<(), FsError> {
+        let _ = (dir, relative, bytes);
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot append beneath an open directory"),
+        ))
+    }
 
     /// Appends all of `bytes` to the file at `path` in one write, so the append cannot be split
     /// by another writer's whole append. `if_absent` says what happens when there is no file.

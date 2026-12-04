@@ -37,10 +37,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The version check's released history is the baseline's, the merge base with origin/main.
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
       - run: bun run generate:check
+      # The version check's failure cases, planted in a temporary tree and run through the image.
+      - run: bun run generate:versions-cases
   # parley-vous promises Bun 1.2 or later (`engines` and its README), so its own suite runs
   # on the oldest version it promises. The repository's tooling under scripts/ is not part of
   # that promise and needs a newer Bun (its tests use Bun.YAML), so it is not run here.

@@ -1,13 +1,17 @@
 //! The reader's rules, implemented once, against the ports.
 //!
-//! This is the first rule area of flyingrobots/parley-vous#223: **lines and quarantine**. A
-//! receipt file is read through the [`Filesystem`](crate::port::Filesystem) port, buffered to
-//! newlines and split into lines exactly as spec §1.4 and §5.4 say, each line is checked against
-//! the rules of spec §1.5, and a line that is not a record is quarantined with a [`Defect`].
-//! [`locate_receipt_files`] and [`read_located`] find a working directory's receipts, in both
-//! locations the writer may have used, and read them (spec §5; slice 2). [`load_receipts`] folds what they find into [`Bundle`]s, one per run
-//! (slice 3), validate each record (slice 4) and rule on replay (slice 5, `Bundle::replay`, [`Load::lookup`]). The query comes in later pull requests (see the plan in the
-//! pull request that added this module).
+//! The reader's rules are built one rule area at a time (flyingrobots/parley-vous#223). The first
+//! is **lines and quarantine**: a receipt file is read through the
+//! [`Filesystem`](crate::port::Filesystem) port, buffered to newlines and split into lines exactly
+//! as spec §1.4 and §5.4 say, each line is checked against the rules of spec §1.5, and a line that
+//! is not a record is quarantined with a [`Defect`]. [`locate_receipt_files`] and
+//! [`read_located`] find a working directory's receipts, in both locations the writer may have
+//! used, and read them (spec §5). [`load_receipts`] folds what they find into [`Bundle`]s, one per
+//! run, validates each record (a recognised protocol pair against its exact schema document; an unknown protocol pair only in part, its envelope; a tool's own record, or one with no schema reference, stays unvalidated: it skips schema validation but still has `t` and `seq` held to the envelope's bounds, so it can come back invalid), rules on replay
+//! (`Bundle::replay`, [`Load::lookup`]) and [`fold_runs`] folds the runs of one invocation with one
+//! result. Not built: query and ranking, the digest and drill-down (flyingrobots/parley-vous#289,
+//! #290 and #292). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
+//! capability to the package code that still decides it.
 //!
 //! # What a line becomes
 //!
@@ -39,6 +43,8 @@ mod bounds;
 mod bundle;
 mod defect;
 mod file;
+mod fold;
+mod identity;
 mod lines;
 mod load;
 mod locate;
@@ -49,6 +55,9 @@ mod scan;
 mod shipped;
 mod validate;
 
+pub use crate::schema::{
+    SUPPORTED_KEYWORDS, Shape, Treatment, Verdict, positions, validate_against,
+};
 pub use bounds::{MAX_INTEGER, integer_places};
 pub use bundle::{
     Bundle, BundleSource, FoldRefusal, LoadedRecord, Projection, SidecarResolution, SidecarState,
@@ -58,6 +67,7 @@ pub use file::{
     FileRead, LineOutcome, PairStatus, ReadError, ReadOptions, Record, Source, Violation,
     read_receipt_file, scan_line,
 };
+pub use fold::{Coverage, Folding, Outcome, RunFold, View, coverage, fold_bundles, fold_runs};
 pub use lines::{
     CHUNK_BYTES, LineBuffer, RawLine, Split, read_lines, read_lines_chunked, split_lines,
 };
@@ -71,7 +81,4 @@ pub use number::values_agree;
 pub use path::{PathError, normalise};
 pub use replay::{Lookup, Replay, ReplayReason, Ruling};
 pub use scan::READER_DEPTH_LIMIT;
-pub use validate::{
-    SUPPORTED_KEYWORDS, SchemaRef, Shape, Treatment, UnvalidatedWhy, Validation, Validator,
-    Verdict, positions, validate_against,
-};
+pub use validate::{SchemaRef, UnvalidatedWhy, Validation, Validator};

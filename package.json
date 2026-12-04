@@ -9,6 +9,7 @@
     "check": "bun run scripts/check-examples.ts",
     "generate": "bun run scripts/generate.ts",
     "generate:check": "bun run scripts/generate.ts --check",
+    "generate:versions-cases": "bun run scripts/generate-versions-cases.ts",
     "test": "bun test",
     "doctor": "bun run scripts/doctor.ts",
     "release-check": "bun run scripts/release-check.ts",
@@ -17,7 +18,9 @@
   },
   "config": {
     "wesley": "0.3.0-alpha.4",
-    "wesleyParleyVous": "0.1.0-alpha.2"
+    "wesleyParleyVous": "0.1.0-alpha.2",
+    "wesleyParleyVousPy": "0.1.0a2",
+    "wesleyPython": "0.1.0a1"
   },
   "devDependencies": {
     "ajv": "^8.17.1",

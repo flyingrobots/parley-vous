@@ -1,52 +1,82 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 #
-# Generates Parley-vous's JSON Schemas and Rust message types from the SDL (spec §4.4),
-# hermetically. The SDL is the source; this image is the only thing that turns it into the files
-# under schemas/, the bundle and the Rust module under generated/.
+# Generates Parley-vous's JSON Schemas and its Rust, TypeScript and Python message types from the SDL
+# (spec §4.4), hermetically. The SDL is the source; this image is the only thing that turns it into
+# the files under schemas/, the bundle and the three modules under generated/.
 #
-# The one step that uses the network is the install of the two generators, each at exactly the
-# version package.json `config` names (`wesley`, `wesleyParleyVous`), from the crates.io registry
-# with `--locked`, so the crates they build from are the ones their own lockfiles name. Every step
+# The one step that uses the network is the install of the generators: two from the crates.io
+# registry, each at exactly the version package.json `config` names (`wesley`, `wesleyParleyVous`),
+# with `--locked`, so the crates they build from are the ones their own lockfiles name; and the two
+# pure-Python wheels that render the Python module (`wesleyParleyVousPy`, `wesleyPython`), each
+# downloaded from PyPI at the version `config` names and refused unless its SHA-256, written below,
+# matches. A wheel is a zip of Python source: it is unpacked, never installed, so no installer runs.
+# The loop is inside a `&&` chain, where `set -e` does not apply, so each command ends `|| exit 1`. Every step
 # after it runs with --network=none, as an ordinary user, and reads only the SDL. The one base image
 # (used by both stages, so the binaries meet the C library they were linked against) and the
 # BuildKit frontend named on the first line are pinned by digest, so nothing the build starts from
 # floats; the crates come from crates.io, fixed by `--locked` and the exact versions.
 # scripts/generate-entry.test.ts holds this file to those properties.
 #
-# Build it through `bun run generate` (scripts/generate.ts), which passes the two versions and the
-# SDL's directory as the named context `spec`:
+# Build it through `bun run generate` (scripts/generate.ts), which passes the two versions, the
+# SDL's directory as the named context `spec` and the released snapshots as the named context
+# `released` (the snapshots the release checker's baseline holds, copied out of git, never the
+# candidate's own; an empty directory when the baseline holds none):
 #
 #   docker build -f spec/generate/Dockerfile --build-context spec=spec \
-#     --build-arg WESLEY=... --build-arg WESLEY_PARLEY_VOUS=... --target out --output type=local,dest=DIR spec/generate
+#     --build-context released=DIR --build-arg WESLEY=... --build-arg WESLEY_PARLEY_VOUS=... --target out --output type=local,dest=DIR spec/generate
 
 # rust:1 on Debian bookworm, 1.100.0.
 FROM rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 AS fetch
 ARG WESLEY
 ARG WESLEY_PARLEY_VOUS
+ARG WESLEY_PARLEY_VOUS_PY
+ARG WESLEY_PYTHON
 SHELL ["/bin/bash", "-eu", "-o", "pipefail", "-c"]
-RUN --network=none test -n "${WESLEY}" && test -n "${WESLEY_PARLEY_VOUS}"
+RUN --network=none test -n "${WESLEY}" && test -n "${WESLEY_PARLEY_VOUS}" && test -n "${WESLEY_PARLEY_VOUS_PY}" && test -n "${WESLEY_PYTHON}"
 # The network is used here and nowhere below.
 RUN cargo install wesley-cli --locked --version "=${WESLEY}" --root /opt/generators \
- && cargo install wesley-parley-vous --locked --version "=${WESLEY_PARLEY_VOUS}" --root /opt/generators
+ && cargo install wesley-parley-vous --locked --version "=${WESLEY_PARLEY_VOUS}" --root /opt/generators \
+ && mkdir -p /opt/pygen \
+ && for wheel in "wesley-parley-vous wesley_parley_vous-${WESLEY_PARLEY_VOUS_PY}-py3-none-any.whl c1eb9798969637f75025b0b70d85f484ab78048d7b017517b3f5c163ef10dc1a" \
+                 "wesley-python wesley_python-${WESLEY_PYTHON}-py3-none-any.whl eb2f180c54b2ba91054e6c8f26de83a7436f0c614bb7f9182a74717013258d7d"; do \
+      set -- ${wheel}; \
+      curl --fail --silent --show-error --location --output "/tmp/$2" "https://files.pythonhosted.org/packages/py3/${2:0:1}/$1/$2" || exit 1; \
+      echo "$3  /tmp/$2" | sha256sum --check --strict - || exit 1; \
+      python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "/tmp/$2" /opt/pygen || exit 1; \
+    done
 
 # The same base image, so the binaries meet the C library they were linked against.
 FROM rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 AS generate
 SHELL ["/bin/bash", "-eu", "-o", "pipefail", "-c"]
 COPY --from=fetch /opt/generators/bin/wesley /opt/generators/bin/wesley-parley-vous /usr/local/bin/
+COPY --from=fetch /opt/pygen /opt/pygen
 RUN --network=none useradd --create-home --uid 10001 generate && mkdir /work && chown generate /work
 USER generate
 WORKDIR /work
 COPY --from=spec --chown=generate parley-vous.graphql spec/parley-vous.graphql
+# The released snapshots the BASELINE holds (schemas/released/<id>/<version>.schema.json, spec §4.6), for the version
+# check below; empty before the first release.
+COPY --from=released --chown=generate . released
 # Hermetic from here: no network. The SDL is lowered to Wesley's IR once, and wesley-parley-vous
 # renders that IR into one schema per message and, beside them, the bundle (packaging: it has no root
 # $id and is not a schema identity), and into the Rust module of the message types
-# (flyingrobots/parley-vous#123), which the core includes.
+# (flyingrobots/parley-vous#123), which the core includes, the TypeScript module and, through the
+# model the same binary prints, the Python module of TypedDicts (flyingrobots/parley-vous#310).
+# The Python renderer runs from the unpacked wheels on PYTHONPATH, with no bytecode written.
+# Then it checks every message's version against the released snapshots (spec §4.5,
+# flyingrobots/parley-vous#122): a released version must be its snapshot, and an unreleased one must
+# be bumped as far as its change needs over the latest release. A failure fails the build, naming the
+# message. The rules are the generator's own; nothing here restates them.
 # The step first proves it is offline: its only network interface is loopback.
 RUN --network=none test "$(ls /sys/class/net)" = lo \
  && mkdir -p out/schemas out/generated \
  && wesley schema lower --schema spec/parley-vous.graphql --json > ir.json \
  && wesley-parley-vous json-schema --ir ir.json --out out/schemas --bundle out/generated/parley-vous.schema.json \
- && wesley-parley-vous rust --ir ir.json --out out/generated/messages.rs
+ && wesley-parley-vous rust --ir ir.json --out out/generated/messages.rs \
+ && wesley-parley-vous typescript --ir ir.json --out out/generated/messages.ts \
+ && wesley-parley-vous model --ir ir.json > model.json \
+ && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/opt/pygen python3 -m wesley_parley_vous python --model model.json --out out/generated/messages.py \
+ && wesley-parley-vous versions --ir ir.json --released released
 
 FROM scratch AS out
 COPY --from=generate /work/out/ /

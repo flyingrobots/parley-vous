@@ -16,20 +16,21 @@ use crate::port::{Access, FsError, FsErrorKind, UnixNanos};
 #[derive(Debug, Clone)]
 pub(super) enum Node {
     Directory {
+        /// The directory's own identity: it survives a move, and a directory made at the same
+        /// path later is another.
+        id: u64,
         access: Access,
         modified: UnixNanos,
     },
     /// A name for the file `inode`; two names for one inode are hard links.
-    File {
-        inode: u64,
-    },
+    File { inode: u64 },
     Symlink {
         target: String,
-    },
-    /// Neither a file nor a directory: a pipe, a socket, a device.
-    Other {
+        /// When the link was made: what a lookup of the link itself reports.
         modified: UnixNanos,
     },
+    /// Neither a file nor a directory: a pipe, a socket, a device.
+    Other { modified: UnixNanos },
 }
 
 #[derive(Debug, Clone)]
@@ -70,7 +71,29 @@ pub struct MemoryFilesystem {
     faults: RefCell<Faults>,
     /// Directories holding an entry whose name is not UTF-8.
     not_unicode: BTreeSet<String>,
+    /// The directories held open: handle number to directory identity.
+    handles: BTreeMap<u64, u64>,
+    /// The owner and mode bits of a directory that is not the default (this user's, `0o755`), by
+    /// directory identity.
+    attrs: BTreeMap<u64, (Owner, u32)>,
+    next_handle: u64,
+    next_directory: u64,
 }
+
+/// Who owns a directory, as the secure-path rule sees it
+/// ([`Filesystem::creates_anchored`](crate::port::Filesystem::creates_anchored)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Owner {
+    /// The user the process runs as.
+    User,
+    /// The superuser (uid 0).
+    Root,
+    /// Any other user.
+    Other,
+}
+
+/// The sticky bit of a mode.
+pub const STICKY: u32 = 0o1000;
 
 fn error(kind: FsErrorKind, what: &str, path: &str) -> FsError {
     FsError::new(kind, format_owned(what, path))
@@ -106,12 +129,35 @@ const WRITES: [Op; 6] = [
 ];
 
 impl MemoryFilesystem {
+    /// The path the directory `dir` holds open has now.
+    fn held_path(&self, dir: crate::port::DirHandle) -> Result<String, FsError> {
+        let Some(id) = self.handles.get(&dir.get()) else {
+            return Err(FsError::new(
+                FsErrorKind::Other,
+                String::from("not an open directory"),
+            ));
+        };
+        self.nodes
+            .iter()
+            .find_map(|(path, node)| match node {
+                Node::Directory { id: found, .. } if found == id => Some(path.clone()),
+                _ => None,
+            })
+            .ok_or_else(|| {
+                FsError::new(
+                    FsErrorKind::NotFound,
+                    String::from("the directory held open is gone"),
+                )
+            })
+    }
+
     /// A filesystem holding only the root directory, created at `now`, whose changes are stamped
     /// with `now` until [`MemoryFilesystem::set_time`] moves it. There is no default time, so no
     /// test compares a file's age with a clock it never set.
     pub fn new(now: UnixNanos) -> Self {
         let mut nodes = BTreeMap::new();
         let root = Node::Directory {
+            id: 0,
             access: Access::Default,
             modified: now,
         };
@@ -123,7 +169,86 @@ impl MemoryFilesystem {
             now,
             faults: RefCell::new(Faults::default()),
             not_unicode: BTreeSet::new(),
+            handles: BTreeMap::new(),
+            attrs: BTreeMap::new(),
+            next_handle: 0,
+            next_directory: 1,
         }
+    }
+
+    /// Marks the directory at `path` as one this process cannot trust: owned by another user, or
+    /// writable by group or others. A host that anchors creation refuses to open it or to walk
+    /// through it (see [`Filesystem::open_dir`](crate::port::Filesystem::open_dir)).
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when `path` is not a directory.
+    pub fn make_untrusted(&mut self, path: &str) -> Result<(), FsError> {
+        let key = resolve(&self.nodes, path, Last::Follow)?;
+        let Some(Node::Directory { id, .. }) = self.nodes.get(&key) else {
+            return Err(error(FsErrorKind::NotFound, "no such directory: ", path));
+        };
+        let id = *id;
+        self.attrs.entry(id).or_insert((Owner::User, 0o755)).1 |= 0o020;
+        Ok(())
+    }
+
+    /// Sets who owns the directory at `path` (a new directory is this user's).
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when `path` is not a directory.
+    pub fn set_owner(&mut self, path: &str, owner: Owner) -> Result<(), FsError> {
+        let id = self.directory_id(path)?;
+        self.attrs.entry(id).or_insert((Owner::User, 0o755)).0 = owner;
+        Ok(())
+    }
+
+    /// Sets the mode bits of the directory at `path` (a new directory is `0o755`): `0o022` are the
+    /// group and other write bits, [`STICKY`] the sticky bit.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when `path` is not a directory.
+    pub fn set_mode(&mut self, path: &str, mode: u32) -> Result<(), FsError> {
+        let id = self.directory_id(path)?;
+        self.attrs.entry(id).or_insert((Owner::User, 0o755)).1 = mode;
+        Ok(())
+    }
+
+    fn directory_id(&self, path: &str) -> Result<u64, FsError> {
+        let key = resolve(&self.nodes, path, Last::Follow)?;
+        match self.nodes.get(&key) {
+            Some(Node::Directory { id, .. }) => Ok(*id),
+            _ => Err(error(FsErrorKind::NotFound, "no such directory: ", path)),
+        }
+    }
+
+    /// Moves the directory `from`, with everything under it, to `to`: a directory held open stays
+    /// that directory when its name changes, as it does on a real filesystem, because a handle
+    /// names the directory and not the path. A test uses it to put another entry where a directory was.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when `from` does not exist; [`FsErrorKind::AlreadyExists`] when
+    /// `to` does.
+    pub fn move_dir(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        if !self.nodes.contains_key(from) {
+            return Err(error(FsErrorKind::NotFound, "no such directory: ", from));
+        }
+        if self.nodes.contains_key(to) {
+            return Err(error(FsErrorKind::AlreadyExists, "exists: ", to));
+        }
+        let under =
+            |key: &str| key == from || key.strip_prefix(from).is_some_and(|r| r.starts_with('/'));
+        let moved = |key: &str| alloc::format!("{to}{}", key.strip_prefix(from).unwrap_or(""));
+        let keys: Vec<String> = self.nodes.keys().filter(|k| under(k)).cloned().collect();
+        for key in keys {
+            if let Some(node) = self.nodes.remove(&key) {
+                self.nodes.insert(moved(&key), node);
+            }
+        }
+        Ok(())
     }
 
     /// Sets the time every later change is stamped with.
@@ -143,6 +268,7 @@ impl MemoryFilesystem {
             key,
             Node::Symlink {
                 target: String::from(target),
+                modified: self.now,
             },
         );
         Ok(())

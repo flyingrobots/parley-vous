@@ -7,13 +7,15 @@ use alloc::vec::Vec;
 use serde_json::{Map, Value};
 
 use crate::port::{Clock, Randomness, UnixMillis};
-use crate::write::check::check_line;
+use crate::write::check::{check_line, violations_of};
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 use crate::write::render::{LineParts, render_line};
-use crate::write::scrub::{Scrub, scrub_body};
+use crate::write::scrub::{Pointer, Scrub, check_publishable, scrub_body_pointers_at};
 use crate::write::secrets::SecretSet;
 use crate::write::shape::shape_for;
+use crate::write::withhold::{Check, judge};
+use crate::write::withhold::{ScrubbedPointer, occurs_outside_markers};
 
 /// The latest time a run id's 48 bits hold: 2^48-1 ms, in the year 10889.
 pub const MAX_RUN_ID_MILLIS: i64 = (1 << 48) - 1;
@@ -122,8 +124,11 @@ impl Line {
         self.t
     }
 
-    /// This line, naming further places a secret was replaced before the line was built (each once).
-    pub(crate) fn with_redacted_at(mut self, places: &[String]) -> Self {
+    /// This line, naming further places a secret was replaced before the line was built (each
+    /// once): a value the caller scrubbed itself, as a withheld record's error does
+    /// ([`Withheld::replaced_at`](crate::write::Withheld::replaced_at)).
+    #[must_use]
+    pub fn with_redacted_at(mut self, places: &[String]) -> Self {
         for place in places {
             if !self.redacted_at.contains(place) {
                 self.redacted_at.push(place.clone());
@@ -155,6 +160,8 @@ pub struct LineWriter {
     run: RunId,
     next_seq: u64,
     secrets: SecretSet,
+    /// Every place the last refused line broke its schema, as JSON Pointers (spec §5.3).
+    refused_at: Vec<String>,
 }
 
 impl LineWriter {
@@ -164,12 +171,41 @@ impl LineWriter {
             run,
             next_seq: 0,
             secrets,
+            refused_at: Vec::new(),
         }
+    }
+
+    /// Every place the last line the writer refused for breaking its schema broke it, as JSON
+    /// Pointers, and forgets them.
+    pub(crate) fn take_refused_at(&mut self) -> Vec<String> {
+        core::mem::take(&mut self.refused_at)
+    }
+
+    /// `text` with every declared secret replaced.
+    pub(crate) fn scrubbed(&self, text: &str) -> String {
+        self.secrets
+            .replace(text)
+            .unwrap_or_else(|| String::from(text))
+    }
+
+    /// The secrets this writer scrubs with.
+    pub(crate) fn secrets(&self) -> &SecretSet {
+        &self.secrets
+    }
+
+    /// `raw`, a JSON Pointer, scrubbed as this writer scrubs.
+    pub(crate) fn scrub_pointer(&self, raw: &str) -> ScrubbedPointer {
+        ScrubbedPointer::new(raw, &self.secrets)
     }
 
     /// Whether this writer scrubs with exactly `secrets`.
     pub(crate) fn scrubs_with(&self, secrets: &SecretSet) -> bool {
         self.secrets == *secrets
+    }
+
+    /// Whether a declared secret occurs in `text`.
+    pub(crate) fn holds_secret_in(&self, text: &str) -> bool {
+        self.secrets.occurs_in(text)
     }
 
     /// The run's identity.
@@ -203,12 +239,84 @@ impl LineWriter {
         record: &Record,
         scrub: &Scrub<'_>,
     ) -> Result<Line, Refusal> {
+        self.line_checked(clock, record, scrub, &Check::NONE)
+    }
+
+    /// [`LineWriter::line`], holding a tool's record the scrub changed to the schema document the
+    /// writer holds for its pair (spec §5.3, [`Check`]). When redaction made it invalid, or the
+    /// document cannot be evaluated, nothing is written, no `seq` is taken, and the refusal is
+    /// [`Refusal::Withheld`]. A record the scrub did not change, a pair with no document and a
+    /// writer-built record are written as `line` writes them.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`LineWriter::line`], and [`Refusal::Withheld`].
+    pub fn line_checked<C: Clock + ?Sized>(
+        &mut self,
+        clock: &mut C,
+        record: &Record,
+        scrub: &Scrub<'_>,
+        check: &Check<'_>,
+    ) -> Result<Line, Refusal> {
+        self.refused_at.clear();
         if matches!(scrub, Scrub::Tool) && self.secrets.occurs_in(record.event()) {
             return Err(Refusal::EventCarriesSecret);
         }
-        let (body, redacted_at) = scrub_body(record.body(), &self.secrets, scrub)?;
+        // A record's verbatim positions were decided by whoever built it, possibly for another
+        // writer: this writer honours one only if its own secrets are absent from the text there
+        // outside a marker. Any other position is scrubbed like the rest.
+        let whole = Value::Object(record.body().clone());
+        let places: Vec<String> = record
+            .verbatim_places()
+            .iter()
+            .filter(|place| match whole.pointer(place) {
+                Some(Value::String(text)) => !occurs_outside_markers(&self.secrets, text),
+                _ => true,
+            })
+            .cloned()
+            .collect();
+        let (body, found) = scrub_body_pointers_at(record.body(), &self.secrets, scrub, &places)?;
+        check_publishable(&self.secrets, &found)?;
+        let scrubbed_found: Vec<ScrubbedPointer> = found
+            .iter()
+            .map(|p| ScrubbedPointer::from_found(p, &self.secrets))
+            .collect();
+        let redacted_at: Vec<String> = found.into_iter().map(Pointer::into_text).collect();
         let t = line_time(clock.wall())?;
         let seq = self.next_seq;
+        if matches!(scrub, Scrub::Tool) && check.document.is_some() && !redacted_at.is_empty() {
+            let mut head = Map::new();
+            head.insert(
+                String::from("event"),
+                Value::String(String::from(record.event())),
+            );
+            head.insert(String::from("t"), Value::from(t));
+            head.insert(String::from("seq"), Value::from(seq));
+            head.insert(
+                String::from("run"),
+                Value::String(String::from(self.run.as_str())),
+            );
+            let mut stamp = Map::new();
+            stamp.insert(
+                String::from("id"),
+                Value::String(String::from(record.schema_id())),
+            );
+            stamp.insert(
+                String::from("version"),
+                Value::String(String::from(record.schema_version())),
+            );
+            head.insert(String::from("_schema"), Value::Object(stamp));
+            judge(
+                &self.secrets,
+                check,
+                record.body(),
+                &body,
+                &head,
+                &scrubbed_found,
+                (record.schema_id(), record.schema_version()),
+            )
+            .map_err(Refusal::Withheld)?;
+        }
         let mut stamp = Map::new();
         stamp.insert(
             String::from("id"),
@@ -237,7 +345,10 @@ impl LineWriter {
             }
             Err(other) => return Err(other),
         };
-        check_line(&text)?;
+        if let Err(refusal) = check_line(&text) {
+            self.refused_at = violations_of(&text);
+            return Err(refusal);
+        }
         self.next_seq += 1;
         Ok(Line {
             text,

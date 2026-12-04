@@ -100,8 +100,8 @@ impl SecretSet {
         self.values.iter().any(|v| v == text)
     }
 
-    /// `text` with every secret replaced, or `None` when none occurs.
-    pub(crate) fn replace(&self, text: &str) -> Option<String> {
+    /// Every occurrence of every value in `text`, as byte ranges, overlapping ones included.
+    pub(crate) fn spans(&self, text: &str) -> Vec<(usize, usize)> {
         let mut spans: Vec<(usize, usize)> = Vec::new();
         for value in &self.values {
             let mut from = 0;
@@ -118,6 +118,12 @@ impl SecretSet {
                         .map_or(1, char::len_utf8);
             }
         }
+        spans
+    }
+
+    /// `text` with every secret replaced, or `None` when none occurs.
+    pub(crate) fn replace(&self, text: &str) -> Option<String> {
+        let mut spans = self.spans(text);
         if spans.is_empty() {
             return None;
         }

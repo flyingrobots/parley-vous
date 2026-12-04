@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import { schemaFiles } from "./check-examples.ts";
-import { BUNDLE, IMAGE_MESSAGES, MANIFEST, MESSAGES, OUTPUT_SCHEMA, checkFresh, compareOutput, readConfig, stamp, type Problem } from "./generate.ts";
+import { BUNDLE, IMAGE_MESSAGES, IMAGE_MESSAGES_PY, IMAGE_MESSAGES_TS, MANIFEST, MESSAGES, MESSAGES_PY, MESSAGES_TS, OUTPUT_SCHEMA, checkFresh, compareOutput, readConfig, stamp, type Problem } from "./generate.ts";
 import { readSchemaText, sameJsonValue } from "./json-value.ts";
 
 const tmps: string[] = [];
@@ -24,11 +24,24 @@ const tmps: string[] = [];
 function fixture(): string {
   const root = mkdtempSync(join(tmpdir(), "parley-generate-"));
   tmps.push(root);
-  for (const p of ["package.json", "spec/parley-vous.graphql", "spec/generate/Dockerfile", "schemas", "generated", MESSAGES]) {
+  for (const p of ["package.json", "spec/parley-vous.graphql", "spec/generate/Dockerfile", "schemas", "generated", MESSAGES, MESSAGES_TS, MESSAGES_PY]) {
     mkdirSync(join(root, p, ".."), { recursive: true });
     cpSync(p, join(root, p), { recursive: true });
   }
   return root;
+}
+/** What the image would write: the committed files, in the image's layout. */
+function imageOut(): string {
+  const out = mkdtempSync(join(tmpdir(), "parley-generate-out-"));
+  tmps.push(out);
+  mkdirSync(join(out, "schemas"));
+  mkdirSync(join(out, "generated"));
+  for (const f of readdirSync("schemas")) if (f.endsWith(".schema.json")) cpSync(join("schemas", f), join(out, "schemas", f));
+  cpSync(BUNDLE, join(out, "generated/parley-vous.schema.json"));
+  cpSync(MESSAGES, join(out, IMAGE_MESSAGES));
+  cpSync(MESSAGES_TS, join(out, IMAGE_MESSAGES_TS));
+  cpSync(MESSAGES_PY, join(out, IMAGE_MESSAGES_PY));
+  return out;
 }
 const codes = (ps: Problem[]) => ps.map((p) => p.code).sort();
 const sdlPath = (root: string) => join(root, "spec/parley-vous.graphql");
@@ -47,6 +60,42 @@ describe("the committed generated files are fresh (what bun test runs)", () => {
     expect(codes(problems)).toEqual(["sdl.stale"]);
     expect(problems[0]!.problem).toContain("bun run generate");
   });
+
+  // The TypeScript and Python modules the packages consume (flyingrobots/parley-vous#310, #120, #121).
+  for (const [key, path, image] of [["typescript", MESSAGES_TS, IMAGE_MESSAGES_TS], ["python", MESSAGES_PY, IMAGE_MESSAGES_PY]] as const) {
+    test(`the generated ${key} module edited by hand, or gone, fails the cheap check, naming the file`, () => {
+      const root = fixture();
+      const f = join(root, path);
+      writeFileSync(f, readFileSync(f, "utf8") + "\n# edited by hand\n", "utf8");
+      const ps = checkFresh(root);
+      expect(codes(ps)).toEqual([`${key}.stale`]);
+      expect(ps[0]!.path).toBe(path);
+      const gone = fixture();
+      require("node:fs").unlinkSync(join(gone, path));
+      const missing = checkFresh(gone);
+      expect(codes(missing)).toEqual([`${key}.missing`]);
+      expect(missing[0]!.path).toBe(path);
+      const emptied = fixture();
+      writeFileSync(join(emptied, path), "");
+      expect(codes(checkFresh(emptied))).toEqual([`${key}.stale`]);
+      const noManifestEntry = fixture();
+      const m = JSON.parse(readFileSync(join(noManifestEntry, MANIFEST), "utf8"));
+      delete m[key];
+      writeFileSync(join(noManifestEntry, MANIFEST), JSON.stringify(m));
+      expect(codes(checkFresh(noManifestEntry))).toEqual(["manifest.unreadable"]);
+    });
+    test(`the image's ${key} module that differs, is not committed, or is not written is reported by the Docker comparison`, () => {
+      const out = imageOut();
+      writeFileSync(join(out, image), readFileSync(join(out, image), "utf8") + "\n# changed\n");
+      expect(compareOutput(".", out).map((p) => `${p.code} ${p.path}`)).toEqual([`output.differs ${path}`]);
+      const none = imageOut();
+      require("node:fs").unlinkSync(join(none, image));
+      expect(compareOutput(".", none).map((p) => `${p.code} ${p.path}`)).toEqual([`output.missing ${path}`]);
+      const r = fixture();
+      require("node:fs").unlinkSync(join(r, path));
+      expect(compareOutput(r, imageOut()).map((p) => `${p.code} ${p.path}`)).toEqual([`output.unrecorded ${path}`]);
+    });
+  }
 
   test("a generated schema edited by hand fails, naming the file", () => {
     const root = fixture();
@@ -158,6 +207,8 @@ describe("the comparison CI runs after a real generation", () => {
     for (const f of readdirSync("schemas")) if (f.endsWith(".schema.json")) cpSync(join("schemas", f), join(out, "schemas", f));
     cpSync(BUNDLE, join(out, "generated/parley-vous.schema.json"));
     cpSync(MESSAGES, join(out, IMAGE_MESSAGES));
+    cpSync(MESSAGES_TS, join(out, IMAGE_MESSAGES_TS));
+    cpSync(MESSAGES_PY, join(out, IMAGE_MESSAGES_PY));
     return out;
   }
 
@@ -185,6 +236,8 @@ describe("the comparison CI runs after a real generation", () => {
     for (const f of readdirSync(join(out2, "schemas"))) if (f !== "parley-vous.page.schema.json") cpSync(join(out2, "schemas", f), join(gone, "schemas", f));
     cpSync(join(out2, "generated/parley-vous.schema.json"), join(gone, "generated/parley-vous.schema.json"));
     cpSync(join(out2, IMAGE_MESSAGES), join(gone, IMAGE_MESSAGES));
+    cpSync(join(out2, IMAGE_MESSAGES_TS), join(gone, IMAGE_MESSAGES_TS));
+    cpSync(join(out2, IMAGE_MESSAGES_PY), join(gone, IMAGE_MESSAGES_PY));
     expect(compareOutput(".", gone).map((p) => `${p.code} ${p.path}`)).toContain("output.missing schemas/parley-vous.page.schema.json");
   });
 });

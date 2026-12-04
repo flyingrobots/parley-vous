@@ -1,8 +1,14 @@
 //! The writer's rules, written once (flyingrobots/parley-vous#222).
 //!
 //! The writer is built in parts, one pull request each, so that every rule has its tests when it
-//! lands. This module holds the first two: writing one line, and placing the receipt and starting a
-//! run (below, "Starting a run").
+//! lands. This module holds writing one line, placing the receipt and starting a run (below,
+//! "Starting a run"), the secrets of a run and the receipt head ("Secrets and the head"),
+//! redaction against the declared schema ([`LineWriter::line_checked`]), and discovery and command
+//! selection ("Discovery and the command"). Not built yet: sinks, sidecars, the `end` line and the
+//! exit status (flyingrobots/parley-vous#279), inputs and `inv` (#281), retention (#282), the
+//! history stream and its transforms (#283 to #285) and the `--human` rendering decision (#287).
+//! No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each capability to the
+//! package code that still decides it.
 //!
 //! - A [`Record`] is what to write: an event, its schema pair and its body, with no envelope.
 //! - A [`LineWriter`] gives it one: `t` from the clock port, the next `seq` of the run's single
@@ -15,6 +21,11 @@
 //!   writes never needs a reader's refusal; for a tool's own pair only rule 2 and `t` and `seq`
 //!   are held until the schema check lands. A record it cannot write is a [`Refusal`], with no
 //!   `seq` taken.
+//!
+//! - [`LineWriter::line_checked`] holds a tool's record the scrub changed to the schema document
+//!   the writer holds for its pair (spec §5.3): [`Refusal::Withheld`], with the structured error
+//!   [`Withheld::to_record`] and status [`WITHHELD_STATUS`], when redaction made it invalid, or when
+//!   the document cannot be evaluated ("cannot evaluate" is never a pass; see `withhold`).
 //!
 //! The core performs no I/O of its own: nothing here touches a port except what [`RunId::generate`]
 //! and [`LineWriter::line`] read from the clock and randomness they are handed.
@@ -82,6 +93,37 @@
 //! the receipt head: `argv` redacted ([`redact_argv`]), `resolved` scrubbed, and `redacted`
 //! recording every place; [`Head::line`] makes it `seq` 1.
 //!
+//! # A run after its bootstrap line
+//!
+//! [`Run::new`] takes the [`Started`] run; [`Run::write_head`] writes the head as the receipt's
+//! first line (`seq` 1), the relocation warning after it (`seq` 2, only when placement fell back to
+//! the state directory) and the report of a stdout that refused the bootstrap line (which takes
+//! the next `seq`): from a repository placement with a working stdout the first record takes
+//! `seq` 2. [`Run::emit`] writes a record to the stream its [`Route`] names and to the receipt as
+//! one event (an `error` or a `warning` goes to stderr whatever route is named, so `Route::Receipt`
+//! does not keep one off stderr), stores one over [`SIDECAR_THRESHOLD`] bytes beside the receipt, and
+//! follows a line that had a secret replaced with a `redaction` event; [`Run::uncaught`] reports
+//! `uncaught.exception`; [`Run::end`] closes the run and gives the exit status. A sink that fails
+//! is reported once and makes the status 4 (spec §3.4, §5.4).
+//!
+//! # Discovery and the command
+//!
+//! [`parse_invocation`] sets the writer's own flags (`--human`, `--humanize`, `--dry-run`,
+//! `--schema`, `--help`, `-h`) aside, ends them at the first `--`, and chooses the command by
+//! position: the first argument left, when it names one, and only that argument is removed; a tool
+//! with one command may omit it; nothing after `--` is ever the command. With no command named, a
+//! tool with several and no discovery asked for, it is a [`StartupFailure`]
+//! (`startup.unknown_command`), which [`StartConfig::early_failure`] carries to [`reserve_run`] to
+//! say before any receipt exists. [`discovery_records`] builds the `command` and `schema` lines a
+//! discovery run writes between its bootstrap line and its `end` (spec §4.1, §4.2): write each with
+//! [`Scrub::Writer`] and the line's `verbatim` members, so a tool's schema document is published as
+//! declared. Every command names the writer's two error types whatever errors it declares; a
+//! `parley-vous.*` pair is always the core's shipped definition, never a tool's; each line is held
+//! to its own schema before it is returned (a declaration that breaks it is a [`DiscoveryError`],
+//! `startup.declaration_invalid`), and a document nested past the limit is refused before it is
+//! cloned. A tool that finds its arguments unusable before the bootstrap line gives the run up
+//! with [`StartupFailure::arguments_invalid`] ([`Reserved::abandon`]).
+//!
 //! # Inputs and `inv`
 //!
 //! [`Inputs`] holds what a run declared as inputs (spec §2.2): [`Inputs::supply`] and
@@ -98,7 +140,7 @@
 //!
 //! | Refusal | Cause | The run |
 //! | --- | --- | --- |
-//! | [`Refusal::SecretsDiffer`], [`Refusal::Unreadable`], [`Refusal::NoEvent`], [`Refusal::NoSchema`], [`Refusal::OwnedMember`], [`Refusal::TooDeep`] | The record is not one the writer can take; the caller built it wrong | A defect of the caller; no line was attempted |
+//! | [`Refusal::AfterEnd`], [`Refusal::StatusContradictsError`], [`Refusal::SecretsDiffer`], [`Refusal::Unreadable`], [`Refusal::NoEvent`], [`Refusal::NoSchema`], [`Refusal::OwnedMember`], [`Refusal::TooDeep`] | The record is not one the writer can take; the caller built it wrong | A defect of the caller; no line was attempted |
 //! | [`Refusal::Unrepresentable`], [`Refusal::Invalid`] | The record would break the numeric rules or spec §1.5 (an integer field spelt or sized wrong, a repeated name, a forbidden `null`, a field redaction made a non-number) | The tool's own output cannot be written: an error line in its place, then status 4 (spec §5.3, §5.4) |
 //! | [`Refusal::EventCarriesSecret`] | A tool's event name holds a declared secret, which the envelope cannot redact | As above |
 //! | [`Refusal::ClockOutOfRange`] | The clock's reading is not a time a line can hold as `t` | A failed port: status 4, and an error line only where a sink still works (spec §5.4) |
@@ -106,6 +148,7 @@ pub mod number;
 
 mod check;
 mod declared;
+mod discovery;
 mod head;
 mod ignore;
 mod inputs;
@@ -116,15 +159,21 @@ mod place;
 mod record;
 mod refusal;
 mod render;
+mod run;
 mod scrub;
 mod secrets;
 mod shape;
 mod shape_table;
 mod start;
+mod withhold;
 
 pub use check::check_line;
 pub use declared::{
     DeclaredSecrets, Supplied, UnreadableVariable, collect_secret_values, redact_argv,
+};
+pub use discovery::{
+    Bookkeeping, CommandSpec, Discovery, DiscoveryError, DiscoveryLine, Effects, EmittedType,
+    Invocation, ToolSpec, discovery_records, parse_invocation,
 };
 pub use head::{Head, HeadInput, InputDecl, build_head};
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
@@ -138,9 +187,14 @@ pub use place::{Place, Relocation, RelocationCause, StartupCode, StartupFailure,
 pub use record::Record;
 pub use refusal::{IntegerFault, Refusal, Violation};
 pub use render::{MAX_DEPTH, render_value};
+pub use run::{ERROR_STATUS, Emitted, Ended, Route, Run, SIDECAR_THRESHOLD, SINK_FAILED_STATUS};
 pub use scrub::Scrub;
 pub use secrets::{REDACTED, SecretSet};
 pub use start::{
     RelocationWritten, Reserved, STARTUP_FAILED_STATUS, StartConfig, StartError, StartFailed,
     Started, reserve_run,
+};
+pub use withhold::{
+    Check, REDACTION_CONFLICT_CODE, REDACTION_UNCHECKED_CODE, ScrubbedPointer, WITHHELD_STATUS,
+    Withheld,
 };
