@@ -540,6 +540,18 @@ fn a_command_line_that_cannot_be_built_is_a_refusal_not_a_panic() {
     );
 }
 
+/// Drops a value without recursion, which `serde_json` does not.
+fn dismantle(value: Value) {
+    let mut stack = vec![value];
+    while let Some(value) = stack.pop() {
+        match value {
+            Value::Array(items) => stack.extend(items),
+            Value::Object(children) => stack.extend(children.into_iter().map(|(_, v)| v)),
+            _ => {}
+        }
+    }
+}
+
 // ---- Codex round 1 ------------------------------------------------------------------------------------
 
 fn emitted(lines: &[parley_vous_core::write::DiscoveryLine]) -> Vec<String> {
@@ -624,12 +636,11 @@ fn a_repository_pair_is_always_the_cores_shipped_definition() {
     };
     let error = doc("parley-vous.error").expect("described");
     assert_ne!(error["schema"], json!({"type": "string"}));
-    assert_eq!(
+    assert!(
         error["schema"]["$id"]
             .as_str()
             .unwrap()
-            .contains("parley-vous.error"),
-        true
+            .contains("parley-vous.error")
     );
     assert!(
         doc("parley-vous.not-ours").is_none(),
@@ -650,9 +661,12 @@ fn a_repository_pair_is_always_the_cores_shipped_definition() {
 #[test]
 fn a_document_nested_far_past_the_limit_is_refused_before_anything_clones_it() {
     // Built in a loop, and leaked: dropping a value this deep recurses too.
+    // (`json!` serialises what it is given, recursively, so the nesting is built by hand.)
     let mut deep = json!(1);
     for _ in 0..100_000 {
-        deep = json!({ "x": deep });
+        let mut level = serde_json::Map::new();
+        level.insert("x".to_owned(), deep);
+        deep = Value::Object(level);
     }
     let mut spec = tool();
     spec.commands[0].1.emits[0].schema = Some(deep);
@@ -661,7 +675,9 @@ fn a_document_nested_far_past_the_limit_is_refused_before_anything_clones_it() {
         matches!(r, Err(DiscoveryError::Refusal(Refusal::TooDeep))),
         "refused"
     );
-    core::mem::forget(spec);
+    // Dropping a value this deep recurses too: take it apart by hand.
+    let deep = spec.commands.swap_remove(0).1.emits.swap_remove(0).schema;
+    dismantle(deep.unwrap());
 }
 
 #[test]

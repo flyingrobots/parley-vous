@@ -11,10 +11,11 @@ use alloc::vec::Vec;
 
 use serde_json::{Map, Value};
 
-use crate::read::Validator;
-use crate::write::place::StartupFailure;
-use crate::write::record::Record;
+use crate::read::{Validation, Validator};
+use crate::write::place::{StartupCode, StartupFailure};
+use crate::write::record::{Record, value_nests_beyond};
 use crate::write::refusal::Refusal;
+use crate::write::render::MAX_DEPTH;
 
 /// Which discovery an invocation asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,9 +113,23 @@ pub enum DiscoveryError {
 }
 
 impl DiscoveryError {
-    /// The startup failure this is (a stub).
+    /// The startup failure this is: `startup.declaration_invalid`, naming the field or the
+    /// document and never a value.
     pub fn startup_failure(&self) -> StartupFailure {
-        StartupFailure::arguments_invalid("stub")
+        let what = match self {
+            Self::Refusal(_) => String::from("a schema document nests deeper than the core writes"),
+            Self::Invalid { event, errors } => {
+                alloc::format!(
+                    "the {event} line would break its schema: {}",
+                    errors.join("; ")
+                )
+            }
+        };
+        StartupFailure {
+            code: StartupCode::DeclarationInvalid,
+            problem: alloc::format!("the tool's declaration cannot be described: {what}"),
+            remedy: String::from("fix the tool's declaration of its commands and types"),
+        }
     }
 }
 
@@ -229,7 +244,7 @@ const WRITER_SCHEMAS: [&str; 14] = [
 
 /// The error types of a command that declares none: what the writer itself can put on stderr for
 /// it, since every command can produce a startup failure (spec §3.2, §4.2).
-const DEFAULT_ERRORS: [&str; 2] = ["parley-vous.error", "parley-vous.startup.failed"];
+const REQUIRED_ERRORS: [&str; 2] = ["parley-vous.error", "parley-vous.startup.failed"];
 
 const SCHEMA_VERSION: &str = "1.0.0";
 
@@ -275,22 +290,25 @@ fn command_record(
                 .collect(),
         ),
     );
-    let defaults: Vec<(String, String)> = DEFAULT_ERRORS
-        .iter()
-        .map(|id| ((*id).to_owned(), SCHEMA_VERSION.to_owned()))
-        .collect();
-    let errors: Vec<(String, String)> = spec.errors.as_ref().map_or(defaults, |errors| {
-        errors
-            .iter()
-            .map(|t| (t.id.clone(), t.version.clone()))
-            .collect()
-    });
-    let emits: Vec<Value> = spec
+    // The command's results, its own errors, then the writer's two it did not name: each pair once,
+    // at the place it was first named.
+    let mut named: Vec<(String, String)> = Vec::new();
+    let declared = spec
         .emits
         .iter()
-        .map(|t| (t.id.clone(), t.version.clone()))
-        .chain(errors)
-        .map(|(id, version)| pair(&id, &version))
+        .chain(spec.errors.iter().flatten())
+        .map(|t| (t.id.clone(), t.version.clone()));
+    let required = REQUIRED_ERRORS
+        .iter()
+        .map(|id| ((*id).to_owned(), SCHEMA_VERSION.to_owned()));
+    for entry in declared.chain(required) {
+        if !named.contains(&entry) {
+            named.push(entry);
+        }
+    }
+    let emits: Vec<Value> = named
+        .iter()
+        .map(|(id, version)| pair(id, version))
         .collect();
     let mut m = Map::new();
     m.insert("event".to_owned(), Value::String("command".to_owned()));
@@ -347,59 +365,119 @@ pub fn discovery_records(
         (Discovery::Help, Some(name)) => tool.commands.iter().filter(|(n, _)| n == name).collect(),
         _ => tool.commands.iter().collect(),
     };
+    let validator = Validator::shipped();
     let mut out = Vec::new();
     for (name, spec) in &which {
+        let record = command_record(name, spec, bookkeeping)?;
+        check_own_schema(&validator, &record)?;
         out.push(DiscoveryLine {
-            record: command_record(name, spec, bookkeeping)?,
+            record,
             verbatim: &[],
         });
     }
-    // Each type once, in the order met.
-    let mut types: Vec<(String, String, Option<Value>)> = Vec::new();
-    let mut add = |id: &str, version: &str, document: Option<&Value>| {
-        if !types.iter().any(|(i, v, _)| i == id && v == version) {
-            types.push((id.to_owned(), version.to_owned(), document.cloned()));
-        }
-    };
+    // Each type once, at the place it was first named, with the document of whichever declaration
+    // supplies one. A document is only borrowed here: nothing is cloned before its nesting is
+    // measured.
+    let mut types: Vec<(&str, &str, Option<&Value>)> = Vec::new();
     for (_, spec) in &which {
         for t in &spec.emits {
-            add(&t.id, &t.version, t.schema.as_ref());
+            add_type(&mut types, &t.id, &t.version, t.schema.as_ref());
         }
-        match &spec.errors {
-            Some(errors) => {
-                for t in errors {
-                    add(&t.id, &t.version, t.schema.as_ref());
-                }
-            }
-            None => {
-                for id in DEFAULT_ERRORS {
-                    add(id, SCHEMA_VERSION, None);
-                }
-            }
+        for t in spec.errors.iter().flatten() {
+            add_type(&mut types, &t.id, &t.version, t.schema.as_ref());
+        }
+        // Every command can produce an error and a startup failure (spec §3.2, §4.2): the writer's
+        // two follow the command's own, whatever it declares.
+        for id in REQUIRED_ERRORS {
+            add_type(&mut types, id, SCHEMA_VERSION, None);
         }
     }
     if discovery == Discovery::Schema {
         for id in WRITER_SCHEMAS {
-            add(id, SCHEMA_VERSION, None);
+            add_type(&mut types, id, SCHEMA_VERSION, None);
         }
     }
-    let shipped = Validator::shipped();
-    for (id, version, document) in types {
-        let document = document.or_else(|| shipped.document(&id, &version).cloned());
-        match document {
-            Some(document) => out.push(DiscoveryLine {
-                record: schema_record(&id, &version, document)?,
+    for (id, version, declared) in types {
+        let document = match declared {
+            Some(document) => {
+                if value_nests_beyond(document, MAX_DEPTH - 1) {
+                    return Err(Refusal::TooDeep.into());
+                }
+                Some(document.clone())
+            }
+            None => validator.document(id, version).cloned(),
+        };
+        let line = match document {
+            Some(document) => DiscoveryLine {
+                record: schema_record(id, version, document)?,
                 verbatim: &["schema"],
-            }),
-            None => out.push(DiscoveryLine {
+            },
+            None => DiscoveryLine {
                 record: warning_record(
                     "schema.unavailable",
                     &alloc::format!("no schema document for {id}@{version}"),
                     "declare the schema on the emitted type",
                 )?,
                 verbatim: &[],
-            }),
-        }
+            },
+        };
+        check_own_schema(&validator, &line.record)?;
+        out.push(line);
     }
     Ok(out)
+}
+
+/// Notes a type: at the place it is first named, with the document of whichever declaration
+/// supplies one. The repository owns its `parley-vous.*` pairs: a tool's declaration of one never
+/// supplies the document, which is the core's shipped definition.
+fn add_type<'a>(
+    types: &mut Vec<(&'a str, &'a str, Option<&'a Value>)>,
+    id: &'a str,
+    version: &'a str,
+    document: Option<&'a Value>,
+) {
+    let document = if id.starts_with(REPOSITORY_PREFIX) {
+        None
+    } else {
+        document
+    };
+    match types.iter_mut().find(|(i, v, _)| *i == id && *v == version) {
+        Some(known) => {
+            if known.2.is_none() {
+                known.2 = document;
+            }
+        }
+        None => types.push((id, version, document)),
+    }
+}
+
+/// The writer's own: ids under this prefix are the repository's.
+const REPOSITORY_PREFIX: &str = "parley-vous.";
+
+/// Holds a discovery line to the repository's schema for its own pair, which `Record::from_map`
+/// and the §1.5 line checks do not: the enums, the lengths and the named formats. The envelope is
+/// a placeholder here (the writer gives the real one); the errors name fields.
+fn check_own_schema(validator: &Validator, record: &Record) -> Result<(), DiscoveryError> {
+    let mut line = Map::new();
+    line.insert("event".to_owned(), Value::String(record.event().to_owned()));
+    line.insert("t".to_owned(), Value::from(0));
+    line.insert("seq".to_owned(), Value::from(1));
+    line.insert(
+        "run".to_owned(),
+        Value::String("00000000000000000000000000".to_owned()),
+    );
+    for (key, value) in record.body() {
+        line.insert(key.clone(), value.clone());
+    }
+    line.insert(
+        "_schema".to_owned(),
+        pair(record.schema_id(), record.schema_version()),
+    );
+    match validator.validate(&Value::Object(line)) {
+        Validation::Invalid { errors, .. } => Err(DiscoveryError::Invalid {
+            event: record.event().to_owned(),
+            errors,
+        }),
+        _ => Ok(()),
+    }
 }

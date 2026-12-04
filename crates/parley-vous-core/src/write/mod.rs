@@ -93,7 +93,11 @@
 //! say before any receipt exists. [`discovery_records`] builds the `command` and `schema` lines a
 //! discovery run writes between its bootstrap line and its `end` (spec §4.1, §4.2): write each with
 //! [`Scrub::Writer`] and the line's `verbatim` members, so a tool's schema document is published as
-//! declared. A tool that finds its arguments unusable before the bootstrap line gives the run up
+//! declared. Every command names the writer's two error types whatever errors it declares; a
+//! `parley-vous.*` pair is always the core's shipped definition, never a tool's; each line is held
+//! to its own schema before it is returned (a declaration that breaks it is a [`DiscoveryError`],
+//! `startup.declaration_invalid`), and a document nested past the limit is refused before it is
+//! cloned. A tool that finds its arguments unusable before the bootstrap line gives the run up
 //! with [`StartupFailure::arguments_invalid`] ([`Reserved::abandon`]).
 //!
 //! # What each refusal means for the caller
