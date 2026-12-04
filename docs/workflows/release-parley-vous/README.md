@@ -9,8 +9,8 @@ is in [its README](../../../packages/parley-vous/README.md) and the references o
 
 ## The order
 
-1. Record the changes under a new dated heading in `packages/parley-vous/CHANGELOG.md`, above
-   "The former packages", and note the release in the root `CHANGELOG.md`. A package release
+1. Record the changes under a heading for the new version in `packages/parley-vous/CHANGELOG.md`, above
+   "The former packages": `## [X.Y.Z] — unreleased` while the version is pending (a pull request that moves the version before anyone has chosen the day uses it), and `## [X.Y.Z] — YYYY-MM-DD`, dated with the release day, in the pull request that prepares the release. The changelog test accepts either form for the manifest's version and no pending heading for any other; a tag is refused while the heading is pending (the `sanity` job and the gate both check it). Note the release in the root `CHANGELOG.md`. A package release
    publishes no schema version (spec §4.5); the shipped schemas are the top-level files in
    `schemas/`, and the released snapshots of any other version, at the commit pinned in
    `src/schemas.ts`, so run `bun run sync-schemas` there first if they moved.
@@ -45,7 +45,7 @@ The tag starts `.github/workflows/release-parley-vous.yml`, which:
 
 | Job | Does |
 | --- | --- |
-| `sanity` | Refuses a tag whose version differs from `package.json` or has no changelog heading; checks the manifest fields; runs `bun test`, `bun run check`, `bun run typecheck`, and `bun run generate:check`, which needs Docker and builds the hermetic image of `spec/generate/Dockerfile` again and fails if the committed schemas or bundle differ from what it writes; refuses a stale `src/schemas.ts`; dry-runs the pack; fails if `npm publish --dry-run` reports that it would rewrite or remove anything in the manifest |
+| `sanity` | Refuses a tag whose version differs from `package.json` or whose changelog heading is missing or still pending (`— unreleased`: a dated heading is what says the version was cut); checks the manifest fields; runs `bun test`, `bun run check`, `bun run typecheck`, and `bun run generate:check`, which needs Docker and builds the hermetic image of `spec/generate/Dockerfile` again and fails if the committed schemas or bundle differ from what it writes; refuses a stale `src/schemas.ts`; dry-runs the pack; fails if `npm publish --dry-run` reports that it would rewrite or remove anything in the manifest |
 | `gate` | Packs the tarball, **once**, and runs the [release gate](../release-spec/README.md#the-release-gate) on that file: `bun run release-gate -- parley-vous --tag <the tag> --out <dir>`. That is the `publication` phase of the release-eligibility check on the tarball, with the frozen-since reference set to the previous `parley-vous-v` tag; the tag, the dated changelog heading, the commit being on `main` and the tree being clean; the manifest inside the tarball being the repository's, with no `workspace:` range. It writes the release report, prints it in the job summary, and only then uploads the tarball, `SHA256SUMS` and the report as a workflow artifact |
 | `release` | Downloads that artifact, compares the tarball's SHA-256 with the gate job's output, and creates the GitHub release named after the tag, with the changelog section as notes and the tarball, `SHA256SUMS` and `release-report.json` attached. It packs nothing |
 | `publish` | In the `npm` environment, with no checkout: downloads the same artifact, compares the digest again, and stages **that file** with `npm stage publish <tarball> --access public --provenance` through npm's trusted publishing; no token lives in the repository. Nothing is installable yet |

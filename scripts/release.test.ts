@@ -1,8 +1,10 @@
 // REL-2 to REL-4 (flyingrobots/parley#85): what a release of this repository needs to hold on every
 // pull request, so a tag never finds out first. The release workflows' sanity jobs check the tag.
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { headingState, stalePending, versionHeadings, whyNotReleasable, whyUnstated } from "./changelog-heading.ts";
 
 interface Manifest {
   name: string; version: string; private?: boolean; description?: string; license?: string;
@@ -51,16 +53,136 @@ describe("REL-3 versions and changelogs", () => {
   // A package's version is its latest release, and what has changed since waits under Unreleased.
   // A package that has never been released (parley-vous, flyingrobots/parley-vous#216) has no
   // dated heading of its own yet, and its version is the one its first release will carry.
-  test("every package version has a dated changelog heading, or the package is unreleased at 0.1.0", () => {
+  test("every package version has a dated or a pending changelog heading, or the package is unreleased at 0.1.0", () => {
     for (const d of PACKAGES) {
       const { version } = manifest(d);
       const log = readFileSync(join("packages", d, "CHANGELOG.md"), "utf8");
-      const dated = /^## \[\d+\.\d+\.\d+\] — \d{4}-\d{2}-\d{2}$/m.test(log);
-      if (!dated) { expect(version, `${d}: never released, so its version is its first`).toBe("0.1.0"); continue; }
-      expect(new RegExp(`^## \\[${version.replace(/\./g, "\\.")}\\] — \\d{4}-\\d{2}-\\d{2}$`, "m").test(log), `${d}: no dated heading for ${version}`).toBe(true);
+      // A package whose changelog has no heading for any version has never been released: its
+      // version is the one its first release will carry.
+      if (versionHeadings(log).length === 0) { expect(version, `${d}: never released, so its version is its first`).toBe("0.1.0"); continue; }
+      expect(whyUnstated(log, version), `${d}: ${version}`).toBeNull();
     }
     const py = /^__version__ = "([^"]+)"$/m.exec(readFileSync("packages/parley-emit-py/parley_emit.py", "utf8"))?.[1];
     expect(py).toBe(manifest("parley-emit-py").version);
+  });
+});
+
+// REL-3a (flyingrobots/parley-vous#174): a version moves in the pull request that makes the change,
+// before anyone decides the day it is released, so its heading may say so. `## [X.Y.Z] — unreleased`
+// is the pending form: the changelog test accepts it for the manifest's version, and a release tag
+// is refused while it stands, since a dated heading is what says a version was cut.
+describe("REL-3a a pending changelog heading", () => {
+  const pending = "# Changelog\n\n## [Unreleased]\n\n## [1.2.3] — unreleased\n\nA change.\n\n## [1.2.2] — 2026-11-01\n";
+  const dated = pending.replace("unreleased", "2026-12-04");
+
+  test("a manifest version with the pending form passes the changelog test and is refused by the tag check", () => {
+    expect(headingState(pending, "1.2.3")).toBe("pending");
+    expect(whyUnstated(pending, "1.2.3")).toBeNull();
+    const why = whyNotReleasable(pending, "1.2.3");
+    expect(why).not.toBeNull();
+    expect(why).toContain("pending");
+    expect(why).toContain("1.2.3");
+  });
+
+  test("a dated heading passes both, and a version with no heading at all fails both", () => {
+    expect(headingState(dated, "1.2.3")).toBe("dated");
+    expect(whyUnstated(dated, "1.2.3")).toBeNull();
+    expect(whyNotReleasable(dated, "1.2.3")).toBeNull();
+    expect(headingState(pending, "1.2.4")).toBe("missing");
+    expect(whyUnstated(pending, "1.2.4")).not.toBeNull();
+    expect(whyNotReleasable(pending, "1.2.4")).not.toBeNull();
+  });
+
+  test("a pending heading for a version other than the manifest's is refused, as are two headings for one version and an unknown form", () => {
+    const other = `${dated}\n## [1.3.0] — unreleased\n`;
+    expect(stalePending(other, "1.2.3")).toEqual(["1.3.0"]);
+    expect(whyUnstated(other, "1.2.3")).toContain("1.3.0");
+    const twice = `${pending}\n## [1.2.3] — 2026-12-04\n`;
+    expect(headingState(twice, "1.2.3")).toBe("duplicate");
+    expect(whyUnstated(twice, "1.2.3")).not.toBeNull();
+    expect(whyNotReleasable(twice, "1.2.3")).not.toBeNull();
+    for (const odd of ["## [1.2.3]", "## [1.2.3] — soon", "## [1.2.3] — Unreleased", "## [1.2.3] - unreleased", "## [1.2.3] — 2026-12-4"]) {
+      const log = `# Changelog\n\n${odd}\n`;
+      expect(headingState(log, "1.2.3"), odd).toBe("malformed");
+      expect(whyUnstated(log, "1.2.3"), odd).not.toBeNull();
+      expect(whyNotReleasable(log, "1.2.3"), odd).not.toBeNull();
+    }
+  });
+
+  test("a heading inside a fenced code block is an example, not a heading: it neither blocks a real one nor stands for one", () => {
+    // A real dated heading and, in an example, a pending one for the same version: one heading.
+    const example = (inside: string) => `# Changelog\n\nHow a heading reads:\n\n\`\`\`markdown\n${inside}\n\`\`\`\n\n`;
+    const realPlusFencedPending = `${example("## [1.2.3] — unreleased")}## [1.2.3] — 2026-12-04\n`;
+    expect(headingState(realPlusFencedPending, "1.2.3")).toBe("dated");
+    expect(whyUnstated(realPlusFencedPending, "1.2.3")).toBeNull();
+    expect(whyNotReleasable(realPlusFencedPending, "1.2.3")).toBeNull();
+    // A dated heading only in an example does not date the version, for the test or for the tag.
+    const onlyFencedDated = example("## [1.2.3] — 2026-12-04");
+    expect(headingState(onlyFencedDated, "1.2.3")).toBe("missing");
+    expect(whyNotReleasable(onlyFencedDated, "1.2.3")).not.toBeNull();
+    expect(versionHeadings(onlyFencedDated)).toEqual([]);
+    // A tilde fence, a longer fence, and a fence left open to the end all hide what is inside them.
+    expect(versionHeadings("~~~\n## [1.2.3] — unreleased\n~~~\n")).toEqual([]);
+    expect(versionHeadings("\`\`\`\`\n\`\`\`\n## [1.2.3] — unreleased\n\`\`\`\n\`\`\`\`\n")).toEqual([]);
+    expect(versionHeadings("\`\`\`\n## [1.2.3] — unreleased\n")).toEqual([]);
+    // After the fence closes, headings count again.
+    expect(versionHeadings("\`\`\`\nx\n\`\`\`\n## [1.2.3] — unreleased\n").map((h) => h.form)).toEqual(["pending"]);
+  });
+
+  test("CRLF line endings do not hide a heading, and a line that cannot open or close a fence does not change it", () => {
+    expect(versionHeadings("## [1.2.3] — 2026-12-04\r\n").map((h) => h.form)).toEqual(["dated"]);
+    expect(versionHeadings("# C\r\n\r\n## [1.2.3] — unreleased\r\n## [1.2.2] — 2026-12-03\r\n").map((h) => h.form)).toEqual(["pending", "dated"]);
+    expect(headingState("\r\n## [1.2.3] — unreleased\r\n", "1.2.3")).toBe("pending");
+    // A backtick fence's info string holds no backtick, so this line opens nothing and hides nothing.
+    expect(versionHeadings("```literal `x`\n## [1.2.3] — unreleased\n").map((h) => h.form)).toEqual(["pending"]);
+    // A tilde fence may have a backtick in its info string.
+    expect(versionHeadings("~~~ a `b`\n## [1.2.3] — unreleased\n~~~\n")).toEqual([]);
+    // A closing delimiter takes only spaces or tabs after it: a no-break space makes it text, so the fence stays open.
+    expect(versionHeadings("```\n```\u00a0\n## [1.2.3] — 2026-12-04\n```\n")).toEqual([]);
+    expect(versionHeadings("```\n```\t \n## [1.2.3] — 2026-12-04\n").map((h) => h.form)).toEqual(["dated"]);
+  });
+
+  test("U+2028 and U+2029 are ordinary characters of a line: they do not end a fence delimiter's info string or a heading", () => {
+    for (const sep of ["\u2028", "\u2029"]) {
+      // An info string with a backtick after the separator still cannot open a backtick fence.
+      expect(versionHeadings(`\`\`\`a${sep}b \`x\`\n## [1.2.3] — unreleased\n`).map((h) => h.form), sep).toEqual(["pending"]);
+      // A tilde fence with the separator in its info string opens, and a closing delimiter closes it.
+      expect(versionHeadings(`~~~a${sep}b\n## [1.2.3] — unreleased\n~~~\n## [1.2.2] — 2026-12-03\n`).map((h) => h.version), sep).toEqual(["1.2.2"]);
+      // A separator after a heading is part of it: the heading is malformed, not skipped.
+      expect(versionHeadings(`## [1.2.3] — unreleased${sep}x\n`).map((h) => h.form), sep).toEqual(["malformed"]);
+    }
+  });
+
+  test("a bare CR ends a line too: CR, LF and CRLF all separate lines", () => {
+    expect(versionHeadings("~~~\r~~~\n## [1.2.3] — 2026-12-04\n").map((h) => h.form)).toEqual(["dated"]);
+    expect(versionHeadings("# C\r## [1.2.3] — unreleased\r## [1.2.2] — 2026-12-03\r").map((h) => h.version)).toEqual(["1.2.3", "1.2.2"]);
+    expect(versionHeadings("~~~\r## [1.2.3] — unreleased\r~~~\r\n## [1.2.2] — 2026-12-03\n").map((h) => h.version)).toEqual(["1.2.2"]);
+  });
+
+  // The workflow's own step, run: a pending heading must make it fail and a dated one must not, so
+  // a step that calls the rule and ignores its answer does not pass this.
+  test("the release workflow's sanity step exits 0 for a dated heading and non-zero for a pending one", () => {
+    const w = workflow("release-parley-vous.yml");
+    const step = w.jobs.sanity!.steps.find((s) => (s.run ?? "").includes("changelog-heading"));
+    expect(step, "the sanity job does not use the changelog heading rule").toBeDefined();
+    const root = mkdtempSync(join(tmpdir(), "parley-vous-sanity-"));
+    try {
+      const attempt = (heading: string, tag = "parley-vous-v1.2.3") => {
+        const dir = join(root, "pkg");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "CHANGELOG.md"), `# Changelog\n\n## [Unreleased]\n\n${heading}\n\nA change.\n`);
+        const r = Bun.spawnSync({ cmd: ["bash", "-c", step!.run!], cwd: process.cwd(), env: { ...process.env, GITHUB_REF_NAME: tag, PACKAGE_DIR: dir }, stdout: "pipe", stderr: "pipe" });
+        return { code: r.exitCode, err: r.stderr.toString() };
+      };
+      expect(attempt("## [1.2.3] — 2026-12-04").code).toBe(0);
+      const pending = attempt("## [1.2.3] — unreleased");
+      expect(pending.code).not.toBe(0);
+      expect(pending.err).toContain("pending");
+      expect(attempt("## [1.2.2] — 2026-12-03").code, "no heading for the tagged version").not.toBe(0);
+      expect(attempt("## [1.2.3] — 2026-12-04", "parley-vous-v1.2.4").code, "a heading for another version").not.toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
