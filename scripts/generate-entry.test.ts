@@ -355,6 +355,25 @@ describe("the generator versions are exact, and the build args come from them (M
       expect(() => writeOutput(moved, image("."))).toThrow(/symbolic link/);
     }
   });
+  test("write mode refuses to overwrite a symbolic link at a file it writes (the manifest, the bundle, the Rust module, a schema), and the target is left alone", () => {
+    for (const file of [MANIFEST, BUNDLE, MESSAGES, `${SCHEMAS}/parley-vous.error.schema.json`]) {
+      const r = root();
+      const outside = tmp("target");
+      const target = join(outside, "target.txt");
+      writeFileSync(target, "untouched\n");
+      const moved = tmp("moved");
+      cpSync(r, moved, { recursive: true, filter: (src) => src !== join(r, file) });
+      symlinkSync(target, join(moved, file));
+      const lines: Record<string, unknown>[] = [];
+      let built = false;
+      const code = run([], { root: moved, image: () => { built = true; return { dir: image(".") }; }, out: (l) => lines.push(l) });
+      expect(code, file).toBe(2);
+      expect(lines[0], file).toMatchObject({ event: "error", code: "generate.output_symlink" });
+      expect(built, "refused before the image is built").toBe(false);
+      expect(() => writeOutput(moved, image("."))).toThrow(/symbolic link/);
+      expect(readFileSync(target, "utf8"), file).toBe("untouched\n");
+    }
+  });
   test("a baseline that cannot be resolved is refused whatever the tree holds, never an empty baseline", () => {
     const notGit = root();
     expect(releasedContext(notGit)).toMatchObject({ code: "generate.released_baseline_unresolved" });
