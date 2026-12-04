@@ -185,6 +185,18 @@ fn is_success(status: Option<&Value>) -> bool {
     matches!(status, Some(Value::Number(n)) if value_key(&n.to_string()).as_deref() == Some("0"))
 }
 
+/// Whether a `sidecar` event that is a record of the bundle has no integrity result: a projection
+/// can carry one the whole copies do not, and only the whole copies' are resolved, so it is a
+/// reference nothing has checked.
+fn has_unchecked_sidecar(bundle: &Bundle, work: &mut u64) -> bool {
+    let resolved: alloc::collections::BTreeSet<u64> =
+        bundle.sidecars.iter().map(|s| s.seq).collect();
+    bundle.records.iter().any(|record| {
+        *work += 1;
+        record.is_protocol("sidecar") && !resolved.contains(&record.seq)
+    })
+}
+
 /// The status, redaction and replay ruling of a bundle that is otherwise built.
 ///
 /// One principle: replay is cleared only by positive, unambiguous evidence, and anything missing,
@@ -202,25 +214,28 @@ fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, Replay)
     let ends: Vec<&LoadedRecord> = bundle
         .records
         .iter()
-        .filter(|r| r.event.as_deref() == Some("end"))
+        .filter(|r| r.is_protocol("end"))
         .collect();
     let status = ends
         .first()
         .and_then(|e| e.value.get("status"))
         .and_then(Value::as_u64)
         .filter(|s| i64::try_from(*s).is_ok_and(|s| s <= MAX_INTEGER));
-    let redacted = ends
-        .iter()
-        .any(|e| e.value.get("redacted") == Some(&Value::Bool(true)))
-        || bundle.records.iter().any(|r| match r.event.as_deref() {
-            Some("receipt.head") => r.value.get("redacted").is_some(),
-            Some("redaction") => true,
-            _ => false,
-        });
+    // A claim of redaction blocks replay by event token, whoever's the record is: a record that
+    // says it was redacted can only make the ruling more careful.
+    let redacted = bundle.records.iter().any(|r| match r.event.as_deref() {
+        Some("end") => r.value.get("redacted") == Some(&Value::Bool(true)),
+        Some("receipt.head") => r.value.get("redacted").is_some(),
+        Some("redaction") => true,
+        _ => false,
+    });
     // The highest `seq` of the run, once: each end is compared with it, not with every record.
+    // A projection's opening transform line names the projection, not the run's sequence; the
+    // loader says which records are only that, from the provenance of every copy.
     let last_seq = bundle
         .records
         .iter()
+        .filter(|r| !r.opener_only)
         .map(|r| {
             *work += 1;
             r.seq
@@ -237,6 +252,9 @@ fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, Replay)
         if sidecar.state != SidecarState::Intact {
             add(ReplayReason::Sidecar(sidecar.state));
         }
+    }
+    if has_unchecked_sidecar(bundle, work) {
+        add(ReplayReason::Sidecar(SidecarState::Unchecked));
     }
     if !bundle.terminated {
         add(ReplayReason::NoEnd);
@@ -305,13 +323,43 @@ fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, Replay)
 
 #[cfg(test)]
 mod tests {
-    use super::{Bundle, ReplayReason, is_success, rule_counting};
+    use super::{Bundle, ReplayReason, has_unchecked_sidecar, is_success, rule_counting};
     use crate::read::bundle::LoadedRecord;
     use crate::read::file::PairStatus;
     use crate::read::validate::{UnvalidatedWhy, Validation};
     use alloc::borrow::ToOwned;
     use alloc::vec::Vec;
     use serde_json::{Value, json};
+
+    #[test]
+    fn a_tool_s_own_sidecar_event_is_not_an_unchecked_protocol_sidecar() {
+        let mut tool = record(2, "sidecar");
+        tool.value =
+            json!({"event": "sidecar", "_schema": {"id": "t.sidecar", "version": "1.0.0"}});
+        let mut protocol = record(3, "sidecar");
+        protocol.value = json!({"event": "sidecar", "_schema": {"id": "parley-vous.sidecar", "version": "1.0.0"}});
+        let mut work = 0;
+        let only_tool = Bundle {
+            records: alloc::vec![tool.clone()],
+            ..Bundle::default()
+        };
+        assert!(!has_unchecked_sidecar(&only_tool, &mut work));
+        // An event named `sidecar` under another protocol pair is that pair's record, not a
+        // sidecar reference: the ruling does not call it unchecked.
+        let mut page = record(4, "sidecar");
+        page.value =
+            json!({"event": "sidecar", "_schema": {"id": "parley-vous.page", "version": "1.0.0"}});
+        let only_page = Bundle {
+            records: alloc::vec![page],
+            ..Bundle::default()
+        };
+        assert!(!has_unchecked_sidecar(&only_page, &mut work));
+        let both = Bundle {
+            records: alloc::vec![tool, protocol],
+            ..Bundle::default()
+        };
+        assert!(has_unchecked_sidecar(&both, &mut work));
+    }
 
     fn record(seq: u64, event: &str) -> LoadedRecord {
         LoadedRecord {
@@ -329,6 +377,7 @@ mod tests {
             violations: Vec::new(),
             pair: PairStatus::Shipped,
             run_held_back: false,
+            opener_only: false,
             validation: Validation::Unvalidated {
                 schema: None,
                 why: UnvalidatedWhy::NoSchemaRef,

@@ -8,7 +8,7 @@ The Rust core folds the runs of a window that are one invocation with one result
 
 | Part | Compared as |
 | --- | --- |
-| `inv` | The head's, or else a `receipt.inputs`'s, as text |
+| `inv` | The first protocol `receipt.head`'s, as text; when there is no such head, or its `inv` is missing, empty or not a string, the first protocol `receipt.inputs` with a non-empty string `inv` supplies it; with neither, the run does not fold |
 | The outcome and, for an undetermined run, its reason | `failed`, `undetermined`, `succeeded`; `no_end_in_window` (no `end` in the window) or `end_status_unusable` |
 | The `end` statuses | In `seq` order, each by its exact value |
 | The codes of every `error`, `warning` and `startup.failed` | In `seq` order |
@@ -16,9 +16,27 @@ The Rust core folds the runs of a window that are one invocation with one result
 | Every result record | A tool's own record, each `page`, each protocol `sidecar` by its `bytes` and `sha256` alone (a tool's own `t.sidecar` is compared whole), an event token the protocol does not define under a `parley-vous.*` id, and a read's own `lens`, in `seq` order, without the envelope's `t`, `seq` and `run`; a read's own `lens` also without `session` and `query` |
 | Every decision record, under a view that holds it | `receipt.step` under `how-it-decided` and `everything`; `cache.hit` under those and `what-ran` |
 
-_Table 1. What the fold compares._ A number is compared by its exact value (`1`, `1.0` and `1e0` are one number; `9007199254740993` and `…992` are two), an object by its members whatever their order, and a string as text. The text of the key is built from `number::value_key`, so no number is rounded or thrown on (RD-123).
+_Table 1. What the fold compares._ Which of these a record is read for is decided by its role, below. A number is compared by its exact value (`1`, `1.0` and `1e0` are one number; `9007199254740993` and `…992` are two), an object by its members whatever their order, and a string as text. The text of the key is built from `number::value_key`, so no number is rounded or thrown on (RD-123).
 
-A tool's own event named `sidecar` (`t.sidecar`) is an ordinary record. One predicate, `bundle::is_protocol_sidecar` (an event named `sidecar`: with a string `_schema.id`, it is the protocol's only when the id is exactly `parley-vous.sidecar`, and any other string, even `parley-vous.sidecar.v2` or one with no version, makes it an ordinary record; with an absent or non-string `_schema.id` it is taken for the protocol's and goes through the ordinary resolution, so a reference whose path, size, digest, run and `seq` checks pass is marked intact and its stored record is folded in), decides it everywhere in the reader: the loader resolves only a protocol sidecar (slice 3's code, fixed here because the fold depends on it) so a tool's has no file to find and no defect; a protocol sidecar may store a tool's own `t.sidecar` record (§5), which is accepted by what it is and not by the name of its event, while a stored protocol sidecar is refused; the fold compares a protocol sidecar by its `bytes` and `sha256` and a tool's whole; and the replay ruling reads the same predicate.
+A tool's own event named `sidecar` (`t.sidecar`) is an ordinary record. One predicate, `identity::is_protocol_record` (for the event `sidecar`: with a string `_schema.id`, it is the protocol's only when the id is exactly `parley-vous.sidecar`, and any other string, even `parley-vous.sidecar.v2` or one with no version, makes it an ordinary record; with an absent or non-string `_schema.id` it is taken for the protocol's and goes through the ordinary resolution, so a reference whose path, size, digest, run and `seq` checks pass is marked intact and its stored record is folded in), decides it everywhere in the reader: the loader resolves only a protocol sidecar (slice 3's code, fixed here because the fold depends on it) so a tool's has no file to find and no defect; a protocol sidecar may store a tool's own `t.sidecar` record (§5), which is accepted by what it is and not by the name of its event, while a stored protocol sidecar is refused; the fold compares a protocol sidecar by its `bytes` and `sha256` and a tool's whole; and the replay ruling reads the same predicate.
+
+Evidence that supplies something comes only from a protocol record (`identity::is_protocol_record`: the event's name and a `_schema.id` of exactly `parley-vous.<event>`, or none): the `inv` from the first protocol `receipt.head` or a protocol `receipt.inputs`, the `end` statuses and the proof of no redaction from a protocol `end` or head. A tool's own `receipt.head` or `end` supplies none of them, and a record that only resembles the lens (`parley-vous.future-result`) keeps its `session` and `query`. A claim of redaction blocks by event token on every head and every end of the window, so a second head carrying `redacted` blocks the fold.
+
+## Each record has exactly one role
+
+The fold classifies a run's records once (`fold.rs`, `Role`), and every comparison reads only the records of its own role, so no record is in two comparisons and none is in one it does not belong to. A record is in a protocol role only when it is the protocol's own record of that event (`identity::is_protocol_record`).
+
+| Role | Which records | Compared as (the row of Table 1) |
+| --- | --- | --- |
+| Head | the protocol's `receipt.head` | `inv`; the head's `resolved` |
+| Inputs | the protocol's `receipt.inputs` | `inv`, when the head does not supply it |
+| End | the protocol's `end` | The `end` statuses; the outcome and its reason; the proof of no redaction |
+| Code | the protocol's `error`, `warning`, `startup.failed` | The codes |
+| Decision | the protocol's `receipt.step`, `cache.hit` | Every decision record, only under a view that holds the event |
+| Result | a tool's own record; a `page`, a `sidecar` and a `lens`; a known event under any `_schema.id` other than `parley-vous.<event>` (even another `parley-vous.*` id); a record with no event token; one whose token the protocol does not define | Every result record, by that row's rules (every result first drops the envelope's `t`, `seq` and `run`; then a protocol `lens` is compared without `session` and `query`, a protocol `sidecar` by `bytes` and `sha256`, and any other record by all its remaining fields) |
+| Outside | the protocol's own `run`, `command`, `schema`, `redaction`, `query` | None (a claim of redaction is read by token, apart from the comparisons) |
+
+_Table 2. The roles._ A protocol record of a role whose comparison does not apply is still that role: a `receipt.step` under a view that does not hold it contributes to nothing, and is not a result.
 
 ## What never folds
 
@@ -44,7 +62,7 @@ Only the records handed in are compared. A run partly inside the window is compa
 | `1.0` against `1` in a result | One key, by JavaScript's number | One key, by exact value | The same, and no rounding for a larger integer |
 | A run too deep to compare | `RangeError` caught, the run stands alone | Not applicable: the core's records are at most 127 levels deep | core-lines.md |
 
-_Table 2. Differences from the TypeScript reader._
+_Table 3. Differences from the TypeScript reader._
 
 ## What is not in this slice
 
@@ -75,4 +93,4 @@ The digest (its sections, `loss`, the byte budget and its search, `RUN_SECTION_B
 | RD-123 (the fold's comparison) | `rd_123b_…`; the byte bounds are the digest's |
 | #165 | `flyingrobots_parley_vous_165_…`: coverage by membership, not by time |
 
-_Table 3. Evidence, row by row._
+_Table 4. Evidence, row by row._

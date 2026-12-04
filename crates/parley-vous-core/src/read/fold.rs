@@ -27,7 +27,7 @@ use alloc::vec::Vec;
 
 use serde_json::Value;
 
-use super::bundle::{Bundle, LoadedRecord, is_protocol_sidecar};
+use super::bundle::{Bundle, LoadedRecord};
 use crate::number::value_key;
 
 /// What the ranking establishes about a run's outcome (spec §3.3, §3.4).
@@ -103,8 +103,6 @@ pub struct Folding<'a> {
     pub folded: usize,
 }
 
-const PROTOCOL_PREFIX: &str = "parley-vous.";
-
 /// The event tokens the protocol itself defines; any other is a tool's own.
 const PROTOCOL_EVENTS: &[&str] = &[
     "run",
@@ -125,38 +123,48 @@ const PROTOCOL_EVENTS: &[&str] = &[
     "lens",
 ];
 
-/// The events whose codes are part of a run's result.
-const CODED: &[&str] = &["error", "warning", "startup.failed"];
-
-/// A record of the tool's own rather than of the protocol: its `_schema` names an id outside the
-/// protocol, or, with none, its event is not a protocol token.
-fn tool_owned(record: &LoadedRecord) -> bool {
-    let id = record
-        .value
-        .get("_schema")
-        .and_then(|s| s.get("id"))
-        .and_then(Value::as_str);
-    match id {
-        Some(id) => !id.starts_with(PROTOCOL_PREFIX),
-        None => record
-            .event
-            .as_deref()
-            .is_none_or(|e| !PROTOCOL_EVENTS.contains(&e)),
-    }
+/// The one comparison a record is in. The fold partitions a run's records once, by this, and
+/// every comparison reads only its own partition, so a record is never in two and never in none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// The protocol's `receipt.head`: the `inv` and the `resolved`.
+    Head,
+    /// The protocol's `receipt.inputs`: the `inv` when the head is outside the window.
+    Inputs,
+    /// The protocol's `end`: the statuses and the proof of no redaction.
+    End,
+    /// The protocol's `error`, `warning` or `startup.failed`: the code sequence.
+    Code,
+    /// The protocol's `receipt.step` or `cache.hit`: a decision, compared under a view that holds it.
+    Decision,
+    /// A result, compared whole: a tool's own record, a `page`, a `sidecar` and a `lens`, a record
+    /// that carries a protocol event's name under another pair (an `end` under
+    /// `parley-vous.future-result`), one with no event token, and one whose token the protocol does
+    /// not define.
+    Result,
+    /// The protocol's own record of an event no comparison reads (`run`, `command`, `schema`,
+    /// `redaction`, `query`): a claim of redaction is read by token, apart from the comparisons.
+    Outside,
 }
 
-/// Whether a record carries a run's result: a record of the tool's own, a `page`, a `sidecar`
-/// standing in for one, or the `lens` a read answered with. A record with no event token, or one
-/// the protocol does not define, counts too, so nothing the reader cannot attribute is left out.
-fn is_result(record: &LoadedRecord) -> bool {
-    // By event name on purpose: a tool's own `sidecar` is a result of the tool's too, and so is a
-    // protocol one; which of the two it is decides how it is compared (`payload`), not whether.
-    matches!(record.event.as_deref(), Some("page" | "sidecar" | "lens"))
-        || tool_owned(record)
-        || record
-            .event
-            .as_deref()
-            .is_none_or(|e| !PROTOCOL_EVENTS.contains(&e))
+fn role(record: &LoadedRecord) -> Role {
+    let Some(event) = record.event.as_deref() else {
+        return Role::Result;
+    };
+    if matches!(event, "page" | "sidecar" | "lens")
+        || !PROTOCOL_EVENTS.contains(&event)
+        || !record.is_protocol(event)
+    {
+        return Role::Result;
+    }
+    match event {
+        "receipt.head" => Role::Head,
+        "receipt.inputs" => Role::Inputs,
+        "end" => Role::End,
+        "error" | "warning" | "startup.failed" => Role::Code,
+        "receipt.step" | "cache.hit" => Role::Decision,
+        _ => Role::Outside,
+    }
 }
 
 /// A value as text with every object's members in key order and every number as its exact key, so
@@ -205,7 +213,7 @@ fn payload(record: &LoadedRecord, out: &mut String) {
     };
     // A protocol sidecar is its stored bytes' length and digest; a tool's own record that is named
     // `sidecar` is compared whole, like any other record of the tool's.
-    if record.value.as_object().is_some_and(is_protocol_sidecar) {
+    if record.is_protocol("sidecar") {
         let mut stated = serde_json::Map::new();
         stated.insert("event".to_owned(), Value::String("sidecar".to_owned()));
         for key in ["bytes", "sha256"] {
@@ -217,7 +225,7 @@ fn payload(record: &LoadedRecord, out: &mut String) {
         canonical(&Value::Object(stated), out);
         return;
     }
-    let lens = record.event.as_deref() == Some("lens") && !tool_owned(record);
+    let lens = record.is_protocol("lens");
     let kept: serde_json::Map<String, Value> = members
         .iter()
         .filter(|(k, _)| {
@@ -237,32 +245,35 @@ fn non_empty(value: Option<&Value>) -> Option<&str> {
 /// The key two runs must share to fold, or `None` when the run never folds.
 fn fold_key(own: &[&LoadedRecord], outcome: Option<Outcome>, view: Option<View>) -> Option<String> {
     let outcome = outcome?;
-    let head = own
-        .iter()
-        .find(|r| r.event.as_deref() == Some("receipt.head"));
-    let inputs = own.iter().find(|r| {
-        r.event.as_deref() == Some("receipt.inputs") && non_empty(r.value.get("inv")).is_some()
-    });
+    // Evidence that supplies something is the protocol's: the first protocol head gives the `inv`
+    // and the `resolved`, a protocol `receipt.inputs` the `inv` when the head is outside the window,
+    // and the protocol `end`s the statuses and, with no head, the proof of no redaction. A claim of
+    // redaction is read by event token, on every head and every end of the window, whoever's.
+    let mut in_seq: Vec<(Role, &&LoadedRecord)> = own.iter().map(|r| (role(r), r)).collect();
+    in_seq.sort_by_key(|(_, r)| r.seq);
+    let of = |wanted: Role| {
+        in_seq
+            .iter()
+            .filter(move |(r, _)| *r == wanted)
+            .map(|(_, r)| **r)
+    };
+    let head = of(Role::Head).next();
+    let inputs = of(Role::Inputs).find(|r| non_empty(r.value.get("inv")).is_some());
     let inv = non_empty(head.and_then(|h| h.value.get("inv")))
         .or_else(|| non_empty(inputs.and_then(|i| i.value.get("inv"))))?;
-    let ends: Vec<&&LoadedRecord> = {
-        let mut ends: Vec<&&LoadedRecord> = own
-            .iter()
-            .filter(|r| r.event.as_deref() == Some("end"))
-            .collect();
-        ends.sort_by_key(|r| r.seq);
-        ends
-    };
-    let redacted = head.is_some_and(|h| h.value.get("redacted").is_some())
-        || ends
-            .iter()
-            .any(|e| e.value.get("redacted") == Some(&Value::Bool(true)))
-        || own.iter().any(|r| r.event.as_deref() == Some("redaction"));
+    let ends: Vec<&LoadedRecord> = of(Role::End).collect();
+    let redacted = own.iter().any(|r| match r.event.as_deref() {
+        Some("receipt.head") => r.value.get("redacted").is_some(),
+        Some("end") => r.value.get("redacted") == Some(&Value::Bool(true)),
+        Some("redaction") => true,
+        _ => false,
+    });
     if redacted {
         return None;
     }
-    // Not redacted only on evidence: the head says so by carrying no `redacted`, or an `end` says
-    // `redacted: false`. A window holding neither cannot tell (§1.2a), so the run does not fold.
+    // Not redacted only on evidence: a protocol head says so by carrying no `redacted`, or a
+    // protocol `end` says `redacted: false`. A window holding neither cannot tell (§1.2a), so the
+    // run does not fold.
     if head.is_none()
         && !ends
             .iter()
@@ -275,9 +286,6 @@ fn fold_key(own: &[&LoadedRecord], outcome: Option<Outcome>, view: Option<View>)
         Outcome::Undetermined => "end_status_unusable",
         _ => "",
     };
-    let mut in_seq: Vec<&&LoadedRecord> = own.iter().collect();
-    in_seq.sort_by_key(|r| r.seq);
-
     let mut key = String::new();
     key.push_str(&Value::String(inv.to_owned()).to_string());
     key.push('|');
@@ -290,19 +298,17 @@ fn fold_key(own: &[&LoadedRecord], outcome: Option<Outcome>, view: Option<View>)
         key.push(',');
     }
     key.push_str("|codes:");
-    for r in &in_seq {
-        if let Some(event) = r.event.as_deref().filter(|e| CODED.contains(e)) {
-            key.push_str(event);
-            key.push('=');
-            canonical(
-                r.value
-                    .get("code")
-                    .filter(|c| c.is_string())
-                    .unwrap_or(&Value::Null),
-                &mut key,
-            );
-            key.push(',');
-        }
+    for r in of(Role::Code) {
+        key.push_str(r.event.as_deref().unwrap_or_default());
+        key.push('=');
+        canonical(
+            r.value
+                .get("code")
+                .filter(|c| c.is_string())
+                .unwrap_or(&Value::Null),
+            &mut key,
+        );
+        key.push(',');
     }
     // The head's `resolved` too, since a section states it: §2.2 keeps the working directory and
     // the like out of `inv`, so one `inv` can carry two interpretations, and a fold must not state
@@ -314,14 +320,13 @@ fn fold_key(own: &[&LoadedRecord], outcome: Option<Outcome>, view: Option<View>)
         &mut key,
     );
     key.push_str("|results:");
-    for r in in_seq.iter().filter(|r| is_result(r)) {
+    for r in of(Role::Result) {
         payload(r, &mut key);
         key.push(';');
     }
     key.push_str("|decisions:");
     if let Some(view) = view {
-        for r in in_seq
-            .iter()
+        for r in of(Role::Decision)
             .filter(|r| r.event.as_deref().is_some_and(|e| view.holds_decision(e)))
         {
             payload(r, &mut key);
@@ -457,12 +462,99 @@ pub struct Coverage {
 pub fn coverage(run: &[LoadedRecord], window: &BTreeSet<u64>) -> Coverage {
     let held = |event: &str| {
         run.iter()
-            .filter(|r| r.event.as_deref() == Some(event))
+            .filter(|r| r.is_protocol(event))
             .all(|r| window.contains(&r.seq))
     };
     Coverage {
         whole: run.iter().all(|r| window.contains(&r.seq)),
         head_in_window: held("receipt.head"),
         end_in_window: held("end"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PROTOCOL_EVENTS, Role, role};
+    use crate::read::bundle::LoadedRecord;
+    use crate::read::file::PairStatus;
+    use crate::read::validate::{UnvalidatedWhy, Validation};
+    use alloc::borrow::ToOwned;
+    use alloc::string::String;
+    use alloc::vec::Vec;
+    use serde_json::{Value, json};
+
+    fn record(event: &str, schema: Option<Value>) -> LoadedRecord {
+        let mut value = json!({"event": event});
+        if let (Some(id), Some(map)) = (schema, value.as_object_mut()) {
+            map.insert("_schema".to_owned(), json!({"id": id, "version": "1.0.0"}));
+        }
+        LoadedRecord {
+            run: "r".to_owned(),
+            seq: 1,
+            event: Some(event.to_owned()),
+            t: Some(1),
+            file: "f".to_owned(),
+            line: 1,
+            copies: 1,
+            from_sidecar: false,
+            projected: false,
+            projected_by: Vec::new(),
+            value,
+            violations: Vec::new(),
+            pair: PairStatus::Shipped,
+            run_held_back: false,
+            opener_only: false,
+            validation: Validation::Unvalidated {
+                schema: None,
+                why: UnvalidatedWhy::NoSchemaRef,
+            },
+        }
+    }
+
+    /// Every record lands in exactly one comparison: the protocol's own record of a known event in
+    /// the rule of that event, and every other record, whatever its event is called, as a result.
+    #[test]
+    fn every_record_is_in_exactly_one_comparison() {
+        for event in PROTOCOL_EVENTS {
+            let own = role(&record(
+                event,
+                Some(json!(alloc::format!("parley-vous.{event}"))),
+            ));
+            let unnamed = role(&record(event, None));
+            assert_eq!(
+                own, unnamed,
+                "{event}: a line that names no pair is the protocol's"
+            );
+            // The protocol's own record is a result only for the three events that are results.
+            assert_eq!(
+                own == Role::Result,
+                matches!(*event, "page" | "sidecar" | "lens"),
+                "{event}: {own:?}"
+            );
+            for other in ["parley-vous.future-result", "parley-vous.", "t.x", ""] {
+                let r = role(&record(event, Some(json!(other))));
+                assert_eq!(r, Role::Result, "{event} under {other:?}");
+            }
+            let number = role(&record(event, Some(json!(7))));
+            assert_eq!(
+                number, own,
+                "{event}: an id that is not a string names no pair"
+            );
+        }
+        for unknown in ["future.event", "x", ""] {
+            assert_eq!(role(&record(unknown, None)), Role::Result, "{unknown}");
+        }
+        let kinds: Vec<String> = PROTOCOL_EVENTS
+            .iter()
+            .map(|e| alloc::format!("{:?}", role(&record(e, None))))
+            .collect();
+        for expected in [
+            "Head", "Inputs", "End", "Code", "Decision", "Result", "Outside",
+        ] {
+            assert!(
+                kinds.iter().any(|k| k == expected),
+                "{expected} is the role of no event"
+            );
+        }
     }
 }
