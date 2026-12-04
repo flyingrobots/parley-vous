@@ -1211,6 +1211,19 @@ fn a_stamp_half_names_what_fails_not_a_pair_the_document_rejects() {
         text.contains("a version of 2.0.0") && !text.contains("count.plan@2.0.0"),
         "{text}"
     );
+    // One half pins another value and the other cannot be satisfied: the unsatisfiable half
+    // makes every emitted stamp impossible, and both are reported.
+    let (error, text) = problem(
+        json!({"properties": {"id": {"const": "count.other"}, "version": {"const": "1.0.0", "type": "integer"}}}),
+    );
+    assert!(
+        matches!(error, DiscoveryError::StampNotSatisfiable { .. }),
+        "{error:?}"
+    );
+    assert!(
+        text.contains("version cannot be satisfied") && text.contains("an id of count.other"),
+        "{text}"
+    );
     // Both fail: both are named.
     let (_, text) = problem(
         json!({"properties": {"id": {"const": "count.other"}, "version": {"const": "9.9.9"}}}),

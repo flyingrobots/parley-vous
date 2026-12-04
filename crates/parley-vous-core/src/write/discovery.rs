@@ -123,8 +123,12 @@ pub enum DiscoveryError {
     PairMismatch {
         /// The pair it is declared for, as `id@version`.
         declared: String,
-        /// The pair it pins, as `id@version`, when a `const` or an `enum` of one says so, else
-        /// `another pair`: the document refused the declared pair at `_schema`.
+        /// What the document pins instead, in one of four forms: a full pair as `id@version`
+        /// (a stamp-level `const` or `enum` of one that says so); `an id of <id>` or
+        /// `a version of <version>` (one half of the stamp pins another value, the other half
+        /// being the declared one); both joined as `an id of <id> and a version of <version>`;
+        /// or `another pair` when the document refuses the declared pair without saying what it
+        /// pins instead.
         pinned: String,
     },
     /// A document whose stamp the writer cannot satisfy though it names the declared pair: it
@@ -777,19 +781,22 @@ fn halves_allow(held: &Value, id: &str, version: &str) -> Result<(), DiscoveryEr
             _ => unsatisfiable.push(field),
         }
     }
+    // A half no emitted string can satisfy makes every stamp impossible: it is reported first, and
+    // a half that also pins another value is named beside it.
+    if !unsatisfiable.is_empty() {
+        let mut why = alloc::format!(
+            "the stamp's {} cannot be satisfied by the string the writer emits",
+            unsatisfiable.join(" and ")
+        );
+        if !pinned.is_empty() {
+            why = alloc::format!("{why}; it also pins {}", pinned.join(" and "));
+        }
+        return Err(DiscoveryError::StampNotSatisfiable { declared, why });
+    }
     if !pinned.is_empty() {
         return Err(DiscoveryError::PairMismatch {
             declared,
             pinned: pinned.join(" and "),
-        });
-    }
-    if !unsatisfiable.is_empty() {
-        return Err(DiscoveryError::StampNotSatisfiable {
-            declared,
-            why: alloc::format!(
-                "the stamp's {} cannot be satisfied by the string the writer emits",
-                unsatisfiable.join(" and ")
-            ),
         });
     }
     Ok(())
