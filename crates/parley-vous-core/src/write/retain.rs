@@ -165,6 +165,17 @@ pub enum RetentionOutcome {
         /// This tool's receipts in the directory.
         counted: u64,
     },
+    /// The count is exceeded, but no receipt past it was confirmed for deletion at the decision,
+    /// and not all because they are in flight: some changed, went, or were no longer this tool's
+    /// after the scan. Nothing was deleted.
+    NoneConfirmed {
+        /// This tool's receipts in the directory.
+        counted: u64,
+        /// The candidates still in flight.
+        in_flight: u64,
+        /// The candidates that changed, went or were no longer this tool's after the scan.
+        unconfirmed: u64,
+    },
     /// A dry run: nothing was deleted, and `receipts` would have been.
     WouldDelete {
         /// This tool's receipts in the directory.

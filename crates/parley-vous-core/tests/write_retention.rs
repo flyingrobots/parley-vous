@@ -447,6 +447,8 @@ struct Racing {
     removal_seen: Cell<bool>,
     /// The host cannot rename beneath a handle, as the port's default says.
     refuse_rename: bool,
+    /// The receipt's own rename (from its name) is refused, after `before_removal` acted.
+    refuse_receipt_rename: bool,
     /// The process dies when retention first looks at a file under a quarantine name: after it
     /// moved the file aside, before it checked it.
     crash_at_check: bool,
@@ -484,6 +486,7 @@ impl Racing {
             take_name: false,
             removal_seen: Cell::new(false),
             refuse_rename: false,
+            refuse_receipt_rename: false,
             crash_at_check: false,
             newcomer_at_check: false,
             newcomer_done: Cell::new(false),
@@ -587,6 +590,9 @@ impl Filesystem for Racing {
             .unwrap();
         }
         let first = self.just_before_removal(from);
+        if self.refuse_receipt_rename && from == self.name {
+            return Err(FsError::new(FsErrorKind::Other, "busy".into()));
+        }
         let moved = self.inner.get_mut().rename_in(dir, from, to);
         if first && self.take_name && moved.is_ok() {
             self.inner
@@ -721,7 +727,25 @@ fn racing_retention(nth: u32) -> (Retained, bool) {
 fn retention_rereads_a_receipts_age_at_the_decision() {
     let (retained, survives) = racing_retention(2);
     assert!(survives, "{:?}", retained.outcome);
-    assert_eq!(retained.outcome, RetentionOutcome::InFlight { counted: 2 });
+    // Round 9, finding 4: it changed after the scan, so it is not confirmed; that is not the
+    // same as being in flight, and the outcome and the step say which.
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::NoneConfirmed {
+            counted: 2,
+            in_flight: 0,
+            unconfirmed: 1,
+        }
+    );
+    let step = step_of(&retained);
+    assert_eq!(step["decision"], "retention: nothing deleted");
+    assert_eq!(
+        (
+            step["detail"]["in_flight"].clone(),
+            step["detail"]["unconfirmed"].clone()
+        ),
+        (json!(0), json!(1))
+    );
 }
 
 // PE-16c, the receipt compared again before its deletion: the run appends after the decision.
@@ -1404,6 +1428,16 @@ fn theirs(fs: &MemoryFilesystem) -> Vec<String> {
 fn another_tools_receipt_swapped_in_after_the_final_owner_read_is_not_deleted() {
     let (retained, fs) = retention_with_a_last_moment_swap(false);
     assert_eq!(theirs(&fs), [file("SWAP")], "{:?}", retained.outcome);
+    // Round 9, finding 1: the original sidecars do not follow it back to the stem, since the
+    // receipt given back is another tool's: they stay aside, reported.
+    assert!(
+        !exists(&fs, &format!("{DIR}/{}", rid("SWAP"))),
+        "{:?}",
+        retained.outcome
+    );
+    let aside = quarantined(&fs);
+    assert_eq!(aside.len(), 1, "{aside:?}");
+    assert!(exists(&fs, &format!("{DIR}/{}/1.json", aside[0])));
     assert_eq!(
         retained.outcome,
         RetentionOutcome::Deleted {
@@ -1412,9 +1446,35 @@ fn another_tools_receipt_swapped_in_after_the_final_owner_read_is_not_deleted() 
             unfinished: vec![],
             left: vec![],
             spared: vec![],
-            stranded: vec![],
+            stranded: vec![Stranded {
+                receipt: rid("SWAP"),
+                quarantined_as: aside[0].clone(),
+            }],
         }
     );
+}
+
+// Round 9, finding 1: the same where the receipt's own rename fails after it was replaced: the
+// receipt never moved, and the sidecars do not go back behind another tool's receipt.
+#[test]
+fn sidecars_do_not_go_back_behind_a_replaced_receipt_that_could_not_be_moved() {
+    let mut fs = memory();
+    plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
+    sidecars(&mut fs, "SWAP", &["1.json"]);
+    let mut racing = Racing::new(fs, &file("SWAP"), 0);
+    racing.before_removal = Some((planted("SWAP", "other") + END_LINE).into_bytes());
+    racing.refuse_receipt_rename = true;
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let fs = w.fs.inner.into_inner();
+    assert_eq!(theirs(&fs), [file("SWAP")], "{:?}", retained.outcome);
+    assert!(
+        !exists(&fs, &format!("{DIR}/{}", rid("SWAP"))),
+        "{:?}",
+        retained.outcome
+    );
+    assert_eq!(quarantined(&fs).len(), 1);
 }
 
 // Codex round 2: when the name was taken meanwhile, the file is left under its quarantine name,
@@ -2785,4 +2845,88 @@ fn two_bundles_under_one_token_are_each_recovered() {
     assert_eq!(retained.recovery.restored, expected);
     assert!(exists(&w.fs, &format!("{DIR}/{}", file("ONE"))));
     assert!(exists(&w.fs, &format!("{DIR}/{}", file("TWO"))));
+}
+
+/// The summary of a pass over this run's receipt and two completed old ones, keep 2, the oldest
+/// with a file at its sidecar name, dry or live, with the host tree checked unchanged for a dry
+/// run.
+fn decision_over_a_spared_oldest(dry_run: bool) -> (&'static str, String) {
+    let mut w = world();
+    plant(&mut w.fs, "OLDEST", "count", -3 * DAY_MS, true);
+    plant_bytes(&mut w.fs, &rid("OLDEST"), b"a file", -3 * DAY_MS);
+    plant(&mut w.fs, "NEXT", "count", -2 * DAY_MS, true);
+    let mut run = start(
+        &mut w,
+        Start {
+            dry_run,
+            ..tool("count", 1)
+        },
+    );
+    let own_stem = own(&run).strip_suffix(".jsonl").unwrap().to_owned();
+    let before = tree(&w.fs, &[&own_stem]);
+    let outcome = retain(&mut w, &mut run, 2).outcome;
+    if dry_run {
+        assert_eq!(
+            before,
+            tree(&w.fs, &[&own_stem]),
+            "a dry run changes nothing"
+        );
+    } else {
+        assert!(!exists(&w.fs, &format!("{DIR}/{}", file("NEXT"))));
+        assert!(exists(&w.fs, &format!("{DIR}/{}", file("OLDEST"))));
+    }
+    summary(&outcome)
+}
+
+// Round 9, finding 3: a spared bundle does not use up the deletion quota: the next eligible one
+// is deleted in its place.
+#[test]
+fn a_spared_bundle_is_replaced_by_the_next_eligible_one() {
+    let expected = format!("3 [{:?}] spared [{:?}]", file("NEXT"), file("OLDEST"));
+    assert_eq!(
+        decision_over_a_spared_oldest(false),
+        ("Deleted", expected.clone())
+    );
+    assert_eq!(
+        decision_over_a_spared_oldest(true),
+        ("WouldDelete", expected)
+    );
+}
+
+/// The summary of a pass with a count of 1 over a completed old receipt, on a host that refuses
+/// every rename beneath a handle, dry or live; the host tree is checked unchanged for a dry run.
+fn decision_without_rename(dry_run: bool) -> (&'static str, String) {
+    let mut fs = memory();
+    plant(&mut fs, "OLD", "count", -2 * DAY_MS, true);
+    let mut racing = Racing::new(fs, "", 0);
+    racing.refuse_rename = true;
+    let mut w = world_on(racing);
+    let mut run = start(
+        &mut w,
+        Start {
+            dry_run,
+            ..tool("count", 1)
+        },
+    );
+    let own_stem = own(&run).strip_suffix(".jsonl").unwrap().to_owned();
+    let before = tree(&w.fs.inner.borrow(), &[&own_stem]);
+    let outcome = retain(&mut w, &mut run, 1).outcome;
+    let fs = w.fs.inner.into_inner();
+    if dry_run {
+        assert_eq!(before, tree(&fs, &[&own_stem]), "a dry run changes nothing");
+    }
+    assert!(exists(&fs, &format!("{DIR}/{}", file("OLD"))));
+    summary(&outcome)
+}
+
+// Round 9, finding 2: a dry run on a host without an atomic rename predicts what a live pass
+// does there: nothing deleted.
+#[test]
+fn a_dry_run_on_a_host_without_rename_predicts_no_deletion() {
+    let expected = String::from("2 [] spared []");
+    assert_eq!(
+        decision_without_rename(false),
+        ("Deleted", expected.clone())
+    );
+    assert_eq!(decision_without_rename(true), ("WouldDelete", expected));
 }

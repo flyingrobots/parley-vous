@@ -93,6 +93,22 @@ impl RetentionOutcome {
                     ),
                 )
             }
+            Self::NoneConfirmed {
+                counted,
+                in_flight,
+                unconfirmed,
+            } => {
+                counts(&mut detail, *counted, count);
+                detail.insert(String::from("in_flight"), Value::from(*in_flight));
+                detail.insert(String::from("unconfirmed"), Value::from(*unconfirmed));
+                (
+                    String::from("retention: nothing deleted"),
+                    alloc::format!(
+                        "{} but no receipt past the count was confirmed at the decision: {in_flight} still in flight, and {unconfirmed} changed, went or were no longer this tool's after the scan, which retention never deletes (§5.1)",
+                        exceeded(*counted, count)
+                    ),
+                )
+            }
             Self::WouldDelete {
                 counted,
                 receipts,

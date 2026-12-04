@@ -1108,3 +1108,18 @@ fn rename_in_out_of_a_read_only_directory_is_refused() {
     assert_eq!(fs.read("/work/ro/a").unwrap(), b"a");
     assert!(fs.metadata("/work/out").is_err());
 }
+
+#[test]
+fn rename_in_moves_a_name_that_is_not_unicode_with_its_directory() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/a", Access::Default).unwrap();
+    fs.add_name_not_unicode("/work/a").unwrap();
+    let work = fs.open_dir("/work").unwrap();
+    fs.rename_in(work, "a", "b").unwrap();
+    assert_eq!(
+        fs.list_dir("/work/b").unwrap_err().kind(),
+        FsErrorKind::NotUnicode
+    );
+    fs.create_dir_all("/work/a", Access::Default).unwrap();
+    assert_eq!(fs.list_dir("/work/a").unwrap(), Vec::<String>::new());
+}
