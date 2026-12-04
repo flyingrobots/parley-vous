@@ -2527,6 +2527,15 @@ fn a_withheld_value_prints_no_tool_string_and_leaves_the_run_scrubbed() {
         .find(|l| l["code"] == "redaction.schema_conflict")
         .unwrap();
     assert!(!error.to_string().contains("hunter2"), "{error}");
+    // The diagnostic carries the scrubbed id, and the replacement is discoverable: a `redaction`
+    // event names where in the diagnostic and which line it is.
+    assert_eq!(error["detail"]["schema"]["id"], "x.[redacted]");
+    let places: Vec<&str> = r
+        .iter()
+        .filter(|l| l["event"] == "redaction" && l["in"] == error["seq"])
+        .map(|l| l["at"].as_str().unwrap())
+        .collect();
+    assert!(places.contains(&"/detail/schema/id"), "{places:?}");
 }
 
 fn blocked_sidecar_removal(w: &mut World, run: &Run) -> String {
@@ -2576,6 +2585,33 @@ fn abort_reports_every_part_of_the_bundle_that_remains() {
     let left = run.abort(&mut w.fs);
     assert_eq!(left, [receipt_path.clone(), sidecar.clone()]);
     assert!(w.fs.metadata(&receipt_path).is_ok() && w.fs.metadata(&sidecar).is_ok());
+
+    // A sidecar that was already gone is not a survivor: only what remains is reported.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    emit(&mut w, &mut run, Route::Stdout, &big(1));
+    emit(&mut w, &mut run, Route::Stdout, &big(2));
+    let receipt_path = run.started().place.path.clone();
+    let run_dir = format!(
+        "{}/{}",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    let gone = format!("{run_dir}/2.json");
+    let stays = format!("{run_dir}/4.json");
+    w.fs.remove_file(&gone).unwrap();
+    w.fs.inject(
+        parley_vous_core::memory::Op::RemoveFile,
+        parley_vous_core::memory::Paths::Exactly(&receipt_path),
+        parley_vous_core::memory::Fault::Refuse(
+            parley_vous_core::port::FsErrorKind::Other,
+            "no".into(),
+        ),
+        0,
+        None,
+    )
+    .unwrap();
+    assert_eq!(run.abort(&mut w.fs), [receipt_path, stays]);
 
     // A sidecar that cannot be removed after the receipt went is reported alone.
     let mut w = world();

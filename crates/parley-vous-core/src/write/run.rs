@@ -295,8 +295,8 @@ impl Run {
     ///
     /// The receipt and its sidecars are one bundle (spec §5), and the order keeps it whole where
     /// it can: **the receipt goes first**, and only when it is gone are the sidecars it names
-    /// removed. A receipt that cannot be removed keeps every sidecar, and all of them are
-    /// reported. A sidecar that cannot be removed after the receipt went is reported alone. The
+    /// removed. A receipt that cannot be removed keeps every sidecar, and each that is, or may be, still
+    /// there is reported (one already gone is not). A sidecar that cannot be removed after the receipt went is reported alone. The
     /// return is the absolute path of every part of the bundle that remains: **empty only when
     /// nothing does**. The directory is released whatever remains.
     ///
@@ -315,8 +315,11 @@ impl Run {
         for relative in &self.sidecars {
             let path = alloc::format!("{}/{relative}", place.dir);
             let removed = if receipt_left {
-                // The receipt that names it is still there: the bundle stays whole.
-                false
+                // The receipt that names it is still there: the bundle stays whole, and the
+                // sidecar is reported only if it is, or may be, still there (a name that is not
+                // found is not a survivor).
+                fs.metadata(&path)
+                    .is_err_and(|e| e.kind() == FsErrorKind::NotFound)
             } else if let Some(dir) = place.handle {
                 match fs.remove_in(dir, relative) {
                     Ok(()) => true,
