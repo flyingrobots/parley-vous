@@ -275,7 +275,7 @@ pub trait Filesystem {
 
     /// Whether this host holds directories open. A host that returns `true` **must implement
     /// every one** of [`Filesystem::open_dir`], [`Filesystem::close_dir`],
-    /// [`Filesystem::create_new_in`], [`Filesystem::append_in`] and [`Filesystem::remove_in`], each
+    /// [`Filesystem::create_new_in`], [`Filesystem::append_in`], [`Filesystem::remove_in`] and [`Filesystem::metadata_in`], each
     /// under the containment obligation stated there: the core creates, appends to and removes the
     /// receipt only through them, and stores a sidecar through them. A host that returns `false`
     /// (the default) is never asked for any of them; its receipt is created and appended to by
@@ -440,6 +440,25 @@ pub trait Filesystem {
         Err(FsError::new(
             FsErrorKind::Other,
             String::from("this host cannot remove a file beneath an open directory"),
+        ))
+    }
+
+    /// What the file at `relative` beneath the directory `dir` holds open is, found the way
+    /// [`Filesystem::create_new_in`] finds it: through the handle, with containment enforced on
+    /// every component and no link followed, never by the bundle's pathname (which a rename or a
+    /// replaced ancestor can make name something else). The core asks it to tell a file that is
+    /// gone from one that remains.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when it is not there, or when the directory `dir` holds is gone;
+    /// otherwise as [`Filesystem::create_new_in`]. The default refuses, which the core reads as
+    /// "cannot tell", never as "gone".
+    fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
+        let _ = (dir, relative);
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot look beneath an open directory"),
         ))
     }
 

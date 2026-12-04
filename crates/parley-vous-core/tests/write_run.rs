@@ -2638,3 +2638,64 @@ fn a_sidecar_whose_removal_failed_stays_on_the_ledger_for_the_abort() {
     assert_eq!(run.abort(&mut w.fs), Vec::<String>::new());
     assert!(w.fs.metadata(&sidecar).is_err(), "the abort took it back");
 }
+
+#[test]
+fn abort_looks_for_survivors_through_the_held_directory_not_the_old_pathname() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    emit(&mut w, &mut run, Route::Stdout, &big(1));
+    let name = run
+        .started()
+        .place
+        .path
+        .rsplit('/')
+        .next()
+        .unwrap()
+        .to_owned();
+    // The directory is renamed after placement, and the receipt in it cannot be removed.
+    w.fs.create_dir_all("/hidden", Access::Default).unwrap();
+    w.fs.move_dir("/work/.parley-vous", "/hidden/pv").unwrap();
+    w.fs.inject(
+        parley_vous_core::memory::Op::RemoveFile,
+        parley_vous_core::memory::Paths::Exactly(&format!("/hidden/pv/receipts/{name}")),
+        parley_vous_core::memory::Fault::Refuse(
+            parley_vous_core::port::FsErrorKind::Other,
+            "no".into(),
+        ),
+        0,
+        None,
+    )
+    .unwrap();
+    let left = run.abort(&mut w.fs);
+    // Both remain, and both are reported: the old pathname says NotFound for the sidecar.
+    assert_eq!(left.len(), 2, "{left:?}");
+}
+
+#[test]
+fn a_scrubbed_schema_identity_is_scrubbed_once() {
+    // `red` is a piece of the marker: scrubbing `x.red` twice would give `x.[[redacted]acted]`.
+    let mut w = world();
+    let mut run = started(&mut w, &["red"], &Map::new());
+    let refused = record(r#"{"event":"red","_schema":{"id":"x.red","version":"1.0.0"}}"#);
+    assert!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &refused,
+            &Scrub::Tool
+        )
+        .is_err()
+    );
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    let error = r
+        .iter()
+        .find(|l| l["code"] == "output.record_withheld")
+        .unwrap();
+    assert_eq!(error["record_schema"]["id"], "x.[redacted]");
+    assert!(r.iter().any(|l| l["event"] == "redaction"
+        && l["at"] == "/record_schema/id"
+        && l["in"] == error["seq"]));
+}

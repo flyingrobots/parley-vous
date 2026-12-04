@@ -187,9 +187,6 @@ enum Pending {
         fields: Vec<String>,
         schema_id: String,
         schema_version: String,
-        /// Where in the error's own line the schema pair was scrubbed before it was queued
-        /// (`/record_schema/id`, `/record_schema/version`): recorded in `redaction` events.
-        replaced: Vec<String>,
     },
     /// A record withheld because redaction left it invalid under its declared schema, or because
     /// that document cannot be evaluated (spec §5.3): the structured error that stands in for it.
@@ -318,8 +315,12 @@ impl Run {
                 // The receipt that names it is still there: the bundle stays whole, and the
                 // sidecar is reported only if it is, or may be, still there (a name that is not
                 // found is not a survivor).
-                fs.metadata(&path)
-                    .is_err_and(|e| e.kind() == FsErrorKind::NotFound)
+                // Looked for through the held directory: the pathname may now name another place.
+                // Without the handle, or when the host cannot tell, it is not shown to be gone.
+                place.handle.is_some_and(|dir| {
+                    fs.metadata_in(dir, relative)
+                        .is_err_and(|e| e.kind() == FsErrorKind::NotFound)
+                })
             } else if let Some(dir) = place.handle {
                 match fs.remove_in(dir, relative) {
                     Ok(()) => true,
@@ -694,22 +695,13 @@ impl Run {
             {
                 fields.push(at.clone());
             }
-            // The schema pair is the tool's text: only its scrubbed form is kept, and where it was
-            // scrubbed, so the error's own line records the replacement (spec §5.3).
-            let schema_id = self.started.writer.scrubbed(record.schema_id());
-            let schema_version = self.started.writer.scrubbed(record.schema_version());
-            let mut replaced = Vec::new();
-            if schema_id != record.schema_id() {
-                replaced.push(String::from("/record_schema/id"));
-            }
-            if schema_version != record.schema_version() {
-                replaced.push(String::from("/record_schema/version"));
-            }
+            // The schema pair is the tool's text and is kept as it came: the error's own line
+            // scrubs it once, as it is written, and records the replacement (spec §5.3). The queue
+            // prints none of it (`Pending`'s `Debug`).
             self.pending.push_back(Pending::Withheld {
                 fields,
-                schema_id,
-                schema_version,
-                replaced,
+                schema_id: String::from(record.schema_id()),
+                schema_version: String::from(record.schema_version()),
             });
             return refusal;
         }
@@ -990,7 +982,6 @@ impl Run {
                 Pending::Diagnostic(_) | Pending::Withheld { .. } | Pending::Schema(_) => {
                     // Where the error's own line was scrubbed before it was built is recorded too.
                     let replaced: Vec<String> = match &item {
-                        Pending::Withheld { replaced, .. } => replaced.clone(),
                         Pending::Schema(withheld) => withheld.replaced_at().to_vec(),
                         _ => Vec::new(),
                     };

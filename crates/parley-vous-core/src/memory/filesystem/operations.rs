@@ -246,6 +246,11 @@ impl Filesystem for MemoryFilesystem {
         outcome
     }
 
+    fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
+        let (parent, last) = self.locate_beneath(dir, relative)?;
+        self.metadata(&alloc::format!("{parent}/{last}"))
+    }
+
     fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
         let (parent, last) = self.walk_beneath(dir, relative, None)?;
         self.remove_file(&alloc::format!("{parent}/{last}"))
@@ -373,6 +378,48 @@ impl Filesystem for MemoryFilesystem {
 }
 
 impl MemoryFilesystem {
+    /// As [`MemoryFilesystem::walk_beneath`] without making anything: a directory that is missing
+    /// is `NotFound`, and a link or an untrusted directory on the way is refused.
+    fn locate_beneath(&self, dir: DirHandle, relative: &str) -> Result<(String, String), FsError> {
+        let names: Vec<&str> = relative.split('/').collect();
+        if names
+            .iter()
+            .any(|name| name.is_empty() || *name == "." || *name == "..")
+        {
+            return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
+        }
+        let mut current = self.held_path(dir)?;
+        self.require_trusted(&current)?;
+        let Some((last, middle)) = names.split_last() else {
+            return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
+        };
+        for name in middle {
+            let next = if current == "/" {
+                alloc::format!("/{name}")
+            } else {
+                alloc::format!("{current}/{name}")
+            };
+            let key = resolve(&self.nodes, &next, Last::NoFollow)?;
+            match self.nodes.get(&key) {
+                Some(Node::Directory { .. }) => self.require_trusted(&next)?,
+                None => return Err(error(FsErrorKind::NotFound, "no such directory: ", &next)),
+                Some(Node::Symlink { .. }) => {
+                    return Err(error(FsErrorKind::Other, "a link is not followed: ", &next));
+                }
+                Some(_) => return Err(error(FsErrorKind::Other, "not a directory: ", &next)),
+            }
+            current = next;
+        }
+        Ok((
+            if current == "/" {
+                String::new()
+            } else {
+                current
+            },
+            String::from(*last),
+        ))
+    }
+
     /// The directory of `relative` beneath the one `dir` holds open, and the last name: every
     /// component on the way is checked as it is reached and a link is never followed. A missing
     /// directory is made when `make` says with what access.

@@ -690,3 +690,33 @@ fn an_anchored_walk_refuses_a_directory_another_user_could_write() {
     fs.make_untrusted("/work/later").unwrap();
     assert!(fs.create_new_in(later, "x", b"x", Access::Default).is_err());
 }
+
+#[test]
+fn metadata_in_finds_a_file_through_the_handle_whatever_the_directory_is_called() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/d/sub", Access::Default).unwrap();
+    fs.create_new("/work/d/sub/f", b"abc", Access::Default)
+        .unwrap();
+    let held = fs.open_dir("/work/d").unwrap();
+    fs.move_dir("/work/d", "/work/e").unwrap();
+    assert_eq!(fs.metadata_in(held, "sub/f").unwrap().byte_len(), 3);
+    assert_eq!(
+        fs.metadata_in(held, "sub/none").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+    assert_eq!(
+        fs.metadata_in(held, "nodir/f").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+    // A link on the way is not followed, and a directory made untrusted is refused.
+    fs.create_dir_all("/elsewhere", Access::Default).unwrap();
+    fs.create_new("/elsewhere/f", b"x", Access::Default)
+        .unwrap();
+    fs.symlink("/work/e/link", "/elsewhere").unwrap();
+    assert!(fs.metadata_in(held, "link/f").is_err());
+    fs.remove_dir_all("/work/e").unwrap();
+    assert_eq!(
+        fs.metadata_in(held, "sub/f").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+}
