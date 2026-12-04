@@ -298,7 +298,7 @@ describe("the offline check reads a payload schema only inside the checkout (Cod
     symlinkSync(outside, join(root, BRIDGE_SCHEMAS));
     const ps = checkFresh(root);
     expect(ps.length).toBeGreaterThan(0);
-    expect(new Set(ps.map((p) => p.code))).toEqual(new Set(["bridge.schema.not_regular"]));
+    expect(new Set(ps.map((p) => p.code))).toEqual(new Set(["bridge.schema.dir", "bridge.schema.not_regular"]));
   });
   test("a payload schema that is a directory is refused as not a regular file", () => {
     const root = fixture();
@@ -366,9 +366,9 @@ describe("the offline check reads a protocol schema only inside the checkout (fl
     symlinkSync(outside, join(root, "schemas"));
     const recorded = Object.keys(JSON.parse(readFileSync(join(root, MANIFEST), "utf8")).schemas).sort();
     const ps = checkFresh(root);
-    // Every recorded schema is refused by name, and nothing else is reported.
+    // The directory and every recorded schema are refused by name, and nothing else is reported.
     expect(recorded.length).toBeGreaterThan(0);
-    expect(ps.map((p) => `${p.code} ${p.path}`).sort()).toEqual(recorded.map((p) => `schema.not_regular ${p}`));
+    expect(ps.map((p) => `${p.code} ${p.path}`).sort()).toEqual(["schema.dir schemas", ...recorded.map((p) => `schema.not_regular ${p}`)].sort());
   });
   test("a protocol schema that is a directory is refused as not a regular file", () => {
     const root = fixture();
@@ -386,6 +386,38 @@ describe("the offline check reads a protocol schema only inside the checkout (fl
     expect(child.signal, "the check blocked on the FIFO").toBeNull();
     expect(JSON.parse(child.stdout).map((p: Problem) => `${p.code} ${p.path}`)).toEqual([`schema.not_regular ${SCHEMA}`]);
   }, 30_000);
+});
+
+describe("the offline check lists a schema directory only when it is a real directory inside the checkout (PR #343, Codex round 1)", () => {
+  for (const { dir, code } of [{ dir: "schemas", code: "schema" }, { dir: BRIDGE_SCHEMAS, code: "bridge.schema" }]) {
+    test(`${dir} linked to an outside directory is refused by name, and nothing in it is listed`, () => {
+      const root = fixture();
+      const outside = mkdtempSync(join(tmpdir(), "parley-schema-outside-"));
+      tmps.push(outside);
+      cpSync(join(root, dir), outside, { recursive: true });
+      writeFileSync(join(outside, "secret-name.schema.json"), "{}\n");
+      renameSync(join(root, dir), join(root, `${dir}-moved`));
+      symlinkSync(outside, join(root, dir));
+      const ps = checkFresh(root);
+      expect(JSON.stringify(ps)).not.toContain("secret-name");
+      expect(ps.filter((p) => p.code === `${code}.dir`).map((p) => p.path)).toEqual([dir]);
+    });
+    test(`${dir} linked to a regular file is refused by name, and the check does not throw`, () => {
+      const root = fixture();
+      const outside = join(mkdtempSync(join(tmpdir(), "parley-schema-file-")), "file");
+      tmps.push(dirname(outside));
+      writeFileSync(outside, "{}\n");
+      renameSync(join(root, dir), join(root, `${dir}-moved`));
+      symlinkSync(outside, join(root, dir));
+      expect(checkFresh(root).filter((p) => p.code === `${code}.dir`).map((p) => p.path)).toEqual([dir]);
+    });
+    test(`${dir} that is a regular file is refused by name, and the check does not throw`, () => {
+      const root = fixture();
+      renameSync(join(root, dir), join(root, `${dir}-moved`));
+      writeFileSync(join(root, dir), "{}\n");
+      expect(checkFresh(root).filter((p) => p.code === `${code}.dir`).map((p) => p.path)).toEqual([dir]);
+    });
+  }
 });
 
 describe("the bundle is packaging, not a schema identity", () => {
