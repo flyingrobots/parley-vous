@@ -140,6 +140,13 @@ describe("parley doctor", () => {
     const vs = doctor({ ...c, stdout: edit(edit(c.stdout, 2, () => null), 1, () => null), receipt: edit(c.receipt, 6, (o) => ({ ...o, redacted: false })) });
     expect(rules(vs)).toContain("R8.redacted_aggregate");
   });
+  test("R8 checks the receipt's end when the stdout capture is empty", () => {
+    // A failed bootstrap write (§3.4) can leave no stdout and a receipt that ends with status 4.
+    // Its head is redacted, so its end must say redacted: true.
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", receipt: edit(c.receipt, 6, (o) => ({ ...o, status: 4, redacted: false })) });
+    expect(rules(vs)).toContain("R8.redacted_aggregate");
+  });
   test("a receipt alone that does not exist is a violation, not a pass", () => {
     expect(rules(doctor({ receipt: undefined, receiptPresent: false }))).toEqual(["R5.receipt_missing"]);
   });
