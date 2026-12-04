@@ -371,6 +371,7 @@ mod tests {
             line: 1,
             copies: 1,
             from_sidecar: false,
+            restored_by: Vec::new(),
             projected: false,
             projected_by: Vec::new(),
             value: json!({"event": event, "status": 0, "redacted": false}),
