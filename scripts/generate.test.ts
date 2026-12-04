@@ -61,7 +61,7 @@ describe("the committed generated files are fresh (what bun test runs)", () => {
     expect(problems[0]!.problem).toContain("bun run generate");
   });
 
-  // The TypeScript and Python modules the packages will consume (flyingrobots/parley-vous#310).
+  // The TypeScript and Python modules the packages consume (flyingrobots/parley-vous#310, #120, #121).
   for (const [key, path, image] of [["typescript", MESSAGES_TS, IMAGE_MESSAGES_TS], ["python", MESSAGES_PY, IMAGE_MESSAGES_PY]] as const) {
     test(`the generated ${key} module edited by hand, or gone, fails the cheap check, naming the file`, () => {
       const root = fixture();

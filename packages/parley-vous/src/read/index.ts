@@ -1,3 +1,5 @@
+/** The protocol's message types, generated from the SDL (`spec/parley-vous.graphql`); never written by hand. */
+export type * as Messages from "../messages.generated.ts";
 export { CHUNK_BYTES, LineBuffer, readFileLines, splitLines, type Line, type Split } from "./lines.ts";
 export { isDirectory, isFile, receiptLocations, repoReceiptDir, stateReceiptDir, type LocateOptions, type ReceiptLocation, type Where } from "./locate.ts";
 export { ENVELOPE, PROTOCOL_PREFIX, envelopeGaps, schemaRef, validator, type SchemaRef, type Validation, type Validator } from "./validate.ts";

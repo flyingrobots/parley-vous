@@ -166,7 +166,7 @@ describe("writeOutput", () => {
     expect(checkFresh(r)).toEqual([]);
   });
 
-  test("writes the TypeScript and Python modules the image generated, each to the path the packages will consume", () => {
+  test("writes the TypeScript and Python modules the image generated, each to the path the packages consume", () => {
     const r = root();
     const out = image(".");
     for (const mod of MODULES) writeFileSync(join(out, mod.image), readFileSync(join(out, mod.image), "utf8") + "// changed\n");

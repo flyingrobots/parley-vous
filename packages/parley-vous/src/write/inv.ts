@@ -19,6 +19,7 @@ import { createHash } from "node:crypto";
 import { plain } from "./exact.ts";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { InputDescriptor } from "../messages.generated.ts";
 
 /**
  * The canonical JSON of a value as the serialiser would write it (`plain`): a `Date` is its
@@ -45,7 +46,8 @@ export function canonicalPlain(v: unknown): string {
 export function sha256(bytes: Uint8Array | string): string { return createHash("sha256").update(bytes).digest("hex"); }
 
 export interface InputDecl { path: string; role?: string; /** Relative paths under a `tree` input to leave out of its digest, such as a credential file. */ exclude?: readonly string[] }
-export interface InputDescriptor { path: string; role?: string; sha256?: string; error?: string }
+/** One declared input as the head and `receipt.inputs` carry it: the generated message part. */
+export type { InputDescriptor };
 
 export function computeInv(pre: { tool: string; v: string; command: string; resolved: unknown; inputs: InputDescriptor[] }): string | undefined {
   if (pre.inputs.some((i) => i.sha256 === undefined)) return undefined;
