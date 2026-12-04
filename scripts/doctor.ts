@@ -120,6 +120,12 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
   // names (or its first line's, when the head is missing).
   const unbootstrapped = !boot && !startup && input.receipt !== undefined;
   if (unbootstrapped) { const named = receipt[0]?.obj?.run; run = typeof named === "string" ? named : null; }
+  // The named-run rule on this path. The named run is the receipt head's `run`, and every R7 and R8
+  // judgement is about it alone. A line of another run gives R6.run and nothing else: it never
+  // satisfies a requirement of the named run, never draws an R7 or R8 finding of its own, and its
+  // status, `redacted` and errors are never used. The receipt is complete only if its physical last
+  // line is an `end` of the named run. With no run named, every line is evidence.
+  const ofNamedRun = (l: Line) => !unbootstrapped || run === null || l.obj!.run === run;
 
   // R5 receipt head
   if ((boot || unbootstrapped) && input.receipt !== undefined) {
@@ -199,13 +205,11 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
   // R7's receipt part with no bootstrap: the receipt ends with `end`, which carries the run's final
   // `seq`, nothing follows its first `end` in the receipt or by `seq` on any stream, and its status agrees with the errors on stderr and in the receipt
   // (a copy of one error, one `seq`, counts once).
-  // Once the head names the run, only that run's lines are evidence here; a line of another run is
-  // R6.run and nothing else (§1.3, §3.4). With no run named, every line is.
+  // Only the named run's lines are evidence here (the named-run rule above; §1.3, §3.4, §5).
   if (unbootstrapped) {
-    const ours = (l: Line) => run === null || l.obj!.run === run;
-    const mine = all.filter(ours); const myReceipt = receipt.filter(ours);
-    const lastRec = receipt[receipt.length - 1]; // §5: complete by its actual last line, whatever run it names
-    if (!lastRec || lastRec.obj!.event !== "end") V("R7.receipt_no_end", "§3.3", "receipt", lastRec?.n ?? 0, "last receipt line is not end: incomplete lifecycle evidence, EOF is not success");
+    const mine = all.filter(ofNamedRun); const myReceipt = receipt.filter(ofNamedRun);
+    const lastRec = receipt[receipt.length - 1]; // the physical last line, an `end` of the named run
+    if (!lastRec || lastRec.obj!.event !== "end" || !ofNamedRun(lastRec)) V("R7.receipt_no_end", "§3.3", "receipt", lastRec?.n ?? 0, "last receipt line is not end: incomplete lifecycle evidence, EOF is not success");
     const end = myReceipt.find((l) => l.obj!.event === "end");
     if (end) {
       const e = end.obj!;
@@ -233,14 +237,15 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
   // R8 redacted aggregate: every `end` present, on stdout and in the receipt, whether or not
   // stdout held a bootstrap line or R7 found an `end` missing. Copies of one event (one `seq`)
   // are judged once, stdout's first; one event is one (run, seq), as in R6, which reports copies that
-  // disagree. An `end` whose run is not a string is no copy of another and is judged alone.
+  // disagree. An `end` whose run is not a string is no copy of another and is judged alone. With no
+  // bootstrap, the evidence and the ends judged are the named run's alone (the named-run rule).
   if (input.receipt !== undefined) {
     const headRedacted = receipt[0]?.obj?.event === "receipt.head" && receipt[0].obj!.redacted !== undefined;
-    const anyRedaction = receipt.some((l) => l.obj!.event === "redaction");
+    const anyRedaction = receipt.some((l) => l.obj!.event === "redaction" && ofNamedRun(l));
     const judged = new Set<string>();
     for (const l of [...stdout, ...receipt]) {
       const o = l.obj!;
-      if (o.event !== "end" || typeof o.redacted !== "boolean") continue;
+      if (o.event !== "end" || !ofNamedRun(l) || typeof o.redacted !== "boolean") continue;
       const key = eventKey(o);
       if (key !== null) { if (judged.has(key)) continue; judged.add(key); }
       const endStatus = typeof o.status === "number" && Number.isInteger(o.status) ? o.status : null;
