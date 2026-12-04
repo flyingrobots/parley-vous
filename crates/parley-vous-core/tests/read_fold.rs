@@ -1185,13 +1185,11 @@ fn a_protocol_sidecar_may_store_a_tool_s_own_sidecar_record_and_the_bundle_stays
         assert!(restored.from_sidecar);
         assert!(b.foldable(), "{:?}", b.defects);
     }
-    // The stored bytes name their own run, so the two runs' sidecars differ in digest and the runs
-    // stand apart: that is the fold's comparison at work and not a refusal. Both runs are in the
-    // answer, and the fold knew it could compare them.
+    // The stored bytes name their own run, so the two sidecars differ in digest; the records they
+    // restore are equal without the envelope, and that is what the fold compares (#162): the two
+    // runs fold, the fold having known it could compare them.
     let f = fold_bundles_of(&l.bundles, &l.bundles);
-    assert!(f.folds.is_empty());
-    let runs: std::collections::BTreeSet<&str> = f.records.iter().map(|r| r.run.as_str()).collect();
-    assert_eq!(runs.len(), 2);
+    assert_eq!(f.folds.len(), 1);
 }
 
 #[test]

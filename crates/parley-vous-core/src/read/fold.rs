@@ -10,7 +10,7 @@
 //! Two runs fold only when their `inv` is equal and everything the fold compares is equal too: the
 //! outcome, the `reason` of an undetermined one, the `end` statuses, the error, warning and
 //! startup-failure codes in `seq` order, the head's `resolved`, every result record (a tool's own,
-//! each `page`, each `sidecar`'s `bytes` and `sha256`, a read's own `lens` without its `session`
+//! each `page`, each `sidecar` by the record it restores (by its `bytes` and `sha256` when that record is not in the window), a read's own `lens` without its `session`
 //! and `query`), and, under a view that states decisions, every `receipt.step` and `cache.hit`.
 //! A run with no `inv`, a redacted run, a run the window cannot show to be unredacted, a run whose
 //! bundle is not foldable, and every run when no outcomes are stated never fold. The comparison is by the
@@ -242,6 +242,18 @@ fn non_empty(value: Option<&Value>) -> Option<&str> {
     value.and_then(Value::as_str).filter(|s| !s.is_empty())
 }
 
+/// Whether the record a protocol `sidecar` event names (its `source`) is among `records`, restored
+/// from the file the event describes: the loader restores it only when the file's digest and length
+/// are the declared ones.
+fn restored_here(sidecar: &LoadedRecord, records: &[(Role, &&LoadedRecord)]) -> bool {
+    let Some(source) = sidecar.value.get("source").and_then(Value::as_u64) else {
+        return false;
+    };
+    records
+        .iter()
+        .any(|(_, r)| r.from_sidecar && r.seq == source)
+}
+
 /// The key two runs must share to fold, or `None` when the run never folds.
 fn fold_key(own: &[&LoadedRecord], outcome: Option<Outcome>, view: Option<View>) -> Option<String> {
     let outcome = outcome?;
@@ -321,6 +333,15 @@ fn fold_key(own: &[&LoadedRecord], outcome: Option<Outcome>, view: Option<View>)
     );
     key.push_str("|results:");
     for r in of(Role::Result) {
+        // A protocol `sidecar` whose stored record is in the window has been restored, and the
+        // record it restored is compared as the result it is, the body without the envelope: the
+        // file's `bytes` and `sha256` cover that record's own run, `t` and `seq`, so they differ
+        // between two runs whose results are equal, and where a record is kept is not what the
+        // run did. Its event contributes nothing. One whose record is not here (the file is
+        // missing or edited, or the window does not hold it) is compared by `bytes` and `sha256`.
+        if r.is_protocol("sidecar") && restored_here(r, &in_seq) {
+            continue;
+        }
         payload(r, &mut key);
         key.push(';');
     }
