@@ -143,7 +143,10 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
       if (run !== null && o.run !== run) V("R6.run", "§1.3", l.stream, l.n, `run ${String(o.run)} is not this run's ${run}`);
       if (!Number.isInteger(o.seq)) continue;
       const seq = o.seq as number;
-      const key = run !== null ? String(seq) : JSON.stringify(["run" in o ? o.run : "<missing>", "run" in o, seq]);
+      // A string run is its own class; a missing run and a run that is not a string are one class
+      // each, never compared by content (serializing arbitrary JSON can overflow the stack).
+      const runClass = typeof o.run === "string" ? `string:${o.run}` : "run" in o ? "not-a-string" : "missing";
+      const key = run !== null ? String(seq) : `${seq}\u0000${runClass}`;
       const group = bySeq.get(key);
       if (group) group.lines.push(l); else bySeq.set(key, { seq, lines: [l] });
     }
