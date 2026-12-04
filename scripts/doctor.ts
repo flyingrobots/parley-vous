@@ -255,7 +255,9 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
   // disagree. An `end` whose run is not a string is no copy of another and is judged alone. The
   // evidence and the ends judged are the named run's alone (the named-run rule).
   if (input.receipt !== undefined) {
-    const headRedacted = receipt[0]?.obj?.event === "receipt.head" && receipt[0].obj!.redacted !== undefined;
+    // The head's `redacted` is evidence only when the head is the named run's (R5 reports one that is not).
+    const headLine = receipt[0];
+    const headRedacted = headLine !== undefined && headLine.obj!.event === "receipt.head" && ofNamedRun(headLine) && headLine.obj!.redacted !== undefined;
     const anyRedaction = receipt.some((l) => l.obj!.event === "redaction" && ofNamedRun(l));
     const judged = new Set<string>();
     for (const l of [...stdout, ...receipt]) {
