@@ -187,6 +187,9 @@ fn not_performed(why: NotRetained) -> (String, String) {
         NotRetained::Locked => {
             "another retention pass holds the lock (.retention.lock in the receipt directory); a lock is never broken or aged out, so one left by a pass that stopped disables retention here until a person removes it (§5.1)"
         }
+        NotRetained::Unsupported => {
+            "the host does not support an atomic rename, or a removal of a directory, beneath the receipt directory, which retention needs to delete only what it checked (§5.1)"
+        }
         NotRetained::LockFailed => {
             "the retention lock (.retention.lock in the receipt directory) could not be taken, and no pass runs without it (§5.1)"
         }

@@ -262,6 +262,14 @@ impl Filesystem for MemoryFilesystem {
         self.remove_dir_all(&alloc::format!("{parent}/{last}"))
     }
 
+    fn supports_rename_in(&self) -> bool {
+        true
+    }
+
+    fn supports_remove_dir_all_in(&self) -> bool {
+        true
+    }
+
     fn rename_in(&mut self, dir: DirHandle, from: &str, to: &str) -> Result<(), FsError> {
         let (from_dir, from_last) = self.walk_beneath(dir, from, None)?;
         let (to_dir, to_last) = self.walk_beneath(dir, to, None)?;

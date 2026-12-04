@@ -156,6 +156,9 @@ pub enum NotRetained {
     Locked,
     /// The lock could not be taken for another reason: the pass does nothing.
     LockFailed,
+    /// The host does not support a write retention needs beneath the held directory
+    /// ([`Filesystem::supports_rename_in`], [`Filesystem::supports_remove_dir_all_in`]).
+    Unsupported,
 }
 
 /// What retention decided and did.
@@ -211,6 +214,9 @@ pub enum RetentionOutcome {
         /// The receipt file names whose sidecar name holds something other than a directory (a
         /// file, a link): the whole bundle is spared, and nothing at either name is touched.
         spared: Vec<String>,
+        /// A host error while quarantining or deleting a bundle stopped the pass: no later
+        /// bundle was touched.
+        stopped: bool,
         /// Files retention moved aside to check and found were not this tool's eligible receipt,
         /// and could not move back because their name was taken meanwhile: each is left, never
         /// deleted, under its quarantine name.

@@ -668,6 +668,20 @@ pub trait Filesystem {
         ))
     }
 
+    /// Whether [`Filesystem::rename_in`] is implemented, atomic and no-replace, as its contract
+    /// says. Retention moves a receipt aside with it before it deletes one, so a host that says
+    /// `false`, which the default does, has no retention, live or dry.
+    fn supports_rename_in(&self) -> bool {
+        false
+    }
+
+    /// Whether [`Filesystem::remove_dir_all_in`] is implemented, under its containment
+    /// obligation. Retention removes a bundle's sidecars with it, so a host that says `false`,
+    /// which the default does, has no retention, live or dry.
+    fn supports_remove_dir_all_in(&self) -> bool {
+        false
+    }
+
     /// Appends all of `bytes` to the existing file at `relative` beneath the directory `dir` holds
     /// open, in one write, and never creates it (a receipt that was removed is not created
     /// again). The same obligation as [`Filesystem::create_new_in`]: no component, the file

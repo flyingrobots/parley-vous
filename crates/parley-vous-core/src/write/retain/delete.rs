@@ -180,6 +180,7 @@ impl Deleting<'_> {
             unfinished: tally.unfinished,
             left: tally.left,
             spared: tally.spared,
+            stopped: false,
             stranded: tally.stranded,
         }
     }
