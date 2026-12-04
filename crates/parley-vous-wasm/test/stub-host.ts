@@ -127,7 +127,8 @@ export const ENTRY_METADATA_TAGS = ["entry", "link"] as const;
 
 const PREFIX = "parley-vous:core/";
 const utf8 = new TextEncoder();
-const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+// A string that starts with U+FEFF keeps it: the default decoder would drop it as a byte-order mark.
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 type WasmFunction = (...args: (number | bigint)[]) => unknown;
 

@@ -93,6 +93,12 @@ if (modulePath === undefined) {
       expect(host.names.filter((name) => name === "openDir" || name.endsWith("In"))).toEqual([]);
     });
 
+    test("list-dir keeps a name that starts with U+FEFF as it is", () => {
+      const dir = scratch();
+      writeFileSync(join(dir, "\uFEFFa"), "");
+      expect(probeOver(nodePorts({ cwd: dir })).listDir(dir)).toEqual({ ok: ["\uFEFFa"] });
+    });
+
     test("a declared tree has no digest: digest-tree returns the host's refusal", () => {
       const tree = scratch();
       writeFileSync(join(tree, "a"), "a");

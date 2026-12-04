@@ -27,7 +27,9 @@ import {
 import { randomFillSync } from "node:crypto";
 import type { Access, ByteWindow, DirHandle, Done, EntryMetadata, FileMetadata, FsError, IfAbsent, Ports, Result } from "./stub-host.ts";
 
-const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+// A name or a link target is decoded keeping a leading U+FEFF, which is part of the name the
+// system follows, where the default decoder would drop it as a byte-order mark.
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const FILE_MODE: Record<Access, number> = { default: 0o666, "owner-only": 0o600 };
 const DIR_MODE: Record<Access, number> = { default: 0o777, "owner-only": 0o700 };
 const STICKY = 0o1000;
@@ -178,9 +180,12 @@ export function secureWalk(path: string, followFinal: boolean, view: PathView): 
       if (++links > MAX_LINKS) throw other(`${path} passes through more than ${MAX_LINKS} links`);
       // Read as bytes and refused unless UTF-8: text decoded with replacement would name another
       // path than the one the system follows.
+      // A filesystem error reading the link (it vanished since lstat) reaches the error mapper as
+      // it is; only the decoding is this walk's refusal.
+      const bytes = view.readlink(here);
       let target: string;
       try {
-        target = strictUtf8.decode(view.readlink(here));
+        target = strictUtf8.decode(bytes);
       } catch {
         throw other(`${here} leads to a target that is not UTF-8`);
       }

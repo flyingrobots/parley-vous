@@ -344,6 +344,11 @@ if (modulePath === undefined) {
       expect("ok" in result && sameBytes(result.ok, bytes)).toBe(true);
     });
 
+    test("a name that starts with U+FEFF crosses with it", () => {
+      const { probe } = probeOf({ listDir: () => ({ ok: ["\uFEFFa"] }), canonicalize: () => ({ ok: "/\uFEFFb" }) });
+      expect([probe.listDir("/d"), probe.canonicalize("/c")]).toEqual([{ ok: ["\uFEFFa"] }, { ok: "/\uFEFFb" }]);
+    });
+
     test("an empty error message crosses", () => {
       const err: FsError = { kind: { tag: "other" }, message: "" };
       const { probe } = probeOf({ read: () => ({ err }) });
