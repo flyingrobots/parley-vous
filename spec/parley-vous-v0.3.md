@@ -994,9 +994,12 @@ event's `redacted` flag (§3.3) is `true` whenever a head that carries `redacted
 `redaction` event reached the receipt, or may have reached it in part, so a replay decision has
 one place to look. A receipt whose `end` says `redacted: true` may therefore hold neither, when
 the write that would have carried one failed with an uncertain outcome, and the run then closed
-with `4` (§3.3, §5.4). The converse does not hold: a head with `redacted` or a `redaction` event
-in the receipt always comes with `redacted: true`. A reader treats any of the three as a redacted
-receipt.
+with `4` (§3.3, §5.4). The converse does not hold: when the receipt holds a head with `redacted`
+or a `redaction` event, any `end` present for the run **MUST** carry `redacted: true`. A receipt
+can also hold one and no `end` at all, when a crash or a terminal write failure stops the run
+(incomplete lifecycle evidence, §3.3). Either of the two alone is enough: a reader treats the
+head's field, any `redaction` event, or `end.redacted: true` as a redacted receipt, with or
+without an `end`.
 
 **Redaction and the declared schema.** Replacing a value can leave a record invalid under the
 schema it declares (§4.5): an integer field that held the secret now holds the string
