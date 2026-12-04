@@ -34,7 +34,7 @@ The fold classifies a run's records once (`fold.rs`, `Role`), and every comparis
 | Code | the protocol's `error`, `warning`, `startup.failed` | The codes |
 | Decision | the protocol's `receipt.step`, `cache.hit` | Every decision record, only under a view that holds the event |
 | Result | a tool's own record; a `page`, a `sidecar` and a `lens`; a known event under any `_schema.id` other than `parley-vous.<event>` (even another `parley-vous.*` id); a record with no event token; one whose token the protocol does not define | Every result record, by that row's rules (every result first drops the envelope's `t`, `seq` and `run`; then a protocol `lens` is compared without `session` and `query`, a protocol `sidecar` by `bytes` and `sha256`, and any other record by all its remaining fields) |
-| Outside | the protocol's own `run`, `command`, `schema`, `redaction`, `query` | None (a claim of redaction is read by token, apart from the comparisons) |
+| Outside | the protocol's own `run` (the bootstrap line, under `parley-vous.run.bootstrap`), `command`, `schema`, `redaction`, `query` | None (a claim of redaction is read by token, apart from the comparisons) |
 
 _Table 2. The roles._ A protocol record of a role whose comparison does not apply is still that role: a `receipt.step` under a view that does not hold it contributes to nothing, and is not a result.
 

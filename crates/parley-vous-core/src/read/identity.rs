@@ -2,7 +2,8 @@
 //! record for evidence.
 //!
 //! A record is the protocol's `<event>` when its event is `<event>` and its `_schema.id` is exactly
-//! `parley-vous.<event>`. An id that names another pair, the protocol's (`parley-vous.page`) or a
+//! the id the repository ships for it: `parley-vous.<event>`, except for the events in the table
+//! below (the bootstrap line, `run`, is `parley-vous.run.bootstrap`). An id that names another pair, the protocol's (`parley-vous.page`) or a
 //! tool's (`t.end`), makes it that pair's record under a name that happens to be the event's: an
 //! ordinary record, which supplies no key, no termination, no proof and no reference. A line with no
 //! string `_schema.id` (none at all, or one that is not a string) names no pair, and is identified
@@ -17,16 +18,35 @@ use alloc::string::String;
 
 use serde_json::{Map, Value};
 
-/// The schema id the repository ships for the protocol's `event` (a stub: `parley-vous.<event>`).
+/// The protocol events whose shipped schema id is not `parley-vous.<event>`, with the id they ship
+/// under. One row today: the bootstrap line is `event: "run"` under `parley-vous.run.bootstrap`
+/// (spec §3.1). This table is checked against the shipped schemas by a test, so a message added
+/// with an id its event does not give cannot be missed.
+const IRREGULAR: &[(&str, &str)] = &[("run", "parley-vous.run.bootstrap")];
+
+/// The schema id the repository ships for the protocol's `event`: its row of the table above, or
+/// `parley-vous.<event>`.
+#[cfg(test)]
 pub(crate) fn shipped_id(event: &str) -> String {
-    alloc::format!("parley-vous.{event}")
+    match IRREGULAR.iter().find(|(e, _)| *e == event) {
+        Some((_, id)) => String::from(*id),
+        None => alloc::format!("parley-vous.{event}"),
+    }
+}
+
+/// Whether `id` is exactly the id the repository ships for `event`.
+fn is_shipped_id(event: &str, id: &str) -> bool {
+    match IRREGULAR.iter().find(|(e, _)| *e == event) {
+        Some((_, shipped)) => id == *shipped,
+        None => id.strip_prefix("parley-vous.") == Some(event),
+    }
 }
 
 /// Whether `record` is the protocol's `event` record.
 pub(super) fn is_protocol_record(record: &Map<String, Value>, event: &str) -> bool {
     record.get("event").and_then(Value::as_str) == Some(event)
         && match record.get("_schema").and_then(|s| s.get("id")) {
-            Some(Value::String(id)) => id.strip_prefix("parley-vous.") == Some(event),
+            Some(Value::String(id)) => is_shipped_id(event, id),
             _ => true,
         }
 }
@@ -35,7 +55,8 @@ pub(super) fn is_protocol_record(record: &Map<String, Value>, event: &str) -> bo
 mod tests {
     use super::{is_protocol_record, shipped_id};
     use crate::read::shipped::SHIPPED;
-    use alloc::string::{String, ToString};
+    use alloc::borrow::ToOwned;
+    use alloc::string::String;
     use alloc::vec::Vec;
     use serde_json::{Value, json};
 
@@ -52,12 +73,12 @@ mod tests {
             let id = properties["_schema"]["properties"]["id"]["const"]
                 .as_str()
                 .unwrap()
-                .to_string();
+                .to_owned();
             let version = properties["_schema"]["properties"]["version"]["const"]
                 .as_str()
                 .unwrap()
-                .to_string();
-            let event = properties["event"]["const"].as_str().unwrap().to_string();
+                .to_owned();
+            let event = properties["event"]["const"].as_str().unwrap().to_owned();
             assert_eq!(
                 shipped_id(&event),
                 id,
@@ -71,8 +92,21 @@ mod tests {
             seen.push((event, id));
         }
         assert!(seen.len() >= 17, "{} messages shipped", seen.len());
+        // No row is stale: each names an event and an id some shipped message pins.
+        for (event, id) in super::IRREGULAR {
+            assert!(
+                seen.contains(&((*event).to_owned(), (*id).to_owned())),
+                "{event} under {id} is not shipped"
+            );
+        }
+        // And nothing regular is in the table.
+        for (event, id) in &seen {
+            let regular = *id == alloc::format!("parley-vous.{event}");
+            let listed = super::IRREGULAR.iter().any(|(e, _)| e == event);
+            assert_eq!(regular, !listed, "{event}");
+        }
         // The bootstrap line is the one whose id is not its event's: spec §3.1.
-        assert!(seen.contains(&("run".to_string(), "parley-vous.run.bootstrap".to_string())));
+        assert!(seen.contains(&("run".to_owned(), "parley-vous.run.bootstrap".to_owned())));
         // An id the repository does not ship for the event is not the protocol's.
         for (event, other) in [
             ("run", "parley-vous.run"),
