@@ -166,21 +166,6 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
       if (status === 0 && errors > 0) V("R7.status0_with_error", "§3.4", "stdout", lastOutN, "status 0 but an error was emitted; a recovered condition is a warning");
       if (ends.length > 2) V("R7.multiple_end", "§3.3", "stdout", lastOutN, "more than one end event");
     }
-    // R8 redacted aggregate: every `end` present, on stdout and in the receipt, whether or not
-    // R7 found one missing. Copies of one event (one `seq`) are judged once, stdout's first; R6
-    // reports copies that disagree.
-    if (input.receipt !== undefined) {
-      const headRedacted = receipt[0]?.obj?.event === "receipt.head" && receipt[0].obj!.redacted !== undefined;
-      const anyRedaction = receipt.some((l) => l.obj!.event === "redaction");
-      const judged = new Set<unknown>();
-      for (const l of [...stdout, ...receipt]) {
-        const o = l.obj!;
-        if (o.event !== "end" || typeof o.redacted !== "boolean" || judged.has(o.seq)) continue;
-        judged.add(o.seq);
-        const endStatus = typeof o.status === "number" && Number.isInteger(o.status) ? o.status : null;
-        if (!redactedAgrees(o.redacted, headRedacted || anyRedaction, endStatus)) V("R8.redacted_aggregate", "§3.3", l.stream, l.n, `end.redacted is ${String(o.redacted)} but the receipt says ${headRedacted || anyRedaction}`);
-      }
-    }
     // R9 receipt copies of results, errors and warnings
     if (input.receipt !== undefined) {
       const recSeqs = new Set(receipt.map((l) => l.obj!.seq)); const sidecarFor = new Set(receipt.filter((l) => l.obj!.event === "sidecar").map((l) => l.obj!.source));
@@ -188,6 +173,22 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
         const o = l.obj!; if (!Number.isInteger(o.seq)) continue;
         if (!recSeqs.has(o.seq) && !sidecarFor.has(o.seq)) V("R9.not_retained", "§5", l.stream, l.n, `${String(o.event)} seq ${String(o.seq)} has no copy or sidecar in the receipt`);
       }
+    }
+  }
+
+  // R8 redacted aggregate: every `end` present, on stdout and in the receipt, whether or not
+  // stdout held a bootstrap line or R7 found an `end` missing. Copies of one event (one `seq`)
+  // are judged once, stdout's first; R6 reports copies that disagree.
+  if (input.receipt !== undefined) {
+    const headRedacted = receipt[0]?.obj?.event === "receipt.head" && receipt[0].obj!.redacted !== undefined;
+    const anyRedaction = receipt.some((l) => l.obj!.event === "redaction");
+    const judged = new Set<unknown>();
+    for (const l of [...stdout, ...receipt]) {
+      const o = l.obj!;
+      if (o.event !== "end" || typeof o.redacted !== "boolean" || judged.has(o.seq)) continue;
+      judged.add(o.seq);
+      const endStatus = typeof o.status === "number" && Number.isInteger(o.status) ? o.status : null;
+      if (!redactedAgrees(o.redacted, headRedacted || anyRedaction, endStatus)) V("R8.redacted_aggregate", "§3.3", l.stream, l.n, `end.redacted is ${String(o.redacted)} but the receipt says ${headRedacted || anyRedaction}`);
     }
   }
 
