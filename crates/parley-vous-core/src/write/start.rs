@@ -53,6 +53,9 @@ pub struct StartConfig<'a> {
     pub dry_run: bool,
     /// The values of every declared secret of the program (spec §5.3).
     pub secrets: SecretSet,
+    /// A failure the caller already knows, found before any receipt exists (no command named, for
+    /// one): reported after the checks of the run id and the session, before a receipt is created.
+    pub early_failure: Option<StartupFailure>,
 }
 
 /// A run that could not start: the line that says so, and the status it ends with.
@@ -175,6 +178,10 @@ where
             ),
             remedy: String::from("supply a session id that does not contain the secret"),
         }
+    } else if let Some(early) = config.early_failure.clone() {
+        // Found before any receipt exists: no command is named. Reported once the run id and the
+        // session are known to be free of a secret, and before anything is created.
+        early
     } else {
         match place_receipt(fs, env, writer.run().as_str(), &config.secrets) {
             Ok(place) => return Ok(Reserved { writer, place }),
