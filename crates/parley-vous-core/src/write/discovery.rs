@@ -582,6 +582,7 @@ fn level_unverifiable(level: &Map<String, Value>, is_root: bool) -> bool {
             // `maxProperties`: a bound on the member count can forbid the stamp the writer adds,
             // and the check does not count members.
             "maxProperties"
+            | "minProperties"
             | "$ref"
             | "$dynamicRef"
             | "$recursiveRef"
@@ -594,7 +595,10 @@ fn level_unverifiable(level: &Map<String, Value>, is_root: bool) -> bool {
                     .is_some_and(|m| m.keys().any(|k| !ANNOTATIONS.contains(&k.as_str())))
                     || held == &Value::Bool(false)
             }
-            "additionalProperties" => !is_root,
+            // `additionalProperties` below the root applies to members it does not list; an embedded
+            // resource (`$id`, `$schema`) may switch dialect (draft-07 `dependencies`), whose
+            // keywords this check does not read.
+            "additionalProperties" | "$id" | "$schema" => !is_root,
             "required" => {
                 !is_root
                     && held
@@ -711,7 +715,8 @@ fn named_text(sub: &Value) -> Option<String> {
 /// member-name mention of `_schema` (a `required` other than the root's own, a
 /// `dependentRequired` key or value, a `dependentSchemas`, `properties` or `patternProperties` key,
 /// other than the root's own `properties._schema`); `patternProperties`, `unevaluatedProperties`, or
-/// a `propertyNames` that constrains anything beyond annotations; `additionalProperties` below the
+/// a `propertyNames` that constrains anything beyond annotations; a member-count bound
+/// (`minProperties`, `maxProperties`); `additionalProperties`, `$id` or `$schema` below the
 /// root; a `const` or `enum`; another dialect; or a stamp subschema using a keyword outside the
 /// supported form. A construct on any other member (a `pattern`, a `format`), and `_schema` as data
 /// (a `description`, a `default`, a `const` on another property), verify. A root
@@ -781,7 +786,10 @@ fn halves_allow(held: &Value, id: &str, version: &str) -> Result<(), DiscoveryEr
             continue;
         }
         match named_text(sub) {
-            Some(other) if other != want => pinned.push(alloc::format!("{article} of {other}")),
+            // Pinned to another string that the half's own other constraints allow.
+            Some(other) if other != want && allows_text(sub, &other) == Ok(true) => {
+                pinned.push(alloc::format!("{article} of {other}"));
+            }
             _ => unsatisfiable.push(field),
         }
     }

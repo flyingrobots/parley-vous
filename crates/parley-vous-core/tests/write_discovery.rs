@@ -1083,6 +1083,13 @@ fn a_pin_anywhere_but_the_roots_stamp_property_is_refused_as_unverifiable_naming
         // A bound on the member count can forbid the stamp the writer adds.
         json!({"required": ["event", "t", "seq", "run"], "maxProperties": 4}),
         json!({"anyOf": [{"maxProperties": 4}]}),
+        json!({"not": {"minProperties": 1}}),
+        json!({"minProperties": 1}),
+        json!({"if": {"type": "object"}, "then": {"not": {"minProperties": 2}}}),
+        // An embedded resource may switch dialect, whose keywords this check does not read.
+        json!({"allOf": [{"$schema": "http://json-schema.org/draft-07/schema#", "dependencies": {"kind": {"required": ["_schema"]}}}]}),
+        json!({"anyOf": [{"$id": "https://example.invalid/embedded", "type": "object"}]}),
+        json!({"not": {"$schema": "https://json-schema.org/draft/2020-12/schema"}}),
         json!({"anyOf": [{"properties": {"_schema": {"const": 1}}}]}),
         json!({"anyOf": [{"propertyNames": {"pattern": "^[a-z]"}}]}),
         json!({"allOf": [{"dependentSchemas": {"kind": {"$ref": "#/$defs/x"}}}]}),
@@ -1223,6 +1230,24 @@ fn a_stamp_half_names_what_fails_not_a_pair_the_document_rejects() {
     assert!(
         text.contains("version cannot be satisfied") && text.contains("an id of count.other"),
         "{text}"
+    );
+    // A half pinned by `const` must itself be satisfiable by the value it pins: a const that its own
+    // `type` rejects is unsatisfiable, not a pin of that value; a valid string keeps the named mismatch.
+    let (error, text) =
+        problem(json!({"properties": {"id": {"const": "count.other", "type": "integer"}}}));
+    assert!(
+        matches!(error, DiscoveryError::StampNotSatisfiable { .. }),
+        "{error:?}"
+    );
+    assert!(
+        text.contains("id cannot be satisfied") && !text.contains("count.other"),
+        "{text}"
+    );
+    let (error, text) =
+        problem(json!({"properties": {"version": {"enum": ["9.9.9"], "type": "string"}}}));
+    assert!(
+        matches!(error, DiscoveryError::PairMismatch { .. }) && text.contains("a version of 9.9.9"),
+        "{error:?} {text}"
     );
     // Both fail: both are named.
     let (_, text) = problem(
