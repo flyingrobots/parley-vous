@@ -120,6 +120,12 @@ pub enum NotRetained {
     /// The head did not reach the receipt whole, so no deletion is declared there, and the
     /// receipt cannot record one.
     HeadNotInReceipt,
+    /// Another retention pass holds the lock (`.retention.lock` beneath the receipt directory).
+    /// A lock is never broken or aged out: one a crashed pass left disables retention there until
+    /// a person removes it.
+    Locked,
+    /// The lock could not be taken for another reason: the pass does nothing.
+    LockFailed,
 }
 
 /// What retention decided and did.
@@ -200,6 +206,9 @@ pub struct Retained {
     /// The `receipt.step` that records the recovery, or why it could not be written; `None` when
     /// there was nothing to recover.
     pub recovery_step: Option<Result<Line, Refusal>>,
+    /// The absolute path of the lock this pass took and could not remove: retention stays
+    /// disabled there until a person removes it.
+    pub lock_left: Option<String>,
 }
 
 /// What retention did with files an earlier pass left under quarantine names: none is ever
@@ -611,6 +620,12 @@ fn not_performed(why: NotRetained) -> (String, String) {
             "the run declares no delete bookkeeping whose scope covers the receipt directory, and a deletion is a declared effect (§4.3)"
         }
         NotRetained::Unlisted => "the receipt directory could not be listed (§5.1)",
+        NotRetained::Locked => {
+            "another retention pass holds the lock (.retention.lock in the receipt directory); a lock is never broken or aged out, so one left by a pass that stopped disables retention here until a person removes it (§5.1)"
+        }
+        NotRetained::LockFailed => {
+            "the retention lock (.retention.lock in the receipt directory) could not be taken, and no pass runs without it (§5.1)"
+        }
         NotRetained::HeadNotInReceipt => {
             "the head did not reach the receipt whole, so the receipt declares no deletion (§4.3)"
         }

@@ -30,12 +30,15 @@ use parley_vous_core::port::{
     MonotonicNanos, UnixMillis, UnixNanos,
 };
 use parley_vous_core::write::{
-    DeclaredSecrets, HeadInput, NotRetained, Refusal, Retained, Retention, RetentionOutcome, Run,
-    SecretSet, StartConfig, Stranded, build_head, collect_secret_values, reserve_run,
+    DeclaredSecrets, HeadInput, NotRetained, Recovery, Refusal, Retained, Retention,
+    RetentionOutcome, Run, SecretSet, StartConfig, Stranded, build_head, collect_secret_values,
+    reserve_run,
 };
 use serde_json::{Map, Value, json};
 
 const DIR: &str = "/work/.parley-vous/receipts";
+/// The lock one retention pass holds at a time.
+const LOCK: &str = "/work/.parley-vous/receipts/.retention.lock";
 /// The test's "now", in milliseconds since the epoch.
 const NOW_MS: i64 = 1_796_181_228_333;
 const NS_PER_MS: i64 = 1_000_000;
@@ -422,6 +425,15 @@ struct Racing {
     /// original name, with a sidecar directory of its own.
     newcomer_at_check: bool,
     newcomer_done: Cell<bool>,
+    /// Once a rename into a quarantine name leaves the receipt's name free, a new receipt takes
+    /// it, with a sidecar directory of its own.
+    newcomer_between_renames: bool,
+    /// The process dies right after the `n`th rename beneath the handle (counted from 1).
+    crash_after_rename: Option<u32>,
+    renames: Cell<u32>,
+    /// The process dies right after the `n`th removal beneath the handle (counted from 1).
+    crash_after_remove: Option<u32>,
+    removes: Cell<u32>,
 }
 
 impl Racing {
@@ -440,6 +452,11 @@ impl Racing {
             crash_at_check: false,
             newcomer_at_check: false,
             newcomer_done: Cell::new(false),
+            newcomer_between_renames: false,
+            crash_after_rename: None,
+            renames: Cell::new(0),
+            crash_after_remove: None,
+            removes: Cell::new(0),
         }
     }
 }
@@ -509,7 +526,13 @@ impl Filesystem for Racing {
     }
     fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
         self.just_before_removal(relative);
-        self.inner.get_mut().remove_in(dir, relative)
+        let removed = self.inner.get_mut().remove_in(dir, relative);
+        self.removes.set(self.removes.get() + 1);
+        assert!(
+            self.crash_after_remove != Some(self.removes.get()),
+            "the process dies after a removal"
+        );
+        removed
     }
     fn rename_in(&mut self, dir: DirHandle, from: &str, to: &str) -> Result<(), FsError> {
         if self.refuse_rename {
@@ -523,6 +546,34 @@ impl Filesystem for Racing {
                 .create_new(&format!("{DIR}/{from}"), b"newcomer\n", Access::Default)
                 .unwrap();
         }
+        if self.newcomer_between_renames
+            && to.starts_with(".retention-")
+            && !self.newcomer_done.get()
+            && self
+                .inner
+                .get_mut()
+                .metadata(&format!("{DIR}/{}", self.name))
+                .is_err()
+        {
+            self.newcomer_done.set(true);
+            let stem = self.name.strip_suffix(".jsonl").unwrap().to_owned();
+            let fs = self.inner.get_mut();
+            fs.create_new(
+                &format!("{DIR}/{}", self.name),
+                (head_line("count") + STEP_LINE).as_bytes(),
+                Access::Default,
+            )
+            .unwrap();
+            fs.create_dir_all(&format!("{DIR}/{stem}"), Access::OwnerOnly)
+                .unwrap();
+            fs.create_new(&format!("{DIR}/{stem}/9.json"), b"mine", Access::OwnerOnly)
+                .unwrap();
+        }
+        self.renames.set(self.renames.get() + 1);
+        assert!(
+            self.crash_after_rename != Some(self.renames.get()),
+            "the process dies after a rename"
+        );
         moved
     }
     fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
@@ -1394,6 +1445,8 @@ fn crashed_pass() -> World<Racing> {
     assert!(died.is_err(), "the pass dies at the check");
     w.fs.crash_at_check = false;
     assert_ne!(quarantined(&w.fs.inner.borrow()), Vec::<String>::new());
+    // The dead pass's lock stays until a person removes it (the contract's clause A).
+    w.fs.inner.get_mut().remove_file(LOCK).unwrap();
     w
 }
 
@@ -1502,8 +1555,59 @@ fn a_sidecar_directory_that_cannot_be_moved_aside_puts_everything_back() {
     let mut w = world();
     plant(&mut w.fs, "OLD", "count", -2 * DAY_MS, true);
     sidecars(&mut w.fs, "OLD", &["1.json"]);
-    // A rename meets the fault at its source and then at its target: the receipt's two pass,
-    // the sidecar directory's source fails, once.
+    // The sidecar directory moves first; its rename fails at once, so nothing moved.
+    w.fs.inject(
+        Op::Rename,
+        Paths::Under(DIR),
+        Fault::Refuse(FsErrorKind::Other, "busy".into()),
+        0,
+        Some(1),
+    )
+    .unwrap();
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert!(
+        exists(&w.fs, &format!("{DIR}/OLD.jsonl")),
+        "{:?}",
+        retained.outcome
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/OLD/1.json")));
+    assert_eq!(quarantined(&w.fs), Vec::<String>::new());
+}
+
+// Contract clause B: the sidecar directory moves aside before the receipt, so the receipt's
+// name is never free while the old sidecars still sit at the stem. A new receipt that takes the
+// name the moment it is free keeps its own sidecars.
+#[test]
+fn a_newcomer_that_takes_the_name_between_the_quarantine_renames_keeps_its_sidecars() {
+    let mut fs = memory();
+    plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
+    sidecars(&mut fs, "SWAP", &["1.json"]);
+    let mut racing = Racing::new(fs, "SWAP.jsonl", 0);
+    racing.newcomer_between_renames = true;
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let fs = w.fs.inner.into_inner();
+    assert_eq!(
+        fs.read(&format!("{DIR}/SWAP/9.json")).unwrap(),
+        b"mine",
+        "{:?}",
+        retained.outcome
+    );
+    assert!(
+        !exists(&fs, &format!("{DIR}/SWAP/1.json")),
+        "the old sidecar went"
+    );
+}
+
+// Contract clause B: when the receipt cannot be moved aside, its sidecars go back.
+#[test]
+fn a_receipt_that_cannot_be_moved_aside_gets_its_sidecars_back() {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -2 * DAY_MS, true);
+    sidecars(&mut w.fs, "OLD", &["1.json"]);
+    // The sidecar rename's source and target pass; the receipt's source fails, once.
     w.fs.inject(
         Op::Rename,
         Paths::Under(DIR),
@@ -1521,4 +1625,311 @@ fn a_sidecar_directory_that_cannot_be_moved_aside_puts_everything_back() {
     );
     assert!(exists(&w.fs, &format!("{DIR}/OLD/1.json")));
     assert_eq!(quarantined(&w.fs), Vec::<String>::new());
+}
+
+// Contract clause A: a pass that finds the lock held does nothing, says so, and leaves the lock.
+#[test]
+fn a_pass_that_finds_the_lock_held_does_nothing_and_leaves_the_lock() {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -2 * DAY_MS, true);
+    w.fs.create_new(LOCK, b"another pass\n", Access::OwnerOnly)
+        .unwrap();
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::NotPerformed(NotRetained::Locked)
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/OLD.jsonl")));
+    assert_eq!(w.fs.read(LOCK).unwrap(), b"another pass\n");
+    let because = step_of(&retained)["because"].as_str().unwrap().to_owned();
+    assert!(
+        because.contains("another retention pass holds the lock")
+            && because.contains("until a person removes it"),
+        "{because}"
+    );
+}
+
+// Contract clause A: a pass that finds the lock held recovers nothing either.
+#[test]
+fn a_pass_that_finds_the_lock_held_recovers_nothing() {
+    let mut w = crashed_pass();
+    let before = quarantined(&w.fs.inner.borrow());
+    w.fs.inner
+        .get_mut()
+        .create_new(LOCK, b"another pass\n", Access::OwnerOnly)
+        .unwrap();
+    let mut run = start(&mut w, tool("count", 2));
+    let retained = retain(&mut w, &mut run, 10);
+    assert_eq!(retained.recovery, Recovery::default());
+    assert_eq!(quarantined(&w.fs.inner.borrow()), before);
+}
+
+// Contract clause A: the pass takes the lock and lets it go when it is done.
+#[test]
+fn a_pass_holds_the_lock_while_it_works_and_removes_it_when_done() {
+    let mut fs = memory();
+    plant(&mut fs, "OLD", "count", -2 * DAY_MS, true);
+    let mut racing = Racing::new(fs, "OLD.jsonl", 0);
+    racing.crash_after_remove = Some(1);
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        retain(&mut w, &mut run, 1);
+    }));
+    assert!(died.is_err());
+    assert!(
+        w.fs.inner.borrow().metadata(LOCK).is_ok(),
+        "the lock is held while the pass works"
+    );
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -2 * DAY_MS, true);
+    let mut run = start(&mut w, tool("count", 1));
+    retain(&mut w, &mut run, 1);
+    assert!(!exists(&w.fs, LOCK), "and gone when it is done");
+}
+
+// Contract clause A: the lock goes on an error path too.
+#[test]
+fn a_pass_that_cannot_list_still_removes_its_lock() {
+    let mut w = world();
+    w.fs.inject(
+        Op::ListDir,
+        Paths::Exactly(DIR),
+        Fault::Refuse(FsErrorKind::Other, "eio".into()),
+        0,
+        None,
+    )
+    .unwrap();
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::NotPerformed(NotRetained::Unlisted)
+    );
+    assert!(!exists(&w.fs, LOCK));
+}
+
+// Contract clause A: a lock the pass cannot remove is reported, and disables retention.
+#[test]
+fn a_lock_that_cannot_be_removed_is_reported() {
+    let mut w = world();
+    w.fs.inject(
+        Op::RemoveFile,
+        Paths::Exactly(LOCK),
+        Fault::Refuse(FsErrorKind::Other, "eio".into()),
+        0,
+        None,
+    )
+    .unwrap();
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(retained.lock_left, Some(String::from(LOCK)));
+}
+
+/// Where a pass dies.
+#[derive(Clone, Copy, Debug)]
+enum Crash {
+    /// After the `n`th rename of the deleting pass.
+    Rename(u32),
+    /// After the `n`th removal of the deleting pass.
+    Remove(u32),
+}
+
+/// This tool's old completed `SWAP` and another tool's old completed `THEIRS`, each with a
+/// sidecar. A pass dies at `crash`; a person removes its stale lock; a later pass, with a count
+/// that deletes nothing, recovers. Returns the later pass and the filesystem after it.
+fn crash_and_recover(crash: Crash) -> (Retained, MemoryFilesystem) {
+    let mut fs = memory();
+    plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
+    sidecars(&mut fs, "SWAP", &["1.json"]);
+    plant(&mut fs, "THEIRS", "other", -3 * DAY_MS, true);
+    sidecars(&mut fs, "THEIRS", &["1.json"]);
+    let mut racing = Racing::new(fs, "SWAP.jsonl", 0);
+    match crash {
+        Crash::Rename(n) => racing.crash_after_rename = Some(n),
+        Crash::Remove(n) => racing.crash_after_remove = Some(n),
+    }
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        retain(&mut w, &mut run, 1);
+    }));
+    assert!(died.is_err(), "the pass dies at {crash:?}");
+    w.fs.crash_after_rename = None;
+    w.fs.crash_after_remove = None;
+    let mut later = start(&mut w, tool("count", 2));
+    let locked = retain(&mut w, &mut later, 10);
+    assert_eq!(
+        locked.outcome,
+        RetentionOutcome::NotPerformed(NotRetained::Locked),
+        "a dead pass's lock disables retention"
+    );
+    w.fs.inner.get_mut().remove_file(LOCK).unwrap();
+    let mut last = start(&mut w, tool("count", 3));
+    let retained = retain(&mut w, &mut last, 10);
+    let fs = w.fs.inner.into_inner();
+    assert!(exists(&fs, &format!("{DIR}/THEIRS.jsonl")), "{crash:?}");
+    assert!(exists(&fs, &format!("{DIR}/THEIRS/1.json")), "{crash:?}");
+    (retained, fs)
+}
+
+// Contract: a crash after the sidecars moved aside, before the receipt: both are whole again.
+#[test]
+fn a_crash_after_the_sidecars_moved_aside_loses_nothing() {
+    let (retained, fs) = crash_and_recover(Crash::Rename(1));
+    assert!(
+        exists(&fs, &format!("{DIR}/SWAP.jsonl")),
+        "{:?}",
+        retained.recovery
+    );
+    assert!(exists(&fs, &format!("{DIR}/SWAP/1.json")));
+    assert_eq!(quarantined(&fs), Vec::<String>::new());
+}
+
+// Contract: a crash after the receipt moved aside too: both are whole again.
+#[test]
+fn a_crash_after_the_receipt_moved_aside_loses_nothing() {
+    let (retained, fs) = crash_and_recover(Crash::Rename(2));
+    assert!(
+        exists(&fs, &format!("{DIR}/SWAP.jsonl")),
+        "{:?}",
+        retained.recovery
+    );
+    assert!(exists(&fs, &format!("{DIR}/SWAP/1.json")));
+    assert_eq!(quarantined(&fs), Vec::<String>::new());
+}
+
+// Contract: a crash after the receipt was deleted, before its sidecars: the sidecars are kept,
+// stranded, never deleted by recovery.
+#[test]
+fn a_crash_after_the_receipt_was_deleted_keeps_its_sidecars_stranded() {
+    let (retained, fs) = crash_and_recover(Crash::Remove(1));
+    assert!(!exists(&fs, &format!("{DIR}/SWAP.jsonl")));
+    let aside = quarantined(&fs);
+    assert_eq!(aside.len(), 1, "{:?}", retained.recovery);
+    assert!(exists(&fs, &format!("{DIR}/{}/1.json", aside[0])));
+    assert_eq!(
+        retained.recovery.stranded,
+        vec![Stranded {
+            receipt: "SWAP".into(),
+            quarantined_as: aside[0].clone(),
+        }]
+    );
+}
+
+// Contract clause C: a crash during recovery, after the receipt went back and before its
+// sidecars: a later pass gives the sidecars back too.
+#[test]
+fn a_crash_during_recovery_loses_nothing() {
+    let mut fs = memory();
+    plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
+    sidecars(&mut fs, "SWAP", &["1.json"]);
+    let mut racing = Racing::new(fs, "SWAP.jsonl", 0);
+    racing.crash_after_rename = Some(2);
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        retain(&mut w, &mut run, 1);
+    }));
+    assert!(died.is_err());
+    w.fs.inner.get_mut().remove_file(LOCK).unwrap();
+    // The recovering pass dies after its first rename: the receipt is back, the sidecars not.
+    w.fs.renames.set(0);
+    w.fs.crash_after_rename = Some(1);
+    let mut second = start(&mut w, tool("count", 2));
+    let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        retain(&mut w, &mut second, 10);
+    }));
+    assert!(died.is_err());
+    assert!(
+        w.fs.inner
+            .borrow()
+            .metadata(&format!("{DIR}/SWAP.jsonl"))
+            .is_ok()
+    );
+    w.fs.crash_after_rename = None;
+    w.fs.inner.get_mut().remove_file(LOCK).unwrap();
+    let mut third = start(&mut w, tool("count", 3));
+    let retained = retain(&mut w, &mut third, 10);
+    let fs = w.fs.inner.into_inner();
+    assert!(
+        exists(&fs, &format!("{DIR}/SWAP.jsonl")),
+        "{:?}",
+        retained.recovery
+    );
+    assert!(
+        exists(&fs, &format!("{DIR}/SWAP/1.json")),
+        "{:?}",
+        retained.recovery
+    );
+    assert_eq!(quarantined(&fs), Vec::<String>::new());
+}
+
+/// Every entry beneath the receipt directory, with a file's bytes, except the receipts of `skip`.
+fn tree(fs: &MemoryFilesystem, skip: &[&str]) -> Vec<(String, Option<Vec<u8>>)> {
+    let mut out = Vec::new();
+    let mut todo = vec![String::from(DIR)];
+    while let Some(dir) = todo.pop() {
+        let mut entries = fs.list_dir(&dir).unwrap();
+        entries.sort();
+        for name in entries {
+            let path = format!("{dir}/{name}");
+            if skip.iter().any(|s| path.contains(s)) {
+                continue;
+            }
+            if let Ok(bytes) = fs.read(&path) {
+                out.push((path, Some(bytes)));
+            } else {
+                out.push((path.clone(), None));
+                todo.push(path);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+// Contract clause D: a dry run takes no lock, recovers nothing and deletes nothing: it leaves
+// the tree byte for byte as it was, apart from its own receipt, and says what it would do.
+#[test]
+fn a_dry_run_leaves_the_tree_byte_identical_and_says_what_it_would_do() {
+    let mut w = crashed_pass();
+    w.fs.inner.get_mut().set_time(at(0));
+    plant(w.fs.inner.get_mut(), "OLDER", "count", -3 * DAY_MS, true);
+    let mut run = start(
+        &mut w,
+        Start {
+            dry_run: true,
+            ..tool("count", 5)
+        },
+    );
+    let own_stem = own(&run).strip_suffix(".jsonl").unwrap().to_owned();
+    let before = tree(&w.fs.inner.borrow(), &[&own_stem]);
+    let retained = retain(&mut w, &mut run, 1);
+    let after = tree(&w.fs.inner.borrow(), &[&own_stem]);
+    assert_eq!(
+        before, after,
+        "{:?} {:?}",
+        retained.recovery, retained.outcome
+    );
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WouldDelete {
+            counted: 2,
+            receipts: vec!["OLDER.jsonl".into()],
+        }
+    );
+    assert_eq!(
+        retained.recovery.restored,
+        vec![String::from("SWAP"), String::from("SWAP.jsonl")]
+    );
+    let decision = step_of_recovery(&retained)["decision"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        decision.starts_with("retention: would restore"),
+        "{decision}"
+    );
 }

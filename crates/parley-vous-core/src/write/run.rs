@@ -706,6 +706,7 @@ impl Run {
             step,
             recovery,
             recovery_step,
+            lock_left: None,
         })
     }
 
