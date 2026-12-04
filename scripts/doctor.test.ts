@@ -194,6 +194,16 @@ describe("parley doctor", () => {
     const vs = doctor({ ...c, stdout: "", receipt: edit(runless(c.receipt), 2, (o) => ({ ...o, run: "01JD3KS9T4U8V1W5X2Y7Z3A6B9" })) });
     expect(rules(vs)).toEqual(["R2.envelope", "R3.invalid", "R4.no_bootstrap"]);
   });
+  test("with an empty stdout capture and a head with no run, a deeply nested run is judged without overflowing", () => {
+    // JSON.parse reads 100,000 levels of nesting that JSON.stringify cannot write back (Bun 1.4.5
+    // overflows its stack at 50,000), so R6 must key a run that is not a string without serializing it.
+    const c = conforming(); const depth = 100_000;
+    const deep = '{"a":'.repeat(depth) + "1" + "}".repeat(depth);
+    const note = `{"event":"x.note","t":1795326412400,"seq":8,"run":${deep},"_schema":{"id":"x.note","version":"1.0.0"}}\n`;
+    const vs = doctor({ ...c, stdout: "", receipt: runless(c.receipt) + note });
+    expect(rules(vs)).toEqual(["R2.envelope", "R3.invalid", "R4.no_bootstrap", "R7.after_end", "R7.end_not_final", "R7.receipt_no_end"]);
+    expect(summary(vs).event).toBe("doctor.summary");
+  });
   test("with an empty stdout capture, a receipt of a million events is judged without overflowing", () => {
     // Spreading a million values into one call exceeds the engine's stack (Bun 1.4.5 throws a
     // RangeError at 1,000,000 and not at 500,000), so the final seq is found without one.
