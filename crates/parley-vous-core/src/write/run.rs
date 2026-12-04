@@ -68,7 +68,7 @@ use crate::write::head::Head;
 use crate::write::line::{Line, Wanted};
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
-use crate::write::retain::{Declared, Recovery, Retained, Retention, retain_bundles};
+use crate::write::retain::{Declared, Retained, Retention, retain_bundles};
 use crate::write::scrub::Scrub;
 use crate::write::start::{Started, remove_receipt_file};
 use crate::write::withhold::{Check, Rendered, ScrubbedPointer, Withheld};
@@ -686,24 +686,26 @@ impl Run {
         policy: Retention,
     ) -> Result<Retained, Refusal> {
         self.require_lines()?;
-        let outcome = retain_bundles(fs, randomness, &self.started.place, &self.declared, policy);
-        let step = outcome.step_record(policy).map(|record| {
-            let record = record?;
+        let (recovery, outcome) =
+            retain_bundles(fs, randomness, &self.started.place, &self.declared, policy);
+        let mut record_step = |record: Result<Record, Refusal>| {
             self.emit(
                 fs,
                 clock,
                 streams,
                 Route::Receipt,
-                &record,
+                &record?,
                 &Scrub::Writer { verbatim: &[] },
             )
             .map(|emitted| emitted.line)
-        });
+        };
+        let recovery_step = recovery.step_record().map(&mut record_step);
+        let step = outcome.step_record(policy).map(&mut record_step);
         Ok(Retained {
             outcome,
             step,
-            recovery: Recovery::default(),
-            recovery_step: None,
+            recovery,
+            recovery_step,
         })
     }
 

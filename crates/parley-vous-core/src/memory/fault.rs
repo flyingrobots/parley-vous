@@ -33,7 +33,8 @@ pub enum Op {
     RemoveFile,
     /// [`Filesystem::remove_dir_all`](crate::port::Filesystem::remove_dir_all).
     RemoveDirAll,
-    /// [`Filesystem::rename_in`](crate::port::Filesystem::rename_in), matched on its `to` path.
+    /// [`Filesystem::rename_in`](crate::port::Filesystem::rename_in), matched on its `from`
+    /// path and then on its `to` path, since a rename writes both directories.
     Rename,
 }
 

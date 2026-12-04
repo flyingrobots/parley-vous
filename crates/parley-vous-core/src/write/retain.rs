@@ -31,22 +31,29 @@
 //!    incomplete receipt is deleted.
 //! 6. **Oldest first, by the core's own order.** Candidates are ordered by modification time, then
 //!    by name in byte order, whatever order the host listed them in.
-//! 7. **Re-read at the decision, and bound to the file checked at the deletion.** The age, the
+//! 7. **Re-read at the decision, and bound to the files checked at the deletion.** The age, the
 //!    `end` and the owner are read at the decision, not at the scan, and a receipt whose length
 //!    or modification time moved since is spared: its run may be alive (flyingrobots/parley#112).
-//!    To delete, the receipt is first moved in one atomic no-replace rename beneath the held
-//!    directory ([`Filesystem::rename_in`]) to a quarantine name of 128 random bits, then checked
-//!    under that name (this tool's head, the length and time of the decision, still eligible)
-//!    and deleted only if it passes. So the file deleted is the file checked: another file put at
-//!    the name at any moment is either not moved, or moved, found wanting and moved back. When
-//!    its name was taken meanwhile it is left under the quarantine name, never deleted, and
-//!    reported with both names ([`Stranded`]). A host without an atomic rename beneath a handle
-//!    deletes nothing.
-//! 8. **The bundle as one.** The receipt goes first, and only once it is gone is its sidecar
-//!    directory (`<run>/`) removed. A receipt that cannot be removed is moved back under its own
-//!    name where it can be, and keeps its sidecars; a sidecar directory that cannot be wholly
-//!    removed is reported with what remains of it.
-//! 9. **Not on a dry run** (spec §4.3): the step says what would have been deleted.
+//!    To delete, the receipt and then its sidecar directory are moved, each in one atomic
+//!    no-replace rename beneath the held directory ([`Filesystem::rename_in`]), to quarantine
+//!    names that carry 128 random bits and the original name
+//!    (`.retention-<token>-<stem>.held` and `.retention-<token>-<stem>.sidecars`); the receipt is
+//!    checked under its quarantine name and deleted only if it passes, and the sidecars only
+//!    under theirs, never by the original stem, which a new receipt may own by then. Another
+//!    file put at the name at any moment is either not moved, or moved, found wanting and moved
+//!    back; a part whose name was taken meanwhile is left under its quarantine name, never
+//!    deleted, and reported with both names ([`Stranded`]). A host without an atomic rename
+//!    beneath a handle deletes nothing. The details are in the `delete` module.
+//! 8. **The bundle as one.** The receipt goes first, then its sidecar directory. A receipt that
+//!    cannot be removed goes back under its own name, with its sidecars, where the names are
+//!    free; a sidecar directory that cannot be wholly removed stays under its quarantine name
+//!    and is reported.
+//! 9. **Recovery before the scan.** Every pass that may act first gives back what an
+//!    interrupted pass left under quarantine names, never replacing anything and never deleting
+//!    any of it ([`Recovery`]): a receipt to `<stem>.jsonl`, and its sidecars to `<stem>` only
+//!    when the receipt went back in the same pass. What cannot go back is reported as stranded.
+//!    A dry run recovers too, since recovery deletes nothing.
+//! 10. **Not on a dry run** (spec §4.3): the step says what would have been deleted.
 //!
 //! No lock between a running program and retention is defined, and the window it leaves is
 //! accepted (spec §5.1).
@@ -276,23 +283,47 @@ struct Seen {
     modified: UnixNanos,
 }
 
-/// Decides and performs retention for the run whose receipt is at `place`, and says what it did.
+/// Decides and performs retention for the run whose receipt is at `place`, and says what it did:
+/// first what it recovered of an interrupted pass, then what it decided.
 pub(crate) fn retain_bundles<F: Filesystem, R: Randomness>(
     fs: &mut F,
     randomness: &mut R,
     place: &Place,
     declared: &Declared,
     policy: Retention,
-) -> RetentionOutcome {
+) -> (Recovery, RetentionOutcome) {
     let Some(dir) = place.handle else {
-        return RetentionOutcome::NotPerformed(NotRetained::NoHeldDirectory);
+        return (
+            Recovery::default(),
+            RetentionOutcome::NotPerformed(NotRetained::NoHeldDirectory),
+        );
     };
     if !declared.in_receipt {
-        return RetentionOutcome::NotPerformed(NotRetained::HeadNotInReceipt);
+        return (
+            Recovery::default(),
+            RetentionOutcome::NotPerformed(NotRetained::HeadNotInReceipt),
+        );
     }
     if !declared.covers(&place.dir) {
-        return RetentionOutcome::NotPerformed(NotRetained::Undeclared);
+        return (
+            Recovery::default(),
+            RetentionOutcome::NotPerformed(NotRetained::Undeclared),
+        );
     }
+    let recovery = delete::recover(fs, dir);
+    let outcome = decide(fs, randomness, place, declared, policy, dir);
+    (recovery, outcome)
+}
+
+/// Counts, chooses and deletes, once the pass may act beneath `dir`.
+fn decide<F: Filesystem, R: Randomness>(
+    fs: &mut F,
+    randomness: &mut R,
+    place: &Place,
+    declared: &Declared,
+    policy: Retention,
+    dir: DirHandle,
+) -> RetentionOutcome {
     let own = place.path.rsplit('/').next().unwrap_or_default();
     let Ok(found) = scan(fs, dir, &declared.tool) else {
         return RetentionOutcome::NotPerformed(NotRetained::Unlisted);
@@ -456,6 +487,51 @@ fn has_ended<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> bool {
         .is_ok_and(|line| line.get("event").and_then(Value::as_str) == Some("end"))
 }
 
+impl Recovery {
+    /// The `receipt.step` that records this recovery, or `None` when there was nothing to
+    /// recover.
+    pub(crate) fn step_record(&self) -> Option<Result<Record, Refusal>> {
+        if self.restored.is_empty() && self.stranded.is_empty() {
+            return None;
+        }
+        let mut detail = Map::new();
+        detail.insert(String::from("restored"), strings(&self.restored));
+        detail.insert(
+            String::from("stranded"),
+            Value::Array(self.stranded.iter().map(Stranded::to_value).collect()),
+        );
+        Some(step(
+            alloc::format!(
+                "retention: restored {} name(s) an interrupted pass left aside",
+                self.restored.len()
+            ),
+            String::from(
+                "an earlier retention pass stopped after moving files to quarantine names; each is given back its own name where that name is free, and the rest, in stranded, are left under their quarantine names and never deleted (§5.1)",
+            ),
+            detail,
+        ))
+    }
+}
+
+/// A `receipt.step` record.
+fn step(decision: String, because: String, detail: Map<String, Value>) -> Result<Record, Refusal> {
+    let message = ReceiptStep {
+        event: String::from("receipt.step"),
+        t: 0,
+        seq: 0,
+        run: String::new(),
+        decision,
+        because,
+        detail: (!detail.is_empty()).then_some(detail),
+        schema: SchemaRef {
+            id: String::from(ReceiptStep::SCHEMA_ID),
+            version: String::from(ReceiptStep::SCHEMA_VERSION),
+        },
+        extra: Map::new(),
+    };
+    Record::from_message(&message)
+}
+
 impl RetentionOutcome {
     /// The `receipt.step` that records this decision, or `None` when there is none to record.
     pub(crate) fn step_record(&self, policy: Retention) -> Option<Result<Record, Refusal>> {
@@ -513,7 +589,7 @@ impl RetentionOutcome {
                         Value::Array(stranded.iter().map(Stranded::to_value).collect()),
                     );
                     because.push_str(
-                        "; the files in stranded were not this tool's receipt when moved aside to check, and their names were taken meanwhile, so each is left under its quarantine name and not deleted",
+                        "; the entries in stranded were moved aside and could not be deleted or given their names back, which were taken meanwhile, so each is left under its quarantine name and not deleted",
                     );
                 }
                 (
@@ -522,21 +598,7 @@ impl RetentionOutcome {
                 )
             }
         };
-        let message = ReceiptStep {
-            event: String::from("receipt.step"),
-            t: 0,
-            seq: 0,
-            run: String::new(),
-            decision,
-            because,
-            detail: (!detail.is_empty()).then_some(detail),
-            schema: SchemaRef {
-                id: String::from(ReceiptStep::SCHEMA_ID),
-                version: String::from(ReceiptStep::SCHEMA_VERSION),
-            },
-            extra: Map::new(),
-        };
-        Some(Record::from_message(&message))
+        Some(step(decision, because, detail))
     }
 }
 

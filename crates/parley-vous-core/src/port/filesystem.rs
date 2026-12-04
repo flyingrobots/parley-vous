@@ -652,8 +652,10 @@ pub trait Filesystem {
     /// [`FsErrorKind::NotFound`] when nothing is at `from`, or when the directory `dir` holds is
     /// gone; [`FsErrorKind::AlreadyExists`] when anything is at `to`, a dangling link included,
     /// and nothing moved; [`FsErrorKind::InvalidPath`] for a name that is not names;
-    /// [`FsErrorKind::Other`] when a component on the way is a link, or when the host cannot do
-    /// this, which the default says. On any error nothing moved.
+    /// [`FsErrorKind::Other`] when a component on the way is a link, when `to` is at or beneath
+    /// `from` (a directory never moves beneath itself), when either directory may not be
+    /// written, or when the host cannot do this, which the default says. On any error nothing
+    /// moved.
     fn rename_in(&mut self, dir: DirHandle, from: &str, to: &str) -> Result<(), FsError> {
         let _ = (dir, from, to);
         Err(FsError::new(

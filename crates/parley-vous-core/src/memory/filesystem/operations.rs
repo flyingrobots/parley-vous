@@ -275,8 +275,19 @@ impl Filesystem for MemoryFilesystem {
             return Err(error(FsErrorKind::NotFound, "no such entry: ", from));
         }
         let target = self.vacant(&alloc::format!("{to_dir}/{to_last}"))?;
-        self.fault(Op::Rename, &target)?;
         let prefix = child_prefix(&source);
+        // A directory cannot move beneath itself (EINVAL on a native host): the tree would lose
+        // it. Refused before anything changes.
+        if target == source || target.starts_with(&prefix) {
+            return Err(error(
+                FsErrorKind::Other,
+                "cannot move a directory beneath itself: ",
+                to,
+            ));
+        }
+        // A rename writes both directories: the one it leaves and the one it enters.
+        self.fault(Op::Rename, &source)?;
+        self.fault(Op::Rename, &target)?;
         let moving: Vec<String> = self
             .nodes
             .keys()
