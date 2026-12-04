@@ -10,10 +10,13 @@ import { bookkeepingFor, chooseLocation, isLocationFailure, type Bookkeeping } f
 import { carriesSecret, classifySecrets, collectSecretValues, redactArgv, scrub, scrubPlain } from "./redact.ts";
 import { ParleyRedactionConflict, Run, SCHEMA_IDS, type Record_, type SchemaRef, type Sink } from "./run.ts";
 import { SCHEMAS } from "../schemas.ts";
+import type { CommandEffects, EmittedType as Emitted } from "../messages.generated.ts";
 import { PLACEHOLDER_RUN_ID, readClock, ulid } from "./ulid.ts";
 
-export interface Effects { reads: string[]; writes: string[]; network: boolean; idempotent: boolean }
-export interface EmittedType extends SchemaRef { readonly schema?: Record<string, unknown> }
+/** A command's declared effects (spec §4.3): `parley-vous.command`'s `effects` without the bookkeeping the writer adds. */
+export type Effects = Omit<CommandEffects, "bookkeeping">;
+/** A type the command emits, as `parley-vous.command` names it, with the schema a tool-owned type carries for `--schema`. */
+export interface EmittedType extends Readonly<Emitted> { readonly schema?: Record<string, unknown> }
 export interface CommandSpec {
   readonly intent: string;
   readonly effects: Effects;

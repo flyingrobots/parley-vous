@@ -7,12 +7,12 @@ import { describe, expect, test } from "bun:test";
 import type { Messages } from "../src/index.ts";
 import type { InputDescriptor, Messages as WriteMessages } from "../src/write/index.ts";
 import type { Bookkeeping } from "../src/write/location.ts";
-import { validator, type Asker, type Budget, type LensEntry, type Messages as ReadMessages, type QueryWindow, type RecordRef, type RunSection } from "../src/read/index.ts";
+import { DROPPABLE, OUTCOMES, UNDETERMINED_REASONS, VIEWS, validator, type Asker, type Budget, type LensEntry, type Messages as ReadMessages, type QueryWindow, type RecordRef, type RunSection } from "../src/read/index.ts";
 
 // Oracle: the line shapes are spec §1.3 and each message's schema under `schemas/`; the run id and
 // receipt path follow the `parley-vous-run-id` and `parley-vous-absolute-path` formats.
 const RUN = "01J9Z8Q4M6V3K2T1R0P9N8M7K6";
-const SCHEMA = (id: string) => ({ id, version: "1.0.0" }) as const;
+const SCHEMA = <Id extends string>(id: Id) => ({ id, version: "1.0.0" }) as const;
 
 const bootstrap: Messages.RunBootstrap = {
   event: "run", t: 1, seq: 0, tool: "demo", v: "1.0.0", run: RUN,
@@ -94,3 +94,12 @@ export const entryNullCode: LensEntry = { run: RUN, seq: 1, code: null };
 export const sectionReason: RunSection = { run: RUN, outcome: "undetermined", reason: "lost" };
 // @ts-expect-error a run section's `tool` is absent when unknown, never null.
 export const sectionNullTool: RunSection = { run: RUN, tool: null };
+
+// --- The reader's runtime vocabularies list every token of the generated unions. ---
+// Each list `satisfies` its union, so it holds no other token; these hold when it leaves none out.
+type Covers<Union, Listed> = [Exclude<Union, Listed>] extends [never] ? true : false;
+export const viewsCovered: Covers<Messages.ReadQuery["view"], (typeof VIEWS)[number]> = true;
+export const lensViewsCovered: Covers<Messages.Lens["view"], (typeof VIEWS)[number]> = true;
+export const outcomesCovered: Covers<Messages.RunOutcome, (typeof OUTCOMES)[number]> = true;
+export const reasonsCovered: Covers<Messages.RunReason, (typeof UNDETERMINED_REASONS)[number]> = true;
+export const droppableCovered: Covers<Messages.DroppedField, (typeof DROPPABLE)[number]> = true;

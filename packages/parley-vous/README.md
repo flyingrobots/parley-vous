@@ -39,10 +39,21 @@ import { loadReceipts } from "parley-vous/read";
 
 Five values carry the same name on both subpaths, and each is one value: `SCHEMAS` and
 `SCHEMA_SOURCE`, because the writer and the reader ship one schema bundle (`src/schemas.ts`), and
-`MAX_EXACT_DIGITS`, `exactJson` and `exactText`, which the reader re-exports from the writer. One
-type also carries the same name on both: `SchemaRef`, declared once by the writer and once by the
-reader, both `{ readonly id: string; readonly version: string }`. The root exports the writer's;
-the two are the same shape, so either is assignable to the other.
+`MAX_EXACT_DIGITS`, `exactJson` and `exactText`, which the reader re-exports from the writer. Two
+types also carry the same name on both. `SchemaRef` is declared once by the writer and once by the
+reader, both the generated pair made `readonly`; the root exports the writer's, and either is
+assignable to the other. `Messages` is the protocol's message types, generated from the SDL
+(`src/messages.generated.ts`, never edited by hand): one type per message, such as
+`Messages.RunBootstrap` or `Messages.End`, and `Messages.Line`, the union of them all. Every
+message-shaped type the package names, such as the writer's `InputDescriptor` or the reader's
+`RunSection`, is built from them. They are types only: nothing checks a line against them at run
+time, which is what the shipped schemas (`SCHEMAS`) are for.
+
+```typescript
+import type { Messages } from "parley-vous";
+
+const end: Messages.End = { event: "end", t: 2, seq: 3, run, status: 0, receipt, redacted: false, _schema: { id: "parley-vous.end", version: "1.0.0" } };
+```
 
 The one schema bundle is the reader's: every message's top-level schema and every released
 snapshot of another version of the same message, pinned by commit and digest. Before the merge the

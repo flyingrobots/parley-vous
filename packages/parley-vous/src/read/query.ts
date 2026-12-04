@@ -53,6 +53,7 @@ import { BEYOND_READER_LIMIT, NUMBER_UNREPRESENTABLE, heldBackRuns, loadReceipts
 import { repoReceiptDir, stateReceiptDir } from "./locate.ts";
 import { rankRecords, type Ranking } from "./rank.ts";
 import { SCHEMAS } from "../schemas.ts";
+import type { QueryAsker, QueryBudget, QueryWindow as GeneratedQueryWindow, ReadQuery } from "../messages.generated.ts";
 
 /** The `parley-vous.query` pair this reader emits; a change to the message moves this version. */
 export const QUERY_SCHEMA = { id: "parley-vous.query", version: "1.0.0" } as const;
@@ -70,8 +71,9 @@ export function shipped(ref: { readonly id: string; readonly version: string }):
 }
 
 /** The closed view vocabulary (flyingrobots/parley#46). Adding a token moves the two schema versions. */
-export const VIEWS = ["what-ran", "what-failed", "what-changed", "how-it-decided", "everything"] as const;
-export type View = (typeof VIEWS)[number];
+export const VIEWS = ["what-ran", "what-failed", "what-changed", "how-it-decided", "everything"] as const satisfies readonly View[];
+/** A view token, as `parley-vous.query` and `parley-vous.lens` carry it. */
+export type View = ReadQuery["view"];
 
 /** The one documented default: a read that states no budget will accept twenty records. */
 export const DEFAULT_BUDGET: Budget = { records: 20 };
@@ -82,26 +84,19 @@ export const DEFAULT_BUDGET: Budget = { records: 20 };
  */
 export const NO_RETENTION = Number.MAX_SAFE_INTEGER;
 
-export interface Asker {
-  /** The calling program, named as in §2.1. Never invented: a read that cannot name it is refused. */
-  readonly tool: string;
-  /** Absolute POSIX working directory the read was made from. */
-  readonly cwd?: string;
-  /** The caller's current task id. Not the session: a session is a working period, a task a unit of work in one. */
-  readonly task?: string;
-}
+/**
+ * Who a read is for, `parley-vous.query`'s `asker`: `tool`, the calling program named as in §2.1
+ * and never invented (a read that cannot name it is refused); `cwd`, the absolute POSIX working
+ * directory the read was made from; `task`, the caller's current task id. Not the session: a
+ * session is a working period, a task a unit of work in one.
+ */
+export type Asker = Readonly<QueryAsker>;
 
-export interface Budget {
-  readonly records: number;
-  readonly bytes?: number;
-  readonly ms?: number;
-}
+/** What a read will accept, `parley-vous.query`'s `budget`. */
+export type Budget = Readonly<QueryBudget>;
 
 /** The stretch of history a read covers: POSIX milliseconds, inclusive at both ends. */
-export interface QueryWindow {
-  readonly from: number;
-  readonly to: number;
-}
+export type QueryWindow = Readonly<GeneratedQueryWindow>;
 
 /** What a caller asks for. Every field is optional here so that a missing one can be refused rather than rejected by a type. */
 export interface QueryRequest {
