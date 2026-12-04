@@ -475,7 +475,7 @@ describe("the generator versions are exact, and the build args come from them (M
     // Stubs: curl writes the file it was asked to, sha256sum fails for the wheel named in FAIL, python3 records its calls.
     writeFileSync(join(bin, "curl"), '#!/bin/bash\nwhile [ $# -gt 0 ]; do case "$1" in --output) shift; o="$1"; echo x > "$1";; esac; shift; done\n[ -n "${CURL_FAIL:-}" ] && [[ "$o" == *"$CURL_FAIL"* ]] && exit 22\nexit 0\n', { mode: 0o755 });
     writeFileSync(join(bin, "sha256sum"), '#!/bin/bash\nread -r line; case "$line" in *"$FAIL"*) [ -n "$FAIL" ] && exit 1;; esac; exit 0\n', { mode: 0o755 });
-    writeFileSync(join(bin, "python3"), '#!/bin/bash\necho "$@" >> "$CALLS"\n', { mode: 0o755 });
+    writeFileSync(join(bin, "python3"), '#!/bin/bash\necho "$@" >> "$CALLS"\n[ -n "${UNPACK_FAIL:-}" ] && [[ "$*" == *"$UNPACK_FAIL"* ]] && exit 1\nexit 0\n', { mode: 0o755 });
     const attempt = (env: Record<string, string>) => {
       const calls = join(bin, `calls-${Math.random().toString(36).slice(2)}`);
       writeFileSync(calls, "");
@@ -497,6 +497,12 @@ describe("the generator versions are exact, and the build args come from them (M
     const second = attempt({ FAIL: "wesley_python" });
     expect(second.code).not.toBe(0);
     expect(second.out).not.toContain("reached");
+    // The first wheel unpacks badly: the second is never unpacked and the chain exits nonzero.
+    const unpack = attempt({ UNPACK_FAIL: "wesley_parley_vous" });
+    expect(unpack.code).not.toBe(0);
+    expect(unpack.out).not.toContain("reached");
+    expect(unpack.calls.trim().split("\n"), "only the first wheel's unpack was tried").toHaveLength(1);
+    expect(unpack.calls).not.toContain("wesley_python");
     // The first wheel's download fails: the same.
     const download = attempt({ CURL_FAIL: "wesley_parley_vous" });
     expect(download.code).not.toBe(0);
