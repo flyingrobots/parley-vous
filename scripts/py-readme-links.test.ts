@@ -16,7 +16,7 @@ function targets(markdown: string): string[] {
     found.push(markdown.slice(at + 2, end));
     at = markdown.indexOf("](", end);
   }
-  const lines = markdown.split("\n");
+  const lines = markdown.replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n");
   for (let i = 0; i < lines.length; i++) {
     const text = (lines[i] ?? "").trimStart();
     if (!text.startsWith("[")) continue;
@@ -47,4 +47,5 @@ test("every relative link in packages/parley-emit-py/README.md resolves", () => 
 test("the scanner finds inline links and reference definitions", () => {
   const sample = "See [a](../a.md) and [b][w].\n\n[w]: ../parley-emit/README.md\n  [x]: <../x y.md> \"title\"\n[t]: ../t.md\t\"tab title\"\n[n]:\n  ../next-line.md \"title\"\n";
   expect(targets(sample)).toEqual(["../a.md", "../parley-emit/README.md", "../x y.md", "../t.md", "../next-line.md"]);
+  expect(targets("[w]: ../crlf.md\r\n[n]:\r\n  ../next.md\r\n")).toEqual(["../crlf.md", "../next.md"]);
 });
