@@ -40,6 +40,8 @@ const ttyDescriptors = () => Array.from({ length: 128 }, (_, fd) => fd).filter((
 async function runWithoutDisplay() {
   if (mode === "default") return main(spec, argv, () => {}, baseOptions);
   const before = ttyDescriptors();
+  const savedLog = console.log;
+  const savedError = console.error;
   const count = mode === "repeat" ? 8 : 1;
   for (let session = 0; session < count; session++) {
     let paths;
@@ -63,6 +65,8 @@ async function runWithoutDisplay() {
           for (const path of Object.values(paths)) {
             if (path !== null) assert.equal(statSync(path).size, 0, "capture already contains writer output");
           }
+          console.log("path notification", token);
+          console.error("capture ready", token);
           if (mode === "callback") throw new Error(token);
         },
         resolved() {
@@ -72,6 +76,8 @@ async function runWithoutDisplay() {
         },
       },
     );
+    assert.equal(console.log, savedLog);
+    assert.equal(console.error, savedError);
     if (!paths || called !== (mode === "repeat")) throw new Error("unexpected callback or handler invocation");
     assert.deepEqual(ttyDescriptors(), before, "terminal descriptors changed");
     if (mode !== "repeat") {

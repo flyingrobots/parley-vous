@@ -90,6 +90,8 @@ function assertRun(c: Capture, redirects: string, status: number, interrupted = 
   const receipt = readFileSync(out[0].paths.receipt, "utf8");
   const records = lines(receipt);
   expect(records[0].event).toBe("receipt.head");
+  const captureScopes = records[0].effects.bookkeeping.filter((entry: { scope: string }) => entry.scope.endsWith("/logs/"));
+  expect(captureScopes).toEqual(paths.stdout || paths.stderr ? [{ op: "create", scope: join(paths.stdout ?? paths.stderr, "..") + "/" }] : []);
   expect(records.at(-1)).toEqual(out.at(-1));
   if (!interrupted) expect(records).toContainEqual(expect.objectContaining({ event: "receipt.step", decision: "rendered frame" }));
   const validate = new Ajv2020().compile(resultType.schema);
@@ -179,6 +181,11 @@ for (const mode of ["help", "schema", "startup", "callback"] as const) {
     if (discovery) {
       const records = lines(out);
       expect(records[0].event).toBe("run");
+      const receipt = readFileSync(records[0].paths.receipt, "utf8");
+      expect(receipt).toContain("path notification");
+      expect(receipt).toContain("capture ready");
+      expect(receipt).not.toContain(token);
+      if (mode === "help") expect(records.find((line) => line.event === "command").effects.bookkeeping).toContainEqual({ op: "create", scope: join(paths.stdout, "..") + "/" });
       expect(records.at(-1)).toMatchObject({ event: "end", status: 0 });
       expect(records).toContainEqual(expect.objectContaining({ event: mode === "help" ? "command" : "schema" }));
       expect(err).toBe("");
