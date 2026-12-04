@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import type { Messages } from "../src/index.ts";
 import type { InputDescriptor, Messages as WriteMessages } from "../src/write/index.ts";
 import type { Bookkeeping } from "../src/write/location.ts";
-import { DROPPABLE, OUTCOMES, UNDETERMINED_REASONS, VIEWS, validator, type Asker, type Budget, type LensEntry, type Messages as ReadMessages, type QueryWindow, type RecordRef, type RunSection } from "../src/read/index.ts";
+import { DROPPABLE, OUTCOMES, UNDETERMINED_REASONS, VIEWS, validator, type Asker, type Budget, type Digest, type LensEntry, type Loss, type RunFold, type Messages as ReadMessages, type QueryWindow, type RecordRef, type RunSection } from "../src/read/index.ts";
 
 // Oracle: the line shapes are spec §1.3 and each message's schema under `schemas/`; the run id and
 // receipt path follow the `parley-vous-run-id` and `parley-vous-absolute-path` formats.
@@ -103,3 +103,37 @@ export const lensViewsCovered: Covers<Messages.Lens["view"], (typeof VIEWS)[numb
 export const outcomesCovered: Covers<Messages.RunOutcome, (typeof OUTCOMES)[number]> = true;
 export const reasonsCovered: Covers<Messages.RunReason, (typeof UNDETERMINED_REASONS)[number]> = true;
 export const droppableCovered: Covers<Messages.DroppedField, (typeof DROPPABLE)[number]> = true;
+
+// --- The reader's types stay readonly all the way down, as they were before they were generated. ---
+// A digest shares its query, asker, budget and window with the query it answers, so a write
+// through the digest would change the caller's query.
+export function digestIsReadonly(digest: Digest, section: RunSection, fold: RunFold, loss: Loss, entry: LensEntry): void {
+  // @ts-expect-error a digest's query reference is readonly.
+  digest.query.seq = 2;
+  // @ts-expect-error a digest's asker is readonly.
+  digest.asker.tool = "x";
+  // @ts-expect-error a digest's window is readonly.
+  digest.window.to = 0;
+  // @ts-expect-error a digest's budget is readonly.
+  digest.budget.records = 1;
+  // @ts-expect-error a digest's loss is readonly.
+  digest.loss.excluded = 0;
+  // @ts-expect-error a digest's runs are a readonly array.
+  digest.runs.push(section);
+  // @ts-expect-error a digest's records are a readonly array.
+  digest.records.push(entry);
+  // @ts-expect-error a run section's argv is a readonly array.
+  section.argv?.push("x");
+  // @ts-expect-error a run section's resolved is readonly.
+  if (section.resolved) section.resolved.key = 1;
+  // @ts-expect-error a run section's fold is readonly.
+  if (section.folded) section.folded.others = 0;
+  // @ts-expect-error a run section's dropped list is a readonly array.
+  section.dropped?.push("tool");
+  // @ts-expect-error a fold's stands_for is a readonly array.
+  fold.stands_for.push("x");
+  // @ts-expect-error a loss is readonly.
+  loss.folded = 0;
+  // @ts-expect-error a lens entry is readonly.
+  entry.seq = 0;
+}
