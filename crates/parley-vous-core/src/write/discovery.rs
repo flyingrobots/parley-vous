@@ -111,6 +111,28 @@ pub enum DiscoveryError {
         /// What is wrong, field by field.
         errors: Vec<String>,
     },
+    /// A tool-owned type a described command can emit has no schema document anywhere (spec
+    /// §4.2: a `schema` line for every emittable type).
+    MissingDocument {
+        /// The pair's id.
+        id: String,
+        /// The pair's version.
+        version: String,
+    },
+    /// A document pins a pair other than the one it is declared for (spec §4.1, §4.2).
+    PairMismatch {
+        /// The pair it is declared for, as `id@version`.
+        declared: String,
+        /// The pair its `_schema` constants pin, as `id@version`.
+        pinned: String,
+    },
+    /// Two declarations give one pair two different documents (spec §4.5: exact pairs).
+    ConflictingDocuments {
+        /// The pair's id.
+        id: String,
+        /// The pair's version.
+        version: String,
+    },
 }
 
 impl DiscoveryError {
@@ -119,6 +141,15 @@ impl DiscoveryError {
     pub fn startup_failure(&self) -> StartupFailure {
         let what = match self {
             Self::Refusal(_) => String::from("a schema document nests deeper than the core writes"),
+            Self::MissingDocument { id, version } => {
+                alloc::format!("{id}@{version} can be emitted and has no schema document")
+            }
+            Self::PairMismatch { declared, pinned } => {
+                alloc::format!("the document declared for {declared} pins {pinned}")
+            }
+            Self::ConflictingDocuments { id, version } => {
+                alloc::format!("{id}@{version} has two different schema documents")
+            }
             Self::Invalid { event, errors } => {
                 alloc::format!(
                     "the {event} line would break its schema: {}",
@@ -347,7 +378,10 @@ fn warning_record(code: &str, problem: &str, remedy: &str) -> Result<Record, Ref
 /// `--help` with no command; the one named otherwise), then a `schema` line for each type those
 /// commands emit (their results, then their errors, each type once), then, for `--schema`, the
 /// writer's own messages. A type with no document, of the tool's or the repository's, is a
-/// `schema.unavailable` warning in its place and the run goes on.
+/// `schema.unavailable` warning in its place and the run goes on, for a repository pair the core
+/// ships no document of; a tool-owned type with no document anywhere is refused, as is a document
+/// that pins another pair than the one it is declared for, and two different documents for one
+/// pair (identical ones are one).
 ///
 /// `bookkeeping` is what every command line declares of the run's own writes (§4.3). Write each
 /// line with `Scrub::Writer` and the line's `verbatim`: the tool's schema documents are published
@@ -386,9 +420,27 @@ pub fn discovery_records(
             if let Some(document) = &t.schema
                 && !t.id.starts_with(REPOSITORY_PREFIX)
             {
-                documents
-                    .entry((t.id.as_str(), t.version.as_str()))
-                    .or_insert(document);
+                if let Some(pinned) = pinned_pair(document)
+                    && (pinned.0 != t.id || pinned.1 != t.version)
+                {
+                    return Err(DiscoveryError::PairMismatch {
+                        declared: alloc::format!("{}@{}", t.id, t.version),
+                        pinned: alloc::format!("{}@{}", pinned.0, pinned.1),
+                    });
+                }
+                match documents.entry((t.id.as_str(), t.version.as_str())) {
+                    alloc::collections::btree_map::Entry::Vacant(slot) => {
+                        slot.insert(document);
+                    }
+                    alloc::collections::btree_map::Entry::Occupied(known) => {
+                        if !crate::schema::values_equal(known.get(), document) {
+                            return Err(DiscoveryError::ConflictingDocuments {
+                                id: t.id.clone(),
+                                version: t.version.clone(),
+                            });
+                        }
+                    }
+                }
             }
         }
     }
@@ -422,6 +474,12 @@ pub fn discovery_records(
             }
             None => validator.document(id, version).cloned(),
         };
+        if document.is_none() && !id.starts_with(REPOSITORY_PREFIX) {
+            return Err(DiscoveryError::MissingDocument {
+                id: String::from(id),
+                version: String::from(version),
+            });
+        }
         let line = match document {
             Some(document) => DiscoveryLine {
                 record: schema_record(id, version, document)?,
@@ -463,6 +521,20 @@ fn add_type<'a>(
             }
         }
         None => types.push((id, version, document)),
+    }
+}
+
+/// The pair a document pins in its own `_schema` member, by `const`: the id and the version it
+/// names, either of which may be absent. A document that pins neither names none.
+fn pinned_pair(document: &Value) -> Option<(String, String)> {
+    let stamp = document
+        .get("properties")?
+        .get("_schema")?
+        .get("properties")?;
+    let constant = |name: &str| stamp.get(name)?.get("const")?.as_str().map(String::from);
+    match (constant("id"), constant("version")) {
+        (None, None) => None,
+        (id, version) => Some((id.unwrap_or_default(), version.unwrap_or_default())),
     }
 }
 

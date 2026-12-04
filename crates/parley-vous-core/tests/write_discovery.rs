@@ -273,25 +273,104 @@ fn pe_10d_a_schema_document_is_published_as_declared_even_when_a_secret_value_oc
     all_validate(&out);
 }
 
-#[test]
-fn a_type_with_no_document_is_a_warning_and_the_run_goes_on() {
+/// A document that pins the pair it is declared for, as the repository's own schemas do.
+fn pinned(id: &str, version: &str, extra: &str) -> Value {
+    json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {"_schema": {"properties": {"id": {"const": id}, "version": {"const": version}}}},
+        "description": extra,
+    })
+}
+
+fn with_emits(emits: Vec<EmittedType>) -> ToolSpec {
     let mut spec = tool();
-    spec.commands[0].1.emits = vec![repo("count.nodoc")];
-    let lines = discovery_records(&spec, Discovery::Help, Some("plan"), &bookkeeping()).unwrap();
+    spec.commands[0].1.emits = emits;
+    spec
+}
+
+fn refusal(spec: &ToolSpec, discovery: Discovery, command: Option<&str>) -> String {
+    let error = discovery_records(spec, discovery, command, &bookkeeping()).unwrap_err();
+    let failure = error.startup_failure();
+    assert_eq!(failure.code.as_str(), "startup.declaration_invalid");
+    failure.problem
+}
+
+#[test]
+fn a_tool_owned_type_with_no_document_is_a_startup_refusal_naming_the_pair() {
+    let spec = with_emits(vec![repo("count.nodoc")]);
+    for (discovery, command) in [(Discovery::Help, Some("plan")), (Discovery::Schema, None)] {
+        let problem = refusal(&spec, discovery, command);
+        assert!(problem.contains("count.nodoc@1.0.0"), "{problem}");
+    }
+    // Its errors, too.
+    let mut spec = tool();
+    spec.commands[1].1.errors = Some(vec![repo("count.noerr")]);
+    let problem = refusal(&spec, Discovery::Schema, None);
+    assert!(problem.contains("count.noerr@1.0.0"), "{problem}");
+    // A document supplied by another command's declaration of the same pair is a document.
+    let mut spec = tool();
+    spec.commands[0].1.emits = vec![repo("count.edit")];
+    discovery_records(&spec, Discovery::Help, Some("plan"), &bookkeeping()).unwrap();
+}
+
+#[test]
+fn a_document_pinning_another_pair_is_a_startup_refusal_naming_both() {
+    let wrong_id = EmittedType {
+        schema: Some(pinned("count.other", "1.0.0", "")),
+        ..typed("count.plan", false)
+    };
+    let problem = refusal(&with_emits(vec![wrong_id]), Discovery::Help, Some("plan"));
+    assert!(problem.contains("count.plan@1.0.0") && problem.contains("count.other@1.0.0"));
+    let wrong_version = EmittedType {
+        schema: Some(pinned("count.plan", "2.0.0", "")),
+        ..typed("count.plan", false)
+    };
+    let problem = refusal(&with_emits(vec![wrong_version]), Discovery::Schema, None);
+    assert!(problem.contains("count.plan@1.0.0") && problem.contains("count.plan@2.0.0"));
+    // The pair it pins is accepted; a document that pins nothing is accepted.
+    let right = EmittedType {
+        schema: Some(pinned("count.plan", "1.0.0", "")),
+        ..typed("count.plan", false)
+    };
+    discovery_records(
+        &with_emits(vec![right]),
+        Discovery::Help,
+        Some("plan"),
+        &bookkeeping(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn two_different_documents_for_one_pair_are_refused_and_identical_ones_are_not() {
+    let first = EmittedType {
+        schema: Some(pinned("count.plan", "1.0.0", "a")),
+        ..typed("count.plan", false)
+    };
+    let other = EmittedType {
+        schema: Some(pinned("count.plan", "1.0.0", "b")),
+        ..typed("count.plan", false)
+    };
+    let mut spec = tool();
+    spec.commands[0].1.emits = vec![first.clone()];
+    spec.commands[1].1.emits = vec![other];
+    // Whichever command is described: the declarations conflict, not the selection.
+    for (discovery, command) in [(Discovery::Help, Some("plan")), (Discovery::Schema, None)] {
+        let problem = refusal(&spec, discovery, command);
+        assert!(problem.contains("count.plan@1.0.0"), "{problem}");
+    }
+    // Identical documents are allowed, and the pair is described once.
+    spec.commands[1].1.emits = vec![first];
+    let lines = discovery_records(&spec, Discovery::Schema, None, &bookkeeping()).unwrap();
     let out = written(&[], &lines);
-    let warning = out
-        .iter()
-        .find(|l| l["event"] == "warning")
-        .expect("a warning");
-    assert_eq!(warning["code"], "schema.unavailable");
-    assert!(
-        warning["problem"]
-            .as_str()
-            .unwrap()
-            .contains("count.nodoc@1.0.0")
+    assert_eq!(
+        ids(&out)
+            .iter()
+            .filter(|i| *i == "count.plan@1.0.0")
+            .count(),
+        1
     );
-    assert!(!ids(&out).contains(&"count.nodoc@1.0.0".to_owned()));
-    all_validate(&out);
 }
 
 // ---- PE-27, PE-28: the command is chosen by position -----------------------------------------------
