@@ -1650,10 +1650,13 @@ fn kept_run(id: &str, payload: &str, kept: Kept) -> (Vec<String>, Vec<(String, V
     // The result is stored, not in the receipt; a `sidecar` event at seq 5 names it.
     let stored = format!("{result}\n");
     ls.remove(2);
+    // Every sidecar is finalised before `end` reports success (§5): the event is seq 4 and the
+    // `end` is seq 5.
+    let end = ls.pop().unwrap().replace("\"seq\":4", "\"seq\":5");
     ls.push(line(
         id,
-        5,
-        105,
+        4,
+        103,
         "sidecar",
         false,
         &format!(
@@ -1662,6 +1665,7 @@ fn kept_run(id: &str, payload: &str, kept: Kept) -> (Vec<String>, Vec<(String, V
             sha256_hex(stored.as_bytes())
         ),
     ));
+    ls.push(end);
     let file = match kept {
         Kept::StoredThenMissing => Vec::new(),
         Kept::StoredThenEdited => vec![(
@@ -1772,4 +1776,40 @@ fn a_sidecar_that_cannot_be_restored_never_reads_as_equal() {
         (&b, &value, Kept::StoredThenMissing),
     ]);
     assert_eq!(folds_of(&load), 0);
+}
+
+#[test]
+fn only_the_sidecar_event_that_resolved_is_skipped_when_two_name_one_source() {
+    // Two `sidecar` events name seq 3; one file is intact, the other is missing. The record at seq 3
+    // is restored by the first only, so the second is compared by its own `bytes` and `sha256`: a
+    // run holding it does not fold with a clean run, whatever else is equal.
+    let (a, b) = (run_id(1), run_id(2));
+    let value = big("same");
+    let (mut fs, env) = world_with_home();
+    for (id, ghost) in [(&a, true), (&b, false)] {
+        let (mut ls, files) = kept_run(id, &value, Kept::Stored);
+        if ghost {
+            // A second event for the same source, whose file is not there; before the `end`.
+            let end = ls.pop().unwrap();
+            ls.push(line(
+                id,
+                6,
+                104,
+                "sidecar",
+                false,
+                ",\"source\":3,\"path\":\"r/ghost.json\",\"bytes\":9,\"sha256\":\"aa\"",
+            ));
+            ls.push(end);
+        }
+        put(&mut fs, &format!("{RECEIPTS}/{id}.jsonl"), &lines(&ls));
+        for (path, bytes) in files {
+            put(&mut fs, &format!("{RECEIPTS}/{path}"), &bytes);
+        }
+    }
+    let load = load_receipts(&fs, &env, &LoadOptions::default()).unwrap();
+    let with_ghost = load.bundles.iter().find(|x| x.run == a).unwrap();
+    let states: Vec<_> = with_ghost.sidecars.iter().map(|x| x.state).collect();
+    assert!(states.contains(&parley_vous_core::read::SidecarState::Intact));
+    assert!(states.contains(&parley_vous_core::read::SidecarState::Missing));
+    assert_eq!(folds_of(&load), 0, "the unresolved event is not skipped");
 }
