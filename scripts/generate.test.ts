@@ -420,6 +420,54 @@ describe("the offline check lists a schema directory only when it is a real dire
   }
 });
 
+describe("the Docker comparison lists a schema directory only when it is a real directory inside the checkout (flyingrobots/parley-vous#347)", () => {
+  for (const { dir, image, code } of [{ dir: "schemas", image: "schemas", code: "schema" }, { dir: BRIDGE_SCHEMAS, image: IMAGE_BRIDGE_SCHEMAS, code: "bridge.schema" }]) {
+    /** The committed paths of the schemas the image wrote into this directory. */
+    const generated = (out: string) => readdirSync(join(out, image)).filter((f) => f.endsWith(".schema.json")).map((f) => `${dir}/${f}`).sort();
+    test(`${dir} linked to an outside directory is refused by name, and nothing in it is listed`, () => {
+      const root = fixture();
+      const out = imageOut();
+      const outside = mkdtempSync(join(tmpdir(), "parley-compare-outside-"));
+      tmps.push(outside);
+      cpSync(join(root, dir), outside, { recursive: true });
+      writeFileSync(join(outside, "secret-name.schema.json"), "{}\n");
+      renameSync(join(root, dir), join(root, `${dir}-moved`));
+      symlinkSync(outside, join(root, dir));
+      const ps = compareOutput(root, out);
+      expect(JSON.stringify(ps)).not.toContain("secret-name");
+      // Spec of the refusal (issue #347): the directory is refused by name, and each schema the image wrote there is not read through the link.
+      expect(generated(out).length).toBeGreaterThan(0);
+      expect(ps.map((p) => `${p.code} ${p.path}`).sort()).toEqual([`${code}.dir ${dir}`, ...generated(out).map((p) => `${code}.not_regular ${p}`)].sort());
+    });
+    test(`${dir} linked to a regular file is refused by name, and the comparison does not throw`, () => {
+      const root = fixture();
+      const outside = join(mkdtempSync(join(tmpdir(), "parley-compare-file-")), "file");
+      tmps.push(dirname(outside));
+      writeFileSync(outside, "{}\n");
+      renameSync(join(root, dir), join(root, `${dir}-moved`));
+      symlinkSync(outside, join(root, dir));
+      expect(compareOutput(root, imageOut()).filter((p) => p.code === `${code}.dir`).map((p) => p.path)).toEqual([dir]);
+    });
+    test(`${dir} that is a regular file is refused by name, and the comparison does not throw`, () => {
+      const root = fixture();
+      renameSync(join(root, dir), join(root, `${dir}-moved`));
+      writeFileSync(join(root, dir), "{}\n");
+      expect(compareOutput(root, imageOut()).filter((p) => p.code === `${code}.dir`).map((p) => p.path)).toEqual([dir]);
+    });
+    test(`a committed schema in ${dir} that is a symbolic link is refused, even to the same bytes`, () => {
+      const root = fixture();
+      const out = imageOut();
+      const entry = generated(out)[0]!;
+      const outside = join(mkdtempSync(join(tmpdir(), "parley-compare-link-")), "linked.schema.json");
+      tmps.push(dirname(outside));
+      cpSync(join(root, entry), outside);
+      unlinkSync(join(root, entry));
+      symlinkSync(outside, join(root, entry));
+      expect(compareOutput(root, out).map((p) => `${p.code} ${p.path}`)).toEqual([`${code}.not_regular ${entry}`]);
+    });
+  }
+});
+
 describe("the bundle is packaging, not a schema identity", () => {
   const bundle = JSON.parse(readFileSync(BUNDLE, "utf8"));
   test("it has no $id of its own, and no version", () => {
