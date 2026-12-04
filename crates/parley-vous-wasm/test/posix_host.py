@@ -289,7 +289,11 @@ class PosixPorts:
                 try:
                     return write(os.open(path, plain))
                 except FileNotFoundError:
-                    if stat.S_ISLNK(os.lstat(path).st_mode):
+                    try:
+                        mode = os.lstat(path).st_mode
+                    except FileNotFoundError:
+                        continue  # removed between the two opens: start again, once
+                    if stat.S_ISLNK(mode):
                         return Err(FsError("already-exists", f"{path} is a dangling link"))
             raise _other(f"{path} changed twice while it was appended to")
         return self._by_path(path, act)

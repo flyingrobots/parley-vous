@@ -318,7 +318,14 @@ export function nodePorts(options: {
             return write(openSync(path, plain));
           } catch (error) {
             if (errnoCode(error) !== "ENOENT") throw error;
-            if (lstatSync(path).isSymbolicLink()) return { err: { kind: { tag: "already-exists" }, message: `${path} is a dangling link` } };
+            let found;
+            try {
+              found = lstatSync(path);
+            } catch (missing) {
+              if (errnoCode(missing) !== "ENOENT") throw missing;
+              continue; // removed between the two opens: start again, once
+            }
+            if (found.isSymbolicLink()) return { err: { kind: { tag: "already-exists" }, message: `${path} is a dangling link` } };
           }
         }
         throw other(`${path} changed twice while it was appended to`);
