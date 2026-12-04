@@ -386,6 +386,9 @@ impl Settled {
     }
 
     /// The `receipt.inputs` record, to be written to the receipt only, before `end` (spec §2.2).
+    /// Write it with [`Scrub::Writer`](crate::write::Scrub::Writer) and no `verbatim` members:
+    /// the descriptors' `path` and `role` are its verbatim positions, written as settled (and
+    /// so as `inv` was computed over them) by a writer that holds the run's secrets.
     ///
     /// # Errors
     ///
@@ -404,7 +407,20 @@ impl Settled {
             },
             extra: Map::new(),
         };
-        Record::from_message(&message)
+        // The descriptors' `path` and `role` were scrubbed once, at settlement, and `inv` was
+        // computed over them as they are: scrubbing them again would damage the markers (a
+        // secret `red` turns `[redacted]` into `[[redacted]acted]`) and break the identity. They
+        // are the record's verbatim positions, which a writer honours only where none of its own
+        // secrets occurs outside a marker, so a writer holding a secret the settlement did not
+        // still scrubs them.
+        let mut places = Vec::new();
+        for (index, input) in self.inputs.iter().enumerate() {
+            places.push(alloc::format!("/inputs/{index}/path"));
+            if input.role.is_some() {
+                places.push(alloc::format!("/inputs/{index}/role"));
+            }
+        }
+        Ok(Record::from_message(&message)?.with_verbatim_places(places))
     }
 }
 
