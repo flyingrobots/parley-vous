@@ -8,7 +8,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use parley_vous_core::port::{Clock, DirHandle, Environment, Filesystem, Randomness, Streams};
-use parley_vous_core::write::{SecretSet, digest_tree, place_receipt};
+use parley_vous_core::write::{RunId, SecretSet, digest_tree, place_receipt};
 
 use crate::Exports;
 use crate::bindings::exports::parley_vous::core::probe::Guest;
@@ -196,8 +196,15 @@ impl Guest for Exports {
     }
 
     fn place_receipt(run: String) -> Result<Placed, String> {
+        // The run names the receipt's file, so only a run id is let through: nothing else reaches
+        // the host.
+        let Some(run) = RunId::parse(&run) else {
+            return Err(String::from(
+                "not a run id: a run id is 26 characters of Crockford base32, the first at most 7",
+            ));
+        };
         let mut fs = ImportedPorts;
-        match place_receipt(&mut fs, &ImportedPorts, &run, &SecretSet::none()) {
+        match place_receipt(&mut fs, &ImportedPorts, run.as_str(), &SecretSet::none()) {
             Ok(mut place) => {
                 let anchored = place.handle.is_some();
                 place.release(&mut fs);

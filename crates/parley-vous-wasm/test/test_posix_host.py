@@ -17,8 +17,9 @@ import os
 import shutil
 import stat
 import tempfile
+import threading
 import unittest
-from typing import Any, List, Tuple
+from typing import Any, Callable, List, Tuple
 
 from wasmtime import Module
 
@@ -76,8 +77,8 @@ class AnchoredPlacementTest(HostCase):
 
     def test_place_receipt_creates_the_receipt_through_a_held_directory_and_lets_it_go(self) -> None:
         probe, ports = self.probe(home=self.path("home"))
-        receipt = self.path(".parley-vous", "receipts", "run-309.jsonl")
-        self.assertEqual(probe.place_receipt("run-309"), Ok(Placed(receipt, True)))
+        receipt = self.path(".parley-vous", "receipts", "01KBX300000000000000000309.jsonl")
+        self.assertEqual(probe.place_receipt("01KBX300000000000000000309"), Ok(Placed(receipt, True)))
         self.assertEqual(os.stat(receipt).st_size, 0)
         self.assertEqual(len(ports.issued), 1)
         self.assertEqual(ports.open_handles(), 0)
@@ -87,11 +88,11 @@ class AnchoredPlacementTest(HostCase):
         os.makedirs(self.path("work", ".parley-vous", "receipts"))
         os.chmod(self.path("work", ".parley-vous", "receipts"), 0o777)
         probe, ports = self.probe(cwd=self.path("work"), env={"XDG_STATE_HOME": self.path("state")})
-        placed = probe.place_receipt("run-309")
+        placed = probe.place_receipt("01KBX300000000000000000309")
         self.assertIsInstance(placed, Ok, placed)
         self.assertTrue(placed.value.anchored)
         self.assertTrue(placed.value.path.startswith(self.path("state") + "/"), placed.value.path)
-        self.assertFalse(os.path.exists(self.path("work", ".parley-vous", "receipts", "run-309.jsonl")))
+        self.assertFalse(os.path.exists(self.path("work", ".parley-vous", "receipts", "01KBX300000000000000000309.jsonl")))
         self.assertEqual(ports.open_handles(), 0)
 
 
@@ -248,6 +249,49 @@ class ReadOnlyHandleTest(HostCase):
         self.assertTrue(other(probe.read_in(dir_, "key")))
         self.assertTrue(other(probe.read_in(dir_, "dir/key")))
         self.assertTrue(other(probe.list_dir_in(dir_, "dir")))
+
+
+DEADLINE_SECONDS = 5
+
+
+class FifoTest(HostCase):
+    """A FIFO swapped in where a file was looked at must be refused, never waited on: an open that
+    blocks would hang the core's tree read until another process opened the other end."""
+
+    def within_deadline(self, call: Callable[[], Any], release: Callable[[], None]) -> Any:
+        """``call``'s result, or a failure when it has not returned by the deadline, after which
+        ``release`` opens the FIFO's other end so the blocked call can end."""
+        outcome: List[Any] = []
+        worker = threading.Thread(target=lambda: outcome.append(call()), daemon=True)
+        worker.start()
+        worker.join(DEADLINE_SECONDS)
+        if worker.is_alive():
+            release()
+            worker.join(DEADLINE_SECONDS)
+            self.fail(f"the call was still blocked after {DEADLINE_SECONDS} s")
+        return outcome[0]
+
+    def release(self, flags: int) -> Callable[[], None]:
+        def open_other_end() -> None:
+            os.close(os.open(self.path("tree", "fifo"), flags | os.O_NONBLOCK))
+        return open_other_end
+
+    def setUp(self) -> None:
+        super().setUp()
+        os.mkdir(self.path("tree"))
+        os.mkfifo(self.path("tree", "fifo"))
+
+    def test_read_in_refuses_a_fifo_without_waiting_for_a_writer(self) -> None:
+        probe, _ = self.probe()
+        dir_ = probe.open_dir_to_read(self.path("tree")).value
+        result = self.within_deadline(lambda: probe.read_in(dir_, "fifo"), self.release(os.O_RDWR))
+        self.assertTrue(other(result), result)
+
+    def test_append_in_refuses_a_fifo_without_waiting_for_a_reader(self) -> None:
+        probe, _ = self.probe()
+        dir_ = self.held(probe, "tree")
+        result = self.within_deadline(lambda: probe.append_in(dir_, "fifo", b"x"), self.release(os.O_RDONLY))
+        self.assertTrue(other(result), result)
 
 
 def tree_digest(files: List[Tuple[str, bytes]]) -> str:

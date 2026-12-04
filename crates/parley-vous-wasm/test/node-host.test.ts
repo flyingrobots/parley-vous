@@ -8,7 +8,7 @@
 // Runs only when PARLEY_VOUS_WASM_MODULE names the built module (see boundary.test.ts).
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodePorts } from "./node-host.ts";
@@ -85,8 +85,8 @@ if (modulePath === undefined) {
     test("place-receipt creates the receipt by path, empty, and holds no directory", () => {
       const work = scratch();
       const host = recording(nodePorts({ cwd: work, home: join(work, "home") }));
-      const placed = probeOver(host.ports).placeReceipt("run-309");
-      const receipt = join(work, ".parley-vous", "receipts", "run-309.jsonl");
+      const placed = probeOver(host.ports).placeReceipt("01KBX300000000000000000309");
+      const receipt = join(work, ".parley-vous", "receipts", "01KBX300000000000000000309.jsonl");
       expect(placed).toEqual({ ok: { path: receipt, anchored: false } });
       expect(statSync(receipt).size).toBe(0);
       expect(host.names).toContain("createNew");
@@ -132,18 +132,45 @@ if (modulePath === undefined) {
       expect(statSync(join(dir, "f")).mode & 0o777).toBe(0o600);
     });
 
+    test.each([
+      { tag: "fail" as const },
+      { tag: "create" as const, access: "default" as const },
+    ])("append through a final link $tag to a file in a directory others can write is refused, and the file is unchanged", (ifAbsent) => {
+      const dir = scratch();
+      const shared = join(dir, "shared");
+      mkdirSync(shared);
+      writeFileSync(join(shared, "target"), "kept");
+      chmodSync(shared, 0o777);
+      symlinkSync(join(shared, "target"), join(dir, "link"));
+      const result = probeOver(nodePorts({ cwd: dir })).append(join(dir, "link"), utf8.encode("x"), ifAbsent);
+      expect("err" in result && result.err.kind.tag).toBe("other");
+      expect(readFileSync(join(shared, "target"), "utf8")).toBe("kept");
+    });
+
+    test.each([
+      { tag: "fail" as const },
+      { tag: "create" as const, access: "default" as const },
+    ])("append through a final link $tag to a file in this user's own directory appends to it", (ifAbsent) => {
+      const dir = scratch();
+      mkdirSync(join(dir, "mine"));
+      writeFileSync(join(dir, "mine", "target"), "a");
+      symlinkSync(join(dir, "mine", "target"), join(dir, "link"));
+      expect(probeOver(nodePorts({ cwd: dir })).append(join(dir, "link"), utf8.encode("b"), ifAbsent)).toEqual({ ok: null });
+      expect(readFileSync(join(dir, "mine", "target"), "utf8")).toBe("ab");
+    });
+
     test("place-receipt relocates to the state directory when the working directory is others' to write", () => {
       const root = scratch();
       const work = join(root, "work");
       const state = join(root, "state");
       mkdirSync(work);
       chmodSync(work, 0o777);
-      const placed = probeOver(nodePorts({ cwd: work, env: { XDG_STATE_HOME: state } })).placeReceipt("run-309");
+      const placed = probeOver(nodePorts({ cwd: work, env: { XDG_STATE_HOME: state } })).placeReceipt("01KBX300000000000000000309");
       expect("ok" in placed && placed.ok.anchored).toBe(false);
       const path = "ok" in placed ? placed.ok.path : "";
       expect(path.startsWith(`${state}/`)).toBe(true);
       expect(statSync(path).size).toBe(0);
-      expect(existsSync(join(work, ".parley-vous", "receipts", "run-309.jsonl"))).toBe(false);
+      expect(existsSync(join(work, ".parley-vous", "receipts", "01KBX300000000000000000309.jsonl"))).toBe(false);
     });
   });
 }

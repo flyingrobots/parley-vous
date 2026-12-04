@@ -65,14 +65,23 @@ interface types {
 /// `relative` is one or more `/`-separated names beneath a held directory (`list-dir-in` also
 /// takes the empty string, the held directory itself).
 ///
-/// The functions from `creates-anchored` on are the directory-handle operations. A host that
-/// cannot hold a directory open answers `creates-anchored` with false and refuses `open-dir`,
-/// `open-dir-to-read` and every `-in` operation with `other`, as the trait's defaults do; the core
-/// then creates and appends to the receipt by path and keeps large records inline, and a declared
-/// tree has no digest. A host that answers true implements all of them under the containment and
-/// secure-path obligations the trait states, and refuses a write (`create-new-in`, `append-in`,
-/// `remove-in`) through a handle `open-dir-to-read` issued. A handle the host did not issue, or
-/// has closed, is refused with `other`; `close-dir` ignores one.
+/// The functions from `creates-anchored` on are the directory-handle operations, and they carry
+/// two capabilities a host reports apart:
+///
+/// - Writing beneath a held directory. `creates-anchored` says whether the host can: when true it
+///   implements `open-dir`, `create-new-in`, `append-in`, `remove-in` and `metadata-in` under the
+///   trait's containment and secure-path obligations, and the core creates, appends to and removes
+///   the receipt only through them. When false the core never calls those for a receipt: it
+///   creates and appends by path, which the host then guards with the secure-path rule, and keeps
+///   large records inline.
+/// - Reading beneath a held directory. `open-dir-to-read`, `list-dir-in`, `metadata-in` and
+///   `read-in` serve a declared tree whatever `creates-anchored` says. A host that cannot hold a
+///   directory open to read refuses `open-dir-to-read` with `other`, and the tree has no digest. A
+///   handle `open-dir-to-read` issued refuses `create-new-in`, `append-in` and `remove-in`.
+///
+/// A host that can do neither answers false and refuses every operation here with `other`, as the
+/// trait's defaults do. A handle the host did not issue, or has closed, is refused with `other`;
+/// `close-dir` ignores one.
 interface filesystem {
   use types.{access, if-absent, file-metadata, entry-metadata, dir-handle, byte-window, fs-error};
 

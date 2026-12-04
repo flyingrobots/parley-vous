@@ -20,6 +20,7 @@ changed since, and refusing it fails the location, which the core falls back fro
 from __future__ import annotations
 
 import errno
+import fcntl
 import os
 import secrets
 import shutil
@@ -91,6 +92,27 @@ def _unicode(names: List[str]) -> bool:
     except UnicodeEncodeError:
         return False
     return True
+
+
+def _open_regular(name: str, flags: int, parent: int, relative: str) -> int:
+    """Opens ``name`` beneath ``parent`` with no link followed and without blocking, then refuses
+    anything but a regular file before it is read or written: a FIFO swapped in where a file was
+    looked at would otherwise block the open, or the read, until another process opened its other
+    end. The descriptor is returned blocking again."""
+    try:
+        fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK | CLOEXEC, dir_fd=parent)
+    except OSError as error:
+        if error.errno == errno.ENOENT:
+            raise
+        raise _other(f"{relative} is a link or cannot be opened: {error}") from error
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise _other(f"{relative} is not a regular file")
+        fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) & ~os.O_NONBLOCK)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
 
 
 def _write_all(fd: int, data: bytes) -> None:
@@ -401,16 +423,10 @@ class PosixPorts:
         def act(held: Held, names: List[str]) -> Any:
             parent = self._descend(held, names[:-1])
             try:
-                fd = os.open(names[-1], os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | CLOEXEC, dir_fd=parent)
-            except OSError as error:
-                if error.errno == errno.ENOENT:
-                    raise
-                raise _other(f"{relative} is a link or cannot be opened: {error}") from error
+                fd = _open_regular(names[-1], os.O_WRONLY | os.O_APPEND, parent, relative)
             finally:
                 os.close(parent)
             try:
-                if not stat.S_ISREG(os.fstat(fd).st_mode):
-                    raise _other(f"{relative} is not a regular file")
                 written = os.write(fd, data)
             finally:
                 os.close(fd)
@@ -453,16 +469,10 @@ class PosixPorts:
         def act(held: Held, names: List[str]) -> Any:
             parent = self._descend(held, names[:-1])
             try:
-                fd = os.open(names[-1], os.O_RDONLY | os.O_NOFOLLOW | CLOEXEC, dir_fd=parent)
-            except OSError as error:
-                if error.errno == errno.ENOENT:
-                    raise
-                raise _other(f"{relative} is a link or cannot be opened: {error}") from error
+                fd = _open_regular(names[-1], os.O_RDONLY, parent, relative)
             finally:
                 os.close(parent)
             with os.fdopen(fd, "rb") as file:
-                if not stat.S_ISREG(os.fstat(fd).st_mode):
-                    raise _other(f"{relative} is not a regular file")
                 return Ok(file.read())
         return self._beneath(dir_, relative, act, write=False)
 

@@ -17,6 +17,7 @@ import {
   readdirSync,
   readFileSync,
   readSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
@@ -75,11 +76,6 @@ function metadataOf(st: { isFile(): boolean; isDirectory(): boolean; size: bigin
   return { kind, len: st.size, modified: st.mtimeNs };
 }
 
-function parentOf(path: string): string {
-  const at = path.lastIndexOf("/");
-  return at <= 0 ? "/" : path.slice(0, at);
-}
-
 /** Every directory from `/` down to `dir`, each a prefix of it. */
 function chain(dir: string): string[] {
   const prefixes = ["/"];
@@ -91,29 +87,106 @@ function chain(dir: string): string[] {
   return prefixes;
 }
 
-/**
- * The secure-path rule of `Filesystem::creates_anchored`, for a host that creates by path: every
- * directory from the one that holds `path` up to `/`, as named and as resolved, is this user's or
- * root's and not writable by group or other, except a root-owned sticky directory, below which the
- * next must be this user's. A link the path traverses is checked in the directory that holds it,
- * which the named chain covers; the resolved chain covers where the links lead.
- */
-function checkSecurePath(path: string): void {
-  const user = process.getuid?.() ?? -1;
-  const dir = parentOf(path);
-  for (const directories of [chain(dir), chain(realpathSync(dir))]) {
-    let belowSticky = false;
-    for (const at of directories) {
-      const st = statSync(at);
-      const owner = st.uid;
-      const writable = (st.mode & 0o022) !== 0;
-      const sticky = (st.mode & STICKY) !== 0;
-      if (belowSticky && owner !== user) throw other(`${at} is below a shared directory and not this user's`);
-      if (owner !== user && owner !== 0) throw other(`${at} belongs to another user`);
-      if (writable && !(owner === 0 && sticky)) throw other(`${at} is writable by group or other`);
-      belowSticky = writable;
+/** What the secure-path walk needs to know of one name, without following it. */
+export type PathEntry = { uid: number; mode: number; kind: "directory" | "link" | "other" };
+
+/** The filesystem as the secure-path walk sees it: injectable, so a test can give it owners. */
+export interface PathView {
+  /** This process's user. */
+  user: number;
+  /** What is at `path` itself, a link not followed, or null when nothing is. */
+  lstat(path: string): PathEntry | null;
+  /** The text of the link at `path`. */
+  readlink(path: string): string;
+}
+
+const realView = (): PathView => ({
+  user: process.getuid?.() ?? -1,
+  lstat: (path) => {
+    let st;
+    try {
+      st = lstatSync(path);
+    } catch (error) {
+      if (errnoCode(error) === "ENOENT") return null;
+      throw error;
     }
+    return { uid: st.uid, mode: st.mode, kind: st.isSymbolicLink() ? "link" : st.isDirectory() ? "directory" : "other" };
+  },
+  readlink: (path) => readlinkSync(path, "utf8"),
+});
+
+/** The link expansions one walk allows; the core never relies on more (the port's module docs). */
+const MAX_LINKS = 32;
+
+/**
+ * Whether a directory passes the rule, given whether the one holding it is a shared sticky
+ * directory; true when it is one itself, so the next entry must be this user's.
+ */
+function directoryPasses(at: string, entry: PathEntry, belowSticky: boolean, user: number): boolean {
+  const writable = (entry.mode & 0o022) !== 0;
+  if (belowSticky && entry.uid !== user) throw other(`${at} is in a shared directory and not this user's`);
+  if (entry.uid !== user && entry.uid !== 0) throw other(`${at} belongs to another user`);
+  if (writable && !(entry.uid === 0 && (entry.mode & STICKY) !== 0)) throw other(`${at} is writable by group or other`);
+  return writable;
+}
+
+/**
+ * The secure-path rule of `Filesystem::creates_anchored`, for a host that creates by path. It walks
+ * `path` from `/` one name at a time, as the operating system will resolve it, looking at each
+ * name without following it: every directory it passes through is this user's or root's and not
+ * writable by group or other, except a root-owned sticky directory (`/tmp`), in which every entry
+ * it passes through, a link included, must be this user's (root's, for a link), since the owner
+ * of an entry there can replace it. A link is judged in the directory that holds it, which the
+ * walk has already checked, and then followed, so the directories it leads through are checked
+ * too, however many links there are. With `followFinal`, a link at the last name is followed as
+ * well (`append` writes through one); without it, the walk stops at the last name (`create-new`
+ * never follows one). A name that is missing ends the walk: the operation reports it.
+ */
+export function secureWalk(path: string, followFinal: boolean, view: PathView): void {
+  const root = view.lstat("/");
+  if (root === null) throw other("there is no /");
+  const rootShared = directoryPasses("/", root, false, view.user);
+  let at = "/";
+  let shared = rootShared;
+  const above: { at: string; shared: boolean }[] = [];
+  let rest = path.split("/").filter((name) => name !== "");
+  let links = 0;
+  while (rest.length > 0) {
+    const [name = "", ...tail] = rest;
+    rest = tail;
+    if (name === ".") continue;
+    if (name === "..") {
+      const up = above.pop();
+      if (up !== undefined) ({ at, shared } = up);
+      continue;
+    }
+    const here = at === "/" ? `/${name}` : `${at}/${name}`;
+    const entry = view.lstat(here);
+    if (entry === null) return;
+    const owned = entry.uid === view.user || (entry.kind === "link" && entry.uid === 0);
+    if (shared && !owned) throw other(`${here} is in a shared directory and not this user's`);
+    const last = rest.length === 0;
+    if (entry.kind === "link") {
+      if (last && !followFinal) return;
+      if (++links > MAX_LINKS) throw other(`${path} passes through more than ${MAX_LINKS} links`);
+      const target = view.readlink(here);
+      if (target.startsWith("/")) {
+        above.length = 0;
+        at = "/";
+        shared = rootShared;
+      }
+      rest = [...target.split("/").filter((n) => n !== ""), ...rest];
+      continue;
+    }
+    if (last || entry.kind !== "directory") return;
+    above.push({ at, shared });
+    shared = directoryPasses(here, entry, shared, view.user);
+    at = here;
   }
+}
+
+function checkSecurePath(path: string, followFinal: boolean): void {
+  secureWalk(path, followFinal, realView());
 }
 
 function writeAll(fd: number, bytes: Uint8Array): void {
@@ -181,7 +254,7 @@ export function nodePorts(options: { cwd: string; env?: Record<string, string>; 
       }),
     createNew: (path, bytes, access) =>
       byPath(path, () => {
-        checkSecurePath(path);
+        checkSecurePath(path, false);
         const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, FILE_MODE[access]);
         try {
           writeAll(fd, bytes);
@@ -192,7 +265,9 @@ export function nodePorts(options: { cwd: string; env?: Record<string, string>; 
       }),
     append: (path, bytes, ifAbsent: IfAbsent) =>
       byPath(path, () => {
-        checkSecurePath(path);
+        // Both `if-absent` cases may open an existing file through a final link, so the walk
+        // follows it and checks where it leads.
+        checkSecurePath(path, true);
         const write = (fd: number): Done => {
           let written: number;
           try {

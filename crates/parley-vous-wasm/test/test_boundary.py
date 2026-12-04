@@ -338,6 +338,21 @@ class FilesystemTest(unittest.TestCase):
                     self.assertEqual(call(probe), Err(error))
 
 
+class PlaceReceiptTest(unittest.TestCase):
+    def test_a_run_that_is_not_a_run_id_is_refused_with_no_call_to_the_host(self) -> None:
+        # A run id is a ULID: 26 characters of Crockford base32, the first at most 7. The stub
+        # host fails any call it was not given, so a refusal that reached it would fail here.
+        for run in ("../../etc/x", "01ARZ3NDEKTSV4RRFFQ69G5F/V", "", "01ARZ3NDEKTSV4RRFFQ69G5FA",
+                    "01ARZ3NDEKTSV4RRFFQ69G5FAVX", "01arz3ndektsv4rrffq69g5fav", "01ARZ3NDEKTSV4RRFFQ69G5FAU",
+                    "81ARZ3NDEKTSV4RRFFQ69G5FAV", "01ARZ3NDEKTSV4RRFFQ69G5FA\0"):
+            with self.subTest(run):
+                probe, calls = probe_of()
+                placed = probe.place_receipt(run)
+                self.assertIsInstance(placed, Err)
+                self.assertIn("not a run id", placed.error)
+                self.assertEqual(calls, [])
+
+
 class StreamsTest(unittest.TestCase):
     def test_write_passes_the_stream_and_bytes(self) -> None:
         for stream, data in (("stdout", b""), ("stderr", '{"msg":"ü"}\n'.encode()), ("stdout", pattern(LARGE))):

@@ -35,12 +35,15 @@ the entry under it names each schema version it releases, and those are separate
   through the module, where before they hit the trait's refusing defaults. A refusal, a read-only
   handle asked to write included, is the operation's `fs-error`; a host that returns handle 0
   traps the call. The probe mirrors each new import and gains `digest-tree` and `place-receipt`,
-  which run the core's rules over the imports, and the conformance checks cover every new import,
+  which run the core's rules over the imports (`place-receipt` takes only a run id, checked by the
+  new `write::RunId::parse`, so no other text can name a file), and the conformance checks cover every new import,
   its error branch and a new `known-entry-metadata` export. Two real-filesystem hosts show both
   answers: `posix_host.py` holds directories open through Python's `dir_fd` family and answers
-  `creates-anchored` with true, under the trait's containment and secure-path obligations;
+  `creates-anchored` with true, under the trait's containment and secure-path obligations, and
+  opens a file beneath a handle without blocking, so a FIFO is refused rather than waited on;
   `node-host.ts`, on `node:fs`, which has no `openat`, answers false, applies the secure-path rule
-  in `create-new` and `append`, and the core takes its documented fallback (the receipt by path,
+  in `create-new` and `append` (one name at a time, each link judged in the directory that holds
+  it and followed, a final one too for `append`), and the core takes its documented fallback (the receipt by path,
   no tree digest). `docs/ARCHITECTURE.md` lists the imports, exports, layouts, codes and known
   answers. No package loads the module yet, so no installed tool changes. No spec or schema
   version moves.

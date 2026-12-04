@@ -351,6 +351,28 @@ if (modulePath === undefined) {
     });
   });
 
+  describe("place-receipt", () => {
+    // A run id is a ULID: 26 characters of Crockford base32, the first at most 7. Anything else
+    // would become part of a receipt's name, so it is refused before the core asks the host for
+    // anything (the stub host fails any call it was not given).
+    test.each([
+      ["a path", "../../etc/x"],
+      ["a separator", "01ARZ3NDEKTSV4RRFFQ69G5F/V"],
+      ["empty", ""],
+      ["too short", "01ARZ3NDEKTSV4RRFFQ69G5FA"],
+      ["too long", "01ARZ3NDEKTSV4RRFFQ69G5FAVX"],
+      ["lowercase", "01arz3ndektsv4rrffq69g5fav"],
+      ["a letter Crockford leaves out", "01ARZ3NDEKTSV4RRFFQ69G5FAU"],
+      ["a time beyond 48 bits", "81ARZ3NDEKTSV4RRFFQ69G5FAV"],
+      ["a NUL", "01ARZ3NDEKTSV4RRFFQ69G5FA\0"],
+    ])("a run that is %s is refused with no call to the host", (_, run) => {
+      const { probe, calls } = probeOf({});
+      const placed = probe.placeReceipt(run);
+      expect("err" in placed && placed.err).toContain("not a run id");
+      expect(calls).toEqual([]);
+    });
+  });
+
   describe("streams", () => {
     test.each([
       ["stdout" as const, new Uint8Array()],
