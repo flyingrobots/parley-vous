@@ -575,7 +575,7 @@ fn the_error_line_carries_the_places_a_pointer_was_scrubbed_before_it_was_built(
             .expect("writable");
         // The scrub of the error line finds nothing left to replace: the replacements were made
         // first, so the places are the withheld record's to name, for the `redaction` events.
-        assert_eq!(line.redacted_at(), [] as [String; 0]);
+        assert_eq!(line.redacted_at(), Vec::<String>::new());
         let line = line.with_redacted_at(held.replaced_at());
         assert_eq!(line.redacted_at(), ["/problem", "/detail/at/0"]);
     }
@@ -587,5 +587,5 @@ fn the_error_line_carries_the_places_a_pointer_was_scrubbed_before_it_was_built(
         Some(&doc(VALUE_INTEGER)),
         &[],
     ));
-    assert_eq!(held.replaced_at(), [] as [String; 0]);
+    assert_eq!(held.replaced_at(), Vec::<String>::new());
 }
