@@ -184,67 +184,83 @@ fn normalise(token: &str) -> (bool, String, i64) {
     (negative, digits, power)
 }
 
-/// Whether the decimal `token` is the decimal its double's ECMAScript form states: the shortest
-/// digit count that reads back as the double, with the decimal of that length closest to the
-/// double, and the even one when two are equally close. Worked out by hand from the double's exact
-/// expansion, so it shares no rounding with the core.
+/// Whether the decimal `token` is the decimal its double's ECMAScript form states (`Number::toString`):
+/// of the decimals of the shortest digit count that read back as the double, the one closest to its
+/// exact value, the even one on a tie. Worked out by brute force, from the double's exact expansion
+/// and by reading every candidate back, so it shares no rounding or shortcut with the core.
 fn doubles_own(token: &str) -> bool {
     let double: f64 = token.parse().unwrap();
     if double == 0.0 || !double.is_finite() {
         return false;
     }
-    let shortest = format!("{:e}", double.abs());
-    let count = shortest
-        .split('e')
-        .next()
-        .unwrap()
-        .chars()
-        .filter(char::is_ascii_digit)
-        .count();
-    // A double has at most 767 significant digits: this expansion is exact.
     let exact = format!("{:.800e}", double.abs());
     let (mantissa, exponent) = exact.split_once('e').unwrap();
-    let mut exponent: i64 = exponent.parse().unwrap();
+    let exponent: i64 = exponent.parse().unwrap();
     let all: Vec<u8> = mantissa
         .bytes()
         .filter(u8::is_ascii_digit)
         .map(|b| b - b'0')
         .collect();
-    let (kept, rest) = all.split_at(count);
-    let mut kept = kept.to_vec();
-    let half = rest.first().copied().unwrap_or(0);
-    let beyond = rest.iter().skip(1).any(|d| *d != 0);
-    let round_up = match half.cmp(&5) {
-        std::cmp::Ordering::Greater => true,
-        std::cmp::Ordering::Less => false,
-        std::cmp::Ordering::Equal => beyond || kept.last().copied().unwrap_or(0) % 2 == 1,
+    let reads_back = |digits: &str, power: i64| -> bool {
+        format!("{digits}e{power}")
+            .parse::<f64>()
+            .is_ok_and(|read| read.to_bits() == double.abs().to_bits())
     };
-    if round_up {
-        let mut i = kept.len();
-        loop {
-            if i == 0 {
-                kept.insert(0, 1);
-                kept.pop();
-                exponent += 1;
-                break;
+    for count in 1..=17_usize {
+        // Every integer of `count` digits within 2 of the truncation: the two that bracket the value and a margin.
+        let head: u128 = all[..count].iter().fold(0, |n, d| n * 10 + u128::from(*d));
+        let power = exponent - i64::try_from(count).unwrap() + 1;
+        let mut found: Vec<(u128, std::cmp::Ordering)> = Vec::new();
+        for candidate in head.saturating_sub(2)..=head + 3 {
+            if candidate == 0 || !reads_back(&candidate.to_string(), power) {
+                continue;
             }
-            i -= 1;
-            if kept[i] == 9 {
-                kept[i] = 0;
-            } else {
-                kept[i] += 1;
-                break;
+            // Distance from the exact value, as ordering against the truncation: below, at, or above it, and how far.
+            found.push((candidate, candidate.cmp(&head)));
+        }
+        if found.is_empty() {
+            continue;
+        }
+        // The remainder past `count` digits, as a fraction of one unit in the last place, compared to a half.
+        let rest = &all[count..];
+        let half = rest.first().copied().unwrap_or(0);
+        let beyond = rest.iter().skip(1).any(|d| *d != 0);
+        // Candidate `head + j` is |j - r| from the exact value, r in [0, 1) being the remainder past
+        // `count` digits in units of the last place. Of two candidates the closer is decided by
+        // comparing r with the midpoint (ja + jb) / 2, exactly.
+        let zero = rest.iter().all(|d| *d == 0);
+        let r_against_half_of = |m: i128| -> std::cmp::Ordering {
+            match m {
+                m if m < 0 => std::cmp::Ordering::Greater,
+                0 if zero => std::cmp::Ordering::Equal,
+                0 => std::cmp::Ordering::Greater,
+                1 => match half.cmp(&5) {
+                    std::cmp::Ordering::Equal if !beyond => std::cmp::Ordering::Equal,
+                    std::cmp::Ordering::Equal => std::cmp::Ordering::Greater,
+                    other => other,
+                },
+                _ => std::cmp::Ordering::Less,
+            }
+        };
+        let closer = |a: u128, b: u128| -> std::cmp::Ordering {
+            let at = |c: u128| i128::try_from(c).unwrap() - i128::try_from(head).unwrap();
+            let (ja, jb) = (at(a), at(b));
+            let ord = r_against_half_of(ja + jb);
+            // r below the midpoint favours the lower candidate.
+            if ja < jb { ord } else { ord.reverse() }
+        };
+        let mut best = found[0].0;
+        for (candidate, _) in &found[1..] {
+            match closer(*candidate, best) {
+                std::cmp::Ordering::Less => best = *candidate,
+                std::cmp::Ordering::Equal if candidate % 2 == 0 => best = *candidate,
+                _ => {}
             }
         }
+        let rendered = format!("{}{best}e{power}", if double < 0.0 { "-" } else { "" });
+        return normalise(token) == normalise(&rendered);
     }
-    let digits: String = kept.iter().map(|d| char::from(b'0' + d)).collect();
-    let rendered = format!(
-        "{}{}e{}",
-        if double < 0.0 { "-" } else { "" },
-        digits,
-        exponent - i64::try_from(count).unwrap() + 1
-    );
-    normalise(token) == normalise(&rendered)
+    false
 }
 
 struct Lcg(u64);
@@ -284,7 +300,12 @@ fn generated_decimals_of_15_16_and_17_digits_agree_with_an_independent_normalise
                 continue; // an integer: the integer rule's, not this one's
             }
             let expected_held = !doubles_own(&token);
-            assert_eq!(!held(&token).is_empty(), expected_held, "{token}");
+            assert_eq!(
+                !held(&token).is_empty(),
+                expected_held,
+                "{token}: the core holds it back: {}",
+                !held(&token).is_empty()
+            );
             if digits == 15 {
                 assert!(!expected_held, "{token}: 15 digits always round-trip");
             }
@@ -341,4 +362,68 @@ fn a_decimal_tie_is_the_even_spelling_as_ecmascript_prints_it() {
         assert_eq!(held(&format!("{n}.7")), [format!("{n}.7")], "{n}.7");
         assert!(held(&format!("{n}.8")).is_empty(), "{n}.8");
     }
+}
+
+#[test]
+fn the_shortest_form_may_not_be_the_correctly_rounded_one_at_a_power_of_two() {
+    // 2^-44 is 5.68434188608080148...e-14 and the double below it is twice as close as the one
+    // above, so the decimals that read back as it are not centred on it: ECMAScript prints
+    // 5.684341886080802e-14 (JSON.stringify), though rounding the exact value to 16 digits gives
+    // ...801e-14, which is the double below's own spelling and reads back as that double.
+    assert!(held("5.684341886080802e-14").is_empty());
+    assert!(
+        held("5.684341886080801e-14").is_empty(),
+        "the lower neighbour's own digits"
+    );
+    // Both round to 2^-44, so for it neither the exact value nor a longer spelling is its own.
+    assert_eq!(held("5.68434188608080149e-14"), ["5.68434188608080149e-14"]);
+    assert_eq!(held("5.6843418860808015e-14"), ["5.6843418860808015e-14"]);
+}
+
+/// Decimals around the doubles that matter most: each power of two, whose lower neighbour is
+/// closer, with the doubles on either side, over every exponent including the subnormals.
+#[test]
+fn powers_of_two_their_neighbours_and_the_subnormals_agree_with_the_oracle() {
+    let mut checked = 0;
+    for exponent in (-1074..=1023)
+        .step_by(7)
+        .chain([-44, -1022, -1023, -1074, 52, 53, 1023])
+    {
+        let power = 2.0_f64.powi(exponent);
+        let power = if exponent < -1022 {
+            f64::from_bits(1_u64 << (exponent + 1074))
+        } else {
+            power
+        };
+        for double in [
+            f64::from_bits(power.to_bits() - 1),
+            power,
+            f64::from_bits(power.to_bits() + 1),
+        ] {
+            if double == 0.0 || !double.is_finite() {
+                continue;
+            }
+            // The decimals a person or a formatter might write for it: shortest, 17 digits, and 16 to 18 either side.
+            for digits in 12..=19 {
+                let token = format!("{:.*e}", digits - 1, double);
+                if normalise(&token).2 >= 0 {
+                    continue; // an integer: the integer rule's
+                }
+                let expected_held = !doubles_own(&token);
+                assert_eq!(!held(&token).is_empty(), expected_held, "{token}");
+                checked += 1;
+            }
+            let shortest = format!("{double:e}");
+            if normalise(&shortest).2 >= 0 {
+                continue;
+            }
+            assert!(
+                held(&shortest).is_empty() == doubles_own(&shortest),
+                "{shortest}"
+            );
+            // The shortest form is by definition the double's own: the check is not vacuous.
+            assert!(doubles_own(&shortest), "{shortest}");
+        }
+    }
+    assert!(checked > 1000);
 }

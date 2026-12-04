@@ -363,23 +363,94 @@ pub fn render(token: &str) -> Result<String, Unrepresentable> {
     }
 }
 
-/// The standard JSON serialisation of a finite, nonzero double: ECMAScript's `Number::toString`,
-/// which is the shortest digit string that reads back as the same double, laid out by magnitude.
+/// The digits and the exponent of ECMAScript's `Number::toString` for a finite, positive double:
+/// let `n` be the smallest count of digits for which some decimal of `n` digits reads back as the
+/// double; of the decimals of `n` digits that do, the one closest to the double's exact value, and
+/// the one with the even last digit when two are equally close. The digits come back without
+/// trailing zeros, with the exponent of the first (`d.ddd` times ten to it).
+///
+/// Rust's `{:e}` gives `n` (its shortest form is minimal), but not the digits: on a tie it may pick
+/// either decimal, and rounding the exact value to `n` digits is not enough, because the decimals
+/// that read back as a double are not centred on it where the double below is closer than the one
+/// above (a power of two). So the two decimals of `n` digits that bracket the exact value are tried
+/// by reading each back, and the rule above chooses among those that do.
+fn es_digits(double: f64) -> (String, i64) {
+    let shortest = format!("{double:e}");
+    let (short_digits, short_exponent) = split_scientific(&shortest);
+    let count = short_digits.len();
+    // A double has at most 767 significant digits, so this is its exact value.
+    let exact = format!("{double:.800e}");
+    let (all, exponent) = split_scientific(&exact);
+    let (kept, rest) = all.split_at(count.min(all.len()));
+    let reads = |digits: &[u8]| -> bool {
+        let text: String = digits.iter().map(|d| char::from(b'0' + d)).collect();
+        let point = exponent - i64::try_from(count).unwrap_or(0) + 1;
+        format!("{text}e{point}")
+            .parse::<f64>()
+            .is_ok_and(|read| read.to_bits() == double.to_bits())
+    };
+    let lo: Vec<u8> = kept.to_vec();
+    let mut hi = lo.clone();
+    let mut carry = true;
+    for digit in hi.iter_mut().rev() {
+        if *digit == 9 {
+            *digit = 0;
+        } else {
+            *digit += 1;
+            carry = false;
+            break;
+        }
+    }
+    if carry {
+        hi.insert(0, 1);
+    }
+    let (ok_lo, ok_hi) = (reads(&lo), reads(&hi));
+    let half = rest.first().copied().unwrap_or(0);
+    let beyond = rest.iter().skip(1).any(|d| *d != 0);
+    let take_hi = match (ok_lo, ok_hi) {
+        (true, false) => false,
+        (false, true) => true,
+        // Both read back: the closer, and on an exact tie the even one.
+        (true, true) => match half.cmp(&5) {
+            core::cmp::Ordering::Greater => true,
+            core::cmp::Ordering::Less => false,
+            core::cmp::Ordering::Equal => beyond || lo.last().copied().unwrap_or(0) % 2 == 1,
+        },
+        // Not reachable: the shortest form reads back and is one of the two. Keep it, rather than guess.
+        (false, false) => {
+            return (
+                short_digits.iter().map(|d| char::from(b'0' + d)).collect(),
+                short_exponent,
+            );
+        }
+    };
+    let (chosen, scientific) = if take_hi {
+        (hi, if carry { exponent + 1 } else { exponent })
+    } else {
+        (lo, exponent)
+    };
+    let mut text: String = chosen.iter().map(|d| char::from(b'0' + d)).collect();
+    while text.len() > 1 && text.ends_with('0') {
+        text.pop();
+    }
+    (text, scientific)
+}
+
+/// The digits of `d.ddde-N` text, and `N`.
+fn split_scientific(text: &str) -> (Vec<u8>, i64) {
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((text, "0"));
+    let digits = mantissa
+        .bytes()
+        .filter(u8::is_ascii_digit)
+        .map(|b| b - b'0')
+        .collect();
+    (digits, exponent.parse().unwrap_or(0))
+}
+
+/// The standard JSON serialisation of a finite, nonzero double: ECMAScript's `Number::toString`
+/// ([`es_digits`]), laid out by magnitude.
 fn shortest(double: f64) -> String {
-    // `{:e}` prints the shortest digits that round-trip, as `d.ddde-N`, but when two decimals of
-    // that length both round to the double (a tie) it may pick either. ECMAScript's rule is the
-    // one closest to the double, and the even one when both are equally close, so the digits'
-    // count is taken from the shortest form and the digits themselves from the exact value
-    // rounded to that count, which rounds a tie to even. Any decimal of that length that reads
-    // back as the double is within half a unit of it, so the closest one does too.
-    let count = format!("{:e}", double.abs())
-        .split('e')
-        .next()
-        .map_or(1, |m| m.chars().filter(char::is_ascii_digit).count());
-    let scientific = format!("{:.*e}", count.saturating_sub(1), double.abs());
-    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let exponent: i64 = exponent.parse().unwrap_or(0);
+    let (digits, exponent) = es_digits(double.abs());
     // The value is 0.DIGITS * 10^n.
     let n = exponent + 1;
     let k = i64::try_from(digits.len()).unwrap_or(i64::MAX);

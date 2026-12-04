@@ -148,7 +148,7 @@ fn a_decimal_tie_is_decided_as_ecmascript_prints_it() {
         .lines()
         .map(|l| serde_json::from_str(l).expect("JSON Lines"))
         .collect();
-    assert_eq!(all.len(), 12);
+    assert_eq!(all.len(), 14);
     for case in &all {
         let id = text(case, "id");
         let value: Value = from_line(text(case, "text")).expect(id);
