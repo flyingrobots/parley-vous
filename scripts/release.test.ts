@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { headingState, stalePending, versionHeadings, whyNotReleasable, whyUnstated } from "./changelog-heading.ts";
 
 interface Manifest {
   name: string; version: string; private?: boolean; description?: string; license?: string;
@@ -51,16 +52,67 @@ describe("REL-3 versions and changelogs", () => {
   // A package's version is its latest release, and what has changed since waits under Unreleased.
   // A package that has never been released (parley-vous, flyingrobots/parley-vous#216) has no
   // dated heading of its own yet, and its version is the one its first release will carry.
-  test("every package version has a dated changelog heading, or the package is unreleased at 0.1.0", () => {
+  test("every package version has a dated or a pending changelog heading, or the package is unreleased at 0.1.0", () => {
     for (const d of PACKAGES) {
       const { version } = manifest(d);
       const log = readFileSync(join("packages", d, "CHANGELOG.md"), "utf8");
-      const dated = /^## \[\d+\.\d+\.\d+\] — \d{4}-\d{2}-\d{2}$/m.test(log);
-      if (!dated) { expect(version, `${d}: never released, so its version is its first`).toBe("0.1.0"); continue; }
-      expect(new RegExp(`^## \\[${version.replace(/\./g, "\\.")}\\] — \\d{4}-\\d{2}-\\d{2}$`, "m").test(log), `${d}: no dated heading for ${version}`).toBe(true);
+      // A package whose changelog has no heading for any version has never been released: its
+      // version is the one its first release will carry.
+      if (versionHeadings(log).length === 0) { expect(version, `${d}: never released, so its version is its first`).toBe("0.1.0"); continue; }
+      expect(whyUnstated(log, version), `${d}: ${version}`).toBeNull();
     }
     const py = /^__version__ = "([^"]+)"$/m.exec(readFileSync("packages/parley-emit-py/parley_emit.py", "utf8"))?.[1];
     expect(py).toBe(manifest("parley-emit-py").version);
+  });
+});
+
+// REL-3a (flyingrobots/parley-vous#174): a version moves in the pull request that makes the change,
+// before anyone decides the day it is released, so its heading may say so. `## [X.Y.Z] — unreleased`
+// is the pending form: the changelog test accepts it for the manifest's version, and a release tag
+// is refused while it stands, since a dated heading is what says a version was cut.
+describe("REL-3a a pending changelog heading", () => {
+  const pending = "# Changelog\n\n## [Unreleased]\n\n## [1.2.3] — unreleased\n\nA change.\n\n## [1.2.2] — 2026-11-01\n";
+  const dated = pending.replace("unreleased", "2026-12-04");
+
+  test("a manifest version with the pending form passes the changelog test and is refused by the tag check", () => {
+    expect(headingState(pending, "1.2.3")).toBe("pending");
+    expect(whyUnstated(pending, "1.2.3")).toBeNull();
+    const why = whyNotReleasable(pending, "1.2.3");
+    expect(why).not.toBeNull();
+    expect(why).toContain("pending");
+    expect(why).toContain("1.2.3");
+  });
+
+  test("a dated heading passes both, and a version with no heading at all fails both", () => {
+    expect(headingState(dated, "1.2.3")).toBe("dated");
+    expect(whyUnstated(dated, "1.2.3")).toBeNull();
+    expect(whyNotReleasable(dated, "1.2.3")).toBeNull();
+    expect(headingState(pending, "1.2.4")).toBe("missing");
+    expect(whyUnstated(pending, "1.2.4")).not.toBeNull();
+    expect(whyNotReleasable(pending, "1.2.4")).not.toBeNull();
+  });
+
+  test("a pending heading for a version other than the manifest's is refused, as are two headings for one version and an unknown form", () => {
+    const other = `${dated}\n## [1.3.0] — unreleased\n`;
+    expect(stalePending(other, "1.2.3")).toEqual(["1.3.0"]);
+    expect(whyUnstated(other, "1.2.3")).toContain("1.3.0");
+    const twice = `${pending}\n## [1.2.3] — 2026-12-04\n`;
+    expect(headingState(twice, "1.2.3")).toBe("duplicate");
+    expect(whyUnstated(twice, "1.2.3")).not.toBeNull();
+    expect(whyNotReleasable(twice, "1.2.3")).not.toBeNull();
+    for (const odd of ["## [1.2.3]", "## [1.2.3] — soon", "## [1.2.3] — Unreleased", "## [1.2.3] - unreleased", "## [1.2.3] — 2026-12-4"]) {
+      const log = `# Changelog\n\n${odd}\n`;
+      expect(headingState(log, "1.2.3"), odd).toBe("malformed");
+      expect(whyUnstated(log, "1.2.3"), odd).not.toBeNull();
+      expect(whyNotReleasable(log, "1.2.3"), odd).not.toBeNull();
+    }
+  });
+
+  test("a pending heading left in place through a release is refused by the gate's own sanity job", () => {
+    const w = workflow("release-parley-vous.yml");
+    const step = w.jobs.sanity!.steps.find((s) => (s.run ?? "").includes("changelog-heading"));
+    expect(step, "the sanity job does not use the changelog heading rule").toBeDefined();
+    expect(step!.run).toContain("whyNotReleasable");
   });
 });
 
