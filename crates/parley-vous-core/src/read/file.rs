@@ -72,6 +72,19 @@ pub struct Record {
     pub pair: PairStatus,
 }
 
+impl Record {
+    /// Every number of the line that no double states and no integer the core builds holds, as it
+    /// was written, in document order (flyingrobots/parley-vous#173): a non-integral decimal that
+    /// is not the decimal its double's standard JSON serialisation states (`0.10000000000000001`
+    /// rounds to the double of `0.1` and is another decimal; `1e-400` underflows), or an integer
+    /// of more than 4096 digits. The record keeps such a number's digits and compares it by exact
+    /// value, so it is never rounded; this says which numbers an API that hands a value over as a
+    /// double must not hand over as one.
+    pub fn unrepresentable_numbers(&self) -> Vec<String> {
+        crate::number::unrepresentable_in(&self.raw)
+    }
+}
+
 /// What the core knows of the schema a line names (spec §4.5, §4.6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PairStatus {
