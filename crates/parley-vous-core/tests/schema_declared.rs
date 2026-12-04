@@ -489,3 +489,23 @@ fn a_property_named_like_a_path_cannot_take_the_location_of_a_real_branch() {
     assert_eq!(real, ["/properties/x/allOf/0"]);
     assert_ne!(named, real);
 }
+
+#[test]
+fn an_empty_applicator_is_malformed_and_never_valid() {
+    // JSON Schema 2020-12 requires allOf, anyOf and oneOf to hold at least one schema.
+    for keyword in ["allOf", "anyOf", "oneOf"] {
+        let schema = format!(r#"{{"{keyword}":[]}}"#);
+        for record in ["{}", "1", "null", r#"{"a":[1]}"#] {
+            assert_eq!(
+                gaps(&schema, record),
+                [format!("{keyword} that is an empty list")],
+                "{schema} {record}"
+            );
+        }
+        // At any depth.
+        let nested = format!(r#"{{"properties":{{"a":{{"not":{{"{keyword}":[]}}}}}}}}"#);
+        assert!(subset_gap(&json(&nested)).is_some(), "{nested}");
+    }
+    // A non-empty one is still decided.
+    assert_eq!(declared(r#"{"allOf":[true]}"#, "1"), Declared::Valid);
+}
