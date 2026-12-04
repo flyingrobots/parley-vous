@@ -168,11 +168,6 @@ pub struct Run {
     redacted: bool,
     /// What the head declared that retention needs; empty until the head is written.
     declared: Declared,
-    /// Whether the receipt took the last event `emit` wrote: its own append, or its sidecar
-    /// reference's, succeeded (`None` before any). Lines written after it in the same call (`redaction` events, the
-    /// report of a failed sink) do not change it. `Emitted::receipt` (flyingrobots/parley-vous#357)
-    /// carries the same signal publicly and supersedes this field.
-    last_receipt_took: Option<bool>,
     phase: Phase,
 }
 
@@ -275,6 +270,12 @@ pub struct Emitted {
     /// The receipt's copy was stored beside the receipt, which carries a `sidecar` event in its
     /// place.
     pub sidecar: Option<Line>,
+    /// The receipt confirmed the event: its copy, or the `sidecar` reference to the stored copy,
+    /// was appended whole and the append reported success. `false` means no confirmed append: the
+    /// receipt sink failed on this append or had failed before (spec §5.4). A failure reported
+    /// after the bytes landed (a close or flush error) is also `false`, so a later reader may still
+    /// find the event; `false` never promises it is absent.
+    pub receipt: bool,
 }
 
 impl Run {
@@ -290,7 +291,6 @@ impl Run {
             reported_error: false,
             redacted: false,
             declared: Declared::default(),
-            last_receipt_took: None,
             phase: Phase::Started,
         }
     }
@@ -325,8 +325,11 @@ impl Run {
     /// it can: **the receipt goes first**, and only when it is gone are the sidecars it names
     /// removed. A receipt that cannot be removed keeps every sidecar, and each that is, or may be, still
     /// there is reported (one already gone is not). A sidecar that cannot be removed after the receipt went is reported alone. The
-    /// return is the absolute path of every part of the bundle that remains: **empty only when
-    /// nothing does**. The directory is released whatever remains.
+    /// return is the absolute path of every part of the bundle that remains or may remain: **empty
+    /// only when nothing does**. It fails closed: a part is left out only when its absence is
+    /// established (its removal succeeded, or the host said `NotFound`), so a listed path may or
+    /// may not still exist, and an unlisted one is known gone. The directory is released whatever
+    /// remains.
     ///
     /// On a run that has ended it does **nothing** and returns nothing left: the receipt is
     /// complete, `end` already released the directory, and a finished receipt is never taken back.
@@ -368,6 +371,17 @@ impl Run {
             fs.close_dir(dir);
         }
         left
+    }
+
+    /// Lets go of a run that could not end (its `end` was refused, as by a clock that reads no
+    /// time a line can hold): the receipt and its sidecars stay as written, with no `end`, which
+    /// tells a reader the run did not finish (spec §5.4), and the directory held open since
+    /// placement is released ([`Place::release`]). Unlike [`Run::abort`] it removes nothing. On a
+    /// run that has ended it does nothing: `end` already released the directory.
+    ///
+    /// [`Place::release`]: super::Place::release
+    pub fn release<F: Filesystem>(mut self, fs: &mut F) {
+        self.started.place.release(fs);
     }
 
     /// Whether the run has ended: nothing may follow `end`.
@@ -622,6 +636,7 @@ impl Run {
         let mut failures: Vec<Sink> = Vec::new();
         failures.extend(self.deliver_stream(streams, stream.as_ref().unwrap_or(&line), route));
         let mut sidecar = None;
+        let took;
         if line.text().len() > SIDECAR_THRESHOLD
             && self.alive(Sink::Receipt)
             && self.alive(Sink::Sidecar)
@@ -632,7 +647,7 @@ impl Run {
                 Ok(event) => {
                     // The reference is returned only once the receipt has taken it.
                     let (written, may_hold) = self.deliver_receipt_detail(fs, &event);
-                    self.last_receipt_took = Some(written.is_ok());
+                    took = written.is_ok();
                     if written.is_ok() {
                         sidecar = Some(event);
                     } else if !may_hold {
@@ -652,13 +667,13 @@ impl Run {
                 Err(sidecar_failures) => {
                     failures.extend(sidecar_failures);
                     let written = self.deliver_receipt(fs, &line);
-                    self.last_receipt_took = Some(written.is_ok());
+                    took = written.is_ok();
                     failures.extend(written.err().flatten());
                 }
             }
         } else {
             let written = self.deliver_receipt(fs, &line);
-            self.last_receipt_took = Some(written.is_ok());
+            took = written.is_ok();
             failures.extend(written.err().flatten());
         }
         // The receipt's copy holds every replacement of the event, each at its place there.
@@ -669,11 +684,13 @@ impl Run {
                 line: stream,
                 receipt_copy: Some(line),
                 sidecar,
+                receipt: took,
             },
             None => Emitted {
                 line,
                 receipt_copy: None,
                 sidecar,
+                receipt: took,
             },
         })
     }
@@ -705,8 +722,7 @@ impl Run {
         let pass = retain_bundles(fs, randomness, &self.started.place, &self.declared, policy);
         let mut record_step = |record: Result<Record, Refusal>| {
             // `emit` is Ok when a sink failed: whether the receipt took the step is the step's
-            // own append, not the sink's state after the lines that follow it.
-            self.last_receipt_took = None;
+            // own append (`Emitted::receipt`), not the sink's state after the lines that follow.
             let emitted = self.emit(
                 fs,
                 clock,
@@ -717,7 +733,7 @@ impl Run {
             )?;
             Ok(StepWritten {
                 line: emitted.line,
-                in_receipt: self.last_receipt_took == Some(true),
+                in_receipt: emitted.receipt,
             })
         };
         let recovery_step = pass.recovery.step_record().map(&mut record_step);
