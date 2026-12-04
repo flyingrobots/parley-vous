@@ -440,7 +440,10 @@ rule:
 | `receipt.redacted` | §5.3: a reader must not replay from a receipt that carries `redacted` |
 
 `redacted` is true when the head carries `redacted`, when any `redaction` event was emitted, or
-when `end.redacted` is true — the three the spec makes equivalent (§3.3).
+when `end.redacted` is true. The three are not equivalent: a writer sets `end.redacted` fail closed,
+so it can be true in a run that closed with status 4 although the receipt holds neither of the
+other two (§3.3, §5.3). Any one of them makes the receipt redacted, whether or not the receipt
+has an `end`: the head's field or a `redaction` event is enough on its own.
 
 `replay.unavailable: false` means only that nothing in the bundle rules replay out. Eligibility
 under §2.3 and §5.3 for the invocation at hand — whether it supplied a declared secret, whether
