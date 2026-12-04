@@ -29,6 +29,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { RETIRED_SNAPSHOTS } from "./release-check.ts";
 
 export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.generate", version: "1.0.0" } as const;
 export const SDL = "spec/parley-vous.graphql";
@@ -207,40 +208,105 @@ export function dockerBuildArgs(cfg: Config, dest: string, released?: string): s
     "build", "--progress=plain", "-f", DOCKERFILE, "--build-context", "spec=spec",
     ...(released === undefined ? [] : ["--build-context", `released=${released}`]),
     "--build-arg", `WESLEY=${cfg.wesley}`, "--build-arg", `WESLEY_PARLEY_VOUS=${cfg.wesleyParleyVous}`,
-    "--target", "out", "--output", `type=local,dest=${dest}`, "spec/generate",
+    "--no-cache-filter", "generate", "--target", "out", "--output", `type=local,dest=${dest}`, "spec/generate",
   ];
 }
 
-/**
- * The directory of released snapshots the image checks the schemas against: `schemas/released/`
- * when the tree has one, an empty temporary directory when it has none. `schemas/released/` is the
- * repository's release state and is never created to satisfy a tool (`wesley-parley-vous versions`
- * refuses a missing directory, and no release has been made).
- */
-export function releasedContext(root: string): string {
+/** A named refusal to build: why the released snapshots cannot be trusted, before any image runs. */
+export interface Refusal { error: string; code: string }
+
+/** What the history the release checker's baseline holds says of `schemas/released/`. */
+export interface Baseline { resolved: boolean; snapshots: string[]; why?: string; show?: (path: string) => Buffer | null }
+
+/** A path of the form `schemas/released/<id>/<version>.schema.json`, decided without a pattern. */
+function isSnapshotPath(p: string): boolean {
+  const parts = p.split("/");
+  return parts.length === 4 && parts[0] === "schemas" && parts[1] === "released" && parts[2] !== "" && parts[3]!.endsWith(".schema.json");
+}
+
+/** The snapshots the working tree holds. */
+export function treeSnapshots(root: string): string[] {
   const dir = join(root, SCHEMAS, "released");
-  return existsSync(dir) ? dir : mkdtempSync(join(tmpdir(), "parley-generate-released-"));
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory())
+    .flatMap((e) => readdirSync(join(dir, e.name)).map((f) => `${SCHEMAS}/released/${e.name}/${f}`)).filter(isSnapshotPath).sort();
+}
+
+/**
+ * The snapshots released at the baseline the release checker uses by default
+ * (scripts/release-check.ts): the merge base of HEAD and origin/main. A tree that is not a git
+ * repository, a shallow one, or one with no origin/main has no baseline, and the caller must not
+ * read that as "nothing was released".
+ */
+export function gitBaseline(root: string, spawn: typeof spawnSync = spawnSync): Baseline {
+  const git = (...args: string[]) => spawn("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 1 << 26 });
+  const inside = git("rev-parse", "--git-dir");
+  if (inside.status !== 0) return { resolved: false, snapshots: [], why: "the tree is not a git repository" };
+  if (String(git("rev-parse", "--is-shallow-repository").stdout).trim() === "true") return { resolved: false, snapshots: [], why: "the clone is shallow, so the baseline has no merge base" };
+  const base = git("merge-base", "HEAD", "origin/main");
+  if (base.status !== 0) return { resolved: false, snapshots: [], why: "there is no merge base of HEAD and origin/main" };
+  const listed = git("ls-tree", "-r", "--name-only", "-z", String(base.stdout).trim(), "--", `${SCHEMAS}/released`);
+  if (listed.status !== 0) return { resolved: false, snapshots: [], why: "the baseline's snapshots could not be listed" };
+  const commit = String(base.stdout).trim();
+  const show = (path: string): Buffer | null => {
+    const r = spawn("git", ["-C", root, "show", `${commit}:${path}`], { maxBuffer: 1 << 26 });
+    return r.status === 0 ? Buffer.from(r.stdout) : null;
+  };
+  return { resolved: true, snapshots: String(listed.stdout).split("\0").filter(isSnapshotPath).sort(), show };
+}
+
+/**
+ * The directory of released snapshots the image checks the schemas against: the BASELINE's, never
+ * the candidate's. Released history is what the release checker's baseline holds (the merge base of
+ * HEAD and origin/main, scripts/release-check.ts), copied out of git into a temporary directory. A
+ * snapshot a candidate adds is not history: it is judged by the release checker's own rules
+ * (`schema.unreleased`, `release.heading_missing`, `snapshot.modified`, ...) and the image never
+ * treats it as released, so a change cannot pass by shipping its own matching snapshot.
+ *
+ * The tree must hold the baseline's snapshots unchanged (but for the old `parley.*` snapshots the
+ * owner retired): one missing, folder or file, is `generate.released_missing`, and one with other
+ * bytes `generate.released_modified`. A baseline that cannot be resolved is
+ * `generate.released_baseline_unresolved`: there is nothing to say that no release exists, so it
+ * never becomes an empty baseline. The directory is empty only when the baseline holds no snapshot.
+ * `schemas/released/` is never created.
+ */
+export function releasedContext(root: string, baseline: (root: string) => Baseline = gitBaseline): { dir: string } | Refusal {
+  const base = baseline(root);
+  if (!base.resolved) {
+    return { code: "generate.released_baseline_unresolved", error: `the baseline cannot show which versions were released (${base.why ?? "unresolved"}); fetch the full history with origin/main` };
+  }
+  const history = base.snapshots.filter((p) => !RETIRED_SNAPSHOTS.has(p));
+  const have = new Set(treeSnapshots(root));
+  const gone = history.filter((p) => !have.has(p));
+  if (gone.length > 0) {
+    return { code: "generate.released_missing", error: `the baseline holds ${gone.length} released snapshot(s) the tree lacks (${gone.slice(0, 3).join(", ")}${gone.length > 3 ? ", ..." : ""}); a released version is immutable (spec §4.5), so history that went missing is not an empty baseline` };
+  }
+  const dir = mkdtempSync(join(tmpdir(), "parley-generate-released-"));
+  for (const p of history) {
+    const was = base.show?.(p) ?? null;
+    if (!was) return { code: "generate.released_baseline_unresolved", error: `the baseline's ${p} could not be read` };
+    if (!was.equals(readFileSync(join(root, p)))) {
+      return { code: "generate.released_modified", error: `${p} is a released snapshot whose bytes differ from the baseline's; a released version is immutable (spec §4.5)` };
+    }
+    const parts = p.split("/");
+    mkdirSync(join(dir, parts[2]!), { recursive: true });
+    writeFileSync(join(dir, parts[2]!, parts[3]!), was);
+  }
+  return { dir };
 }
 
 /** Build the image and export what it generated into a new directory under the system temp directory. */
-export function runImage(root: string, spawn: typeof spawnSync = spawnSync): { dir: string } | { error: string } {
+export function runImage(root: string, spawn: typeof spawnSync = spawnSync, baseline: (root: string) => Baseline = gitBaseline): { dir: string } | { error: string; code?: string } {
   const info = spawn("docker", ["info", "--format", "{{.ServerVersion}}"], { encoding: "utf8" });
   if (info.error || info.status !== 0) return { error: "Docker is not available (`docker info` failed); the pipeline runs in an image" };
   assertUniqueTypes(readFileSync(join(root, SDL), "utf8"), SDL);
   const cfg = readConfig(root);
+  const released = releasedContext(root, baseline);
+  if ("error" in released) return released;
   const dir = mkdtempSync(join(tmpdir(), "parley-generate-image-"));
-  const p = spawn("docker", dockerBuildArgs(cfg, dir, releasedContext(root)), { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
+  const p = spawn("docker", dockerBuildArgs(cfg, dir, released.dir), { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
   if (p.status !== 0) return { error: `docker build failed (exit ${p.status}); its log is above` };
   return { dir };
-}
-
-/** The same build with its log captured, for a caller that reads what the image said: the version gate's cases. */
-export function runImageCaptured(root: string, spawn: typeof spawnSync = spawnSync): { status: number; log: string } | { error: string } {
-  const info = spawn("docker", ["info", "--format", "{{.ServerVersion}}"], { encoding: "utf8" });
-  if (info.error || info.status !== 0) return { error: "Docker is not available (`docker info` failed); the pipeline runs in an image" };
-  const dir = mkdtempSync(join(tmpdir(), "parley-generate-image-"));
-  const p = spawn("docker", dockerBuildArgs(readConfig(root), dir, releasedContext(root)), { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 });
-  return { status: p.status ?? 1, log: `${p.stdout ?? ""}${p.stderr ?? ""}` };
 }
 
 type Line = Record<string, unknown> & { event: string };
@@ -249,7 +315,7 @@ export const stamp = (v: Line) => ({ ...v, _schema: OUTPUT_SCHEMA });
 export interface Deps {
   root: string;
   /** Builds the image and returns where its output is; injected so a test needs no Docker. */
-  image: (root: string) => { dir: string } | { error: string };
+  image: (root: string) => { dir: string } | { error: string; code?: string };
   out: (line: ReturnType<typeof stamp>) => void;
 }
 
@@ -273,7 +339,7 @@ export function run(argv: string[], deps: Deps): number {
       return problems.length === 0 ? 0 : 1;
     }
     const ran = deps.image(root);
-    if ("error" in ran) return fail("generate.docker_failed", ran.error);
+    if ("error" in ran) return fail(ran.code ?? "generate.docker_failed", ran.error);
     if (check) {
       const problems = [...compareOutput(root, ran.dir), ...checkFresh(root)];
       write({ event: "generate.result", mode: "check", docker: true, ok: problems.length === 0, problems });

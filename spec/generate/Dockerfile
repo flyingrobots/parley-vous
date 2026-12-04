@@ -15,10 +15,11 @@
 #
 # Build it through `bun run generate` (scripts/generate.ts), which passes the two versions, the
 # SDL's directory as the named context `spec` and the released snapshots as the named context
-# `released` (schemas/released/ when the tree has one, an empty directory when it has none):
+# `released` (the snapshots the release checker's baseline holds, copied out of git, never the
+# candidate's own; an empty directory when the baseline holds none):
 #
 #   docker build -f spec/generate/Dockerfile --build-context spec=spec \
-#     --build-context released=schemas/released --build-arg WESLEY=... --build-arg WESLEY_PARLEY_VOUS=... --target out --output type=local,dest=DIR spec/generate
+#     --build-context released=DIR --build-arg WESLEY=... --build-arg WESLEY_PARLEY_VOUS=... --target out --output type=local,dest=DIR spec/generate
 
 # rust:1 on Debian bookworm, 1.100.0.
 FROM rust@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 AS fetch
@@ -38,7 +39,7 @@ RUN --network=none useradd --create-home --uid 10001 generate && mkdir /work && 
 USER generate
 WORKDIR /work
 COPY --from=spec --chown=generate parley-vous.graphql spec/parley-vous.graphql
-# The released snapshots (schemas/released/<id>/<version>.schema.json, spec §4.6), for the version
+# The released snapshots the BASELINE holds (schemas/released/<id>/<version>.schema.json, spec §4.6), for the version
 # check below; empty before the first release.
 COPY --from=released --chown=generate . released
 # Hermetic from here: no network. The SDL is lowered to Wesley's IR once, and wesley-parley-vous

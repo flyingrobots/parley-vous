@@ -246,14 +246,62 @@ describe("the generator versions are exact, and the build args come from them (M
     const args = dockerBuildArgs(ok, "/out", "/r");
     expect(args[args.indexOf("released=/r") - 1]).toBe("--build-context");
   });
-  test("the released context is schemas/released when the tree has one, and an empty temporary directory when not, never a directory created in the tree", () => {
-    const r = root();
-    const empty = releasedContext(r);
-    expect(empty.startsWith(tmpdir())).toBe(true);
-    expect(readdirSync(empty)).toEqual([]);
-    expect(existsSync(join(r, SCHEMAS, "released"))).toBe(false);
-    mkdirSync(join(r, SCHEMAS, "released"));
-    expect(releasedContext(r)).toBe(join(r, SCHEMAS, "released"));
+  /** A git repository holding `files` (path to text), committed as origin/main, then a working tree with `tree` over it. */
+  function repoWith(files: Record<string, string>, tree: Record<string, string | null> = {}): string {
+    const r = tmp("released");
+    const git = (...a: string[]) => { const p = Bun.spawnSync(["git", "-C", r, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...a]); expect(p.exitCode, p.stderr.toString()).toBe(0); };
+    git("init", "-q", "-b", "work");
+    for (const [f, text] of Object.entries(files)) { mkdirSync(join(r, f, ".."), { recursive: true }); writeFileSync(join(r, f), text); }
+    git("add", "-A"); git("commit", "-q", "-m", "baseline", "--allow-empty");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    for (const [f, text] of Object.entries(tree)) {
+      if (text === null) throw new Error("a fixture cannot delete: leave the file out of `files` instead");
+      mkdirSync(join(r, f, ".."), { recursive: true }); writeFileSync(join(r, f), text);
+    }
+    return r;
+  }
+  const SNAP = (v: string) => `${SCHEMAS}/released/parley-vous.end/${v}.schema.json`;
+  const listed = (dir: string) => readdirSync(join(dir, "parley-vous.end")).sort();
+
+  test("the released context is the baseline's snapshots, copied out of git, and empty only when the baseline holds none, never a directory created in the tree", () => {
+    const none = repoWith({ "README.md": "x" });
+    const empty = releasedContext(none);
+    expect(empty).toHaveProperty("dir");
+    const dir = (empty as { dir: string }).dir;
+    expect(dir.startsWith(tmpdir())).toBe(true);
+    expect(readdirSync(dir)).toEqual([]);
+    expect(existsSync(join(none, SCHEMAS, "released"))).toBe(false);
+    const held = repoWith({ [SNAP("1.0.0")]: "{}\n", [SNAP("1.1.0")]: "{ }\n" });
+    const got = releasedContext(held) as { dir: string };
+    expect(listed(got.dir)).toEqual(["1.0.0.schema.json", "1.1.0.schema.json"]);
+    expect(readFileSync(join(got.dir, "parley-vous.end", "1.1.0.schema.json"), "utf8")).toBe("{ }\n");
+  });
+  test("a snapshot the candidate adds is never baseline history", () => {
+    const r = repoWith({ [SNAP("1.0.0")]: "{}\n" }, { [SNAP("1.0.1")]: "{}\n" });
+    expect(listed((releasedContext(r) as { dir: string }).dir)).toEqual(["1.0.0.schema.json"]);
+  });
+  test("history the baseline holds that the tree lacks is refused by name, whether the folder or one file is gone, and never read as empty", () => {
+    const r = repoWith({ [SNAP("1.0.0")]: "{}\n", [SNAP("1.1.0")]: "{}\n" });
+    // Not deleted: a copy of the repository without them (the fixture builds, it never removes).
+    const folderGone = tmp("gone");
+    cpSync(r, folderGone, { recursive: true, filter: (src) => !src.startsWith(join(r, SCHEMAS)) });
+    expect(releasedContext(folderGone)).toMatchObject({ code: "generate.released_missing", error: expect.stringContaining("2 released snapshot(s)") });
+    const oneGone = tmp("gone");
+    cpSync(r, oneGone, { recursive: true, filter: (src) => src !== join(r, SNAP("1.1.0")) });
+    expect(releasedContext(oneGone)).toMatchObject({ code: "generate.released_missing", error: expect.stringContaining("1.1.0.schema.json") });
+  });
+  test("a baseline snapshot with other bytes in the tree is refused", () => {
+    const r = repoWith({ [SNAP("1.0.0")]: "{}\n" }, { [SNAP("1.0.0")]: "{\"edited\":true}\n" });
+    expect(releasedContext(r)).toMatchObject({ code: "generate.released_modified" });
+  });
+  test("a baseline that cannot be resolved is refused whatever the tree holds, never an empty baseline", () => {
+    const notGit = root();
+    expect(releasedContext(notGit)).toMatchObject({ code: "generate.released_baseline_unresolved" });
+    mkdirSync(join(notGit, SCHEMAS, "released"), { recursive: true });
+    expect(releasedContext(notGit)).toMatchObject({ code: "generate.released_baseline_unresolved" });
+    const noOrigin = tmp("noorigin");
+    Bun.spawnSync(["git", "-C", noOrigin, "init", "-q"]);
+    expect(releasedContext(noOrigin)).toMatchObject({ code: "generate.released_baseline_unresolved" });
   });
   test("the docker build args are the two config versions, under the names the Dockerfile's ARGs declare", () => {
     const args = dockerBuildArgs(ok, "/out");
@@ -265,6 +313,9 @@ describe("the generator versions are exact, and the build args come from them (M
   });
 });
 
+/** A baseline that resolves and holds no snapshot: no release history applies. */
+const noHistory = () => ({ resolved: true, snapshots: [] });
+
 describe("runImage", () => {
   const fake = (calls: string[][], status = { info: 0, build: 0 }) => ((cmd: string, args: string[]) => {
     calls.push([cmd, ...args]);
@@ -272,7 +323,7 @@ describe("runImage", () => {
   }) as any;
   test("builds with the build args, and returns where the output is", () => {
     const calls: string[][] = [];
-    const r = runImage(root(), fake(calls));
+    const r = runImage(root(), fake(calls), noHistory);
     expect("dir" in r).toBe(true);
     const build = calls.find((c) => c[1] === "build")!;
     expect(build).toContain("WESLEY=0.3.0-alpha.4");
@@ -281,17 +332,17 @@ describe("runImage", () => {
   });
   test("no Docker is an error naming it, and nothing is built", () => {
     const calls: string[][] = [];
-    expect(runImage(root(), fake(calls, { info: 1, build: 0 }))).toMatchObject({ error: expect.stringContaining("Docker is not available") });
+    expect(runImage(root(), fake(calls, { info: 1, build: 0 }), noHistory)).toMatchObject({ error: expect.stringContaining("Docker is not available") });
     expect(calls.some((c) => c[1] === "build")).toBe(false);
   });
   test("a failed build is an error, not an output", () => {
-    expect(runImage(root(), fake([], { info: 0, build: 1 }))).toMatchObject({ error: expect.stringContaining("docker build failed (exit 1)") });
+    expect(runImage(root(), fake([], { info: 0, build: 1 }), noHistory)).toMatchObject({ error: expect.stringContaining("docker build failed (exit 1)") });
   });
   test("an SDL that defines a type twice is refused before anything is built", () => {
     const r = root();
     writeFileSync(join(r, SDL), readFileSync(join(r, SDL), "utf8") + "\ntype RunBootstrap {\n  a: String!\n}\n");
     const calls: string[][] = [];
-    expect(() => runImage(r, fake(calls))).toThrow(/type RunBootstrap is defined twice/);
+    expect(() => runImage(r, fake(calls), noHistory)).toThrow(/type RunBootstrap is defined twice/);
     expect(calls.some((c) => c[1] === "build")).toBe(false);
   });
   test("an enum, scalar, union, interface or input defined twice is refused as a type is", () => {
@@ -449,7 +500,16 @@ cp -R "$FAKE_IMAGE"/. "$dest"/
     const lines = p.stdout.toString().trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
     return { status: p.exitCode, lines, calls, stderr: p.stderr.toString() };
   };
-  const stale = () => { const r = root(); writeFileSync(join(r, SDL), readFileSync(join(r, SDL), "utf8") + "\n# edit\n"); return r; };
+  /** A tree whose baseline resolves (a commit that is origin/main) and holds no release history. */
+  const gitRoot = () => {
+    const r = root();
+    for (const a of [["init", "-q", "-b", "work"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "baseline"], ["update-ref", "refs/remotes/origin/main", "HEAD"]]) {
+      const g = Bun.spawnSync(["git", "-C", r, ...a]);
+      if (g.exitCode !== 0) throw new Error(g.stderr.toString());
+    }
+    return r;
+  };
+  const stale = () => { const r = gitRoot(); writeFileSync(join(r, SDL), readFileSync(join(r, SDL), "utf8") + "\n# edit\n"); return r; };
 
   test("--check --offline on a clean tree: exit 0, docker:false, Docker never called", () => {
     const p = proc(root(), ["--check", "--offline"]);
@@ -464,7 +524,7 @@ cp -R "$FAKE_IMAGE"/. "$dest"/
     expect(p.calls).toEqual([]);
   });
   test("--check on a clean tree runs the image (docker info, then build with the versions) and passes", () => {
-    const p = proc(root(), ["--check"]);
+    const p = proc(gitRoot(), ["--check"]);
     expect(p.status, p.stderr).toBe(0);
     expect(p.lines[0]).toMatchObject({ mode: "check", docker: true, ok: true });
     expect(p.calls[0]).toStartWith("info");
@@ -480,9 +540,15 @@ cp -R "$FAKE_IMAGE"/. "$dest"/
     const img = image(".");
     const f = join(img, SCHEMAS, "parley-vous.end.schema.json");
     writeFileSync(f, readFileSync(f, "utf8").replace("POSIX time", "Unix time"));
-    const p = proc(root(), ["--check"], { FAKE_IMAGE: img });
+    const p = proc(gitRoot(), ["--check"], { FAKE_IMAGE: img });
     expect(p.status).toBe(1);
     expect(p.lines[0].problems.map((x: Problem) => `${x.code} ${x.path}`)).toContain("output.differs schemas/parley-vous.end.schema.json");
+  });
+  test("--check with a baseline that cannot be resolved: exit 2, generate.released_baseline_unresolved, and Docker is never asked to build", () => {
+    const p = proc(root(), ["--check"]);
+    expect(p.status).toBe(2);
+    expect(p.lines[0]).toMatchObject({ event: "error", code: "generate.released_baseline_unresolved" });
+    expect(p.calls.some((c) => c.includes("build"))).toBe(false);
   });
   test("--check with Docker unavailable: exit 2, docker_failed, not a pass", () => {
     const p = proc(root(), ["--check"], { FAKE_DOCKER_INFO: "1" });
