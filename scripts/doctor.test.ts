@@ -20,6 +20,13 @@ const edit = (s: string, i: number, f: (o: Record<string, unknown>) => Record<st
   return ls.join("\n") + "\n";
 };
 
+/** The receipt with no redaction recorded in it (no head `redacted`, no `redaction` event), its `end` still saying `redacted: true`, and closing with `status`. */
+const unredacted = (r: string, status: number) => {
+  const head = edit(r, 0, (o) => { const { redacted: _, ...rest } = o; return rest; });
+  const noEvent = edit(head, 5, () => null);
+  return edit(noEvent, 5, (o) => ({ ...o, status, redacted: true }));
+};
+
 describe("parley doctor", () => {
   test("the conforming fixture conforms", () => {
     const vs = doctor(conforming());
@@ -112,8 +119,20 @@ describe("parley doctor", () => {
     ["an event after end", (r) => r + '{"event":"receipt.step","t":1795326412402,"seq":8,"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","decision":"late","because":"x","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n', ["R7.after_end", "R7.end_not_final", "R7.receipt_no_end"]],
     ["status 2 with no error", (r) => edit(r, 6, (o) => ({ ...o, status: 2 })), ["R7.status2_no_error"]],
     ["end.redacted disagrees", (r) => edit(r, 6, (o) => ({ ...o, redacted: false })), ["R8.redacted_aggregate"]],
+    // Fail closed (spec §3.3, flyingrobots/parley-vous#329): `true` with neither the head's
+    // `redacted` nor a `redaction` event is a writer's uncertain append, and only a run that
+    // recorded a sink failure (status 4) can have had one.
+    ["end.redacted true with no redaction in a run that closed 0", (r) => unredacted(r, 0), ["R8.redacted_aggregate"]],
     ["a line from another run", (r) => edit(r, 3, (o) => ({ ...o, run: "01JD3KS9T4U8V1W5X2Y7Z3A6B9" })), ["R6.run"]],
   ];
+  test("a receipt alone may say redacted with no redaction in it when the run closed 4", () => {
+    expect(rules(doctor({ receipt: unredacted(read("conforming", "receipt"), 4) }))).toEqual([]);
+  });
+  test("streams and a receipt may say redacted with no redaction in it when the run closed 4", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: edit(c.stdout, 2, (o) => ({ ...o, status: 4 })), receipt: unredacted(c.receipt, 4) });
+    expect(rules(vs)).toEqual([]);
+  });
   test("a receipt alone that does not exist is a violation, not a pass", () => {
     expect(rules(doctor({ receipt: undefined, receiptPresent: false }))).toEqual(["R5.receipt_missing"]);
   });
