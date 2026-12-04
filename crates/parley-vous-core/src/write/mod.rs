@@ -147,6 +147,7 @@
 pub mod number;
 
 mod check;
+mod copies;
 mod declared;
 mod discovery;
 mod head;
@@ -168,6 +169,7 @@ mod start;
 mod withhold;
 
 pub use check::check_line;
+pub use copies::Copies;
 pub use declared::{
     DeclaredSecrets, Supplied, UnreadableVariable, collect_secret_values, redact_argv,
 };

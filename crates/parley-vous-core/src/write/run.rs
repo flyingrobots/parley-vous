@@ -553,6 +553,25 @@ impl Run {
         Ok(Emitted { line, sidecar })
     }
 
+    /// Not built yet.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Run::emit`].
+    #[expect(clippy::too_many_arguments, reason = "a stub, replaced by the fix")]
+    pub fn emit_with_receipt_extra<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        route: Route,
+        record: &Record,
+        _receipt_extra: &Map<String, serde_json::Value>,
+        scrub: &Scrub<'_>,
+    ) -> Result<Emitted, Refusal> {
+        self.emit(fs, clock, streams, route, record, scrub)
+    }
+
     /// Reports an uncaught failure of the tool as the `error` the protocol requires, code
     /// `uncaught.exception` (spec §6). The problem is the tool's text and is scrubbed.
     ///
