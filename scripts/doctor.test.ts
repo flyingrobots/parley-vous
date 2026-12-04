@@ -242,6 +242,20 @@ describe("parley doctor", () => {
     const vs = doctor({ ...c, stdout: "", receipt: replaceLine(c.receipt, 6, end) });
     expect(rules(vs)).toEqual(["R2.seq", "R3.invalid", "R4.no_bootstrap", "R7.end_not_final"]);
   });
+  // Once the receipt's head names the run, R6 and R7 judge only that run's lines; a line of another
+  // run is R6.run and nothing else (spec §1.3, §3.4).
+  const foreign = '"01JD3KS9T4U8V1W5X2Y7Z3A6B9"';
+  test("with an empty stdout capture, a line of another run at the receipt's seq is R6.run, not a copy that disagrees", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", stderr: note(4, foreign) + "\n" });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run"]);
+  });
+  test("with an empty stdout capture, an error of another run neither moves the final seq nor answers status 2", () => {
+    const c = conforming();
+    const error = `{"event":"error","t":1795326412400,"seq":99,"run":${foreign},"code":"x.failed","problem":"another run's error","_schema":{"id":"x.error","version":"1.0.0"}}\n`;
+    const vs = doctor({ ...c, stdout: "", stderr: error, receipt: edit(c.receipt, 6, (o) => ({ ...o, status: 2 })) });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run", "R7.status2_no_error"]);
+  });
   test("with an empty stdout capture, a receipt of a million events is judged without overflowing", () => {
     // Spreading a million values into one call exceeds the engine's stack (Bun 1.4.5 throws a
     // RangeError at 1,000,000 and not at 500,000), so the final seq is found without one.
