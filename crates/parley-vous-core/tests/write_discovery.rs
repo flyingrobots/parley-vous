@@ -978,3 +978,61 @@ fn every_way_a_document_can_pin_a_pair_is_held_to_the_pair_it_is_declared_for() 
     )
     .unwrap();
 }
+
+// Codex round 2: identity is decided by evaluating the document, not by reading its spellings.
+
+#[test]
+fn a_pin_inside_an_all_of_branch_is_held_to_the_declared_pair() {
+    let stamp = |branch: Value| json!({"type": "object", "allOf": [branch]});
+    let wrong_const = stamp(
+        json!({"properties": {"_schema": {"const": {"id": "count.other", "version": "1.0.0"}}}}),
+    );
+    let wrong_nested = stamp(
+        json!({"allOf": [{"properties": {"_schema": {"properties": {"version": {"enum": ["9.9.9"]}}}}}]}),
+    );
+    for (how, document) in [
+        ("const in an allOf branch", wrong_const),
+        ("enum in a nested allOf", wrong_nested),
+    ] {
+        let wrong = EmittedType {
+            schema: Some(document),
+            ..typed("count.plan", false)
+        };
+        let problem = refusal(&with_emits(vec![wrong]), Discovery::Help, Some("plan"));
+        assert!(problem.contains("count.plan@1.0.0"), "{how}: {problem}");
+    }
+    let right = stamp(
+        json!({"properties": {"_schema": {"const": {"id": "count.plan", "version": "1.0.0"}}}}),
+    );
+    let ok = EmittedType {
+        schema: Some(right),
+        ..typed("count.plan", false)
+    };
+    discovery_records(
+        &with_emits(vec![ok]),
+        Discovery::Help,
+        Some("plan"),
+        &bookkeeping(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_document_the_writer_cannot_evaluate_cannot_be_shown_to_be_for_its_pair() {
+    // A `$ref` could hide a pin; so could any construct outside the subset. Unverifiable is refused.
+    for document in [
+        json!({"$ref": "#/$defs/stamp", "$defs": {"stamp": {"properties": {"_schema": {"const": {"id": "count.other", "version": "1.0.0"}}}}}}),
+        json!({"type": "object", "pattern": "^a"}),
+        json!({"$schema": "http://json-schema.org/draft-07/schema#"}),
+    ] {
+        let doc = EmittedType {
+            schema: Some(document),
+            ..typed("count.plan", false)
+        };
+        let problem = refusal(&with_emits(vec![doc]), Discovery::Help, Some("plan"));
+        assert!(
+            problem.contains("count.plan@1.0.0") && problem.contains("cannot be evaluated"),
+            "{problem}"
+        );
+    }
+}

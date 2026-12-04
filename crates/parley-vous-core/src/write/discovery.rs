@@ -123,8 +123,15 @@ pub enum DiscoveryError {
     PairMismatch {
         /// The pair it is declared for, as `id@version`.
         declared: String,
-        /// The pair its `_schema` constants pin, as `id@version`.
+        /// The pair it pins, as `id@version`, when a `const` or an `enum` of one says so, else
+        /// `another pair`: the document refused the declared pair at `_schema`.
         pinned: String,
+    },
+    /// A document the writer cannot evaluate: it cannot be shown to be for the pair it is
+    /// declared for, since a construct outside the subset could pin another.
+    PairUnverifiable {
+        /// The pair it is declared for, as `id@version`.
+        declared: String,
     },
     /// Two declarations give one pair two different documents (spec §4.5: exact pairs).
     ConflictingDocuments {
@@ -147,6 +154,9 @@ impl DiscoveryError {
             Self::PairMismatch { declared, pinned } => {
                 alloc::format!("the document declared for {declared} pins {pinned}")
             }
+            Self::PairUnverifiable { declared } => alloc::format!(
+                "the document declared for {declared} cannot be evaluated, so it cannot be shown to be for that pair"
+            ),
             Self::ConflictingDocuments { id, version } => {
                 alloc::format!("{id}@{version} has two different schema documents")
             }
@@ -484,20 +494,7 @@ fn declared_documents(tool: &ToolSpec) -> Result<BTreeMap<(&str, &str), &Value>,
             if value_nests_beyond(document, MAX_DEPTH - 1) {
                 return Err(Refusal::TooDeep.into());
             }
-            for (id, version) in pinned_pairs(document) {
-                if id.as_deref().is_some_and(|i| i != t.id)
-                    || version.as_deref().is_some_and(|v| v != t.version)
-                {
-                    return Err(DiscoveryError::PairMismatch {
-                        declared: alloc::format!("{}@{}", t.id, t.version),
-                        pinned: alloc::format!(
-                            "{}@{}",
-                            id.as_deref().unwrap_or(&t.id),
-                            version.as_deref().unwrap_or(&t.version)
-                        ),
-                    });
-                }
-            }
+            identity_check(document, &t.id, &t.version)?;
             match documents.entry((t.id.as_str(), t.version.as_str())) {
                 alloc::collections::btree_map::Entry::Vacant(slot) => {
                     slot.insert(document);
@@ -551,10 +548,56 @@ fn fixed(subschema: &Value) -> Option<&Value> {
     }
 }
 
+/// Whether `document` is for the pair it is declared for, decided by EVALUATING it, not by reading
+/// the ways it can spell a pin: a probe line whose `_schema` is the declared pair is held to the
+/// document, and a refusal at `/_schema` (or under it) means the document pins something else,
+/// through `const`, `enum`, `allOf`, `if` or whatever else the subset can state. A document the
+/// evaluator cannot decide (a construct outside the subset, another dialect) cannot be shown to
+/// be for its pair, and is refused as such. Failures elsewhere in the probe (the members it lacks)
+/// are not the document's identity.
+fn identity_check(document: &Value, id: &str, version: &str) -> Result<(), DiscoveryError> {
+    let declared = alloc::format!("{id}@{version}");
+    let mut stamp = Map::new();
+    stamp.insert("id".to_owned(), Value::String(id.to_owned()));
+    stamp.insert("version".to_owned(), Value::String(version.to_owned()));
+    let mut probe = Map::new();
+    probe.insert("_schema".to_owned(), Value::Object(stamp));
+    match crate::schema::evaluate_declared(document, &Value::Object(probe)) {
+        crate::schema::Declared::Undecided { .. } => {
+            Err(DiscoveryError::PairUnverifiable { declared })
+        }
+        crate::schema::Declared::Invalid { pointers, .. }
+            if pointers
+                .iter()
+                .any(|p| p == "/_schema" || p.starts_with("/_schema/")) =>
+        {
+            let pinned = pinned_pairs(document)
+                .into_iter()
+                .find(|(i, v)| {
+                    i.as_deref().is_some_and(|i| i != id)
+                        || v.as_deref().is_some_and(|v| v != version)
+                })
+                .map_or_else(
+                    || String::from("another pair"),
+                    |(i, v)| {
+                        alloc::format!(
+                            "{}@{}",
+                            i.as_deref().unwrap_or(id),
+                            v.as_deref().unwrap_or(version)
+                        )
+                    },
+                );
+            Err(DiscoveryError::PairMismatch { declared, pinned })
+        }
+        _ => Ok(()),
+    }
+}
+
 /// What a document pins of the pair it is for, in each way its `_schema` member can fix it: the
 /// member itself fixed to `{id, version}` (`const`, or an `enum` of one), or `id` and `version`
 /// each fixed (`properties`, by the same two). Each way is one `(id, version)`, either half absent
 /// when that way does not fix it; a document that pins nothing gives none.
+/// Used only to name the pair a document pins when it says so plainly; the decision is `identity_check`.
 fn pinned_pairs(document: &Value) -> Vec<(Option<String>, Option<String>)> {
     let Some(stamp) = document.get("properties").and_then(|p| p.get("_schema")) else {
         return Vec::new();
