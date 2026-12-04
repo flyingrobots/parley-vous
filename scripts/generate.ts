@@ -198,10 +198,17 @@ export function linkedPath(root: string, rel: string): string | null {
   return null;
 }
 
-/** The first symbolic link among the directories generating writes into, or null. */
-export function outputLink(root: string): string | null {
-  for (const dir of [SCHEMAS, "generated", dirname(MESSAGES)]) {
-    const l = linkedPath(root, dir);
+/**
+ * The first symbolic link among what generating writes through, or null: the directories it writes
+ * into and every file it writes or removes, each looked at with lstat from the checkout root. The
+ * files are the bundle, the Rust module, the manifest, every schema file already in `schemas/`
+ * (a link there is not listed as a file, yet writing its name would write its target) and the
+ * schema paths the caller says it is about to write.
+ */
+export function outputLink(root: string, writing: string[] = []): string | null {
+  const present = existsSync(join(root, SCHEMAS)) ? readdirSync(join(root, SCHEMAS)).filter((n) => n.endsWith(".schema.json")).map((n) => `${SCHEMAS}/${n}`) : [];
+  for (const path of [SCHEMAS, "generated", dirname(MESSAGES), BUNDLE, MESSAGES, MANIFEST, ...present, ...writing]) {
+    const l = linkedPath(root, path);
     if (l) return l;
   }
   return null;
@@ -212,7 +219,7 @@ export function writeOutput(root: string, outDir: string): { schemas: number } {
   const made = readOutput(outDir);
   if (!made.bundle || Object.keys(made.schemas).length === 0) throw new Error("the image wrote no schemas or no bundle");
   if (!made.messages) throw new Error("the image wrote no Rust module");
-  const linked = outputLink(root);
+  const linked = outputLink(root, Object.keys(made.schemas));
   if (linked) throw new Error(`${linked} is a symbolic link; generating would write outside the checkout's own files through it`);
   mkdirSync(join(root, SCHEMAS), { recursive: true });
   mkdirSync(dirname(join(root, MESSAGES)), { recursive: true });
