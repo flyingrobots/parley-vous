@@ -20,17 +20,33 @@ export type HeadingForm = "dated" | "pending" | "malformed";
 export type HeadingState = "missing" | "duplicate" | HeadingForm;
 export interface VersionHeading { version: string; form: HeadingForm; line: string }
 
-const HEADING = /^## \[(\d+\.\d+\.\d+)\](.*)$/gm;
+const HEADING = /^## \[(\d+\.\d+\.\d+)\](.*)$/;
 const DATED = /^ — \d{4}-\d{2}-\d{2}$/;
-const PENDING = / — unreleased$/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
-/** Every `## [X.Y.Z]` heading of a changelog, in order, with its form. `## [Unreleased]` is not one. */
+/**
+ * Every `## [X.Y.Z]` heading of a changelog, in order, with its form. `## [Unreleased]` is not one,
+ * and neither is anything inside a fenced code block: an example of a heading is not a heading. A
+ * fence closes at a line of the same character, at least as long, and one left open hides the rest.
+ */
 export function versionHeadings(log: string): VersionHeading[] {
-  return [...log.matchAll(HEADING)].map((m) => {
+  const out: VersionHeading[] = [];
+  let fence: string | null = null;
+  for (const line of log.split("\n")) {
+    const f = FENCE.exec(line);
+    if (fence === null) {
+      if (f) { fence = f[1]!; continue; }
+    } else {
+      if (f && f[1]![0] === fence[0] && f[1]!.length >= fence.length && line.trim() === f[1]) fence = null;
+      continue;
+    }
+    const m = HEADING.exec(line);
+    if (!m) continue;
     const rest = m[2] ?? "";
     const form: HeadingForm = DATED.test(rest) ? "dated" : rest === " — unreleased" ? "pending" : "malformed";
-    return { version: m[1] ?? "", form, line: m[0] };
-  });
+    out.push({ version: m[1] ?? "", form, line: m[0] });
+  }
+  return out;
 }
 
 /** What the changelog says of `version`: no heading, more than one, or the form of its one heading. */
