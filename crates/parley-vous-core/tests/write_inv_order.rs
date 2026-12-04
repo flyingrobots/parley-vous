@@ -16,8 +16,7 @@ use serde_json::{Map, Value};
 
 /// The vector the issue fixes, `𐀀` (U+10000) and `～` (U+FF5E): UTF-16 puts the first before the
 /// second (0xD800 < 0xFF5E), UTF-8 and code points the other way round.
-const FIXED_TEXT: &str =
-    r#"{"command":"run","inputs":[],"resolved":{"𐀀":1,"～":2},"tool":"key-order-test","v":"1.0.0"}"#;
+const FIXED_TEXT: &str = r#"{"command":"run","inputs":[],"resolved":{"𐀀":1,"～":2},"tool":"key-order-test","v":"1.0.0"}"#;
 const FIXED_SHA256: &str = "060e0f97a04547a9eed33d5b6fe16ea175fb9fab1997105d81224debb8cd44de";
 
 fn cases() -> Vec<Value> {
