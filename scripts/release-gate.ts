@@ -21,6 +21,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { checkConsumer, type ConsumerCode, type ConsumerResult } from "./clean-consumer.ts";
+import { whyNotReleasable } from "./changelog-heading.ts";
 import { OUTPUT_SCHEMA as CHECK_SCHEMA, artifactInventory, changelogEntries, checkRelease, human as humanCheck, names, snapshotPath, type Line as CheckLine, type Refusal } from "./release-check.ts";
 
 export const GATE_SCHEMA = { id: "parley-vous.tooling.release_gate", version: "1.0.0" } as const;
@@ -188,8 +189,8 @@ export function runGate(o: GateOptions): Gate {
   const onMain = head.ok && git(repo, "rev-parse", "--verify", "--quiet", "origin/main^{commit}").ok && git(repo, "merge-base", "--is-ancestor", "HEAD", "origin/main").ok;
   if (!onMain) refuse("gate.not_on_default_branch", `HEAD (${head.out || "no commit"}) is not on origin/main: a release is tagged on the default branch, after the pull request that prepared it has merged`);
   const changelog = (() => { try { return readFileSync(join(pkg.path, "CHANGELOG.md"), "utf8"); } catch { return ""; } })();
-  if (pkg.version === null || !changelogEntries(changelog).releases.some((r) => r.version === pkg.version))
-    refuse("gate.changelog_heading_missing", `packages/${pkg.dir}/CHANGELOG.md has no dated heading "## [${pkg.version ?? "?"}] — YYYY-MM-DD" for the version being released`);
+  const headingWhy = pkg.version === null ? "the manifest has no version" : whyNotReleasable(changelog, pkg.version);
+  if (headingWhy !== null) refuse("gate.changelog_heading_missing", `packages/${pkg.dir}/CHANGELOG.md: ${headingWhy}`);
   if (o.tag !== undefined && o.tag !== `${pkg.dir}-v${pkg.version ?? ""}`)
     refuse("gate.tag_mismatch", `the tag ${JSON.stringify(o.tag)} is not ${pkg.dir}-v${pkg.version ?? "?"}, the tag of the version packages/${pkg.dir} is at`);
 
