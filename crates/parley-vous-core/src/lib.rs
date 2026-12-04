@@ -44,6 +44,7 @@
 
 extern crate alloc;
 
+mod contain;
 pub mod digest;
 pub mod format;
 pub mod location;

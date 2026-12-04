@@ -96,6 +96,41 @@ pub enum Refusal {
         /// What the clock said, in milliseconds since the epoch.
         reading: i64,
     },
+    /// The record's event is one the writer owns (`run`, `startup.failed`, `receipt.head`,
+    /// `sidecar`, `redaction`, `end`): each has its own method, and a tool's record never takes
+    /// its name. Nothing is written and no `seq` is taken.
+    ReservedEvent,
+    /// A record routed to a stream that is not its own: stderr is for errors and warnings only,
+    /// and a result goes to standard output and the receipt, not to the receipt alone
+    /// (spec §1.2, §6). Nothing is written and no `seq` is taken.
+    WrongRoute,
+    /// A call out of order: a line before the head, a second head, or `end` before the head.
+    OutOfOrder,
+    /// `end` with a status the protocol reserves and the run has not earned: `3` is a startup
+    /// failure and no run that bootstrapped has it, `2` is a reported structured error, and `4`
+    /// is a failed output, receipt or finalisation, accepted only when the run records a failure
+    /// (spec §3.4).
+    ReservedStatus,
+    /// A JSON Pointer that records where a secret was replaced would itself carry a declared
+    /// secret as published: escaped (a member named `token/suffix` is `token~1suffix` in a
+    /// pointer, which a secret `token~1suffix` equals) or assembled (a secret `/note` is the pointer
+    /// to `note`): an occurrence of a secret that overlaps text the tool chose. An occurrence
+    /// inside the writer's own words in a pointer (its member names, separators, indexes) is never
+    /// refused. The receipt cannot both record the place and not leak
+    /// it, so the record is refused whole: none of it is written and it takes no `seq`.
+    ///
+    /// From [`Run::emit`](crate::write::Run::emit): a diagnostic that was waiting and was drained
+    /// earlier in the same call stays written, in order, and keeps its `seq`, and the withheld
+    /// record makes the run end with status 4. From [`Run::write_head`](crate::write::Run::write_head):
+    /// nothing is written and the run is unchanged (no status is recorded: no head exists yet), so
+    /// the caller builds a corrected head and calls again.
+    PointerCarriesSecret,
+    /// The run has ended: nothing follows `end`, on any stream, an error included (spec §3.3).
+    AfterEnd,
+    /// `end` with status 0 after an `error` was reported: a run that reported an error ends 2
+    /// (spec §3.4), unless a failure takes precedence: after a recorded sink or port failure the
+    /// run still refuses `end(0)`, and `end(2)` closes it with status 4, not 2.
+    StatusContradictsError,
     /// The record was built from another supplied-secret state than the one it is written with (a head
     /// built before a credential joined, or before a source supplied a value already known): what was scrubbed
     /// is not what the writer would scrub, so it is not written. Nothing is written and no `seq`
@@ -167,6 +202,17 @@ impl fmt::Display for Refusal {
                 f,
                 "the clock read {reading} ms, which a line cannot hold as t (0 to 2^53-1)"
             ),
+            Self::WrongRoute => f.write_str("only errors and warnings go to standard error, and a result is not for the receipt alone"),
+            Self::ReservedEvent => f.write_str("the event is one the writer owns"),
+            Self::OutOfOrder => f.write_str("the run's head must be written once, before any line"),
+            Self::ReservedStatus => f.write_str("the status is reserved by spec §3.4"),
+            Self::PointerCarriesSecret => f.write_str(
+                "the pointer to a replaced value would carry a declared secret",
+            ),
+            Self::AfterEnd => f.write_str("the run has ended; nothing follows end (spec §3.3)"),
+            Self::StatusContradictsError => {
+                f.write_str("a run that reported an error cannot end with status 0 (spec §3.4)")
+            }
             Self::SecretsDiffer => f.write_str(
                 "the record was built from another supplied-secret state than the one it is written with",
             ),

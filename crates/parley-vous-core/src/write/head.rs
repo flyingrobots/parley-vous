@@ -31,7 +31,9 @@ use crate::write::line::{Line, LineWriter};
 use crate::write::record::{Record, nests_beyond};
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::render::MAX_DEPTH;
-use crate::write::scrub::{Scrub, scrub_body, scrub_value};
+use crate::write::scrub::{
+    Pointer, Scrub, check_publishable, scrub_body, scrub_body_pointers, scrub_value,
+};
 use crate::write::secrets::SecretSet;
 
 /// A declared input of the run, as the head describes it: where it is, what it is for, and the
@@ -138,9 +140,13 @@ pub fn build_head(
         return Err(Refusal::TooDeep);
     }
     let secrets = supplied.values();
-    let (effects, effects_pointers) = scrub_effects(&input.effects, secrets)?;
+    let (effects, effects_found) = scrub_effects(&input.effects, secrets)?;
+    check_publishable(secrets, &effects_found)?;
+    let effects_pointers: Vec<String> = effects_found.into_iter().map(Pointer::into_text).collect();
     let (argv, argv_indexes) = redact_argv(input.argv, secrets, declared.flags());
-    let (resolved, resolved_pointers) = scrub_body(input.resolved, secrets, &Scrub::Tool)?;
+    let (resolved, found) = scrub_body_pointers(input.resolved, secrets, &Scrub::Tool)?;
+    check_publishable(secrets, &found)?;
+    let resolved_pointers: Vec<String> = found.into_iter().map(Pointer::into_text).collect();
     // `path` and `role` are the protocol's own names and are never renamed; their values are the
     // tool's and are scrubbed.
     let descriptors = descriptor_values(input.inputs);
@@ -264,7 +270,7 @@ const BOOKKEEPING_FIELDS: [&str; 2] = ["op", "scope"];
 fn scrub_effects(
     effects: &HeadEffects,
     secrets: &SecretSet,
-) -> Result<(HeadEffects, Vec<String>), Refusal> {
+) -> Result<(HeadEffects, Vec<Pointer>), Refusal> {
     // Before anything is merged into one map: a member the tool added under a typed name would
     // be taken for the typed field, one of the two silently lost (§1.5 rule 2).
     if TYPED_EFFECTS
@@ -278,7 +284,7 @@ fn scrub_effects(
             at: String::from("/effects"),
         })
     };
-    let mut pointers: Vec<String> = Vec::new();
+    let mut pointers: Vec<Pointer> = Vec::new();
     // The protocol's own members, and the protocol's fields of each bookkeeping entry, in one
     // holder so the writer's positions apply.
     let mut owned = Map::new();
@@ -312,7 +318,7 @@ fn scrub_effects(
     }
     let mut holder = Map::new();
     holder.insert(String::from("effects"), Value::Object(owned));
-    let (holder, found) = scrub_body(&holder, secrets, &Scrub::Writer { verbatim: &[] })?;
+    let (holder, found) = scrub_body_pointers(&holder, secrets, &Scrub::Writer { verbatim: &[] })?;
     pointers.extend(found);
     let Some(Value::Object(mut merged)) = holder.get("effects").cloned() else {
         return Err(invalid());
@@ -325,8 +331,8 @@ fn scrub_effects(
             let at = alloc::format!("/effects/bookkeeping/{index}");
             match ext {
                 Extension::Fields(ext) => {
-                    let (ext, found) = scrub_body(&ext, secrets, &Scrub::Tool)?;
-                    pointers.extend(found.into_iter().map(|p| alloc::format!("{at}{p}")));
+                    let (ext, found) = scrub_body_pointers(&ext, secrets, &Scrub::Tool)?;
+                    pointers.extend(found.into_iter().map(|p| p.prefixed(&at)));
                     let Value::Object(own) = entry else {
                         return Err(invalid());
                     };
@@ -339,14 +345,14 @@ fn scrub_effects(
                 }
                 Extension::Whole(value) => {
                     let (done, found) = scrub_value(&value, secrets, &Scrub::Tool)?;
-                    pointers.extend(found.into_iter().map(|p| alloc::format!("{at}{p}")));
+                    pointers.extend(found.into_iter().map(|p| p.prefixed(&at)));
                     *entry = done;
                 }
             }
         }
     }
-    let (tool, found) = scrub_body(&tool, secrets, &Scrub::Tool)?;
-    pointers.extend(found.into_iter().map(|p| alloc::format!("/effects{p}")));
+    let (tool, found) = scrub_body_pointers(&tool, secrets, &Scrub::Tool)?;
+    pointers.extend(found.into_iter().map(|p| p.prefixed("/effects")));
     for (name, value) in tool {
         if merged.contains_key(&name) {
             return Err(Refusal::Invalid(Violation::RepeatedName));

@@ -52,37 +52,95 @@ pub fn check_line(text: &str) -> Result<(), Refusal> {
     walk(&value, shape_for(stamp("id"), stamp("version")), &mut path)
 }
 
-fn walk(value: &Value, shape: &Shape, path: &mut Vec<String>) -> Result<(), Refusal> {
+/// The JSON Pointer of every place the line breaks its schema's shape: a forbidden `null`, a typed
+/// field of another kind, an integer field that is not a whole number in range. [`check_line`]
+/// stops at the first; this keeps going, so a refusal can name them all (spec §5.3). A line that
+/// is not readable has none to name.
+pub(crate) fn violations_of(text: &str) -> Vec<String> {
+    let Ok(value) = from_line::<Value>(text) else {
+        return Vec::new();
+    };
+    let stamp = |name: &str| {
+        value
+            .get("_schema")
+            .and_then(|schema| schema.get(name))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+    };
+    let mut found = Vec::new();
+    collect(
+        &value,
+        shape_for(stamp("id"), stamp("version")),
+        &mut Vec::new(),
+        &mut found,
+    );
+    found
+}
+
+/// The one rule for a node: the way it breaks its shape, if it does. [`walk`] stops at the first
+/// node that does, and [`collect`] names them all, so the refusal and the diagnostic that names
+/// the fields cannot disagree about which nodes are wrong.
+fn node_violation(value: &Value, shape: &Shape, path: &[String]) -> Option<Violation> {
     match value {
-        Value::Null if shape.forbids_null(path) => {
-            Err(Refusal::Invalid(Violation::Null { at: pointer(path) }))
-        }
+        Value::Null if shape.forbids_null(path) => Some(Violation::Null { at: pointer(path) }),
         other
             if !matches!(other, Value::Number(_) | Value::Null)
                 && shape.integer_at(path).is_some() =>
         {
-            Err(Refusal::Invalid(Violation::Integer {
+            Some(Violation::Integer {
                 at: pointer(path),
                 fault: IntegerFault::NotAnInteger,
-            }))
+            })
         }
         other
             if value_kind(other)
                 .is_some_and(|k| shape.kind_at(path).is_some_and(|want| want != k)) =>
         {
-            Err(Refusal::Invalid(Violation::Type { at: pointer(path) }))
+            Some(Violation::Type { at: pointer(path) })
         }
         Value::Number(number) => {
-            if let Some(field) = shape.integer_at(path)
-                && let Some(fault) = integer_fault(&number.to_string(), field.min, field.max)
-            {
-                return Err(Refusal::Invalid(Violation::Integer {
+            let field = shape.integer_at(path)?;
+            integer_fault(&number.to_string(), field.min, field.max).map(|fault| {
+                Violation::Integer {
                     at: pointer(path),
                     fault,
-                }));
-            }
-            Ok(())
+                }
+            })
         }
+        _ => None,
+    }
+}
+
+fn collect(value: &Value, shape: &Shape, path: &mut Vec<String>, found: &mut Vec<String>) {
+    // A node that breaks its shape is named and not descended into, as `walk` stops there.
+    if node_violation(value, shape, path).is_some() {
+        found.push(pointer(path));
+        return;
+    }
+    match value {
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                path.push(format!("{index}"));
+                collect(item, shape, path, found);
+                path.pop();
+            }
+        }
+        Value::Object(members) => {
+            for (name, member) in members {
+                path.push(name.clone());
+                collect(member, shape, path, found);
+                path.pop();
+            }
+        }
+        _ => {}
+    }
+}
+
+fn walk(value: &Value, shape: &Shape, path: &mut Vec<String>) -> Result<(), Refusal> {
+    if let Some(violation) = node_violation(value, shape, path) {
+        return Err(Refusal::Invalid(violation));
+    }
+    match value {
         Value::Array(items) => {
             for (index, item) in items.iter().enumerate() {
                 path.push(format!("{index}"));

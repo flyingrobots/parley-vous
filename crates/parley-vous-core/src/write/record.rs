@@ -31,6 +31,9 @@ pub struct Record {
     unrepresentable: Vec<String>,
     /// Body members to write first, in this order (see [`Record::ordered`]).
     order: Vec<&'static str>,
+    /// Places (JSON Pointers into the body) whose strings the record's builder wrote already
+    /// scrubbed, from a `ScrubbedPointer`: a writer-mode scrub writes them as they are.
+    verbatim: Vec<String>,
 }
 
 impl core::fmt::Debug for Record {
@@ -103,6 +106,7 @@ impl Record {
             body: members,
             unrepresentable: Vec::new(),
             order: Vec::new(),
+            verbatim: Vec::new(),
         })
     }
 
@@ -150,6 +154,17 @@ impl Record {
     pub fn ordered(mut self, first: &[&'static str]) -> Self {
         self.order = first.to_vec();
         self
+    }
+
+    /// This record with the strings at `places` marked as already scrubbed.
+    #[must_use]
+    pub(crate) fn with_verbatim_places(mut self, places: Vec<String>) -> Self {
+        self.verbatim = places;
+        self
+    }
+
+    pub(crate) fn verbatim_places(&self) -> &[String] {
+        &self.verbatim
     }
 
     pub(crate) fn order(&self) -> &[&'static str] {

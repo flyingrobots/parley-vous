@@ -7,14 +7,15 @@ use alloc::vec::Vec;
 use serde_json::{Map, Value};
 
 use crate::port::{Clock, Randomness, UnixMillis};
-use crate::write::check::check_line;
+use crate::write::check::{check_line, violations_of};
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 use crate::write::render::{LineParts, render_line};
-use crate::write::scrub::{Scrub, scrub_body};
+use crate::write::scrub::{Pointer, Scrub, check_publishable, scrub_body_pointers_at};
 use crate::write::secrets::SecretSet;
 use crate::write::shape::shape_for;
 use crate::write::withhold::{Check, judge};
+use crate::write::withhold::{ScrubbedPointer, occurs_outside_markers};
 
 /// The latest time a run id's 48 bits hold: 2^48-1 ms, in the year 10889.
 pub const MAX_RUN_ID_MILLIS: i64 = (1 << 48) - 1;
@@ -159,6 +160,8 @@ pub struct LineWriter {
     run: RunId,
     next_seq: u64,
     secrets: SecretSet,
+    /// Every place the last refused line broke its schema, as JSON Pointers (spec §5.3).
+    refused_at: Vec<String>,
 }
 
 impl LineWriter {
@@ -168,12 +171,41 @@ impl LineWriter {
             run,
             next_seq: 0,
             secrets,
+            refused_at: Vec::new(),
         }
+    }
+
+    /// Every place the last line the writer refused for breaking its schema broke it, as JSON
+    /// Pointers, and forgets them.
+    pub(crate) fn take_refused_at(&mut self) -> Vec<String> {
+        core::mem::take(&mut self.refused_at)
+    }
+
+    /// `text` with every declared secret replaced.
+    pub(crate) fn scrubbed(&self, text: &str) -> String {
+        self.secrets
+            .replace(text)
+            .unwrap_or_else(|| String::from(text))
+    }
+
+    /// The secrets this writer scrubs with.
+    pub(crate) fn secrets(&self) -> &SecretSet {
+        &self.secrets
+    }
+
+    /// `raw`, a JSON Pointer, scrubbed as this writer scrubs.
+    pub(crate) fn scrub_pointer(&self, raw: &str) -> ScrubbedPointer {
+        ScrubbedPointer::new(raw, &self.secrets)
     }
 
     /// Whether this writer scrubs with exactly `secrets`.
     pub(crate) fn scrubs_with(&self, secrets: &SecretSet) -> bool {
         self.secrets == *secrets
+    }
+
+    /// Whether a declared secret occurs in `text`.
+    pub(crate) fn holds_secret_in(&self, text: &str) -> bool {
+        self.secrets.occurs_in(text)
     }
 
     /// The run's identity.
@@ -226,10 +258,30 @@ impl LineWriter {
         scrub: &Scrub<'_>,
         check: &Check<'_>,
     ) -> Result<Line, Refusal> {
+        self.refused_at.clear();
         if matches!(scrub, Scrub::Tool) && self.secrets.occurs_in(record.event()) {
             return Err(Refusal::EventCarriesSecret);
         }
-        let (body, redacted_at) = scrub_body(record.body(), &self.secrets, scrub)?;
+        // A record's verbatim positions were decided by whoever built it, possibly for another
+        // writer: this writer honours one only if its own secrets are absent from the text there
+        // outside a marker. Any other position is scrubbed like the rest.
+        let whole = Value::Object(record.body().clone());
+        let places: Vec<String> = record
+            .verbatim_places()
+            .iter()
+            .filter(|place| match whole.pointer(place) {
+                Some(Value::String(text)) => !occurs_outside_markers(&self.secrets, text),
+                _ => true,
+            })
+            .cloned()
+            .collect();
+        let (body, found) = scrub_body_pointers_at(record.body(), &self.secrets, scrub, &places)?;
+        check_publishable(&self.secrets, &found)?;
+        let scrubbed_found: Vec<ScrubbedPointer> = found
+            .iter()
+            .map(|p| ScrubbedPointer::from_found(p, &self.secrets))
+            .collect();
+        let redacted_at: Vec<String> = found.into_iter().map(Pointer::into_text).collect();
         let t = line_time(clock.wall())?;
         let seq = self.next_seq;
         if matches!(scrub, Scrub::Tool) && check.document.is_some() && !redacted_at.is_empty() {
@@ -260,7 +312,7 @@ impl LineWriter {
                 record.body(),
                 &body,
                 &head,
-                &redacted_at,
+                &scrubbed_found,
                 (record.schema_id(), record.schema_version()),
             )
             .map_err(Refusal::Withheld)?;
@@ -293,7 +345,10 @@ impl LineWriter {
             }
             Err(other) => return Err(other),
         };
-        check_line(&text)?;
+        if let Err(refusal) = check_line(&text) {
+            self.refused_at = violations_of(&text);
+            return Err(refusal);
+        }
         self.next_seq += 1;
         Ok(Line {
             text,

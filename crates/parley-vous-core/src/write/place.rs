@@ -38,7 +38,9 @@ use alloc::vec::Vec;
 
 use crate::location::{Where, resolve_cwd, state_receipt_dir};
 use crate::messages::{SchemaRef, Warning};
-use crate::port::{Access, EntryKind, Environment, Filesystem, FsErrorKind};
+use crate::port::{
+    Access, DirHandle, EntryKind, Environment, Filesystem, FsError, FsErrorKind, IfAbsent,
+};
 use crate::write::ignore::{IgnoreVerdict, ignore_verdict};
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
@@ -215,8 +217,9 @@ impl Relocation {
     }
 }
 
-/// A receipt the writer created, empty, and where.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A receipt the writer created, empty, and where. It is not `Clone`: it owns the directory
+/// handle held open since placement, and a copy could let go of it under the original.
+#[derive(Debug, PartialEq, Eq)]
 pub struct Place {
     /// Which of the two locations.
     pub kind: Where,
@@ -230,6 +233,43 @@ pub struct Place {
     /// Files this run created and could not remove: the temporary ignore file, when its removal
     /// failed. Empty when nothing is left.
     pub left_behind: Vec<String>,
+    /// The receipt directory, held open since placement ([`Filesystem::open_dir`]), when the host
+    /// can. Everything the run creates inside the bundle later goes through it, and nothing
+    /// resolves the directory by path again; the run closes it when it ends. `None` for a host
+    /// that cannot hold a directory open: the receipt is appended to by path and no sidecar is
+    /// stored.
+    pub handle: Option<DirHandle>,
+}
+
+impl Place {
+    /// Lets go of the directory held open since placement, and keeps the receipt. A caller that
+    /// places a receipt and goes no further than that (it never starts a [`Run`](crate::write::Run))
+    /// calls this once it is done: the handle is the host's open directory, and nothing but a run
+    /// that ends or is abandoned lets go of it otherwise. Calling it again, or on a placement
+    /// that held nothing, does nothing.
+    pub fn release<F: Filesystem>(&mut self, fs: &mut F) {
+        if let Some(dir) = self.handle.take() {
+            fs.close_dir(dir);
+        }
+    }
+
+    /// Appends `bytes` to the receipt, which exists: through the open directory when there is
+    /// one, otherwise by path. A receipt that is gone is not created again.
+    ///
+    /// # Errors
+    ///
+    /// The host's.
+    pub(crate) fn append<F: Filesystem>(&self, fs: &mut F, bytes: &[u8]) -> Result<(), FsError> {
+        match self.handle {
+            Some(dir) => {
+                let name = self.path.rsplit('/').next().unwrap_or(&self.path);
+                fs.append_in(dir, name, bytes)
+            }
+            // By path: this relies on the host's rule for a host that creates by path (see
+            // `Filesystem::creates_anchored`): every directory from the receipt's up to `/` passes the secure-path rule.
+            None => fs.append(&self.path, bytes, IfAbsent::Fail),
+        }
+    }
 }
 
 const RELOCATED: &str = "receipt.relocated";
@@ -255,17 +295,37 @@ struct Leftovers {
 /// create that fails at the close "may exist"), so when nothing was at the name before, what is
 /// there now is this call's and is removed. A name something else held is never touched: the
 /// create refuses it with `AlreadyExists` and nothing is removed.
-fn create_receipt<F: Filesystem>(fs: &mut F, path: &str) -> Result<(), ()> {
+fn create_receipt<F: Filesystem>(
+    fs: &mut F,
+    dir: &str,
+    path: &str,
+) -> Result<Option<DirHandle>, ()> {
     let there_before = fs.metadata(path).is_ok();
-    match fs.create_new(path, b"", Access::Default) {
-        Ok(()) => Ok(()),
-        Err(e) => {
-            if !there_before && e.kind() != FsErrorKind::AlreadyExists {
-                let _ = fs.remove_file(path);
+    if !fs.creates_anchored() {
+        return match fs.create_new(path, b"", Access::Default) {
+            Ok(()) => Ok(None),
+            Err(e) => {
+                if !there_before && e.kind() != FsErrorKind::AlreadyExists {
+                    let _ = fs.remove_file(path);
+                }
+                Err(())
             }
-            Err(())
-        }
+        };
     }
+    // The directory is held open FIRST, at its canonical path (which resolves a link placement
+    // accepted), and the receipt is created through that handle, as is everything after it. A host
+    // that holds directories open and cannot hold this one has failed this location: there is no
+    // silent switch to creating by path.
+    let canonical = fs.canonicalize(dir).map_err(|_| ())?;
+    let held = fs.open_dir(&canonical).map_err(|_| ())?;
+    let name = path.rsplit('/').next().unwrap_or(path);
+    // The host leaves nothing it created when a create fails, and what is at the name now may be
+    // another's: nothing is removed here.
+    if fs.create_new_in(held, name, b"", Access::Default).is_err() {
+        fs.close_dir(held);
+        return Err(());
+    }
+    Ok(Some(held))
 }
 
 /// Establishes §5.2 in `parley`: the ignore file exists, is a regular file, and is the writer's to
@@ -467,7 +527,7 @@ fn try_repo<F: Filesystem>(
             Some(&repo_dir),
         ));
     }
-    if create_receipt(fs, &repo_path).is_err() {
+    let Ok(handle) = create_receipt(fs, &repo_dir, &repo_path) else {
         return Err(Relocation::new(
             Why::ReceiptNotCreated,
             format!(
@@ -476,20 +536,21 @@ fn try_repo<F: Filesystem>(
             "make .parley-vous/receipts writable",
             Some(&repo_path),
         ));
-    }
+    };
     Ok(Place {
         kind: Where::Repo,
         dir: repo_dir,
         path: repo_path,
         relocated: None,
         left_behind: Vec::new(),
+        handle,
     })
 }
 
 /// Creates the directory `dir` and, in it, the receipt, empty.
-fn reserve<F: Filesystem>(fs: &mut F, dir: &str, path: &str) -> Result<(), ()> {
+fn reserve<F: Filesystem>(fs: &mut F, dir: &str, path: &str) -> Result<Option<DirHandle>, ()> {
     fs.create_dir_all(dir, Access::Default).map_err(|_| ())?;
-    create_receipt(fs, path)
+    create_receipt(fs, dir, path)
 }
 
 /// The startup failure when neither location can be used: it says what stopped each.
@@ -516,6 +577,10 @@ fn both_failed(repo: &Relocation, state: &str, state_fix: &str) -> StartupFailur
 /// base (no usable `XDG_STATE_HOME` and no home directory), or the working directory is unknown.
 /// The failure names the repository cause and the state cause. A receipt this call created is not
 /// left behind by a failure.
+///
+/// On a host that holds directories open the returned [`Place`] holds the receipt's directory
+/// open ([`Place::handle`]), for a run that goes on to use it. A caller that does not start a run
+/// calls [`Place::release`] when it is done with the placement.
 pub fn place_receipt<F: Filesystem, E: Environment>(
     fs: &mut F,
     env: &E,
@@ -554,7 +619,7 @@ pub fn place_receipt<F: Filesystem, E: Environment>(
             ),
         });
     }
-    reserve(fs, &state_dir, &state_path).map_err(|()| {
+    let handle = reserve(fs, &state_dir, &state_path).map_err(|()| {
         both_failed(
             &relocation,
             "the state directory could not be made (no permission, or a link that does not resolve)",
@@ -567,5 +632,6 @@ pub fn place_receipt<F: Filesystem, E: Environment>(
         path: state_path,
         relocated: Some(*relocation),
         left_behind: left.files,
+        handle,
     })
 }

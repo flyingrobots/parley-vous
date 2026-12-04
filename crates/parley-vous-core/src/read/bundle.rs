@@ -605,13 +605,7 @@ fn read_inside(
     let canonical = fs
         .canonicalize(target)
         .map_err(|e| (state_of(&e), Some(target.to_owned())))?;
-    let canonical_dir = fs.canonicalize(dir).unwrap_or_else(|_| dir.to_owned());
-    let prefix = if canonical_dir == "/" {
-        String::from("/")
-    } else {
-        format!("{canonical_dir}/")
-    };
-    if canonical == canonical_dir || !canonical.starts_with(&prefix) {
+    if !crate::contain::strictly_inside(fs, dir, &canonical) {
         return Err((SidecarState::EscapesBundle, None));
     }
     let stored = fs

@@ -21,7 +21,8 @@ use alloc::string::String;
 
 use crate::messages::{ReceiptPaths, RunBootstrap, SchemaRef, StartupFailed};
 use crate::port::{
-    Clock, Environment, Filesystem, FsError, IfAbsent, Randomness, StreamError, StreamName, Streams,
+    Clock, Environment, Filesystem, FsError, FsErrorKind, Randomness, StreamError, StreamName,
+    Streams,
 };
 use crate::write::line::{Line, LineWriter, RunId, line_time};
 use crate::write::place::{Place, StartupCode, StartupFailure, place_receipt};
@@ -295,7 +296,7 @@ impl Reserved {
         let line = match written {
             Ok(line) => line,
             Err(refusal) => {
-                let receipt_left = remove_receipt(fs, &self.place.path);
+                let receipt_left = remove_receipt(fs, &self.place);
                 return Err(StartError::Refused {
                     refusal,
                     receipt_left,
@@ -324,7 +325,7 @@ impl Reserved {
         config: &StartConfig<'_>,
         failure: StartupFailure,
     ) -> StartFailed {
-        let receipt_left = remove_receipt(fs, &self.place.path);
+        let receipt_left = remove_receipt(fs, &self.place);
         match say(&mut self.writer, clock, streams, config, failure.clone()) {
             Ok(mut failed) => {
                 failed.receipt_left = receipt_left;
@@ -343,13 +344,30 @@ impl Reserved {
     }
 }
 
+/// Removes the receipt file this run reserved, through the held directory when there is one, and
+/// says whether it is still there. It does not let go of the directory.
+pub(crate) fn remove_receipt_file<F: Filesystem>(fs: &mut F, place: &Place) -> bool {
+    let path = place.path.as_str();
+    match place.handle {
+        // Relative to the directory held since placement: the name is not looked up again.
+        Some(dir) => {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            fs.remove_in(dir, name)
+                .is_err_and(|e| e.kind() != FsErrorKind::NotFound)
+        }
+        None => fs.remove_file(path).is_err() && fs.metadata(path).is_ok(),
+    }
+}
+
 /// Removes the receipt this run reserved; the path comes back when it could not be removed (and is
 /// still there), so the caller is told rather than left to assume "no receipt".
-fn remove_receipt<F: Filesystem>(fs: &mut F, path: &str) -> Option<String> {
-    if fs.remove_file(path).is_err() && fs.metadata(path).is_ok() {
-        return Some(String::from(path));
+pub(crate) fn remove_receipt<F: Filesystem>(fs: &mut F, place: &Place) -> Option<String> {
+    let left = remove_receipt_file(fs, place);
+    // The run is over: the directory held since placement is let go.
+    if let Some(dir) = place.handle {
+        fs.close_dir(dir);
     }
-    None
+    left.then(|| place.path.clone())
 }
 
 /// What writing the `receipt.relocated` warning came to. Each sink is reported on its own: a
@@ -379,6 +397,19 @@ impl Started {
         clock: &mut C,
         streams: &mut S,
     ) -> RelocationWritten {
+        self.write_relocation_to(fs, clock, streams, true)
+    }
+
+    /// As [`Started::write_relocation`], but with `to_receipt` false the receipt is not appended
+    /// to: a receipt whose head could not be written must not start with the warning (the head is
+    /// its first line, §5). The warning still takes its `seq` and goes to stderr.
+    pub fn write_relocation_to<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        to_receipt: bool,
+    ) -> RelocationWritten {
         let mut written = RelocationWritten::default();
         let Some(why) = self.place.relocated.as_ref().filter(|_| !self.warned) else {
             return written;
@@ -395,9 +426,11 @@ impl Started {
             }
         };
         self.warned = true;
-        written.receipt_failure = fs
-            .append(&self.place.path, &line.to_bytes(), IfAbsent::Fail)
-            .err();
+        written.receipt_failure = if to_receipt {
+            self.place.append(fs, &line.to_bytes()).err()
+        } else {
+            None
+        };
         written.stderr_failure = streams.write(StreamName::Stderr, &line.to_bytes()).err();
         written.line = Some(line);
         written

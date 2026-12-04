@@ -89,7 +89,7 @@ fn error_line(w: &mut World, withheld: &Withheld) -> String {
         .writer
         .line(
             &mut w.clock,
-            &withheld.to_record().expect("the error"),
+            &withheld.to_record(&w.writer).expect("the error"),
             &Scrub::Writer { verbatim: &[] },
         )
         .expect("the error is writable");
@@ -121,16 +121,11 @@ fn an_integer_field_equal_to_a_secret_withholds_the_result_with_one_structured_e
         Some(&schema),
         &[],
     ));
-    assert_eq!(
-        held,
-        Withheld::Conflict {
-            event: "result".into(),
-            id: "count.result".into(),
-            version: "1.0.0".into(),
-            at: vec!["/value".into()],
-            redacted: vec!["/value".into()],
-            replaced: vec![],
-        }
+    assert_eq!(held.pointers(), ["/value"]);
+    assert_eq!(held.redacted(), ["/value"]);
+    assert!(
+        matches!(&held, Withheld::Conflict { event, id, version, .. }
+        if event == "result" && id == "count.result" && version == "1.0.0")
     );
     assert_eq!(held.code(), REDACTION_CONFLICT_CODE);
     assert_eq!(WITHHELD_STATUS, 4);
@@ -164,7 +159,7 @@ fn a_distinctive_numeric_secret_is_in_nothing_the_refusal_says() {
         Some(&schema),
         &[],
     ));
-    let record = held.to_record().expect("the error");
+    let record = held.to_record(&w.writer).expect("the error");
     assert!(!format!("{record:?} {held} {held:?}").contains("8675309"));
 }
 
@@ -330,7 +325,7 @@ fn the_secret_may_be_the_name_of_the_required_field() {
     ));
     assert_eq!(held.pointers(), ["/[redacted]"]);
     assert_eq!(held.redacted(), ["/[redacted]"]);
-    let record = held.to_record().expect("the error");
+    let record = held.to_record(&w.writer).expect("the error");
     assert!(!format!("{record:?}").contains("value"));
     let line = error_line(&mut w, &held);
     assert!(validates(&line), "{line}");
@@ -466,7 +461,10 @@ fn an_unchecked_refusal_at_a_name_that_is_the_secret_carries_no_secret() {
             let Withheld::Unchecked { construct, .. } = &held else {
                 panic!()
             };
-            let shown = format!("{held} {held:?} {construct} {:?}", held.to_record());
+            let shown = format!(
+                "{held} {held:?} {construct} {:?}",
+                held.to_record(&w.writer)
+            );
             assert!(
                 !shown.contains(secret) && !shown.contains(&escaped),
                 "{secret}: {shown}"
@@ -486,9 +484,10 @@ fn an_ordinary_conflict_is_the_problem_and_the_code() {
         &[],
     ));
     assert_eq!(held.pointers(), ["/value"]);
+    // The Display names no string of the record or its schema: only the code.
     assert_eq!(
         held.to_string(),
-        "the result record was not published: replacing a declared secret at /value left it invalid under count.result@1.0.0 at /value; reported as redaction.schema_conflict"
+        "a record was withheld; reported as redaction.schema_conflict"
     );
 }
 
@@ -564,20 +563,24 @@ fn the_error_line_carries_the_places_a_pointer_was_scrubbed_before_it_was_built(
             Some(&schema),
             &[],
         ));
-        assert_eq!(held.replaced_at(), ["/problem", "/detail/at/0"], "{secret}");
+        assert_eq!(
+            held.replaced_at(&w.writer),
+            ["/detail/at/0", "/detail/redacted/0"],
+            "{secret}"
+        );
         let line = w
             .writer
             .line(
                 &mut w.clock,
-                &held.to_record().expect("the error"),
+                &held.to_record(&w.writer).expect("the error"),
                 &Scrub::Writer { verbatim: &[] },
             )
             .expect("writable");
         // The scrub of the error line finds nothing left to replace: the replacements were made
         // first, so the places are the withheld record's to name, for the `redaction` events.
         assert_eq!(line.redacted_at(), Vec::<String>::new());
-        let line = line.with_redacted_at(held.replaced_at());
-        assert_eq!(line.redacted_at(), ["/problem", "/detail/at/0"]);
+        let line = line.with_redacted_at(&held.replaced_at(&w.writer));
+        assert_eq!(line.redacted_at(), ["/detail/at/0", "/detail/redacted/0"]);
     }
     // No pointer was changed: nothing to name.
     let mut w = world(&["42"]);
@@ -587,5 +590,126 @@ fn the_error_line_carries_the_places_a_pointer_was_scrubbed_before_it_was_built(
         Some(&doc(VALUE_INTEGER)),
         &[],
     ));
-    assert_eq!(held.replaced_at(), Vec::<String>::new());
+    assert_eq!(held.replaced_at(&w.writer), Vec::<String>::new());
+}
+
+// Codex round 33: a pointer is one type, scrubbed whole, and `replaced` is a fact
+
+#[test]
+fn a_member_literally_named_like_the_marker_is_not_a_replacement() {
+    // Only the value was scrubbed: the pointer names a member that was never replaced, so the
+    // error line has nothing to record at its pointers.
+    let mut w = world(&["42"]);
+    let schema = json!({"properties": {"[redacted]": {"type": "integer"}}});
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"[redacted]": 42})),
+        Some(&schema),
+        &[],
+    ));
+    assert_eq!(held.pointers(), ["/[redacted]"]);
+    assert_eq!(held.replaced_at(&w.writer), Vec::<String>::new());
+}
+
+#[test]
+fn a_secret_that_spans_a_slash_and_a_key_withholds_the_whole_pointer() {
+    // The schema requires `note`; the record lacks it. No token holds the secret `/note`, the
+    // assembled pointer is it.
+    let mut w = world(&["/note", "42"]);
+    let schema = json!({"required": ["note"], "properties": {"value": {"type": "integer"}}});
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"value": 42})),
+        Some(&schema),
+        &[],
+    ));
+    let line = error_line(&mut w, &held);
+    assert!(!line.contains("/note"), "{line}");
+    assert!(
+        held.replaced_at(&w.writer)
+            .iter()
+            .all(|place| !place.is_empty())
+    );
+}
+
+// Codex round 34: the contract for a pointer, enforced where it is rendered
+
+#[test]
+fn redaction_that_introduces_a_violation_at_a_secret_pointer_replaces_that_pointer() {
+    // Redaction makes `/list/0` invalid (the marker is not an integer), and `/0`, a secret, is
+    // in the pointer through the array index, which the tool did not choose as a name.
+    let mut w = world(&["42", "/0"]);
+    let schema = json!({"properties": {"list": {"items": {"type": "integer"}}}});
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"list": [42]})),
+        Some(&schema),
+        &[],
+    ));
+    assert_eq!(held.pointers(), ["/[redacted]"]);
+    assert_eq!(
+        held.replaced_at(&w.writer),
+        ["/detail/at/0", "/detail/redacted/0"],
+        "the replacements are recorded"
+    );
+    let line = error_line(&mut w, &held);
+    assert!(!line.contains("/0"), "{line}");
+}
+
+#[test]
+fn a_pointer_whose_placeholder_carries_a_secret_is_omitted_and_counted() {
+    // `/0` and `/[redacted]` are both secrets: the pointer cannot be written, not even as the
+    // placeholder.
+    let mut w = world(&["42", "/0", "/[redacted]"]);
+    let schema = json!({"properties": {"list": {"items": {"type": "integer"}}}});
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"list": [42]})),
+        Some(&schema),
+        &[],
+    ));
+    assert!(held.pointers().is_empty() && held.redacted().is_empty());
+    let line = error_line(&mut w, &held);
+    assert!(!line.contains("/0"), "{line}");
+    assert!(line.contains("\"withheld_pointers\":2"), "{line}");
+    assert_eq!(held.replaced_at(&w.writer), Vec::<String>::new());
+}
+
+#[test]
+fn a_withheld_moved_to_another_writer_is_checked_against_that_writers_secrets() {
+    let mut first = world(&["42"]);
+    let schema = doc(VALUE_INTEGER);
+    let held = withheld(write(
+        &mut first,
+        &result(json!({"value": 42})),
+        Some(&schema),
+        &[],
+    ));
+    // The receiving writer declares `/value` a secret: the pointer is not verbatim there.
+    let mut second = world(&["/value"]);
+    let line = error_line(&mut second, &held);
+    assert!(!line.contains("\"/value\""), "{line}");
+    assert!(line.contains("\"withheld_pointers\":2"), "{line}");
+}
+
+// Codex round 35: a record's verbatim positions are honoured only by a writer that checks them
+
+#[test]
+fn a_record_built_for_one_writer_cannot_leak_through_another() {
+    let mut a = world(&["42"]);
+    let schema = doc(VALUE_INTEGER);
+    let held = withheld(write(
+        &mut a,
+        &result(json!({"value": 42})),
+        Some(&schema),
+        &[],
+    ));
+    let record = held.to_record(&a.writer).expect("the error");
+    // `b` declares `/value`, which the record's verbatim pointers carry as `a` wrote them.
+    let mut b = world(&["/value"]);
+    let line = b
+        .writer
+        .line(&mut b.clock, &record, &Scrub::Writer { verbatim: &[] })
+        .expect("writable");
+    assert!(!line.text().contains("/value"), "{}", line.text());
 }
