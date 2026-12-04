@@ -285,7 +285,7 @@ describe("the generator versions are exact, and the build args come from them (M
     writeFileSync(join(r, "package.json"), JSON.stringify(p));
     return r;
   };
-  const ok = { wesley: "0.3.0-alpha.4", wesleyParleyVous: "0.1.0-alpha.2", wesleyParleyVousPy: "0.1.0a2", wesleyPython: "0.1.0a1" };
+  const ok = { wesley: "0.3.0-alpha.4", wesleyParleyVous: "0.1.0-alpha.3", wesleyParleyVousPy: "0.1.0a3", wesleyPython: "0.1.0a1" };
   test("exact versions are read", () => {
     expect(readConfig(withConfig(ok))).toEqual(ok);
     expect(readConfig(".")).toEqual(ok);
@@ -613,7 +613,7 @@ describe("the generator versions are exact, and the build args come from them (M
       writeFileSync(calls, "");
       // The loop sits inside an && chain, as it does in the Dockerfile, where `set -e` does not apply.
       const script = `true && ${loop} && echo reached`;
-      const r = Bun.spawnSync(["bash", "-eu", "-o", "pipefail", "-c", script], { env: { PATH: `${bin}:${process.env.PATH}`, WESLEY_PARLEY_VOUS_PY: "0.1.0a2", WESLEY_PYTHON: "0.1.0a1", CALLS: calls, FAIL: "", ...env }, stdout: "pipe", stderr: "pipe" });
+      const r = Bun.spawnSync(["bash", "-eu", "-o", "pipefail", "-c", script], { env: { PATH: `${bin}:${process.env.PATH}`, WESLEY_PARLEY_VOUS_PY: "0.1.0a3", WESLEY_PYTHON: "0.1.0a1", CALLS: calls, FAIL: "", ...env }, stdout: "pipe", stderr: "pipe" });
       return { code: r.exitCode, out: r.stdout.toString(), calls: readFileSync(calls, "utf8") };
     };
     const ok = attempt({});
@@ -653,8 +653,8 @@ describe("the generator versions are exact, and the build args come from them (M
   test("the docker build args are the four config versions, under the names the Dockerfile's ARGs declare", () => {
     const args = dockerBuildArgs(ok, "/out");
     expect(args).toContain("WESLEY=0.3.0-alpha.4");
-    expect(args).toContain("WESLEY_PARLEY_VOUS=0.1.0-alpha.2");
-    expect(args).toContain("WESLEY_PARLEY_VOUS_PY=0.1.0a2");
+    expect(args).toContain("WESLEY_PARLEY_VOUS=0.1.0-alpha.3");
+    expect(args).toContain("WESLEY_PARLEY_VOUS_PY=0.1.0a3");
     expect(args).toContain("WESLEY_PYTHON=0.1.0a1");
     expect(args).toContain("type=local,dest=/out");
     const df = readFileSync(DOCKERFILE, "utf8");
@@ -676,7 +676,7 @@ describe("runImage", () => {
     expect("dir" in r).toBe(true);
     const build = calls.find((c) => c[1] === "build")!;
     expect(build).toContain("WESLEY=0.3.0-alpha.4");
-    expect(build).toContain("WESLEY_PARLEY_VOUS=0.1.0-alpha.2");
+    expect(build).toContain("WESLEY_PARLEY_VOUS=0.1.0-alpha.3");
     expect(build.join(" ")).toContain(`type=local,dest=${(r as { dir: string }).dir}`);
   });
   test("no Docker is an error naming it, and nothing is built", () => {

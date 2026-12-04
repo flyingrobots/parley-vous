@@ -38,7 +38,7 @@ RUN --network=none test -n "${WESLEY}" && test -n "${WESLEY_PARLEY_VOUS}" && tes
 RUN cargo install wesley-cli --locked --version "=${WESLEY}" --root /opt/generators \
  && cargo install wesley-parley-vous --locked --version "=${WESLEY_PARLEY_VOUS}" --root /opt/generators \
  && mkdir -p /opt/pygen \
- && for wheel in "wesley-parley-vous wesley_parley_vous-${WESLEY_PARLEY_VOUS_PY}-py3-none-any.whl c1eb9798969637f75025b0b70d85f484ab78048d7b017517b3f5c163ef10dc1a" \
+ && for wheel in "wesley-parley-vous wesley_parley_vous-${WESLEY_PARLEY_VOUS_PY}-py3-none-any.whl 04a94c37421db2313f0700aba6189adc68ea6240f59371b859c20e1661097480" \
                  "wesley-python wesley_python-${WESLEY_PYTHON}-py3-none-any.whl eb2f180c54b2ba91054e6c8f26de83a7436f0c614bb7f9182a74717013258d7d"; do \
       set -- ${wheel}; \
       curl --fail --silent --show-error --location --output "/tmp/$2" "https://files.pythonhosted.org/packages/py3/${2:0:1}/$1/$2" || exit 1; \

@@ -5,12 +5,12 @@
   },
   "dockerfile": {
     "path": "spec/generate/Dockerfile",
-    "sha256": "b9dbd9f68112de31450c9631fd082660d0d44f5889f3974e6b3c8b8302060f70"
+    "sha256": "95892c6e692055de33c7a8203523e7b9c3baa10b9167752a8eff8eb98080c19e"
   },
   "generators": {
     "wesley": "0.3.0-alpha.4",
-    "wesleyParleyVous": "0.1.0-alpha.2",
-    "wesleyParleyVousPy": "0.1.0a2",
+    "wesleyParleyVous": "0.1.0-alpha.3",
+    "wesleyParleyVousPy": "0.1.0a3",
     "wesleyPython": "0.1.0a1"
   },
   "schemas": {
