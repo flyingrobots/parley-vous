@@ -12,8 +12,10 @@
 
 mod read_query_common;
 
-use parley_vous_core::memory::MemoryRandomness;
-use parley_vous_core::port::{Access, Clock, DirHandle, Filesystem, MonotonicNanos, UnixMillis};
+use parley_vous_core::memory::{Fault, MemoryRandomness, Op, Paths};
+use parley_vous_core::port::{
+    Access, Clock, DirHandle, Filesystem, FsErrorKind, MonotonicNanos, UnixMillis,
+};
 use parley_vous_core::read::{QueryOptions, query_receipts};
 use read_query_common::{WIDE, World, request};
 use serde_json::{Value, json};
@@ -123,4 +125,56 @@ fn no_read_leaves_a_directory_held_open_whichever_line_the_clock_refuses() {
         }
     }
     assert!(failed > 0, "some reads failed on the clock");
+}
+
+#[test]
+fn the_head_declares_the_ignore_file_placement_made_before_it_fell_back_to_state() {
+    let mut w = World::new();
+    // Hygiene succeeds and makes `.parley-vous/.gitignore`; the repository's receipt directory
+    // then cannot be made, so placement falls back to the state directory.
+    w.fs.inject(
+        Op::CreateDirAll,
+        Paths::Exactly("/work/.parley-vous/receipts"),
+        Fault::Refuse(FsErrorKind::Other, "no permission".to_owned()),
+        0,
+        None,
+    )
+    .unwrap();
+    let answer = w.answer(&request("everything", WIDE));
+    assert!(
+        answer.receipt.starts_with("/state/parley-vous/"),
+        "{}",
+        answer.receipt
+    );
+    assert!(
+        w.exists("/work/.parley-vous/.gitignore"),
+        "the ignore file was made"
+    );
+    let dir = format!("{}/", answer.receipt.rsplit_once('/').unwrap().0);
+    let effects = head_effects(&w, &answer.run);
+    let bookkeeping = effects["bookkeeping"].as_array().unwrap();
+    assert_eq!(
+        bookkeeping,
+        &vec![
+            entry("create", &dir),
+            entry("append", &dir),
+            entry("create", "/work/.parley-vous/.gitignore"),
+        ]
+    );
+}
+
+#[test]
+fn the_head_declares_no_ignore_file_that_was_already_there() {
+    let mut w = World::new();
+    w.fs.create_dir_all("/work/.parley-vous", Access::Default)
+        .unwrap();
+    w.fs.create_new("/work/.parley-vous/.gitignore", b"*\n", Access::Default)
+        .unwrap();
+    let answer = w.answer(&request("everything", WIDE));
+    let dir = "/work/.parley-vous/receipts/";
+    let effects = head_effects(&w, &answer.run);
+    assert_eq!(
+        effects["bookkeeping"].as_array().unwrap(),
+        &vec![entry("create", dir), entry("append", dir)]
+    );
 }
