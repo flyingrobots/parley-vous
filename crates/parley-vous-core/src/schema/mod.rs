@@ -97,8 +97,13 @@ fn at_of(at: &str) -> &str {
     if at.is_empty() { "/" } else { at }
 }
 
+/// One RFC 6901 reference token: `~` and `/` in a name are escaped, so a pointer names one place.
+fn token(key: &str) -> String {
+    key.replace('~', "~0").replace('/', "~1")
+}
+
 fn child(at: &str, key: &str) -> String {
-    format!("{at}/{}", key.replace('~', "~0").replace('/', "~1"))
+    format!("{at}/{}", token(key))
 }
 
 fn type_is(name: &str, value: &Value) -> bool {
@@ -167,7 +172,7 @@ fn descend(
             if let (Value::Object(properties), Value::Object(members)) = (held, value) {
                 for (name, sub) in properties {
                     if let Some(member) = members.get(name) {
-                        within(out, &format!("properties/{name}"), |o| {
+                        within(out, &format!("properties/{}", token(name)), |o| {
                             eval(sub, member, &child(at, name), o);
                         });
                     }
