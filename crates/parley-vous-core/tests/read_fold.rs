@@ -1873,3 +1873,54 @@ fn fold_runs_compares_records_and_remaining_declarations_and_does_not_track_whic
         "by bundles, unusable sidecars keep the runs apart"
     );
 }
+
+#[test]
+fn an_unresolved_sidecar_declaration_is_part_of_the_sequence_ordered_result_key() {
+    // The results are compared in `seq` order, and a declaration no restored record accounts for is
+    // one of them, at its place: a declaration before the result is not the same key as the same
+    // declaration after it.
+    let ghost = |id: &str, seq: u32| {
+        line(
+            id,
+            seq,
+            104,
+            "sidecar",
+            false,
+            &format!(
+                ",\"source\":9,\"path\":\"r/ghost.json\",\"bytes\":9,\"sha256\":\"{}\"",
+                "ab".repeat(32)
+            ),
+        )
+    };
+    let after = |id: &str| {
+        // head 1, step 2, result 3, declaration 4, end 5.
+        let mut ls = Spec::new().lines(id);
+        let end = ls.pop().unwrap().replace("\"seq\":4", "\"seq\":5");
+        ls.push(ghost(id, 4));
+        ls.push(end);
+        ls
+    };
+    let before = |id: &str| {
+        // head 1, declaration 2, step 3, result 4, end 5.
+        let mut ls = Spec::new().lines(id);
+        ls[3] = ls[3].replace("\"seq\":4", "\"seq\":5");
+        ls[2] = ls[2].replace("\"seq\":3", "\"seq\":4");
+        ls[1] = ls[1].replace("\"seq\":2", "\"seq\":3");
+        ls.insert(1, ghost(id, 2));
+        ls
+    };
+    let (a, b, c) = (run_id(1), run_id(2), run_id(3));
+    // The same order folds; the other does not.
+    assert_eq!(
+        fold_count(&[(a.clone(), after(&a)), (b.clone(), after(&b))]),
+        1
+    );
+    assert_eq!(
+        fold_count(&[(a.clone(), after(&a)), (c.clone(), before(&c))]),
+        0
+    );
+    assert_eq!(
+        fold_count(&[(b.clone(), before(&b)), (c.clone(), before(&c))]),
+        1
+    );
+}
