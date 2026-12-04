@@ -430,6 +430,59 @@ describe("the generator versions are exact, and the build args come from them (M
       expect(() => writeOutput(moved, image("."))).toThrow(/symbolic link/);
     }
   });
+  /** Every file generating writes, with its bytes: what a refused write must leave as it was. */
+  const outputs = (r: string): Record<string, string> => {
+    const out: Record<string, string> = {};
+    const files = [MANIFEST, BUNDLE, MESSAGES, ...MODULES.map((m) => m.path), ...BRIDGE_MODULES.map((m) => m.path), ...readdirSync(join(r, SCHEMAS)).filter((n) => n.endsWith(".schema.json")).map((n) => `${SCHEMAS}/${n}`)];
+    for (const f of files) if (existsSync(join(r, f))) out[f] = readFileSync(join(r, f)).toString("base64");
+    return out;
+  };
+  /** An image whose every output differs from the committed one, so any write it makes shows. */
+  const changedImage = (): string => {
+    const out = image(".");
+    for (const f of [BUNDLE, IMAGE_MESSAGES, ...MODULES.map((m) => m.image), ...BRIDGE_MODULES.map((m) => m.image)]) writeFileSync(join(out, f), readFileSync(join(out, f), "utf8") + "\n");
+    for (const n of readdirSync(join(out, SCHEMAS))) writeFileSync(join(out, SCHEMAS, n), readFileSync(join(out, SCHEMAS, n), "utf8") + "\n");
+    return out;
+  };
+  for (const [what, block, code] of [
+    ["generated/bridge is a regular file", BRIDGE_SCHEMAS, "generate.output_not_directory"],
+    ["the bridge Rust module's directory is a regular file", dirname(BRIDGE_MODULES[0].path), "generate.output_not_directory"],
+    ["the bridge Python module is a directory", BRIDGE_MODULES[2].path, "generate.output_not_file"],
+    ["the bridge TypeScript module is a directory", BRIDGE_MODULES[1].path, "generate.output_not_file"],
+  ] as const) {
+    test(`a blocked bridge destination (${what}) is refused before any write, and every output is left byte for byte (Codex round 1, finding 2)`, () => {
+      const r = root();
+      require("node:fs").rmSync(join(r, block), { recursive: true });
+      if (code === "generate.output_not_directory") writeFileSync(join(r, block), "not a directory\n");
+      else mkdirSync(join(r, block));
+      const before = outputs(r);
+      let thrown: unknown = null;
+      try { writeOutput(r, changedImage()); } catch (e) { thrown = e; }
+      expect(thrown, "writeOutput must refuse").toMatchObject({ code });
+      expect(String((thrown as Error).message)).toContain(block);
+      expect(outputs(r)).toEqual(before);
+      const lines: Record<string, unknown>[] = [];
+      let built = false;
+      expect(run([], { root: r, image: () => { built = true; return { dir: changedImage() }; }, out: (l) => lines.push(l) })).toBe(2);
+      expect(lines[0]).toMatchObject({ event: "error", code });
+      expect(built, "refused before the image is built").toBe(false);
+      expect(outputs(r)).toEqual(before);
+    });
+  }
+  test("a protocol destination of the wrong type is refused before any write too: schemas as a file", () => {
+    const r = root();
+    const out = changedImage();
+    const before = outputs(r);
+    const moved = tmp("schemasfile");
+    cpSync(r, moved, { recursive: true, filter: (src) => src !== join(r, SCHEMAS) });
+    writeFileSync(join(moved, SCHEMAS), "not a directory\n");
+    let thrown: unknown = null;
+    try { writeOutput(moved, out); } catch (e) { thrown = e; }
+    expect(thrown).toMatchObject({ code: "generate.output_not_directory" });
+    expect(String((thrown as Error).message)).toContain(SCHEMAS);
+    expect(readFileSync(join(moved, MANIFEST)).toString("base64")).toBe(before[MANIFEST]!);
+    expect(readFileSync(join(moved, BUNDLE)).toString("base64")).toBe(before[BUNDLE]!);
+  });
   test("write mode refuses to overwrite a symbolic link at a file it writes (the manifest, the bundle, the Rust module, a schema), and the target is left alone", () => {
     for (const file of [MANIFEST, BUNDLE, MESSAGES, MESSAGES_TS, MESSAGES_PY, ...BRIDGE_MODULES.map((m) => m.path), `${SCHEMAS}/parley-vous.error.schema.json`, `${BRIDGE_SCHEMAS}/EmitRequest.schema.json`]) {
       const r = root();

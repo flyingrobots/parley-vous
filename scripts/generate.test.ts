@@ -10,9 +10,10 @@
 //    image produced must equal the committed ones byte for byte. Its logic is exercised here on
 //    directories, with no Docker.
 import { describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import { schemaFiles } from "./check-examples.ts";
 import { BRIDGE_MODULES, BRIDGE_SCHEMAS, BRIDGE_SDL, BUNDLE, IMAGE_BRIDGE_SCHEMAS, IMAGE_MESSAGES, IMAGE_MESSAGES_PY, IMAGE_MESSAGES_TS, MANIFEST, MESSAGES, MESSAGES_PY, MESSAGES_TS, OUTPUT_SCHEMA, checkFresh, compareOutput, readConfig, stamp, type Problem } from "./generate.ts";
@@ -248,6 +249,73 @@ describe("the bridge's generated files are fresh (flyingrobots/parley-vous#330)"
     unlinkSync(join(fewer, IMAGE_BRIDGE_SCHEMAS, "EmitRequest.schema.json"));
     expect(compareOutput(".", fewer).map((p) => `${p.code} ${p.path}`)).toEqual([`output.missing ${SCHEMA}`]);
   });
+});
+
+describe("the offline check reads a payload schema only inside the checkout (Codex round 1, finding 1)", () => {
+  const SCHEMA = `${BRIDGE_SCHEMAS}/EmitRequest.schema.json`;
+  /** A fixture whose manifest records `entry` in place of EmitRequest's schema, with the same digest. */
+  const recording = (entry: string): string => {
+    const root = fixture();
+    const m = JSON.parse(readFileSync(join(root, MANIFEST), "utf8"));
+    const digest = m.bridge.schemas[SCHEMA];
+    delete m.bridge.schemas[SCHEMA];
+    m.bridge.schemas[entry] = digest;
+    writeFileSync(join(root, MANIFEST), JSON.stringify(m));
+    return root;
+  };
+  const named = (ps: Problem[], code: string) => ps.filter((p) => p.code === code).map((p) => p.path);
+  for (const entry of [
+    `${BRIDGE_SCHEMAS}/../../package.json`,
+    `${BRIDGE_SCHEMAS}/../bridge/EmitRequest.schema.json`,
+    "/etc/hosts",
+    `${BRIDGE_SCHEMAS}/sub/EmitRequest.schema.json`,
+    `${BRIDGE_SCHEMAS}/EmitRequest.json`,
+    `${BRIDGE_SCHEMAS}/.schema.json`,
+    `${BRIDGE_SCHEMAS}/Emit-Request.schema.json`,
+    "schemas/parley-vous.end.schema.json",
+  ]) {
+    test(`a manifest entry ${JSON.stringify(entry)} is refused by name, not read`, () => {
+      const ps = checkFresh(recording(entry));
+      expect(named(ps, "bridge.schema.path")).toEqual([entry]);
+      expect(ps.filter((p) => p.path === entry).map((p) => p.code)).toEqual(["bridge.schema.path"]);
+    });
+  }
+  test("a payload schema that is a symbolic link is refused, even to the same bytes", () => {
+    const root = fixture();
+    const outside = join(mkdtempSync(join(tmpdir(), "parley-bridge-link-")), "EmitRequest.schema.json");
+    tmps.push(dirname(outside));
+    cpSync(join(root, SCHEMA), outside);
+    unlinkSync(join(root, SCHEMA));
+    symlinkSync(outside, join(root, SCHEMA));
+    expect(checkFresh(root).map((p) => `${p.code} ${p.path}`)).toEqual([`bridge.schema.not_regular ${SCHEMA}`]);
+  });
+  test("a payload schema reached through a linked generated/bridge is refused, even to the same bytes", () => {
+    const root = fixture();
+    const outside = mkdtempSync(join(tmpdir(), "parley-bridge-dir-"));
+    tmps.push(outside);
+    cpSync(join(root, BRIDGE_SCHEMAS), outside, { recursive: true });
+    renameSync(join(root, BRIDGE_SCHEMAS), join(root, "generated/bridge-moved"));
+    symlinkSync(outside, join(root, BRIDGE_SCHEMAS));
+    const ps = checkFresh(root);
+    expect(ps.length).toBeGreaterThan(0);
+    expect(new Set(ps.map((p) => p.code))).toEqual(new Set(["bridge.schema.not_regular"]));
+  });
+  test("a payload schema that is a directory is refused as not a regular file", () => {
+    const root = fixture();
+    unlinkSync(join(root, SCHEMA));
+    mkdirSync(join(root, SCHEMA));
+    expect(checkFresh(root).map((p) => `${p.code} ${p.path}`)).toEqual([`bridge.schema.not_regular ${SCHEMA}`]);
+  });
+  test("a payload schema that is a FIFO is refused without blocking the check", () => {
+    const root = fixture();
+    unlinkSync(join(root, SCHEMA));
+    const made = spawnSync("mkfifo", [join(root, SCHEMA)]);
+    expect(made.status, String(made.stderr)).toBe(0);
+    // In a child with a deadline: a check that opened the FIFO would block forever, and a timeout is its failure.
+    const child = spawnSync("bun", ["-e", `import { checkFresh } from ${JSON.stringify(join(process.cwd(), "scripts/generate.ts"))}; console.log(JSON.stringify(checkFresh(process.argv[1])))`, root], { encoding: "utf8", timeout: 10_000 });
+    expect(child.signal, "the check blocked on the FIFO").toBeNull();
+    expect(JSON.parse(child.stdout).map((p: Problem) => `${p.code} ${p.path}`)).toEqual([`bridge.schema.not_regular ${SCHEMA}`]);
+   }, 30_000);
 });
 
 describe("the bundle is packaging, not a schema identity", () => {
