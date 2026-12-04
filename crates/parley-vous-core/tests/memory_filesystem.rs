@@ -1010,3 +1010,24 @@ fn a_directory_opened_to_read_skips_the_trust_rule_and_writes_nothing() {
         FsErrorKind::NotFound
     );
 }
+
+#[test]
+fn listing_a_write_handles_own_directory_meets_the_trust_rule() {
+    // CodeRabbit on flyingrobots/parley-vous#293: every other operation through a write handle
+    // checks the held directory first; listing it with an empty `relative` does too.
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/held", Access::Default).unwrap();
+    fs.create_new("/work/held/f", b"x", Access::Default)
+        .unwrap();
+    let held = fs.open_dir("/work/held").unwrap();
+    fs.make_untrusted("/work/held").unwrap();
+    let refused = fs.list_dir_in(held, "").unwrap_err();
+    assert_eq!(refused.kind(), FsErrorKind::Other);
+    assert!(
+        refused.message().contains("only this user can write"),
+        "{refused}"
+    );
+    // A read handle keeps its exemption.
+    let reader = fs.open_dir_to_read("/work/held").unwrap();
+    assert_eq!(fs.list_dir_in(reader, "").unwrap(), ["f"]);
+}

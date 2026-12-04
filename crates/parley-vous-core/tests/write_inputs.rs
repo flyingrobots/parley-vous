@@ -15,12 +15,12 @@ use parley_vous_core::digest::sha256_hex;
 use parley_vous_core::memory::{MemoryClock, MemoryFilesystem, MemoryRandomness};
 use parley_vous_core::messages::{InputDescriptor, ReceiptInputs, from_line};
 use parley_vous_core::port::{
-    Access, ByteWindow, DirHandle, Filesystem, FsError, IfAbsent, Metadata, MonotonicNanos,
-    UnixMillis, UnixNanos,
+    Access, ByteWindow, DirHandle, EntryKind, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata,
+    MonotonicNanos, UnixMillis, UnixNanos,
 };
 use parley_vous_core::write::{
-    DeclaredInput, INPUT_UNREAD, INPUT_UNREADABLE, InputError, Inputs, LineWriter, Question, RunId,
-    Scrub, SecretSet, check_line, digest_input, digest_tree,
+    DeclaredInput, INPUT_UNREAD, INPUT_UNREADABLE, InputError, Inputs, LineWriter, MAX_TREE_DEPTH,
+    Question, RunId, Scrub, SecretSet, check_line, digest_input, digest_tree,
 };
 use serde_json::{Map, Value, json};
 
@@ -1168,4 +1168,146 @@ fn a_writer_holding_a_secret_the_settlement_did_not_still_scrubs_the_descriptors
     let message: ReceiptInputs = from_line(&text).unwrap();
     assert_eq!(message.inputs[0].path, "pin[redacted].txt");
     assert_eq!(message.inputs[0].role.as_deref(), Some("r[redacted]"));
+}
+
+// CodeRabbit review of flyingrobots/parley-vous#293.
+
+#[test]
+fn a_tree_input_cannot_be_supplied_and_supplied_bytes_never_stand_for_a_tree() {
+    // A tree is digested through its directory, with `exclude` applied, or not at all: bytes the
+    // caller hands over would skip both (and give an `inv` on a host that cannot hold one open).
+    let mut a = tree_fs();
+    let declared = DeclaredInput {
+        exclude: vec!["secret.pem".into()],
+        ..role("src", "tree")
+    };
+    let mut inputs = Inputs::new(CWD, vec![declared.clone()], SecretSet::none()).unwrap();
+    assert_eq!(inputs.supply("src", b"anything"), Err(InputError::IsTree));
+    let got = digest_input(
+        &mut a,
+        CWD,
+        &declared,
+        Some(b"anything".as_slice()),
+        &SecretSet::none(),
+    );
+    assert_eq!(
+        got.sha256.as_deref(),
+        Some(tree(&mut tree_fs(), &["secret.pem"]).as_str()),
+        "the tree's own digest, never the supplied bytes'"
+    );
+}
+
+/// A tree whose deepest directory is `levels` below its root (`d/d/.../d`), holding one file `f`,
+/// made up at the port: the memory filesystem resolves each path from the top, which makes a walk
+/// hundreds of levels deep take seconds. Only what `digest_tree` calls is answered.
+struct Nested {
+    levels: usize,
+    unused: MemoryFilesystem,
+}
+
+fn nested(levels: usize) -> Nested {
+    Nested {
+        levels,
+        unused: fs(),
+    }
+}
+
+impl Nested {
+    /// How many `d` levels `relative` goes down, and whether it ends at the file.
+    fn place(&self, relative: &str) -> Result<(usize, bool), FsError> {
+        let names: Vec<&str> = relative.split('/').filter(|n| !n.is_empty()).collect();
+        let file = names.last() == Some(&"f");
+        let dirs = names.len() - usize::from(file);
+        if names[..dirs].iter().all(|n| *n == "d")
+            && dirs <= self.levels
+            && (!file || dirs == self.levels)
+        {
+            Ok((dirs, file))
+        } else {
+            Err(FsError::new(FsErrorKind::NotFound, "no such entry".into()))
+        }
+    }
+}
+
+impl Filesystem for Nested {
+    fn read(&self, path: &str) -> Result<Vec<u8>, FsError> {
+        self.unused.read(path)
+    }
+    fn read_at(&self, path: &str, window: ByteWindow) -> Result<Vec<u8>, FsError> {
+        self.unused.read_at(path, window)
+    }
+    fn metadata(&self, path: &str) -> Result<Metadata, FsError> {
+        self.unused.metadata(path)
+    }
+    fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
+        self.unused.list_dir(path)
+    }
+    fn canonicalize(&self, path: &str) -> Result<String, FsError> {
+        self.unused.canonicalize(path)
+    }
+    fn create_dir_all(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        self.unused.create_dir_all(path, access)
+    }
+    fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
+        self.unused.create_new(path, bytes, access)
+    }
+    fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
+        self.unused.append(path, bytes, if_absent)
+    }
+    fn hard_link(&mut self, existing: &str, new: &str) -> Result<(), FsError> {
+        self.unused.hard_link(existing, new)
+    }
+    fn remove_file(&mut self, path: &str) -> Result<(), FsError> {
+        self.unused.remove_file(path)
+    }
+    fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError> {
+        self.unused.remove_dir_all(path)
+    }
+    fn open_dir_to_read(&mut self, _path: &str) -> Result<DirHandle, FsError> {
+        Ok(DirHandle::new(7))
+    }
+    fn list_dir_in(&self, _dir: DirHandle, relative: &str) -> Result<Vec<String>, FsError> {
+        let (dirs, _) = self.place(relative)?;
+        Ok(vec![if dirs == self.levels { "f" } else { "d" }.to_owned()])
+    }
+    fn metadata_in(&self, _dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
+        let (_, file) = self.place(relative)?;
+        let kind = if file {
+            EntryKind::File
+        } else {
+            EntryKind::Directory
+        };
+        Ok(Metadata::new(kind, 1, UnixNanos::new(1)))
+    }
+    fn read_in(&self, _dir: DirHandle, relative: &str) -> Result<Vec<u8>, FsError> {
+        match self.place(relative)? {
+            (_, true) => Ok(b"x".to_vec()),
+            _ => Err(FsError::new(FsErrorKind::Other, "a directory".into())),
+        }
+    }
+}
+
+#[test]
+fn a_tree_nested_to_the_documented_depth_digests_and_one_level_more_is_unreadable() {
+    assert_eq!(MAX_TREE_DEPTH, 256);
+    assert!(
+        digest_tree(
+            &mut nested(MAX_TREE_DEPTH),
+            "/work/deep",
+            &[],
+            &SecretSet::none()
+        )
+        .is_ok(),
+        "a directory {MAX_TREE_DEPTH} levels below the root is followed"
+    );
+    assert!(
+        digest_tree(
+            &mut nested(MAX_TREE_DEPTH + 1),
+            "/work/deep",
+            &[],
+            &SecretSet::none()
+        )
+        .is_err(),
+        "one level deeper is not"
+    );
 }
