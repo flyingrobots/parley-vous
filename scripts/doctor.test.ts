@@ -187,6 +187,13 @@ describe("parley doctor", () => {
     const vs = doctor({ ...c, stdout: "", receipt: edit(runless(c.receipt), 3, (o) => ({ ...o, seq: 5 })) });
     expect(rules(vs)).toEqual(["R2.envelope", "R3.invalid", "R4.no_bootstrap", "R6.copies_disagree"]);
   });
+  test("with an empty stdout capture and a head with no run, lines of two runs at one seq are not copies", () => {
+    // §1.3: a copy is the same (run, seq). The stderr warning is seq 3 of the conforming run; the
+    // receipt's seq 3 belongs to another run, so the two are not copies of one event.
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", receipt: edit(runless(c.receipt), 2, (o) => ({ ...o, run: "01JD3KS9T4U8V1W5X2Y7Z3A6B9" })) });
+    expect(rules(vs)).toEqual(["R2.envelope", "R3.invalid", "R4.no_bootstrap"]);
+  });
   test("with an empty stdout capture, a receipt of a million events is judged without overflowing", () => {
     // Spreading a million values into one call exceeds the engine's stack (Bun 1.4.5 throws a
     // RangeError at 1,000,000 and not at 500,000), so the final seq is found without one.
