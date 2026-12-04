@@ -193,6 +193,17 @@ fn gap_in(node: &Value, at: &str) -> Option<String> {
             return Some(String::from("a format outside the seven of spec §4.7"));
         }
     }
+    // 2020-12 requires each applicator to hold at least one schema: an empty list is malformed,
+    // not a vacuous pass.
+    for keyword in ["allOf", "anyOf", "oneOf"] {
+        if map
+            .get(keyword)
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+        {
+            return Some(format!("{keyword} that is an empty list"));
+        }
+    }
     if map.get("items").is_some_and(Value::is_array) {
         return Some(String::from("items as a tuple"));
     }
