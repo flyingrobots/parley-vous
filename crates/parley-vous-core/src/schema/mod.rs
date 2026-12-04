@@ -7,7 +7,7 @@
 //! compared by its exact value, and a `format` is one of the seven names of spec §4.7, decided by
 //! plain code: there is no regular expression anywhere (owner ruling, 2026-12-02), so a schema
 //! with a `pattern` is a fault of the schema for the reader and "cannot evaluate" for the writer.
-//! [`declared`] holds the writer's side: the subset a tool's declared schema may use.
+//! `declared` holds the writer's side: the subset a tool's declared schema may use.
 
 mod declared;
 
@@ -68,6 +68,10 @@ pub const SUPPORTED_KEYWORDS: &[&str] = &[
 struct Issue {
     sentence: String,
     about: String,
+    /// Where in the schema the failing subschema is, as a pointer through its keywords
+    /// (`/allOf/1/properties/value`): with `about`, which failure this is, so that two failures of
+    /// two keywords in the same words are not one.
+    location: String,
 }
 
 /// What evaluating found: the conclusive failures and the keywords that could not be decided.
@@ -75,6 +79,8 @@ struct Issue {
 struct Outcome {
     errors: Vec<Issue>,
     undecided: Vec<String>,
+    /// The location in the schema of the subschema being evaluated.
+    location: String,
 }
 
 impl Outcome {
@@ -91,8 +97,13 @@ fn at_of(at: &str) -> &str {
     if at.is_empty() { "/" } else { at }
 }
 
+/// One RFC 6901 reference token: `~` and `/` in a name are escaped, so a pointer names one place.
+fn token(key: &str) -> String {
+    key.replace('~', "~0").replace('/', "~1")
+}
+
 fn child(at: &str, key: &str) -> String {
-    format!("{at}/{}", key.replace('~', "~0").replace('/', "~1"))
+    format!("{at}/{}", token(key))
 }
 
 fn type_is(name: &str, value: &Value) -> bool {
@@ -161,7 +172,9 @@ fn descend(
             if let (Value::Object(properties), Value::Object(members)) = (held, value) {
                 for (name, sub) in properties {
                     if let Some(member) = members.get(name) {
-                        eval(sub, member, &child(at, name), out);
+                        within(out, &format!("properties/{}", token(name)), |o| {
+                            eval(sub, member, &child(at, name), o);
+                        });
                     }
                 }
             }
@@ -171,13 +184,15 @@ fn descend(
         "prefixItems" => {
             if let (Value::Array(subs), Value::Array(elements)) = (held, value) {
                 for (i, (sub, element)) in subs.iter().zip(elements).enumerate() {
-                    eval(sub, element, &child(at, &i.to_string()), out);
+                    within(out, &format!("prefixItems/{i}"), |o| {
+                        eval(sub, element, &child(at, &i.to_string()), o);
+                    });
                 }
             }
         }
         "allOf" => {
-            for sub in held.as_array().into_iter().flatten() {
-                let r = run(sub, value, at);
+            for (i, sub) in held.as_array().into_iter().flatten().enumerate() {
+                let r = run_in(sub, value, at, below_here(out, &format!("allOf/{i}")));
                 out.errors.extend(r.errors);
                 out.undecided.extend(r.undecided);
             }
@@ -185,7 +200,7 @@ fn descend(
         "anyOf" => any_of(held, value, at, out),
         "oneOf" => one_of(held, value, at, out),
         "not" => {
-            let r = run(held, value, at);
+            let r = run_in(held, value, at, below_here(out, "not"));
             if r.valid() {
                 fail(out, at, "must NOT be valid");
             } else if !r.invalid() {
@@ -210,7 +225,9 @@ fn items(held: &Value, map: &Map<String, Value>, value: &Value, at: &str, out: &
                 .and_then(Value::as_array)
                 .map_or(0, Vec::len);
             for (i, element) in elements.iter().enumerate().skip(prefix) {
-                eval(sub, element, &child(at, &i.to_string()), out);
+                within(out, "items", |o| {
+                    eval(sub, element, &child(at, &i.to_string()), o);
+                });
             }
         }
         _ => {}
@@ -251,7 +268,9 @@ fn additional_properties(
         sub @ Value::Object(_) => {
             for (name, member) in members {
                 if extra(name) {
-                    eval(sub, member, &child(at, name), out);
+                    within(out, "additionalProperties", |o| {
+                        eval(sub, member, &child(at, name), o);
+                    });
                 }
             }
         }
@@ -264,7 +283,8 @@ fn any_of(held: &Value, value: &Value, at: &str, out: &mut Outcome) {
         .as_array()
         .into_iter()
         .flatten()
-        .map(|s| run(s, value, at))
+        .enumerate()
+        .map(|(i, s)| run_in(s, value, at, below_here(out, &format!("anyOf/{i}"))))
         .collect();
     if !results.iter().any(Outcome::valid) {
         if results.iter().any(|r| !r.invalid()) {
@@ -280,7 +300,8 @@ fn one_of(held: &Value, value: &Value, at: &str, out: &mut Outcome) {
         .as_array()
         .into_iter()
         .flatten()
-        .map(|s| run(s, value, at))
+        .enumerate()
+        .map(|(i, s)| run_in(s, value, at, below_here(out, &format!("oneOf/{i}"))))
         .collect();
     let valid = results.iter().filter(|r| r.valid()).count();
     let open = results
@@ -303,9 +324,9 @@ fn conditional(
     at: &str,
     out: &mut Outcome,
 ) {
-    let c = run(condition, value, at);
-    let then = branch("then", map).map(|s| run(s, value, at));
-    let otherwise = branch("else", map).map(|s| run(s, value, at));
+    let c = run_in(condition, value, at, below_here(out, "if"));
+    let then = branch("then", map).map(|s| run_in(s, value, at, below_here(out, "then")));
+    let otherwise = branch("else", map).map(|s| run_in(s, value, at, below_here(out, "else")));
     let take = |branch: Option<Outcome>, out: &mut Outcome, which: &str| {
         if let Some(r) = branch {
             if r.invalid() {
@@ -339,6 +360,7 @@ fn fail_about(out: &mut Outcome, at: &str, about: &str, message: &str) {
     out.errors.push(Issue {
         sentence: format!("{} {message}", at_of(at)),
         about: String::from(about),
+        location: out.location.clone(),
     });
 }
 
@@ -552,9 +574,32 @@ fn object(map: &Map<String, Value>, members: &Map<String, Value>, at: &str, out:
 }
 
 fn run(schema: &Value, value: &Value, at: &str) -> Outcome {
-    let mut out = Outcome::default();
+    run_in(schema, value, at, String::new())
+}
+
+/// A fresh outcome for the subschema at `location` of the schema.
+fn run_in(schema: &Value, value: &Value, at: &str, location: String) -> Outcome {
+    let mut out = Outcome {
+        location,
+        ..Outcome::default()
+    };
     eval(schema, value, at, &mut out);
     out
+}
+
+/// Evaluates `f` with the location in the schema moved into `segment`.
+fn within<R>(out: &mut Outcome, segment: &str, f: impl FnOnce(&mut Outcome) -> R) -> R {
+    let kept = out.location.len();
+    out.location.push('/');
+    out.location.push_str(segment);
+    let result = f(out);
+    out.location.truncate(kept);
+    result
+}
+
+/// The location of a subschema one segment below the one `out` is evaluating.
+fn below_here(out: &Outcome, segment: &str) -> String {
+    format!("{}/{segment}", out.location)
 }
 
 /// How a keyword holds subschemas.

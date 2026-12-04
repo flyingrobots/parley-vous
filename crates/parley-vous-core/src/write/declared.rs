@@ -272,7 +272,7 @@ fn classify_argv(argv: &[String], flags: &[String]) -> Vec<ArgKind> {
 /// `argv` after §5.3, and the indexes redacted. The element after a declared flag becomes
 /// `[redacted]` even when it is empty (it was supplied), `--name=value` keeps its flag
 /// (`--name=[redacted]`), and a secret inside any other element is replaced within it. What is a
-/// flag is decided once ([`classify_argv`]): after `--`, or as another flag's value, an element
+/// flag is decided once (`classify_argv`): after `--`, or as another flag's value, an element
 /// that looks like a flag is positional text.
 pub fn redact_argv(
     argv: &[String],

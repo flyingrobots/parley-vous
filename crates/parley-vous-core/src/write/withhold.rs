@@ -1,0 +1,403 @@
+//! This module owns holding a redacted record to the schema it declares (spec §5.3, "Redaction and
+//! the declared schema"), and the structured error that stands in for a record it withholds.
+//!
+//! Replacing a secret can leave a record invalid under its declared schema (an integer field now
+//! holds `[redacted]`), and a program must not publish that, in either form. The rule, in full:
+//!
+//! 1. It applies to a **tool's record that the scrub changed**, and only when the writer **holds a
+//!    schema document** for the record's pair ([`Check::document`]). A record the scrub did not
+//!    change is written as before, whatever its schema; a pair with no document is exempt.
+//! 2. Each copy a sink would receive is checked as scrubbed and as handed over. A failure the
+//!    scrubbed copy has and the original did not is one redaction caused: [`Withheld::Conflict`].
+//!    A record already invalid in the same way is not this rule's business.
+//! 3. **"Cannot evaluate" is never a pass.** When the shared evaluator
+//!    ([`evaluate_declared`](crate::schema::evaluate_declared)) says `Undecided` for any copy of a
+//!    changed record, the record is withheld as [`Withheld::Unchecked`], whether or not it would
+//!    have been valid: the writer cannot show it is, and the spec says a program that holds the
+//!    document and cannot evaluate it is not exempt. It never rests on the verdict about the
+//!    original, which only ever *removes* a conflict, never an unchecked.
+//! 4. A withheld record takes no `seq` and nothing of it is written anywhere; the structured error
+//!    ([`Withheld::to_record`]) names the schema pair and each field by JSON Pointer and carries no
+//!    value, no validator wording and no part of the schema. The run closes with status
+//!    [`WITHHELD_STATUS`].
+//!
+//! A pointer can name a member the scrub renamed, or a member a schema requires and the record
+//! lacks, and either name can be the secret, so every pointer is scrubbed token by token before it
+//! goes into a [`Withheld`].
+
+use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
+
+use serde_json::{Map, Value};
+
+use crate::messages::Error as ErrorMessage;
+use crate::schema::{Declared, evaluate_declared};
+use crate::write::record::Record;
+use crate::write::refusal::Refusal;
+use crate::write::secrets::SecretSet;
+
+/// The code of the error that stands in for a record redaction made invalid (spec §5.3).
+pub const REDACTION_CONFLICT_CODE: &str = "redaction.schema_conflict";
+
+/// The code of the error that stands in for a changed record whose schema document the writer
+/// holds and cannot evaluate (spec §5.3). It means "not checked", never "invalid".
+pub const REDACTION_UNCHECKED_CODE: &str = "redaction.schema_unchecked";
+
+/// The exit status of a run that withheld a record: output the program could not write (§3.4).
+pub const WITHHELD_STATUS: u8 = 4;
+
+/// What to hold a tool's record to: the schema document the writer holds for the record's pair,
+/// if it holds one, and which top-level members only the receipt's copy carries.
+#[derive(Debug, Clone, Copy)]
+pub struct Check<'a> {
+    /// The document for the record's `(id, version)`; `None` exempts the record (§5.3).
+    pub document: Option<&'a Value>,
+    /// Top-level members only the receipt's copy carries (the stream copy is the record without
+    /// them). Both copies are checked, and neither is written when either fails.
+    pub receipt_only: &'a [&'a str],
+}
+
+impl Check<'_> {
+    /// No schema document: nothing to check.
+    pub const NONE: Check<'static> = Check {
+        document: None,
+        receipt_only: &[],
+    };
+}
+
+/// Why a record was withheld in place of being written (spec §5.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Withheld {
+    /// Redaction made the record invalid under its declared schema.
+    Conflict {
+        /// The record's `event`: the tool's own name for it, never a declared secret.
+        event: String,
+        /// `_schema.id`.
+        id: String,
+        /// `_schema.version`.
+        version: String,
+        /// Where the redacted record is invalid, each scrubbed, each once.
+        at: Vec<String>,
+        /// Where a secret was replaced.
+        redacted: Vec<String>,
+        /// Where in the error's own line a replacement was made before the line was built: a
+        /// pointer that named the secret is scrubbed first, so the line's own scrub finds
+        /// nothing, and the places are kept here for the `redaction` events (§5.3).
+        replaced: Vec<String>,
+    },
+    /// The writer holds the schema document and cannot evaluate it.
+    Unchecked {
+        /// The record's `event`: the tool's own name for it, never a declared secret.
+        event: String,
+        /// `_schema.id`.
+        id: String,
+        /// `_schema.version`.
+        version: String,
+        /// Where a secret was replaced.
+        redacted: Vec<String>,
+        /// What the evaluator could not decide: a fixed phrase, or a keyword of its own table
+        /// with a scrubbed pointer. Never a value of the schema. It is for the caller's own
+        /// diagnostics and is not on the error line.
+        construct: String,
+    },
+}
+
+impl Withheld {
+    fn parts(&self) -> (&str, &str, &[String]) {
+        match self {
+            Self::Conflict {
+                id,
+                version,
+                redacted,
+                ..
+            }
+            | Self::Unchecked {
+                id,
+                version,
+                redacted,
+                ..
+            } => (id, version, redacted),
+        }
+    }
+
+    /// The code of the error this stands in for.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Conflict { .. } => REDACTION_CONFLICT_CODE,
+            Self::Unchecked { .. } => REDACTION_UNCHECKED_CODE,
+        }
+    }
+
+    /// Where in the error's line (`/problem`, `/detail/at/<i>`) a pointer was scrubbed before the
+    /// line was built, so the line's own scrub did not find it. Attach them to the written line
+    /// with [`Line::with_redacted_at`](crate::write::Line::with_redacted_at), so each is recorded
+    /// in a `redaction` event (spec §5.3). Empty when no pointer named a secret.
+    pub fn replaced_at(&self) -> &[String] {
+        match self {
+            Self::Conflict { replaced, .. } => replaced,
+            Self::Unchecked { .. } => &[],
+        }
+    }
+
+    /// The pointers of the fields found invalid: empty for [`Withheld::Unchecked`], where no field
+    /// was shown to be invalid.
+    pub fn pointers(&self) -> &[String] {
+        match self {
+            Self::Conflict { at, .. } => at,
+            Self::Unchecked { .. } => &[],
+        }
+    }
+
+    /// The pointer of each value the scrub replaced in the withheld record.
+    pub fn redacted(&self) -> &[String] {
+        self.parts().2
+    }
+
+    /// The error's `problem`: the event is the tool's own name for it (never a secret, §5.3), the
+    /// schema pair is public, and every pointer is scrubbed.
+    fn problem(&self) -> String {
+        let (id, version, redacted) = self.parts();
+        let (Self::Conflict { event, .. } | Self::Unchecked { event, .. }) = self;
+        let places = redacted.join(", ");
+        match self {
+            Self::Conflict { at, .. } => format!(
+                "the {event} record was not published: replacing a declared secret at {places} left it invalid under {id}@{version} at {}",
+                at.join(", ")
+            ),
+            Self::Unchecked { .. } => format!(
+                "the {event} record was not published because it could not be checked: a declared secret was replaced at {places}, and this writer cannot evaluate the schema document it holds for {id}@{version}, so the redacted record was not validated against it"
+            ),
+        }
+    }
+
+    /// The structured error that stands in for the record (spec §6): code, problem, remedy, and a
+    /// `detail` of the schema's `id` and `version`, `at` (a conflict only) and `redacted`. It
+    /// carries no value, no validator wording and no part of the schema. The caller writes it with
+    /// [`Scrub::Writer`](crate::write::Scrub), to the error stream and the receipt, and the run
+    /// closes with [`WITHHELD_STATUS`].
+    ///
+    /// # Errors
+    ///
+    /// A [`Refusal`] only if the error could not be built, which it always can.
+    pub fn to_record(&self) -> Result<Record, Refusal> {
+        let (id, version, redacted) = self.parts();
+        let remedy = match self {
+            Self::Conflict { .. } => {
+                "keep a declared secret out of any field whose schema the literal [redacted] cannot satisfy: leave the field out, or declare it as an unconstrained string; the run will close with status 4"
+            }
+            Self::Unchecked { .. } => {
+                "keep the type's declared schema within the keywords this writer evaluates, or keep declared secrets out of records of this type; the record was not shown to be invalid, and the value was replaced, not exposed; the run will close with status 4"
+            }
+        };
+        let strings = |items: &[String]| {
+            Value::Array(items.iter().map(|s| Value::String(s.clone())).collect())
+        };
+        let mut schema = Map::new();
+        schema.insert(String::from("id"), Value::String(String::from(id)));
+        schema.insert(
+            String::from("version"),
+            Value::String(String::from(version)),
+        );
+        let mut detail = Map::new();
+        detail.insert(String::from("schema"), Value::Object(schema));
+        if let Self::Conflict { at, .. } = self {
+            detail.insert(String::from("at"), strings(at));
+        }
+        detail.insert(String::from("redacted"), strings(redacted));
+        let mut members = Map::new();
+        members.insert(
+            String::from("code"),
+            Value::String(String::from(self.code())),
+        );
+        members.insert(String::from("problem"), Value::String(self.problem()));
+        members.insert(String::from("remedy"), Value::String(String::from(remedy)));
+        members.insert(String::from("detail"), Value::Object(detail));
+        members.insert(String::from("event"), Value::String(String::from("error")));
+        let mut stamp = Map::new();
+        stamp.insert(
+            String::from("id"),
+            Value::String(String::from(ErrorMessage::SCHEMA_ID)),
+        );
+        stamp.insert(
+            String::from("version"),
+            Value::String(String::from(ErrorMessage::SCHEMA_VERSION)),
+        );
+        members.insert(String::from("_schema"), Value::Object(stamp));
+        Record::from_map(members)
+    }
+}
+
+impl fmt::Display for Withheld {
+    /// The error's `problem` and its code, with no value in either.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}; reported as {}", self.problem(), self.code())
+    }
+}
+
+/// A JSON Pointer with every reference token scrubbed: each is unescaped, has its secrets
+/// replaced, and is escaped again, so a name that is a secret (or holds one) becomes
+/// `[redacted]` whichever way the pointer spells it.
+fn scrub_pointer(pointer: &str, secrets: &SecretSet) -> String {
+    if pointer.is_empty() {
+        return String::new();
+    }
+    let mut out = String::new();
+    for token in pointer.split('/').skip(1) {
+        let name = token.replace("~1", "/").replace("~0", "~");
+        let name = secrets.replace(&name).unwrap_or(name);
+        out.push('/');
+        out.push_str(&name.replace('~', "~0").replace('/', "~1"));
+    }
+    out
+}
+
+/// What the evaluator could not decide, with the pointer it begins with scrubbed: a gap is a fixed
+/// phrase, or `<pointer> <keyword of the evaluator's own table>`.
+fn scrub_gap(gap: &str, secrets: &SecretSet) -> String {
+    match gap.split_once(' ') {
+        Some((pointer, rest)) if pointer.is_empty() || pointer.starts_with('/') => {
+            format!("{} {rest}", scrub_pointer(pointer, secrets))
+        }
+        _ => String::from(gap),
+    }
+}
+
+/// The copies a sink would receive of one line, each as `(as handed over, as scrubbed)`.
+fn copies(
+    original: &Map<String, Value>,
+    scrubbed: &Map<String, Value>,
+    receipt_only: &[&str],
+    secrets: &SecretSet,
+) -> Vec<(Map<String, Value>, Map<String, Value>)> {
+    let mut all = Vec::new();
+    if !receipt_only.is_empty() {
+        let mut stream = (original.clone(), scrubbed.clone());
+        // A member is receipt-only by the name the tool gave it, and only if the record has it:
+        // its scrubbed spelling is then the one member it became (two members cannot scrub to one
+        // name: the scrub refuses that). A name the record lacks removes nothing, whatever it
+        // would scrub to, which may be the name of another member.
+        for name in receipt_only {
+            if original.contains_key(*name) {
+                stream.0.remove(*name);
+                let renamed = secrets.replace(name);
+                stream.1.remove(renamed.as_deref().unwrap_or(name));
+            }
+        }
+        all.push(stream);
+    }
+    all.push((original.clone(), scrubbed.clone()));
+    all
+}
+
+fn envelope(body: Map<String, Value>, head: &Map<String, Value>) -> Value {
+    let mut line = head.clone();
+    line.extend(body);
+    Value::Object(line)
+}
+
+/// Holds a changed tool's record to its declared schema: `Ok` when it may be written, otherwise
+/// why it is withheld. `head` is the envelope the line would carry (`event`, `t`, `seq`, `run`,
+/// `_schema`), so each copy is checked as a whole line, as a reader would.
+pub(crate) fn judge(
+    secrets: &SecretSet,
+    check: &Check<'_>,
+    original: &Map<String, Value>,
+    scrubbed: &Map<String, Value>,
+    head: &Map<String, Value>,
+    redacted: &[String],
+    pair: (&str, &str),
+) -> Result<(), Box<Withheld>> {
+    let event = head
+        .get("event")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let Some(document) = check.document else {
+        return Ok(());
+    };
+    if redacted.is_empty() {
+        return Ok(());
+    }
+    let (id, version) = (String::from(pair.0), String::from(pair.1));
+    let mut raw: Vec<String> = Vec::new();
+    let mut raw_seen: BTreeSet<String> = BTreeSet::new();
+    for (before, after) in copies(original, scrubbed, check.receipt_only, secrets) {
+        let after = envelope(after, head);
+        match evaluate_declared(document, &after) {
+            Declared::Valid => {}
+            Declared::Undecided { gaps } => {
+                return Err(Box::new(Withheld::Unchecked {
+                    event: String::from(event),
+                    id,
+                    version,
+                    redacted: redacted.to_vec(),
+                    construct: gaps
+                        .first()
+                        .map_or_else(String::new, |gap| scrub_gap(gap, secrets)),
+                }));
+            }
+            Declared::Invalid {
+                errors,
+                pointers,
+                locations,
+            } => {
+                // A failure is the same failure when it is in the same place of the record, in
+                // the same place of the schema, in the same words: two keywords that say the
+                // same thing at one pointer are two failures.
+                let was: BTreeSet<(String, String, String)> =
+                    match evaluate_declared(document, &envelope(before, head)) {
+                        Declared::Invalid {
+                            errors,
+                            pointers,
+                            locations,
+                        } => errors
+                            .into_iter()
+                            .zip(pointers)
+                            .zip(locations)
+                            .map(|((e, p), l)| (p, l, e))
+                            .collect(),
+                        _ => BTreeSet::new(),
+                    };
+                for ((sentence, pointer), location) in
+                    errors.into_iter().zip(pointers).zip(locations)
+                {
+                    let known = was.contains(&(pointer.clone(), location, sentence));
+                    if !known && raw_seen.insert(pointer.clone()) {
+                        raw.push(pointer);
+                    }
+                }
+            }
+        }
+    }
+    if raw.is_empty() {
+        return Ok(());
+    }
+    let mut at: Vec<String> = Vec::new();
+    let mut at_seen: BTreeSet<String> = BTreeSet::new();
+    let mut changed = false;
+    let mut replaced: Vec<String> = Vec::new();
+    for pointer in raw {
+        let scrubbed = scrub_pointer(&pointer, secrets);
+        if at_seen.insert(scrubbed.clone()) {
+            if scrubbed != pointer {
+                changed = true;
+                replaced.push(format!("/detail/at/{}", at.len()));
+            }
+            at.push(scrubbed);
+        }
+    }
+    if changed {
+        replaced.insert(0, String::from("/problem"));
+    }
+    Err(Box::new(Withheld::Conflict {
+        event: String::from(event),
+        id,
+        version,
+        at,
+        redacted: redacted.to_vec(),
+        replaced,
+    }))
+}
