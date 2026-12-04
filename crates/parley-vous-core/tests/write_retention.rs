@@ -211,7 +211,7 @@ fn plant(fs: &mut MemoryFilesystem, stem: &str, tool: &str, ms: i64, complete: b
     if complete {
         text.push_str(END_LINE);
     }
-    plant_bytes(fs, &format!("{stem}.jsonl"), text.as_bytes(), ms);
+    plant_bytes(fs, &file(stem), text.as_bytes(), ms);
 }
 
 fn plant_bytes(fs: &mut MemoryFilesystem, name: &str, bytes: &[u8], ms: i64) {
@@ -222,13 +222,30 @@ fn plant_bytes(fs: &mut MemoryFilesystem, name: &str, bytes: &[u8], ms: i64) {
 }
 
 /// A sidecar directory `<stem>/` holding `files`.
-fn sidecars(fs: &mut MemoryFilesystem, stem: &str, files: &[&str]) {
-    for file in files {
+fn sidecars(fs: &mut MemoryFilesystem, label: &str, files: &[&str]) {
+    let stem = rid(label);
+    for name in files {
         fs.create_dir_all(&format!("{DIR}/{stem}"), Access::OwnerOnly)
             .unwrap();
-        fs.create_new(&format!("{DIR}/{stem}/{file}"), b"{}", Access::OwnerOnly)
+        fs.create_new(&format!("{DIR}/{stem}/{name}"), b"{}", Access::OwnerOnly)
             .unwrap();
     }
+}
+
+/// The run id a test names `label`: a ULID, since retention takes only a run id's receipt for a
+/// candidate. Derived from the label (FNV-1a), so the same label is the same id everywhere.
+fn rid(label: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in label.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("01JD{hash:020}00")
+}
+
+/// The receipt file a test names `label`.
+fn file(label: &str) -> String {
+    format!("{}.jsonl", rid(label))
 }
 
 fn names(fs: &MemoryFilesystem) -> BTreeSet<String> {
@@ -327,10 +344,10 @@ fn a_dry_run_deletes_nothing_and_says_so() {
         retained.outcome,
         RetentionOutcome::WouldDelete {
             counted: 4,
-            receipts: vec!["A1.jsonl".into(), "A2.jsonl".into(), "A3.jsonl".into()],
+            receipts: vec![file("A1"), file("A2"), file("A3")],
         }
     );
-    assert!(names(&w.fs).is_superset(&set(&["A1.jsonl", "A2.jsonl", "A3.jsonl"])));
+    assert!(names(&w.fs).is_superset(&set(&[&file("A1"), &file("A2"), &file("A3")])));
     assert_eq!(
         step_of(&retained)["decision"],
         "retention: would delete 3 receipt bundle(s)"
@@ -381,15 +398,15 @@ fn retention_deletes_a_bundles_sidecar_directory_with_its_receipt() {
         retained.outcome,
         RetentionOutcome::Deleted {
             counted: 2,
-            receipts: vec!["OLD.jsonl".into()],
+            receipts: vec![file("OLD")],
             unfinished: vec![],
             left: vec![],
             stranded: vec![],
         }
     );
-    assert!(!exists(&w.fs, &format!("{DIR}/OLD.jsonl")));
+    assert!(!exists(&w.fs, &format!("{DIR}/{}", file("OLD"))));
     assert!(
-        !exists(&w.fs, &format!("{DIR}/OLD")),
+        !exists(&w.fs, &format!("{DIR}/{}", rid("OLD"))),
         "the sidecar directory went too"
     );
 }
@@ -656,13 +673,13 @@ impl Filesystem for Racing {
 fn racing_retention(nth: u32) -> (Retained, bool) {
     let mut fs = memory();
     plant(&mut fs, "SLOW", "count", -2 * DAY_MS, false);
-    let mut w = world_on(Racing::new(fs, "SLOW.jsonl", nth));
+    let mut w = world_on(Racing::new(fs, &file("SLOW"), nth));
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
     let survives =
         w.fs.inner
             .borrow()
-            .metadata(&format!("{DIR}/SLOW.jsonl"))
+            .metadata(&format!("{DIR}/{}", file("SLOW")))
             .is_ok();
     (retained, survives)
 }
@@ -707,7 +724,7 @@ fn retention_spares_an_incomplete_receipt_written_within_the_grace_period() {
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
     assert_eq!(retained.outcome, RetentionOutcome::InFlight { counted: 2 });
-    assert!(exists(&w.fs, &format!("{DIR}/BUSY.jsonl")));
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("BUSY"))));
     let step = step_of(&retained);
     assert_eq!(step["decision"], "retention: nothing to delete");
     assert!(
@@ -727,8 +744,8 @@ fn retention_deletes_a_complete_receipt_beyond_the_count_whatever_its_age() {
     sidecars(&mut w.fs, "DONE", &["4.json"]);
     let mut run = start(&mut w, tool("count", 1));
     retain(&mut w, &mut run, 1);
-    assert!(!exists(&w.fs, &format!("{DIR}/DONE.jsonl")));
-    assert!(!exists(&w.fs, &format!("{DIR}/DONE")));
+    assert!(!exists(&w.fs, &format!("{DIR}/{}", file("DONE"))));
+    assert!(!exists(&w.fs, &format!("{DIR}/{}", rid("DONE"))));
 }
 
 /// Whether an incomplete receipt last written `ms` before the run's own receipt survives
@@ -738,7 +755,7 @@ fn incomplete_survives(ms: i64) -> bool {
     plant(&mut w.fs, "CRASHED", "count", -ms, false);
     let mut run = start(&mut w, tool("count", 1));
     retain(&mut w, &mut run, 1);
-    exists(&w.fs, &format!("{DIR}/CRASHED.jsonl"))
+    exists(&w.fs, &format!("{DIR}/{}", file("CRASHED")))
 }
 
 // PE-16f, the boundary: unmodified for exactly 24 hours is still in flight.
@@ -763,7 +780,7 @@ fn a_believed_future_clock_does_not_expire_a_receipt_still_being_written() {
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
     assert!(
-        exists(&w.fs, &format!("{DIR}/LIVE.jsonl")),
+        exists(&w.fs, &format!("{DIR}/{}", file("LIVE"))),
         "{:?}",
         retained.outcome
     );
@@ -783,7 +800,7 @@ fn retention_counts_the_runs_own_receipt_and_never_deletes_it() {
         retained.outcome,
         RetentionOutcome::Deleted {
             counted: 2,
-            receipts: vec!["PRIOR.jsonl".into()],
+            receipts: vec![file("PRIOR")],
             unfinished: vec![],
             left: vec![],
             stranded: vec![],
@@ -840,16 +857,22 @@ fn the_tools_own_excess_is_still_expired_oldest_first_and_a_neighbours_receipts_
         retained.outcome,
         RetentionOutcome::Deleted {
             counted: 51,
-            receipts: vec!["A000.jsonl".into()],
+            receipts: vec![file("A000")],
             unfinished: vec![],
             left: vec![],
             stranded: vec![],
         }
     );
-    assert!(!exists(&w.fs, &format!("{DIR}/A000")));
+    assert!(!exists(&w.fs, &format!("{DIR}/{}", rid("A000"))));
     for i in 0..14 {
-        assert!(exists(&w.fs, &format!("{DIR}/B{i:03}.jsonl")));
-        assert!(exists(&w.fs, &format!("{DIR}/B{i:03}/1.json")));
+        assert!(exists(
+            &w.fs,
+            &format!("{DIR}/{}", file(&format!("B{i:03}")))
+        ));
+        assert!(exists(
+            &w.fs,
+            &format!("{DIR}/{}/1.json", rid(&format!("B{i:03}")))
+        ));
     }
 }
 
@@ -857,16 +880,16 @@ fn the_tools_own_excess_is_still_expired_oldest_first_and_a_neighbours_receipts_
 #[test]
 fn a_file_whose_head_cannot_be_read_is_not_the_tools_and_is_left_alone() {
     let mut w = world();
-    plant_bytes(&mut w.fs, "EMPTY.jsonl", b"", -2 * DAY_MS);
+    plant_bytes(&mut w.fs, &file("EMPTY"), b"", -2 * DAY_MS);
     plant_bytes(
         &mut w.fs,
-        "PROSE.jsonl",
+        &file("PROSE"),
         format!("not json\n{END_LINE}").as_bytes(),
         -2 * DAY_MS,
     );
     plant_bytes(
         &mut w.fs,
-        "STEP.jsonl",
+        &file("STEP"),
         format!("{STEP_LINE}{END_LINE}").as_bytes(),
         -2 * DAY_MS,
     );
@@ -876,7 +899,7 @@ fn a_file_whose_head_cannot_be_read_is_not_the_tools_and_is_left_alone() {
         retained.outcome,
         RetentionOutcome::WithinCount { counted: 1 }
     );
-    assert!(names(&w.fs).is_superset(&set(&["EMPTY.jsonl", "PROSE.jsonl", "STEP.jsonl"])));
+    assert!(names(&w.fs).is_superset(&set(&[&file("EMPTY"), &file("PROSE"), &file("STEP")])));
     assert_eq!(end(&mut w, &mut run), 0);
 }
 
@@ -924,28 +947,31 @@ fn a_bundle_whose_sidecar_removal_fails_partway_is_reported_with_what_remains() 
     let retained = retain(&mut w, &mut run, 1);
     let aside = quarantined(&w.fs);
     assert_eq!(aside.len(), 1, "{:?}", retained.outcome);
-    assert!(aside[0].ends_with("-PART.sidecars"), "{aside:?}");
+    assert!(
+        aside[0].ends_with(&format!("-{}.sidecars", rid("PART"))),
+        "{aside:?}"
+    );
     assert_eq!(
         retained.outcome,
         RetentionOutcome::Deleted {
             counted: 2,
             receipts: vec![],
-            unfinished: vec!["PART.jsonl".into()],
+            unfinished: vec![file("PART")],
             left: vec![format!("{DIR}/{}", aside[0])],
             stranded: vec![],
         }
     );
     assert!(
-        !exists(&w.fs, &format!("{DIR}/PART.jsonl")),
+        !exists(&w.fs, &format!("{DIR}/{}", file("PART"))),
         "the receipt went first"
     );
     assert!(exists(&w.fs, &format!("{DIR}/{}/1.json", aside[0])));
     assert!(
-        !exists(&w.fs, &format!("{DIR}/PART")),
+        !exists(&w.fs, &format!("{DIR}/{}", rid("PART"))),
         "what remains is never put back at the stem, which a new receipt may own"
     );
     let step = step_of(&retained);
-    assert_eq!(step["detail"]["unfinished"], json!(["PART.jsonl"]));
+    assert_eq!(step["detail"]["unfinished"], json!([file("PART")]));
     assert_eq!(
         end(&mut w, &mut run),
         0,
@@ -975,14 +1001,14 @@ fn a_receipt_that_cannot_be_removed_keeps_its_sidecars() {
         RetentionOutcome::Deleted {
             counted: 2,
             receipts: vec![],
-            unfinished: vec!["STUCK.jsonl".into()],
-            left: vec![format!("{DIR}/STUCK.jsonl")],
+            unfinished: vec![file("STUCK")],
+            left: vec![format!("{DIR}/{}", file("STUCK"))],
             stranded: vec![],
         }
     );
-    assert!(exists(&w.fs, &format!("{DIR}/STUCK/1.json")));
+    assert!(exists(&w.fs, &format!("{DIR}/{}/1.json", rid("STUCK"))));
     assert!(
-        exists(&w.fs, &format!("{DIR}/STUCK.jsonl")),
+        exists(&w.fs, &format!("{DIR}/{}", file("STUCK"))),
         "under its own name again"
     );
 }
@@ -1000,8 +1026,11 @@ fn a_receipt_name_that_is_a_link_is_neither_counted_nor_followed() {
         Access::Default,
     )
     .unwrap();
-    w.fs.symlink(&format!("{DIR}/LINK.jsonl"), "/elsewhere/victim.jsonl")
-        .unwrap();
+    w.fs.symlink(
+        &format!("{DIR}/{}", file("LINK")),
+        "/elsewhere/victim.jsonl",
+    )
+    .unwrap();
     w.fs.set_time(at(0));
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
@@ -1010,7 +1039,7 @@ fn a_receipt_name_that_is_a_link_is_neither_counted_nor_followed() {
         RetentionOutcome::WithinCount { counted: 1 }
     );
     assert!(exists(&w.fs, "/elsewhere/victim.jsonl"));
-    assert!(names(&w.fs).contains("LINK.jsonl"));
+    assert!(names(&w.fs).contains(&file("LINK")));
 }
 
 // Secure path: a link where a sidecar directory would be is removed, not followed.
@@ -1021,7 +1050,8 @@ fn a_sidecar_directory_that_is_a_link_is_removed_and_its_target_is_untouched() {
     w.fs.create_dir_all("/precious", Access::Default).unwrap();
     w.fs.create_new("/precious/keep.txt", b"keep", Access::Default)
         .unwrap();
-    w.fs.symlink(&format!("{DIR}/OLD"), "/precious").unwrap();
+    w.fs.symlink(&format!("{DIR}/{}", rid("OLD")), "/precious")
+        .unwrap();
     let mut run = start(&mut w, tool("count", 1));
     retain(&mut w, &mut run, 1);
     assert!(!names(&w.fs).contains("OLD"), "the link is removed");
@@ -1045,7 +1075,7 @@ fn retention_deletes_nothing_the_run_did_not_declare() {
         retained.outcome,
         RetentionOutcome::NotPerformed(NotRetained::Undeclared)
     );
-    assert!(exists(&w.fs, &format!("{DIR}/OLD.jsonl")));
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("OLD"))));
     assert_eq!(step_of(&retained)["decision"], "retention: not performed");
 }
 
@@ -1067,7 +1097,7 @@ fn a_delete_scope_that_only_shares_a_prefix_does_not_cover_the_receipt_directory
         retained.outcome,
         RetentionOutcome::NotPerformed(NotRetained::Undeclared)
     );
-    assert!(exists(&w.fs, &format!("{DIR}/OLD.jsonl")));
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("OLD"))));
 }
 
 // Declaration: a scope above the receipt directory covers it.
@@ -1083,7 +1113,7 @@ fn a_delete_scope_above_the_receipt_directory_covers_it() {
         },
     );
     retain(&mut w, &mut run, 1);
-    assert!(!exists(&w.fs, &format!("{DIR}/OLD.jsonl")));
+    assert!(!exists(&w.fs, &format!("{DIR}/{}", file("OLD"))));
 }
 
 // Only beneath a held directory: a host that cannot hold one open has no retention.
@@ -1103,7 +1133,7 @@ fn a_host_that_cannot_hold_the_receipt_directory_open_deletes_nothing() {
     assert!(
         w.fs.inner
             .borrow()
-            .metadata(&format!("{DIR}/OLD.jsonl"))
+            .metadata(&format!("{DIR}/{}", file("OLD")))
             .is_ok()
     );
 }
@@ -1122,7 +1152,7 @@ fn retention_after_end_is_refused_and_deletes_nothing() {
         keep(1),
     );
     assert_eq!(refused, Err(Refusal::AfterEnd));
-    assert!(exists(&w.fs, &format!("{DIR}/OLD.jsonl")));
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("OLD"))));
 }
 
 // Codex round 1, finding 1: ownership is the tool identity the head publishes. The head writes
@@ -1157,7 +1187,7 @@ fn a_secret_that_overlaps_the_tool_name_does_not_make_another_tools_receipts_its
         retained.outcome,
         RetentionOutcome::WithinCount { counted: 1 }
     );
-    assert!(names(&w.fs).is_superset(&set(&["R1.jsonl", "R2.jsonl"])));
+    assert!(names(&w.fs).is_superset(&set(&[&file("R1"), &file("R2")])));
 }
 
 /// Two old completed receipts of this tool, past a count of 1 even without the run's own, and a
@@ -1170,7 +1200,7 @@ fn retention_after_a_failed_head(fault: Fault) -> (Retained, bool) {
         .unwrap();
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
-    (retained, exists(&w.fs, &format!("{DIR}/OLD.jsonl")))
+    (retained, exists(&w.fs, &format!("{DIR}/{}", file("OLD"))))
 }
 
 // Codex round 1, finding 2: no deletion without a head that reached the receipt whole.
@@ -1203,7 +1233,7 @@ fn retention_with_a_swapped_owner(nth: u32) -> (Retained, bool) {
     let mut fs = memory();
     plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
     plant(&mut fs, "NEXT", "count", -DAY_MS, true);
-    let mut racing = Racing::new(fs, "SWAP.jsonl", nth);
+    let mut racing = Racing::new(fs, &file("SWAP"), nth);
     let theirs = head_line("other") + STEP_LINE + END_LINE;
     assert_eq!(
         theirs.len(),
@@ -1216,7 +1246,7 @@ fn retention_with_a_swapped_owner(nth: u32) -> (Retained, bool) {
     let survives =
         w.fs.inner
             .borrow()
-            .metadata(&format!("{DIR}/SWAP.jsonl"))
+            .metadata(&format!("{DIR}/{}", file("SWAP")))
             .is_ok();
     (retained, survives)
 }
@@ -1231,7 +1261,7 @@ fn another_tools_receipt_swapped_in_before_the_decision_is_not_deleted() {
         retained.outcome,
         RetentionOutcome::Deleted {
             counted: 3,
-            receipts: vec!["NEXT.jsonl".into()],
+            receipts: vec![file("NEXT")],
             unfinished: vec![],
             left: vec![],
             stranded: vec![],
@@ -1277,11 +1307,11 @@ fn an_end_shaped_suffix_of_a_long_last_line_does_not_complete_a_receipt() {
         "the window holds exactly the object and its newline"
     );
     let text = head_line("count") + r#"{"event":"receipt.step","junk":"# + &end_object + "\n";
-    plant_bytes(&mut w.fs, "LONG.jsonl", text.as_bytes(), -HOUR_MS);
+    plant_bytes(&mut w.fs, &file("LONG"), text.as_bytes(), -HOUR_MS);
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
     assert!(
-        exists(&w.fs, &format!("{DIR}/LONG.jsonl")),
+        exists(&w.fs, &format!("{DIR}/{}", file("LONG"))),
         "{:?}",
         retained.outcome
     );
@@ -1296,7 +1326,7 @@ fn retention_with_a_last_moment_swap(take_name: bool) -> (Retained, MemoryFilesy
     let mut fs = memory();
     plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
     sidecars(&mut fs, "SWAP", &["1.json"]);
-    let mut racing = Racing::new(fs, "SWAP.jsonl", 0);
+    let mut racing = Racing::new(fs, &file("SWAP"), 0);
     racing.before_removal = Some((head_line("other") + STEP_LINE + END_LINE).into_bytes());
     racing.take_name = take_name;
     let mut w = world_on(racing);
@@ -1322,7 +1352,7 @@ fn theirs(fs: &MemoryFilesystem) -> Vec<String> {
 #[test]
 fn another_tools_receipt_swapped_in_after_the_final_owner_read_is_not_deleted() {
     let (retained, fs) = retention_with_a_last_moment_swap(false);
-    assert_eq!(theirs(&fs), ["SWAP.jsonl"], "{:?}", retained.outcome);
+    assert_eq!(theirs(&fs), [file("SWAP")], "{:?}", retained.outcome);
     assert_eq!(
         retained.outcome,
         RetentionOutcome::Deleted {
@@ -1343,20 +1373,20 @@ fn a_file_whose_name_was_taken_meanwhile_is_left_under_its_quarantine_name_and_r
     let kept = theirs(&fs);
     assert_eq!(kept.len(), 1, "{:?}", retained.outcome);
     let held_aside = kept[0].clone();
-    assert_ne!(held_aside, "SWAP.jsonl");
+    assert_ne!(held_aside, file("SWAP"));
     assert!(
         held_aside.strip_suffix(".jsonl").is_none(),
         "a quarantine name is never a receipt's"
     );
     assert_eq!(
-        fs.read(&format!("{DIR}/SWAP.jsonl")).unwrap(),
+        fs.read(&format!("{DIR}/{}", file("SWAP"))).unwrap(),
         b"newcomer\n"
     );
     // Its sidecars were moved aside with it, and stay aside with it: the stem may be the
     // newcomer's.
     let sidecars_aside = quarantined(&fs)
         .into_iter()
-        .find(|n| n.ends_with("-SWAP.sidecars"))
+        .find(|n| n.ends_with(&format!("-{}.sidecars", rid("SWAP"))))
         .expect("the sidecars are aside");
     assert!(
         exists(&fs, &format!("{DIR}/{sidecars_aside}/1.json")),
@@ -1371,11 +1401,11 @@ fn a_file_whose_name_was_taken_meanwhile_is_left_under_its_quarantine_name_and_r
             left: vec![],
             stranded: vec![
                 Stranded {
-                    receipt: "SWAP.jsonl".into(),
+                    receipt: file("SWAP"),
                     quarantined_as: held_aside.clone(),
                 },
                 Stranded {
-                    receipt: "SWAP".into(),
+                    receipt: rid("SWAP"),
                     quarantined_as: sidecars_aside.clone(),
                 },
             ],
@@ -1384,8 +1414,8 @@ fn a_file_whose_name_was_taken_meanwhile_is_left_under_its_quarantine_name_and_r
     assert_eq!(
         step_of(&retained)["detail"]["stranded"],
         json!([
-            {"receipt": "SWAP.jsonl", "quarantined_as": held_aside},
-            {"receipt": "SWAP", "quarantined_as": sidecars_aside}
+            {"receipt": file("SWAP"), "quarantined_as": held_aside},
+            {"receipt": rid("SWAP"), "quarantined_as": sidecars_aside}
         ])
     );
 }
@@ -1414,7 +1444,7 @@ fn a_host_that_cannot_rename_beneath_the_handle_deletes_nothing() {
     assert!(
         w.fs.inner
             .borrow()
-            .metadata(&format!("{DIR}/OLD.jsonl"))
+            .metadata(&format!("{DIR}/{}", file("OLD")))
             .is_ok(),
         "{:?}",
         retained.outcome
@@ -1435,7 +1465,7 @@ fn crashed_pass() -> World<Racing> {
     let mut fs = memory();
     plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
     sidecars(&mut fs, "SWAP", &["1.json"]);
-    let mut racing = Racing::new(fs, "SWAP.jsonl", 0);
+    let mut racing = Racing::new(fs, &file("SWAP"), 0);
     racing.crash_at_check = true;
     let mut w = world_on(racing);
     let mut run = start(&mut w, tool("count", 1));
@@ -1461,23 +1491,20 @@ fn a_later_pass_restores_what_an_interrupted_pass_left_under_a_quarantine_name()
     let retained = retain(&mut w, &mut run, 10);
     let fs = w.fs.inner.into_inner();
     assert_eq!(
-        fs.read(&format!("{DIR}/SWAP.jsonl")).unwrap(),
+        fs.read(&format!("{DIR}/{}", file("SWAP"))).unwrap(),
         (head_line("count") + STEP_LINE + END_LINE).into_bytes(),
         "{:?}",
         retained.recovery
     );
     assert!(
-        exists(&fs, &format!("{DIR}/SWAP/1.json")),
+        exists(&fs, &format!("{DIR}/{}/1.json", rid("SWAP"))),
         "its sidecars too"
     );
     assert_eq!(quarantined(&fs), Vec::<String>::new());
-    assert_eq!(
-        retained.recovery.restored,
-        vec![String::from("SWAP"), String::from("SWAP.jsonl")]
-    );
+    assert_eq!(retained.recovery.restored, vec![rid("SWAP"), file("SWAP")]);
     assert_eq!(
         step_of_recovery(&retained)["detail"]["restored"],
-        json!(["SWAP", "SWAP.jsonl"])
+        json!([rid("SWAP"), file("SWAP")])
     );
 }
 
@@ -1487,7 +1514,11 @@ fn a_leftover_whose_name_was_taken_is_left_under_its_quarantine_name_and_reporte
     let mut w = crashed_pass();
     w.fs.inner
         .get_mut()
-        .create_new(&format!("{DIR}/SWAP.jsonl"), b"newcomer\n", Access::Default)
+        .create_new(
+            &format!("{DIR}/{}", file("SWAP")),
+            b"newcomer\n",
+            Access::Default,
+        )
         .unwrap();
     let mut run = start(&mut w, tool("count", 2));
     let retained = retain(&mut w, &mut run, 10);
@@ -1499,14 +1530,19 @@ fn a_leftover_whose_name_was_taken_is_left_under_its_quarantine_name_and_reporte
         .map(|s| s.receipt.clone())
         .collect();
     // The receipt's name is taken, so its sidecars stay aside with it.
-    assert_eq!(stranded, ["SWAP.jsonl", "SWAP"], "{:?}", retained.recovery);
+    assert_eq!(
+        stranded,
+        [file("SWAP"), rid("SWAP")],
+        "{:?}",
+        retained.recovery
+    );
     let left = &retained.recovery.stranded[0].quarantined_as;
     assert_eq!(
         fs.read(&format!("{DIR}/{left}")).unwrap(),
         (head_line("count") + STEP_LINE + END_LINE).into_bytes()
     );
     assert_eq!(
-        fs.read(&format!("{DIR}/SWAP.jsonl")).unwrap(),
+        fs.read(&format!("{DIR}/{}", file("SWAP"))).unwrap(),
         b"newcomer\n"
     );
 }
@@ -1528,21 +1564,21 @@ fn a_receipt_that_takes_the_name_during_the_check_keeps_its_own_sidecars() {
     let mut fs = memory();
     plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
     sidecars(&mut fs, "SWAP", &["1.json"]);
-    let mut racing = Racing::new(fs, "SWAP.jsonl", 0);
+    let mut racing = Racing::new(fs, &file("SWAP"), 0);
     racing.newcomer_at_check = true;
     let mut w = world_on(racing);
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
     let fs = w.fs.inner.into_inner();
     assert_eq!(
-        fs.read(&format!("{DIR}/SWAP/9.json")).unwrap(),
+        fs.read(&format!("{DIR}/{}/9.json", rid("SWAP"))).unwrap(),
         b"mine",
         "{:?}",
         retained.outcome
     );
-    assert!(exists(&fs, &format!("{DIR}/SWAP.jsonl")));
+    assert!(exists(&fs, &format!("{DIR}/{}", file("SWAP"))));
     assert!(
-        !exists(&fs, &format!("{DIR}/SWAP/1.json")),
+        !exists(&fs, &format!("{DIR}/{}/1.json", rid("SWAP"))),
         "the old bundle's sidecar went"
     );
     assert_eq!(quarantined(&fs), Vec::<String>::new());
@@ -1567,11 +1603,11 @@ fn a_sidecar_directory_that_cannot_be_moved_aside_puts_everything_back() {
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
     assert!(
-        exists(&w.fs, &format!("{DIR}/OLD.jsonl")),
+        exists(&w.fs, &format!("{DIR}/{}", file("OLD"))),
         "{:?}",
         retained.outcome
     );
-    assert!(exists(&w.fs, &format!("{DIR}/OLD/1.json")));
+    assert!(exists(&w.fs, &format!("{DIR}/{}/1.json", rid("OLD"))));
     assert_eq!(quarantined(&w.fs), Vec::<String>::new());
 }
 
@@ -1583,20 +1619,20 @@ fn a_newcomer_that_takes_the_name_between_the_quarantine_renames_keeps_its_sidec
     let mut fs = memory();
     plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
     sidecars(&mut fs, "SWAP", &["1.json"]);
-    let mut racing = Racing::new(fs, "SWAP.jsonl", 0);
+    let mut racing = Racing::new(fs, &file("SWAP"), 0);
     racing.newcomer_between_renames = true;
     let mut w = world_on(racing);
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
     let fs = w.fs.inner.into_inner();
     assert_eq!(
-        fs.read(&format!("{DIR}/SWAP/9.json")).unwrap(),
+        fs.read(&format!("{DIR}/{}/9.json", rid("SWAP"))).unwrap(),
         b"mine",
         "{:?}",
         retained.outcome
     );
     assert!(
-        !exists(&fs, &format!("{DIR}/SWAP/1.json")),
+        !exists(&fs, &format!("{DIR}/{}/1.json", rid("SWAP"))),
         "the old sidecar went"
     );
 }
@@ -1619,11 +1655,11 @@ fn a_receipt_that_cannot_be_moved_aside_gets_its_sidecars_back() {
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
     assert!(
-        exists(&w.fs, &format!("{DIR}/OLD.jsonl")),
+        exists(&w.fs, &format!("{DIR}/{}", file("OLD"))),
         "{:?}",
         retained.outcome
     );
-    assert!(exists(&w.fs, &format!("{DIR}/OLD/1.json")));
+    assert!(exists(&w.fs, &format!("{DIR}/{}/1.json", rid("OLD"))));
     assert_eq!(quarantined(&w.fs), Vec::<String>::new());
 }
 
@@ -1640,7 +1676,7 @@ fn a_pass_that_finds_the_lock_held_does_nothing_and_leaves_the_lock() {
         retained.outcome,
         RetentionOutcome::NotPerformed(NotRetained::Locked)
     );
-    assert!(exists(&w.fs, &format!("{DIR}/OLD.jsonl")));
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("OLD"))));
     assert_eq!(w.fs.read(LOCK).unwrap(), b"another pass\n");
     let because = step_of(&retained)["because"].as_str().unwrap().to_owned();
     assert!(
@@ -1670,7 +1706,7 @@ fn a_pass_that_finds_the_lock_held_recovers_nothing() {
 fn a_pass_holds_the_lock_while_it_works_and_removes_it_when_done() {
     let mut fs = memory();
     plant(&mut fs, "OLD", "count", -2 * DAY_MS, true);
-    let mut racing = Racing::new(fs, "OLD.jsonl", 0);
+    let mut racing = Racing::new(fs, &file("OLD"), 0);
     racing.crash_after_remove = Some(1);
     let mut w = world_on(racing);
     let mut run = start(&mut w, tool("count", 1));
@@ -1745,7 +1781,7 @@ fn crash_and_recover(crash: Crash) -> (Retained, MemoryFilesystem) {
     sidecars(&mut fs, "SWAP", &["1.json"]);
     plant(&mut fs, "THEIRS", "other", -3 * DAY_MS, true);
     sidecars(&mut fs, "THEIRS", &["1.json"]);
-    let mut racing = Racing::new(fs, "SWAP.jsonl", 0);
+    let mut racing = Racing::new(fs, &file("SWAP"), 0);
     match crash {
         Crash::Rename(n) => racing.crash_after_rename = Some(n),
         Crash::Remove(n) => racing.crash_after_remove = Some(n),
@@ -1769,8 +1805,14 @@ fn crash_and_recover(crash: Crash) -> (Retained, MemoryFilesystem) {
     let mut last = start(&mut w, tool("count", 3));
     let retained = retain(&mut w, &mut last, 10);
     let fs = w.fs.inner.into_inner();
-    assert!(exists(&fs, &format!("{DIR}/THEIRS.jsonl")), "{crash:?}");
-    assert!(exists(&fs, &format!("{DIR}/THEIRS/1.json")), "{crash:?}");
+    assert!(
+        exists(&fs, &format!("{DIR}/{}", file("THEIRS"))),
+        "{crash:?}"
+    );
+    assert!(
+        exists(&fs, &format!("{DIR}/{}/1.json", rid("THEIRS"))),
+        "{crash:?}"
+    );
     (retained, fs)
 }
 
@@ -1779,11 +1821,11 @@ fn crash_and_recover(crash: Crash) -> (Retained, MemoryFilesystem) {
 fn a_crash_after_the_sidecars_moved_aside_loses_nothing() {
     let (retained, fs) = crash_and_recover(Crash::Rename(1));
     assert!(
-        exists(&fs, &format!("{DIR}/SWAP.jsonl")),
+        exists(&fs, &format!("{DIR}/{}", file("SWAP"))),
         "{:?}",
         retained.recovery
     );
-    assert!(exists(&fs, &format!("{DIR}/SWAP/1.json")));
+    assert!(exists(&fs, &format!("{DIR}/{}/1.json", rid("SWAP"))));
     assert_eq!(quarantined(&fs), Vec::<String>::new());
 }
 
@@ -1792,11 +1834,11 @@ fn a_crash_after_the_sidecars_moved_aside_loses_nothing() {
 fn a_crash_after_the_receipt_moved_aside_loses_nothing() {
     let (retained, fs) = crash_and_recover(Crash::Rename(2));
     assert!(
-        exists(&fs, &format!("{DIR}/SWAP.jsonl")),
+        exists(&fs, &format!("{DIR}/{}", file("SWAP"))),
         "{:?}",
         retained.recovery
     );
-    assert!(exists(&fs, &format!("{DIR}/SWAP/1.json")));
+    assert!(exists(&fs, &format!("{DIR}/{}/1.json", rid("SWAP"))));
     assert_eq!(quarantined(&fs), Vec::<String>::new());
 }
 
@@ -1805,14 +1847,14 @@ fn a_crash_after_the_receipt_moved_aside_loses_nothing() {
 #[test]
 fn a_crash_after_the_receipt_was_deleted_keeps_its_sidecars_stranded() {
     let (retained, fs) = crash_and_recover(Crash::Remove(1));
-    assert!(!exists(&fs, &format!("{DIR}/SWAP.jsonl")));
+    assert!(!exists(&fs, &format!("{DIR}/{}", file("SWAP"))));
     let aside = quarantined(&fs);
     assert_eq!(aside.len(), 1, "{:?}", retained.recovery);
     assert!(exists(&fs, &format!("{DIR}/{}/1.json", aside[0])));
     assert_eq!(
         retained.recovery.stranded,
         vec![Stranded {
-            receipt: "SWAP".into(),
+            receipt: rid("SWAP"),
             quarantined_as: aside[0].clone(),
         }]
     );
@@ -1825,7 +1867,7 @@ fn a_crash_during_recovery_loses_nothing() {
     let mut fs = memory();
     plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
     sidecars(&mut fs, "SWAP", &["1.json"]);
-    let mut racing = Racing::new(fs, "SWAP.jsonl", 0);
+    let mut racing = Racing::new(fs, &file("SWAP"), 0);
     racing.crash_after_rename = Some(2);
     let mut w = world_on(racing);
     let mut run = start(&mut w, tool("count", 1));
@@ -1845,7 +1887,7 @@ fn a_crash_during_recovery_loses_nothing() {
     assert!(
         w.fs.inner
             .borrow()
-            .metadata(&format!("{DIR}/SWAP.jsonl"))
+            .metadata(&format!("{DIR}/{}", file("SWAP")))
             .is_ok()
     );
     w.fs.crash_after_rename = None;
@@ -1854,12 +1896,12 @@ fn a_crash_during_recovery_loses_nothing() {
     let retained = retain(&mut w, &mut third, 10);
     let fs = w.fs.inner.into_inner();
     assert!(
-        exists(&fs, &format!("{DIR}/SWAP.jsonl")),
+        exists(&fs, &format!("{DIR}/{}", file("SWAP"))),
         "{:?}",
         retained.recovery
     );
     assert!(
-        exists(&fs, &format!("{DIR}/SWAP/1.json")),
+        exists(&fs, &format!("{DIR}/{}/1.json", rid("SWAP"))),
         "{:?}",
         retained.recovery
     );
@@ -1918,13 +1960,10 @@ fn a_dry_run_leaves_the_tree_byte_identical_and_says_what_it_would_do() {
         // The interrupted pass's run, OLDER and the dry run's own; SWAP is aside, not counted.
         RetentionOutcome::WouldDelete {
             counted: 3,
-            receipts: vec!["OLDER.jsonl".into()],
+            receipts: vec![file("OLDER")],
         }
     );
-    assert_eq!(
-        retained.recovery.restored,
-        vec![String::from("SWAP"), String::from("SWAP.jsonl")]
-    );
+    assert_eq!(retained.recovery.restored, vec![rid("SWAP"), file("SWAP")]);
     let decision = step_of_recovery(&retained)["decision"]
         .as_str()
         .unwrap()
