@@ -215,8 +215,17 @@ function writeAll(fd: number, bytes: Uint8Array): void {
 
 const cannot = (what: string): { err: FsError } => ({ err: { kind: { tag: "other" }, message: `this host cannot ${what}` } });
 
-/** The ports over a real filesystem through `node:fs`, which cannot hold a directory open. */
-export function nodePorts(options: { cwd: string; env?: Record<string, string>; home?: string | null }): Ports {
+/**
+ * The ports over a real filesystem through `node:fs`, which cannot hold a directory open. `beforeReopen` is called with the path
+ * between `append`'s exclusive create finding a name and its open of that name, so a test can
+ * interleave another process's removal.
+ */
+export function nodePorts(options: {
+  cwd: string;
+  env?: Record<string, string>;
+  home?: string | null;
+  beforeReopen?: (path: string) => void;
+}): Ports {
   const env = options.env ?? {};
   return {
     read: (path) => byPath(path, () => ({ ok: new Uint8Array(readFileSync(path)) })),
@@ -304,6 +313,7 @@ export function nodePorts(options: { cwd: string; env?: Record<string, string>; 
           } catch (error) {
             if (errnoCode(error) !== "EEXIST") throw error;
           }
+          options.beforeReopen?.(path);
           try {
             return write(openSync(path, plain));
           } catch (error) {

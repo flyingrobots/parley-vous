@@ -27,7 +27,7 @@ import shutil
 import stat
 import time
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from stub_host import Entry, Err, FileMetadata, FsError, IfAbsent, Link, Ok
 
@@ -166,6 +166,9 @@ class PosixPorts:
         self._next = 1
         self._rule = SecurePath()
         self.issued: List[int] = []
+        # Called with the path between `append`'s exclusive create finding a name and its open of
+        # that name, so a test can interleave another process's removal.
+        self.before_reopen: Callable[[str], None] = lambda path: None
 
     # ---- environment, clock, randomness and streams: what the test gave ----
 
@@ -282,6 +285,7 @@ class PosixPorts:
                                          MODES[if_absent.access or "default"][0]))
                 except FileExistsError:
                     pass
+                self.before_reopen(path)
                 try:
                     return write(os.open(path, plain))
                 except FileNotFoundError:

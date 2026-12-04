@@ -85,6 +85,18 @@ describe("the secure-path walk", () => {
     expect(refused("/tmp/mine/h", true, tree)).toBe("/tmp/mine/shared is writable by group or other");
   });
 
+  test("a directory others can write that a chain of links passes through is refused: safe/link -> shared/hop -> target", () => {
+    const tree = {
+      ...BASE,
+      "/tmp/mine/safe": dir(ME, 0o700),
+      "/tmp/mine/shared": dir(ME, 0o777),
+      "/tmp/mine/target": dir(ME, 0o700),
+      "/tmp/mine/safe/link": link(ME, "../shared/hop"),
+      "/tmp/mine/shared/hop": link(ME, "../target"),
+    };
+    expect(refused("/tmp/mine/safe/link/f", false, tree)).toBe("/tmp/mine/shared is writable by group or other");
+  });
+
   test("a relative link with .. is resolved from the directory that holds it", () => {
     const tree = {
       ...BASE,

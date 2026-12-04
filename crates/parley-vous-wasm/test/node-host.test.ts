@@ -178,6 +178,22 @@ if (modulePath === undefined) {
       }
     });
 
+    test("append create starts again, once, when the file another writer made is removed before it is opened", () => {
+      const dir = scratch();
+      const segment = join(dir, "h");
+      writeFileSync(segment, "theirs");
+      let removals = 0;
+      const ports = nodePorts({
+        cwd: dir,
+        beforeReopen: (path) => {
+          if (removals++ === 0) rmSync(path);
+        },
+      });
+      expect(probeOver(ports).append(segment, utf8.encode("mine"), { tag: "create", access: "owner-only" })).toEqual({ ok: null });
+      expect(readFileSync(segment, "utf8")).toBe("mine");
+      expect(removals).toBe(1);
+    });
+
     test("place-receipt relocates to the state directory when the working directory is others' to write", () => {
       const root = scratch();
       const work = join(root, "work");

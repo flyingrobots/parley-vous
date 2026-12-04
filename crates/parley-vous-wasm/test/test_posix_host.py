@@ -25,7 +25,7 @@ from wasmtime import Module
 
 from posix_host import PosixPorts
 from required import module_path
-from stub_host import Entry, Err, FileMetadata, FsError, Link, Ok, Placed, Probe, engine
+from stub_host import Entry, Err, FileMetadata, FsError, IfAbsent, Link, Ok, Placed, Probe, engine
 
 MODULE_PATH = module_path()
 
@@ -204,6 +204,24 @@ class WriteBeneathTest(HostCase):
             with self.subTest(relative):
                 self.assertEqual(probe.create_new_in(dir_, relative, b"x", "default").error.tag, "invalid-path")
         self.assertEqual(os.listdir(self.root), [])
+
+
+class AppendByPathTest(HostCase):
+    def test_append_create_starts_again_once_when_the_file_is_removed_before_it_is_opened(self) -> None:
+        with open(self.path("h"), "wb") as file:
+            file.write(b"theirs")
+        removals: List[str] = []
+
+        def remove_once(path: str) -> None:
+            if not removals:
+                os.unlink(path)
+            removals.append(path)
+
+        probe, ports = self.probe()
+        ports.before_reopen = remove_once
+        self.assertEqual(probe.append(self.path("h"), b"mine", IfAbsent("create", "owner-only")), Ok(None))
+        self.assertEqual(content(self.path("h")), b"mine")
+        self.assertEqual(removals, [self.path("h")])
 
 
 class ReadOnlyHandleTest(HostCase):
