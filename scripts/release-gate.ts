@@ -121,7 +121,7 @@ export class GateError extends Error {
 const digest = (algorithm: string, bytes: Uint8Array, encoding: "hex" | "base64" = "hex") => createHash(algorithm).update(bytes).digest(encoding);
 const parse = (text: string): unknown => { try { return JSON.parse(text); } catch { return undefined; } };
 
-interface Manifest { name?: unknown; version?: unknown; dependencies?: Record<string, unknown>; peerDependencies?: Record<string, unknown>; optionalDependencies?: Record<string, unknown> }
+interface Manifest { name?: unknown; version?: unknown; exports?: Record<string, unknown>; dependencies?: Record<string, unknown>; peerDependencies?: Record<string, unknown>; optionalDependencies?: Record<string, unknown> }
 interface Package { dir: string; path: string; name: string; version: string | null; kind: "npm" | "py"; manifest: Manifest; manifestText: string; /** For `py`: the file that is the package. */ file: string | null }
 
 export function packagesOf(repo: string): Package[] {
@@ -207,6 +207,13 @@ export function runGate(o: GateOptions): Gate {
     } else {
       const dest = out ?? join(scratch, "pack");
       mkdirSync(dest, { recursive: true });
+      // Build the Node writer before inspecting the tarball; keep npm lifecycle scripts disabled.
+      const writerExport = pkg.manifest.exports?.["./write"];
+      if (pkg.name === "parley-vous" && typeof writerExport === "object" && writerExport !== null &&
+          "node" in writerExport && writerExport.node === "./dist/write.js") {
+        const build = spawnSync(process.execPath, ["build", "./src/write/index.ts", "--target=node", "--format=esm", "--outfile=dist/write.js"], { cwd: pkg.path, encoding: "utf8" });
+        if (build.status !== 0) throw new GateError("release_gate.pack_failed", `writer build in packages/${pkg.dir} failed: ${(build.stderr || build.error?.message || String(build.status)).trim()}`);
+      }
       const before = new Set(readdirSync(dest));
       const r = spawnSync("npm", ["pack", "--ignore-scripts", "--pack-destination", dest], { cwd: pkg.path, encoding: "utf8" });
       const made = readdirSync(dest).filter((f) => f.endsWith(".tgz") && !before.has(f));

@@ -1,0 +1,40 @@
+{
+  "id": "interactive.result",
+  "version": "1.0.0",
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://example.invalid/schemas/interactive.result/1.0.0",
+    "type": "object",
+    "required": [
+      "event",
+      "run",
+      "seq",
+      "t",
+      "message",
+      "_schema"
+    ],
+    "properties": {
+      "event": {
+        "const": "result"
+      },
+      "run": {
+        "type": "string"
+      },
+      "seq": {
+        "type": "integer"
+      },
+      "t": {
+        "type": "integer"
+      },
+      "message": {
+        "type": "string"
+      },
+      "_schema": {
+        "const": {
+          "id": "interactive.result",
+          "version": "1.0.0"
+        }
+      }
+    }
+  }
+}

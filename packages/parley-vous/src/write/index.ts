@@ -15,3 +15,4 @@ export { declaredProjection } from "./transforms/declared.ts";
 export { isHistoryRefusal, refuse, type HistoryRefusal } from "./refusal.ts";
 export { SECRET_PATTERNS, type SecretPattern } from "./transforms/secret-patterns.ts";
 export { findSuspectedSecret, refuseSuspectedSecrets, SUSPECTED_SECRET_CODE, type SuspectedSecret } from "./transforms/secrets.ts";
+export { mainInteractive, type InteractiveCapturePaths, type InteractiveDisplay, type InteractiveInput, type InteractiveOptions, type InteractiveTerminal } from "./interactive.ts";

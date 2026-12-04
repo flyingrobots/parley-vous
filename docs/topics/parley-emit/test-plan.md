@@ -258,3 +258,21 @@ repository's schemas; cases about a single field or a refusal assert that field.
 | PE-35k | `run.end(1n)`; a `bigint` of 4,097 digits in a result, in `receiptExtra` and in a step, then one of 4,096 digits; `resolved` holding one of 4,097 digits | `end` throws a `TypeError` naming the `bigint`, `main` reports `uncaught.exception` and `end` carries status 2 as a number; each oversized emission throws `TypeError`, writes nothing and takes no `seq`, and the 4,096-digit one is written; the oversized `resolved` is `startup.arguments_invalid`, exit 3, nothing on stdout | `packages/parley-vous/test/write/exact.test.ts`: `end refuses a bigint status with a TypeError that says so, and main reports it as a structured error with status 2`; `a bigint of more digits than the writer can read back is refused before a seq is taken, and one at the cap is written`; `resolved holding a bigint the writer cannot read back is a startup failure, not a rejection` | implemented |
 
 Also implemented, outside the numbered requirements: `run ids are ULIDs, unique and sortable`.
+
+## Interactive writer
+
+| ID | Case | Oracle |
+| --- | --- | --- |
+| PE-41a | Real controlling terminal with both protocol streams attached, stdout redirected, stderr redirected, and both redirected | Display, key input and resize use the controlling terminal. All four cases preserve independent destinations and bootstrap/end order. Captures are distinct regular files with mode 0600. The doctor validates the protocol and the receipt retains the step, result and warning with ordinary redaction. |
+| PE-41b | Handler failure and SIGINT-driven cancellation | Status 2 with an error and end, terminal state restored, owned streams closed, and inherited destinations still writable. |
+| PE-41c | No controlling terminal, a regular file at the log directory, and a symlink at the log directory | One startup failure at sequence zero on inherited stderr, status 3, and no handler or receipt. The existing file and symlink target remain intact. |
+| PE-41d | Clean Node 22 consumer installs the packed artifact | The writer subpath resolves inside the installed package, the lockfile integrity matches the tarball, and the live fixture passes with both streams redirected. CI logs the installed version and artifact SHA-256. |
+| PE-41e | Eight sessions through one process | The set of open terminal descriptors stays constant after each call on Bun and on the packed Node writer. |
+| PE-41f | Help, schema discovery, a startup refusal, and a path callback that throws | The caller receives paths before bootstrap. Results or structured diagnostics remain readable after the handler is skipped. |
+
+Run `bun test packages/parley-vous/test/write/interactive.test.ts` in a POSIX environment with
+PTY and termios support. For the packed case, point `PARLEY_INTERACTIVE_ARTIFACT` at the tarball.
+Use Node 22 on PATH or set `PARLEY_INTERACTIVE_NODE` to its executable. The clean install uses
+local dependency tarballs listed as a JSON array in `PARLEY_INTERACTIVE_DEPENDENCIES` by
+default. The `packed-node-writer` CI job builds and packs the package, enables registry
+dependency resolution, and runs the packed case on Node 22.
