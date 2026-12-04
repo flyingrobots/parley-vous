@@ -1,8 +1,14 @@
 //! The writer's rules, written once (flyingrobots/parley-vous#222).
 //!
 //! The writer is built in parts, one pull request each, so that every rule has its tests when it
-//! lands. This module holds the first two: writing one line, and placing the receipt and starting a
-//! run (below, "Starting a run").
+//! lands. This module holds writing one line, placing the receipt and starting a run (below,
+//! "Starting a run"), the secrets of a run and the receipt head ("Secrets and the head"),
+//! redaction against the declared schema ([`LineWriter::line_checked`]), and discovery and command
+//! selection ("Discovery and the command"). Not built yet: sinks, sidecars, the `end` line and the
+//! exit status (flyingrobots/parley-vous#279), inputs and `inv` (#281), retention (#282), the
+//! history stream and its transforms (#283 to #285) and the `--human` rendering decision (#287).
+//! No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each capability to the
+//! package code that still decides it.
 //!
 //! - A [`Record`] is what to write: an event, its schema pair and its body, with no envelope.
 //! - A [`LineWriter`] gives it one: `t` from the clock port, the next `seq` of the run's single
