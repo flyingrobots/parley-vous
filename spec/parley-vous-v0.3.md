@@ -603,14 +603,32 @@ Schema versions are SemVer in the core `MAJOR.MINOR.PATCH` form only, with no pr
 build metadata, and the number is a promise to readers:
 
 - A **minor** bump **MAY** add optional fields that are safe to ignore. It **MUST** preserve the
-  meaning and the constraints of every field the previous minor defined. It is not a promise
-  that the newer schema accepts every older line: a schema that is open to unknown fields
-  cannot be, because an older line may already carry a value under a name the new minor
-  defines. A reader that lacks the exact schema for a newer minor can still rely on the fields
-  it knows.
-- A **major** bump may remove, rename or retype a field, add a required one, or narrow a
-  constraint. A reader **MUST NOT** report a line of a major it does not support as validated.
-- A **patch** bump changes descriptions only.
+  meaning and the constraints of every field the previous minor defined. A field's meaning is
+  every contractual guarantee about its interpretation, its value and how the value is derived,
+  whether a schema constraint or normative prose, a description included, states it. A
+  guarantee the previous minor made **MUST** hold of every line of the new one; weakening or
+  withdrawing it is a major change, even when every constraint stands. A minor **MAY** add a
+  new mode, a new value with a meaning of its own, only where the previous minor's constraints
+  already accept that value and its released prose already reserves further values and says how
+  a reader handles one it does not know; every guarantee the previous minor made about the
+  values it defined still holds. Widening a closed set, an `enum` or a `const`, narrows no
+  constraint but changes one, so it is a major change. A minor is not a promise that the
+  newer schema accepts every older line: a schema that is open to unknown fields cannot be,
+  because an older line may already carry a value under a name the new minor defines. A reader
+  that lacks the exact schema for a newer minor can still rely on the fields it knows.
+- A **major** bump may remove, rename or retype a field, add a required one, narrow a
+  constraint, widen a closed set, or weaken a guarantee. A reader **MUST NOT** report a line of a major it does not
+  support as validated.
+- A **patch** bump changes descriptions only, by an editorial correction or a clarification
+  that preserves every guarantee of the version before it. "Descriptions only" does not permit
+  a semantic change made in a description: a description that changes a field's meaning is not
+  a patch, and is a minor or a major by the rules above.
+
+These rules on meaning were made explicit on 2026-12-04 (flyingrobots/parley-vous#160) and
+govern every schema version released from then on. `parley.lens` 1.1.0, released before them
+under the protocol's former name, withdrew a guarantee of 1.0.0 as a minor; it stays released as
+a recorded exception (flyingrobots/parley#146), and no version moves for it. A draft under
+`Unreleased` still changes in place, as this section says below.
 
 Parley-vous schemas are **open**: they do not set `additionalProperties: false` anywhere, nested
 objects included, except on `_schema` itself. Each message schema pins both `_schema.id` and
