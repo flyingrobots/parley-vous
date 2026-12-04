@@ -1,0 +1,618 @@
+//! This module owns the declared inputs of a run (spec §2.2): digesting each by its bytes, the
+//! record of what the program read, and the one `receipt.inputs` record that settles them.
+//!
+//! - [`digest_input`] digests one declared input: a file by its bytes, a `tree` (or any directory)
+//!   by [`digest_tree`], a `stdin` input by the bytes the program supplied. An input that cannot
+//!   be read has an `error` code and no digest: `input.unreadable`, or `input.unread` for a
+//!   `stdin` input nobody supplied.
+//! - [`digest_tree`] is SHA-256 over `relative-path NUL file-digest LF` for every regular file,
+//!   where:
+//!   - **Order.** All entries are sorted by their scrubbed relative paths, component by component
+//!     by UTF-16 code unit (the port promises no order, so the core sorts what it found), and
+//!     entries whose scrubbed paths are equal by their content digest, so the order never depends
+//!     on a secret. With no secret in a name this is a depth-first walk of sorted siblings, a
+//!     directory's whole subtree before the next sibling: it is **not** a sort of the complete
+//!     relative paths, so `a/x` comes before `a.txt` (whole-path order puts `a.txt` first, as `.`
+//!     is below `/`). With secrets it need not be a walk: directories `1111/` and `2222/` that
+//!     both scrub to `[redacted]/` have their entries interleaved (`1111/a`, `2222/b`, `1111/z`
+//!     are `[redacted]/a`, `[redacted]/b`, `[redacted]/z`). The order is pinned by a literal
+//!     digest and by a test of the interleaving.
+//!   - **Skipped.** A directory named `.parley-vous`, at any depth (a regular file of that name is
+//!     content), and every path under an `exclude` entry, matched on the name as the host gives it.
+//!     A `.parley` directory is content.
+//!   - **Names are redacted.** The relative paths in the preimage have every declared secret
+//!     replaced as the descriptors' paths do, so the digest is over scrubbed names.
+//!   - **No links.** A symbolic link inside a tree makes the whole tree unreadable (no digest, so
+//!     no `inv`). A link's target may be a credential the exclusions name, and the port cannot
+//!     tell the core where it leads without following it; spec §2.2 says a program that cannot
+//!     establish the exclusion MUST omit `inv`. (The root a tool declares may itself be a link.)
+//!     Nesting deeper than [`MAX_TREE_DEPTH`] is unreadable too.
+//!   - **Read through one handle.** The tree is opened once
+//!     ([`Filesystem::open_dir_to_read`]) and every entry is listed, looked at and read beneath
+//!     that handle with no link followed, so an entry replaced by a link after it was looked at
+//!     is refused at its read, not followed. A host that cannot hold a directory open has no
+//!     tree digest, and so no `inv`.
+//! - [`Inputs`] is the run's record of its declared inputs: [`Inputs::supply`] gives the bytes of
+//!   one the writer cannot read (standard input), [`Inputs::read_input`] reads a declared file and
+//!   records the digest of the bytes returned, whatever happens to the file afterwards (a tool that
+//!   edits in place), [`Inputs::unreadable`] says the program could not read one, and
+//!   [`Inputs::settle`] digests whatever is left and gives the `receipt.inputs` record and `inv`.
+//!   The last of `supply`, `read_input` and `unreadable` for a path is the record. After
+//!   [`Inputs::settle`] each is refused.
+
+use alloc::collections::BTreeMap;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
+
+use serde_json::Map;
+
+use crate::digest::sha256_hex;
+use crate::location::normalise;
+use crate::messages::{InputDescriptor, ReceiptInputs, SchemaRef};
+use crate::port::{DirHandle, EntryKind, Filesystem, FsError, FsErrorKind};
+use crate::write::inv::{Question, scrub_descriptors};
+use crate::write::record::Record;
+use crate::write::refusal::Refusal;
+use crate::write::secrets::SecretSet;
+
+/// The code recorded for a declared input the program could not read, when it gives none.
+pub const INPUT_UNREADABLE: &str = "input.unreadable";
+
+/// The code recorded for a `stdin` input nobody supplied.
+pub const INPUT_UNREAD: &str = "input.unread";
+
+/// The deepest directory nesting [`digest_tree`] follows: a directory this many levels below the
+/// root is walked, and a tree with one deeper is unreadable.
+pub const MAX_TREE_DEPTH: usize = 256;
+
+/// The name of a directory every tree digest skips: the protocol's own state (spec §5).
+const STATE_DIRECTORY: &str = ".parley-vous";
+
+/// A declared input of the run: where it is, what it is for and, for a `tree`, what to leave out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredInput {
+    /// The input's path (relative to the run's working directory, or absolute), or `-` for
+    /// standard input.
+    pub path: String,
+    /// What it is for: `stdin`, `tree`, or another role the tool names.
+    pub role: Option<String>,
+    /// Paths under a `tree` input, relative to it, left out of its digest, such as a credential
+    /// file (spec §2.2: a secret source is not an input).
+    pub exclude: Vec<String>,
+}
+
+/// Why an operation on the declared inputs was refused. None carries a path or a secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InputError {
+    /// The path is not a declared input of this run.
+    NotDeclared,
+    /// The input has the role `stdin`: supply its bytes with [`Inputs::supply`].
+    IsStdin,
+    /// The input has the role `tree`: it is digested through its directory, so it is neither read
+    /// with [`Inputs::read_input`] nor supplied with [`Inputs::supply`].
+    IsTree,
+    /// The inputs are settled; a record can no longer change.
+    Settled,
+    /// The code is not two or more dot-separated lowercase segments (spec §6).
+    BadCode,
+    /// Two declarations share a path, so an observation of one could be taken for the other.
+    Ambiguous,
+    /// The file could not be read; the input is recorded unreadable.
+    Read(FsErrorKind),
+}
+
+impl fmt::Display for InputError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotDeclared => f.write_str("the path is not a declared input of this run"),
+            Self::IsStdin => f.write_str("a stdin input is supplied, not read"),
+            Self::IsTree => f.write_str("a tree input is digested, not read or supplied"),
+            Self::Settled => f.write_str("the inputs are already settled (spec §2.2)"),
+            Self::Ambiguous => f.write_str("two declared inputs share a path"),
+            Self::BadCode => f.write_str(
+                "the code is not two or more dot-separated lowercase segments (spec §6)",
+            ),
+            Self::Read(error) => write!(f, "the input could not be read ({error:?})"),
+        }
+    }
+}
+
+impl core::error::Error for InputError {}
+
+/// The input's descriptor, without a digest or an error.
+fn base(declared: &DeclaredInput) -> InputDescriptor {
+    InputDescriptor {
+        path: declared.path.clone(),
+        role: declared.role.clone(),
+        sha256: None,
+        error: None,
+        extra: Map::new(),
+    }
+}
+
+fn with_digest(declared: &DeclaredInput, digest: String) -> InputDescriptor {
+    InputDescriptor {
+        sha256: Some(digest),
+        ..base(declared)
+    }
+}
+
+fn with_error(declared: &DeclaredInput, code: &str) -> InputDescriptor {
+    InputDescriptor {
+        error: Some(String::from(code)),
+        ..base(declared)
+    }
+}
+
+/// Digests one declared input by its bytes. A relative path is resolved against `cwd`; an
+/// absolute one stands. `supplied` is the bytes the program handed over for it; a `tree` is never
+/// digested from them, only through its directory with its `exclude` applied ([`digest_tree`]).
+///
+/// An input that cannot be read has an `error` and no `sha256`.
+pub fn digest_input(
+    fs: &mut impl Filesystem,
+    cwd: &str,
+    declared: &DeclaredInput,
+    supplied: Option<&[u8]>,
+    secrets: &SecretSet,
+) -> InputDescriptor {
+    let is_stdin = declared.role.as_deref() == Some("stdin");
+    let is_tree = declared.role.as_deref() == Some("tree");
+    if let Some(bytes) = supplied.filter(|_| !is_tree) {
+        return with_digest(declared, sha256_hex(bytes));
+    }
+    if is_stdin {
+        return with_error(declared, INPUT_UNREAD);
+    }
+    match digest_path(fs, cwd, declared, secrets) {
+        Some(digest) => with_digest(declared, digest),
+        None => with_error(declared, INPUT_UNREADABLE),
+    }
+}
+
+fn digest_path(
+    fs: &mut impl Filesystem,
+    cwd: &str,
+    declared: &DeclaredInput,
+    secrets: &SecretSet,
+) -> Option<String> {
+    let path = normalise(cwd, &declared.path).ok()?;
+    let kind = fs.metadata(&path).ok()?.kind();
+    let tree = declared.role.as_deref() == Some("tree");
+    match kind {
+        EntryKind::Directory => digest_tree(fs, &path, &declared.exclude, secrets).ok(),
+        // A `tree` that is a file is not a tree.
+        EntryKind::File if !tree => fs.read(&path).ok().map(|bytes| sha256_hex(&bytes)),
+        EntryKind::File | EntryKind::Other => None,
+    }
+}
+
+/// Whether `relative` is one of `exclude`, or under one.
+fn excluded(relative: &str, exclude: &[String]) -> bool {
+    exclude.iter().any(|entry| {
+        let entry = entry.trim_end_matches('/');
+        relative == entry
+            || relative
+                .strip_prefix(entry)
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
+/// The digest of the directory at `root`: SHA-256, as 64 lowercase hexadecimal digits, over
+/// `name NUL file-digest LF` for every regular file under it, where `name` is the path relative
+/// to `root` with every declared secret replaced (as a descriptor's path is) and the lines are in
+/// the order of those scrubbed names.
+///
+/// - **Order.** All entries are sorted by their scrubbed relative paths, component by component
+///   by UTF-16 code unit, and entries whose scrubbed paths are equal by their content digest, so
+///   the order never depends on a secret. With no secret in a name this is the order of a
+///   depth-first walk with each directory's names sorted (`a/x` before `a.txt`). With secrets it
+///   need not be a walk: directories `1111/` and `2222/` that both scrub to `[redacted]/` have
+///   their entries interleaved (`1111/a`, `2222/b`, `1111/z` are `[redacted]/a`, `[redacted]/b`,
+///   `[redacted]/z`), not one directory after the other.
+/// - **Skipped.** A directory named `.parley-vous` at any depth (a regular file of that name is
+///   content), and every path under an `exclude` entry (relative to `root`, matched on the name as
+///   the host gives it).
+/// - **Links.** A symbolic link inside the tree, to a file or a directory, makes the tree
+///   unreadable: no digest, so no `inv`. The declared `root` itself may be a link. A directory
+///   nested deeper than [`MAX_TREE_DEPTH`] is unreadable too.
+/// - **One handle.** `root` is opened with [`Filesystem::open_dir_to_read`], and every entry is
+///   listed, looked at and read beneath it ([`Filesystem::list_dir_in`],
+///   [`Filesystem::metadata_in`], [`Filesystem::read_in`]) with no link followed, so an entry
+///   replaced by a link after it was looked at is refused, not followed. The handle is closed
+///   before this returns.
+///
+/// # Errors
+///
+/// The port's error when the root cannot be opened to read (a host that cannot hold a directory
+/// open refuses) or an entry cannot be listed, inspected or read; [`FsError`] of kind `Other`
+/// when the tree holds a symbolic link or nests too deep. One unreadable entry makes the whole
+/// tree unreadable.
+pub fn digest_tree(
+    fs: &mut impl Filesystem,
+    root: &str,
+    exclude: &[String],
+    secrets: &SecretSet,
+) -> Result<String, FsError> {
+    // Every entry is listed, looked at and read through one handle to the root, with no link
+    // followed beneath it: an entry that becomes a link after it was looked at is refused when it
+    // is read, never followed (spec §2.2: a credential's contents never reach the digest).
+    let held = fs.open_dir_to_read(root)?;
+    let mut entries: Vec<(Vec<Vec<u16>>, String, String)> = Vec::new();
+    let walked = walk(
+        fs,
+        &Tree {
+            held,
+            exclude,
+            secrets,
+        },
+        "",
+        0,
+        &mut entries,
+    );
+    fs.close_dir(held);
+    walked?;
+    // The order is a function of the scrubbed names and the contents alone, never of a secret:
+    // component by component by UTF-16 code unit (which is the depth-first walk of sorted
+    // siblings), and entries whose scrubbed names are equal by their content digest. The port's
+    // own order, which it does not promise, plays no part.
+    entries.sort();
+    let mut preimage: Vec<u8> = Vec::new();
+    for (_, named, content) in &entries {
+        preimage.extend_from_slice(named.as_bytes());
+        preimage.push(0);
+        preimage.extend_from_slice(content.as_bytes());
+        preimage.push(b'\n');
+    }
+    Ok(sha256_hex(&preimage))
+}
+
+/// What a walk of one tree holds throughout.
+struct Tree<'a> {
+    held: DirHandle,
+    exclude: &'a [String],
+    secrets: &'a SecretSet,
+}
+
+fn link_in_tree() -> FsError {
+    FsError::new(
+        FsErrorKind::Other,
+        String::from("a symbolic link inside a tree"),
+    )
+}
+
+/// Adds every regular file under `relative` (the root when empty) to `entries`: its name as the
+/// preimage holds it (declared secrets replaced, as the descriptors' paths are: a name that holds
+/// one would otherwise let a reader test guesses against the digest), the sort key of that name,
+/// and its content digest.
+fn walk(
+    fs: &impl Filesystem,
+    tree: &Tree<'_>,
+    relative: &str,
+    depth: usize,
+    entries: &mut Vec<(Vec<Vec<u16>>, String, String)>,
+) -> Result<(), FsError> {
+    // No link is followed beneath the root, so no directory can repeat; only depth is bounded.
+    if depth > MAX_TREE_DEPTH {
+        return Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("a tree nested too deep"),
+        ));
+    }
+    // The port promises no order, and none is used: `digest_tree` sorts what is found.
+    for name in fs.list_dir_in(tree.held, relative)? {
+        let name_relative = if relative.is_empty() {
+            name.clone()
+        } else {
+            alloc::format!("{relative}/{name}")
+        };
+        if excluded(&name_relative, tree.exclude) {
+            continue;
+        }
+        // `metadata_in` does not follow a link: it reports one as itself (`is_link`).
+        let entry = fs.metadata_in(tree.held, &name_relative)?;
+        match entry.kind() {
+            EntryKind::Directory if name == STATE_DIRECTORY => {}
+            EntryKind::Directory => walk(fs, tree, &name_relative, depth + 1, entries)?,
+            EntryKind::File => {
+                // Read beneath the handle with no link followed: a file replaced by a link since
+                // it was looked at is refused here.
+                let bytes = fs.read_in(tree.held, &name_relative)?;
+                let named = tree
+                    .secrets
+                    .replace(&name_relative)
+                    .unwrap_or_else(|| name_relative.clone());
+                let key = named
+                    .split('/')
+                    .map(|c| c.encode_utf16().collect())
+                    .collect();
+                entries.push((key, named, sha256_hex(&bytes)));
+            }
+            // A link is not followed, and not digested: its target is not known to lie outside
+            // the excluded paths, and spec §2.2 has a program that cannot establish the exclusion
+            // of a credential omit `inv`. `metadata_in` says which entries are links, from the
+            // held directory alone: no path lookup, which could follow a renamed or retargeted
+            // root elsewhere. A device, socket or pipe is skipped unread.
+            EntryKind::Other if entry.is_link() => return Err(link_in_tree()),
+            EntryKind::Other => {}
+        }
+    }
+    Ok(())
+}
+
+/// What the program has told the writer about each declared input, and the record that settles
+/// them (see the module documentation).
+pub struct Inputs {
+    cwd: String,
+    declared: Vec<DeclaredInput>,
+    secrets: SecretSet,
+    supplied: BTreeMap<String, Vec<u8>>,
+    read: BTreeMap<String, String>,
+    unread: BTreeMap<String, String>,
+    settled: bool,
+}
+
+impl fmt::Debug for Inputs {
+    /// Counts what it holds; the paths, bytes and secrets are the tool's.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Inputs")
+            .field("declared", &self.declared.len())
+            .field("settled", &self.settled)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The result of settling the inputs: the redacted descriptors, and `inv` when it can be known.
+pub struct Settled {
+    inputs: Vec<InputDescriptor>,
+    inv: Option<String>,
+    /// The places in the record where settlement replaced a declared secret.
+    redacted: Vec<String>,
+}
+
+impl fmt::Debug for Settled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Settled")
+            .field("inputs", &self.inputs.len())
+            .field("inv", &self.inv.is_some())
+            .field("redacted", &self.redacted.len())
+            .finish()
+    }
+}
+
+impl Settled {
+    /// The descriptors as the receipt carries them: `path` and `role` redacted.
+    pub fn inputs(&self) -> &[InputDescriptor] {
+        &self.inputs
+    }
+
+    /// The run's `inv`, absent when any input could not be read.
+    pub fn inv(&self) -> Option<&str> {
+        self.inv.as_deref()
+    }
+
+    /// Where settlement replaced a declared secret, as JSON Pointers into the record
+    /// (`/inputs/<i>/path`, `/inputs/<i>/role`). The record's line names each, so the run records
+    /// it in a `redaction` event (spec §5.3).
+    pub fn redacted_at(&self) -> &[String] {
+        &self.redacted
+    }
+
+    /// The `receipt.inputs` record, to be written to the receipt only, before `end` (spec §2.2).
+    /// Write it with [`Scrub::Writer`](crate::write::Scrub::Writer) and no `verbatim` members:
+    /// the descriptors' `path` and `role` are its verbatim positions, written as settled (and
+    /// so as `inv` was computed over them) by a writer that holds the run's secrets.
+    ///
+    /// # Errors
+    ///
+    /// A [`Refusal`] when the record cannot be built.
+    pub fn record(&self) -> Result<Record, Refusal> {
+        let message = ReceiptInputs {
+            event: String::from("receipt.inputs"),
+            t: 0,
+            seq: 0,
+            run: String::new(),
+            inputs: self.inputs.clone(),
+            inv: self.inv.clone(),
+            schema: SchemaRef {
+                id: String::from(ReceiptInputs::SCHEMA_ID),
+                version: String::from(ReceiptInputs::SCHEMA_VERSION),
+            },
+            extra: Map::new(),
+        };
+        // The descriptors' `path` and `role` were scrubbed once, at settlement, and `inv` was
+        // computed over them as they are: scrubbing them again would damage the markers (a
+        // secret `red` turns `[redacted]` into `[[redacted]acted]`) and break the identity. They
+        // are the record's verbatim positions, which a writer honours only where none of its own
+        // secrets occurs outside a marker, so a writer holding a secret the settlement did not
+        // still scrubs them. The places settlement changed are carried to the line, which names
+        // them among its redactions (spec §5.3: a redaction is discoverable in the receipt).
+        let mut places = Vec::new();
+        for (index, input) in self.inputs.iter().enumerate() {
+            places.push(alloc::format!("/inputs/{index}/path"));
+            if input.role.is_some() {
+                places.push(alloc::format!("/inputs/{index}/role"));
+            }
+        }
+        Ok(Record::from_message(&message)?
+            .with_verbatim_places(places)
+            .with_redacted_places(self.redacted.clone()))
+    }
+}
+
+impl Inputs {
+    /// The record of `declared`, to be read relative to `cwd`, whose paths and codes are held
+    /// against `secrets`.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Ambiguous`] when two declarations share a path.
+    pub fn new(
+        cwd: &str,
+        declared: Vec<DeclaredInput>,
+        secrets: SecretSet,
+    ) -> Result<Self, InputError> {
+        for (index, one) in declared.iter().enumerate() {
+            if declared
+                .iter()
+                .skip(index + 1)
+                .any(|other| other.path == one.path)
+            {
+                return Err(InputError::Ambiguous);
+            }
+        }
+        Ok(Self {
+            cwd: String::from(cwd),
+            declared,
+            secrets,
+            supplied: BTreeMap::new(),
+            read: BTreeMap::new(),
+            unread: BTreeMap::new(),
+            settled: false,
+        })
+    }
+
+    fn find(&self, path: &str) -> Result<&DeclaredInput, InputError> {
+        if self.settled {
+            return Err(InputError::Settled);
+        }
+        self.declared
+            .iter()
+            .find(|d| d.path == path)
+            .ok_or(InputError::NotDeclared)
+    }
+
+    fn forget(&mut self, path: &str) {
+        self.supplied.remove(path);
+        self.read.remove(path);
+        self.unread.remove(path);
+    }
+
+    /// Gives the bytes of a declared input the writer cannot read itself, such as standard input.
+    /// A `tree` is refused: it is digested through its directory, with its `exclude` applied.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::NotDeclared`], [`InputError::IsTree`], [`InputError::Settled`].
+    pub fn supply(&mut self, path: &str, bytes: &[u8]) -> Result<(), InputError> {
+        if self.find(path)?.role.as_deref() == Some("tree") {
+            return Err(InputError::IsTree);
+        }
+        self.forget(path);
+        self.supplied.insert(String::from(path), bytes.to_vec());
+        Ok(())
+    }
+
+    /// Reads a declared file and records it: the bytes returned are the bytes whose digest the
+    /// receipt carries, whatever happens to the file afterwards. The caller may do what it likes
+    /// with them. A relative path is resolved against the run's working directory.
+    ///
+    /// When the file cannot be read the input is recorded unreadable, as [`Inputs::unreadable`]
+    /// records it, and the port's error is returned.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::NotDeclared`], [`InputError::IsStdin`], [`InputError::IsTree`],
+    /// [`InputError::Settled`]; [`InputError::Read`] when the file cannot be read.
+    pub fn read_input(&mut self, fs: &impl Filesystem, path: &str) -> Result<Vec<u8>, InputError> {
+        let declared = self.find(path)?;
+        match declared.role.as_deref() {
+            Some("stdin") => return Err(InputError::IsStdin),
+            Some("tree") => return Err(InputError::IsTree),
+            _ => {}
+        }
+        let resolved = normalise(&self.cwd, path).map_err(|_| {
+            FsError::new(
+                FsErrorKind::InvalidPath,
+                String::from("the path cannot be normalised"),
+            )
+        });
+        let bytes = resolved.and_then(|p| fs.read(&p));
+        self.forget(path);
+        match bytes {
+            Ok(bytes) => {
+                self.read.insert(String::from(path), sha256_hex(&bytes));
+                Ok(bytes)
+            }
+            Err(error) => {
+                self.unread
+                    .insert(String::from(path), String::from(INPUT_UNREADABLE));
+                Err(InputError::Read(error.kind()))
+            }
+        }
+    }
+
+    /// Says the program could not read a declared input, so the writer records it with `error` and
+    /// no digest, and omits `inv`, rather than reading the path itself at settlement and
+    /// digesting bytes the program never saw. `code` is [`INPUT_UNREADABLE`] when none is given. A
+    /// code that holds a declared secret's value is never recorded: [`INPUT_UNREADABLE`] stands in
+    /// for it (a code is never redacted, spec §5.3).
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::NotDeclared`], [`InputError::Settled`], [`InputError::BadCode`].
+    pub fn unreadable(&mut self, path: &str, code: Option<&str>) -> Result<(), InputError> {
+        self.find(path)?;
+        let code = code.unwrap_or(INPUT_UNREADABLE);
+        if !crate::format::code(code) {
+            return Err(InputError::BadCode);
+        }
+        let recorded = if self.secrets.occurs_in(code) {
+            INPUT_UNREADABLE
+        } else {
+            code
+        };
+        self.forget(path);
+        self.unread
+            .insert(String::from(path), String::from(recorded));
+        Ok(())
+    }
+
+    /// Settles the inputs: digests each one the program did not read, redacts the descriptors and
+    /// computes `inv` over the redacted preimage. Once only: a second call, and a run that
+    /// declared no inputs (whose `inv`, when known, is on the bootstrap line), give `None`.
+    ///
+    /// # Errors
+    ///
+    /// A [`Refusal`] when `inv` or the redaction cannot be computed; the inputs are settled
+    /// all the same.
+    pub fn settle(
+        &mut self,
+        fs: &mut impl Filesystem,
+        question: &Question<'_>,
+    ) -> Result<Option<Settled>, Refusal> {
+        if self.settled || self.declared.is_empty() {
+            self.settled = true;
+            return Ok(None);
+        }
+        self.settled = true;
+        let raw: Vec<InputDescriptor> = self
+            .declared
+            .iter()
+            .map(|declared| {
+                if let Some(code) = self.unread.get(&declared.path) {
+                    with_error(declared, code)
+                } else if let Some(digest) = self.read.get(&declared.path) {
+                    with_digest(declared, digest.clone())
+                } else {
+                    digest_input(
+                        fs,
+                        &self.cwd,
+                        declared,
+                        self.supplied.get(&declared.path).map(Vec::as_slice),
+                        &self.secrets,
+                    )
+                }
+            })
+            .collect();
+        // The scrub's pointers are into `{"inputs": [...]}`, so they are the record's own places.
+        let (inputs, redacted) = scrub_descriptors(&raw, &self.secrets)?;
+        let inv = question.inv(&self.secrets, &raw)?;
+        Ok(Some(Settled {
+            inputs,
+            inv,
+            redacted,
+        }))
+    }
+}
