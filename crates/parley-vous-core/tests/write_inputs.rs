@@ -1218,7 +1218,7 @@ impl Nested {
         let names: Vec<&str> = relative.split('/').filter(|n| !n.is_empty()).collect();
         let file = names.last() == Some(&"f");
         let dirs = names.len() - usize::from(file);
-        if names[..dirs].iter().all(|n| *n == "d")
+        if names.iter().take(dirs).all(|n| *n == "d")
             && dirs <= self.levels
             && (!file || dirs == self.levels)
         {

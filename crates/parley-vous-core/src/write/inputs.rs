@@ -62,7 +62,8 @@ pub const INPUT_UNREADABLE: &str = "input.unreadable";
 /// The code recorded for a `stdin` input nobody supplied.
 pub const INPUT_UNREAD: &str = "input.unread";
 
-/// The deepest directory nesting [`digest_tree`] follows; a tree below it is unreadable.
+/// The deepest directory nesting [`digest_tree`] follows: a directory this many levels below the
+/// root is walked, and a tree with one deeper is unreadable.
 pub const MAX_TREE_DEPTH: usize = 256;
 
 /// The name of a directory every tree digest skips: the protocol's own state (spec §5).
@@ -293,7 +294,7 @@ fn walk(
     entries: &mut Vec<(Vec<Vec<u16>>, String, String)>,
 ) -> Result<(), FsError> {
     // No link is followed beneath the root, so no directory can repeat; only depth is bounded.
-    if depth >= MAX_TREE_DEPTH {
+    if depth > MAX_TREE_DEPTH {
         return Err(FsError::new(
             FsErrorKind::Other,
             String::from("a tree nested too deep"),
