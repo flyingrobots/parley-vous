@@ -477,6 +477,7 @@ mod tests {
     use super::{PROTOCOL_EVENTS, Role, role};
     use crate::read::bundle::LoadedRecord;
     use crate::read::file::PairStatus;
+    use crate::read::identity::shipped_id;
     use crate::read::validate::{UnvalidatedWhy, Validation};
     use alloc::borrow::ToOwned;
     use alloc::string::String;
@@ -511,15 +512,29 @@ mod tests {
         }
     }
 
+    /// The bootstrap line (`event: "run"`, spec §3.1) is under `parley-vous.run.bootstrap`: the
+    /// protocol's own record that no comparison reads, never a result.
+    #[test]
+    fn the_bootstrap_record_is_outside_every_comparison() {
+        let boot = record("run", Some(json!("parley-vous.run.bootstrap")));
+        assert_eq!(role(&boot), Role::Outside);
+        assert!(boot.is_protocol("run"));
+        // Under the id its event name would give, or a tool's, it is an ordinary record.
+        for other in ["parley-vous.run", "t.run"] {
+            assert_eq!(
+                role(&record("run", Some(json!(other)))),
+                Role::Result,
+                "{other}"
+            );
+        }
+    }
+
     /// Every record lands in exactly one comparison: the protocol's own record of a known event in
     /// the rule of that event, and every other record, whatever its event is called, as a result.
     #[test]
     fn every_record_is_in_exactly_one_comparison() {
         for event in PROTOCOL_EVENTS {
-            let own = role(&record(
-                event,
-                Some(json!(alloc::format!("parley-vous.{event}"))),
-            ));
+            let own = role(&record(event, Some(json!(shipped_id(event)))));
             let unnamed = role(&record(event, None));
             assert_eq!(
                 own, unnamed,

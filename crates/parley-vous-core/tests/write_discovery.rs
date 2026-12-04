@@ -1,0 +1,790 @@
+//! Discovery and command selection (spec §4.1 to §4.3), through the in-memory ports. Oracle: the
+//! spec and the TypeScript writer's rows PE-10a to PE-10d, PE-15c, PE-27a to PE-27d and PE-28a to
+//! PE-28e (`docs/topics/parley-emit/test-plan.md`).
+
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "test code fails loudly"
+)]
+
+use parley_vous_core::memory::{
+    MemoryClock, MemoryEnvironment, MemoryFilesystem, MemoryRandomness, MemoryStreams,
+};
+use parley_vous_core::port::{
+    Access, Filesystem, MonotonicNanos, StreamName, UnixMillis, UnixNanos,
+};
+use parley_vous_core::read::{Validation, Validator};
+use parley_vous_core::write::{
+    Bookkeeping, CommandSpec, Discovery, DiscoveryError, Effects, EmittedType, LineWriter, Refusal,
+    RunId, Scrub, SecretSet, StartConfig, StartError, StartupFailure, ToolSpec, discovery_records,
+    parse_invocation, reserve_run,
+};
+use serde_json::{Value, json};
+
+fn strings(args: &[&str]) -> Vec<String> {
+    args.iter().map(|a| (*a).to_owned()).collect()
+}
+
+fn effects() -> Effects {
+    Effects {
+        reads: vec!["<cwd>/**".to_owned()],
+        writes: vec![],
+        network: false,
+        idempotent: true,
+    }
+}
+
+fn typed(id: &str, doc: bool) -> EmittedType {
+    EmittedType {
+        id: id.to_owned(),
+        version: "1.0.0".to_owned(),
+        schema: doc.then(
+            || json!({"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object"}),
+        ),
+    }
+}
+
+fn repo(id: &str) -> EmittedType {
+    EmittedType {
+        id: id.to_owned(),
+        version: "1.0.0".to_owned(),
+        schema: None,
+    }
+}
+
+fn command(intent: &str, emits: Vec<EmittedType>, errors: Option<Vec<EmittedType>>) -> CommandSpec {
+    CommandSpec {
+        intent: intent.to_owned(),
+        effects: effects(),
+        secrets: vec!["--token".to_owned(), "APP_TOKEN".to_owned()],
+        emits,
+        errors,
+    }
+}
+
+/// `plan` declares no errors; `edit` names its own and the writer's two.
+fn tool() -> ToolSpec {
+    ToolSpec {
+        commands: vec![
+            (
+                "plan".to_owned(),
+                command("Plan the change", vec![typed("count.plan", true)], None),
+            ),
+            (
+                "edit".to_owned(),
+                command(
+                    "Edit the files",
+                    vec![typed("count.edit", true)],
+                    Some(vec![
+                        typed("count.error", true),
+                        repo("parley-vous.error"),
+                        repo("parley-vous.startup.failed"),
+                    ]),
+                ),
+            ),
+        ],
+    }
+}
+
+fn bookkeeping() -> Vec<Bookkeeping> {
+    vec![
+        Bookkeeping {
+            op: "create".to_owned(),
+            scope: ".parley-vous/receipts/".to_owned(),
+        },
+        Bookkeeping {
+            op: "delete".to_owned(),
+            scope: ".parley-vous/receipts/".to_owned(),
+        },
+    ]
+}
+
+/// The lines a discovery run writes after its bootstrap line, as parsed JSON.
+fn written(secrets: &[&str], lines: &[parley_vous_core::write::DiscoveryLine]) -> Vec<Value> {
+    let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
+    let run = RunId::generate(&mut clock, &mut MemoryRandomness::from_seed(5));
+    let mut w = LineWriter::new(run, SecretSet::new(secrets.iter().copied()));
+    // The bootstrap line takes seq 0.
+    let boot = parley_vous_core::write::Record::parse(
+        r#"{"event":"run","tool":"count","v":"0.1.0","receipt":"/r","_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}"#,
+    )
+    .unwrap();
+    w.line(&mut clock, &boot, &Scrub::Writer { verbatim: &[] })
+        .unwrap();
+    lines
+        .iter()
+        .map(|l| {
+            let line = w
+                .line(
+                    &mut clock,
+                    &l.record,
+                    &Scrub::Writer {
+                        verbatim: l.verbatim,
+                    },
+                )
+                .unwrap();
+            serde_json::from_str(line.text()).unwrap()
+        })
+        .collect()
+}
+
+fn events(lines: &[Value]) -> Vec<&str> {
+    lines.iter().map(|l| l["event"].as_str().unwrap()).collect()
+}
+
+fn ids(lines: &[Value]) -> Vec<String> {
+    lines
+        .iter()
+        .filter(|l| l["event"] == "schema")
+        .map(|l| {
+            format!(
+                "{}@{}",
+                l["id"].as_str().unwrap(),
+                l["version"].as_str().unwrap()
+            )
+        })
+        .collect()
+}
+
+fn all_validate(lines: &[Value]) {
+    let v = Validator::shipped();
+    for l in lines {
+        assert!(
+            matches!(v.validate(l), Validation::Validated { .. }),
+            "{l}: {:?}",
+            v.validate(l)
+        );
+    }
+}
+
+// ---- PE-10: discovery is a run ------------------------------------------------------------------
+
+#[test]
+fn pe_10a_schema_is_a_run_one_command_line_per_command_and_one_schema_line_per_type() {
+    let lines = discovery_records(&tool(), Discovery::Schema, None, &bookkeeping()).unwrap();
+    let out = written(&[], &lines);
+    // Both commands first, then a schema line for each type: the commands' own, then the writer's.
+    assert_eq!(&events(&out)[..2], ["command", "command"]);
+    assert!(events(&out)[2..].iter().all(|e| *e == "schema"));
+    assert_eq!(out[0]["name"], "plan");
+    assert_eq!(out[1]["name"], "edit");
+    let types = ids(&out);
+    assert_eq!(
+        &types[..5],
+        [
+            "count.plan@1.0.0",
+            "parley-vous.error@1.0.0",
+            "parley-vous.startup.failed@1.0.0",
+            "count.edit@1.0.0",
+            "count.error@1.0.0"
+        ]
+    );
+    // Then the writer's own messages, each once.
+    for own in [
+        "parley-vous.run.bootstrap",
+        "parley-vous.receipt.head",
+        "parley-vous.receipt.step",
+        "parley-vous.receipt.inputs",
+        "parley-vous.warning",
+        "parley-vous.end",
+        "parley-vous.sidecar",
+        "parley-vous.redaction",
+        "parley-vous.command",
+        "parley-vous.schema",
+        "parley-vous.page",
+        "parley-vous.history.transform",
+    ] {
+        let at = format!("{own}@1.0.0");
+        assert_eq!(types.iter().filter(|t| **t == at).count(), 1, "{at}");
+    }
+    let mut unique = types.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), types.len(), "no type is described twice");
+    // The `seq`s follow the bootstrap line's, one each.
+    let seqs: Vec<u64> = out.iter().map(|l| l["seq"].as_u64().unwrap()).collect();
+    let want: Vec<u64> = (1..).take(out.len()).collect();
+    assert_eq!(seqs, want);
+    // Every line that is the protocol's validates against its schema.
+    let protocol: Vec<Value> = out.clone();
+    all_validate(&protocol);
+}
+
+#[test]
+fn pe_10b_help_describes_one_command_with_a_schema_for_its_result_and_each_error_type() {
+    let lines = discovery_records(&tool(), Discovery::Help, Some("edit"), &bookkeeping()).unwrap();
+    let out = written(&[], &lines);
+    assert_eq!(
+        events(&out),
+        ["command", "schema", "schema", "schema", "schema"]
+    );
+    assert_eq!(out[0]["name"], "edit");
+    assert_eq!(
+        ids(&out),
+        [
+            "count.edit@1.0.0",
+            "count.error@1.0.0",
+            "parley-vous.error@1.0.0",
+            "parley-vous.startup.failed@1.0.0"
+        ]
+    );
+    assert!(ids(&out).contains(&"parley-vous.startup.failed@1.0.0".to_owned()));
+    all_validate(&out);
+}
+
+#[test]
+fn pe_10c_a_command_that_declares_no_errors_names_the_writers_two_after_its_result_type() {
+    let lines = discovery_records(&tool(), Discovery::Help, Some("plan"), &bookkeeping()).unwrap();
+    let out = written(&[], &lines);
+    let emits: Vec<String> = out[0]["emits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            format!(
+                "{}@{}",
+                e["id"].as_str().unwrap(),
+                e["version"].as_str().unwrap()
+            )
+        })
+        .collect();
+    let want = [
+        "count.plan@1.0.0",
+        "parley-vous.error@1.0.0",
+        "parley-vous.startup.failed@1.0.0",
+    ];
+    assert_eq!(emits, want);
+    assert_eq!(ids(&out), want);
+    all_validate(&out);
+}
+
+#[test]
+fn pe_10d_a_schema_document_is_published_as_declared_even_when_a_secret_value_occurs_in_it() {
+    // The secret `object` occurs in the declared document (`"type":"object"`). The `command` line
+    // is still scrubbed; the document is not.
+    let lines = discovery_records(&tool(), Discovery::Help, Some("plan"), &bookkeeping()).unwrap();
+    let out = written(&["object", "Plan"], &lines);
+    let schema = out.iter().find(|l| l["event"] == "schema").unwrap();
+    assert_eq!(schema["schema"]["type"], "object");
+    assert_eq!(out[0]["intent"], "[redacted] the change");
+    all_validate(&out);
+}
+
+#[test]
+fn a_type_with_no_document_is_a_warning_and_the_run_goes_on() {
+    let mut spec = tool();
+    spec.commands[0].1.emits = vec![repo("count.nodoc")];
+    let lines = discovery_records(&spec, Discovery::Help, Some("plan"), &bookkeeping()).unwrap();
+    let out = written(&[], &lines);
+    let warning = out
+        .iter()
+        .find(|l| l["event"] == "warning")
+        .expect("a warning");
+    assert_eq!(warning["code"], "schema.unavailable");
+    assert!(
+        warning["problem"]
+            .as_str()
+            .unwrap()
+            .contains("count.nodoc@1.0.0")
+    );
+    assert!(!ids(&out).contains(&"count.nodoc@1.0.0".to_owned()));
+    all_validate(&out);
+}
+
+// ---- PE-27, PE-28: the command is chosen by position -----------------------------------------------
+
+fn invoke(args: &[&str]) -> Result<parley_vous_core::write::Invocation, StartupFailure> {
+    parse_invocation(&strings(args), &["plan", "edit"])
+}
+
+fn invoke_one(args: &[&str]) -> Result<parley_vous_core::write::Invocation, StartupFailure> {
+    parse_invocation(&strings(args), &["count"])
+}
+
+#[test]
+fn pe_27a_a_flag_value_equal_to_the_commands_name_reaches_the_tool() {
+    let i = invoke(&["edit", "--reason", "edit"]).unwrap();
+    assert_eq!(i.command.as_deref(), Some("edit"));
+    assert_eq!(i.rest, strings(&["--reason", "edit"]));
+    assert_eq!(i.discovery, None);
+}
+
+#[test]
+fn pe_27b_a_flag_value_naming_another_command_does_not_select_it() {
+    let i = invoke(&["edit", "--reason", "plan"]).unwrap();
+    assert_eq!(i.command.as_deref(), Some("edit"));
+    assert_eq!(i.rest, strings(&["--reason", "plan"]));
+}
+
+#[test]
+fn pe_27c_the_command_is_the_first_argument_once_the_writers_flags_are_set_aside() {
+    let f = invoke(&["--reason", "plan", "edit"]).unwrap_err();
+    assert_eq!(f.code.as_str(), "startup.unknown_command");
+    let i = invoke(&["--dry-run", "edit", "--reason", "edit"]).unwrap();
+    assert_eq!(i.command.as_deref(), Some("edit"));
+    assert_eq!(i.rest, strings(&["--reason", "edit"]));
+    assert!(i.dry_run);
+}
+
+#[test]
+fn pe_27d_a_one_command_tool_removes_its_name_only_from_the_first_position() {
+    for args in [
+        &["count", "--label", "count"][..],
+        &["--label", "count"][..],
+    ] {
+        let i = invoke_one(args).unwrap();
+        assert_eq!(i.command.as_deref(), Some("count"));
+        assert_eq!(i.rest, strings(&["--label", "count"]), "{args:?}");
+    }
+}
+
+#[test]
+fn pe_28a_a_writer_flag_before_the_double_dash_is_the_writers_even_as_a_tool_flags_value() {
+    let i = invoke(&["edit", "--note", "-h"]).unwrap();
+    assert_eq!(i.discovery, Some(Discovery::Help));
+    assert_eq!(i.command.as_deref(), Some("edit"));
+}
+
+#[test]
+fn pe_28b_after_the_double_dash_a_writer_flags_text_reaches_the_tool() {
+    let i = invoke(&["edit", "--", "--note", "-h"]).unwrap();
+    assert_eq!(i.command.as_deref(), Some("edit"));
+    assert_eq!(i.rest, strings(&["--note", "-h"]));
+    assert_eq!(i.discovery, None);
+}
+
+#[test]
+fn pe_28c_a_double_dash_with_nothing_after_it_gives_the_tool_nothing_and_only_the_first_is_removed()
+{
+    assert_eq!(invoke(&["edit", "--"]).unwrap().rest, Vec::<String>::new());
+    assert_eq!(
+        invoke(&["edit", "--", "a", "--", "b"]).unwrap().rest,
+        strings(&["a", "--", "b"])
+    );
+}
+
+#[test]
+fn pe_28d_writer_flags_after_the_double_dash_are_not_the_writers() {
+    let i = invoke(&["edit", "--", "--dry-run", "--human"]).unwrap();
+    assert!(!i.dry_run && !i.human);
+    assert_eq!(i.rest, strings(&["--dry-run", "--human"]));
+}
+
+#[test]
+fn pe_28e_the_command_is_never_taken_from_after_the_double_dash() {
+    let f = invoke(&["--", "edit"]).unwrap_err();
+    assert_eq!(f.code.as_str(), "startup.unknown_command");
+    assert_eq!(f.problem, "no command named; commands are plan, edit");
+    assert_eq!(f.remedy, "name one of: plan, edit");
+    let i = invoke_one(&["--", "count"]).unwrap();
+    assert_eq!(i.rest, strings(&["count"]));
+    assert_eq!(i.command.as_deref(), Some("count"));
+}
+
+#[test]
+fn the_writers_flags_are_recognised_anywhere_before_the_double_dash_and_schema_wins() {
+    let i = invoke(&["edit", "--human", "x", "--humanize"]).unwrap();
+    assert!(i.human);
+    assert_eq!(i.rest, strings(&["x"]));
+    let i = invoke(&["--help", "--schema"]).unwrap();
+    assert_eq!(i.discovery, Some(Discovery::Schema));
+    assert_eq!(i.command, None);
+    // Discovery with no command is allowed on a tool with several.
+    assert!(invoke(&["-h"]).is_ok());
+    // A command name is an exact name: a prefix, a case difference and a path are not it.
+    for odd in [
+        "ed",
+        "Edit",
+        "edit ",
+        "constructor",
+        "__proto__",
+        "toString",
+    ] {
+        assert!(invoke(&[odd]).is_err(), "{odd}");
+    }
+}
+
+// ---- PE-15c and the unknown command at startup ---------------------------------------------------------
+
+struct World {
+    fs: MemoryFilesystem,
+    env: MemoryEnvironment,
+    clock: MemoryClock,
+    rng: MemoryRandomness,
+    streams: MemoryStreams,
+}
+
+fn world() -> World {
+    let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+    fs.create_dir_all("/work", Access::Default).unwrap();
+    let mut env = MemoryEnvironment::new("/work");
+    env.set_var("XDG_STATE_HOME", "/state");
+    World {
+        fs,
+        env,
+        clock: MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0)),
+        rng: MemoryRandomness::from_seed(11),
+        streams: MemoryStreams::new(),
+    }
+}
+
+fn config<'a>(early: Option<StartupFailure>) -> StartConfig<'a> {
+    StartConfig {
+        tool: "count",
+        version: "0.1.0",
+        session: None,
+        inv: None,
+        dry_run: false,
+        secrets: SecretSet::none(),
+        early_failure: early,
+    }
+}
+
+fn stderr_lines(w: &World) -> Vec<Value> {
+    String::from_utf8(w.streams.written(StreamName::Stderr).to_vec())
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+#[test]
+fn pe_15c_arguments_the_tool_does_not_take_are_a_startup_failure_before_the_bootstrap_line() {
+    // The tool checks its arguments in `resolved`, which runs after the receipt is reserved and
+    // before the bootstrap line: the receipt is removed and one `startup.failed` line says why.
+    let mut w = world();
+    let reserved = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut w.rng,
+        &mut w.streams,
+        &config(None),
+    )
+    .unwrap();
+    let path = reserved.place().path.clone();
+    let failed = reserved.abandon(
+        &mut w.fs,
+        &mut w.clock,
+        &mut w.streams,
+        &config(None),
+        StartupFailure::arguments_invalid("unexpected argument: extra"),
+    );
+    assert_eq!(failed.status, 3);
+    assert_eq!(failed.receipt_left, None);
+    assert!(w.fs.metadata(&path).is_err(), "no receipt left");
+    assert_eq!(w.streams.written(StreamName::Stdout), b"");
+    let lines = stderr_lines(&w);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["event"], "startup.failed");
+    assert_eq!(lines[0]["code"], "startup.arguments_invalid");
+    assert_eq!(lines[0]["seq"], 0);
+    assert_eq!(
+        lines[0]["problem"],
+        "the arguments could not be interpreted: unexpected argument: extra"
+    );
+    assert_eq!(
+        lines[0]["remedy"],
+        "fix the arguments; see the command's --help"
+    );
+    all_validate(&lines);
+}
+
+#[test]
+fn an_unknown_command_is_a_startup_failure_before_any_receipt_exists() {
+    let mut w = world();
+    let failure = parse_invocation(&strings(&["nope"]), &["plan", "edit"]).unwrap_err();
+    let err = reserve_run(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut w.rng,
+        &mut w.streams,
+        &config(Some(failure)),
+    )
+    .unwrap_err();
+    let StartError::Failed(failed) = err else {
+        panic!("{err:?}")
+    };
+    assert_eq!(failed.status, 3);
+    assert_eq!(w.streams.written(StreamName::Stdout), b"");
+    // No receipt was created in either location.
+    assert!(w.fs.metadata("/work/.parley-vous").is_err());
+    assert!(w.fs.metadata("/state").is_err());
+    let lines = stderr_lines(&w);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["code"], "startup.unknown_command");
+    assert_eq!(
+        lines[0]["problem"],
+        "no command named; commands are plan, edit"
+    );
+    all_validate(&lines);
+}
+
+#[test]
+fn a_command_line_that_cannot_be_built_is_a_refusal_not_a_panic() {
+    // A tool schema nested past what the core writes is refused when the line is built.
+    let mut deep = json!(1);
+    for _ in 0..200 {
+        deep = json!({ "x": deep });
+    }
+    let mut spec = tool();
+    spec.commands[0].1.emits[0].schema = Some(deep);
+    let r = discovery_records(&spec, Discovery::Help, Some("plan"), &bookkeeping());
+    assert!(
+        matches!(r, Err(DiscoveryError::Refusal(Refusal::TooDeep))),
+        "{r:?}"
+    );
+}
+
+/// Drops a value without recursion, which `serde_json` does not.
+fn dismantle(value: Value) {
+    let mut stack = vec![value];
+    while let Some(value) = stack.pop() {
+        match value {
+            Value::Array(items) => stack.extend(items),
+            Value::Object(children) => stack.extend(children.into_iter().map(|(_, v)| v)),
+            _ => {}
+        }
+    }
+}
+
+// ---- Codex round 1 ------------------------------------------------------------------------------------
+
+fn emitted(lines: &[parley_vous_core::write::DiscoveryLine]) -> Vec<String> {
+    let out = written(&[], lines);
+    out[0]["emits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            format!(
+                "{}@{}",
+                e["id"].as_str().unwrap(),
+                e["version"].as_str().unwrap()
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn every_command_names_the_writers_two_error_types_whatever_errors_it_declares() {
+    // Spec §4.2: every command can produce a startup failure, so its list includes
+    // `parley-vous.startup.failed` beside its own error types. A declared list never removes it.
+    for errors in [
+        Some(vec![typed("count.error", true)]),
+        Some(vec![]),
+        Some(vec![repo("parley-vous.error")]),
+        Some(vec![
+            repo("parley-vous.startup.failed"),
+            typed("count.error", true),
+        ]),
+    ] {
+        let mut spec = tool();
+        spec.commands[0].1.errors = errors.clone();
+        let lines =
+            discovery_records(&spec, Discovery::Help, Some("plan"), &bookkeeping()).unwrap();
+        let emits = emitted(&lines);
+        for required in [
+            "parley-vous.error@1.0.0",
+            "parley-vous.startup.failed@1.0.0",
+        ] {
+            assert_eq!(
+                emits.iter().filter(|e| *e == required).count(),
+                1,
+                "{errors:?}: {emits:?}"
+            );
+        }
+        let out = written(&[], &lines);
+        let described = ids(&out);
+        assert!(
+            described.contains(&"parley-vous.startup.failed@1.0.0".to_owned()),
+            "{errors:?}"
+        );
+        assert_eq!(described.len(), emits.len(), "{errors:?}");
+        // The command's own come first, in the order declared.
+        assert_eq!(emits[0], "count.plan@1.0.0");
+    }
+}
+
+#[test]
+fn a_repository_pair_is_always_the_cores_shipped_definition() {
+    // A tool cannot redefine `parley-vous.error`: the document published is the shipped one, and
+    // a pair the repository does not ship is not described, whatever the tool declares.
+    let mut spec = tool();
+    spec.commands[0].1.errors = Some(vec![
+        EmittedType {
+            id: "parley-vous.error".to_owned(),
+            version: "1.0.0".to_owned(),
+            schema: Some(json!({"type": "string"})),
+        },
+        EmittedType {
+            id: "parley-vous.not-ours".to_owned(),
+            version: "1.0.0".to_owned(),
+            schema: Some(json!({"type": "string"})),
+        },
+    ]);
+    let lines = discovery_records(&spec, Discovery::Help, Some("plan"), &bookkeeping()).unwrap();
+    let out = written(&[], &lines);
+    let doc = |id: &str| {
+        out.iter()
+            .find(|l| l["event"] == "schema" && l["id"] == id)
+            .cloned()
+    };
+    let error = doc("parley-vous.error").expect("described");
+    assert_ne!(error["schema"], json!({"type": "string"}));
+    assert!(
+        error["schema"]["$id"]
+            .as_str()
+            .unwrap()
+            .contains("parley-vous.error")
+    );
+    assert!(
+        doc("parley-vous.not-ours").is_none(),
+        "a pair the repository does not ship"
+    );
+    let warning = out
+        .iter()
+        .find(|l| l["event"] == "warning")
+        .expect("a warning instead");
+    assert!(
+        warning["problem"]
+            .as_str()
+            .unwrap()
+            .contains("parley-vous.not-ours@1.0.0")
+    );
+}
+
+#[test]
+fn a_document_nested_far_past_the_limit_is_refused_before_anything_clones_it() {
+    // Built in a loop, and leaked: dropping a value this deep recurses too.
+    // (`json!` serialises what it is given, recursively, so the nesting is built by hand.)
+    let mut deep = json!(1);
+    for _ in 0..100_000 {
+        let mut level = serde_json::Map::new();
+        level.insert("x".to_owned(), deep);
+        deep = Value::Object(level);
+    }
+    let mut spec = tool();
+    spec.commands[0].1.emits[0].schema = Some(deep);
+    let r = discovery_records(&spec, Discovery::Schema, None, &bookkeeping());
+    assert!(
+        matches!(r, Err(DiscoveryError::Refusal(Refusal::TooDeep))),
+        "refused"
+    );
+    // Dropping a value this deep recurses too: take it apart by hand.
+    let deep = spec.commands.swap_remove(0).1.emits.swap_remove(0).schema;
+    dismantle(deep.unwrap());
+}
+
+#[test]
+fn a_declaration_that_breaks_its_own_schema_is_refused_naming_the_field() {
+    let bad = |bk: Vec<Bookkeeping>, spec: ToolSpec| {
+        discovery_records(&spec, Discovery::Help, Some("plan"), &bk)
+    };
+    // A bookkeeping operation outside the protocol's three.
+    let rename = vec![Bookkeeping {
+        op: "rename".to_owned(),
+        scope: ".parley-vous/".to_owned(),
+    }];
+    let Err(DiscoveryError::Invalid { event, errors }) = bad(rename, tool()) else {
+        panic!("rename is not an operation")
+    };
+    assert_eq!(event, "command");
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("/effects/bookkeeping/0/op")),
+        "{errors:?}"
+    );
+    // A version that is not SemVer, on an emitted type.
+    let mut spec = tool();
+    spec.commands[0].1.emits[0].version = "1.0".to_owned();
+    let Err(DiscoveryError::Invalid { errors, .. }) = bad(bookkeeping(), spec) else {
+        panic!("1.0 is not a version")
+    };
+    assert!(errors.iter().any(|e| e.contains("version")), "{errors:?}");
+    // An empty intent is no intent.
+    let mut spec = tool();
+    spec.commands[0].1.intent = String::new();
+    assert!(matches!(
+        bad(bookkeeping(), spec),
+        Err(DiscoveryError::Invalid { .. })
+    ));
+    // The failure is a startup failure that names the field and not a value.
+    let Err(e) = bad(
+        vec![Bookkeeping {
+            op: "rename".to_owned(),
+            scope: "x".to_owned(),
+        }],
+        tool(),
+    ) else {
+        panic!()
+    };
+    let failure = e.startup_failure();
+    assert_eq!(failure.code.as_str(), "startup.declaration_invalid");
+    assert!(
+        failure.problem.contains("/effects/bookkeeping/0/op"),
+        "{}",
+        failure.problem
+    );
+}
+
+#[test]
+fn a_pair_keeps_its_first_position_and_takes_its_document_from_a_later_declaration() {
+    // `plan` mentions `count.shared` with no document; `edit`, later, declares it.
+    let mut spec = tool();
+    spec.commands[0].1.emits.push(repo("count.shared"));
+    spec.commands[1].1.emits.push(typed("count.shared", true));
+    let lines = discovery_records(&spec, Discovery::Schema, None, &bookkeeping()).unwrap();
+    let out = written(&[], &lines);
+    assert!(
+        out.iter().all(|l| l["event"] != "warning"),
+        "no schema.unavailable"
+    );
+    let types = ids(&out);
+    let at = types
+        .iter()
+        .position(|t| t == "count.shared@1.0.0")
+        .expect("described");
+    // Its place is where `plan` first named it: after `count.plan`, before the errors.
+    assert_eq!(types[0], "count.plan@1.0.0");
+    assert_eq!(types[1], "count.shared@1.0.0");
+    assert_eq!(at, 1);
+    assert_eq!(
+        types.iter().filter(|t| *t == "count.shared@1.0.0").count(),
+        1
+    );
+}
+
+#[test]
+fn help_for_one_command_takes_a_documents_from_every_commands_declarations() {
+    // `plan` names `count.shared` with no document; `edit` declares it. `plan --help` describes
+    // only `plan`'s pairs, with the document `edit` supplied, and no warning; `edit`'s own pair
+    // is not described.
+    let mut spec = tool();
+    spec.commands[0].1.emits.push(repo("count.shared"));
+    spec.commands[1].1.emits.push(typed("count.shared", true));
+    let lines = discovery_records(&spec, Discovery::Help, Some("plan"), &bookkeeping()).unwrap();
+    let out = written(&[], &lines);
+    assert!(
+        out.iter().all(|l| l["event"] != "warning"),
+        "no schema.unavailable"
+    );
+    let types = ids(&out);
+    assert!(
+        types.contains(&"count.shared@1.0.0".to_owned()),
+        "{types:?}"
+    );
+    assert!(
+        !types.contains(&"count.edit@1.0.0".to_owned()),
+        "only plan's pairs: {types:?}"
+    );
+    let shared = out.iter().find(|l| l["id"] == "count.shared").unwrap();
+    assert_eq!(shared["schema"]["type"], "object");
+    // And `plan`'s command line names only its own pairs.
+    assert!(!emitted(&lines).contains(&"count.edit@1.0.0".to_owned()));
+}
