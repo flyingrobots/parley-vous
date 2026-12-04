@@ -759,3 +759,32 @@ fn a_pair_keeps_its_first_position_and_takes_its_document_from_a_later_declarati
         1
     );
 }
+
+#[test]
+fn help_for_one_command_takes_a_documents_from_every_commands_declarations() {
+    // `plan` names `count.shared` with no document; `edit` declares it. `plan --help` describes
+    // only `plan`'s pairs, with the document `edit` supplied, and no warning; `edit`'s own pair
+    // is not described.
+    let mut spec = tool();
+    spec.commands[0].1.emits.push(repo("count.shared"));
+    spec.commands[1].1.emits.push(typed("count.shared", true));
+    let lines = discovery_records(&spec, Discovery::Help, Some("plan"), &bookkeeping()).unwrap();
+    let out = written(&[], &lines);
+    assert!(
+        out.iter().all(|l| l["event"] != "warning"),
+        "no schema.unavailable"
+    );
+    let types = ids(&out);
+    assert!(
+        types.contains(&"count.shared@1.0.0".to_owned()),
+        "{types:?}"
+    );
+    assert!(
+        !types.contains(&"count.edit@1.0.0".to_owned()),
+        "only plan's pairs: {types:?}"
+    );
+    let shared = out.iter().find(|l| l["id"] == "count.shared").unwrap();
+    assert_eq!(shared["schema"]["type"], "object");
+    // And `plan`'s command line names only its own pairs.
+    assert!(!emitted(&lines).contains(&"count.edit@1.0.0".to_owned()));
+}
