@@ -93,6 +93,9 @@ pub enum NotRetained {
     Undeclared,
     /// The receipt directory could not be listed through the handle.
     Unlisted,
+    /// The head did not reach the receipt whole, so no deletion is declared there, and the
+    /// receipt cannot record one.
+    HeadNotInReceipt,
 }
 
 /// What retention decided and did.
@@ -485,6 +488,9 @@ fn not_performed(why: NotRetained) -> (String, String) {
             "the run declares no delete bookkeeping whose scope covers the receipt directory, and a deletion is a declared effect (§4.3)"
         }
         NotRetained::Unlisted => "the receipt directory could not be listed (§5.1)",
+        NotRetained::HeadNotInReceipt => {
+            "the head did not reach the receipt whole, so the receipt declares no deletion (§4.3)"
+        }
     };
     (
         String::from("retention: not performed"),

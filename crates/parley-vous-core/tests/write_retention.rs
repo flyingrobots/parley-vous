@@ -84,6 +84,8 @@ struct Start<'a> {
     dry_run: bool,
     /// The `delete` scope the head declares, if any.
     delete: Option<&'a str>,
+    /// The values of the run's declared secrets, each supplied in a variable of its own.
+    secrets: &'a [&'a str],
 }
 
 fn tool(name: &str, seed: u64) -> Start<'_> {
@@ -92,6 +94,7 @@ fn tool(name: &str, seed: u64) -> Start<'_> {
         seed,
         dry_run: false,
         delete: Some("/work/.parley-vous/receipts/"),
+        secrets: &[],
     }
 }
 
@@ -119,7 +122,7 @@ fn start<F: Filesystem>(w: &mut World<F>, how: Start<'_>) -> Run {
         session: None,
         inv: None,
         dry_run: how.dry_run,
-        secrets: SecretSet::new([]),
+        secrets: SecretSet::new(how.secrets.iter().copied()),
         early_failure: None,
     };
     let reserved = reserve_run(
@@ -136,7 +139,13 @@ fn start<F: Filesystem>(w: &mut World<F>, how: Start<'_>) -> Run {
         .unwrap();
     let mut run = Run::new(began);
     let argv = vec![how.tool.to_owned()];
-    let declared = DeclaredSecrets::classify([]);
+    let vars: Vec<String> = (0..how.secrets.len())
+        .map(|i| format!("SECRET_{i}"))
+        .collect();
+    for (name, value) in vars.iter().zip(how.secrets) {
+        w.env.set_var(name, value);
+    }
+    let declared = DeclaredSecrets::classify(vars.iter().map(String::as_str));
     let supplied = collect_secret_values(&argv, &declared, &w.env).unwrap();
     let head = build_head(
         &HeadInput {
@@ -382,6 +391,9 @@ struct Racing {
     name: String,
     nth: u32,
     seen: Cell<u32>,
+    /// What happens to the receipt at the `nth` look: `None` appends a line, as its run writing;
+    /// `Some(bytes)` replaces it with another file holding `bytes`, stamped with the time it had.
+    replace: Option<Vec<u8>>,
 }
 
 impl Racing {
@@ -392,6 +404,7 @@ impl Racing {
             name: name.to_owned(),
             nth,
             seen: Cell::new(0),
+            replace: None,
         }
     }
 }
@@ -446,13 +459,18 @@ impl Filesystem for Racing {
             self.seen.set(self.seen.get() + 1);
             if self.seen.get() == self.nth {
                 let mut fs = self.inner.borrow_mut();
+                let path = format!("{DIR}/{relative}");
+                if let Some(bytes) = &self.replace {
+                    let was = fs.metadata(&path).unwrap().modified();
+                    fs.remove_file(&path).unwrap();
+                    fs.set_time(was);
+                    fs.create_new(&path, bytes, Access::Default).unwrap();
+                } else {
+                    fs.set_time(at(0));
+                    fs.append(&path, STEP_LINE.as_bytes(), IfAbsent::Fail)
+                        .unwrap();
+                }
                 fs.set_time(at(0));
-                fs.append(
-                    &format!("{DIR}/{relative}"),
-                    STEP_LINE.as_bytes(),
-                    IfAbsent::Fail,
-                )
-                .unwrap();
             }
         }
         self.inner.borrow().metadata_in(dir, relative)
@@ -941,4 +959,144 @@ fn retention_after_end_is_refused_and_deletes_nothing() {
     let refused = run.retain(&mut w.fs, &mut w.clock, &mut w.streams, keep(1));
     assert_eq!(refused, Err(Refusal::AfterEnd));
     assert!(exists(&w.fs, &format!("{DIR}/OLD.jsonl")));
+}
+
+// Codex round 1, finding 1: ownership is the tool identity the head publishes. The head writes
+// `/tool` as declared even when a secret overlaps it, so retention compares with that, never with
+// a scrubbed form that another tool's receipt could carry.
+#[test]
+fn a_secret_that_overlaps_the_tool_name_does_not_make_another_tools_receipts_its_own() {
+    let mut w = world();
+    plant(&mut w.fs, "R1", "[redacted]", -2 * HOUR_MS, true);
+    plant(&mut w.fs, "R2", "[redacted]", -HOUR_MS, true);
+    let mut run = start(
+        &mut w,
+        Start {
+            secrets: &["count"],
+            ..tool("count", 1)
+        },
+    );
+    let head: Value = serde_json::from_str(
+        String::from_utf8(w.fs.read(&run.started().place.path).unwrap())
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        head["tool"], "count",
+        "the head publishes the tool as declared"
+    );
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WithinCount { counted: 1 }
+    );
+    assert!(names(&w.fs).is_superset(&set(&["R1.jsonl", "R2.jsonl"])));
+}
+
+/// Two old completed receipts of this tool, past a count of 1 even without the run's own, and a
+/// run whose head append meets `fault`. Whether the older survives.
+fn retention_after_a_failed_head(fault: Fault) -> (Retained, bool) {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -2 * HOUR_MS, true);
+    plant(&mut w.fs, "NEWER", "count", -HOUR_MS, true);
+    w.fs.inject(Op::Append, Paths::Under(DIR), fault, 0, Some(1))
+        .unwrap();
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    (retained, exists(&w.fs, &format!("{DIR}/OLD.jsonl")))
+}
+
+// Codex round 1, finding 2: no deletion without a head that reached the receipt whole.
+#[test]
+fn retention_after_a_head_append_that_failed_deletes_nothing() {
+    let (retained, survives) =
+        retention_after_a_failed_head(Fault::Refuse(FsErrorKind::Other, "disk".into()));
+    assert!(survives, "{:?}", retained.outcome);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::NotPerformed(NotRetained::HeadNotInReceipt)
+    );
+}
+
+// Codex round 1, finding 2: a head cut short is not a declaration either.
+#[test]
+fn retention_after_a_short_head_append_deletes_nothing() {
+    let (retained, survives) = retention_after_a_failed_head(Fault::ShortWrite { written: 10 });
+    assert!(survives, "{:?}", retained.outcome);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::NotPerformed(NotRetained::HeadNotInReceipt)
+    );
+}
+
+/// This tool's completed receipt, two days old, replaced at the `nth` look (2: the decision, 3:
+/// just before the deletion) by another tool's completed receipt of the same length and time.
+fn retention_with_a_swapped_owner(nth: u32) -> (Retained, bool) {
+    let mut fs = memory();
+    plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
+    let mut racing = Racing::new(fs, "SWAP.jsonl", nth);
+    let theirs = head_line("other") + STEP_LINE + END_LINE;
+    assert_eq!(
+        theirs.len(),
+        head_line("count").len() + STEP_LINE.len() + END_LINE.len()
+    );
+    racing.replace = Some(theirs.into_bytes());
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let survives =
+        w.fs.inner
+            .borrow()
+            .metadata(&format!("{DIR}/SWAP.jsonl"))
+            .is_ok();
+    (retained, survives)
+}
+
+// Codex round 1, finding 3: ownership is checked again at the decision.
+#[test]
+fn another_tools_receipt_swapped_in_before_the_decision_is_not_deleted() {
+    let (retained, survives) = retention_with_a_swapped_owner(2);
+    assert!(survives, "{:?}", retained.outcome);
+}
+
+// Codex round 1, finding 3: and again just before the deletion, where the length and time alone
+// cannot tell the two files apart.
+#[test]
+fn another_tools_receipt_swapped_in_before_the_deletion_is_not_deleted() {
+    let (retained, survives) = retention_with_a_swapped_owner(3);
+    assert!(survives, "{:?}", retained.outcome);
+}
+
+// Codex round 1, finding 4: a last line longer than the tail window is not read as `end` from
+// its suffix, so a fresh incomplete receipt whose malformed last line ends in an `end`-shaped
+// object is still in flight.
+#[test]
+fn an_end_shaped_suffix_of_a_long_last_line_does_not_complete_a_receipt() {
+    let mut w = world();
+    let mut end_object = String::from(
+        r#"{"event":"end","t":3,"seq":3,"run":"R","status":0,"receipt":"/r","redacted":false,"pad":""#,
+    );
+    let tail = r#"","_schema":{"id":"parley-vous.end","version":"1.0.0"}}"#;
+    while end_object.len() + tail.len() < 8191 {
+        end_object.push('x');
+    }
+    end_object.push_str(tail);
+    assert_eq!(
+        end_object.len() + 1,
+        8192,
+        "the window holds exactly the object and its newline"
+    );
+    let text = head_line("count") + r#"{"event":"receipt.step","junk":"# + &end_object + "\n";
+    plant_bytes(&mut w.fs, "LONG.jsonl", text.as_bytes(), -HOUR_MS);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert!(
+        exists(&w.fs, &format!("{DIR}/LONG.jsonl")),
+        "{:?}",
+        retained.outcome
+    );
+    assert_eq!(retained.outcome, RetentionOutcome::InFlight { counted: 2 });
 }
