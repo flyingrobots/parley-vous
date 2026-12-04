@@ -183,6 +183,8 @@ export function checkFresh(root: string): Problem[] {
 
   const present = new Set(schemaNames(join(root, SCHEMAS)));
   for (const [p, digest] of Object.entries(m.schemas)) {
+    const refused = entryRefusal(root, p, PROTOCOL_ENTRY);
+    if (refused) { out.push(refused); continue; }
     const b = bytes(root, p);
     if (!b) out.push({ code: "schema.missing", path: p, problem: `the manifest records it and it is gone; ${REGEN}` });
     else if (sha(b) !== digest) out.push({ code: "schema.stale", path: p, problem: `it is not what was generated (edited by hand, or the SDL regenerated it differently); ${REGEN}` });
@@ -226,21 +228,38 @@ function isTypeName(name: string): boolean {
 }
 
 /**
- * Why a manifest's `bridge.schemas` entry must not be read, or null. The manifest is input: an
- * entry is read only when it is a plain `<Type>.schema.json` directly under `generated/bridge`
- * (no `..`, no absolute path, no subdirectory) and, looked at with lstat from the checkout root
- * without following a link, a regular file inside the checkout. So the check never reads outside
- * the checkout, and never opens a FIFO or a device, which could block it. A missing file is not
- * refused here: it is `bridge.schema.missing`.
+ * Whether `id` is a plain message id, as the stem of `schemas/<id>.schema.json` is: one or more
+ * `.`-separated segments, each of one or more ASCII letters, digits, `-` or `_`. Decided by plain
+ * code, no pattern. No empty segment, so `..` and a leading or trailing `.` are not ids.
  */
-function bridgeEntryRefusal(root: string, p: string): Problem | null {
-  const prefix = `${BRIDGE_SCHEMAS}/`;
+function isMessageId(id: string): boolean {
+  return id.split(".").every((seg) => seg !== "" && [...seg].every((ch) => {
+    const c = ch.charCodeAt(0);
+    return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 45 || c === 95;
+  }));
+}
+
+/** Where a manifest section's schema entries live, how their stem is spelled, and how a refusal is named. */
+interface EntryRule { dir: string; isStem: (stem: string) => boolean; stem: string; code: string; what: string }
+const PROTOCOL_ENTRY: EntryRule = { dir: SCHEMAS, isStem: isMessageId, stem: "<id>", code: "schema", what: "protocol schema" };
+const BRIDGE_ENTRY: EntryRule = { dir: BRIDGE_SCHEMAS, isStem: isTypeName, stem: "<Type>", code: "bridge.schema", what: "payload schema" };
+
+/**
+ * Why a manifest's schema entry must not be read, or null. The manifest is input: an entry is read
+ * only when it is a plain `<stem>.schema.json` directly under the rule's directory (no `..`, no
+ * absolute path, no subdirectory) and, looked at with lstat from the checkout root without
+ * following a link, a regular file inside the checkout. So the check never reads outside the
+ * checkout, and never opens a FIFO or a device, which could block it. A missing file is not
+ * refused here: it is `<code>.missing`.
+ */
+function entryRefusal(root: string, p: string, rule: EntryRule): Problem | null {
+  const prefix = `${rule.dir}/`;
   const suffix = ".schema.json";
   const name = p.startsWith(prefix) ? p.slice(prefix.length) : "";
-  if (!name.endsWith(suffix) || name.includes("/") || name.includes("\\") || !isTypeName(name.slice(0, -suffix.length))) {
-    return { code: "bridge.schema.path", path: p, problem: `the manifest records a payload schema that is not a <Type>.schema.json directly under ${BRIDGE_SCHEMAS}; it is not read; ${REGEN}` };
+  if (!name.endsWith(suffix) || name.includes("/") || name.includes("\\") || !rule.isStem(name.slice(0, -suffix.length))) {
+    return { code: `${rule.code}.path`, path: p, problem: `the manifest records a ${rule.what} that is not a ${rule.stem}.schema.json directly under ${rule.dir}; it is not read; ${REGEN}` };
   }
-  const notRegular = (why: string): Problem => ({ code: "bridge.schema.not_regular", path: p, problem: `${why}; a payload schema is a regular file inside the checkout, and it is not read; ${REGEN}` });
+  const notRegular = (why: string): Problem => ({ code: `${rule.code}.not_regular`, path: p, problem: `${why}; a ${rule.what} is a regular file inside the checkout, and it is not read; ${REGEN}` });
   const link = linkedPath(root, p);
   if (link) return notRegular(`${link} is a symbolic link or leaves the checkout`);
   let st;
@@ -255,7 +274,7 @@ function checkBridgeFresh(root: string, b: BridgeManifest): Problem[] {
   if (!sdl || sha(sdl) !== b.sdl.sha256) out.push({ code: "bridge.sdl.stale", path: BRIDGE_SDL, problem: `the bridge SDL is not the one the payload files were made from; ${REGEN}` });
   if (b.sdl.path !== BRIDGE_SDL) out.push({ code: "bridge.sdl.path", path: MANIFEST, problem: `the manifest places the bridge SDL at ${b.sdl.path}, not ${BRIDGE_SDL}` });
   for (const [p, digest] of Object.entries(b.schemas)) {
-    const refused = bridgeEntryRefusal(root, p);
+    const refused = entryRefusal(root, p, BRIDGE_ENTRY);
     if (refused) { out.push(refused); continue; }
     const f = bytes(root, p);
     if (!f) { out.push({ code: "bridge.schema.missing", path: p, problem: `the manifest records it and it is gone; ${REGEN}` }); continue; }
