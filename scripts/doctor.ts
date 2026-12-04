@@ -184,7 +184,7 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
   }
 
   // R7's receipt part with no bootstrap: the receipt ends with `end`, which carries the run's final
-  // `seq`, nothing follows it, and its status agrees with the errors on stderr and in the receipt
+  // `seq`, nothing follows its first `end` in the receipt or by `seq` on any stream, and its status agrees with the errors on stderr and in the receipt
   // (a copy of one error, one `seq`, counts once).
   if (unbootstrapped) {
     const lastRec = receipt[receipt.length - 1];
@@ -195,9 +195,18 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
       const seqOf = (o: Record<string, unknown>): number | null => (typeof o.seq === "number" && Number.isInteger(o.seq) ? o.seq : null);
       status = typeof e.status === "number" && Number.isInteger(e.status) ? e.status : null;
       const endSeq = seqOf(e);
-      const maxSeq = Math.max(...all.map((l) => seqOf(l.obj!) ?? -1));
+      // A loop, not a spread into Math.max: a spread of a large receipt exceeds the engine's stack.
+      let maxSeq = -1;
+      for (const l of all) { const seq = seqOf(l.obj!); if (seq !== null && seq > maxSeq) maxSeq = seq; }
       if (endSeq !== maxSeq) V("R7.end_not_final", "§3.3", "receipt", end.n, `end seq ${String(e.seq)} is not the run's final seq ${maxSeq}`);
-      if (endSeq !== null) for (const l of all) { const seq = seqOf(l.obj!); if (seq !== null && seq > endSeq) V("R7.after_end", "§3.3", l.stream, l.n, "event after end"); }
+      // After end is a receipt line below the first `end` (another `end` included, §3.3 allows no
+      // replacement), or a line on any stream with a later `seq`. Each line is reported once.
+      for (const l of all) {
+        const seq = seqOf(l.obj!);
+        const below = l.stream === "receipt" && l.n > end.n;
+        const later = endSeq !== null && seq !== null && seq > endSeq;
+        if (below || later) V("R7.after_end", "§3.3", l.stream, l.n, "event after end");
+      }
       const errors = new Set([...stderr, ...receipt].filter((l) => l.obj!.event === "error").map((l) => l.obj!.seq)).size;
       if (status === 2 && errors === 0) V("R7.status2_no_error", "§3.4", "receipt", end.n, "status 2 but no structured error was recorded");
       if (status === 0 && errors > 0) V("R7.status0_with_error", "§3.4", "receipt", end.n, "status 0 but an error was recorded; a recovered condition is a warning");
