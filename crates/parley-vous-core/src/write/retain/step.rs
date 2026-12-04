@@ -10,6 +10,9 @@ use crate::messages::{ReceiptStep, SchemaRef};
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 
+/// Why a bundle in `spared` is not deleted, in the step's `because`.
+const SPARED_BECAUSE: &str = "; the bundles in spared have something other than a directory at their sidecar name, so neither name is touched";
+
 impl Stranded {
     fn to_value(&self) -> Value {
         let mut both = Map::new();
@@ -91,19 +94,26 @@ impl RetentionOutcome {
                 )
             }
             Self::WouldDelete {
-                counted, receipts, ..
+                counted,
+                receipts,
+                spared,
             } => {
                 counts(&mut detail, *counted, count);
                 detail.insert(String::from("receipts"), strings(receipts));
+                let mut because = alloc::format!(
+                    "{}; a dry run performs no retention deletion (§4.3)",
+                    exceeded(*counted, count)
+                );
+                if !spared.is_empty() {
+                    detail.insert(String::from("spared"), strings(spared));
+                    because.push_str(SPARED_BECAUSE);
+                }
                 (
                     alloc::format!(
                         "retention: would delete {} receipt bundle(s)",
                         receipts.len()
                     ),
-                    alloc::format!(
-                        "{}; a dry run performs no retention deletion (§4.3)",
-                        exceeded(*counted, count)
-                    ),
+                    because,
                 )
             }
             Self::Deleted {
@@ -122,9 +132,7 @@ impl RetentionOutcome {
                 );
                 if !spared.is_empty() {
                     detail.insert(String::from("spared"), strings(spared));
-                    because.push_str(
-                        "; the bundles in spared have something other than a directory at their sidecar name, so neither name is touched",
-                    );
+                    because.push_str(SPARED_BECAUSE);
                 }
                 if !unfinished.is_empty() {
                     detail.insert(String::from("unfinished"), strings(unfinished));

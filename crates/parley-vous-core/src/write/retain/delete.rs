@@ -46,13 +46,16 @@
 //! | Left | Means | Recovery |
 //! | --- | --- | --- |
 //! | `.sidecars` only, `<stem>.jsonl` the receipt of the run `<stem>` (its head's `run` is the stem, its `tool` this tool's) | stopped between the two moves | sidecars to `<stem>` if it is free |
-//! | `.sidecars` and `.held` | stopped after both moves, before the receipt was deleted | the receipt to `<stem>.jsonl`, then the sidecars to `<stem>`, each if free |
+//! | `.sidecars` and `.held` | stopped after both moves, before the receipt was deleted | the receipt to `<stem>.jsonl` if free, then the sidecars to `<stem>` if free and the restored receipt is the run `<stem>`'s; else they stay stranded |
 //! | `.held` only | the bundle had no sidecars | the receipt to `<stem>.jsonl` if free |
 //! | `.sidecars` only, and no such receipt at `<stem>.jsonl` | the receipt was deleted, and the name may be another run's | nothing: stranded |
 //!
 //! The receipt goes back before its sidecars, so its name is held while they return to the
-//! stem, and sidecars go back only behind the receipt of their own run: a tool name alone does
-//! not identify it, since another run of the tool may hold the name. Whatever cannot go back stays
+//! stem, and sidecars go back only behind the receipt of their own run, by one rule for every
+//! case: the receipt's first line is the protocol's `receipt.head` (by the reader's identity
+//! rule, so not a tool's record under that event), its `run` is the stem and its `tool` this
+//! tool's. A tool name alone does not identify it, since another run of the tool may hold the
+//! name, and a receipt given back from `.held` may have been replaced before it was moved aside. Whatever cannot go back stays
 //! under its quarantine name and is reported as stranded. A dry run takes no lock and moves
 //! nothing: it reports what recovery would give back.
 
@@ -302,48 +305,72 @@ fn give_name_back<F: Filesystem>(
 /// Gives back, without replacing anything, what earlier passes left under quarantine names
 /// beneath the held directory, and deletes none of it. See the module's "Recovery". With
 /// `perform` false nothing is moved, and the recovery says what a pass would give back: a name
-/// that is free now would be given back. Besides the recovery it gives each receipt given back
-/// (or that would be) as `(name, quarantine name)`, for a preview to count. `None` when the
-/// directory cannot be listed: the pass then stops.
+/// that is free now would be given back. Besides the recovery it says what is (or would be)
+/// given back, for a preview to decide on. `None` when the directory cannot be listed: the pass
+/// then stops.
 pub(super) fn recover<F: Filesystem>(
     fs: &mut F,
     dir: DirHandle,
     tool: &str,
     perform: bool,
-) -> Option<(Recovery, Vec<(String, String)>)> {
+) -> Option<(Recovery, Restorations)> {
     let mut recovery = Recovery {
         dry_run: !perform,
         ..Recovery::default()
     };
     let mut names = fs.list_dir_in(dir, "").ok()?;
-    let mut receipts = Vec::new();
+    let mut restorations = Restorations::default();
     names.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     let parts: Vec<Part<'_>> = names.iter().filter_map(|name| parse(name)).collect();
     let mut tokens: Vec<&str> = parts.iter().map(|part| part.token).collect();
     tokens.dedup();
     for token in tokens {
-        let held = parts.iter().find(|p| p.token == token && p.held);
-        let sidecars = parts.iter().find(|p| p.token == token && !p.held);
-        let back = recover_bundle(fs, dir, tool, perform, held, sidecars, &mut recovery);
-        receipts.extend(back);
+        let bundle = Aside {
+            held: parts.iter().find(|p| p.token == token && p.held),
+            sidecars: parts.iter().find(|p| p.token == token && !p.held),
+        };
+        recover_bundle(
+            fs,
+            dir,
+            tool,
+            perform,
+            &bundle,
+            &mut recovery,
+            &mut restorations,
+        );
     }
     recovery
         .restored
         .sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-    Some((recovery, receipts))
+    Some((recovery, restorations))
+}
+
+/// What recovery gives back (or would): each as `(name, quarantine name)`.
+#[derive(Debug, Default)]
+pub(super) struct Restorations {
+    /// Receipts, under `<stem>.jsonl`.
+    pub(super) receipts: Vec<(String, String)>,
+    /// Sidecar entries, under `<stem>`.
+    pub(super) sidecars: Vec<(String, String)>,
+}
+
+/// The parts of one bundle left aside under one token.
+struct Aside<'a> {
+    held: Option<&'a Part<'a>>,
+    sidecars: Option<&'a Part<'a>>,
 }
 
 /// Recovers the parts of one bundle, in the reverse of the order they were moved aside: the
-/// receipt, then its sidecars. Gives the receipt as `(name, quarantine name)` when it goes back.
+/// receipt, then its sidecars, which go back only behind the receipt of their own run.
 fn recover_bundle<F: Filesystem>(
     fs: &mut F,
     dir: DirHandle,
     tool: &str,
     perform: bool,
-    held: Option<&Part<'_>>,
-    sidecars: Option<&Part<'_>>,
+    bundle: &Aside<'_>,
     recovery: &mut Recovery,
-) -> Option<(String, String)> {
+    restorations: &mut Restorations,
+) {
     let move_back = |fs: &mut F, part: &Part<'_>, recovery: &mut Recovery| {
         let original = part.original();
         let back = if perform {
@@ -359,34 +386,37 @@ fn recover_bundle<F: Filesystem>(
         }
         back
     };
-    let sidecars_may_go_back = match held {
-        // The receipt was moved aside and never deleted: it goes back first, and its sidecars
-        // only after it, so its name is held while they return to the stem.
-        Some(part) => move_back(fs, part, recovery),
-        // No receipt aside: it was deleted, or the pass stopped before moving it. Only the
-        // receipt of that very run still at its name says the latter: its head's `run` is the
-        // stem, and a run id is unique. A receipt of the same tool by another run is not it.
-        None => sidecars.is_some_and(|part| {
-            head_is_of_run(
-                fs,
-                dir,
-                &alloc::format!("{}.jsonl", part.stem),
-                tool,
-                part.stem,
-            )
+    // The receipt the sidecars would follow: the one given back from `.held` (read where it is
+    // now, or in a preview where it would come from), or, with none aside, the one at its name.
+    let owner = match bundle.held {
+        // The receipt goes back first, whatever it is: its name is its own.
+        Some(part) => move_back(fs, part, recovery).then(|| {
+            restorations
+                .receipts
+                .push((part.original(), String::from(part.name)));
+            if perform {
+                part.original()
+            } else {
+                String::from(part.name)
+            }
         }),
+        None => bundle
+            .sidecars
+            .map(|part| alloc::format!("{}.jsonl", part.stem)),
     };
-    if let Some(part) = sidecars {
-        if sidecars_may_go_back {
-            move_back(fs, part, recovery);
-        } else {
-            recovery.stranded.push(part.stranded());
-        }
-    }
-    // With a receipt aside, `sidecars_may_go_back` says whether it went back.
-    match held {
-        Some(part) if sidecars_may_go_back => Some((part.original(), String::from(part.name))),
-        _ => None,
+    let Some(part) = bundle.sidecars else {
+        return;
+    };
+    // One rule for every branch: sidecars go back only behind the receipt of their own run (its
+    // head's `run` is the stem, its `tool` this tool's), since a run id is unique and a tool name
+    // is not. A receipt replaced before it was moved aside is given its name back, alone.
+    let theirs = owner.is_some_and(|at| head_is_of_run(fs, dir, &at, tool, part.stem));
+    if theirs && move_back(fs, part, recovery) {
+        restorations
+            .sidecars
+            .push((part.original(), String::from(part.name)));
+    } else if !theirs {
+        recovery.stranded.push(part.stranded());
     }
 }
 

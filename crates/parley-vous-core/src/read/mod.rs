@@ -48,7 +48,7 @@ mod bundle;
 mod defect;
 mod file;
 mod fold;
-mod identity;
+pub(crate) mod identity;
 mod lines;
 mod load;
 mod locate;

@@ -25,8 +25,9 @@
 //!    one it cannot remove is reported ([`Retained::lock_left`]).
 //! 5. **Only this tool's receipts.** Only a name of the shape this writer gives a receipt is a
 //!    candidate: a run id ([`RunId::parse`](crate::write::RunId::parse)) and `.jsonl`; the lock,
-//!    a quarantine name and any other name never are. Such a file counts when its first line is a
-//!    `receipt.head` whose `tool` is this run's, exactly as its head publishes it (`/tool` is
+//!    a quarantine name and any other name never are. Such a file counts when its first line is the
+//!    protocol's `receipt.head` (the reader's identity rule: no `_schema.id`, or exactly the shipped
+//!    one) whose `tool` is this run's, exactly as its head publishes it (`/tool` is
 //!    never scrubbed, so a secret that overlaps the name does not change whose a receipt is). An
 //!    empty file, a first line that is not JSON or not a head, or a first line longer than
 //!    1 MiB, is not this tool's and is left alone.
@@ -85,7 +86,7 @@ mod delete;
 mod step;
 
 use candidates::{Seen, SidecarName, choose, observe, scan, sidecar_name};
-use delete::Deleting;
+use delete::{Deleting, Restorations};
 
 use serde_json::Value;
 
@@ -366,8 +367,16 @@ pub(crate) fn retain_bundles<F: Filesystem, R: Randomness>(
     }
     // A recovery that cannot list the directory stops the pass: nothing is scanned or deleted.
     let (recovery, outcome) = match delete::recover(fs, dir, &declared.tool, true) {
-        Some((recovery, _)) => {
-            let outcome = decide(fs, randomness, place, declared, policy, dir, &[]);
+        Some((recovery, _restorations)) => {
+            let outcome = decide(
+                fs,
+                randomness,
+                place,
+                declared,
+                policy,
+                dir,
+                &Restorations::default(),
+            );
             (recovery, outcome)
         }
         None => (
@@ -404,10 +413,10 @@ fn preview<F: Filesystem, R: Randomness>(
         Ok(_) => return Pass::not_performed(NotRetained::Locked),
         Err(_) => return Pass::not_performed(NotRetained::LockFailed),
     }
-    let Some((recovery, aside)) = delete::recover(fs, dir, &declared.tool, false) else {
+    let Some((recovery, restorations)) = delete::recover(fs, dir, &declared.tool, false) else {
         return Pass::not_performed(NotRetained::Unlisted);
     };
-    let outcome = decide(fs, randomness, place, declared, policy, dir, &aside);
+    let outcome = decide(fs, randomness, place, declared, policy, dir, &restorations);
     Pass {
         recovery,
         outcome,
@@ -423,10 +432,10 @@ fn decide<F: Filesystem, R: Randomness>(
     declared: &Declared,
     policy: Retention,
     dir: DirHandle,
-    aside: &[(String, String)],
+    restorations: &Restorations,
 ) -> RetentionOutcome {
     let own = place.path.rsplit('/').next().unwrap_or_default();
-    let Ok(found) = scan(fs, dir, &declared.tool, aside) else {
+    let Ok(found) = scan(fs, dir, &declared.tool, &restorations.receipts) else {
         return RetentionOutcome::NotPerformed(NotRetained::Unlisted);
     };
     let counted = u64::try_from(found.len()).unwrap_or(u64::MAX);
@@ -445,11 +454,17 @@ fn decide<F: Filesystem, R: Randomness>(
         return RetentionOutcome::InFlight { counted };
     }
     if declared.dry_run {
-        // A live pass spares a bundle whose sidecar name holds a stranger: so does the preview.
+        // A live pass spares a bundle whose sidecar name holds a stranger: so does the preview,
+        // looking at what recovery would put at the stem where it would put something.
         let (spared, receipts): (Vec<String>, Vec<String>) =
             chosen.into_iter().map(|seen| seen.name).partition(|name| {
                 let stem = name.strip_suffix(".jsonl").unwrap_or(name);
-                sidecar_name(fs, dir, stem) == SidecarName::Stranger
+                let at = restorations
+                    .sidecars
+                    .iter()
+                    .find(|(original, _)| original == stem)
+                    .map_or(stem, |(_, aside)| aside.as_str());
+                sidecar_name(fs, dir, at) == SidecarName::Stranger
             });
         return RetentionOutcome::WouldDelete {
             counted,

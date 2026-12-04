@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 
 use super::INCOMPLETE_GRACE_NANOS;
 use crate::port::{ByteWindow, DirHandle, EntryKind, Filesystem, FsErrorKind, UnixNanos};
+use crate::read::identity::is_protocol_record;
 use crate::write::line::RunId;
 
 /// The longest first line retention reads to learn whose a receipt is: a longer one is not a
@@ -172,7 +173,9 @@ fn read_head<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Option<Map<St
         }
     }
     let head: Map<String, Value> = serde_json::from_slice(&first).ok()?;
-    (head.get("event").and_then(Value::as_str) == Some("receipt.head")).then_some(head)
+    // The protocol's head by the reader's rule (spec §4.6): event `receipt.head` and no
+    // `_schema.id`, or exactly the shipped one; a tool's own record under that event is not it.
+    is_protocol_record(&head, "receipt.head").then_some(head)
 }
 
 /// What is at a bundle's sidecar name.
@@ -223,6 +226,7 @@ fn has_ended<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> bool {
     let Some(last) = last else {
         return false;
     };
+    // The protocol's `end` by the reader's rule: a tool's record named `end` closes nothing.
     serde_json::from_slice::<Map<String, Value>>(last)
-        .is_ok_and(|line| line.get("event").and_then(Value::as_str) == Some("end"))
+        .is_ok_and(|line| is_protocol_record(&line, "end"))
 }
