@@ -1,7 +1,8 @@
 // REL-2 to REL-4 (flyingrobots/parley#85): what a release of this repository needs to hold on every
 // pull request, so a tag never finds out first. The release workflows' sanity jobs check the tag.
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { headingState, stalePending, versionHeadings, whyNotReleasable, whyUnstated } from "./changelog-heading.ts";
 
@@ -108,11 +109,50 @@ describe("REL-3a a pending changelog heading", () => {
     }
   });
 
-  test("a pending heading left in place through a release is refused by the gate's own sanity job", () => {
+  test("a heading inside a fenced code block is an example, not a heading: it neither blocks a real one nor stands for one", () => {
+    // A real dated heading and, in an example, a pending one for the same version: one heading.
+    const example = (inside: string) => `# Changelog\n\nHow a heading reads:\n\n\`\`\`markdown\n${inside}\n\`\`\`\n\n`;
+    const realPlusFencedPending = `${example("## [1.2.3] — unreleased")}## [1.2.3] — 2026-12-04\n`;
+    expect(headingState(realPlusFencedPending, "1.2.3")).toBe("dated");
+    expect(whyUnstated(realPlusFencedPending, "1.2.3")).toBeNull();
+    expect(whyNotReleasable(realPlusFencedPending, "1.2.3")).toBeNull();
+    // A dated heading only in an example does not date the version, for the test or for the tag.
+    const onlyFencedDated = example("## [1.2.3] — 2026-12-04");
+    expect(headingState(onlyFencedDated, "1.2.3")).toBe("missing");
+    expect(whyNotReleasable(onlyFencedDated, "1.2.3")).not.toBeNull();
+    expect(versionHeadings(onlyFencedDated)).toEqual([]);
+    // A tilde fence, a longer fence, and a fence left open to the end all hide what is inside them.
+    expect(versionHeadings("~~~\n## [1.2.3] — unreleased\n~~~\n")).toEqual([]);
+    expect(versionHeadings("\`\`\`\`\n\`\`\`\n## [1.2.3] — unreleased\n\`\`\`\n\`\`\`\`\n")).toEqual([]);
+    expect(versionHeadings("\`\`\`\n## [1.2.3] — unreleased\n")).toEqual([]);
+    // After the fence closes, headings count again.
+    expect(versionHeadings("\`\`\`\nx\n\`\`\`\n## [1.2.3] — unreleased\n").map((h) => h.form)).toEqual(["pending"]);
+  });
+
+  // The workflow's own step, run: a pending heading must make it fail and a dated one must not, so
+  // a step that calls the rule and ignores its answer does not pass this.
+  test("the release workflow's sanity step exits 0 for a dated heading and non-zero for a pending one", () => {
     const w = workflow("release-parley-vous.yml");
     const step = w.jobs.sanity!.steps.find((s) => (s.run ?? "").includes("changelog-heading"));
     expect(step, "the sanity job does not use the changelog heading rule").toBeDefined();
-    expect(step!.run).toContain("whyNotReleasable");
+    const root = mkdtempSync(join(tmpdir(), "parley-vous-sanity-"));
+    try {
+      const attempt = (heading: string, tag = "parley-vous-v1.2.3") => {
+        const dir = join(root, "pkg");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "CHANGELOG.md"), `# Changelog\n\n## [Unreleased]\n\n${heading}\n\nA change.\n`);
+        const r = Bun.spawnSync({ cmd: ["bash", "-c", step!.run!], cwd: process.cwd(), env: { ...process.env, GITHUB_REF_NAME: tag, PACKAGE_DIR: dir }, stdout: "pipe", stderr: "pipe" });
+        return { code: r.exitCode, err: r.stderr.toString() };
+      };
+      expect(attempt("## [1.2.3] — 2026-12-04").code).toBe(0);
+      const pending = attempt("## [1.2.3] — unreleased");
+      expect(pending.code).not.toBe(0);
+      expect(pending.err).toContain("pending");
+      expect(attempt("## [1.2.2] — 2026-12-03").code, "no heading for the tagged version").not.toBe(0);
+      expect(attempt("## [1.2.3] — 2026-12-04", "parley-vous-v1.2.4").code, "a heading for another version").not.toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
