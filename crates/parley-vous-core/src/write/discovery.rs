@@ -123,12 +123,13 @@ pub enum DiscoveryError {
     PairMismatch {
         /// The pair it is declared for, as `id@version`.
         declared: String,
-        /// What the document pins instead, in one of four forms: a full pair as `id@version`
+        /// What the document pins instead, in one of five forms: a full pair as `id@version`
         /// (a stamp-level `const` or `enum` of one that says so); `an id of <id>` or
         /// `a version of <version>` (one half of the stamp pins another value, the other half
         /// being the declared one); both joined as `an id of <id> and a version of <version>`;
-        /// or `another pair` when the document refuses the declared pair without saying what it
-        /// pins instead.
+        /// `another pair` when the document refuses the declared pair without saying what it
+        /// pins instead; or the text "no stamp: the document forbids `_schema`", when the root's
+        /// `additionalProperties` is `false` and its `properties` do not list `_schema`.
         pinned: String,
     },
     /// A document whose stamp the writer cannot satisfy though it names the declared pair: it
