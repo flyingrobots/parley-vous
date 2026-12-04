@@ -133,20 +133,21 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
   } else if (boot && input.receiptPresent === false) V("R5.receipt_missing", "§3.1", "receipt", 0, `receipt announced at ${String((boot.paths as Record<string, unknown> | undefined)?.receipt)} does not exist`);
 
   // R6 one run, one counter; mirrored copies agree. A receipt with no bootstrap is checked even when
-  // its head names no run: a repeated line and copies that disagree need no run id. A copy is the
-  // same (run, seq) (§1.3); with a run id, a line of another run is R6.run and grouping by seq is
-  // enough, and without one, each line's own run (missing included) is part of the key.
+  // its head names no run: a repeated line and copies that disagree need no run id.
+  // The copy contract: a copy is the same (run, seq) (§1.3), and only a line whose `run` is a string
+  // can be a copy of another. A line whose `run` is missing or not a string is judged alone, never
+  // grouped (R2, R3 and R6.run report its envelope). With a run id, a line of another run is R6.run
+  // and grouping by seq is enough; without one, the line's own run is part of the key. No value in
+  // a line is serialized or compared by recursion: copies are compared by `sameJson`, which walks
+  // with its own stack, and messages describe a value by `describe`, which never recurses.
   if (run !== null || unbootstrapped) {
     const bySeq = new Map<string, { seq: number; lines: Line[] }>();
     for (const l of all) {
       const o = l.obj!;
-      if (run !== null && o.run !== run) V("R6.run", "§1.3", l.stream, l.n, `run ${String(o.run)} is not this run's ${run}`);
-      if (!Number.isInteger(o.seq)) continue;
+      if (run !== null && o.run !== run) V("R6.run", "§1.3", l.stream, l.n, `run ${describe(o.run)} is not this run's ${run}`);
+      if (!Number.isInteger(o.seq) || typeof o.run !== "string") continue;
       const seq = o.seq as number;
-      // A string run is its own class; a missing run and a run that is not a string are one class
-      // each, never compared by content (serializing arbitrary JSON can overflow the stack).
-      const runClass = typeof o.run === "string" ? `string:${o.run}` : "run" in o ? "not-a-string" : "missing";
-      const key = run !== null ? String(seq) : `${seq}\u0000${runClass}`;
+      const key = run !== null ? String(seq) : `${seq}\u0000${o.run}`;
       const group = bySeq.get(key);
       if (group) group.lines.push(l); else bySeq.set(key, { seq, lines: [l] });
     }
@@ -158,7 +159,7 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
       for (const l of ls.slice(1)) {
         const o = l.obj!;
         if (o.event !== first.event || o.t !== first.t) { V("R6.copies_disagree", "§1.3", l.stream, l.n, `seq ${seq} appears with different event or t on ${firstLine.stream}:${firstLine.n}`); continue; }
-        for (const k of Object.keys(o)) if (k in first && JSON.stringify(o[k]) !== JSON.stringify(first[k])) V("R6.copies_disagree", "§1.3", l.stream, l.n, `seq ${seq}: copies disagree on ${k}`);
+        for (const k of Object.keys(o)) if (k in first && !sameJson(o[k], first[k])) V("R6.copies_disagree", "§1.3", l.stream, l.n, `seq ${seq}: copies disagree on ${k}`);
         if (ls.some((x) => x.stream === l.stream && x !== l)) V("R6.duplicate", "§1.3", l.stream, l.n, `seq ${seq} appears twice on ${l.stream}`);
       }
     }
@@ -208,7 +209,7 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
       // A loop, not a spread into Math.max: a spread of a large receipt exceeds the engine's stack.
       let maxSeq = -1;
       for (const l of all) { const seq = seqOf(l.obj!); if (seq !== null && seq > maxSeq) maxSeq = seq; }
-      if (endSeq !== maxSeq) V("R7.end_not_final", "§3.3", "receipt", end.n, `end seq ${String(e.seq)} is not the run's final seq ${maxSeq}`);
+      if (endSeq !== maxSeq) V("R7.end_not_final", "§3.3", "receipt", end.n, `end seq ${describe(e.seq)} is not the run's final seq ${maxSeq}`);
       // After end is a receipt line below the first `end` (another `end` included, §3.3 allows no
       // replacement), or a line on any stream with a later `seq`. Each line is reported once.
       for (const l of all) {
@@ -247,6 +248,36 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
 
   const summary: Summary = { event: "doctor.summary", passed: out.length === 0, violations: out.length, lines: counts, run, status, partial };
   return [...out, summary];
+}
+
+/**
+ * Whether two parsed JSON values are equal: the same scalars, arrays of equal items in order, and
+ * objects with the same keys (in any order) and equal values. It walks with its own stack, not by
+ * recursion, so a deeply nested value cannot overflow the engine's; it never serializes.
+ */
+function sameJson(a: unknown, b: unknown): boolean {
+  const pending: [unknown, unknown][] = [[a, b]];
+  for (let pair = pending.pop(); pair; pair = pending.pop()) {
+    const [x, y] = pair;
+    if (x === y) continue;
+    if (typeof x !== "object" || typeof y !== "object" || x === null || y === null) return false;
+    if (Array.isArray(x) || Array.isArray(y)) {
+      if (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length) return false;
+      for (let i = 0; i < x.length; i++) pending.push([x[i], y[i]]);
+      continue;
+    }
+    const xs = Object.entries(x); const ys = new Map(Object.entries(y));
+    if (xs.length !== ys.size) return false;
+    for (const [k, v] of xs) { if (!ys.has(k)) return false; pending.push([v, ys.get(k)]); }
+  }
+  return true;
+}
+
+/** A value for a message: a scalar as itself, anything else by its kind, never by walking it. */
+function describe(v: unknown): string {
+  if (v === undefined) return "missing";
+  if (v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean") return String(v);
+  return Array.isArray(v) ? "an array" : "an object";
 }
 
 /**
