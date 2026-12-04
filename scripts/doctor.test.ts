@@ -333,6 +333,65 @@ describe("parley doctor", () => {
     const vs = doctor({ receipt: edit(c.receipt, 3, (o) => ({ ...o, seq: 5, run: JSON.parse(foreign) })) });
     expect(rules(vs)).toEqual(["R6.run"]);
   });
+  // flyingrobots/parley-vous#350: the named-run rule on the bootstrapped path (the run the bootstrap
+  // names) and in a receipt alone (the run its head names). A line of another run is R6.run and is
+  // never the named run's R7, R8 or R9 evidence; the physical last line of stdout and of the receipt
+  // must still be an `end` of the named run (§3.3, §5, §5.4).
+  const theirError = (seq: number) => `{"event":"error","t":1795326412400,"seq":${seq},"run":${foreign},"code":"x.failed","problem":"another run's error","_schema":{"id":"x.error","version":"1.0.0"}}`;
+  const theirEnd = (r: string, extra: Record<string, unknown> = {}) => edit(lines(r)[6]! + "\n", 0, (o) => ({ ...o, run: JSON.parse(foreign), ...extra })).trimEnd();
+  const status2 = (o: Record<string, unknown>) => ({ ...o, status: 2 });
+  test("with the streams, an error of another run neither moves the final seq nor answers status 2", () => {
+    const c = conforming();
+    const vs = doctor({ stdout: edit(c.stdout, 2, status2), stderr: c.stderr + theirError(99) + "\n", receipt: edit(c.receipt, 6, status2) });
+    expect(rules(vs)).toEqual(["R6.run", "R7.status2_no_error"]);
+  });
+  test("with the streams, an end of another run as stdout's last line does not end this run's stdout", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: c.stdout + theirEnd(c.receipt) + "\n" });
+    expect(rules(vs)).toEqual(["R6.run", "R7.no_end"]);
+  });
+  test("with the streams, an end of another run as the receipt's last line does not end this run's receipt", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, receipt: c.receipt + theirEnd(c.receipt, { seq: 8 }) + "\n" });
+    expect(rules(vs)).toEqual(["R6.run", "R7.receipt_no_end"]);
+  });
+  test("with the streams, an end of another run in the receipt is not this run's second end, nor judged by R8", () => {
+    const c = conforming(); const rs = lines(c.receipt);
+    const vs = doctor({ ...c, receipt: [...rs.slice(0, 6), theirEnd(c.receipt, { redacted: false }), rs[6]].join("\n") + "\n" });
+    expect(rules(vs)).toEqual(["R6.run"]);
+  });
+  test("with the streams, a blank line after stdout's end is its last line", () => {
+    const c = conforming();
+    expect(rules(doctor({ ...c, stdout: c.stdout + "\n" }))).toEqual(["R1.blank", "R7.no_end"]);
+  });
+  test("with the streams, a malformed line after stdout's end is its last line", () => {
+    const c = conforming();
+    expect(rules(doctor({ ...c, stdout: c.stdout + "garbage\n" }))).toEqual(["R1.stdout_not_json", "R7.no_end"]);
+  });
+  test("in a receipt alone, an error of another run neither moves the final seq nor answers status 2", () => {
+    const c = conforming(); const rs = lines(c.receipt);
+    const vs = doctor({ receipt: [...rs.slice(0, 6), theirError(99), edit(rs[6]! + "\n", 0, status2).trimEnd()].join("\n") + "\n" });
+    expect(rules(vs)).toEqual(["R6.run", "R7.status2_no_error"]);
+  });
+  test("in a receipt alone, an end of another run as its last line leaves it without a final end", () => {
+    const c = conforming();
+    expect(rules(doctor({ receipt: c.receipt + theirEnd(c.receipt, { seq: 8 }) + "\n" }))).toEqual(["R6.run", "R7.receipt_no_end"]);
+  });
+  test("in a receipt alone, an end of another run before this run's does not stand in for it in R8", () => {
+    // The other run's end agrees with the redaction evidence and comes first; this run's end, which
+    // says redacted: false of a redacted receipt, is the one judged.
+    const c = conforming(); const rs = lines(c.receipt);
+    const ours = edit(rs[6]! + "\n", 0, (o) => ({ ...o, redacted: false })).trimEnd();
+    expect(rules(doctor({ receipt: [...rs.slice(0, 6), theirEnd(c.receipt), ours].join("\n") + "\n" }))).toEqual(["R6.run", "R8.redacted_aggregate"]);
+  });
+  test("in a receipt alone, a redaction of another run does not answer this run's end.redacted", () => {
+    // This run's head carries no `redacted` and its redaction event is gone, so its end must say
+    // redacted: false; the other run's redaction is not this run's evidence.
+    const c = conforming(); const rs = lines(unredacted(c.receipt, 0));
+    const theirRedaction = edit(lines(c.receipt)[5]! + "\n", 0, (o) => ({ ...o, run: JSON.parse(foreign) })).trimEnd();
+    const ours = edit(rs[5]! + "\n", 0, (o) => ({ ...o, redacted: false })).trimEnd();
+    expect(rules(doctor({ receipt: [...rs.slice(0, 5), theirRedaction, ours].join("\n") + "\n" }))).toEqual(["R6.run"]);
+  });
   test("with an empty stdout capture, a receipt of a million events is judged without overflowing", () => {
     // Spreading a million values into one call exceeds the engine's stack (Bun 1.4.5 throws a
     // RangeError at 1,000,000 and not at 500,000), so the final seq is found without one.
