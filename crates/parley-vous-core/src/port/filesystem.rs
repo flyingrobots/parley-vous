@@ -282,16 +282,22 @@ pub trait Filesystem {
     /// path and its large records stay inline, because a write that followed a swapped link has
     /// already disclosed the record and cannot be undone.
     ///
-    /// **One trust rule, for a path host and an anchored one.** The directory that holds the
-    /// entry (for an anchored host, the held root and each directory beneath it) is owned by this
-    /// process's user and has no group or other write permission; so is the directory that holds
-    /// any link a path passes through, since another user who could write it could repoint the
-    /// link. A host that returns `false` applies the rule in [`Filesystem::create_new`] and
+    /// **One trust rule (the secure-path rule of OpenSSH's `StrictModes`).** Walk from the
+    /// directory that holds the entry up to `/`. Each directory must be owned by this process's
+    /// user or by root (uid 0), and must not be writable by group or other. One exception: a
+    /// root-owned directory with the sticky bit (`/tmp`) is accepted although others can write
+    /// it, because they cannot rename or remove entries they do not own; the directory below it
+    /// must then be this user's. A directory owned by any other user fails, as does one writable
+    /// by group or other without that exception. A link the path traverses is checked in the
+    /// directory that holds it, since whoever can write that directory can repoint it. The rule
+    /// needs no location root.
+    ///
+    /// A host that returns `false` applies it in [`Filesystem::create_new`] and
     /// [`Filesystem::append`], failing with [`FsErrorKind::Other`], and the core relies on it for
-    /// the receipt's creation and every append to it. **Directories above the location root are
-    /// checked by neither kind of host:** the core resolved and canonicalised the location at
-    /// placement, and that root is the trust anchor; the system's own directories (`/`, `/home`)
-    /// belong to other users and cannot be asked to pass. The threat model is that of
+    /// the receipt's creation and every append to it. An anchored host applies it in
+    /// [`Filesystem::open_dir`] to the held directory and everything above it, and beneath the
+    /// handle (this user's own, no group or other write) in the `_in` operations, which do not
+    /// walk above the held directory again. The threat model is that of
     /// [`Filesystem::open_dir`]: a process of the same user that means harm is out of scope.
     fn creates_anchored(&self) -> bool {
         false

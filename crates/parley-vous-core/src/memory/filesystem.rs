@@ -73,11 +73,27 @@ pub struct MemoryFilesystem {
     not_unicode: BTreeSet<String>,
     /// The directories held open: handle number to directory identity.
     handles: BTreeMap<u64, u64>,
-    /// Directories another user owns, or that others can write to, by directory identity.
-    untrusted: BTreeSet<u64>,
+    /// The owner and mode bits of a directory that is not the default (this user's, `0o755`), by
+    /// directory identity.
+    attrs: BTreeMap<u64, (Owner, u32)>,
     next_handle: u64,
     next_directory: u64,
 }
+
+/// Who owns a directory, as the secure-path rule sees it
+/// ([`Filesystem::creates_anchored`](crate::port::Filesystem::creates_anchored)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Owner {
+    /// The user the process runs as.
+    User,
+    /// The superuser (uid 0).
+    Root,
+    /// Any other user.
+    Other,
+}
+
+/// The sticky bit of a mode.
+pub const STICKY: u32 = 0o1000;
 
 fn error(kind: FsErrorKind, what: &str, path: &str) -> FsError {
     FsError::new(kind, format_owned(what, path))
@@ -154,7 +170,7 @@ impl MemoryFilesystem {
             faults: RefCell::new(Faults::default()),
             not_unicode: BTreeSet::new(),
             handles: BTreeMap::new(),
-            untrusted: BTreeSet::new(),
+            attrs: BTreeMap::new(),
             next_handle: 0,
             next_directory: 1,
         }
@@ -172,8 +188,40 @@ impl MemoryFilesystem {
         let Some(Node::Directory { id, .. }) = self.nodes.get(&key) else {
             return Err(error(FsErrorKind::NotFound, "no such directory: ", path));
         };
-        self.untrusted.insert(*id);
+        let id = *id;
+        self.attrs.entry(id).or_insert((Owner::User, 0o755)).1 |= 0o020;
         Ok(())
+    }
+
+    /// Sets who owns the directory at `path` (a new directory is this user's).
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when `path` is not a directory.
+    pub fn set_owner(&mut self, path: &str, owner: Owner) -> Result<(), FsError> {
+        let id = self.directory_id(path)?;
+        self.attrs.entry(id).or_insert((Owner::User, 0o755)).0 = owner;
+        Ok(())
+    }
+
+    /// Sets the mode bits of the directory at `path` (a new directory is `0o755`): `0o022` are the
+    /// group and other write bits, [`STICKY`] the sticky bit.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when `path` is not a directory.
+    pub fn set_mode(&mut self, path: &str, mode: u32) -> Result<(), FsError> {
+        let id = self.directory_id(path)?;
+        self.attrs.entry(id).or_insert((Owner::User, 0o755)).1 = mode;
+        Ok(())
+    }
+
+    fn directory_id(&self, path: &str) -> Result<u64, FsError> {
+        let key = resolve(&self.nodes, path, Last::Follow)?;
+        match self.nodes.get(&key) {
+            Some(Node::Directory { id, .. }) => Ok(*id),
+            _ => Err(error(FsErrorKind::NotFound, "no such directory: ", path)),
+        }
     }
 
     /// Moves the directory `from`, with everything under it, to `to`: a directory held open stays

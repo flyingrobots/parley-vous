@@ -7,7 +7,7 @@
     reason = "test code fails loudly"
 )]
 
-use parley_vous_core::memory::{Fault, MemoryFilesystem, Op, Paths};
+use parley_vous_core::memory::{Fault, MemoryFilesystem, Op, Owner, Paths, STICKY};
 use parley_vous_core::port::{
     Access, ByteWindow, EntryKind, Filesystem, FsErrorKind, IfAbsent, Metadata, UnixNanos,
 };
@@ -775,18 +775,16 @@ fn metadata_in_of_a_link_reports_the_links_own_time_and_meets_a_metadata_fault()
 // Codex round 36: one rule for a path host and an anchored one
 
 #[test]
-fn a_path_create_or_append_checks_the_entrys_directory_and_nothing_above_it() {
+fn a_path_create_or_append_checks_the_whole_chain_from_the_entrys_directory_up() {
     let mut fs = with_work_dir();
     fs.create_dir_all("/work/loc/receipts", Access::Default)
         .unwrap();
-    // A directory above the location (here `/work`, and the root) is not checked.
-    fs.make_untrusted("/work").unwrap();
     fs.create_new("/work/loc/receipts/r", b"a", Access::Default)
         .unwrap();
     fs.append("/work/loc/receipts/r", b"b", IfAbsent::Fail)
         .unwrap();
-    // The entry's own directory is.
-    fs.make_untrusted("/work/loc/receipts").unwrap();
+    // A group-writable directory anywhere above the entry is refused, the root's children too.
+    fs.make_untrusted("/work").unwrap();
     assert!(
         fs.create_new("/work/loc/receipts/s", b"a", Access::Default)
             .is_err()
@@ -826,4 +824,87 @@ fn an_anchored_call_does_not_inherit_the_path_check_for_a_directory_above_the_he
     fs.create_new_in(held, "r", b"a", Access::Default).unwrap();
     fs.append_in(held, "r", b"b").unwrap();
     assert_eq!(fs.read("/work/held/r").unwrap(), b"ab");
+}
+
+// Codex round 36 follow-up: the secure-path rule, walked from the entry's directory up to `/`
+
+fn host_with(dirs: &[(&str, Owner, u32)]) -> MemoryFilesystem {
+    let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+    for (path, owner, mode) in dirs {
+        fs.create_dir_all(path, Access::Default).unwrap();
+        fs.set_owner(path, *owner).unwrap();
+        fs.set_mode(path, *mode).unwrap();
+    }
+    fs
+}
+
+#[test]
+fn a_root_owned_home_and_a_users_own_directories_pass() {
+    let mut fs = host_with(&[
+        ("/home", Owner::Root, 0o755),
+        ("/home/u", Owner::User, 0o755),
+        ("/home/u/.parley-vous", Owner::User, 0o755),
+    ]);
+    fs.set_owner("/", Owner::Root).unwrap();
+    fs.create_new("/home/u/.parley-vous/r", b"a", Access::Default)
+        .unwrap();
+    fs.append("/home/u/.parley-vous/r", b"b", IfAbsent::Fail)
+        .unwrap();
+    fs.open_dir("/home/u/.parley-vous").unwrap();
+}
+
+#[test]
+fn a_group_writable_directory_above_the_entry_is_refused() {
+    let mut fs = host_with(&[
+        ("/home/u/.parley-vous/receipts", Owner::User, 0o755),
+        ("/home/u/.parley-vous", Owner::User, 0o775),
+    ]);
+    assert!(
+        fs.create_new("/home/u/.parley-vous/receipts/r", b"a", Access::Default)
+            .is_err()
+    );
+    assert!(fs.open_dir("/home/u/.parley-vous/receipts").is_err());
+}
+
+#[test]
+fn another_users_directory_in_the_chain_is_refused() {
+    let mut fs = host_with(&[
+        ("/home/u/.parley-vous", Owner::User, 0o755),
+        ("/home/u", Owner::Other, 0o755),
+    ]);
+    assert!(
+        fs.create_new("/home/u/.parley-vous/r", b"a", Access::Default)
+            .is_err()
+    );
+}
+
+#[test]
+fn a_root_owned_sticky_directory_is_accepted_when_a_user_directory_is_below_it() {
+    let mut fs = host_with(&[
+        ("/tmp/u/receipts", Owner::User, 0o755),
+        ("/tmp/u", Owner::User, 0o755),
+        ("/tmp", Owner::Root, 0o777 | STICKY),
+    ]);
+    fs.create_new("/tmp/u/receipts/r", b"a", Access::Default)
+        .unwrap();
+    fs.open_dir("/tmp/u/receipts").unwrap();
+}
+
+#[test]
+fn under_a_sticky_directory_another_owner_below_it_is_refused() {
+    let mut fs = host_with(&[
+        ("/tmp/o/receipts", Owner::User, 0o755),
+        ("/tmp/o", Owner::Other, 0o755),
+        ("/tmp", Owner::Root, 0o777 | STICKY),
+    ]);
+    assert!(
+        fs.create_new("/tmp/o/receipts/r", b"a", Access::Default)
+            .is_err()
+    );
+    // A root-owned directory directly below the sticky one is not this user's either.
+    fs.set_owner("/tmp/o", Owner::Root).unwrap();
+    assert!(
+        fs.create_new("/tmp/o/receipts/r", b"a", Access::Default)
+            .is_err()
+    );
 }

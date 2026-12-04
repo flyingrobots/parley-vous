@@ -3,7 +3,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::{MemoryFilesystem, Node, error};
+use super::{MemoryFilesystem, Node, Owner, STICKY, error};
 use crate::memory::fault::{Fault, Op};
 use crate::memory::path::{Last, child, child_prefix, normalised, parent, resolve};
 use crate::port::{
@@ -200,13 +200,7 @@ impl Filesystem for MemoryFilesystem {
         let Some(Node::Directory { id: directory, .. }) = self.nodes.get(&key) else {
             return Err(error(FsErrorKind::Other, "not a directory: ", path));
         };
-        if self.untrusted.contains(directory) {
-            return Err(error(
-                FsErrorKind::Other,
-                "not a directory only this user can write: ",
-                path,
-            ));
-        }
+        self.require_secure_chain(path)?;
         let id = self.next_handle;
         self.next_handle += 1;
         self.handles.insert(id, *directory);
@@ -534,27 +528,67 @@ impl MemoryFilesystem {
         Ok(())
     }
 
-    fn require_dir_trusted(&self, dir: &str) -> Result<(), FsError> {
-        let key = resolve(&self.nodes, dir, Last::Follow)?;
-        match self.nodes.get(&key) {
-            Some(Node::Directory { id, .. }) if self.untrusted.contains(id) => Err(error(
-                FsErrorKind::Other,
-                "not a directory only this user can write: ",
-                dir,
-            )),
-            _ => Ok(()),
+    /// The secure-path rule (as OpenSSH's `StrictModes`), one definition for every host: walking
+    /// down from `/` to `dir`, each directory is owned by this user or by root and is not
+    /// writable by group or other. The one exception is a root-owned directory with the sticky
+    /// bit (`/tmp`), where others cannot rename or remove entries they do not own; the directory
+    /// below it must then be this user's.
+    fn require_secure_chain(&self, dir: &str) -> Result<(), FsError> {
+        let end = resolve(&self.nodes, dir, Last::Follow)?;
+        let mut sticky_above = false;
+        let mut prefixes: Vec<&str> = end
+            .match_indices('/')
+            .map(|(at, _)| at)
+            .filter(|at| *at > 0)
+            .map(|at| end.get(..at).unwrap_or(""))
+            .collect();
+        prefixes.insert(0, "/");
+        prefixes.push(&end);
+        prefixes.dedup();
+        for prefix in prefixes {
+            let Some(Node::Directory { id, .. }) = self.nodes.get(prefix) else {
+                continue;
+            };
+            let (owner, mode) = self.attrs.get(id).copied().unwrap_or((Owner::User, 0o755));
+            let refused = |why: &str| Err(error(FsErrorKind::Other, why, prefix));
+            if owner == Owner::Other {
+                return refused("a directory another user owns: ");
+            }
+            if sticky_above && owner != Owner::User {
+                return refused("below a sticky directory, not this user's: ");
+            }
+            sticky_above = false;
+            if mode & 0o022 != 0 {
+                if owner == Owner::Root && mode & STICKY != 0 {
+                    sticky_above = true;
+                } else {
+                    return refused("not a directory only this user can write: ");
+                }
+            }
         }
+        Ok(())
     }
 
-    /// A directory the walk passes through must be one only this user can write.
+    fn require_dir_trusted(&self, dir: &str) -> Result<(), FsError> {
+        self.require_secure_chain(dir)
+    }
+
+    /// A directory beneath a held one is this user's alone to write.
     fn require_trusted(&self, path: &str) -> Result<(), FsError> {
         let key = resolve(&self.nodes, path, Last::NoFollow)?;
         match self.nodes.get(&key) {
-            Some(Node::Directory { id, .. }) if self.untrusted.contains(id) => Err(error(
-                FsErrorKind::Other,
-                "not a directory only this user can write: ",
-                path,
-            )),
+            Some(Node::Directory { id, .. }) => {
+                let (owner, mode) = self.attrs.get(id).copied().unwrap_or((Owner::User, 0o755));
+                if owner == Owner::User && mode & 0o022 == 0 {
+                    Ok(())
+                } else {
+                    Err(error(
+                        FsErrorKind::Other,
+                        "not a directory only this user can write: ",
+                        path,
+                    ))
+                }
+            }
             _ => Ok(()),
         }
     }

@@ -2964,8 +2964,7 @@ fn a_head_the_clock_refused_is_followed_by_the_failed_port_error_once_the_head_i
 }
 
 #[test]
-fn a_receipt_directory_another_user_could_write_fails_the_location_on_a_host_that_creates_by_path()
-{
+fn an_ancestor_another_user_could_write_fails_the_location_on_a_host_that_creates_by_path() {
     // Round 35: the receipt is created and appended to by path here, so the host's rule for every
     // directory on the path is all that keeps another user from replacing it.
     let mut fs = swapping(false);
