@@ -568,3 +568,47 @@ fn a_writer_built_record_whose_receipt_member_redaction_breaks_its_schema_is_wit
         );
     }
 }
+
+#[test]
+fn a_receipt_member_whose_name_is_renamed_stays_off_the_stream() {
+    // The receipt-only key itself holds a declared secret. The receipt copy carries it under its
+    // scrubbed name, a `redaction` event points at that member, and stdout carries the member
+    // under neither name (spec §1.3, §5.3).
+    let tool = record(r#"{"event":"result","n":1,"_schema":{"id":"t.count","version":"1.0.0"}}"#);
+    for (r, scrub) in [
+        (&tool, Scrub::Tool),
+        (&progress(), Scrub::Writer { verbatim: &[] }),
+    ] {
+        let mut w = world();
+        let mut run = started(&mut w, &["hunter2"]);
+        run.emit_with_receipt_extra(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            r,
+            &extra(json!({"my hunter2": "kept"})),
+            &scrub,
+        )
+        .unwrap();
+        assert_eq!(end(&mut w, &mut run, 0), 0);
+        let receipt = parsed(&receipt_text(&w, &run));
+        let event = r.event();
+        let line = the_event(&receipt, event);
+        assert_eq!(line["my [redacted]"], "kept", "{scrub:?}: {line}");
+        assert!(line.get("my hunter2").is_none(), "{scrub:?}: {line}");
+        let redaction = the_event(&receipt, "redaction");
+        let at = redaction["at"].as_str().unwrap();
+        assert_eq!(at, "/my [redacted]", "{scrub:?}");
+        assert_eq!(redaction["in"], line["seq"], "{scrub:?}");
+        assert_eq!(line.pointer(at), Some(&json!("kept")), "{scrub:?}");
+        let stdout = stream_text(&w, StreamName::Stdout);
+        let copy = the_event(&parsed(&stdout), event).clone();
+        assert!(copy.get("my [redacted]").is_none(), "{scrub:?}: {copy}");
+        assert!(copy.get("my hunter2").is_none(), "{scrub:?}: {copy}");
+        assert!(
+            !stdout.contains("hunter2") && !stdout.contains("kept"),
+            "{scrub:?}: {stdout}"
+        );
+    }
+}
