@@ -867,3 +867,114 @@ fn help_for_one_command_takes_a_documents_from_every_commands_declarations() {
     // And `plan`'s command line names only its own pairs.
     assert!(!emitted(&lines).contains(&"count.edit@1.0.0".to_owned()));
 }
+
+// Codex round 1
+
+/// A document nested `depth` levels deep, built without recursion.
+fn deep(depth: usize) -> Value {
+    // Built by moving each level into the next: `json!` would serialise it by recursion.
+    let mut value = Value::from(1);
+    for _ in 0..depth {
+        let mut level = serde_json::Map::new();
+        level.insert("a".to_owned(), value);
+        value = Value::Object(level);
+    }
+    value
+}
+
+#[test]
+fn two_identical_deep_documents_for_one_pair_are_refused_not_a_stack_overflow() {
+    let doc = |_: usize| EmittedType {
+        schema: Some(deep(100_000)),
+        ..typed("count.plan", false)
+    };
+    let mut spec = tool();
+    spec.commands[0].1.emits = vec![doc(0)];
+    spec.commands[1].1.emits = vec![doc(1)];
+    for (discovery, command) in [(Discovery::Help, Some("plan")), (Discovery::Schema, None)] {
+        let error = discovery_records(&spec, discovery, command, &bookkeeping()).unwrap_err();
+        assert_eq!(error, DiscoveryError::Refusal(Refusal::TooDeep));
+    }
+    // A value this deep drops by recursion, which would overflow: leak it.
+    #[allow(
+        clippy::mem_forget,
+        reason = "dropping a value this deep overflows the stack"
+    )]
+    std::mem::forget(spec);
+}
+
+/// Each way a document can fix the pair it is for, as the `_schema` member's subschema.
+fn spellings(id: &str, version: &str) -> Vec<(&'static str, Value)> {
+    vec![
+        (
+            "const on the member",
+            json!({"const": {"id": id, "version": version}}),
+        ),
+        (
+            "enum of one on the member",
+            json!({"enum": [{"id": id, "version": version}]}),
+        ),
+        (
+            "const on id and version",
+            json!({"properties": {"id": {"const": id}, "version": {"const": version}}}),
+        ),
+        (
+            "enum of one on id and version",
+            json!({"properties": {"id": {"enum": [id]}, "version": {"enum": [version]}}}),
+        ),
+    ]
+}
+
+fn document_pinning(stamp: &Value) -> Value {
+    json!({"type": "object", "properties": {"_schema": stamp}})
+}
+
+#[test]
+fn every_way_a_document_can_pin_a_pair_is_held_to_the_pair_it_is_declared_for() {
+    for (how, stamp) in spellings("count.other", "1.0.0") {
+        let wrong = EmittedType {
+            schema: Some(document_pinning(&stamp)),
+            ..typed("count.plan", false)
+        };
+        let problem = refusal(&with_emits(vec![wrong]), Discovery::Help, Some("plan"));
+        assert!(
+            problem.contains("count.plan@1.0.0") && problem.contains("count.other@1.0.0"),
+            "{how}: {problem}"
+        );
+    }
+    for (how, stamp) in spellings("count.plan", "2.0.0") {
+        let wrong = EmittedType {
+            schema: Some(document_pinning(&stamp)),
+            ..typed("count.plan", false)
+        };
+        let problem = refusal(&with_emits(vec![wrong]), Discovery::Schema, None);
+        assert!(problem.contains("count.plan@2.0.0"), "{how}: {problem}");
+    }
+    // The pair it is declared for is accepted, in each spelling; so is a document pinning one half.
+    for (how, stamp) in spellings("count.plan", "1.0.0") {
+        let right = EmittedType {
+            schema: Some(document_pinning(&stamp)),
+            ..typed("count.plan", false)
+        };
+        discovery_records(
+            &with_emits(vec![right]),
+            Discovery::Help,
+            Some("plan"),
+            &bookkeeping(),
+        )
+        .unwrap_or_else(|e| panic!("{how}: {e:?}"));
+    }
+    let half = EmittedType {
+        schema: Some(document_pinning(
+            &json!({"properties": {"id": {"const": "count.plan"}}}),
+        )),
+        ..typed("count.plan", false)
+    };
+    discovery_records(
+        &with_emits(vec![half]),
+        Discovery::Help,
+        Some("plan"),
+        &bookkeeping(),
+    )
+    .unwrap();
+}

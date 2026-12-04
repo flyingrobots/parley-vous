@@ -410,40 +410,7 @@ pub fn discovery_records(
             verbatim: &[],
         });
     }
-    // The documents come from every command's declarations, whichever commands are described: one
-    // map from each pair to its first declared document, built before anything is selected. A
-    // document is only borrowed here: nothing is cloned before its nesting is measured.
-    // Keyed by the pair, first declaration wins: one lookup per declaration, not a scan.
-    let mut documents: BTreeMap<(&str, &str), &Value> = BTreeMap::new();
-    for (_, spec) in &tool.commands {
-        for t in spec.emits.iter().chain(spec.errors.iter().flatten()) {
-            if let Some(document) = &t.schema
-                && !t.id.starts_with(REPOSITORY_PREFIX)
-            {
-                if let Some(pinned) = pinned_pair(document)
-                    && (pinned.0 != t.id || pinned.1 != t.version)
-                {
-                    return Err(DiscoveryError::PairMismatch {
-                        declared: alloc::format!("{}@{}", t.id, t.version),
-                        pinned: alloc::format!("{}@{}", pinned.0, pinned.1),
-                    });
-                }
-                match documents.entry((t.id.as_str(), t.version.as_str())) {
-                    alloc::collections::btree_map::Entry::Vacant(slot) => {
-                        slot.insert(document);
-                    }
-                    alloc::collections::btree_map::Entry::Occupied(known) => {
-                        if !crate::schema::values_equal(known.get(), document) {
-                            return Err(DiscoveryError::ConflictingDocuments {
-                                id: t.id.clone(),
-                                version: t.version.clone(),
-                            });
-                        }
-                    }
-                }
-            }
-        }
-    }
+    let documents = declared_documents(tool)?;
     // Then the pairs of the commands described, each once, at the place it was first named.
     let mut types: Vec<(&str, &str, Option<&Value>)> = Vec::new();
     for (_, spec) in &which {
@@ -500,6 +467,55 @@ pub fn discovery_records(
     Ok(out)
 }
 
+/// The document each tool-owned pair is declared with, from every command's declarations, whichever
+/// commands are described: one map from each pair to its document, built before anything is
+/// selected. A document is only borrowed, and each is measured before anything compares it by
+/// recursion: one nested beyond what the core writes is refused, however many say the same. A
+/// document that pins another pair than the one it is declared for, or two different documents
+/// for one pair, are refused.
+fn declared_documents(tool: &ToolSpec) -> Result<BTreeMap<(&str, &str), &Value>, DiscoveryError> {
+    let mut documents: BTreeMap<(&str, &str), &Value> = BTreeMap::new();
+    for (_, spec) in &tool.commands {
+        for t in spec.emits.iter().chain(spec.errors.iter().flatten()) {
+            let Some(document) = &t.schema else { continue };
+            if t.id.starts_with(REPOSITORY_PREFIX) {
+                continue;
+            }
+            if value_nests_beyond(document, MAX_DEPTH - 1) {
+                return Err(Refusal::TooDeep.into());
+            }
+            for (id, version) in pinned_pairs(document) {
+                if id.as_deref().is_some_and(|i| i != t.id)
+                    || version.as_deref().is_some_and(|v| v != t.version)
+                {
+                    return Err(DiscoveryError::PairMismatch {
+                        declared: alloc::format!("{}@{}", t.id, t.version),
+                        pinned: alloc::format!(
+                            "{}@{}",
+                            id.as_deref().unwrap_or(&t.id),
+                            version.as_deref().unwrap_or(&t.version)
+                        ),
+                    });
+                }
+            }
+            match documents.entry((t.id.as_str(), t.version.as_str())) {
+                alloc::collections::btree_map::Entry::Vacant(slot) => {
+                    slot.insert(document);
+                }
+                alloc::collections::btree_map::Entry::Occupied(known) => {
+                    if !crate::schema::values_equal(known.get(), document) {
+                        return Err(DiscoveryError::ConflictingDocuments {
+                            id: t.id.clone(),
+                            version: t.version.clone(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    Ok(documents)
+}
+
 /// Notes a type: at the place it is first named, with the document of whichever declaration
 /// supplies one. The repository owns its `parley-vous.*` pairs: a tool's declaration of one never
 /// supplies the document, which is the core's shipped definition.
@@ -524,18 +540,36 @@ fn add_type<'a>(
     }
 }
 
-/// The pair a document pins in its own `_schema` member, by `const`: the id and the version it
-/// names, either of which may be absent. A document that pins neither names none.
-fn pinned_pair(document: &Value) -> Option<(String, String)> {
-    let stamp = document
-        .get("properties")?
-        .get("_schema")?
-        .get("properties")?;
-    let constant = |name: &str| stamp.get(name)?.get("const")?.as_str().map(String::from);
-    match (constant("id"), constant("version")) {
-        (None, None) => None,
-        (id, version) => Some((id.unwrap_or_default(), version.unwrap_or_default())),
+/// The value a subschema fixes: its `const`, or the one member of an `enum` of one.
+fn fixed(subschema: &Value) -> Option<&Value> {
+    if let Some(constant) = subschema.get("const") {
+        return Some(constant);
     }
+    match subschema.get("enum")?.as_array()?.as_slice() {
+        [only] => Some(only),
+        _ => None,
+    }
+}
+
+/// What a document pins of the pair it is for, in each way its `_schema` member can fix it: the
+/// member itself fixed to `{id, version}` (`const`, or an `enum` of one), or `id` and `version`
+/// each fixed (`properties`, by the same two). Each way is one `(id, version)`, either half absent
+/// when that way does not fix it; a document that pins nothing gives none.
+fn pinned_pairs(document: &Value) -> Vec<(Option<String>, Option<String>)> {
+    let Some(stamp) = document.get("properties").and_then(|p| p.get("_schema")) else {
+        return Vec::new();
+    };
+    let text = |v: Option<&Value>| v.and_then(Value::as_str).map(String::from);
+    let mut found = Vec::new();
+    if let Some(member) = fixed(stamp) {
+        found.push((text(member.get("id")), text(member.get("version"))));
+    }
+    if let Some(members) = stamp.get("properties") {
+        let of = |name: &str| text(members.get(name).and_then(fixed));
+        found.push((of("id"), of("version")));
+    }
+    found.retain(|(id, version)| id.is_some() || version.is_some());
+    found
 }
 
 /// The writer's own: ids under this prefix are the repository's.
