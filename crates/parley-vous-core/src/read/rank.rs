@@ -18,7 +18,8 @@
 //! 4. **`(t, run, seq)` ascending**, a record with no usable `t` last; `run` compared by its bytes.
 //!
 //! A run's outcome ([`run_outcomes`]) is what the records being ranked establish, never the whole
-//! history: a window that does not hold a run's `end` leaves it [`Outcome::Undetermined`] (§1.2a).
+//! history: a window that holds neither failure evidence for a run nor its `end` of zero leaves it
+//! [`Outcome::Undetermined`] (§1.2a); an `error` makes it failed with no `end` in the window.
 //!
 //! Evidence is the protocol's only ([`LoadedRecord::is_protocol`]): a tool's own record named
 //! `end`, `error` or `receipt.step` makes no run failed or succeeded and is on no protocol surface;
@@ -228,8 +229,8 @@ pub fn on_view_surface(view: View, record: &LoadedRecord) -> bool {
 
 /// What the records establish about each run's outcome: failed on an `error`, a `startup.failed` or
 /// an `end` whose status is not zero; succeeded on an `end` of exactly zero with nothing against
-/// it; otherwise undetermined, which a run whose `end` the records do not hold is (§1.2a), and a
-/// run whose only `end` states no number. A `warning` does not make a run failed (§6.1).
+/// it; otherwise undetermined: a run with neither that evidence nor an `end` the records hold
+/// (§1.2a), or whose only `end` states no number. A `warning` does not make a run failed (§6.1).
 pub fn run_outcomes(records: &[&LoadedRecord]) -> BTreeMap<String, Outcome> {
     let mut outcomes: BTreeMap<String, Outcome> = BTreeMap::new();
     for record in records {

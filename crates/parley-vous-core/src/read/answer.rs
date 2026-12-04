@@ -25,7 +25,7 @@ use super::query::{AcceptedQuery, QueryRefusal, QueryRequest, plan_query};
 use super::rank::{Ranking, rank_records};
 use super::recorded::{Ports, detail, load_failed, query_message, start_run};
 use crate::messages::QueryWindow;
-use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
+use crate::port::{Clock, EnvError, Environment, Filesystem, Randomness, Streams};
 use crate::write::{
     Record, Refusal, Route, Run, SINK_FAILED_STATUS, StartError, UnreadableVariable,
 };
@@ -157,15 +157,19 @@ pub enum QueryError {
     Start(StartError),
     /// The environment could not be read for the run's secrets.
     Secrets(UnreadableVariable),
-    /// The writer refused one of the read's lines: `inv` or the head could not be built (nothing
-    /// was written), or a line after the head was refused (the run ended with status 4 where the
+    /// The writer refused one of the read's lines: `inv` could not be derived (nothing was
+    /// written), or a line after the head was refused (the run ended with status 4 where the
     /// writer allowed it, and is otherwise left without an `end`, which says it did not finish).
     Write(Refusal),
-    /// The head could not be built or written, so the run was taken back.
+    /// The head could not be built or written (a clock that reads no time a line can hold, for
+    /// one), so the run was taken back with [`Run::abort`](crate::write::Run::abort): its
+    /// bootstrap line is on stdout, and its receipt was to be removed.
     Abandoned {
         /// Why the head was refused.
         refusal: Refusal,
-        /// What remains of the run's bundle.
+        /// The absolute path of every part of the run's bundle that remains, its receipt first:
+        /// empty only when cleanup removed everything. A receipt named here is an unfinished one,
+        /// with no head, that the caller is told of rather than left to assume gone.
         left: Vec<String>,
     },
     /// The receipts could not be located; the run reported it and ended with `status`.
@@ -212,6 +216,9 @@ where
     };
     let cwd = resolve_cwd(env, None).map_err(QueryError::Cwd)?;
     accepted.infer_cwd(&cwd);
+    // Placement, the load and the head all work from this one reading of the working directory,
+    // which is what the query records: a host's directory can move between two readings.
+    let env = &Pinned { env, cwd: &cwd };
     let mut ports = Ports { fs, clock, streams };
     let mut run = start_run(&mut ports, env, randomness, &accepted, &cwd, opts)?;
     match answer(&mut ports, env, &mut run, accepted, &cwd, opts) {
@@ -341,4 +348,26 @@ fn bounds(window: &QueryWindow) -> (u64, u64) {
         u64::try_from(window.from).unwrap_or(0),
         u64::try_from(window.to).unwrap_or(0),
     )
+}
+
+/// The environment with its working directory fixed at the one reading the read was made against,
+/// so the writer's placement (`reserve_run`, which reads it again) puts the receipt where the
+/// query says the read was made and where the load looks.
+struct Pinned<'e, E> {
+    env: &'e E,
+    cwd: &'e str,
+}
+
+impl<E: Environment> Environment for Pinned<'_, E> {
+    fn var(&self, name: &str) -> Result<Option<String>, EnvError> {
+        self.env.var(name)
+    }
+
+    fn current_dir(&self) -> Result<String, EnvError> {
+        Ok(String::from(self.cwd))
+    }
+
+    fn home_dir(&self) -> Result<Option<String>, EnvError> {
+        self.env.home_dir()
+    }
 }

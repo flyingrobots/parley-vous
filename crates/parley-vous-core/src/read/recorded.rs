@@ -97,7 +97,8 @@ impl<F: Filesystem, C: Clock, S: Streams> Ports<'_, F, C, S> {
 
 /// Starts the run a read is recorded as and writes its head: the program `opts.reader` names,
 /// command `read`, its `resolved` and `inv` the question, its bookkeeping the receipt directory
-/// placement chose. A head that cannot be built or written takes the receipt back.
+/// placement chose. A head that cannot be built or written takes the receipt back
+/// ([`QueryError::Abandoned`], naming what could not be removed).
 pub(super) fn start_run<F, E, C, R, S>(
     ports: &mut Ports<'_, F, C, S>,
     env: &E,
@@ -169,14 +170,14 @@ where
         Err(refusal) => {
             // Built once placement is known, so it can declare the directory in use; a head that
             // cannot be built takes the receipt back, as one that cannot be written does.
-            run.abort(ports.fs);
-            return Err(QueryError::Write(refusal));
+            let left = run.abort(ports.fs);
+            return Err(QueryError::Abandoned { refusal, left });
         }
     };
     if let Err(refusal) = run.write_head(ports.fs, ports.clock, ports.streams, &head, &supplied) {
         // A run whose head cannot be written cannot close its receipt: it is taken back.
-        run.abort(ports.fs);
-        return Err(QueryError::Write(refusal));
+        let left = run.abort(ports.fs);
+        return Err(QueryError::Abandoned { refusal, left });
     }
     Ok(run)
 }
@@ -246,7 +247,9 @@ fn question(accepted: &AcceptedQuery) -> Map<String, Value> {
     )
 }
 
-/// What the read declares it touches: both receipt locations and every history segment named,
+/// What the read declares it touches: both receipt locations with everything beneath them (`**`:
+/// a sidecar is under its run's directory inside the receipt directory, spec §5) and every
+/// history segment named,
 /// each resolved as the loader resolves it (a segment that cannot be resolved is not read), read;
 /// no subject-matter write; and its bookkeeping.
 fn effects<F: Filesystem, E: Environment>(
@@ -258,10 +261,10 @@ fn effects<F: Filesystem, E: Environment>(
 ) -> HeadEffects {
     let mut reads = Vec::new();
     if let Ok(repo) = repo_receipt_dir(env, Some(cwd)) {
-        reads.push(format!("{repo}/*"));
+        reads.push(format!("{repo}/**"));
     }
     if let Ok(Some(state)) = state_receipt_dir(fs, env, Some(cwd)) {
-        reads.push(format!("{state}/*"));
+        reads.push(format!("{state}/**"));
     }
     for named in history {
         if let Ok(path) = resolve_named(env, Some(cwd), named)
