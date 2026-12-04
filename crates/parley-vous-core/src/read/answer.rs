@@ -121,6 +121,8 @@ pub struct QueryAnswer {
     pub load: Load,
     /// The read's exit status (§3.4).
     pub status: u8,
+    /// Whether the receipt holds the query record named by `query`.
+    pub recorded: bool,
 }
 
 impl QueryAnswer {
@@ -285,6 +287,7 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
         counts,
         load,
         status: ended.status,
+        recorded: true,
     })
 }
 
