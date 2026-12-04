@@ -1054,3 +1054,53 @@ fn a_directory_replaced_by_a_link_after_the_walk_listed_it_makes_the_tree_unread
     );
     assert!(swapped.swap.borrow().is_none(), "the swap was made");
 }
+
+// Codex review of flyingrobots/parley-vous#293, round 5: an entry is classified from what the
+// held directory says of it, never by a path lookup.
+
+#[test]
+fn a_link_to_a_device_socket_or_pipe_makes_the_tree_unreadable() {
+    let mut a = tree_fs();
+    put(&mut a, "/elsewhere/keep", "x");
+    a.add_other("/elsewhere/pipe").unwrap();
+    a.symlink("/work/src/pipe-link", "/elsewhere/pipe").unwrap();
+    assert!(
+        digest_tree(&mut a, "/work/src", &[], &SecretSet::none()).is_err(),
+        "an unexcluded link is never skipped, whatever it leads to"
+    );
+    // A device itself, not a link, is still skipped unread.
+    let mut b = tree_fs();
+    b.add_other("/work/src/pipe").unwrap();
+    assert_eq!(
+        digest_tree(&mut b, "/work/src", &[], &SecretSet::none()).unwrap(),
+        digest_tree(&mut tree_fs(), "/work/src", &[], &SecretSet::none()).unwrap()
+    );
+}
+
+#[test]
+fn a_root_retargeted_mid_walk_cannot_steer_how_an_entry_is_classified() {
+    // The held tree has a pipe (skipped) and a file read first (`z.txt`, the memory filesystem
+    // lists in descending order). At that read the root's path is made to name another directory,
+    // where the pipe's name is a link to a file. The walk still classifies the held pipe.
+    let held = || {
+        let mut a = tree_and_credential();
+        put(&mut a, "/work/src/z.txt", "z");
+        a.add_other("/work/src/pipe").unwrap();
+        a
+    };
+    let expected = digest_tree(&mut held(), "/work/src", &[], &SecretSet::none()).unwrap();
+    let mut swapped = SwapAtRead::new(
+        held(),
+        Some(("z.txt", |fs: &mut MemoryFilesystem| {
+            fs.move_dir("/work/src", "/work/moved").unwrap();
+            fs.create_dir_all("/work/src", Access::Default).unwrap();
+            fs.symlink("/work/src/pipe", "/creds/a.rs").unwrap();
+        })),
+    );
+    assert_eq!(
+        digest_tree(&mut swapped, "/work/src", &[], &SecretSet::none()).unwrap(),
+        expected,
+        "the entries of the directory that was opened, classified as that directory holds them"
+    );
+    assert!(swapped.swap.borrow().is_none(), "the swap was made");
+}
