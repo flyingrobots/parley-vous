@@ -26,9 +26,9 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { RETIRED_SNAPSHOTS } from "./release-check.ts";
 
 export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.generate", version: "1.0.0" } as const;
@@ -173,11 +173,47 @@ export function compareOutput(root: string, outDir: string): Problem[] {
   return out;
 }
 
+/**
+ * The first path, from the checkout root down, that is a symbolic link: each component of `rel` is
+ * looked at with lstat, which does not follow a link, so a link at any ancestor (`schemas` itself,
+ * `schemas/released`, an id's directory) is found and not only one at the last component. A
+ * component that does not exist ends the walk (nothing below it can be a link). A path whose real
+ * location is outside the checkout, with no link named, is reported by its own name too.
+ */
+export function linkedPath(root: string, rel: string): string | null {
+  const parts = rel.split("/");
+  for (let i = 1; i <= parts.length; i++) {
+    const path = parts.slice(0, i).join("/");
+    try {
+      if (lstatSync(join(root, path)).isSymbolicLink()) return path;
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const inside = realpathSync(root);
+    const real = realpathSync(join(root, rel));
+    if (real !== inside && !real.startsWith(inside + sep)) return rel;
+  } catch { /* absent: nothing to escape through */ }
+  return null;
+}
+
+/** The first symbolic link among the directories generating writes into, or null. */
+export function outputLink(root: string): string | null {
+  for (const dir of [SCHEMAS, "generated", dirname(MESSAGES)]) {
+    const l = linkedPath(root, dir);
+    if (l) return l;
+  }
+  return null;
+}
+
 /** Write an image run's outputs and the manifest into `root`; stale top-level schema files go. */
 export function writeOutput(root: string, outDir: string): { schemas: number } {
   const made = readOutput(outDir);
   if (!made.bundle || Object.keys(made.schemas).length === 0) throw new Error("the image wrote no schemas or no bundle");
   if (!made.messages) throw new Error("the image wrote no Rust module");
+  const linked = outputLink(root);
+  if (linked) throw new Error(`${linked} is a symbolic link; generating would write outside the checkout's own files through it`);
   mkdirSync(join(root, SCHEMAS), { recursive: true });
   mkdirSync(dirname(join(root, MESSAGES)), { recursive: true });
   mkdirSync(join(root, "generated"), { recursive: true });
@@ -276,12 +312,14 @@ export function releasedContext(root: string, baseline: (root: string) => Baseli
     return { code: "generate.released_baseline_unresolved", error: `the baseline cannot show which versions were released (${base.why ?? "unresolved"}); fetch the full history with origin/main` };
   }
   const history = base.snapshots.filter((p) => !RETIRED_SNAPSHOTS.has(p));
-  // A link could make a frozen snapshot read as anything: none of schemas/released, an id's
-  // directory or a snapshot file may be one (lstat, which does not follow it).
-  const links = [join(SCHEMAS, "released"), ...history.flatMap((p) => { const parts = p.split("/"); return [parts.slice(0, 3).join("/"), p]; })]
-    .filter((p) => { try { return lstatSync(join(root, p)).isSymbolicLink(); } catch { return false; } });
+  // A link could make a frozen snapshot read as anything: none of schemas, schemas/released, an id's
+  // directory or a snapshot file may be one, nor may the real location leave the checkout. Every
+  // component is looked at from the root with lstat, so a link above the released tree counts, and
+  // `schemas` is looked at even when the baseline holds no snapshot (generating writes into it).
+  const links = [SCHEMAS, join(SCHEMAS, "released"), ...history.flatMap((p) => { const parts = p.split("/"); return [parts.slice(0, 3).join("/"), p]; })]
+    .map((p) => linkedPath(root, p)).filter((p): p is string => p !== null);
   if (links.length > 0) {
-    return { code: "generate.released_symlink", error: `${[...new Set(links)].slice(0, 3).join(", ")} is a symbolic link; released snapshots are regular files in regular directories, since a link would let a frozen version read as anything` };
+    return { code: "generate.released_symlink", error: `${[...new Set(links)].slice(0, 3).join(", ")} is a symbolic link; released snapshots are regular files in regular directories inside the checkout, since a link would let a frozen version read as anything` };
   }
   const have = new Set(treeSnapshots(root));
   const gone = history.filter((p) => !have.has(p));
@@ -344,6 +382,10 @@ export function run(argv: string[], deps: Deps): number {
       const problems = checkFresh(root);
       write({ event: "generate.result", mode: "check", docker: false, ok: problems.length === 0, problems });
       return problems.length === 0 ? 0 : 1;
+    }
+    if (!check) {
+      const linked = outputLink(root);
+      if (linked) return fail("generate.output_symlink", `${linked} is a symbolic link; generating would write through it, outside the checkout's own files`);
     }
     const ran = deps.image(root);
     if ("error" in ran) return fail(ran.code ?? "generate.docker_failed", ran.error);
