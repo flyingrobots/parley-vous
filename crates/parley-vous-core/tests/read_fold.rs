@@ -1823,3 +1823,53 @@ fn only_the_sidecar_event_that_resolved_is_skipped_when_two_name_one_source() {
     assert!(!invalid_sidecar, "{:?}", with_ghost.defects);
     assert_eq!(folds_of(&load), 0, "the unresolved event is not skipped");
 }
+
+#[test]
+fn fold_runs_compares_records_and_remaining_declarations_and_does_not_track_which_result_came_from_a_file()
+ {
+    // Run A restores its result from a verified sidecar; run B keeps the same result inline. Each
+    // also has a sidecar event whose file is missing, declaring the same `bytes` and `sha256`.
+    // `fold_runs` sees, for each, the result and then that declaration: the same, so they fold. It
+    // does not know that A's result came from a file and B's did not, nor that the file of the
+    // second event is missing. `fold_bundles` knows: both bundles have a sidecar that cannot be
+    // used, so neither is foldable and nothing folds.
+    let (a, b) = (run_id(1), run_id(2));
+    let value = big("same");
+    let (mut fs, env) = world_with_home();
+    for (id, kept) in [(&a, Kept::Stored), (&b, Kept::Inline)] {
+        let (mut ls, files) = kept_run(id, &value, kept);
+        let end = ls
+            .pop()
+            .unwrap()
+            .replace("\"seq\":4", "\"seq\":6")
+            .replace("\"seq\":5", "\"seq\":6");
+        ls.push(line(
+            id,
+            5,
+            104,
+            "sidecar",
+            false,
+            &format!(
+                ",\"source\":9,\"path\":\"r/ghost.json\",\"bytes\":9,\"sha256\":\"{}\"",
+                "ab".repeat(32)
+            ),
+        ));
+        ls.push(end);
+        put(&mut fs, &format!("{RECEIPTS}/{id}.jsonl"), &lines(&ls));
+        for (path, bytes) in files {
+            put(&mut fs, &format!("{RECEIPTS}/{path}"), &bytes);
+        }
+    }
+    let load = load_receipts(&fs, &env, &LoadOptions::default()).unwrap();
+    assert_eq!(
+        folds_of(&load),
+        1,
+        "records and remaining declarations are equal"
+    );
+    assert!(load.bundles.iter().all(|x| !x.foldable()));
+    let f = fold_bundles_of(&load.bundles, &load.bundles);
+    assert!(
+        f.folds.is_empty(),
+        "by bundles, unusable sidecars keep the runs apart"
+    );
+}
