@@ -54,6 +54,7 @@ use crate::write::line::Line;
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::scrub::Scrub;
+use crate::write::secrets::REDACTED;
 use crate::write::start::{Started, remove_receipt_file};
 use crate::write::withhold::{Check, Withheld};
 
@@ -983,6 +984,14 @@ impl Run {
                     // Where the error's own line was scrubbed before it was built is recorded too.
                     let replaced: Vec<String> = match &item {
                         Pending::Schema(withheld) => withheld.replaced_at().to_vec(),
+                        // Field pointers were scrubbed when the line was checked: each that holds
+                        // the marker names a replacement in this line's own `fields`.
+                        Pending::Withheld { fields, .. } => fields
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, field)| field.contains(REDACTED))
+                            .map(|(index, _)| alloc::format!("/fields/{index}"))
+                            .collect(),
                         _ => Vec::new(),
                     };
                     let line = line.with_redacted_at(&replaced);
@@ -1102,6 +1111,8 @@ mod tests {
         reason = "test code fails loudly"
     )]
 
+    use alloc::string::ToString as _;
+
     use super::*;
     use crate::memory::{
         MemoryClock, MemoryEnvironment, MemoryFilesystem, MemoryRandomness, MemoryStreams,
@@ -1115,10 +1126,21 @@ mod tests {
 
     /// A run through the in-memory ports, its head written.
     fn started() -> (Run, MemoryFilesystem, MemoryClock, MemoryStreams) {
+        started_with(&[])
+    }
+
+    /// As [`started`], the run holding these declared secrets.
+    fn started_with(secrets: &[&str]) -> (Run, MemoryFilesystem, MemoryClock, MemoryStreams) {
         let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
         fs.create_dir_all("/work", Access::Default).unwrap();
         let mut env = MemoryEnvironment::new("/work");
         env.set_var("XDG_STATE_HOME", "/state");
+        let names: Vec<String> = (0..secrets.len())
+            .map(|i| alloc::format!("SECRET_{i}"))
+            .collect();
+        for (name, value) in names.iter().zip(secrets) {
+            env.set_var(name, value);
+        }
         let mut clock =
             MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
         let mut streams = MemoryStreams::new();
@@ -1128,7 +1150,7 @@ mod tests {
             session: None,
             inv: None,
             dry_run: false,
-            secrets: SecretSet::none(),
+            secrets: SecretSet::new(secrets.iter().copied()),
             early_failure: None,
         };
         let reserved = reserve_run(
@@ -1145,7 +1167,7 @@ mod tests {
             .unwrap();
         let mut run = Run::new(started);
         let argv = alloc::vec![String::from("t")];
-        let declared = DeclaredSecrets::classify([]);
+        let declared = DeclaredSecrets::classify(names.iter().map(String::as_str));
         let supplied = collect_secret_values(&argv, &declared, &env).unwrap();
         let head = build_head(
             &HeadInput {
@@ -1215,5 +1237,43 @@ mod tests {
                 .unwrap()
                 .contains(r#""event":"result""#)
         );
+    }
+
+    #[test]
+    fn a_field_pointer_scrubbed_before_the_error_was_built_is_written_once_and_recorded() {
+        let (mut run, mut fs, mut clock, mut streams) = started_with(&["red"]);
+        run.pending.push_back(Pending::Withheld {
+            fields: alloc::vec![String::from("/[redacted]")],
+            schema_id: String::from("x.y"),
+            schema_version: String::from("1.0.0"),
+        });
+        let next = Record::parse(
+            r#"{"event":"result","n":1,"_schema":{"id":"x.result","version":"1.0.0"}}"#,
+        )
+        .unwrap();
+        run.emit(
+            &mut fs,
+            &mut clock,
+            &mut streams,
+            Route::Stdout,
+            &next,
+            &Scrub::Tool,
+        )
+        .unwrap();
+        let receipt = String::from_utf8(fs.read(&run.started().place.path).unwrap()).unwrap();
+        let error: serde_json::Value = receipt
+            .lines()
+            .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+            .find(|l| l["code"] == "output.record_withheld")
+            .expect("the withheld error");
+        assert_eq!(error["fields"], serde_json::json!(["/[redacted]"]));
+        assert!(!error.to_string().contains("[[redacted]"), "{error}");
+        let recorded = receipt
+            .lines()
+            .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+            .any(|l| {
+                l["event"] == "redaction" && l["at"] == "/fields/0" && l["in"] == error["seq"]
+            });
+        assert!(recorded, "the replacement in the field list is recorded");
     }
 }

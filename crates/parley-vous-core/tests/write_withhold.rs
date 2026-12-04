@@ -565,7 +565,11 @@ fn the_error_line_carries_the_places_a_pointer_was_scrubbed_before_it_was_built(
             Some(&schema),
             &[],
         ));
-        assert_eq!(held.replaced_at(), ["/problem", "/detail/at/0"], "{secret}");
+        assert_eq!(
+            held.replaced_at(),
+            ["/detail/at/0", "/detail/redacted/0"],
+            "{secret}"
+        );
         let line = w
             .writer
             .line(
@@ -578,7 +582,7 @@ fn the_error_line_carries_the_places_a_pointer_was_scrubbed_before_it_was_built(
         // first, so the places are the withheld record's to name, for the `redaction` events.
         assert_eq!(line.redacted_at(), Vec::<String>::new());
         let line = line.with_redacted_at(held.replaced_at());
-        assert_eq!(line.redacted_at(), ["/problem", "/detail/at/0"]);
+        assert_eq!(line.redacted_at(), ["/detail/at/0", "/detail/redacted/0"]);
     }
     // No pointer was changed: nothing to name.
     let mut w = world(&["42"]);

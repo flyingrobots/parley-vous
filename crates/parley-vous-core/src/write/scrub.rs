@@ -49,7 +49,7 @@ pub enum Scrub<'a> {
 /// tool's object (`resolved`) can hold a tool's string under any name at all, `id` and `name`
 /// included, and it is scrubbed there. A tool's own diagnostic is not writer-built, and its `code`
 /// is scrubbed like anything else.
-const EXEMPT: [&str; 13] = [
+const EXEMPT: [&str; 16] = [
     "/tool",
     "/v",
     "/inv",
@@ -63,6 +63,14 @@ const EXEMPT: [&str; 13] = [
     "/effects/bookkeeping/*/op",
     "/emits/*/id",
     "/emits/*/version",
+    // JSON Pointers the writer already scrubbed token by token when it built an error that names
+    // fields (`Withheld::to_record`, the withheld-record error): scrubbed again, a pointer that
+    // is already `/[redacted]` would become `/[[redacted]acted]` when a secret is a piece of the
+    // marker. Each is the writer's own text, and the places that held a replacement are
+    // recorded by the caller (`replaced_at`).
+    "/detail/at/*",
+    "/detail/redacted/*",
+    "/fields/*",
 ];
 
 /// The body with every secret replaced, and the JSON Pointer of each place that changed, in the
@@ -279,6 +287,8 @@ impl Walker<'_> {
 
     fn value(&mut self, value: &Value) -> Result<Value, Refusal> {
         Ok(match value {
+            // The writer's own positions hold, whether the string is a member or an array item.
+            Value::String(_) if !self.full && exempt(&self.path) => value.clone(),
             Value::String(text) => match self.secrets.replace(text) {
                 Some(replaced) => {
                     self.mark();

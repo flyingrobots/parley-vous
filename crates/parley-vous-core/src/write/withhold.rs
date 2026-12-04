@@ -103,6 +103,9 @@ pub enum Withheld {
         version: String,
         /// Where a secret was replaced.
         redacted: Vec<String>,
+        /// Where in the error's own line a pointer was scrubbed before the line was built (see
+        /// [`Withheld::Conflict`]).
+        replaced: Vec<String>,
         /// What the evaluator could not decide: a fixed phrase, or a keyword of its own table
         /// with a scrubbed pointer. Never a value of the schema. It is for the caller's own
         /// diagnostics and is not on the error line.
@@ -142,8 +145,7 @@ impl Withheld {
     /// in a `redaction` event (spec §5.3). Empty when no pointer named a secret.
     pub fn replaced_at(&self) -> &[String] {
         match self {
-            Self::Conflict { replaced, .. } => replaced,
-            Self::Unchecked { .. } => &[],
+            Self::Conflict { replaced, .. } | Self::Unchecked { replaced, .. } => replaced,
         }
     }
 
@@ -161,19 +163,19 @@ impl Withheld {
         self.parts().2
     }
 
-    /// The error's `problem`: the event is the tool's own name for it (never a secret, §5.3), the
-    /// schema pair is public, and every pointer is scrubbed.
+    /// The error's `problem`. The event and the schema pair are the tool's own text and are
+    /// scrubbed once, as the line is written. The pointers are in `detail`, where they are written
+    /// as they are (already scrubbed): none is embedded in prose, which the line would scrub a
+    /// second time.
     fn problem(&self) -> String {
-        let (id, version, redacted) = self.parts();
+        let (id, version, _) = self.parts();
         let (Self::Conflict { event, .. } | Self::Unchecked { event, .. }) = self;
-        let places = redacted.join(", ");
         match self {
-            Self::Conflict { at, .. } => format!(
-                "the {event} record was not published: replacing a declared secret at {places} left it invalid under {id}@{version} at {}",
-                at.join(", ")
+            Self::Conflict { .. } => format!(
+                "the {event} record was not published: replacing a declared secret left it invalid under {id}@{version}"
             ),
             Self::Unchecked { .. } => format!(
-                "the {event} record was not published because it could not be checked: a declared secret was replaced at {places}, and this writer cannot evaluate the schema document it holds for {id}@{version}, so the redacted record was not validated against it"
+                "the {event} record was not published because it could not be checked: a declared secret was replaced, and this writer cannot evaluate the schema document it holds for {id}@{version}, so the redacted record was not validated against it"
             ),
         }
     }
@@ -191,7 +193,7 @@ impl Withheld {
         let (id, version, redacted) = self.parts();
         let remedy = match self {
             Self::Conflict { .. } => {
-                "keep a declared secret out of any field whose schema the literal [redacted] cannot satisfy: leave the field out, or declare it as an unconstrained string; the run will close with status 4"
+                "keep a declared secret out of any field whose schema the replacement marker cannot satisfy: leave the field out, or declare it as an unconstrained string; the run will close with status 4"
             }
             Self::Unchecked { .. } => {
                 "keep the type's declared schema within the keywords this writer evaluates, or keep declared secrets out of records of this type; the record was not shown to be invalid, and the value was replaced, not exposed; the run will close with status 4"
@@ -269,6 +271,18 @@ impl Withheld {
         *version = scrub(version);
         copy
     }
+}
+
+/// Where in the error's `detail.redacted` a pointer holds a replacement: the pointers of the places
+/// the scrub changed in the withheld record were scrubbed when it was (a renamed member is
+/// `[redacted]`), so a marker in one is a replacement the error line carries and must record.
+fn replaced_in_redacted(redacted: &[String]) -> Vec<String> {
+    redacted
+        .iter()
+        .enumerate()
+        .filter(|(_, pointer)| pointer.contains(crate::write::secrets::REDACTED))
+        .map(|(index, _)| format!("/detail/redacted/{index}"))
+        .collect()
 }
 
 /// A JSON Pointer with every reference token scrubbed: each is unescaped, has its secrets
@@ -367,6 +381,7 @@ pub(crate) fn judge(
                     id,
                     version,
                     redacted: redacted.to_vec(),
+                    replaced: replaced_in_redacted(redacted),
                     construct: gaps
                         .first()
                         .map_or_else(String::new, |gap| scrub_gap(gap, secrets)),
@@ -410,21 +425,17 @@ pub(crate) fn judge(
     }
     let mut at: Vec<String> = Vec::new();
     let mut at_seen: BTreeSet<String> = BTreeSet::new();
-    let mut changed = false;
     let mut replaced: Vec<String> = Vec::new();
     for pointer in raw {
         let scrubbed = scrub_pointer(&pointer, secrets);
         if at_seen.insert(scrubbed.clone()) {
             if scrubbed != pointer {
-                changed = true;
                 replaced.push(format!("/detail/at/{}", at.len()));
             }
             at.push(scrubbed);
         }
     }
-    if changed {
-        replaced.insert(0, String::from("/problem"));
-    }
+    replaced.extend(replaced_in_redacted(redacted));
     Err(Box::new(Withheld::Conflict {
         event: String::from(event),
         id,

@@ -2727,3 +2727,99 @@ fn a_link_where_a_sidecar_was_is_reported_as_surviving_not_as_gone() {
     .unwrap();
     assert_eq!(run.abort(&mut w.fs), [receipt_path, sidecar]);
 }
+
+// --- what the writer builds from data it already scrubbed is written once ---
+
+/// Every `redaction` event of `error`'s line names a place that holds a replacement.
+fn redaction_events_are_right(r: &[Value], error: &Value) -> Vec<String> {
+    let places: Vec<String> = r
+        .iter()
+        .filter(|l| l["event"] == "redaction" && l["in"] == error["seq"])
+        .map(|l| l["at"].as_str().unwrap().to_owned())
+        .collect();
+    for at in &places {
+        let text = error
+            .pointer(at)
+            .unwrap_or_else(|| panic!("{at} resolves"))
+            .to_string();
+        assert!(text.contains("[redacted]"), "{at}: {text}");
+    }
+    places
+}
+
+#[test]
+fn a_pointer_scrubbed_before_the_error_was_built_survives_the_conflict_error_and_is_recorded() {
+    // `red` is a piece of the marker: a pointer already `/[redacted]` must not become
+    // `/[[redacted]acted]` when the error that carries it is written.
+    let mut w = world();
+    let mut run = started(&mut w, &["red"], &Map::new());
+    run.hold_schema(
+        "count.result",
+        "1.0.0",
+        json!({"required": ["red"], "properties": {"red": {"type": "integer"}}}),
+    );
+    let refused =
+        record(r#"{"event":"result","red":1,"_schema":{"id":"count.result","version":"1.0.0"}}"#);
+    assert!(matches!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &refused,
+            &Scrub::Tool
+        ),
+        Err(Refusal::Withheld(_))
+    ));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    let error = r
+        .iter()
+        .find(|l| l["code"] == "redaction.schema_conflict")
+        .expect("the conflict error");
+    assert_eq!(error["detail"]["at"], json!(["/[redacted]"]));
+    assert_eq!(error["detail"]["redacted"], json!(["/[redacted]"]));
+    assert!(!error.to_string().contains("[[redacted]"), "{error}");
+    let places = redaction_events_are_right(&r, error);
+    for want in ["/detail/at/0", "/detail/redacted/0"] {
+        assert!(places.iter().any(|p| p == want), "{want} in {places:?}");
+    }
+}
+
+#[test]
+fn a_pointer_scrubbed_before_the_error_was_built_survives_the_unchecked_error_and_is_recorded() {
+    let mut w = world();
+    let mut run = started(&mut w, &["red"], &Map::new());
+    // A keyword the writer cannot evaluate: the record is withheld as unchecked.
+    run.hold_schema(
+        "count.result",
+        "1.0.0",
+        json!({"properties": {"red": {"pattern": "^x$"}}}),
+    );
+    let refused =
+        record(r#"{"event":"result","red":"x","_schema":{"id":"count.result","version":"1.0.0"}}"#);
+    assert!(matches!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &refused,
+            &Scrub::Tool
+        ),
+        Err(Refusal::Withheld(_))
+    ));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    let error = r
+        .iter()
+        .find(|l| l["code"] == "redaction.schema_unchecked")
+        .expect("the unchecked error");
+    assert_eq!(error["detail"]["redacted"], json!(["/[redacted]"]));
+    assert!(!error.to_string().contains("[[redacted]"), "{error}");
+    let places = redaction_events_are_right(&r, error);
+    assert!(
+        places.iter().any(|p| p == "/detail/redacted/0"),
+        "{places:?}"
+    );
+}
