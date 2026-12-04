@@ -17,13 +17,14 @@ use parley_vous_core::digest::sha256_hex;
 use parley_vous_core::memory::{
     MemoryClock, MemoryEnvironment, MemoryFilesystem, MemoryRandomness, MemoryStreams,
 };
+use parley_vous_core::messages::ReceiptInputs;
 use parley_vous_core::messages::{End, HeadEffects, Sidecar, from_line};
 use parley_vous_core::port::{
     Access, Filesystem, MonotonicNanos, StreamName, UnixMillis, UnixNanos,
 };
 use parley_vous_core::write::{
-    DeclaredSecrets, HeadInput, Record, Refusal, Route, Run, Scrub, SecretSet, StartConfig,
-    build_head, check_line, collect_secret_values, reserve_run,
+    DeclaredInput, DeclaredSecrets, HeadInput, Inputs, Question, Record, Refusal, Route, Run,
+    Scrub, SecretSet, StartConfig, build_head, check_line, collect_secret_values, reserve_run,
 };
 use serde_json::{Map, Value, json};
 
@@ -2992,4 +2993,70 @@ fn an_ancestor_another_user_could_write_fails_the_location_on_a_host_that_create
         reserved.place().kind,
         parley_vous_core::location::Where::State
     );
+}
+
+// Codex review of flyingrobots/parley-vous#293, round 7: the settled descriptors are written as
+// settled, and the places settlement redacted are still recorded (spec §5.3).
+
+#[test]
+fn a_receipt_inputs_record_written_as_settled_still_records_its_redactions() {
+    let mut w = world();
+    w.fs.create_new("/work/red.txt", b"hello", Access::Default)
+        .unwrap();
+    let mut run = started(&mut w, &["red"], &Map::new());
+    let resolved = Map::new();
+    let question = Question {
+        tool: "count",
+        version: "0.1.0",
+        command: "count",
+        resolved: &resolved,
+    };
+    let declared = vec![DeclaredInput {
+        path: "red.txt".into(),
+        role: Some("red".into()),
+        exclude: vec![],
+    }];
+    let mut inputs = Inputs::new("/work", declared, SecretSet::new(["red"])).unwrap();
+    let settled = inputs.settle(&mut w.fs, &question).unwrap().unwrap();
+    run.emit(
+        &mut w.fs,
+        &mut w.clock,
+        &mut w.streams,
+        Route::Receipt,
+        &settled.record().unwrap(),
+        &Scrub::Writer { verbatim: &[] },
+    )
+    .unwrap();
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let r = receipt(&w, &run);
+    assert_eq!(
+        events(&r),
+        [
+            "receipt.head",
+            "receipt.inputs",
+            "redaction",
+            "redaction",
+            "end"
+        ]
+    );
+    // Written as settled, and so as `inv` was computed over them.
+    let message: ReceiptInputs = from_line(&serde_json::to_string(&r[1]).unwrap()).unwrap();
+    assert_eq!(message.inputs, settled.inputs());
+    assert_eq!(message.inputs[0].path, "[redacted].txt");
+    assert_eq!(
+        question
+            .inv(&SecretSet::none(), &message.inputs)
+            .unwrap()
+            .as_deref(),
+        settled.inv()
+    );
+    assert_eq!(message.inv.as_deref(), settled.inv());
+    // Each place settlement replaced a secret is named by a `redaction` event for that line.
+    let mut at: Vec<&str> = r[2..4].iter().map(|e| e["at"].as_str().unwrap()).collect();
+    at.sort_unstable();
+    assert_eq!(at, ["/inputs/0/path", "/inputs/0/role"]);
+    for event in &r[2..4] {
+        assert_eq!(event["in"].as_i64(), r[1]["seq"].as_i64());
+    }
+    assert_eq!(r[4]["redacted"], true);
 }
