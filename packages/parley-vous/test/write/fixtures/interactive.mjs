@@ -1,6 +1,7 @@
 import resultType from "./interactive-result.json" with { type: "json" };
 import { fstatSync, statSync, writeSync } from "node:fs";
 import { once } from "node:events";
+import assert from "node:assert/strict";
 import { isatty } from "node:tty";
 import { resolve } from "node:path";
 
@@ -31,6 +32,9 @@ const spec = defineTool({
 
 const argv = [spec.name, "display", "--token", token];
 const baseOptions = { cwd: process.cwd(), logDirectory: resolve("logs") };
+// Some runtimes lazily create process-owned standard stream handles on first console access.
+void process.stdout;
+void process.stderr;
 const ttyDescriptors = () => Array.from({ length: 128 }, (_, fd) => fd).filter((fd) => isatty(fd));
 
 async function runWithoutDisplay() {
@@ -42,18 +46,23 @@ async function runWithoutDisplay() {
     let called = false;
     const status = await mainInteractive(
       spec, mode === "help" || mode === "schema" ? [...argv, `--${mode}`] : argv,
-      (_run, _args, tty) => {
+      async (_run, _args, tty) => {
         called = true;
         if (paths !== tty.paths) throw new Error("handler did not receive the published paths");
         tty.input.setRawMode(true);
         tty.input.on("data", () => {});
         tty.output.write("display-without-key\n");
+        // Allow the demand-driven reader to wait for input before the session ends.
+        await new Promise((done) => setTimeout(done, 25));
       },
       {
         ...baseOptions,
         onCapturePaths(published) {
           if (paths || !Object.isFrozen(published)) throw new Error("invalid capture notification");
           paths = published;
+          for (const path of Object.values(paths)) {
+            if (path !== null) assert.equal(statSync(path).size, 0, "capture already contains writer output");
+          }
           if (mode === "callback") throw new Error(token);
         },
         resolved() {
@@ -64,9 +73,7 @@ async function runWithoutDisplay() {
       },
     );
     if (!paths || called !== (mode === "repeat")) throw new Error("unexpected callback or handler invocation");
-    if (JSON.stringify(ttyDescriptors()) !== JSON.stringify(before)) {
-      throw new Error(`terminal descriptors changed: ${before} -> ${ttyDescriptors()}`);
-    }
+    assert.deepEqual(ttyDescriptors(), before, "terminal descriptors changed");
     if (mode !== "repeat") {
       writeSync(1, `capture-paths ${JSON.stringify(paths)}\n`);
       return status;
@@ -79,11 +86,14 @@ async function runWithoutDisplay() {
 if (["repeat", "help", "schema", "startup", "callback", "default"].includes(mode)) {
   process.exitCode = await runWithoutDisplay();
 } else {
+  const before = ttyDescriptors();
   let terminal;
   const status = await mainInteractive(spec, argv, async (run, _args, tty) => {
     terminal = tty;
     if (tty.input.isRaw) throw new Error("raw input started before the application requested it");
     const { input, output, paths } = tty;
+    assert.equal(output.columns, 80);
+    assert.equal(output.rows, 24);
     const abort = new AbortController();
     const interrupt = () => abort.abort();
     process.once("SIGINT", interrupt);
@@ -118,7 +128,9 @@ if (["repeat", "help", "schema", "startup", "callback", "default"].includes(mode
         if (open?.dev === capture.dev && open.ino === capture.ino) throw new Error(`capture still open: ${path}`);
       }
     }
-    if (!terminal.input.destroyed || !terminal.output.destroyed) throw new Error("owned terminal streams still open");
+    assert.deepEqual(ttyDescriptors(), before);
+    assert.equal(terminal.input.destroyed, true);
+    assert.throws(() => terminal.output.write("closed"), /terminal display is closed/);
     for (const [stream, fd] of [["stdout", 1], ["stderr", 2]]) {
       if (terminal.paths[stream] === null) writeSync(fd, `caller-owned ${stream} still writable\n`);
     }

@@ -29,7 +29,11 @@ jobs:
       - run: bun run check
       - run: bun run typecheck
   packed-node-writer:
-    runs-on: ubuntu-latest
+    name: packed-node-writer${{ matrix.os == 'macos-latest' && ' (macOS)' || '' }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -39,6 +43,9 @@ jobs:
         with:
           bun-version: latest
       - run: bun install --frozen-lockfile
+      - name: Test the interactive writer on current Bun
+        if: runner.os == 'macOS'
+        run: bun test packages/parley-vous/test/write/interactive.test.ts
       - name: Pack and run the interactive writer in a clean Node 22 consumer
         run: |
           bun run --cwd packages/parley-vous build:writer
@@ -70,7 +77,11 @@ jobs:
   # on the oldest version it promises. The repository's tooling under scripts/ is not part of
   # that promise and needs a newer Bun (its tests use Bun.YAML), so it is not run here.
   oldest-bun:
-    runs-on: ubuntu-latest
+    name: oldest-bun${{ matrix.os == 'macos-latest' && ' (macOS)' || '' }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       # Bun 1.2.0 cannot read this repository's lockfile (lockfileVersion 2), so the locked
@@ -83,7 +94,10 @@ jobs:
         with:
           bun-version: 1.2.0
       - run: bun --version && test "$(bun --version)" = "1.2.0"
-      - run: bun test packages/parley-vous/test
+      - if: runner.os == 'Linux'
+        run: bun test packages/parley-vous/test
+      - if: runner.os == 'macOS'
+        run: bun test packages/parley-vous/test/write/interactive.test.ts
   # The Rust workspace (crates/): the core and its ports. `rustup toolchain install` reads
   # rust-toolchain.toml and installs the pinned toolchain with clippy, rustfmt and two targets.
   # wasm32-unknown-unknown is the one the adapters other than Rust's load the core through

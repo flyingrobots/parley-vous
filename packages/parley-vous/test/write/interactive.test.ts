@@ -180,7 +180,7 @@ for (const mode of ["help", "schema", "startup", "callback"] as const) {
       const records = lines(out);
       expect(records[0].event).toBe("run");
       expect(records.at(-1)).toMatchObject({ event: "end", status: 0 });
-      expect(records).toContainEqual(expect.objectContaining({ event: mode }));
+      expect(records).toContainEqual(expect.objectContaining({ event: mode === "help" ? "command" : "schema" }));
       expect(err).toBe("");
     } else {
       expect(out).toBe("");

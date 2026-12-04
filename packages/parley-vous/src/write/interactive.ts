@@ -1,22 +1,42 @@
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, unlinkSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, unlinkSync, writeSync } from "node:fs";
 import { join, parse, resolve, sep } from "node:path";
-import { finished } from "node:stream/promises";
-import { isatty, ReadStream, WriteStream } from "node:tty";
+import { Readable } from "node:stream";
+import { isatty } from "node:tty";
 import { carriesSecret } from "./redact.ts";
 import type { Run, Sink } from "./run.ts";
 import { fdSink, mainWithRouting, type MainOptions, type ToolSpec } from "./tool.ts";
 
+export type InteractiveCapturePaths = Readonly<{ stdout: string | null; stderr: string | null }>;
+
+export interface InteractiveInput extends Readable {
+  readonly isRaw: boolean;
+  setRawMode(enabled: boolean): this;
+}
+
+export interface InteractiveDisplay {
+  readonly columns: number | undefined;
+  readonly rows: number | undefined;
+  write(data: string | Uint8Array): void;
+  on(event: "resize", listener: () => void): this;
+  once(event: "resize", listener: () => void): this;
+  off(event: "resize", listener: () => void): this;
+}
+
 export interface InteractiveTerminal {
-  readonly input: ReadStream;
-  readonly output: WriteStream;
+  readonly input: InteractiveInput;
+  readonly output: InteractiveDisplay;
   /** A null path means that the corresponding inherited destination was retained. */
-  readonly paths: Readonly<{ stdout: string | null; stderr: string | null }>;
+  readonly paths: InteractiveCapturePaths;
 }
 
 export interface InteractiveOptions extends Omit<MainOptions, "stdout" | "stderr"> {
   /** Directory in which to create private capture files for terminal-bound streams. */
   logDirectory: string;
+  /** Called synchronously after routing is ready and before the writer starts the run. */
+  onCapturePaths?: (paths: InteractiveCapturePaths) => void;
 }
 
 type Capture = Sink & { path: string; close(retain?: boolean): void };
@@ -72,34 +92,126 @@ function openCapture(directory: string, name: string, secrets: ReadonlySet<strin
   return { path, close, write: sink.write };
 }
 
-// Bun's tty reader is an fs.ReadStream. Its blocking read can outlive destroy()
-// when a handler finishes without a key, so read its nonblocking descriptor on demand.
-function pollInput(stream: ReadStream, fd: number): () => void {
-  let pending: ReturnType<typeof setTimeout> | undefined;
-  stream._read = (size) => {
-    const read = () => {
-      pending = undefined;
-      if (stream.destroyed) return;
-      const bytes = Buffer.allocUnsafe(size);
-      try {
-        const count = readSync(fd, bytes, 0, size, null);
-        stream.push(count ? bytes.subarray(0, count) : null);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "EAGAIN") pending = setTimeout(read, 10);
-        else stream.destroy(error as Error);
-      }
-    };
-    read();
-  };
-  return () => clearTimeout(pending);
+function stty(...args: string[]): string {
+  // Some runtimes set inherited child stdio to blocking. Keep the reader's
+  // nonblocking file description private so a pending read cannot stall the UI.
+  const control = openSync("/dev/tty", constants.O_RDONLY | constants.O_NOCTTY | constants.O_NOFOLLOW);
+  try {
+    const result = spawnSync("/bin/stty", args, {
+      stdio: [control, "pipe", "ignore"],
+      encoding: "utf8",
+      timeout: 1000,
+      killSignal: "SIGKILL",
+      maxBuffer: 4096,
+    });
+    if (result.error || result.status !== 0) throw new Error("could not configure the controlling terminal");
+    return result.stdout.trim();
+  } finally {
+    closeSync(control);
+  }
 }
 
-function destroy(stream: ReadStream | WriteStream): Promise<void> {
-  return new Promise((done) => {
-    if (stream.closed) { done(); return; }
-    stream.once("close", done);
-    stream.destroy();
-  });
+class TerminalInput extends Readable implements InteractiveInput {
+  #fd: number;
+  #original: string | undefined;
+  #raw = false;
+  #pending: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(fd: number) {
+    super();
+    this.#fd = fd;
+  }
+
+  get isRaw() { return this.#raw; }
+
+  setRawMode(enabled: boolean): this {
+    if (this.destroyed) throw new Error("terminal input is closed");
+    if (enabled && !this.#raw) {
+      const original = this.#original ?? stty("-g");
+      if (!original) throw new Error("could not save terminal settings");
+      this.#original = original;
+      stty("raw", "-echo");
+      this.#raw = true;
+    } else if (!enabled) {
+      this.restore();
+    }
+    return this;
+  }
+
+  restore(): void {
+    if (this.#original === undefined) return;
+    stty(this.#original);
+    this.#original = undefined;
+    this.#raw = false;
+  }
+
+  override _read(size: number): void {
+    // Only one read can be pending. No runtime owns or can outlive this descriptor.
+    const bytes = Buffer.allocUnsafe(Math.min(size, 4096));
+    const read = () => {
+      this.#pending = undefined;
+      if (this.destroyed) return;
+      let count: number;
+      try {
+        count = readSync(this.#fd, bytes, 0, bytes.length, null);
+      } catch (error) {
+        const { code } = error as NodeJS.ErrnoException;
+        if (code === "EAGAIN" || code === "EWOULDBLOCK" || code === "EINTR") {
+          this.#pending = setTimeout(read, 10);
+        } else {
+          this.destroy(error as Error);
+        }
+        return;
+      }
+      this.push(count ? bytes.subarray(0, count) : null);
+    };
+    read();
+  }
+
+  override _destroy(error: Error | null, done: (error: Error | null) => void): void {
+    clearTimeout(this.#pending);
+    done(error);
+  }
+}
+
+class TerminalDisplay extends EventEmitter implements InteractiveDisplay {
+  #fd: number | undefined;
+  #columns: number | undefined;
+  #rows: number | undefined;
+
+  constructor(fd: number) {
+    super();
+    this.#fd = fd;
+  }
+
+  get columns() { return this.#columns; }
+  get rows() { return this.#rows; }
+
+  resize(): void {
+    let size: string;
+    try { size = stty("size"); } catch { return; }
+    const [rows, columns] = size.split(/\s+/).map((dimension) => Number(dimension) || undefined);
+    if (this.#rows === rows && this.#columns === columns) return;
+    this.#rows = rows;
+    this.#columns = columns;
+    this.emit("resize");
+  }
+
+  write(data: string | Uint8Array): void {
+    const fd = this.#fd;
+    if (fd === undefined) throw new Error("terminal display is closed");
+    const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : data;
+    let offset = 0;
+    while (offset < bytes.byteLength) {
+      const written = writeSync(fd, bytes, offset, bytes.byteLength - offset);
+      if (written === 0) throw new Error("terminal display write made no progress");
+      offset += written;
+    }
+  }
+
+  dispose(): void {
+    this.#fd = undefined;
+  }
 }
 
 export async function mainInteractive(
@@ -112,29 +224,30 @@ export async function mainInteractive(
   let stderr: Capture | undefined;
   let inputFd: number | undefined;
   let outputFd: number | undefined;
-  let input: ReadStream | undefined;
-  let output: WriteStream | undefined;
-  let stopPolling: (() => void) | undefined;
-  let ready = false;
-  let terminalClosing = false;
-  const bun = process.versions.bun !== undefined;
-  // Node refreshes its process streams internally. A separately opened tty needs its own listener.
-  const resize = () => (output as (WriteStream & { _refreshSize(): void }) | undefined)?._refreshSize();
+  let input: TerminalInput | undefined;
+  let output: TerminalDisplay | undefined;
+  let paths: InteractiveCapturePaths | undefined;
 
-  const closeTerminal = async () => {
-    terminalClosing = true;
+  const resize = () => {
+    if (inputFd === undefined) return;
+    output?.resize();
+  };
+
+  const closeTerminal = () => {
     process.off("SIGWINCH", resize);
-    stopPolling?.();
+    const readFd = inputFd;
+    const writeFd = outputFd;
+    inputFd = outputFd = undefined;
     try {
-      if (input?.isRaw && !input.destroyed) input.setRawMode(false);
-      // Flush a final frame queued by the application before closing the owned stream.
-      if (output && !output.destroyed) {
-        const drained = finished(output, { readable: false, cleanup: true });
-        output.end();
-        await drained;
-      }
+      if (readFd !== undefined) input?.restore();
     } finally {
-      await Promise.all([input && destroy(input), output && destroy(output)]);
+      input?.destroy();
+      output?.dispose();
+      try {
+        if (readFd !== undefined) closeSync(readFd);
+      } finally {
+        if (writeFd !== undefined) closeSync(writeFd);
+      }
     }
   };
 
@@ -143,13 +256,13 @@ export async function mainInteractive(
       try {
         await handler(run, args, {
           input: input!, output: output!,
-          paths: Object.freeze({ stdout: stdout?.path ?? null, stderr: stderr?.path ?? null }),
+          paths: paths!,
         });
       } catch (error) {
-        try { await closeTerminal(); } catch { /* preserve the application's failure */ }
+        try { closeTerminal(); } catch { /* preserve the application's failure */ }
         throw error;
       }
-      await closeTerminal();
+      closeTerminal();
     }, options, (cwd, secrets) => {
       try {
         const redirectOut = isatty(1);
@@ -171,18 +284,12 @@ export async function mainInteractive(
 
       try {
         const flags = constants.O_NOCTTY | constants.O_NOFOLLOW;
-        inputFd = openSync("/dev/tty", constants.O_RDONLY | flags | (bun ? constants.O_NONBLOCK : 0));
+        inputFd = openSync("/dev/tty", constants.O_RDONLY | flags | constants.O_NONBLOCK);
         outputFd = openSync("/dev/tty", constants.O_WRONLY | flags);
-        input = new ReadStream(inputFd);
-        if (bun) stopPolling = pollInput(input, inputFd);
-        inputFd = undefined;
-        output = new WriteStream(outputFd);
-        // Bun's tty writer uses fs.WriteStream with autoClose disabled by default.
-        if (bun) Object.assign(output, { autoClose: true });
-        outputFd = undefined;
+        input = new TerminalInput(inputFd);
+        output = new TerminalDisplay(outputFd);
+        resize();
         process.on("SIGWINCH", resize);
-        ready = true;
-        return { stdout, stderr };
       } catch {
         return { failure: {
           code: "startup.interactive_terminal",
@@ -190,15 +297,24 @@ export async function mainInteractive(
           remedy: "start the application from a terminal session",
         } };
       }
+      paths = Object.freeze({ stdout: stdout?.path ?? null, stderr: stderr?.path ?? null });
+      try {
+        options.onCapturePaths?.(paths);
+      } catch {
+        return { stdout, stderr, failure: {
+          code: "startup.interactive_capture_callback",
+          problem: "the interactive capture path callback failed",
+          remedy: "fix the application's capture path callback",
+        } };
+      }
+      return { stdout, stderr };
     });
   } finally {
     try {
-      if (!terminalClosing) await closeTerminal();
+      closeTerminal();
     } finally {
-      if (inputFd !== undefined) closeSync(inputFd);
-      if (outputFd !== undefined) closeSync(outputFd);
-      stdout?.close(ready);
-      stderr?.close(ready);
+      try { stdout?.close(paths !== undefined); }
+      finally { stderr?.close(paths !== undefined); }
     }
   }
 }

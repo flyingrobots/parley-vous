@@ -267,6 +267,8 @@ Also implemented, outside the numbered requirements: `run ids are ULIDs, unique 
 | PE-41b | Handler failure and SIGINT-driven cancellation | Status 2 with an error and end, terminal state restored, owned streams closed, and inherited destinations still writable. |
 | PE-41c | No controlling terminal, a regular file at the log directory, and a symlink at the log directory | One startup failure at sequence zero on inherited stderr, status 3, and no handler or receipt. The existing file and symlink target remain intact. |
 | PE-41d | Clean Node 22 consumer installs the packed artifact | The writer subpath resolves inside the installed package, the lockfile integrity matches the tarball, and the live fixture passes with both streams redirected. CI logs the installed version and artifact SHA-256. |
+| PE-41e | Eight sessions through one process | The set of open terminal descriptors stays constant after each call on Bun and on the packed Node writer. |
+| PE-41f | Help, schema discovery, a startup refusal, and a path callback that throws | The caller receives paths before bootstrap. Results or structured diagnostics remain readable after the handler is skipped. |
 
 Run `bun test packages/parley-vous/test/write/interactive.test.ts` in a POSIX environment with
 PTY and termios support. For the packed case, point `PARLEY_INTERACTIVE_ARTIFACT` at the tarball.

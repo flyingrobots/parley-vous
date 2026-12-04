@@ -1,8 +1,8 @@
 # parley-vous
 
 A writer and a reader for the [Parley-vous output protocol](../../spec/parley-vous-v0.3.md), in one
-package for Bun, with a Node 22 entry for the writer. The writer is what a tool constructs and emits through; the reader opens the
-receipts tools have left and answers reads over them.
+package for Bun, with a Node 22 entry for the writer. The writer is what a tool constructs and emits
+through. The reader opens the receipts tools have left and answers reads over them.
 
 Spec version `0.3.0`. The package version moves with this code; each message schema moves on its
 own (spec §4.4). This package was two: `@flyingrobots/parley-emit`, the writer, and
@@ -150,36 +150,48 @@ conforming (`bun run doctor --stdout ... --stderr ... --receipt ...`).
 
 ### Interactive terminal applications
 
-Call `mainInteractive(spec, argv, handler, { logDirectory })` on POSIX when your handler needs
-a controlling terminal. Before bootstrap, the writer routes stdout and stderr independently.
-A redirected stream keeps its inherited destination. A terminal-bound stream receives a new
-0600 capture file under `logDirectory`, resolved against the writer's `cwd`. The writer
-creates missing directories, rejects symbolic links and unsafe parent directories, and opens
-each capture exclusively.
+Call `mainInteractive(spec, argv, handler, { logDirectory, onCapturePaths })` from a
+foreground terminal session on macOS or Linux. The interactive entry point supports Bun 1.2.0
+and later and Node 22. It uses `/dev/tty` for display and key input and requires `/bin/stty`
+to read and restore terminal settings and query the window size.
 
-The handler receives `(run, args, terminal)`. Use `terminal.output` for display, its
-`resize` event, and its `columns` and `rows` properties. Read keys from `terminal.input`.
-`terminal.paths.stdout` and `terminal.paths.stderr` hold absolute capture paths, or `null`
-for inherited destinations. Capture files remain after the session. The regular receipt and
-redaction rules apply.
+The writer routes stdout and stderr independently before bootstrap. A redirected stream keeps
+its inherited destination. A terminal-bound stream receives a new 0600 capture file under
+`logDirectory`, resolved against the writer's `cwd`. The writer creates missing directories,
+rejects symbolic links and unsafe parent directories, and opens each capture exclusively.
+
+The optional synchronous `onCapturePaths(paths)` callback receives the frozen paths once
+routing and terminal setup succeed. Each path is absolute, or `null` for an inherited
+destination. The callback runs before bootstrap, including for `--help`, `--schema`, and
+startup failures after routing. Capture files remain after the session. If the callback
+throws, the writer reports `startup.interactive_capture_callback` on routed stderr and
+returns 3. The regular receipt and redaction rules apply.
+
+The handler receives `(run, args, terminal)` with the same paths in `terminal.paths`.
+`terminal.input` is a readable stream of key bytes with `setRawMode(boolean)` and `isRaw`.
+`isRaw` tracks whether the session requested raw mode. `terminal.output.write(data)`
+accepts a string or `Uint8Array` and writes it synchronously. If the terminal cannot accept
+the whole write immediately, the call may throw after writing a prefix. Read `columns` and
+`rows` for the last known dimensions, which may be undefined. Subscribe to the display's
+`resize` event for changes.
 
 The application decides when to enter raw mode and how to cancel its work. Register and remove
 signal listeners in the handler, cancel outstanding waits on interruption, and let the handler
 return or throw. In raw mode, handle the Ctrl-C key byte explicitly if it should cancel the
-application. Leave the terminal streams open for the writer to restore and close. Await the
-returned status before assigning `process.exitCode`. Forced process termination can bypass
-cleanup.
+application. Run one session at a time on the controlling terminal. The writer restores the
+saved terminal settings after raw mode and closes its descriptors before returning. Await
+the returned status before assigning `process.exitCode`. Forced process termination can
+bypass cleanup.
 
-If routing or opening the controlling terminal fails, inherited stderr receives the startup
-diagnostic and the writer returns 3 before creating a receipt or running the handler. Default
-output is a `startup.failed` record at sequence zero. `--human` uses the ordinary prose
-rendering. Use `main` for non-interactive invocations.
+If opening the capture files or initializing the terminal fails, inherited stderr receives
+the startup diagnostic and the writer returns 3 before creating a receipt or running the
+handler. Default output is a `startup.failed` record at sequence zero. `--human` uses the
+ordinary prose rendering. Use `main` for non-interactive invocations.
 
-From the repository root, run the fixture, press **k**, and resize the terminal. The display
-prints the capture paths, the key, and the new size.
+From the repository root, run the pseudo-terminal fixture. It sends a key, changes the terminal size, and checks the display, capture files, and receipt.
 
 ```bash
-bun packages/parley-vous/test/write/fixtures/interactive.mjs success "$PWD/packages/parley-vous/src/write/index.ts"
+bun test packages/parley-vous/test/write/interactive.test.ts --test-name-pattern "both streams on the terminal"
 ```
 
 ### Arguments and flags
