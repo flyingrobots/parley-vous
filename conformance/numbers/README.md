@@ -58,6 +58,8 @@ here, because it rounds the expected value and the actual one alike.
 
 50 cases: 39 `exact` and 11 `unrepresentable`.
 
+`ties.jsonl` holds 12 more, in the same format, for one rule that `cases.jsonl` does not reach: **a tie in the shortest digits**. A double exactly halfway between two decimals of its shortest length is printed with the even one, as ECMAScript's `Number::toString` does: `1000000000000000.25` is a double, `JSON.stringify(1000000000000000.2)` is `1000000000000000.2`, and `1000000000000000.3` rounds to the same double and is not its own digits, so it is `unrepresentable`. The cases are the even and the odd neighbour at three magnitudes (`.2` and `.3`, `.7` and `.8`). The Rust core's suite runs this file (`crates/parley-vous-core/tests/write_numbers.rs`); it is a separate file so that the writers' suites, which count `cases.jsonl`, are not changed.
+
 ## Changing it
 
 A case is added when a rule gains a boundary worth holding. An existing case's `emit`, `kinds` or

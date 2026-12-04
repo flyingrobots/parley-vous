@@ -366,8 +366,17 @@ pub fn render(token: &str) -> Result<String, Unrepresentable> {
 /// The standard JSON serialisation of a finite, nonzero double: ECMAScript's `Number::toString`,
 /// which is the shortest digit string that reads back as the same double, laid out by magnitude.
 fn shortest(double: f64) -> String {
-    // `{:e}` prints the shortest digits that round-trip, as `d.ddde-N`.
-    let scientific = format!("{:e}", double.abs());
+    // `{:e}` prints the shortest digits that round-trip, as `d.ddde-N`, but when two decimals of
+    // that length both round to the double (a tie) it may pick either. ECMAScript's rule is the
+    // one closest to the double, and the even one when both are equally close, so the digits'
+    // count is taken from the shortest form and the digits themselves from the exact value
+    // rounded to that count, which rounds a tie to even. Any decimal of that length that reads
+    // back as the double is within half a unit of it, so the closest one does too.
+    let count = format!("{:e}", double.abs())
+        .split('e')
+        .next()
+        .map_or(1, |m| m.chars().filter(char::is_ascii_digit).count());
+    let scientific = format!("{:.*e}", count.saturating_sub(1), double.abs());
     let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
     let exponent: i64 = exponent.parse().unwrap_or(0);

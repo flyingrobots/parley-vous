@@ -184,14 +184,67 @@ fn normalise(token: &str) -> (bool, String, i64) {
     (negative, digits, power)
 }
 
-/// Whether the decimal `token` is the decimal its double's shortest form states.
+/// Whether the decimal `token` is the decimal its double's ECMAScript form states: the shortest
+/// digit count that reads back as the double, with the decimal of that length closest to the
+/// double, and the even one when two are equally close. Worked out by hand from the double's exact
+/// expansion, so it shares no rounding with the core.
 fn doubles_own(token: &str) -> bool {
     let double: f64 = token.parse().unwrap();
     if double == 0.0 || !double.is_finite() {
         return false;
     }
-    let shortest = format!("{}{:e}", if double < 0.0 { "-" } else { "" }, double.abs());
-    normalise(token) == normalise(&shortest)
+    let shortest = format!("{:e}", double.abs());
+    let count = shortest
+        .split('e')
+        .next()
+        .unwrap()
+        .chars()
+        .filter(char::is_ascii_digit)
+        .count();
+    // A double has at most 767 significant digits: this expansion is exact.
+    let exact = format!("{:.800e}", double.abs());
+    let (mantissa, exponent) = exact.split_once('e').unwrap();
+    let mut exponent: i64 = exponent.parse().unwrap();
+    let all: Vec<u8> = mantissa
+        .bytes()
+        .filter(u8::is_ascii_digit)
+        .map(|b| b - b'0')
+        .collect();
+    let (kept, rest) = all.split_at(count);
+    let mut kept = kept.to_vec();
+    let half = rest.first().copied().unwrap_or(0);
+    let beyond = rest.iter().skip(1).any(|d| *d != 0);
+    let round_up = match half.cmp(&5) {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Less => false,
+        std::cmp::Ordering::Equal => beyond || kept.last().copied().unwrap_or(0) % 2 == 1,
+    };
+    if round_up {
+        let mut i = kept.len();
+        loop {
+            if i == 0 {
+                kept.insert(0, 1);
+                kept.pop();
+                exponent += 1;
+                break;
+            }
+            i -= 1;
+            if kept[i] == 9 {
+                kept[i] = 0;
+            } else {
+                kept[i] += 1;
+                break;
+            }
+        }
+    }
+    let digits: String = kept.iter().map(|d| char::from(b'0' + d)).collect();
+    let rendered = format!(
+        "{}{}e{}",
+        if double < 0.0 { "-" } else { "" },
+        digits,
+        exponent - i64::try_from(count).unwrap() + 1
+    );
+    normalise(token) == normalise(&rendered)
 }
 
 struct Lcg(u64);
@@ -272,5 +325,20 @@ fn twenty_thousand_numbers_of_at_most_fifteen_digits_are_never_held() {
             )
         };
         assert!(held(&token).is_empty(), "{token}");
+    }
+}
+
+#[test]
+fn a_decimal_tie_is_the_even_spelling_as_ecmascript_prints_it() {
+    // 1000000000000000.25 is a double, exactly. `.2` and `.3` both round to it; ECMAScript's
+    // `Number::toString` picks the even significand, `.2`, so `.3` is the one no double states.
+    assert!(held("1000000000000000.2").is_empty());
+    assert_eq!(held("1000000000000000.3"), ["1000000000000000.3"]);
+    // And the same for the generated ties: n + 0.25 prints `.2`, n + 0.75 prints `.8`.
+    for n in 1_000_000_000_000_000_u64..1_000_000_000_000_200 {
+        assert!(held(&format!("{n}.2")).is_empty(), "{n}.2");
+        assert_eq!(held(&format!("{n}.3")), [format!("{n}.3")], "{n}.3");
+        assert_eq!(held(&format!("{n}.7")), [format!("{n}.7")], "{n}.7");
+        assert!(held(&format!("{n}.8")).is_empty(), "{n}.8");
     }
 }
