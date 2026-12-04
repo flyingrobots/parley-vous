@@ -105,6 +105,9 @@ pub enum Declared {
         errors: Vec<String>,
         /// Where each is about.
         pointers: Vec<String>,
+        /// Where in the schema each failing subschema is (`/allOf/1/properties/value`): with the
+        /// pointer and the sentence, which failure it is.
+        locations: Vec<String>,
     },
     /// Nothing was established: the schema uses a construct the writer does not evaluate. A caller
     /// that must not guess refuses.
@@ -227,8 +230,13 @@ pub fn evaluate_declared(schema: &Value, value: &Value) -> Declared {
     let out = run(schema, value, "");
     if out.invalid() {
         let pointers = out.errors.iter().map(|i| i.about.clone()).collect();
+        let locations = out.errors.iter().map(|i| i.location.clone()).collect();
         let errors = out.errors.into_iter().map(|i| i.sentence).collect();
-        Declared::Invalid { errors, pointers }
+        Declared::Invalid {
+            errors,
+            pointers,
+            locations,
+        }
     } else if out.undecided.is_empty() {
         Declared::Valid
     } else {
