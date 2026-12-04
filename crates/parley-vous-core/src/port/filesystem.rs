@@ -278,9 +278,11 @@ pub trait Filesystem {
     /// [`Filesystem::create_new_in`], [`Filesystem::append_in`], [`Filesystem::remove_in`] and [`Filesystem::metadata_in`], each
     /// under the containment obligation stated there: the core creates, appends to and removes the
     /// receipt only through them, and stores a sidecar through them. A host that returns `false`
-    /// (the default) is never asked for any of them; its receipt is created and appended to by
-    /// path and its large records stay inline, because a write that followed a swapped link has
-    /// already disclosed the record and cannot be undone.
+    /// (the default) is never asked for any of them for a receipt; its receipt is created and
+    /// appended to by path and its large records stay inline, because a write that followed a
+    /// swapped link has already disclosed the record and cannot be undone. (Reading a declared
+    /// tree is separate: [`Filesystem::open_dir_to_read`] says what it asks of a host, whatever
+    /// this returns.)
     ///
     /// **One trust rule (the secure-path rule of OpenSSH's `StrictModes`).** Walk from the
     /// directory that holds the entry up to `/`. Each directory must be owned by this process's
@@ -480,6 +482,73 @@ pub trait Filesystem {
         Err(FsError::new(
             FsErrorKind::Other,
             String::from("this host cannot look beneath an open directory"),
+        ))
+    }
+
+    /// Opens the directory at `path` **to read beneath it**, and returns a handle to that
+    /// directory. The core digests a declared `tree` input through it (spec §2.2): it lists, looks
+    /// at and reads every entry with [`Filesystem::list_dir_in`], [`Filesystem::metadata_in`] and
+    /// [`Filesystem::read_in`], so an entry replaced by a symbolic link after the core looked at
+    /// it is refused, never followed, and a credential outside the tree cannot reach its digest.
+    ///
+    /// Links in `path` itself are followed: the directory a tool declares may be a link. The
+    /// secure-path rule of [`Filesystem::creates_anchored`] does **not** apply, to the held
+    /// directory or beneath it: the core only reads through this handle, and a tree another user
+    /// may write is still a tree the tool read. Containment does apply: every `_in` operation on
+    /// this handle resolves its `relative` one component at a time beneath it with no link
+    /// followed (`openat(O_NOFOLLOW)` from the descriptor, or `openat2(RESOLVE_BENEATH |
+    /// RESOLVE_NO_SYMLINKS)`). The write operations ([`Filesystem::create_new_in`],
+    /// [`Filesystem::append_in`], [`Filesystem::remove_in`]) refuse a handle opened this way.
+    ///
+    /// **Lifetime.** As [`Filesystem::open_dir`]'s, except that the core closes this handle with
+    /// [`Filesystem::close_dir`] as soon as the tree is digested, whether or not that succeeded.
+    ///
+    /// A host that cannot hold a directory open refuses, which the default does: the core then
+    /// cannot establish that a credential is excluded, so the tree has no digest and the run no
+    /// `inv` (spec §2.2).
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when there is no such directory; [`FsErrorKind::Other`] when it
+    /// is not a directory, or when the host cannot hold one open.
+    fn open_dir_to_read(&mut self, path: &str) -> Result<DirHandle, FsError> {
+        let _ = path;
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot hold a directory open to read"),
+        ))
+    }
+
+    /// The names of the entries of the directory at `relative` beneath the directory `dir` holds
+    /// open, as [`Filesystem::list_dir`] gives them (in no particular order). An empty `relative`
+    /// names the held directory itself. Found as [`Filesystem::metadata_in`] finds a name: no
+    /// component, the last included, is followed if it is a link.
+    ///
+    /// # Errors
+    ///
+    /// As [`Filesystem::list_dir`]; [`FsErrorKind::Other`] when a component is a link, or when
+    /// the host cannot do this, which the default says.
+    fn list_dir_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<String>, FsError> {
+        let _ = (dir, relative);
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot list beneath an open directory"),
+        ))
+    }
+
+    /// The whole content of the file at `relative` beneath the directory `dir` holds open, found
+    /// as [`Filesystem::metadata_in`] finds it: no component, the file included, is followed if
+    /// it is a link (`O_NOFOLLOW` on the last).
+    ///
+    /// # Errors
+    ///
+    /// As [`Filesystem::read`]; [`FsErrorKind::Other`] when a component is a link, or when the
+    /// host cannot do this, which the default says.
+    fn read_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<u8>, FsError> {
+        let _ = (dir, relative);
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot read beneath an open directory"),
         ))
     }
 

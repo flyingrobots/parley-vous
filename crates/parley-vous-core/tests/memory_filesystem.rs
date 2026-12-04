@@ -908,3 +908,102 @@ fn under_a_sticky_directory_another_owner_below_it_is_refused() {
             .is_err()
     );
 }
+
+#[test]
+fn a_directory_opened_to_read_lists_and_reads_beneath_it_whatever_it_is_called() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/d/sub", Access::Default).unwrap();
+    fs.create_new("/work/d/a", b"one", Access::Default).unwrap();
+    fs.create_new("/work/d/sub/f", b"abc", Access::Default)
+        .unwrap();
+    // The declared root may be a link: it is followed to open.
+    fs.symlink("/work/root-link", "/work/d").unwrap();
+    let held = fs.open_dir_to_read("/work/root-link").unwrap();
+    fs.move_dir("/work/d", "/work/e").unwrap();
+    let mut names = fs.list_dir_in(held, "").unwrap();
+    names.sort();
+    assert_eq!(names, ["a", "sub"]);
+    assert_eq!(fs.list_dir_in(held, "sub").unwrap(), ["f"]);
+    assert_eq!(fs.read_in(held, "a").unwrap(), b"one");
+    assert_eq!(fs.read_in(held, "sub/f").unwrap(), b"abc");
+    assert_eq!(
+        fs.metadata_in(held, "sub").unwrap().kind(),
+        EntryKind::Directory
+    );
+    assert_eq!(
+        fs.read_in(held, "none").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+    assert_eq!(
+        fs.list_dir_in(held, "none").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+    assert_eq!(
+        fs.read_in(held, "sub/../a").unwrap_err().kind(),
+        FsErrorKind::InvalidPath
+    );
+    // Closed, the handle names nothing.
+    fs.close_dir(held);
+    assert!(fs.read_in(held, "a").is_err());
+    assert!(fs.list_dir_in(held, "").is_err());
+}
+
+#[test]
+fn a_directory_opened_to_read_follows_no_link_beneath_it() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/d", Access::Default).unwrap();
+    fs.create_dir_all("/elsewhere", Access::Default).unwrap();
+    fs.create_new("/elsewhere/f", b"credential", Access::Default)
+        .unwrap();
+    fs.symlink("/work/d/file-link", "/elsewhere/f").unwrap();
+    fs.symlink("/work/d/dir-link", "/elsewhere").unwrap();
+    let held = fs.open_dir_to_read("/work/d").unwrap();
+    for refused in [
+        fs.read_in(held, "file-link").unwrap_err(),
+        fs.read_in(held, "dir-link/f").unwrap_err(),
+        fs.list_dir_in(held, "dir-link").unwrap_err(),
+    ] {
+        assert_eq!(refused.kind(), FsErrorKind::Other, "{refused}");
+        assert!(refused.message().contains("link"), "{refused}");
+    }
+    // metadata_in reports the link itself.
+    assert_eq!(
+        fs.metadata_in(held, "file-link").unwrap().kind(),
+        EntryKind::Other
+    );
+}
+
+#[test]
+fn a_directory_opened_to_read_skips_the_trust_rule_and_writes_nothing() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/shared/sub", Access::Default)
+        .unwrap();
+    fs.create_new("/work/shared/sub/f", b"x", Access::Default)
+        .unwrap();
+    fs.make_untrusted("/work/shared").unwrap();
+    fs.make_untrusted("/work/shared/sub").unwrap();
+    // A tree another user may write is still read.
+    let held = fs.open_dir_to_read("/work/shared").unwrap();
+    assert_eq!(fs.list_dir_in(held, "sub").unwrap(), ["f"]);
+    assert_eq!(fs.read_in(held, "sub/f").unwrap(), b"x");
+    assert_eq!(fs.metadata_in(held, "sub/f").unwrap().byte_len(), 1);
+    // Nothing is written, appended or removed through it, even in a directory this user owns.
+    fs.create_dir_all("/work/mine", Access::Default).unwrap();
+    fs.create_new("/work/mine/f", b"keep", Access::Default)
+        .unwrap();
+    let mine = fs.open_dir_to_read("/work/mine").unwrap();
+    assert!(fs.create_new_in(mine, "g", b"x", Access::Default).is_err());
+    assert!(fs.append_in(mine, "f", b"x").is_err());
+    assert!(fs.remove_in(mine, "f").is_err());
+    assert_eq!(fs.read("/work/mine/f").unwrap(), b"keep");
+    assert!(fs.metadata("/work/mine/g").is_err());
+    // A path that is not a directory is not opened.
+    assert_eq!(
+        fs.open_dir_to_read("/work/mine/f").unwrap_err().kind(),
+        FsErrorKind::Other
+    );
+    assert_eq!(
+        fs.open_dir_to_read("/work/none").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+}
