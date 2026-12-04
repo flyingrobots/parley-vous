@@ -157,8 +157,8 @@ Both were released at 1.0.0 with spec `0.2.0`, and both are at **1.1.0**, releas
 `0.2.1`, which adds optional fields, removes none and narrows no constraint
 ([flyingrobots/parley#133](https://github.com/flyingrobots/parley/issues/133)): `fold` on the
 query, and on the lens `fold` and a folded section's `stands_for`. Spec §4.5 also asks a minor to
-preserve the meaning of every field, and `parley-vous.lens` 1.1.0 is a decided exception to that
-for one sentence of 1.0.0, `loss.folded` depending on the window alone, and for what a fold is: the
+preserve the meaning of every field, and `parley.lens` 1.1.0, released with spec `0.2.1` under the
+protocol's former prefix, is a decided exception to that for one sentence of 1.0.0, `loss.folded` depending on the window alone, and for what a fold is: the
 owner chose 1.1.0 over 2.0.0 on 2026-11-24 with that sentence in view (flyingrobots/parley#146).
 Since 2026-12-04 §4.5 counts such a sentence as part of a field's meaning, so a later minor could
 not do the same; 1.1.0 stays the recorded exception (flyingrobots/parley-vous#160). The released 1.0.0 of each is
@@ -239,8 +239,7 @@ of ids asked, and `budget.bytes`, when stated, bounds the records that open: the
   yet, so a caller who needs to know *what* a digest lost still has to widen the budget and read
   again.
 - Whether the view vocabulary is the right five is a question for the first reader built on it.
-  It is five tokens in a released schema, so adding a sixth is a new version of `parley-vous.query` and
-  `parley-vous.lens`, not an edit in place, and a major one: the released schemas call the set
-  closed and define no handling of a view a reader does not know, which §4.5 requires before a
-  minor may add a mode. All five now rank an answer, so each has
+  While `parley-vous.query` and `parley-vous.lens` are drafts under Unreleased, a sixth token
+  changes them in place (§4.5). Once they are released with the five as a closed `view` set (an
+  `enum`), adding a sixth widens that set and is a major version of both (§4.5). All five now rank an answer, so each has
   a surface and a test behind it, but no caller outside this repository has asked for one yet.

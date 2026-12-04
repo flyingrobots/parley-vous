@@ -597,14 +597,16 @@ build metadata, and the number is a promise to readers:
   whether a schema constraint or normative prose, a description included, states it. A
   guarantee the previous minor made **MUST** hold of every line of the new one; weakening or
   withdrawing it is a major change, even when every constraint stands. A minor **MAY** add a
-  new mode, such as a new value of a field whose values are a closed set, only where the
-  previously released contract already permits new modes and defines how a reader handles one
-  it does not know; otherwise a new mode is a major change. A minor is not a promise that the
+  new mode, a new value with a meaning of its own, only where the previous minor's constraints
+  already accept that value and its released prose already reserves further values and says how
+  a reader handles one it does not know; every guarantee the previous minor made about the
+  values it defined still holds. Widening a closed set, an `enum` or a `const`, narrows no
+  constraint but changes one, so it is a major change. A minor is not a promise that the
   newer schema accepts every older line: a schema that is open to unknown fields cannot be,
   because an older line may already carry a value under a name the new minor defines. A reader
   that lacks the exact schema for a newer minor can still rely on the fields it knows.
 - A **major** bump may remove, rename or retype a field, add a required one, narrow a
-  constraint, or weaken a guarantee. A reader **MUST NOT** report a line of a major it does not
+  constraint, widen a closed set, or weaken a guarantee. A reader **MUST NOT** report a line of a major it does not
   support as validated.
 - A **patch** bump changes descriptions only, by an editorial correction or a clarification
   that preserves every guarantee of the version before it. "Descriptions only" does not permit
