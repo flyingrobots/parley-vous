@@ -14,7 +14,8 @@ mod read_query_common;
 
 use parley_vous_core::memory::{Fault, Op, Paths};
 use parley_vous_core::port::{Access, Filesystem, FsErrorKind, StreamName};
-use parley_vous_core::read::QueryOptions;
+use parley_vous_core::read::{QueryOptions, QueryRequest};
+use parley_vous_core::write::SIDECAR_THRESHOLD;
 use read_query_common::{RECEIPTS, WIDE, World, answered, request};
 use serde_json::{Value, json};
 
@@ -117,5 +118,41 @@ fn the_head_declares_reads_of_every_history_segment_named() {
     assert!(
         reads.contains(&format!("{RECEIPTS}/*").as_str()),
         "{reads:?}"
+    );
+}
+
+#[test]
+fn a_query_stored_beside_the_receipt_is_recorded_whatever_the_load_restores() {
+    let mut w = World::new();
+    let opts = QueryOptions {
+        sidecars: false,
+        ..QueryOptions::default()
+    };
+    // A note past the inline threshold: the writer stores the query record beside the receipt and
+    // puts a `sidecar` reference in the receipt (spec §5).
+    let r = QueryRequest {
+        note: Some("n".repeat(SIDECAR_THRESHOLD + 1)),
+        ..request("everything", WIDE)
+    };
+    let answer = answered(w.ask_with(&r, &opts));
+    let load = w.load();
+    let own = load.bundles.iter().find(|b| b.run == answer.run).unwrap();
+    assert!(
+        own.records
+            .iter()
+            .any(|r| r.event.as_deref() == Some("sidecar")
+                && r.value["source"] == json!(answer.query.seq)),
+        "the receipt holds a reference to the stored query"
+    );
+    assert_eq!(answer.status, 0);
+    assert!(
+        answer.recorded,
+        "the receipt took the query, as a reference to its stored record"
+    );
+    // A default read restores it.
+    assert!(
+        own.records
+            .iter()
+            .any(|r| r.seq == answer.query.seq && r.event.as_deref() == Some("query"))
     );
 }
