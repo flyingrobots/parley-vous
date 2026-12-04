@@ -189,6 +189,31 @@ pub(crate) fn nests_beyond(members: &Map<String, Value>, limit: usize) -> bool {
     false
 }
 
+/// Whether `value`, counted as level 1, has a container below `limit` levels. Iterative, like
+/// [`nests_beyond`], so a value nested far past the limit is measured without being walked by
+/// recursion (and, by whoever calls this first, without being cloned).
+pub(crate) fn value_nests_beyond(value: &Value, limit: usize) -> bool {
+    let mut stack: Vec<(&Value, usize)> = alloc::vec![(value, 1)];
+    while let Some((value, level)) = stack.pop() {
+        match value {
+            Value::Array(items) => {
+                if level > limit {
+                    return true;
+                }
+                stack.extend(items.iter().map(|v| (v, level + 1)));
+            }
+            Value::Object(children) => {
+                if level > limit {
+                    return true;
+                }
+                stack.extend(children.values().map(|v| (v, level + 1)));
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Drops `members` without recursion: `serde_json` drops a value by recursing, which a value
 /// nested far enough overflows.
 fn dismantle(members: Map<String, Value>) {
