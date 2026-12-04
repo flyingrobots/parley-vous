@@ -1460,6 +1460,14 @@ fn a_clock_refusal_of_a_record_is_a_failed_port_even_when_the_run_goes_on() {
     emit(&mut w, &mut run, Route::Stdout, &result(2));
     assert_eq!(run.status_now(), 4);
     assert_eq!(end(&mut w, &mut run, 0), 4);
+    // The refusal is told of once the clock has recovered: a failed run says why.
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "error", "result", "end"]);
+    assert_eq!(r[1]["code"], "port.clock_refused");
+    assert_eq!(
+        lines(&w, StreamName::Stderr)[0]["code"],
+        "port.clock_refused"
+    );
 }
 
 // --- the directory held open since placement ---
@@ -2123,4 +2131,42 @@ fn a_sidecar_whose_reference_definitely_did_not_land_is_removed_and_one_that_may
         "the reference may be there, so its file stays"
     );
     assert_eq!(run.status_now(), 4);
+}
+
+#[test]
+fn a_withheld_record_names_its_fields_and_its_schema() {
+    // `true` is a declared secret, so the page's typed `has_more: true` becomes `[redacted]`,
+    // which its schema refuses: the record is withheld, and the error says where and which.
+    let mut w = world();
+    let mut run = started(&mut w, &["true"], &Map::new());
+    let page = record(
+        r#"{"event":"page","cursor":"c1","has_more":true,"_schema":{"id":"parley-vous.page","version":"1.0.0"}}"#,
+    );
+    assert!(matches!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &page,
+            &Scrub::Tool
+        ),
+        Err(Refusal::Invalid(_))
+    ));
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    let error = r
+        .iter()
+        .find(|l| l["code"] == "output.record_withheld")
+        .expect("told of");
+    assert_eq!(error["fields"], json!(["/has_more"]));
+    assert_eq!(
+        error["record_schema"],
+        json!({"id": "parley-vous.page", "version": "1.0.0"})
+    );
+    assert!(
+        !r.iter().any(|l| l["event"] == "page"),
+        "the record itself is nowhere"
+    );
 }

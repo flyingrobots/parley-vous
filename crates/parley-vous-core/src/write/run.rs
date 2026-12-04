@@ -51,7 +51,7 @@ use crate::write::declared::Supplied;
 use crate::write::head::Head;
 use crate::write::line::Line;
 use crate::write::record::Record;
-use crate::write::refusal::Refusal;
+use crate::write::refusal::{Refusal, Violation};
 use crate::write::scrub::Scrub;
 use crate::write::start::{Started, remove_receipt};
 
@@ -94,8 +94,8 @@ enum Sink {
     Receipt,
     Sidecar,
     Warning,
-    /// A record the writer could not write and withheld: not a sink, a lost output.
-    Withheld,
+    /// The clock gave no time a line can hold: not a sink, a refused line.
+    Clock,
 }
 
 impl Sink {
@@ -107,7 +107,7 @@ impl Sink {
             Self::Receipt => "sink.receipt_failed",
             Self::Sidecar => "sink.sidecar_failed",
             Self::Warning => "sink.warning_failed",
-            Self::Withheld => "output.record_withheld",
+            Self::Clock => "port.clock_refused",
         }
     }
 
@@ -121,8 +121,8 @@ impl Sink {
                 "a record could not be stored beside the receipt; it is kept inline in the receipt"
             }
             Self::Warning => "the receipt.relocated warning could not be written",
-            Self::Withheld => {
-                "a record could not be written and was withheld; the run ends with status 4"
+            Self::Clock => {
+                "the clock gave no time a line can hold; a line was refused and the run ends with status 4"
             }
         }
     }
@@ -152,7 +152,17 @@ pub struct Run {
 #[derive(Debug, Clone)]
 enum Pending {
     Diagnostic(Sink),
-    Redaction { seq: u64, at: String },
+    Redaction {
+        seq: u64,
+        at: String,
+    },
+    /// A record that was withheld, with what is safe to say of it: the pointers of the fields
+    /// that broke their schema and the record's schema pair (spec §5.3).
+    Withheld {
+        fields: Vec<String>,
+        schema_id: String,
+        schema_version: String,
+    },
 }
 
 /// Where a run is: the head once, then lines, then `end` once.
@@ -325,8 +335,8 @@ impl Run {
     /// | [`Refusal::ReservedEvent`] | none | use another event name; the run can still end |
     /// | [`Refusal::ClockOutOfRange`] while queued diagnostics are written | diagnostics before it stay written; the run ends with status 4 from now on (a failed port, spec §5.4), even if the call is repeated and succeeds | call again when the clock recovers |
     /// | [`Refusal::PointerCarriesSecret`] | none for the record: nothing of it is written and it takes no `seq`. A waiting diagnostic is drained first, so one drained earlier in the same call **stays written, in order, with its `seq`**. The record is withheld: the run ends with status 4 and an `error` (`output.record_withheld`) is written with the next call | the record names a field whose escaped pointer would carry a secret: rename the field or do not pass that value as a secret |
-    /// | [`Refusal::ClockOutOfRange`] while building the record itself | queued diagnostics were written first and stay written; the record is not written | call again with the same record when the clock recovers. The reserved-name and event-secret checks, and scrubbing, run before the clock is read; rendering and the final line checks run after it, so the retry can still return any refusal of rendering or of the final line check, for example a number it cannot hold, a repeated name given through `Record::ordered`, or a schema violation such as a forbidden `null` |
-    /// | [`Refusal::Unrepresentable`], [`Refusal::Invalid`], [`Refusal::EventCarriesSecret`] | as above: the record is withheld, the run ends with status 4, and an `error` follows with the next call | change the record, or end the run |
+    /// | [`Refusal::ClockOutOfRange`] while building the record itself | queued diagnostics were written first and stay written; the record is not written | call again with the same record when the clock recovers. The refusal is a failed port: an `error` (`port.clock_refused`) is queued once and written with the next call, and the run ends with status 4 even if the retry succeeds. The reserved-name and event-secret checks, and scrubbing, run before the clock is read; rendering and the final line checks run after it, so the retry can still return any refusal of rendering or of the final line check, for example a number it cannot hold, a repeated name given through `Record::ordered`, or a schema violation such as a forbidden `null` |
+    /// | [`Refusal::Unrepresentable`], [`Refusal::Invalid`], [`Refusal::EventCarriesSecret`] | as above: the record is withheld, the run ends with status 4, and an `error` (`output.record_withheld`, naming the fields that broke their schema as `fields` and the record's pair as `record_schema`) follows with the next call | change the record, or end the run |
     /// | any other refusal of [`LineWriter::line`](super::LineWriter::line) for the record (nesting, an owned member, no event) | queued diagnostics were written first and stay written; the record is not written | change the record, or end the run: it can still close its receipt |
     pub fn emit<F: Filesystem, C: Clock, S: Streams>(
         &mut self,
@@ -347,7 +357,7 @@ impl Run {
             .map_err(|e| self.port_refusal(e))?;
         let line = match self.started.writer.line(clock, record, scrub) {
             Ok(line) => line,
-            Err(refusal) => return Err(self.output_refusal(refusal)),
+            Err(refusal) => return Err(self.output_refusal(refusal, record)),
         };
         if record.event() == "error" {
             self.reported_error = true;
@@ -491,7 +501,7 @@ impl Run {
             .started
             .writer
             .line(clock, &record, &Scrub::Writer { verbatim: &[] })
-            .map_err(|e| self.port_refusal(e))?;
+            .map_err(|e| self.clock_refusal(e))?;
         // From here its contents are fixed and nothing follows it (spec §3.3).
         self.phase = Phase::Ended;
         let failures = self.deliver(fs, streams, &line, Route::Stdout);
@@ -520,11 +530,12 @@ impl Run {
     }
 
     /// What a refusal of a record means for the run. A clock that cannot give a time is a failed
-    /// port; a record the writer could not write (a number it cannot hold, a line that breaks
-    /// §1.5, a secret as the event or in a pointer) is output that was withheld: the run ends with
-    /// status 4 and says so in an `error` written with the next call (spec §3.4, §5.4). The
-    /// refusals that say the caller built the record wrong change nothing.
-    fn output_refusal(&mut self, refusal: Refusal) -> Refusal {
+    /// port, told of once it recovers; a record the writer could not write (a number it cannot
+    /// hold, a line that breaks §1.5, a secret as the event or in a pointer) is output that was
+    /// withheld: the run ends with status 4 and says so in an `error` written with the next call,
+    /// naming the fields that broke their schema and the record's schema pair (spec §3.4, §5.3,
+    /// §5.4). The refusals that say the caller built the record wrong change nothing.
+    fn output_refusal(&mut self, refusal: Refusal, record: &Record) -> Refusal {
         if matches!(
             refusal,
             Refusal::Unrepresentable { .. }
@@ -533,10 +544,36 @@ impl Run {
                 | Refusal::PointerCarriesSecret
         ) {
             self.failed = true;
-            self.pending.push_back(Pending::Diagnostic(Sink::Withheld));
+            let fields = match &refusal {
+                Refusal::Invalid(
+                    Violation::Type { at } | Violation::Null { at } | Violation::Integer { at, .. },
+                ) => alloc::vec![at.clone()],
+                _ => Vec::new(),
+            };
+            self.pending.push_back(Pending::Withheld {
+                fields,
+                schema_id: String::from(record.schema_id()),
+                schema_version: String::from(record.schema_version()),
+            });
             return refusal;
         }
-        self.port_refusal(refusal)
+        self.clock_refusal(refusal)
+    }
+
+    /// A clock refusal of a line the run was asked for: a failed port, and a diagnostic is queued
+    /// (once) for the next valid reading, so the failed run says why.
+    fn clock_refusal(&mut self, refusal: Refusal) -> Refusal {
+        if matches!(refusal, Refusal::ClockOutOfRange { .. }) {
+            self.failed = true;
+            let queued = self
+                .pending
+                .iter()
+                .any(|item| matches!(item, Pending::Diagnostic(Sink::Clock)));
+            if !queued {
+                self.pending.push_back(Pending::Diagnostic(Sink::Clock));
+            }
+        }
+        refusal
     }
 
     /// Lines and `end` need the head before them and nothing after `end`.
@@ -551,7 +588,7 @@ impl Run {
     /// Marks `sink` dead, and says whether this is news.
     fn kill(&mut self, sink: Sink) -> Option<Sink> {
         self.failed = true;
-        if !matches!(sink, Sink::Sidecar | Sink::Warning | Sink::Withheld) {
+        if !matches!(sink, Sink::Sidecar | Sink::Warning | Sink::Clock) {
             if self.dead.contains(&sink) {
                 return None;
             }
@@ -735,11 +772,18 @@ impl Run {
     ) -> Result<(), Refusal> {
         while let Some(item) = self.pending.front().cloned() {
             let sinks_left = match item {
-                Pending::Diagnostic(_) => self.alive(Sink::Stderr) || self.alive(Sink::Receipt),
+                Pending::Diagnostic(_) | Pending::Withheld { .. } => {
+                    self.alive(Sink::Stderr) || self.alive(Sink::Receipt)
+                }
                 Pending::Redaction { .. } => self.alive(Sink::Receipt),
             };
             let built = match &item {
                 Pending::Diagnostic(sink) => error_record(sink.code(), sink.problem()),
+                Pending::Withheld {
+                    fields,
+                    schema_id,
+                    schema_version,
+                } => withheld_record(fields, schema_id, schema_version),
                 Pending::Redaction { seq, at } => redaction_record(*seq, at),
             };
             // Nowhere to say it, or not a record that can be built: it is dropped.
@@ -764,7 +808,7 @@ impl Run {
             };
             self.pending.pop_front();
             let found = match item {
-                Pending::Diagnostic(_) => {
+                Pending::Diagnostic(_) | Pending::Withheld { .. } => {
                     let found = self.deliver(fs, streams, &line, Route::Stderr);
                     // A diagnostic is a line like any other: a secret replaced in it is recorded.
                     self.queue_redactions(&line);
@@ -801,7 +845,53 @@ fn redaction_record(seq: u64, at: &str) -> Result<Record, Refusal> {
     Record::from_message(&message)
 }
 
+/// The error that says a record was withheld: which fields broke their schema, as JSON Pointers,
+/// and the record's schema by its `id` and `version` (spec §5.3). Never the value or the
+/// validator's message.
+fn withheld_record(
+    fields: &[String],
+    schema_id: &str,
+    schema_version: &str,
+) -> Result<Record, Refusal> {
+    let mut extra = Map::new();
+    extra.insert(
+        String::from("fields"),
+        serde_json::Value::Array(
+            fields
+                .iter()
+                .map(|f| serde_json::Value::String(f.clone()))
+                .collect(),
+        ),
+    );
+    let mut pair = Map::new();
+    pair.insert(
+        String::from("id"),
+        serde_json::Value::String(String::from(schema_id)),
+    );
+    pair.insert(
+        String::from("version"),
+        serde_json::Value::String(String::from(schema_version)),
+    );
+    extra.insert(
+        String::from("record_schema"),
+        serde_json::Value::Object(pair),
+    );
+    error_record_with(
+        "output.record_withheld",
+        "a record could not be written and was withheld; the run ends with status 4",
+        extra,
+    )
+}
+
 fn error_record(code: &str, problem: &str) -> Result<Record, Refusal> {
+    error_record_with(code, problem, Map::new())
+}
+
+fn error_record_with(
+    code: &str,
+    problem: &str,
+    extra: Map<String, serde_json::Value>,
+) -> Result<Record, Refusal> {
     let message = Error {
         event: String::from("error"),
         t: 0,
@@ -818,7 +908,7 @@ fn error_record(code: &str, problem: &str) -> Result<Record, Refusal> {
             id: String::from(Error::SCHEMA_ID),
             version: String::from(Error::SCHEMA_VERSION),
         },
-        extra: Map::new(),
+        extra,
     };
     Record::from_message(&message)
 }
