@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use super::{MemoryFilesystem, Node, error};
 use crate::memory::fault::{Fault, Op};
-use crate::memory::path::{Last, child, child_prefix, normalised, resolve};
+use crate::memory::path::{Last, child, child_prefix, normalised, parent, resolve};
 use crate::port::{
     Access, ByteWindow, DirHandle, EntryKind, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata,
 };
@@ -188,12 +188,7 @@ impl Filesystem for MemoryFilesystem {
     }
 
     fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
-        let key = self.vacant(path)?;
-        self.require_trusted_ancestors(&key)?;
-        let fault = self.fault(Op::CreateNew, &key)?;
-        let (landed, outcome) = after_fault(bytes, fault);
-        self.insert_file(key, landed, access)?;
-        outcome
+        self.create_new_at(path, bytes, access, true)
     }
 
     fn creates_anchored(&self) -> bool {
@@ -236,7 +231,7 @@ impl Filesystem for MemoryFilesystem {
         // not touched.
         let was_there = resolve(&self.nodes, &path, Last::NoFollow)
             .is_ok_and(|key| self.nodes.contains_key(&key));
-        let outcome = self.create_new(&path, bytes, access);
+        let outcome = self.create_new_at(&path, bytes, access, false);
         if outcome.is_err()
             && !was_there
             && let Ok(key) = resolve(&self.nodes, &path, Last::NoFollow)
@@ -276,40 +271,11 @@ impl Filesystem for MemoryFilesystem {
         if matches!(self.nodes.get(&key), Some(Node::Symlink { .. })) {
             return Err(error(FsErrorKind::Other, "a link is not followed: ", &path));
         }
-        self.append(&path, bytes, IfAbsent::Fail)
+        self.append_at(&path, bytes, IfAbsent::Fail, false)
     }
 
     fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
-        // The name itself, and what it names once a final link is followed: creation never
-        // follows a final link, appending to an existing file does.
-        let own = resolve(&self.nodes, path, Last::NoFollow)?;
-        let key = resolve(&self.nodes, path, Last::Follow)?;
-        match (self.nodes.get(&key), if_absent) {
-            (Some(Node::File { .. }), _) => {
-                self.require_trusted_ancestors(&key)?;
-                let fault = self.fault(Op::Append, &key)?;
-                self.append_existing(&key, path, bytes, fault)
-            }
-            (Some(Node::Directory { .. }), _) => {
-                Err(error(FsErrorKind::Other, "is a directory: ", path))
-            }
-            (Some(Node::Other { .. }), _) => {
-                Err(error(FsErrorKind::Other, "not a regular file: ", path))
-            }
-            (Some(Node::Symlink { .. }) | None, IfAbsent::Fail) => {
-                Err(error(FsErrorKind::NotFound, "no such file: ", path))
-            }
-            (Some(Node::Symlink { .. }) | None, IfAbsent::Create(access)) => {
-                // The name is absent or a dangling link (a link to a file or directory was matched
-                // above); vacant() refuses a link at the name itself with AlreadyExists.
-                let key = self.vacant(&own)?;
-                self.require_trusted_ancestors(&key)?;
-                let fault = self.fault(Op::Append, &key)?;
-                let (landed, outcome) = after_fault(bytes, fault);
-                self.insert_file(key, landed, access)?;
-                outcome
-            }
-        }
+        self.append_at(path, bytes, if_absent, true)
     }
 
     fn hard_link(&mut self, existing: &str, new: &str) -> Result<(), FsError> {
@@ -487,27 +453,97 @@ impl MemoryFilesystem {
 }
 
 impl MemoryFilesystem {
-    /// The rule the port states for a host that does not hold directories open: every directory
-    /// on the path of a create or an append must be one only this user can write, since another
-    /// user who could write one could replace the entry the path names.
-    fn require_trusted_ancestors(&self, key: &str) -> Result<(), FsError> {
-        for (at, _) in key.match_indices('/') {
-            let ancestor = if at == 0 {
-                "/"
-            } else {
-                key.get(..at).unwrap_or("/")
-            };
-            if let Some(Node::Directory { id, .. }) = self.nodes.get(ancestor)
-                && self.untrusted.contains(id)
-            {
-                return Err(error(
-                    FsErrorKind::Other,
-                    "not a directory only this user can write: ",
-                    ancestor,
-                ));
+    /// `append`, with the path's trust rule when `by_path` (a call through a held directory has
+    /// its own: the held directory and the walk beneath it).
+    fn append_at(
+        &mut self,
+        path: &str,
+        bytes: &[u8],
+        if_absent: IfAbsent,
+        by_path: bool,
+    ) -> Result<(), FsError> {
+        // The name itself, and what it names once a final link is followed: creation never
+        // follows a final link, appending to an existing file does.
+        let own = resolve(&self.nodes, path, Last::NoFollow)?;
+        let key = resolve(&self.nodes, path, Last::Follow)?;
+        match (self.nodes.get(&key), if_absent) {
+            (Some(Node::File { .. }), _) => {
+                if by_path {
+                    self.require_path_trust(path, &key)?;
+                }
+                let fault = self.fault(Op::Append, &key)?;
+                self.append_existing(&key, path, bytes, fault)
+            }
+            (Some(Node::Directory { .. }), _) => {
+                Err(error(FsErrorKind::Other, "is a directory: ", path))
+            }
+            (Some(Node::Other { .. }), _) => {
+                Err(error(FsErrorKind::Other, "not a regular file: ", path))
+            }
+            (Some(Node::Symlink { .. }) | None, IfAbsent::Fail) => {
+                Err(error(FsErrorKind::NotFound, "no such file: ", path))
+            }
+            (Some(Node::Symlink { .. }) | None, IfAbsent::Create(access)) => {
+                // The name is absent or a dangling link (a link to a file or directory was matched
+                // above); vacant() refuses a link at the name itself with AlreadyExists.
+                let key = self.vacant(&own)?;
+                if by_path {
+                    self.require_path_trust(path, &key)?;
+                }
+                let fault = self.fault(Op::Append, &key)?;
+                let (landed, outcome) = after_fault(bytes, fault);
+                self.insert_file(key, landed, access)?;
+                outcome
+            }
+        }
+    }
+
+    /// `create_new`, with the path's trust rule when `by_path`.
+    fn create_new_at(
+        &mut self,
+        path: &str,
+        bytes: &[u8],
+        access: Access,
+        by_path: bool,
+    ) -> Result<(), FsError> {
+        let key = self.vacant(path)?;
+        if by_path {
+            self.require_path_trust(path, &key)?;
+        }
+        let fault = self.fault(Op::CreateNew, &key)?;
+        let (landed, outcome) = after_fault(bytes, fault);
+        self.insert_file(key, landed, access)?;
+        outcome
+    }
+
+    /// The one rule for a path host and an anchored one: the directory that holds the entry (the
+    /// anchored walk's held root) is one only this user can write, and so is the directory that
+    /// holds any link the path passes through, since another user who could write it could
+    /// repoint the link. Directories above that are the location the core resolved and
+    /// canonicalised at placement: neither kind of host checks them.
+    fn require_path_trust(&self, path: &str, key: &str) -> Result<(), FsError> {
+        self.require_dir_trusted(parent(key))?;
+        for (at, _) in path.match_indices('/').skip(1) {
+            let prefix = path.get(..at).unwrap_or("");
+            let own = resolve(&self.nodes, prefix, Last::NoFollow)?;
+            if matches!(self.nodes.get(&own), Some(Node::Symlink { .. })) {
+                let holder = parent(prefix);
+                self.require_dir_trusted(holder)?;
             }
         }
         Ok(())
+    }
+
+    fn require_dir_trusted(&self, dir: &str) -> Result<(), FsError> {
+        let key = resolve(&self.nodes, dir, Last::Follow)?;
+        match self.nodes.get(&key) {
+            Some(Node::Directory { id, .. }) if self.untrusted.contains(id) => Err(error(
+                FsErrorKind::Other,
+                "not a directory only this user can write: ",
+                dir,
+            )),
+            _ => Ok(()),
+        }
     }
 
     /// A directory the walk passes through must be one only this user can write.

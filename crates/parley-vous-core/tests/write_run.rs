@@ -2964,7 +2964,8 @@ fn a_head_the_clock_refused_is_followed_by_the_failed_port_error_once_the_head_i
 }
 
 #[test]
-fn an_ancestor_another_user_could_write_fails_the_location_on_a_host_that_creates_by_path() {
+fn a_receipt_directory_another_user_could_write_fails_the_location_on_a_host_that_creates_by_path()
+{
     // Round 35: the receipt is created and appended to by path here, so the host's rule for every
     // directory on the path is all that keeps another user from replacing it.
     let mut fs = swapping(false);
@@ -2974,7 +2975,9 @@ fn an_ancestor_another_user_could_write_fails_the_location_on_a_host_that_create
     fs.inner
         .create_new("/work/.parley-vous/.gitignore", b"*\n", Access::Default)
         .unwrap();
-    fs.inner.make_untrusted("/work/.parley-vous").unwrap();
+    fs.inner
+        .make_untrusted("/work/.parley-vous/receipts")
+        .unwrap();
     let mut env = MemoryEnvironment::new("/work");
     env.set_var("XDG_STATE_HOME", "/state");
     let reserved = reserve_run(

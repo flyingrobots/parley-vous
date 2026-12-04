@@ -282,15 +282,17 @@ pub trait Filesystem {
     /// path and its large records stay inline, because a write that followed a swapped link has
     /// already disclosed the record and cannot be undone.
     ///
-    /// **What a path host must still guarantee.** The core's own placement does not check who owns
-    /// a directory: it has no way to ask. For a host that returns `false`, [`Filesystem::create_new`]
-    /// and [`Filesystem::append`] therefore carry the same rule the anchored walk has: they fail
-    /// with [`FsErrorKind::Other`] unless **every directory on the path** is owned by this
-    /// process's user and has no group or other write permission, because another user who could
-    /// write one could replace the receipt the path names. The core relies on this for the
-    /// receipt's creation and every append to it, and takes the state location when the
-    /// repository's fails it. The threat model is that of [`Filesystem::open_dir`]: a process of
-    /// the same user that means harm is out of scope.
+    /// **One trust rule, for a path host and an anchored one.** The directory that holds the
+    /// entry (for an anchored host, the held root and each directory beneath it) is owned by this
+    /// process's user and has no group or other write permission; so is the directory that holds
+    /// any link a path passes through, since another user who could write it could repoint the
+    /// link. A host that returns `false` applies the rule in [`Filesystem::create_new`] and
+    /// [`Filesystem::append`], failing with [`FsErrorKind::Other`], and the core relies on it for
+    /// the receipt's creation and every append to it. **Directories above the location root are
+    /// checked by neither kind of host:** the core resolved and canonicalised the location at
+    /// placement, and that root is the trust anchor; the system's own directories (`/`, `/home`)
+    /// belong to other users and cannot be asked to pass. The threat model is that of
+    /// [`Filesystem::open_dir`]: a process of the same user that means harm is out of scope.
     fn creates_anchored(&self) -> bool {
         false
     }

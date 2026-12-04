@@ -771,3 +771,59 @@ fn metadata_in_of_a_link_reports_the_links_own_time_and_meets_a_metadata_fault()
         "the one-shot fault was consumed"
     );
 }
+
+// Codex round 36: one rule for a path host and an anchored one
+
+#[test]
+fn a_path_create_or_append_checks_the_entrys_directory_and_nothing_above_it() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/loc/receipts", Access::Default)
+        .unwrap();
+    // A directory above the location (here `/work`, and the root) is not checked.
+    fs.make_untrusted("/work").unwrap();
+    fs.create_new("/work/loc/receipts/r", b"a", Access::Default)
+        .unwrap();
+    fs.append("/work/loc/receipts/r", b"b", IfAbsent::Fail)
+        .unwrap();
+    // The entry's own directory is.
+    fs.make_untrusted("/work/loc/receipts").unwrap();
+    assert!(
+        fs.create_new("/work/loc/receipts/s", b"a", Access::Default)
+            .is_err()
+    );
+    assert!(
+        fs.append("/work/loc/receipts/r", b"c", IfAbsent::Fail)
+            .is_err()
+    );
+}
+
+#[test]
+fn a_link_traversed_on_the_way_is_checked_in_the_directory_that_holds_it() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/loc", Access::Default).unwrap();
+    fs.create_dir_all("/work/real", Access::Default).unwrap();
+    fs.symlink("/work/loc/link", "/work/real").unwrap();
+    // Another user who can write `/work/loc` can repoint the link.
+    fs.make_untrusted("/work/loc").unwrap();
+    assert!(
+        fs.create_new("/work/loc/link/r", b"a", Access::Default)
+            .is_err()
+    );
+    fs.create_new("/work/real/ok", b"a", Access::Default)
+        .unwrap();
+    assert!(
+        fs.append("/work/loc/link/ok", b"b", IfAbsent::Fail)
+            .is_err()
+    );
+}
+
+#[test]
+fn an_anchored_call_does_not_inherit_the_path_check_for_a_directory_above_the_held_one() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/held", Access::Default).unwrap();
+    let held = fs.open_dir("/work/held").unwrap();
+    fs.make_untrusted("/work").unwrap();
+    fs.create_new_in(held, "r", b"a", Access::Default).unwrap();
+    fs.append_in(held, "r", b"b").unwrap();
+    assert_eq!(fs.read("/work/held/r").unwrap(), b"ab");
+}
