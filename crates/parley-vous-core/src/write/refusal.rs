@@ -100,8 +100,9 @@ pub enum Refusal {
     /// A call out of order: a line before the head, a second head, or `end` before the head.
     OutOfOrder,
     /// `end` with a status the protocol reserves and the run has not earned: `3` is a startup
-    /// failure and no run that bootstrapped has it, and `2` is a reported structured error (spec
-    /// §3.4).
+    /// failure and no run that bootstrapped has it, `2` is a reported structured error, and `4`
+    /// is a failed output, receipt or finalisation, accepted only when the run records a failure
+    /// (spec §3.4).
     ReservedStatus,
     /// A JSON Pointer that records where a secret was replaced would itself carry a declared
     /// secret as published: escaped (a member named `token/suffix` is `token~1suffix` in a

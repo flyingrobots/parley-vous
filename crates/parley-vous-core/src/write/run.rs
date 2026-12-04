@@ -209,7 +209,13 @@ impl Run {
     /// the receipt is still there). It writes no line, `startup.failed` included. A caller that
     /// cannot go on after a refused head (it could not rebuild one) calls this instead of
     /// dropping the run, which would leave the directory held until the process exits.
+    ///
+    /// On a run that has ended it does **nothing** and returns `None`: the receipt is complete,
+    /// `end` already released the directory, and a finished receipt is never taken back.
     pub fn abort<F: Filesystem>(self, fs: &mut F) -> Option<String> {
+        if self.phase == Phase::Ended {
+            return None;
+        }
         remove_receipt(fs, &self.started.place)
     }
 
@@ -363,9 +369,20 @@ impl Run {
             match self.store_sidecar(fs, clock, &line) {
                 Ok(event) => {
                     // The reference is returned only once the receipt has taken it.
-                    let written = self.deliver_receipt(fs, &event);
+                    let (written, may_hold) = self.deliver_receipt_detail(fs, &event);
                     if written.is_ok() {
                         sidecar = Some(event);
+                    } else if !may_hold && let Some(dir) = self.started.place.handle {
+                        // The append cannot have left the reference (the receipt is gone, or no
+                        // byte was written): the file it would name is an orphan, taken back
+                        // through the held directory. When the reference may be there, the file
+                        // stays, so a reader finds what it names.
+                        let relative = alloc::format!(
+                            "{}/{}.json",
+                            self.started.writer.run().as_str(),
+                            line.seq()
+                        );
+                        let _ = fs.remove_in(dir, &relative);
                     }
                     failures.extend(written.err().flatten());
                 }
@@ -425,7 +442,7 @@ impl Run {
     /// | --- | --- | --- |
     /// | [`Refusal::OutOfOrder`] | none: nothing written, no `seq`, the run stays open | write the head ([`Run::write_head`]) first, then end |
     /// | [`Refusal::AfterEnd`] | none | the run is closed: nothing to retry |
-    /// | [`Refusal::ReservedStatus`] (`3`, or `2` with no reported error and no recorded sink failure; after a sink failure `2` is accepted and the status becomes `4`) | none, the run stays open | call again with an allowed status: `0`, `2` after a reported error or a sink failure, or the tool's own |
+    /// | [`Refusal::ReservedStatus`] (`3`; `4` unless the run records a failure; or `2` with no reported error and no recorded failure. After a recorded failure `2` is accepted and the status becomes `4`, and `4` is accepted) | none, the run stays open | call again with an allowed status: `0`, `2` after a reported error or a failure, `4` only after a failure, or the tool's own |
     /// | [`Refusal::StatusContradictsError`] (`0` after a reported error) | none, the run stays open | call again with `2` |
     /// | [`Refusal::ClockOutOfRange`] (or another refusal of [`LineWriter::line`](super::LineWriter::line)) while queued diagnostics are written, or for `end` itself | **partial progress**: diagnostics written before it stay written, in order; the run is open | call `end` again when the clock recovers: it writes the rest, then `end` |
     pub fn end<F: Filesystem, C: Clock, S: Streams>(

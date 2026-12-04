@@ -2045,3 +2045,81 @@ fn a_hundred_redactions_are_drained_in_order() {
     sorted.sort();
     assert_eq!(ats, sorted, "in the order the scrub found them");
 }
+
+// --- round 24 ---
+
+#[test]
+fn abort_after_end_leaves_the_completed_receipt_alone() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let path = run.started().place.path.clone();
+    let before = w.fs.read(&path).unwrap();
+    assert_eq!(run.abort(&mut w.fs), None);
+    assert_eq!(
+        w.fs.read(&path).unwrap(),
+        before,
+        "the receipt is still there, byte for byte"
+    );
+}
+
+#[test]
+fn a_sidecar_whose_reference_definitely_did_not_land_is_removed_and_one_that_may_have_is_kept() {
+    // The receipt is gone: the append cannot have written anything, so the file is an orphan.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let sidecar = format!(
+        "{}/{}/2.json",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    w.fs.remove_file(&run.started().place.path).unwrap();
+    let emitted = run
+        .emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &big(1),
+            &Scrub::Tool,
+        )
+        .unwrap();
+    assert!(emitted.sidecar.is_none());
+    assert!(w.fs.metadata(&sidecar).is_err(), "no orphaned sidecar file");
+    assert_eq!(run.status_now(), 4);
+
+    // The append wrote the reference and then reported a failure: it may be in the receipt, and
+    // the file it names stays.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let sidecar = format!(
+        "{}/{}/2.json",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    let path = run.started().place.path.clone();
+    w.fs.inject(
+        parley_vous_core::memory::Op::Append,
+        parley_vous_core::memory::Paths::Exactly(&path),
+        parley_vous_core::memory::Fault::FailAfterEffect("closed badly".into()),
+        0,
+        None,
+    )
+    .unwrap();
+    let emitted = run
+        .emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &big(1),
+            &Scrub::Tool,
+        )
+        .unwrap();
+    assert!(emitted.sidecar.is_none(), "the receipt did not confirm it");
+    assert!(
+        w.fs.metadata(&sidecar).is_ok(),
+        "the reference may be there, so its file stays"
+    );
+    assert_eq!(run.status_now(), 4);
+}
