@@ -142,6 +142,17 @@ describe("REL-3a a pending changelog heading", () => {
     expect(versionHeadings("```\n```\t \n## [1.2.3] — 2026-12-04\n").map((h) => h.form)).toEqual(["dated"]);
   });
 
+  test("U+2028 and U+2029 are ordinary characters of a line: they do not end a fence delimiter's info string or a heading", () => {
+    for (const sep of ["\u2028", "\u2029"]) {
+      // An info string with a backtick after the separator still cannot open a backtick fence.
+      expect(versionHeadings(`\`\`\`a${sep}b \`x\`\n## [1.2.3] — unreleased\n`).map((h) => h.form), sep).toEqual(["pending"]);
+      // A tilde fence with the separator in its info string opens, and a closing delimiter closes it.
+      expect(versionHeadings(`~~~a${sep}b\n## [1.2.3] — unreleased\n~~~\n## [1.2.2] — 2026-12-03\n`).map((h) => h.version), sep).toEqual(["1.2.2"]);
+      // A separator after a heading is part of it: the heading is malformed, not skipped.
+      expect(versionHeadings(`## [1.2.3] — unreleased${sep}x\n`).map((h) => h.form), sep).toEqual(["malformed"]);
+    }
+  });
+
   // The workflow's own step, run: a pending heading must make it fail and a dated one must not, so
   // a step that calls the rule and ignores its answer does not pass this.
   test("the release workflow's sanity step exits 0 for a dated heading and non-zero for a pending one", () => {
