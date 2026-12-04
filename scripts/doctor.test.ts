@@ -147,6 +147,29 @@ describe("parley doctor", () => {
     const vs = doctor({ ...c, stdout: "", receipt: edit(c.receipt, 6, (o) => ({ ...o, status: 4, redacted: false })) });
     expect(rules(vs)).toContain("R8.redacted_aggregate");
   });
+  // A failed bootstrap write (§3.4) can leave an empty stdout beside a receipt. R4 reports the
+  // missing bootstrap; the receipt is still judged as it is when checked alone, under the run id
+  // its head names (flyingrobots/parley-vous#337).
+  test("with an empty stdout capture, an intact receipt adds nothing to R4 and names the run and status", () => {
+    const vs = doctor({ ...conforming(), stdout: "" });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap"]);
+    expect(summary(vs)).toMatchObject({ run: "01JD3KN8A3B6C1D4E9F2G7H5J8", status: 0 });
+  });
+  const emptyStdout: [string, (r: string) => string, string[]][] = [
+    ["R5: head not first", (r) => edit(r, 0, () => null), ["R5.head_first"]],
+    ["R5: head seq below 1", (r) => edit(r, 0, (o) => ({ ...o, seq: 0 })), ["R3.invalid", "R5.head_seq"]],
+    ["R6: a line from another run", (r) => edit(r, 3, (o) => ({ ...o, run: "01JD3KS9T4U8V1W5X2Y7Z3A6B9" })), ["R6.run"]],
+    ["R6: a seq repeated in the receipt", (r) => edit(r, 3, (o) => ({ ...o, seq: 5 })), ["R6.copies_disagree", "R6.duplicate"]],
+    ["R7: no end in the receipt", (r) => edit(r, 6, () => null), ["R7.receipt_no_end"]],
+    ["R7: an event after end", (r) => r + '{"event":"receipt.step","t":1795326412402,"seq":8,"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","decision":"late","because":"x","_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}}\n', ["R7.after_end", "R7.end_not_final", "R7.receipt_no_end"]],
+    ["R7: status 2 with no error", (r) => edit(r, 6, (o) => ({ ...o, status: 2 })), ["R7.status2_no_error"]],
+  ];
+  for (const [name, mutate, expected] of emptyStdout) {
+    test(`detects with an empty stdout capture: ${name}`, () => {
+      const c = conforming();
+      expect(rules(doctor({ ...c, stdout: "", receipt: mutate(c.receipt) }))).toEqual(["R4.no_bootstrap", ...expected].sort());
+    });
+  }
   test("a receipt alone that does not exist is a violation, not a pass", () => {
     expect(rules(doctor({ receipt: undefined, receiptPresent: false }))).toEqual(["R5.receipt_missing"]);
   });
