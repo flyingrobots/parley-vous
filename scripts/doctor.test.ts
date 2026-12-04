@@ -174,6 +174,19 @@ describe("parley doctor", () => {
       expect(rules(doctor({ ...c, stdout: "", receipt: mutate(c.receipt) }))).toEqual(["R4.no_bootstrap", ...expected].sort());
     });
   }
+  // A head with no run names no run id, so R6 has no run to compare lines with; a repeated line
+  // and copies that disagree are still R6's findings.
+  const runless = (r: string) => edit(r, 0, (o) => { const { run: _, ...rest } = o; return rest; });
+  test("with an empty stdout capture and a head with no run, a line written twice is R6.duplicate", () => {
+    const c = conforming(); const ls = lines(runless(c.receipt)); ls.splice(4, 0, ls[3] ?? "");
+    const vs = doctor({ ...c, stdout: "", receipt: ls.join("\n") + "\n" });
+    expect(rules(vs)).toContain("R6.duplicate");
+  });
+  test("with an empty stdout capture and a head with no run, two events at one seq are R6.copies_disagree", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", receipt: edit(runless(c.receipt), 3, (o) => ({ ...o, seq: 5 })) });
+    expect(rules(vs)).toContain("R6.copies_disagree");
+  });
   test("with an empty stdout capture, a receipt of a million events is judged without overflowing", () => {
     // Spreading a million values into one call exceeds the engine's stack (Bun 1.4.5 throws a
     // RangeError at 1,000,000 and not at 500,000), so the final seq is found without one.
