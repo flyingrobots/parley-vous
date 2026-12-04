@@ -33,7 +33,7 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/s;
 export function versionHeadings(log: string): VersionHeading[] {
   const out: VersionHeading[] = [];
   let fence: string | null = null;
-  for (const line of log.split(/\r\n|\n/)) {
+  for (const line of log.split(/\r\n|\n|\r/)) {
     const f = FENCE.exec(line);
     if (fence === null) {
       // A backtick fence's info string holds no backtick; without that rule the line is ordinary text.
