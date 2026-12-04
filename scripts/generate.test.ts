@@ -318,6 +318,76 @@ describe("the offline check reads a payload schema only inside the checkout (Cod
    }, 30_000);
 });
 
+describe("the offline check reads a protocol schema only inside the checkout (flyingrobots/parley-vous#338)", () => {
+  const SCHEMA = "schemas/parley-vous.end.schema.json";
+  /** A fixture whose manifest records `entry` in place of the end schema, with the same digest. */
+  const recording = (entry: string): string => {
+    const root = fixture();
+    const m = JSON.parse(readFileSync(join(root, MANIFEST), "utf8"));
+    const digest = m.schemas[SCHEMA];
+    delete m.schemas[SCHEMA];
+    m.schemas[entry] = digest;
+    writeFileSync(join(root, MANIFEST), JSON.stringify(m));
+    return root;
+  };
+  const named = (ps: Problem[], code: string) => ps.filter((p) => p.code === code).map((p) => p.path);
+  for (const entry of [
+    "schemas/../package.json",
+    "schemas/../schemas/parley-vous.end.schema.json",
+    "/etc/hosts",
+    "schemas/released/parley-vous.end/1.0.0.schema.json",
+    "schemas/parley-vous.end.json",
+    "schemas/.schema.json",
+    "schemas/parley-vous..end.schema.json",
+    "schemas/parley vous.end.schema.json",
+    `${BRIDGE_SCHEMAS}/EmitRequest.schema.json`,
+  ]) {
+    test(`a manifest entry ${JSON.stringify(entry)} is refused by name, not read`, () => {
+      const ps = checkFresh(recording(entry));
+      expect(named(ps, "schema.path")).toEqual([entry]);
+      expect(ps.filter((p) => p.path === entry).map((p) => p.code)).toEqual(["schema.path"]);
+    });
+  }
+  test("a protocol schema that is a symbolic link is refused, even to the same bytes", () => {
+    const root = fixture();
+    const outside = join(mkdtempSync(join(tmpdir(), "parley-schema-link-")), "parley-vous.end.schema.json");
+    tmps.push(dirname(outside));
+    cpSync(join(root, SCHEMA), outside);
+    unlinkSync(join(root, SCHEMA));
+    symlinkSync(outside, join(root, SCHEMA));
+    expect(checkFresh(root).map((p) => `${p.code} ${p.path}`)).toEqual([`schema.not_regular ${SCHEMA}`]);
+  });
+  test("a protocol schema reached through a linked schemas directory is refused, even to the same bytes", () => {
+    const root = fixture();
+    const outside = mkdtempSync(join(tmpdir(), "parley-schema-dir-"));
+    tmps.push(outside);
+    cpSync(join(root, "schemas"), outside, { recursive: true });
+    renameSync(join(root, "schemas"), join(root, "schemas-moved"));
+    symlinkSync(outside, join(root, "schemas"));
+    const recorded = Object.keys(JSON.parse(readFileSync(join(root, MANIFEST), "utf8")).schemas).sort();
+    const ps = checkFresh(root);
+    // Every recorded schema is refused by name, and nothing else is reported.
+    expect(recorded.length).toBeGreaterThan(0);
+    expect(ps.map((p) => `${p.code} ${p.path}`).sort()).toEqual(recorded.map((p) => `schema.not_regular ${p}`));
+  });
+  test("a protocol schema that is a directory is refused as not a regular file", () => {
+    const root = fixture();
+    unlinkSync(join(root, SCHEMA));
+    mkdirSync(join(root, SCHEMA));
+    expect(checkFresh(root).map((p) => `${p.code} ${p.path}`)).toEqual([`schema.not_regular ${SCHEMA}`]);
+  });
+  test("a protocol schema that is a FIFO is refused without blocking the check", () => {
+    const root = fixture();
+    unlinkSync(join(root, SCHEMA));
+    const made = spawnSync("mkfifo", [join(root, SCHEMA)]);
+    expect(made.status, String(made.stderr)).toBe(0);
+    // In a child with a deadline: a check that opened the FIFO would block forever, and a timeout is its failure.
+    const child = spawnSync("bun", ["-e", `import { checkFresh } from ${JSON.stringify(join(process.cwd(), "scripts/generate.ts"))}; console.log(JSON.stringify(checkFresh(process.argv[1])))`, root], { encoding: "utf8", timeout: 10_000 });
+    expect(child.signal, "the check blocked on the FIFO").toBeNull();
+    expect(JSON.parse(child.stdout).map((p: Problem) => `${p.code} ${p.path}`)).toEqual([`schema.not_regular ${SCHEMA}`]);
+  }, 30_000);
+});
+
 describe("the bundle is packaging, not a schema identity", () => {
   const bundle = JSON.parse(readFileSync(BUNDLE, "utf8"));
   test("it has no $id of its own, and no version", () => {
