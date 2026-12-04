@@ -56,7 +56,8 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::{Recovery, RetentionOutcome, Seen, Stranded, eligible, head_tool, observe};
+use super::candidates::{Seen, eligible, head_tool, observe};
+use super::{Recovery, RetentionOutcome, Stranded};
 use crate::port::{DirHandle, EntryKind, Filesystem, FsErrorKind, Randomness, UnixNanos};
 
 /// The prefix of every quarantine name.

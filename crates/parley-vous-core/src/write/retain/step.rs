@@ -1,0 +1,191 @@
+//! This module owns the `receipt.step` lines retention writes: the decision, and the recovery of
+//! what an interrupted pass left aside.
+
+use alloc::string::String;
+
+use serde_json::{Map, Value};
+
+use super::{NotRetained, Recovery, Retention, RetentionOutcome, Stranded};
+use crate::messages::{ReceiptStep, SchemaRef};
+use crate::write::record::Record;
+use crate::write::refusal::Refusal;
+
+impl Stranded {
+    fn to_value(&self) -> Value {
+        let mut both = Map::new();
+        both.insert(String::from("receipt"), Value::String(self.receipt.clone()));
+        both.insert(
+            String::from("quarantined_as"),
+            Value::String(self.quarantined_as.clone()),
+        );
+        Value::Object(both)
+    }
+}
+
+impl Recovery {
+    /// The `receipt.step` that records this recovery, or `None` when there was nothing to
+    /// recover.
+    pub(crate) fn step_record(&self) -> Option<Result<Record, Refusal>> {
+        if self.restored.is_empty() && self.stranded.is_empty() {
+            return None;
+        }
+        let mut detail = Map::new();
+        detail.insert(String::from("restored"), strings(&self.restored));
+        detail.insert(
+            String::from("stranded"),
+            Value::Array(self.stranded.iter().map(Stranded::to_value).collect()),
+        );
+        let verb = if self.dry_run {
+            "would restore"
+        } else {
+            "restored"
+        };
+        Some(step(
+            alloc::format!(
+                "retention: {verb} {} name(s) an interrupted pass left aside",
+                self.restored.len()
+            ),
+            String::from(
+                "an earlier retention pass stopped after moving files to quarantine names; each is given back its own name where that name is free, and the rest, in stranded, are left under their quarantine names and never deleted (§5.1)",
+            ),
+            detail,
+        ))
+    }
+}
+
+/// A `receipt.step` record.
+fn step(decision: String, because: String, detail: Map<String, Value>) -> Result<Record, Refusal> {
+    let message = ReceiptStep {
+        event: String::from("receipt.step"),
+        t: 0,
+        seq: 0,
+        run: String::new(),
+        decision,
+        because,
+        detail: (!detail.is_empty()).then_some(detail),
+        schema: SchemaRef {
+            id: String::from(ReceiptStep::SCHEMA_ID),
+            version: String::from(ReceiptStep::SCHEMA_VERSION),
+        },
+        extra: Map::new(),
+    };
+    Record::from_message(&message)
+}
+
+impl RetentionOutcome {
+    /// The `receipt.step` that records this decision, or `None` when there is none to record.
+    pub(crate) fn step_record(&self, policy: Retention) -> Option<Result<Record, Refusal>> {
+        let count = policy.count().get();
+        let mut detail = Map::new();
+        let (decision, because) = match self {
+            Self::WithinCount { .. } => return None,
+            Self::NotPerformed(why) => not_performed(*why),
+            Self::InFlight { counted } => {
+                counts(&mut detail, *counted, count);
+                (
+                    String::from("retention: nothing to delete"),
+                    alloc::format!(
+                        "{} but every receipt past the count is still in flight (no end line yet); only completed bundles, or incomplete ones unmodified for more than 24 hours by the filesystem's clock, are deleted (§5.1)",
+                        exceeded(*counted, count)
+                    ),
+                )
+            }
+            Self::WouldDelete { counted, receipts } => {
+                counts(&mut detail, *counted, count);
+                detail.insert(String::from("receipts"), strings(receipts));
+                (
+                    alloc::format!(
+                        "retention: would delete {} receipt bundle(s)",
+                        receipts.len()
+                    ),
+                    alloc::format!(
+                        "{}; a dry run performs no retention deletion (§4.3)",
+                        exceeded(*counted, count)
+                    ),
+                )
+            }
+            Self::Deleted {
+                counted,
+                receipts,
+                unfinished,
+                spared,
+                stranded,
+                ..
+            } => {
+                counts(&mut detail, *counted, count);
+                detail.insert(String::from("receipts"), strings(receipts));
+                let mut because = alloc::format!(
+                    "{}; the oldest completed bundles are deleted with their sidecars (§5.1)",
+                    exceeded(*counted, count)
+                );
+                if !spared.is_empty() {
+                    detail.insert(String::from("spared"), strings(spared));
+                    because.push_str(
+                        "; the bundles in spared have something other than a directory at their sidecar name, so neither name is touched",
+                    );
+                }
+                if !unfinished.is_empty() {
+                    detail.insert(String::from("unfinished"), strings(unfinished));
+                    because.push_str(
+                        "; the bundles in unfinished could not be wholly removed, and what remains of each is left in place",
+                    );
+                }
+                if !stranded.is_empty() {
+                    detail.insert(
+                        String::from("stranded"),
+                        Value::Array(stranded.iter().map(Stranded::to_value).collect()),
+                    );
+                    because.push_str(
+                        "; the entries in stranded were moved aside and could not be deleted or given their names back, which were taken meanwhile, so each is left under its quarantine name and not deleted",
+                    );
+                }
+                (
+                    alloc::format!("retention: deleted {} receipt bundle(s)", receipts.len()),
+                    because,
+                )
+            }
+        };
+        Some(step(decision, because, detail))
+    }
+}
+
+fn not_performed(why: NotRetained) -> (String, String) {
+    let because = match why {
+        NotRetained::NoHeldDirectory => {
+            "this host cannot hold the receipt directory open, and retention deletes only beneath a directory it holds (§5.1)"
+        }
+        NotRetained::Undeclared => {
+            "the run declares no delete bookkeeping whose scope covers the receipt directory, and a deletion is a declared effect (§4.3)"
+        }
+        NotRetained::Unlisted => "the receipt directory could not be listed (§5.1)",
+        NotRetained::Locked => {
+            "another retention pass holds the lock (.retention.lock in the receipt directory); a lock is never broken or aged out, so one left by a pass that stopped disables retention here until a person removes it (§5.1)"
+        }
+        NotRetained::LockFailed => {
+            "the retention lock (.retention.lock in the receipt directory) could not be taken, and no pass runs without it (§5.1)"
+        }
+        NotRetained::HeadNotInReceipt => {
+            "the head did not reach the receipt whole, so the receipt declares no deletion (§4.3)"
+        }
+    };
+    (
+        String::from("retention: not performed"),
+        String::from(because),
+    )
+}
+
+fn exceeded(counted: u64, count: u64) -> String {
+    alloc::format!(
+        "this tool has {counted} receipts here, {} over the retention count of {count}",
+        counted.saturating_sub(count)
+    )
+}
+
+fn counts(detail: &mut Map<String, Value>, counted: u64, count: u64) {
+    detail.insert(String::from("counted"), Value::from(counted));
+    detail.insert(String::from("count"), Value::from(count));
+}
+
+fn strings(items: &[String]) -> Value {
+    Value::Array(items.iter().cloned().map(Value::String).collect())
+}

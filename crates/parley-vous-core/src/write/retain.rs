@@ -79,33 +79,24 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
+mod candidates;
 mod delete;
+mod step;
 
+use candidates::{Seen, choose, observe, scan};
 use delete::Deleting;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-use crate::messages::{ReceiptStep, SchemaRef};
-use crate::port::{
-    Access, ByteWindow, DirHandle, EntryKind, Filesystem, FsErrorKind, Randomness, UnixNanos,
-};
+use crate::port::{Access, DirHandle, Filesystem, FsErrorKind, Randomness};
 use crate::write::head::Head;
 use crate::write::line::Line;
-use crate::write::line::RunId;
 use crate::write::place::Place;
-use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 
 /// How long an incomplete receipt must have gone unmodified before retention may delete it, in
 /// nanoseconds: 24 hours (spec §5.1). A receipt unmodified for exactly this long is spared.
 pub const INCOMPLETE_GRACE_NANOS: i64 = 24 * 60 * 60 * 1_000_000_000;
-
-/// The longest first line retention reads to learn whose a receipt is: a longer one is not a
-/// head it can read, and the file is left alone.
-const HEAD_READ_LIMIT: u64 = 1024 * 1024;
-
-/// How much of a file retention reads at a time, for the head and for the last line.
-const CHUNK: u32 = 8192;
 
 /// A retention policy (spec §5.1): keep at most `count` of this tool's receipts in its receipt
 /// directory, the run's own included.
@@ -201,18 +192,6 @@ pub struct Stranded {
     pub receipt: String,
     /// The name it is left under, beneath the receipt directory.
     pub quarantined_as: String,
-}
-
-impl Stranded {
-    fn to_value(&self) -> Value {
-        let mut both = Map::new();
-        both.insert(String::from("receipt"), Value::String(self.receipt.clone()));
-        both.insert(
-            String::from("quarantined_as"),
-            Value::String(self.quarantined_as.clone()),
-        );
-        Value::Object(both)
-    }
 }
 
 /// A `receipt.step` the run built, and whether the receipt took it.
@@ -322,16 +301,6 @@ impl Declared {
             matched
         })
     }
-}
-
-/// One receipt as retention saw it: its name, where it is now (its name, or in a preview the
-/// quarantine name recovery would give it back from), and its length and modification time.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Seen {
-    name: String,
-    path: String,
-    len: u64,
-    modified: UnixNanos,
 }
 
 /// The name of the lock one retention pass holds at a time, beneath the receipt directory. It
@@ -484,330 +453,4 @@ fn decide<F: Filesystem, R: Randomness>(
         reference,
     };
     deleting.delete(fs, randomness, chosen, counted)
-}
-
-/// This tool's receipts in the held directory, each as first seen. The listing's order is the
-/// host's and is not used.
-///
-/// Only a name of the shape this writer gives a receipt counts, a run id and `.jsonl`
-/// ([`RunId::parse`]): the lock, a quarantine name, and any other name are never candidates. In
-/// a preview, `aside` holds the receipts recovery would give back, as `(name, quarantine
-/// name)`, and each counts as if it were back.
-fn scan<F: Filesystem>(
-    fs: &F,
-    dir: DirHandle,
-    tool: &str,
-    aside: &[(String, String)],
-) -> Result<Vec<Seen>, ()> {
-    let names = fs.list_dir_in(dir, "").map_err(|_| ())?;
-    let present = names
-        .into_iter()
-        .filter(|name| is_receipt_name(name))
-        .filter_map(|name| observe(fs, dir, &name));
-    let restored = aside.iter().filter_map(|(name, at)| {
-        observe(fs, dir, at).map(|seen| Seen {
-            name: name.clone(),
-            ..seen
-        })
-    });
-    Ok(present
-        .chain(restored)
-        .filter(|seen| head_tool(fs, dir, &seen.path).as_deref() == Some(tool))
-        .collect())
-}
-
-/// Whether `name` is a receipt's name as this writer gives one: a run id and `.jsonl`.
-pub(crate) fn is_receipt_name(name: &str) -> bool {
-    !name.starts_with(".retention")
-        && name
-            .strip_suffix(".jsonl")
-            .is_some_and(|stem| RunId::parse(stem).is_some())
-}
-
-/// The oldest of `candidates` that may be deleted, at most `excess` of them, each as observed at
-/// its decision.
-fn choose<F: Filesystem>(
-    fs: &F,
-    dir: DirHandle,
-    tool: &str,
-    candidates: &[Seen],
-    excess: u64,
-    reference: Option<UnixNanos>,
-) -> Vec<Seen> {
-    let mut chosen: Vec<Seen> = Vec::new();
-    for candidate in candidates {
-        if u64::try_from(chosen.len()).unwrap_or(u64::MAX) >= excess {
-            break;
-        }
-        // Re-observed here: another run may have appended since the scan. One that changed is
-        // skipped, never re-placed in the order: its new time could make it the newest, and
-        // adopting it would break oldest first.
-        let Some(now) = observe(fs, dir, &candidate.path) else {
-            continue;
-        };
-        if now.len != candidate.len || now.modified != candidate.modified {
-            continue;
-        }
-        // The name may now hold another file: whose it is is read again, not carried from the
-        // scan.
-        if head_tool(fs, dir, &candidate.path).as_deref() != Some(tool) {
-            continue;
-        }
-        if eligible(fs, dir, candidate, reference) {
-            chosen.push(candidate.clone());
-        }
-    }
-    chosen
-}
-
-/// Whether the receipt `seen` may be deleted: its last line is `end`, or it has gone unmodified
-/// for more than the grace period by the filesystem's clock (`reference`, the run's own
-/// receipt's time).
-fn eligible<F: Filesystem>(
-    fs: &F,
-    dir: DirHandle,
-    seen: &Seen,
-    reference: Option<UnixNanos>,
-) -> bool {
-    let stale = reference
-        .and_then(|r| r.get().checked_sub(seen.modified.get()))
-        .is_some_and(|age| age > INCOMPLETE_GRACE_NANOS);
-    stale || has_ended(fs, dir, seen)
-}
-
-/// The regular file `name` beneath the held directory, looked at without following a link.
-fn observe<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Option<Seen> {
-    let meta = fs.metadata_in(dir, name).ok()?;
-    (!meta.is_link() && meta.kind() == EntryKind::File).then(|| Seen {
-        name: String::from(name),
-        path: String::from(name),
-        len: meta.byte_len(),
-        modified: meta.modified(),
-    })
-}
-
-/// The `tool` the first line of `name` names, when that line is a `receipt.head` with a string
-/// `tool` no longer than [`HEAD_READ_LIMIT`]; `None` means "not this tool's" to a caller that
-/// deletes.
-fn head_tool<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Option<String> {
-    let mut first: Vec<u8> = Vec::new();
-    loop {
-        let offset = u64::try_from(first.len()).ok()?;
-        let chunk = fs
-            .read_at_in(dir, name, ByteWindow::new(offset, CHUNK))
-            .ok()?;
-        if chunk.is_empty() {
-            return None;
-        }
-        let end = chunk.iter().position(|byte| *byte == b'\n');
-        first.extend_from_slice(chunk.get(..end.unwrap_or(chunk.len()))?);
-        if u64::try_from(first.len()).ok()? > HEAD_READ_LIMIT {
-            return None;
-        }
-        if end.is_some() {
-            break;
-        }
-    }
-    let head: Map<String, Value> = serde_json::from_slice(&first).ok()?;
-    if head.get("event").and_then(Value::as_str) != Some("receipt.head") {
-        return None;
-    }
-    head.get("tool").and_then(Value::as_str).map(String::from)
-}
-
-/// Whether the receipt's last line is a newline-terminated `end` (spec §3.3, §5.4), read from its
-/// last [`CHUNK`] bytes as `seen` measured it. A last line longer than that is not read as `end`,
-/// which spares the receipt: fail safe.
-fn has_ended<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> bool {
-    if seen.len == 0 {
-        return false;
-    }
-    let offset = seen.len.saturating_sub(u64::from(CHUNK));
-    let Ok(tail) = fs.read_at_in(dir, &seen.path, ByteWindow::new(offset, CHUNK)) else {
-        return false;
-    };
-    let Some(body) = tail.strip_suffix(b"\n") else {
-        return false;
-    };
-    // The last line is whole only when a newline inside the window precedes it, or the window
-    // starts at the file's first byte; otherwise it began before the window, and its suffix,
-    // whatever it looks like, is not a line.
-    let last = match body.iter().rposition(|byte| *byte == b'\n') {
-        Some(at) => body.get(at.saturating_add(1)..),
-        None if offset == 0 => Some(body),
-        None => None,
-    };
-    let Some(last) = last else {
-        return false;
-    };
-    serde_json::from_slice::<Map<String, Value>>(last)
-        .is_ok_and(|line| line.get("event").and_then(Value::as_str) == Some("end"))
-}
-
-impl Recovery {
-    /// The `receipt.step` that records this recovery, or `None` when there was nothing to
-    /// recover.
-    pub(crate) fn step_record(&self) -> Option<Result<Record, Refusal>> {
-        if self.restored.is_empty() && self.stranded.is_empty() {
-            return None;
-        }
-        let mut detail = Map::new();
-        detail.insert(String::from("restored"), strings(&self.restored));
-        detail.insert(
-            String::from("stranded"),
-            Value::Array(self.stranded.iter().map(Stranded::to_value).collect()),
-        );
-        let verb = if self.dry_run {
-            "would restore"
-        } else {
-            "restored"
-        };
-        Some(step(
-            alloc::format!(
-                "retention: {verb} {} name(s) an interrupted pass left aside",
-                self.restored.len()
-            ),
-            String::from(
-                "an earlier retention pass stopped after moving files to quarantine names; each is given back its own name where that name is free, and the rest, in stranded, are left under their quarantine names and never deleted (§5.1)",
-            ),
-            detail,
-        ))
-    }
-}
-
-/// A `receipt.step` record.
-fn step(decision: String, because: String, detail: Map<String, Value>) -> Result<Record, Refusal> {
-    let message = ReceiptStep {
-        event: String::from("receipt.step"),
-        t: 0,
-        seq: 0,
-        run: String::new(),
-        decision,
-        because,
-        detail: (!detail.is_empty()).then_some(detail),
-        schema: SchemaRef {
-            id: String::from(ReceiptStep::SCHEMA_ID),
-            version: String::from(ReceiptStep::SCHEMA_VERSION),
-        },
-        extra: Map::new(),
-    };
-    Record::from_message(&message)
-}
-
-impl RetentionOutcome {
-    /// The `receipt.step` that records this decision, or `None` when there is none to record.
-    pub(crate) fn step_record(&self, policy: Retention) -> Option<Result<Record, Refusal>> {
-        let count = policy.count().get();
-        let mut detail = Map::new();
-        let (decision, because) = match self {
-            Self::WithinCount { .. } => return None,
-            Self::NotPerformed(why) => not_performed(*why),
-            Self::InFlight { counted } => {
-                counts(&mut detail, *counted, count);
-                (
-                    String::from("retention: nothing to delete"),
-                    alloc::format!(
-                        "{} but every receipt past the count is still in flight (no end line yet); only completed bundles, or incomplete ones unmodified for more than 24 hours by the filesystem's clock, are deleted (§5.1)",
-                        exceeded(*counted, count)
-                    ),
-                )
-            }
-            Self::WouldDelete { counted, receipts } => {
-                counts(&mut detail, *counted, count);
-                detail.insert(String::from("receipts"), strings(receipts));
-                (
-                    alloc::format!(
-                        "retention: would delete {} receipt bundle(s)",
-                        receipts.len()
-                    ),
-                    alloc::format!(
-                        "{}; a dry run performs no retention deletion (§4.3)",
-                        exceeded(*counted, count)
-                    ),
-                )
-            }
-            Self::Deleted {
-                counted,
-                receipts,
-                unfinished,
-                spared,
-                stranded,
-                ..
-            } => {
-                counts(&mut detail, *counted, count);
-                detail.insert(String::from("receipts"), strings(receipts));
-                let mut because = alloc::format!(
-                    "{}; the oldest completed bundles are deleted with their sidecars (§5.1)",
-                    exceeded(*counted, count)
-                );
-                if !spared.is_empty() {
-                    detail.insert(String::from("spared"), strings(spared));
-                    because.push_str(
-                        "; the bundles in spared have something other than a directory at their sidecar name, so neither name is touched",
-                    );
-                }
-                if !unfinished.is_empty() {
-                    detail.insert(String::from("unfinished"), strings(unfinished));
-                    because.push_str(
-                        "; the bundles in unfinished could not be wholly removed, and what remains of each is left in place",
-                    );
-                }
-                if !stranded.is_empty() {
-                    detail.insert(
-                        String::from("stranded"),
-                        Value::Array(stranded.iter().map(Stranded::to_value).collect()),
-                    );
-                    because.push_str(
-                        "; the entries in stranded were moved aside and could not be deleted or given their names back, which were taken meanwhile, so each is left under its quarantine name and not deleted",
-                    );
-                }
-                (
-                    alloc::format!("retention: deleted {} receipt bundle(s)", receipts.len()),
-                    because,
-                )
-            }
-        };
-        Some(step(decision, because, detail))
-    }
-}
-
-fn not_performed(why: NotRetained) -> (String, String) {
-    let because = match why {
-        NotRetained::NoHeldDirectory => {
-            "this host cannot hold the receipt directory open, and retention deletes only beneath a directory it holds (§5.1)"
-        }
-        NotRetained::Undeclared => {
-            "the run declares no delete bookkeeping whose scope covers the receipt directory, and a deletion is a declared effect (§4.3)"
-        }
-        NotRetained::Unlisted => "the receipt directory could not be listed (§5.1)",
-        NotRetained::Locked => {
-            "another retention pass holds the lock (.retention.lock in the receipt directory); a lock is never broken or aged out, so one left by a pass that stopped disables retention here until a person removes it (§5.1)"
-        }
-        NotRetained::LockFailed => {
-            "the retention lock (.retention.lock in the receipt directory) could not be taken, and no pass runs without it (§5.1)"
-        }
-        NotRetained::HeadNotInReceipt => {
-            "the head did not reach the receipt whole, so the receipt declares no deletion (§4.3)"
-        }
-    };
-    (
-        String::from("retention: not performed"),
-        String::from(because),
-    )
-}
-
-fn exceeded(counted: u64, count: u64) -> String {
-    alloc::format!(
-        "this tool has {counted} receipts here, {} over the retention count of {count}",
-        counted.saturating_sub(count)
-    )
-}
-
-fn counts(detail: &mut Map<String, Value>, counted: u64, count: u64) {
-    detail.insert(String::from("counted"), Value::from(counted));
-    detail.insert(String::from("count"), Value::from(count));
-}
-
-fn strings(items: &[String]) -> Value {
-    Value::Array(items.iter().cloned().map(Value::String).collect())
 }
