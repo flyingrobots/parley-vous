@@ -4,7 +4,8 @@
 //!
 //! The TypeScript writer's rows PE-1a, 4a, 4b, 9a, 9b, 11a, 17a, 17b, 17c, 20b, 21e and 35d, the
 //! carried cases of a receipt removed while its run writes and of a failed receipt write, and the
-//! relocation warning after the head. PE-17e and PE-19c (`receiptExtra`) are the next slice.
+//! relocation warning after the head. PE-17e and PE-19c's `receiptExtra` half are in
+//! `write_receipt_extra.rs`.
 
 #![allow(
     clippy::unwrap_used,

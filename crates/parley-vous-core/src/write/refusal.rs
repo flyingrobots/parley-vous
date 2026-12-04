@@ -13,7 +13,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::write::withhold::Withheld;
+use crate::write::withhold::{ScrubbedPointer, Withheld};
 
 /// How an integer field broke spec §1.5 rule 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +77,8 @@ pub enum Refusal {
     Invalid(Violation),
     /// The record carries `name`, which the writer owns: `t`, `seq` or `run` (spec §1.3). The record's
     /// own `_schema` is its stamp and not an owned member; an incomplete one is [`Refusal::NoSchema`].
+    /// The members only a receipt's copy carries (`receiptExtra`) carry none of the four, `_schema`
+    /// included: the stamp is the record's.
     OwnedMember {
         /// The member.
         name: String,
@@ -141,6 +143,13 @@ pub enum Refusal {
     /// §5.3). No `seq` was taken and nothing was written. The [`Withheld`] builds the structured
     /// error that stands in for it, and the run closes with status 4.
     Withheld(Box<Withheld>),
+    /// The receipt's copy of an event would hold another value than the record at a member they
+    /// share (`event` included): the copies of one event agree on every field they share (spec
+    /// §1.3). `at` names the member, scrubbed. Nothing is written and no `seq` is taken.
+    CopiesDisagree {
+        /// The shared member, as a JSON Pointer the writer scrubbed.
+        at: ScrubbedPointer,
+    },
     /// The record nests deeper than the core writes (`write::MAX_DEPTH` levels).
     TooDeep,
     /// The text of a record is not JSON this core reads: not JSON, a lone surrogate, nesting
@@ -217,6 +226,11 @@ impl fmt::Display for Refusal {
                 "the record was built from another supplied-secret state than the one it is written with",
             ),
             Self::Withheld(withheld) => withheld.fmt(f),
+            Self::CopiesDisagree { at } => write!(
+                f,
+                "the receipt's copy holds another value than the record at {} (spec §1.3)",
+                at.text().unwrap_or("a member whose name cannot be written")
+            ),
             Self::TooDeep => f.write_str("the record nests deeper than the core writes"),
             Self::Unreadable(why) => write!(f, "the record is not JSON the core reads: {why}"),
         }
