@@ -7,7 +7,7 @@
 //! is not a record is quarantined with a [`Defect`]. [`locate_receipt_files`] and
 //! [`read_located`] find a working directory's receipts, in both locations the writer may have
 //! used, and read them (spec §5). [`load_receipts`] folds what they find into [`Bundle`]s, one per
-//! run, validates each record against the schema for its exact pair, rules on replay
+//! run, validates each record (a recognised protocol pair against its exact schema document; an unknown protocol pair only in part, its envelope; a tool's own record, or one with no schema reference, stays unvalidated), rules on replay
 //! (`Bundle::replay`, [`Load::lookup`]) and [`fold_runs`] folds the runs of one invocation with one
 //! result. Not built: query and ranking, the digest and drill-down (flyingrobots/parley-vous#289,
 //! #290 and #292). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
