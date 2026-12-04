@@ -38,7 +38,8 @@ use crate::messages::Error as ErrorMessage;
 use crate::schema::{Declared, evaluate_declared};
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
-use crate::write::secrets::SecretSet;
+use crate::write::scrub::Pointer;
+use crate::write::secrets::{REDACTED, SecretSet};
 
 /// The code of the error that stands in for a record redaction made invalid (spec §5.3).
 pub const REDACTION_CONFLICT_CODE: &str = "redaction.schema_conflict";
@@ -233,7 +234,13 @@ impl Withheld {
             Value::String(String::from(ErrorMessage::SCHEMA_VERSION)),
         );
         members.insert(String::from("_schema"), Value::Object(stamp));
-        Record::from_map(members)
+        // The pointers are written as they are: each was made by `ScrubbedPointer`.
+        let mut places: Vec<String> = Vec::new();
+        if let Self::Conflict { at, .. } = self {
+            places.extend((0..at.len()).map(|i| format!("/detail/at/{i}")));
+        }
+        places.extend((0..redacted.len()).map(|i| format!("/detail/redacted/{i}")));
+        Ok(Record::from_map(members)?.with_verbatim_places(places))
     }
 }
 
@@ -273,33 +280,112 @@ impl Withheld {
     }
 }
 
-/// Where in the error's `detail.redacted` a pointer holds a replacement: the pointers of the places
-/// the scrub changed in the withheld record were scrubbed when it was (a renamed member is
-/// `[redacted]`), so a marker in one is a replacement the error line carries and must record.
-fn replaced_in_redacted(redacted: &[String]) -> Vec<String> {
+/// Where in the error's `detail.redacted` a pointer holds a replacement: those whose scrub
+/// replaced a name, by the pointer's own flag and not by the look of its text.
+fn replaced_in_redacted(redacted: &[ScrubbedPointer]) -> Vec<String> {
     redacted
         .iter()
         .enumerate()
-        .filter(|(_, pointer)| pointer.contains(crate::write::secrets::REDACTED))
+        .filter(|(_, pointer)| pointer.replaced)
         .map(|(index, _)| format!("/detail/redacted/{index}"))
         .collect()
 }
 
-/// A JSON Pointer with every reference token scrubbed: each is unescaped, has its secrets
-/// replaced, and is escaped again, so a name that is a secret (or holds one) becomes
-/// `[redacted]` whichever way the pointer spells it.
-fn scrub_pointer(pointer: &str, secrets: &SecretSet) -> String {
-    if pointer.is_empty() {
-        return String::new();
+/// A JSON Pointer the writer scrubbed, and whether it replaced anything. It is the one type for a
+/// pointer that goes into an error the writer builds: it is made by [`ScrubbedPointer::new`] (or
+/// from a pointer the scrub of the record itself found), so its text has been checked against
+/// every secret as a whole, and the record that carries it marks its place as written as it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ScrubbedPointer {
+    /// The pointer as it is written.
+    pub(crate) text: String,
+    /// A replacement happened: a name was replaced, or the whole pointer was withheld. Never
+    /// inferred from the marker's spelling: a member literally named `[redacted]` was not
+    /// replaced.
+    pub(crate) replaced: bool,
+}
+
+impl ScrubbedPointer {
+    /// A pointer the scrub of the record itself found: its names were scrubbed as they were
+    /// found, and a replaced name is what makes it `replaced`.
+    pub(crate) fn from_found(found: &Pointer) -> Self {
+        Self {
+            text: String::from(found.text()),
+            replaced: found.is_renamed(),
+        }
     }
+
+    /// `raw`, a pointer whose names may be the record's (already scrubbed) or the schema's (raw),
+    /// scrubbed: (1) each decoded token has its secrets replaced, a marker already in a token being
+    /// the writer's own and left alone; (2) then the whole assembled text is checked against every
+    /// secret, since one can span a `/` and a key (`/note`), and if one still occurs outside a
+    /// marker the whole pointer becomes the placeholder `/[redacted]`; (3) `replaced` is true only
+    /// when a replacement was made.
+    pub(crate) fn new(raw: &str, secrets: &SecretSet) -> Self {
+        if raw.is_empty() {
+            return Self {
+                text: String::new(),
+                replaced: false,
+            };
+        }
+        let mut text = String::new();
+        let mut replaced = false;
+        for token in raw.split('/').skip(1) {
+            let name = token.replace("~1", "/").replace("~0", "~");
+            let (name, changed) = scrub_keeping_markers(&name, secrets);
+            replaced |= changed;
+            text.push('/');
+            text.push_str(&name.replace('~', "~0").replace('/', "~1"));
+        }
+        if occurs_outside_markers(secrets, &text) {
+            return Self {
+                text: format!("/{REDACTED}"),
+                replaced: true,
+            };
+        }
+        Self { text, replaced }
+    }
+}
+
+/// `name` with its secrets replaced, leaving a marker that is already in it alone (the writer's
+/// own text), and whether anything was replaced.
+fn scrub_keeping_markers(name: &str, secrets: &SecretSet) -> (String, bool) {
     let mut out = String::new();
-    for token in pointer.split('/').skip(1) {
-        let name = token.replace("~1", "/").replace("~0", "~");
-        let name = secrets.replace(&name).unwrap_or(name);
-        out.push('/');
-        out.push_str(&name.replace('~', "~0").replace('/', "~1"));
+    let mut changed = false;
+    let mut rest = name;
+    while !rest.is_empty() {
+        let (piece, marker, after) = match rest.find(REDACTED) {
+            Some(at) => (
+                rest.get(..at).unwrap_or(""),
+                REDACTED,
+                rest.get(at + REDACTED.len()..).unwrap_or(""),
+            ),
+            None => (rest, "", ""),
+        };
+        match secrets.replace(piece) {
+            Some(replaced) => {
+                changed = true;
+                out.push_str(&replaced);
+            }
+            None => out.push_str(piece),
+        }
+        out.push_str(marker);
+        rest = after;
     }
-    out
+    (out, changed)
+}
+
+/// Whether a declared secret occurs in `text` other than wholly inside a marker `[redacted]`.
+fn occurs_outside_markers(secrets: &SecretSet, text: &str) -> bool {
+    let markers: Vec<(usize, usize)> = text
+        .match_indices(REDACTED)
+        .map(|(at, found)| (at, at + found.len()))
+        .collect();
+    secrets.spans(text).into_iter().any(|(start, end)| {
+        !markers
+            .iter()
+            .any(|(m_start, m_end)| *m_start <= start && end <= *m_end)
+    })
 }
 
 /// What the evaluator could not decide, with the pointer it begins with scrubbed: a gap is a fixed
@@ -307,7 +393,7 @@ fn scrub_pointer(pointer: &str, secrets: &SecretSet) -> String {
 fn scrub_gap(gap: &str, secrets: &SecretSet) -> String {
     match gap.split_once(' ') {
         Some((pointer, rest)) if pointer.is_empty() || pointer.starts_with('/') => {
-            format!("{} {rest}", scrub_pointer(pointer, secrets))
+            format!("{} {rest}", ScrubbedPointer::new(pointer, secrets).text)
         }
         _ => String::from(gap),
     }
@@ -355,7 +441,7 @@ pub(crate) fn judge(
     original: &Map<String, Value>,
     scrubbed: &Map<String, Value>,
     head: &Map<String, Value>,
-    redacted: &[String],
+    redacted: &[ScrubbedPointer],
     pair: (&str, &str),
 ) -> Result<(), Box<Withheld>> {
     let event = head
@@ -380,7 +466,7 @@ pub(crate) fn judge(
                     event: String::from(event),
                     id,
                     version,
-                    redacted: redacted.to_vec(),
+                    redacted: redacted.iter().map(|p| p.text.clone()).collect(),
                     replaced: replaced_in_redacted(redacted),
                     construct: gaps
                         .first()
@@ -427,12 +513,12 @@ pub(crate) fn judge(
     let mut at_seen: BTreeSet<String> = BTreeSet::new();
     let mut replaced: Vec<String> = Vec::new();
     for pointer in raw {
-        let scrubbed = scrub_pointer(&pointer, secrets);
-        if at_seen.insert(scrubbed.clone()) {
-            if scrubbed != pointer {
+        let scrubbed = ScrubbedPointer::new(&pointer, secrets);
+        if at_seen.insert(scrubbed.text.clone()) {
+            if scrubbed.replaced {
                 replaced.push(format!("/detail/at/{}", at.len()));
             }
-            at.push(scrubbed);
+            at.push(scrubbed.text);
         }
     }
     replaced.extend(replaced_in_redacted(redacted));
@@ -441,7 +527,7 @@ pub(crate) fn judge(
         id,
         version,
         at,
-        redacted: redacted.to_vec(),
+        redacted: redacted.iter().map(|p| p.text.clone()).collect(),
         replaced,
     }))
 }

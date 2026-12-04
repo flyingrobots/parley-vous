@@ -20,7 +20,7 @@ use serde_json::{Map, Value};
 
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::secrets::{REDACTED, SecretSet};
-use crate::write::shape::{escape, matches};
+use crate::write::shape::{escape, matches, pointer};
 
 /// How a record is scrubbed.
 #[derive(Debug, Clone, Copy)]
@@ -49,7 +49,7 @@ pub enum Scrub<'a> {
 /// tool's object (`resolved`) can hold a tool's string under any name at all, `id` and `name`
 /// included, and it is scrubbed there. A tool's own diagnostic is not writer-built, and its `code`
 /// is scrubbed like anything else.
-const EXEMPT: [&str; 16] = [
+const EXEMPT: [&str; 13] = [
     "/tool",
     "/v",
     "/inv",
@@ -63,14 +63,6 @@ const EXEMPT: [&str; 16] = [
     "/effects/bookkeeping/*/op",
     "/emits/*/id",
     "/emits/*/version",
-    // JSON Pointers the writer already scrubbed token by token when it built an error that names
-    // fields (`Withheld::to_record`, the withheld-record error): scrubbed again, a pointer that
-    // is already `/[redacted]` would become `/[[redacted]acted]` when a secret is a piece of the
-    // marker. Each is the writer's own text, and the places that held a replacement are
-    // recorded by the caller (`replaced_at`).
-    "/detail/at/*",
-    "/detail/redacted/*",
-    "/fields/*",
 ];
 
 /// The body with every secret replaced, and the JSON Pointer of each place that changed, in the
@@ -99,11 +91,29 @@ pub(crate) fn scrub_body_pointers(
     secrets: &SecretSet,
     how: &Scrub<'_>,
 ) -> Result<(Map<String, Value>, Vec<Pointer>), Refusal> {
+    scrub_body_pointers_at(body, secrets, how, &[])
+}
+
+/// As [`scrub_body_pointers`], writing the strings at `places` (JSON Pointers into the body, from
+/// the record's builder) as they are: the builder made them from a `ScrubbedPointer`, whose whole
+/// text was checked against every secret. Nothing else is exempt but the writer's fixed positions.
+///
+/// # Errors
+///
+/// As [`scrub_body`].
+pub(crate) fn scrub_body_pointers_at(
+    body: &Map<String, Value>,
+    secrets: &SecretSet,
+    how: &Scrub<'_>,
+    places: &[String],
+) -> Result<(Map<String, Value>, Vec<Pointer>), Refusal> {
     if secrets.is_empty() {
         return Ok((body.clone(), Vec::new()));
     }
     let mut walker = Walker {
         secrets,
+        places,
+        renamed: Vec::new(),
         full: matches!(how, Scrub::Tool),
         path: Vec::new(),
         names: Vec::new(),
@@ -140,6 +150,8 @@ pub(crate) fn scrub_value(
     }
     let mut walker = Walker {
         secrets,
+        places: &[],
+        renamed: Vec::new(),
         full: matches!(how, Scrub::Tool),
         path: Vec::new(),
         names: Vec::new(),
@@ -162,6 +174,8 @@ pub(crate) struct Pointer {
     text: String,
     /// One flag per byte of `text`: true for a byte from a tool's member name.
     tool: Vec<bool>,
+    /// Some member name on the way was replaced by the scrub.
+    renamed: bool,
 }
 
 impl Pointer {
@@ -172,11 +186,21 @@ impl Pointer {
         Self {
             text: format!("{prefix}{}", self.text),
             tool,
+            renamed: self.renamed,
         }
     }
 
     pub(crate) fn into_text(self) -> String {
         self.text
+    }
+
+    /// Whether the scrub replaced a member name on the way to the place this names.
+    pub(crate) fn is_renamed(&self) -> bool {
+        self.renamed
+    }
+
+    pub(crate) fn text(&self) -> &str {
+        &self.text
     }
 }
 
@@ -224,6 +248,11 @@ pub(crate) fn check_publishable(secrets: &SecretSet, pointers: &[Pointer]) -> Re
 
 struct Walker<'a> {
     secrets: &'a SecretSet,
+    /// Places (JSON Pointers) whose strings the record's builder wrote already scrubbed: written
+    /// as they are (see `Record::with_verbatim_places`).
+    places: &'a [String],
+    /// Whether each segment of `path` is a member name the scrub replaced.
+    renamed: Vec<bool>,
     /// Tool mode: scalars and member names are scrubbed too.
     full: bool,
     path: Vec<String>,
@@ -233,6 +262,13 @@ struct Walker<'a> {
 }
 
 impl Walker<'_> {
+    /// Whether the string at the current place is the writer's own and is written as it is.
+    fn own(&self) -> bool {
+        !self.full
+            && (exempt(&self.path)
+                || (!self.places.is_empty() && self.places.contains(&pointer(&self.path))))
+    }
+
     fn name(&self, name: &str) -> String {
         if self.full {
             self.secrets
@@ -254,7 +290,12 @@ impl Walker<'_> {
             tool.extend(core::iter::repeat_n(self.full && *is_name, escaped.len()));
             text.push_str(&escaped);
         }
-        self.found.push(Pointer { text, tool });
+        let renamed = self.renamed.iter().any(|r| *r);
+        self.found.push(Pointer {
+            text,
+            tool,
+            renamed,
+        });
     }
 
     /// An object's members scrubbed, those named in `verbatim` left as given.
@@ -268,9 +309,10 @@ impl Walker<'_> {
             let renamed = self.name(name);
             self.path.push(renamed.clone());
             self.names.push(true);
+            self.renamed.push(renamed != *name);
             let kept = match member {
                 _ if verbatim.contains(&name.as_str()) => member.clone(),
-                Value::String(_) if !self.full && exempt(&self.path) => member.clone(),
+                Value::String(_) if self.own() => member.clone(),
                 _ => self.value(member)?,
             };
             if renamed != *name {
@@ -278,6 +320,7 @@ impl Walker<'_> {
             }
             self.path.pop();
             self.names.pop();
+            self.renamed.pop();
             if out.insert(renamed, kept).is_some() {
                 return Err(Refusal::Invalid(Violation::RepeatedName));
             }
@@ -288,7 +331,7 @@ impl Walker<'_> {
     fn value(&mut self, value: &Value) -> Result<Value, Refusal> {
         Ok(match value {
             // The writer's own positions hold, whether the string is a member or an array item.
-            Value::String(_) if !self.full && exempt(&self.path) => value.clone(),
+            Value::String(_) if self.own() => value.clone(),
             Value::String(text) => match self.secrets.replace(text) {
                 Some(replaced) => {
                     self.mark();
@@ -321,9 +364,11 @@ impl Walker<'_> {
                 for (index, item) in items.iter().enumerate() {
                     self.path.push(format!("{index}"));
                     self.names.push(false);
+                    self.renamed.push(false);
                     out.push(self.value(item)?);
                     self.path.pop();
                     self.names.pop();
+                    self.renamed.pop();
                 }
                 Value::Array(out)
             }

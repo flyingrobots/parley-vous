@@ -54,9 +54,8 @@ use crate::write::line::Line;
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
 use crate::write::scrub::Scrub;
-use crate::write::secrets::REDACTED;
 use crate::write::start::{Started, remove_receipt_file};
-use crate::write::withhold::{Check, Withheld};
+use crate::write::withhold::{Check, ScrubbedPointer, Withheld};
 
 /// The size, in bytes of a line without its newline, above which the receipt stores the record
 /// beside itself (spec §5).
@@ -185,7 +184,7 @@ enum Pending {
     /// A record that was withheld, with what is safe to say of it: the pointers of the fields
     /// that broke their schema and the record's schema pair (spec §5.3).
     Withheld {
-        fields: Vec<String>,
+        fields: Vec<ScrubbedPointer>,
         schema_id: String,
         schema_version: String,
     },
@@ -688,14 +687,18 @@ impl Run {
         ) {
             self.failed = true;
             // Every place the line broke its schema, not the first the check found.
-            let mut fields = self.started.writer.take_refused_at();
-            if fields.is_empty()
+            let mut raw_fields = self.started.writer.take_refused_at();
+            if raw_fields.is_empty()
                 && let Refusal::Invalid(
                     Violation::Type { at } | Violation::Null { at } | Violation::Integer { at, .. },
                 ) = &refusal
             {
-                fields.push(at.clone());
+                raw_fields.push(at.clone());
             }
+            let fields: Vec<ScrubbedPointer> = raw_fields
+                .iter()
+                .map(|raw| self.started.writer.scrub_pointer(raw))
+                .collect();
             // The schema pair is the tool's text and is kept as it came: the error's own line
             // scrubs it once, as it is written, and records the replacement (spec §5.3). The queue
             // prints none of it (`Pending`'s `Debug`).
@@ -989,7 +992,7 @@ impl Run {
                         Pending::Withheld { fields, .. } => fields
                             .iter()
                             .enumerate()
-                            .filter(|(_, field)| field.contains(REDACTED))
+                            .filter(|(_, field)| field.replaced)
                             .map(|(index, _)| alloc::format!("/fields/{index}"))
                             .collect(),
                         _ => Vec::new(),
@@ -1037,7 +1040,7 @@ fn redaction_record(seq: u64, at: &str) -> Result<Record, Refusal> {
 /// and the record's schema by its `id` and `version` (spec §5.3). Never the value or the
 /// validator's message.
 fn withheld_record(
-    fields: &[String],
+    fields: &[ScrubbedPointer],
     schema_id: &str,
     schema_version: &str,
 ) -> Result<Record, Refusal> {
@@ -1047,7 +1050,7 @@ fn withheld_record(
         serde_json::Value::Array(
             fields
                 .iter()
-                .map(|f| serde_json::Value::String(f.clone()))
+                .map(|f| serde_json::Value::String(f.text.clone()))
                 .collect(),
         ),
     );
@@ -1064,11 +1067,16 @@ fn withheld_record(
         String::from("record_schema"),
         serde_json::Value::Object(pair),
     );
-    error_record_with(
+    // The field pointers are written as they are: each was made by `ScrubbedPointer`.
+    let places = (0..fields.len())
+        .map(|i| alloc::format!("/fields/{i}"))
+        .collect();
+    Ok(error_record_with(
         "output.record_withheld",
         "a record could not be written and was withheld; the run ends with status 4",
         extra,
-    )
+    )?
+    .with_verbatim_places(places))
 }
 
 fn error_record(code: &str, problem: &str) -> Result<Record, Refusal> {
@@ -1243,7 +1251,10 @@ mod tests {
     fn a_field_pointer_scrubbed_before_the_error_was_built_is_written_once_and_recorded() {
         let (mut run, mut fs, mut clock, mut streams) = started_with(&["red"]);
         run.pending.push_back(Pending::Withheld {
-            fields: alloc::vec![String::from("/[redacted]")],
+            fields: alloc::vec![ScrubbedPointer {
+                text: String::from("/[redacted]"),
+                replaced: true,
+            }],
             schema_id: String::from("x.y"),
             schema_version: String::from("1.0.0"),
         });

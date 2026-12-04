@@ -2823,3 +2823,27 @@ fn a_pointer_scrubbed_before_the_error_was_built_survives_the_unchecked_error_an
         "{places:?}"
     );
 }
+
+#[test]
+fn a_pointer_that_would_carry_a_slash_secret_is_nowhere_in_the_receipt() {
+    // `/note` is a secret, and the record's `note` member held another secret value.
+    let mut w = world();
+    let mut run = started(&mut w, &["/note", "42"], &Map::new());
+    let refused =
+        record(r#"{"event":"result","note":42,"_schema":{"id":"x.result","version":"1.0.0"}}"#);
+    assert!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &refused,
+            &Scrub::Tool
+        )
+        .is_err()
+    );
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let text = String::from_utf8(w.fs.read(&run.started().place.path).unwrap()).unwrap();
+    assert!(!text.contains("/note"), "{text}");
+}

@@ -11,9 +11,10 @@ use crate::write::check::{check_line, violations_of};
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 use crate::write::render::{LineParts, render_line};
-use crate::write::scrub::{Pointer, Scrub, check_publishable, scrub_body_pointers};
+use crate::write::scrub::{Pointer, Scrub, check_publishable, scrub_body_pointers_at};
 use crate::write::secrets::SecretSet;
 use crate::write::shape::shape_for;
+use crate::write::withhold::ScrubbedPointer;
 use crate::write::withhold::{Check, judge};
 
 /// The latest time a run id's 48 bits hold: 2^48-1 ms, in the year 10889.
@@ -187,6 +188,11 @@ impl LineWriter {
             .unwrap_or_else(|| String::from(text))
     }
 
+    /// `raw`, a JSON Pointer, scrubbed as this writer scrubs.
+    pub(crate) fn scrub_pointer(&self, raw: &str) -> ScrubbedPointer {
+        ScrubbedPointer::new(raw, &self.secrets)
+    }
+
     /// Whether this writer scrubs with exactly `secrets`.
     pub(crate) fn scrubs_with(&self, secrets: &SecretSet) -> bool {
         self.secrets == *secrets
@@ -251,8 +257,15 @@ impl LineWriter {
         if matches!(scrub, Scrub::Tool) && self.secrets.occurs_in(record.event()) {
             return Err(Refusal::EventCarriesSecret);
         }
-        let (body, found) = scrub_body_pointers(record.body(), &self.secrets, scrub)?;
+        let (body, found) = scrub_body_pointers_at(
+            record.body(),
+            &self.secrets,
+            scrub,
+            record.verbatim_places(),
+        )?;
         check_publishable(&self.secrets, &found)?;
+        let scrubbed_found: Vec<ScrubbedPointer> =
+            found.iter().map(ScrubbedPointer::from_found).collect();
         let redacted_at: Vec<String> = found.into_iter().map(Pointer::into_text).collect();
         let t = line_time(clock.wall())?;
         let seq = self.next_seq;
@@ -284,7 +297,7 @@ impl LineWriter {
                 record.body(),
                 &body,
                 &head,
-                &redacted_at,
+                &scrubbed_found,
                 (record.schema_id(), record.schema_version()),
             )
             .map_err(Refusal::Withheld)?;

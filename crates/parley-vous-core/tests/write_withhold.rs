@@ -594,3 +594,38 @@ fn the_error_line_carries_the_places_a_pointer_was_scrubbed_before_it_was_built(
     ));
     assert_eq!(held.replaced_at(), Vec::<String>::new());
 }
+
+// Codex round 33: a pointer is one type, scrubbed whole, and `replaced` is a fact
+
+#[test]
+fn a_member_literally_named_like_the_marker_is_not_a_replacement() {
+    // Only the value was scrubbed: the pointer names a member that was never replaced, so the
+    // error line has nothing to record at its pointers.
+    let mut w = world(&["42"]);
+    let schema = json!({"properties": {"[redacted]": {"type": "integer"}}});
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"[redacted]": 42})),
+        Some(&schema),
+        &[],
+    ));
+    assert_eq!(held.pointers(), ["/[redacted]"]);
+    assert_eq!(held.replaced_at(), Vec::<String>::new());
+}
+
+#[test]
+fn a_secret_that_spans_a_slash_and_a_key_withholds_the_whole_pointer() {
+    // The schema requires `note`; the record lacks it. No token holds the secret `/note`, the
+    // assembled pointer is it.
+    let mut w = world(&["/note", "42"]);
+    let schema = json!({"required": ["note"], "properties": {"value": {"type": "integer"}}});
+    let held = withheld(write(
+        &mut w,
+        &result(json!({"value": 42})),
+        Some(&schema),
+        &[],
+    ));
+    let line = error_line(&mut w, &held);
+    assert!(!line.contains("/note"), "{line}");
+    assert!(held.replaced_at().iter().all(|place| !place.is_empty()));
+}
