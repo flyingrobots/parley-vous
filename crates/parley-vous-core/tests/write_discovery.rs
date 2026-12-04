@@ -1072,11 +1072,13 @@ fn a_pin_anywhere_but_the_roots_stamp_property_is_refused_as_unverifiable_naming
         json!({"if": {"dependentRequired": {"_schema": ["id"]}}, "then": {"type": "object"}}),
         json!({"propertyNames": {"const": "_schema"}}),
         json!({"anyOf": [{"properties": {"_schema": {"const": 1}}}]}),
+        json!({"anyOf": [{"propertyNames": {"pattern": "^[a-z]"}}]}),
+        json!({"allOf": [{"dependentSchemas": {"kind": {"$ref": "#/$defs/x"}}}]}),
+        json!({"allOf": [{"dependentSchemas": {"kind": {"required": ["_schema"]}}}]}),
         json!({"allOf": [{"dependentSchemas": {"_schema": {"type": "object"}}}]}),
         json!({"oneOf": [{"patternProperties": {"x": {"type": "string"}}}]}),
         // The stamp named in a definition, a root `const` or `enum` that fixes the whole object,
         // a branch whose `additionalProperties` could forbid it.
-        json!({"$defs": {"stamp": other.clone()}, "type": "object"}),
         json!({"const": {"_schema": {"id": "count.other", "version": "1.0.0"}}}),
         json!({"enum": [{"_schema": {"id": "count.other", "version": "1.0.0"}}]}),
         json!({"allOf": [{"additionalProperties": false}]}),
@@ -1194,6 +1196,20 @@ fn documents_that_say_nothing_harmful_about_the_stamp_verify() {
     );
     accepts(
         json!({"required": ["event", "_schema"], "properties": {"event": {"const": "plan"}, "_schema": stamp["_schema"].clone()}}),
+    );
+    // Only schemas that apply to the ROOT OBJECT can constrain its `_schema`: what other instances
+    // are held to, or what is only reachable through a `$ref` (refused at the root), is not scanned.
+    accepts(
+        json!({"type": "object", "properties": {"details": {"type": "object", "propertyNames": {"description": "_schema", "pattern": "^[a-z]"},
+        "required": ["_schema"], "patternProperties": {"^_": {"const": 1}}, "$ref": "#/$defs/x"}}}),
+    );
+    accepts(
+        json!({"type": "object", "$defs": {"stamp": {"required": ["_schema"], "properties": {"_schema": {"const": 1}}}},
+        "unevaluatedItems": {"required": ["_schema"]}, "items": {"required": ["_schema"]}, "contains": {"required": ["_schema"]},
+        "prefixItems": [{"required": ["_schema"]}], "properties": {"list": {"items": {"propertyNames": {"const": "_schema"}}}}}),
+    );
+    accepts(
+        json!({"type": "object", "additionalProperties": {"required": ["_schema"]}, "properties": stamp}),
     );
     // No stamp property and no restriction: it pins nothing.
     accepts(json!({"type": "object"}));

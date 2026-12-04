@@ -548,100 +548,73 @@ fn add_type<'a>(
     }
 }
 
-/// Root keywords that can apply to member names the document does not list, so that `_schema` could
-/// be constrained by them: the identity check does not follow them.
-const WIDE: [&str; 8] = [
-    "patternProperties",
-    "propertyNames",
-    "unevaluatedProperties",
-    "dependentSchemas",
-    "$ref",
-    "$dynamicRef",
-    "$recursiveRef",
-    "$defs",
-];
-
-/// Keywords of a subschema that applies to the same object that fix or reach a member by more than
-/// its name: with the root's wide keywords, anything that could constrain `_schema` from a branch.
-const WIDE_IN_BRANCH: [&str; 3] = ["additionalProperties", "const", "enum"];
-
-/// Whether any string anywhere in `value` is `_schema`.
-fn has_stamp_string(value: &Value) -> bool {
-    match value {
-        Value::String(text) => text == "_schema",
-        Value::Array(items) => items.iter().any(has_stamp_string),
-        Value::Object(map) => map.values().any(has_stamp_string),
-        _ => false,
-    }
-}
-
-/// Whether the keyword `key`, holding `held`, names `_schema` as a MEMBER NAME: in a `required`
-/// list, as a key or a value of `dependentRequired`, as a key of `dependentSchemas`, `properties`
-/// or `patternProperties`, or in a `propertyNames` subschema, or in a subschema it holds. A
-/// `description`, a `title`, an `example`, a `default`, or a `const` on another property's value
-/// that says `_schema` is data and does not.
-fn names_stamp(key: &str, held: &Value) -> bool {
+/// Whether the schema level `level`, which applies to the root object instance itself, could
+/// constrain its `_schema` member by something the identity check does not follow, looking at this
+/// level and, recursively, at the subschemas that apply to the SAME instance in place (`allOf`,
+/// `anyOf`, `oneOf` and `not`, `if`, `then`, `else`, and the values of `dependentSchemas`). A level
+/// is unverifiable when it:
+/// - holds `$ref`, `$dynamicRef` or `$recursiveRef` (references are not followed);
+/// - names `_schema` as a member: in a `required` (except the root's own), as a key or a value of
+///   `dependentRequired`, as a key of `dependentSchemas`, `properties` or `patternProperties`
+///   (except the root's own `properties._schema`, which is the supported form);
+/// - holds `patternProperties`, `unevaluatedProperties`, or a `propertyNames` that constrains
+///   anything beyond annotations, which apply to member names it does not list;
+/// - holds `additionalProperties`, which applies to every member not listed in this level, except
+///   at the root when the root lists `_schema` (the root's own `additionalProperties` is read
+///   separately);
+/// - holds `const` or `enum`, which fix the whole object.
+///
+/// Nothing else is scanned: `properties.<other>`, `items`, `prefixItems`, `contains`,
+/// `additionalProperties` and `unevaluatedItems` subschemas, and `$defs` constrain other instances,
+/// or are reachable only through a `$ref`, which is refused where it applies.
+fn level_unverifiable(level: &Map<String, Value>, is_root: bool) -> bool {
     let is_stamp = |v: &Value| v.as_str() == Some("_schema");
-    match key {
-        "required" => held
-            .as_array()
-            .is_some_and(|names| names.iter().any(is_stamp)),
-        "dependentRequired" => held.as_object().is_some_and(|map| {
-            map.iter().any(|(k, v)| {
-                k == "_schema" || v.as_array().is_some_and(|names| names.iter().any(is_stamp))
-            })
-        }),
-        "dependentSchemas" | "properties" | "patternProperties" => held
-            .as_object()
-            .is_some_and(|map| map.iter().any(|(k, v)| k == "_schema" || mentions_stamp(v))),
-        "propertyNames" => has_stamp_string(held),
-        "$defs" | "definitions" => held
-            .as_object()
-            .is_some_and(|map| map.values().any(mentions_stamp)),
-        "allOf" | "anyOf" | "oneOf" | "prefixItems" => held
-            .as_array()
-            .is_some_and(|list| list.iter().any(mentions_stamp)),
-        "not"
-        | "if"
-        | "then"
-        | "else"
-        | "additionalProperties"
-        | "unevaluatedProperties"
-        | "items"
-        | "contains" => mentions_stamp(held),
-        _ => false,
+    for (key, held) in level {
+        let blocks = match key.as_str() {
+            "$ref"
+            | "$dynamicRef"
+            | "$recursiveRef"
+            | "patternProperties"
+            | "unevaluatedProperties"
+            | "const"
+            | "enum" => true,
+            "propertyNames" => {
+                held.as_object()
+                    .is_some_and(|m| m.keys().any(|k| !ANNOTATIONS.contains(&k.as_str())))
+                    || held == &Value::Bool(false)
+            }
+            "additionalProperties" => !is_root,
+            "required" => {
+                !is_root
+                    && held
+                        .as_array()
+                        .is_some_and(|names| names.iter().any(is_stamp))
+            }
+            "dependentRequired" => held.as_object().is_some_and(|m| {
+                m.iter().any(|(k, v)| {
+                    k == "_schema" || v.as_array().is_some_and(|names| names.iter().any(is_stamp))
+                })
+            }),
+            "properties" => !is_root && held.as_object().is_some_and(|m| m.contains_key("_schema")),
+            "dependentSchemas" => held.as_object().is_some_and(|m| {
+                m.contains_key("_schema")
+                    || m.values()
+                        .any(|v| v.as_object().is_some_and(|l| level_unverifiable(l, false)))
+            }),
+            "allOf" | "anyOf" | "oneOf" => held.as_array().is_some_and(|list| {
+                list.iter()
+                    .any(|v| v.as_object().is_some_and(|l| level_unverifiable(l, false)))
+            }),
+            "not" | "if" | "then" | "else" => held
+                .as_object()
+                .is_some_and(|l| level_unverifiable(l, false)),
+            _ => false,
+        };
+        if blocks {
+            return true;
+        }
     }
-}
-
-/// Whether a schema names `_schema` as a member name anywhere ([`names_stamp`]).
-fn mentions_stamp(schema: &Value) -> bool {
-    match schema {
-        Value::Object(map) => map.iter().any(|(k, v)| names_stamp(k, v)),
-        Value::Array(items) => items.iter().any(mentions_stamp),
-        _ => false,
-    }
-}
-
-/// Whether a root applicator's subschema (or list of them) mentions `_schema`, or holds, at the
-/// level that applies to the object itself or in a nested applicator, a keyword that could reach
-/// `_schema` by more than its name. A `const` or `enum` inside a `properties` value constrains that
-/// member and is not one.
-fn reaches_stamp(value: &Value) -> bool {
-    if mentions_stamp(value) {
-        return true;
-    }
-    match value {
-        Value::Object(map) => map.iter().any(|(key, held)| {
-            WIDE.contains(&key.as_str())
-                || WIDE_IN_BRANCH.contains(&key.as_str())
-                || (matches!(
-                    key.as_str(),
-                    "allOf" | "anyOf" | "oneOf" | "not" | "if" | "then" | "else"
-                ) && reaches_stamp(held))
-        }),
-        Value::Array(items) => items.iter().any(reaches_stamp),
-        _ => false,
-    }
+    false
 }
 
 /// The annotation keywords, which constrain nothing.
@@ -713,18 +686,24 @@ fn named_text(sub: &Value) -> Option<String> {
 /// (a boolean) there. That form is read directly: a stamp that does not allow the declared pair is
 /// a [`DiscoveryError::PairMismatch`].
 ///
-/// **Refused as unverifiable.** Anything else that could constrain `_schema` is not followed, and
-/// the document is refused with [`DiscoveryError::PairUnverifiable`], naming the pair and nothing
-/// of the document: `_schema` as a key anywhere but the root's `properties` (in a branch of
-/// `allOf`, `anyOf`, `oneOf`, `not`, `if`, `then`, `else`, a definition); a root keyword that can
-/// apply to arbitrary member names (`patternProperties`, `propertyNames`, `unevaluatedProperties`,
-/// `dependentSchemas`, `$ref`, `$dynamicRef`, `$recursiveRef`); a root `const` or `enum`; a root
-/// applicator that holds such a keyword, `additionalProperties`, `const` or `enum`; a root
-/// `additionalProperties` that is a schema where the root does not list `_schema`; a stamp
-/// subschema using a keyword outside the supported form; another dialect. A construct on any other
-/// member (a `pattern`, a `format`) or an applicator that never mentions `_schema` is not a
-/// reason: those documents verify. A root `additionalProperties: false` with no
-/// `properties._schema` forbids the stamp and is a mismatch.
+/// **The principle.** Only a schema that applies to the ROOT OBJECT INSTANCE can constrain the
+/// root's `_schema` member: the root schema and, recursively, the subschemas of its in-place
+/// applicators at that same instance (`allOf`, `anyOf`, `oneOf`, `not`, `if`, `then`, `else`, the
+/// values of `dependentSchemas`). Those levels are scanned ([`level_unverifiable`]) and nothing
+/// else is: `properties.<other>`, `items`, `prefixItems`, `contains`, `unevaluatedItems`,
+/// `additionalProperties` subschemas and `$defs` constrain other instances, or are reachable only
+/// through a `$ref`, which is refused where it applies.
+///
+/// **Refused as unverifiable**, with [`DiscoveryError::PairUnverifiable`] naming the pair and
+/// nothing of the document: at one of those levels, a `$ref`, `$dynamicRef` or `$recursiveRef`; a
+/// member-name mention of `_schema` (a `required` other than the root's own, a
+/// `dependentRequired` key or value, a `dependentSchemas`, `properties` or `patternProperties` key,
+/// other than the root's own `properties._schema`); `patternProperties`, `unevaluatedProperties`, or
+/// a `propertyNames` that constrains anything beyond annotations; `additionalProperties` below the
+/// root; a `const` or `enum`; another dialect; or a stamp subschema using a keyword outside the
+/// supported form. A construct on any other member (a `pattern`, a `format`), and `_schema` as data
+/// (a `description`, a `default`, a `const` on another property), verify. A root
+/// `additionalProperties: false` with no `properties._schema` forbids the stamp and is a mismatch.
 fn identity_check(document: &Value, id: &str, version: &str) -> Result<(), DiscoveryError> {
     let declared = name_of(id, version);
     let unverifiable = || DiscoveryError::PairUnverifiable {
@@ -746,29 +725,9 @@ fn identity_check(document: &Value, id: &str, version: &str) -> Result<(), Disco
         return Err(unverifiable());
     }
     let stamp = root.get("properties").and_then(|p| p.get("_schema"));
-    for (key, held) in root {
-        let wide = WIDE.contains(&key.as_str()) && key != "$defs";
-        // `_schema` as a key outside the root's own `properties._schema` (which is read below).
-        let elsewhere = match key.as_str() {
-            "properties" => held.as_object().is_some_and(|p| {
-                p.iter()
-                    .any(|(n, sub)| n != "_schema" && mentions_stamp(sub))
-            }),
-            // The root's own `required` may name `_schema`: requiring a member is not constraining it.
-            "required" => false,
-            other => names_stamp(other, held),
-        };
-        let applicator = matches!(
-            key.as_str(),
-            "allOf" | "anyOf" | "oneOf" | "not" | "if" | "then" | "else"
-        );
-        if wide
-            || elsewhere
-            || matches!(key.as_str(), "const" | "enum")
-            || (applicator && reaches_stamp(held))
-        {
-            return Err(unverifiable());
-        }
+    // Only what applies to the root object itself can constrain its stamp.
+    if level_unverifiable(root, true) {
+        return Err(unverifiable());
     }
     match (root.get("additionalProperties"), stamp) {
         (Some(Value::Bool(false)), None) => {
