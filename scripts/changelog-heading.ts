@@ -20,10 +20,10 @@ export type HeadingForm = "dated" | "pending" | "malformed";
 export type HeadingState = "missing" | "duplicate" | HeadingForm;
 export interface VersionHeading { version: string; form: HeadingForm; line: string }
 
-const HEADING = /^## \[(\d+\.\d+\.\d+)\](.*)$/;
+const HEADING = /^## \[(\d+\.\d+\.\d+)\](.*)$/s;
 const DATED = /^ — \d{4}-\d{2}-\d{2}$/;
 /** A fence delimiter: up to three spaces, then three or more backticks or tildes, then the rest of the line. */
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/s;
 
 /**
  * Every `## [X.Y.Z]` heading of a changelog, in order, with its form. `## [Unreleased]` is not one,
