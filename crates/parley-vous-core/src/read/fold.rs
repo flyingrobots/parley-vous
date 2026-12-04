@@ -42,7 +42,8 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    const fn as_str(self) -> &'static str {
+    /// The outcome as `parley-vous.lens` names it: `failed`, `undetermined` or `succeeded`.
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Failed => "failed",
             Self::Undetermined => "undetermined",
@@ -104,7 +105,7 @@ pub struct Folding<'a> {
 }
 
 /// The event tokens the protocol itself defines; any other is a tool's own.
-const PROTOCOL_EVENTS: &[&str] = &[
+pub(super) const PROTOCOL_EVENTS: &[&str] = &[
     "run",
     "receipt.head",
     "command",

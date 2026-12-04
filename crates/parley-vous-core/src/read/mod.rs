@@ -39,6 +39,7 @@
 //! The integer bounds of a pair come from a table of the shipped schemas' integer fields
 //! (`bounds.rs`), which a test compares with the schemas themselves so it cannot drift.
 
+mod answer;
 mod bounds;
 mod bundle;
 mod defect;
@@ -50,6 +51,8 @@ mod load;
 mod locate;
 mod number;
 mod path;
+mod query;
+mod rank;
 mod replay;
 mod scan;
 mod shipped;
@@ -57,6 +60,10 @@ mod validate;
 
 pub use crate::schema::{
     SUPPORTED_KEYWORDS, Shape, Treatment, Verdict, positions, validate_against,
+};
+pub use answer::{
+    AnswerCounts, QueryAnswer, QueryError, QueryId, QueryOptions, QueryOutcome, ReaderIdentity,
+    query_receipts,
 };
 pub use bounds::{MAX_INTEGER, integer_places};
 pub use bundle::{
@@ -79,6 +86,14 @@ pub use locate::{
 };
 pub use number::values_agree;
 pub use path::{PathError, normalise};
+pub use query::{
+    AcceptedQuery, AskerRequest, BudgetRequest, DEFAULT_RECORDS, QueryRefusal, QueryRequest,
+    RefusalCode, RefusalField, WindowRequest, plan_query,
+};
+pub use rank::{
+    Ranked, Ranking, Tier, TierCounts, on_failure_surface, on_view_surface, rank_records,
+    run_outcomes, tool_owned,
+};
 pub use replay::{Lookup, Replay, ReplayReason, Ruling};
 pub use scan::READER_DEPTH_LIMIT;
 pub use validate::{SchemaRef, UnvalidatedWhy, Validation, Validator};
