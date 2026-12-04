@@ -195,8 +195,13 @@ fn end<F: Filesystem>(w: &mut World<F>, run: &mut Run) -> u8 {
 }
 
 fn head_line(tool: &str) -> String {
+    head_line_for(tool, "R")
+}
+
+/// The head of a receipt of `tool` written by the run `run`.
+fn head_line_for(tool: &str, run: &str) -> String {
     format!(
-        r#"{{"event":"receipt.head","t":1,"seq":1,"run":"R","tool":"{tool}","v":"1.0.0","argv":[],"resolved":{{}},"inputs":[],"_schema":{{"id":"parley-vous.receipt.head","version":"1.0.0"}}}}"#
+        r#"{{"event":"receipt.head","t":1,"seq":1,"run":"{run}","tool":"{tool}","v":"1.0.0","argv":[],"resolved":{{}},"inputs":[],"_schema":{{"id":"parley-vous.receipt.head","version":"1.0.0"}}}}"#
     ) + "\n"
 }
 
@@ -204,14 +209,19 @@ const STEP_LINE: &str = "{\"event\":\"receipt.step\",\"t\":2,\"seq\":2,\"run\":\
 
 const END_LINE: &str = "{\"event\":\"end\",\"t\":3,\"seq\":3,\"run\":\"R\",\"status\":0,\"receipt\":\"/r\",\"redacted\":false,\"_schema\":{\"id\":\"parley-vous.end\",\"version\":\"1.0.0\"}}\n";
 
-/// A receipt of `tool` named `<stem>.jsonl`, last written `ms` milliseconds from now, complete
-/// (its last line is `end`) or not.
-fn plant(fs: &mut MemoryFilesystem, stem: &str, tool: &str, ms: i64, complete: bool) {
-    let mut text = head_line(tool) + STEP_LINE;
+/// A receipt of `tool` named `<run>.jsonl`, written by the run `rid(label)` as its head says,
+/// last written `ms` milliseconds from now, complete (its last line is `end`) or not.
+fn plant(fs: &mut MemoryFilesystem, label: &str, tool: &str, ms: i64, complete: bool) {
+    let mut text = planted(label, tool);
     if complete {
         text.push_str(END_LINE);
     }
-    plant_bytes(fs, &file(stem), text.as_bytes(), ms);
+    plant_bytes(fs, &file(label), text.as_bytes(), ms);
+}
+
+/// What `plant` writes before any `end`: the head of `rid(label)` and a step.
+fn planted(label: &str, tool: &str) -> String {
+    head_line_for(tool, &rid(label)) + STEP_LINE
 }
 
 fn plant_bytes(fs: &mut MemoryFilesystem, name: &str, bytes: &[u8], ms: i64) {
@@ -597,7 +607,7 @@ impl Filesystem for Racing {
             let fs = self.inner.get_mut();
             fs.create_new(
                 &format!("{DIR}/{}", self.name),
-                (head_line("count") + STEP_LINE).as_bytes(),
+                (head_line_for("count", &stem) + STEP_LINE).as_bytes(),
                 Access::Default,
             )
             .unwrap();
@@ -622,7 +632,7 @@ impl Filesystem for Racing {
                 let stem = self.name.strip_suffix(".jsonl").unwrap();
                 fs.create_new(
                     &format!("{DIR}/{}", self.name),
-                    (head_line("count") + STEP_LINE).as_bytes(),
+                    (head_line_for("count", stem) + STEP_LINE).as_bytes(),
                     Access::Default,
                 )
                 .unwrap();
@@ -1272,10 +1282,10 @@ fn retention_with_a_swapped_owner(nth: u32) -> (Retained, bool) {
     plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
     plant(&mut fs, "NEXT", "count", -DAY_MS, true);
     let mut racing = Racing::new(fs, &file("SWAP"), nth);
-    let theirs = head_line("other") + STEP_LINE + END_LINE;
+    let theirs = planted("SWAP", "other") + END_LINE;
     assert_eq!(
         theirs.len(),
-        head_line("count").len() + STEP_LINE.len() + END_LINE.len()
+        planted("SWAP", "count").len() + END_LINE.len()
     );
     racing.replace = Some(theirs.into_bytes());
     let mut w = world_on(racing);
@@ -1367,7 +1377,7 @@ fn retention_with_a_last_moment_swap(take_name: bool) -> (Retained, MemoryFilesy
     plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
     sidecars(&mut fs, "SWAP", &["1.json"]);
     let mut racing = Racing::new(fs, &file("SWAP"), 0);
-    racing.before_removal = Some((head_line("other") + STEP_LINE + END_LINE).into_bytes());
+    racing.before_removal = Some((planted("SWAP", "other") + END_LINE).into_bytes());
     racing.take_name = take_name;
     let mut w = world_on(racing);
     let mut run = start(&mut w, tool("count", 1));
@@ -1381,7 +1391,7 @@ fn theirs(fs: &MemoryFilesystem) -> Vec<String> {
         .into_iter()
         .filter(|n| {
             fs.read(&format!("{DIR}/{n}"))
-                .is_ok_and(|b| b.starts_with(head_line("other").as_bytes()))
+                .is_ok_and(|b| b.starts_with(planted("SWAP", "other").as_bytes()))
         })
         .collect()
 }
@@ -1534,7 +1544,7 @@ fn a_later_pass_restores_what_an_interrupted_pass_left_under_a_quarantine_name()
     let fs = w.fs.inner.into_inner();
     assert_eq!(
         fs.read(&format!("{DIR}/{}", file("SWAP"))).unwrap(),
-        (head_line("count") + STEP_LINE + END_LINE).into_bytes(),
+        (planted("SWAP", "count") + END_LINE).into_bytes(),
         "{:?}",
         retained.recovery
     );
@@ -1581,7 +1591,7 @@ fn a_leftover_whose_name_was_taken_is_left_under_its_quarantine_name_and_reporte
     let left = &retained.recovery.stranded[0].quarantined_as;
     assert_eq!(
         fs.read(&format!("{DIR}/{left}")).unwrap(),
-        (head_line("count") + STEP_LINE + END_LINE).into_bytes()
+        (planted("SWAP", "count") + END_LINE).into_bytes()
     );
     assert_eq!(
         fs.read(&format!("{DIR}/{}", file("SWAP"))).unwrap(),
@@ -2039,7 +2049,7 @@ fn a_name_that_is_not_a_run_id_is_never_a_candidate() {
     );
     assert_eq!(
         w.fs.read(&format!("{DIR}/{}", file("ODD"))).unwrap(),
-        (head_line("other") + STEP_LINE + END_LINE).into_bytes()
+        (planted("ODD", "other") + END_LINE).into_bytes()
     );
     assert!(exists(&w.fs, &format!("{DIR}/{odd}")));
 }
