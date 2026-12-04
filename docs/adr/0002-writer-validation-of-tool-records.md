@@ -61,7 +61,7 @@ The issue's question joins two things. Table 3 pulls them apart, so that nothing
 | Refuse a redacted record the writer holds a document for and cannot evaluate | Spec §5.3 and `withhold.rs` | Yes: withheld as `redaction.schema_unchecked`, status 4 | No |
 | Refuse a record redaction made invalid | Spec §5.3 and `withhold.rs` | Yes: `redaction.schema_conflict`, status 4 | No |
 | Refuse a redacted record whose type has no document | Spec §5.3: exempt. `Check::NONE`: exempt | No | Yes: option C would reverse it |
-| Validate a record redaction did not change | Nothing | Not validated at run time | Yes |
+| Validate a record redaction did not change, or whose violation redaction did not cause | Nothing | Not validated at run time (the merged rule writes a changed record whose failure already existed) | Yes |
 | What to do when such a record is invalid | Nothing | Not defined | Yes |
 | What to do when such a record's document cannot be evaluated | Nothing | Not defined | Yes |
 | Whether validating costs too much | Nothing measured until this record | Table 4 | Yes, as a judgement |
@@ -81,7 +81,7 @@ The issue offers four options, A to D. Table 4's measurements bear on B; the opt
 
 _Table 4. What evaluating a record costs, measured once for this record: `evaluate_declared` (the subset check and the evaluation) over a record built in memory, in an optimised build on an Apple M5, median of seven timings, on a machine that was also running other work (load average about 3). The figures are one-off, not a benchmark in the repository, and show only an order of magnitude and that the cost is linear in the record's size._
 
-The cost is small beside the work a writer already does for each line (scrubbing every string and rendering the JSON), and a record of 65,536 bytes, the size at which it moves to a sidecar (§5), costs about 2 ms to check.
+The cost is small beside the work a writer already does for each line (scrubbing every string and rendering the JSON), and a record of 64 KiB (65,536 bytes) costs about 2 ms to check. That size is only a reference point for the timing: a record may be stored in a sidecar only when it is larger than 65,536 bytes, and storing is optional (§5).
 
 | Option | What it does | For | Against |
 | --- | --- | --- | --- |
@@ -95,8 +95,8 @@ _Table 5. The options. A to D are the issue's; E is added because Table 4 shows 
 
 Option E, in more detail, as accepted:
 
-- It applies to a tool's record whose type has a document, whether or not redaction changed it. A changed record still goes through the merged rule first: a conflict or "cannot evaluate" there is a refusal, not a warning.
-- A failing unchanged record goes through the writer's existing path (the §1.5 checks, the sinks) and is written exactly as before, and a `warning` line reports that it does not validate, naming the schema by `id` and `version` and each affected field by JSON Pointer.
+- It applies to a tool's record whose type has a document, whether or not redaction changed it. A changed record still goes through the merged rule first: a conflict redaction caused, or "cannot evaluate" there, is a refusal, not a warning. A changed record that fails only in ways it already failed before redaction is not withheld by that rule, is written, and is reported by the warning like an unchanged one.
+- A failing record the merged rule lets through goes through the writer's existing path (the §1.5 checks, the sinks) and is written exactly as before, and a `warning` line reports that it does not validate, naming the schema by `id` and `version` and each affected field by JSON Pointer.
 - The warning reuses the writer's existing secret-safe diagnostic handling, including the scrubbing of the decoded token of every JSON Pointer, so a field named by a secret is not named. It carries no value, no raw validator message and no fragment of the schema (the limits §5.3 puts on the refusal's error: a validator's message can quote the value).
 - An unchanged record whose document the writer cannot evaluate (a `pattern`, an unsupported keyword) is not a failure of the record: one `unchecked` warning per exact `(id, version)` pair per run says the pair is not checked, so the line is not repeated for every record.
 - A type with no document is not checked, as now: the §5.3 exemption stays. The decision says nothing about when a tool declares a type with no document.
@@ -105,7 +105,7 @@ Option E, in more detail, as accepted:
 
 The owner accepted option E on 2026-12-04, with the recommended answer to each question in [The owner's answers](#the-owners-answers). Its behaviour is these seven statements, and an implementation that differs from one is not this decision.
 
-1. **Diagnostic only.** Validating an unchanged record is diagnostic. The record goes through the existing writer path, and a warning reports that it is invalid. The run's status does not change solely because of that warning.
+1. **Diagnostic only, for any record the writer publishes.** Validating a tool record whose type has a document is diagnostic. A record the merged redaction rule lets through goes through the existing writer path, and a warning reports that it does not validate. That covers a record redaction did not change, and also one redaction changed whose violation already existed before redaction: the merged rule does not withhold it, since redaction did not cause the failure, so it is written, and it gets the same warning. The run's status does not change solely because of that warning.
 2. **Unchecked, once.** A document the writer cannot evaluate gives one `unchecked` warning per exact `(id, version)` pair per run.
 3. **What stays.** The no-document exemption and the merged redaction withholding (`redaction.schema_conflict`, `redaction.schema_unchecked`, status 4) stay exactly as they are.
 4. **No recursion.** The warnings the writer generates never trigger tool-record validation warnings themselves.
@@ -139,7 +139,7 @@ The owner accepted the recommended answer to each question on 2026-12-04.
 | Is an invalid, unredacted tool record a refusal or a warning? | A warning: nothing private is at stake, so the loss of the answer that §5.3 accepts for a redacted record buys nothing here | Refusal (option B) fails tools that pass today and is a breaking change for consumers; it would need the spec's wording and a release note |
 | Should a redacted record whose type has no document be refused? | No: the spec exempts it | Option C reverses the exemption in §5.3 and needs a spec change |
 | Is "cannot evaluate" on an unchanged record a warning once per pair? | Yes, once per exact `(id, version)` pair per run: it describes the document, not the record | Withholding it would stop every record of a tool whose schema uses a `pattern` |
-| Is the cost acceptable? | Yes: about 2 µs for a small record, about 2 ms at the sidecar threshold | A measured benchmark in the repository, and an opt-out for a hot path |
+| Is the cost acceptable? | Yes: about 2 µs for a small record, about 2 ms at 64 KiB | A measured benchmark in the repository, and an opt-out for a hot path |
 | Should the spec say so? | One `SHOULD` under `Unreleased`, made by the implementation task | Nothing in the spec, and the behaviour is the core's alone |
 
 _Table 7. The questions the recommendation left to the owner, with the answer accepted and what would have changed otherwise._
