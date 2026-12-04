@@ -1185,13 +1185,11 @@ fn a_protocol_sidecar_may_store_a_tool_s_own_sidecar_record_and_the_bundle_stays
         assert!(restored.from_sidecar);
         assert!(b.foldable(), "{:?}", b.defects);
     }
-    // The stored bytes name their own run, so the two runs' sidecars differ in digest and the runs
-    // stand apart: that is the fold's comparison at work and not a refusal. Both runs are in the
-    // answer, and the fold knew it could compare them.
+    // The stored bytes name their own run, so the two sidecars differ in digest; the records they
+    // restore are equal without the envelope, and that is what the fold compares (#162): the two
+    // runs fold, the fold having known it could compare them.
     let f = fold_bundles_of(&l.bundles, &l.bundles);
-    assert!(f.folds.is_empty());
-    let runs: std::collections::BTreeSet<&str> = f.records.iter().map(|r| r.run.as_str()).collect();
-    assert_eq!(runs.len(), 2);
+    assert_eq!(f.folds.len(), 1);
 }
 
 #[test]
@@ -1616,4 +1614,401 @@ fn two_runs_whose_bootstrap_receipt_paths_differ_still_fold() {
         );
     }
     assert_eq!(fold_count(&[(a, la), (b, lb)]), 1);
+}
+
+// ---- #162: a result stored in a sidecar folds by the record it restores --------------------------
+
+/// How a run's result record is kept.
+#[derive(Clone, Copy)]
+enum Kept {
+    /// In the receipt, as any other record.
+    Inline,
+    /// Over the receipt's threshold: stored beside it, and a `sidecar` event names it.
+    Stored,
+    /// Stored, and the file is gone.
+    StoredThenMissing,
+    /// Stored, and the file was edited after the receipt was written.
+    StoredThenEdited,
+}
+
+/// A run whose `value` is `payload`, kept as `kept` says: its receipt lines, and the sidecar file
+/// it needs (path under the receipts directory, bytes).
+fn kept_run(id: &str, payload: &str, kept: Kept) -> (Vec<String>, Vec<(String, Vec<u8>)>) {
+    let result = line(
+        id,
+        3,
+        102,
+        "result",
+        true,
+        &format!(",\"value\":\"{payload}\""),
+    );
+    let mut ls = Spec::new().lines(id);
+    if matches!(kept, Kept::Inline) {
+        ls[2] = result;
+        return (ls, Vec::new());
+    }
+    // The result is stored, not in the receipt; a `sidecar` event at seq 5 names it.
+    let stored = format!("{result}\n");
+    ls.remove(2);
+    // Every sidecar is finalised before `end` reports success (§5): the event is seq 4 and the
+    // `end` is seq 5.
+    let end = ls.pop().unwrap().replace("\"seq\":4", "\"seq\":5");
+    ls.push(line(
+        id,
+        4,
+        103,
+        "sidecar",
+        false,
+        &format!(
+            ",\"source\":3,\"path\":\"r/{id}.json\",\"bytes\":{},\"sha256\":\"{}\"",
+            stored.len(),
+            sha256_hex(stored.as_bytes())
+        ),
+    ));
+    ls.push(end);
+    let file = match kept {
+        Kept::StoredThenMissing => Vec::new(),
+        Kept::StoredThenEdited => vec![(
+            format!("r/{id}.json"),
+            stored
+                .replacen("\"value\":\"", "\"value\":\"EDITED", 1)
+                .into_bytes(),
+        )],
+        _ => vec![(format!("r/{id}.json"), stored.into_bytes())],
+    };
+    (ls, file)
+}
+
+fn sidecar_load(runs: &[(&str, &str, Kept)]) -> parley_vous_core::read::Load {
+    let (mut fs, env) = world_with_home();
+    for (id, payload, kept) in runs {
+        let (ls, files) = kept_run(id, payload, *kept);
+        put(&mut fs, &format!("{RECEIPTS}/{id}.jsonl"), &lines(&ls));
+        for (path, bytes) in files {
+            put(&mut fs, &format!("{RECEIPTS}/{path}"), &bytes);
+        }
+    }
+    load_receipts(&fs, &env, &LoadOptions::default()).unwrap()
+}
+
+fn folds_of(load: &parley_vous_core::read::Load) -> usize {
+    let records: Vec<LoadedRecord> = load
+        .bundles
+        .iter()
+        .flat_map(|b| b.records.clone())
+        .collect();
+    let w = Window { records };
+    fold_all(&w, |_| true, Some(View::Everything)).folds.len()
+}
+
+fn big(tag: &str) -> String {
+    // Over the sidecar threshold of 65,536 bytes, and equal for equal tags.
+    format!("{tag}{}", "x".repeat(70_123))
+}
+
+#[test]
+fn two_runs_whose_equal_result_is_stored_in_a_sidecar_fold() {
+    // Each sidecar file holds its own run, `t` and `seq`, so its `sha256` differs from the other's:
+    // the result is the record's body without them, and that is equal.
+    let (a, b) = (run_id(1), run_id(2));
+    let value = big("same");
+    let load = sidecar_load(&[(&a, &value, Kept::Stored), (&b, &value, Kept::Stored)]);
+    for bundle in &load.bundles {
+        assert_eq!(
+            bundle.sidecars[0].state,
+            parley_vous_core::read::SidecarState::Intact
+        );
+    }
+    let digests: Vec<_> = load
+        .bundles
+        .iter()
+        .map(|x| x.sidecars[0].declared_sha256.clone())
+        .collect();
+    assert_ne!(
+        digests[0], digests[1],
+        "the digests differ, as the issue says"
+    );
+    assert_eq!(folds_of(&load), 1);
+}
+
+#[test]
+fn a_result_in_a_sidecar_and_its_twin_in_the_receipt_fold() {
+    // Where a result is stored is not what the run did: a run whose twin of the same record sits
+    // just under the threshold in the receipt is the same invocation with the same result.
+    let (a, b) = (run_id(1), run_id(2));
+    let value = big("same");
+    let load = sidecar_load(&[(&a, &value, Kept::Stored), (&b, &value, Kept::Inline)]);
+    assert_eq!(folds_of(&load), 1);
+}
+
+#[test]
+fn a_stored_result_that_differs_in_a_nested_value_does_not_fold() {
+    let (a, b) = (run_id(1), run_id(2));
+    let load = sidecar_load(&[
+        (&a, &big("one"), Kept::Stored),
+        (&b, &big("two"), Kept::Stored),
+    ]);
+    assert_eq!(folds_of(&load), 0);
+    // And inline against stored, differing.
+    let load = sidecar_load(&[
+        (&a, &big("one"), Kept::Stored),
+        (&b, &big("two"), Kept::Inline),
+    ]);
+    assert_eq!(folds_of(&load), 0);
+}
+
+#[test]
+fn a_sidecar_that_cannot_be_restored_never_reads_as_equal() {
+    let (a, b) = (run_id(1), run_id(2));
+    let value = big("same");
+    for broken in [Kept::StoredThenMissing, Kept::StoredThenEdited] {
+        let load = sidecar_load(&[(&a, &value, Kept::Stored), (&b, &value, broken)]);
+        assert_eq!(folds_of(&load), 0, "records alone");
+        // And by bundles: the run with a sidecar that cannot be used has a line missing.
+        let broken_bundle = load.bundles.iter().find(|x| x.run == b).unwrap();
+        assert!(!broken_bundle.foldable());
+        let f = fold_bundles_of(&load.bundles, &load.bundles);
+        assert!(f.folds.is_empty());
+    }
+    // Two broken ones are no more equal than one: the digests differ, since each covers its run.
+    let load = sidecar_load(&[
+        (&a, &value, Kept::StoredThenMissing),
+        (&b, &value, Kept::StoredThenMissing),
+    ]);
+    assert_eq!(folds_of(&load), 0);
+}
+
+#[test]
+fn only_the_sidecar_event_that_resolved_is_skipped_when_two_name_one_source() {
+    // Two `sidecar` events name seq 3; one file is intact, the other is missing. The record at seq 3
+    // is restored by the first only, so the second is compared by its own `bytes` and `sha256`: a
+    // run holding it does not fold with a clean run, whatever else is equal.
+    let (a, b) = (run_id(1), run_id(2));
+    let value = big("same");
+    let (mut fs, env) = world_with_home();
+    for (id, ghost) in [(&a, true), (&b, false)] {
+        let (mut ls, files) = kept_run(id, &value, Kept::Stored);
+        if ghost {
+            // A second event for the same source, whose file is not there: seq 5, before the `end`,
+            // which moves to seq 6; its digest is well formed, so the file's absence is the only
+            // thing wrong with it.
+            let end = ls.pop().unwrap().replace("\"seq\":5", "\"seq\":6");
+            ls.push(line(
+                id,
+                5,
+                104,
+                "sidecar",
+                false,
+                &format!(
+                    ",\"source\":3,\"path\":\"r/ghost.json\",\"bytes\":9,\"sha256\":\"{}\"",
+                    "ab".repeat(32)
+                ),
+            ));
+            ls.push(end);
+        }
+        put(&mut fs, &format!("{RECEIPTS}/{id}.jsonl"), &lines(&ls));
+        for (path, bytes) in files {
+            put(&mut fs, &format!("{RECEIPTS}/{path}"), &bytes);
+        }
+    }
+    let load = load_receipts(&fs, &env, &LoadOptions::default()).unwrap();
+    let with_ghost = load.bundles.iter().find(|x| x.run == a).unwrap();
+    let states: Vec<_> = with_ghost.sidecars.iter().map(|x| x.state).collect();
+    assert!(states.contains(&parley_vous_core::read::SidecarState::Intact));
+    assert!(states.contains(&parley_vous_core::read::SidecarState::Missing));
+    // Only the file is wrong with the second event: no schema defect names it.
+    let invalid_sidecar = with_ghost.defects.iter().any(|d| {
+        d.code == parley_vous_core::read::DefectCode::RecordInvalid && d.problem.contains("sidecar")
+    });
+    assert!(!invalid_sidecar, "{:?}", with_ghost.defects);
+    assert_eq!(folds_of(&load), 0, "the unresolved event is not skipped");
+}
+
+#[test]
+fn fold_runs_compares_records_and_remaining_declarations_and_does_not_track_which_result_came_from_a_file()
+ {
+    // Run A restores its result from a verified sidecar; run B keeps the same result inline. Each
+    // also has a sidecar event whose file is missing, declaring the same `bytes` and `sha256`.
+    // `fold_runs` sees, for each, the result and then that declaration: the same, so they fold. It
+    // does not know that A's result came from a file and B's did not, nor that the file of the
+    // second event is missing. `fold_bundles` knows: both bundles have a sidecar that cannot be
+    // used, so neither is foldable and nothing folds.
+    let (a, b) = (run_id(1), run_id(2));
+    let value = big("same");
+    let (mut fs, env) = world_with_home();
+    for (id, kept) in [(&a, Kept::Stored), (&b, Kept::Inline)] {
+        let (mut ls, files) = kept_run(id, &value, kept);
+        let end = ls
+            .pop()
+            .unwrap()
+            .replace("\"seq\":4", "\"seq\":6")
+            .replace("\"seq\":5", "\"seq\":6");
+        ls.push(line(
+            id,
+            5,
+            104,
+            "sidecar",
+            false,
+            &format!(
+                ",\"source\":9,\"path\":\"r/ghost.json\",\"bytes\":9,\"sha256\":\"{}\"",
+                "ab".repeat(32)
+            ),
+        ));
+        ls.push(end);
+        put(&mut fs, &format!("{RECEIPTS}/{id}.jsonl"), &lines(&ls));
+        for (path, bytes) in files {
+            put(&mut fs, &format!("{RECEIPTS}/{path}"), &bytes);
+        }
+    }
+    let load = load_receipts(&fs, &env, &LoadOptions::default()).unwrap();
+    assert_eq!(
+        folds_of(&load),
+        1,
+        "records and remaining declarations are equal"
+    );
+    assert!(load.bundles.iter().all(|x| !x.foldable()));
+    let f = fold_bundles_of(&load.bundles, &load.bundles);
+    assert!(
+        f.folds.is_empty(),
+        "by bundles, unusable sidecars keep the runs apart"
+    );
+}
+
+#[test]
+fn an_unresolved_sidecar_declaration_is_part_of_the_sequence_ordered_result_key() {
+    // The results are compared in `seq` order, and a declaration no restored record accounts for is
+    // one of them, at its place: a declaration before the result is not the same key as the same
+    // declaration after it.
+    let ghost = |id: &str, seq: u32| {
+        line(
+            id,
+            seq,
+            104,
+            "sidecar",
+            false,
+            &format!(
+                ",\"source\":9,\"path\":\"r/ghost.json\",\"bytes\":9,\"sha256\":\"{}\"",
+                "ab".repeat(32)
+            ),
+        )
+    };
+    let after = |id: &str| {
+        // head 1, step 2, result 3, declaration 4, end 5.
+        let mut ls = Spec::new().lines(id);
+        let end = ls.pop().unwrap().replace("\"seq\":4", "\"seq\":5");
+        ls.push(ghost(id, 4));
+        ls.push(end);
+        ls
+    };
+    let before = |id: &str| {
+        // head 1, declaration 2, step 3, result 4, end 5.
+        let mut ls = Spec::new().lines(id);
+        ls[3] = ls[3].replace("\"seq\":4", "\"seq\":5");
+        ls[2] = ls[2].replace("\"seq\":3", "\"seq\":4");
+        ls[1] = ls[1].replace("\"seq\":2", "\"seq\":3");
+        ls.insert(1, ghost(id, 2));
+        ls
+    };
+    let (a, b, c) = (run_id(1), run_id(2), run_id(3));
+    // The same order folds; the other does not.
+    assert_eq!(
+        fold_count(&[(a.clone(), after(&a)), (b.clone(), after(&b))]),
+        1
+    );
+    assert_eq!(
+        fold_count(&[(a.clone(), after(&a)), (c.clone(), before(&c))]),
+        0
+    );
+    assert_eq!(
+        fold_count(&[(b.clone(), before(&b)), (c.clone(), before(&c))]),
+        1
+    );
+}
+
+#[test]
+fn the_key_sorts_by_seq_whatever_order_the_records_are_handed_in() {
+    // The loader emits records sorted by `seq`, so a test through it would pass even if the key
+    // stopped sorting. Here `fold_runs` is called directly, with the two runs' records in the SAME
+    // input order (the declaration first, then the result) and OPPOSITE `seq` order: run A's
+    // declaration is seq 4, after its result at seq 3; run B's is seq 2, before its result at
+    // seq 4. If the key followed the order it was given, both would read [declaration, result] and
+    // fold; by `seq` they read [result, declaration] and [declaration, result], and do not.
+    let ghost = |id: &str, seq: u32| {
+        line(
+            id,
+            seq,
+            104,
+            "sidecar",
+            false,
+            &format!(
+                ",\"source\":9,\"path\":\"r/ghost.json\",\"bytes\":9,\"sha256\":\"{}\"",
+                "ab".repeat(32)
+            ),
+        )
+    };
+    let (run_a, run_b) = (run_id(1), run_id(2));
+    // A: head 1, step 2, result 3, declaration 4, end 5.
+    let mut la = Spec::new().lines(&run_a);
+    let end = la.pop().unwrap().replace("\"seq\":4", "\"seq\":5");
+    la.push(ghost(&run_a, 4));
+    la.push(end);
+    // B: head 1, declaration 2, step 3, result 4, end 5.
+    let mut lb = Spec::new().lines(&run_b);
+    lb[3] = lb[3].replace("\"seq\":4", "\"seq\":5");
+    lb[2] = lb[2].replace("\"seq\":3", "\"seq\":4");
+    lb[1] = lb[1].replace("\"seq\":2", "\"seq\":3");
+    lb.insert(1, ghost(&run_b, 2));
+    let win = window(&[(run_a.clone(), la), (run_b.clone(), lb)]);
+    // The same input order for both runs: the declaration first, then every other record in the
+    // order the loader gave (which is seq order, so the declaration moves ahead of its result in
+    // A and stays ahead of it in B).
+    let mut ranked: Vec<&LoadedRecord> = Vec::new();
+    for run in [&run_a, &run_b] {
+        let mut own: Vec<&LoadedRecord> = win.records.iter().filter(|r| &r.run == run).collect();
+        own.sort_by_key(|r| r.event.as_deref() != Some("sidecar"));
+        assert_eq!(own[0].event.as_deref(), Some("sidecar"), "{run}");
+        ranked.extend(own);
+    }
+    let seq_of = |run: &str, event: &str| {
+        ranked
+            .iter()
+            .find(|r| r.run == run && r.event.as_deref() == Some(event))
+            .map(|r| r.seq)
+            .unwrap()
+    };
+    assert!(
+        seq_of(&run_a, "sidecar") > seq_of(&run_a, "result"),
+        "A: result, then declaration"
+    );
+    assert!(
+        seq_of(&run_b, "sidecar") < seq_of(&run_b, "result"),
+        "B: declaration, then result"
+    );
+    let outcomes = outcomes_of(&ranked);
+    let f = fold_runs(&ranked, Some(&outcomes), None, &BTreeSet::new());
+    assert!(f.folds.is_empty(), "opposite seq order is two keys");
+    // And the same seq order, handed in the same shuffled way, folds.
+    let run_c = run_id(3);
+    let mut lc = Spec::new().lines(&run_c);
+    let end = lc.pop().unwrap().replace("\"seq\":4", "\"seq\":5");
+    lc.push(ghost(&run_c, 4));
+    lc.push(end);
+    let mut la2 = Spec::new().lines(&run_a);
+    let end = la2.pop().unwrap().replace("\"seq\":4", "\"seq\":5");
+    la2.push(ghost(&run_a, 4));
+    la2.push(end);
+    let win2 = window(&[(run_a.clone(), la2), (run_c.clone(), lc)]);
+    let mut ranked2: Vec<&LoadedRecord> = Vec::new();
+    for run in [&run_a, &run_c] {
+        let mut own: Vec<&LoadedRecord> = win2.records.iter().filter(|r| &r.run == run).collect();
+        own.sort_by_key(|r| r.event.as_deref() != Some("sidecar"));
+        ranked2.extend(own);
+    }
+    let outcomes2 = outcomes_of(&ranked2);
+    let f2 = fold_runs(&ranked2, Some(&outcomes2), None, &BTreeSet::new());
+    assert_eq!(
+        f2.folds.len(),
+        1,
+        "the same seq order folds whatever the input order"
+    );
 }
