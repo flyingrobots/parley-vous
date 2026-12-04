@@ -166,8 +166,10 @@ class PosixPorts:
         self._next = 1
         self._rule = SecurePath()
         self.issued: List[int] = []
-        # Called with the path between `append`'s exclusive create finding a name and its open of
-        # that name, so a test can interleave another process's removal.
+        # Two hooks let a test interleave another process with `append`'s create: the first is
+        # called with the path before each exclusive create, the second between that create
+        # finding a name and the open of that name.
+        self.before_create: Callable[[str], None] = lambda path: None
         self.before_reopen: Callable[[str], None] = lambda path: None
 
     # ---- environment, clock, randomness and streams: what the test gave ----
@@ -280,6 +282,7 @@ class PosixPorts:
             if if_absent.tag == "fail":
                 return write(os.open(path, plain))
             for _ in range(2):
+                self.before_create(path)
                 try:
                     return write(os.open(path, plain | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                                          MODES[if_absent.access or "default"][0]))

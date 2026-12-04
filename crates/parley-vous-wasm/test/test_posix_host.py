@@ -224,6 +224,32 @@ class AppendByPathTest(HostCase):
         self.assertEqual(removals, [self.path("h")])
 
 
+    def test_append_create_stops_with_other_after_two_attempts_when_the_file_vanishes_each_time(self) -> None:
+        # Another writer makes the file before each create and removes it before each reopen. A
+        # retry past the second attempt would make a third file; the guard fails it, not hangs it.
+        created: List[str] = []
+        removed: List[str] = []
+
+        def make(path: str) -> None:
+            if len(created) == 2:
+                raise AssertionError("a third attempt")
+            created.append(path)
+            with open(path, "wb") as file:
+                file.write(b"theirs")
+
+        def remove(path: str) -> None:
+            removed.append(path)
+            os.unlink(path)
+
+        probe, ports = self.probe()
+        ports.before_create = make
+        ports.before_reopen = remove
+        result = probe.append(self.path("h"), b"mine", IfAbsent("create", "owner-only"))
+        self.assertTrue(other(result), result)
+        self.assertEqual((len(created), len(removed)), (2, 2))
+        self.assertFalse(os.path.exists(self.path("h")))
+
+
 class ReadOnlyHandleTest(HostCase):
     def test_a_handle_opened_to_read_refuses_every_write(self) -> None:
         with open(self.path("f"), "wb") as file:

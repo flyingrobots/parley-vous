@@ -194,6 +194,30 @@ if (modulePath === undefined) {
       expect(removals).toBe(1);
     });
 
+    test("append create stops with other after two attempts when the file vanishes each time", () => {
+      const dir = scratch();
+      const segment = join(dir, "h");
+      // Another writer makes the file before each create and removes it before each reopen. A
+      // retry past the second attempt would make a third file; the guard fails it, not hangs it.
+      let created = 0;
+      let removed = 0;
+      const ports = nodePorts({
+        cwd: dir,
+        beforeCreate: (path) => {
+          if (++created > 2) throw new Error("a third attempt");
+          writeFileSync(path, "theirs");
+        },
+        beforeReopen: (path) => {
+          removed++;
+          rmSync(path);
+        },
+      });
+      const result = probeOver(ports).append(segment, utf8.encode("mine"), { tag: "create", access: "owner-only" });
+      expect("err" in result && result.err.kind.tag).toBe("other");
+      expect([created, removed]).toEqual([2, 2]);
+      expect(existsSync(segment)).toBe(false);
+    });
+
     test("place-receipt relocates to the state directory when the working directory is others' to write", () => {
       const root = scratch();
       const work = join(root, "work");

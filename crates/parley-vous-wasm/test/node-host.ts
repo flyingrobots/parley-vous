@@ -216,14 +216,16 @@ function writeAll(fd: number, bytes: Uint8Array): void {
 const cannot = (what: string): { err: FsError } => ({ err: { kind: { tag: "other" }, message: `this host cannot ${what}` } });
 
 /**
- * The ports over a real filesystem through `node:fs`, which cannot hold a directory open. `beforeReopen` is called with the path
- * between `append`'s exclusive create finding a name and its open of that name, so a test can
- * interleave another process's removal.
+ * The ports over a real filesystem through `node:fs`, which cannot hold a directory open. Two
+ * hooks let a test interleave another process with `append`'s create: `beforeCreate` is called
+ * with the path before each exclusive create, and `beforeReopen` between that create finding a
+ * name and the open of that name.
  */
 export function nodePorts(options: {
   cwd: string;
   env?: Record<string, string>;
   home?: string | null;
+  beforeCreate?: (path: string) => void;
   beforeReopen?: (path: string) => void;
 }): Ports {
   const env = options.env ?? {};
@@ -308,6 +310,7 @@ export function nodePorts(options: {
         const plain = constants.O_WRONLY | constants.O_APPEND;
         if (ifAbsent.tag === "fail") return write(openSync(path, plain));
         for (let attempt = 0; attempt < 2; attempt++) {
+          options.beforeCreate?.(path);
           try {
             return write(openSync(path, plain | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, FILE_MODE[ifAbsent.access]));
           } catch (error) {
