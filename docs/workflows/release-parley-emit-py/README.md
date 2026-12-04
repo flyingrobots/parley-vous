@@ -7,8 +7,7 @@ It goes to no registry: a tool copies the file into its own tree and pins the SH
 
 ## The order
 
-1. Record the changes under a new dated heading in `packages/parley-emit-py/CHANGELOG.md`, and
-   note the release in the root `CHANGELOG.md`. A release of the file publishes no schema version
+1. Record the changes under a heading for the new version in `packages/parley-emit-py/CHANGELOG.md`: `## [X.Y.Z] — unreleased` while the version is pending, and `## [X.Y.Z] — YYYY-MM-DD`, dated with the release day, in the pull request that prepares the release. The changelog test accepts either form for the manifest's version and no pending heading for any other; the gate refuses a tag while the heading is pending. Note the release in the root `CHANGELOG.md`. A release of the file publishes no schema version
    (spec §4.5); the schemas embedded in it are copied from `schemas/` at the commit the block
    records, so run `bun run sync-schemas` in `packages/parley-emit-py` first if they moved.
 2. Set `__version__` in `parley_emit.py` and `version` in `packages/parley-emit-py/package.json`
