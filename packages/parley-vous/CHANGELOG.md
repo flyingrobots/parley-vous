@@ -10,6 +10,14 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ## [Unreleased]
 
+### Added
+
+- **The generated message types, as `Messages`** (flyingrobots/parley-vous#120). `parley-vous`, `parley-vous/write` and `parley-vous/read` export `Messages`, the protocol's message types generated from the SDL (`src/messages.generated.ts`): one type per message and `Messages.Line`, their union. Leaving out a required field, naming the wrong `event` or `_schema`, or putting `null` where a schema forbids it is a compile error (`test/messages.types.test.ts`, run by `bun run typecheck`). Types only: nothing is checked at run time that was not before.
+
+### Changed
+
+- **The package's message-shaped types are built from the generated ones** (flyingrobots/parley-vous#120). `InputDescriptor`, `SchemaRef` (both), the writer's `Effects` and `EmittedType`, the bookkeeping entry, and the reader's `Asker`, `Budget`, `QueryWindow`, `View`, `Outcome`, `UndeterminedReason`, `Droppable`, `LossBound`, `RecordRef`, `LensEntry`, `Loss`, `RunFold`, `RunSection` and `Digest` are now aliases of, or derived from, the generated types instead of declared by hand. The names and shapes are unchanged, with the reader's `readonly` kept; where the package's type is deliberately narrower than the message (a digest's `loss.folded`, `runs` and a fold's `stands_for` are always present), it says so. No behaviour changes.
+
 - Source the reviewed credential shapes and matching from the shared detector package. Existing writer exports and refusal behavior are preserved (flyingrobots/parley-vous#253).
 
 ### Changed

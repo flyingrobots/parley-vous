@@ -41,9 +41,10 @@ export const MESSAGES = "crates/parley-vous-core/src/messages/generated.rs";
 /** Where the image writes the same module, in its own layout. */
 export const IMAGE_MESSAGES = "generated/messages.rs";
 /**
- * Where the generated TypeScript and Python message types live, for the packages that will use them
- * (flyingrobots/parley-vous#120, #121; nothing imports them yet). The TypeScript module sits in the
- * `parley-vous` package's source, beside the code that will import it, so `bun run typecheck`
+ * Where the generated TypeScript and Python message types live, for the packages that use them
+ * (`parley-vous` imports the TypeScript module, flyingrobots/parley-vous#120; nothing imports the
+ * Python one yet, #121). The TypeScript module sits in the
+ * `parley-vous` package's source, beside the code that imports it, so `bun run typecheck`
  * checks it; the Python module sits beside the Python writer's module, the package that becomes
  * `parley-vous-py`. Each is the image's own file, byte for byte.
  */

@@ -72,20 +72,20 @@ import { exactText } from "../write/index.ts";
 import type { LoadedRecord } from "./load.ts";
 import type { View } from "./query.ts";
 import { PROTOCOL_EVENTS, onViewSurface, toolOwned, type Outcome } from "./rank.ts";
+import type { RunFolded } from "../messages.generated.ts";
 
-/** What a representative's run section says it stands for. */
-export interface RunFold {
-  /**
-   * How many other runs the representative stands for, itself excluded (flyingrobots/parley#100):
-   * the section reads as "this run, plus `others` like it". Always at least 1.
-   */
-  readonly others: number;
-  /** How many records of those other runs, in the window, the fold left out of the digest. */
-  readonly records: number;
+/**
+ * What a representative's run section says it stands for: `parley-vous.lens`'s `runs[].folded`, so
+ * the fold is the wire shape. `others` is how many other runs the representative stands for,
+ * itself excluded (flyingrobots/parley#100): the section reads as "this run, plus `others` like
+ * it", always at least 1. `records` is how many records of those other runs, in the window, the
+ * fold left out of the digest.
+ */
+export interface RunFold extends Readonly<Omit<RunFolded, "stands_for">> {
   /**
    * The ids of those other runs, most recent first by the rule that picks the representative:
-   * the later latest dated record, ties to the greater run id. As long as `others`. Named as the
-   * lens carries it (`parley-vous.lens` 1.0.0), so the fold is the wire shape.
+   * the later latest dated record, ties to the greater run id. As long as `others`. Always present
+   * here, where the message leaves it optional.
    */
   readonly stands_for: readonly string[];
 }
