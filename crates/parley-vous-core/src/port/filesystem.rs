@@ -452,7 +452,10 @@ pub trait Filesystem {
     /// # Errors
     ///
     /// [`FsErrorKind::NotFound`] when it is not there, or when the directory `dir` holds is gone;
-    /// otherwise as [`Filesystem::create_new_in`]. The default refuses, which the core reads as
+    /// otherwise as [`Filesystem::create_new_in`]. **Adapter obligation: `lstat` semantics
+    /// beneath the handle** (`fstatat` with `AT_SYMLINK_NOFOLLOW`): a symbolic link at the name,
+    /// dangling or not, is a name that exists and is reported as [`EntryKind::Other`], never
+    /// followed to something outside and never reported as gone. The default refuses, which the core reads as
     /// "cannot tell", never as "gone".
     fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
         let _ = (dir, relative);

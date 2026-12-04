@@ -248,7 +248,14 @@ impl Filesystem for MemoryFilesystem {
 
     fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
         let (parent, last) = self.locate_beneath(dir, relative)?;
-        self.metadata(&alloc::format!("{parent}/{last}"))
+        let path = alloc::format!("{parent}/{last}");
+        // lstat: a link at the name is a name that exists, reported as itself (a kind of "other"),
+        // not followed to something outside, and not "gone" because it points nowhere.
+        let key = resolve(&self.nodes, &path, Last::NoFollow)?;
+        match self.nodes.get(&key) {
+            Some(Node::Symlink { .. }) => Ok(Metadata::new(EntryKind::Other, 0, self.now)),
+            _ => self.metadata(&path),
+        }
     }
 
     fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {

@@ -708,12 +708,32 @@ fn metadata_in_finds_a_file_through_the_handle_whatever_the_directory_is_called(
         fs.metadata_in(held, "nodir/f").unwrap_err().kind(),
         FsErrorKind::NotFound
     );
-    // A link on the way is not followed, and a directory made untrusted is refused.
+    // A link on the way is not followed.
     fs.create_dir_all("/elsewhere", Access::Default).unwrap();
     fs.create_new("/elsewhere/f", b"x", Access::Default)
         .unwrap();
     fs.symlink("/work/e/link", "/elsewhere").unwrap();
     assert!(fs.metadata_in(held, "link/f").is_err());
+    // A directory made untrusted is refused, whatever is in it, while a trusted path still works.
+    fs.create_new("/work/e/g", b"12", Access::Default).unwrap();
+    fs.make_untrusted("/work/e/sub").unwrap();
+    let refused = fs.metadata_in(held, "sub/f").unwrap_err();
+    assert_eq!(refused.kind(), FsErrorKind::Other);
+    assert!(
+        refused.message().contains("only this user can write"),
+        "{refused}"
+    );
+    assert_eq!(fs.metadata_in(held, "g").unwrap().byte_len(), 2);
+    // A link at the name itself is a name that exists: reported, not followed, never gone.
+    fs.symlink("/work/e/out", "/elsewhere/f").unwrap();
+    fs.symlink("/work/e/dangling", "/nowhere").unwrap();
+    for name in ["out", "dangling"] {
+        assert_eq!(
+            fs.metadata_in(held, name).unwrap().kind(),
+            EntryKind::Other,
+            "{name}"
+        );
+    }
     fs.remove_dir_all("/work/e").unwrap();
     assert_eq!(
         fs.metadata_in(held, "sub/f").unwrap_err().kind(),

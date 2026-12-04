@@ -2699,3 +2699,31 @@ fn a_scrubbed_schema_identity_is_scrubbed_once() {
         && l["at"] == "/record_schema/id"
         && l["in"] == error["seq"]));
 }
+
+#[test]
+fn a_link_where_a_sidecar_was_is_reported_as_surviving_not_as_gone() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    emit(&mut w, &mut run, Route::Stdout, &big(1));
+    let sidecar = format!(
+        "{}/{}/2.json",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    // The file is replaced by a link that points nowhere; the name still exists.
+    w.fs.remove_file(&sidecar).unwrap();
+    w.fs.symlink(&sidecar, "/nowhere").unwrap();
+    let receipt_path = run.started().place.path.clone();
+    w.fs.inject(
+        parley_vous_core::memory::Op::RemoveFile,
+        parley_vous_core::memory::Paths::Exactly(&receipt_path),
+        parley_vous_core::memory::Fault::Refuse(
+            parley_vous_core::port::FsErrorKind::Other,
+            "no".into(),
+        ),
+        0,
+        None,
+    )
+    .unwrap();
+    assert_eq!(run.abort(&mut w.fs), [receipt_path, sidecar]);
+}
