@@ -109,7 +109,9 @@ pub enum Refusal {
     /// to `note`): an occurrence of a secret that overlaps text the tool chose. An occurrence
     /// inside the writer's own words in a pointer (its member names, separators, indexes) is never
     /// refused. The receipt cannot both record the place and not leak
-    /// it, so the record is refused whole: nothing is written and no `seq` is taken.
+    /// it, so the record is refused whole: none of it is written and it takes no `seq`. A
+    /// diagnostic that was waiting and was drained earlier in the same call stays written, in
+    /// order, and keeps its `seq`; the withheld record makes the run end with status 4.
     PointerCarriesSecret,
     /// The run has ended: nothing follows `end`, on any stream, an error included (spec §3.3).
     AfterEnd,

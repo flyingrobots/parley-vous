@@ -38,6 +38,7 @@
 //!   begun is carried by the exit status alone.
 //! - **`end`.** One per run; nothing follows it; `end(0)` after a reported error is refused.
 
+use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -45,14 +46,14 @@ use serde_json::Map;
 
 use crate::digest::sha256_hex;
 use crate::messages::{End, Error, Redaction, SchemaRef, Sidecar};
-use crate::port::{Access, Clock, Filesystem, StreamName, Streams};
+use crate::port::{Access, Clock, Filesystem, FsErrorKind, StreamName, Streams};
 use crate::write::declared::Supplied;
 use crate::write::head::Head;
 use crate::write::line::Line;
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 use crate::write::scrub::Scrub;
-use crate::write::start::Started;
+use crate::write::start::{Started, remove_receipt};
 
 /// The size, in bytes of a line without its newline, above which the receipt stores the record
 /// beside itself (spec §5).
@@ -93,6 +94,8 @@ enum Sink {
     Receipt,
     Sidecar,
     Warning,
+    /// A record the writer could not write and withheld: not a sink, a lost output.
+    Withheld,
 }
 
 impl Sink {
@@ -104,6 +107,7 @@ impl Sink {
             Self::Receipt => "sink.receipt_failed",
             Self::Sidecar => "sink.sidecar_failed",
             Self::Warning => "sink.warning_failed",
+            Self::Withheld => "output.record_withheld",
         }
     }
 
@@ -117,6 +121,9 @@ impl Sink {
                 "a record could not be stored beside the receipt; it is kept inline in the receipt"
             }
             Self::Warning => "the receipt.relocated warning could not be written",
+            Self::Withheld => {
+                "a record could not be written and was withheld; the run ends with status 4"
+            }
         }
     }
 }
@@ -129,7 +136,7 @@ pub struct Run {
     dead: Vec<Sink>,
     /// Failures not yet told to the run: each is an `error` line still to be written, in order.
     /// A line cannot be built with a clock that refuses, so they wait for a valid reading.
-    pending: Vec<Pending>,
+    pending: VecDeque<Pending>,
     /// A sink failed: the run ends with status 4.
     failed: bool,
     /// An `error` line was written: the run ends with status 2 unless a sink failed.
@@ -184,7 +191,7 @@ impl Run {
         Self {
             started,
             dead: Vec::new(),
-            pending: Vec::new(),
+            pending: VecDeque::new(),
             failed: false,
             reported_error: false,
             redacted: false,
@@ -197,12 +204,25 @@ impl Run {
         &self.started
     }
 
+    /// Gives the run up without ending it: removes the receipt this run reserved and releases the
+    /// directory held open since placement, even if the removal fails (the path comes back when
+    /// the receipt is still there). It writes no line, `startup.failed` included. A caller that
+    /// cannot go on after a refused head (it could not rebuild one) calls this instead of
+    /// dropping the run, which would leave the directory held until the process exits.
+    pub fn abort<F: Filesystem>(self, fs: &mut F) -> Option<String> {
+        remove_receipt(fs, &self.started.place)
+    }
+
     /// Whether the run has ended: nothing may follow `end`.
     pub fn has_ended(&self) -> bool {
         self.phase == Phase::Ended
     }
 
-    /// The exit status the run would end with now, were it to end with `0`.
+    /// The status the run's recorded conditions give so far: 4 once a sink or port failed or a
+    /// record was withheld, 2 once an error was delivered, else 0. It is an observation, not what
+    /// `end(0)` returns: after a delivered error `end(0)` is [`Refusal::StatusContradictsError`]
+    /// and the run stays open, so the caller closes it with `end(2)`; after a failure `end` closes
+    /// with 4 whatever it is given (but for the reserved statuses it refuses).
     pub fn status_now(&self) -> u8 {
         if self.failed {
             SINK_FAILED_STATUS
@@ -249,9 +269,10 @@ impl Run {
             .line(&mut self.started.writer, clock, supplied)
             .map_err(|e| self.port_refusal(e))?;
         self.phase = Phase::HeadWritten;
-        let written = self.deliver_receipt(fs, &line);
-        // The head's `redacted` field counts once it is in the receipt.
-        self.redacted |= head.redacted_any() && written.is_ok();
+        let (written, may_hold) = self.deliver_receipt_detail(fs, &line);
+        // The head's `redacted` field counts once the receipt may hold it: fail closed, since a
+        // false claim hides a redaction and a true one only says the receipt is redacted.
+        self.redacted |= head.redacted_any() && may_hold;
         let mut failures: Vec<Sink> = written.err().flatten().into_iter().collect();
         let relocation =
             self.started
@@ -277,7 +298,8 @@ impl Run {
     }
 
     /// Writes one record: to the stream its route names and to the receipt, as one event. A record
-    /// of event `error` is a reported error and makes the run's status 2.
+    /// of event `error` is a reported error and makes the run's status 2. An `error` or a
+    /// `warning` goes to stderr whatever route is named (spec §1.2, §6).
     ///
     /// A sink that fails is not an error here: it is reported in the run and in its status.
     ///
@@ -296,9 +318,10 @@ impl Run {
     /// | [`Refusal::AfterEnd`] | none | the run is closed: nothing to retry |
     /// | [`Refusal::ReservedEvent`] | none | use another event name; the run can still end |
     /// | [`Refusal::ClockOutOfRange`] while queued diagnostics are written | diagnostics before it stay written; the run ends with status 4 from now on (a failed port, spec §5.4), even if the call is repeated and succeeds | call again when the clock recovers |
-    /// | [`Refusal::PointerCarriesSecret`] | none: nothing written, no `seq` | the record names a field whose escaped pointer would carry a secret: rename the field or do not pass that value as a secret |
+    /// | [`Refusal::PointerCarriesSecret`] | none for the record: nothing of it is written and it takes no `seq`. A waiting diagnostic is drained first, so one drained earlier in the same call **stays written, in order, with its `seq`**. The record is withheld: the run ends with status 4 and an `error` (`output.record_withheld`) is written with the next call | the record names a field whose escaped pointer would carry a secret: rename the field or do not pass that value as a secret |
     /// | [`Refusal::ClockOutOfRange`] while building the record itself | queued diagnostics were written first and stay written; the record is not written | call again with the same record when the clock recovers. The reserved-name and event-secret checks, and scrubbing, run before the clock is read; rendering and the final line checks run after it, so the retry can still return any refusal of rendering or of the final line check, for example a number it cannot hold, a repeated name given through `Record::ordered`, or a schema violation such as a forbidden `null` |
-    /// | any other refusal of [`LineWriter::line`](super::LineWriter::line) for the record (a number it cannot hold, nesting, a repeated name, a secret as the event) | queued diagnostics were written first and stay written; the record is not written | change the record, or end the run: it can still close its receipt |
+    /// | [`Refusal::Unrepresentable`], [`Refusal::Invalid`], [`Refusal::EventCarriesSecret`] | as above: the record is withheld, the run ends with status 4, and an `error` follows with the next call | change the record, or end the run |
+    /// | any other refusal of [`LineWriter::line`](super::LineWriter::line) for the record (nesting, an owned member, no event) | queued diagnostics were written first and stay written; the record is not written | change the record, or end the run: it can still close its receipt |
     pub fn emit<F: Filesystem, C: Clock, S: Streams>(
         &mut self,
         fs: &mut F,
@@ -316,14 +339,19 @@ impl Run {
         // waits for it: a clock that refuses here refuses the record, which is as it was.
         self.drain(fs, clock, streams)
             .map_err(|e| self.port_refusal(e))?;
-        let line = self
-            .started
-            .writer
-            .line(clock, record, scrub)
-            .map_err(|e| self.port_refusal(e))?;
+        let line = match self.started.writer.line(clock, record, scrub) {
+            Ok(line) => line,
+            Err(refusal) => return Err(self.output_refusal(refusal)),
+        };
         if record.event() == "error" {
             self.reported_error = true;
         }
+        // Errors and warnings are stderr's (spec §1.2, §6) whatever route the caller named.
+        let route = if matches!(record.event(), "error" | "warning") {
+            Route::Stderr
+        } else {
+            route
+        };
         let mut failures: Vec<Sink> = Vec::new();
         failures.extend(self.deliver_stream(streams, &line, route));
         let mut sidecar = None;
@@ -334,8 +362,12 @@ impl Run {
         {
             match self.store_sidecar(fs, clock, &line) {
                 Ok(event) => {
-                    failures.extend(self.deliver_receipt(fs, &event).err().flatten());
-                    sidecar = Some(event);
+                    // The reference is returned only once the receipt has taken it.
+                    let written = self.deliver_receipt(fs, &event);
+                    if written.is_ok() {
+                        sidecar = Some(event);
+                    }
+                    failures.extend(written.err().flatten());
                 }
                 Err(sidecar_failures) => {
                     failures.extend(sidecar_failures);
@@ -404,7 +436,8 @@ impl Run {
         status: u8,
     ) -> Result<Ended, Refusal> {
         self.require_lines()?;
-        if status == 3 {
+        // 3 is a startup failure, and 4 a failure the run must have recorded (spec §3.4).
+        if status == 3 || (status == 4 && !self.failed) {
             return Err(Refusal::ReservedStatus);
         }
         if status == 0 && self.reported_error {
@@ -469,6 +502,26 @@ impl Run {
         refusal
     }
 
+    /// What a refusal of a record means for the run. A clock that cannot give a time is a failed
+    /// port; a record the writer could not write (a number it cannot hold, a line that breaks
+    /// §1.5, a secret as the event or in a pointer) is output that was withheld: the run ends with
+    /// status 4 and says so in an `error` written with the next call (spec §3.4, §5.4). The
+    /// refusals that say the caller built the record wrong change nothing.
+    fn output_refusal(&mut self, refusal: Refusal) -> Refusal {
+        if matches!(
+            refusal,
+            Refusal::Unrepresentable { .. }
+                | Refusal::Invalid(_)
+                | Refusal::EventCarriesSecret
+                | Refusal::PointerCarriesSecret
+        ) {
+            self.failed = true;
+            self.pending.push_back(Pending::Diagnostic(Sink::Withheld));
+            return refusal;
+        }
+        self.port_refusal(refusal)
+    }
+
     /// Lines and `end` need the head before them and nothing after `end`.
     fn require_lines(&self) -> Result<(), Refusal> {
         match self.phase {
@@ -481,7 +534,7 @@ impl Run {
     /// Marks `sink` dead, and says whether this is news.
     fn kill(&mut self, sink: Sink) -> Option<Sink> {
         self.failed = true;
-        if !matches!(sink, Sink::Sidecar | Sink::Warning) {
+        if !matches!(sink, Sink::Sidecar | Sink::Warning | Sink::Withheld) {
             if self.dead.contains(&sink) {
                 return None;
             }
@@ -532,14 +585,33 @@ impl Run {
         fs: &mut F,
         line: &Line,
     ) -> Result<(), Option<Sink>> {
+        self.deliver_receipt_detail(fs, line).0
+    }
+
+    /// As [`Run::deliver_receipt`], and whether the receipt may now hold the line, wholly or in
+    /// part: a write that failed after some bytes landed (a close or flush error, a short write)
+    /// may have, and only a receipt that was not there, or a write refused before any byte, cannot
+    /// have. Evidence of a redaction is counted fail closed on that.
+    fn deliver_receipt_detail<F: Filesystem>(
+        &mut self,
+        fs: &mut F,
+        line: &Line,
+    ) -> (Result<(), Option<Sink>>, bool) {
         if !self.alive(Sink::Receipt) {
-            return Err(None);
+            return (Err(None), false);
         }
         // `Fail`: a receipt that was removed while the run was writing is not created again.
-        if self.started.place.append(fs, &line.to_bytes()).is_ok() {
-            return Ok(());
+        match self.started.place.append(fs, &line.to_bytes()) {
+            Ok(()) => (Ok(()), true),
+            Err(e) => {
+                let may_hold = match e.kind() {
+                    FsErrorKind::NotFound | FsErrorKind::InvalidPath => false,
+                    FsErrorKind::ShortWrite { written } => written > 0,
+                    _ => true,
+                };
+                (Err(self.kill(Sink::Receipt)), may_hold)
+            }
         }
-        Err(self.kill(Sink::Receipt))
     }
 
     /// Whether the `sidecar` event for `line` would name what is stored: the event is scrubbed
@@ -580,7 +652,7 @@ impl Run {
             seq: 0,
             run: String::new(),
             source: i64::try_from(line.seq()).unwrap_or(i64::MAX),
-            path: relative,
+            path: relative.clone(),
             bytes: i64::try_from(bytes.len()).unwrap_or(i64::MAX),
             sha256: sha256_hex(bytes),
             schema: SchemaRef {
@@ -594,8 +666,12 @@ impl Run {
                 .writer
                 .line(clock, &record, &Scrub::Writer { verbatim: &[] })
         });
-        // The record stays inline when its stand-in cannot be built.
-        built.map_err(|_| Vec::from_iter(self.kill(Sink::Sidecar)))
+        // The record stays inline when its stand-in cannot be built, and the file this call
+        // stored, which no reference will name, is taken back through the same handle.
+        built.map_err(|_| {
+            let _ = fs.remove_in(dir, &relative);
+            Vec::from_iter(self.kill(Sink::Sidecar))
+        })
     }
 
     /// Queues a `redaction` event for each place `line` had a secret replaced. They are written
@@ -603,7 +679,7 @@ impl Run {
     /// failure, and `end` is not written while one still waits.
     fn queue_redactions(&mut self, line: &Line) {
         for place in line.redacted_at() {
-            self.pending.push(Pending::Redaction {
+            self.pending.push_back(Pending::Redaction {
                 seq: line.seq(),
                 at: place.clone(),
             });
@@ -640,7 +716,7 @@ impl Run {
         clock: &mut C,
         streams: &mut S,
     ) -> Result<(), Refusal> {
-        while let Some(item) = self.pending.first().cloned() {
+        while let Some(item) = self.pending.front().cloned() {
             let sinks_left = match item {
                 Pending::Diagnostic(_) => self.alive(Sink::Stderr) || self.alive(Sink::Receipt),
                 Pending::Redaction { .. } => self.alive(Sink::Receipt),
@@ -651,14 +727,25 @@ impl Run {
             };
             // Nowhere to say it, or not a record that can be built: it is dropped.
             let (true, Ok(record)) = (sinks_left, built) else {
-                self.pending.remove(0);
+                self.pending.pop_front();
                 continue;
             };
             // A pointer is writer-built from what the scrub already replaced: it is not scrubbed
             // again (its segments name the replaced keys, `[redacted]`, never the secret).
             let scrub = Scrub::Writer { verbatim: &["at"] };
-            let line = self.started.writer.line(clock, &record, &scrub)?;
-            self.pending.remove(0);
+            let line = match self.started.writer.line(clock, &record, &scrub) {
+                Ok(line) => line,
+                // The clock may recover: the item waits, and so does everything behind it.
+                Err(refusal @ Refusal::ClockOutOfRange { .. }) => return Err(refusal),
+                // Any other refusal is permanent, and no retry changes it: the item is dropped so
+                // it cannot block the run, and the run keeps the status 4 of a failed output.
+                Err(_) => {
+                    self.pending.pop_front();
+                    self.failed = true;
+                    continue;
+                }
+            };
+            self.pending.pop_front();
             let found = match item {
                 Pending::Diagnostic(_) => {
                     let found = self.deliver(fs, streams, &line, Route::Stderr);
@@ -667,9 +754,9 @@ impl Run {
                     found
                 }
                 Pending::Redaction { .. } => {
-                    let written = self.deliver_receipt(fs, &line);
-                    // `end.redacted` is true once a redaction event is in the receipt.
-                    self.redacted |= written.is_ok();
+                    let (written, may_hold) = self.deliver_receipt_detail(fs, &line);
+                    // `end.redacted` is true once the receipt may hold a redaction event.
+                    self.redacted |= may_hold;
                     written.err().flatten().into_iter().collect()
                 }
             };

@@ -339,7 +339,7 @@ impl Reserved {
 
 /// Removes the receipt this run reserved; the path comes back when it could not be removed (and is
 /// still there), so the caller is told rather than left to assume "no receipt".
-fn remove_receipt<F: Filesystem>(fs: &mut F, place: &Place) -> Option<String> {
+pub(crate) fn remove_receipt<F: Filesystem>(fs: &mut F, place: &Place) -> Option<String> {
     let path = place.path.as_str();
     let left = match place.handle {
         // Relative to the directory held since placement: the name is not looked up again.

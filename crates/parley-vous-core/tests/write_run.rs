@@ -908,13 +908,16 @@ fn a_record_refused_after_a_successful_drain_leaves_the_diagnostics_written_and_
         1,
         "the record was not written (only the bootstrap)"
     );
-    // Not written again, and the run can go on.
+    // Not written again, and the run can go on. The withheld record is told of with the next
+    // call, and the run ends with status 4.
     emit(&mut w, &mut run, Route::Stdout, &result(1));
     assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
     assert_eq!(
-        events(&receipt(&w, &run)),
-        ["receipt.head", "error", "result", "end"]
+        events(&r),
+        ["receipt.head", "error", "error", "result", "end"]
     );
+    assert_eq!(r[2]["code"], "output.record_withheld");
 }
 
 // --- after the bot's threads ---
@@ -1322,28 +1325,51 @@ fn a_pointer_that_escaping_would_make_a_secret_refuses_the_record_before_a_seq()
         Refusal::PointerCarriesSecret
     );
     assert_eq!(before, snapshot(&w, &run), "nothing written, no seq");
-    // The same field named plainly is recorded as before.
-    assert_eq!(end(&mut w, &mut run, 0), 0);
+    // The record was withheld: the run says so and ends with status 4.
+    assert_eq!(end(&mut w, &mut run, 0), 4);
 }
 
 #[test]
-fn end_says_redacted_only_when_a_redaction_event_or_the_heads_field_was_written() {
+fn end_says_redacted_only_when_a_redaction_event_or_the_heads_field_may_have_been_written() {
+    // Fail closed: once a line that carries `redacted` (or a redaction event) was handed to the
+    // receipt and the append failed in a way that may have left bytes (anything but "the file is
+    // not there"), `end.redacted` is true. A false claim hides a redaction; a true one only says a
+    // reader should treat the receipt as redacted.
+    for (fault, expected) in [
+        (
+            parley_vous_core::memory::Fault::Refuse(
+                parley_vous_core::port::FsErrorKind::Other,
+                "no".into(),
+            ),
+            true,
+        ),
+        (
+            parley_vous_core::memory::Fault::FailAfterEffect("closed badly".into()),
+            true,
+        ),
+    ] {
+        let mut w = world();
+        let (mut run, head, supplied) = prepared(&mut w, &["hunter2"]);
+        let path = run.started().place.path.clone();
+        w.fs.inject(
+            parley_vous_core::memory::Op::Append,
+            parley_vous_core::memory::Paths::Exactly(&path),
+            fault,
+            0,
+            None,
+        )
+        .unwrap();
+        run.write_head(&mut w.fs, &mut w.clock, &mut w.streams, &head, &supplied)
+            .unwrap();
+        assert_eq!(end(&mut w, &mut run, 0), 4);
+        let last = lines(&w, StreamName::Stdout).pop().unwrap();
+        assert_eq!(last["event"], "end");
+        assert_eq!(last["redacted"], expected);
+    }
+    // The receipt is not there at all: nothing can have been written, so nothing is claimed.
     let mut w = world();
     let (mut run, head, supplied) = prepared(&mut w, &["hunter2"]);
-    // The head, which carries `redacted`, is not written: the receipt refuses its append, and with
-    // the receipt dead no redaction event is written either. Stdout still works.
-    let path = run.started().place.path.clone();
-    w.fs.inject(
-        parley_vous_core::memory::Op::Append,
-        parley_vous_core::memory::Paths::Exactly(&path),
-        parley_vous_core::memory::Fault::Refuse(
-            parley_vous_core::port::FsErrorKind::Other,
-            "no".into(),
-        ),
-        0,
-        None,
-    )
-    .unwrap();
+    w.fs.remove_file(&run.started().place.path).unwrap();
     run.write_head(&mut w.fs, &mut w.clock, &mut w.streams, &head, &supplied)
         .unwrap();
     emit(
@@ -1356,11 +1382,7 @@ fn end_says_redacted_only_when_a_redaction_event_or_the_heads_field_was_written(
     );
     assert_eq!(end(&mut w, &mut run, 0), 4);
     let last = lines(&w, StreamName::Stdout).pop().unwrap();
-    assert_eq!(last["event"], "end");
-    assert_eq!(
-        last["redacted"], false,
-        "nothing about a redaction was written"
-    );
+    assert_eq!(last["redacted"], false, "the receipt held nothing");
 }
 
 #[test]
@@ -1639,6 +1661,20 @@ fn a_create_that_made_nothing_never_removes_what_was_already_at_the_name() {
         &config(&[]),
     );
     let _ = reserved;
+    // Placement did attempt the refused create in the repository's directory, opened first.
+    let opened = fs
+        .writes
+        .iter()
+        .position(|w| w == "open_dir /work/.parley-vous/receipts");
+    let attempted = fs
+        .writes
+        .iter()
+        .position(|w| w == &format!("create_new_in {name}"));
+    assert!(
+        matches!((opened, attempted), (Some(o), Some(a)) if o < a),
+        "{:?}",
+        fs.writes
+    );
     let names = fs.inner.list_dir("/work/.parley-vous/receipts").unwrap();
     assert!(
         names.contains(&name),
@@ -1762,4 +1798,250 @@ fn a_receipt_directory_another_user_could_write_fails_the_location() {
         reserved.place().kind,
         parley_vous_core::location::Where::State
     );
+}
+
+// --- the in-scope threads of the sinks review ---
+
+#[test]
+fn a_diagnostic_that_can_never_be_written_is_dropped_and_the_run_goes_on() {
+    // The stdout diagnostic says `writing`, a secret; the pointer to its replaced text is
+    // `/problem`, also a secret: that internal record can never be published, and no retry helps.
+    let mut w = world();
+    let mut run = started(&mut w, &["writing", "/problem"], &Map::new());
+    w.streams.refuse(StreamName::Stdout);
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    emit(&mut w, &mut run, Route::Stdout, &result(2));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    let kinds = events(&r);
+    assert_eq!(
+        kinds.iter().filter(|e| **e == "result").count(),
+        2,
+        "{kinds:?}"
+    );
+    assert_eq!(r.last().unwrap()["status"], 4);
+}
+
+#[test]
+fn status_now_observes_and_end_zero_after_a_delivered_error_is_refused() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    run.uncaught(&mut w.fs, &mut w.clock, &mut w.streams, "boom")
+        .unwrap();
+    assert_eq!(run.status_now(), 2);
+    assert_eq!(
+        run.end(&mut w.fs, &mut w.clock, &mut w.streams, 0)
+            .unwrap_err(),
+        Refusal::StatusContradictsError
+    );
+    let observed = run.status_now();
+    assert_eq!(end(&mut w, &mut run, observed), 2);
+}
+
+#[test]
+fn a_run_given_up_after_a_refused_head_releases_its_directory_and_removes_its_receipt() {
+    let mut w = world();
+    let (run, head, _supplied) = prepared(&mut w, &["hunter2"]);
+    let mut run = run;
+    // A head built from another supplied-secret state than the run's writer holds.
+    let other = collect_secret_values(
+        &["count".to_owned()],
+        &DeclaredSecrets::classify([]),
+        &w.env,
+    )
+    .unwrap();
+    assert_eq!(
+        run.write_head(&mut w.fs, &mut w.clock, &mut w.streams, &head, &other)
+            .unwrap_err(),
+        Refusal::SecretsDiffer
+    );
+    let path = run.started().place.path.clone();
+    let directory = run.started().place.handle.unwrap();
+    assert_eq!(run.abort(&mut w.fs), None);
+    assert!(w.fs.metadata(&path).is_err(), "the receipt is removed");
+    assert!(
+        w.fs.create_new_in(directory, "x", b"x", Access::Default)
+            .is_err(),
+        "the directory is released"
+    );
+    assert_eq!(
+        w.streams.written(StreamName::Stderr).len(),
+        0,
+        "no startup line is written"
+    );
+}
+
+#[test]
+fn a_record_refused_for_a_pointer_leaves_the_diagnostics_drained_before_it_written_in_order() {
+    let mut w = world();
+    w.fs.create_dir_all("/work/.parley-vous", Access::Default)
+        .unwrap();
+    w.fs.create_new("/work/.parley-vous/.gitignore", b"*.log\n", Access::Default)
+        .unwrap();
+    let (mut run, head, supplied) = prepared(&mut w, &["token~1suffix"]);
+    run.write_head(
+        &mut w.fs,
+        &mut Flaky { good: 1 },
+        &mut w.streams,
+        &head,
+        &supplied,
+    )
+    .unwrap();
+    let r = record(
+        r#"{"event":"result","token/suffix":"token~1suffix","_schema":{"id":"x.result","version":"1.0.0"}}"#,
+    );
+    assert_eq!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &r,
+            &Scrub::Tool
+        )
+        .unwrap_err(),
+        Refusal::PointerCarriesSecret
+    );
+    // The waiting diagnostic was drained first, and stays written: only the record was withheld.
+    let events_now = events(&receipt(&w, &run))
+        .iter()
+        .map(|e| (*e).to_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(events_now, ["receipt.head", "error"]);
+}
+
+#[test]
+fn an_error_or_warning_goes_to_stderr_whatever_route_it_was_given() {
+    for route in [Route::Stdout, Route::Receipt] {
+        for event in ["error", "warning"] {
+            let mut w = world();
+            let mut run = started(&mut w, &[], &Map::new());
+            let schema = format!("parley-vous.{event}");
+            let r = record(&format!(
+                r#"{{"event":"{event}","code":"a.b","problem":"p","_schema":{{"id":"{schema}","version":"1.0.0"}}}}"#
+            ));
+            emit(&mut w, &mut run, route, &r);
+            let stderr = lines(&w, StreamName::Stderr);
+            assert_eq!(stderr.len(), 1, "{event} on {route:?}");
+            assert_eq!(stderr[0]["event"], event);
+            let stdout = lines(&w, StreamName::Stdout);
+            assert_eq!(stdout.len(), 1, "only the bootstrap line");
+        }
+    }
+}
+
+#[test]
+fn a_sidecar_reference_the_receipt_did_not_take_is_not_returned() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    w.fs.remove_file(&run.started().place.path).unwrap();
+    let emitted = run
+        .emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &big(1),
+            &Scrub::Tool,
+        )
+        .unwrap();
+    assert!(emitted.sidecar.is_none(), "the receipt refused it");
+    assert_eq!(run.status_now(), 4);
+}
+
+#[test]
+fn four_is_not_a_status_a_healthy_run_can_claim() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    assert_eq!(
+        run.end(&mut w.fs, &mut w.clock, &mut w.streams, 4)
+            .unwrap_err(),
+        Refusal::ReservedStatus
+    );
+    assert!(!run.has_ended());
+    // A run that did fail may end with it.
+    w.streams.refuse(StreamName::Stdout);
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    assert_eq!(end(&mut w, &mut run, 4), 4);
+}
+
+#[test]
+fn a_sidecar_file_whose_reference_could_not_be_built_is_removed_and_the_record_stays_inline() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let path = format!(
+        "{}/{}/2.json",
+        run.started().place.dir,
+        run.started().writer.run().as_str()
+    );
+    // One good reading: the record's line; the sidecar event's reading is refused.
+    run.emit(
+        &mut w.fs,
+        &mut Flaky { good: 1 },
+        &mut w.streams,
+        Route::Stdout,
+        &big(1),
+        &Scrub::Tool,
+    )
+    .unwrap();
+    assert!(
+        w.fs.metadata(&path).is_err(),
+        "no sidecar file without its reference"
+    );
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    assert_eq!(
+        r[1]["blob"].as_str().unwrap().len(),
+        70_000,
+        "the record is inline"
+    );
+}
+
+#[test]
+fn a_record_the_writer_could_not_write_is_withheld_and_the_run_cannot_end_zero() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let unwritable = record(
+        r#"{"event":"result","n":0.10000000000000001,"_schema":{"id":"x.result","version":"1.0.0"}}"#,
+    );
+    assert!(matches!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &unwritable,
+            &Scrub::Tool
+        ),
+        Err(Refusal::Unrepresentable { .. })
+    ));
+    assert_eq!(run.status_now(), 4);
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "error", "end"]);
+    assert_eq!(r[1]["code"], "output.record_withheld");
+}
+
+#[test]
+fn a_hundred_redactions_are_drained_in_order() {
+    let mut w = world();
+    let mut run = started(&mut w, &["hunter2"], &Map::new());
+    let fields: Vec<String> = (0..100)
+        .map(|i| format!(r#""f{i:03}":"hunter2""#))
+        .collect();
+    let body = format!(
+        r#"{{"event":"result",{},"_schema":{{"id":"x.result","version":"1.0.0"}}}}"#,
+        fields.join(",")
+    );
+    emit(&mut w, &mut run, Route::Stdout, &record(&body));
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let ats: Vec<String> = receipt(&w, &run)
+        .iter()
+        .filter(|l| l["event"] == "redaction")
+        .map(|l| l["at"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(ats.len(), 100);
+    let mut sorted = ats.clone();
+    sorted.sort();
+    assert_eq!(ats, sorted, "in the order the scrub found them");
 }

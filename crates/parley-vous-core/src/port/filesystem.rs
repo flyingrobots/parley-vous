@@ -380,7 +380,8 @@ pub trait Filesystem {
     ///    **The commit point** is the publication itself: the successful `linkat`, `renamex_np` or
     ///    `renameat2`, or, for the `link` fallback, the successful `link` (the staging name's
     ///    `unlink` after it is clean-up, not part of the commit). Before it, an error means
-    ///    nothing exists at `relative` and the call returns that error. From it on the file is at
+    ///    **this call published nothing** at `relative` (a file another run published there may
+    ///    exist, and stays), and the call returns that error. From it on the file is at
     ///    `relative`, whole, and **the call reports success** even if removing the staging entry
     ///    or the staging directory then fails: the leftover is a name inside the private staging
     ///    directory under the held directory (`.staging-*`), which no reader of the bundle lists
