@@ -370,23 +370,26 @@ describe("parley doctor", () => {
   test("a bootstrap line whose event is a deeply nested array is R4.first_not_bootstrap without overflowing", () => {
     const c = conforming(); const first = lines(c.stdout)[0]!.replace('"event":"run"', `"event":${deepArray}`);
     const vs = doctor({ ...c, stdout: replaceLine(c.stdout, 0, first) });
-    expect(rules(vs)).toContain("R4.first_not_bootstrap");
-    expect(summary(vs).event).toBe("doctor.summary");
+    // R3: the bootstrap's schema wants a string event; R9: a line that is not the bootstrap needs a copy.
+    expect(rules(vs)).toEqual(["R3.invalid", "R4.first_not_bootstrap", "R9.not_retained"]);
   });
   test("a startup failure whose run is a deeply nested array is judged without overflowing", () => {
     const s = read("startup-failed", "stderr");
     const vs = doctor({ stdout: read("startup-failed", "stdout"), stderr: lines(s)[0]!.replace(/"run":"[^"]*"/, `"run":${deepArray}`) + "\n" });
+    // A run that is not a string is no run id, so the line is R6.run, as it was before; the
+    // summary names the run by its kind.
+    expect(rules(vs)).toEqual(["R3.invalid", "R6.run"]);
     expect(summary(vs)).toMatchObject({ event: "doctor.summary", run: "an array" });
   });
   test("a missing receipt announced at a deeply nested array is R5.receipt_missing without overflowing", () => {
     const c = conforming(); const first = lines(c.stdout)[0]!.replace(/"paths":\{[^}]*\}/, `"paths":{"receipt":${deepArray}}`);
     const vs = doctor({ ...c, stdout: replaceLine(c.stdout, 0, first), receipt: undefined, receiptPresent: false });
-    expect(rules(vs)).toContain("R5.receipt_missing");
+    expect(vs.filter((v) => v.event === "doctor.violation").map((v) => [v.rule, v.problem])).toEqual([["R3.invalid", expect.any(String)], ["R5.receipt_missing", "receipt announced at an array does not exist"]]);
   });
   test("with the streams, an end whose seq is a deeply nested array is R7.end_not_final without overflowing", () => {
     const c = conforming(); const end = lines(c.stdout)[2]!.replace('"seq":7', `"seq":${deepArray}`);
     const vs = doctor({ ...c, stdout: replaceLine(c.stdout, 2, end) });
-    expect(rules(vs)).toContain("R7.end_not_final");
+    expect(rules(vs)).toEqual(["R2.seq", "R3.invalid", "R7.end_not_final", "R7.end_seq"]);
   });
   test("with the streams, a line not retained whose event is a deeply nested array is R9.not_retained without overflowing", () => {
     // stderr's warning (seq 3) with its receipt copy removed, so nothing retains it.
