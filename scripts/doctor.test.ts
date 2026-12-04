@@ -256,6 +256,31 @@ describe("parley doctor", () => {
     const vs = doctor({ ...c, stdout: "", stderr: error, receipt: edit(c.receipt, 6, (o) => ({ ...o, status: 2 })) });
     expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run", "R7.status2_no_error"]);
   });
+  test("with an empty stdout capture, a line of another run after the receipt's end leaves the receipt without a final end", () => {
+    // §5: a receipt is incomplete by its actual last line, whichever run that line names.
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: "", receipt: c.receipt + note(8, foreign) + "\n" });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run", "R7.receipt_no_end"]);
+  });
+  test("with an empty stdout capture, an end of another run at the same seq does not stand in for this run's end in R8", () => {
+    // An event is its (run, seq): the other run's end agrees with the redaction evidence and comes
+    // first, and this run's end, which says redacted: false of a redacted receipt, is still judged.
+    const c = conforming(); const rs = lines(c.receipt);
+    const theirs = edit(rs[6]! + "\n", 0, (o) => ({ ...o, run: JSON.parse(foreign) })).trimEnd();
+    const ours = edit(rs[6]! + "\n", 0, (o) => ({ ...o, redacted: false })).trimEnd();
+    const vs = doctor({ ...c, stdout: "", receipt: [...rs.slice(0, 6), theirs, ours].join("\n") + "\n" });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run", "R8.redacted_aggregate"]);
+  });
+  test("a receipt line of another run at a result's seq is not that result's copy (R9)", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, receipt: edit(c.receipt, 1, (o) => ({ ...o, run: JSON.parse(foreign) })) });
+    expect(rules(vs)).toEqual(["R6.run", "R9.not_retained"]);
+  });
+  test("in a receipt alone, a line of another run at a seq of this run's is R6.run, not a duplicate", () => {
+    const c = conforming();
+    const vs = doctor({ receipt: edit(c.receipt, 3, (o) => ({ ...o, seq: 5, run: JSON.parse(foreign) })) });
+    expect(rules(vs)).toEqual(["R6.run"]);
+  });
   test("with an empty stdout capture, a receipt of a million events is judged without overflowing", () => {
     // Spreading a million values into one call exceeds the engine's stack (Bun 1.4.5 throws a
     // RangeError at 1,000,000 and not at 500,000), so the final seq is found without one.
