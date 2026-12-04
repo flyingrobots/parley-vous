@@ -1924,3 +1924,91 @@ fn an_unresolved_sidecar_declaration_is_part_of_the_sequence_ordered_result_key(
         1
     );
 }
+
+#[test]
+fn the_key_sorts_by_seq_whatever_order_the_records_are_handed_in() {
+    // The loader emits records sorted by `seq`, so a test through it would pass even if the key
+    // stopped sorting. Here `fold_runs` is called directly, with the two runs' records in the SAME
+    // input order (the declaration first, then the result) and OPPOSITE `seq` order: run A's
+    // declaration is seq 4, after its result at seq 3; run B's is seq 2, before its result at
+    // seq 4. If the key followed the order it was given, both would read [declaration, result] and
+    // fold; by `seq` they read [result, declaration] and [declaration, result], and do not.
+    let ghost = |id: &str, seq: u32| {
+        line(
+            id,
+            seq,
+            104,
+            "sidecar",
+            false,
+            &format!(
+                ",\"source\":9,\"path\":\"r/ghost.json\",\"bytes\":9,\"sha256\":\"{}\"",
+                "ab".repeat(32)
+            ),
+        )
+    };
+    let (a, b) = (run_id(1), run_id(2));
+    // A: head 1, step 2, result 3, declaration 4, end 5.
+    let mut la = Spec::new().lines(&a);
+    let end = la.pop().unwrap().replace("\"seq\":4", "\"seq\":5");
+    la.push(ghost(&a, 4));
+    la.push(end);
+    // B: head 1, declaration 2, step 3, result 4, end 5.
+    let mut lb = Spec::new().lines(&b);
+    lb[3] = lb[3].replace("\"seq\":4", "\"seq\":5");
+    lb[2] = lb[2].replace("\"seq\":3", "\"seq\":4");
+    lb[1] = lb[1].replace("\"seq\":2", "\"seq\":3");
+    lb.insert(1, ghost(&b, 2));
+    let w = window(&[(a.clone(), la), (b.clone(), lb)]);
+    // The same input order for both runs: the declaration first, then every other record in the
+    // order the loader gave (which is seq order, so the declaration moves ahead of its result in
+    // A and stays ahead of it in B).
+    let mut ranked: Vec<&LoadedRecord> = Vec::new();
+    for run in [&a, &b] {
+        let mut own: Vec<&LoadedRecord> = w.records.iter().filter(|r| &r.run == run).collect();
+        own.sort_by_key(|r| r.event.as_deref() != Some("sidecar"));
+        assert_eq!(own[0].event.as_deref(), Some("sidecar"), "{run}");
+        ranked.extend(own);
+    }
+    let seq_of = |run: &str, event: &str| {
+        ranked
+            .iter()
+            .find(|r| r.run == run && r.event.as_deref() == Some(event))
+            .map(|r| r.seq)
+            .unwrap()
+    };
+    assert!(
+        seq_of(&a, "sidecar") > seq_of(&a, "result"),
+        "A: result, then declaration"
+    );
+    assert!(
+        seq_of(&b, "sidecar") < seq_of(&b, "result"),
+        "B: declaration, then result"
+    );
+    let outcomes = outcomes_of(&ranked);
+    let f = fold_runs(&ranked, Some(&outcomes), None, &BTreeSet::new());
+    assert!(f.folds.is_empty(), "opposite seq order is two keys");
+    // And the same seq order, handed in the same shuffled way, folds.
+    let c = run_id(3);
+    let mut lc = Spec::new().lines(&c);
+    let end = lc.pop().unwrap().replace("\"seq\":4", "\"seq\":5");
+    lc.push(ghost(&c, 4));
+    lc.push(end);
+    let mut la2 = Spec::new().lines(&a);
+    let end = la2.pop().unwrap().replace("\"seq\":4", "\"seq\":5");
+    la2.push(ghost(&a, 4));
+    la2.push(end);
+    let w2 = window(&[(a.clone(), la2), (c.clone(), lc)]);
+    let mut ranked2: Vec<&LoadedRecord> = Vec::new();
+    for run in [&a, &c] {
+        let mut own: Vec<&LoadedRecord> = w2.records.iter().filter(|r| &r.run == run).collect();
+        own.sort_by_key(|r| r.event.as_deref() != Some("sidecar"));
+        ranked2.extend(own);
+    }
+    let outcomes2 = outcomes_of(&ranked2);
+    let f2 = fold_runs(&ranked2, Some(&outcomes2), None, &BTreeSet::new());
+    assert_eq!(
+        f2.folds.len(),
+        1,
+        "the same seq order folds whatever the input order"
+    );
+}
