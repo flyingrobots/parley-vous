@@ -181,7 +181,9 @@ export function checkFresh(root: string): Problem[] {
     if (m.generators?.[k] !== cfg[k]) out.push({ code: "generator.stale", path: "package.json", problem: `config.${k} is ${cfg[k]} but the files were generated with ${m.generators?.[k]}; ${REGEN}` });
   }
 
-  const present = new Set(schemaNames(join(root, SCHEMAS)));
+  const dirRefused = dirRefusal(root, PROTOCOL_ENTRY);
+  if (dirRefused) out.push(dirRefused);
+  const present = new Set(dirRefused ? [] : schemaNames(join(root, SCHEMAS)));
   for (const [p, digest] of Object.entries(m.schemas)) {
     const refused = entryRefusal(root, p, PROTOCOL_ENTRY);
     if (refused) { out.push(refused); continue; }
@@ -267,6 +269,22 @@ function entryRefusal(root: string, p: string, rule: EntryRule): Problem | null 
   return st.isFile() ? null : notRegular("it is not a regular file");
 }
 
+/**
+ * Why a rule's directory must not be listed, or null. It is listed only when, looked at with lstat
+ * from the checkout root without following a link, it and every ancestor are real directories
+ * inside the checkout. So the names in a directory outside the checkout never reach a diagnostic,
+ * and a file in its place is refused by name rather than thrown on. An absent directory is not
+ * refused here: it holds nothing, and each entry the manifest records is `<code>.missing`.
+ */
+function dirRefusal(root: string, rule: EntryRule): Problem | null {
+  const refuse = (why: string): Problem => ({ code: `${rule.code}.dir`, path: rule.dir, problem: `${why}; the ${rule.what}s live in a directory inside the checkout, and it is not listed; ${REGEN}` });
+  const link = linkedPath(root, rule.dir);
+  if (link) return refuse(`${link} is a symbolic link or leaves the checkout`);
+  let st;
+  try { st = lstatSync(join(root, rule.dir)); } catch { return null; }
+  return st.isDirectory() ? null : refuse("it is not a directory");
+}
+
 /** The cheap check of the bridge's files against the manifest's `bridge` section. */
 function checkBridgeFresh(root: string, b: BridgeManifest): Problem[] {
   const out: Problem[] = [];
@@ -283,7 +301,9 @@ function checkBridgeFresh(root: string, b: BridgeManifest): Problem[] {
       if ("$id" in JSON.parse(f.toString("utf8"))) out.push({ code: "bridge.schema.id", path: p, problem: "a payload schema carries an $id; a payload has no identity, and is known by the operation that takes it (ADR 0001)" });
     } catch { out.push({ code: "bridge.schema.unreadable", path: p, problem: "the payload schema is not JSON" }); }
   }
-  for (const p of schemaNames(join(root, BRIDGE_SCHEMAS), BRIDGE_SCHEMAS)) if (!(p in b.schemas)) out.push({ code: "bridge.schema.unrecorded", path: p, problem: `a payload schema the manifest does not record; ${REGEN}, or remove it` });
+  const dirRefused = dirRefusal(root, BRIDGE_ENTRY);
+  if (dirRefused) out.push(dirRefused);
+  else for (const p of schemaNames(join(root, BRIDGE_SCHEMAS), BRIDGE_SCHEMAS)) if (!(p in b.schemas)) out.push({ code: "bridge.schema.unrecorded", path: p, problem: `a payload schema the manifest does not record; ${REGEN}, or remove it` });
   if (b.bridgeSetDigest !== schemaSetDigest(b.schemas)) out.push({ code: "bridge.set_digest", path: MANIFEST, problem: "the manifest's bridgeSetDigest is not the digest of the payload schemas it records" });
   for (const mod of BRIDGE_MODULES) {
     const f = bytes(root, mod.path);
