@@ -740,3 +740,34 @@ fn metadata_in_finds_a_file_through_the_handle_whatever_the_directory_is_called(
         FsErrorKind::NotFound
     );
 }
+
+#[test]
+fn metadata_in_of_a_link_reports_the_links_own_time_and_meets_a_metadata_fault() {
+    let mut fs = with_work_dir();
+    let work = fs.open_dir("/work").unwrap();
+    fs.set_time(UnixNanos::new(1_000));
+    fs.symlink("/work/ln", "/nowhere").unwrap();
+    fs.set_time(UnixNanos::new(9_000));
+    // The time the link was made, not the time now.
+    assert_eq!(
+        fs.metadata_in(work, "ln").unwrap().modified(),
+        UnixNanos::new(1_000)
+    );
+    // A refusal injected for the link's own path fires, once, and is then used up.
+    fs.inject(
+        Op::Metadata,
+        Paths::Exactly("/work/ln"),
+        Fault::Refuse(FsErrorKind::Other, "denied".into()),
+        0,
+        Some(1),
+    )
+    .unwrap();
+    assert_eq!(
+        fs.metadata_in(work, "ln").unwrap_err().kind(),
+        FsErrorKind::Other
+    );
+    assert!(
+        fs.metadata_in(work, "ln").is_ok(),
+        "the one-shot fault was consumed"
+    );
+}

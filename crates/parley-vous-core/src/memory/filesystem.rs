@@ -23,16 +23,14 @@ pub(super) enum Node {
         modified: UnixNanos,
     },
     /// A name for the file `inode`; two names for one inode are hard links.
-    File {
-        inode: u64,
-    },
+    File { inode: u64 },
     Symlink {
         target: String,
-    },
-    /// Neither a file nor a directory: a pipe, a socket, a device.
-    Other {
+        /// When the link was made: what a lookup of the link itself reports.
         modified: UnixNanos,
     },
+    /// Neither a file nor a directory: a pipe, a socket, a device.
+    Other { modified: UnixNanos },
 }
 
 #[derive(Debug, Clone)]
@@ -222,6 +220,7 @@ impl MemoryFilesystem {
             key,
             Node::Symlink {
                 target: String::from(target),
+                modified: self.now,
             },
         );
         Ok(())

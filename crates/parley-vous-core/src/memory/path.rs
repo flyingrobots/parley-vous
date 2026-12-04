@@ -89,7 +89,7 @@ pub(super) fn resolve(
         let key = join(&resolved);
         let more = !pending.is_empty();
         match nodes.get(&key) {
-            Some(Node::Symlink { target }) if more || last == Last::Follow => {
+            Some(Node::Symlink { target, .. }) if more || last == Last::Follow => {
                 expansions = expansions.saturating_add(1);
                 if expansions > MAX_EXPANSIONS {
                     return Err(FsError::new(

@@ -253,7 +253,11 @@ impl Filesystem for MemoryFilesystem {
         // not followed to something outside, and not "gone" because it points nowhere.
         let key = resolve(&self.nodes, &path, Last::NoFollow)?;
         match self.nodes.get(&key) {
-            Some(Node::Symlink { .. }) => Ok(Metadata::new(EntryKind::Other, 0, self.now)),
+            Some(Node::Symlink { modified, .. }) => {
+                // As `metadata` meets its fault before it answers, so does a lookup of the link.
+                self.fault(Op::Metadata, &key)?;
+                Ok(Metadata::new(EntryKind::Other, 0, *modified))
+            }
             _ => self.metadata(&path),
         }
     }
