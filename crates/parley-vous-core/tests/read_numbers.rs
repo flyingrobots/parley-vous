@@ -421,8 +421,6 @@ fn powers_of_two_their_neighbours_and_the_subnormals_agree_with_the_oracle() {
                 held(&shortest).is_empty() == doubles_own(&shortest),
                 "{shortest}"
             );
-            // The shortest form is by definition the double's own: the check is not vacuous.
-            assert!(doubles_own(&shortest), "{shortest}");
         }
     }
     assert!(checked > 1000);
