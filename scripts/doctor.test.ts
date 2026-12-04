@@ -472,6 +472,13 @@ describe("parley doctor", () => {
     const c = conforming(); const end = lines(c.receipt)[6]!.replace('"seq":7', `"seq":${deepArray}`);
     expect(rules(doctor({ receipt: replaceLine(c.receipt, 6, end) }))).toEqual(["R2.seq", "R3.invalid", "R7.end_not_final"]);
   });
+  test("in a receipt alone whose seqs are all negative, the end at the greatest of them is final", () => {
+    // Codex round 1 on #352: the final seq is the greatest integer seq present (-2 here), not a floor
+    // of -1. Each negative seq is R2.seq's finding (§1.3), and R3's for the head and end schemas.
+    const rs = lines(read("conforming", "receipt"));
+    const receipt = [edit(rs[0]! + "\n", 0, (o) => ({ ...o, seq: -3 })), edit(rs[6]! + "\n", 0, (o) => ({ ...o, seq: -2 }))].join("");
+    expect(rules(doctor({ receipt }))).toEqual(["R2.seq", "R2.seq", "R3.invalid", "R3.invalid"]);
+  });
   test("a receipt alone that does not exist is a violation, not a pass", () => {
     expect(rules(doctor({ receipt: undefined, receiptPresent: false }))).toEqual(["R5.receipt_missing"]);
   });
