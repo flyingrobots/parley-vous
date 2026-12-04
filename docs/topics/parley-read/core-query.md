@@ -26,11 +26,12 @@ _Table 1. The refusals._ Each carries §6's fields: `code`, `problem`, `remedy`,
 `read::query_receipts(fs, env, clock, randomness, streams, &request, &opts)` refuses a request without touching a port, or makes the read:
 
 1. `asker.cwd`, when the request states none, is the environment's working directory (§9's inference). `asker.task` is never inferred: no environment variable supplies it (flyingrobots/parley#61).
-2. The read is a run of the program `QueryOptions::reader` names, command `read`. By default that is the core itself, `tool` and `v` from its own manifest (`ReaderIdentity::core`); a package that embeds the core names itself. Its `resolved`, and the `inv` derived from it (§2.2), hold the question: the view, the window, the budget, the asker's tool and task, and `fold` when stated. The directory is left out, since it moves with the process.
-3. The run's lines: the bootstrap line (stdout), the head, the `parley-vous.query@1.0.0` record (stdout and the receipt), a `receipt.step` saying the read was recorded (with `budget_defaulted`), a `receipt.step` saying how the window ranked (the counts and the tiers), and `end` with status 0.
+2. The read is a run of the program `QueryOptions::reader` names, command `read`. By default that is the core itself, `tool` and `v` from its own manifest (`ReaderIdentity::core`); a package that embeds the core names itself. Its `resolved`, and the `inv` derived from it (§2.2), hold the question: the view, the window, the budget, the asker's tool and task, and `fold` when stated. The directory is left out, since it moves with the process. Its head's `effects.reads` names both receipt directories and every history segment named, each resolved as the loader resolves it.
+3. The run's lines: the bootstrap line (stdout), the head, the `parley-vous.query@1.0.0` record (stdout and the receipt, carrying `QueryOptions::session` when one is supplied, §2.1), a `receipt.step` saying the read was recorded (with `budget_defaulted`), a `receipt.step` saying how the window ranked (the counts and the tiers), and `end` with status 0.
 4. The load reads the working directory's two receipt locations and the named history segments (`QueryOptions::history`), the read's own receipt included.
 5. The read's own records are left out (`AnswerCounts::own`): a read does not answer itself, and the next read finds its query. A record of another run with no usable `t` is in no window (`AnswerCounts::undated`). The window is inclusive at both ends and echoed as stated.
 6. The answer (`QueryAnswer`) carries the run, the receipt, the query's `(run, seq)`, the accepted query, the ranking of every record in the window, the counts and the whole load.
+7. `QueryAnswer::recorded` says whether the receipt holds the query record, as the read's own load found it. A receipt that does not take it is a failed sink (§5.4): the run goes on, reports `sink.receipt_failed`, and ends with status 4, and the answer is still given, since the load is complete, with `recorded: false`, so a caller never takes `query` for a record the next read can find. This is the TypeScript reader's outcome (an answer with status 4) with the failure named.
 
 A read that cannot be located after its run started reports `read.receipts_unlocatable` as its `error` and ends with status 2 (`QueryError::Load`). A line the writer refuses ends the run with status 4 where the writer allows it, and leaves it without an `end` otherwise, which says truthfully that it did not finish (`QueryError::Write`).
 
@@ -72,6 +73,8 @@ _Table 3. The surfaces._ A run's outcome (`run_outcomes`) is what the ranked rec
 | The identity a read records | `parley-vous` at the npm package's version | `parley-vous-core` at the crate's version, unless the caller names itself | Each from its own manifest (RD-15g); the thin package will name itself |
 | The ranking step's `tiers` | The ranking's counts in camel case (`failedRuns`) | Snake case (`failed_runs`) | The step's `detail` is the writer's prose and no schema names it |
 | The answer's `records` | The digest's records, bounded by the budget and the fold | Every record of the window, in rank order | The digest, the budget's cut, `budget.ms` and the decline are slice 7a |
+| A receipt that refused the query record | An answer with status 4 | The same, with `recorded: false` | `query` would otherwise name a record the next read cannot find |
+| `effects.reads` on the read's head | The two receipt directories | Those and every history segment named | The head declares everything the read reads |
 | A line the reader cannot hold | A `read.beyond_reader_limit` or `read.number_unrepresentable` warning on the read's run | No warning yet; the load carries the defects (`QueryAnswer::load`) | The warning belongs with the digest (slice 7a). The core holds every number exactly, so it has no `number_unrepresentable` |
 
 _Table 4. Differences from the TypeScript reader._
@@ -94,6 +97,7 @@ The digest (`parley-vous.lens`), the budget's cut and its loss, `budget.bytes` a
 | RD-19a | `read_rank.rs`, `rd_19a_…` |
 | RD-19b | `read_rank.rs`, `rd_19b_…`, on receipts the core's writer wrote: two runs that succeed and one that fails with `count.unreadable` and status 2. The fold's share of it (RD-90) is the digest's |
 | RD-19c | `read_rank.rs`, `rd_19c_…`: 6000 records, every one returned once in rank order. The order is one sort after one pass for the outcomes; the wall-clock bound is not asserted (as RD-90g) |
+| `recorded`, the session on the query, the segments in `effects.reads` | `read_query_record.rs` (Codex round 1 of #357) |
 | Table 4, rows 1 and 2 | `read_rank.rs`, `a_tools_own_end_or_error_is_…` and `runs_stamped_the_same_millisecond_…` |
 
 _Table 5. Evidence, row by row._

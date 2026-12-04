@@ -109,7 +109,8 @@ pub struct QueryAnswer {
     pub run: String,
     /// The receipt the read wrote, where its query is.
     pub receipt: String,
-    /// The recorded query.
+    /// The query record, by the `(run, seq)` the writer gave it. Whether the receipt holds it is
+    /// [`QueryAnswer::recorded`].
     pub query: QueryId,
     /// What was asked, as recorded: the asker, the view, the budget, the window echoed verbatim.
     pub accepted: AcceptedQuery,
@@ -121,7 +122,10 @@ pub struct QueryAnswer {
     pub load: Load,
     /// The read's exit status (§3.4).
     pub status: u8,
-    /// Whether the receipt holds the query record named by `query`.
+    /// Whether the read's receipt holds its query record at `query`, as the read's own load found
+    /// it. `false` when the receipt did not take the record (a failed receipt sink, spec §5.4): the
+    /// run then ends with status 4, `query` names a line only stdout carried, and the next read
+    /// will not find it. The answer itself is still the window's, from a complete load.
     pub recorded: bool,
 }
 
@@ -222,7 +226,8 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     cwd: &str,
     opts: &QueryOptions,
 ) -> Result<QueryAnswer, QueryError> {
-    let record = Record::from_message(&query_message(&accepted)).map_err(QueryError::Write)?;
+    let record = Record::from_message(&query_message(&accepted, opts.session.as_deref()))
+        .map_err(QueryError::Write)?;
     let seq = ports.emit(run, Route::Stdout, &record)?;
     ports.step(
         run,
@@ -275,6 +280,12 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
             },
         }), None),
     )?;
+    let recorded = load.bundles.iter().any(|b| {
+        b.run == own_run
+            && b.records
+                .iter()
+                .any(|r| r.seq == seq && !r.projected && r.is_protocol("query"))
+    });
     let ended = run
         .end(ports.fs, ports.clock, ports.streams, 0)
         .map_err(QueryError::Write)?;
@@ -287,7 +298,7 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
         counts,
         load,
         status: ended.status,
-        recorded: true,
+        recorded,
     })
 }
 

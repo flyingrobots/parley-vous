@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use super::answer::{QueryError, QueryOptions};
 use super::fold::View;
-use super::locate::{LocateError, repo_receipt_dir, state_receipt_dir};
+use super::locate::{LocateError, repo_receipt_dir, resolve_named, state_receipt_dir};
 use super::query::AcceptedQuery;
 use crate::messages::{HeadEffects, ReadQuery, ReadQueryView, ReceiptStep, SchemaRef};
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
@@ -112,7 +112,7 @@ where
             argv: &argv,
             resolved: &resolved,
             inputs: &[],
-            effects: effects(ports.fs, env, cwd),
+            effects: effects(ports.fs, env, cwd, &opts.history),
             dry_run: false,
         },
         &declared,
@@ -215,14 +215,28 @@ fn question(accepted: &AcceptedQuery) -> Map<String, Value> {
     )
 }
 
-/// What the read declares it touches: both receipt locations, read; nothing written.
-fn effects<F: Filesystem, E: Environment>(fs: &F, env: &E, cwd: &str) -> HeadEffects {
+/// What the read declares it touches: both receipt locations and every history segment named,
+/// each resolved as the loader resolves it (a segment that cannot be resolved is not read), read;
+/// nothing written.
+fn effects<F: Filesystem, E: Environment>(
+    fs: &F,
+    env: &E,
+    cwd: &str,
+    history: &[String],
+) -> HeadEffects {
     let mut reads = Vec::new();
     if let Ok(repo) = repo_receipt_dir(env, Some(cwd)) {
         reads.push(format!("{repo}/*"));
     }
     if let Ok(Some(state)) = state_receipt_dir(fs, env, Some(cwd)) {
         reads.push(format!("{state}/*"));
+    }
+    for named in history {
+        if let Ok(path) = resolve_named(env, Some(cwd), named)
+            && !reads.contains(&path)
+        {
+            reads.push(path);
+        }
     }
     HeadEffects {
         reads: Some(reads),
@@ -233,14 +247,15 @@ fn effects<F: Filesystem, E: Environment>(fs: &F, env: &E, cwd: &str) -> HeadEff
     }
 }
 
-/// The `parley-vous.query@1.0.0` message of an accepted read. The writer owns the envelope.
-pub(super) fn query_message(accepted: &AcceptedQuery) -> ReadQuery {
+/// The `parley-vous.query@1.0.0` message of an accepted read, carrying the caller's session when
+/// one was supplied (§2.1). The writer owns the envelope.
+pub(super) fn query_message(accepted: &AcceptedQuery, session: Option<&str>) -> ReadQuery {
     ReadQuery {
         event: String::from("query"),
         t: 0,
         seq: 0,
         run: String::new(),
-        session: None,
+        session: session.map(String::from),
         asker: accepted.asker().clone(),
         view: match accepted.view() {
             View::WhatRan => ReadQueryView::WhatRan,
