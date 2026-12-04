@@ -139,6 +139,10 @@ pub struct LoadedRecord {
     pub copies: usize,
     /// Restored from a sidecar.
     pub from_sidecar: bool,
+    /// The `seq` of each `sidecar` event whose verified stored record this is: empty unless
+    /// `from_sidecar`. A record restored by one event is not restored by another that names the
+    /// same source and did not resolve.
+    pub restored_by: Vec<u64>,
     /// Every copy came from a projection (§8).
     pub projected: bool,
     /// The transforms whose copies this body came from.
@@ -245,6 +249,7 @@ struct Held {
     line: usize,
     copies: usize,
     from_sidecar: bool,
+    restored_by: Vec<u64>,
     projected_by: Vec<String>,
     violations: Vec<Violation>,
     pair: PairStatus,
@@ -299,6 +304,8 @@ struct Incoming<'a> {
     file: &'a str,
     line: usize,
     from_sidecar: bool,
+    /// The `seq` of the `sidecar` event that restored this copy, when one did.
+    restored_by: Option<u64>,
     projected_by: &'a [String],
     violations: &'a [Violation],
     pair: PairStatus,
@@ -346,6 +353,7 @@ fn fold(
                 line: copy.line,
                 copies: 1,
                 from_sidecar: copy.from_sidecar,
+                restored_by: copy.restored_by.into_iter().collect(),
                 projected_by: copy.projected_by.to_vec(),
                 violations: copy.violations.to_vec(),
                 pair: copy.pair,
@@ -357,6 +365,7 @@ fn fold(
     seen.copies += 1;
     seen.only_openers &= copy.opener;
     seen.from_sidecar |= copy.from_sidecar;
+    seen.restored_by.extend(copy.restored_by);
     add_violations(&mut seen.violations, copy.violations);
     for (key, value) in copy.obj {
         match seen.base.get(key) {
@@ -468,6 +477,7 @@ fn fold_projections(
                     line: r.line,
                     copies: 1,
                     from_sidecar: false,
+                    restored_by: Vec::new(),
                     projected_by: vec![t.name.clone()],
                     violations: r.record.violations.clone(),
                     pair: r.record.pair,
@@ -897,6 +907,7 @@ fn restore_sidecars(
                 file: &event.file,
                 line: event.line,
                 from_sidecar: true,
+                restored_by: Some(event.seq),
                 projected_by: &[],
                 opener: false,
                 violations: &[],
@@ -1025,6 +1036,7 @@ pub(super) fn build_bundle(
             file: r.file,
             line: r.line,
             from_sidecar: false,
+            restored_by: None,
             projected_by: &[],
             opener: false,
             violations: &r.record.violations,
@@ -1048,6 +1060,7 @@ pub(super) fn build_bundle(
             line: e.line,
             copies: e.copies,
             from_sidecar: e.from_sidecar,
+            restored_by: e.restored_by,
             projected: !e.projected_by.is_empty(),
             projected_by: e.projected_by,
             violations: e.violations,
