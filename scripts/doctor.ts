@@ -167,7 +167,7 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
       // R8 redacted aggregate
       const headRedacted = receipt[0]?.obj?.event === "receipt.head" && receipt[0].obj!.redacted !== undefined;
       const anyRedaction = receipt.some((l) => l.obj!.event === "redaction");
-      if (input.receipt !== undefined && typeof lastOut.redacted === "boolean" && lastOut.redacted !== (headRedacted || anyRedaction)) V("R8.redacted_aggregate", "§3.3", "stdout", lastOutN, `end.redacted is ${String(lastOut.redacted)} but the receipt says ${headRedacted || anyRedaction}`);
+      if (input.receipt !== undefined && typeof lastOut.redacted === "boolean" && !redactedAgrees(lastOut.redacted, headRedacted || anyRedaction, status)) V("R8.redacted_aggregate", "§3.3", "stdout", lastOutN, `end.redacted is ${String(lastOut.redacted)} but the receipt says ${headRedacted || anyRedaction}`);
       if (ends.length > 2) V("R7.multiple_end", "§3.3", "stdout", lastOutN, "more than one end event");
     }
     // R9 receipt copies of results, errors and warnings
@@ -188,6 +188,17 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
 
   const summary: Summary = { event: "doctor.summary", passed: out.length === 0, violations: out.length, lines: counts, run, status, partial };
   return [...out, summary];
+}
+
+/**
+ * R8: whether `end.redacted` agrees with the redactions the receipt records. A recorded one always
+ * needs `true`. `true` with none recorded is the fail-closed case of spec §3.3: an append of the
+ * head's `redacted` or a `redaction` event may have left bytes, which is a failed sink, so only a
+ * run that closed with status 4 can have it.
+ */
+function redactedAgrees(redacted: boolean, recorded: boolean, status: number | null): boolean {
+  if (recorded) return redacted;
+  return !redacted || status === 4;
 }
 
 /**
@@ -227,7 +238,7 @@ function receiptAlone(receipt: Line[], V: (rule: string, section: string, stream
   if (status === 0 && errors > 0) V("R7.status0_with_error", "§3.4", "receipt", end.n, "status 0 but an error was recorded; a recovered condition is a warning");
   const headRedacted = head?.event === "receipt.head" && head.redacted !== undefined;
   const anyRedaction = rs.some((r) => r.obj.event === "redaction");
-  if (typeof e.redacted === "boolean" && e.redacted !== (headRedacted || anyRedaction)) V("R8.redacted_aggregate", "§3.3", "receipt", end.n, `end.redacted is ${String(e.redacted)} but the receipt says ${headRedacted || anyRedaction}`);
+  if (typeof e.redacted === "boolean" && !redactedAgrees(e.redacted, headRedacted || anyRedaction, status)) V("R8.redacted_aggregate", "§3.3", "receipt", end.n, `end.redacted is ${String(e.redacted)} but the receipt says ${headRedacted || anyRedaction}`);
   return { run, status };
 }
 
