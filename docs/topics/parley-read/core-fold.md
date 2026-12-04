@@ -53,7 +53,7 @@ _Table 2. The roles._ A protocol record of a role whose comparison does not appl
 
 ## What never folds
 
-A run with no `inv` (a discovery run); a redacted run (a head that carries `redacted`, an `end` that says `redacted: true`, or a `redaction` event); a run the window cannot show to be unredacted, because it holds neither its head nor an `end` saying `redacted: false` (§1.2a); a run whose bundle is not foldable (`Bundle::foldable`: a line quarantined, torn, held back or unreadable, or a sidecar that cannot be used, so a line is missing from its sequence) and a run `fold_bundles` was given no bundle for (it is not known to be foldable); a run named in `held_back` or marked `LoadedRecord::run_held_back`; and every run when no outcomes are stated. A read that states `fold: false` calls nothing, which is the query's (slice 6).
+A run with no `inv` (a discovery run); a redacted run (a head that carries `redacted`, an `end` that says `redacted: true`, or a `redaction` event); a run the window cannot show to be unredacted, because it holds neither its head nor an `end` saying `redacted: false` (§1.2a); a run whose bundle is not foldable (`Bundle::foldable`: a line quarantined, torn, held back or unreadable, or a sidecar that cannot be used, so a line is missing from its sequence) and a run `fold_bundles` was given no bundle for (it is not known to be foldable); a run named in `held_back` or marked `LoadedRecord::run_held_back`; and every run when no outcomes are stated. A read that states `fold: false` calls nothing: the query records `fold` (slice 6, `AcceptedQuery::fold`) and the digest decides from it (slice 7a).
 
 ## The representative and the order
 

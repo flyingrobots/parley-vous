@@ -7,6 +7,7 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
+    clippy::indexing_slicing,
     reason = "test code fails loudly"
 )]
 
@@ -23,18 +24,18 @@ use read_query_common::{
 };
 use serde_json::{Value, json};
 
-fn asker(tool: &str) -> Option<AskerRequest> {
-    Some(AskerRequest {
+fn asker(tool: &str) -> AskerRequest {
+    AskerRequest {
         tool: Some(tool.to_owned()),
         ..AskerRequest::default()
-    })
+    }
 }
 
-fn window(from: Value, to: Value) -> Option<WindowRequest> {
-    Some(WindowRequest {
+fn window(from: Value, to: Value) -> WindowRequest {
+    WindowRequest {
         from: Some(from),
         to: Some(to),
-    })
+    }
 }
 
 fn queries(w: &World) -> Vec<Value> {
@@ -64,7 +65,7 @@ fn rd_14a_a_query_whose_asker_names_no_tool_is_refused_rather_than_defaulted() {
     let mut r = request("everything", WIDE);
     r.asker = None;
     assert_eq!(codes(w.ask(&r)), ["query.asker_unnamed"]);
-    r.asker = asker("");
+    r.asker = Some(asker(""));
     assert_eq!(codes(w.ask(&r)), ["query.asker_unnamed"]);
 }
 
@@ -126,15 +127,15 @@ fn rd_14d_a_missing_half_stated_malformed_or_inverted_window_is_refused() {
         (json!(0), json!(9_007_199_254_740_992_u64)),
     ] {
         assert_eq!(
-            codes(w.ask(&with(window(from.clone(), to.clone())))),
+            codes(w.ask(&with(Some(window(from.clone(), to.clone()))))),
             ["query.window_invalid"],
             "{from} {to}"
         );
     }
     // An integer spelt with a fraction of zero is the integer.
-    assert!(plan_query(&with(window(json!(1.0), json!(T0)))).is_ok());
+    assert!(plan_query(&with(Some(window(json!(1.0), json!(T0))))).is_ok());
     assert_eq!(
-        codes(w.ask(&with(window(json!(T0), json!(T0 - DAY))))),
+        codes(w.ask(&with(Some(window(json!(T0), json!(T0 - DAY)))))),
         ["query.window_inverted"]
     );
 }
@@ -205,8 +206,8 @@ fn rd_14f_a_refusal_is_structured_and_a_refused_query_records_nothing() {
     }
     assert!(!w.exists("/work/.parley-vous"));
     assert!(!w.exists("/state/parley-vous"));
-    assert!(w.streams.written(StreamName::Stdout).is_empty());
-    assert!(w.streams.written(StreamName::Stderr).is_empty());
+    assert_eq!(w.streams.written(StreamName::Stdout), b"");
+    assert_eq!(w.streams.written(StreamName::Stderr), b"");
     let load = w.load();
     assert_eq!((load.bundles.len(), load.counts.records), (0, 0));
 }
@@ -533,7 +534,7 @@ fn rd_16a_a_window_returns_the_records_inside_it_ascending_by_t_and_is_echoed_ve
 fn rd_16b_a_query_over_an_empty_directory_answers_with_no_records_and_is_still_recorded() {
     let mut w = World::new();
     let answer = w.answer(&request("everything", WIDE));
-    assert!(answer.ranking.ranked.is_empty());
+    assert_eq!(answer.ranking.ranked.len(), 0);
     assert_eq!(answer.counts.in_window, 0);
     assert_eq!(queries(&w).len(), 1);
 }
@@ -545,7 +546,7 @@ fn rd_16c_a_window_no_record_falls_in_answers_with_no_records() {
     dated(&mut w, &run_id(1), T0 - 20 * DAY);
     let window = (T0 - 10 * DAY, T0 - 5 * DAY);
     let answer = w.answer(&request("everything", window));
-    assert!(answer.ranking.ranked.is_empty());
+    assert_eq!(answer.ranking.ranked.len(), 0);
     assert_eq!(
         serde_json::to_value(answer.accepted.window()).unwrap(),
         json!({"from": window.0, "to": window.1})
@@ -692,8 +693,11 @@ fn rd_23k_a_read_over_a_projected_copy_answers_with_the_receipts_bodies_and_name
         end(&run, 5, 5, 0),
     ]
     .iter()
-    .map(|l| format!("{l}\n"))
-    .collect();
+    .fold(String::new(), |mut text, l| {
+        text.push_str(&l.to_string());
+        text.push('\n');
+        text
+    });
     w.fs.create_dir_all("/work/h", Access::Default).unwrap();
     w.fs.create_new(
         "/work/h/2026-11-22.jsonl",

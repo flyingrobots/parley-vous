@@ -9,8 +9,11 @@
 //! used, and read them (spec §5). [`load_receipts`] folds what they find into [`Bundle`]s, one per
 //! run, validates each record (a recognised protocol pair against its exact schema document; an unknown protocol pair only in part, its envelope; a tool's own record, or one with no schema reference, stays unvalidated: it skips schema validation but still has `t` and `seq` held to the envelope's bounds, so it can come back invalid), rules on replay
 //! (`Bundle::replay`, [`Load::lookup`]) and [`fold_runs`] folds the runs of one invocation with one
-//! result. Not built: query and ranking, the digest and drill-down (flyingrobots/parley-vous#289,
-//! #290 and #292). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
+//! result. [`plan_query`] accepts or refuses a read's question, [`query_receipts`] records an
+//! accepted read as a run of its own through the core's writer and answers it, and
+//! [`rank_records`] orders a window by the read's view (spec §9; reference
+//! `docs/topics/parley-read/core-query.md`). Not built: the digest and drill-down
+//! (flyingrobots/parley-vous#290 and #292). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
 //! capability to the package code that still decides it.
 //!
 //! # What a line becomes
@@ -53,6 +56,7 @@ mod number;
 mod path;
 mod query;
 mod rank;
+mod recorded;
 mod replay;
 mod scan;
 mod shipped;

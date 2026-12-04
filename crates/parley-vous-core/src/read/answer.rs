@@ -11,16 +11,24 @@
 //! Nothing here bounds it: the digest, the budget's cut, `budget.ms` and the decline are slice 7a.
 
 use alloc::boxed::Box;
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use serde_json::json;
+
+use super::bundle::LoadedRecord;
 use super::fold::View;
-use super::load::{Load, LoadOptions};
-use super::locate::LocateError;
-use super::query::{AcceptedQuery, QueryRefusal, QueryRequest};
-use super::rank::Ranking;
+use super::load::{Load, LoadOptions, load_receipts};
+use super::locate::{LocateError, LocateOptions, resolve_cwd};
+use super::query::{AcceptedQuery, QueryRefusal, QueryRequest, plan_query};
+use super::rank::{Ranking, rank_records};
+use super::recorded::{Ports, detail, load_failed, query_message, start_run};
+use crate::messages::QueryWindow;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
-use crate::write::{Refusal, StartError, UnreadableVariable};
+use crate::write::{
+    Record, Refusal, Route, Run, SINK_FAILED_STATUS, StartError, UnreadableVariable,
+};
 
 /// The program a read records itself as (§2.1): not the asker, who the read is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,11 +142,15 @@ pub enum QueryOutcome {
 /// Why a read that was accepted could not be answered.
 #[derive(Debug)]
 pub enum QueryError {
+    /// The working directory could not be had: nothing was written.
+    Cwd(LocateError),
     /// The read's run could not start (§3.2): it said so, and nothing was read.
     Start(StartError),
     /// The environment could not be read for the run's secrets.
     Secrets(UnreadableVariable),
-    /// The writer refused one of the read's lines. The run was ended where it could be.
+    /// The writer refused one of the read's lines: `inv` or the head could not be built (nothing
+    /// was written), or a line after the head was refused (the run ended with status 4 where the
+    /// writer allowed it, and is otherwise left without an `end`, which says it did not finish).
     Write(Refusal),
     /// The receipts could not be located; the run reported it and ended with `status`.
     Load {
@@ -151,10 +163,17 @@ pub enum QueryError {
 
 /// Makes a read: refuses it, or records it and answers it.
 ///
+/// A refused read touches no port. An accepted one is a run (`tool` and `v` from
+/// [`QueryOptions::reader`], command `read`): its bootstrap line and its `parley-vous.query` record
+/// go to stdout, and its receipt holds the head, the query, a step saying it was recorded, a step
+/// saying how the window ranked, and `end`. `asker.cwd` is the working directory when the request
+/// states none; `asker.task` is never inferred. `inv` is over the question: the view, the window,
+/// the budget, the asker's tool and task, and `fold` when stated, never the directory (§2.2).
+///
 /// # Errors
 ///
-/// [`QueryError`] when an accepted read's run cannot start, a line of it cannot be written, or the
-/// receipts cannot be located.
+/// [`QueryError`] when an accepted read's working directory cannot be had, its run cannot start, a
+/// line of it cannot be written, or the receipts cannot be located.
 pub fn query_receipts<F, E, C, R, S>(
     fs: &mut F,
     env: &E,
@@ -171,6 +190,135 @@ where
     R: Randomness,
     S: Streams,
 {
-    let _ = (fs, env, clock, randomness, streams, request, opts);
-    Ok(QueryOutcome::Refused(Vec::new()))
+    let mut accepted = match plan_query(request) {
+        Ok(accepted) => accepted,
+        Err(refusals) => return Ok(QueryOutcome::Refused(refusals)),
+    };
+    let cwd = resolve_cwd(env, None).map_err(QueryError::Cwd)?;
+    accepted.infer_cwd(&cwd);
+    let mut ports = Ports { fs, clock, streams };
+    let mut run = start_run(&mut ports, env, randomness, &accepted, &cwd, opts)?;
+    match answer(&mut ports, env, &mut run, accepted, &cwd, opts) {
+        Ok(answer) => Ok(QueryOutcome::Answered(Box::new(answer))),
+        Err(error) => {
+            if matches!(error, QueryError::Write(_)) {
+                // A refused line: status 4 where the writer recorded the failure. Otherwise the
+                // run stays without an `end`, which says truthfully that it did not finish.
+                let _ = run.end(ports.fs, ports.clock, ports.streams, SINK_FAILED_STATUS);
+            }
+            Err(error)
+        }
+    }
+}
+
+/// Records the query, loads, ranks and ends the run.
+fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    env: &E,
+    run: &mut Run,
+    accepted: AcceptedQuery,
+    cwd: &str,
+    opts: &QueryOptions,
+) -> Result<QueryAnswer, QueryError> {
+    let record = Record::from_message(&query_message(&accepted)).map_err(QueryError::Write)?;
+    let seq = ports.emit(run, Route::Stdout, &record)?;
+    ports.step(
+        run,
+        String::from("recorded the read before answering it"),
+        "spec §9: a query is itself an event, so the store learns what was asked and a result can name the query it answers",
+        detail(json!({
+            "view": accepted.view().as_str(),
+            "window": accepted.window(),
+            "budget": accepted.budget(),
+            "budget_defaulted": accepted.budget_defaulted(),
+        }), accepted.fold()),
+    )?;
+    let load_options = LoadOptions {
+        locate: LocateOptions {
+            cwd: Some(String::from(cwd)),
+            history: opts.history.clone(),
+        },
+        sidecars: opts.sidecars,
+        validate: opts.validate,
+    };
+    let load = match load_receipts(ports.fs, env, &load_options) {
+        Ok(load) => load,
+        Err(error) => return Err(load_failed(ports, run, error)),
+    };
+    let own_run = String::from(run.started().writer.run().as_str());
+    let (inside, counts) = window_of(&load, &own_run, accepted.window());
+    let ranking = rank_records(accepted.view(), &inside);
+    ports.step(
+        run,
+        format!(
+            "ranked {} record(s) of the window by the {} view",
+            counts.in_window,
+            accepted.view().as_str()
+        ),
+        "spec §9's purpose is the ranking function, not a filter: every record in the window is ranked, so a bound cuts the tail of one total order and can say how long that tail was (flyingrobots/parley#49)",
+        detail(json!({
+            "scanned": counts.scanned,
+            "in_window": counts.in_window,
+            "undated": counts.undated,
+            "own": counts.own,
+            "view": accepted.view().as_str(),
+            "implies_change": ranking.implies_change,
+            "tiers": {
+                "failure": ranking.counts.failure,
+                "surface": ranking.counts.surface,
+                "other": ranking.counts.other,
+                "failed_runs": ranking.counts.failed_runs,
+                "undetermined_runs": ranking.counts.undetermined_runs,
+                "succeeded_runs": ranking.counts.succeeded_runs,
+            },
+        }), None),
+    )?;
+    let ended = run
+        .end(ports.fs, ports.clock, ports.streams, 0)
+        .map_err(QueryError::Write)?;
+    Ok(QueryAnswer {
+        run: own_run.clone(),
+        receipt: run.started().place.path.clone(),
+        query: QueryId { run: own_run, seq },
+        accepted,
+        ranking,
+        counts,
+        load,
+        status: ended.status,
+    })
+}
+
+/// The records of other runs the window holds, and the counts of what it was drawn from: a read
+/// does not answer itself, and a record with no usable `t` is in no window.
+fn window_of<'l>(
+    load: &'l Load,
+    own_run: &str,
+    window: &QueryWindow,
+) -> (Vec<&'l LoadedRecord>, AnswerCounts) {
+    let (from, to) = bounds(window);
+    let mut counts = AnswerCounts::default();
+    let mut inside: Vec<&LoadedRecord> = Vec::new();
+    for record in load.bundles.iter().flat_map(|b| b.records.iter()) {
+        counts.scanned += 1;
+        if record.run == own_run {
+            counts.own += 1;
+        } else if let Some(t) = record.t {
+            if (from..=to).contains(&t) {
+                inside.push(record);
+            }
+        } else {
+            counts.undated += 1;
+        }
+    }
+    counts.in_window = inside.len();
+    (inside, counts)
+}
+
+/// The window's bounds as the `t` they are compared with. A planned window is 0 to 2^53-1, so
+/// neither conversion fails.
+fn bounds(window: &QueryWindow) -> (u64, u64) {
+    (
+        u64::try_from(window.from).unwrap_or(0),
+        u64::try_from(window.to).unwrap_or(0),
+    )
 }

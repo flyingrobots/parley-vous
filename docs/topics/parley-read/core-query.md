@@ -1,0 +1,99 @@
+# The core's reader: query and ranking
+
+The Rust core plans a read, records it as a run of its own through the core's writer, and answers it with the window's records ranked by its view. This page is the reference for slice 6 of flyingrobots/parley-vous#223. The rules are spec §9 (informative), §2.1, §1.2a and §6.1, as flyingrobots/parley#46, #49 and #61 decided them.
+
+## The question: `plan_query`
+
+`read::plan_query(&QueryRequest)` accepts a request or refuses it, naming every refusal at once. It has no port: it reads, writes and records nothing. A `QueryRequest` holds every field as optional, and the numeric bounds as JSON values, so that a missing, fractional or mistyped one is refused rather than rejected by a type.
+
+| Code (`RefusalCode::as_str`) | When |
+| --- | --- |
+| `query.asker_unnamed` | No `asker.tool`, or an empty one: §2.1 forbids inventing an identity |
+| `query.view_missing` | No `view`: there is no privileged view to fall back on |
+| `query.view_unknown` | A token outside the five (`View::ALL`); the remedy names all five |
+| `query.window_missing` | No window, or one bound only |
+| `query.window_invalid` | A bound that is not an integer from 0 to 2^53-1, by its exact value (`1.0` is 1) |
+| `query.window_inverted` | `to` below `from` |
+| `query.budget_invalid` | A stated budget with no `records`, or a bound that is not an integer from 1 to 2^53-1 |
+| `query.asker_invalid` | An `asker.cwd` that is not an absolute path of two characters or more (the `parley-vous-absolute-path` format), or an empty `asker.task` |
+| `query.note_empty` | An empty `note` |
+| `query.fold_invalid` | A `fold` that is not a boolean |
+
+_Table 1. The refusals._ Each carries §6's fields: `code`, `problem`, `remedy`, and `section`. The one default is `budget.records` of 20 (`DEFAULT_RECORDS`), and `AcceptedQuery::budget_defaulted` says when it applied.
+
+## The read: `query_receipts`
+
+`read::query_receipts(fs, env, clock, randomness, streams, &request, &opts)` refuses a request without touching a port, or makes the read:
+
+1. `asker.cwd`, when the request states none, is the environment's working directory (§9's inference). `asker.task` is never inferred: no environment variable supplies it (flyingrobots/parley#61).
+2. The read is a run of the program `QueryOptions::reader` names, command `read`. By default that is the core itself, `tool` and `v` from its own manifest (`ReaderIdentity::core`); a package that embeds the core names itself. Its `resolved`, and the `inv` derived from it (§2.2), hold the question: the view, the window, the budget, the asker's tool and task, and `fold` when stated. The directory is left out, since it moves with the process.
+3. The run's lines: the bootstrap line (stdout), the head, the `parley-vous.query@1.0.0` record (stdout and the receipt), a `receipt.step` saying the read was recorded (with `budget_defaulted`), a `receipt.step` saying how the window ranked (the counts and the tiers), and `end` with status 0.
+4. The load reads the working directory's two receipt locations and the named history segments (`QueryOptions::history`), the read's own receipt included.
+5. The read's own records are left out (`AnswerCounts::own`): a read does not answer itself, and the next read finds its query. A record of another run with no usable `t` is in no window (`AnswerCounts::undated`). The window is inclusive at both ends and echoed as stated.
+6. The answer (`QueryAnswer`) carries the run, the receipt, the query's `(run, seq)`, the accepted query, the ranking of every record in the window, the counts and the whole load.
+
+A read that cannot be located after its run started reports `read.receipts_unlocatable` as its `error` and ends with status 2 (`QueryError::Load`). A line the writer refuses ends the run with status 4 where the writer allows it, and leaves it without an `end` otherwise, which says truthfully that it did not finish (`QueryError::Write`).
+
+## The order: `rank_records`
+
+`read::rank_records(view, records)` is pure and returns every record it was given, reordered. The key, compared left to right:
+
+| Part | Order |
+| --- | --- |
+| Tier | `failure`, then `surface`, then `other` |
+| Outcome, under a view that implies a change | `failed`, then `undetermined`, then `succeeded` |
+| `t` | Ascending, a record with no usable `t` last |
+| `run` | By its bytes |
+| `seq` | Ascending |
+
+_Table 2. The rank key._ Each record carries its tier, its run's outcome and the reasons (`Ranked::why`), in the order the key was compared.
+
+A record is in the `failure` tier when the view implies a change (`View::implies_change`: `what-changed` alone), it is on the failure surface (`on_failure_surface`: an `error`, a `startup.failed`, a `warning`, or an `end` whose status is a number other than zero), and its run failed. So a `warning` of a run the records do not establish as failed is placed by the view's own surface rule (§6.1, RD-40). Otherwise it is in `surface` when it is on the view's surface (`on_view_surface`) and in `other` when it is not.
+
+| View | Its surface |
+| --- | --- |
+| `everything` | Every record |
+| `what-ran` | The bootstrap line, `receipt.head`, `cache.hit`, `end`, `startup.failed` |
+| `what-failed` | The failure surface |
+| `how-it-decided` | `receipt.step`, `cache.hit` |
+| `what-changed` | A tool's own record (`tool_owned`), a `sidecar`, `receipt.inputs`, and a `receipt.head` or `command` whose `effects.writes` is not empty |
+
+_Table 3. The surfaces._ A run's outcome (`run_outcomes`) is what the ranked records establish: `failed` on an `error`, a `startup.failed` or an `end` whose status is not zero; `succeeded` on an `end` of exactly zero with nothing against it; otherwise `undetermined`, which a run whose `end` the window does not hold is (§1.2a). A status is decided by its exact value (`number::value_key`), so `0.0` is zero and an integer past 2^53-1 is not.
+
+## Where the core is not the TypeScript reader
+
+| Case | TypeScript reader | Core | Why |
+| --- | --- | --- | --- |
+| A tool's own record named `end`, `error`, `warning`, `receipt.step` (under `t.end` and the like) | Taken by its event token: an `end` makes its run succeeded or failed and is on `what-ran`'s surface, an `error` makes its run failed | Evidence of nothing: it is the tool's result, on `what-changed`'s surface and on no protocol surface | The core takes a record for evidence only by its exact schema id, everywhere in the reader (flyingrobots/parley-vous#295, `identity::is_protocol_record`) |
+| Two runs at one `t` | `run` by `localeCompare` | `run` by its bytes | A total order that no locale moves; run ids are ASCII, so the two agree on every id a writer makes |
+| A window bound or budget past 2^53-1 | Accepted, then a `query` line that fails its own schema | `query.window_invalid`, `query.budget_invalid` | A value `parley-vous.query` could not carry is refused, not written |
+| An `asker.cwd` | Absolute when it starts with `/` and has two characters | The `parley-vous-absolute-path` format too | The recorded query validates against its schema |
+| The working directory | `QueryOptions.cwd`, else the process's | The environment's, the directory the writer places the read's receipt in | The read's own receipt must be where the next read looks |
+| The identity a read records | `parley-vous` at the npm package's version | `parley-vous-core` at the crate's version, unless the caller names itself | Each from its own manifest (RD-15g); the thin package will name itself |
+| The ranking step's `tiers` | The ranking's counts in camel case (`failedRuns`) | Snake case (`failed_runs`) | The step's `detail` is the writer's prose and no schema names it |
+| The answer's `records` | The digest's records, bounded by the budget and the fold | Every record of the window, in rank order | The digest, the budget's cut, `budget.ms` and the decline are slice 7a |
+| A line the reader cannot hold | A `read.beyond_reader_limit` or `read.number_unrepresentable` warning on the read's run | No warning yet; the load carries the defects (`QueryAnswer::load`) | The warning belongs with the digest (slice 7a). The core holds every number exactly, so it has no `number_unrepresentable` |
+
+_Table 4. Differences from the TypeScript reader._
+
+## What is not in this slice
+
+The digest (`parley-vous.lens`), the budget's cut and its loss, `budget.bytes` and `budget.ms`, the decline (`query.over_budget`), and the fold the digest applies (it reads `AcceptedQuery::fold`) are slice 7a (flyingrobots/parley-vous#290); the drill-down is slice 8 (#292). No adapter calls `query_receipts` yet.
+
+## Rows
+
+| Row | Test |
+| --- | --- |
+| RD-14a to RD-14h | `read_query.rs`, `rd_14a_…` to `rd_14h_…`. RD-14g: `plan_query` has no port, so it can neither read nor write |
+| RD-15a to RD-15h | `read_query.rs`, `rd_15a_…` to `rd_15h_…`. RD-15g reads `crates/parley-vous-core/Cargo.toml` for the name and version |
+| RD-16a to RD-16f | `read_query.rs`, `rd_16a_…` to `rd_16f_…` |
+| RD-23k (the query half) | `read_query.rs`, `rd_23k_…`: the answer holds the receipt's bodies, the opening line is marked projected, and the answer's load carries the projection note |
+| RD-17a to RD-17h | `read_rank.rs`, `rd_17a_…` to `rd_17h_…` |
+| RD-18a to RD-18e | `read_rank.rs`, `rd_18a_…` to `rd_18e_…` |
+| RD-40a to RD-40d | `read_rank.rs`, `rd_40a_…` to `rd_40d_…`. RD-40a asserts the ranking's first 25 places are the 25 results; the digest of 20 and its `loss.excluded` of 80 are slice 7a's |
+| RD-19a | `read_rank.rs`, `rd_19a_…` |
+| RD-19b | `read_rank.rs`, `rd_19b_…`, on receipts the core's writer wrote: two runs that succeed and one that fails with `count.unreadable` and status 2. The fold's share of it (RD-90) is the digest's |
+| RD-19c | `read_rank.rs`, `rd_19c_…`: 6000 records, every one returned once in rank order. The order is one sort after one pass for the outcomes; the wall-clock bound is not asserted (as RD-90g) |
+| Table 4, rows 1 and 2 | `read_rank.rs`, `a_tools_own_end_or_error_is_…` and `runs_stamped_the_same_millisecond_…` |
+
+_Table 5. Evidence, row by row._

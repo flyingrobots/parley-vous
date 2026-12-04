@@ -26,7 +26,7 @@
 
 use alloc::collections::BTreeMap;
 use alloc::format;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use serde_json::Value;
@@ -157,54 +157,230 @@ fn protocol_event(record: &LoadedRecord) -> Option<&str> {
 /// command exists to produce. A record under a `parley-vous.*` id that is not the protocol's record
 /// of its event (`parley-vous.future-result`) is the repository's, not the tool's.
 pub fn tool_owned(record: &LoadedRecord) -> bool {
-    let _ = record;
-    false
+    if protocol_event(record).is_some() {
+        return false;
+    }
+    match record.value.get("_schema").and_then(|s| s.get("id")) {
+        Some(Value::String(id)) => !id.starts_with("parley-vous."),
+        _ => true,
+    }
+}
+
+/// Whether a record is the protocol's `end` with a status that is a number other than zero: a
+/// run that did not succeed (§3.3, §3.4). The status is decided by its exact value, so `0.0` is
+/// zero and an integer past 2^53-1 is not.
+fn ended_badly(record: &LoadedRecord) -> bool {
+    protocol_event(record) == Some("end") && end_status(record) == Some(false)
+}
+
+/// For an `end`: `Some(true)` when its status is a number exactly zero, `Some(false)` when it is
+/// any other number, `None` when it is not a number.
+fn end_status(record: &LoadedRecord) -> Option<bool> {
+    match record.value.get("status") {
+        Some(Value::Number(n)) => Some(value_key(&n.to_string()).as_deref() == Some("0")),
+        _ => None,
+    }
 }
 
 /// Whether a record is on the failure surface: an `error`, a `startup.failed`, a `warning`, or an
 /// `end` whose status is a number other than zero. `what-failed`'s surface; the change-view
 /// promotion takes it only from a failed run.
 pub fn on_failure_surface(record: &LoadedRecord) -> bool {
-    let _ = record;
-    false
+    matches!(
+        protocol_event(record),
+        Some("error" | "startup.failed" | "warning")
+    ) || ended_badly(record)
 }
 
-/// Whether a record is on a view's surface, from the vocabulary's definition of each token.
+/// Whether a `receipt.head` or `command` declares a subject-matter write (§4.3).
+fn declares_write(record: &LoadedRecord) -> bool {
+    record
+        .value
+        .get("effects")
+        .and_then(|e| e.get("writes"))
+        .and_then(Value::as_array)
+        .is_some_and(|w| !w.is_empty())
+}
+
+/// Whether a record is on a view's surface, from the vocabulary's definition of each token:
+/// `everything` holds every record; `what-ran` the bootstrap line, heads, cache hits, ends and
+/// startup failures; `what-failed` the failure surface; `how-it-decided` steps and cache hits;
+/// `what-changed` a tool's own records, sidecars, inputs, and a head or command that declares a
+/// write.
 pub fn on_view_surface(view: View, record: &LoadedRecord) -> bool {
-    let _ = (view, record);
-    false
+    let event = protocol_event(record);
+    match view {
+        View::Everything => true,
+        View::WhatRan => matches!(
+            event,
+            Some("run" | "receipt.head" | "cache.hit" | "end" | "startup.failed")
+        ),
+        View::WhatFailed => on_failure_surface(record),
+        View::HowItDecided => matches!(event, Some("receipt.step" | "cache.hit")),
+        View::WhatChanged => match event {
+            Some("sidecar" | "receipt.inputs") => true,
+            Some("receipt.head" | "command") => declares_write(record),
+            Some(_) => false,
+            None => tool_owned(record),
+        },
+    }
 }
 
 /// What the records establish about each run's outcome: failed on an `error`, a `startup.failed` or
 /// an `end` whose status is not zero; succeeded on an `end` of exactly zero with nothing against
-/// it; otherwise undetermined, which a run whose `end` the records do not hold is (§1.2a). A
-/// `warning` does not make a run failed (§6.1).
+/// it; otherwise undetermined, which a run whose `end` the records do not hold is (§1.2a), and a
+/// run whose only `end` states no number. A `warning` does not make a run failed (§6.1).
 pub fn run_outcomes(records: &[&LoadedRecord]) -> BTreeMap<String, Outcome> {
-    let _ = records;
-    BTreeMap::new()
+    let mut outcomes: BTreeMap<String, Outcome> = BTreeMap::new();
+    for record in records {
+        let found = match protocol_event(record) {
+            Some("error" | "startup.failed") => Outcome::Failed,
+            Some("end") => match end_status(record) {
+                Some(true) => Outcome::Succeeded,
+                Some(false) => Outcome::Failed,
+                None => Outcome::Undetermined,
+            },
+            _ => Outcome::Undetermined,
+        };
+        let entry = outcomes
+            .entry(record.run.clone())
+            .or_insert(Outcome::Undetermined);
+        // Failed wins over everything, succeeded over undetermined: `Outcome` orders them so.
+        *entry = match (*entry, found) {
+            (Outcome::Failed, _) | (_, Outcome::Failed) => Outcome::Failed,
+            (Outcome::Succeeded, _) | (_, Outcome::Succeeded) => Outcome::Succeeded,
+            _ => Outcome::Undetermined,
+        };
+    }
+    outcomes
+}
+
+/// One record's key, compared left to right: the tier, the outcome when the view implies a change,
+/// `t` with an undated record last, then `run` and `seq`.
+struct Key<'a> {
+    tier: Tier,
+    outcome: Outcome,
+    /// On the failure surface under a change view and still not promoted: a warning of a run that
+    /// is not established as failed.
+    demoted: bool,
+    record: &'a LoadedRecord,
+}
+
+impl Key<'_> {
+    fn order(&self, other: &Self, promotes: bool) -> core::cmp::Ordering {
+        let outcome = |k: &Self| if promotes { Some(k.outcome) } else { None };
+        let t = |k: &Self| (k.record.t.is_none(), k.record.t);
+        self.tier
+            .cmp(&other.tier)
+            .then_with(|| outcome(self).cmp(&outcome(other)))
+            .then_with(|| t(self).cmp(&t(other)))
+            .then_with(|| self.record.run.as_bytes().cmp(other.record.run.as_bytes()))
+            .then_with(|| self.record.seq.cmp(&other.record.seq))
+    }
 }
 
 /// Orders `records` by `view`. Pure: it reads, writes and mutates nothing, and returns every record
 /// it was given, each with its tier, its run's outcome and the reasons, whatever order they came
-/// in.
+/// in. The order is one sort of the keys after one pass for the outcomes.
 pub fn rank_records(view: View, records: &[&LoadedRecord]) -> Ranking {
-    let ranked = records
+    let promotes = view.implies_change();
+    let outcomes = run_outcomes(records);
+    let mut keys: Vec<Key<'_>> = records
         .iter()
-        .enumerate()
-        .map(|(i, r)| Ranked {
-            record: (*r).clone(),
-            rank: i + 1,
-            tier: Tier::Other,
-            outcome: Outcome::Undetermined,
-            why: Vec::new(),
+        .map(|record| {
+            let outcome = outcomes
+                .get(&record.run)
+                .copied()
+                .unwrap_or(Outcome::Undetermined);
+            // Every error, startup failure and non-zero end is in a failed run by
+            // `run_outcomes`' own rule, so this holds back exactly the warnings of runs the
+            // records do not establish as failed: a recovered condition, not a failure (§6.1).
+            let failure = promotes && on_failure_surface(record);
+            let tier = if failure && outcome == Outcome::Failed {
+                Tier::Failure
+            } else if on_view_surface(view, record) {
+                Tier::Surface
+            } else {
+                Tier::Other
+            };
+            Key {
+                tier,
+                outcome,
+                demoted: failure && tier != Tier::Failure,
+                record,
+            }
         })
         .collect();
-    let _ = (protocol_event, value_key, format!(""), Value::Null);
+    keys.sort_by(|a, b| a.order(b, promotes));
+    let mut counts = TierCounts::default();
+    for outcome in outcomes.values() {
+        match outcome {
+            Outcome::Failed => counts.failed_runs += 1,
+            Outcome::Undetermined => counts.undetermined_runs += 1,
+            Outcome::Succeeded => counts.succeeded_runs += 1,
+        }
+    }
+    let ranked = keys
+        .iter()
+        .enumerate()
+        .map(|(i, key)| {
+            match key.tier {
+                Tier::Failure => counts.failure += 1,
+                Tier::Surface => counts.surface += 1,
+                Tier::Other => counts.other += 1,
+            }
+            Ranked {
+                record: key.record.clone(),
+                rank: i + 1,
+                tier: key.tier,
+                outcome: key.outcome,
+                why: why(view, key),
+            }
+        })
+        .collect();
     Ranking {
         view,
-        implies_change: false,
+        implies_change: promotes,
         ranked,
-        outcomes: BTreeMap::new(),
-        counts: TierCounts::default(),
+        outcomes,
+        counts,
     }
+}
+
+/// The reasons for a record's place, in the order its key was compared.
+fn why(view: View, key: &Key<'_>) -> Vec<String> {
+    let name = view.as_str();
+    let mut reasons = Vec::new();
+    match key.tier {
+        Tier::Failure => {
+            reasons.push(format!(
+                "on the failure surface, and {name} is an answer about a change"
+            ));
+        }
+        tier => {
+            if key.demoted {
+                reasons.push(String::from(
+                    "a warning, and its run is not established as failed, so it is placed by the view's surface (§6.1)",
+                ));
+            }
+            reasons.push(if tier == Tier::Surface {
+                format!("touches the {name} surface")
+            } else {
+                format!("off the {name} surface")
+            });
+        }
+    }
+    if view.implies_change() {
+        reasons.push(String::from(match key.outcome {
+            Outcome::Failed => "its run failed",
+            Outcome::Succeeded => "its run succeeded",
+            Outcome::Undetermined => "its run's outcome is not established by the records ranked",
+        }));
+    }
+    reasons.push(String::from(if key.record.t.is_none() {
+        "no usable t, so it sorts last in its tier"
+    } else {
+        "then t, run and seq ascending"
+    }));
+    reasons
 }

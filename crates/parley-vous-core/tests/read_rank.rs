@@ -6,6 +6,7 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
+    clippy::indexing_slicing,
     reason = "test code fails loudly"
 )]
 
@@ -649,7 +650,7 @@ fn rd_19b_the_golden_case_on_receipts_the_cores_writer_wrote() {
 /// A record of `template`'s shape at another place in another run.
 fn like(template: &LoadedRecord, run: &str, seq: u64, t: u64, members: &Value) -> LoadedRecord {
     let mut r = template.clone();
-    r.run = run.to_owned();
+    run.clone_into(&mut r.run);
     r.seq = seq;
     r.t = Some(t);
     let mut value = members.clone();
@@ -717,4 +718,41 @@ fn rd_19c_six_thousand_records_rank_in_one_pass_with_the_full_set_returned_in_ra
     );
     // The bound is a wall clock and is not asserted (as RD-90g): the order is one sort of the
     // keys, O(n log n), with the outcomes taken in one pass before it.
+}
+
+// ---- where the core is not the TypeScript reader (core-query.md) ---------------------------------
+
+#[test]
+fn a_tools_own_end_or_error_is_no_evidence_of_an_outcome_and_is_its_result() {
+    let mut w = World::new();
+    let run = run_id(1);
+    let mut own_end = end(&run, 2, T0 + 1, 2);
+    own_end["_schema"] = json!({"id": "t.end", "version": "1.0.0"});
+    let mut own_error = error(&run, 3, T0 + 2);
+    own_error["_schema"] = json!({"id": "t.error", "version": "1.0.0"});
+    w.receipt(&run, &[head(&run, 1, T0), own_end, own_error]);
+    let answer = read(&mut w, "what-changed");
+    // Neither makes the run failed or succeeded: no protocol `end` or `error` is in the window.
+    assert_eq!(answer.ranking.outcomes[&run], Outcome::Undetermined);
+    assert_eq!(answer.ranking.counts.failure, 0);
+    // Both are the tool's results, on what-changed's surface, and on no failure surface.
+    assert_eq!(placed(&answer, &run, 2).tier, Tier::Surface);
+    assert_eq!(placed(&answer, &run, 3).tier, Tier::Surface);
+    assert!(!on_failure_surface(&placed(&answer, &run, 2).record));
+    let ran = read(&mut w, "what-ran");
+    assert_eq!(placed(&ran, &run, 2).tier, Tier::Other);
+}
+
+#[test]
+fn runs_stamped_the_same_millisecond_are_ordered_by_the_bytes_of_their_ids() {
+    let mut w = World::new();
+    let (upper, lower) = ("01M81NYC9E28S33150VJBZZZZZ", "01m81nyc9e28s33150vjb00000");
+    w.receipt(upper, &[head(upper, 1, T0)]);
+    w.receipt(lower, &[head(lower, 1, T0)]);
+    let answer = read(&mut w, "everything");
+    // By bytes `Z` (0x5A) is before `m` (0x6D); a locale's order would put the lower case first.
+    assert_eq!(
+        ids(&answer.ranking.records()),
+        [format!("{upper}:1"), format!("{lower}:1")]
+    );
 }
