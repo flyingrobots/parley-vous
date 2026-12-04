@@ -22,7 +22,8 @@ export interface VersionHeading { version: string; form: HeadingForm; line: stri
 
 const HEADING = /^## \[(\d+\.\d+\.\d+)\](.*)$/;
 const DATED = /^ — \d{4}-\d{2}-\d{2}$/;
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+/** A fence delimiter: up to three spaces, then three or more backticks or tildes, then the rest of the line. */
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 
 /**
  * Every `## [X.Y.Z]` heading of a changelog, in order, with its form. `## [Unreleased]` is not one,
@@ -32,12 +33,14 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 export function versionHeadings(log: string): VersionHeading[] {
   const out: VersionHeading[] = [];
   let fence: string | null = null;
-  for (const line of log.split("\n")) {
+  for (const line of log.split(/\r\n|\n/)) {
     const f = FENCE.exec(line);
     if (fence === null) {
-      if (f) { fence = f[1]!; continue; }
+      // A backtick fence's info string holds no backtick; without that rule the line is ordinary text.
+      if (f && !(f[1]![0] === "`" && f[2]!.includes("`"))) { fence = f[1]!; continue; }
     } else {
-      if (f && f[1]![0] === fence[0] && f[1]!.length >= fence.length && line.trim() === f[1]) fence = null;
+      // A closing delimiter is the same character, at least as long, and only spaces or tabs follow it.
+      if (f && f[1]![0] === fence[0] && f[1]!.length >= fence.length && /^[ \t]*$/.test(f[2]!)) fence = null;
       continue;
     }
     const m = HEADING.exec(line);
