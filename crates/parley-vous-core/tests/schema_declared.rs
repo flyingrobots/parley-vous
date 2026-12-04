@@ -28,7 +28,9 @@ fn declared(schema: &str, record: &str) -> Declared {
 
 fn invalid(schema: &str, record: &str) -> (Vec<String>, Vec<String>) {
     match declared(schema, record) {
-        Declared::Invalid { errors, pointers } => (errors, pointers),
+        Declared::Invalid {
+            errors, pointers, ..
+        } => (errors, pointers),
         other => panic!("expected Invalid, got {other:?}"),
     }
 }
@@ -459,4 +461,31 @@ fn the_reader_has_one_violation_per_failing_object_and_the_writer_one_pointer_pe
         panic!()
     };
     assert_eq!(pointers, ["/x", "/y", "/z"]);
+}
+
+fn locations(schema: &str, record: &str) -> Vec<String> {
+    match declared(schema, record) {
+        Declared::Invalid { locations, .. } => locations,
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_schema_location_escapes_a_property_name_as_a_pointer_token() {
+    let found = locations(r#"{"properties":{"a/b~c":{"const":1}}}"#, r#"{"a/b~c":2}"#);
+    assert_eq!(found, ["/properties/a~1b~0c"]);
+}
+
+#[test]
+fn a_property_named_like_a_path_cannot_take_the_location_of_a_real_branch() {
+    let named = locations(
+        r#"{"properties":{"x/allOf/0":{"const":1}}}"#,
+        r#"{"x/allOf/0":2}"#,
+    );
+    let real = locations(
+        r#"{"properties":{"x":{"allOf":[{"const":1}]}}}"#,
+        r#"{"x":2}"#,
+    );
+    assert_eq!(real, ["/properties/x/allOf/0"]);
+    assert_ne!(named, real);
 }
