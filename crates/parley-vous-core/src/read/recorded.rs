@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use super::answer::{QueryError, QueryOptions};
 use super::fold::View;
-use super::locate::{LocateError, Where, repo_receipt_dir, resolve_named, state_receipt_dir};
+use super::locate::{LocateError, repo_receipt_dir, resolve_named, state_receipt_dir};
 use super::query::AcceptedQuery;
 use crate::messages::{HeadEffects, ReadQuery, ReadQueryView, ReceiptStep, SchemaRef};
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
@@ -282,19 +282,18 @@ fn effects<F: Filesystem, E: Environment>(
 }
 
 /// The evidence writes the read's run performs (spec §4.3): it creates its receipt in the
-/// directory placement chose and appends to it (sidecars, under the same directory, included); in
-/// the repository location placement may also create `.parley-vous/.gitignore` (§5.2). No read
-/// deletes anything: it states no retention, so it never expires the history it reads.
+/// directory placement chose and appends to it (sidecars, under the same directory, included),
+/// and creates `.parley-vous/.gitignore` (§5.2) exactly when placement reports it made it
+/// ([`Place::ignore_created`]), whichever location the receipt took. No read deletes anything: it
+/// states no retention, so it never expires the history it reads.
 fn bookkeeping(place: &Place) -> Value {
     let dir = format!("{}/", place.dir);
     let mut entries = vec![
         json!({"op": "create", "scope": dir}),
         json!({"op": "append", "scope": dir}),
     ];
-    if place.kind == Where::Repo
-        && let Some((parley, _)) = place.dir.rsplit_once('/')
-    {
-        entries.push(json!({"op": "create", "scope": format!("{parley}/.gitignore")}));
+    if let Some(ignore) = &place.ignore_created {
+        entries.push(json!({"op": "create", "scope": ignore}));
     }
     Value::Array(entries)
 }
