@@ -9,8 +9,11 @@
 //! used, and read them (spec §5). [`load_receipts`] folds what they find into [`Bundle`]s, one per
 //! run, validates each record (a recognised protocol pair against its exact schema document; an unknown protocol pair only in part, its envelope; a tool's own record, or one with no schema reference, stays unvalidated: it skips schema validation but still has `t` and `seq` held to the envelope's bounds, so it can come back invalid), rules on replay
 //! (`Bundle::replay`, [`Load::lookup`]) and [`fold_runs`] folds the runs of one invocation with one
-//! result. Not built: query and ranking, the digest and drill-down (flyingrobots/parley-vous#289,
-//! #290 and #292). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
+//! result. [`plan_query`] accepts or refuses a read's question, [`query_receipts`] records an
+//! accepted read as a run of its own through the core's writer and answers it, and
+//! [`rank_records`] orders a window by the read's view (spec §9; reference
+//! `docs/topics/parley-read/core-query.md`). Not built: the digest and drill-down
+//! (flyingrobots/parley-vous#290 and #292). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
 //! capability to the package code that still decides it.
 //!
 //! # What a line becomes
@@ -39,6 +42,7 @@
 //! The integer bounds of a pair come from a table of the shipped schemas' integer fields
 //! (`bounds.rs`), which a test compares with the schemas themselves so it cannot drift.
 
+mod answer;
 mod bounds;
 mod bundle;
 mod defect;
@@ -50,6 +54,9 @@ mod load;
 mod locate;
 mod number;
 mod path;
+mod query;
+mod rank;
+mod recorded;
 mod replay;
 mod scan;
 mod shipped;
@@ -57,6 +64,10 @@ mod validate;
 
 pub use crate::schema::{
     SUPPORTED_KEYWORDS, Shape, Treatment, Verdict, positions, validate_against,
+};
+pub use answer::{
+    AnswerCounts, QueryAnswer, QueryError, QueryId, QueryOptions, QueryOutcome, ReaderIdentity,
+    query_receipts,
 };
 pub use bounds::{MAX_INTEGER, integer_places};
 pub use bundle::{
@@ -79,6 +90,14 @@ pub use locate::{
 };
 pub use number::values_agree;
 pub use path::{PathError, normalise};
+pub use query::{
+    AcceptedQuery, AskerRequest, BudgetRequest, DEFAULT_RECORDS, QueryRefusal, QueryRequest,
+    RefusalCode, RefusalField, WindowRequest, plan_query,
+};
+pub use rank::{
+    Ranked, Ranking, Tier, TierCounts, on_failure_surface, on_view_surface, rank_records,
+    run_outcomes, tool_owned,
+};
 pub use replay::{Lookup, Replay, ReplayReason, Ruling};
 pub use scan::READER_DEPTH_LIMIT;
 pub use validate::{SchemaRef, UnvalidatedWhy, Validation, Validator};

@@ -233,6 +233,12 @@ pub struct Place {
     /// Files this run created and could not remove: the temporary ignore file, when its removal
     /// failed. Empty when nothing is left.
     pub left_behind: Vec<String>,
+    /// The ignore file (`.parley-vous/.gitignore`, §5.2) this placement created, whatever
+    /// location the receipt then took: it is linked into place before the repository's receipt is
+    /// tried, so a placement that falls back to the state directory can still have made it, and it
+    /// stays as the writer's state. `None` when it was already there or was not made. A run
+    /// declares it among its bookkeeping (§4.3).
+    pub ignore_created: Option<String>,
     /// The receipt directory, held open since placement ([`Filesystem::open_dir`]), when the host
     /// can. Everything the run creates inside the bundle later goes through it, and nothing
     /// resolves the directory by path again; the run closes it when it ends. `None` for a host
@@ -289,6 +295,8 @@ const FIX_IGNORE: &str =
 #[derive(Default)]
 struct Leftovers {
     files: Vec<String>,
+    /// The ignore file hygiene linked into place.
+    ignore_created: Option<String>,
 }
 
 /// Creates the receipt, empty and exclusively. On an error the file may exist (the port says a
@@ -407,7 +415,7 @@ fn hygiene<F: Filesystem>(
                 left.files.push(tmp);
             }
             match linked {
-                Ok(()) => {}
+                Ok(()) => left.ignore_created = Some(file.clone()),
                 // The name is taken: another program's file, or a link; the read below decides.
                 Err(e) if e.kind() == FsErrorKind::AlreadyExists && made.is_ok() => {}
                 Err(_) => {
@@ -543,6 +551,7 @@ fn try_repo<F: Filesystem>(
         path: repo_path,
         relocated: None,
         left_behind: Vec::new(),
+        ignore_created: None,
         handle,
     })
 }
@@ -596,6 +605,7 @@ pub fn place_receipt<F: Filesystem, E: Environment>(
     let relocation = match try_repo(fs, &cwd, run, secrets, &mut left) {
         Ok(mut place) => {
             place.left_behind = left.files;
+            place.ignore_created = left.ignore_created;
             return Ok(place);
         }
         Err(relocation) => relocation,
@@ -632,6 +642,7 @@ pub fn place_receipt<F: Filesystem, E: Environment>(
         path: state_path,
         relocated: Some(*relocation),
         left_behind: left.files,
+        ignore_created: left.ignore_created,
         handle,
     })
 }

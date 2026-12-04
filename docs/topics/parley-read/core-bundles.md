@@ -96,7 +96,7 @@ Table 4 maps each row of this rule area to its test, in `crates/parley-vous-core
 | RD-6a, RD-6b, RD-6c, RD-6d | `rd_6a_…` to `rd_6d_…`, and `copies_agree_when_they_state_one_value_however_it_is_written` |
 | RD-8a, RD-31c, d, e (resolution) | `rd_8a_…`, `rd_31c_…`, `rd_31d_…`, `rd_31e_…` and the escape, containment, wrong-record, unreadable and unparseable tests. RD-31a and RD-31b are opening a record by `seq` (the record, and the `sidecar` event as a pointer): the data is here (`rd_8a_…` shows both records), the opening is slice 8's |
 | RD-13a | `rd_13a_…`: a thousand receipts, 6,000 records |
-| RD-23a to RD-23g, RD-23i, RD-23j | `rd_23a_…` to `rd_23j_…`. RD-23h (a real writer run with a transform) is the writer's own slice's test, once it writes one; RD-23k (a query that names the segment) is slice 6's |
+| RD-23a to RD-23g, RD-23i, RD-23j | `rd_23a_…` to `rd_23j_…`. RD-23h (a real writer run with a transform) is the writer's own slice's test, once it writes one; RD-23k (a query that names the segment) is slice 6's: `core-query.md` |
 | RD-30d (part, finished by 8) | `rd_30d_…`: a run only in a named segment has a bundle. The drill-down is slice 8's |
 | #197, #198, #188, #203 | the tests named for them |
 | RD-2e, RD-23i | `a_receipt_that_cannot_be_read_is_a_loose_defect_…`, `rd_23i_…` |
