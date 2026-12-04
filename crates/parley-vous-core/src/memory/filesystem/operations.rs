@@ -228,7 +228,13 @@ impl Filesystem for MemoryFilesystem {
 
     fn list_dir_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<String>, FsError> {
         if relative.is_empty() {
-            return self.list_dir(&self.held_path(dir)?);
+            // The held directory itself: a write handle checks it, as every other operation
+            // through it does; a handle opened to read has containment only.
+            let held = self.held_path(dir)?;
+            if !self.readers.contains(&dir.get()) {
+                self.require_trusted(&held)?;
+            }
+            return self.list_dir(&held);
         }
         let path = self.beneath_no_link(dir, relative)?;
         self.list_dir(&path)
