@@ -199,6 +199,25 @@ for (const mode of ["help", "schema", "startup", "callback"] as const) {
   }, 12000);
 }
 
+for (const mode of ["help", "callback"] as const) {
+  posixTest(`interactive writer: ${mode} callback preserves redirected output`, () => {
+    const c = capture(mode, "out,err", workdir());
+    expect(c.status).toBe(mode === "help" ? 0 : 3);
+    expect(c.terminal).toBe("");
+    const report = 'capture-paths {"stdout":null,"stderr":null}';
+    const out = c.stdout.trimEnd().split("\n");
+    expect(out.pop()).toBe(report);
+    expect((c.stdout + c.stderr)).not.toContain(token);
+    if (mode === "help") {
+      expect(lines(out.join("\n"))[0].event).toBe("run");
+      expect(c.stderr).toBe("");
+    } else {
+      expect(out).toEqual([]);
+      expect(lines(c.stderr)).toEqual([expect.objectContaining({ event: "startup.failed" })]);
+    }
+  }, 12000);
+}
+
 posixTest("ordinary main writes to inherited destinations without creating captures", () => {
   const cwd = workdir();
   const c = capture("default", "out,err", cwd);

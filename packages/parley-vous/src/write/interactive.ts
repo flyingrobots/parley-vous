@@ -41,7 +41,8 @@ export interface InteractiveOptions extends Omit<MainOptions, "stdout" | "stderr
 
 type Capture = Sink & { path: string; close(retain?: boolean): void };
 
-function captureDirectory(path: string): void {
+function captureDirectory(path: string): string[] {
+  const created: string[] = [];
   const root = parse(path).root;
   const uid = process.geteuid!();
   let current = root;
@@ -54,6 +55,7 @@ function captureDirectory(path: string): void {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       try {
         mkdirSync(current, { mode: 0o700 });
+        created.push(current);
       } catch (creationError) {
         if ((creationError as NodeJS.ErrnoException).code !== "EEXIST") throw creationError;
       }
@@ -66,6 +68,7 @@ function captureDirectory(path: string): void {
       throw new Error("unsafe capture directory");
     }
   }
+  return created;
 }
 
 function openCapture(directory: string, name: string, secrets: ReadonlySet<string>): Capture {
@@ -264,13 +267,15 @@ export async function mainInteractive(
       }
       closeTerminal();
     }, options, (cwd, secrets) => {
+      const captureScopes = new Set<string>();
       try {
         const redirectOut = isatty(1);
         const redirectErr = isatty(2);
         if (redirectOut || redirectErr) {
           const directory = resolve(cwd, options.logDirectory);
           if (carriesSecret(directory, secrets)) throw new Error("capture directory carries a declared secret");
-          captureDirectory(directory);
+          for (const created of captureDirectory(directory)) captureScopes.add(created);
+          captureScopes.add(directory);
           if (redirectErr) stderr = openCapture(directory, "stderr", secrets);
           if (redirectOut) stdout = openCapture(directory, "stdout", secrets);
         }
@@ -307,7 +312,7 @@ export async function mainInteractive(
           remedy: "fix the application's capture path callback",
         } };
       }
-      return { stdout, stderr };
+      return { stdout, stderr, bookkeeping: Array.from(captureScopes, (dir) => ({ op: "create", scope: dir.endsWith(sep) ? dir : dir + sep })) };
     });
   } finally {
     try {

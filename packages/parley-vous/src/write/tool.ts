@@ -131,6 +131,7 @@ export function main(spec: ToolSpec, argv: readonly string[], handler: Handler, 
 }
 
 interface OutputRouting {
+  bookkeeping?: Bookkeeping[];
   stdout?: Sink;
   stderr?: Sink;
   failure?: { code: string; problem: string; remedy: string };
@@ -181,29 +182,30 @@ export async function mainWithRouting(
   // When no run id free of a declared secret could be chosen, the one startup line names the public
   // placeholder, never a candidate that would print the secret (spec §3.2, flyingrobots/parley-vous#222).
   const unfree = carriesSecret(id, secretValues);
-  const routing = route?.(cwd, secretValues);
+  // Routing may notify the application before the writer has a receipt.
+  const capture = captureConsole();
+  const release = capture.release;
+  let routing: OutputRouting | undefined;
+  try { routing = route?.(cwd, secretValues); }
+  catch (error) { release(); throw error; }
   const stdout = (routing ? routing.stdout : opts.stdout) ?? fdSink(1);
   const stderr = (routing ? routing.stderr : opts.stderr) ?? fdSink(2);
-  const startupFailed = (code: string, problem: string, remedy: string): number => {
+  const fail = (code: string, problem: string, remedy: string): number => {
+    release();
     const line = { event: "startup.failed", t: now(), seq: 0, run: unfree ? PLACEHOLDER_RUN_ID : id, tool: spec.name, v: spec.version, code, problem: scrubText(problem, secretValues), remedy, _schema: SCHEMA_IDS.startupFailed };
     try { stderr.write(human ? `startup failed ${code}: ${line.problem} (${remedy})\n` : JSON.stringify(line) + "\n"); } catch { /* nothing else can be said */ }
     return 3;
   };
 
-  if (routing?.failure) return startupFailed(routing.failure.code, routing.failure.problem, routing.failure.remedy);
-  if (unfree) return startupFailed("startup.secret_in_path", "no run id free of a declared secret value could be chosen", "do not pass a value this short as a declared secret");
+  if (routing?.failure) return fail(routing.failure.code, routing.failure.problem, routing.failure.remedy);
+  if (unfree) return fail("startup.secret_in_path", "no run id free of a declared secret value could be chosen", "do not pass a value this short as a declared secret");
   // The bootstrap line's identity fields are never scrubbed. The tool's name and version are public
   // and printed on every startup line regardless, so a secret inside them is not protectable and
   // the run proceeds; a session is caller-supplied and can be withheld, so one carrying a secret
   // is a startup failure (the startup line omits it).
   const sessionEarly = opts.session ?? env.PARLEY_VOUS_SESSION;
-  if (sessionEarly && carriesSecret(sessionEarly, secretValues)) return startupFailed("startup.secret_in_identity", "the session id contains a declared secret value and cannot be printed", "supply a session id that does not contain the secret");
-  if (!commandName && discovery === null) return startupFailed("startup.unknown_command", `no command named; commands are ${names.join(", ")}`, `name one of: ${names.join(", ")}`);
-
-  // Console capture starts here, before any tool code runs; captured text is buffered until the receipt exists (§1.2).
-  const capture = captureConsole();
-  const release = capture.release;
-  const fail = (code: string, problem: string, remedy: string): number => { release(); return startupFailed(code, problem, remedy); };
+  if (sessionEarly && carriesSecret(sessionEarly, secretValues)) return fail("startup.secret_in_identity", "the session id contains a declared secret value and cannot be printed", "supply a session id that does not contain the secret");
+  if (!commandName && discovery === null) return fail("startup.unknown_command", `no command named; commands are ${names.join(", ")}`, `name one of: ${names.join(", ")}`);
 
   // Declared credential sources, resolved before the head (§5.3); a throwing resolver means "not present".
   const presentSources: string[] = [];
@@ -305,7 +307,7 @@ export async function mainWithRouting(
   const conduct = async (): Promise<void> => {
     run.bootstrap(inv);
     run.declareProjection();
-    const bookkeeping = [...bookkeepingFor(cwd, env, opts.home), ...(history ? historyBookkeeping(history) : [])];
+    const bookkeeping = [...bookkeepingFor(cwd, env, opts.home), ...(routing?.bookkeeping ?? []), ...(history ? historyBookkeeping(history) : [])];
     run.head({
       tool: spec.name, v: spec.version, ...(inv ? { inv } : {}), ...(session ? { session } : {}),
       argv: argvRedacted, resolved, ...(headRedacted ? { redacted } : {}), inputs: inputDescriptors,
