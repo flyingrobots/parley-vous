@@ -402,6 +402,68 @@ describe("parley doctor", () => {
     expect(rules(vs)).toEqual(["R4.no_bootstrap"]);
     expect(summary(vs)).toMatchObject({ status: 0, lines: { receipt: n + 7 } });
   });
+  // flyingrobots/parley-vous#346: the same million events on the other paths. Each mode finds a
+  // run's extreme seq without spreading one argument per line.
+  const million = 1_000_000;
+  const millionNotes = () => Array.from({ length: million }, (_, i) => `{"event":"x.note","t":1795326412400,"seq":${7 + i},"run":"01JD3KN8A3B6C1D4E9F2G7H5J8","_schema":{"id":"x.note","version":"1.0.0"}}`);
+  const millionReceipt = (r: string) => { const rs = lines(r); return [...rs.slice(0, 6), ...millionNotes()].join("\n") + "\n" + edit(rs[6] + "\n", 0, (o) => ({ ...o, seq: 7 + million })); };
+  test("with the streams, a receipt of a million events is judged without overflowing", () => {
+    const c = conforming();
+    const vs = doctor({ ...c, stdout: edit(c.stdout, 2, (o) => ({ ...o, seq: 7 + million })), receipt: millionReceipt(c.receipt) });
+    expect(rules(vs)).toEqual([]);
+    expect(summary(vs)).toMatchObject({ status: 0, lines: { receipt: million + 7 } });
+  });
+  test("a receipt alone of a million events is judged without overflowing", () => {
+    const vs = doctor({ receipt: millionReceipt(read("conforming", "receipt")) });
+    expect(rules(vs)).toEqual([]);
+    expect(summary(vs)).toMatchObject({ status: 0, lines: { receipt: million + 7 } });
+  });
+  test("a segment holding a run of a million events is read without overflowing", () => {
+    // seq 7 to 1,000,006 are present; seq 1 to 6 are not, so the lowest seq is 7 and there are no gaps.
+    const vs = inspectSegment(millionNotes().join("\n") + "\n");
+    expect(vs.at(-1)).toEqual({ event: "doctor.segment", passed: true, lines: million, runs: 1, projected: 0, gaps: 0, torn: 0, incomplete: 1 });
+  });
+  // flyingrobots/parley-vous#346: a message names a line's value by `describe`, never by String(),
+  // which walks a nested array by recursion (JSON.parse reads 100,000 levels; String() overflows).
+  const deepArray = nestArray(100_000);
+  test("a bootstrap line whose event is a deeply nested array is R4.first_not_bootstrap without overflowing", () => {
+    const c = conforming(); const first = lines(c.stdout)[0]!.replace('"event":"run"', `"event":${deepArray}`);
+    const vs = doctor({ ...c, stdout: replaceLine(c.stdout, 0, first) });
+    // R3: the bootstrap's schema wants a string event; R9: a line that is not the bootstrap needs a copy.
+    expect(rules(vs)).toEqual(["R3.invalid", "R4.first_not_bootstrap", "R9.not_retained"]);
+  });
+  test("a startup failure whose run is a deeply nested array is judged without overflowing", () => {
+    const s = read("startup-failed", "stderr");
+    const vs = doctor({ stdout: read("startup-failed", "stdout"), stderr: lines(s)[0]!.replace(/"run":"[^"]*"/, `"run":${deepArray}`) + "\n" });
+    // A run that is not a string is no run id, so the line is R6.run, as it was before; the
+    // summary names the run by its kind.
+    expect(rules(vs)).toEqual(["R3.invalid", "R6.run"]);
+    expect(summary(vs)).toMatchObject({ event: "doctor.summary", run: "an array" });
+  });
+  test("a missing receipt announced at a deeply nested array is R5.receipt_missing without overflowing", () => {
+    const c = conforming(); const first = lines(c.stdout)[0]!.replace(/"paths":\{[^}]*\}/, `"paths":{"receipt":${deepArray}}`);
+    const vs = doctor({ ...c, stdout: replaceLine(c.stdout, 0, first), receipt: undefined, receiptPresent: false });
+    expect(vs.filter((v) => v.event === "doctor.violation").map((v) => [v.rule, v.problem])).toEqual([["R3.invalid", expect.any(String)], ["R5.receipt_missing", "receipt announced at an array does not exist"]]);
+  });
+  test("with the streams, an end whose seq is a deeply nested array is R7.end_not_final without overflowing", () => {
+    const c = conforming(); const end = lines(c.stdout)[2]!.replace('"seq":7', `"seq":${deepArray}`);
+    const vs = doctor({ ...c, stdout: replaceLine(c.stdout, 2, end) });
+    expect(rules(vs)).toEqual(["R2.seq", "R3.invalid", "R7.end_not_final", "R7.end_seq"]);
+  });
+  test("with the streams, a line not retained whose event is a deeply nested array is R9.not_retained without overflowing", () => {
+    // stderr's warning (seq 3) with its receipt copy removed, so nothing retains it.
+    const c = conforming(); const warning = lines(c.stderr)[0]!.replace('"event":"warning"', `"event":${deepArray}`);
+    const vs = doctor({ ...c, stderr: warning + "\n", receipt: edit(c.receipt, 2, () => null) });
+    expect(rules(vs)).toEqual(["R3.invalid", "R9.not_retained"]);
+  });
+  test("in a receipt alone, a line whose run is a deeply nested array is R6.run without overflowing", () => {
+    const c = conforming();
+    expect(rules(doctor({ receipt: replaceLine(c.receipt, 3, note(4, deepArray)) }))).toEqual(["R6.run"]);
+  });
+  test("in a receipt alone, an end whose seq is a deeply nested array is R7.end_not_final without overflowing", () => {
+    const c = conforming(); const end = lines(c.receipt)[6]!.replace('"seq":7', `"seq":${deepArray}`);
+    expect(rules(doctor({ receipt: replaceLine(c.receipt, 6, end) }))).toEqual(["R2.seq", "R3.invalid", "R7.end_not_final"]);
+  });
   test("a receipt alone that does not exist is a violation, not a pass", () => {
     expect(rules(doctor({ receipt: undefined, receiptPresent: false }))).toEqual(["R5.receipt_missing"]);
   });

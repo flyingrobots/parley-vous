@@ -99,7 +99,7 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
   }
   const startup = stderr.find((l) => l.obj!.event === "startup.failed");
   if (startup) {
-    run = String(startup.obj!.run ?? "");
+    run = describe(startup.obj!.run ?? "");
     if (stdout.length || receipt.length || stderr.length > 1) V("R4.startup_alone", "§3.2", "stderr", startup.n, "startup.failed must be the only line the run emits");
     if (startup.obj!.seq !== 0) V("R4.startup_seq", "§3.2", "stderr", startup.n, "startup.failed is seq 0");
   } else {
@@ -107,7 +107,7 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
     if (!first) V("R4.no_bootstrap", "§3.1", "stdout", 0, "no stdout lines; a run that bootstrapped has at least the bootstrap line and end");
     else {
       boot = first.obj!;
-      if (boot.event !== "run") V("R4.first_not_bootstrap", "§3.1", "stdout", first.n, `first stdout line is ${String(boot.event)}, not the bootstrap line`);
+      if (boot.event !== "run") V("R4.first_not_bootstrap", "§3.1", "stdout", first.n, `first stdout line is ${describe(boot.event)}, not the bootstrap line`);
       if (boot.seq !== 0) V("R4.bootstrap_seq", "§1.3", "stdout", first.n, "bootstrap line is seq 0");
       run = typeof boot.run === "string" ? boot.run : null;
       if (receipt.some((l) => l.obj!.event === "run")) V("R4.bootstrap_mirrored", "§3.1", "receipt", receipt.find((l) => l.obj!.event === "run")!.n, "bootstrap line is stdout only");
@@ -137,7 +137,7 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
       if (boot && (head.tool !== boot.tool || head.v !== boot.v)) V("R5.head_tool", "§5", "receipt", headLine.n, "receipt head tool/v differ from bootstrap");
       if (head.seq !== 1 && head.seq !== undefined && !(Number.isInteger(head.seq) && (head.seq as number) >= 1)) V("R5.head_seq", "§1.3", "receipt", headLine.n, "receipt head seq is at least 1");
     }
-  } else if (boot && input.receiptPresent === false) V("R5.receipt_missing", "§3.1", "receipt", 0, `receipt announced at ${String((boot.paths as Record<string, unknown> | undefined)?.receipt)} does not exist`);
+  } else if (boot && input.receiptPresent === false) V("R5.receipt_missing", "§3.1", "receipt", 0, `receipt announced at ${describe(typeof boot.paths === "object" && boot.paths !== null ? (boot.paths as Record<string, unknown>).receipt : undefined)} does not exist`);
 
   // R6 one run, one counter; mirrored copies agree. A receipt with no bootstrap is checked even when
   // its head names no run: a repeated line and copies that disagree need no run id.
@@ -193,9 +193,12 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
     else {
       status = Number.isInteger(lastOut.status) ? (lastOut.status as number) : null;
       if (lastRec && lastRec.seq !== lastOut.seq) V("R7.end_seq", "§3.3", "receipt", lastRecN, "end seq differs between stdout and receipt");
-      const maxSeq = Math.max(...mine.map((l) => (Number.isInteger(l.obj!.seq) ? (l.obj!.seq as number) : -1)));
-      if (lastOut.seq !== maxSeq) V("R7.end_not_final", "§3.3", "stdout", lastOutN, `end seq ${String(lastOut.seq)} is not the run's final seq ${maxSeq}`);
-      for (const l of mine) if (Number.isInteger(l.obj!.seq) && (l.obj!.seq as number) > (lastOut.seq as number)) V("R7.after_end", "§3.3", l.stream, l.n, "event after end");
+      const maxSeq = finalSeq(mine.map((l) => l.obj!));
+      if (lastOut.seq !== maxSeq) V("R7.end_not_final", "§3.3", "stdout", lastOutN, `end seq ${describe(lastOut.seq)} is not the run's final seq ${maxSeq}`);
+      // Compared only with an integer end seq, as with no bootstrap: comparing a line's seq with an
+      // array coerces the array to a string by recursion. R2.seq reports an end seq that is not one.
+      const endSeq = lastOut.seq;
+      if (typeof endSeq === "number" && Number.isInteger(endSeq)) for (const l of mine) if (Number.isInteger(l.obj!.seq) && (l.obj!.seq as number) > endSeq) V("R7.after_end", "§3.3", l.stream, l.n, "event after end");
       const errors = stderr.filter((l) => l.obj!.event === "error" && ofNamedRun(l)).length;
       if (status === 2 && errors === 0) V("R7.status2_no_error", "§3.4", "stdout", lastOutN, "status 2 but no structured error was emitted");
       if (status === 0 && errors > 0) V("R7.status0_with_error", "§3.4", "stdout", lastOutN, "status 0 but an error was emitted; a recovered condition is a warning");
@@ -209,7 +212,7 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
       // Only the named run's lines owe a copy; a line of another run is R6.run.
       for (const l of [...stdout.filter((x) => x.obj!.event !== "run"), ...stderr].filter(ofNamedRun)) {
         const o = l.obj!; const key = eventKey(o); if (key === null) continue;
-        if (!copies.has(key) && !sidecarFor.has(key)) V("R9.not_retained", "§5", l.stream, l.n, `${String(o.event)} seq ${String(o.seq)} has no copy or sidecar in the receipt`);
+        if (!copies.has(key) && !sidecarFor.has(key)) V("R9.not_retained", "§5", l.stream, l.n, `${describe(o.event)} seq ${describe(o.seq)} has no copy or sidecar in the receipt`);
       }
     }
   }
@@ -230,9 +233,7 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
       const seqOf = (o: Record<string, unknown>): number | null => (typeof o.seq === "number" && Number.isInteger(o.seq) ? o.seq : null);
       status = typeof e.status === "number" && Number.isInteger(e.status) ? e.status : null;
       const endSeq = seqOf(e);
-      // A loop, not a spread into Math.max: a spread of a large receipt exceeds the engine's stack.
-      let maxSeq = -1;
-      for (const l of mine) { const seq = seqOf(l.obj!); if (seq !== null && seq > maxSeq) maxSeq = seq; }
+      const maxSeq = finalSeq(mine.map((l) => l.obj!));
       if (endSeq !== maxSeq) V("R7.end_not_final", "§3.3", "receipt", end.n, `end seq ${describe(e.seq)} is not the run's final seq ${maxSeq}`);
       // After end is a receipt line below the first `end` (another `end` included, §3.3 allows no
       // replacement), or a line on any stream with a later `seq`. Each line is reported once.
@@ -308,6 +309,16 @@ function sameJson(a: unknown, b: unknown): boolean {
   return true;
 }
 
+/**
+ * A run's final `seq`: the greatest integer `seq` among its lines, or -1 when none has one. A loop,
+ * not a spread into Math.max: one argument per line of a large receipt exceeds the engine's stack.
+ */
+function finalSeq(lines: Record<string, unknown>[]): number {
+  let max = -1;
+  for (const o of lines) if (typeof o.seq === "number" && Number.isInteger(o.seq) && o.seq > max) max = o.seq;
+  return max;
+}
+
 /** A value for a message: a scalar as itself, anything else by its kind, never by walking it. */
 function describe(v: unknown): string {
   if (v === undefined) return "missing";
@@ -342,10 +353,10 @@ function receiptAlone(receipt: Line[], lineCount: number, V: (rule: string, sect
   const run = typeof first === "string" ? first : null; // the head's run, or the first line's when the head is missing
   const seen = new Set<string>(); // one event is one (run, seq), as in the doctor's R6
   for (const r of rs) {
-    if (run !== null && r.obj.run !== run) V("R6.run", "§1.3", "receipt", r.n, `run ${String(r.obj.run)} is not this run's ${run}`);
+    if (run !== null && r.obj.run !== run) V("R6.run", "§1.3", "receipt", r.n, `run ${describe(r.obj.run)} is not this run's ${run}`);
     const key = eventKey(r.obj);
     if (key === null) continue;
-    if (seen.has(key)) V("R6.duplicate", "§1.3", "receipt", r.n, `seq ${String(r.obj.seq)} appears twice on receipt`);
+    if (seen.has(key)) V("R6.duplicate", "§1.3", "receipt", r.n, `seq ${describe(r.obj.seq)} appears twice on receipt`);
     seen.add(key);
   }
   // The named-run rule, as with the streams: only the head's run's lines are evidence for R7 and R8.
@@ -359,8 +370,8 @@ function receiptAlone(receipt: Line[], lineCount: number, V: (rule: string, sect
   const e = end.obj;
   const status = typeof e.status === "number" && Number.isInteger(e.status) ? e.status : null;
   const endSeq = seqOf(e);
-  const maxSeq = Math.max(...mine.map((r) => seqOf(r.obj) ?? -1));
-  if (endSeq !== maxSeq) V("R7.end_not_final", "§3.3", "receipt", end.n, `end seq ${String(e.seq)} is not the run's final seq ${maxSeq}`);
+  const maxSeq = finalSeq(mine.map((r) => r.obj));
+  if (endSeq !== maxSeq) V("R7.end_not_final", "§3.3", "receipt", end.n, `end seq ${describe(e.seq)} is not the run's final seq ${maxSeq}`);
   if (endSeq !== null) for (const r of mine) { const seq = seqOf(r.obj); if (seq !== null && seq > endSeq) V("R7.after_end", "§3.3", "receipt", r.n, "event after end"); }
   const errors = mine.filter((r) => r.obj.event === "error").length;
   if (status === 2 && errors === 0) V("R7.status2_no_error", "§3.4", "receipt", end.n, "status 2 but no structured error was recorded");
@@ -411,7 +422,9 @@ export function inspectSegment(text: string): SegmentVerdict[] {
     // stood for is accounted for and is not a withheld line (§5).
     const stored = new Set(ls.filter((l) => l.obj!.event === "sidecar").map((l) => l.obj!.source).filter((v): v is number => Number.isInteger(v)));
     if (seqs.size) {
-      const lo = Math.min(...seqs), hi = Math.max(...seqs);
+      // A loop, not a spread into Math.min and Math.max: one argument per line exceeds the stack.
+      let lo = Infinity, hi = -Infinity;
+      for (const seq of seqs) { if (seq < lo) lo = seq; if (seq > hi) hi = seq; }
       for (let seq = lo; seq <= hi; seq++) if (!seqs.has(seq) && !stored.has(seq)) { gaps++; out.push({ event: "doctor.gap", run, seq }); }
     }
     if (ls[ls.length - 1]!.obj!.event !== "end") incomplete++;
