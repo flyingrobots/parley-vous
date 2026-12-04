@@ -2847,3 +2847,54 @@ fn a_pointer_that_would_carry_a_slash_secret_is_nowhere_in_the_receipt() {
     let text = String::from_utf8(w.fs.read(&run.started().place.path).unwrap()).unwrap();
     assert!(!text.contains("/note"), "{text}");
 }
+
+// --- round 34: the field pointer a refusal supplies to the queued diagnostic ---
+
+fn page_refused_with(secrets: &[&str]) -> (World, Vec<serde_json::Value>) {
+    // The page's `has_more` is not a boolean: the record is refused, with the field `/has_more`.
+    let mut w = world();
+    let mut run = started(&mut w, secrets, &Map::new());
+    let page = record(
+        r#"{"event":"page","cursor":"c1","has_more":"yes","_schema":{"id":"parley-vous.page","version":"1.0.0"}}"#,
+    );
+    assert!(matches!(
+        run.emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stdout,
+            &page,
+            &Scrub::Tool
+        ),
+        Err(Refusal::Invalid(_))
+    ));
+    emit(&mut w, &mut run, Route::Stdout, &result(1));
+    assert_eq!(end(&mut w, &mut run, 0), 4);
+    let r = receipt(&w, &run);
+    (w, r)
+}
+
+#[test]
+fn a_field_pointer_that_carries_a_secret_is_the_placeholder_and_recorded() {
+    let (_w, r) = page_refused_with(&["/has_more"]);
+    let error = r
+        .iter()
+        .find(|l| l["code"] == "output.record_withheld")
+        .expect("told of");
+    assert_eq!(error["fields"], json!(["/[redacted]"]));
+    assert!(!error.to_string().contains("has_more"), "{error}");
+    let places = redaction_events_are_right(&r, error);
+    assert!(places.iter().any(|p| p == "/fields/0"), "{places:?}");
+}
+
+#[test]
+fn a_field_pointer_whose_placeholder_carries_a_secret_is_omitted_and_counted() {
+    let (_w, r) = page_refused_with(&["/has_more", "/[redacted]"]);
+    let error = r
+        .iter()
+        .find(|l| l["code"] == "output.record_withheld")
+        .expect("told of");
+    assert_eq!(error["fields"], json!([]));
+    assert_eq!(error["withheld_pointers"], json!(1));
+    assert!(!error.to_string().contains("has_more"), "{error}");
+}

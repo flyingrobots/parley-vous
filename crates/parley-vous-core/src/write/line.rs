@@ -188,6 +188,11 @@ impl LineWriter {
             .unwrap_or_else(|| String::from(text))
     }
 
+    /// The secrets this writer scrubs with.
+    pub(crate) fn secrets(&self) -> &SecretSet {
+        &self.secrets
+    }
+
     /// `raw`, a JSON Pointer, scrubbed as this writer scrubs.
     pub(crate) fn scrub_pointer(&self, raw: &str) -> ScrubbedPointer {
         ScrubbedPointer::new(raw, &self.secrets)
@@ -264,8 +269,10 @@ impl LineWriter {
             record.verbatim_places(),
         )?;
         check_publishable(&self.secrets, &found)?;
-        let scrubbed_found: Vec<ScrubbedPointer> =
-            found.iter().map(ScrubbedPointer::from_found).collect();
+        let scrubbed_found: Vec<ScrubbedPointer> = found
+            .iter()
+            .map(|p| ScrubbedPointer::from_found(p, &self.secrets))
+            .collect();
         let redacted_at: Vec<String> = found.into_iter().map(Pointer::into_text).collect();
         let t = line_time(clock.wall())?;
         let seq = self.next_seq;

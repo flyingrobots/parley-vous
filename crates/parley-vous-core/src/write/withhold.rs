@@ -36,6 +36,7 @@ use serde_json::{Map, Value};
 
 use crate::messages::Error as ErrorMessage;
 use crate::schema::{Declared, evaluate_declared};
+use crate::write::line::LineWriter;
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 use crate::write::scrub::Pointer;
@@ -75,6 +76,13 @@ impl Check<'_> {
 /// Its `Display` and `Debug` print no string of the tool's: the event, the schema pair and the
 /// pointers are the tool's text, and a declared secret can be in any of them. The code is the
 /// error's, and the fields are for the caller who holds the value.
+///
+/// **The contract for the pointers.** They are [`ScrubbedPointer`]s, which only the writer that
+/// holds the secrets can make, so no code outside the core can put a pointer into a `Withheld`
+/// and have it written as it is. And the writer that *renders* the error ([`Withheld::to_record`])
+/// checks every pointer again against its own secrets, so a `Withheld` moved between writers
+/// writes nothing the receiving writer would not scrub: a pointer that carries one of its
+/// secrets is left out and counted (`detail.withheld_pointers`), never written.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Withheld {
     /// Redaction made the record invalid under its declared schema.
@@ -86,13 +94,9 @@ pub enum Withheld {
         /// `_schema.version`.
         version: String,
         /// Where the redacted record is invalid, each scrubbed, each once.
-        at: Vec<String>,
+        at: Vec<ScrubbedPointer>,
         /// Where a secret was replaced.
-        redacted: Vec<String>,
-        /// Where in the error's own line a replacement was made before the line was built: a
-        /// pointer that named the secret is scrubbed first, so the line's own scrub finds
-        /// nothing, and the places are kept here for the `redaction` events (§5.3).
-        replaced: Vec<String>,
+        redacted: Vec<ScrubbedPointer>,
     },
     /// The writer holds the schema document and cannot evaluate it.
     Unchecked {
@@ -103,10 +107,7 @@ pub enum Withheld {
         /// `_schema.version`.
         version: String,
         /// Where a secret was replaced.
-        redacted: Vec<String>,
-        /// Where in the error's own line a pointer was scrubbed before the line was built (see
-        /// [`Withheld::Conflict`]).
-        replaced: Vec<String>,
+        redacted: Vec<ScrubbedPointer>,
         /// What the evaluator could not decide: a fixed phrase, or a keyword of its own table
         /// with a scrubbed pointer. Never a value of the schema. It is for the caller's own
         /// diagnostics and is not on the error line.
@@ -115,7 +116,7 @@ pub enum Withheld {
 }
 
 impl Withheld {
-    fn parts(&self) -> (&str, &str, &[String]) {
+    fn parts(&self) -> (&str, &str, &[ScrubbedPointer]) {
         match self {
             Self::Conflict {
                 id,
@@ -140,28 +141,44 @@ impl Withheld {
         }
     }
 
-    /// Where in the error's line (`/problem`, `/detail/at/<i>`) a pointer was scrubbed before the
-    /// line was built, so the line's own scrub did not find it. Attach them to the written line
-    /// with [`Line::with_redacted_at`](crate::write::Line::with_redacted_at), so each is recorded
-    /// in a `redaction` event (spec §5.3). Empty when no pointer named a secret.
-    pub fn replaced_at(&self) -> &[String] {
-        match self {
-            Self::Conflict { replaced, .. } | Self::Unchecked { replaced, .. } => replaced,
-        }
+    /// Where in the error's line (`/detail/at/<i>`, `/detail/redacted/<i>`) a pointer was
+    /// scrubbed before the line was built, so the line's own scrub did not find it, as `writer`
+    /// renders them. Attach them to the written line with
+    /// [`Line::with_redacted_at`](crate::write::Line::with_redacted_at), so each is recorded in a
+    /// `redaction` event (spec §5.3). Empty when no pointer named a secret.
+    pub fn replaced_at(&self, writer: &LineWriter) -> Vec<String> {
+        let (at, redacted) = self.rendered(writer.secrets());
+        let mut places = at.replaced_places("/detail/at/");
+        places.extend(redacted.replaced_places("/detail/redacted/"));
+        places
     }
 
     /// The pointers of the fields found invalid: empty for [`Withheld::Unchecked`], where no field
-    /// was shown to be invalid.
-    pub fn pointers(&self) -> &[String] {
+    /// was shown to be invalid. A pointer that could not be written is not among them.
+    pub fn pointers(&self) -> Vec<&str> {
         match self {
-            Self::Conflict { at, .. } => at,
-            Self::Unchecked { .. } => &[],
+            Self::Conflict { at, .. } => at.iter().filter_map(ScrubbedPointer::text).collect(),
+            Self::Unchecked { .. } => Vec::new(),
         }
     }
 
-    /// The pointer of each value the scrub replaced in the withheld record.
-    pub fn redacted(&self) -> &[String] {
-        self.parts().2
+    /// The pointer of each value the scrub replaced in the withheld record. A pointer that could
+    /// not be written is not among them.
+    pub fn redacted(&self) -> Vec<&str> {
+        self.parts()
+            .2
+            .iter()
+            .filter_map(ScrubbedPointer::text)
+            .collect()
+    }
+
+    /// Both pointer lists as `secrets`' writer would write them.
+    fn rendered(&self, secrets: &SecretSet) -> (Rendered, Rendered) {
+        let at = match self {
+            Self::Conflict { at, .. } => Rendered::of(at, secrets),
+            Self::Unchecked { .. } => Rendered::of(&[], secrets),
+        };
+        (at, Rendered::of(self.parts().2, secrets))
     }
 
     /// The error's `problem`. The event and the schema pair are the tool's own text and are
@@ -190,8 +207,9 @@ impl Withheld {
     /// # Errors
     ///
     /// A [`Refusal`] only if the error could not be built, which it always can.
-    pub fn to_record(&self) -> Result<Record, Refusal> {
-        let (id, version, redacted) = self.parts();
+    pub fn to_record(&self, writer: &LineWriter) -> Result<Record, Refusal> {
+        let (id, version, _) = self.parts();
+        let (at, redacted) = self.rendered(writer.secrets());
         let remedy = match self {
             Self::Conflict { .. } => {
                 "keep a declared secret out of any field whose schema the replacement marker cannot satisfy: leave the field out, or declare it as an unconstrained string; the run will close with status 4"
@@ -211,10 +229,18 @@ impl Withheld {
         );
         let mut detail = Map::new();
         detail.insert(String::from("schema"), Value::Object(schema));
-        if let Self::Conflict { at, .. } = self {
-            detail.insert(String::from("at"), strings(at));
+        if matches!(self, Self::Conflict { .. }) {
+            detail.insert(String::from("at"), strings(&at.texts));
         }
-        detail.insert(String::from("redacted"), strings(redacted));
+        detail.insert(String::from("redacted"), strings(&redacted.texts));
+        // A pointer that carries a secret and could not be written even as the placeholder is
+        // counted, not written.
+        if at.omitted + redacted.omitted > 0 {
+            detail.insert(
+                String::from("withheld_pointers"),
+                Value::from(at.omitted + redacted.omitted),
+            );
+        }
         let mut members = Map::new();
         members.insert(
             String::from("code"),
@@ -234,12 +260,13 @@ impl Withheld {
             Value::String(String::from(ErrorMessage::SCHEMA_VERSION)),
         );
         members.insert(String::from("_schema"), Value::Object(stamp));
-        // The pointers are written as they are: each was made by `ScrubbedPointer`.
+        // The pointers are written as they are: each is a `ScrubbedPointer` this writer has just
+        // checked against its own secrets.
         let mut places: Vec<String> = Vec::new();
-        if let Self::Conflict { at, .. } = self {
-            places.extend((0..at.len()).map(|i| format!("/detail/at/{i}")));
+        if matches!(self, Self::Conflict { .. }) {
+            places.extend(at.places("/detail/at/"));
         }
-        places.extend((0..redacted.len()).map(|i| format!("/detail/redacted/{i}")));
+        places.extend(redacted.places("/detail/redacted/"));
         Ok(Record::from_map(members)?.with_verbatim_places(places))
     }
 }
@@ -280,51 +307,48 @@ impl Withheld {
     }
 }
 
-/// Where in the error's `detail.redacted` a pointer holds a replacement: those whose scrub
-/// replaced a name, by the pointer's own flag and not by the look of its text.
-fn replaced_in_redacted(redacted: &[ScrubbedPointer]) -> Vec<String> {
-    redacted
-        .iter()
-        .enumerate()
-        .filter(|(_, pointer)| pointer.replaced)
-        .map(|(index, _)| format!("/detail/redacted/{index}"))
-        .collect()
-}
-
 /// A JSON Pointer the writer scrubbed, and whether it replaced anything. It is the one type for a
-/// pointer that goes into an error the writer builds: it is made by [`ScrubbedPointer::new`] (or
-/// from a pointer the scrub of the record itself found), so its text has been checked against
-/// every secret as a whole, and the record that carries it marks its place as written as it is.
+/// pointer that goes into an error the writer builds.
+///
+/// **The contract.** Only the writer that holds the secrets can make one (the constructors are the
+/// core's, and need its [`SecretSet`]), so a pointer outside the core cannot be marked as written
+/// as it is. A pointer is made in three steps: (1) each decoded token has its secrets replaced, a
+/// marker already in a token being the writer's own; (2) the whole assembled text is checked
+/// against every secret, since one can span a `/` and a key (`/note`), and a pointer that still
+/// carries one becomes the placeholder `/[redacted]`; (3) that placeholder is checked the same
+/// way, and if it too carries a secret the pointer is **omitted**: it has no text, it is counted
+/// where it is rendered, and nothing of it is published. `replaced` is true only when a
+/// replacement was made, never inferred from the marker's spelling.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ScrubbedPointer {
-    /// The pointer as it is written.
-    pub(crate) text: String,
-    /// A replacement happened: a name was replaced, or the whole pointer was withheld. Never
-    /// inferred from the marker's spelling: a member literally named `[redacted]` was not
-    /// replaced.
-    pub(crate) replaced: bool,
+pub struct ScrubbedPointer {
+    /// The pointer as it is written; `None` when it could not be written at all.
+    text: Option<String>,
+    replaced: bool,
 }
 
 impl ScrubbedPointer {
+    /// The pointer as it is written, or `None` for one that was omitted.
+    pub fn text(&self) -> Option<&str> {
+        self.text.as_deref()
+    }
+
+    /// Whether the scrub replaced anything on the way to this pointer.
+    pub fn replaced(&self) -> bool {
+        self.replaced
+    }
+
     /// A pointer the scrub of the record itself found: its names were scrubbed as they were
     /// found, and a replaced name is what makes it `replaced`.
-    pub(crate) fn from_found(found: &Pointer) -> Self {
-        Self {
-            text: String::from(found.text()),
-            replaced: found.is_renamed(),
-        }
+    pub(crate) fn from_found(found: &Pointer, secrets: &SecretSet) -> Self {
+        Self::finish(String::from(found.text()), found.is_renamed(), secrets)
     }
 
     /// `raw`, a pointer whose names may be the record's (already scrubbed) or the schema's (raw),
-    /// scrubbed: (1) each decoded token has its secrets replaced, a marker already in a token being
-    /// the writer's own and left alone; (2) then the whole assembled text is checked against every
-    /// secret, since one can span a `/` and a key (`/note`), and if one still occurs outside a
-    /// marker the whole pointer becomes the placeholder `/[redacted]`; (3) `replaced` is true only
-    /// when a replacement was made.
+    /// scrubbed as the type's contract says.
     pub(crate) fn new(raw: &str, secrets: &SecretSet) -> Self {
         if raw.is_empty() {
             return Self {
-                text: String::new(),
+                text: Some(String::new()),
                 replaced: false,
             };
         }
@@ -337,13 +361,86 @@ impl ScrubbedPointer {
             text.push('/');
             text.push_str(&name.replace('~', "~0").replace('/', "~1"));
         }
-        if occurs_outside_markers(secrets, &text) {
+        Self::finish(text, replaced, secrets)
+    }
+
+    /// Steps 2 and 3 of the contract, for a pointer whose names are scrubbed.
+    fn finish(text: String, replaced: bool, secrets: &SecretSet) -> Self {
+        if !occurs_outside_markers(secrets, &text) {
             return Self {
-                text: format!("/{REDACTED}"),
+                text: Some(text),
+                replaced,
+            };
+        }
+        let placeholder = format!("/{REDACTED}");
+        if occurs_outside_markers(secrets, &placeholder) {
+            return Self {
+                text: None,
                 replaced: true,
             };
         }
-        Self { text, replaced }
+        Self {
+            text: Some(placeholder),
+            replaced: true,
+        }
+    }
+
+    /// A pointer for a test, as it would be after the contract: written, and `replaced` as told.
+    #[cfg(test)]
+    pub(crate) fn for_test(text: &str, replaced: bool) -> Self {
+        Self {
+            text: Some(String::from(text)),
+            replaced,
+        }
+    }
+}
+
+/// A list of pointers as one writer writes them: each checked against that writer's own secrets,
+/// those that carry one left out and counted.
+pub(crate) struct Rendered {
+    /// The pointers written, in order.
+    pub(crate) texts: Vec<String>,
+    /// Whether each of those had a replacement made.
+    replaced: Vec<bool>,
+    /// How many were left out.
+    pub(crate) omitted: usize,
+}
+
+impl Rendered {
+    /// `list` as the writer holding `secrets` writes it.
+    pub(crate) fn of(list: &[ScrubbedPointer], secrets: &SecretSet) -> Self {
+        let mut out = Self {
+            texts: Vec::new(),
+            replaced: Vec::new(),
+            omitted: 0,
+        };
+        for pointer in list {
+            match pointer.text() {
+                Some(text) if !occurs_outside_markers(secrets, text) => {
+                    out.texts.push(String::from(text));
+                    out.replaced.push(pointer.replaced());
+                }
+                _ => out.omitted += 1,
+            }
+        }
+        out
+    }
+
+    /// `<prefix><i>` for each pointer written: the places the writer marks as written as they are.
+    pub(crate) fn places(&self, prefix: &str) -> Vec<String> {
+        (0..self.texts.len())
+            .map(|i| format!("{prefix}{i}"))
+            .collect()
+    }
+
+    /// `<prefix><i>` for each pointer written that had a replacement made.
+    pub(crate) fn replaced_places(&self, prefix: &str) -> Vec<String> {
+        self.replaced
+            .iter()
+            .enumerate()
+            .filter(|(_, replaced)| **replaced)
+            .map(|(i, _)| format!("{prefix}{i}"))
+            .collect()
     }
 }
 
@@ -393,7 +490,10 @@ fn occurs_outside_markers(secrets: &SecretSet, text: &str) -> bool {
 fn scrub_gap(gap: &str, secrets: &SecretSet) -> String {
     match gap.split_once(' ') {
         Some((pointer, rest)) if pointer.is_empty() || pointer.starts_with('/') => {
-            format!("{} {rest}", ScrubbedPointer::new(pointer, secrets).text)
+            format!(
+                "{} {rest}",
+                ScrubbedPointer::new(pointer, secrets).text().unwrap_or("")
+            )
         }
         _ => String::from(gap),
     }
@@ -466,8 +566,7 @@ pub(crate) fn judge(
                     event: String::from(event),
                     id,
                     version,
-                    redacted: redacted.iter().map(|p| p.text.clone()).collect(),
-                    replaced: replaced_in_redacted(redacted),
+                    redacted: redacted.to_vec(),
                     construct: gaps
                         .first()
                         .map_or_else(String::new, |gap| scrub_gap(gap, secrets)),
@@ -509,25 +608,18 @@ pub(crate) fn judge(
     if raw.is_empty() {
         return Ok(());
     }
-    let mut at: Vec<String> = Vec::new();
-    let mut at_seen: BTreeSet<String> = BTreeSet::new();
-    let mut replaced: Vec<String> = Vec::new();
+    let mut at: Vec<ScrubbedPointer> = Vec::new();
     for pointer in raw {
         let scrubbed = ScrubbedPointer::new(&pointer, secrets);
-        if at_seen.insert(scrubbed.text.clone()) {
-            if scrubbed.replaced {
-                replaced.push(format!("/detail/at/{}", at.len()));
-            }
-            at.push(scrubbed.text);
+        if !at.contains(&scrubbed) {
+            at.push(scrubbed);
         }
     }
-    replaced.extend(replaced_in_redacted(redacted));
     Err(Box::new(Withheld::Conflict {
         event: String::from(event),
         id,
         version,
         at,
-        redacted: redacted.iter().map(|p| p.text.clone()).collect(),
-        replaced,
+        redacted: redacted.to_vec(),
     }))
 }

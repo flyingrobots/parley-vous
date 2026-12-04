@@ -180,5 +180,6 @@ pub use start::{
     Started, reserve_run,
 };
 pub use withhold::{
-    Check, REDACTION_CONFLICT_CODE, REDACTION_UNCHECKED_CODE, WITHHELD_STATUS, Withheld,
+    Check, REDACTION_CONFLICT_CODE, REDACTION_UNCHECKED_CODE, ScrubbedPointer, WITHHELD_STATUS,
+    Withheld,
 };
