@@ -61,7 +61,7 @@ The issue's question joins two things. Table 3 pulls them apart, so that nothing
 | Refuse a redacted record the writer holds a document for and cannot evaluate | Spec §5.3 and `withhold.rs` | Yes: withheld as `redaction.schema_unchecked`, status 4 | No |
 | Refuse a record redaction made invalid | Spec §5.3 and `withhold.rs` | Yes: `redaction.schema_conflict`, status 4 | No |
 | Refuse a redacted record whose type has no document | Spec §5.3: exempt. `Check::NONE`: exempt | No | Yes: option C would reverse it |
-| Validate a record redaction did not change, or whose violation redaction did not cause | Nothing | Not validated at run time (the merged rule writes a changed record whose failure already existed) | Yes |
+| Warn about a record that is invalid, when redaction did not change it or did not cause the violation | Nothing | Not warned. A record redaction did not change is not validated at all. For a changed record, `judge` evaluates the scrubbed copy and then the original to tell a violation redaction caused from one that was already there, and the merged rule writes the second kind; it reports nothing about it | Yes |
 | What to do when such a record is invalid | Nothing | Not defined | Yes |
 | What to do when such a record's document cannot be evaluated | Nothing | Not defined | Yes |
 | Whether validating costs too much | Nothing measured until this record | Table 4 | Yes, as a judgement |
