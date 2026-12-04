@@ -293,6 +293,31 @@ describe("parley doctor", () => {
     const vs = doctor({ ...c, stdout: "", receipt });
     expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.run", "R6.run", "R6.run", "R6.run"]);
   });
+  test("with an empty stdout capture, two receipt copies that disagree on a field the first copy lacks disagree", () => {
+    // §1.3: any two copies that both carry a field agree on it, not only each copy and the first.
+    // stderr's warning (seq 3) has no detail; the receipt holds it twice, with two different details.
+    const c = conforming(); const rs = lines(c.receipt);
+    const other = edit(rs[2]! + "\n", 0, (o) => ({ ...o, detail: { url: "[elsewhere]" } })).trimEnd();
+    const vs = doctor({ ...c, stdout: "", receipt: [...rs.slice(0, 3), other, ...rs.slice(3)].join("\n") + "\n" });
+    expect(rules(vs)).toEqual(["R4.no_bootstrap", "R6.copies_disagree", "R6.duplicate", "R6.duplicate"]);
+  });
+  // §5.4: a newline-terminated line is a line, whatever it holds; an unterminated fragment is not.
+  test("with an empty stdout capture, a blank line after the receipt's end is its last line", () => {
+    const c = conforming();
+    expect(rules(doctor({ ...c, stdout: "", receipt: c.receipt + "\n" }))).toEqual(["R1.blank", "R4.no_bootstrap", "R7.receipt_no_end"]);
+  });
+  test("with an empty stdout capture, an unterminated fragment after the receipt's end is not its last line", () => {
+    const c = conforming();
+    expect(rules(doctor({ ...c, stdout: "", receipt: c.receipt + '{"event"' }))).toEqual(["R1.unterminated", "R4.no_bootstrap"]);
+  });
+  test("a malformed line after the receipt's end is its last line, with the streams", () => {
+    const c = conforming();
+    expect(rules(doctor({ ...c, receipt: c.receipt + "garbage\n" }))).toEqual(["R1.quarantined", "R7.receipt_no_end"]);
+  });
+  test("a malformed line after the receipt's end is its last line, in a receipt alone", () => {
+    const c = conforming();
+    expect(rules(doctor({ receipt: c.receipt + "garbage\n" }))).toEqual(["R1.quarantined", "R7.receipt_no_end"]);
+  });
   test("a receipt line of another run at a result's seq is not that result's copy (R9)", () => {
     const c = conforming();
     const vs = doctor({ ...c, receipt: edit(c.receipt, 1, (o) => ({ ...o, run: JSON.parse(foreign) })) });
