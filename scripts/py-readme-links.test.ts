@@ -16,13 +16,19 @@ function targets(markdown: string): string[] {
     found.push(markdown.slice(at + 2, end));
     at = markdown.indexOf("](", end);
   }
-  for (const line of markdown.split("\n")) {
-    const text = line.trimStart();
+  const lines = markdown.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const text = (lines[i] ?? "").trimStart();
     if (!text.startsWith("[")) continue;
     const close = text.indexOf("]:");
     if (close < 1 || text.slice(1, close).includes("]")) continue;
-    const rest = text.slice(close + 2).trimStart();
-    const destination = rest.startsWith("<") ? rest.slice(1, rest.indexOf(">")) : (rest.split(" ")[0] ?? "");
+    // The destination follows on the same line, or on the next one (CommonMark allows one line
+    // break after the colon); it ends at the first space or tab, unless it is in angle brackets.
+    let rest = text.slice(close + 2).trimStart();
+    if (rest === "" && i + 1 < lines.length) rest = (lines[i + 1] ?? "").trimStart();
+    let destination = "";
+    if (rest.startsWith("<")) destination = rest.slice(1, rest.indexOf(">"));
+    else for (const ch of rest) { if (ch === " " || ch === "\t") break; destination += ch; }
     if (destination !== "") found.push(destination);
   }
   return found;
@@ -39,6 +45,6 @@ test("every relative link in packages/parley-emit-py/README.md resolves", () => 
 });
 
 test("the scanner finds inline links and reference definitions", () => {
-  const sample = "See [a](../a.md) and [b][w].\n\n[w]: ../parley-emit/README.md\n  [x]: <../x y.md> \"title\"\n";
-  expect(targets(sample)).toEqual(["../a.md", "../parley-emit/README.md", "../x y.md"]);
+  const sample = "See [a](../a.md) and [b][w].\n\n[w]: ../parley-emit/README.md\n  [x]: <../x y.md> \"title\"\n[t]: ../t.md\t\"tab title\"\n[n]:\n  ../next-line.md \"title\"\n";
+  expect(targets(sample)).toEqual(["../a.md", "../parley-emit/README.md", "../x y.md", "../t.md", "../next-line.md"]);
 });
