@@ -137,6 +137,7 @@ impl RetentionOutcome {
                 receipts,
                 unfinished,
                 spared,
+                stopped,
                 stranded,
                 ..
             } => {
@@ -146,25 +147,14 @@ impl RetentionOutcome {
                     "{}; the oldest completed bundles are deleted with their sidecars (§5.1)",
                     exceeded(*counted, count)
                 );
-                if !spared.is_empty() {
-                    detail.insert(String::from("spared"), strings(spared));
-                    because.push_str(SPARED_BECAUSE);
-                }
-                if !unfinished.is_empty() {
-                    detail.insert(String::from("unfinished"), strings(unfinished));
-                    because.push_str(
-                        "; the bundles in unfinished could not be wholly removed, and what remains of each is left in place",
-                    );
-                }
-                if !stranded.is_empty() {
-                    detail.insert(
-                        String::from("stranded"),
-                        Value::Array(stranded.iter().map(Stranded::to_value).collect()),
-                    );
-                    because.push_str(
-                        "; the entries in stranded were moved aside and could not be deleted or given their names back, which were taken meanwhile, so each is left under its quarantine name and not deleted",
-                    );
-                }
+                note_unfinished_parts(
+                    &mut detail,
+                    &mut because,
+                    spared,
+                    *stopped,
+                    unfinished,
+                    stranded,
+                );
                 (
                     alloc::format!("retention: deleted {} receipt bundle(s)", receipts.len()),
                     because,
@@ -172,6 +162,41 @@ impl RetentionOutcome {
             }
         };
         Some(step(decision, because, detail))
+    }
+}
+
+/// Adds to a deletion's step what it did not finish, and why: the bundles spared, a stop on a
+/// host error, the bundles not wholly removed, and the entries stranded.
+fn note_unfinished_parts(
+    detail: &mut Map<String, Value>,
+    because: &mut String,
+    spared: &[String],
+    stopped: bool,
+    unfinished: &[String],
+    stranded: &[Stranded],
+) {
+    if !spared.is_empty() {
+        detail.insert(String::from("spared"), strings(spared));
+        because.push_str(SPARED_BECAUSE);
+    }
+    if stopped {
+        detail.insert(String::from("stopped"), Value::Bool(true));
+        because.push_str("; a host error stopped the pass, and no later bundle was touched");
+    }
+    if !unfinished.is_empty() {
+        detail.insert(String::from("unfinished"), strings(unfinished));
+        because.push_str(
+            "; the bundles in unfinished could not be wholly removed, and what remains of each is left in place",
+        );
+    }
+    if !stranded.is_empty() {
+        detail.insert(
+            String::from("stranded"),
+            Value::Array(stranded.iter().map(Stranded::to_value).collect()),
+        );
+        because.push_str(
+            "; the entries in stranded were moved aside and could not be deleted or given their names back, which were taken meanwhile, so each is left under its quarantine name and not deleted",
+        );
     }
 }
 

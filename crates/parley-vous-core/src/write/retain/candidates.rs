@@ -57,9 +57,11 @@ pub(super) enum Judgement {
     Eligible,
     /// It is still in flight.
     InFlight,
-    /// It changed, went, or is no longer this tool's since the scan: it is skipped, never
-    /// re-placed in the order.
-    Unconfirmed,
+    /// It is still this tool's receipt, but changed since the scan, or its last line could not
+    /// be read: it is skipped, never re-placed in the order, and still counts.
+    Changed,
+    /// It went, or is no longer this tool's: it is skipped, and no longer counts.
+    Gone,
 }
 
 /// Judges `candidate` at its decision, re-observing it: another run may have appended since the
@@ -73,14 +75,23 @@ pub(super) fn judge<F: Filesystem>(
     candidate: &Seen,
     reference: Option<UnixNanos>,
 ) -> Judgement {
-    let unchanged = observe(fs, dir, &candidate.name)
-        .is_some_and(|now| now.len == candidate.len && now.modified == candidate.modified);
-    if !unchanged || head_tool(fs, dir, &candidate.name).as_deref() != Some(tool) {
-        Judgement::Unconfirmed
-    } else if eligible(fs, dir, candidate, reference) {
-        Judgement::Eligible
-    } else {
-        Judgement::InFlight
+    let Some(now) = observe(fs, dir, &candidate.name) else {
+        return Judgement::Gone;
+    };
+    if head_tool(fs, dir, &candidate.name).as_deref() != Some(tool) {
+        return Judgement::Gone;
+    }
+    if now.len != candidate.len || now.modified != candidate.modified {
+        return Judgement::Changed;
+    }
+    if stale(candidate, reference) {
+        return Judgement::Eligible;
+    }
+    // A tail that cannot be read is no evidence of a receipt in flight.
+    match has_ended(fs, dir, candidate) {
+        Some(true) => Judgement::Eligible,
+        Some(false) => Judgement::InFlight,
+        None => Judgement::Changed,
     }
 }
 
@@ -93,10 +104,14 @@ pub(super) fn eligible<F: Filesystem>(
     seen: &Seen,
     reference: Option<UnixNanos>,
 ) -> bool {
-    let stale = reference
+    stale(seen, reference) || has_ended(fs, dir, seen) == Some(true)
+}
+
+/// Whether `seen` has gone unmodified for more than the grace period by the filesystem's clock.
+fn stale(seen: &Seen, reference: Option<UnixNanos>) -> bool {
+    reference
         .and_then(|r| r.get().checked_sub(seen.modified.get()))
-        .is_some_and(|age| age > INCOMPLETE_GRACE_NANOS);
-    stale || has_ended(fs, dir, seen)
+        .is_some_and(|age| age > INCOMPLETE_GRACE_NANOS)
 }
 
 /// The regular file `name` beneath the held directory, looked at without following a link.
@@ -165,8 +180,10 @@ pub(super) enum SidecarName {
     Absent,
     /// A directory, not a link: the bundle's sidecar directory.
     Directory,
-    /// Anything else, or what cannot be looked at: the whole bundle is spared.
+    /// Anything else: the whole bundle is spared.
     Stranger,
+    /// It cannot be looked at: a host error, which stops the pass.
+    Unreadable,
 }
 
 /// What is at the sidecar name `stem` beneath the held directory, looked at without following a
@@ -177,23 +194,24 @@ pub(super) fn sidecar_name<F: Filesystem>(fs: &F, dir: DirHandle, stem: &str) ->
         Ok(meta) if !meta.is_link() && meta.kind() == EntryKind::Directory => {
             SidecarName::Directory
         }
-        _ => SidecarName::Stranger,
+        Ok(_) => SidecarName::Stranger,
+        Err(_) => SidecarName::Unreadable,
     }
 }
 
 /// Whether the receipt's last line is a newline-terminated `end` (spec §3.3, §5.4), read from its
-/// last [`CHUNK`] bytes as `seen` measured it. A last line longer than that is not read as `end`,
-/// which spares the receipt: fail safe.
-fn has_ended<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> bool {
+/// last [`CHUNK`] bytes as `seen` measured it, or `None` when they cannot be read. A last line
+/// longer than that is not read as `end`, which spares the receipt: fail safe.
+fn has_ended<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> Option<bool> {
     if seen.len == 0 {
-        return false;
+        return Some(false);
     }
     let offset = seen.len.saturating_sub(u64::from(CHUNK));
-    let Ok(tail) = fs.read_at_in(dir, &seen.name, ByteWindow::new(offset, CHUNK)) else {
-        return false;
-    };
+    let tail = fs
+        .read_at_in(dir, &seen.name, ByteWindow::new(offset, CHUNK))
+        .ok()?;
     let Some(body) = tail.strip_suffix(b"\n") else {
-        return false;
+        return Some(false);
     };
     // The last line is whole only when a newline inside the window precedes it, or the window
     // starts at the file's first byte; otherwise it began before the window, and its suffix,
@@ -204,9 +222,11 @@ fn has_ended<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> bool {
         None => None,
     };
     let Some(last) = last else {
-        return false;
+        return Some(false);
     };
     // The protocol's `end` by the reader's rule: a tool's record named `end` closes nothing.
-    serde_json::from_slice::<Map<String, Value>>(last)
-        .is_ok_and(|line| is_protocol_record(&line, "end"))
+    Some(
+        serde_json::from_slice::<Map<String, Value>>(last)
+            .is_ok_and(|line| is_protocol_record(&line, "end")),
+    )
 }

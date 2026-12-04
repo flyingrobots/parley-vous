@@ -79,15 +79,24 @@
 //!     live pass (the lock, recovery, the decision, the deletions) runs against an overlay of the
 //!     host's filesystem (the `overlay` module) that reads through to the host and keeps every
 //!     change to itself, so nothing reaches the host and the dry run decides as a live pass from
-//!     the same state would: a lock held on the host makes it `Locked`, and a write the host
-//!     does not make (found by a probe that changes nothing) is refused in the overlay as the
-//!     host would refuse it, so on a host without an atomic rename a dry run deletes nothing
-//!     either. What that pass did is reported as what would be done: `WouldDelete`, and steps
-//!     that say "would restore" and "would delete". The parity is of decisions: the overlay
-//!     cannot see a write the host would fail at the time (a full disk, a permission changed
-//!     later), and such a failure can only make a live pass do less than the dry run said.
+//!     the same state would: a lock held on the host makes it `Locked`, and a host that says it
+//!     has no atomic rename or contained directory removal beneath a handle
+//!     ([`Filesystem::supports_rename_in`], [`Filesystem::supports_remove_dir_all_in`]) makes
+//!     both `Unsupported`. What that pass did is reported as what would be done: `WouldDelete`,
+//!     and steps that say "would restore" and "would delete". The parity is of decisions: the
+//!     overlay cannot see a write the host would fail at the time (a full disk, a permission
+//!     changed later). Such a failure stops a live pass (rule 13), so it can only make a live
+//!     pass do less than the dry run said, never something else.
 //! 12. **A recovery that cannot list the directory stops the pass**: nothing is scanned or
 //!     deleted ([`NotRetained::Unlisted`]), and the lock is released.
+//! 13. **A host error stops the pass.** A host error while quarantining or deleting a bundle
+//!     (a refused rename or removal, a sidecar name or a moved sidecar entry that cannot be
+//!     looked at) ends the walk: no later bundle is touched, and `Deleted`'s `stopped` says so.
+//!     A moved sidecar entry that cannot be looked at stays quarantined and is reported. A
+//!     confirmed condition (a bundle spared, a receipt changed or no longer this tool's) does
+//!     not stop the pass. The excess is recomputed as the pass goes: a receipt that went or is
+//!     no longer this tool's no longer counts, so the pass never deletes below the count; one
+//!     whose last line cannot be read is not taken for one in flight (`NoneConfirmed`).
 //!
 //! The lock is between retention passes only. No lock between a running program and retention
 //! is defined, and the window it leaves is accepted (spec §5.1).
@@ -103,7 +112,7 @@ mod step;
 
 use candidates::{Seen, observe, scan};
 use delete::Deleting;
-use overlay::{Capabilities, Overlay};
+use overlay::Overlay;
 
 use serde_json::Value;
 
@@ -386,10 +395,9 @@ pub(crate) fn retain_bundles<F: Filesystem, R: Randomness>(
     if declared.dry_run {
         // Spec §4.3: the live pass itself, on an overlay that keeps every change from the host,
         // reported as what it would do.
-        // The overlay makes only the writes the host makes, so a host without an atomic rename
-        // (say) deletes nothing in the dry run either.
-        let can = Capabilities::probe(fs, dir);
-        let mut overlay = Overlay::new(&*fs, can);
+        // The overlay answers the host's capabilities as the host does, so a host without an
+        // atomic rename (say) deletes nothing in the dry run either.
+        let mut overlay = Overlay::new(&*fs);
         return live_pass(&mut overlay, randomness, place, declared, policy, dir).into_dry_run();
     }
     live_pass(fs, randomness, place, declared, policy, dir)
@@ -405,6 +413,11 @@ fn live_pass<F: Filesystem, R: Randomness>(
     policy: Retention,
     dir: DirHandle,
 ) -> Pass {
+    // Without an atomic rename and a contained directory removal beneath the handle, retention
+    // cannot delete only what it checked: it does nothing.
+    if !fs.supports_rename_in() || !fs.supports_remove_dir_all_in() {
+        return Pass::not_performed(NotRetained::Unsupported);
+    }
     let own = place.path.rsplit('/').next().unwrap_or_default();
     match fs.create_new_in(
         dir,

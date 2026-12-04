@@ -130,13 +130,30 @@ impl Bundle {
     }
 }
 
+/// What became of one bundle the pass tried to delete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fate {
+    /// Its receipt was removed.
+    Removed,
+    /// Its receipt was removed, and then a host error stopped the pass.
+    RemovedThenStopped,
+    /// It is still this tool's receipt, kept: spared, changed, or put back after its check.
+    Kept,
+    /// It went, or is no longer this tool's: it no longer counts.
+    Lost,
+    /// A host error stopped the pass before its receipt was removed.
+    Stopped,
+}
+
 impl Deleting<'_> {
-    /// Deletes each chosen bundle that is still the one decided on, through its quarantine
-    /// names.
     /// Walks `candidates`, oldest first, judging each at its decision and deleting each that
-    /// may be, until `excess` receipts are removed or the candidates run out: a bundle spared,
-    /// stranded or not confirmed does not count toward `excess`, and the next one takes its
-    /// place. With nothing eligible, it says whether every candidate was in flight.
+    /// may be, until as many receipts are removed as the count is still exceeded by, or the
+    /// candidates run out. The excess is recomputed as the pass goes: a candidate that went or
+    /// is no longer this tool's no longer counts, so the excess shrinks with it, and the pass
+    /// never deletes below the count; one spared, changed or put back still counts, and the next
+    /// eligible one takes its place. A host error while quarantining or deleting a bundle stops
+    /// the pass: no later bundle is touched, so a live pass never deletes one a dry run did not
+    /// list. With nothing eligible, it says whether every candidate was in flight.
     pub(super) fn delete<F: Filesystem, R: Randomness>(
         &self,
         fs: &mut F,
@@ -146,8 +163,10 @@ impl Deleting<'_> {
         counted: u64,
     ) -> RetentionOutcome {
         let mut tally = Tally::default();
+        let mut excess = excess;
         let (mut removed, mut eligible, mut in_flight, mut unconfirmed) =
             (0_u64, 0_u64, 0_u64, 0_u64);
+        let mut stopped = false;
         for candidate in candidates {
             if removed >= excess {
                 break;
@@ -155,12 +174,26 @@ impl Deleting<'_> {
             match judge(fs, self.dir, self.tool, candidate, self.reference) {
                 Judgement::Eligible => {
                     eligible = eligible.saturating_add(1);
-                    if self.delete_one(fs, randomness, candidate, &mut tally) {
-                        removed = removed.saturating_add(1);
+                    match self.delete_one(fs, randomness, candidate, &mut tally) {
+                        Fate::Removed => removed = removed.saturating_add(1),
+                        Fate::RemovedThenStopped => {
+                            removed = removed.saturating_add(1);
+                            stopped = true;
+                        }
+                        Fate::Kept => {}
+                        Fate::Lost => excess = excess.saturating_sub(1),
+                        Fate::Stopped => stopped = true,
+                    }
+                    if stopped {
+                        break;
                     }
                 }
                 Judgement::InFlight => in_flight = in_flight.saturating_add(1),
-                Judgement::Unconfirmed => unconfirmed = unconfirmed.saturating_add(1),
+                Judgement::Changed => unconfirmed = unconfirmed.saturating_add(1),
+                Judgement::Gone => {
+                    unconfirmed = unconfirmed.saturating_add(1);
+                    excess = excess.saturating_sub(1);
+                }
             }
         }
         if eligible == 0 {
@@ -180,7 +213,7 @@ impl Deleting<'_> {
             unfinished: tally.unfinished,
             left: tally.left,
             spared: tally.spared,
-            stopped: false,
+            stopped,
             stranded: tally.stranded,
         }
     }
@@ -191,45 +224,63 @@ impl Deleting<'_> {
         randomness: &mut R,
         decided: &Seen,
         tally: &mut Tally,
-    ) -> bool {
+    ) -> Fate {
         // It moved since the decision, or another tool's file is at the name: not ours to touch.
         // This is only a filter; the check that binds is the one under the quarantine name.
-        if observe(fs, self.dir, &decided.name).as_ref() != Some(decided)
-            || head_tool(fs, self.dir, &decided.name).as_deref() != Some(self.tool)
-        {
-            return false;
+        match observe(fs, self.dir, &decided.name) {
+            None => return Fate::Lost,
+            Some(now) if now != *decided => return Fate::Kept,
+            Some(_) => {}
+        }
+        if head_tool(fs, self.dir, &decided.name).as_deref() != Some(self.tool) {
+            return Fate::Lost;
         }
         let bundle = Bundle::new(&decided.name, &token(randomness));
         // Only a directory at the stem is the bundle's sidecar directory. A file, a link or
-        // anything else there spares the whole bundle, and neither name is touched.
+        // anything else there spares the whole bundle, and neither name is touched; one that
+        // cannot be looked at is a host error.
         let has_sidecars = match sidecar_name(fs, self.dir, &bundle.stem) {
             SidecarName::Absent => false,
             SidecarName::Directory => true,
             SidecarName::Stranger => {
                 tally.spared.push(bundle.receipt);
-                return false;
+                return Fate::Kept;
             }
+            SidecarName::Unreadable => return Fate::Stopped,
         };
         // The sidecars first: while they still sit at the stem the receipt holds its name, so no
         // new receipt can take the name and find them there. On an error nothing moved.
         if has_sidecars {
-            match fs.rename_in(self.dir, &bundle.stem, &bundle.sidecars) {
-                Ok(()) => {}
-                Err(_) => return false,
+            if fs
+                .rename_in(self.dir, &bundle.stem, &bundle.sidecars)
+                .is_err()
+            {
+                return Fate::Stopped;
             }
-            // What moved must be the directory looked at: anything put at the stem since goes
-            // back, and the bundle is spared.
-            let moved = fs.metadata_in(self.dir, &bundle.sidecars);
-            if !moved.is_ok_and(|meta| !meta.is_link() && meta.kind() == EntryKind::Directory) {
-                give_name_back(
-                    fs,
-                    self.dir,
-                    &bundle.sidecars,
-                    &bundle.stem,
-                    &mut tally.stranded,
-                );
-                tally.spared.push(bundle.receipt);
-                return false;
+            // What moved must be the directory looked at. Anything else put at the stem since
+            // goes back where it was, and the bundle is spared; an entry that cannot be looked
+            // at is not known to be either, so it stays quarantined, reported, and the pass
+            // stops.
+            match fs.metadata_in(self.dir, &bundle.sidecars) {
+                Ok(meta) if !meta.is_link() && meta.kind() == EntryKind::Directory => {}
+                Ok(_) => {
+                    give_name_back(
+                        fs,
+                        self.dir,
+                        &bundle.sidecars,
+                        &bundle.stem,
+                        &mut tally.stranded,
+                    );
+                    tally.spared.push(bundle.receipt);
+                    return Fate::Kept;
+                }
+                Err(_) => {
+                    tally.stranded.push(Stranded {
+                        receipt: bundle.stem.clone(),
+                        quarantined_as: bundle.sidecars.clone(),
+                    });
+                    return Fate::Stopped;
+                }
             }
         }
         if fs
@@ -241,11 +292,13 @@ impl Deleting<'_> {
             if has_sidecars {
                 self.return_sidecars(fs, &bundle, &bundle.receipt, &mut tally.stranded);
             }
-            return false;
+            return Fate::Stopped;
         }
         if !self.still_ours(fs, decided, &bundle.held) {
+            // Whose it is decides whether it still counts.
+            let ours = head_tool(fs, self.dir, &bundle.held).as_deref() == Some(self.tool);
             self.give_back(fs, &bundle, has_sidecars, &mut tally.stranded);
-            return false;
+            return if ours { Fate::Kept } else { Fate::Lost };
         }
         let receipt_gone = match fs.remove_in(self.dir, &bundle.held) {
             Ok(()) => true,
@@ -261,7 +314,7 @@ impl Deleting<'_> {
             };
             tally.left.push(alloc::format!("{}/{at}", self.dir_path));
             tally.unfinished.push(bundle.receipt);
-            return false;
+            return Fate::Stopped;
         }
         let sidecars_gone = !has_sidecars
             || match fs.remove_dir_all_in(self.dir, &bundle.sidecars) {
@@ -270,15 +323,15 @@ impl Deleting<'_> {
             };
         if sidecars_gone {
             tally.receipts.push(bundle.receipt);
+            Fate::Removed
         } else {
             // Never moved back to the stem, which a new receipt may own by now.
             tally
                 .left
                 .push(alloc::format!("{}/{}", self.dir_path, bundle.sidecars));
             tally.unfinished.push(bundle.receipt);
+            Fate::RemovedThenStopped
         }
-        // The receipt is gone: one fewer of this tool's receipts.
-        true
     }
 
     /// Moves the bundle's parts back under their own names, the receipt first and its sidecars

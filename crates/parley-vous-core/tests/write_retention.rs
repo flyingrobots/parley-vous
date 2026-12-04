@@ -1053,7 +1053,8 @@ fn a_bundle_whose_sidecar_removal_fails_partway_is_reported_with_what_remains() 
             unfinished: vec![file("PART")],
             left: vec![format!("{DIR}/{}", aside[0])],
             spared: vec![],
-            stopped: false,
+            // Round 10, finding 5: a host error stops the pass.
+            stopped: true,
             stranded: vec![],
         }
     );
@@ -1100,7 +1101,8 @@ fn a_receipt_that_cannot_be_removed_keeps_its_sidecars() {
             unfinished: vec![file("STUCK")],
             left: vec![format!("{DIR}/{}", file("STUCK"))],
             spared: vec![],
-            stopped: false,
+            // Round 10, finding 5: a host error stops the pass.
+            stopped: true,
             stranded: vec![],
         }
     );
@@ -1367,17 +1369,14 @@ fn retention_with_a_swapped_owner(nth: u32) -> (Retained, bool) {
 fn another_tools_receipt_swapped_in_before_the_decision_is_not_deleted() {
     let (retained, survives) = retention_with_a_swapped_owner(2);
     assert!(survives, "{:?}", retained.outcome);
-    // It is not chosen at all, so the slot goes to this tool's next receipt.
+    // Round 10, finding 1: it is no longer this tool's, so it no longer counts and the excess
+    // shrinks to nothing: this tool's next receipt is kept.
     assert_eq!(
         retained.outcome,
-        RetentionOutcome::Deleted {
+        RetentionOutcome::NoneConfirmed {
             counted: 3,
-            receipts: vec![file("NEXT")],
-            unfinished: vec![],
-            left: vec![],
-            spared: vec![],
-            stopped: false,
-            stranded: vec![],
+            in_flight: 0,
+            unconfirmed: 1,
         }
     );
 }
@@ -1388,13 +1387,13 @@ fn another_tools_receipt_swapped_in_before_the_decision_is_not_deleted() {
 fn another_tools_receipt_swapped_in_before_the_deletion_is_not_deleted() {
     let (retained, survives) = retention_with_a_swapped_owner(3);
     assert!(survives, "{:?}", retained.outcome);
-    // Round 9, finding 3: the swapped one is skipped at its deletion and does not use up the
-    // quota, so this tool's next receipt goes in its place.
+    // Round 10, finding 1: the swapped one is no longer this tool's, so it no longer counts and
+    // the excess shrinks to nothing: this tool's next receipt is kept.
     assert_eq!(
         retained.outcome,
         RetentionOutcome::Deleted {
             counted: 3,
-            receipts: vec![file("NEXT")],
+            receipts: vec![],
             unfinished: vec![],
             left: vec![],
             spared: vec![],

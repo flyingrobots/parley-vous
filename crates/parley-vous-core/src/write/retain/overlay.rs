@@ -3,10 +3,12 @@
 //!
 //! A dry run is the live pass, the same recovery and deletion code, run against an [`Overlay`]
 //! of the host's filesystem. So it cannot drift from a live pass: it decides as one would, and
-//! reports it as what would be done. Nothing reaches the host. The overlay makes only the writes
-//! the host makes ([`Capabilities::probe`]). It cannot foresee a write the host would fail when
-//! a live pass tried it (a full disk, a permission changed meanwhile); such a failure can only
-//! make a live pass do less than the dry run reported.
+//! reports it as what would be done. Nothing reaches the host. The overlay answers the host's
+//! capabilities as the host does ([`Filesystem::supports_rename_in`],
+//! [`Filesystem::supports_remove_dir_all_in`]), so a pass the host cannot make is not performed
+//! dry either. It cannot foresee a write the host would fail when a live pass tried it (a full
+//! disk, a permission changed meanwhile); such a failure stops the live pass, which then touches
+//! no later bundle, so it can only make a live pass do less than the dry run reported.
 //!
 //! The overlay models the one directory retention acts in, the receipt directory held open,
 //! by its top-level names: each name the pass has renamed, removed or created is recorded, and
@@ -42,52 +44,17 @@ enum Target<'a> {
     Created(&'a [u8]),
 }
 
-/// The writes beneath a held directory the host can make, as [`Capabilities::probe`] found:
-/// the overlay refuses one the host would refuse, so the simulated pass does no more than a
-/// live one.
-#[derive(Debug, Clone, Copy)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "one independent capability per write operation the pass uses"
-)]
-pub(super) struct Capabilities {
-    create: bool,
-    rename: bool,
-    remove: bool,
-    remove_dir: bool,
-}
-
-impl Capabilities {
-    /// Asks the host, without changing anything, which writes beneath `dir` it makes: each is
-    /// called with an empty name, which a host that implements it refuses with
-    /// [`FsErrorKind::InvalidPath`] before it acts (the port's contract), and one that does not
-    /// refuses otherwise (the trait's default).
-    pub(super) fn probe<F: Filesystem>(host: &mut F, dir: DirHandle) -> Self {
-        let made = |outcome: Result<(), FsError>| {
-            outcome.is_err_and(|e| e.kind() == FsErrorKind::InvalidPath)
-        };
-        Self {
-            create: made(host.create_new_in(dir, "", &[], Access::OwnerOnly)),
-            rename: made(host.rename_in(dir, "", "")),
-            remove: made(host.remove_in(dir, "")),
-            remove_dir: made(host.remove_dir_all_in(dir, "")),
-        }
-    }
-}
-
 /// A host filesystem seen through the changes of a pass that never reach it.
 pub(super) struct Overlay<'a, F> {
     host: &'a F,
-    can: Capabilities,
     names: BTreeMap<String, Entry>,
 }
 
 impl<'a, F: Filesystem> Overlay<'a, F> {
-    /// The host as it is, with no change yet, making the writes `can` says the host makes.
-    pub(super) fn new(host: &'a F, can: Capabilities) -> Self {
+    /// The host as it is, with no change yet.
+    pub(super) fn new(host: &'a F) -> Self {
         Self {
             host,
-            can,
             names: BTreeMap::new(),
         }
     }
@@ -199,6 +166,14 @@ impl<F: Filesystem> Filesystem for Overlay<'_, F> {
         self.host.creates_anchored()
     }
 
+    fn supports_rename_in(&self) -> bool {
+        self.host.supports_rename_in()
+    }
+
+    fn supports_remove_dir_all_in(&self) -> bool {
+        self.host.supports_remove_dir_all_in()
+    }
+
     fn create_new_in(
         &mut self,
         dir: DirHandle,
@@ -207,9 +182,6 @@ impl<F: Filesystem> Filesystem for Overlay<'_, F> {
         access: Access,
     ) -> Result<(), FsError> {
         let _ = access;
-        if !self.can.create {
-            return Err(refused());
-        }
         let name = top_level(relative)?;
         match self.look(dir, name) {
             Ok(_) => Err(FsError::new(
@@ -226,9 +198,6 @@ impl<F: Filesystem> Filesystem for Overlay<'_, F> {
     }
 
     fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
-        if !self.can.remove {
-            return Err(refused());
-        }
         let name = top_level(relative)?;
         let meta = self.look(dir, name)?;
         if meta.kind() == EntryKind::Directory && !meta.is_link() {
@@ -242,9 +211,6 @@ impl<F: Filesystem> Filesystem for Overlay<'_, F> {
     }
 
     fn remove_dir_all_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
-        if !self.can.remove_dir {
-            return Err(refused());
-        }
         let name = top_level(relative)?;
         let meta = self.look(dir, name)?;
         // As the host would: a link is removed, not followed; a file is not a directory.
@@ -259,9 +225,6 @@ impl<F: Filesystem> Filesystem for Overlay<'_, F> {
     }
 
     fn rename_in(&mut self, dir: DirHandle, from: &str, to: &str) -> Result<(), FsError> {
-        if !self.can.rename {
-            return Err(refused());
-        }
         let from = top_level(from)?;
         let to = top_level(to)?;
         self.look(dir, from)?;
@@ -392,37 +355,6 @@ mod tests {
         (fs, dir)
     }
 
-    fn all() -> Capabilities {
-        Capabilities {
-            create: true,
-            rename: true,
-            remove: true,
-            remove_dir: true,
-        }
-    }
-
-    #[test]
-    fn the_probe_finds_what_the_host_makes_and_changes_nothing() {
-        let (mut host, dir) = host();
-        let can = Capabilities::probe(&mut host, dir);
-        assert!(can.create && can.rename && can.remove && can.remove_dir);
-        assert_eq!(listed(&host, dir), vec!["a", "s"]);
-    }
-
-    #[test]
-    fn a_write_the_host_cannot_make_is_refused_in_the_view() {
-        let (host, dir) = host();
-        let mut overlay = Overlay::new(
-            &host,
-            Capabilities {
-                rename: false,
-                ..all()
-            },
-        );
-        assert!(overlay.rename_in(dir, "a", "b").is_err());
-        assert_eq!(listed(&overlay, dir), vec!["a", "s"]);
-    }
-
     fn listed<F: Filesystem>(fs: &F, dir: DirHandle) -> Vec<String> {
         let mut names = fs.list_dir_in(dir, "").unwrap();
         names.sort();
@@ -432,7 +364,7 @@ mod tests {
     #[test]
     fn a_rename_moves_the_name_in_the_view_and_never_on_the_host() {
         let (host, dir) = host();
-        let mut overlay = Overlay::new(&host, all());
+        let mut overlay = Overlay::new(&host);
         overlay.rename_in(dir, "a", "b").unwrap();
         overlay.rename_in(dir, "s", "t").unwrap();
         assert_eq!(listed(&overlay, dir), vec!["b", "t"]);
@@ -448,7 +380,7 @@ mod tests {
     #[test]
     fn a_rename_never_replaces_in_the_view() {
         let (host, dir) = host();
-        let mut overlay = Overlay::new(&host, all());
+        let mut overlay = Overlay::new(&host);
         let refused = overlay.rename_in(dir, "a", "s").unwrap_err();
         assert_eq!(refused.kind(), FsErrorKind::AlreadyExists);
         assert_eq!(listed(&overlay, dir), vec!["a", "s"]);
@@ -457,7 +389,7 @@ mod tests {
     #[test]
     fn removals_and_a_created_lock_stay_in_the_view() {
         let (host, dir) = host();
-        let mut overlay = Overlay::new(&host, all());
+        let mut overlay = Overlay::new(&host);
         overlay
             .create_new_in(dir, "lock", b"x", Access::OwnerOnly)
             .unwrap();
@@ -484,7 +416,7 @@ mod tests {
     #[test]
     fn writes_it_cannot_model_are_refused() {
         let (host, dir) = host();
-        let mut overlay = Overlay::new(&host, all());
+        let mut overlay = Overlay::new(&host);
         assert!(overlay.remove_in(dir, "s/1.json").is_err());
         assert!(overlay.append_in(dir, "a", b"more").is_err());
         assert!(overlay.create_new("/d/z", b"z", Access::Default).is_err());
