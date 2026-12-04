@@ -180,12 +180,12 @@ describe("parley doctor", () => {
   test("with an empty stdout capture and a head with no run, a line written twice is R6.duplicate", () => {
     const c = conforming(); const ls = lines(runless(c.receipt)); ls.splice(4, 0, ls[3] ?? "");
     const vs = doctor({ ...c, stdout: "", receipt: ls.join("\n") + "\n" });
-    expect(rules(vs)).toContain("R6.duplicate");
+    expect(rules(vs)).toEqual(["R2.envelope", "R3.invalid", "R4.no_bootstrap", "R6.duplicate"]);
   });
   test("with an empty stdout capture and a head with no run, two events at one seq are R6.copies_disagree", () => {
     const c = conforming();
     const vs = doctor({ ...c, stdout: "", receipt: edit(runless(c.receipt), 3, (o) => ({ ...o, seq: 5 })) });
-    expect(rules(vs)).toContain("R6.copies_disagree");
+    expect(rules(vs)).toEqual(["R2.envelope", "R3.invalid", "R4.no_bootstrap", "R6.copies_disagree"]);
   });
   test("with an empty stdout capture, a receipt of a million events is judged without overflowing", () => {
     // Spreading a million values into one call exceeds the engine's stack (Bun 1.4.5 throws a

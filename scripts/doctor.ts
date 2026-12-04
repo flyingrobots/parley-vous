@@ -132,12 +132,13 @@ export function doctor(input: { stdout?: string; stderr?: string; receipt?: stri
     }
   } else if (boot && input.receiptPresent === false) V("R5.receipt_missing", "§3.1", "receipt", 0, `receipt announced at ${String((boot.paths as Record<string, unknown> | undefined)?.receipt)} does not exist`);
 
-  // R6 one run, one counter; mirrored copies agree
-  if (run !== null) {
+  // R6 one run, one counter; mirrored copies agree. A receipt with no bootstrap is checked even when
+  // its head names no run: a repeated line and copies that disagree need no run id.
+  if (run !== null || unbootstrapped) {
     const bySeq = new Map<number, Line[]>();
     for (const l of all) {
       const o = l.obj!;
-      if (o.run !== run) V("R6.run", "§1.3", l.stream, l.n, `run ${String(o.run)} is not this run's ${run}`);
+      if (run !== null && o.run !== run) V("R6.run", "§1.3", l.stream, l.n, `run ${String(o.run)} is not this run's ${run}`);
       if (Number.isInteger(o.seq)) { const k = o.seq as number; bySeq.set(k, [...(bySeq.get(k) ?? []), l]); }
     }
     for (const [seq, ls] of bySeq) {
