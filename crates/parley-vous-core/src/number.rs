@@ -10,6 +10,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt::Write as _;
 
 /// A power of ten, exact, of any size: a sign and the digits of its magnitude with no leading
 /// zero (none at all for zero, which has no sign).
@@ -300,4 +301,231 @@ pub fn is_multiple_of(value: &str, divisor: &str) -> Option<bool> {
         rest = add(times_ten, u128::from(byte - b'0') % modulus);
     }
     Some(rest == 0)
+}
+
+// What the writer and the reader both decide of a number: whether the token states a value a
+// double or an exact integer holds, or none that the core hands over.
+
+/// The most decimal digits an integer may have and still be written exactly.
+pub const MAX_EXACT_DIGITS: usize = 4096;
+
+/// The largest integer a double holds exactly, 2^53-1: where an integer stops being safe.
+pub const SAFE_INTEGER_MAX: i64 = 9_007_199_254_740_991;
+
+/// A number token that cannot be written without changing its value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unrepresentable;
+
+/// The text a writer emits for the number written `token`, or [`Unrepresentable`].
+///
+/// # Errors
+///
+/// [`Unrepresentable`] when the token is an integer of more than [`MAX_EXACT_DIGITS`] digits, or
+/// a decimal that is not the decimal its double's standard serialisation states (including one
+/// that underflows to zero), or is not a JSON number at all.
+pub fn render(token: &str) -> Result<String, Unrepresentable> {
+    let at = decimal(token).ok_or(Unrepresentable)?;
+    if at.digits.is_empty() {
+        return Ok(String::from("0"));
+    }
+    if !at.exponent.negative {
+        // An integer. An exponent too big to hold in an integer is past the cap.
+        let power = at.exponent.small().ok_or(Unrepresentable)?;
+        let length = i128::try_from(at.digits.len())
+            .map_err(|_| Unrepresentable)?
+            .saturating_add(power);
+        if length > i128::try_from(MAX_EXACT_DIGITS).map_err(|_| Unrepresentable)? {
+            return Err(Unrepresentable);
+        }
+        let zeros = usize::try_from(power).map_err(|_| Unrepresentable)?;
+        let mut out = String::with_capacity(at.digits.len() + zeros + 1);
+        if at.negative {
+            out.push('-');
+        }
+        out.push_str(&at.digits);
+        out.extend(core::iter::repeat_n('0', zeros));
+        return Ok(out);
+    }
+    // Not an integer: a number only when the double it rounds to prints the same decimal.
+    let double: f64 = token.parse().map_err(|_| Unrepresentable)?;
+    if !double.is_finite() || double == 0.0 {
+        return Err(Unrepresentable);
+    }
+    let shortest = shortest(double);
+    let printed = decimal(&shortest).ok_or(Unrepresentable)?;
+    if printed.digits == at.digits
+        && printed.exponent == at.exponent
+        && printed.negative == at.negative
+    {
+        Ok(shortest)
+    } else {
+        Err(Unrepresentable)
+    }
+}
+
+/// The digits and the exponent of ECMAScript's `Number::toString` for a finite, positive double:
+/// let `n` be the smallest count of digits for which some decimal of `n` digits reads back as the
+/// double; of the decimals of `n` digits that do, the one closest to the double's exact value, and
+/// the one with the even last digit when two are equally close. The digits come back without
+/// trailing zeros, with the exponent of the first (`d.ddd` times ten to it).
+///
+/// Rust's `{:e}` gives `n` (its shortest form is minimal), but not the digits: on a tie it may pick
+/// either decimal, and rounding the exact value to `n` digits is not enough, because the decimals
+/// that read back as a double are not centred on it where the double below is closer than the one
+/// above (a power of two). So the two decimals of `n` digits that bracket the exact value are tried
+/// by reading each back, and the rule above chooses among those that do.
+fn es_digits(double: f64) -> (String, i64) {
+    let shortest = format!("{double:e}");
+    let (short_digits, short_exponent) = split_scientific(&shortest);
+    let count = short_digits.len();
+    // A double has at most 767 significant digits, so this is its exact value.
+    let exact = format!("{double:.800e}");
+    let (all, exponent) = split_scientific(&exact);
+    let (kept, rest) = all.split_at(count.min(all.len()));
+    let reads = |digits: &[u8]| -> bool {
+        let text: String = digits.iter().map(|d| char::from(b'0' + d)).collect();
+        let point = exponent - i64::try_from(count).unwrap_or(0) + 1;
+        format!("{text}e{point}")
+            .parse::<f64>()
+            .is_ok_and(|read| read.to_bits() == double.to_bits())
+    };
+    let lo: Vec<u8> = kept.to_vec();
+    let mut hi = lo.clone();
+    let mut carry = true;
+    for digit in hi.iter_mut().rev() {
+        if *digit == 9 {
+            *digit = 0;
+        } else {
+            *digit += 1;
+            carry = false;
+            break;
+        }
+    }
+    if carry {
+        hi.insert(0, 1);
+    }
+    let (ok_lo, ok_hi) = (reads(&lo), reads(&hi));
+    let half = rest.first().copied().unwrap_or(0);
+    let beyond = rest.iter().skip(1).any(|d| *d != 0);
+    let take_hi = match (ok_lo, ok_hi) {
+        (true, false) => false,
+        (false, true) => true,
+        // Both read back: the closer, and on an exact tie the even one.
+        (true, true) => match half.cmp(&5) {
+            core::cmp::Ordering::Greater => true,
+            core::cmp::Ordering::Less => false,
+            core::cmp::Ordering::Equal => beyond || lo.last().copied().unwrap_or(0) % 2 == 1,
+        },
+        // Not reachable: the shortest form reads back and is one of the two. Keep it, rather than guess.
+        (false, false) => {
+            return (
+                short_digits.iter().map(|d| char::from(b'0' + d)).collect(),
+                short_exponent,
+            );
+        }
+    };
+    let (chosen, scientific) = if take_hi {
+        (hi, if carry { exponent + 1 } else { exponent })
+    } else {
+        (lo, exponent)
+    };
+    let mut text: String = chosen.iter().map(|d| char::from(b'0' + d)).collect();
+    while text.len() > 1 && text.ends_with('0') {
+        text.pop();
+    }
+    (text, scientific)
+}
+
+/// The digits of `d.ddde-N` text, and `N`.
+fn split_scientific(text: &str) -> (Vec<u8>, i64) {
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((text, "0"));
+    let digits = mantissa
+        .bytes()
+        .filter(u8::is_ascii_digit)
+        .map(|b| b - b'0')
+        .collect();
+    (digits, exponent.parse().unwrap_or(0))
+}
+
+/// The standard JSON serialisation of a finite, nonzero double: ECMAScript's `Number::toString`
+/// ([`es_digits`]), laid out by magnitude.
+fn shortest(double: f64) -> String {
+    let (digits, exponent) = es_digits(double.abs());
+    // The value is 0.DIGITS * 10^n.
+    let n = exponent + 1;
+    let k = i64::try_from(digits.len()).unwrap_or(i64::MAX);
+    let mut out = String::new();
+    if double.is_sign_negative() {
+        out.push('-');
+    }
+    if k <= n && n <= 21 {
+        out.push_str(&digits);
+        out.extend(core::iter::repeat_n(
+            '0',
+            usize::try_from(n - k).unwrap_or(0),
+        ));
+    } else if 0 < n && n <= 21 {
+        let point = usize::try_from(n).unwrap_or(0);
+        out.extend(digits.chars().take(point));
+        out.push('.');
+        out.extend(digits.chars().skip(point));
+    } else if -6 < n && n <= 0 {
+        out.push_str("0.");
+        out.extend(core::iter::repeat_n('0', usize::try_from(-n).unwrap_or(0)));
+        out.push_str(&digits);
+    } else {
+        let mut chars = digits.chars();
+        out.extend(chars.next());
+        if k > 1 {
+            out.push('.');
+            out.extend(chars);
+        }
+        out.push('e');
+        out.push(if n - 1 < 0 { '-' } else { '+' });
+        let _ = write!(out, "{}", (n - 1).abs());
+    }
+    out
+}
+
+/// Every number in the JSON text `text` that cannot be written exactly, as it was written, in
+/// document order.
+///
+/// A value read by `serde_json` respells an exponent (`1E5` becomes `1e+5`), so a refusal that
+/// must name a number as the tool wrote it takes it from the text: strings are skipped by their
+/// closing quote, and every other run of `-`, digits, `.`, `e`, `E` and `+` is a number.
+pub fn unrepresentable_in(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let mut found = Vec::new();
+    let mut i = 0;
+    while let Some(&b) = bytes.get(i) {
+        match b {
+            b'"' => {
+                i += 1;
+                while let Some(&c) = bytes.get(i) {
+                    i += 1;
+                    match c {
+                        b'\\' => i += 1,
+                        b'"' => break,
+                        _ => {}
+                    }
+                }
+            }
+            b'-' | b'0'..=b'9' => {
+                let start = i;
+                while bytes
+                    .get(i)
+                    .is_some_and(|c| matches!(c, b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9'))
+                {
+                    i += 1;
+                }
+                if let Some(token) = text.get(start..i)
+                    && render(token).is_err()
+                {
+                    found.push(String::from(token));
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    found
 }

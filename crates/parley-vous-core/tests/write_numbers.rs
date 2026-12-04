@@ -136,3 +136,29 @@ fn a_decimal_is_written_as_json_stringify_writes_it() {
         assert_eq!(render_value(&value).expect(token), want, "{token}");
     }
 }
+
+const TIES: &str = include_str!("../../../conformance/numbers/ties.jsonl");
+
+#[test]
+fn a_decimal_tie_is_decided_as_ecmascript_prints_it() {
+    // A double exactly halfway between two decimals of its shortest length is printed with the even
+    // one (`JSON.stringify(1000000000000000.2)` is `1000000000000000.2`, and `.3` is no double's
+    // own digits), whatever the shortest-digits routine of the language does with a tie.
+    let all: Vec<Value> = TIES
+        .lines()
+        .map(|l| serde_json::from_str(l).expect("JSON Lines"))
+        .collect();
+    assert_eq!(all.len(), 14);
+    for case in &all {
+        let id = text(case, "id");
+        let value: Value = from_line(text(case, "text")).expect(id);
+        match text(case, "outcome") {
+            "exact" => assert_eq!(render_value(&value).expect(id), text(case, "emit"), "{id}"),
+            _ => assert_eq!(
+                unrepresentable_in(text(case, "text")),
+                [text(case, "text")],
+                "{id}"
+            ),
+        }
+    }
+}
