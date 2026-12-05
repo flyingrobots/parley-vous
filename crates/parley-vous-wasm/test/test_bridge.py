@@ -105,6 +105,18 @@ class TheCallScript(unittest.TestCase):
         self.assertEqual(self.host.files(), expected)
 
 
+class OpenPlanning(unittest.TestCase):
+    def test_planning_reports_each_missing_field_without_a_recorded_run(self) -> None:
+        host = MemoryHost()
+        core = Probe(ENGINE, MODULE, host)
+        answer = json.loads(core.bridge_plan_open(b'{"request":{}}'))
+        self.assertEqual(answer["outcome"]["code"], "open.refused")
+        self.assertEqual([item["field"] for item in answer["refusals"]], ["asker", "view", "window", "records"])
+        self.assertEqual(host.files(), [])
+        self.assertEqual(bytes(host.streams["stdout"]), b"")
+        self.assertEqual(bytes(host.streams["stderr"]), b"")
+
+
 class NumericCorpus(unittest.TestCase):
     def test_exact_encodings_and_refused_tokens(self) -> None:
         # The corpus stores input, expected output, and refused tokens as strings. Neither

@@ -621,7 +621,7 @@ fn every_payload_schema_is_inside_the_evaluators_subset() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 17, "all seventeen bridge payload schemas");
+    assert_eq!(seen, 19, "all nineteen bridge payload schemas");
 }
 
 #[test]

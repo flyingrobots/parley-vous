@@ -609,6 +609,9 @@ class Probe:
     def bridge_close(self, run: int) -> bytes:
         return self._bridge("close", [_unsigned(run, 32, "run handle")])
 
+    def bridge_plan_open(self, request: bytes) -> bytes:
+        return self._bridge("plan-open", [*self.mem.put_bytes(request)])
+
     def bridge_read(self, request: bytes) -> bytes:
         return self._bridge("read", [*self.mem.put_bytes(request)])
 

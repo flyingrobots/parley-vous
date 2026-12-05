@@ -133,6 +133,13 @@ if (modulePath !== undefined) {
       const consumer = join(dir, "consumer.mjs");
       cpSync(join(import.meta.dir, "fixtures/packed-writer.mjs"), consumer);
       expect(existsSync(installed)).toBe(true);
+      // Give the extracted package its declared dependencies just as its workspace installation does.
+      if (existsSync(join(pkg, "node_modules")))
+        symlinkSync(join(pkg, "node_modules"), join(dir, "package/node_modules"), "dir");
+      const readerConsumer = join(dir, "package/packed-reader.mjs");
+      cpSync(join(import.meta.dir, "fixtures/packed-reader.mjs"), readerConsumer);
+      const plan = spawnSync(process.execPath, [readerConsumer], { cwd: dir, encoding: "utf8" });
+      expect(plan.status, plan.stderr).toBe(0);
       const session = spawnSync(process.execPath, [consumer], { cwd: dir, encoding: "utf8" });
       expect(session.status, session.stderr).toBe(0);
       const pinsPath = join(pkg, "core/identity.json");
@@ -143,10 +150,6 @@ if (modulePath !== undefined) {
       });
       expect(mismatch.status).toBe(1);
       expect(JSON.parse(readFileSync(pinsPath, "utf8"))).toEqual(wrong);
-      const readerConsumer = join(dir, "package/packed-reader.mjs");
-      cpSync(join(import.meta.dir, "fixtures/packed-reader.mjs"), readerConsumer);
-      const plan = spawnSync(process.execPath, [readerConsumer], { cwd: dir, encoding: "utf8" });
-      expect(plan.status, plan.stderr).toBe(0);
       writeFileSync(join(dir, "package/core/identity.json"), JSON.stringify(wrong));
       const broken = spawnSync(process.execPath, [readerConsumer, "--mismatch"], { cwd: dir, encoding: "utf8" });
       expect(broken.status, broken.stderr).toBe(0);

@@ -292,6 +292,10 @@ interface bridge {
   /// query with `records` returns one outcome per ID in `opened`, in order including duplicates.
   /// The IDs supply the record bound. A refused question names its fields under `/query`.
   read: func(request: list<u8>) -> list<u8>;
+  /// Plans a drill-down without accessing a host port, starting a run or recording a read.
+  /// An OpenPlanRequest yields an OpenPlanOutcome with either its accepted query and ids
+  /// or all the reader's refusals (field, problem, remedy and section) in their reporting order.
+  plan-open: func(request: list<u8>) -> list<u8>;
 }
 
 /// The five ports and the package callback dispatcher are imports; the core API is exported.
