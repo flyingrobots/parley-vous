@@ -704,3 +704,25 @@ fn read_classifies_the_original_receipt_bytes() {
         assert_eq!(world.fs.read(&path).unwrap(), bytes);
     }
 }
+
+#[test]
+fn transcript_keeps_omission_distinct_from_explicit_null() {
+    let transcript = run_transcript();
+    let [invalid, started, omitted, explicit, ended] =
+        transcript.results.last_chunk::<5>().unwrap();
+    assert_eq!(
+        invalid,
+        r#"{"outcome":{"code":"bridge.payload_invalid","pointers":["/session"]}}"#
+    );
+    let started: Value = serde_json::from_str(started).unwrap();
+    assert_eq!(code(&started), "run.started");
+    assert!(started["line"].get("session").is_none());
+    let omitted: Value = serde_json::from_str(omitted).unwrap();
+    let explicit: Value = serde_json::from_str(explicit).unwrap();
+    assert_eq!(code(&omitted), "write.written");
+    assert_eq!(code(&explicit), "write.written");
+    assert!(omitted["line"].get("note").is_none());
+    assert_eq!(explicit["line"].get("note"), Some(&Value::Null));
+    let ended: Value = serde_json::from_str(ended).unwrap();
+    assert_eq!(ended["status"], 0);
+}
