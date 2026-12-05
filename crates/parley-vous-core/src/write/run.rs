@@ -53,7 +53,7 @@
 //! - **`end`.** One per run; nothing follows it; `end(0)` after a reported error is refused.
 
 use alloc::boxed::Box;
-use alloc::collections::VecDeque;
+use alloc::collections::{BTreeSet, VecDeque};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -80,6 +80,7 @@ use crate::write::retain::{
 };
 use crate::write::scrub::Scrub;
 use crate::write::start::{Started, remove_receipt_file};
+use crate::write::unvalidated::{Unvalidated, Verdict, evaluate as evaluate_written};
 use crate::write::withhold::{Check, Rendered, ScrubbedPointer, Withheld};
 
 /// The size, in bytes of a line without its newline, above which the receipt stores the record
@@ -168,6 +169,8 @@ pub struct Run {
     /// Failures not yet told to the run: each is an `error` line still to be written, in order.
     /// A line cannot be built with a clock that refuses, so they wait for a valid reading.
     pending: VecDeque<Pending>,
+    /// The `(id, version)` pairs already warned as not checked: one warning per pair per run.
+    unchecked: Unchecked,
     /// A sink failed: the run ends with status 4.
     failed: bool,
     /// An `error` line was written: the run ends with status 2 unless a sink failed.
@@ -190,6 +193,19 @@ impl Documents {
             .iter()
             .find(|(i, v, _)| i == id && v == version)
             .map(|(_, _, document)| document)
+    }
+}
+
+/// The `(id, version)` pairs already warned as not checked. The pairs are a tool's text and can
+/// hold a declared secret, so its `Debug` shows only how many.
+#[derive(Default)]
+struct Unchecked(BTreeSet<(String, String)>);
+
+impl core::fmt::Debug for Unchecked {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Unchecked")
+            .field("pairs", &self.0.len())
+            .finish()
     }
 }
 
@@ -227,6 +243,9 @@ enum Pending {
     /// A warning about the shared history stream (spec §8): it is not an error and changes no
     /// status.
     History(HistoryWarning),
+    /// A warning that a written tool record does not validate, or that its pair's document cannot
+    /// be evaluated (ADR 0002): not an error, and it changes no status.
+    Unvalidated(Box<Unvalidated>),
     /// The `receipt.step` that records the `seq` the projected stream copy's opening line took,
     /// which the receipt has no line at (spec §8).
     Projection {
@@ -257,6 +276,7 @@ impl core::fmt::Debug for Pending {
                 .finish_non_exhaustive(),
             Self::Schema(_) => f.debug_struct("Schema").finish_non_exhaustive(),
             Self::History(_) => f.debug_struct("History").finish_non_exhaustive(),
+            Self::Unvalidated(_) => f.debug_struct("Unvalidated").finish_non_exhaustive(),
             Self::Projection { seq, .. } => f
                 .debug_struct("Projection")
                 .field("seq", seq)
@@ -340,6 +360,7 @@ impl Run {
             sidecars: Vec::new(),
             dead: Vec::new(),
             pending: VecDeque::new(),
+            unchecked: Unchecked::default(),
             failed: false,
             reported_error: false,
             redacted: false,
@@ -782,17 +803,7 @@ impl Run {
         scrub: &Scrub<'_>,
         as_named: bool,
     ) -> Result<Emitted, Refusal> {
-        if RESERVED_EVENTS.contains(&record.event()) {
-            return Err(Refusal::ReservedEvent);
-        }
-        // Standard error is for errors and warnings only (spec §1.2, §6).
-        if route == Route::Stderr && !matches!(record.event(), "error" | "warning") {
-            return Err(Refusal::WrongRoute);
-        }
-        // A result goes to standard output and the receipt (spec §1.2): not to the receipt alone.
-        if route == Route::Receipt && record.event() == "result" {
-            return Err(Refusal::WrongRoute);
-        }
+        check_route(record, route)?;
         // A diagnostic that waited for a clock is written ahead of this record, and this record
         // waits for it: a clock that refuses here refuses the record, which is as it was.
         self.drain(fs, clock, streams)
@@ -835,7 +846,10 @@ impl Run {
             stream,
         } = copies;
         let mut failures: Vec<Sink> = Vec::new();
-        failures.extend(self.deliver_stream(streams, stream.as_ref().unwrap_or(&line), route));
+        let stream_alive = self.stream_alive(route);
+        let stream_failure = self.deliver_stream(streams, stream.as_ref().unwrap_or(&line), route);
+        let stream_took = stream_alive && stream_failure.is_none();
+        failures.extend(stream_failure);
         let mut sidecar = None;
         let took;
         if line.text().len() > SIDECAR_THRESHOLD
@@ -876,6 +890,14 @@ impl Run {
         }
         // The receipt's copy holds every replacement of the event, each at its place there.
         self.queue_redactions(&line);
+        // A tool's record whose pair has a document is held to it as published (ADR 0002): only
+        // the copies a sink took.
+        let stream_copy = stream.as_ref().unwrap_or(&line);
+        let published: Vec<&str> = [(took, line.text()), (stream_took, stream_copy.text())]
+            .into_iter()
+            .filter_map(|(sent, text)| sent.then_some(text))
+            .collect();
+        self.queue_published(scrub, record, &published);
         self.report(fs, clock, streams, &failures);
         Ok(match stream {
             Some(stream) => Emitted {
@@ -1467,6 +1489,79 @@ impl Run {
     /// Queues a `redaction` event for each place `line` had a secret replaced. They are written
     /// after the line, in order, as soon as the clock allows: a clock that refuses is not a sink
     /// failure, and `end` is not written while one still waits.
+    /// Whether the stream `route` names is still alive (the receipt route has none).
+    fn stream_alive(&self, route: Route) -> bool {
+        match route {
+            Route::Stdout => self.alive(Sink::Stdout),
+            Route::Stderr => self.alive(Sink::Stderr),
+            Route::Receipt => false,
+        }
+    }
+
+    /// Evaluates the copies of `record` a sink took (`published`) against its pair's document and
+    /// queues the warning that calls for (ADR 0002).
+    fn queue_published(&mut self, scrub: &Scrub<'_>, record: &Record, published: &[&str]) {
+        let document = self
+            .documents
+            .find(record.schema_id(), record.schema_version());
+        let verdict = written_verdict(scrub, document, published, self.started.writer.secrets());
+        self.queue_unvalidated(verdict, record);
+    }
+
+    /// Queues the warning a written tool record's verdict calls for (ADR 0002): one per invalid
+    /// record, one per pair whose document cannot be evaluated.
+    fn queue_unvalidated(&mut self, verdict: Option<Verdict>, record: &Record) {
+        let id = String::from(record.schema_id());
+        let version = String::from(record.schema_version());
+        match verdict {
+            None | Some(Verdict::Valid) => {}
+            Some(Verdict::Invalid(at)) => {
+                self.pending
+                    .push_back(Pending::Unvalidated(Box::new(Unvalidated::Invalid {
+                        id,
+                        version,
+                        at,
+                    })));
+            }
+            Some(Verdict::Unchecked) => {
+                if self.unchecked.0.insert((id.clone(), version.clone())) {
+                    self.pending.push_back(Pending::Unvalidated(Box::new(
+                        Unvalidated::Unchecked { id, version },
+                    )));
+                }
+            }
+        }
+    }
+
+    /// The record a queued item stands for, built for this run's writer.
+    fn build_pending(&self, item: &Pending) -> Result<Record, Refusal> {
+        match item {
+            Pending::RendererFailed => super::record::warning(
+                "human.renderer_failed",
+                "the tool's human renderer failed; the run now uses default prose",
+                "fix the renderer; the receipt is complete regardless",
+            ),
+            Pending::Diagnostic(sink) => error_record(sink.code(), sink.problem()),
+            Pending::Withheld {
+                fields,
+                schema_id,
+                schema_version,
+                ..
+            } => withheld_record(
+                &Rendered::of(fields, self.started.writer.secrets()),
+                schema_id,
+                schema_version,
+            ),
+            Pending::Schema(withheld) => withheld.to_record(&self.started.writer),
+            Pending::History(warning) => warning.to_record(),
+            Pending::Unvalidated(warning) => warning.to_record(&self.started.writer),
+            Pending::Projection { seq, name, sha256 } => projection_step(*seq, name, sha256),
+            #[cfg(test)]
+            Pending::Raw(record) => Ok(record.clone()),
+            Pending::Redaction { seq, at, .. } => redaction_record(*seq, at),
+        }
+    }
+
     fn queue_redactions(&mut self, line: &Line) {
         self.queue_redactions_quiet(line, false);
     }
@@ -1525,36 +1620,14 @@ impl Run {
                 | Pending::Diagnostic(_)
                 | Pending::Withheld { .. }
                 | Pending::Schema(_)
-                | Pending::History(_) => self.alive(Sink::Stderr) || self.alive(Sink::Receipt),
+                | Pending::History(_)
+                | Pending::Unvalidated(_) => self.alive(Sink::Stderr) || self.alive(Sink::Receipt),
                 Pending::Projection { .. } => self.alive(Sink::Receipt),
                 #[cfg(test)]
                 Pending::Raw(_) => true,
                 Pending::Redaction { .. } => self.alive(Sink::Receipt),
             };
-            let built = match &item {
-                Pending::RendererFailed => super::record::warning(
-                    "human.renderer_failed",
-                    "the tool's human renderer failed; the run now uses default prose",
-                    "fix the renderer; the receipt is complete regardless",
-                ),
-                Pending::Diagnostic(sink) => error_record(sink.code(), sink.problem()),
-                Pending::Withheld {
-                    fields,
-                    schema_id,
-                    schema_version,
-                    ..
-                } => withheld_record(
-                    &Rendered::of(fields, self.started.writer.secrets()),
-                    schema_id,
-                    schema_version,
-                ),
-                Pending::Schema(withheld) => withheld.to_record(&self.started.writer),
-                Pending::History(warning) => warning.to_record(),
-                Pending::Projection { seq, name, sha256 } => projection_step(*seq, name, sha256),
-                #[cfg(test)]
-                Pending::Raw(record) => Ok(record.clone()),
-                Pending::Redaction { seq, at, .. } => redaction_record(*seq, at),
-            };
+            let built = self.build_pending(&item);
             // Nowhere to say it, or not a record that can be built: it is dropped.
             let (true, Ok(record)) = (sinks_left, built) else {
                 self.pending.pop_front();
@@ -1581,7 +1654,8 @@ impl Run {
                 | Pending::Diagnostic(_)
                 | Pending::Withheld { .. }
                 | Pending::Schema(_)
-                | Pending::History(_) => {
+                | Pending::History(_)
+                | Pending::Unvalidated(_) => {
                     // Where the error's own line was scrubbed before it was built is recorded too.
                     let replaced: Vec<String> = match &item {
                         Pending::Schema(withheld) => withheld.replaced_at(&self.started.writer),
@@ -1637,6 +1711,40 @@ enum Announcement {
     Line(Box<Line>),
     /// It cannot be built: the stream is given up.
     Unbuildable,
+}
+
+/// Whether `record` may be emitted on `route`: not a reserved event; standard error for errors and
+/// warnings only (spec §1.2, §6); a result to standard output and the receipt, never the receipt
+/// alone (spec §1.2).
+fn check_route(record: &Record, route: Route) -> Result<(), Refusal> {
+    if RESERVED_EVENTS.contains(&record.event()) {
+        return Err(Refusal::ReservedEvent);
+    }
+    if route == Route::Stderr && !matches!(record.event(), "error" | "warning") {
+        return Err(Refusal::WrongRoute);
+    }
+    if route == Route::Receipt && record.event() == "result" {
+        return Err(Refusal::WrongRoute);
+    }
+    Ok(())
+}
+
+/// What a written record's copies show against its pair's document (ADR 0002): a warning, never a
+/// refusal, and only for a tool's record (`Scrub::Tool`) whose pair has a document; a
+/// writer-built record is never evaluated, so a warning never raises another.
+fn written_verdict(
+    scrub: &Scrub<'_>,
+    document: Option<&serde_json::Value>,
+    published: &[&str],
+    secrets: &crate::write::secrets::SecretSet,
+) -> Option<Verdict> {
+    let (Scrub::Tool, Some(document)) = (scrub, document) else {
+        return None;
+    };
+    if published.is_empty() {
+        return None;
+    }
+    Some(evaluate_written(document, published, secrets))
 }
 
 /// The `receipt.step` that records the `seq` the projected stream copy's opening line took.

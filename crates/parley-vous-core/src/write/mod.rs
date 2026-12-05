@@ -210,6 +210,7 @@ mod secrets;
 mod shape;
 mod shape_table;
 mod start;
+mod unvalidated;
 mod withhold;
 
 pub use check::check_line;
@@ -256,6 +257,7 @@ pub use start::{
     RelocationWritten, Reserved, STARTUP_FAILED_STATUS, StartConfig, StartError, StartFailed,
     Started, reserve_run, reserve_run_with_output,
 };
+pub use unvalidated::{RECORD_INVALID_CODE, RECORD_UNCHECKED_CODE};
 pub use withhold::{
     Check, REDACTION_CONFLICT_CODE, REDACTION_UNCHECKED_CODE, ScrubbedPointer, WITHHELD_STATUS,
     Withheld,
