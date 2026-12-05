@@ -73,14 +73,29 @@ fn effects() -> HeadEffects {
 
 /// A started run, its head written, ready for lines.
 fn started(w: &mut World, secrets: &[&str], resolved: &Map<String, Value>) -> Run {
+    started_with_output(
+        w,
+        secrets,
+        resolved,
+        parley_vous_core::write::OutputMode::default(),
+    )
+}
+
+fn started_with_output(
+    w: &mut World,
+    secrets: &[&str],
+    resolved: &Map<String, Value>,
+    output: parley_vous_core::write::OutputMode,
+) -> Run {
     let cfg = config(secrets);
-    let reserved = reserve_run(
+    let reserved = parley_vous_core::write::reserve_run_with_output(
         &mut w.fs,
         &w.env,
         &mut w.clock,
         &mut MemoryRandomness::from_seed(11),
         &mut w.streams,
         &cfg,
+        output,
     )
     .unwrap();
     let began = reserved
@@ -3101,3 +3116,6 @@ fn a_receipt_inputs_record_written_as_settled_still_records_its_redactions() {
     }
     assert_eq!(r[4]["redacted"], true);
 }
+
+#[path = "write_run/human.rs"]
+mod human;

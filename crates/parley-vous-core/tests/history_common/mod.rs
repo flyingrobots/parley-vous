@@ -23,8 +23,8 @@ use parley_vous_core::port::{
     StreamName, UnixMillis, UnixNanos,
 };
 use parley_vous_core::write::{
-    DeclaredSecrets, HeadInput, Record, Route, Run, Scrub, SecretSet, StartConfig, build_head,
-    check_line, collect_secret_values, reserve_run,
+    DeclaredSecrets, Head, HeadInput, Record, Route, Run, Scrub, SecretSet, StartConfig, Supplied,
+    build_head, check_line, collect_secret_values, reserve_run,
 };
 use serde_json::{Map, Value, json};
 
@@ -124,6 +124,31 @@ pub fn how(tool: &str) -> How<'_> {
 
 /// A started run, its head written, its stream's bookkeeping declared as `how` says.
 pub fn start(h: &mut Host, p: &mut Proc, how: How<'_>) -> Run {
+    start_with(h, p, how, |_| {})
+}
+
+/// As [`start`], with `configure` called on the run before its head is written: where a
+/// history transform is set.
+pub fn start_with(
+    h: &mut Host,
+    p: &mut Proc,
+    how: How<'_>,
+    configure: impl FnOnce(&mut Run),
+) -> Run {
+    let (mut run, head, supplied) = prepare(h, p, how, configure);
+    run.write_head(&mut h.fs, &mut h.clock, &mut p.streams, &head, &supplied)
+        .unwrap();
+    run
+}
+
+/// As [`start_with`], short of writing the head: the run, its head and the supplied secrets the
+/// head was built from.
+pub fn prepare(
+    h: &mut Host,
+    p: &mut Proc,
+    how: How<'_>,
+    configure: impl FnOnce(&mut Run),
+) -> (Run, Head, Supplied) {
     let cfg = StartConfig {
         tool: how.tool,
         version: "0.1.0",
@@ -146,6 +171,7 @@ pub fn start(h: &mut Host, p: &mut Proc, how: How<'_>) -> Run {
         .bootstrap(&mut h.fs, &mut h.clock, &mut p.streams, &cfg)
         .unwrap();
     let mut run = Run::new(began);
+    configure(&mut run);
     let argv = vec![how.tool.to_owned()];
     let mut env = p.env.clone();
     let vars: Vec<String> = (0..how.secrets.len())
@@ -199,9 +225,7 @@ pub fn start(h: &mut Host, p: &mut Proc, how: How<'_>) -> Run {
         &supplied,
     )
     .unwrap();
-    run.write_head(&mut h.fs, &mut h.clock, &mut p.streams, &head, &supplied)
-        .unwrap();
-    run
+    (run, head, supplied)
 }
 
 pub fn record(text: &str) -> Record {

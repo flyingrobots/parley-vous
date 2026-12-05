@@ -1,0 +1,80 @@
+# The core's reader: the drill-down
+
+The Rust core opens records in full by `(run, seq)`, the identity a `parley-vous.lens` names them by, and records the drill-down as a read of its own. This page is the reference for slice 8 of flyingrobots/parley-vous#223 (flyingrobots/parley-vous#292). The rules are spec §9 (informative), §5, §1.3 and §2.3, as flyingrobots/parley#51 and #78 decided them.
+
+## The question: `plan_open`
+
+`read::plan_open(&OpenRequest)` accepts a drill-down or refuses it, naming every refusal at once. Like `plan_query`, it has no port. An `OpenRequest` holds the asker, the view, the window, the note, the ids (`records`, each a `RecordRequest` of an optional `run` and an optional `seq` as a JSON value) and an optional `budget` of `bytes` and `ms`.
+
+The request is planned as a read whose `budget.records` is the number of ids asked, so every refusal `core-query.md` lists in its Table 1 applies, except `query.fold_invalid`: a drill-down states no `fold`. Two refusals are the drill-down's own.
+
+| Code (`OpenRefusalCode::as_str`) | When |
+| --- | --- |
+| `open.records_missing` | No `records`, or an empty list |
+| `open.records_invalid` | An id with no `run`, an empty one, no `seq`, or a `seq` that is not an integer from 0 to 2^53-1 by its exact value (`1.0` is 1) |
+
+_Table 1. The drill-down's own refusals._ Each carries §6's fields. A malformed `budget.bytes` or `budget.ms` (0, -1, 1.5, a string) is the read's `query.budget_invalid`. The read's refusals come first, in their order, then the drill-down's.
+
+## The drill-down: `open_records`
+
+`read::open_records(fs, env, clock, randomness, streams, &request, &opts)` takes the same `QueryOptions` as `query_receipts`. It refuses a request without touching a port, or makes the drill-down:
+
+1. `asker.cwd`, when the request states none, is the environment's working directory, read once, as for a read.
+2. The drill-down is a run of the program `QueryOptions::reader` names, under the command `open`. Its `resolved`, and the `inv` derived from it (§2.2), hold the question: `command`, the ids as `records`, the view, the window, `budget` with `bytes` and `ms` only when stated (the record bound is the ids), and the asker's tool and task. The head's effects and bookkeeping are a read's (`core-query.md`, step 2).
+3. Its lines are the bootstrap line (stdout), the head, the `parley-vous.query@1.0.0` record with `records` naming the ids in the order asked (stdout and the receipt), a `receipt.step` saying the drill-down was recorded (its `detail` holds the view, the window, the budget and `asked`), a `receipt.step` stating the outcome counts, and `end` with status 0. The view and the window are recorded and select nothing.
+4. The load is a read's: both receipt locations and `QueryOptions::history`, with `QueryOptions::sidecars` and `QueryOptions::validate`. So a run present only in a named history segment opens when the segment is named and is `run_not_found` when it is not.
+5. `read::open_in_order` resolves each id against the load in the order asked, applying `budget.bytes` as it goes, and an id asked twice is answered twice. A record is copied out of the load only when its outcome is returned, so an id past the bound costs no copy however large its record or however often it is asked for. `read::open_one` resolves a single id with no bound.
+6. `budget.ms` is a read's deadline (`core-digest.md`): the monotonic clock is read when the request is accepted (after it is validated, so a refused request touches no port and validation is outside the bound), after the load and after the ids are opened, and the bound is inclusive. Past it at either check, the drill-down declines as a read does: a `receipt.step` and a `parley-vous.error` with code `query.over_budget`, status 2, and `OpenOutcome::Declined` with the `BudgetDecline` (`phase` `load` or `open`), the load and no outcome. After the opening only the answer was left, so the time spent is `sufficient`; after the load it is `at_least`. Opening some ids and not others by the clock would make an id's outcome depend on how busy the machine was.
+7. The answer (`OpenAnswer`) carries the run, the receipt, the query's `(run, seq)`, the accepted drill-down (`accepted.query().budget()` is the budget applied and recorded), one `Opened` per id, the counts (`OpenCounts`), the whole load, the status and `recorded`, which means what `QueryAnswer::recorded` means.
+
+A failure once the run has started is a read's: the same `QueryError`, the run ended with status 4 when a line was refused and the writer allows it, and the directory let go of when the run cannot end.
+
+## One outcome per id
+
+| Outcome (`OpenOutcomeKind::as_str`) | When | What it carries |
+| --- | --- | --- |
+| `opened` | The bundle holds the record | `record`, in full; `sidecar`, a sidecar that restored the record and whose payload it is (`matches_record`) when there is one, and none when another copy stood or added to it, or the event itself when the id is an intact `sidecar` event; `held`, the record that sidecar stores, when the id is an intact `sidecar` event and the bundle's record at its source is exactly that record (`SidecarResolution::matches_record`); `bundle`. When it is not, `held` is absent and `problem` and `remedy` say why (this sidecar disagreed on a member it stores with a copy that stood, `SidecarResolution::disagrees`, and the remedy points to the `copies.disagree` defect; or another copy carries members the sidecar does not store) and where the verified bytes are |
+| `sidecar_unavailable` | The id is a `sidecar` event, or the record one stores, and the sidecar is not `intact`: missing, mismatched, unreadable, unparseable, the wrong record, escaping the bundle, or `unchecked` because resolution was off; or the `sidecar` event is only in a projected history copy (§8), so the loader resolved no file for it, opened by its own `seq`, or by the source it names. A projected pointer stands in for its source only when the bundle has no record at all at that `seq`; when there is one, the source is answered from that record and any sidecar in the receipt that names it, never from the projected pointer. Either way its resolution is `unchecked`, built from what the event declares (`source` and `bytes` read as the loader reads them, so one past 2^53-1 is absent), with nothing resolved or read, and the remedy says to open it from the run's receipt | `record` is the `sidecar` event and nothing more, so no contents are claimed; `sidecar`, the loader's `SidecarResolution` with the declared and actual digests; `bundle`; `problem`, `remedy` |
+| `run_not_found` | No bundle of that run, and no held-back line names it; or the id names the drill-down's own run | `problem`, `remedy`; no `bundle` |
+| `seq_not_found` | The run has no record at that `seq`, including one whose only line there this reader held back (`line.beyond_reader_limit`) | `bundle` (for a run known only by a held-back line, a ruling whose replay is unavailable, from `Load::replay_of`); `problem` naming the held-back line's file and line when there is one; `remedy` |
+| `over_budget` | The outcome was `opened` and its cost does not fit in what remains of `budget.bytes` | `bytes`, the cost; `bundle`; `problem`, `remedy`; no `record`, `held` or `sidecar` |
+
+_Table 2. The outcomes._ An id that is a `sidecar` event has that event's own outcome, whatever other events name its source. A record restored from a sidecar opens with the sidecar that restored it (`LoadedRecord::restored_by`), even when another event naming the same source is missing. A record no sidecar restored is `sidecar_unavailable` when a sidecar that was to hold it is not intact, even when the bundle holds a copy of it from elsewhere. A sidecar's bytes are checked by the loader (`core-bundles.md`); the drill-down reads nothing a second time. `bundle` is the bundle's `Ruling` (`core-replay.md`), so a record whose bundle is unavailable for replay still opens and says why.
+
+## The byte bound
+
+`budget.bytes` is spent in the order asked. An outcome's cost (`Opened::cost`) is, for `opened`, `read::record_bytes` of its `record` plus that of its `held` record, and 0 for every other outcome. `record_bytes` is the length in UTF-8 bytes of the record's JSON as the core renders it, compact. A number is rendered from its value, not copied from the line, so `1E2` costs as `1e+2`, one byte more than it was written; a digest's size is its rendered line too. So a record restored from a sidecar is sized by its contents, and opening the `sidecar` event costs the event and the record it holds: the pointer is no way past the bound. An id fits when what has been spent plus its cost is at most the bound (the bound is inclusive). An id that does not fit is `over_budget` and spends nothing, so a later id that fits still opens. A record is whole or absent: no outcome carries part of one.
+
+## Where the core is not the TypeScript reader
+
+| Case | TypeScript reader | Core | Why |
+| --- | --- | --- | --- |
+| A record's size against `budget.bytes` | The UTF-8 bytes of the JSON of its `LoadedRecord`, the loader's wrapper (`file`, `line`, `validation` and the rest) around the record | The UTF-8 bytes of the record's own JSON text | The wrapper is the TypeScript package's in-memory shape; the record's text is what every reader of the receipt agrees on |
+| A `seq` past 2^53-1 | Accepted, then a `query` line that fails its own schema | `open.records_invalid` | A value `parley-vous.query` could not carry is refused, not written |
+| An id naming the drill-down's own run | `run_not_found`: no receipt holds the run | `run_not_found`, with a problem saying it is the drill-down's own run | The run is there; a read does not answer with itself |
+| A run known only by a line this reader held back | `run_not_found` | `seq_not_found`, naming the held-back line, with a ruling whose replay is unavailable | `Load::lookup`'s answer: the line is found by its place (`core-replay.md`) |
+| A number the reader cannot represent | `seq_not_found` naming `read.number_unrepresentable`, and a sidecar state `number_unrepresentable` | Neither | The core holds every number exactly |
+| The first step's `detail` | The view, the window and `asked` | Those and the budget | As the core's read records its budget in its first step |
+| The counts | On the answer in camel case (`overBudget`); `replay_unavailable` only in the step | `OpenCounts` in snake case, with `replay_unavailable` | The step and the answer state the same counts |
+
+_Table 3. Differences from the TypeScript reader._
+
+## Rows
+
+| Row | Test |
+| --- | --- |
+| RD-30a, RD-30c, RD-30d | `read_open.rs`, `rd_30a_…`, `rd_30c_…`, `rd_30d_…` |
+| RD-31a to RD-31e | `read_open.rs`, `rd_31a_…` to `rd_31e_…` |
+| RD-32a, RD-32b | `read_open.rs`, `rd_32a_…`, `rd_32b_…` |
+| RD-33a to RD-33c | `read_open.rs`, `rd_33a_…` to `rd_33c_…`. RD-33a also refuses a missing `run` or `seq`, a string `seq` and a `seq` of 2^53 |
+| RD-60a to RD-60h | `read_open.rs`, `rd_60a_…` to `rd_60h_…`. RD-60g also checks `resolved.budget` on the head |
+| Table 3, rows 4 and 5 | `read_open.rs`, `an_id_naming_the_drill_downs_own_run_…` and `a_seq_this_reader_held_back_…` |
+| A large record is held a bounded number of times | `read_open_memory.rs`, by a counting allocator, the peak below 32 times the record: one 512 KiB record named 400 times under a 1-byte bound (copying per id would hold it 400 times), and one behind 100 `sidecar` events (keeping it per event would hold it 100 times) |
+| The restorer named, numbers spelt otherwise, a copy that only adds, one sidecar that agrees beside one that disagrees | `read_open.rs`, `a_source_opens_with_the_sidecar_whose_payload_it_is_…`, `a_sidecar_whose_numbers_are_spelt_otherwise_…`, `a_copy_that_adds_a_field_…`, `a_sidecar_that_agrees_on_every_member_…`; the loader's half, `read_bundles.rs`, `a_sidecar_whose_record_a_later_sidecar_added_to_…` |
+| A missing and an intact pointer for one source, in both orders | `read_open.rs`, `a_source_restored_by_an_intact_pointer_…` |
+| An intact pointer whose source another copy overrode | `read_open.rs`, `an_intact_pointer_whose_source_another_copy_overrode_…`; the loader's half, `read_bundles.rs`, `an_intact_sidecar_says_whether_…` |
+| The cost of an exponent at the exact boundary | `read_open.rs`, `a_records_cost_is_its_rendered_json_…` |
+| A `sidecar` event only a projected history copy holds, opened by its own `seq` and by its source | `read_open.rs`, `a_sidecar_event_only_a_projected_history_copy_holds_…`, `a_record_the_receipt_holds_opens_though_…`, `a_record_only_a_projection_holds_opens_as_itself_…`, `a_projected_sidecar_events_declared_numbers_past_…`; the index of such events is built once per run per drill-down and looked up, not scanned: the `open.rs` unit test `a_drill_down_indexes_a_runs_unresolved_sidecar_events_once_…` counts both the builds and the comparisons of `seq`s through `open_in_order` |
+| RD-30b, RD-34a, RD-74a | `read_open_digest.rs`, `rd_30b_…`, `rd_34a_…`, `rd_74a_…`. RD-34a runs three runs the core's writer wrote (one failing) in place of the TypeScript row's real processes, and reads the lens back from the read's receipt. RD-74a also declines at the `open` phase |
+
+_Table 4. Evidence, row by row._ No adapter calls `open_records` yet.

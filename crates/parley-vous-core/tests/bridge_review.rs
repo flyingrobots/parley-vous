@@ -310,16 +310,21 @@ fn an_unrepresentable_number_is_named_and_a_secret_one_is_only_counted() {
 #[test]
 fn a_startup_line_stderr_refused_is_not_returned_and_the_refusal_is_said() {
     let pair = r#"{"tool":"pair","version":"2.0.0","commands":[{"name":"plan","intent":"plan","effects":{"reads":[],"writes":[],"network":false,"idempotent":true},"secrets":[],"emits":[]},{"name":"apply","intent":"apply","effects":{"reads":[],"writes":[],"network":false,"idempotent":false},"secrets":[],"emits":[]}]}"#;
-    let mut world = World::new();
-    world.streams.refuse(StreamName::Stderr);
-    let outcome =
-        value(&Bridge::new().start(&mut world.host(), pair.as_bytes(), br#"{"argv":[]}"#));
-    assert_eq!(outcome["outcome"]["code"], "startup.unknown_command");
-    assert_eq!(outcome.get("line"), None, "stderr took no line: {outcome}");
-    assert_eq!(
-        (&outcome["stderrRefused"], &outcome["status"]),
-        (&json!(true), &json!(3))
-    );
+    for configuration in [
+        br#"{"argv":[]}"#.as_slice(),
+        br#"{"argv":["--human"]}"#.as_slice(),
+    ] {
+        let mut world = World::new();
+        world.streams.refuse(StreamName::Stderr);
+        let outcome =
+            value(&Bridge::new().start(&mut world.host(), pair.as_bytes(), configuration));
+        assert_eq!(outcome["outcome"]["code"], "startup.unknown_command");
+        assert_eq!(outcome.get("line"), None, "stderr took no line: {outcome}");
+        assert_eq!(
+            (&outcome["stderrRefused"], &outcome["status"]),
+            (&json!(true), &json!(3))
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -434,3 +439,31 @@ fn a_read_that_fails_after_its_query_says_the_query_was_recorded() {
 
 /// How many clock readings a read takes up to and including its query line.
 const QUERY_WRITTEN: u32 = 5;
+
+#[test]
+fn an_abandoned_human_run_never_reports_a_suppressed_bootstrap() {
+    for (argv, expect_line) in [
+        (json!(["count", "--human"]), false),
+        (json!(["count"]), true),
+    ] {
+        let mut fs = failing(None, true);
+        let mut clock = FailingClock { good: 3 };
+        let (mut randomness, mut streams) = (PatternRandomness::default(), MemoryStreams::new());
+        let env = env();
+        let mut host = Host {
+            fs: &mut fs,
+            env: &env,
+            clock: &mut clock,
+            randomness: &mut randomness,
+            streams: &mut streams,
+        };
+        let result = value(&Bridge::new().start(
+            &mut host,
+            COUNT.as_bytes(),
+            json!({"argv":argv}).to_string().as_bytes(),
+        ));
+        assert_eq!(result["outcome"]["code"], "run.abandoned");
+        assert_eq!(!streams.written(StreamName::Stdout).is_empty(), expect_line);
+        assert_eq!(result.get("line").is_some(), expect_line);
+    }
+}

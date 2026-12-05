@@ -7,9 +7,9 @@ use alloc::string::String;
 #[cfg(test)]
 use alloc::vec::Vec;
 
-use crate::messages::{SchemaRef, Warning};
 use crate::port::FsErrorKind;
-use crate::write::record::Record;
+use crate::write::history::project::WithheldLine;
+use crate::write::record::{Record, warning};
 use crate::write::refusal::Refusal;
 
 /// Why a run has no stream although one was asked for.
@@ -39,6 +39,11 @@ pub enum NoStream {
     /// the segment (spec §4.3): the stream is a write the run did not declare, so nothing is
     /// appended to it or created in it.
     Undeclared,
+    /// A history transform is configured and the opening line that names it on the stream
+    /// (`parley-vous.history.transform`) could not be written, for a reason other than the clock:
+    /// its event would carry a declared secret. A projected copy never goes out unannounced, and
+    /// the whole copy never goes out in its place.
+    Unannounced,
 }
 
 /// Why a run has no stream although one was asked for: the `history.unavailable` warning the run
@@ -90,6 +95,10 @@ impl HistoryUnavailable {
                 "the receipt head does not declare both append and create bookkeeping whose scopes cover the shared history stream's segment, and a write is a declared effect (§4.3)",
                 "declare the stream's bookkeeping in the head's effects, or set PARLEY_VOUS_HISTORY=off",
             ),
+            NoStream::Unannounced => (
+                "a history transform is configured and the line that would name it on the shared history stream could not be written",
+                "do not pass a value of the event name history.transform as a declared secret, remove the transform, or set PARLEY_VOUS_HISTORY=off",
+            ),
             NoStream::CannotOpen => (
                 "the shared history stream's directory could not be held open: it is missing, not a directory, or writable by someone other than this user",
                 "make the directory this user's alone to write, point PARLEY_VOUS_HISTORY somewhere that is, or set PARLEY_VOUS_HISTORY=off",
@@ -112,28 +121,6 @@ impl HistoryUnavailable {
     }
 }
 
-/// A `parley-vous.warning` the writer raises about the stream.
-fn warning(code: &str, problem: &str, remedy: &str) -> Result<Record, Refusal> {
-    let message = Warning {
-        event: String::from("warning"),
-        t: 0,
-        seq: 0,
-        run: String::new(),
-        code: String::from(code),
-        problem: String::from(problem),
-        measured: None,
-        limit: None,
-        remedy: Some(String::from(remedy)),
-        remedy_target: None,
-        schema: SchemaRef {
-            id: String::from(Warning::SCHEMA_ID),
-            version: String::from(Warning::SCHEMA_VERSION),
-        },
-        extra: serde_json::Map::new(),
-    };
-    Record::from_message(&message)
-}
-
 /// A warning about the shared history stream, waiting for the run to write it.
 #[derive(Debug, Clone)]
 pub(crate) enum HistoryWarning {
@@ -141,6 +128,9 @@ pub(crate) enum HistoryWarning {
     Unavailable(Box<HistoryUnavailable>),
     /// An append failed, and the stream ended for the run (`history.write_failed`).
     WriteFailed(FsErrorKind),
+    /// The transform withheld a line from the stream (`history.transform_*`,
+    /// `history.number_unrepresentable`).
+    Withheld(Box<WithheldLine>),
 }
 
 impl HistoryWarning {
@@ -149,6 +139,7 @@ impl HistoryWarning {
         match self {
             Self::Unavailable(why) => why.to_record(),
             Self::WriteFailed(kind) => write_failed_record(*kind),
+            Self::Withheld(line) => warning(line.cause.code(), &line.problem(), line.remedy()),
         }
     }
 }
@@ -203,6 +194,7 @@ mod tests {
             NoStream::CannotCreate,
             NoStream::CannotOpen,
             NoStream::Undeclared,
+            NoStream::Unannounced,
         ] {
             let record = HistoryUnavailable::new(cause).to_record();
             records.push((record.expect("a record"), "history.unavailable"));

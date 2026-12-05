@@ -114,6 +114,16 @@ pub struct SidecarResolution {
     pub declared_sha256: Option<String>,
     /// The stored bytes' length and SHA-256, when they could be read.
     pub actual: Option<(u64, String)>,
+    /// The bundle's record at `source` is exactly the record these verified bytes hold: no other
+    /// copy of that `seq` disagreed with it or added a field to it. False unless the sidecar is
+    /// intact. When false for an intact sidecar, the bundle's record is not this sidecar's payload
+    /// (another copy stood, or contributed), so a caller must not present it as what the sidecar
+    /// holds.
+    pub matches_record: bool,
+    /// This sidecar's stored record disagreed on a member it shares with a copy that stood
+    /// (a `copies.disagree` defect, §1.3). False unless the sidecar is intact; a sidecar that
+    /// only lacks members another copy carries does not disagree.
+    pub disagrees: bool,
 }
 
 /// One event of a run: copies folded.
@@ -262,7 +272,9 @@ fn str_of<'a>(obj: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     obj.get(key).and_then(Value::as_str)
 }
 
-fn plain_u64(value: Option<&Value>) -> Option<u64> {
+/// A JSON number that is a plain integer from 0 to 2^53-1, as a `sidecar` event's `source` and
+/// `bytes` are read.
+pub(super) fn plain_u64(value: Option<&Value>) -> Option<u64> {
     value
         .and_then(Value::as_u64)
         .filter(|n| *n <= u64::try_from(MAX_INTEGER).unwrap_or(0))
@@ -373,21 +385,25 @@ fn fold(
                 seen.base.insert(key.clone(), value.clone());
             }
             Some(have) if values_equal(have, value) => {}
-            Some(have) => defects.push(defect(
-                DefectCode::CopiesDisagree,
-                "§1.3",
-                copy.file,
-                copy.line,
-                run,
-                format!(
-                    "seq {seq}: copies of one event disagree on {key}: the copy at line {} of {} stands and states {}; the copy at line {} states {}, which is not used",
-                    seen.line,
-                    seen.file,
-                    quote(have),
+            Some(have) => {
+                let mut d = defect(
+                    DefectCode::CopiesDisagree,
+                    "§1.3",
+                    copy.file,
                     copy.line,
-                    quote(value)
-                ),
-            )),
+                    run,
+                    format!(
+                        "seq {seq}: copies of one event disagree on {key}: the copy at line {} of {} stands and states {}; the copy at line {} states {}, which is not used",
+                        seen.line,
+                        seen.file,
+                        quote(have),
+                        copy.line,
+                        quote(value)
+                    ),
+                );
+                d.seq = Some(seq);
+                defects.push(d);
+            }
         }
     }
 }
@@ -655,6 +671,8 @@ fn resolve_sidecar(
             declared_bytes,
             declared_sha256: declared_sha256.clone(),
             actual,
+            matches_record: false,
+            disagrees: false,
         }
     };
     let (Some(source), Some(path), Some(sha), Some(bytes)) = (
@@ -861,6 +879,13 @@ struct SidecarEvent {
     base: Map<String, Value>,
 }
 
+/// What a verified sidecar's comparison left to settle once every copy is folded: its index among
+/// the resolutions, its source `seq`, how many members the record at `source` had right after
+/// this sidecar's copy was folded, and whether the record then was the stored one (§1.3). No
+/// stored record is kept: a copy folded later can only add a member, never change one, so the
+/// record is still the stored one exactly when it still has that many members.
+type Verified = (usize, u64, usize, bool);
+
 /// Resolves every `sidecar` event held, folds each record restored back in at the `seq` it
 /// names (§5), and says how many were restored. Run before the projections are folded: a restored
 /// record is the receipt's own, and a projection of it never beats it.
@@ -870,7 +895,7 @@ fn restore_sidecars(
     held: &mut BTreeMap<u64, Held>,
     defects: &mut Vec<Defect>,
     read: bool,
-) -> (Vec<SidecarResolution>, usize) {
+) -> (Vec<SidecarResolution>, Vec<Verified>) {
     let events: Vec<SidecarEvent> = held
         .iter()
         .filter(|(_, e)| is_protocol_record(&e.base, "sidecar"))
@@ -883,7 +908,7 @@ fn restore_sidecars(
         })
         .collect();
     let mut sidecars = Vec::new();
-    let mut restored = 0_usize;
+    let mut verified = Vec::new();
     for event in events {
         let (resolution, stored) = resolve_sidecar(fs, run, &event, read);
         let state = resolution.state;
@@ -900,7 +925,6 @@ fn restore_sidecars(
             continue;
         }
         if let (Some(stored), Some(source)) = (stored, source) {
-            restored += 1;
             let copy = Incoming {
                 obj: &stored,
                 kind: event.kind,
@@ -913,10 +937,36 @@ fn restore_sidecars(
                 violations: &[],
                 pair: pair_of_value(&stored),
             };
+            let before = defects.len();
             fold(held, source, run, defects, &copy);
+            let disagrees = defects
+                .get(before..)
+                .is_some_and(|new| new.iter().any(|d| d.code == DefectCode::CopiesDisagree));
+            if let Some(resolution) = sidecars.last_mut() {
+                resolution.disagrees = disagrees;
+            }
+            let (members, same) = held.get(&source).map_or((0, false), |e| {
+                (e.base.len(), objects_equal(&e.base, &stored))
+            });
+            verified.push((sidecars.len() - 1, source, members, same));
         }
     }
-    (sidecars, restored)
+    (sidecars, verified)
+}
+
+/// Says, once every copy is folded, whether the record at each intact sidecar's `source` is
+/// exactly what that sidecar stores ([`SidecarResolution::matches_record`]).
+fn mark_matches(
+    sidecars: &mut [SidecarResolution],
+    verified: Vec<Verified>,
+    held: &BTreeMap<u64, Held>,
+) {
+    for (index, source, members, same) in verified {
+        let matches = same && held.get(&source).is_some_and(|e| e.base.len() == members);
+        if let Some(resolution) = sidecars.get_mut(index) {
+            resolution.matches_record = matches;
+        }
+    }
 }
 
 /// Says, for each projection note, which `seq` values the projection withheld: the ones read
@@ -1044,9 +1094,12 @@ pub(super) fn build_bundle(
         };
         fold(&mut held, r.seq, run, &mut defects, &copy);
     }
-    let (sidecars, restored) = restore_sidecars(fs, run, &mut held, &mut defects, read_sidecars);
+    let (mut sidecars, verified) =
+        restore_sidecars(fs, run, &mut held, &mut defects, read_sidecars);
+    let restored = verified.len();
     let mut notes = fold_projections(run, &raws, &mut held, &mut defects, whole == 0);
     mark_withheld(&mut notes, &raws, &held);
+    mark_matches(&mut sidecars, verified, &held);
 
     let run_held_back = defects.iter().any(|d| d.code.is_held_back());
     let records: Vec<LoadedRecord> = held
