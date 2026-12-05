@@ -1,7 +1,8 @@
 //! The native calling convention. The core owns every protocol decision.
 use crate::bridge::{
     AbortOutcome, Bridge, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, Host, Identity,
-    ReadAnswer, ReadRequest, StartConfiguration, StartOutcome, ToolDeclaration,
+    InputOutcome, InputRequest, ReadAnswer, ReadRequest, StartConfiguration, StartOutcome,
+    ToolDeclaration,
 };
 use crate::{
     NativeClock, NativeEnvironment, NativeFilesystem, NativeRandomness, NativeStreams, read,
@@ -128,6 +129,19 @@ impl Adapter {
     pub fn emit(&mut self, run: u32, request: &EmitRequest) -> Result<EmitOutcome, AdapterError> {
         let (bridge, mut host) = self.wire();
         decoded(&bridge.emit(&mut host, run, &serde_json::to_vec(request)?))
+    }
+
+    /// Observe or settle a declared input through the core.
+    ///
+    /// # Errors
+    /// Returns a payload conversion error. Input refusals are ordinary outcomes.
+    pub fn input(
+        &mut self,
+        run: u32,
+        request: &InputRequest,
+    ) -> Result<InputOutcome, AdapterError> {
+        let (bridge, mut host) = self.wire();
+        decoded(&bridge.input(&mut host, run, &serde_json::to_vec(request)?))
     }
 
     /// End the run with its handler's status.
