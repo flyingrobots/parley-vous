@@ -38,8 +38,8 @@ impl Bridge {
     ///
     /// | Outcome | When |
     /// | --- | --- |
-    /// | `read.recorded` | the read was recorded as a run (its bootstrap and `query` lines on stdout and in its receipt), ranked and ended; `status` is its exit status and `recorded` true. The core builds no `lens` or `page` line yet, so `answer` is absent |
-    /// | `read.unrecorded` | as `read.recorded`, but the receipt did not confirm the query record: `recorded` is false and `status` 4 |
+    /// | `read.recorded` | the read ran as a run of its own, ranked and ended, and its receipt confirmed the query record (`read::QueryAnswer::recorded`): `status` is its exit status and `recorded` true. It says nothing of stdout. The core builds no `lens` or `page` line yet, so `answer` is absent |
+    /// | `read.unrecorded` | as `read.recorded`, but the receipt did not confirm the query record: `recorded` is false and `status` 4. A read that fails after its query record was written answers with its failure's code and `recorded` as well |
     /// | a `query.` code | `plan_query` refused the question; the pointers name each field it refused, under `/query`. Nothing is written |
     /// | `read.receipts_unlocatable` | the receipts could not be located: the read's run reported it and ended with `status` |
     /// | `read.cwd_unavailable`, `read.environment_unreadable` | the working directory, or a declared secret's variable, could not be read; nothing is written |
@@ -125,15 +125,27 @@ where
                 .collect();
             answer(outcome::pointing(code, pointers))
         }
-        Err(QueryError::Abandoned { left, .. }) => ReadAnswer {
+        Err(error) => failure(error),
+    }
+}
+
+/// The answer of a read that failed: what failed, with what the read still knows of itself.
+fn failure(error: QueryError) -> ReadAnswer {
+    match error {
+        // The query was written before the failure: whether the receipt took it is still known.
+        QueryError::AfterQuery { recorded, error } => ReadAnswer {
+            recorded: Some(recorded),
+            ..failure(*error)
+        },
+        QueryError::Abandoned { left, .. } => ReadAnswer {
             left: Some(left),
             ..answer(outcome::code(outcome::RUN_ABANDONED))
         },
-        Err(QueryError::Load { status, .. }) => ReadAnswer {
+        QueryError::Load { status, .. } => ReadAnswer {
             status: Some(i64::from(status)),
             ..answer(outcome::code("read.receipts_unlocatable"))
         },
-        Err(error) => answer(failed(&error)),
+        other => answer(failed(&other)),
     }
 }
 
@@ -159,6 +171,7 @@ fn failed(error: &QueryError) -> Outcome {
         QueryError::Write(refusal) => outcome::refusal(refusal, ""),
         QueryError::Abandoned { .. } => outcome::code(outcome::RUN_ABANDONED),
         QueryError::Load { .. } => outcome::code("read.receipts_unlocatable"),
+        QueryError::AfterQuery { error, .. } => failed(error),
     }
 }
 

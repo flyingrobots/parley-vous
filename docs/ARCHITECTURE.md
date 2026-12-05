@@ -309,7 +309,7 @@ The `bridge` interface is the core's API for a package ([ADR 0001](adr/0001-the-
 | `end` | a run handle, the tool's status (`u8`) | `EndOutcome` | Ends the run (`Run::end`): the status the process exits with and the `end` line. The handle stays open until `close` |
 | `abort` | a run handle | `AbortOutcome` | Gives the run up without an `end` (`Run::abort`), its receipt first, and closes the handle; `left` names every part of the bundle that remains or may remain. An ended run is only closed |
 | `close` | a run handle | `CloseOutcome` | Closes the handle of an ended run. A run that has not ended stays open |
-| `read` | `ReadRequest` | `ReadAnswer` | Makes a read (`read::query_receipts`) of the question a `parley-vous.query@1.0.0` record asks: the read is a run of its own, recorded on stdout and in its receipt, ranked and ended within the call. The core builds no `lens` or `page` line yet (flyingrobots/parley-vous#223), so a read that answered carries none |
+| `read` | `ReadRequest` | `ReadAnswer` | Makes a read (`read::query_receipts`) of the question a `parley-vous.query@1.0.0` record asks: the read is a run of its own, which writes its query record (to stdout and its receipt), ranks the window and ends within the call; `recorded` says whether the receipt confirmed the query record, and nothing here says whether stdout took it. The core builds no `lens` or `page` line yet (flyingrobots/parley-vous#223), so a read that answered carries none |
 
 _Table 1k. The bridge's functions. The WIT documents each beside its signature, and `parley_vous_core::bridge` documents each in full._
 
@@ -324,18 +324,19 @@ The calling rules are ADR 0001's:
 | --- | --- | --- |
 | `run.started` | `start` | The run started and is open: `run` is its handle and `line` its bootstrap line |
 | `run.discovered` | `start` | `--schema` or `--help`: the bootstrap, `command` and `schema` lines and `end` were written; `status` is 0, or 4 when a sink failed |
-| a `startup.` code | `start`, `read` | The run could not start (spec §3.2): `status` 3 and the `startup.failed` line once stderr took it; when stderr refused it, no line and `stderrRefused` true. Nothing on stdout and no receipt. `start` refuses this way a declaration with two documents for one tool-owned pair (`startup.declaration_invalid`, as discovery does) and a declared variable that is not text (`startup.arguments_invalid`); every secret value already known stays secret in that line |
+| a `startup.` code | `start` | The run could not start (spec §3.2): `status` 3, and the `startup.failed` line once stderr took it; when stderr refused it, no line and `stderrRefused` true. Nothing on stdout and no receipt. `start` refuses this way a declaration with two documents for one tool-owned pair (`startup.declaration_invalid`, as discovery does) and a declared variable that is not text (`startup.arguments_invalid`); every secret value already known, each declared variable read once, stays secret in that line |
+| a `startup.` code | `read` | The read's own run could not start (spec §3.2): the code alone, with no `status`, no line and no `stderrRefused` |
 | `run.abandoned` | `start`, `read` | The run bootstrapped and its head could not be built or written: it was taken back, and `left` names every part of it that remains or may remain (`start` also gives `status` 4) |
 | `port.clock_refused` | `start`, `emit`, `end`, `read` | The clock read a time no line can hold (spec §5.4) |
 | `write.written` | `emit` | The record was written, and the receipt confirmed its copy |
-| `write.unconfirmed` | `emit` | The record was written to its stream, but the receipt did not confirm its copy (spec §5.4): the receipt may or may not hold it, and the run ends with status 4. `line` is the line as the run built it |
+| `write.unconfirmed` | `emit` | The receipt did not confirm the record's copy (`write::Emitted::receipt` false, spec §5.4): the receipt may or may not hold it, and the run ends with status 4. `line` is the line the run constructed for the record; the code says nothing of whether a stream took it |
 | a `write.` refusal | `emit`, `end`, `read` | The writer refused: `write.unrepresentable`, `write.invalid`, `write.owned_member`, `write.no_event`, `write.no_schema`, `write.event_carries_secret`, `write.reserved_event`, `write.wrong_route`, `write.out_of_order`, `write.reserved_status`, `write.pointer_carries_secret`, `write.after_end`, `write.status_contradicts_error`, `write.secrets_differ`, `write.copies_disagree`, `write.too_deep`, one per `write::Refusal`, with the pointers it names under `/record`; `write.unrepresentable` also carries `tokens`, each number no double states as written, and `withheld`, how many more were left out because each is or holds a declared secret. What the run does about it is `Run::emit`'s or `Run::end`'s |
 | `redaction.schema_conflict`, `redaction.schema_unchecked` | `emit` | The record was withheld in place (spec §5.3): the run ends with status 4 |
 | `run.ended` | `end` | The run ended: `status` is the exit status and `line` the `end` line |
 | `run.aborted` | `abort` | The run was given up and its handle closed |
 | `run.closed` | `close` | The handle was closed |
-| `read.recorded` | `read` | The read was recorded, ranked and ended: `status` is its exit status and `recorded` true |
-| `read.unrecorded` | `read` | As `read.recorded`, but the receipt did not confirm the query record: `recorded` false and `status` 4; the next read may not find it |
+| `read.recorded` | `read` | The read was ranked and ended, and its receipt confirmed the query record: `status` is its exit status and `recorded` true. It says nothing of stdout |
+| `read.unrecorded` | `read` | As `read.recorded`, but the receipt did not confirm the query record: `recorded` false and `status` 4; the next read may not find it. A read that fails after its query was written answers its failure's code with `recorded` too |
 | a `query.` code | `read` | `read::plan_query` refused the question, naming each field it refused under `/query`; nothing is written |
 | `read.receipts_unlocatable` | `read` | The receipts could not be located: the read's run said so and ended with `status` |
 | `read.cwd_unavailable`, `read.environment_unreadable` | `read` | The working directory, or a declared secret's variable, could not be read; nothing is written |

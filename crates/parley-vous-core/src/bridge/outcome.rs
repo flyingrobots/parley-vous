@@ -38,9 +38,9 @@ pub const RUN_DISCOVERED: &str = "run.discovered";
 pub const RUN_ABANDONED: &str = "run.abandoned";
 /// `emit`: the record was written.
 pub const RECORD_WRITTEN: &str = "write.written";
-/// `emit`: the record was written to its stream, but the receipt did not confirm its copy
-/// (`write::Emitted::receipt` false, spec §5.4): the receipt may or may not hold it, and the run
-/// ends with status 4.
+/// `emit`: the receipt did not confirm the record's copy (`write::Emitted::receipt` false, spec
+/// §5.4): the receipt may or may not hold it, and the run ends with status 4. It says nothing of
+/// whether a stream took the line.
 pub const RECORD_UNCONFIRMED: &str = "write.unconfirmed";
 /// `end`: the run ended with the status returned.
 pub const RUN_ENDED: &str = "run.ended";
@@ -48,8 +48,8 @@ pub const RUN_ENDED: &str = "run.ended";
 pub const RUN_ABORTED: &str = "run.aborted";
 /// `close`: the handle was closed.
 pub const RUN_CLOSED: &str = "run.closed";
-/// `read`: the read was recorded as a run, ranked and ended, and its receipt confirmed the query
-/// record. The core builds no `lens` or `page` line yet (flyingrobots/parley-vous#223), so the
+/// `read`: the read ran, ranked and ended, and its receipt confirmed the query record; it says
+/// nothing of stdout. The core builds no `lens` or `page` line yet (flyingrobots/parley-vous#223), so the
 /// answer carries none.
 pub const READ_RECORDED: &str = "read.recorded";
 /// `read`: as `read.recorded`, but the receipt did not confirm the query record

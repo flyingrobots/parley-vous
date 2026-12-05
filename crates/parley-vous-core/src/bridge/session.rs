@@ -6,11 +6,14 @@
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
+use serde_json::value::RawValue;
+
 use super::generated::{AbortOutcome, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, Route};
 use super::outcome::{self, Outcome};
 use super::payload::{self, EMIT_REQUEST};
+use crate::number::unrepresentable_in;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
-use crate::write::{self, Record, Run, Scrub};
+use crate::write::{self, Record, Refusal, Run, Scrub};
 
 /// The five ports an operation reaches the host through, as the core's rules take them.
 pub struct Host<'p, F, E, C, R, S> {
@@ -85,13 +88,13 @@ impl Bridge {
     /// `redaction.` code, or `port.clock_refused`) with the pointers it names under `/record`;
     /// what the run does about it is [`Run::emit`]'s. Written, it is `write.written` with the
     /// stream's line as written and, when the record was stored beside the receipt, the `sidecar`
-    /// line that stands for it; `write.unconfirmed`, with the same lines, when the receipt did
-    /// not confirm its copy (the line is what the run built, which the receipt may not hold).
+    /// line that stands for it; `write.unconfirmed` when the receipt did not confirm its copy, with
+    /// the line the run constructed, which says nothing of whether a stream took it.
     pub fn emit<F, E, C, R, S>(
         &mut self,
         host: &mut Host<'_, F, E, C, R, S>,
         run: u32,
-        request: &[u8],
+        request_bytes: &[u8],
     ) -> Vec<u8>
     where
         F: Filesystem,
@@ -103,7 +106,7 @@ impl Bridge {
         let Some(open) = self.runs.get_mut(&run) else {
             return emit_outcome(outcome::code(outcome::UNKNOWN_HANDLE), None);
         };
-        let request: EmitRequest = match payload::read(request, &EMIT_REQUEST) {
+        let request: EmitRequest = match payload::read(request_bytes, &EMIT_REQUEST) {
             Ok(request) => request,
             Err(refused) => return emit_outcome(refused, None),
         };
@@ -124,7 +127,13 @@ impl Bridge {
             Route::Stderr => write::Route::Stderr,
             Route::Receipt => write::Route::Receipt,
         };
-        let emitted = Record::from_map(request.record).and_then(|record| {
+        // The record from its own text, so the writer names a number as the tool wrote it.
+        let text = record_text(request_bytes);
+        let record = match text {
+            Some(text) => Record::parse(text),
+            None => Record::from_map(request.record),
+        };
+        let emitted = record.and_then(|record| {
             open.emit(
                 host.fs,
                 host.clock,
@@ -146,7 +155,10 @@ impl Bridge {
                     emitted.sidecar.as_ref().map(write::Line::text),
                 )),
             ),
-            Err(refusal) => emit_outcome(outcome::refusal(&refusal, "/record"), None),
+            Err(refusal) => {
+                let refusal = in_document_order(refusal, text);
+                emit_outcome(outcome::refusal(&refusal, "/record"), None)
+            }
         }
     }
 
@@ -212,6 +224,40 @@ impl Bridge {
             }
         };
         payload::write(&CloseOutcome { outcome }, &[])
+    }
+}
+
+/// The record's own text inside an emit request already read as one, or `None` when it cannot be
+/// taken (not reached: the request was read whole).
+fn record_text(request: &[u8]) -> Option<&str> {
+    #[derive(serde::Deserialize)]
+    struct Raw<'a> {
+        #[serde(borrow)]
+        record: &'a RawValue,
+    }
+    let text = core::str::from_utf8(request).ok()?;
+    serde_json::from_str::<Raw<'_>>(text)
+        .ok()
+        .map(|raw| raw.record.get())
+}
+
+/// A refusal of numbers the record cannot hold, its tokens in the order the record's text holds
+/// them: the writer names them as written, in the order it renders the record.
+fn in_document_order(refusal: Refusal, text: Option<&str>) -> Refusal {
+    let (Refusal::Unrepresentable { tokens, withheld }, Some(text)) = (&refusal, text) else {
+        return refusal;
+    };
+    let mut named = tokens.clone();
+    let mut ordered = Vec::with_capacity(named.len());
+    for token in unrepresentable_in(text) {
+        if let Some(at) = named.iter().position(|t| *t == token) {
+            ordered.push(named.remove(at));
+        }
+    }
+    ordered.extend(named);
+    Refusal::Unrepresentable {
+        tokens: ordered,
+        withheld: *withheld,
     }
 }
 

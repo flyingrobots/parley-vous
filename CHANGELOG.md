@@ -48,7 +48,10 @@ the entry under it names each schema version it releases, and those are separate
   `stderrRefused` when stderr refused the startup line, which it then does not return; and an
   emit the receipt did not confirm is `write.unconfirmed` (a new `bridgeSetDigest`). `start`
   refuses two documents for one tool-owned pair as discovery does, and keeps every known secret
-  value secret when a declared variable cannot be read. A Bun and a Python stub host
+  value secret when a declared variable cannot be read, reading each declared variable once.
+  `write.unrepresentable`'s tokens are in the record's document order and spelt as written. The
+  core reader's `QueryError` gains `AfterQuery`, which keeps whether the receipt confirmed the
+  query record through a failure after it, and the bridge reports it as `recorded`. A Bun and a Python stub host
   run one call script through the module and get the core's native bytes. The rest of #311 is
   not in this slice: a read's `lens` or `page` line, folding and opening a record (they wait on
   the digest, flyingrobots/parley-vous#290, and drill-down, #292; `read.recorded` answers with no

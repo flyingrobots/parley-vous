@@ -183,6 +183,26 @@ pub enum QueryError {
         /// The read's exit status.
         status: u8,
     },
+    /// A failure after the query record was written (a later line refused, the receipts not
+    /// located): `error`, and whether the receipt confirmed the query record, as
+    /// [`QueryAnswer::recorded`] would have said. The query may be in the receipt whatever went
+    /// wrong after it, so this is never lost.
+    AfterQuery {
+        /// Whether the receipt confirmed the query record.
+        recorded: bool,
+        /// What failed after it: never `AfterQuery` itself.
+        error: Box<QueryError>,
+    },
+}
+
+impl QueryError {
+    /// What failed, through [`QueryError::AfterQuery`].
+    pub fn cause(&self) -> &Self {
+        match self {
+            Self::AfterQuery { error, .. } => error,
+            other => other,
+        }
+    }
 }
 
 /// Makes a read: refuses it, or records it and answers it.
@@ -228,7 +248,7 @@ where
     match answer(&mut ports, env, &mut run, accepted, &cwd, opts) {
         Ok(answer) => Ok(QueryOutcome::Answered(Box::new(answer))),
         Err(error) => {
-            if matches!(error, QueryError::Write(_)) && !run.has_ended() {
+            if matches!(error.cause(), QueryError::Write(_)) && !run.has_ended() {
                 // A refused line: status 4 where the writer recorded the failure. Otherwise the
                 // run stays without an `end`, which says truthfully that it did not finish.
                 let _ = run.end(ports.fs, ports.clock, ports.streams, SINK_FAILED_STATUS);
@@ -252,6 +272,26 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     let record = Record::from_message(&query_message(&accepted, opts.session.as_deref()))
         .map_err(QueryError::Write)?;
     let (seq, recorded) = ports.emit_recorded(run, Route::Stdout, &record)?;
+    // From here the query is written: a later failure still says whether the receipt took it.
+    finish(ports, env, run, accepted, cwd, opts, (seq, recorded)).map_err(|error| {
+        QueryError::AfterQuery {
+            recorded,
+            error: Box::new(error),
+        }
+    })
+}
+
+/// The rest of a read once its query record is written: the step that says so, the load, the
+/// ranking and `end`.
+fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    env: &E,
+    run: &mut Run,
+    accepted: AcceptedQuery,
+    cwd: &str,
+    opts: &QueryOptions,
+    (seq, recorded): (u64, bool),
+) -> Result<QueryAnswer, QueryError> {
     ports.step(
         run,
         String::from("recorded the read before answering it"),

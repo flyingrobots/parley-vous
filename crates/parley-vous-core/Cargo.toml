@@ -17,7 +17,9 @@ workspace = true
 # `arbitrary_precision` keeps a number the way it was written, so a value a double cannot hold
 # survives (spec rule (A): numbers by mathematical value).
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
-serde_json = { version = "1", default-features = false, features = ["alloc", "arbitrary_precision"] }
+# `raw_value` lets the bridge take an embedded record's own text from a payload, so a number is
+# named in a refusal in document order and as the tool wrote it.
+serde_json = { version = "1", default-features = false, features = ["alloc", "arbitrary_precision", "raw_value"] }
 # SHA-256 for the state directory's key (spec §5) and, later, a sidecar's digest: RustCrypto's audited
 # `sha2`, pinned to an exact release more than two weeks old, `no_std` (default features off, so no `std`
 # and not the `asm` feature). It still uses CPU intrinsics on x86 and aarch64 where the CPU has them (with
