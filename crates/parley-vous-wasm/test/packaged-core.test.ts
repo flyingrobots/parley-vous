@@ -143,6 +143,13 @@ if (modulePath !== undefined) {
       });
       expect(mismatch.status).toBe(1);
       expect(JSON.parse(readFileSync(pinsPath, "utf8"))).toEqual(wrong);
+      const readerConsumer = join(dir, "package/packed-reader.mjs");
+      cpSync(join(import.meta.dir, "fixtures/packed-reader.mjs"), readerConsumer);
+      const plan = spawnSync(process.execPath, [readerConsumer], { cwd: dir, encoding: "utf8" });
+      expect(plan.status, plan.stderr).toBe(0);
+      writeFileSync(join(dir, "package/core/identity.json"), JSON.stringify(wrong));
+      const broken = spawnSync(process.execPath, [readerConsumer, "--mismatch"], { cwd: dir, encoding: "utf8" });
+      expect(broken.status, broken.stderr).toBe(0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

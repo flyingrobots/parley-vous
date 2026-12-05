@@ -128,8 +128,10 @@ if (modulePath === undefined) {
   });
 
   test("planning a drill-down returns its full plan and ordered refusals without touching a host", () => {
-    const host = new MemoryHost();
-    const bridge = instantiateBridge(module, host.ports());
+    const ports = new Proxy(new MemoryHost().ports(), {
+      get(_target, key) { return () => { throw new Error(`planning invoked ${String(key)}`); }; },
+    });
+    const bridge = instantiateBridge(module, ports);
     const question = { asker: { tool: "fixture" }, view: "what-failed", window: { from: 0, to: 5 }, records: [{ run: "r", seq: 0 }] };
     const plan = (request: object) => JSON.parse(strict.decode(bridge.planOpen(utf8.encode(JSON.stringify({ request })))));
     expect(plan(question)).toEqual({
@@ -142,7 +144,45 @@ if (modulePath === undefined) {
       "query.asker_unnamed", "query.view_missing", "query.window_missing", "open.records_missing",
     ]);
     expect(invalid.refusals.every((r: Record<string, string>) => r.field && r.problem && r.remedy && r.section)).toBe(true);
-    expect(host.written("stdout").length + host.written("stderr").length).toBe(0);
+  });
+
+  test("a complete drill-down returns the recorded identity, load and ordered references", () => {
+    const host = new MemoryHost();
+    const bridge = instantiateBridge(module, host.ports());
+    const id = { run: "missing", seq: 0 };
+    const query = { event: "query", _schema: { id: "parley-vous.query", version: "1.0.0" },
+      asker: { tool: "fixture" }, view: "what-failed", window: { from: 0, to: 5 }, records: [id, id] };
+    const result = JSON.parse(strict.decode(bridge.read(utf8.encode(JSON.stringify({
+      query, load: { history: ["absent.jsonl"], sidecars: false }, complete: true,
+    })))));
+    expect(result.outcome.code).toBe("read.recorded");
+    const detail = result.complete;
+    expect(detail.records).toEqual([id, id]);
+    expect(detail.query.run).toBe(detail.run);
+    expect(detail.opened.map((r: { outcome: string }) => r.outcome)).toEqual(["run_not_found", "run_not_found"]);
+    expect(detail.load.defects.some((d: { code: string }) => d.code === "history.unreadable")).toBe(true);
+    expect(detail.counts.runNotFound).toBe(2);
+    expect(host.files().some(([path]) => path === detail.receipt)).toBe(true);
+  });
+
+  test("the JavaScript reader profile keeps an inexact line as raw evidence and preserves a bigint exactly once", () => {
+    const host = new MemoryHost();
+    const raw = '{"event":"thing","seq":0,"run":"seen","x":1e-400}';
+    const exact = '{"event":"thing","seq":1,"run":"seen","x":9007199254740993123,"nullable":null}';
+    host.nodes.set("/work/profile.jsonl", { kind: "file", bytes: utf8.encode(raw + "\n" + exact + "\n") });
+    const bridge = instantiateBridge(module, host.ports());
+    const query = { event: "query", _schema: { id: "parley-vous.query", version: "1.0.0" },
+      asker: { tool: "fixture" }, view: "what-failed", window: { from: 0, to: 5 },
+      records: [{ run: "seen", seq: 0 }, { run: "seen", seq: 1 }, { run: "seen", seq: 1 }] };
+    const text = strict.decode(bridge.read(utf8.encode(JSON.stringify({
+      query, load: { history: ["profile.jsonl"], javascriptNumbers: true }, complete: true,
+    }))));
+    const result = JSON.parse(text);
+    expect(result.outcome.code).toBe("read.recorded");
+    expect(result.complete.load.quarantined).toContainEqual(expect.objectContaining({ code: "line.number_unrepresentable", raw, seq: 0 }));
+    expect(result.complete.opened.map((r: { outcome: string }) => r.outcome)).toEqual(["seq_not_found", "opened", "opened"]);
+    expect(text.match(/"x":9007199254740993123/g)?.length).toBe(1);
+    expect(text).toContain('"nullable":null');
   });
 
   describe("identity", () => {
