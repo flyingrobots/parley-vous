@@ -95,7 +95,7 @@ pub use number::values_agree;
 pub use open::{
     AcceptedOpen, OpenAnswer, OpenBudgetRequest, OpenCounts, OpenOutcome, OpenOutcomeKind,
     OpenRefusal, OpenRefusalCode, OpenRefusalField, OpenRequest, Opened, RecordKey, RecordRequest,
-    apply_byte_budget, open_one, open_records, plan_open, record_bytes,
+    open_in_order, open_one, open_records, plan_open, record_bytes,
 };
 pub use path::{PathError, normalise};
 pub use query::{

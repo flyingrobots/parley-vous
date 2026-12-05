@@ -1632,3 +1632,30 @@ fn a_sidecar_event_a_projection_carries_has_no_entry_and_accounts_for_its_source
     assert_eq!((b.sidecars.len(), codes(&b)), (0, vec![]));
     assert_eq!(b.projections[0].withheld, vec![1]);
 }
+
+#[test]
+fn an_intact_sidecar_says_whether_the_record_at_its_source_is_exactly_what_it_stores() {
+    let (fs, env) = with_sidecar(STORED, "r/2.json");
+    assert!(bundle(&load(&fs, &env), RUN).sidecars[0].matches_record);
+    // An inline copy of seq 2 that disagrees stands, so the record is not the sidecar's.
+    let (mut fs, env) = world_with_home();
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            rec(RUN, 2, 2, ",\"big\":\"inline\""),
+            sidecar_event(RUN, 3, 2, "r/2.json", STORED),
+        ]),
+    );
+    put(&mut fs, &format!("{RECEIPTS}/r/2.json"), STORED);
+    let l = load(&fs, &env);
+    let b = bundle(&l, RUN);
+    assert_eq!(b.sidecars[0].state, SidecarState::Intact);
+    assert!(!b.sidecars[0].matches_record);
+    assert_eq!(b.records[1].value["big"], "inline");
+    // A sidecar that is not intact matches nothing.
+    let (mut fs, env) = with_sidecar(STORED, "r/2.json");
+    fs.remove_file(&format!("{RECEIPTS}/r/2.json")).unwrap();
+    assert!(!bundle(&load(&fs, &env), RUN).sidecars[0].matches_record);
+}

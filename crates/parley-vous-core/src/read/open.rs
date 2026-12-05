@@ -27,12 +27,16 @@
 //!
 //! A sidecar's contents are checked by the loader, which compares the stored bytes with the
 //! declared `bytes` and `sha256` before it restores the record (§5); the drill-down reports the
-//! loader's [`SidecarResolution`] and reads nothing a second time.
+//! loader's [`SidecarResolution`] and reads nothing a second time. A record restored from a
+//! sidecar opens with the sidecar that restored it ([`LoadedRecord::restored_by`]); a `sidecar`
+//! event opened by its own `seq` brings the record it stores only when the bundle's record at its
+//! source is exactly that record ([`SidecarResolution::matches_record`]).
 //!
 //! `budget.ms` is accepted and recorded; the deadline it states is checked when the read's deadline
 //! exists in the core (flyingrobots/parley-vous#290), as a plain read's is.
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -326,19 +330,92 @@ impl Opened {
     }
 }
 
-/// A record's size as the drill-down returns it: the UTF-8 bytes of its JSON text, compact, every
-/// number spelt as it was read.
+/// A record's size as the drill-down returns it: the length in UTF-8 bytes of its JSON as the core
+/// renders it, compact. A number is rendered from its value as read, not copied from the line, so
+/// `1E2` renders, and costs, as `1e+2`. A digest's size is its rendered line too.
 pub fn record_bytes(record: &LoadedRecord) -> u64 {
     serde_json::to_string(&record.value)
         .map_or(0, |text| u64::try_from(text.len()).unwrap_or(u64::MAX))
 }
 
+/// One id resolved against a load, borrowing from it: nothing is copied until the byte bound has
+/// said the outcome is returned.
+struct Found<'l> {
+    outcome: OpenOutcomeKind,
+    record: Option<&'l LoadedRecord>,
+    held: Option<&'l LoadedRecord>,
+    sidecar: Option<&'l SidecarResolution>,
+    bundle: Option<Ruling>,
+    problem: Option<String>,
+    remedy: Option<String>,
+}
+
+impl<'l> Found<'l> {
+    fn failed(outcome: OpenOutcomeKind, problem: String, remedy: &str) -> Self {
+        Self {
+            outcome,
+            record: None,
+            held: None,
+            sidecar: None,
+            bundle: None,
+            problem: Some(problem),
+            remedy: Some(String::from(remedy)),
+        }
+    }
+
+    fn opened(record: &'l LoadedRecord, bundle: Ruling) -> Self {
+        Self {
+            outcome: OpenOutcomeKind::Opened,
+            record: Some(record),
+            held: None,
+            sidecar: None,
+            bundle: Some(bundle),
+            problem: None,
+            remedy: None,
+        }
+    }
+
+    /// [`Opened::cost`], each record rendered once however often it is asked for.
+    fn cost(&self, rendered: &mut BTreeMap<(&'l str, u64), u64>) -> u64 {
+        if self.outcome != OpenOutcomeKind::Opened {
+            return 0;
+        }
+        self.record
+            .iter()
+            .chain(self.held.iter())
+            .map(|r| {
+                *rendered
+                    .entry((r.run.as_str(), r.seq))
+                    .or_insert_with(|| record_bytes(r))
+            })
+            .fold(0, u64::saturating_add)
+    }
+
+    /// The outcome, its records copied out of the load.
+    fn into_opened(self, id: &RecordKey) -> Opened {
+        Opened {
+            id: id.clone(),
+            outcome: self.outcome,
+            record: self.record.cloned(),
+            held: self.held.cloned(),
+            sidecar: self.sidecar.cloned(),
+            bytes: None,
+            bundle: self.bundle,
+            problem: self.problem,
+            remedy: self.remedy,
+        }
+    }
+}
+
 /// Resolves one id against a load. Pure over the load: it reads nothing further. `own_run` is the
 /// drill-down's own run, which it does not answer with.
 pub fn open_one(load: &Load, own_run: &str, id: &RecordKey) -> Opened {
+    resolve(load, own_run, id).into_opened(id)
+}
+
+fn resolve<'l>(load: &'l Load, own_run: &str, id: &RecordKey) -> Found<'l> {
     if id.run == own_run {
-        return Opened::failed(
-            id,
+        return Found::failed(
             OpenOutcomeKind::RunNotFound,
             format!(
                 "run {} is this drill-down's own, which a read does not answer with",
@@ -358,8 +435,7 @@ pub fn open_one(load: &Load, own_run: &str, id: &RecordKey) -> Opened {
             });
             return out;
         }
-        return Opened::failed(
-            id,
+        return Found::failed(
             OpenOutcomeKind::RunNotFound,
             format!(
                 "no receipt in either location, nor any history segment read, holds run {}",
@@ -370,28 +446,42 @@ pub fn open_one(load: &Load, own_run: &str, id: &RecordKey) -> Opened {
     };
     let ruling = bundle.ruling();
     let record_at = |seq: u64| bundle.records.iter().find(|r| r.seq == seq);
-    // A sidecar involved in this id: the id is the `sidecar` event, or the record it stores.
-    let sidecar = bundle
+    // The id is a `sidecar` event: the pointer's own outcome, whatever other events name its source.
+    if let Some(pointer) = bundle.sidecars.iter().find(|s| s.seq == id.seq) {
+        return open_pointer(pointer, record_at(pointer.seq), record_at, ruling);
+    }
+    let record = record_at(id.seq);
+    // The record a sidecar restored opens with the sidecar that restored it (its provenance), even
+    // when another event naming the same source did not resolve.
+    if let Some(record) = record.filter(|r| r.from_sidecar) {
+        let restorer = bundle
+            .sidecars
+            .iter()
+            .find(|s| s.state == SidecarState::Intact && record.restored_by.contains(&s.seq));
+        return Found {
+            sidecar: restorer,
+            ..Found::opened(record, ruling)
+        };
+    }
+    // No sidecar restored it: one that was to hold it and is not intact is the outcome, and the
+    // pointer is its stand-in (§5), so it is what is returned; the contents are not claimed.
+    if let Some(sidecar) = bundle
         .sidecars
         .iter()
-        .find(|s| s.seq == id.seq)
-        .or_else(|| bundle.sidecars.iter().find(|s| s.source == Some(id.seq)));
-    if let Some(sidecar) = sidecar.filter(|s| s.state != SidecarState::Intact) {
-        // The pointer is what there is, and the contents are not claimed: when the id was the
-        // record the sidecar stores, the pointer is its stand-in (§5), so it is what is returned.
-        return Opened {
-            record: record_at(sidecar.seq).cloned(),
-            sidecar: Some(sidecar.clone()),
+        .find(|s| s.source == Some(id.seq) && s.state != SidecarState::Intact)
+    {
+        return Found {
+            record: record_at(sidecar.seq),
+            sidecar: Some(sidecar),
             bundle: Some(ruling),
-            ..Opened::failed(
-                id,
+            ..Found::failed(
                 OpenOutcomeKind::SidecarUnavailable,
                 sidecar_problem(sidecar),
                 sidecar_remedy(sidecar.state),
             )
         };
     }
-    let Some(record) = record_at(id.seq) else {
+    let Some(record) = record else {
         let held_back = bundle
             .defects
             .iter()
@@ -400,28 +490,70 @@ pub fn open_one(load: &Load, own_run: &str, id: &RecordKey) -> Opened {
         out.bundle = Some(ruling);
         return out;
     };
-    let held = sidecar
-        .filter(|s| s.seq == id.seq)
-        .and_then(|s| s.source)
-        .and_then(record_at)
-        .cloned();
-    Opened {
-        id: id.clone(),
-        outcome: OpenOutcomeKind::Opened,
-        record: Some(record.clone()),
-        held,
-        sidecar: sidecar.cloned(),
-        bytes: None,
-        bundle: Some(ruling),
-        problem: None,
-        remedy: None,
+    Found::opened(record, ruling)
+}
+
+/// A `sidecar` event opened by its own `seq`. Intact, it brings the record it stores, but only
+/// when the bundle's record at its source is exactly that record: when another copy stood or
+/// added a field, the bundle's record is not this sidecar's payload and is not shown as it.
+fn open_pointer<'l>(
+    pointer: &'l SidecarResolution,
+    record: Option<&'l LoadedRecord>,
+    record_at: impl Fn(u64) -> Option<&'l LoadedRecord>,
+    ruling: Ruling,
+) -> Found<'l> {
+    if pointer.state != SidecarState::Intact {
+        return Found {
+            record,
+            sidecar: Some(pointer),
+            bundle: Some(ruling),
+            ..Found::failed(
+                OpenOutcomeKind::SidecarUnavailable,
+                sidecar_problem(pointer),
+                sidecar_remedy(pointer.state),
+            )
+        };
+    }
+    let Some(record) = record else {
+        // An intact sidecar's event is a record of its bundle; this is not reached by a load.
+        return Found {
+            sidecar: Some(pointer),
+            bundle: Some(ruling),
+            ..Found::failed(
+                OpenOutcomeKind::SeqNotFound,
+                format!(
+                    "the sidecar event at seq {} is not a record of its run",
+                    pointer.seq
+                ),
+                "load the bundle again",
+            )
+        };
+    };
+    let source = pointer.source.unwrap_or_default();
+    if !pointer.matches_record {
+        return Found {
+            sidecar: Some(pointer),
+            problem: Some(format!(
+                "the sidecar at {} is intact, but the run's record at seq {source} is not the record it stores: another copy of that seq disagrees with it or adds to it, so that record is not returned as this sidecar's contents",
+                pointer.path
+            )),
+            remedy: Some(format!(
+                "open seq {source} for the record the reader kept and see the bundle's copies.disagree defect; the sidecar's verified bytes are at {}",
+                pointer.resolved.as_deref().unwrap_or(&pointer.path)
+            )),
+            ..Found::opened(record, ruling)
+        };
+    }
+    Found {
+        held: record_at(source),
+        sidecar: Some(pointer),
+        ..Found::opened(record, ruling)
     }
 }
 
-fn seq_not_found(id: &RecordKey, held_back: Option<&Defect>) -> Opened {
+fn seq_not_found<'l>(id: &RecordKey, held_back: Option<&Defect>) -> Found<'l> {
     match held_back {
-        Some(line) => Opened::failed(
-            id,
+        Some(line) => Found::failed(
             OpenOutcomeKind::SeqNotFound,
             format!(
                 "run {} has a line at seq {} that this reader cannot read (line {} of {}), so it is not a record and is not opened",
@@ -429,8 +561,7 @@ fn seq_not_found(id: &RecordKey, held_back: Option<&Defect>) -> Opened {
             ),
             "read the line verbatim: the load keeps its bytes in the defect that holds it back, under line.beyond_reader_limit",
         ),
-        None => Opened::failed(
-            id,
+        None => Found::failed(
             OpenOutcomeKind::SeqNotFound,
             format!("run {} holds no record at seq {}", id.run, id.seq),
             "name a seq the run's receipt holds; a quarantined line has no seq and cannot be opened (§1.4)",
@@ -464,28 +595,35 @@ const fn sidecar_remedy(state: SidecarState) -> &'static str {
     }
 }
 
-/// Applies a byte bound to outcomes in the order asked. Each id is judged against what remains, so
-/// a small record after an over-budget one may still fit and nothing is skipped silently; the
-/// bound is inclusive. An over-budget id keeps its bundle's ruling, names its cost and holds no
-/// contents.
-pub fn apply_byte_budget(outcomes: Vec<Opened>, bytes: Option<u64>) -> Vec<Opened> {
-    let Some(bound) = bytes else {
-        return outcomes;
-    };
+/// Resolves each id in the order asked and applies the byte bound as it goes, copying a record out
+/// of the load only when its outcome is returned: an id past the bound costs no copy, however
+/// large its record or often it is asked for. Each id is judged against what remains, so a small
+/// record after an over-budget one may still fit and nothing is skipped silently; the bound is
+/// inclusive. An over-budget id keeps its bundle's ruling, names its cost and holds no contents.
+pub fn open_in_order(
+    load: &Load,
+    own_run: &str,
+    ids: &[RecordKey],
+    bytes: Option<u64>,
+) -> Vec<Opened> {
+    let mut rendered = BTreeMap::new();
     let mut used: u64 = 0;
-    outcomes
-        .into_iter()
-        .map(|o| {
-            let cost = o.cost();
+    ids.iter()
+        .map(|id| {
+            let found = resolve(load, own_run, id);
+            let Some(bound) = bytes else {
+                return found.into_opened(id);
+            };
+            let cost = found.cost(&mut rendered);
             if cost == 0 || used.saturating_add(cost) <= bound {
                 used = used.saturating_add(cost);
-                return o;
+                return found.into_opened(id);
             }
             Opened {
                 bytes: Some(cost),
-                bundle: o.bundle,
+                bundle: found.bundle,
                 ..Opened::failed(
-                    &o.id,
+                    id,
                     OpenOutcomeKind::OverBudget,
                     format!(
                         "the record occupies {cost} bytes and {} of the {bound}-byte budget remain, so it is not returned: a record is whole or absent",
@@ -728,14 +866,7 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     };
     let own_run = String::from(run.started().writer.run().as_str());
     let bytes = query.budget().bytes.and_then(|b| u64::try_from(b).ok());
-    let opened = apply_byte_budget(
-        accepted
-            .records
-            .iter()
-            .map(|id| open_one(&load, &own_run, id))
-            .collect(),
-        bytes,
-    );
+    let opened = open_in_order(&load, &own_run, &accepted.records, bytes);
     let counts = OpenCounts::of(&opened);
     ports.step(
         run,

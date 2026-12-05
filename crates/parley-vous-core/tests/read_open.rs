@@ -872,12 +872,23 @@ fn an_id_naming_the_drill_downs_own_run_is_not_one_it_answers_with() {
 
 /// Puts `stored` at `<run>/<name>` beside the receipts and returns the `sidecar` event at `seq`
 /// that names it for `source`.
-fn sidecar_file(w: &mut World, run: &str, seq: u64, source: u64, name: &str, stored: &str) -> Value {
+fn sidecar_file(
+    w: &mut World,
+    run: &str,
+    seq: u64,
+    source: u64,
+    name: &str,
+    stored: &str,
+) -> Value {
     let rel = format!("{run}/{name}");
     w.fs.create_dir_all(&format!("{RECEIPTS}/{run}"), Access::Default)
         .unwrap();
-    w.fs.create_new(&format!("{RECEIPTS}/{rel}"), stored.as_bytes(), Access::Default)
-        .unwrap();
+    w.fs.create_new(
+        &format!("{RECEIPTS}/{rel}"),
+        stored.as_bytes(),
+        Access::Default,
+    )
+    .unwrap();
     json!({"event": "sidecar", "t": T0 + 60, "seq": seq, "run": run, "source": source, "path": rel,
         "bytes": stored.len(), "sha256": sha256_hex(stored.as_bytes()),
         "_schema": {"id": "parley-vous.sidecar", "version": "1.0.0"}})
@@ -888,10 +899,18 @@ fn sidecar_file(w: &mut World, run: &str, seq: u64, source: u64, name: &str, sto
 fn two_pointers(w: &mut World, run: &str, missing_seq: u64, intact_seq: u64) -> String {
     let stored = tool_result(run, 2, &json!({"rows": [1, 2, 3]})).to_string();
     let gone = sidecar_file(w, run, missing_seq, 2, "gone.json", &stored);
-    w.fs.remove_file(&format!("{RECEIPTS}/{run}/gone.json")).unwrap();
+    w.fs.remove_file(&format!("{RECEIPTS}/{run}/gone.json"))
+        .unwrap();
     let kept = sidecar_file(w, run, intact_seq, 2, "kept.json", &stored);
-    let (first, second) = if missing_seq < intact_seq { (gone, kept) } else { (kept, gone) };
-    w.receipt(run, &[head(run, 1, T0), first, second, end(run, 5, T0 + 100, 0)]);
+    let (first, second) = if missing_seq < intact_seq {
+        (gone, kept)
+    } else {
+        (kept, gone)
+    };
+    w.receipt(
+        run,
+        &[head(run, 1, T0), first, second, end(run, 5, T0 + 100, 0)],
+    );
     stored
 }
 
@@ -901,12 +920,25 @@ fn a_source_restored_by_an_intact_pointer_opens_whichever_order_a_missing_pointe
         let mut w = World::new();
         let a = run_id(1);
         let stored = two_pointers(&mut w, &a, missing, intact);
-        let answer = opened(&mut w, &ask(vec![id(&a, 2), id(&a, missing), id(&a, intact)], None));
-        assert_eq!(kinds(&answer), [OPEN, SIDECAR, OPEN], "missing {missing}, intact {intact}");
+        let answer = opened(
+            &mut w,
+            &ask(vec![id(&a, 2), id(&a, missing), id(&a, intact)], None),
+        );
+        assert_eq!(
+            kinds(&answer),
+            [OPEN, SIDECAR, OPEN],
+            "missing {missing}, intact {intact}"
+        );
         let source = &answer.opened[0];
-        assert_eq!(record_of(source).value, serde_json::from_str::<Value>(&stored).unwrap());
+        assert_eq!(
+            record_of(source).value,
+            serde_json::from_str::<Value>(&stored).unwrap()
+        );
         let restorer = source.sidecar.as_ref().unwrap();
-        assert_eq!((restorer.seq, restorer.state), (intact, SidecarState::Intact));
+        assert_eq!(
+            (restorer.seq, restorer.state),
+            (intact, SidecarState::Intact)
+        );
         let gone = &answer.opened[1];
         assert_eq!(gone.sidecar.as_ref().unwrap().state, SidecarState::Missing);
         assert!(gone.held.is_none());
@@ -916,21 +948,34 @@ fn a_source_restored_by_an_intact_pointer_opens_whichever_order_a_missing_pointe
 }
 
 #[test]
-fn an_intact_pointer_whose_source_another_copy_overrode_does_not_return_that_copy_as_its_contents() {
+fn an_intact_pointer_whose_source_another_copy_overrode_does_not_return_that_copy_as_its_contents()
+{
     let mut w = World::new();
     let a = run_id(1);
     let inline = tool_result(&a, 2, &json!({"report": "A"}));
     let stored = tool_result(&a, 2, &json!({"report": "B"})).to_string();
     let pointer = sidecar_file(&mut w, &a, 3, 2, "2.json", &stored);
-    w.receipt(&a, &[head(&a, 1, T0), inline.clone(), pointer, end(&a, 4, T0 + 100, 0)]);
+    w.receipt(
+        &a,
+        &[
+            head(&a, 1, T0),
+            inline.clone(),
+            pointer,
+            end(&a, 4, T0 + 100, 0),
+        ],
+    );
     let answer = opened(&mut w, &ask(vec![id(&a, 3), id(&a, 2)], None));
     let o = &answer.opened[0];
     assert_eq!(o.outcome, OPEN);
     assert_eq!(record_of(o).event.as_deref(), Some("sidecar"));
     // The loader kept the inline copy, A; B's digest must not be shown beside A as its contents.
     assert!(o.held.is_none(), "{:?}", o.held.as_ref().map(|h| &h.value));
-    assert!(o.problem.as_deref().unwrap().contains("disagree"), "{:?}", o.problem);
-    assert!(!o.remedy.as_deref().unwrap().is_empty());
+    assert!(
+        o.problem.as_deref().unwrap().contains("disagree"),
+        "{:?}",
+        o.problem
+    );
+    assert_ne!(o.remedy.as_deref().unwrap(), "");
     assert_eq!(o.cost(), record_bytes(record_of(o)));
     // The record at seq 2 is the bundle's, and its ruling says the copies disagree.
     let source = &answer.opened[1];
@@ -950,11 +995,7 @@ fn a_records_cost_is_its_rendered_json_so_an_exponent_costs_as_rendered() {
         "{{\"event\":\"result\",\"t\":{},\"seq\":2,\"run\":\"{a}\",\"value\":1E2,\"_schema\":{{\"id\":\"t.count\",\"version\":\"1.0.0\"}}}}",
         T0 + 50
     );
-    let text = format!(
-        "{}\n{raw}\n{}\n",
-        head(&a, 1, T0),
-        end(&a, 3, T0 + 100, 0)
-    );
+    let text = format!("{}\n{raw}\n{}\n", head(&a, 1, T0), end(&a, 3, T0 + 100, 0));
     w.fs.create_dir_all(RECEIPTS, Access::Default).unwrap();
     w.fs.create_new(&receipt_path(&a), text.as_bytes(), Access::Default)
         .unwrap();
