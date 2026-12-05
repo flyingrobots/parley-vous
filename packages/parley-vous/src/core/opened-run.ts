@@ -27,10 +27,6 @@ function requireObject(value: unknown): Record_ {
   return value as Record_;
 }
 
-function requireSingleCopy(extra?: Record_): void {
-  if (extra !== undefined) throw new TypeError("the core bridge cannot carry receiptExtra");
-}
-
 export class OpenedRun {
   private readonly bridge: Bridge;
   private readonly handle: number;
@@ -49,15 +45,20 @@ export class OpenedRun {
     if (this.ended || this.released) throw new ParleyClosed();
   }
 
-  private emit(route: Route, schema: SchemaRef, record: Record_): number {
+  private emit(route: Route, schema: SchemaRef, record: Record_, receiptExtra?: Record_): number {
     if (Object.hasOwn(record, "_schema")) throw new TypeError("a record must not supply its own _schema");
-    const invalid = unwritablePlain(record, false);
+    const extra = receiptExtra === undefined ? undefined : requireObject(plain(receiptExtra));
+    const invalid = unwritablePlain(record, false) ?? unwritablePlain(extra, false);
     if (invalid) throw new TypeError(unwritableClause(invalid));
     const pair = { id: schema.id, version: schema.version };
-    const request: EmitRequest = { route, record: { ...record, _schema: pair } };
+    const request: EmitRequest = {
+      route,
+      record: { ...record, _schema: pair },
+      ...(extra === undefined ? {} : { receiptExtra: extra }),
+    };
     const { outcome, line } = response<EmitOutcome>(this.bridge.emit(this.handle, utf8.encode(exactText(request))));
     if (outcome.code === REDACTION_CONFLICT_CODE) {
-      const pointers = (outcome.pointers ?? []).map((p) => p.replace(/^\/record(?=\/|$)/, ""));
+      const pointers = (outcome.pointers ?? []).map((p) => p.replace(/^\/(?:record|receiptExtra)(?=\/|$)/, ""));
       throw new ParleyRedactionConflict(pair, pointers, [outcome.code, ...pointers].join(" "));
     }
     if (outcome.code === REDACTION_UNCHECKED_CODE) {
@@ -70,16 +71,14 @@ export class OpenedRun {
 
   result(record: Record_, schema: SchemaRef, receiptExtra?: Record_): number {
     this.requireOpen();
-    requireSingleCopy(receiptExtra);
-    return this.emit("stdout", schema, requireObject(plain(record)));
+    return this.emit("stdout", schema, requireObject(plain(record)), receiptExtra);
   }
 
   page(cursor: string | null, hasMore: boolean, record: Record_ = {}, receiptExtra?: Record_): number {
     this.requireOpen();
-    requireSingleCopy(receiptExtra);
     const body = requireObject(plain({ event: "page", ...record, ...(cursor ? { cursor } : {}), has_more: hasMore }));
     if (body.event !== "page") throw new TypeError("a page must carry event page");
-    return this.emit("stdout", SCHEMA_IDS.page, body);
+    return this.emit("stdout", SCHEMA_IDS.page, body, receiptExtra);
   }
 
   step(decision: string, because: string, detail?: unknown): number {
@@ -87,13 +86,13 @@ export class OpenedRun {
     return this.emit("receipt", SCHEMA_IDS.step, requireObject(plain({ event: "receipt.step", decision, because, detail })));
   }
 
-  private diagnostic(event: "warning" | "error", diagnostic: Diagnostic): number {
+  private diagnostic(event: "warning" | "error", diagnostic: Diagnostic, receiptExtra?: Record_): number {
     const given = requireObject(plain(diagnostic));
     const record: Record_ = { event };
     for (const key of ["code", "problem", "remedy", "remedy_target", "measured", "limit", "retryable", "detail"]) {
       if (Object.hasOwn(given, key)) record[key] = given[key];
     }
-    return this.emit("stderr", SCHEMA_IDS[event], record);
+    return this.emit("stderr", SCHEMA_IDS[event], record, receiptExtra);
   }
 
   warning(diagnostic: Diagnostic): number {
@@ -103,8 +102,7 @@ export class OpenedRun {
 
   error(diagnostic: Diagnostic, receiptExtra?: Record_): number {
     this.requireOpen();
-    requireSingleCopy(receiptExtra);
-    return this.diagnostic("error", diagnostic);
+    return this.diagnostic("error", diagnostic, receiptExtra);
   }
 
   end(status?: number): number {
