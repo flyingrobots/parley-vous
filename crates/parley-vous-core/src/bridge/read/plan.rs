@@ -10,6 +10,58 @@ use crate::bridge::{Bridge, outcome, payload};
 use crate::read::{AcceptedQuery, OpenRefusalField, plan_open};
 
 impl Bridge {
+    /// Checks an unvalidated ranked question without consulting any host port.
+    pub fn plan_query(bytes: &[u8]) -> Vec<u8> {
+        use crate::bridge::generated::{QueryPlanOutcome, QueryPlanRequest};
+        let empty = |outcome| QueryPlanOutcome {
+            outcome,
+            query: None,
+            refusals: None,
+        };
+        let reply = match payload::read::<QueryPlanRequest>(bytes, &payload::QUERY_PLAN_REQUEST) {
+            Err(error) => empty(error),
+            Ok(input) => {
+                let mut shape = Vec::new();
+                let request = query_fields(&input.request, &mut shape);
+                match crate::read::plan_query(&request) {
+                    Ok(_) if !shape.is_empty() => empty(outcome::pointing(
+                        outcome::PAYLOAD_INVALID,
+                        shape
+                            .into_iter()
+                            .map(|p| p.replacen("/query", "/request", 1))
+                            .collect(),
+                    )),
+                    Ok(plan) => {
+                        let mut accepted = query(&plan);
+                        if let Some(fold) = plan.fold() {
+                            accepted.insert("fold".to_owned(), json!(fold));
+                        }
+                        QueryPlanOutcome {
+                            query: Some(accepted),
+                            ..empty(outcome::code("query.planned"))
+                        }
+                    }
+                    Err(reasons) => QueryPlanOutcome {
+                        refusals: Some(
+                            reasons
+                                .into_iter()
+                                .map(|r| ReadPlanRefusal {
+                                    code: r.code.as_str().to_owned(),
+                                    field: field(r.field).to_owned(),
+                                    problem: r.problem,
+                                    remedy: r.remedy,
+                                    section: r.section.to_owned(),
+                                })
+                                .collect(),
+                        ),
+                        ..empty(outcome::code("query.refused"))
+                    },
+                }
+            }
+        };
+        payload::write(&reply, &[])
+    }
+
     /// Plans the supplied drill-down using the reader's own rules. This operation has no host,
     /// clock, or run handle. A semantic refusal returns every reason, in the reader's order.
     pub fn plan_open(bytes: &[u8]) -> Vec<u8> {

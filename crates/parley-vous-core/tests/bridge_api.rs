@@ -679,7 +679,7 @@ fn a_query_of_another_schema_pair_is_unknown_schema() {
 }
 
 #[test]
-fn a_reader_validator_needs_a_registered_dispatcher_and_a_drill_down() {
+fn ranked_and_open_reads_need_a_dispatcher_for_a_validator_slot() {
     let mut world = World::new();
     let mut request: Value = serde_json::from_str(QUERY).unwrap();
     request["load"] = json!({"validatorSlot":1});
@@ -689,7 +689,7 @@ fn a_reader_validator_needs_a_registered_dispatcher_and_a_drill_down() {
     ));
     assert_eq!(
         (code(&ranked), pointers(&ranked)),
-        ("bridge.payload_invalid", vec!["/load/validatorSlot"])
+        ("bridge.callback_unavailable", vec!["/load/validatorSlot"])
     );
     request["query"]["records"] = json!([{"run":"other","seq":0}]);
     let missing = value(Bridge::read(
@@ -726,7 +726,7 @@ fn every_payload_schema_is_inside_the_evaluators_subset() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 24, "all bridge payload schemas");
+    assert_eq!(seen, 26, "all bridge payload schemas");
 }
 
 #[test]

@@ -346,6 +346,8 @@ interface bridge {
   /// An OpenPlanRequest yields an OpenPlanOutcome with either its accepted query and ids
   /// or all the reader's refusals (field, problem, remedy and section) in their reporting order.
   plan-open: func(request: list<u8>) -> list<u8>;
+  /// Plans a ranked query without host I/O. Accepts QueryPlanRequest and returns QueryPlanOutcome.
+  plan-query: func(request: list<u8>) -> list<u8>;
 }
 
 /// The five ports and the package callback dispatcher are imports; the core API is exported.

@@ -399,6 +399,55 @@ pub struct CompleteOpenedRecord {
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct CompleteRankedRead {
+    /// The read's own run id.
+    pub run: ::alloc::string::String,
+    /// The path of its receipt.
+    pub receipt: ::alloc::string::String,
+    /// The recorded question's identity.
+    pub query: OpenedId,
+    /// The accepted query, including its budget and whether it was defaulted.
+    pub question: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    /// Receipt locations, files, bundles, records and defects.
+    pub load: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    /// On success, selected record identities, ranks, reasons, full-window outcomes and tier counts.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_complete_ranked_read_ranking",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub ranking: ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    /// On success, the window's population, exclusions and held-back numbers.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_complete_ranked_read_counts",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub counts: ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    /// On success, the rendered digest line's UTF-8 byte length, including its newline.
+    #[serde(rename = "digestBytes")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_complete_ranked_read_digest_bytes",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub digest_bytes: ::core::option::Option<i64>,
+    /// On a budget decline, its bounds, phase, problem and remediation.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_complete_ranked_read_decline",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub decline: ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeclaredCommand {
     /// The command's name, as the first argument names it.
     pub name: ::alloc::string::String,
@@ -1050,6 +1099,36 @@ pub struct Outcome {
     )]
     pub withheld: ::core::option::Option<i64>,
 }
+/// The complete result of planning a ranked read, before any host I/O.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QueryPlanOutcome {
+    /// query.planned, query.refused or a bridge payload refusal.
+    pub outcome: Outcome,
+    /// The accepted question and whether its record budget was defaulted.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_query_plan_outcome_query",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub query: ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    /// All semantic refusals in the reader's evaluation order.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_query_plan_outcome_refusals",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub refusals: ::core::option::Option<::alloc::vec::Vec<ReadPlanRefusal>>,
+}
+/// A ranked read's unvalidated public question. Planning does not open a run.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QueryPlanRequest {
+    /// The caller's asker, view, window, optional budget, fold and note before validation.
+    pub request: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
 /// The reader's answer.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1079,6 +1158,13 @@ pub struct ReadAnswer {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub complete: ::core::option::Option<CompleteOpenRead>,
+    /// The complete ranked answer or decline when requested with complete.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_read_answer_ranked",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub ranked: ::core::option::Option<CompleteRankedRead>,
     /// The read's own exit status (spec §3.4), when its run ended: 4 when a sink of the read failed.
     #[serde(
         default,
@@ -1104,7 +1190,7 @@ pub struct ReadAnswer {
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReadLoadOptions {
-    /// For drill-downs, the synchronous validator to consult before merging and once per merged record.
+    /// The synchronous validator to consult before merging and once per merged record.
     #[serde(rename = "validatorSlot")]
     #[serde(
         default,
@@ -1112,7 +1198,7 @@ pub struct ReadLoadOptions {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub validator_slot: ::core::option::Option<i64>,
-    /// For drill-downs, hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation.
+    /// Hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation.
     #[serde(rename = "javascriptNumbers")]
     #[serde(
         default,
@@ -1176,7 +1262,7 @@ pub struct ReadRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub load: ::core::option::Option<ReadLoadOptions>,
-    /// For a drill-down, return complete instead of opened, including the whole load and record references into it. Omitted or false keeps the ordinary answer.
+    /// Return the complete load with references for a drill-down or a ranked read. Omitted or false keeps the ordinary answer.
     #[serde(
         default,
         deserialize_with = "deserialize_read_request_complete",
@@ -1729,6 +1815,41 @@ fn deserialize_complete_opened_record_sidecar<'de, D: ::serde::Deserializer<'de>
 ) -> ::core::result::Result<::core::option::Option<OpenedSidecar>, D::Error> {
     refuse_null_field(deserializer, "sidecar")
 }
+fn deserialize_complete_ranked_read_counts<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "counts")
+}
+fn deserialize_complete_ranked_read_decline<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "decline")
+}
+fn deserialize_complete_ranked_read_digest_bytes<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "digestBytes")
+}
+fn deserialize_complete_ranked_read_ranking<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "ranking")
+}
 fn deserialize_declared_command_errors<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<
@@ -2087,6 +2208,24 @@ fn deserialize_outcome_withheld<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
     refuse_null_field(deserializer, "withheld")
 }
+fn deserialize_query_plan_outcome_query<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "query")
+}
+fn deserialize_query_plan_outcome_refusals<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<ReadPlanRefusal>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "refusals")
+}
 fn deserialize_read_answer_answer<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<
@@ -2117,6 +2256,11 @@ fn deserialize_read_answer_opened<'de, D: ::serde::Deserializer<'de>>(
     D::Error,
 > {
     refuse_null_field(deserializer, "opened")
+}
+fn deserialize_read_answer_ranked<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<CompleteRankedRead>, D::Error> {
+    refuse_null_field(deserializer, "ranked")
 }
 fn deserialize_read_answer_recorded<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

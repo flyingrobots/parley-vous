@@ -1,5 +1,5 @@
 //! This module owns `read`: a `parley-vous.query` record, to a read the core makes, records and
-//! answers through its reader ([`query_receipts`] or [`open_records`](crate::read::open_records),
+//! answers through its reader ([`query_receipts`](crate::read::query_receipts) or [`open_records`](crate::read::open_records),
 //! spec §9). The core loads the receipt and sidecar bytes itself.
 //!
 //! The query record is built as an emitted record is: `event` `query`, the `_schema` pair
@@ -11,6 +11,7 @@
 mod complete;
 mod open;
 mod plan;
+mod ranked;
 mod validator;
 
 use alloc::borrow::ToOwned;
@@ -29,7 +30,7 @@ use crate::messages::ReadQuery;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::read::{
     AskerRequest, BudgetRequest, OVER_BUDGET, OpenRequest, QueryError, QueryOptions, QueryOutcome,
-    QueryRequest, ReaderIdentity, RefusalField, WindowRequest, query_receipts,
+    QueryRequest, ReaderIdentity, RefusalField, WindowRequest, query_with_profile,
 };
 use crate::write::StartError;
 
@@ -112,7 +113,7 @@ impl Bridge {
                     javascript = load.javascript_numbers == Some(true);
                     if let Some(slot) = load.validator_slot {
                         let at = vec![String::from("/load/validatorSlot")];
-                        if !matches!(question, Question::Open(_)) || load.validate == Some(false) {
+                        if load.validate == Some(false) {
                             return Err(outcome::pointing(outcome::PAYLOAD_INVALID, at));
                         }
                         let dispatch = self
@@ -135,8 +136,7 @@ impl Bridge {
                     (javascript, custom),
                 ))
             }) {
-                Ok((Question::Query(query), options, _, _)) => ask(host, &query, &options),
-                Ok((Question::Open(request), options, complete, (javascript, custom))) => {
+                Ok((question, options, complete, (javascript, custom))) => {
                     let numbers = match custom.as_ref() {
                         Some(validator) => crate::read::NumberProfile::Custom {
                             javascript,
@@ -145,7 +145,12 @@ impl Bridge {
                         None if javascript => crate::read::NumberProfile::JavaScript,
                         None => crate::read::NumberProfile::Exact,
                     };
-                    (open::run(host, &request, &options, complete, numbers), None)
+                    match question {
+                        Question::Open(request) => {
+                            (open::run(host, &request, &options, complete, numbers), None)
+                        }
+                        Question::Query(query) => ask(host, &query, &options, complete, numbers),
+                    }
                 }
                 Err(refused) => (answer(refused), None),
             };
@@ -162,6 +167,7 @@ fn answer(outcome: Outcome) -> ReadAnswer {
         answer: None,
         opened: None,
         complete: None,
+        ranked: None,
         status: None,
         recorded: None,
         left: None,
@@ -172,6 +178,8 @@ fn ask<F, E, C, R, S>(
     host: &mut Host<'_, F, E, C, R, S>,
     question: &QueryRequest,
     options: &QueryOptions,
+    complete: bool,
+    numbers: crate::read::NumberProfile<'_>,
 ) -> (ReadAnswer, Option<String>)
 where
     F: Filesystem,
@@ -180,16 +188,17 @@ where
     R: Randomness,
     S: Streams,
 {
-    match query_receipts(
+    match query_with_profile(
         host.fs,
         host.env,
         host.clock,
         host.randomness,
         host.streams,
         question,
-        options,
+        (options, numbers, complete),
     ) {
         // The lens the read wrote goes out beside the answer, to be spliced in as written.
+        Ok(QueryOutcome::Answered(answered)) if complete => ranked::answered(*answered),
         Ok(QueryOutcome::Answered(answered)) => (
             ReadAnswer {
                 status: Some(i64::from(answered.status)),
@@ -203,6 +212,7 @@ where
             Some(answered.digest_line),
         ),
         // A read past its budget ran and was recorded, and wrote no digest (spec §9).
+        Ok(QueryOutcome::Declined(declined)) if complete => (ranked::declined(*declined), None),
         Ok(QueryOutcome::Declined(declined)) => (
             ReadAnswer {
                 status: Some(i64::from(declined.status)),

@@ -493,6 +493,7 @@ impl LineWriter {
             seq,
             run: self.named.text(),
             order: record.order(),
+            nested_order: record.nested_order(),
         };
         let text = render_checked(&self.secrets, &mut self.refused_at, record, &parts, &body)?;
         let projection_context =
@@ -647,6 +648,7 @@ pub(crate) fn render_record_unchecked(
         seq,
         run,
         order: record.order(),
+        nested_order: record.nested_order(),
     };
     render_line(
         &parts,

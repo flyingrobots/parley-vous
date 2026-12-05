@@ -56,6 +56,7 @@ pub(crate) struct LineParts<'a> {
     pub(crate) run: &'a str,
     /// Body members to write first, in this order; the others follow in the map's order.
     pub(crate) order: &'a [&'static str],
+    pub(crate) nested_order: &'a super::MemberOrder,
 }
 
 /// Writes a line: the envelope members first (`event`, `t`, `seq`, `run`), then the body in its
@@ -75,8 +76,12 @@ pub(crate) fn render_line(
         seq,
         run,
         order,
+        nested_order,
     } = *parts;
     let mut renderer = Renderer::new(Some(shape));
+    if !nested_order.is_empty() {
+        renderer.nested_order = Some(nested_order);
+    }
     renderer.out.push_str("{\"event\":");
     renderer.string(event);
     let _ = write!(renderer.out, ",\"t\":{t},\"seq\":{seq},\"run\":");
@@ -108,6 +113,7 @@ struct Renderer<'a> {
     path: Vec<String>,
     /// Write each object's members in UTF-16 code-unit order of their names, not the map's order.
     utf16_members: bool,
+    nested_order: Option<&'a super::MemberOrder>,
 }
 
 impl<'a> Renderer<'a> {
@@ -118,6 +124,7 @@ impl<'a> Renderer<'a> {
             shape,
             path: Vec::new(),
             utf16_members: false,
+            nested_order: None,
         }
     }
 
@@ -163,7 +170,13 @@ impl<'a> Renderer<'a> {
                     return Err(Refusal::TooDeep);
                 }
                 self.out.push('{');
-                if self.utf16_members {
+                if let Some(keys) = self.nested_order.and_then(|layout| layout.get(&self.path)) {
+                    let requested = keys.iter().filter_map(|key| members.get_key_value(key));
+                    let remaining = members.iter().filter(|(key, _)| !keys.contains(key));
+                    for (index, (key, value)) in requested.chain(remaining).enumerate() {
+                        self.member(index, key, value, depth)?;
+                    }
+                } else if self.utf16_members {
                     // The map holds its members in UTF-8 byte order, which differs from UTF-16
                     // order where a name has a character from U+E000 to U+FFFF at the place
                     // another has one beyond U+FFFF. The members are written in the sorted order

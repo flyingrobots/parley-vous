@@ -73,6 +73,26 @@ export interface CompleteOpenedRecord {
     /** What the caller can do about that outcome. */
     remedy?: string;
 }
+export interface CompleteRankedRead {
+    /** The read's own run id. */
+    run: string;
+    /** The path of its receipt. */
+    receipt: string;
+    /** The recorded question's identity. */
+    query: OpenedId;
+    /** The accepted query, including its budget and whether it was defaulted. */
+    question: Record<string, unknown>;
+    /** Receipt locations, files, bundles, records and defects. */
+    load: Record<string, unknown>;
+    /** On success, selected record identities, ranks, reasons, full-window outcomes and tier counts. */
+    ranking?: Record<string, unknown>;
+    /** On success, the window's population, exclusions and held-back numbers. */
+    counts?: Record<string, unknown>;
+    /** On success, the rendered digest line's UTF-8 byte length, including its newline. */
+    digestBytes?: number | bigint;
+    /** On a budget decline, its bounds, phase, problem and remediation. */
+    decline?: Record<string, unknown>;
+}
 export interface DeclaredCommand {
     /** The command's name, as the first argument names it. */
     name: string;
@@ -355,6 +375,20 @@ export interface Outcome {
     /** On write.unrepresentable only: how many such numbers were left out of tokens because each is a declared secret or holds one. */
     withheld?: number | bigint;
 }
+/** The complete result of planning a ranked read, before any host I/O. */
+export interface QueryPlanOutcome {
+    /** query.planned, query.refused or a bridge payload refusal. */
+    outcome: Outcome;
+    /** The accepted question and whether its record budget was defaulted. */
+    query?: Record<string, unknown>;
+    /** All semantic refusals in the reader's evaluation order. */
+    refusals?: ReadPlanRefusal[];
+}
+/** A ranked read's unvalidated public question. Planning does not open a run. */
+export interface QueryPlanRequest {
+    /** The caller's asker, view, window, optional budget, fold and note before validation. */
+    request: Record<string, unknown>;
+}
 /** The reader's answer. */
 export interface ReadAnswer {
     /** What happened: the read answered, or why it could not. */
@@ -365,6 +399,8 @@ export interface ReadAnswer {
     opened?: OpenedRecord[];
     /** Opt-in drill-down answer or deadline decline. Opened record bodies are shared through this result's load. */
     complete?: CompleteOpenRead;
+    /** The complete ranked answer or decline when requested with complete. */
+    ranked?: CompleteRankedRead;
     /** The read's own exit status (spec §3.4), when its run ended: 4 when a sink of the read failed. */
     status?: number;
     /** Whether the read's receipt confirmed its query record (spec §9): false means the next read may not find it. Present when the read was recorded or tried to be. */
@@ -373,9 +409,9 @@ export interface ReadAnswer {
     left?: string[];
 }
 export interface ReadLoadOptions {
-    /** For drill-downs, the synchronous validator to consult before merging and once per merged record. */
+    /** The synchronous validator to consult before merging and once per merged record. */
     validatorSlot?: number;
-    /** For drill-downs, hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation. */
+    /** Hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation. */
     javascriptNumbers?: boolean;
     /** Additional history segments in caller order; paths may be relative to the read's working directory. */
     history?: string[];
@@ -404,7 +440,7 @@ export interface ReadRequest {
     query: Record<string, unknown>;
     /** Additional history and the loader's sidecar and validation options. */
     load?: ReadLoadOptions;
-    /** For a drill-down, return complete instead of opened, including the whole load and record references into it. Omitted or false keeps the ordinary answer. */
+    /** Return the complete load with references for a drill-down or a ranked read. Omitted or false keeps the ordinary answer. */
     complete?: boolean;
 }
 export interface ReaderPackage {

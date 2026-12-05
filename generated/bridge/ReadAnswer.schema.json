@@ -534,6 +534,74 @@
       },
       "description": "Opt-in drill-down answer or deadline decline. Opened record bodies are shared through this result's load."
     },
+    "ranked": {
+      "type": "object",
+      "required": [
+        "run",
+        "receipt",
+        "query",
+        "question",
+        "load"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "run": {
+          "type": "string",
+          "description": "The read's own run id."
+        },
+        "receipt": {
+          "type": "string",
+          "description": "The path of its receipt."
+        },
+        "query": {
+          "type": "object",
+          "required": [
+            "run",
+            "seq"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "run": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The requested run."
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "The requested sequence number, including zero for bootstrap."
+            }
+          },
+          "description": "The recorded question's identity."
+        },
+        "question": {
+          "type": "object",
+          "description": "The accepted query, including its budget and whether it was defaulted."
+        },
+        "load": {
+          "type": "object",
+          "description": "Receipt locations, files, bundles, records and defects."
+        },
+        "ranking": {
+          "type": "object",
+          "description": "On success, selected record identities, ranks, reasons, full-window outcomes and tier counts."
+        },
+        "counts": {
+          "type": "object",
+          "description": "On success, the window's population, exclusions and held-back numbers."
+        },
+        "digestBytes": {
+          "type": "integer",
+          "description": "On success, the rendered digest line's UTF-8 byte length, including its newline."
+        },
+        "decline": {
+          "type": "object",
+          "description": "On a budget decline, its bounds, phase, problem and remediation."
+        }
+      },
+      "description": "The complete ranked answer or decline when requested with complete."
+    },
     "status": {
       "type": "integer",
       "minimum": 0,

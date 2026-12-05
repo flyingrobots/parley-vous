@@ -661,7 +661,12 @@ pub(super) fn read_file_for(
     read.lines = split.lines.len();
     for line in &split.lines {
         match scan_for(&path, line.n, &line.bytes, numbers) {
-            LineOutcome::Record(record) => read.records.push(*record),
+            LineOutcome::Record(record) => {
+                if let Some(value) = record.value.as_object() {
+                    numbers.capture_order(&path, line.n, &record.raw, value);
+                }
+                read.records.push(*record);
+            }
             LineOutcome::Defect(d) => read.defects.push(d),
         }
         // The public loader treats a scanner callback's exception as failure to read this

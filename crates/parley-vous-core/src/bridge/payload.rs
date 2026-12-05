@@ -43,6 +43,10 @@ pub(super) struct Shape {
 }
 
 /// The generated schema of each payload an operation takes.
+pub(super) const QUERY_PLAN_REQUEST: Shape = Shape {
+    name: "QueryPlanRequest",
+    schema: include_str!("../../schema-data/generated/bridge/QueryPlanRequest.schema.json"),
+};
 pub(super) const OPEN_PLAN_REQUEST: Shape = Shape {
     name: "OpenPlanRequest",
     schema: include_str!("../../schema-data/generated/bridge/OpenPlanRequest.schema.json"),
