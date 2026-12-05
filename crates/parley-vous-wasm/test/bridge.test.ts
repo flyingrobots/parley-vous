@@ -39,6 +39,9 @@ function make(bridge: Bridge, call: Call): string {
     switch (call.op) {
       case "identity": return bridge.identity();
       case "start": return bridge.start(payload(call.declaration), payload(call.configuration));
+      case "capture": return bridge.capture(handle(call), payload(call.request));
+      case "uncaught": return bridge.uncaught(handle(call), payload(call.request));
+      case "input": return bridge.input(handle(call), payload(call.request));
       case "emit": return bridge.emit(handle(call), payload(call.request));
       case "end": return bridge.end(handle(call), call.status ?? -1);
       case "abort": return bridge.abort(handle(call));
@@ -60,11 +63,21 @@ if (modulePath === undefined) {
 
   describe("the call script through the module gives the core's native bytes", () => {
     const host = new MemoryHost();
-    const core = instantiate(module, host.ports());
+    const ports = host.ports();
+    ports.invokeCallback = (slot, request) => {
+      const text = strict.decode(request);
+      expect(slot).toBe(17);
+      if (text.includes('"event":"count.result"')) {
+        expect(text).toContain('"n":9007199254740993123');
+        return new TextEncoder().encode('{"contract":"human_v1","action":"render","text":"answer hunter2"}');
+      }
+      return new TextEncoder().encode('{"contract":"human_v1","action":"default_prose"}');
+    };
+    const core = instantiate(module, ports);
     const results = calls.map((call) => make(core.bridge, call));
 
     test("each result, byte for byte", () => {
-      expect(results.length).toBe(35);
+      expect(results.length).toBe(62);
       expect(results.map((r) => `${r}\n`).join("")).toBe(fixture("results.jsonl"));
     });
     test("stdout and stderr", () => {
@@ -78,6 +91,40 @@ if (modulePath === undefined) {
       });
       expect(host.files()).toEqual(expected);
     });
+  });
+
+  test("all 64 numeric corpus texts cross the bridge with their exact spelling or refusal", () => {
+    // The corpus JSON contains strings, including the input and expected rendering. Neither
+    // number under test passes through JSON.parse. The templates describe the shared host.
+    type NumericCase =
+      | { id: string; text: string; outcome: "exact"; emit: string }
+      | { id: string; text: string; outcome: "unrepresentable"; tokens: string[] };
+    const rows = (name: string): NumericCase[] => readFileSync(
+      new URL(`../../../conformance/numbers/${name}.jsonl`, import.meta.url), "utf8",
+    ).trimEnd().split("\n").map((row) => JSON.parse(row) as NumericCase);
+    const cases = rows("cases");
+    const ties = rows("ties");
+    expect([cases.length, ties.length]).toEqual([50, 14]);
+    const [request, written, refused] = fixture("number-templates.jsonl").trimEnd().split("\n");
+    if (!request || !written || !refused || !calls[1]) throw new Error("missing numeric fixture");
+    const started = fixture("results.jsonl").split("\n")[1];
+    if (!started) throw new Error("missing start outcome");
+    for (const item of [...cases, ...ties]) {
+      const host = new MemoryHost();
+      const bridge = instantiate(module, host.ports()).bridge;
+      expect(make(bridge, calls[1]), item.id).toBe(started); // run handle 1
+      const before = strict.decode(host.written("stdout"));
+      const input = request.replace('"<value>"', () => item.text);
+      const actual = strict.decode(bridge.emit(1, utf8.encode(input)));
+      if (item.outcome === "exact") {
+        const line = written.replace('"<value>"', () => item.emit);
+        expect(actual, item.id).toBe(`{"outcome":{"code":"write.written"},"line":${line}}`);
+        expect(strict.decode(host.written("stdout")), item.id).toBe(`${before}${line}\n`);
+      } else {
+        expect(actual, item.id).toBe(refused.replace('"<tokens>"', () => JSON.stringify(item.tokens)));
+        expect(strict.decode(host.written("stdout")), item.id).toBe(before);
+      }
+    }
   });
 
   describe("identity", () => {
@@ -104,6 +151,62 @@ if (modulePath === undefined) {
       expect(strict.decode(bridge.start(declaration, configuration))).toBe(
         '{"outcome":{"code":"bridge.unknown_schema","pointers":["/_schema"],"expected":"StartConfiguration","given":{"id":"x.config","version":"1.0.0"}}}',
       );
+    });
+    for (const reply of [
+      '{"contract":"human_v1","action":"failed"}',
+      '{"contract":"human_v1","action":"default_prose","text":"unexpected"}',
+      '{"contract":"history_v1","action":"withhold"}',
+    ]) {
+      test(`renderer failure disables the slot once for ${reply}`, () => {
+        const host = new MemoryHost();
+        let invoked = 0;
+        const bridge = instantiate(module, { ...host.ports(), invokeCallback: () => {
+          invoked++;
+          return utf8.encode(reply);
+        } }).bridge;
+        const start = strict.decode(bridge.start(declaration, utf8.encode('{"argv":["count","--human"],"humanRenderer":{"slot":1}}')));
+        expect(start).toContain('"code":"run.started"');
+        for (let i = 0; i < 2; i++) {
+          const request = utf8.encode('{"route":"stdout","record":{"event":"count.result","_schema":{"id":"count.result","version":"1.0.0"}}}');
+          expect(strict.decode(bridge.emit(1, request))).toContain('"code":"write.written"');
+        }
+        bridge.end(1, 0);
+        expect(invoked).toBe(1);
+        const receipt = host.files().find(([path]) => path.endsWith(".jsonl"))?.[1] ?? "";
+        expect(receipt.split('"code":"human.renderer_failed"').length - 1).toBe(1);
+        expect(receipt).not.toContain("unexpected");
+      });
+    }
+    test("an outer package failure is a writer diagnostic with a receipt-only JS stack", () => {
+      const bridge = instantiate(module, new MemoryHost().ports()).bridge;
+      bridge.start(declaration, utf8.encode('{"argv":["count","--token","hunter2"]}'));
+      const describe = () => { throw new Error("while formatting hunter2"); };
+      let reply: string;
+      try {
+        describe();
+        throw new Error("unexpected successful description");
+      } catch (failure) {
+        if (!(failure instanceof Error)) throw failure;
+        reply = strict.decode(bridge.uncaught(1, utf8.encode(JSON.stringify({
+          contract: "reporting_failure_v1", problem: failure.message, stack: failure.stack,
+        }))));
+      }
+      expect(reply).not.toContain("hunter2");
+      const result = JSON.parse(reply);
+      expect(result.line.code).toBe("uncaught.writer_failure");
+      expect(result.line.problem).toBe("while formatting [redacted]");
+      expect(result.line.detail).toBeUndefined();
+      expect(Object.keys(result.receiptCopy.detail)).toEqual(["stack"]);
+      expect(result.receiptCopy.detail.stack).toContain("Error: while formatting [redacted]");
+      expect(strict.decode(bridge.end(1, 4))).toContain('"status":4');
+    });
+    test("a host dispatcher that throws traps its calling export", () => {
+      const ports = { ...new MemoryHost().ports(), invokeCallback: (): Uint8Array => {
+        throw new Error("host dispatch unavailable");
+      } };
+      const bridge = instantiate(module, ports).bridge;
+      const config = utf8.encode('{"argv":["count","--human"],"humanRenderer":{"slot":1}}');
+      expect(() => bridge.start(declaration, config)).toThrow("host dispatch unavailable");
     });
     test("a clock that throws during start traps the call, and the error reaches the adapter", () => {
       const host = new MemoryHost();

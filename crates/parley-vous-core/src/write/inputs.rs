@@ -643,6 +643,11 @@ impl Inputs {
         })
     }
 
+    /// The original declarations in head order.
+    pub(crate) fn declared(&self) -> &[DeclaredInput] {
+        &self.declared
+    }
+
     fn find(&self, path: &str) -> Result<&DeclaredInput, InputError> {
         if self.settled {
             return Err(InputError::Settled);

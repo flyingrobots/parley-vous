@@ -17,6 +17,7 @@ PARLEY_VOUS_WASM_MODULE (see test_boundary.py).
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import stat
@@ -77,6 +78,69 @@ class HostCase(unittest.TestCase):
 
 
 class AnchoredPlacementTest(HostCase):
+    def test_bridge_head_and_history_segment_record_the_same_declared_append(self) -> None:
+        history = self.path("history")
+        probe, ports = self.probe(env={"PARLEY_VOUS_HISTORY": history})
+        declaration = {
+            "tool": "count", "version": "1", "retention": {"count": 2},
+            "commands": [{"name": "count", "intent": "count",
+                          "effects": {"reads": [], "writes": [], "network": False, "idempotent": True},
+                          "emits": [], "secrets": []}],
+        }
+        start = json.loads(probe.bridge_start(json.dumps(declaration).encode(), b'{"argv":["count"]}'))
+        self.assertEqual(start["outcome"]["code"], "run.started", start)
+        receipt, segment = (start["line"]["paths"][key] for key in ("receipt", "history"))
+        end = json.loads(probe.bridge_end(start["run"], 0))
+        self.assertEqual(end["status"], 0)
+        lines = [json.loads(line) for line in content(receipt).splitlines()]
+        effects = lines[0]["effects"]["bookkeeping"]
+        self.assertIn({"op": "append", "scope": segment}, effects)
+        self.assertIn({"op": "delete", "scope": history + "/"}, effects)
+        self.assertEqual(content(segment), content(receipt))
+        self.assertEqual(ports.open_handles(), 0)
+
+    def test_history_callback_changes_only_the_history_copy_and_scrubs_refusals(self) -> None:
+        probe, ports = self.probe(env={"PARLEY_VOUS_HISTORY": self.path("history")})
+        declaration = {
+            "tool": "count", "version": "1",
+            "commands": [{"name": "count", "intent": "count",
+                          "effects": {"reads": [], "writes": [], "network": False, "idempotent": True},
+                          "emits": [{"id": "count.result", "version": "1.0.0", "schema": {"type": "object"}}],
+                          "secrets": ["--token"]}],
+        }
+
+        def project(slot: int, data: bytes) -> bytes:
+            request = json.loads(data)
+            self.assertEqual((slot, request["contract"]), (13, "history_v1"))
+            record = request["record"]
+            if record.get("note") == "refuse":
+                return b'{"contract":"history_v1","action":"refuse","diagnostic":{"code":"tool.refused","problem":"bad hunter2","remedy":"rotate hunter2"}}'
+            if record.get("note") == "original":
+                record.update(note="projected", seq=999)
+            return json.dumps({"contract": "history_v1", "action": "project", "record": record}).encode()
+
+        ports.invoke_callback = project
+        config = {"argv": ["count", "--token", "hunter2"],
+                  "historyProjection": {"kind": "host", "slot": 13, "name": "project", "source": "source"}}
+        start = json.loads(probe.bridge_start(json.dumps(declaration).encode(), json.dumps(config).encode()))
+        self.assertEqual(start["outcome"]["code"], "run.started", start)
+        for note in ("original", "refuse"):
+            record = {"event": "count.result", "note": note, "_schema": {"id": "count.result", "version": "1.0.0"}}
+            out = json.loads(probe.bridge_emit(start["run"], json.dumps({"route": "stdout", "record": record}).encode()))
+            self.assertEqual(out["line"]["note"], note)
+        self.assertEqual(json.loads(probe.bridge_end(start["run"], 0))["status"], 0)
+        records = {}
+        for copy in ("receipt", "history"):
+            data = content(start["line"]["paths"][copy])
+            self.assertNotIn(b"hunter2", data)
+            records[copy] = [json.loads(line) for line in data.splitlines()]
+            warning = next(r for r in records[copy] if r.get("code") == "tool.refused")
+            self.assertEqual((warning["problem"], warning["remedy"]), ("bad [redacted]", "rotate [redacted]"))
+        original, refused = [r for r in records["receipt"] if r["event"] == "count.result"]
+        projected, = [r for r in records["history"] if r["event"] == "count.result"]
+        self.assertEqual((original["note"], refused["note"]), ("original", "refuse"))
+        self.assertEqual((projected["seq"], projected["note"]), (original["seq"], "projected"))
+
     def test_it_answers_creates_anchored_with_true(self) -> None:
         probe, _ = self.probe()
         self.assertTrue(probe.creates_anchored())

@@ -72,6 +72,7 @@ fn typed_operations_return_core_refusals() -> Result<(), Box<dyn Error>> {
     assert_eq!(identity.core, env!("CARGO_PKG_VERSION"));
     let request = EmitRequest {
         record: serde_json::Map::new(),
+        receipt_extra: None,
         route: Route::Receipt,
     };
     assert_eq!(
@@ -103,4 +104,13 @@ fn reader_refusals_and_original_payload_bytes_reach_the_core() {
         reply,
         br#"{"outcome":{"code":"bridge.payload_unreadable"}}"#
     );
+}
+
+#[test]
+fn input_operation_reports_a_typed_core_outcome() -> Result<(), Box<dyn Error>> {
+    let mut adapter = Adapter::default();
+    let request = parley_vous::messages::from_line(r#"{"action":"finalise"}"#)?;
+    let outcome = adapter.input(0, &request)?;
+    assert_eq!(outcome.outcome.code, "bridge.unknown_handle");
+    Ok(())
 }

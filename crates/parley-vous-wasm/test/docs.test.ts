@@ -277,7 +277,7 @@ if (witJson === undefined) {
     }
   }
 
-  const IMPORT_INTERFACES = ["filesystem", "streams", "clock", "environment", "randomness"];
+  const IMPORT_INTERFACES = ["filesystem", "streams", "clock", "environment", "randomness", "callbacks"];
   const table1d = rawRows("| Import module | Function | Core signature | WIT signature |").map(([module = "", fn = "", core = "", wit = ""]) => ({
     module: module.replaceAll("`", ""),
     fn: fn.replaceAll("`", ""),

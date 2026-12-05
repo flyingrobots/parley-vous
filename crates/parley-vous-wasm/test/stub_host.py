@@ -366,6 +366,12 @@ def _define_imports(linker: Linker, mem: GuestMemory, ports: Any) -> None:
         mem, _u32(ret), ports.current_dir(), lambda at, ok: mem.set_pair(at, mem.put_string(ok))))
     define("environment", "home-dir", [i32], [], lambda ret: _lower_env(
         mem, _u32(ret), ports.home_dir(), lambda at, ok: _lower_option_string(mem, at, ok)))
+    def invoke(slot: int, ptr: int, length: int, ret: int) -> None:
+        hook = getattr(ports, "invoke_callback", None)
+        reply = hook(_u32(slot), raw(ptr, length)) if hook is not None else b""
+        mem.set_pair(_u32(ret), mem.put_bytes(reply))
+
+    define("callbacks", "invoke", [i32, i32, i32, i32], [], invoke)
     define("randomness", "fill", [i32, i32], [], lambda length, ret: mem.set_pair(
         _u32(ret), mem.put_bytes(ports.fill(_u32(length)))))
     _define_directory_imports(define, mem, ports, text, raw)
@@ -630,6 +636,15 @@ class Probe:
 
     def bridge_start(self, declaration: bytes, configuration: bytes) -> bytes:
         return self._bridge("start", [*self.mem.put_bytes(declaration), *self.mem.put_bytes(configuration)])
+
+    def bridge_capture(self, run: int, request: bytes) -> bytes:
+        return self._bridge("capture", [_unsigned(run, 32, "run handle"), *self.mem.put_bytes(request)])
+
+    def bridge_uncaught(self, run: int, request: bytes) -> bytes:
+        return self._bridge("uncaught", [_unsigned(run, 32, "run handle"), *self.mem.put_bytes(request)])
+
+    def bridge_input(self, run: int, request: bytes) -> bytes:
+        return self._bridge("input", [_unsigned(run, 32, "run handle"), *self.mem.put_bytes(request)])
 
     def bridge_emit(self, run: int, request: bytes) -> bytes:
         return self._bridge("emit", [_unsigned(run, 32, "run handle"), *self.mem.put_bytes(request)])
