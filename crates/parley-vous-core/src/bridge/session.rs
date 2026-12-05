@@ -99,7 +99,7 @@ impl Bridge {
     /// Ended, it is `run.ended` with the exit status the process exits with (4 when a sink failed,
     /// whatever `status` said) and the `end` line as written; the handle stays open until `close`.
     /// Refused, it is the writer's code (`write.reserved_status`, `write.status_contradicts_error`,
-    /// `write.after_end`, `port.clock_refused`) with no status, and the run is as [`Run::end`]
+    /// `write.after_end`, `port.clock_refused`) with no status, and the run is as [`Run::end`](crate::write::Run::end)
     /// leaves it: open, to be ended again or given up with `abort`.
     pub fn end<F, E, C, R, S>(
         &mut self,
@@ -129,7 +129,7 @@ impl Bridge {
 
     /// Gives the run `run` up and closes its handle: the result is an [`AbortOutcome`].
     ///
-    /// A run that has not ended is taken back as [`Run::abort`] says, its receipt first, and
+    /// A run that has not ended is taken back as [`Run::abort`](crate::write::Run::abort) says, its receipt first, and
     /// `left` names every part of it that remains or may remain; one that has ended is complete
     /// and is only closed, with nothing left. A handle the bridge does not hold is
     /// `bridge.unknown_handle`, with nothing left.
