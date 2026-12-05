@@ -55,9 +55,10 @@ impl Environment for NativeEnvironment {
     }
 
     fn home_dir(&self) -> Result<Option<String>, EnvError> {
-        std::env::home_dir()
+        let home = std::env::home_dir()
             .map(|p| unicode(p.into_os_string()))
-            .transpose()
+            .transpose()?;
+        Ok(home.filter(|path| std::path::Path::new(path).is_absolute()))
     }
 }
 
