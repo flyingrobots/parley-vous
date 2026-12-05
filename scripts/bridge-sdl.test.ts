@@ -139,7 +139,6 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
       "EmitRequest.receiptExtra": { record: {}, route: "stdout", receiptExtra: lens },
       "EmitOutcome.receiptCopy": { outcome, receiptCopy: lens },
       "EmitRequest.record": { record: lens, route: "stdout" },
-      "StartupResolution.resolved": { resolved: lens },
       "StartConfiguration.resolved": { argv: [], resolved: lens },
       "StartupResolution.resolved": { resolved: lens },
       "EmitOutcome.line": { outcome, line: lens },
