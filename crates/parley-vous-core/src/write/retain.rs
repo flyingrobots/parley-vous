@@ -259,6 +259,8 @@ pub enum RetentionOutcome {
         counted: u64,
         /// The receipt file names, oldest first.
         receipts: Vec<String>,
+        /// Why each in `receipts` could be deleted, in the same order.
+        routes: Vec<EligibleBy>,
         /// The receipt file names a live pass would spare: something other than a directory is
         /// at their sidecar name.
         spared: Vec<String>,
@@ -277,6 +279,8 @@ pub enum RetentionOutcome {
         counted: u64,
         /// The receipt file names whose bundles are wholly gone, oldest first.
         receipts: Vec<String>,
+        /// Why each in `receipts` could be deleted, in the same order.
+        routes: Vec<EligibleBy>,
         /// The receipt file names whose deletion began and did not finish: the receipt could not
         /// be removed (its sidecars are kept), or its sidecar directory could not be wholly
         /// removed.
@@ -324,6 +328,20 @@ pub enum StrandCause {
     InspectionFailed,
     /// The rename back failed with a host error.
     HostError,
+    /// The receipt is the run's own and it went back, but its writer resumed meanwhile and made
+    /// a new sidecar directory at the stem: the old sidecars stay aside, both are evidence, and
+    /// merging them is an operator's task.
+    WriterResumed,
+}
+
+/// Why a receipt could be deleted (spec §5.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EligibleBy {
+    /// It is complete: its last line is a newline-terminated `end`.
+    Completed,
+    /// It is incomplete and has gone unmodified for more than 24 hours by the filesystem's
+    /// clock: its run is treated as crashed.
+    Idle,
 }
 
 /// Where a host error stopped a pass.
@@ -584,6 +602,7 @@ impl Pass {
             RetentionOutcome::Deleted {
                 counted,
                 receipts,
+                routes,
                 spared,
                 conflicted,
                 stopped,
@@ -591,6 +610,7 @@ impl Pass {
             } => RetentionOutcome::WouldDelete {
                 counted,
                 receipts,
+                routes,
                 spared,
                 conflicted,
                 stopped,

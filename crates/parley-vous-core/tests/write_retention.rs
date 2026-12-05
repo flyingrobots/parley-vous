@@ -30,7 +30,7 @@ use parley_vous_core::port::{
     MonotonicNanos, UnixMillis, UnixNanos,
 };
 use parley_vous_core::write::{
-    DeclaredSecrets, HeadInput, NotRetained, Recovery, Refusal, Retained, Retention,
+    DeclaredSecrets, EligibleBy, HeadInput, NotRetained, Recovery, Refusal, Retained, Retention,
     RetentionOutcome, Run, SecretSet, StartConfig, Stop, StopAt, StrandCause, Stranded, build_head,
     collect_secret_values, reserve_run,
 };
@@ -364,6 +364,12 @@ fn a_dry_run_deletes_nothing_and_says_so() {
         RetentionOutcome::WouldDelete {
             counted: 4,
             receipts: vec![file("A1"), file("A2"), file("A3")],
+
+            routes: vec![
+                EligibleBy::Completed,
+                EligibleBy::Completed,
+                EligibleBy::Completed
+            ],
             spared: vec![],
             conflicted: vec![],
             stopped: None,
@@ -421,6 +427,8 @@ fn retention_deletes_a_bundles_sidecar_directory_with_its_receipt() {
         RetentionOutcome::Deleted {
             counted: 2,
             receipts: vec![file("OLD")],
+
+            routes: vec![EligibleBy::Completed],
             unfinished: vec![],
             left: vec![],
             spared: vec![],
@@ -484,6 +492,9 @@ struct Racing {
     /// Just before the directory at the receipt's stem is moved aside, a regular file takes its
     /// place.
     file_at_stem_before_move: bool,
+    /// At the first look at a receipt under its quarantine name, its writer resumes: it appends
+    /// to the receipt, and makes a new sidecar directory at the stem.
+    resume_at_check: Cell<bool>,
     /// What the receipt's run appends at the `nth` look, when `replace` is `None`: a step line
     /// unless this says otherwise.
     append_bytes: Option<Vec<u8>>,
@@ -519,6 +530,7 @@ impl Racing {
             newcomer_done: Cell::new(false),
             newcomer_between_renames: false,
             file_at_stem_before_move: false,
+            resume_at_check: Cell::new(false),
             append_bytes: None,
             crash_after_rename: None,
             renames: Cell::new(0),
@@ -698,6 +710,23 @@ impl Filesystem for Racing {
         }
         if relative.starts_with(".retention-")
             && relative.strip_suffix(".held").is_some()
+            && self.resume_at_check.replace(false)
+        {
+            let mut fs = self.inner.borrow_mut();
+            let stem = self.name.strip_suffix(".jsonl").unwrap();
+            fs.append(
+                &format!("{DIR}/{relative}"),
+                STEP_LINE.as_bytes(),
+                IfAbsent::Fail,
+            )
+            .unwrap();
+            fs.create_dir_all(&format!("{DIR}/{stem}"), Access::OwnerOnly)
+                .unwrap();
+            fs.create_new(&format!("{DIR}/{stem}/2.json"), b"new", Access::OwnerOnly)
+                .unwrap();
+        }
+        if relative.starts_with(".retention-")
+            && relative.strip_suffix(".held").is_some()
             && self.fail_held_look_once.replace(false)
         {
             return Err(FsError::new(FsErrorKind::Other, "eio".into()));
@@ -811,6 +840,8 @@ fn retention_spares_a_receipt_that_moved_since_the_decision() {
         RetentionOutcome::Deleted {
             counted: 2,
             receipts: vec![],
+
+            routes: vec![],
             unfinished: vec![],
             left: vec![],
             spared: vec![],
@@ -913,6 +944,8 @@ fn retention_counts_the_runs_own_receipt_and_never_deletes_it() {
         RetentionOutcome::Deleted {
             counted: 2,
             receipts: vec![file("PRIOR")],
+
+            routes: vec![EligibleBy::Completed],
             unfinished: vec![],
             left: vec![],
             spared: vec![],
@@ -973,6 +1006,8 @@ fn the_tools_own_excess_is_still_expired_oldest_first_and_a_neighbours_receipts_
         RetentionOutcome::Deleted {
             counted: 51,
             receipts: vec![file("A000")],
+
+            routes: vec![EligibleBy::Completed],
             unfinished: vec![],
             left: vec![],
             spared: vec![],
@@ -1074,6 +1109,8 @@ fn a_bundle_whose_sidecar_removal_fails_partway_is_reported_with_what_remains() 
         RetentionOutcome::Deleted {
             counted: 2,
             receipts: vec![],
+
+            routes: vec![],
             unfinished: vec![file("PART")],
             left: vec![format!("{DIR}/{}", aside[0])],
             spared: vec![],
@@ -1096,7 +1133,11 @@ fn a_bundle_whose_sidecar_removal_fails_partway_is_reported_with_what_remains() 
         "what remains is never put back at the stem, which a new receipt may own"
     );
     let step = step_of(&retained);
-    assert_eq!(step["detail"]["unfinished"], json!([file("PART")]));
+    // Round 13 (CodeRabbit): what remains of each unfinished bundle is in the step.
+    assert_eq!(
+        step["detail"]["unfinished"],
+        json!([{"receipt": file("PART"), "left": [format!("{DIR}/{}", aside[0])]}])
+    );
     assert_eq!(
         end(&mut w, &mut run),
         0,
@@ -1126,8 +1167,14 @@ fn a_receipt_that_cannot_be_removed_keeps_its_sidecars() {
         RetentionOutcome::Deleted {
             counted: 2,
             receipts: vec![],
+
+            routes: vec![],
             unfinished: vec![file("STUCK")],
-            left: vec![format!("{DIR}/{}", file("STUCK"))],
+            // Round 13, finding 2: each part where it is, the sidecars back at the stem.
+            left: vec![
+                format!("{DIR}/{}", file("STUCK")),
+                format!("{DIR}/{}", rid("STUCK")),
+            ],
             spared: vec![],
             conflicted: vec![],
             // Round 10, finding 5: a host error stops the pass.
@@ -1192,6 +1239,8 @@ fn a_sidecar_name_that_is_a_link_spares_the_bundle_and_its_target() {
         RetentionOutcome::Deleted {
             counted: 2,
             receipts: vec![],
+
+            routes: vec![],
             unfinished: vec![],
             left: vec![],
             spared: vec![file("OLD")],
@@ -1427,6 +1476,8 @@ fn another_tools_receipt_swapped_in_before_the_deletion_is_not_deleted() {
         RetentionOutcome::Deleted {
             counted: 3,
             receipts: vec![],
+
+            routes: vec![],
             unfinished: vec![],
             left: vec![],
             spared: vec![],
@@ -1518,6 +1569,8 @@ fn another_tools_receipt_swapped_in_after_the_final_owner_read_is_not_deleted() 
         RetentionOutcome::Deleted {
             counted: 2,
             receipts: vec![],
+
+            routes: vec![],
             unfinished: vec![],
             left: vec![],
             spared: vec![],
@@ -1587,6 +1640,8 @@ fn a_file_whose_name_was_taken_meanwhile_is_left_under_its_quarantine_name_and_r
         RetentionOutcome::Deleted {
             counted: 2,
             receipts: vec![],
+
+            routes: vec![],
             unfinished: vec![],
             left: vec![],
             spared: vec![],
@@ -2165,6 +2220,8 @@ fn a_dry_run_leaves_the_tree_byte_identical_and_says_what_it_would_do() {
         RetentionOutcome::WouldDelete {
             counted: 4,
             receipts: vec![file("OLDER"), file("SWAP")],
+
+            routes: vec![EligibleBy::Completed, EligibleBy::Completed],
             spared: vec![],
             conflicted: vec![],
             stopped: None,
@@ -2242,6 +2299,8 @@ fn a_file_at_the_sidecar_name_spares_the_bundle() {
         RetentionOutcome::Deleted {
             counted: 2,
             receipts: vec![],
+
+            routes: vec![],
             unfinished: vec![],
             left: vec![],
             spared: vec![file("OLD")],
@@ -2318,6 +2377,8 @@ fn a_dry_run_the_bootstrap_announced_deletes_nothing_whatever_the_head_says() {
         RetentionOutcome::WouldDelete {
             counted: 2,
             receipts: vec![file("OLD")],
+
+            routes: vec![EligibleBy::Completed],
             spared: vec![],
             conflicted: vec![],
             stopped: None,
@@ -3091,6 +3152,8 @@ fn a_moved_sidecar_entry_that_cannot_be_looked_at_stays_quarantined() {
         RetentionOutcome::Deleted {
             counted: 2,
             receipts: vec![],
+
+            routes: vec![],
             unfinished: vec![],
             left: vec![],
             spared: vec![],
@@ -3142,6 +3205,8 @@ fn a_host_error_quarantining_the_oldest_stops_the_pass() {
         RetentionOutcome::Deleted {
             counted: 3,
             receipts: vec![],
+
+            routes: vec![],
             unfinished: vec![],
             left: vec![],
             spared: vec![],
@@ -3172,6 +3237,8 @@ fn a_tail_that_cannot_be_read_stops_the_pass() {
         RetentionOutcome::Deleted {
             counted: 2,
             receipts: vec![],
+
+            routes: vec![],
             unfinished: vec![],
             left: vec![],
             spared: vec![],
@@ -3209,6 +3276,8 @@ fn a_host_error_checking_the_quarantined_receipt_stops_the_pass() {
         RetentionOutcome::Deleted {
             counted: 3,
             receipts: vec![],
+
+            routes: vec![],
             unfinished: vec![],
             left: vec![],
             spared: vec![],
@@ -3302,6 +3371,8 @@ fn a_transient_head_read_error_stops_the_pass_and_deletes_nothing() {
         RetentionOutcome::Deleted {
             counted: 3,
             receipts: vec![],
+
+            routes: vec![],
             unfinished: vec![],
             left: vec![],
             spared: vec![],
@@ -3409,6 +3480,8 @@ fn a_stem_recovery_could_not_resolve_is_never_deleted_as_sidecars() {
         RetentionOutcome::Deleted {
             counted: 2,
             receipts: vec![],
+
+            routes: vec![],
             unfinished: vec![],
             left: vec![],
             spared: vec![],
@@ -3445,6 +3518,8 @@ fn a_dry_run_that_stopped_says_where_and_why() {
         RetentionOutcome::WouldDelete {
             counted: 2,
             receipts: vec![],
+
+            routes: vec![],
             spared: vec![],
             conflicted: vec![],
             stopped: Some(expected_stop),
@@ -3506,5 +3581,207 @@ fn each_part_of_a_bundle_whose_rollback_half_failed_is_reported_where_it_is() {
             quarantined_as: aside[0].clone(),
             cause: StrandCause::HostError,
         }]
+    );
+}
+
+// Round 13, finding 1: sidecars are tied to the very receipt they were moved aside with, by its
+// first line's digest. A receipt of the same tool and the same run id with another head does
+// not get them.
+#[test]
+fn sidecars_aside_do_not_go_back_behind_another_head_of_the_same_tool_and_run() {
+    let mut fs = memory();
+    plant(&mut fs, "SAME", "count", -2 * DAY_MS, true);
+    sidecars(&mut fs, "SAME", &["1.json"]);
+    let mut racing = Racing::new(fs, &file("SAME"), 0);
+    racing.crash_after_rename = Some(1);
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        retain(&mut w, &mut run, 1);
+    }));
+    assert!(died.is_err());
+    w.fs.crash_after_rename = None;
+    {
+        let fs = w.fs.inner.get_mut();
+        fs.remove_file(LOCK).unwrap();
+        fs.remove_file(&format!("{DIR}/{}", file("SAME"))).unwrap();
+        let other_head = head_line_for("count", &rid("SAME")).replace("\"t\":1", "\"t\":7");
+        fs.create_new(
+            &format!("{DIR}/{}", file("SAME")),
+            (other_head + STEP_LINE + END_LINE).as_bytes(),
+            Access::Default,
+        )
+        .unwrap();
+    }
+    let mut later = start(&mut w, tool("count", 2));
+    let retained = retain(&mut w, &mut later, 10);
+    let fs = w.fs.inner.into_inner();
+    assert!(
+        !exists(&fs, &format!("{DIR}/{}", rid("SAME"))),
+        "{:?}",
+        retained.recovery
+    );
+    let aside = quarantined(&fs);
+    assert_eq!(
+        retained.recovery.stranded,
+        vec![Stranded {
+            receipt: rid("SAME"),
+            quarantined_as: aside[0].clone(),
+            cause: StrandCause::OwnershipUnconfirmed,
+        }]
+    );
+}
+
+/// A world whose working directory, and so its receipt directory, has a literal `[redacted]`
+/// in its path, with one old completed receipt of this tool.
+fn world_under_a_literal_marker() -> (World<MemoryFilesystem>, String) {
+    let dir = String::from("/work/[redacted]/.parley-vous/receipts");
+    let mut fs = MemoryFilesystem::new(at(-30 * DAY_MS));
+    fs.create_dir_all(&dir, Access::Default).unwrap();
+    fs.set_time(at(-2 * DAY_MS));
+    fs.create_new(
+        &format!("{dir}/{}", file("OLD")),
+        (planted("OLD", "count") + END_LINE).as_bytes(),
+        Access::Default,
+    )
+    .unwrap();
+    fs.set_time(at(0));
+    let mut w = world_on(fs);
+    w.env = MemoryEnvironment::new("/work/[redacted]");
+    w.env.set_var("XDG_STATE_HOME", "/state");
+    (w, dir)
+}
+
+// Round 13, finding 4 (CodeRabbit): a scope the head redacted never authorizes a deletion, even
+// when its redacted text happens to cover the receipt directory.
+#[test]
+fn a_redacted_delete_scope_authorizes_nothing() {
+    let (mut w, dir) = world_under_a_literal_marker();
+    let mut run = start(
+        &mut w,
+        Start {
+            delete: Some("/work/classified/"),
+            secrets: &["classified"],
+            ..tool("count", 1)
+        },
+    );
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::NotPerformed(NotRetained::Undeclared)
+    );
+    assert!(exists(&w.fs, &format!("{dir}/{}", file("OLD"))));
+}
+
+// Round 13, finding 4: a scope that literally holds the marker, and was not redacted, still does.
+#[test]
+fn a_scope_that_literally_holds_the_marker_still_authorizes() {
+    let (mut w, dir) = world_under_a_literal_marker();
+    let mut run = start(
+        &mut w,
+        Start {
+            delete: Some("/work/[redacted]/"),
+            ..tool("count", 1)
+        },
+    );
+    retain(&mut w, &mut run, 1);
+    assert!(!exists(&w.fs, &format!("{dir}/{}", file("OLD"))));
+}
+
+// Round 13, finding 6 (CodeRabbit): a writer that resumes while its old sidecars are aside and
+// makes a new sidecar directory at the stem: both are kept, the old ones stranded as such.
+#[test]
+fn a_writer_that_resumes_keeps_its_new_sidecars_and_its_old_ones_aside() {
+    let mut fs = memory();
+    plant(&mut fs, "IDLE", "count", -2 * DAY_MS, false);
+    sidecars(&mut fs, "IDLE", &["1.json"]);
+    let racing = Racing::new(fs, &file("IDLE"), 0);
+    racing.resume_at_check.set(true);
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let fs = w.fs.inner.into_inner();
+    assert!(
+        exists(&fs, &format!("{DIR}/{}", file("IDLE"))),
+        "{:?}",
+        retained.outcome
+    );
+    assert_eq!(
+        fs.read(&format!("{DIR}/{}/2.json", rid("IDLE"))).unwrap(),
+        b"new"
+    );
+    let aside = quarantined(&fs);
+    assert_eq!(aside.len(), 1, "{aside:?}");
+    assert!(exists(&fs, &format!("{DIR}/{}/1.json", aside[0])));
+    let RetentionOutcome::Deleted { stranded, .. } = &retained.outcome else {
+        panic!("{:?}", retained.outcome);
+    };
+    assert_eq!(
+        stranded,
+        &vec![Stranded {
+            receipt: rid("IDLE"),
+            quarantined_as: aside[0].clone(),
+            cause: StrandCause::WriterResumed,
+        }]
+    );
+    let because = step_of(&retained)["because"].as_str().unwrap().to_owned();
+    assert!(because.contains("writer resumed"), "{because}");
+}
+
+// Round 13, finding 7 (CodeRabbit): a head of this writer's shape is counted however large its
+// `resolved` is: its identity comes first in the line and its `_schema` last, and only those
+// are read.
+#[test]
+fn a_receipt_with_a_huge_head_is_still_counted() {
+    let mut w = world();
+    let big = "x".repeat(3 * 1024 * 1024);
+    let head = format!(
+        r#"{{"event":"receipt.head","t":1,"seq":1,"run":"{}","tool":"count","v":"1.0.0","argv":[],"resolved":{{"big":"{big}"}},"inputs":[],"_schema":{{"id":"parley-vous.receipt.head","version":"1.0.0"}}}}"#,
+        rid("BIG")
+    ) + "\n";
+    plant_bytes(
+        &mut w.fs,
+        &file("BIG"),
+        (head + STEP_LINE + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert!(
+        !exists(&w.fs, &format!("{DIR}/{}", file("BIG"))),
+        "{:?}",
+        retained.outcome
+    );
+}
+
+// Round 13, finding 9 (CodeRabbit): the step says by which route each bundle could be deleted.
+#[test]
+fn the_step_says_why_each_deleted_bundle_could_be() {
+    let mut w = world();
+    plant(&mut w.fs, "IDLE", "count", -2 * DAY_MS, false);
+    plant(&mut w.fs, "DONE", "count", -HOUR_MS, true);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Deleted {
+            counted: 3,
+            receipts: vec![file("IDLE"), file("DONE")],
+            routes: vec![EligibleBy::Idle, EligibleBy::Completed],
+            unfinished: vec![],
+            left: vec![],
+            spared: vec![],
+            conflicted: vec![],
+            stopped: None,
+            stranded: vec![],
+        }
+    );
+    let step = step_of(&retained);
+    assert_eq!(
+        step["detail"]["routes"],
+        json!([
+            {"receipt": file("IDLE"), "eligible_by": "idle"},
+            {"receipt": file("DONE"), "eligible_by": "completed"}
+        ])
     );
 }

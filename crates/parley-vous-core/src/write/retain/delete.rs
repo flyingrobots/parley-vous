@@ -81,7 +81,7 @@ use alloc::vec::Vec;
 use super::candidates::{
     Judgement, Seen, SidecarName, eligible, head_is_of_run, head_tool, judge, observe, sidecar_name,
 };
-use super::{RetentionOutcome, Stop, StopAt, StrandCause, Stranded};
+use super::{EligibleBy, RetentionOutcome, Stop, StopAt, StrandCause, Stranded};
 use crate::port::{DirHandle, EntryKind, Filesystem, FsErrorKind, Randomness, UnixNanos};
 
 mod names;
@@ -219,6 +219,11 @@ impl Deleting<'_> {
         }
         RetentionOutcome::Deleted {
             counted,
+            routes: tally
+                .receipts
+                .iter()
+                .map(|_| EligibleBy::Completed)
+                .collect(),
             receipts: tally.receipts,
             unfinished: tally.unfinished,
             left: tally.left,

@@ -41,6 +41,7 @@ fn cause_name(cause: StrandCause) -> &'static str {
         StrandCause::OwnershipUnconfirmed => "ownership_unconfirmed",
         StrandCause::InspectionFailed => "inspection_failed",
         StrandCause::HostError => "host_error",
+        StrandCause::WriterResumed => "writer_resumed",
     }
 }
 
@@ -55,6 +56,9 @@ fn cause_text(cause: StrandCause) -> &'static str {
             "it, or the receipt it would go back behind, could not be inspected"
         }
         StrandCause::HostError => "a host error refused to give it its name back",
+        StrandCause::WriterResumed => {
+            "its writer resumed (the stem was reoccupied by a new sidecar directory of the same run), so an operator must merge the two"
+        }
     }
 }
 
@@ -214,6 +218,7 @@ impl RetentionOutcome {
                 spared,
                 conflicted,
                 stopped,
+                ..
             } => would_delete(
                 &mut detail,
                 *counted,
