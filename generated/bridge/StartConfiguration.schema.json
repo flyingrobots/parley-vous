@@ -15,6 +15,140 @@
       },
       "description": "The arguments the program was given after its own name, in order, as received."
     },
+    "presentSources": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Names of declared logical sources the running command’s resolvers found present, never their credential values."
+    },
+    "captured": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "contract",
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "contract": {
+            "enum": [
+              "console_v1",
+              "stdout_v1",
+              "stderr_v1"
+            ],
+            "description": "The capture source selects the fixed receipt.step wording and detail keys."
+          },
+          "method": {
+            "type": "string",
+            "description": "The captured JavaScript console method. Required only for console_v1."
+          },
+          "text": {
+            "type": "string",
+            "description": "The captured text, scrubbed with the run’s declared secrets."
+          }
+        }
+      },
+      "description": "Output captured by the package before start. The core writes these receipt steps in order after the head, including on discovery runs."
+    },
+    "humanRenderer": {
+      "type": "object",
+      "required": [
+        "slot"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "slot": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "A positive slot in the adapter's callback registry."
+        },
+        "verbatim": {
+          "type": "boolean",
+          "description": "When true the core preserves whether the rendered text ends in a newline."
+        }
+      },
+      "description": "The adapter's renderer slot when the invocation selects human output."
+    },
+    "historyProjection": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "host",
+            "declared",
+            "suspected"
+          ],
+          "description": "The version-one host projection, declared-value projection or shipped suspected-secret rules."
+        },
+        "slot": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Host projection only. A positive slot in the adapter's callback registry."
+        },
+        "name": {
+          "type": "string",
+          "description": "Host projection only. The name the history segment declares."
+        },
+        "source": {
+          "type": "string",
+          "description": "Host projection only. Exact source text; the core derives its SHA-256 for the opening line."
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Declared projection only. Values to remove from the history copy. An empty list disables that transform."
+        }
+      },
+      "description": "The transformation of the history copy, if there is an opted-in stream."
+    },
+    "resolved": {
+      "type": "object",
+      "description": "The tool's resolved argument object after defaults. Without it the writer derives command and args from argv. Discovery uses its own resolved question."
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The declared path, relative to the initial working directory or absolute. Use - with role stdin for standard input."
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The purpose of the input, including tree or stdin."
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Paths relative to a tree that the digester must leave out."
+          },
+          "digestAtEnd": {
+            "type": "boolean",
+            "description": "The tool intends to digest this file at settlement. Suppresses the fallback acquisition warning."
+          }
+        }
+      },
+      "description": "The inputs declared for this invocation, in order. Discovery has no declared inputs. Input content digests and the resulting inv are recorded at settlement."
+    },
     "session": {
       "type": "string",
       "minLength": 1,

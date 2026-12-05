@@ -143,6 +143,35 @@ impl Filesystem for ImportedPorts {
     fn append_in(&mut self, dir: DirHandle, relative: &str, bytes: &[u8]) -> Result<(), FsError> {
         with_handle(dir, |handle| filesystem::append_in(handle, relative, bytes))
     }
+
+    fn read_at_in(
+        &self,
+        dir: DirHandle,
+        relative: &str,
+        window: ByteWindow,
+    ) -> Result<Vec<u8>, FsError> {
+        with_handle(dir, |handle| {
+            filesystem::read_at_in(handle, relative, window_to_wit(window))
+        })
+    }
+
+    fn rename_in(&mut self, dir: DirHandle, from: &str, to: &str) -> Result<(), FsError> {
+        with_handle(dir, |handle| filesystem::rename_in(handle, from, to))
+    }
+
+    fn remove_dir_all_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        with_handle(dir, |handle| {
+            filesystem::remove_dir_all_in(handle, relative)
+        })
+    }
+
+    fn supports_rename_in(&self) -> bool {
+        filesystem::supports_rename_in()
+    }
+
+    fn supports_remove_dir_all_in(&self) -> bool {
+        filesystem::supports_remove_dir_all_in()
+    }
 }
 
 impl Streams for ImportedPorts {

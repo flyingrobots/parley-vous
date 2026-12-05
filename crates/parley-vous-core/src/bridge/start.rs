@@ -11,10 +11,11 @@
 //!    [`reserve_run_with_output`] as the startup failure it is, after its own checks.
 //! 2. The run id, the receipt and the bootstrap line ([`reserve_run_with_output`], `Reserved::bootstrap`).
 //! 3. The head ([`build_head`], [`Run::write_head`]): `argv` is the tool's name and then the
-//!    arguments; `resolved` is `{"command", "args"}`, or `{"discovery", "command"}` for a
-//!    discovery run; no input is declared; the effects are the command's (a discovery run reads
-//!    and writes nothing) and the bookkeeping is what placement did, as a read's run declares it.
-//!    `inv` is the configuration's, else derived from that question when a command is chosen.
+//!    arguments. The caller's resolved object defaults to the chosen command and its arguments.
+//!    The head lists declared inputs, whose content identity is determined at settlement.
+//!    Discovery uses its own question, declares no inputs and reads or writes no subject matter.
+//!    With no inputs, the configuration can supply `inv`; otherwise the chosen command's
+//!    question determines it. Bookkeeping describes what placement did.
 //! 4. Each schema document the tool declared is held by the run ([`Run::hold_schema`]), so a
 //!    record redaction changes is held to it (spec §5.3).
 //! 5. A discovery run writes its `command` and `schema` lines and ends (`discover`); any other run
@@ -30,17 +31,18 @@ use alloc::vec::Vec;
 use serde_json::{Map, Value, json};
 
 use super::asked::{Asked, REPOSITORY_PREFIX, tool_spec};
+use super::callbacks::Hooks;
 use super::discover::{Described, discover};
 use super::generated::{StartConfiguration, StartOutcome, ToolDeclaration};
 use super::once::ReadOnce;
 use super::outcome::{self, Outcome};
 use super::payload::{self, START_CONFIGURATION, TOOL_DECLARATION};
-use super::session::{Bridge, Host};
+use super::session::{Bridge, Host, OpenRun};
 use crate::messages::HeadEffects;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{
-    Bookkeeping, Effects, HeadInput, Invocation, OutputMode, Place, Refusal, Run,
-    SINK_FAILED_STATUS, StartError, Supplied, ToolSpec, build_head, human_requested,
+    Bookkeeping, Effects, HeadInput, InputDecl, Invocation, OutputMode, Place, Refusal, Retention,
+    Run, SINK_FAILED_STATUS, StartError, Supplied, ToolSpec, build_head, human_requested,
     reserve_run_with_output,
 };
 
@@ -56,7 +58,8 @@ pub(super) struct Over {
 }
 
 enum Begun {
-    Open(Box<Run>),
+    Invalid(Vec<String>),
+    Open(Box<OpenRun>),
     Over(Box<Over>),
 }
 
@@ -108,13 +111,21 @@ impl Bridge {
         if !self.can_issue() {
             return refused_start(outcome::code(outcome::HANDLES_EXHAUSTED));
         }
-        match begin(host, &declaration, &configuration, &spec) {
+        let hooks = match Hooks::from_config(&configuration, self.callbacks.as_ref()) {
+            Ok(hooks) => hooks,
+            Err(refused) => return refused_start(*refused),
+        };
+        match begin(host, &declaration, &configuration, &spec, hooks) {
+            Begun::Invalid(pointers) => {
+                refused_start(outcome::pointing(outcome::PAYLOAD_INVALID, pointers))
+            }
             Begun::Open(run) => {
                 let bootstrap = run
+                    .run
                     .started()
                     .delivered_bootstrap()
                     .map(|line| line.text().to_owned());
-                let left = run.started().place.left_behind.clone();
+                let left = run.run.started().place.left_behind.clone();
                 let payload = StartOutcome {
                     outcome: outcome::code(outcome::RUN_STARTED),
                     run: self.issue(*run).map(i64::from),
@@ -161,6 +172,7 @@ fn begin<F, E, C, R, S>(
     declaration: &ToolDeclaration,
     configuration: &StartConfiguration,
     spec: &ToolSpec,
+    hooks: Hooks,
 ) -> Begun
 where
     F: Filesystem,
@@ -171,14 +183,27 @@ where
 {
     // One reading of the environment for the whole start: secrets and placement agree.
     let env = ReadOnce::new(host.env);
-    let asked = Asked::new(&env, declaration, configuration, spec);
+    let mut asked = Asked::new(&env, declaration, configuration, spec);
+    let mut invalid = asked.present_sources(configuration, spec);
+    let captured = configuration.captured.as_deref().unwrap_or_default();
+    invalid.extend(
+        captured
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| !super::capture::method_valid(entry))
+            .map(|(i, _)| format!("/captured/{i}/method")),
+    );
+    if !invalid.is_empty() {
+        return Begun::Invalid(invalid);
+    }
+
     let config = asked.config();
     let human = asked.invocation.as_ref().map_or_else(
         || human_requested(&configuration.argv),
         |invocation| invocation.human,
     );
     let output = if human {
-        OutputMode::prose()
+        hooks.human.unwrap_or_else(OutputMode::prose)
     } else {
         OutputMode::default()
     };
@@ -196,11 +221,25 @@ where
         Ok(started) => Run::new(started),
         Err(error) => return Begun::Over(Box::new(not_started(error, human))),
     };
+    if let Some((identity, transform)) = hooks.projection {
+        // A freshly bootstrapped run accepts its transform only before the head.
+        if run.project_history(identity, transform).is_err() {
+            return Begun::Over(Box::new(given_up(host.fs, run)));
+        }
+    }
     // `reserve_run` reports an early failure, so a run that bootstrapped had both.
     let (Some(invocation), Some(supplied)) = (&asked.invocation, &asked.supplied) else {
         return Begun::Over(Box::new(given_up(host.fs, run)));
     };
-    let bookkeeping = bookkeeping(&run.started().place);
+    // The generated schema admits only a positive count representable by the tool packages.
+    let retention = declaration
+        .retention
+        .as_ref()
+        .and_then(|policy| u64::try_from(policy.count).ok())
+        .and_then(core::num::NonZeroU64::new)
+        .map(Retention::by_count);
+    let mut bookkeeping = bookkeeping(&run.started().place, retention.is_some());
+    bookkeeping.extend(run.started().history_bookkeeping());
     if write_head(
         host,
         &mut run,
@@ -222,6 +261,22 @@ where
             }
         }
     }
+    // Before the handle exists the package buffers captured text. Drain it in capture order
+    // while even a discovery run is still open. As with a live capture, a sink failure is
+    // recorded by the writer and its terminal status.
+    for entry in captured {
+        let _ = super::capture::write(&mut run, host, entry);
+    }
+    // Only the head may authorise retention, and a failed sink cannot record the pass.
+    // Native retention records the outcome and keeps a step's port failure on the run for end.
+    if let Some(policy) = retention
+        && run.status_now() != SINK_FAILED_STATUS
+    {
+        let _ = run.retain(host.fs, host.clock, host.streams, host.randomness, policy);
+    }
+    if run.started().history_path().is_some() && run.status_now() != SINK_FAILED_STATUS {
+        let _ = run.retain_history(host.fs, host.clock, host.streams, host.randomness);
+    }
     match invocation.discovery {
         Some(discovery) => {
             let described = Described {
@@ -232,7 +287,7 @@ where
             };
             Begun::Over(Box::new(discover(host, run, &described)))
         }
-        None => Begun::Open(Box::new(run)),
+        None => Begun::Open(Box::new(OpenRun::new(run, asked))),
     }
 }
 
@@ -264,6 +319,16 @@ where
             idempotent: true,
         },
     };
+    let inputs: Vec<InputDecl<'_>> = asked
+        .inputs
+        .iter()
+        .flat_map(crate::write::Inputs::declared)
+        .map(|i| InputDecl {
+            path: &i.path,
+            role: i.role.as_deref(),
+            sha256: None,
+        })
+        .collect();
     let input = HeadInput {
         tool: &asked.tool,
         version: &asked.version,
@@ -271,7 +336,7 @@ where
         session: asked.session.as_deref(),
         argv: &asked.argv,
         resolved: &asked.resolved,
-        inputs: &[],
+        inputs: &inputs,
         effects: head_effects(&effects, bookkeeping),
         dry_run: invocation.dry_run,
     };
@@ -327,8 +392,8 @@ fn given_up<F: Filesystem>(fs: &mut F, run: Run) -> Over {
 
 /// What the run writes of its own (spec §4.3): it creates its receipt in the directory placement
 /// chose and appends to it, and creates `.parley-vous/.gitignore` exactly when placement made it.
-/// It deletes nothing: no retention is declared through the bridge.
-fn bookkeeping(place: &Place) -> Vec<Bookkeeping> {
+/// A declared retention policy additionally covers deletion in the receipt directory.
+fn bookkeeping(place: &Place, retention: bool) -> Vec<Bookkeeping> {
     let dir = format!("{}/", place.dir);
     let mut entries = vec![
         Bookkeeping {
@@ -337,9 +402,15 @@ fn bookkeeping(place: &Place) -> Vec<Bookkeeping> {
         },
         Bookkeeping {
             op: "append".to_owned(),
-            scope: dir,
+            scope: dir.clone(),
         },
     ];
+    if retention {
+        entries.push(Bookkeeping {
+            op: "delete".to_owned(),
+            scope: dir,
+        });
+    }
     if let Some(ignore) = &place.ignore_created {
         entries.push(Bookkeeping {
             op: "create".to_owned(),

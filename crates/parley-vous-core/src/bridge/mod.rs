@@ -3,7 +3,7 @@
 //!
 //! [`Bridge`] holds the runs of one module instance by handle and answers each operation with a
 //! payload, a refusal included: [`Bridge::identity`], [`Bridge::start`], [`Bridge::emit`],
-//! [`Bridge::end`], [`Bridge::abort`], [`Bridge::close`] and [`Bridge::read`]. The WebAssembly
+//! [`Bridge::capture`], [`Bridge::uncaught`], [`Bridge::input`], [`Bridge::end`], [`Bridge::abort`], [`Bridge::close`] and [`Bridge::read`]. The WebAssembly
 //! module exports each as a function of `wit/parley-vous.wit`'s `bridge` interface, taking and
 //! returning the same bytes; the Rust facade calls them directly, with its own ports in a
 //! [`Host`]. Every rule is the writer's and the reader's own, composed here once, so each package
@@ -58,6 +58,8 @@
 mod generated;
 
 mod asked;
+mod callbacks;
+mod capture;
 mod discover;
 mod identity;
 mod once;

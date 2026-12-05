@@ -73,6 +73,193 @@
       "type": "object",
       "description": "The answer, a parley-vous.lens or a parley-vous.page line as the reader wrote it; absent when the read did not answer."
     },
+    "opened": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "outcome"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "object",
+            "required": [
+              "run",
+              "seq"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "run": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The requested run."
+              },
+              "seq": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "The requested sequence number, including zero for bootstrap."
+              }
+            },
+            "description": "The id as asked."
+          },
+          "outcome": {
+            "enum": [
+              "opened",
+              "over_budget",
+              "sidecar_unavailable",
+              "run_not_found",
+              "seq_not_found"
+            ],
+            "description": "What became of the id."
+          },
+          "record": {
+            "type": "object",
+            "description": "The complete merged record. An unavailable sidecar returns its pointer when present."
+          },
+          "held": {
+            "type": "object",
+            "description": "The complete record an intact opened sidecar event holds."
+          },
+          "sidecar": {
+            "type": "object",
+            "required": [
+              "seq",
+              "path",
+              "state",
+              "matchesRecord",
+              "disagrees"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "source": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The sequence number the sidecar holds, when declared."
+              },
+              "seq": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The sequence number of the sidecar event."
+              },
+              "path": {
+                "type": "string",
+                "description": "The path the event declared."
+              },
+              "resolved": {
+                "type": "string",
+                "description": "The resolved path, when within the bundle."
+              },
+              "state": {
+                "enum": [
+                  "intact",
+                  "missing",
+                  "unreadable",
+                  "digest_mismatch",
+                  "bytes_mismatch",
+                  "escapes_bundle",
+                  "unparseable",
+                  "wrong_record",
+                  "unchecked"
+                ],
+                "description": "What the reader established about the sidecar."
+              },
+              "declaredBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Stored byte count the event declares."
+              },
+              "declaredSha256": {
+                "type": "string",
+                "description": "Stored digest the event declares."
+              },
+              "actualBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Length of the bytes actually read."
+              },
+              "actualSha256": {
+                "type": "string",
+                "description": "SHA-256 of the bytes actually read."
+              },
+              "matchesRecord": {
+                "type": "boolean",
+                "description": "The merged record exactly matches the intact stored record."
+              },
+              "disagrees": {
+                "type": "boolean",
+                "description": "A member shared by the intact stored record and another copy disagrees."
+              }
+            },
+            "description": "Evidence about the sidecar involved, when present."
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "For over_budget, how many bytes it would have cost to return the records in full."
+          },
+          "bundle": {
+            "type": "object",
+            "required": [
+              "terminated",
+              "redacted",
+              "replay"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "terminated": {
+                "type": "boolean",
+                "description": "A newline-terminated end was read."
+              },
+              "status": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "The end status, when an integer in range."
+              },
+              "redacted": {
+                "type": "boolean",
+                "description": "The receipt is partial through redaction."
+              },
+              "replay": {
+                "type": "object",
+                "required": [
+                  "unavailable",
+                  "reasons"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "unavailable": {
+                    "type": "boolean",
+                    "description": "Whether a finding prevents replay."
+                  },
+                  "reasons": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The reasons preventing replay, once each in encounter order."
+                  }
+                },
+                "description": "Whether the bundle permits replay and the reasons for its ruling."
+              }
+            },
+            "description": "The run's ruling when the run resolved."
+          },
+          "problem": {
+            "type": "string",
+            "description": "What prevented opening the id."
+          },
+          "remedy": {
+            "type": "string",
+            "description": "How the caller can address the problem."
+          }
+        }
+      },
+      "description": "One outcome for each id in query.records, in request order including repeats. Present when a drill-down answered."
+    },
     "status": {
       "type": "integer",
       "minimum": 0,
