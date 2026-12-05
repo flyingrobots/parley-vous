@@ -37,6 +37,15 @@ class DeclaredEffects(_DeclaredEffectsRequired):
     network: Whether it uses the network.
     idempotent: Whether running it twice changes nothing more.
     """
+_DeclaredRunInputRequired = TypedDict('_DeclaredRunInputRequired', {'path': str})
+_DeclaredRunInputOptional = TypedDict('_DeclaredRunInputOptional', {'role': str, 'exclude': List[str], 'digestAtEnd': bool}, total=False)
+
+class DeclaredRunInput(_DeclaredRunInputRequired, _DeclaredRunInputOptional):
+    """path: The declared path, relative to the initial working directory or absolute. Use - with role stdin for standard input.
+    role: The purpose of the input, including tree or stdin.
+    exclude: Paths relative to a tree that the digester must leave out.
+    digestAtEnd: The tool intends to digest this file at settlement. Suppresses the fallback acquisition warning.
+    """
 _DeclaredTypeRequired = TypedDict('_DeclaredTypeRequired', {'id': str, 'version': str})
 _DeclaredTypeOptional = TypedDict('_DeclaredTypeOptional', {'schema': Dict[str, Any]}, total=False)
 
@@ -182,12 +191,14 @@ class SchemaPair(_SchemaPairRequired):
     version: The schema's version, as given.
     """
 _StartConfigurationRequired = TypedDict('_StartConfigurationRequired', {'argv': List[str]})
-_StartConfigurationOptional = TypedDict('_StartConfigurationOptional', {'session': str, 'inv': str}, total=False)
+_StartConfigurationOptional = TypedDict('_StartConfigurationOptional', {'resolved': Dict[str, Any], 'inputs': List[DeclaredRunInput], 'session': str, 'inv': str}, total=False)
 
 class StartConfiguration(_StartConfigurationRequired, _StartConfigurationOptional):
     """How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them.
 
     argv: The arguments the program was given after its own name, in order, as received.
+    resolved: The tool's resolved argument object after defaults. Without it the writer derives command and args from argv. Discovery uses its own resolved question.
+    inputs: The inputs declared for this invocation, in order. Discovery has no declared inputs. Input content digests and the resulting inv are recorded at settlement.
     session: The session, when the caller supplied one or one was inherited (spec §2.1). Never invented.
     inv: The identity of the question, when known before the run starts (spec §2.2).
     """

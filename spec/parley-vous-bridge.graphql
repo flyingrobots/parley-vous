@@ -146,10 +146,25 @@ type ToolDeclaration @parley_vous_payload @parley_vous_closed {
 # The start configuration
 # ---------------------------------------------------------------------------------------------
 
+type DeclaredRunInput @parley_vous_closed {
+  "The declared path, relative to the initial working directory or absolute. Use - with role stdin for standard input."
+  path: String! @parley_vous_minLength(value: 1)
+  "The purpose of the input, including tree or stdin."
+  role: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "Paths relative to a tree that the digester must leave out."
+  exclude: [String!] @parley_vous_optional
+  "The tool intends to digest this file at settlement. Suppresses the fallback acquisition warning."
+  digestAtEnd: Boolean @parley_vous_optional
+}
+
 "How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them."
 type StartConfiguration @parley_vous_payload @parley_vous_closed {
   "The arguments the program was given after its own name, in order, as received."
   argv: [String!]!
+  "The tool's resolved argument object after defaults. Without it the writer derives command and args from argv. Discovery uses its own resolved question."
+  resolved: ProtocolMessage @parley_vous_optional
+  "The inputs declared for this invocation, in order. Discovery has no declared inputs. Input content digests and the resulting inv are recorded at settlement."
+  inputs: [DeclaredRunInput!] @parley_vous_optional
   "The session, when the caller supplied one or one was inherited (spec §2.1). Never invented."
   session: String @parley_vous_optional @parley_vous_minLength(value: 1)
   "The identity of the question, when known before the run starts (spec §2.2)."

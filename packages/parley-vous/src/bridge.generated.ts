@@ -38,6 +38,16 @@ export interface DeclaredEffects {
     /** Whether running it twice changes nothing more. */
     idempotent: boolean;
 }
+export interface DeclaredRunInput {
+    /** The declared path, relative to the initial working directory or absolute. Use - with role stdin for standard input. */
+    path: string;
+    /** The purpose of the input, including tree or stdin. */
+    role?: string;
+    /** Paths relative to a tree that the digester must leave out. */
+    exclude?: string[];
+    /** The tool intends to digest this file at settlement. Suppresses the fallback acquisition warning. */
+    digestAtEnd?: boolean;
+}
 export interface DeclaredType {
     /** The schema's id. */
     id: string;
@@ -202,6 +212,10 @@ export interface SchemaPair {
 export interface StartConfiguration {
     /** The arguments the program was given after its own name, in order, as received. */
     argv: string[];
+    /** The tool's resolved argument object after defaults. Without it the writer derives command and args from argv. Discovery uses its own resolved question. */
+    resolved?: Record<string, unknown>;
+    /** The inputs declared for this invocation, in order. Discovery has no declared inputs. Input content digests and the resulting inv are recorded at settlement. */
+    inputs?: DeclaredRunInput[];
     /** The session, when the caller supplied one or one was inherited (spec §2.1). Never invented. */
     session?: string;
     /** The identity of the question, when known before the run starts (spec §2.2). */
