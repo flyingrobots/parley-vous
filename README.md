@@ -46,7 +46,7 @@ The repository is one protocol and four things built on it. Table 3 names each a
 | --- | --- | --- |
 | Protocol | A contract for the output of agent-facing programs | Spec `0.3.0` and 17 draft schemas, unreleased |
 | Writer | Instrument a tool so it produces structured execution evidence | Most writer rules are in the Rust core; the TypeScript package and the Python file still run their own |
-| Reader | Interpret, validate, fold and query that evidence | The core reads, validates, folds, queries and ranks; the bounded digest and drill-down are in the TypeScript package only |
+| Reader | Interpret, validate, fold and query that evidence | The core reads, validates, folds, queries, ranks, digests under a budget or declines, and drills down; no package calls it yet |
 | History | Shared operational memory across tools, agents, repositories and sessions | The shared stream and its transform are in the core; the built-in transforms are in the TypeScript package only |
 | Developer SDK and tooling | Make the protocol easy to adopt, generate types and check conformance | SDL generation, release gates and the doctor work; the Rust crate and CLI are planned |
 
@@ -201,11 +201,11 @@ The reader rebuilds runs from receipts and answers a query shaped by who is aski
 | Ruling a run in or out for replay | Rust core |
 | Folding runs with one `inv` and one result; runs that diverge stay apart | Rust core |
 | A query that names its asker and purpose, is refused with structured reasons or recorded as evidence, and ranks records by one of five views | Rust core ([#289](https://github.com/flyingrobots/parley-vous/issues/289)) |
-| A digest bounded by a budget, which accounts for what it left out or declines | Legacy TypeScript package (migrating); core in progress ([#290](https://github.com/flyingrobots/parley-vous/issues/290)) |
-| Drill-down: opening the records a digest names | Legacy TypeScript package (migrating); core [#292](https://github.com/flyingrobots/parley-vous/issues/292) |
+| A digest bounded by a budget, which accounts for what it left out or declines | Rust core ([#290](https://github.com/flyingrobots/parley-vous/issues/290)) |
+| Drill-down: opening records by `(run, seq)` in full, with a byte bound and a deadline, recorded as a query | Rust core ([#292](https://github.com/flyingrobots/parley-vous/issues/292)) |
 | An index for large histories, if measurement shows one is needed | Planned ([#140](https://github.com/flyingrobots/parley-vous/issues/140)) |
 
-_Table 10. Reader and context recovery. The core answers queries; the bounded digest and drill-down still live in the TypeScript package._
+_Table 10. Reader and context recovery. The core answers queries with a bounded digest and opens records by drill-down; no package calls it yet._
 
 The five views are `what-ran`, `what-failed`, `what-changed`, `how-it-decided` and `everything`. They are ranking presets, not reasoning engines: each orders the records a query selects.
 

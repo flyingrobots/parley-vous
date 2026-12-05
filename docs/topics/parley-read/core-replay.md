@@ -44,7 +44,7 @@ A run whose only line in a file is held back has no bundle: there is no record t
 | `SeqNotFound { held_back }` | The run has no such record; `held_back` is the line this reader held back at that `seq`, when there is one |
 | `RunNotFound` | No bundle of that run, and no held-back line names it |
 
-_Table 2. The answers. The query's own budget, recording and ordering of several ids are slice 8's._
+_Table 2. The answers. The drill-down's budget, its recording and its ordering of several ids are in `core-drilldown.md`._
 
 ## Where the core is not the TypeScript reader
 
