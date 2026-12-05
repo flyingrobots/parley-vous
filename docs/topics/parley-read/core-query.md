@@ -65,33 +65,35 @@ _Table 3. The surfaces._ A run's outcome (`run_outcomes`) is what the ranked rec
 
 The core reader was measured on synthetic histories much larger than the fifty-receipt default retention (flyingrobots/parley-vous#140). Each phase reads the whole history first: there is no index, so a read and a drill-down by a known id cost a full load.
 
-**There is no default time budget.** A read that states no `budget.ms` has no deadline (test `rd_73a_a_read_that_states_no_ms_has_no_deadline`), so no history size exceeds a default; a caller that needs a bound states `budget.ms`, and the reader declines when the deadline passes (`core-digest.md`). The table says how long each phase took, so a caller can choose one.
+**There is no default time budget.** A read that states no `budget.ms` has no deadline (test `rd_73a_a_read_that_states_no_ms_has_no_deadline`), so no history size exceeds a default; a caller that needs a bound states `budget.ms`, and the reader declines when the deadline passes (`core-digest.md`). The table shows how long each phase took here, as one observation to start from, not a bound.
 
-Captured 2026-12-05 at commit `386bcdc9` on a Mac17,3 (Apple M5, 10 CPUs, 16 GiB), macOS 26.6, rustc 1.100.1, with:
+Captured 2026-12-05 at commit `ffa42063` (which contains `crates/parley-vous-core/tests/read_scale.rs`) on a Mac17,3 (Apple M5, 10 CPUs, 16 GiB), macOS 26.6, rustc 1.100.1, with:
 
 ```sh
 cargo test --release -p parley-vous-core --test read_scale -- --ignored --nocapture
 ```
 
-| Shape | Records | Load ms | Query ms | Drill-down ms (20 ids) | Peak MiB (each phase) |
+| Shape | Records | Load ms | Query ms | Drill-down ms (20 ids) | Allocated MiB (each phase) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Receipts of five records | 1,000 | 27 | 29 | 27 | 3 |
-| Receipts of five records | 10,000 | 339 | 313 | 332 | 33 to 34 |
-| Receipts of five records | 100,000 | 5,219 | 3,910 | 10,514 | 341 |
-| One receipt | 100,000 | 1,738 | 1,816 | 4,068 | 383 |
-| One record per receipt | 100,000 | 61,192 | 41,991 | 28,915 | 601 |
+| Receipts of five records | 1,000 | 39 | 43 | 41 | 4 |
+| Receipts of five records | 10,000 | 344 | 366 | 387 | 40 |
+| Receipts of five records | 100,000 | 6,354 | 3,894 | 6,165 | 405 |
+| One receipt | 10,000 | 70 | 95 | 96 | 39 |
+| One receipt | 100,000 | 728 | 873 | 761 | 383 |
+| One record per receipt | 10,000 | 670 | 634 | 647 | 61 to 62 |
+| One record per receipt | 100,000 | 8,872 | 8,743 | 10,546 | 601 |
 
 _Table 3. The core reader on synthetic histories, release build, in the in-memory filesystem (no disk I/O)._
 
 How to read it:
 
-- **The machine was loaded.** Other builds ran at the same time: the one-minute load average was 13 before the run and 56 after it. The times are upper bounds and vary between runs; the memory is counted by the test's allocator and does not depend on load.
-- **The histories are written by the query tests' builders**, as protocol lines (head, step, a warning or an error, a result, end), not through the writer.
-- **Memory grows with the history**, about 3.4 KiB per record for receipts of five, since the whole history is loaded.
-- **Cost grows faster than the number of receipts.** 100,000 receipts of one record take about twelve times as long to load as 20,000 receipts of five, for the same number of records.
+- **The times are observations, not bounds.** Other builds ran on the machine at the same time (one-minute load average 39 before the run and 23 after it), and a later run, loaded or not, can be faster or slower. Choose `budget.ms` with a margin and expect a decline when it is passed.
+- **The memory is what each phase allocated above what was live when it started**, counted by the test's allocator and rounded down to whole MiB. It excludes the history already held in the in-memory filesystem, so it is not the process's total. It grows with the history, about 4 KiB per record for receipts of five, since the whole history is loaded.
+- **Each history holds exactly the records shown** (the harness asserts the loaded count), written as protocol lines by the query tests' builders (head, step, a warning, a result or an error, end), not through the writer. Each drill-down opens twenty ids that exist, all opened (asserted).
+- **Growth by shape.** From 10,000 to 100,000 records, one receipt grows about tenfold in every phase. Many receipts grow 11 to 18 times in the same step. On a loaded machine that difference is within the noise, so it is investigated with counted operations, not inferred from these times (flyingrobots/parley-vous#409).
 - `read_scale`'s `measures_one_thousand_records` runs the smallest size in every `cargo test`, as a smoke test; its times are not asserted.
 
-What the numbers justify is filed as its own work: the cost that grows faster than the receipt count (flyingrobots/parley-vous#409), and whether a drill-down by a known `(run, seq)` reads only the receipts it names instead of the whole history (flyingrobots/parley-vous#410, a decision).
+What the numbers justify is filed as its own work: whether a drill-down by a known `(run, seq)` reads only the receipts it names instead of the whole history (flyingrobots/parley-vous#410, a decision; it took 6 to 10 seconds at 100,000 records across many receipts), and whether loading many receipts grows faster than linear (flyingrobots/parley-vous#409).
 
 ## Where the core is not the TypeScript reader
 
