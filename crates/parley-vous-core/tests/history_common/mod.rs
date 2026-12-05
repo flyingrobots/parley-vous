@@ -23,8 +23,8 @@ use parley_vous_core::port::{
     StreamName, UnixMillis, UnixNanos,
 };
 use parley_vous_core::write::{
-    DeclaredSecrets, HeadInput, Record, Route, Run, Scrub, SecretSet, StartConfig, build_head,
-    check_line, collect_secret_values, reserve_run,
+    DeclaredSecrets, Head, HeadInput, Record, Route, Run, Scrub, SecretSet, StartConfig, Supplied,
+    build_head, check_line, collect_secret_values, reserve_run,
 };
 use serde_json::{Map, Value, json};
 
@@ -135,6 +135,20 @@ pub fn start_with(
     how: How<'_>,
     configure: impl FnOnce(&mut Run),
 ) -> Run {
+    let (mut run, head, supplied) = prepare(h, p, how, configure);
+    run.write_head(&mut h.fs, &mut h.clock, &mut p.streams, &head, &supplied)
+        .unwrap();
+    run
+}
+
+/// As [`start_with`], short of writing the head: the run, its head and the supplied secrets the
+/// head was built from.
+pub fn prepare(
+    h: &mut Host,
+    p: &mut Proc,
+    how: How<'_>,
+    configure: impl FnOnce(&mut Run),
+) -> (Run, Head, Supplied) {
     let cfg = StartConfig {
         tool: how.tool,
         version: "0.1.0",
@@ -211,9 +225,7 @@ pub fn start_with(
         &supplied,
     )
     .unwrap();
-    run.write_head(&mut h.fs, &mut h.clock, &mut p.streams, &head, &supplied)
-        .unwrap();
-    run
+    (run, head, supplied)
 }
 
 pub fn record(text: &str) -> Record {

@@ -531,6 +531,9 @@ struct Marked {
     own: Vec<(usize, usize)>,
     /// A number not left as it was has the value of a declared secret.
     secret_number: bool,
+    /// How many receipt elements were looked at to match array elements: the cost the bound
+    /// on matching is stated in.
+    comparisons: usize,
 }
 
 impl Marked {
@@ -545,6 +548,7 @@ impl Marked {
             text: String::new(),
             own: Vec::new(),
             secret_number: false,
+            comparisons: 0,
         };
         marked.text.push('{');
         let order = ["event", "t", "seq", "run"]
@@ -634,10 +638,17 @@ impl Marked {
                     if index > 0 {
                         self.text.push(',');
                     }
+                    let mut looked = 0;
                     let matched = prior
                         .get(next..)
-                        .and_then(|rest| rest.iter().position(|p| p == item))
+                        .and_then(|rest| {
+                            rest.iter().position(|p| {
+                                looked += 1;
+                                p == item
+                            })
+                        })
                         .map(|offset| next + offset);
+                    self.comparisons += looked;
                     let before = match matched {
                         Some(at) => {
                             next = at + 1;
@@ -691,6 +702,25 @@ impl Marked {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Codex round 1, finding 6: matching array elements costs at most a few looks per element,
+    /// and none at all with no secret to check.
+    #[test]
+    fn matching_array_elements_is_linear_and_free_with_no_secret() {
+        const N: usize = 3_000;
+        let prior: Vec<Value> = (0..N).map(|i| serde_json::json!({"i": i})).collect();
+        let out: Vec<Value> = (0..N).map(|j| serde_json::json!({"j": j})).collect();
+        let record = |items: Vec<Value>| {
+            let mut map = Map::new();
+            map.insert(String::from("items"), Value::Array(items));
+            map
+        };
+        let (out, prior) = (record(out), record(prior));
+        let marked = Marked::of(&out, &prior, &SecretSet::new(["zq7kx9"])).expect("written");
+        assert!(marked.comparisons <= 4 * N, "{} looks", marked.comparisons);
+        let marked = Marked::of(&out, &prior, &SecretSet::none()).expect("written");
+        assert_eq!(marked.comparisons, 0);
+    }
 
     use alloc::rc::Rc;
     use core::cell::Cell;

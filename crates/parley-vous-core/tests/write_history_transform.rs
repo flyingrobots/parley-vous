@@ -24,7 +24,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use history_common::{
-    DAY_MS, HIST, Host, Proc, SEGMENT, emit, end, host, how, parsed, plant, proc, proc_in,
+    DAY_MS, HIST, Host, Proc, SEGMENT, emit, end, host, how, parsed, plant, prepare, proc, proc_in,
     receipt_text, record, result, start, start_with, stream, text, warnings,
 };
 use parley_vous_core::digest::sha256_hex;
@@ -33,9 +33,10 @@ use parley_vous_core::port::{Filesystem as _, StreamName};
 use parley_vous_core::read::{LoadOptions, LocateOptions, Validation, Validator, load_receipts};
 use parley_vous_core::schema::subset_gap;
 use parley_vous_core::write::{
-    HistoryTransform, MAX_DEPTH, NUMBER_UNREPRESENTABLE_CODE, Refusal, Route, Run, Scrub,
-    TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE,
-    TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity, check_line,
+    DeclaredSecrets, HistoryTransform, MAX_DEPTH, NUMBER_UNREPRESENTABLE_CODE, Refusal, Route, Run,
+    Scrub, TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE,
+    TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity, WithholdCause, check_line,
+    collect_secret_values,
 };
 use serde_json::{Value, json};
 
@@ -553,7 +554,7 @@ fn a_line_the_writer_cannot_re_validate_is_withheld_rather_than_projected() {
 fn a_transform_that_fails_on_every_line_cannot_warn_about_its_own_warning() {
     let mut h = host();
     let mut p = proc();
-    let mut run = projected_run(&mut h, &mut p, "broken", tf(|_| Err(TransformFailed)));
+    let mut run = projected_run(&mut h, &mut p, "broken", failing_within(200));
     assert_eq!(short_run(&mut h, &mut p, &mut run), 0);
     let receipt = parsed(&receipt_text(&h, &run));
     let warned = withheld_warnings(&receipt_text(&h, &run));
@@ -1220,4 +1221,170 @@ fn a_protocol_pair_is_re_validated_against_the_shipped_schema_whatever_the_tool_
         "the step, and the result no document is held for"
     );
     assert_eq!(found[0]["code"], TRANSFORM_INVALID_CODE);
+}
+
+// Codex round 1
+
+/// A transform that fails on every record, and panics once it has been called `bound` times: a
+/// run that would loop for ever fails at once instead of hanging the suite.
+fn failing_within(bound: usize) -> Box<dyn HistoryTransform> {
+    let mut calls = 0;
+    tf(move |_| {
+        calls += 1;
+        assert!(
+            calls <= bound,
+            "the transform was called {calls} times: the run does not end"
+        );
+        Err(TransformFailed)
+    })
+}
+
+#[test]
+fn one_receipt_element_cannot_vouch_for_two_copies_of_a_secret() {
+    // Finding 1: the receipt's `b` holds the name `role`, a secret; `[b, b]` puts it there twice.
+    let elements = json!([{"path": "a.txt"}, {"path": "b.txt", "role": "cfg"}]);
+    let (h, _, run) = run_inputs(
+        &elements,
+        on_inputs(|a| {
+            let b = a[1].clone();
+            *a = vec![b.clone(), b];
+        }),
+    );
+    let found = withheld_warnings(&receipt_text(&h, &run));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["code"], TRANSFORM_UNREDACTED_CODE);
+    assert!(segment(&h).iter().all(|l| l["decision"] != "inputs"));
+}
+
+#[test]
+fn a_name_that_carries_a_secret_cannot_make_warnings_raise_warnings_for_ever() {
+    // Finding 2: every warning names the transform, so each has its name redacted and a
+    // `redaction` event follows it, which the transform fails on in turn.
+    let mut h = host();
+    let mut p = proc();
+    let mut how = how("count");
+    how.secrets = &["hunter2"];
+    let mut run = start_with(
+        &mut h,
+        &mut p,
+        how,
+        configured("by-hunter2", failing_within(200)),
+    );
+    assert_eq!(short_run(&mut h, &mut p, &mut run), 0);
+    let receipt = parsed(&receipt_text(&h, &run));
+    assert_eq!(receipt.last().unwrap()["event"], "end");
+    assert!(receipt.iter().any(|l| l["event"] == "redaction"));
+    assert!(!receipt_text(&h, &run).contains("hunter2"));
+    assert_eq!(segment(&h).len(), 1, "the opening line alone");
+}
+
+#[test]
+fn a_refused_head_leaves_no_opening_line_and_no_seq_taken() {
+    // Finding 3: the head is refused for secrets that differ, then written as it should be.
+    let mut h = host();
+    let mut p = proc();
+    let (mut run, head, supplied) = prepare(
+        &mut h,
+        &mut p,
+        how("count"),
+        configured("narrow", tf(|r| Ok(Some(r)))),
+    );
+    let argv = vec!["count".to_owned()];
+    let mut env = p.env.clone();
+    env.set_var("OTHER", "s3cret");
+    let other = collect_secret_values(&argv, &DeclaredSecrets::classify(["OTHER"]), &env).unwrap();
+    assert_eq!(
+        run.write_head(&mut h.fs, &mut h.clock, &mut p.streams, &head, &other),
+        Err(Refusal::SecretsDiffer)
+    );
+    assert!(h.fs.metadata(SEGMENT).is_err(), "nothing on the stream");
+    assert_eq!(run.started().writer.next_seq(), 1, "no seq taken");
+    run.write_head(&mut h.fs, &mut h.clock, &mut p.streams, &head, &supplied)
+        .unwrap();
+    assert_eq!(short_run(&mut h, &mut p, &mut run), 0);
+    let stream_lines = segment(&h);
+    assert_eq!(
+        stream_lines
+            .iter()
+            .filter(|l| l["event"] == "history.transform")
+            .count(),
+        1
+    );
+    let mut all: Vec<u64> = seqs(&stream_lines);
+    all.extend(seqs(&parsed(&receipt_text(&h, &run))));
+    all.sort_unstable();
+    all.dedup();
+    let expected: Vec<u64> = (1..=*all.last().unwrap()).collect();
+    assert_eq!(all, expected, "contiguous");
+}
+
+#[test]
+fn a_value_nested_thousands_of_levels_deep_is_withheld_without_overflowing() {
+    // Finding 4: built iteratively, so only the writer's handling of it can recurse.
+    let mut h = host();
+    let mut p = proc();
+    let deep = tf(|mut r| {
+        if r["event"] == "result" {
+            let mut nested = json!(1);
+            for _ in 0..200_000 {
+                nested = Value::Array(vec![nested]);
+            }
+            r["deep"] = nested;
+        }
+        Ok(Some(r))
+    });
+    let mut run = projected_run(&mut h, &mut p, "deep", deep);
+    assert_eq!(short_run(&mut h, &mut p, &mut run), 0);
+    let found = withheld_warnings(&receipt_text(&h, &run));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["code"], TRANSFORM_FAILED_CODE);
+    assert_eq!(at_seq(&segment(&h), RESULT_SEQ), None);
+
+    // And a deep value that is not even a record.
+    let mut h = host();
+    let mut p = proc();
+    let deep_array = tf(|r| {
+        if r["event"] == "result" {
+            let mut nested = json!(1);
+            for _ in 0..200_000 {
+                nested = Value::Array(vec![nested]);
+            }
+            Ok(Some(nested))
+        } else {
+            Ok(Some(r))
+        }
+    });
+    let mut run = projected_run(&mut h, &mut p, "deep", deep_array);
+    assert_eq!(short_run(&mut h, &mut p, &mut run), 0);
+    assert_eq!(withheld_warnings(&receipt_text(&h, &run)).len(), 1);
+}
+
+#[test]
+fn a_transform_that_withholds_end_is_reported_in_the_ended_run() {
+    // Finding 5: nothing may follow `end`, so its withholding is told to the caller.
+    let mut h = host();
+    let mut p = proc();
+    let on_end = tf(|r| {
+        if r["event"] == "end" {
+            Err(TransformFailed)
+        } else {
+            Ok(Some(r))
+        }
+    });
+    let mut run = projected_run(&mut h, &mut p, "endless", on_end);
+    emit(&mut h, &mut p, &mut run, Route::Stdout, &result(1));
+    let ended = run.end(&mut h.fs, &mut h.clock, &mut p.streams, 0).unwrap();
+    assert_eq!(ended.status, 0);
+    assert_eq!(ended.history_withheld, Some(WithholdCause::Failed));
+    let receipt = parsed(&receipt_text(&h, &run));
+    assert_eq!(receipt.last().unwrap()["event"], "end");
+    assert_eq!(withheld_warnings(&receipt_text(&h, &run)).len(), 0);
+    assert!(segment(&h).iter().all(|l| l["event"] != "end"));
+
+    // A run whose `end` reached the stream says so.
+    let mut h = host();
+    let mut p = proc();
+    let mut run = projected_run(&mut h, &mut p, "identity", tf(|r| Ok(Some(r))));
+    let ended = run.end(&mut h.fs, &mut h.clock, &mut p.streams, 0).unwrap();
+    assert_eq!(ended.history_withheld, None);
 }

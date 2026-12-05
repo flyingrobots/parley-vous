@@ -69,7 +69,8 @@ use crate::write::copies::{Copies, with_receipt_extra};
 use crate::write::declared::Supplied;
 use crate::write::head::Head;
 use crate::write::history::{
-    HistoryRetained, HistoryTransform, HistoryWarning, NoStream, TransformIdentity, retain_segments,
+    HistoryRetained, HistoryTransform, HistoryWarning, NoStream, TransformIdentity, WithholdCause,
+    retain_segments,
 };
 use crate::write::line::{Line, Wanted};
 use crate::write::record::Record;
@@ -285,6 +286,10 @@ pub struct Ended {
     /// §3.3), so the run cannot say it in a line, and the status is unchanged, as for any stream
     /// failure (spec §8); the caller is told here.
     pub history_failed: Option<FsErrorKind>,
+    /// The history transform withheld the `end` line from the stream, for this cause. Nothing may
+    /// follow `end` (spec §3.3), so its warning cannot be written: the caller is told here. The
+    /// status is unchanged, as for any withheld line.
+    pub history_withheld: Option<WithholdCause>,
 }
 
 /// What one emission came to.
@@ -1092,6 +1097,7 @@ impl Run {
             status: exit,
             line: Some(line),
             history_failed,
+            history_withheld: None,
         })
     }
 
