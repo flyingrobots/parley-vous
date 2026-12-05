@@ -3512,3 +3512,25 @@ fn an_input_warning_keeps_the_marker_settlement_wrote() {
     assert!(problem.contains("[redacted].txt"), "{problem}");
     assert!(!problem.contains("[[redacted]"), "{problem}");
 }
+
+#[test]
+fn a_secret_spanning_a_marker_in_the_schema_pair_never_reaches_the_warning() {
+    // Codex on #400: the pair is raw when the warning is built; a secret that itself contains a
+    // literal marker is still replaced in it.
+    let secret = "token[redacted]suffix";
+    let mut w = world();
+    let mut run = started(&mut w, &[secret], &Map::new());
+    let id = format!("x.{secret}");
+    run.hold_schema(&id, "1.0.0", count_schema());
+    let r = record(&format!(
+        r#"{{"event":"result","n":"many","_schema":{{"id":"{id}","version":"1.0.0"}}}}"#
+    ));
+    emit(&mut w, &mut run, Route::Stdout, &r);
+    end(&mut w, &mut run, 0);
+    let stderr = String::from_utf8(w.streams.written(StreamName::Stderr).to_vec()).unwrap();
+    let warning = stderr
+        .lines()
+        .find(|l| l.contains("output.record_invalid"))
+        .expect("the warning is written");
+    assert!(!warning.contains(secret), "{warning}");
+}

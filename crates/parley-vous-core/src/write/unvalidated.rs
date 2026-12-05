@@ -136,8 +136,19 @@ impl Unvalidated {
         // then written as it is: a verbatim place, with its replacement recorded (§5.3).
         let secrets = writer.secrets();
         let mut pointer_replaced = false;
+        // The pair is the tool's raw text: it is scrubbed whole first, so a secret that itself
+        // contains a marker is replaced too; the marker-keeping scrub below is for the rest.
+        let mut pair_replaced = false;
+        let mut raw = |text: &str| match secrets.replace(text) {
+            Some(replaced) => {
+                pair_replaced = true;
+                replaced
+            }
+            None => String::from(text),
+        };
         let (code, problem, remedy) = match self {
             Self::Invalid { id, version, at } => {
+                let (id, version) = (raw(id), raw(version));
                 let rendered = Rendered::of(at, secrets);
                 // Only pointers the text includes count as a replacement in it.
                 pointer_replaced = !rendered.replaced_places("").is_empty();
@@ -158,13 +169,16 @@ impl Unvalidated {
                     "make the program's record match the schema it declares, or correct the schema; the record was written as it was, and this warning does not change the exit status",
                 )
             }
-            Self::Unchecked { id, version } => (
-                RECORD_UNCHECKED_CODE,
-                format!(
-                    "records written as {id}@{version} are not checked: this writer cannot evaluate the schema document the run holds for that pair"
-                ),
-                "keep the type's schema within the keywords this writer evaluates to have its records checked; the records were written as they were, and this warning does not change the exit status",
-            ),
+            Self::Unchecked { id, version } => {
+                let (id, version) = (raw(id), raw(version));
+                (
+                    RECORD_UNCHECKED_CODE,
+                    format!(
+                        "records written as {id}@{version} are not checked: this writer cannot evaluate the schema document the run holds for that pair"
+                    ),
+                    "keep the type's schema within the keywords this writer evaluates to have its records checked; the records were written as they were, and this warning does not change the exit status",
+                )
+            }
         };
         let (problem, scrubbed) = scrub_keeping_markers(&problem, secrets);
         let mut members = Map::new();
@@ -187,7 +201,7 @@ impl Unvalidated {
         members.insert(String::from("_schema"), Value::Object(stamp));
         let record =
             Record::from_map(members)?.with_verbatim_places(alloc::vec![String::from("/problem")]);
-        Ok(if scrubbed || pointer_replaced {
+        Ok(if scrubbed || pointer_replaced || pair_replaced {
             record.with_redacted_places(alloc::vec![String::from("/problem")])
         } else {
             record
