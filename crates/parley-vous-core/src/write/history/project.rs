@@ -538,11 +538,13 @@ fn with_envelope(envelope: &Envelope, returned: Map<String, Value>) -> Map<Strin
 /// (flyingrobots/parley-vous#205): one equal to it by its written text, after the last one
 /// matched, in order; else the receipt's element at the same index. Each receipt element vouches
 /// for at most one returned element, whichever way it was chosen, so one element of the receipt
-/// cannot cover two copies of what it holds. The receipt's elements are indexed by their text
-/// once, so matching looks at each at most a few times, not once per returned element.
+/// cannot cover two copies of what it holds. The receipt's elements are indexed once, so the rest
+/// of the array is not rescanned for every returned element. The index is keyed by the SHA-256
+/// of each element's written text, never the text itself: an enclosing array's index is alive
+/// while the walk descends, and a key of the whole subtree would hold one copy of it per level.
 struct Matcher<'a> {
     prior: &'a [Value],
-    /// The receipt's elements by written text, each list ascending.
+    /// The receipt's elements by the digest of their written text, each list ascending.
     by_text: BTreeMap<String, VecDeque<usize>>,
     used: Vec<bool>,
     /// Matched elements come after this index.
@@ -556,8 +558,8 @@ impl<'a> Matcher<'a> {
         if track {
             for (at, element) in prior.iter().enumerate() {
                 *looks += 1;
-                if let Ok(text) = render_value(element) {
-                    by_text.entry(text).or_default().push_back(at);
+                if let Some(key) = text_key(element) {
+                    by_text.entry(key).or_default().push_back(at);
                 }
             }
         }
@@ -575,9 +577,8 @@ impl<'a> Matcher<'a> {
         if !self.track {
             return None;
         }
-        let found = render_value(item)
-            .ok()
-            .and_then(|text| self.by_text.get_mut(&text))
+        let found = text_key(item)
+            .and_then(|key| self.by_text.get_mut(&key))
             .and_then(|queue| {
                 while let Some(&at) = queue.front() {
                     *looks += 1;
@@ -603,6 +604,14 @@ impl<'a> Matcher<'a> {
         }
         self.prior.get(at)
     }
+}
+
+/// The SHA-256 of `value`'s written text: what array elements are matched by. The text is
+/// dropped at once.
+fn text_key(value: &Value) -> Option<String> {
+    render_value(value)
+        .ok()
+        .map(|text| sha256_hex(text.as_bytes()))
 }
 
 /// A projected record written as its line, with the byte ranges of the leaves and member names
