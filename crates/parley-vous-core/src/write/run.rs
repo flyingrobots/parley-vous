@@ -163,6 +163,13 @@ impl Sink {
     }
 }
 
+/// A terminal writer failure. A redaction refusal remains observable after later sink failures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RunFailure {
+    Delivery,
+    Redaction,
+}
+
 /// What a run has done so far, to say how it ends.
 #[derive(Debug)]
 pub struct Run {
@@ -181,8 +188,7 @@ pub struct Run {
     /// The `(id, version)` pairs already warned as not checked: one warning per pair per run.
     unchecked: Unchecked,
     /// A sink failed: the run ends with status 4.
-    failed: bool,
-    redaction_refused: bool,
+    failure: Option<RunFailure>,
     /// An `error` line was written: the run ends with status 2 unless a sink failed.
     reported_error: bool,
     /// A head that carries `redacted`, or a `redaction` event, may have reached the receipt
@@ -371,8 +377,7 @@ impl Run {
             dead: Vec::new(),
             pending: VecDeque::new(),
             unchecked: Unchecked::default(),
-            failed: false,
-            redaction_refused: false,
+            failure: None,
             reported_error: false,
             redacted: false,
             declared: Declared::default(),
@@ -452,7 +457,7 @@ impl Run {
 
     /// Whether a requested record has been withheld because redaction prevented publication.
     pub fn redaction_refused(&self) -> bool {
-        self.redaction_refused
+        self.failure == Some(RunFailure::Redaction)
     }
 
     /// Gives the run up without ending it: takes back the receipt this run reserved and the
@@ -558,7 +563,7 @@ impl Run {
     /// and the run stays open, so the caller closes it with `end(2)`; after a failure `end` closes
     /// with 4 whatever it is given (but for the reserved statuses it refuses).
     pub fn status_now(&self) -> u8 {
-        if self.failed {
+        if self.failure.is_some() {
             SINK_FAILED_STATUS
         } else if self.reported_error {
             ERROR_STATUS
@@ -1147,7 +1152,7 @@ impl Run {
     /// retroactively deliver the missing output (§3.4).
     pub(crate) fn note_unreported_failure(&mut self) -> Result<(), Refusal> {
         self.require_lines()?;
-        self.failed = true;
+        self.failure.get_or_insert(RunFailure::Delivery);
         Ok(())
     }
 
@@ -1190,15 +1195,15 @@ impl Run {
     pub(crate) fn check_end_status(&self, status: u8) -> Result<(), Refusal> {
         self.require_lines()?;
         // 3 is a startup failure, and 4 a failure the run must have recorded (spec §3.4).
-        if status == 3 || (status == 4 && !self.failed) {
+        if status == 3 || (status == 4 && self.failure.is_none()) {
             return Err(Refusal::ReservedStatus);
         }
         // A failed sink fixes the status at 4 (spec §5.4): the tool's own `0` or `2` is not a
         // contradiction then, since it does not decide the status.
-        if status == 0 && self.reported_error && !self.failed {
+        if status == 0 && self.reported_error && self.failure.is_none() {
             return Err(Refusal::StatusContradictsError);
         }
-        if status == 2 && !self.reported_error && !self.failed {
+        if status == 2 && !self.reported_error && self.failure.is_none() {
             return Err(Refusal::ReservedStatus);
         }
         Ok(())
@@ -1239,7 +1244,7 @@ impl Run {
         // A failure first seen while preparing end gets its warning before end. No sink has
         // received the provisional line, and the renderer has been disabled for the retry.
         let (status, line, bytes) = loop {
-            let effective = if self.failed {
+            let effective = if self.failure.is_some() {
                 SINK_FAILED_STATUS
             } else {
                 status
@@ -1321,7 +1326,7 @@ impl Run {
     /// with status 4 even if a retry succeeds, since the caller may have dropped what was refused.
     fn port_refusal(&mut self, refusal: Refusal) -> Refusal {
         if matches!(refusal, Refusal::ClockOutOfRange { .. }) {
-            self.failed = true;
+            self.failure.get_or_insert(RunFailure::Delivery);
         }
         refusal
     }
@@ -1336,8 +1341,7 @@ impl Run {
         // A record redaction made invalid under its declared schema: the structured error that
         // stands in for it names the fields and the schema pair, from what the check found.
         if let Refusal::Withheld(withheld) = &refusal {
-            self.redaction_refused = true;
-            self.failed = true;
+            self.failure = Some(RunFailure::Redaction);
             // The queued copy is the writer's own to scrub as it writes the error, and so to
             // record the replacements; the copy that leaves the run holds no secret in its identity.
             self.pending.push_back(Pending::Schema(withheld.clone()));
@@ -1352,7 +1356,7 @@ impl Run {
                 | Refusal::EventCarriesSecret
                 | Refusal::PointerCarriesSecret
         ) {
-            self.failed = true;
+            self.failure.get_or_insert(RunFailure::Delivery);
             // Every place the line broke its schema, not the first the check found.
             let mut raw_fields = self.started.writer.take_refused_at();
             if raw_fields.is_empty()
@@ -1383,7 +1387,7 @@ impl Run {
     /// (once) for the next valid reading, so the failed run says why.
     fn clock_refusal(&mut self, refusal: Refusal) -> Refusal {
         if matches!(refusal, Refusal::ClockOutOfRange { .. }) {
-            self.failed = true;
+            self.failure.get_or_insert(RunFailure::Delivery);
             let queued = self
                 .pending
                 .iter()
@@ -1406,7 +1410,7 @@ impl Run {
 
     /// Marks `sink` dead, and says whether this is news.
     fn kill(&mut self, sink: Sink) -> Option<Sink> {
-        self.failed = true;
+        self.failure.get_or_insert(RunFailure::Delivery);
         if !matches!(sink, Sink::Warning | Sink::Clock) {
             if self.dead.contains(&sink) {
                 return None;
@@ -1730,7 +1734,7 @@ impl Run {
                 // it cannot block the run, and the run keeps the status 4 of a failed output.
                 Err(_) => {
                     self.pending.pop_front();
-                    self.failed = true;
+                    self.failure.get_or_insert(RunFailure::Delivery);
                     continue;
                 }
             };

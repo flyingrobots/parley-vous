@@ -23,7 +23,7 @@ use crate::write::{
     collect_secret_values, discovery_records,
 };
 
-fn interactive_failure(kind: &super::generated::InteractiveStartupFailure) -> StartupFailure {
+fn interactive_failure(kind: super::generated::InteractiveStartupFailure) -> StartupFailure {
     use super::generated::InteractiveStartupFailure;
     use crate::write::StartupCode;
     let (code, problem, remedy) = match kind {
@@ -130,10 +130,7 @@ impl Asked {
                 .iter()
                 .flat_map(|(_, c)| c.secrets.iter().map(String::as_str)),
         );
-        let mut early = configuration
-            .interactive_failure
-            .as_ref()
-            .map(interactive_failure);
+        let mut early = configuration.interactive_failure.map(interactive_failure);
         let invocation = super::invocation::parse(&configuration.argv, spec)
             .map_err(|failure| {
                 early.get_or_insert(failure);
