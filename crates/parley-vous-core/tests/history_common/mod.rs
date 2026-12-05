@@ -19,7 +19,8 @@ use parley_vous_core::memory::{
 };
 use parley_vous_core::messages::HeadEffects;
 use parley_vous_core::port::{
-    Access, Filesystem, MonotonicNanos, StreamName, UnixMillis, UnixNanos,
+    Access, ByteWindow, DirHandle, Filesystem, FsError, IfAbsent, Metadata, MonotonicNanos,
+    StreamName, UnixMillis, UnixNanos,
 };
 use parley_vous_core::write::{
     DeclaredSecrets, HeadInput, Record, Route, Run, Scrub, SecretSet, StartConfig, build_head,
@@ -90,8 +91,10 @@ pub struct How<'a> {
     pub seed: u64,
     pub secrets: &'a [&'a str],
     pub dry_run: bool,
-    /// Whether the head declares the stream's bookkeeping (its `delete` among them).
+    /// Whether the head declares the stream's bookkeeping.
     pub declare: bool,
+    /// Whether that bookkeeping includes its `delete`.
+    pub delete: bool,
     /// The head's `resolved` holds one value this many bytes long.
     pub resolved_bytes: usize,
 }
@@ -104,6 +107,7 @@ pub fn how(tool: &str) -> How<'_> {
         secrets: &[],
         dry_run: false,
         declare: true,
+        delete: true,
         resolved_bytes: 0,
     }
 }
@@ -150,7 +154,9 @@ pub fn start(h: &mut Host, p: &mut Proc, how: How<'_>) -> Run {
     let mut bookkeeping = vec![json!({"op": "create", "scope": receipts})];
     if how.declare {
         for entry in run.started().history_bookkeeping() {
-            bookkeeping.push(json!({"op": entry.op, "scope": entry.scope}));
+            if entry.op != "delete" || how.delete {
+                bookkeeping.push(json!({"op": entry.op, "scope": entry.scope}));
+            }
         }
     }
     let mut extra = Map::new();
@@ -273,4 +279,115 @@ pub fn names(h: &Host, path: &str) -> Vec<String> {
     let mut names = h.fs.list_dir(path).unwrap();
     names.sort();
     names
+}
+
+/// What another, cooperating run does at a chosen moment, written into the memory filesystem.
+pub const OTHER_LINE: &[u8] = b"{\"from\":\"another run\"}\n";
+
+/// The memory filesystem, with another run acting between the core's calls:
+///
+/// - `create_meanwhile`: it creates the segment just before the core's creation of it;
+/// - `append_before_move`: it appends to that segment just before retention moves it aside;
+/// - `recreate_after_move`: it creates that segment again just after retention moves it aside.
+pub struct Hooked {
+    pub fs: MemoryFilesystem,
+    pub create_meanwhile: bool,
+    pub append_before_move: Option<String>,
+    pub recreate_after_move: Option<String>,
+}
+
+impl Hooked {
+    pub fn new(fs: MemoryFilesystem) -> Self {
+        Self {
+            fs,
+            create_meanwhile: false,
+            append_before_move: None,
+            recreate_after_move: None,
+        }
+    }
+}
+
+impl Filesystem for Hooked {
+    fn read(&self, path: &str) -> Result<Vec<u8>, FsError> {
+        self.fs.read(path)
+    }
+    fn read_at(&self, path: &str, window: ByteWindow) -> Result<Vec<u8>, FsError> {
+        self.fs.read_at(path, window)
+    }
+    fn metadata(&self, path: &str) -> Result<Metadata, FsError> {
+        self.fs.metadata(path)
+    }
+    fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
+        self.fs.list_dir(path)
+    }
+    fn canonicalize(&self, path: &str) -> Result<String, FsError> {
+        self.fs.canonicalize(path)
+    }
+    fn create_dir_all(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        self.fs.create_dir_all(path, access)
+    }
+    fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
+        self.fs.create_new(path, bytes, access)
+    }
+    fn creates_anchored(&self) -> bool {
+        true
+    }
+    fn open_dir(&mut self, path: &str) -> Result<DirHandle, FsError> {
+        self.fs.open_dir(path)
+    }
+    fn close_dir(&mut self, dir: DirHandle) {
+        self.fs.close_dir(dir);
+    }
+    fn create_new_in(
+        &mut self,
+        dir: DirHandle,
+        relative: &str,
+        bytes: &[u8],
+        access: Access,
+    ) -> Result<(), FsError> {
+        if std::mem::take(&mut self.create_meanwhile) {
+            self.fs.create_new_in(dir, relative, OTHER_LINE, access)?;
+        }
+        self.fs.create_new_in(dir, relative, bytes, access)
+    }
+    fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        self.fs.remove_in(dir, relative)
+    }
+    fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
+        self.fs.metadata_in(dir, relative)
+    }
+    fn list_dir_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<String>, FsError> {
+        self.fs.list_dir_in(dir, relative)
+    }
+    fn supports_rename_in(&self) -> bool {
+        self.fs.supports_rename_in()
+    }
+    fn rename_in(&mut self, dir: DirHandle, from: &str, to: &str) -> Result<(), FsError> {
+        if self.append_before_move.as_deref() == Some(from) {
+            self.append_before_move = None;
+            self.fs.append_in(dir, from, OTHER_LINE)?;
+        }
+        self.fs.rename_in(dir, from, to)?;
+        if self.recreate_after_move.as_deref() == Some(from) {
+            self.recreate_after_move = None;
+            self.fs
+                .create_new_in(dir, from, OTHER_LINE, Access::OwnerOnly)?;
+        }
+        Ok(())
+    }
+    fn append_in(&mut self, dir: DirHandle, relative: &str, bytes: &[u8]) -> Result<(), FsError> {
+        self.fs.append_in(dir, relative, bytes)
+    }
+    fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
+        self.fs.append(path, bytes, if_absent)
+    }
+    fn hard_link(&mut self, existing: &str, new: &str) -> Result<(), FsError> {
+        self.fs.hard_link(existing, new)
+    }
+    fn remove_file(&mut self, path: &str) -> Result<(), FsError> {
+        self.fs.remove_file(path)
+    }
+    fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError> {
+        self.fs.remove_dir_all(path)
+    }
 }

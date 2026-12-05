@@ -19,12 +19,12 @@
 mod history_common;
 
 use history_common::{
-    HIST, Host, SEGMENT, all_valid, bootstrap, emit, end, host, how, parsed, plant, proc, proc_in,
-    receipt_text, record, result, start, step, stream, text, warnings,
+    HIST, Hooked, Host, OTHER_LINE, SEGMENT, all_valid, bootstrap, emit, end, host, how, parsed,
+    plant, proc, proc_in, receipt_text, record, result, start, step, stream, text, warnings,
 };
 use parley_vous_core::memory::{Fault, MemoryFilesystem, Op, Paths};
 use parley_vous_core::port::{
-    Access, ByteWindow, DirHandle, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata, StreamName,
+    Access, ByteWindow, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata, StreamName,
 };
 use parley_vous_core::write::{
     NoStream, REDACTION_UNCHECKED_CODE, Refusal, Route, Run, Scrub, SecretSet, StartConfig,
@@ -691,7 +691,12 @@ fn a_stream_directory_that_fails_after_the_head_leaves_a_complete_receipt() {
     h.fs.remove_dir_all(HIST).unwrap();
     emit(&mut h, &mut p, &mut run, Route::Stdout, &result(1));
     let retained = run
-        .retain_history(&mut h.fs, &mut h.clock, &mut p.streams)
+        .retain_history(
+            &mut h.fs,
+            &mut h.clock,
+            &mut p.streams,
+            &mut parley_vous_core::memory::MemoryRandomness::from_seed(5),
+        )
         .unwrap();
     assert!(
         !matches!(&retained.outcome, parley_vous_core::write::HistoryRetention::Deleted { deleted, .. } if !deleted.is_empty()),
@@ -704,94 +709,14 @@ fn a_stream_directory_that_fails_after_the_head_leaves_a_complete_receipt() {
     assert!(all_valid(&receipt) > 0 && all_valid(&stream(&p, StreamName::Stderr)) > 0);
 }
 
-/// The memory filesystem, where another run creates the segment between this run's two calls:
-/// after the append finds no segment and before the creation.
-struct CreatedMeanwhile {
-    fs: MemoryFilesystem,
-    armed: bool,
-}
-
-const OTHER_LINE: &[u8] = b"{\"from\":\"another run\"}\n";
-
-impl Filesystem for CreatedMeanwhile {
-    fn read(&self, path: &str) -> Result<Vec<u8>, FsError> {
-        self.fs.read(path)
-    }
-    fn read_at(&self, path: &str, window: ByteWindow) -> Result<Vec<u8>, FsError> {
-        self.fs.read_at(path, window)
-    }
-    fn metadata(&self, path: &str) -> Result<Metadata, FsError> {
-        self.fs.metadata(path)
-    }
-    fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
-        self.fs.list_dir(path)
-    }
-    fn canonicalize(&self, path: &str) -> Result<String, FsError> {
-        self.fs.canonicalize(path)
-    }
-    fn create_dir_all(&mut self, path: &str, access: Access) -> Result<(), FsError> {
-        self.fs.create_dir_all(path, access)
-    }
-    fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
-        self.fs.create_new(path, bytes, access)
-    }
-    fn creates_anchored(&self) -> bool {
-        true
-    }
-    fn open_dir(&mut self, path: &str) -> Result<DirHandle, FsError> {
-        self.fs.open_dir(path)
-    }
-    fn close_dir(&mut self, dir: DirHandle) {
-        self.fs.close_dir(dir);
-    }
-    fn create_new_in(
-        &mut self,
-        dir: DirHandle,
-        relative: &str,
-        bytes: &[u8],
-        access: Access,
-    ) -> Result<(), FsError> {
-        if std::mem::take(&mut self.armed) {
-            self.fs.create_new_in(dir, relative, OTHER_LINE, access)?;
-        }
-        self.fs.create_new_in(dir, relative, bytes, access)
-    }
-    fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
-        self.fs.remove_in(dir, relative)
-    }
-    fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
-        self.fs.metadata_in(dir, relative)
-    }
-    fn list_dir_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<String>, FsError> {
-        self.fs.list_dir_in(dir, relative)
-    }
-    fn append_in(&mut self, dir: DirHandle, relative: &str, bytes: &[u8]) -> Result<(), FsError> {
-        self.fs.append_in(dir, relative, bytes)
-    }
-    fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
-        self.fs.append(path, bytes, if_absent)
-    }
-    fn hard_link(&mut self, existing: &str, new: &str) -> Result<(), FsError> {
-        self.fs.hard_link(existing, new)
-    }
-    fn remove_file(&mut self, path: &str) -> Result<(), FsError> {
-        self.fs.remove_file(path)
-    }
-    fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError> {
-        self.fs.remove_dir_all(path)
-    }
-}
-
 #[test]
 fn a_segment_another_run_creates_between_the_two_calls_is_appended_to() {
     let mut h = host();
     let mut p = proc();
     let mut run = start(&mut h, &mut p, how("count"));
     h.fs.remove_file(SEGMENT).unwrap();
-    let mut fs = CreatedMeanwhile {
-        fs: h.fs,
-        armed: true,
-    };
+    let mut fs = Hooked::new(h.fs);
+    fs.create_meanwhile = true;
     let emitted = run
         .emit(
             &mut fs,
@@ -807,4 +732,85 @@ fn a_segment_another_run_creates_between_the_two_calls_is_appended_to() {
     assert_eq!(segment, [OTHER_LINE, ours.as_slice()].concat());
     let receipt = String::from_utf8(fs.fs.read(&run.started().place.path).unwrap()).unwrap();
     assert_eq!(warnings(&receipt, "history.write_failed"), 0);
+}
+
+// Codex round 1: the stream is a write the head declares (spec §4.3).
+
+#[test]
+fn a_stream_the_head_does_not_declare_is_not_written() {
+    let mut h = host();
+    let mut p = proc();
+    let mut run = start(
+        &mut h,
+        &mut p,
+        history_common::How {
+            declare: false,
+            ..how("count")
+        },
+    );
+    assert_eq!(short_run(&mut h, &mut p, &mut run), 0);
+    assert_eq!(
+        h.fs.metadata(SEGMENT).map_err(|e| e.kind()),
+        Err(FsErrorKind::NotFound),
+        "nothing is appended"
+    );
+    let receipt = receipt_text(&h, &run);
+    assert_eq!(warnings(&receipt, "history.unavailable"), 1);
+    assert_eq!(
+        run.started().history_unavailable().map(|u| u.cause),
+        Some(NoStream::Undeclared)
+    );
+    assert!(all_valid(&receipt) > 0);
+}
+
+// Codex round 1: nothing is created beneath a directory the secure-path rule refuses.
+
+#[test]
+fn a_missing_stream_directory_under_an_untrusted_parent_is_not_created() {
+    let mut h = host();
+    h.fs.create_dir_all("/shared", Access::Default).unwrap();
+    h.fs.make_untrusted("/shared").unwrap();
+    let mut p = proc_in("/work");
+    p.env.set_var("PARLEY_VOUS_HISTORY", "/shared/hist");
+    let mut run = start(&mut h, &mut p, how("count"));
+    assert_eq!(short_run(&mut h, &mut p, &mut run), 0);
+    assert_unavailable(&h, &p, &run, NoStream::CannotOpen);
+    assert_eq!(
+        h.fs.metadata("/shared/hist").map_err(|e| e.kind()),
+        Err(FsErrorKind::NotFound)
+    );
+}
+
+// Codex round 1: a stream that refuses only the `end` line is reported to the caller, since
+// nothing may follow `end`.
+
+#[test]
+fn a_stream_that_refuses_the_end_line_is_reported_in_the_ended_run() {
+    let mut h = host();
+    let mut p = proc();
+    let mut run = start(&mut h, &mut p, how("count"));
+    emit(&mut h, &mut p, &mut run, Route::Stdout, &result(1));
+    h.fs.inject(
+        Op::Append,
+        Paths::Exactly(SEGMENT),
+        Fault::Refuse(FsErrorKind::Other, "no space".into()),
+        0,
+        Some(1),
+    )
+    .unwrap();
+    let ended = run.end(&mut h.fs, &mut h.clock, &mut p.streams, 0).unwrap();
+    assert_eq!(ended.status, 0);
+    assert_eq!(ended.history_failed, Some(FsErrorKind::Other));
+    let receipt = receipt_text(&h, &run);
+    assert_eq!(parsed(&receipt).last().unwrap()["event"], "end");
+    assert!(!text(&h, SEGMENT).contains("\"event\":\"end\""));
+}
+
+#[test]
+fn a_run_whose_stream_took_every_line_reports_no_failure_at_end() {
+    let mut h = host();
+    let mut p = proc();
+    let mut run = start(&mut h, &mut p, how("count"));
+    let ended = run.end(&mut h.fs, &mut h.clock, &mut p.streams, 0).unwrap();
+    assert_eq!(ended.history_failed, None);
 }

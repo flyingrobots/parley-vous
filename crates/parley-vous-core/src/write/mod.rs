@@ -213,7 +213,8 @@ pub use discovery::{
 pub use head::{Head, HeadInput, InputDecl, build_head};
 pub use history::{
     HISTORY_DAYS_ENV, HISTORY_DEFAULT_DAYS, HISTORY_ENV, HISTORY_MAX_DAYS, HistoryNotRetained,
-    HistoryRetained, HistoryRetention, HistoryStop, HistoryUnavailable, NoStream, history_days,
+    HistoryRetained, HistoryRetention, HistoryStop, HistoryStranded, HistoryUnavailable, NoStream,
+    history_days,
 };
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
 pub use inputs::{

@@ -341,7 +341,10 @@ pub trait Filesystem {
     /// stream (spec §8), with the stream's normalised directory, and appends to, creates and
     /// deletes the stream's daily segments only through that handle
     /// ([`Filesystem::append_in`], [`Filesystem::create_new_in`], [`Filesystem::list_dir_in`],
-    /// [`Filesystem::metadata_in`], [`Filesystem::remove_in`]), under the same rules. From then on every create, append or removal inside the
+    /// [`Filesystem::metadata_in`], [`Filesystem::rename_in`], [`Filesystem::remove_in`]), under
+    /// the same rules. Before it creates a missing stream directory, it holds the nearest existing
+    /// directory above it open once, and lets it go, so that nothing is created beneath one the
+    /// secure-path rule refuses. From then on every create, append or removal inside the
     /// bundle goes through the handle, and **no operation resolves the bundle's root by path
     /// again**: an ancestor replaced by a link afterwards cannot redirect anything, because the
     /// handle still names the directory that was opened. A host that returns

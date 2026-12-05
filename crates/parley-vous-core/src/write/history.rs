@@ -18,11 +18,14 @@
 //! when the run starts (the `day` module), and the bootstrap line names it in `paths.history`.
 //!
 //! A run has no stream, and says why once its head is written (a `history.unavailable`
-//! warning, [`HistoryUnavailable`]), when the stream's path or the field name `history` would
+//! warning, [`HistoryUnavailable`]), when its head declares no `append` bookkeeping covering the
+//! segment (the stream is a write, spec §4.3), when the stream's path or the field name `history` would
 //! carry a declared secret (the bootstrap line could not print it, §5.3), when the variable is
 //! not an absolute path, when the reading's day has no segment name (after 9999-12-31,
 //! flyingrobots/parley-vous#207), when the host cannot hold a directory open, or when the
-//! directory cannot be created or held open. Nothing is created for a run that has no stream.
+//! directory cannot be created or held open. A missing directory is created only beneath an
+//! existing one the host can hold open under the secure-path rule. Nothing is appended for a run
+//! that has no stream.
 //!
 //! # Appends
 //!
@@ -61,6 +64,7 @@
 //! the stream, and is out of scope.
 
 mod day;
+mod quarantine;
 mod retain;
 mod warning;
 
@@ -70,7 +74,9 @@ use alloc::vec::Vec;
 
 pub use day::{HISTORY_DEFAULT_DAYS, HISTORY_MAX_DAYS, history_days};
 pub(crate) use retain::retain_segments;
-pub use retain::{HistoryNotRetained, HistoryRetained, HistoryRetention, HistoryStop};
+pub use retain::{
+    HistoryNotRetained, HistoryRetained, HistoryRetention, HistoryStop, HistoryStranded,
+};
 pub(crate) use warning::HistoryWarning;
 pub use warning::{HistoryUnavailable, NoStream};
 
@@ -164,6 +170,31 @@ fn asked<F: Filesystem, E: Environment>(fs: &F, env: &E) -> Asked {
     }
 }
 
+/// Whether the nearest existing directory at or above `dir` can be held open, under the
+/// secure-path rule. It is let go at once.
+fn trusted_ancestor<F: Filesystem>(fs: &mut F, dir: &str) -> bool {
+    let mut at = dir;
+    loop {
+        match fs.metadata(at) {
+            Ok(found) if found.kind() == EntryKind::Directory => break,
+            Err(e) if e.kind() == FsErrorKind::NotFound && at != "/" => {}
+            _ => return false,
+        }
+        match at.rsplit_once('/') {
+            Some(("", _)) => at = "/",
+            Some((parent, _)) => at = parent,
+            None => return false,
+        }
+    }
+    match fs.open_dir(at) {
+        Ok(handle) => {
+            fs.close_dir(handle);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 /// Appends one whole line to the segment `name` beneath `dir`, in one write. A segment that is
 /// missing is created whole with the line, owner-only, and one another run created first is
 /// appended to. No link is followed, at the name or anywhere beneath the handle.
@@ -226,8 +257,19 @@ impl History {
         if !fs.creates_anchored() {
             return unavailable(NoStream::NoHeldDirectory);
         }
-        if create && fs.create_dir_all(&dir, Access::OwnerOnly).is_err() {
-            return unavailable(NoStream::CannotCreate);
+        if create
+            && !fs
+                .metadata(&dir)
+                .is_ok_and(|m| m.kind() == EntryKind::Directory)
+        {
+            // Nothing is created beneath a directory the secure-path rule refuses: the nearest
+            // that exists is held open, and so checked, first.
+            if !trusted_ancestor(fs, &dir) {
+                return unavailable(NoStream::CannotOpen);
+            }
+            if fs.create_dir_all(&dir, Access::OwnerOnly).is_err() {
+                return unavailable(NoStream::CannotCreate);
+            }
         }
         // Held from here to the end of the run: no append or deletion resolves the directory by
         // path again, and the host applies the secure-path rule to it and everything above.
@@ -290,6 +332,15 @@ impl History {
         match self {
             Self::Open(stream) => stream.unreported.take(),
             _ => None,
+        }
+    }
+
+    /// Gives the stream up before anything is appended to it, for `cause`: the run then has none,
+    /// and says why after its head.
+    pub(crate) fn decline<F: Filesystem>(&mut self, fs: &mut F, cause: NoStream) {
+        if matches!(self, Self::Open(_)) {
+            self.close(fs);
+            *self = Self::Unavailable(Box::new(HistoryUnavailable::new(cause)));
         }
     }
 

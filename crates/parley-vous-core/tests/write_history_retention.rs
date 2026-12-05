@@ -19,8 +19,8 @@
 mod history_common;
 
 use history_common::{
-    DAY_MS, HIST, HOUR_MS, Host, NOW_MS, Proc, TODAY, end, host, how, names, parsed, plant, proc,
-    receipt_text, start, warnings,
+    DAY_MS, HIST, HOUR_MS, Hooked, Host, NOW_MS, OTHER_LINE, Proc, TODAY, end, host, how, names,
+    parsed, plant, proc, receipt_text, start, warnings,
 };
 use parley_vous_core::port::{Access, Filesystem, UnixMillis};
 use parley_vous_core::write::{
@@ -30,8 +30,13 @@ use parley_vous_core::write::{
 use serde_json::{Value, json};
 
 fn retain(h: &mut Host, p: &mut Proc, run: &mut Run) -> HistoryRetained {
-    run.retain_history(&mut h.fs, &mut h.clock, &mut p.streams)
-        .unwrap()
+    run.retain_history(
+        &mut h.fs,
+        &mut h.clock,
+        &mut p.streams,
+        &mut parley_vous_core::memory::MemoryRandomness::from_seed(5),
+    )
+    .unwrap()
 }
 
 /// The `receipt.step` lines in the run's receipt that speak of history retention.
@@ -79,6 +84,7 @@ fn stream_retention_keeps_the_configured_number_of_daily_segments_and_never_the_
             deleted: gone.to_vec(),
             spared: vec![],
             stopped: None,
+            stranded: vec![],
         }
     );
     assert_eq!(
@@ -139,7 +145,7 @@ fn retention_deletes_no_segment_the_run_did_not_declare() {
         &mut h,
         &mut p,
         history_common::How {
-            declare: false,
+            delete: false,
             ..how("count")
         },
     );
@@ -183,6 +189,7 @@ fn a_stale_segment_modified_within_a_day_is_spared() {
             deleted: vec!["2026-11-19.jsonl".to_owned()],
             spared: vec!["2026-11-20.jsonl".to_owned()],
             stopped: None,
+            stranded: vec![],
         }
     );
     assert_eq!(names(&h, HIST), ["2026-11-20.jsonl", TODAY]);
@@ -325,4 +332,97 @@ fn a_reading_after_the_year_9999_names_no_segment_and_deletes_nothing() {
         assert_eq!(warnings(&receipt_text(&h, &run), "history.unavailable"), 1);
         assert!(NOW_MS < reading);
     }
+}
+
+// Codex round 1: the file deleted is the file judged. Another, cooperating run acts between
+// retention's judgment and its deletion.
+
+/// A run whose retention meets another run through `hooked`, over [`planted`] segments kept two
+/// days: `2026-11-27.jsonl` and `2026-11-30.jsonl` are outside the window.
+fn retain_hooked(arm: impl FnOnce(&mut Hooked)) -> (Hooked, HistoryRetained) {
+    let mut h = host();
+    planted(&mut h);
+    let mut p = proc();
+    p.env.set_var("PARLEY_VOUS_HISTORY_DAYS", "2");
+    let mut run = start(&mut h, &mut p, how("count"));
+    let mut fs = Hooked::new(h.fs);
+    arm(&mut fs);
+    let retained = run
+        .retain_history(
+            &mut fs,
+            &mut h.clock,
+            &mut p.streams,
+            &mut parley_vous_core::memory::MemoryRandomness::from_seed(5),
+        )
+        .unwrap();
+    (fs, retained)
+}
+
+#[test]
+fn a_segment_appended_to_after_it_was_judged_is_given_back_whole() {
+    let (fs, retained) =
+        retain_hooked(|fs| fs.append_before_move = Some("2026-11-27.jsonl".to_owned()));
+    assert_eq!(
+        retained.outcome,
+        HistoryRetention::Deleted {
+            days: 2,
+            deleted: vec!["2026-11-30.jsonl".to_owned()],
+            spared: vec!["2026-11-27.jsonl".to_owned()],
+            stopped: None,
+            stranded: vec![],
+        }
+    );
+    let kept = fs.fs.read(&format!("{HIST}/2026-11-27.jsonl")).unwrap();
+    assert_eq!(
+        kept,
+        [b"{}\n".as_slice(), OTHER_LINE].concat(),
+        "the late line survives"
+    );
+    let mut left = fs.fs.list_dir(HIST).unwrap();
+    left.sort();
+    assert!(left.iter().all(|n| !n.starts_with(".history-")), "{left:?}");
+}
+
+#[test]
+fn a_segment_made_again_after_the_old_one_was_moved_aside_is_kept() {
+    let (fs, retained) =
+        retain_hooked(|fs| fs.recreate_after_move = Some("2026-11-27.jsonl".to_owned()));
+    assert!(
+        matches!(&retained.outcome, HistoryRetention::Deleted { deleted, stranded, .. } if deleted.len() == 2 && stranded.is_empty()),
+        "{retained:?}"
+    );
+    assert_eq!(
+        fs.fs.read(&format!("{HIST}/2026-11-27.jsonl")).unwrap(),
+        OTHER_LINE,
+        "the new segment is untouched"
+    );
+}
+
+#[test]
+fn a_changed_segment_whose_name_was_taken_is_left_under_its_quarantine_name() {
+    let (fs, retained) = retain_hooked(|fs| {
+        fs.append_before_move = Some("2026-11-27.jsonl".to_owned());
+        fs.recreate_after_move = Some("2026-11-27.jsonl".to_owned());
+    });
+    let HistoryRetention::Deleted {
+        deleted, stranded, ..
+    } = &retained.outcome
+    else {
+        panic!("{retained:?}");
+    };
+    assert_eq!(deleted, &["2026-11-30.jsonl".to_owned()]);
+    assert_eq!(stranded.len(), 1);
+    assert_eq!(stranded[0].segment, "2026-11-27.jsonl");
+    let held = fs.fs.read(&format!("{HIST}/{}", stranded[0].held)).unwrap();
+    assert_eq!(
+        held,
+        [b"{}\n".as_slice(), OTHER_LINE].concat(),
+        "never deleted"
+    );
+    let step = retained.step.unwrap().unwrap();
+    let detail: Value = serde_json::from_str(step.line.text()).unwrap();
+    assert_eq!(
+        detail["detail"]["stranded"][0]["segment"],
+        "2026-11-27.jsonl"
+    );
 }

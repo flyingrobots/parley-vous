@@ -65,7 +65,7 @@ use crate::port::{Access, Clock, Filesystem, FsErrorKind, Randomness, StreamName
 use crate::write::copies::{Copies, with_receipt_extra};
 use crate::write::declared::Supplied;
 use crate::write::head::Head;
-use crate::write::history::{HistoryRetained, HistoryWarning, retain_segments};
+use crate::write::history::{HistoryRetained, HistoryWarning, NoStream, retain_segments};
 use crate::write::line::{Line, Wanted};
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
@@ -263,6 +263,11 @@ pub struct Ended {
     pub status: u8,
     /// The `end` line, when one was built.
     pub line: Option<Line>,
+    /// An append to the shared history stream failed while `end` was written, with this kind:
+    /// the stream lacks the run's last line. Nothing may follow `end` (spec §3.3), so the run
+    /// cannot say it in a line, and the status is unchanged, as for any stream failure (spec
+    /// §8); the caller is told here.
+    pub history_failed: Option<FsErrorKind>,
 }
 
 /// What one emission came to.
@@ -450,6 +455,12 @@ impl Run {
             .line(&mut self.started.writer, clock, supplied)
             .map_err(|e| self.clock_refusal(e))?;
         self.phase = Phase::HeadWritten;
+        // The stream is a write: one the head does not declare is not made (spec §4.3, §8).
+        if let Some(path) = self.started.history.path()
+            && !Declared::of(head).covers_append(path)
+        {
+            self.started.history.decline(fs, NoStream::Undeclared);
+        }
         let (written, may_hold) = self.deliver_receipt_detail(fs, &line);
         // Retention acts on what the receipt declares: only a head the receipt took whole
         // declares a deletion, and a receipt that refused it cannot record one.
@@ -773,8 +784,10 @@ impl Run {
     /// all, deletes older segments whole, and records the decision as a `receipt.step`. The rules
     /// are those of the history module's `retain`: only beneath the stream's directory held since
     /// the run started, only under a `delete` bookkeeping effect the head declared, never the
-    /// run's own segment or one modified within the last 24 hours by the filesystem's clock, and
-    /// nothing on a dry run.
+    /// run's own segment or one modified within the last 24 hours by the filesystem's clock, each
+    /// segment moved aside and checked again before it is deleted so that a line another run
+    /// appended meanwhile is never lost, and nothing on a dry run. `randomness` names the
+    /// quarantine.
     ///
     /// A run with no stream does nothing and records nothing. A deletion that fails is not a sink
     /// failure and does not change the exit status.
@@ -783,14 +796,15 @@ impl Run {
     ///
     /// [`Refusal::OutOfOrder`] before the head and [`Refusal::AfterEnd`] after `end`: nothing is
     /// listed or deleted. A refusal of the step's own line is in [`HistoryRetained::step`].
-    pub fn retain_history<F: Filesystem, C: Clock, S: Streams>(
+    pub fn retain_history<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
         &mut self,
         fs: &mut F,
         clock: &mut C,
         streams: &mut S,
+        randomness: &mut R,
     ) -> Result<HistoryRetained, Refusal> {
         self.require_lines()?;
-        let outcome = retain_segments(fs, &self.started.history, &self.declared);
+        let outcome = retain_segments(fs, randomness, &self.started.history, &self.declared);
         let step = outcome.step_record().map(|record| {
             let emitted = self.emit(
                 fs,
@@ -931,9 +945,15 @@ impl Run {
         } else {
             SINK_FAILED_STATUS
         };
+        // The queue was drained before `end`: a stream failure in it now came with `end`.
+        let history_failed = self.pending.iter().find_map(|item| match item {
+            Pending::History(HistoryWarning::WriteFailed(kind)) => Some(*kind),
+            _ => None,
+        });
         Ok(Ended {
             status: exit,
             line: Some(line),
+            history_failed,
         })
     }
 
