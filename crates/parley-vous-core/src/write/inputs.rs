@@ -47,26 +47,25 @@
 //! If the program read the file by its own means and something rewrote it before settlement, the
 //! digest and `inv` describe bytes the program did not read.
 //!
-//! **Decided, not yet implemented.** The owner decided on 2026-12-04
-//! (flyingrobots/parley-vous#141) that a declared file left to settlement, neither read through
-//! the writer, supplied nor marked unreadable, is warned about. The trigger: one warning for each
-//! declared file input whose digest the writer took itself at finalisation (an explicit finalise
-//! call or `end`), unless an opt-out declares it digest-at-end. A recoverable opt-out (from the
-//! tool's declared policy or recorded configuration) suppresses both the console and the receipt
-//! warning; a dynamic opt-out that cannot be recovered from existing evidence suppresses only the
-//! console warning, and the receipt warning stays. A fallback read that fails gets only the
-//! existing [`INPUT_UNREADABLE`] error and no warning, since no digest stands for unread bytes
-//! (reading of the owner's ruling; to be confirmed in flyingrobots/parley-vous#333). It covers
-//! declared files only: a `tree`
-//! (directory) input is out of scope (flyingrobots/parley-vous#333), and a `stdin` input has its
-//! own rule, [`INPUT_UNREAD`] with no `inv`, when nobody supplied it. A
-//! tool will be able to opt an input out by declaring an intentional digest-at-end acquisition
-//! policy for it, which must be recoverable from the tool's declared policy or recorded
-//! configuration. A dynamic opt-out that existing evidence cannot recover suppresses the console
-//! warning and keeps the receipt warning. No new version of `receipt.inputs` or `receipt.head` is
-//! needed. The thin TypeScript and Python APIs will expose the opt-out and pass the warning
-//! through, deciding nothing themselves. The work is flyingrobots/parley-vous#333; until it lands
-//! there is no warning and no opt-out.
+//! **The warning** (flyingrobots/parley-vous#333, the owner's decision of 2026-12-04 on #141).
+//! [`Inputs::settle`] gives one [`INPUT_DIGESTED_AT_END`] warning ([`Settled::warnings`]) for each
+//! declared file it digested itself: one the program neither read through [`Inputs::read_input`],
+//! supplied, nor marked unreadable. A fallback read that fails gets only the existing
+//! [`INPUT_UNREADABLE`] error and no warning, since no digest stands for unread bytes. Standard
+//! input has its own rule ([`INPUT_UNREAD`] with no `inv`), and a `tree` input is out of scope.
+//!
+//! **The opt-outs.** A tool that means a file to be digested at settlement says so:
+//!
+//! - **Declared** ([`DeclaredInput::digest_at_end`]): recoverable from the tool's declaration, so
+//!   no warning at all.
+//! - **At run time** ([`Inputs::digest_at_end`]): not recoverable from the record, so the warning
+//!   stays in the receipt and is kept off the console ([`InputWarning::console`] is false; the
+//!   caller writes it with [`Run::emit_receipt_warning`](crate::write::Run::emit_receipt_warning),
+//!   spec §1.2's receipt-only exception).
+//!
+//! No new version of `receipt.inputs` or `receipt.head` is needed. The thin TypeScript and Python
+//! APIs will expose the opt-outs and pass the warning through, deciding nothing themselves, once
+//! they run on the core (flyingrobots/parley-vous#243, flyingrobots/parley-vous#218).
 //!
 //! The options rejected:
 //!
@@ -85,16 +84,16 @@
 //!   application used them.
 //! - The absence of a warning is not proof of consumption.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use serde_json::Map;
+use serde_json::{Map, Value};
 
 use crate::digest::sha256_hex;
 use crate::location::normalise;
-use crate::messages::{InputDescriptor, ReceiptInputs, SchemaRef};
+use crate::messages::{InputDescriptor, ReceiptInputs, SchemaRef, Warning as WarningMessage};
 use crate::port::{DirHandle, EntryKind, Filesystem, FsError, FsErrorKind};
 use crate::write::inv::{Question, scrub_descriptors};
 use crate::write::record::Record;
@@ -106,6 +105,11 @@ pub const INPUT_UNREADABLE: &str = "input.unreadable";
 
 /// The code recorded for a `stdin` input nobody supplied.
 pub const INPUT_UNREAD: &str = "input.unread";
+
+/// The code of the warning about a declared file the writer digested itself at settlement: the
+/// program neither read it through [`Inputs::read_input`], supplied it, nor marked it unreadable,
+/// and did not opt it out (flyingrobots/parley-vous#333, the owner's decision on #141).
+pub const INPUT_DIGESTED_AT_END: &str = "input.digested_at_end";
 
 /// The deepest directory nesting [`digest_tree`] follows: a directory this many levels below the
 /// root is walked, and a tree with one deeper is unreadable.
@@ -125,6 +129,11 @@ pub struct DeclaredInput {
     /// Paths under a `tree` input, relative to it, left out of its digest, such as a credential
     /// file (spec §2.2: a secret source is not an input).
     pub exclude: Vec<String>,
+    /// The tool declares that this file is meant to be digested at settlement (its intentional
+    /// acquisition policy), so no [`INPUT_DIGESTED_AT_END`] warning is given for it. Declared with
+    /// the input, it is recoverable from the tool's declaration; [`Inputs::digest_at_end`] is the
+    /// run-time opt-out, which is not.
+    pub digest_at_end: bool,
 }
 
 /// Why an operation on the declared inputs was refused. None carries a path or a secret.
@@ -395,6 +404,8 @@ pub struct Inputs {
     supplied: BTreeMap<String, Vec<u8>>,
     read: BTreeMap<String, String>,
     unread: BTreeMap<String, String>,
+    /// Paths the program opted out at run time ([`Inputs::digest_at_end`]).
+    at_end: BTreeSet<String>,
     settled: bool,
 }
 
@@ -408,10 +419,12 @@ impl fmt::Debug for Inputs {
     }
 }
 
-/// The result of settling the inputs: the redacted descriptors, and `inv` when it can be known.
+/// The result of settling the inputs: the redacted descriptors, `inv` when it can be known, and
+/// the [`INPUT_DIGESTED_AT_END`] warnings.
 pub struct Settled {
     inputs: Vec<InputDescriptor>,
     inv: Option<String>,
+    warnings: Vec<InputWarning>,
     /// The places in the record where settlement replaced a declared secret.
     redacted: Vec<String>,
 }
@@ -421,12 +434,89 @@ impl fmt::Debug for Settled {
         f.debug_struct("Settled")
             .field("inputs", &self.inputs.len())
             .field("inv", &self.inv.is_some())
+            .field("warnings", &self.warnings.len())
             .field("redacted", &self.redacted.len())
             .finish()
     }
 }
 
+/// A warning settlement gives about a declared file it digested itself (flyingrobots/parley-vous#333).
+/// The caller writes it: with [`Run::emit`](crate::write::Run::emit) on standard error and the
+/// receipt when [`InputWarning::console`] is true, otherwise with
+/// [`Run::emit_receipt_warning`](crate::write::Run::emit_receipt_warning) to the receipt alone
+/// (spec §1.2).
+pub struct InputWarning {
+    record: Record,
+    console: bool,
+}
+
+impl fmt::Debug for InputWarning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InputWarning")
+            .field("console", &self.console)
+            .finish_non_exhaustive()
+    }
+}
+
+impl InputWarning {
+    /// The `warning` record, its path redacted as the descriptor's is.
+    pub fn record(&self) -> &Record {
+        &self.record
+    }
+
+    /// Whether it goes to the console (standard error) as well as the receipt: false when the
+    /// program opted the input out at run time, which the receipt alone records.
+    pub fn console(&self) -> bool {
+        self.console
+    }
+}
+
+/// The warning for the declared file whose path, as the receipt carries it, is `path`.
+fn digested_at_end(path: &str, console: bool) -> Result<InputWarning, Refusal> {
+    let mut members = Map::new();
+    members.insert(
+        String::from("event"),
+        Value::String(String::from("warning")),
+    );
+    members.insert(
+        String::from("code"),
+        Value::String(String::from(INPUT_DIGESTED_AT_END)),
+    );
+    members.insert(
+        String::from("problem"),
+        Value::String(alloc::format!(
+            "the declared input {path} was not read through the writer, supplied or marked unreadable, so the writer digested it at settlement: the digest and inv describe its bytes at that moment, not necessarily the bytes the program read"
+        )),
+    );
+    members.insert(
+        String::from("remedy"),
+        Value::String(String::from(
+            "read the input through the writer's read-input call, supply its bytes, or declare it digest-at-end if that is intended",
+        )),
+    );
+    let mut stamp = Map::new();
+    stamp.insert(
+        String::from("id"),
+        Value::String(String::from(WarningMessage::SCHEMA_ID)),
+    );
+    stamp.insert(
+        String::from("version"),
+        Value::String(String::from(WarningMessage::SCHEMA_VERSION)),
+    );
+    members.insert(String::from("_schema"), Value::Object(stamp));
+    Ok(InputWarning {
+        record: Record::from_map(members)?,
+        console,
+    })
+}
+
 impl Settled {
+    /// The [`INPUT_DIGESTED_AT_END`] warnings, one for each declared file the writer digested
+    /// itself and the program did not opt out, in declaration order.
+    pub fn warnings(&self) -> &[InputWarning] {
+        &self.warnings
+    }
+
     /// The descriptors as the receipt carries them: `path` and `role` redacted.
     pub fn inputs(&self) -> &[InputDescriptor] {
         &self.inputs
@@ -514,6 +604,7 @@ impl Inputs {
             supplied: BTreeMap::new(),
             read: BTreeMap::new(),
             unread: BTreeMap::new(),
+            at_end: BTreeSet::new(),
             settled: false,
         })
     }
@@ -614,6 +705,25 @@ impl Inputs {
         Ok(())
     }
 
+    /// Opts a declared file out of the [`INPUT_DIGESTED_AT_END`] warning at run time: the program
+    /// means it to be digested at settlement. The opt-out is not in the tool's declaration, so it
+    /// cannot be recovered from the record: the warning stays in the receipt and is kept off the
+    /// console (the owner's decision on flyingrobots/parley-vous#141).
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::NotDeclared`], [`InputError::IsStdin`], [`InputError::IsTree`],
+    /// [`InputError::Settled`].
+    pub fn digest_at_end(&mut self, path: &str) -> Result<(), InputError> {
+        match self.find(path)?.role.as_deref() {
+            Some("stdin") => return Err(InputError::IsStdin),
+            Some("tree") => return Err(InputError::IsTree),
+            _ => {}
+        }
+        self.at_end.insert(String::from(path));
+        Ok(())
+    }
+
     /// Settles the inputs: digests each one the program did not read, redacts the descriptors and
     /// computes `inv` over the redacted preimage. Once only: a second call, and a run that
     /// declared no inputs (whose `inv`, when known, is on the bootstrap line), give `None`.
@@ -654,9 +764,23 @@ impl Inputs {
         // The scrub's pointers are into `{"inputs": [...]}`, so they are the record's own places.
         let (inputs, redacted) = scrub_descriptors(&raw, &self.secrets)?;
         let inv = question.inv(&self.secrets, &raw)?;
+        let mut warnings = Vec::new();
+        for ((declared, digested), shown) in self.declared.iter().zip(&raw).zip(&inputs) {
+            let file = !matches!(declared.role.as_deref(), Some("stdin" | "tree"));
+            let left = !self.unread.contains_key(&declared.path)
+                && !self.read.contains_key(&declared.path)
+                && !self.supplied.contains_key(&declared.path);
+            // A fallback read that failed has its error and no digest: nothing stands for unread
+            // bytes, so there is nothing to warn about.
+            if file && left && digested.sha256.is_some() && !declared.digest_at_end {
+                let console = !self.at_end.contains(&declared.path);
+                warnings.push(digested_at_end(&shown.path, console)?);
+            }
+        }
         Ok(Some(Settled {
             inputs,
             inv,
+            warnings,
             redacted,
         }))
     }

@@ -3098,6 +3098,7 @@ fn a_receipt_inputs_record_written_as_settled_still_records_its_redactions() {
         path: "red.txt".into(),
         role: Some("red".into()),
         exclude: vec![],
+        digest_at_end: false,
     }];
     let mut inputs = Inputs::new("/work", declared, SecretSet::new(["red"])).unwrap();
     let settled = inputs.settle(&mut w.fs, &question).unwrap().unwrap();
@@ -3146,3 +3147,46 @@ fn a_receipt_inputs_record_written_as_settled_still_records_its_redactions() {
 
 #[path = "write_run/human.rs"]
 mod human;
+
+#[test]
+fn a_receipt_warning_goes_to_the_receipt_and_not_to_standard_error() {
+    // flyingrobots/parley-vous#333: the warning for an input the program opted out at run time
+    // stays in the receipt only (spec §1.2's exception).
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let warning = record(
+        r#"{"event":"warning","code":"input.digested_at_end","problem":"p","_schema":{"id":"parley-vous.warning","version":"1.0.0"}}"#,
+    );
+    run.emit_receipt_warning(
+        &mut w.fs,
+        &mut w.clock,
+        &mut w.streams,
+        &warning,
+        &Scrub::Writer { verbatim: &[] },
+    )
+    .unwrap();
+    assert!(
+        run.emit_receipt_warning(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            &result(1),
+            &Scrub::Writer { verbatim: &[] },
+        )
+        .is_err(),
+        "only a warning"
+    );
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(
+        receipt(&w, &run)
+            .iter()
+            .filter(|l| l["code"] == "input.digested_at_end")
+            .count(),
+        1
+    );
+    assert!(
+        lines(&w, StreamName::Stderr)
+            .iter()
+            .all(|l| l["code"] != "input.digested_at_end")
+    );
+}

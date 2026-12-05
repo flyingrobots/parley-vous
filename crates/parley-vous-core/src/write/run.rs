@@ -672,7 +672,7 @@ impl Run {
         scrub: &Scrub<'_>,
     ) -> Result<Emitted, Refusal> {
         self.require_lines()?;
-        self.emit_event(fs, clock, streams, route, record, &[], scrub)
+        self.emit_event(fs, clock, streams, route, record, &[], scrub, false)
     }
 
     /// Writes one record as [`Run::emit`] does, with `receipt_extra` the members only the
@@ -720,18 +720,43 @@ impl Run {
     ) -> Result<Emitted, Refusal> {
         self.require_lines()?;
         if receipt_extra.is_empty() {
-            return self.emit_event(fs, clock, streams, route, record, &[], scrub);
+            return self.emit_event(fs, clock, streams, route, record, &[], scrub, false);
         }
         let (whole, own) =
             with_receipt_extra(record, receipt_extra, self.started.writer.secrets())?;
         let own: Vec<&str> = own.iter().map(String::as_str).collect();
-        self.emit_event(fs, clock, streams, route, &whole, &own, scrub)
+        self.emit_event(fs, clock, streams, route, &whole, &own, scrub, false)
+    }
+
+    /// Writes a `warning` to the receipt alone, not to standard error: the one case spec §1.2
+    /// allows, a warning the tool opted out of its console copy, such as an
+    /// [`InputWarning`](crate::write::InputWarning) whose [`console`](crate::write::InputWarning::console)
+    /// is false. Otherwise as [`Run::emit`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Run::emit`], and [`Refusal::WrongRoute`] for a record that is not a `warning`.
+    pub fn emit_receipt_warning<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        record: &Record,
+        scrub: &Scrub<'_>,
+    ) -> Result<Emitted, Refusal> {
+        self.require_lines()?;
+        if record.event() != "warning" {
+            return Err(Refusal::WrongRoute);
+        }
+        self.emit_event(fs, clock, streams, Route::Receipt, record, &[], scrub, true)
     }
 
     /// [`Run::emit`] of `record`, whose members named in `receipt_only` are the receipt's alone.
+    /// With `as_named` the route is kept even for a warning (spec §1.2's receipt-only exception,
+    /// [`Run::emit_receipt_warning`]); otherwise errors and warnings go to standard error.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the arguments of `emit_with_receipt_extra`, the extra already merged"
+        reason = "the arguments of `emit_with_receipt_extra`, the extra already merged, and whether the route is kept as named"
     )]
     fn emit_event<F: Filesystem, C: Clock, S: Streams>(
         &mut self,
@@ -742,6 +767,7 @@ impl Run {
         record: &Record,
         receipt_only: &[&str],
         scrub: &Scrub<'_>,
+        as_named: bool,
     ) -> Result<Emitted, Refusal> {
         if RESERVED_EVENTS.contains(&record.event()) {
             return Err(Refusal::ReservedEvent);
@@ -758,8 +784,11 @@ impl Run {
         // waits for it: a clock that refuses here refuses the record, which is as it was.
         self.drain(fs, clock, streams)
             .map_err(|e| self.port_refusal(e))?;
-        // Errors and warnings are stderr's (spec §1.2, §6) whatever route the caller named.
-        let route = if matches!(record.event(), "error" | "warning") {
+        // Errors and warnings are stderr's (spec §1.2, §6) whatever route the caller named, except
+        // the receipt-only warning §1.2 allows (`emit_receipt_warning`).
+        let route = if as_named {
+            route
+        } else if matches!(record.event(), "error" | "warning") {
             Route::Stderr
         } else {
             route

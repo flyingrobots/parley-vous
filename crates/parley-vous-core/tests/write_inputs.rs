@@ -50,6 +50,7 @@ fn file(path: &str) -> DeclaredInput {
         path: path.into(),
         role: None,
         exclude: vec![],
+        digest_at_end: false,
     }
 }
 
@@ -1326,8 +1327,8 @@ fn settle_warnings(fs: &mut MemoryFilesystem, inputs: &mut Inputs) -> Vec<(Strin
         .map(|w| {
             let line: Value = serde_json::from_str(&line_of(w.record())).unwrap();
             (
-                String::from(line["code"].as_str().unwrap()),
-                String::from(line["problem"].as_str().unwrap()),
+                String::from(line.get("code").and_then(Value::as_str).unwrap()),
+                String::from(line.get("problem").and_then(Value::as_str).unwrap()),
                 w.console(),
             )
         })
@@ -1345,9 +1346,10 @@ fn a_declared_file_left_to_settlement_is_warned_about_on_the_console_and_in_the_
     let mut inputs = inputs_of(vec![file("a.txt")], &[]);
     let warnings = settle_warnings(&mut fs, &mut inputs);
     assert_eq!(warnings.len(), 1);
-    assert_eq!(warnings[0].0, INPUT_DIGESTED_AT_END);
-    assert!(warnings[0].1.contains("a.txt"), "{}", warnings[0].1);
-    assert!(warnings[0].2, "to the console too");
+    let (code, problem, console) = warnings.first().unwrap();
+    assert_eq!(code, INPUT_DIGESTED_AT_END);
+    assert!(problem.contains("a.txt"), "{problem}");
+    assert!(console, "to the console too");
 }
 
 #[test]
@@ -1396,8 +1398,9 @@ fn a_dynamic_opt_out_keeps_the_receipt_warning_and_drops_the_console_one() {
     inputs.digest_at_end("a.txt").unwrap();
     let warnings = settle_warnings(&mut fs, &mut inputs);
     assert_eq!(warnings.len(), 1);
-    assert_eq!(warnings[0].0, INPUT_DIGESTED_AT_END);
-    assert!(!warnings[0].2, "the receipt only");
+    let (code, _, console) = warnings.first().unwrap();
+    assert_eq!(code, INPUT_DIGESTED_AT_END);
+    assert!(!console, "the receipt only");
 }
 
 #[test]
@@ -1407,5 +1410,6 @@ fn a_secret_in_the_path_is_never_in_the_warning() {
     let mut inputs = inputs_of(vec![file("hunter2.txt")], &["hunter2"]);
     let warnings = settle_warnings(&mut fs, &mut inputs);
     assert_eq!(warnings.len(), 1);
-    assert!(!warnings[0].1.contains("hunter2"), "{}", warnings[0].1);
+    let (_, problem, _) = warnings.first().unwrap();
+    assert!(!problem.contains("hunter2"), "{problem}");
 }
