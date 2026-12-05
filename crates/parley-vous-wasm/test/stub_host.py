@@ -568,3 +568,38 @@ class Probe:
     def known_stream_error(self, stream: str) -> Any:
         return self._via_return_area("known-stream-error", [*self.mem.put_string(stream)],
                                      lambda ret: _lift_stream_result(self.mem, ret), "conformance")
+
+    # The bridge exports (flyingrobots/parley-vous#311): each takes its payloads and returns its
+    # result as the bytes of one UTF-8 JSON object, a list<u8> through a return area. A host
+    # compares a result or reads it with a reader that keeps every number exact, never a lossy one.
+
+    def _bridge(self, name: str, args: list) -> bytes:
+        return self._via_return_area(name, args, self.mem.bytes_at, "bridge")
+
+    def bridge_identity(self) -> bytes:
+        return self._bridge("identity", [])
+
+    def bridge_start(self, declaration: bytes, configuration: bytes) -> bytes:
+        return self._bridge("start", [*self.mem.put_bytes(declaration), *self.mem.put_bytes(configuration)])
+
+    def bridge_emit(self, run: int, request: bytes) -> bytes:
+        return self._bridge("emit", [_unsigned(run, 32, "run handle"), *self.mem.put_bytes(request)])
+
+    def bridge_end(self, run: int, status: int) -> bytes:
+        return self._bridge("end", [_unsigned(run, 32, "run handle"), _unsigned(status, 8, "exit status")])
+
+    def bridge_abort(self, run: int) -> bytes:
+        return self._bridge("abort", [_unsigned(run, 32, "run handle")])
+
+    def bridge_close(self, run: int) -> bytes:
+        return self._bridge("close", [_unsigned(run, 32, "run handle")])
+
+    def bridge_read(self, request: bytes) -> bytes:
+        return self._bridge("read", [*self.mem.put_bytes(request)])
+
+
+def _unsigned(value: int, bits: int, what: str) -> int:
+    """A run handle or an exit status, refused before it is lowered if it does not fit its type."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 1 << bits:
+        raise ValueError(f"{value!r} is not a u{bits} {what}")
+    return value
