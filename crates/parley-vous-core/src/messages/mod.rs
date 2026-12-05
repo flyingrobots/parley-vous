@@ -18,9 +18,13 @@
 //! # Read a line with [`from_line`]
 //!
 //! [`from_line`] is the one entry point for reading a line into a message type. It refuses a line
-//! one of whose objects has the key `$serde_json::private::Number`, however the key is spelt:
-//! with `arbitrary_precision`, `serde_json` reads that object as a number, so reading the line any
-//! other way would silently replace an object with a number. It also refuses a line in which an
+//! one of whose objects has the key `$serde_json::private::Number` or
+//! `$serde_json::private::RawValue`, however the key is spelt: with `arbitrary_precision`,
+//! `serde_json` reads the first object as a number, and with `raw_value`, which a build linking
+//! the core may turn on (Cargo unifies features), the second as the JSON its string holds, so
+//! reading the line any other way would silently replace an object. The writer, the bridge and
+//! the reader hold both keys to the same rule: a record with either is refused, and a line is
+//! beyond the reader's limits. It also refuses a line in which an
 //! object names the same member twice, at any depth and however the name is spelt
 //! ([`LineError::DuplicateKey`]): the owner ruled on 2026-12-02 that such a line is invalid, and
 //! `serde_json` alone would keep the last value of a repeat in `extra`, a free value or `resolved`
@@ -99,4 +103,5 @@ mod generated;
 mod line;
 
 pub use generated::*;
+pub(crate) use line::RESERVED_KEYS;
 pub use line::{LineError, from_line};

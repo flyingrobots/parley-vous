@@ -183,6 +183,30 @@ pub enum QueryError {
         /// The read's exit status.
         status: u8,
     },
+    /// A failure once the read's run was underway (its query record refused or written, then a
+    /// later line refused, the receipts not located): `error`; whether the receipt confirmed the
+    /// query record, as [`QueryAnswer::recorded`] would have said, `None` when the query was not
+    /// written; and the read's exit status when its run ended after the failure (the `end` that
+    /// closes a refused line with status 4), `None` when it did not end. Neither is lost to what
+    /// went wrong.
+    Unfinished {
+        /// Whether the receipt confirmed the query record; `None` when it was not written.
+        recorded: Option<bool>,
+        /// The read's exit status when its run ended after the failure.
+        status: Option<u8>,
+        /// What failed: never `Unfinished` itself.
+        error: Box<QueryError>,
+    },
+}
+
+impl QueryError {
+    /// What failed, through [`QueryError::Unfinished`].
+    pub fn cause(&self) -> &Self {
+        match self {
+            Self::Unfinished { error, .. } => error,
+            other => other,
+        }
+    }
 }
 
 /// Makes a read: refuses it, or records it and answers it.
@@ -227,11 +251,28 @@ where
     let mut run = start_run(&mut ports, env, randomness, &accepted, &cwd, opts)?;
     match answer(&mut ports, env, &mut run, accepted, &cwd, opts) {
         Ok(answer) => Ok(QueryOutcome::Answered(Box::new(answer))),
-        Err(error) => {
-            if matches!(error, QueryError::Write(_)) && !run.has_ended() {
+        Err(mut error) => {
+            if matches!(error.cause(), QueryError::Write(_)) && !run.has_ended() {
                 // A refused line: status 4 where the writer recorded the failure. Otherwise the
                 // run stays without an `end`, which says truthfully that it did not finish.
-                let _ = run.end(ports.fs, ports.clock, ports.streams, SINK_FAILED_STATUS);
+                // The status of the `end` that closed it is kept, whatever had been written.
+                if let Ok(ended) = run.end(ports.fs, ports.clock, ports.streams, SINK_FAILED_STATUS)
+                {
+                    error = match error {
+                        QueryError::Unfinished {
+                            recorded, error, ..
+                        } => QueryError::Unfinished {
+                            recorded,
+                            status: Some(ended.status),
+                            error,
+                        },
+                        other => QueryError::Unfinished {
+                            recorded: None,
+                            status: Some(ended.status),
+                            error: Box::new(other),
+                        },
+                    };
+                }
             }
             // A run that could not end still lets go of its directory; its receipt stays.
             run.release(ports.fs);
@@ -251,7 +292,34 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
 ) -> Result<QueryAnswer, QueryError> {
     let record = Record::from_message(&query_message(&accepted, opts.session.as_deref()))
         .map_err(QueryError::Write)?;
-    let (seq, recorded) = ports.emit_recorded(run, Route::Stdout, &record)?;
+    let (seq, recorded) = ports
+        .emit_recorded(run, Route::Stdout, &record)
+        .map_err(|error| QueryError::Unfinished {
+            recorded: None,
+            status: None,
+            error: Box::new(error),
+        })?;
+    // From here the query is written: a later failure still says whether the receipt took it.
+    finish(ports, env, run, accepted, cwd, opts, (seq, recorded)).map_err(|error| {
+        QueryError::Unfinished {
+            recorded: Some(recorded),
+            status: None,
+            error: Box::new(error),
+        }
+    })
+}
+
+/// The rest of a read once its query record is written: the step that says so, the load, the
+/// ranking and `end`.
+fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    env: &E,
+    run: &mut Run,
+    accepted: AcceptedQuery,
+    cwd: &str,
+    opts: &QueryOptions,
+    (seq, recorded): (u64, bool),
+) -> Result<QueryAnswer, QueryError> {
     ports.step(
         run,
         String::from("recorded the read before answering it"),

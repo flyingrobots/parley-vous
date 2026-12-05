@@ -25,7 +25,7 @@
 //! - **Beyond the reader's limits**: nesting deeper than [`MAX_DEPTH`]; a lone surrogate escape
 //!   in any string (a high one, `\uD800` to `\uDBFF`, not immediately followed by a low one's
 //!   escape, `\uDC00` to `\uDFFF`, or a low one on its own); and an object with the key
-//!   `serde_json` reserves for a number it holds as text (`read::RESERVED_KEY`).
+//!   `serde_json` reserves for a number it holds as text or for raw JSON (`read::RESERVED_KEYS`).
 //!
 //! **Memory.** A name is never held: it is hashed as it is decoded, and each open object keeps
 //! the 128-bit hashes of its names (the first 128 bits of their SHA-256). Two different names
@@ -44,7 +44,7 @@ use alloc::vec::Vec;
 use sha2::{Digest, Sha256};
 
 use crate::messages::ReceiptHead;
-use crate::read::{RESERVED_KEY, Seg, binds, keeps_integer_rules};
+use crate::read::{RESERVED_KEYS, Seg, binds, keeps_integer_rules};
 
 /// The most member names tracked at once across the open objects (a few megabytes).
 pub(super) const MAX_MEMBERS: usize = 1 << 18;
@@ -442,7 +442,7 @@ impl JsonCheck {
     /// budget.
     fn name_ends(&mut self) -> bool {
         let name = core::mem::replace(&mut self.name, Name::new());
-        if !name.long && name.kept == RESERVED_KEY.as_bytes() {
+        if !name.long && RESERVED_KEYS.iter().any(|key| name.kept == key.as_bytes()) {
             return false;
         }
         let digest = name.hash.finalize();
@@ -735,14 +735,17 @@ mod tests {
         }
     }
 
-    /// The key `serde_json` reserves for a number it holds as text is beyond the reader's limits at
-    /// any depth, spelt plainly or with escapes; as a value it is an ordinary string.
+    /// The keys `serde_json` reserves (for a number it holds as text, and for raw JSON) are beyond
+    /// the reader's limits at any depth, spelt plainly or with escapes; as a value each is an
+    /// ordinary string.
     #[test]
     fn the_reserved_number_key_fails() {
         for text in [
             &br#"{"$serde_json::private::Number":"1"}"#[..],
             br#"{"a":[{"b":{"$serde_json::private::Number":"1"}}]}"#,
             br#"{"BSu0024serde_json::private::Number":"1"}"#,
+            br#"{"$serde_json::private::RawValue":"[1]"}"#,
+            br#"{"a":[{"b":{"BSu0024serde_json::private::RawValue":"1"}}]}"#,
         ] {
             let text = text_of(text);
             assert!(
@@ -753,6 +756,7 @@ mod tests {
         }
         assert!(valid(br#"{"a":"$serde_json::private::Number"}"#));
         assert!(valid(br#"{"$serde_json::private::Numbers":"1"}"#));
+        assert!(valid(br#"{"a":"$serde_json::private::RawValue"}"#));
     }
 
     /// `BS` stands for a backslash, so the cases read without doubled escapes.

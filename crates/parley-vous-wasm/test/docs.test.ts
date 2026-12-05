@@ -310,7 +310,7 @@ if (witJson === undefined) {
     });
   });
 
-  // ---- Table 1e: the probe and conformance exports' parameter names, results and post-return ----
+  // ---- Table 1e: the probe, conformance and bridge exports' parameter names, results and post-return ----
 
   const table1e = rawRows("| Export | Core signature | Post-return |").map(([name = "", core = "", post = ""]) => ({
     name: name.replaceAll("`", ""),
@@ -319,7 +319,7 @@ if (witJson === undefined) {
   }));
 
   describe("Table 1e's interface exports are the WIT's, with their parameter names, results and post-return", () => {
-    const exports = ["probe", "conformance"].flatMap((name) => {
+    const exports = ["probe", "conformance", "bridge"].flatMap((name) => {
       const iface = resolve.interfaces.find((i) => i.name === name);
       if (iface === undefined) throw new Error(`the WIT has no ${name} interface`);
       return Object.entries(iface.functions).map(([fn, def]) => ({ name: `parley-vous:core/${name}#${fn}`, def }));

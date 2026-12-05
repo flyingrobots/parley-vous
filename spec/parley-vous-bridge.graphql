@@ -1,8 +1,10 @@
 # Parley-vous's bridge payloads in Wesley SDL (ADR 0001, Decision 1; flyingrobots/parley-vous#330).
 #
 # THE SOURCE of every payload that crosses the bridge between the Parley-vous core and a language
-# package and is not a protocol message: the tool declaration, the start configuration, the emit
-# request and outcome, the end outcome, and the read query and answer. A payload is not protocol, so
+# package and is not a protocol message: the tool declaration, the start configuration and
+# outcome, the emit request and outcome, the end, abort and close outcomes, the read query and
+# answer, and the core's identity. wit/parley-vous.wit's `bridge` interface says which export
+# takes and returns each. A payload is not protocol, so
 # it is not in spec/parley-vous.graphql: it has no `event`, no `_schema`, no id and no version, and
 # it is in no `Line` union. The bridge moves on its own digest, `bridge.bridgeSetDigest` in
 # generated/manifest.json, never on the specification's version or a message schema's
@@ -69,11 +71,26 @@ scalar SchemaDocument @parley_vous_scalar(json: "object")
 # Shared shapes
 # ---------------------------------------------------------------------------------------------
 
+type SchemaPair @parley_vous_closed {
+  "The schema's id, as given."
+  id: String!
+  "The schema's version, as given."
+  version: String!
+}
+
 type Outcome @parley_vous_closed {
   "The outcome's stable code (ADR 0001, Decision 3 and Table 7): the operation's code for what happened, a refusal's included. An adapter passes a code it does not know through under that code, and never maps it to success."
   code: String! @parley_vous_format(name: "parley-vous-code")
   "The JSON Pointers (RFC 6901) the outcome names, such as the members of a payload that do not match; never a value."
   pointers: [String!] @parley_vous_optional @parley_vous_minItems(value: 1) @parley_vous_format(name: "json-pointer")
+  "On bridge.unknown_schema only (ADR 0001, Table 7): what the operation takes where the pair was given: the payload type's name (StartConfiguration) for a payload's own _schema, or the id@version of the protocol message it expects (parley-vous.query@1.0.0) for an embedded one."
+  expected: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "On bridge.unknown_schema only (ADR 0001, Table 7): the complete _schema pair given, as written. It is a pair of strings, never any other value of the payload."
+  given: SchemaPair @parley_vous_optional
+  "On write.unrepresentable only (ADR 0001, Decision 2): each number the record holds that no double states, as written, in document order, except one that is a declared secret or holds one."
+  tokens: [String!] @parley_vous_optional @parley_vous_minItems(value: 1)
+  "On write.unrepresentable only: how many such numbers were left out of tokens because each is a declared secret or holds one."
+  withheld: Int @parley_vous_optional @parley_vous_minimum(value: 0)
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -139,6 +156,22 @@ type StartConfiguration @parley_vous_payload @parley_vous_closed {
   inv: String @parley_vous_optional @parley_vous_minLength(value: 1)
 }
 
+"What starting a run came to. A run that started is open, and the handle it is given names it to emit, end, abort and close; a run that is already over (a discovery run, or one that could not start) has no handle."
+type StartOutcome @parley_vous_payload @parley_vous_closed {
+  "What happened: the run started and is open (run.started), a discovery run was written and ended (run.discovered), or why the run did not start: a startup code (spec §3.2), a refusal of the payload, or a run given up after its bootstrap line (run.abandoned)."
+  outcome: Outcome!
+  "The open run's handle, issued by the core, never 0 and never issued twice in one instance: present exactly when the outcome is run.started."
+  run: Int @parley_vous_optional @parley_vous_minimum(value: 1) @parley_vous_maximum(value: 2147483647)
+  "The exit status the process exits with (spec §3.4) when the run is already over: 0 or 4 after a discovery run, 3 when it could not start, 4 when it was given up; absent when the run is open."
+  status: Int @parley_vous_optional @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 255)
+  "The first line the run wrote, as written: the bootstrap line on stdout, or the startup.failed line once stderr took it; absent when none was written."
+  line: ProtocolMessage @parley_vous_optional
+  "True when the run could not start, its startup.failed line was built, and stderr refused it: the line is then absent, and nothing said why the run did not start."
+  stderrRefused: Boolean @parley_vous_optional
+  "Every part of a run given up after its bootstrap line that remains or may remain, its receipt first; absent unless the run was given up."
+  left: [String!] @parley_vous_optional
+}
+
 # ---------------------------------------------------------------------------------------------
 # Emitting a record
 # ---------------------------------------------------------------------------------------------
@@ -181,6 +214,20 @@ type EndOutcome @parley_vous_payload @parley_vous_closed {
   line: ProtocolMessage @parley_vous_optional
 }
 
+"What giving a run up came to: the run is taken back without an end, and its handle is closed."
+type AbortOutcome @parley_vous_payload @parley_vous_closed {
+  "What happened: the run was given up (run.aborted), or why not."
+  outcome: Outcome!
+  "Every part of the run's bundle that remains or may remain, its receipt first: empty only when nothing does. A listed path may or may not still exist; an unlisted one is known gone."
+  left: [String!]!
+}
+
+"What closing a handle came to."
+type CloseOutcome @parley_vous_payload @parley_vous_closed {
+  "What happened: the handle was closed (run.closed), or why not."
+  outcome: Outcome!
+}
+
 # ---------------------------------------------------------------------------------------------
 # Reading
 # ---------------------------------------------------------------------------------------------
@@ -197,4 +244,24 @@ type ReadAnswer @parley_vous_payload @parley_vous_closed {
   outcome: Outcome!
   "The answer, a parley-vous.lens or a parley-vous.page line as the reader wrote it; absent when the read did not answer."
   answer: ProtocolMessage @parley_vous_optional
+  "The read's own exit status (spec §3.4), when its run ended: 4 when a sink of the read failed."
+  status: Int @parley_vous_optional @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 255)
+  "Whether the read's receipt confirmed its query record (spec §9): false means the next read may not find it. Present when the read was recorded or tried to be."
+  recorded: Boolean @parley_vous_optional
+  "Every part of a read's run that was given up and remains or may remain, its receipt first; present only on run.abandoned."
+  left: [String!] @parley_vous_optional
+}
+
+# ---------------------------------------------------------------------------------------------
+# Identity
+# ---------------------------------------------------------------------------------------------
+
+"Which core the module is (ADR 0001, Decision 3): what a package compares with the digests it was built with before its first call."
+type Identity @parley_vous_payload @parley_vous_closed {
+  "The core's package version."
+  core: String! @parley_vous_minLength(value: 1)
+  "The schemaSetDigest of the protocol's schema set the core was built with, from generated/manifest.json."
+  schemaSetDigest: String! @parley_vous_format(name: "parley-vous-sha256")
+  "The bridgeSetDigest of the bridge's payload schemas the core was built with, from generated/manifest.json."
+  bridgeSetDigest: String! @parley_vous_format(name: "parley-vous-sha256")
 }

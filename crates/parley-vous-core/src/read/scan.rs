@@ -26,8 +26,9 @@ const TRACKED_DEPTH: usize = 6;
 /// How many repeated names are kept to say what was repeated.
 const REPEATS_KEPT: usize = 3;
 
-/// The key `serde_json` reserves for a number it holds as text (see `messages::from_line`).
-pub(crate) const RESERVED_KEY: &str = "$serde_json::private::Number";
+/// The keys `serde_json` reserves, for a number it holds as text and for raw JSON (see
+/// `messages::from_line`): a line with either, at any depth, is beyond this reader's limits.
+pub(crate) use crate::messages::RESERVED_KEYS;
 
 /// One step from the line's own object to a value.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -314,7 +315,7 @@ impl Walk<'_> {
         let name = self.s.string(true)?;
         self.s.skip_whitespace();
         self.s.expect(b':')?;
-        if !name.lone && name.text == RESERVED_KEY {
+        if !name.lone && RESERVED_KEYS.contains(&name.text.as_str()) {
             self.out.reserved_key = true;
         }
         if let Some(Frame::Object(seen)) = self.frames.last_mut()
