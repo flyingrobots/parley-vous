@@ -771,10 +771,12 @@ impl Marked {
 mod tests {
     use super::*;
 
-    /// Codex round 1, finding 6: matching array elements costs at most a few looks per element,
-    /// and none at all with no secret to check.
+    /// Codex round 1, finding 6, as narrowed by round 2: each receipt element is indexed once and
+    /// the rest of the array is not rescanned for every returned element (a count of elements
+    /// looked at, not of the index's own comparisons, which are logarithmic), and nothing is
+    /// matched with no secret to check.
     #[test]
-    fn matching_array_elements_is_linear_and_free_with_no_secret() {
+    fn each_receipt_element_is_indexed_once_and_none_is_matched_with_no_secret() {
         const N: usize = 3_000;
         let prior: Vec<Value> = (0..N).map(|i| serde_json::json!({"i": i})).collect();
         let out: Vec<Value> = (0..N).map(|j| serde_json::json!({"j": j})).collect();
