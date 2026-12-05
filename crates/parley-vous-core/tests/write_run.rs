@@ -3163,3 +3163,47 @@ fn a_receipt_warning_goes_to_the_receipt_and_not_to_standard_error() {
             .all(|l| l["code"] != "input.digested_at_end")
     );
 }
+
+#[test]
+fn an_input_warning_whose_path_was_redacted_has_its_redaction_recorded() {
+    // Codex on #401: the settlement warning carries the already-redacted path; the replacement in
+    // its `problem` is recorded in a `redaction` event naming that warning (§5.3).
+    let mut w = world();
+    w.fs.create_new("/work/hunter2.txt", b"a", Access::Default)
+        .unwrap();
+    let mut run = started(&mut w, &["hunter2"], &Map::new());
+    let resolved = Map::new();
+    let question = Question {
+        tool: "count",
+        version: "0.1.0",
+        command: "count",
+        resolved: &resolved,
+    };
+    let declared = vec![DeclaredInput {
+        path: "hunter2.txt".into(),
+        role: None,
+        exclude: vec![],
+        digest_at_end: false,
+    }];
+    let mut inputs = Inputs::new("/work", declared, SecretSet::new(["hunter2"])).unwrap();
+    let settled = inputs.settle(&mut w.fs, &question).unwrap().unwrap();
+    let warning = settled.warnings().first().unwrap();
+    let emitted = run
+        .emit(
+            &mut w.fs,
+            &mut w.clock,
+            &mut w.streams,
+            Route::Stderr,
+            warning.record(),
+            &Scrub::Writer { verbatim: &[] },
+        )
+        .unwrap();
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let seq = emitted.line.seq();
+    let r = receipt(&w, &run);
+    assert!(
+        r.iter()
+            .any(|l| l["event"] == "redaction" && l["in"] == json!(seq) && l["at"] == "/problem"),
+        "{r:?}"
+    );
+}
