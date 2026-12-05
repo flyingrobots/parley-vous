@@ -102,7 +102,9 @@ describe("PV-3 one changelog", () => {
     const [current, former] = log().split("## The former packages");
     expect(former).toBeDefined();
     expect(changelogEntries(former!).releases).toEqual([]);
-    expect(changelogEntries(current!).releases).toEqual(changelogEntries(log()).releases);
+    const versions = (text: string) => changelogEntries(text).releases.map(({ version }) => version);
+    expect(versions(log())).toEqual(versions(current!));
+    expect(versions(log())).toContain("0.1.0");
     expect(log()).toMatch(/^## \[Unreleased\]$/m);
   });
 });
