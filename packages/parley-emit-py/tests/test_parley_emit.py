@@ -8,6 +8,7 @@ bounded checker (PY-17c); the doctor is the independent check.
 """
 
 import ast
+import atexit
 import hashlib
 import io
 import json
@@ -80,9 +81,31 @@ def tool(**over):
     return pe.define_tool(**spec)
 
 
+def _remove_tree(path):
+    """Removes a temporary directory a test made, after making any directory under it writable and
+    searchable again (some tests lock one). Every temporary directory here is removed when the
+    process ends, whether its tests passed or failed (#245)."""
+    for at, dirs, _ in os.walk(path):
+        for name in dirs:
+            full = os.path.join(at, name)
+            if not os.path.islink(full):
+                try:
+                    os.chmod(full, 0o700)
+                except OSError:
+                    pass
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def temp_dir(prefix):
+    """`tempfile.mkdtemp`, with the directory removed when the process ends."""
+    d = tempfile.mkdtemp(prefix=prefix)
+    atexit.register(_remove_tree, d)
+    return d
+
+
 def scratch():
-    d = tempfile.mkdtemp(prefix="parley-py-")
-    state = tempfile.mkdtemp(prefix="parley-py-state-")
+    d = temp_dir("parley-py-")
+    state = temp_dir("parley-py-state-")
     return d, state, {"XDG_STATE_HOME": state}
 
 
@@ -413,7 +436,7 @@ class TestInv(unittest.TestCase):
     def test_read_input_resolves_like_a_declared_input_and_refuses_what_it_cannot_record(self):
         # PY-15k (flyingrobots/parley#132).
         d, _, env = scratch()
-        elsewhere = tempfile.mkdtemp(prefix="parley-py-abs-")
+        elsewhere = temp_dir("parley-py-abs-")
         absolute = os.path.join(elsewhere, "abs.txt")
         self.put(os.path.join(d, "rel.txt"), "relative")
         self.put(absolute, "absolute")
@@ -2180,7 +2203,7 @@ class TestHygiene(unittest.TestCase):
 
     def git_would_stage(self, text):
         """Whether real git would stage a file at `.parley-vous/receipts/` under this ignore file."""
-        o = tempfile.mkdtemp(prefix="parley-py-oracle-")
+        o = temp_dir("parley-py-oracle-")
         self.git(o, "init", "-q")
         os.makedirs(os.path.join(o, ".parley-vous", "receipts"))
         with open(os.path.join(o, ".parley-vous", ".gitignore"), "w", encoding="utf-8", newline="") as f:
@@ -2725,7 +2748,7 @@ class TestParleyVousNames(unittest.TestCase):
         return pe.digest_tree(d)
 
     def test_a_tree_digest_skips_a_parley_vous_directory(self):
-        d = tempfile.mkdtemp(prefix="parley-py-tree-")
+        d = temp_dir("parley-py-tree-")
         before = self.tree(d)
         os.makedirs(os.path.join(d, ".parley-vous", "receipts"))
         with open(os.path.join(d, ".parley-vous", "receipts", "01PROBE.jsonl"), "w") as f:
@@ -2733,7 +2756,7 @@ class TestParleyVousNames(unittest.TestCase):
         self.assertEqual(pe.digest_tree(d), before)
 
     def test_a_tree_digest_counts_a_parley_directory_as_content(self):
-        d = tempfile.mkdtemp(prefix="parley-py-tree-")
+        d = temp_dir("parley-py-tree-")
         before = self.tree(d)
         os.mkdir(os.path.join(d, ".parley"))
         with open(os.path.join(d, ".parley", "note.txt"), "w") as f:
