@@ -91,6 +91,10 @@ with ZipFile(argv[1], "w") as wheel:
       packCrate();
       expect(() => checkCoreArchive(dir, crate)).toThrow(/core dependency/);
       pinDependency(`=${rawIdentity.core}`);
+      writeFileSync(manifest, readFileSync(manifest, "utf8") + 'registry-index = "https://example.invalid/index"');
+      packCrate();
+      expect(() => checkCoreArchive(dir, crate)).toThrow(/core dependency/);
+      pinDependency(`=${rawIdentity.core}`);
       writeFileSync(join(native, "core-identity.json"), JSON.stringify({ ...rawIdentity, schemaSetDigest: "a".repeat(64) }));
       packCrate();
       expect(() => checkCoreArchive(dir, crate)).toThrow();
