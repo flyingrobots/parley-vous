@@ -191,6 +191,7 @@ mod declared;
 mod discovery;
 mod head;
 mod history;
+mod human;
 mod ignore;
 mod inputs;
 mod inv;
@@ -226,6 +227,7 @@ pub use history::{
     TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE, TRANSFORM_UNREDACTED_CODE, TransformFailed,
     TransformIdentity, WithholdCause, history_days,
 };
+pub use human::{OutputMode, RenderFailed};
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
 pub use inputs::{
     DeclaredInput, INPUT_UNREAD, INPUT_UNREADABLE, InputError, Inputs, MAX_TREE_DEPTH, Settled,
@@ -248,7 +250,7 @@ pub use scrub::Scrub;
 pub use secrets::{REDACTED, SecretSet};
 pub use start::{
     RelocationWritten, Reserved, STARTUP_FAILED_STATUS, StartConfig, StartError, StartFailed,
-    Started, reserve_run,
+    Started, reserve_run, reserve_run_with_output,
 };
 pub use withhold::{
     Check, REDACTION_CONFLICT_CODE, REDACTION_UNCHECKED_CODE, ScrubbedPointer, WITHHELD_STATUS,

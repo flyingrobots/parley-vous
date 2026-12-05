@@ -151,6 +151,37 @@ where
     R: Randomness,
     S: Streams,
 {
+    reserve_run_with_output(
+        fs,
+        env,
+        clock,
+        randomness,
+        streams,
+        config,
+        super::OutputMode::default(),
+    )
+}
+
+/// Reserves a run with the selected stream rendering.
+///
+/// # Errors
+///
+/// As for [`reserve_run`].
+pub fn reserve_run_with_output<
+    F: Filesystem,
+    E: Environment,
+    C: Clock,
+    R: Randomness,
+    S: Streams,
+>(
+    fs: &mut F,
+    env: &E,
+    clock: &mut C,
+    randomness: &mut R,
+    streams: &mut S,
+    config: &StartConfig<'_>,
+    _output: super::OutputMode,
+) -> Result<Reserved, StartError> {
     // Nothing is created, and no id is spent, for a clock no line can carry.
     line_time(clock.wall()).map_err(|refusal| StartError::Refused {
         refusal,
