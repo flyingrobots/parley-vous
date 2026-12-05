@@ -261,8 +261,9 @@ interface bridge {
   close: func(run: run-handle) -> list<u8>;
   /// Makes a read, a `ReadRequest` holding a `parley-vous.query@1.0.0` record: a `ReadAnswer`. The
   /// optional `reader` names the package recording the read. Without it the core records the run
-  /// under its own name and version. The run is recorded, ranked and ended within the call (`read.recorded`); a
-  /// refused question is its `query.` code, naming the fields under `/query`, and writes nothing.
+  /// under its own name and version. A ranked read returns the emitted lens in . A
+  /// query with  returns one outcome per ID in , in order including duplicates.
+  /// The IDs supply the record bound. A refused question names its fields under .
   read: func(request: list<u8>) -> list<u8>;
 }
 
