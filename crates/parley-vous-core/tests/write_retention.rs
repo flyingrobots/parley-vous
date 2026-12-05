@@ -4072,3 +4072,128 @@ fn an_unverifiable_last_line_is_deleted_by_age_with_completion_unverified() {
     assert_eq!(receipts, &vec![file("LONGEND")]);
     assert_eq!(routes, &vec![EligibleBy::IdleCompletionUnverified]);
 }
+
+// Round 15, finding 1: a long head that repeats a member name states no single value (spec §1.5
+// rule 2), so it yields no identity: this tool's `tool` early and another after `resolved` is
+// not counted, and the receipt and its sidecars survive.
+#[test]
+fn a_huge_head_that_repeats_a_member_name_is_not_counted() {
+    let mut w = world();
+    let head = huge_head("TWICE", "parley-vous.receipt.head", true).replacen(
+        ",\"_schema\"",
+        ",\"tool\":\"other\",\"_schema\"",
+        1,
+    );
+    plant_bytes(
+        &mut w.fs,
+        &file("TWICE"),
+        (head + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    sidecars(&mut w.fs, "TWICE", &["4.json"]);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WithinCount { counted: 1 }
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("TWICE"))));
+    assert!(exists(&w.fs, &format!("{DIR}/{}/4.json", rid("TWICE"))));
+}
+
+// Round 15, finding 1: a short head is judged by the same rule, with names compared once their
+// escapes are read and at any depth; the name this tool's `tool` repeats comes last, where a
+// parse that keeps the last value would read it as this tool's.
+#[test]
+fn a_head_that_repeats_a_member_name_at_any_depth_is_not_counted() {
+    for (label, from, to) in [
+        ("PLAINREP", "\"tool\":", "\"tool\":\"other\",\"tool\":"),
+        (
+            "ESCAPEDREP",
+            "\"tool\":",
+            "\"to\\u006fl\":\"other\",\"tool\":",
+        ),
+        (
+            "NESTEDREP",
+            "\"resolved\":{}",
+            "\"resolved\":{\"a\":1,\"a\":2}",
+        ),
+    ] {
+        let mut w = world();
+        let head = head_line_for("count", &rid(label));
+        assert!(head.contains(from), "{head}");
+        let head = head.replacen(from, to, 1);
+        plant_bytes(
+            &mut w.fs,
+            &file(label),
+            (head + STEP_LINE + END_LINE).as_bytes(),
+            -2 * DAY_MS,
+        );
+        sidecars(&mut w.fs, label, &["4.json"]);
+        let mut run = start(&mut w, tool("count", 1));
+        let retained = retain(&mut w, &mut run, 1);
+        assert_eq!(
+            retained.outcome,
+            RetentionOutcome::WithinCount { counted: 1 },
+            "{label}"
+        );
+        assert!(exists(&w.fs, &format!("{DIR}/{}", file(label))), "{label}");
+        assert!(
+            exists(&w.fs, &format!("{DIR}/{}/4.json", rid(label))),
+            "{label}"
+        );
+    }
+}
+
+// Round 15, finding 2: a last line that repeats `event` is no valid `end`, whatever its last
+// value says, so a fresh receipt ending in one is in flight and survives the grace period.
+#[test]
+fn a_last_line_that_repeats_event_is_not_an_end() {
+    let mut w = world();
+    let last = END_LINE.replacen(
+        "{\"event\":\"end\"",
+        "{\"event\":\"receipt.step\",\"event\":\"end\"",
+        1,
+    );
+    assert_ne!(last, END_LINE);
+    plant_bytes(
+        &mut w.fs,
+        &file("REPEND"),
+        (planted("REPEND", "count") + &last).as_bytes(),
+        -HOUR_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(retained.outcome, RetentionOutcome::InFlight { counted: 2 });
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("REPEND"))));
+}
+
+// Round 15, finding 3: an `end` nested deeper than the reader reads is beyond its limit, neither
+// an end nor not one, so a receipt deleted by its age says completion was not verified, and the
+// step says why in terms that cover nesting.
+#[test]
+fn a_last_line_nested_beyond_the_reader_limit_is_unverified() {
+    let mut w = world();
+    let deep = format!("{}{}", "[".repeat(130), "]".repeat(130));
+    let last = END_LINE.replacen(",\"_schema\"", &format!(",\"pad\":{deep},\"_schema\""), 1);
+    assert!(last.len() < 8192);
+    plant_bytes(
+        &mut w.fs,
+        &file("DEEPEND"),
+        (planted("DEEPEND", "count") + &last).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let RetentionOutcome::Deleted {
+        receipts, routes, ..
+    } = &retained.outcome
+    else {
+        panic!("{:?}", retained.outcome);
+    };
+    assert_eq!(receipts, &vec![file("DEEPEND")]);
+    assert_eq!(routes, &vec![EligibleBy::IdleCompletionUnverified]);
+    let step = step_of(&retained);
+    let because = step["because"].as_str().unwrap();
+    assert!(because.contains("nests deeper"), "{because}");
+}

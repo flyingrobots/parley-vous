@@ -339,4 +339,37 @@ mod tests {
         assert!(valid(&deep(127)));
         assert!(!valid(&deep(128)));
     }
+
+    /// Spec §1.5 rule 2: a member name repeated in one object, once its escapes are read and at
+    /// any depth, makes the line state no single value. Names in different objects may match,
+    /// and a lone surrogate escape is its own unit, never the replacement character.
+    #[test]
+    fn repeated_member_names_fail() {
+        for text in [
+            &br#"{"a":1,"a":1}"#[..],
+            br#"{"a":1,"\u0061":2}"#,
+            br#"{"\ud83d\ude00":1,"\ud83d\ude00":2}"#,
+            "{\"\u{1F600}\":1,\"\\ud83d\\ude00\":2}".as_bytes(),
+            br#"{"x":[{"b":1},{"c":{"d":1,"d":2}}]}"#,
+            br#"{"a\nb":1,"a\u000ab":2}"#,
+        ] {
+            assert!(
+                !valid(text),
+                "{}",
+                alloc::string::String::from_utf8_lossy(text)
+            );
+        }
+        for text in [
+            &br#"{"a":{"a":1},"b":[{"a":1},{"a":2}]}"#[..],
+            br#"{"\ud800":1,"\ufffd":2}"#,
+            br#"{"\ud800":1,"\udc00":2}"#,
+            br#"{"ab":1,"a":2,"b":3}"#,
+        ] {
+            assert!(
+                valid(text),
+                "{}",
+                alloc::string::String::from_utf8_lossy(text)
+            );
+        }
+    }
 }
