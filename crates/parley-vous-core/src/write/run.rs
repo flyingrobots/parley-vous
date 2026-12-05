@@ -787,8 +787,10 @@ impl Run {
     /// are those of the history module's `retain`: only beneath the stream's directory held since
     /// the run started, only under a `delete` bookkeeping effect the head declared, never the
     /// run's own segment or one modified within the last 24 hours by the filesystem's clock, each
-    /// segment moved aside and checked again before it is deleted so that a line another run
-    /// appended meanwhile is never lost, and nothing on a dry run. `randomness` names the
+    /// segment moved aside and checked again before it is deleted, so that a line another run
+    /// appended up to that check is given back, not deleted (one an append that opened the
+    /// segment earlier writes after the check is lost: the history module's "Threat model"), and
+    /// nothing on a dry run. `randomness` names the
     /// quarantine.
     ///
     /// A run with no stream does nothing and records nothing. A deletion that fails is not a sink

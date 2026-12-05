@@ -6,11 +6,13 @@
 //! delete whatever is there by then, a fresh line included. So the segment is first moved to a
 //! name only this pass knows, in one atomic no-replace rename beneath the held directory
 //! ([`Filesystem::rename_in`]): from then on no writer can reach it, since a writer appends by the
-//! segment's name and creates a new segment when the name is gone. It is then looked at again
+//! segment's name and creates a new segment when the name is gone, except an append that had
+//! opened it before the move. It is then looked at again
 //! under the new name, and deleted only if its length and modification time are those it was
 //! judged by. Otherwise it goes back under its name, untouched; if that name was taken meanwhile
 //! (a writer created the segment again), it is left under the quarantine name, never deleted, and
-//! reported.
+//! reported. That last look is the cutoff: a line an append that opened the segment before the
+//! move writes after it is deleted with the segment (the history module's "Threat model").
 //!
 //! The quarantine name, `.history-<128 random bits>-<segment>.held`, is not a segment name, so
 //! nothing ever deletes it. A pass that stops between the move and the deletion (a crash) leaves

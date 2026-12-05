@@ -66,11 +66,12 @@
 //! Two limits remain:
 //!
 //! - **No lock between a writer and retention.** Retention deletes a segment only once it has
-//!   gone unmodified for more than 24 hours, after moving it aside and finding it unchanged. An
-//!   append that has opened that segment and not yet written when it is unlinked loses its line:
-//!   the append of any run whose segment is that old day's, a run whose clock reads that day as
-//!   it starts included, whatever it wrote before. The window is from the append's open to its
-//!   write. Closing it needs a lock between writers and retention, which the specification does
+//!   gone unmodified for more than 24 hours, after moving it aside and finding it unchanged. The
+//!   last look at it under its quarantine name is the cutoff: a line written before that look is
+//!   seen and the segment goes back, but an append that opened the segment before the move and
+//!   writes after that look loses its line, whether it finishes before the unlink or after it.
+//!   That can be the append of any run whose segment is that old day's, a run whose clock reads
+//!   that day as it starts included, whatever it wrote before. Closing it needs a lock between writers and retention, which the specification does
 //!   not define; spec §5.1 accepts the like window for receipts, and the stream, informative
 //!   (§8), takes the same position until a lock is specified.
 //! - **The directory is created before the head declares it.** A missing directory
