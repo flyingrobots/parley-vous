@@ -1263,18 +1263,42 @@ fn a_writable_sticky_directory_that_ends_the_chain_is_refused() {
 }
 
 #[test]
-fn a_held_root_owned_anchor_operates_beneath_itself_under_the_user_only_rule() {
+fn a_held_root_owned_directory_is_refused_for_create_new_in_as_the_port_requires() {
+    // The port's `create_new_in` obligation: every directory the walk passes through, the held
+    // root included, is this process's user's, with no group or other write. The anchor rule
+    // (this user or root) is for the directories above the held one, not the held one itself
+    // (flyingrobots/parley-vous#301, Codex round 1 on #397).
     let mut fs = with_work_dir();
-    fs.create_dir_all("/anchor/sub", Access::Default).unwrap();
+    fs.create_dir_all("/anchor", Access::Default).unwrap();
     fs.set_owner("/anchor", Owner::Root).unwrap();
     fs.set_mode("/anchor", 0o755).unwrap();
-    fs.set_owner("/anchor/sub", Owner::Root).unwrap();
-    fs.set_mode("/anchor/sub", 0o755).unwrap();
     let held = fs.open_dir("/anchor").unwrap();
-    fs.create_new_in(held, "f", b"x", Access::Default).unwrap();
     assert!(
-        fs.create_new_in(held, "sub/g", b"x", Access::Default)
-            .is_err(),
-        "beneath the anchor, only this user's directories"
+        fs.create_new_in(held, "f", b"x", Access::Default).is_err(),
+        "a held directory root owns is not this user's"
+    );
+    assert!(fs.metadata("/anchor/f").is_err());
+}
+
+#[test]
+fn move_dir_refuses_a_destination_inside_the_source_through_a_link() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/d", Access::Default).unwrap();
+    fs.create_new("/work/d/f", b"x", Access::Default).unwrap();
+    fs.symlink("/work/alias", "/work/d").unwrap();
+    assert_eq!(
+        fs.move_dir("/work/d", "/work/alias/child").unwrap_err().kind(),
+        FsErrorKind::InvalidPath
+    );
+    assert_eq!(fs.read("/work/d/f").unwrap(), b"x", "the source is untouched");
+}
+
+#[test]
+fn move_dir_to_its_own_name_is_already_exists() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/d", Access::Default).unwrap();
+    assert_eq!(
+        fs.move_dir("/work/d", "/work/d").unwrap_err().kind(),
+        FsErrorKind::AlreadyExists
     );
 }
