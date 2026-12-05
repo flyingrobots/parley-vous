@@ -1,6 +1,6 @@
 # ADR 0009: Should there be a Parley-vous MCP adapter?
 
-Status: **proposed**, awaiting the owner's build or don't-build decision (flyingrobots/parley-vous#383). Nothing here is implemented. Written 2026-12-05 against `main` at `6d579a1a`. Agent-written and not yet reviewed by a person.
+Status: **accepted** by the owner on 2026-12-05: build later, high priority, in a separate repository, read-only at first. Implementation: flyingrobots/parley-vous#443. This record is research; merging it does not build the capability.
 
 ## Contents
 
@@ -15,6 +15,7 @@ Status: **proposed**, awaiting the owner's build or don't-build decision (flying
 - [Options and cost](#options-and-cost)
 - [Limits of this record](#limits-of-this-record)
 - [The decision asked of the owner](#the-decision-asked-of-the-owner)
+- [The owner's decision](#the-owners-decision)
 
 ## Recommendation
 
@@ -159,3 +160,13 @@ The owner has three decisions to make:
 3. **The server's exposure policy:** whether the defaults in [What an MCP client may see](#what-an-mcp-client-may-see) are enough, or whether serving receipts to a model's context should wait for a read-side projection.
 
 If the answer to 1 is don't build, close #383. Decision 2 still stands as a question for the CLI and the browser.
+
+## The owner's decision
+
+Ruled 2026-12-05: **build later, high priority, in a separate repository, read-only at first**. The capability is built in flyingrobots/parley-vous#443, under these constraints:
+
+- An adapter to Parley-vous, never another implementation: discovery, history queries, evidence retrieval and drill-down.
+- Disclose that requests can still produce bookkeeping receipts, though they make no subject-matter mutations.
+- Bound query costs and prevent uncontrolled recursive history growth.
+- MCP is a distribution surface, never the architectural foundation.
+- Direct drill-down (#432) and reader receipt retention (#435) come first.
