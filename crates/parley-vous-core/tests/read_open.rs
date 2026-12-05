@@ -975,11 +975,17 @@ fn an_intact_pointer_whose_source_another_copy_overrode_does_not_return_that_cop
         "{:?}",
         o.problem
     );
-    assert_ne!(o.remedy.as_deref().unwrap(), "");
+    assert!(
+        o.remedy.as_deref().unwrap().contains("copies.disagree"),
+        "{:?}",
+        o.remedy
+    );
     assert_eq!(o.cost(), record_bytes(record_of(o)));
-    // The record at seq 2 is the bundle's, and its ruling says the copies disagree.
+    // The record at seq 2 is the bundle's, and its ruling says the copies disagree. No sidecar
+    // stores that record, so none is named beside it.
     let source = &answer.opened[1];
     assert_eq!(record_of(source).value["report"], json!("A"));
+    assert!(source.sidecar.is_none(), "{:?}", source.sidecar);
     let reasons = &source.bundle.as_ref().unwrap().replay.reasons;
     assert!(
         reasons.iter().any(|r| r.as_str() == "copies.disagree"),
@@ -1009,4 +1015,87 @@ fn a_records_cost_is_its_rendered_json_so_an_exponent_costs_as_rendered() {
     let below = opened(&mut w, &ask(vec![id(&a, 2)], Some(json!(cost - 1))));
     assert_eq!(kinds(&below), [OVER]);
     assert_eq!(below.opened[0].bytes, Some(cost));
+}
+
+// ---- Codex round 2 on #390 ---------------------------------------------------------------------
+
+#[test]
+fn a_source_opens_with_the_sidecar_whose_payload_it_is_not_one_whose_copy_lost() {
+    let mut w = World::new();
+    let a = run_id(1);
+    let inline = tool_result(&a, 2, &json!({"report": "A"}));
+    let lost = tool_result(&a, 2, &json!({"report": "B"})).to_string();
+    let same = inline.to_string();
+    let first = sidecar_file(&mut w, &a, 3, 2, "b.json", &lost);
+    let second = sidecar_file(&mut w, &a, 4, 2, "a.json", &same);
+    w.receipt(
+        &a,
+        &[
+            head(&a, 1, T0),
+            inline,
+            first,
+            second,
+            end(&a, 5, T0 + 100, 0),
+        ],
+    );
+    let answer = opened(&mut w, &ask(vec![id(&a, 2), id(&a, 3), id(&a, 4)], None));
+    assert_eq!(kinds(&answer), [OPEN, OPEN, OPEN]);
+    let source = &answer.opened[0];
+    assert_eq!(record_of(source).value["report"], json!("A"));
+    assert_eq!(source.sidecar.as_ref().map(|s| s.seq), Some(4));
+    assert!(answer.opened[1].held.is_none());
+    assert_eq!(
+        answer.opened[2].held.as_ref().unwrap().value["report"],
+        json!("A")
+    );
+}
+
+#[test]
+fn a_sidecar_whose_numbers_are_spelt_otherwise_than_an_inline_copy_still_holds_that_record() {
+    let mut w = World::new();
+    let a = run_id(1);
+    let inline = tool_result(&a, 2, &json!({"n": 1, "m": 100}));
+    // §1.3: copies agree when they state one value, however it is written.
+    let stored = inline
+        .to_string()
+        .replace("\"n\":1", "\"n\":1.0")
+        .replace("\"m\":100", "\"m\":1E2");
+    assert!(stored.contains("1.0") && stored.contains("1E2"), "{stored}");
+    let pointer = sidecar_file(&mut w, &a, 3, 2, "2.json", &stored);
+    w.receipt(
+        &a,
+        &[head(&a, 1, T0), inline, pointer, end(&a, 4, T0 + 100, 0)],
+    );
+    let answer = opened(&mut w, &ask(vec![id(&a, 3), id(&a, 2)], None));
+    let o = &answer.opened[0];
+    assert!(o.problem.is_none(), "{:?}", o.problem);
+    assert_eq!(o.held.as_ref().unwrap().seq, 2);
+    assert_eq!(answer.opened[1].sidecar.as_ref().map(|s| s.seq), Some(3));
+}
+
+#[test]
+fn a_copy_that_adds_a_field_without_disagreeing_is_not_called_a_disagreement() {
+    let mut w = World::new();
+    let a = run_id(1);
+    let inline = tool_result(&a, 2, &json!({"report": "A", "extra": 1}));
+    let stored = tool_result(&a, 2, &json!({"report": "A"})).to_string();
+    let pointer = sidecar_file(&mut w, &a, 3, 2, "2.json", &stored);
+    w.receipt(
+        &a,
+        &[head(&a, 1, T0), inline, pointer, end(&a, 4, T0 + 100, 0)],
+    );
+    let answer = opened(&mut w, &ask(vec![id(&a, 3)], None));
+    let bundle = answer.load.bundles.iter().find(|b| b.run == a).unwrap();
+    assert!(
+        bundle
+            .defects
+            .iter()
+            .all(|d| d.code.as_str() != "copies.disagree")
+    );
+    let o = &answer.opened[0];
+    assert!(o.held.is_none());
+    let (problem, remedy) = (o.problem.as_deref().unwrap(), o.remedy.as_deref().unwrap());
+    assert!(!problem.contains("disagree"), "{problem}");
+    assert!(!remedy.contains("copies.disagree"), "{remedy}");
+    assert!(remedy.contains("seq 2"), "{remedy}");
 }
