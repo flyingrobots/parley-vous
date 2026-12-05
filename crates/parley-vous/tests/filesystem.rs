@@ -171,7 +171,7 @@ fn concurrent_exclusive_publication_preserves_whole_bytes_and_path_append_follow
     let contenders = std::sync::Barrier::new(2);
     let results = std::thread::scope(|scope| {
         let mut workers = Vec::new();
-        for ch in [b'a', b'b'] {
+        for ch in *b"ab" {
             let barrier = &contenders;
             workers.push(scope.spawn(move || {
                 let mut host = NativeFilesystem::default();
@@ -190,7 +190,7 @@ fn concurrent_exclusive_publication_preserves_whole_bytes_and_path_append_follow
         results
             .iter()
             .filter_map(|r| r.as_ref().err())
-            .map(|e| e.kind())
+            .map(parley_vous_core::port::FsError::kind)
             .collect::<Vec<_>>(),
         [FsErrorKind::AlreadyExists]
     );
