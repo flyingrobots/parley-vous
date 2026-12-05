@@ -550,7 +550,7 @@ describe("release eligibility: a backdated heading and the frozen-since referenc
     const refused = cli(["--phase", "publication", "--repo", dir, "--frozen-since", "spec-v0.2.0"]);
     expect(refused.status).toBe(1);
     const lines = refused.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
-    expect(lines[0]).toMatchObject({ event: "release.baseline", frozen_since: "spec-v0.2.0", frozen_since_commit: before, _schema: { id: "parley-vous.tooling.release_check", version: "1.2.0" } });
+    expect(lines[0]).toMatchObject({ event: "release.baseline", frozen_since: "spec-v0.2.0", frozen_since_commit: before, _schema: { id: "parley-vous.tooling.release_check", version: "1.3.0" } });
     expect(lines.filter((l) => l.event === "release.refusal").map((l) => l.code)).toEqual(["snapshot.modified"]);
     const prose = cli(["--phase", "publication", "--repo", dir, "--frozen-since", "spec-v0.2.0", "--human"]);
     expect(prose.stdout.split("\n")[0]).toContain(`frozen since spec-v0.2.0 = ${before}`);
@@ -835,6 +835,11 @@ describe("release eligibility: one coherent schema set (flyingrobots/parley-vous
     expect(refusals(lines).filter((r) => r.code === "inventory.declared_not_bundled").map((r) => `${r.package} ${r.id}@${r.version}`)).toEqual([`${VOUS} parley-vous.lens@1.1.0`]);
     expect(pkg(lines, VOUS).blocking).toContainEqual({ id: "parley-vous.lens", version: "1.1.0", code: "schema.unreleased" });
     expect(pkg(lines, VOUS).eligible).toBe(false);
+    // The Python spelling of the generated types (packages/parley-emit-py/parley_vous_messages.py), in a vendorable file.
+    const vendored = join(scratch, `typed_parley_emit_${++made}.py`);
+    writeFileSync(vendored, get(dir, "packages/parley-emit-py/parley_emit.py") + "\n_LensSchemaRefRequired = TypedDict('_LensSchemaRefRequired', {'id': Literal['parley-vous.lens'], 'version': Literal['1.2.0']})\n");
+    const py = check({ phase: "publication", repo: dir, artifacts: [vendored] });
+    expect(refusals(py).filter((r) => r.code === "inventory.declared_not_bundled").map((r) => `${r.id}@${r.version}`)).toEqual(["parley-vous.lens@1.2.0"]);
   }, SLOW);
 
   test("RLC-42: generated types, the package's pin and its core's identity that agree on the full set pass publication", () => {
@@ -854,6 +859,16 @@ describe("release eligibility: one coherent schema set (flyingrobots/parley-vous
     const none = pack(dir, "parley-vous", (staged) => { withCore(staged, "d".repeat(64)); writeFileSync(join(staged, "core/identity.json"), "{}\n"); });
     const unreadable = check({ phase: "publication", repo: dir, artifacts: [none] });
     expect(codes(unreadable)).toEqual(["inventory.unreadable"]);
+  }, SLOW);
+
+  test("RLC-45: a generation manifest that states no schemaSetDigest is refused in every phase, never passed over", () => {
+    const dir = fixture("released");
+    put(dir, "generated/manifest.json", text({ bundle: { path: "generated/parley-vous.schema.json" } }));
+    commit(dir, "a manifest with no set digest");
+    for (const phase of PHASES) {
+      const r = refusals(check({ phase, repo: dir })).filter((x) => x.code === "inventory.unreadable");
+      expect(r.map((x) => `${x.package} ${x.path}`), phase).toEqual(["null generated/manifest.json"]);
+    }
   }, SLOW);
 
   test("RLC-44: generated types in the artifact that are not the ones generated with the set are refused", () => {
