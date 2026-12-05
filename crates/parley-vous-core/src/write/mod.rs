@@ -81,7 +81,9 @@
 //!
 //! [`reserve_run`] chooses a run id free of a declared secret, refuses a session that carries one,
 //! and creates the receipt ([`place_receipt`]: repository location, ignore-file rule
-//! ([`ignore_verdict`]), state fallback, nothing created through a link). Then
+//! ([`ignore_verdict`]), state fallback, nothing created through a link, and no run id that a
+//! receipt, a sidecar directory or a retention quarantine name already holds: a fresh one is
+//! placed instead). Then
 //! [`Reserved::bootstrap`] writes the bootstrap line, the first line of the run and `seq` 0, to
 //! stdout, or [`Reserved::abandon`] removes the receipt and writes the one `startup.failed` line to
 //! stderr (a [`StartFailed`], status [`STARTUP_FAILED_STATUS`]). The receipt head, which takes
@@ -223,11 +225,12 @@ pub use discovery::{
 };
 pub use head::{Head, HeadInput, InputDecl, build_head};
 pub use history::{
-    HISTORY_DAYS_ENV, HISTORY_DEFAULT_DAYS, HISTORY_ENV, HISTORY_MAX_DAYS, HistoryNotRetained,
-    HistoryRetained, HistoryRetention, HistoryStop, HistoryStranded, HistoryTransform,
-    HistoryUnavailable, NUMBER_UNREPRESENTABLE_CODE, NoStream, TRANSFORM_FAILED_CODE,
-    TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE, TRANSFORM_UNREDACTED_CODE, TransformFailed,
-    TransformIdentity, WithholdCause, history_days,
+    ContextualTransform, DeclaredProjection, HISTORY_DAYS_ENV, HISTORY_DEFAULT_DAYS, HISTORY_ENV,
+    HISTORY_MAX_DAYS, HistoryNotRetained, HistoryRefusal, HistoryRetained, HistoryRetention,
+    HistoryStop, HistoryStranded, HistoryTransform, HistoryUnavailable,
+    NUMBER_UNREPRESENTABLE_CODE, NoStream, ProjectionContext, ProjectionError, SuspectedSecrets,
+    TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE,
+    TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity, WithholdCause, history_days,
 };
 pub use human::{OutputMode, RenderFailed};
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};

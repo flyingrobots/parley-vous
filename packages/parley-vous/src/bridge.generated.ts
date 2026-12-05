@@ -137,7 +137,7 @@ export interface StartOutcome {
     line?: Record<string, unknown>;
     /** True when the run could not start, its startup.failed line was built, and stderr refused it: the line is then absent, and nothing said why the run did not start. */
     stderrRefused?: boolean;
-    /** Every part of a run given up after its bootstrap line that remains or may remain, its receipt first; absent unless the run was given up. */
+    /** Paths that remain or may remain, whose owner may not be known: a caller must never delete one. For a run given up after its bootstrap line (run.abandoned), every part of it that remains or may remain, its receipt first, empty when none does. For a run that could not start, the paths its placement or cleanup may have left before its bootstrap line, including an ambiguous create whose path may be another writer's receipt, present only when there is one; names the collision checks found already held by other evidence are not listed. Absent otherwise. */
     left?: string[];
 }
 /** A tool as it declares itself to the core before a run starts: its name, its version and its commands, in the order it declares them (spec §4.1 to §4.3). */

@@ -293,7 +293,7 @@ fn not_started(error: StartError, human: bool) -> Over {
                     .filter(|_| !refused && !human)
                     .map(|line| line.text().to_owned()),
                 stderr_refused: refused && built,
-                left: failed.receipt_left.map(|path| vec![path]),
+                left: (!failed.receipt_left.is_empty()).then_some(failed.receipt_left),
             }
         }
         StartError::Refused { receipt_left, .. } => Over {
@@ -301,7 +301,7 @@ fn not_started(error: StartError, human: bool) -> Over {
             status: SINK_FAILED_STATUS,
             line: None,
             stderr_refused: false,
-            left: receipt_left.map(|path| vec![path]),
+            left: (!receipt_left.is_empty()).then_some(receipt_left),
         },
     }
 }

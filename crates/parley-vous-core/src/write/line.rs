@@ -48,6 +48,14 @@ pub const PLACEHOLDER_RUN_ID: &str = "00000000000000000000000000";
 
 /// The identity of one run: a ULID, 10 characters of millisecond time then 16 of randomness, in
 /// Crockford base32, so run ids sort by the time they were made (spec §2.1).
+///
+/// **It is never the placeholder** ([`PLACEHOLDER_RUN_ID`]), which is no run's id (spec §3.2):
+/// [`RunId::generate`] never gives it (the one draw that would spell it, time 0 and a random
+/// part of zeros, takes the next id, `…0001`, so ids still sort by time) and [`RunId::parse`]
+/// refuses it, so nothing that takes a
+/// `RunId` (placement, a [`LineWriter`], the bootstrap line) can be handed it. The one line that
+/// names the placeholder is written by a [`LineWriter`] the core builds for that line alone, with no
+/// `RunId` (flyingrobots/parley-vous#362).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RunId(String);
 
@@ -77,25 +85,49 @@ impl RunId {
                 .iter()
                 .map(|b| char::from(CROCKFORD.get(usize::from(b & 31)).copied().unwrap_or(b'0'))),
         );
+        // Time 0 and a random part of zeros would spell the placeholder, which is no run's id:
+        // that one draw takes the next id instead. Every other draw is the id it spells.
+        if id == PLACEHOLDER_RUN_ID {
+            return Self(id).successor();
+        }
         Self(id)
-    }
-
-    /// The placeholder a startup failure names when no candidate id is free of a declared secret
-    /// ([`PLACEHOLDER_RUN_ID`]).
-    pub fn placeholder() -> Self {
-        Self(String::from(PLACEHOLDER_RUN_ID))
     }
 
     /// `text` as a run id when it has the shape [`RunId::generate`] gives one: a ULID, 26
     /// characters of Crockford base32 in upper case, the first at most `7` (a 48-bit time).
     /// Anything else, a `/`, a `.` or a NUL among them, is `None`, so a run id is always a safe
-    /// name for a file.
+    /// name for a file; and so is the placeholder, which has that shape and is no run's id.
     pub fn parse(text: &str) -> Option<Self> {
         let bytes = text.as_bytes();
         let shaped = bytes.len() == 26
             && bytes.iter().all(|b| CROCKFORD.contains(b))
             && bytes.first().is_some_and(|b| *b <= b'7');
-        shaped.then(|| Self(String::from(text)))
+        (shaped && text != PLACEHOLDER_RUN_ID).then(|| Self(String::from(text)))
+    }
+
+    /// The next id in a ULID's monotonic order: the same time, the random part plus one (it wraps
+    /// to all zeros past its largest value, and the time is never touched). A start whose
+    /// candidates were all used up takes its failure line's id from here when its randomness
+    /// gives nothing new.
+    #[must_use]
+    pub(crate) fn successor(&self) -> Self {
+        let mut bytes = self.0.clone().into_bytes();
+        loop {
+            for slot in bytes.iter_mut().skip(10).rev() {
+                let digit = CROCKFORD.iter().position(|b| b == slot).unwrap_or(0);
+                if digit + 1 < CROCKFORD.len() {
+                    *slot = CROCKFORD.get(digit + 1).copied().unwrap_or(b'0');
+                    break;
+                }
+                *slot = b'0';
+            }
+            // A parsed id of time 0 can wrap to the placeholder, which is no run's id: one more
+            // step leaves it.
+            if bytes != PLACEHOLDER_RUN_ID.as_bytes() {
+                break;
+            }
+        }
+        Self(String::from_utf8(bytes).unwrap_or_else(|_| self.0.clone()))
     }
 
     /// The id as text.
@@ -105,13 +137,24 @@ impl RunId {
 }
 
 /// One line the writer wrote: its text, and what it took to write it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Line {
+    /// For projecting the receipt copy. This private routing metadata is outside line equality.
+    pub(crate) projection_context: crate::write::ProjectionContext,
     text: String,
     seq: u64,
     t: u64,
     redacted_at: Vec<String>,
 }
+
+impl PartialEq for Line {
+    fn eq(&self, other: &Self) -> bool {
+        (self.text.as_str(), self.seq, self.t, &self.redacted_at)
+            == (other.text.as_str(), other.seq, other.t, &other.redacted_at)
+    }
+}
+
+impl Eq for Line {}
 
 impl Line {
     /// The line's text, without its newline: one JSON object.
@@ -170,22 +213,57 @@ impl Line {
 /// ```
 #[derive(Debug)]
 pub struct LineWriter {
-    run: RunId,
+    named: Named,
     next_seq: u64,
     secrets: SecretSet,
     /// Every place the last refused line broke its schema, as JSON Pointers (spec §5.3).
     refused_at: Vec<String>,
 }
 
+/// Whom a writer's lines name in `run`.
+#[derive(Debug)]
+enum Named {
+    /// A run.
+    Run(RunId),
+    /// The placeholder, for the one `startup.failed` line of a run for which no run id free of a
+    /// declared secret could be chosen (spec §3.2).
+    SecretPlaceholder,
+}
+
+impl Named {
+    fn text(&self) -> &str {
+        match self {
+            Self::Run(run) => run.as_str(),
+            Self::SecretPlaceholder => PLACEHOLDER_RUN_ID,
+        }
+    }
+}
+
 impl LineWriter {
     /// A writer for the run `run`, whose first line is `seq` 0, that scrubs `secrets`.
     pub fn new(run: RunId, secrets: SecretSet) -> Self {
+        Self::naming(Named::Run(run), secrets)
+    }
+
+    /// The writer of the one `startup.failed` line of a run for which no run id free of a
+    /// declared secret could be chosen: its line names [`PLACEHOLDER_RUN_ID`] (spec §3.2). The
+    /// only way to name the placeholder, and only `reserve_run` builds one, on that path alone.
+    pub(crate) fn for_secret_placeholder(secrets: SecretSet) -> Self {
+        Self::naming(Named::SecretPlaceholder, secrets)
+    }
+
+    fn naming(named: Named, secrets: SecretSet) -> Self {
         Self {
-            run,
+            named,
             next_seq: 0,
             secrets,
             refused_at: Vec::new(),
         }
+    }
+
+    /// The `run` its lines carry: the run id's text, or the placeholder.
+    pub fn id(&self) -> &str {
+        self.named.text()
     }
 
     /// Every place the last line the writer refused for breaking its schema broke it, as JSON
@@ -221,9 +299,13 @@ impl LineWriter {
         self.secrets.occurs_in(text)
     }
 
-    /// The run's identity.
-    pub fn run(&self) -> &RunId {
-        &self.run
+    /// The run's identity: `None` only for the writer of a `startup.failed` line that names the
+    /// placeholder, which is no run's ([`LineWriter::id`] gives the text either way).
+    pub fn run(&self) -> Option<&RunId> {
+        match &self.named {
+            Named::Run(run) => Some(run),
+            Named::SecretPlaceholder => None,
+        }
     }
 
     /// The `seq` the next line will take.
@@ -321,7 +403,7 @@ impl LineWriter {
         head.insert(String::from("seq"), Value::from(seq));
         head.insert(
             String::from("run"),
-            Value::String(String::from(self.run.as_str())),
+            Value::String(String::from(self.named.text())),
         );
         head.insert(String::from("_schema"), stamp_of(record));
         head
@@ -409,10 +491,12 @@ impl LineWriter {
             event: record.event(),
             t,
             seq,
-            run: self.run.as_str(),
+            run: self.named.text(),
             order: record.order(),
         };
         let text = render_checked(&self.secrets, &mut self.refused_at, record, &parts, &body)?;
+        let projection_context =
+            crate::write::ProjectionContext::for_line(record, scrub, check.receipt_only);
         let stream = if own.is_empty() || matches!(wanted, Wanted::ReceiptAlone) {
             None
         } else {
@@ -428,6 +512,7 @@ impl LineWriter {
                 &stream_body,
             )?;
             Some(Line {
+                projection_context,
                 text,
                 seq,
                 t,
@@ -441,6 +526,7 @@ impl LineWriter {
         self.next_seq += 1;
         Ok(Copies {
             receipt: Line {
+                projection_context,
                 text,
                 seq,
                 t,

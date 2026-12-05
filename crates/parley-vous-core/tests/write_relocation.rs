@@ -38,7 +38,13 @@ fn deny(op: Op, path: &str) -> Fault {
 }
 
 fn relocated(fs: &mut MemoryFilesystem, env: &MemoryEnvironment, secrets: &[&str]) -> Place {
-    let placed = place_receipt(fs, env, RUN, &SecretSet::new(secrets.iter().copied())).unwrap();
+    let placed = place_receipt(
+        fs,
+        env,
+        &RunId::parse(RUN).unwrap(),
+        &SecretSet::new(secrets.iter().copied()),
+    )
+    .unwrap();
     assert_eq!(placed.kind, Where::State);
     placed
 }
@@ -153,30 +159,13 @@ fn a_directory_that_is_not_one_or_cannot_be_made_is_explained() {
         Some(&dir),
     );
     assert!(fs.metadata("/elsewhere").is_err());
-    let receipt = format!("{dir}/{RUN}.jsonl");
-    let (mut fs, env) = world();
-    fs.create_dir_all(&dir, Access::Default).unwrap();
-    fs.symlink(&receipt, "/elsewhere/file").unwrap();
-    explained(
-        &relocated(&mut fs, &env, &[]),
-        RelocationCause::ReceiptNotCreated,
-        Some(&receipt),
-    );
-    assert!(fs.metadata("/elsewhere").is_err());
-    let (mut fs, env) = world();
-    fs.inject(
-        Op::CreateNew,
-        Paths::Exactly(&receipt),
-        deny(Op::CreateNew, &receipt),
-        0,
-        None,
-    )
-    .unwrap();
-    explained(
-        &relocated(&mut fs, &env, &[]),
-        RelocationCause::ReceiptNotCreated,
-        Some(&receipt),
-    );
+    // A link at the receipt's own name holds the run id, like anything else there: placement
+    // refuses that id instead of relocating (flyingrobots/parley-vous#362,
+    // `write_run_id_reservation.rs`). A receipt that cannot be created for another reason is
+    // still explained.
+    // A receipt that cannot be created retires its id (Codex round 6): the run places a fresh
+    // id in the state directory and explains it with `ReceiptNotCreated`, naming the receipt
+    // directory (`write_run_id_reservation.rs`).
 }
 
 #[test]
@@ -206,7 +195,13 @@ fn a_secret_in_the_path_is_explained_without_naming_a_path_and_each_cause_has_it
 #[test]
 fn a_placement_in_the_repository_is_not_a_fallback_and_says_nothing() {
     let (mut fs, env) = world();
-    let placed = place_receipt(&mut fs, &env, RUN, &SecretSet::none()).unwrap();
+    let placed = place_receipt(
+        &mut fs,
+        &env,
+        &RunId::parse(RUN).unwrap(),
+        &SecretSet::none(),
+    )
+    .unwrap();
     assert_eq!(placed.kind, Where::Repo);
     assert!(placed.relocated.is_none());
 }
@@ -221,13 +216,21 @@ fn whatever_happens_to_the_repository_location_a_state_placement_is_always_expla
         (Op::HardLink, format!("{pv}/.gitignore")),
         (Op::Metadata, format!("{pv}/.gitignore")),
         (Op::CreateDirAll, format!("{pv}/receipts")),
-        (Op::CreateNew, format!("{pv}/receipts/{RUN}.jsonl")),
+        // A receipt that cannot be created retires its id instead of relocating it
+        // (flyingrobots/parley-vous#362, Codex round 6): `write_place.rs`,
+        // `a_failed_create_never_relocates_its_id`.
     ];
     for (op, scope) in scopes {
         let (mut fs, env) = world();
         fs.inject(op, Paths::Exactly(&scope), deny(op, &scope), 0, None)
             .unwrap();
-        let placed = place_receipt(&mut fs, &env, RUN, &SecretSet::none()).unwrap();
+        let placed = place_receipt(
+            &mut fs,
+            &env,
+            &RunId::parse(RUN).unwrap(),
+            &SecretSet::none(),
+        )
+        .unwrap();
         assert_eq!(placed.kind, Where::State, "{op:?} {scope}");
         assert!(placed.relocated.is_some(), "{op:?} {scope}");
     }
@@ -246,7 +249,7 @@ fn the_warning_is_a_parley_vous_warning_that_scrubs_what_it_quotes() {
     .unwrap();
     // A negation the writer cannot rule out is quoted in the warning; the secret in it is not.
     let secrets = SecretSet::new(["hunter2"]);
-    let placed = place_receipt(&mut fs, &env, RUN, &secrets).unwrap();
+    let placed = place_receipt(&mut fs, &env, &RunId::parse(RUN).unwrap(), &secrets).unwrap();
     let why = placed.relocated.unwrap();
     let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
     let run = RunId::generate(&mut clock, &mut MemoryRandomness::from_seed(1));

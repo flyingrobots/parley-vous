@@ -394,7 +394,7 @@ fn the_stream_copy_opens_with_the_transform_line_and_the_receipt_explains_the_ga
             &json!(1),
             &json!("narrow"),
             &json!(sha256_hex(b"fn narrow")),
-            &json!(run.started().writer.run().as_str()),
+            &json!(run.started().writer.id()),
             &json!({"id": "parley-vous.history.transform", "version": "1.0.0"})
         )
     );
@@ -620,7 +620,7 @@ fn the_reader_reports_a_segments_projection_and_its_withheld_gaps() {
     });
     let mut run = projected_run(&mut h, &mut p, "narrow", drop_steps);
     assert_eq!(short_run(&mut h, &mut p, &mut run), 0);
-    let id = run.started().writer.run().as_str().to_owned();
+    let id = run.started().writer.id().to_owned();
     let opts = LoadOptions {
         locate: LocateOptions {
             cwd: Some("/work".into()),
@@ -658,7 +658,7 @@ fn the_reader_reports_a_segments_projection_and_its_withheld_gaps() {
     let mut p = proc();
     let mut run = start(&mut h, &mut p, how("count"));
     assert_eq!(short_run(&mut h, &mut p, &mut run), 0);
-    let id = run.started().writer.run().as_str().to_owned();
+    let id = run.started().writer.id().to_owned();
     let loaded = load_receipts(&h.fs, &p.env, &opts).unwrap();
     let bundle = loaded.bundles.iter().find(|b| b.run == id).unwrap();
     assert_eq!(bundle.projections, vec![]);

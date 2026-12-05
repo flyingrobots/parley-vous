@@ -16,7 +16,9 @@
 use parley_vous_core::memory::{Fault, MemoryEnvironment, MemoryFilesystem, Op, Paths};
 use parley_vous_core::port::{Access, Filesystem, FsErrorKind, UnixNanos};
 use parley_vous_core::read::{Where, state_receipt_dir};
-use parley_vous_core::write::{Place, RelocationCause, SecretSet, StartupCode, place_receipt};
+use parley_vous_core::write::{
+    Place, RelocationCause, RunId, SecretSet, StartupCode, place_receipt,
+};
 
 const RUN: &str = "01M81NYC9E28S33150VJB00001";
 
@@ -34,7 +36,12 @@ fn place(
     env: &MemoryEnvironment,
     secrets: &[&str],
 ) -> Result<Place, parley_vous_core::write::StartupFailure> {
-    place_receipt(fs, env, RUN, &SecretSet::new(secrets.iter().copied()))
+    place_receipt(
+        fs,
+        env,
+        &RunId::parse(RUN).unwrap(),
+        &SecretSet::new(secrets.iter().copied()),
+    )
 }
 
 fn state_dir(fs: &MemoryFilesystem, env: &MemoryEnvironment) -> String {
@@ -165,7 +172,13 @@ fn runs_one_after_another_and_a_lost_race_end_with_the_ignore_file_in_place() {
     let mut paths = Vec::new();
     for i in 0..8 {
         let run = format!("01M81NYC9E28S33150VJB0000{i}");
-        let placed = place_receipt(&mut fs, &env, &run, &SecretSet::none()).unwrap();
+        let placed = place_receipt(
+            &mut fs,
+            &env,
+            &RunId::parse(&run).unwrap(),
+            &SecretSet::none(),
+        )
+        .unwrap();
         assert_eq!(placed.kind, Where::Repo);
         paths.push(placed.path);
     }
@@ -321,8 +334,14 @@ fn a_dangling_link_where_the_receipt_directory_or_the_receipt_goes_is_not_create
         "/elsewhere/file",
     )
     .unwrap();
-    assert_eq!(place(&mut fs, &env, &[]).unwrap().kind, Where::State);
+    // A link at the receipt's name holds the run id: refused, not created through, and no second
+    // receipt of that id in the state directory (flyingrobots/parley-vous#362).
+    assert_eq!(
+        place(&mut fs, &env, &[]).unwrap_err().code,
+        StartupCode::ReceiptUnwritable
+    );
     assert!(!exists(&fs, "/elsewhere"));
+    assert_eq!(names(&fs, &state_dir(&fs, &env)), Vec::<String>::new());
 }
 
 #[test]
@@ -381,12 +400,10 @@ fn the_ignore_file_is_never_visible_part_written() {
 
 #[test]
 fn a_link_the_port_refuses_or_a_receipt_it_cannot_create_falls_back_and_cleans_up() {
+    // A receipt that cannot be created retires its id instead (flyingrobots/parley-vous#362,
+    // Codex round 6): see `a_failed_create_never_relocates_its_id`.
     for (op, path) in [
         (Op::HardLink, "/work/.parley-vous/.gitignore".to_owned()),
-        (
-            Op::CreateNew,
-            format!("/work/.parley-vous/receipts/{RUN}.jsonl"),
-        ),
         (Op::CreateDirAll, "/work/.parley-vous/receipts".to_owned()),
     ] {
         let (mut fs, env) = world();
@@ -433,18 +450,17 @@ fn a_state_directory_that_cannot_be_made_is_a_startup_failure() {
 
 #[test]
 fn a_receipt_that_already_exists_is_never_taken_over() {
-    // The run id is unique, but a second creation of one path must not truncate the first.
+    // The run id is unique only with high probability, and a second creation of one path must
+    // not truncate the first. The name taken holds the run id: placement refuses it rather than
+    // put a second receipt of that id in the state directory (flyingrobots/parley-vous#362).
     let (mut fs, env) = world();
     let first = place(&mut fs, &env, &[]).unwrap();
     fs.append(&first.path, b"x\n", parley_vous_core::port::IfAbsent::Fail)
         .unwrap();
-    let again = place(&mut fs, &env, &[]).unwrap();
-    assert_eq!(
-        again.kind,
-        Where::State,
-        "the name is taken, so the next location is tried"
-    );
+    let again = place(&mut fs, &env, &[]).unwrap_err();
+    assert_eq!(again.code, StartupCode::ReceiptUnwritable);
     assert_eq!(fs.read(&first.path).unwrap(), b"x\n");
+    assert_eq!(names(&fs, &state_dir(&fs, &env)), Vec::<String>::new());
 }
 
 #[test]
@@ -561,13 +577,16 @@ fn a_receipt_the_host_reports_an_error_for_after_creating_it_is_not_left_behind(
         let (mut fs, env) = world();
         fs.inject(Op::CreateNew, Paths::Exactly(&repo), fault.clone(), 0, None)
             .unwrap();
-        let placed = place(&mut fs, &env, &[]).unwrap();
-        assert_eq!(placed.kind, Where::State);
+        // A failed create retires the id: it is refused, never relocated (Codex round 6).
+        assert_eq!(
+            place(&mut fs, &env, &[]).unwrap_err().code,
+            StartupCode::ReceiptUnwritable
+        );
         assert!(
             !exists(&fs, &repo),
             "the stray repository receipt is removed: {fault:?}"
         );
-        assert_eq!(names(&fs, &state_dir(&fs, &env)), [format!("{RUN}.jsonl")]);
+        assert_eq!(names(&fs, &state_dir(&fs, &env)), Vec::<String>::new());
         // And a state receipt that fails the same way is a startup failure that leaves nothing.
         let (mut fs, env) = world();
         fs.make_read_only("/work").unwrap();
@@ -600,7 +619,7 @@ fn a_file_that_was_there_is_never_removed_on_a_failed_create() {
         Access::Default,
     )
     .unwrap();
-    place(&mut fs, &env, &[]).unwrap();
+    place(&mut fs, &env, &[]).unwrap_err();
     assert_eq!(
         fs.read(&format!("/work/.parley-vous/receipts/{RUN}.jsonl"))
             .unwrap(),
@@ -777,4 +796,25 @@ fn a_file_that_appears_at_the_temporary_name_after_the_look_is_never_removed() {
         b"theirs\n",
         "not this run's, so not removed"
     );
+}
+
+#[test]
+fn a_failed_create_never_relocates_its_id() {
+    // flyingrobots/parley-vous#362, Codex round 6: any create that does not succeed retires the
+    // id. A given id is refused, and nothing of it is made in the state directory; a run started
+    // with `reserve_run` places a fresh id (`write_run_id_reservation.rs`).
+    let receipt = format!("/work/.parley-vous/receipts/{RUN}.jsonl");
+    let (mut fs, env) = world();
+    fs.inject(
+        Op::CreateNew,
+        Paths::Exactly(&receipt),
+        Fault::Refuse(FsErrorKind::Other, "denied".into()),
+        0,
+        None,
+    )
+    .unwrap();
+    let failure = place(&mut fs, &env, &[]).unwrap_err();
+    assert_eq!(failure.code, StartupCode::ReceiptUnwritable);
+    assert!(failure.problem.contains(RUN), "{}", failure.problem);
+    assert_eq!(names(&fs, &state_dir(&fs, &env)), Vec::<String>::new());
 }

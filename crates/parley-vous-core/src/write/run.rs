@@ -326,6 +326,19 @@ pub struct Emitted {
 }
 
 impl Run {
+    /// The checked callback diagnostic if the shared stream withheld the terminal
+    /// line under an explicit refusal. The receipt has already ended, so no warning
+    /// can be appended. The category is also returned in [`Ended::history_withheld`].
+    pub fn history_refusal(&self) -> Option<&crate::write::HistoryRefusal> {
+        if self.phase != Phase::Ended {
+            return None;
+        }
+        self.pending.iter().find_map(|pending| match pending {
+            Pending::History(HistoryWarning::Withheld(line)) => line.refusal(),
+            _ => None,
+        })
+    }
+
     /// A run that has announced its receipt.
     pub fn new(started: Started) -> Self {
         Self {
@@ -815,11 +828,8 @@ impl Run {
                         // byte was written): the file it would name is an orphan, taken back
                         // through the held directory. When the reference may be there, the file
                         // stays, so a reader finds what it names.
-                        let relative = alloc::format!(
-                            "{}/{}.json",
-                            self.started.writer.run().as_str(),
-                            line.seq()
-                        );
+                        let relative =
+                            alloc::format!("{}/{}.json", self.started.writer.id(), line.seq());
                         self.retract_sidecar(fs, &relative);
                     }
                     failures.extend(written.err().flatten());
@@ -971,7 +981,12 @@ impl Run {
             let warning = HistoryWarning::WriteFailed(kind);
             self.pending.push_back(Pending::History(warning));
         }
-        for line in self.started.history.take_withheld() {
+        for mut line in self.started.history.take_withheld() {
+            // Ordinary warnings go to the line writer with their original prose so it can
+            // record redaction pointers. Only the terminal diagnostic bypasses that writer.
+            if self.phase == Phase::Ended {
+                line.scrub_terminal_refusal(self.started.writer.secrets());
+            }
             let warning = HistoryWarning::Withheld(Box::new(line));
             self.pending.push_back(Pending::History(warning));
         }
@@ -1142,7 +1157,7 @@ impl Run {
         });
         // So did the transform's withholding of `end`, whose warning nothing may follow.
         let history_withheld = self.pending.iter().find_map(|item| match item {
-            Pending::History(HistoryWarning::Withheld(line)) => Some(line.cause),
+            Pending::History(HistoryWarning::Withheld(line)) => Some(line.cause()),
             _ => None,
         });
         Ok(Ended {
@@ -1337,7 +1352,7 @@ impl Run {
             return (Err(None), false);
         }
         // `Fail`: a receipt that was removed while the run was writing is not created again.
-        let appended = self.started.append_receipt(fs, &line.to_bytes());
+        let appended = self.started.append_receipt(fs, line);
         self.note_history();
         match appended {
             Ok(()) => (Ok(()), true),
@@ -1373,7 +1388,7 @@ impl Run {
     /// rewrite the reference to a name no file has. Then the record stays inline, which a sidecar
     /// is optional for (spec §5).
     fn sidecar_reference_survives(&self, line: &Line) -> bool {
-        let relative = alloc::format!("{}/{}.json", self.started.writer.run().as_str(), line.seq());
+        let relative = alloc::format!("{}/{}.json", self.started.writer.id(), line.seq());
         !self.started.writer.holds_secret_in(&relative)
     }
 
@@ -1385,7 +1400,7 @@ impl Run {
         clock: &mut C,
         line: &Line,
     ) -> Result<Line, Vec<Sink>> {
-        let relative = alloc::format!("{}/{}.json", self.started.writer.run().as_str(), line.seq());
+        let relative = alloc::format!("{}/{}.json", self.started.writer.id(), line.seq());
         let bytes = line.text().as_bytes();
         // The bundle moves as one: the file, and the directory for the run, are created beneath
         // the receipt's own directory by the port's `create_new_in`, which a host anchors to a

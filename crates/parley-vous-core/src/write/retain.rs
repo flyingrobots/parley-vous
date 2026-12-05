@@ -187,6 +187,7 @@ mod head;
 mod json_check;
 mod overlay;
 mod step;
+pub(crate) use delete::quarantined_stem;
 pub(crate) use step::unjudged_step;
 
 use candidates::{Scan, Seen, observe, scan};

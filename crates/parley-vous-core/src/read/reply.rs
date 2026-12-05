@@ -89,7 +89,7 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
         Ok(load) => load,
         Err(error) => return Err(load_failed(ports, run, error)),
     };
-    let own = String::from(run.started().writer.run().as_str());
+    let own = String::from(run.started().writer.id());
     let asked = Asked {
         accepted,
         opts,
