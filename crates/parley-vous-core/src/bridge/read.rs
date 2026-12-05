@@ -28,7 +28,7 @@ use crate::read::{
     AskerRequest, BudgetRequest, OVER_BUDGET, OpenRequest, QueryError, QueryOptions, QueryOutcome,
     QueryRequest, ReaderIdentity, RefusalField, WindowRequest, query_receipts,
 };
-use crate::write::StartError;
+use crate::write::{SINK_FAILED_STATUS, StartError};
 
 /// The members a query record may carry besides its question.
 const ENVELOPE: [&str; 3] = ["event", "_schema", "session"];
@@ -53,7 +53,7 @@ impl Bridge {
     /// | a `query.` code | `plan_query` refused the question; the pointers name each field it refused, under `/query`. Nothing is written |
     /// | `query.over_budget` | the read ran and was recorded, and declined on its budget (`read::QueryOutcome::Declined`): `status` is its exit status, 2 or 4, and `recorded` whether the receipt confirmed the query record. It wrote no digest |
     /// | `read.receipts_unlocatable` | the receipts could not be located: the read's run reported it and ended with `status` |
-    /// | `read.cwd_unavailable`, `read.environment_unreadable` | the working directory, or a declared secret's variable, could not be read; nothing is written |
+    /// | `read.environment_unreadable` | a declared secret's variable could not be read; nothing is written. A working directory that cannot be read is a startup failure, `startup.receipt_unwritable`, with its one line (spec §3.2) |
     /// | a `startup.` code, `port.clock_refused` | the read's own run could not start |
     /// | `run.abandoned` | the read's head could not be built or written: its run was taken back, and `left` names every part of it that remains or may remain |
     /// | a `write.` code | a line of the read's run was refused |
@@ -192,6 +192,16 @@ fn failure(error: QueryError) -> ReadAnswer {
             left: Some(left),
             ..answer(outcome::code(outcome::RUN_ABANDONED))
         },
+        // A read whose run could not start ended there (spec §3.2), with status 3; a startup line
+        // stderr refused makes it 4, which outranks it (§3.4, flyingrobots/parley-vous#425).
+        QueryError::Start(StartError::Failed(failed)) => ReadAnswer {
+            status: Some(i64::from(if failed.stderr_failure.is_some() {
+                SINK_FAILED_STATUS
+            } else {
+                failed.status
+            })),
+            ..answer(outcome::code(failed.failure.code.as_str()))
+        },
         QueryError::Load { status, .. } => ReadAnswer {
             status: Some(i64::from(status)),
             ..answer(outcome::code("read.receipts_unlocatable"))
@@ -213,7 +223,6 @@ fn field(field: RefusalField) -> &'static str {
 
 fn failed(error: &QueryError) -> Outcome {
     match error {
-        QueryError::Cwd(_) => outcome::code("read.cwd_unavailable"),
         QueryError::Secrets(_) => outcome::code("read.environment_unreadable"),
         QueryError::Start(StartError::Failed(failed)) => {
             outcome::code(failed.failure.code.as_str())

@@ -5,7 +5,8 @@
 //! [`bridge`] contains its generated declaration, configuration, request and result types.
 //! [`messages::from_line`] reads external JSON text without losing the core's exact numbers.
 //! Use [`Adapter::wire`] when the original request bytes, including a refused number's
-//! spelling, are the input. The crate ships no command-line executable.
+//! spelling, are the input. The crate also builds the `parley-vous` command, whose `query` and
+//! `open` make this read from a shell (`docs/topics/parley-read/core-cli.md`).
 
 #![forbid(unsafe_code)]
 
