@@ -65,7 +65,9 @@ use crate::port::{Access, Clock, Filesystem, FsErrorKind, Randomness, StreamName
 use crate::write::copies::{Copies, with_receipt_extra};
 use crate::write::declared::Supplied;
 use crate::write::head::Head;
-use crate::write::history::{HistoryRetained, HistoryWarning, NoStream, retain_segments};
+use crate::write::history::{
+    HistoryRetained, HistoryTransform, HistoryWarning, NoStream, TransformIdentity, retain_segments,
+};
 use crate::write::line::{Line, Wanted};
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
@@ -326,6 +328,25 @@ impl Run {
         self.documents
             .0
             .push((String::from(id), String::from(version), document));
+    }
+
+    /// Configures the history stream's transform (stub).
+    ///
+    /// # Errors
+    ///
+    /// None yet.
+    pub fn project_history(
+        &mut self,
+        identity: TransformIdentity,
+        transform: Box<dyn HistoryTransform>,
+    ) -> Result<(), Refusal> {
+        let _ = (identity, transform);
+        Ok(())
+    }
+
+    /// How many lines the transform kept off the stream (stub).
+    pub fn withheld_from_history(&self) -> u64 {
+        0
     }
 
     /// Gives the run up without ending it: takes back the receipt this run reserved and the

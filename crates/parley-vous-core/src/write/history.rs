@@ -83,6 +83,7 @@
 //!   nothing of the run is in it.
 
 mod day;
+mod project;
 mod quarantine;
 mod retain;
 mod warning;
@@ -92,6 +93,11 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 pub use day::{HISTORY_DEFAULT_DAYS, HISTORY_MAX_DAYS, history_days};
+pub use project::{
+    HistoryTransform, NUMBER_UNREPRESENTABLE_CODE, TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE,
+    TRANSFORM_UNCHECKABLE_CODE, TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity,
+    WithholdCause,
+};
 pub(crate) use retain::retain_segments;
 pub use retain::{
     HistoryNotRetained, HistoryRetained, HistoryRetention, HistoryStop, HistoryStranded,

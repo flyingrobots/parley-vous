@@ -124,6 +124,17 @@ pub fn how(tool: &str) -> How<'_> {
 
 /// A started run, its head written, its stream's bookkeeping declared as `how` says.
 pub fn start(h: &mut Host, p: &mut Proc, how: How<'_>) -> Run {
+    start_with(h, p, how, |_| {})
+}
+
+/// As [`start`], with `configure` called on the run before its head is written: where a
+/// history transform is set.
+pub fn start_with(
+    h: &mut Host,
+    p: &mut Proc,
+    how: How<'_>,
+    configure: impl FnOnce(&mut Run),
+) -> Run {
     let cfg = StartConfig {
         tool: how.tool,
         version: "0.1.0",
@@ -146,6 +157,7 @@ pub fn start(h: &mut Host, p: &mut Proc, how: How<'_>) -> Run {
         .bootstrap(&mut h.fs, &mut h.clock, &mut p.streams, &cfg)
         .unwrap();
     let mut run = Run::new(began);
+    configure(&mut run);
     let argv = vec![how.tool.to_owned()];
     let mut env = p.env.clone();
     let vars: Vec<String> = (0..how.secrets.len())
