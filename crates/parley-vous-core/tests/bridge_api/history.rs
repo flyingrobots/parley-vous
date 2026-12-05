@@ -136,14 +136,22 @@ fn caller_history_receives_the_exact_receipt_and_closes_once_instead_of_opening_
         assert_eq!(slot, 3);
         let request: Value = serde_json::from_slice(bytes).unwrap();
         captured.lock().unwrap().push(request.clone());
-        json!({"contract":request["contract"],"action":"accepted"}).to_string().into_bytes()
+        json!({"contract":request["contract"],"action":"accepted"})
+            .to_string()
+            .into_bytes()
     });
     let begun = value(b.start(&mut anchored(&mut w), COUNT.as_bytes(),
         br#"{"argv":["count"],"historySink":{"kind":"host","slot":3,"dir":"/provided","path":"/provided/stream"}}"#));
     assert_eq!(code(&begun), "run.started", "{begun}");
     assert_eq!(begun["line"]["paths"]["history"], "/provided/stream");
-    assert_eq!(code(&value(b.end(&mut anchored(&mut w), 1, 0))), "run.ended");
-    let receipt = w.fs.0.read(begun["line"]["paths"]["receipt"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        code(&value(b.end(&mut anchored(&mut w), 1, 0))),
+        "run.ended"
+    );
+    let receipt =
+        w.fs.0
+            .read(begun["line"]["paths"]["receipt"].as_str().unwrap())
+            .unwrap();
     let calls = calls.lock().unwrap();
     let (last, appends) = calls.split_last().unwrap();
     assert_eq!(last["contract"], "history_close_v1");

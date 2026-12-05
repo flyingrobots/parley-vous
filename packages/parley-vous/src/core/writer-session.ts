@@ -3,7 +3,7 @@ import type { HookReply, HookRequest, InvocationSelection, StartConfiguration, S
 import { declareTool, loadWriterBridge, planInvocation } from "./writer-plan.ts";
 import { captureConsole } from "../write/console-capture.ts";
 import { exactJson, parseExact, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
-import type { HistoryTransform } from "../write/history.ts";
+import { isHistorySink, type HistorySink, type HistoryTransform } from "../write/history.ts";
 import type { MainOptions, ToolSpec } from "../write/tool.ts";
 import { isHistoryRefusal } from "../write/refusal.ts";
 import { ParleyRedactionConflict } from "../write/run-contract.ts";
@@ -11,6 +11,7 @@ import { nodePorts } from "./node-host.ts";
 import { OpenedRun, response } from "./opened-run.ts";
 
 interface Hooks {
+  sink?: HistorySink;
   human?: (line: Record<string, unknown>) => string | null;
   verbatim?: boolean;
   history?: { transform: HistoryTransform; name?: string };
@@ -24,7 +25,13 @@ export function invokeWriterHook(slot: number, bytes: Uint8Array, hooks: Hooks):
   const { contract, record } = request.value as HookRequest;
   let reply: HookReply;
   try {
-    if (slot === 1 && contract === "human_v1" && hooks.human) {
+    if (slot === 3 && hooks.sink && contract === "history_append_v1" && typeof record.line === "string") {
+      hooks.sink.append(record.line);
+      reply = { contract, action: "accepted" };
+    } else if (slot === 3 && hooks.sink && contract === "history_close_v1") {
+      hooks.sink.close();
+      reply = { contract, action: "accepted" };
+    } else if (slot === 1 && contract === "human_v1" && hooks.human) {
       const text = hooks.human(record);
       reply = text === null ? { contract, action: "default_prose" } : { contract, action: "render", text };
     } else if (slot === 2 && contract === "history_v1" && hooks.history) {
@@ -108,15 +115,22 @@ async function resolveInvocation(
  * startup failure is already terminal. Only an open handle is delivered to the handler. */
 export async function conductCoreWriter(
   spec: ToolSpec,
-  configuration: Omit<StartConfiguration, "humanRenderer" | "historyProjection">,
+  configuration: Omit<StartConfiguration, "humanRenderer" | "historyProjection" | "historySink">,
   options: Parameters<typeof nodePorts>[0] & Resolvers & Pick<MainOptions, "history">,
   handler: (run: OpenedRun, args: string[]) => void | Promise<void>,
   history?: Hooks["history"],
 ): Promise<number> {
+  const supplied = options.history;
+  const settings = supplied === null || (supplied !== undefined && isHistorySink(supplied))
+    ? { sink: supplied } : supplied;
+  const projection = history ?? (settings?.transform ? {
+    transform: settings.transform, ...(settings.name === undefined ? {} : { name: settings.name }),
+  } : undefined);
   const hooks: Hooks = {
     ...(spec.human ? { human: spec.human } : {}),
     ...(spec.humanVerbatim === undefined ? {} : { verbatim: spec.humanVerbatim }),
-    ...(history === undefined ? {} : { history }),
+    ...(projection === undefined ? {} : { history: projection }),
+    ...(settings?.sink ? { sink: settings.sink } : {}),
   };
   // A callback executes inside the guest call. Its console output must wait until that call returns.
   let inCallback = false;
@@ -132,6 +146,8 @@ export async function conductCoreWriter(
   // Keep start tied to the exact declaration and argv used by the plan across async callbacks.
   const declarationBytes = declareTool(spec);
   const config: StartConfiguration = { ...configuration, argv: [...configuration.argv] };
+  if (settings?.sink === null) config.historySink = { kind: "off" };
+  else if (hooks.sink) config.historySink = { kind: "host", slot: 3, dir: hooks.sink.dir, path: hooks.sink.path };
   if (hooks.human) config.humanRenderer = { slot: 1, ...(hooks.verbatim === undefined ? {} : { verbatim: hooks.verbatim }) };
   if (hooks.history) {
     const { transform, name } = hooks.history;

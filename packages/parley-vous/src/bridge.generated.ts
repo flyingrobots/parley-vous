@@ -2,8 +2,9 @@
 export type CaptureContract = "console_v1" | "stdout_v1" | "stderr_v1";
 export type DiagnosticContract = "uncaught_v1" | "writer_failure_v1" | "reporting_failure_v1" | "unreported_v1" | "exit_v1";
 export type HistoryProjectionKind = "host" | "declared" | "suspected";
-export type HookAction = "render" | "default_prose" | "project" | "withhold" | "refuse" | "failed";
-export type HookContract = "human_v1" | "history_v1";
+export type HistorySinkKind = "off" | "host";
+export type HookAction = "render" | "accepted" | "default_prose" | "project" | "withhold" | "refuse" | "failed";
+export type HookContract = "human_v1" | "history_v1" | "history_append_v1" | "history_close_v1";
 export type InputAction = "read" | "supply" | "unreadable" | "digest_at_end" | "finalise";
 export type InvocationDiscovery = "help" | "schema";
 export type OpenedKind = "opened" | "over_budget" | "sidecar_unavailable" | "run_not_found" | "seq_not_found";
@@ -157,6 +158,15 @@ export interface HistoryProjection {
     /** Declared projection only. Values to remove from the history copy. An empty list disables that transform. */
     values?: string[];
 }
+export interface HistorySinkSelection {
+    kind: HistorySinkKind;
+    /** Host callback slot for append and close; absent for off. */
+    slot?: number;
+    /** Directory named in bookkeeping; present only for host. */
+    dir?: string;
+    /** Stream path named in the bootstrap; present only for host. */
+    path?: string;
+}
 export interface HookDiagnostic {
     /** The projection's refusal code. */
     code: string;
@@ -182,7 +192,7 @@ export interface HookReply {
 export interface HookRequest {
     /** The versioned callback contract. */
     contract: HookContract;
-    /** The core's record, including exact numbers. The callback receives a copy. */
+    /** The core's record, including exact numbers. For history_append_v1 the record carries line as a string including its newline; for history_close_v1 it is empty. */
     record: Record<string, unknown>;
 }
 export interface HumanRenderer {
@@ -417,6 +427,8 @@ export interface StartConfiguration {
     humanRenderer?: HumanRenderer;
     /** The transformation of the history copy, if there is an opted-in stream. */
     historyProjection?: HistoryProjection;
+    /** An explicit history destination; omission uses environment discovery. */
+    historySink?: HistorySinkSelection;
     /** The tool's resolved argument object after defaults. Without it the writer derives command and args from argv. Discovery uses its own resolved question. */
     resolved?: Record<string, unknown>;
     /** The inputs declared for this invocation, in order. Discovery has no declared inputs. Input content digests and the resulting inv are recorded at settlement. */

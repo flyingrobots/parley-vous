@@ -115,6 +115,36 @@
       },
       "description": "The transformation of the history copy, if there is an opted-in stream."
     },
+    "historySink": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "off",
+            "host"
+          ]
+        },
+        "slot": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Host callback slot for append and close; absent for off."
+        },
+        "dir": {
+          "type": "string",
+          "description": "Directory named in bookkeeping; present only for host."
+        },
+        "path": {
+          "type": "string",
+          "description": "Stream path named in the bootstrap; present only for host."
+        }
+      },
+      "description": "An explicit history destination; omission uses environment discovery."
+    },
     "resolved": {
       "type": "object",
       "description": "The tool's resolved argument object after defaults. Without it the writer derives command and args from argv. Discovery uses its own resolved question."

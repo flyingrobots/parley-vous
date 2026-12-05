@@ -8,8 +8,8 @@
 //!    every command and their values from `argv` and the environment, for a discovery run the
 //!    discovery lines once, to refuse a declaration they cannot describe before any receipt exists
 //!    (`startup.declaration_invalid`), `resolved` and `inv`. A failure here is reported by
-//!    [`reserve_run_with_output`] as the startup failure it is, after its own checks.
-//! 2. The run id, the receipt and the bootstrap line ([`reserve_run_with_output`], `Reserved::bootstrap`).
+//!    [`crate::write::reserve_run_with_output`] as the startup failure it is, after its own checks.
+//! 2. The run id, the receipt and the bootstrap line ([`crate::write::reserve_run_with_output`], `Reserved::bootstrap`).
 //! 3. The head ([`build_head`], [`Run::write_head`]): `argv` is the tool's name and then the
 //!    arguments. The caller's resolved object defaults to the chosen command and its arguments.
 //!    The head lists declared inputs, whose content identity is determined at settlement.
@@ -43,7 +43,7 @@ use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{
     Bookkeeping, Effects, HeadInput, InputDecl, Invocation, OutputMode, Place, Refusal, Retention,
     Run, SINK_FAILED_STATUS, StartError, Supplied, ToolSpec, build_head, human_requested,
-    reserve_run_with_output,
+    identify_run,
 };
 
 /// What a start came to when the run is already over, before it is written as a [`StartOutcome`].
@@ -227,16 +227,18 @@ where
     } else {
         OutputMode::default()
     };
-    let started = reserve_run_with_output(
-        host.fs,
-        &env,
-        host.clock,
-        host.randomness,
-        host.streams,
-        &config,
-        output,
-    )
-    .and_then(|reserved| reserved.bootstrap(host.fs, host.clock, host.streams, &config));
+    let started = identify_run(host.clock, host.randomness, host.streams, &config, output)
+        .and_then(|identified| {
+            identified.with_history(hooks.history_sink).reserve(
+                host.fs,
+                &env,
+                host.clock,
+                host.randomness,
+                host.streams,
+                &config,
+            )
+        })
+        .and_then(|reserved| reserved.bootstrap(host.fs, host.clock, host.streams, &config));
     let run = match started {
         Ok(started) => Run::new(started),
         Err(error) => return Begun::Over(Box::new(not_started(error, human))),

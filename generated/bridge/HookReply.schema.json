@@ -12,13 +12,16 @@
     "contract": {
       "enum": [
         "human_v1",
-        "history_v1"
+        "history_v1",
+        "history_append_v1",
+        "history_close_v1"
       ],
       "description": "The contract of the request this reply answers."
     },
     "action": {
       "enum": [
         "render",
+        "accepted",
         "default_prose",
         "project",
         "withhold",

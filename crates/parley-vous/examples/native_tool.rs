@@ -25,6 +25,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         present_sources: None,
         captured: None,
         human_renderer: None,
+        history_sink: None,
         history_projection: None,
         argv,
         resolved: None,

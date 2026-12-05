@@ -31,7 +31,9 @@ use crate::port::{
     Streams,
 };
 use crate::write::discovery::Bookkeeping;
-use crate::write::history::{FIELD as HISTORY_FIELD, History, HistoryUnavailable};
+use crate::write::history::{
+    FIELD as HISTORY_FIELD, History, HistorySelection, HistoryUnavailable,
+};
 use crate::write::line::{Line, LineWriter, RunId, line_time};
 use crate::write::place::{
     NotPlaced, Place, Relocation, StartupCode, StartupFailure, held_failure, names_hold, place_new,
@@ -207,6 +209,7 @@ pub fn reserve_run_with_output<
 /// The checked run identity, before any host credential resolver or receipt placement.
 #[derive(Debug)]
 pub(crate) struct Identified {
+    history: HistorySelection,
     output: super::OutputMode,
     writer: LineWriter,
 }
@@ -264,7 +267,11 @@ pub(crate) fn identify_run<C: Clock, R: Randomness, S: Streams>(
         // session are known to be free of a secret, and before anything is created.
         early
     } else {
-        return Ok(Identified { output, writer });
+        return Ok(Identified {
+            output,
+            writer,
+            history: HistorySelection::Environment,
+        });
     };
     Err(start_error(
         &mut writer,
@@ -278,6 +285,11 @@ pub(crate) fn identify_run<C: Clock, R: Randomness, S: Streams>(
 }
 
 impl Identified {
+    pub(crate) fn with_history(mut self, history: HistorySelection) -> Self {
+        self.history = history;
+        self
+    }
+
     pub(crate) fn reserve<F: Filesystem, E: Environment, C: Clock, R: Randomness, S: Streams>(
         self,
         fs: &mut F,
@@ -290,10 +302,11 @@ impl Identified {
         let Self {
             mut output,
             mut writer,
+            history,
         } = self;
         match place_fresh(fs, env, clock, randomness, &mut writer, &config.secrets) {
             Ok(place) => {
-                let history = History::open(fs, env, clock, &config.secrets);
+                let history = History::open(fs, env, clock, &config.secrets, history);
                 Ok(Reserved {
                     output,
                     writer,

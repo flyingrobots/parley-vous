@@ -45,7 +45,7 @@ use serde_json::{Map, Value};
 
 use super::day::Day;
 use super::quarantine::{Removed, remove_judged};
-use super::{History, Stream};
+use super::{Destination, History, Segment};
 use crate::messages::{ReceiptStep, SchemaRef};
 use crate::port::{DirHandle, EntryKind, Filesystem, FsErrorKind, Randomness, UnixNanos};
 use crate::write::record::Record;
@@ -140,12 +140,13 @@ pub(crate) fn retain_segments<F: Filesystem, R: Randomness>(
     declared: &Declared,
 ) -> HistoryRetention {
     let not = HistoryRetention::NotPerformed;
-    let Some((stream, dir)) = history
-        .stream()
-        .and_then(|stream| stream.handle.map(|dir| (stream, dir)))
-    else {
+    let Some(stream) = history.stream() else {
         return not(HistoryNotRetained::NoStream);
     };
+    let Some(Destination::Segment(segment)) = &stream.destination else {
+        return not(HistoryNotRetained::NoStream);
+    };
+    let dir = segment.handle;
     if !declared.in_receipt() {
         return not(HistoryNotRetained::HeadNotInReceipt);
     }
@@ -156,7 +157,7 @@ pub(crate) fn retain_segments<F: Filesystem, R: Randomness>(
         return not(HistoryNotRetained::Unsupported);
     }
     // The reference time is the run's own segment's, stamped by the host that holds the others.
-    let own = match fs.metadata_in(dir, &stream.name) {
+    let own = match fs.metadata_in(dir, &segment.name) {
         Ok(found) if !found.is_link() && found.kind() == EntryKind::File => found.modified(),
         _ => return not(HistoryNotRetained::NoOwnSegment),
     };
@@ -166,7 +167,7 @@ pub(crate) fn retain_segments<F: Filesystem, R: Randomness>(
         spared: Vec::new(),
         stranded: Vec::new(),
     };
-    let stopped = pass.run(fs, randomness, dir, stream, own);
+    let stopped = pass.run(fs, randomness, dir, segment, own);
     let Pass {
         live,
         chosen,
@@ -175,7 +176,7 @@ pub(crate) fn retain_segments<F: Filesystem, R: Randomness>(
     } = pass;
     if live {
         HistoryRetention::Deleted {
-            days: stream.days,
+            days: segment.days,
             deleted: chosen,
             spared,
             stopped,
@@ -183,7 +184,7 @@ pub(crate) fn retain_segments<F: Filesystem, R: Randomness>(
         }
     } else {
         HistoryRetention::WouldDelete {
-            days: stream.days,
+            days: segment.days,
             segments: chosen,
             spared,
             stopped,
@@ -212,7 +213,7 @@ impl Pass {
         fs: &mut F,
         randomness: &mut R,
         dir: DirHandle,
-        stream: &Stream,
+        stream: &Segment,
         own: UnixNanos,
     ) -> Option<HistoryStop> {
         let stop = |at: Option<&str>, kind| {
