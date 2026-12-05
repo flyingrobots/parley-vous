@@ -54,6 +54,7 @@ mod fold;
 pub(crate) mod identity;
 pub(crate) mod javascript;
 mod lens;
+mod lens_order;
 mod lines;
 mod load;
 mod locate;
@@ -74,6 +75,7 @@ mod validate;
 pub use crate::schema::{
     SUPPORTED_KEYWORDS, Shape, Treatment, Verdict, positions, validate_against,
 };
+pub(crate) use answer::query_with_profile;
 pub use answer::{
     AnswerCounts, QueryAnswer, QueryDeclined, QueryError, QueryId, QueryOptions, QueryOutcome,
     ReaderIdentity, query_receipts,
@@ -110,6 +112,11 @@ pub use number::values_agree;
 pub(crate) enum NumberProfile<'a> {
     Exact,
     JavaScript,
+    Ordered {
+        javascript: bool,
+        validator: Option<&'a dyn ReadValidator>,
+        order: &'a lens_order::Sources,
+    },
     Custom {
         javascript: bool,
         validator: &'a dyn ReadValidator,
@@ -121,6 +128,10 @@ impl<'a> NumberProfile<'a> {
         matches!(
             self,
             Self::JavaScript
+                | Self::Ordered {
+                    javascript: true,
+                    ..
+                }
                 | Self::Custom {
                     javascript: true,
                     ..
@@ -128,9 +139,21 @@ impl<'a> NumberProfile<'a> {
         )
     }
 
+    fn capture_order(
+        self,
+        file: &str,
+        line: usize,
+        text: &str,
+        value: &serde_json::Map<alloc::string::String, serde_json::Value>,
+    ) {
+        if let Self::Ordered { order, .. } = self {
+            order.capture(file, line, text, value);
+        }
+    }
     fn validator(self) -> Option<&'a dyn ReadValidator> {
         match self {
             Self::Custom { validator, .. } => Some(validator),
+            Self::Ordered { validator, .. } => validator,
             _ => None,
         }
     }

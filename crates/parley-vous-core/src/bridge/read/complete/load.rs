@@ -92,7 +92,7 @@ fn bundle(b: Bundle) -> Value {
     Value::Object(v)
 }
 
-pub(super) fn encode(l: Load) -> Map<String, Value> {
+pub(in crate::bridge::read) fn encode(l: Load) -> Map<String, Value> {
     let c = l.counts;
     let mut per_file = BTreeMap::<&str, Vec<Value>>::new();
     for d in &l.quarantined {

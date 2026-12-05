@@ -94,6 +94,10 @@ impl Guest for Exports {
         with_bridge(|bridge| bridge.close(run))
     }
 
+    fn plan_query(request: Vec<u8>) -> Vec<u8> {
+        Bridge::plan_query(&request)
+    }
+
     fn plan_open(request: Vec<u8>) -> Vec<u8> {
         Bridge::plan_open(&request)
     }

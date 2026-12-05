@@ -49,6 +49,9 @@ pub(crate) fn warning_with_remedy(
     Record::from_message(&message)
 }
 
+/// Object member order at each nested path. Entries name fields, never their values.
+pub(crate) type MemberOrder = alloc::collections::BTreeMap<Vec<String>, Vec<String>>;
+
 /// What to write: an event, its schema pair and its body.
 #[derive(Clone, PartialEq)]
 pub struct Record {
@@ -62,6 +65,7 @@ pub struct Record {
     unrepresentable: Vec<String>,
     /// Body members to write first, in this order (see [`Record::ordered`]).
     order: Vec<&'static str>,
+    nested_order: MemberOrder,
     /// Places (JSON Pointers into the body) whose strings the record's builder wrote already
     /// scrubbed, from a `ScrubbedPointer`: a writer-mode scrub writes them as they are.
     verbatim: Vec<String>,
@@ -141,6 +145,7 @@ impl Record {
             body: members,
             unrepresentable: Vec::new(),
             order: Vec::new(),
+            nested_order: MemberOrder::new(),
             verbatim: Vec::new(),
             redacted: Vec::new(),
         })
@@ -190,6 +195,15 @@ impl Record {
     pub fn ordered(mut self, first: &[&'static str]) -> Self {
         self.order = first.to_vec();
         self
+    }
+
+    pub(crate) fn with_nested_order(mut self, nested: MemberOrder) -> Self {
+        self.nested_order = nested;
+        self
+    }
+
+    pub(crate) const fn nested_order(&self) -> &MemberOrder {
+        &self.nested_order
     }
 
     /// This record with the strings at `places` marked as already scrubbed.

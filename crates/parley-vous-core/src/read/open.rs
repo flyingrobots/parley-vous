@@ -1048,7 +1048,7 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
 }
 
 /// Flush the callback's captured output before reporting any exception, on the same recorded run.
-fn finish_validation<F: Filesystem, C: Clock, S: Streams>(
+pub(super) fn finish_validation<F: Filesystem, C: Clock, S: Streams>(
     ports: &mut Ports<'_, F, C, S>,
     run: &mut Run,
     validator: &dyn super::ReadValidator,

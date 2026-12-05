@@ -148,6 +148,10 @@ if (modulePath !== undefined) {
       // Give the extracted package its declared dependencies just as its workspace installation does.
       if (existsSync(join(pkg, "node_modules")))
         symlinkSync(join(pkg, "node_modules"), join(dir, "package/node_modules"), "dir");
+      const rankedConsumer = join(dir, "package/packed-ranked.mjs");
+      cpSync(join(import.meta.dir, "fixtures/packed-ranked.mjs"), rankedConsumer);
+      const ranking = spawnSync(process.execPath, [rankedConsumer], {cwd:dir,encoding:"utf8"});
+      expect(ranking.status,ranking.stderr).toBe(0);
       const readerConsumer = join(dir, "package/packed-reader.mjs");
       cpSync(join(import.meta.dir, "fixtures/packed-reader.mjs"), readerConsumer);
       const plan = spawnSync(process.execPath, [readerConsumer], { cwd: dir, encoding: "utf8" });
