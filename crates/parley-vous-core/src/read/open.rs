@@ -463,10 +463,9 @@ fn resolve<'l>(load: &'l Load, own_run: &str, id: &RecordKey) -> Found<'l> {
     // A `sidecar` event the loader resolved no file for: one only a projected history copy holds
     // (§8), whose segment never carries the stored bytes. Opened by its own seq or by its source,
     // it is unchecked, never a plain record nor a missing one.
-    let unresolved = |r: &&LoadedRecord| {
-        r.is_protocol("sidecar") && !bundle.sidecars.iter().any(|s| s.seq == r.seq)
-    };
-    if let Some(pointer) = record_at(id.seq).filter(unresolved) {
+    let unresolved =
+        unresolved_pointers(bundle.records.iter(), bundle.sidecars.iter().map(|s| s.seq));
+    if let Some(pointer) = unresolved.by_seq.get(&id.seq) {
         return unresolved_pointer(pointer, ruling);
     }
     let record = record_at(id.seq);
@@ -502,12 +501,7 @@ fn resolve<'l>(load: &'l Load, own_run: &str, id: &RecordKey) -> Found<'l> {
             )
         };
     }
-    if let Some(pointer) = bundle
-        .records
-        .iter()
-        .filter(unresolved)
-        .find(|r| r.value.get("source").and_then(Value::as_u64) == Some(id.seq))
-    {
+    if let Some(pointer) = unresolved.by_source.get(&id.seq) {
         return unresolved_pointer(pointer, ruling);
     }
     let Some(record) = record else {
@@ -596,6 +590,32 @@ fn open_pointer<'l>(
 /// The outcome of an id that is, or names the source of, a `sidecar` event with no resolution:
 /// `sidecar_unavailable`, the event itself as the record, and an `unchecked` resolution built from
 /// what the event declares, with nothing resolved and nothing read.
+/// The `sidecar` events of a bundle the loader resolved no file for, by their own `seq` and by the
+/// source each declares (the first for a source).
+struct Unresolved<'l> {
+    by_seq: BTreeMap<u64, &'l LoadedRecord>,
+    by_source: BTreeMap<u64, &'l LoadedRecord>,
+}
+
+fn unresolved_pointers<'l>(
+    records: impl Iterator<Item = &'l LoadedRecord>,
+    resolved: impl Iterator<Item = u64> + Clone,
+) -> Unresolved<'l> {
+    let mut out = Unresolved {
+        by_seq: BTreeMap::new(),
+        by_source: BTreeMap::new(),
+    };
+    for r in records {
+        if r.is_protocol("sidecar") && !resolved.clone().any(|seq| seq == r.seq) {
+            out.by_seq.insert(r.seq, r);
+            if let Some(source) = r.value.get("source").and_then(Value::as_u64) {
+                out.by_source.entry(source).or_insert(r);
+            }
+        }
+    }
+    out
+}
+
 fn unresolved_pointer(pointer: &LoadedRecord, ruling: Ruling) -> Found<'_> {
     let declared = |key: &str| pointer.value.get(key);
     let sidecar = SidecarResolution {
@@ -1080,4 +1100,74 @@ fn question(accepted: &AcceptedOpen) -> Map<String, Value> {
     }
     map.insert(String::from("asker"), Value::Object(who));
     map
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unresolved_pointers;
+    use crate::read::bundle::LoadedRecord;
+    use crate::read::file::PairStatus;
+    use crate::read::validate::{UnvalidatedWhy, Validation};
+    use alloc::borrow::ToOwned;
+    use alloc::vec::Vec;
+    use core::cell::Cell;
+    use serde_json::json;
+
+    fn pointer(seq: u64, projected: bool) -> LoadedRecord {
+        LoadedRecord {
+            run: "r".to_owned(),
+            seq,
+            event: Some("sidecar".to_owned()),
+            t: Some(1),
+            file: "f".to_owned(),
+            line: 1,
+            copies: 1,
+            from_sidecar: false,
+            restored_by: Vec::new(),
+            projected,
+            projected_by: Vec::new(),
+            value: json!({"event": "sidecar", "seq": seq, "source": seq + 10_000,
+                "_schema": {"id": "parley-vous.sidecar", "version": "1.0.0"}}),
+            violations: Vec::new(),
+            pair: PairStatus::Shipped,
+            run_held_back: false,
+            opener_only: false,
+            validation: Validation::Unvalidated {
+                schema: None,
+                why: UnvalidatedWhy::NoSchemaRef,
+            },
+        }
+    }
+
+    /// Indexing a bundle's unresolved `sidecar` events visits each record and each resolution a
+    /// bounded number of times: not once per pair (review of flyingrobots/parley-vous#390).
+    #[test]
+    fn indexing_unresolved_pointers_is_linear_in_the_records_and_resolutions() {
+        const N: u64 = 300;
+        // N resolved sidecar events from the receipt, and one projected one the loader did not
+        // resolve.
+        let mut records: Vec<LoadedRecord> = (1..=N).map(|s| pointer(s, false)).collect();
+        records.push(pointer(N + 1, true));
+        let resolved: Vec<u64> = (1..=N).collect();
+        let visits = Cell::new(0_u64);
+        let index = unresolved_pointers(
+            records.iter().inspect(|_| visits.set(visits.get() + 1)),
+            resolved
+                .iter()
+                .copied()
+                .inspect(|_| visits.set(visits.get() + 1)),
+        );
+        assert_eq!(index.by_seq.keys().copied().collect::<Vec<_>>(), [N + 1]);
+        assert_eq!(
+            index.by_source.keys().copied().collect::<Vec<_>>(),
+            [N + 10_001]
+        );
+        let linear = 2 * (N + 1) + 2 * N;
+        assert!(
+            visits.get() <= linear,
+            "{} visits for {} records and {N} resolutions; at most {linear} expected",
+            visits.get(),
+            N + 1
+        );
+    }
 }

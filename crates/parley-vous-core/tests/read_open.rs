@@ -1217,3 +1217,76 @@ fn a_sidecar_event_only_a_projected_history_copy_holds_is_unchecked_by_either_se
         assert!(!remedy.contains("resolution on"), "{remedy}");
     }
 }
+
+/// A receipt of `receipt` lines and a projection of the run carrying `projected` lines, the
+/// segment named in the options returned.
+fn with_projection(
+    w: &mut World,
+    run: &str,
+    receipt: &[Value],
+    projected: &[Value],
+) -> QueryOptions {
+    w.receipt(run, receipt);
+    let mut segment = vec![
+        json!({"event": "history.transform", "t": T0, "seq": 8, "run": run,
+        "name": "narrow", "sha256": "a".repeat(64),
+        "_schema": {"id": "parley-vous.history.transform", "version": "1.0.0"}}),
+    ];
+    segment.extend(projected.iter().cloned());
+    let text: String = segment.iter().map(|l| l.to_string() + "\n").collect();
+    w.fs.create_dir_all("/work/h", Access::Default).unwrap();
+    w.fs.create_new("/work/h/seg.jsonl", text.as_bytes(), Access::Default)
+        .unwrap();
+    QueryOptions {
+        history: vec!["h/seg.jsonl".to_owned()],
+        ..QueryOptions::default()
+    }
+}
+
+fn projected_pointer(run: &str, source: Value, bytes: Value) -> Value {
+    json!({"event": "sidecar", "t": T0 + 60, "seq": 3, "run": run, "source": source,
+        "path": format!("{run}/2.json"), "bytes": bytes, "sha256": "b".repeat(64),
+        "_schema": {"id": "parley-vous.sidecar", "version": "1.0.0"}})
+}
+
+#[test]
+fn a_record_the_receipt_holds_opens_though_a_projected_sidecar_event_names_it() {
+    let mut w = World::new();
+    let a = run_id(1);
+    let opts = with_projection(
+        &mut w,
+        &a,
+        &[
+            head(&a, 1, T0),
+            decision(&a, 2, "kept"),
+            end(&a, 5, T0 + 100, 0),
+        ],
+        &[projected_pointer(&a, json!(2), json!(10))],
+    );
+    let answer = opened_with(&mut w, &ask(vec![id(&a, 2), id(&a, 3)], None), &opts);
+    assert_eq!(kinds(&answer), [OPEN, SIDECAR]);
+    assert_eq!(
+        record_of(&answer.opened[0]).value["decision"],
+        json!("kept")
+    );
+    assert!(answer.opened[0].sidecar.is_none());
+    let pointer = answer.opened[1].sidecar.as_ref().unwrap();
+    assert_eq!((pointer.seq, pointer.state), (3, SidecarState::Unchecked));
+}
+
+#[test]
+fn a_projected_sidecar_events_declared_numbers_past_two_to_the_53_are_not_read() {
+    let mut w = World::new();
+    let a = run_id(1);
+    let past = json!(9_007_199_254_740_992_u64);
+    let opts = with_projection(
+        &mut w,
+        &a,
+        &[head(&a, 1, T0), end(&a, 5, T0 + 100, 0)],
+        &[projected_pointer(&a, past.clone(), past)],
+    );
+    let answer = opened_with(&mut w, &ask(vec![id(&a, 3)], None), &opts);
+    assert_eq!(kinds(&answer), [SIDECAR]);
+    let pointer = answer.opened[0].sidecar.as_ref().unwrap();
+    assert_eq!((pointer.source, pointer.declared_bytes), (None, None));
+}
