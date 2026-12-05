@@ -1,0 +1,108 @@
+//! This module owns quarantine names (the parent module's "Quarantine names"): how a bundle's
+//! parts are named while aside, how such a name is read back, and the random token they share.
+
+use alloc::string::String;
+
+use super::super::{StrandCause, Stranded};
+use crate::port::Randomness;
+use crate::write::line::RunId;
+
+/// The prefix of every quarantine name.
+const QUARANTINE_PREFIX: &str = ".retention-";
+
+/// The suffix of a quarantined receipt.
+const HELD: &str = ".held";
+
+/// The suffix of a quarantined sidecar directory.
+const SIDECARS: &str = ".sidecars";
+
+/// The digits of a token.
+const HEX: &[u8; 16] = b"0123456789abcdef";
+
+/// How many digits a token has: 128 bits.
+const TOKEN_DIGITS: usize = 32;
+
+/// The quarantine names of one bundle, and the names they stand for.
+pub(super) struct Bundle {
+    pub(super) receipt: String,
+    pub(super) stem: String,
+    pub(super) held: String,
+    pub(super) sidecars: String,
+}
+
+impl Bundle {
+    pub(super) fn new(receipt: &str, token: &str) -> Self {
+        let stem = receipt.strip_suffix(".jsonl").unwrap_or(receipt);
+        Self {
+            receipt: String::from(receipt),
+            stem: String::from(stem),
+            held: alloc::format!("{QUARANTINE_PREFIX}{token}-{stem}{HELD}"),
+            sidecars: alloc::format!("{QUARANTINE_PREFIX}{token}-{stem}{SIDECARS}"),
+        }
+    }
+}
+
+/// One part of a bundle under its quarantine name.
+pub(super) struct Part<'a> {
+    pub(super) name: &'a str,
+    pub(super) token: &'a str,
+    pub(super) stem: &'a str,
+    /// The receipt (`.held`), or its sidecar directory (`.sidecars`).
+    pub(super) held: bool,
+}
+
+/// The parts of a quarantine name, or `None` for any other name.
+pub(super) fn parse(name: &str) -> Option<Part<'_>> {
+    let rest = name.strip_prefix(QUARANTINE_PREFIX)?;
+    let token = rest.get(..TOKEN_DIGITS)?;
+    if !token.bytes().all(|b| HEX.contains(&b)) {
+        return None;
+    }
+    let rest = rest.get(TOKEN_DIGITS..)?.strip_prefix('-')?;
+    let (stem, held) = match rest.strip_suffix(HELD) {
+        Some(stem) => (stem, true),
+        None => (rest.strip_suffix(SIDECARS)?, false),
+    };
+    // Only what this module generates: a 32-digit lowercase token and a run id.
+    RunId::parse(stem)?;
+    Some(Part {
+        name,
+        token,
+        stem,
+        held,
+    })
+}
+
+impl Part<'_> {
+    /// The name it stands for: `<stem>.jsonl` for a receipt, `<stem>` for its sidecars.
+    pub(super) fn original(&self) -> String {
+        if self.held {
+            alloc::format!("{}.jsonl", self.stem)
+        } else {
+            String::from(self.stem)
+        }
+    }
+
+    pub(super) fn stranded(&self, cause: StrandCause) -> Stranded {
+        Stranded {
+            receipt: self.original(),
+            quarantined_as: String::from(self.name),
+            cause,
+        }
+    }
+}
+
+/// A token only this call knows: 128 bits from the randomness port, as lowercase hexadecimal.
+pub(super) fn token<R: Randomness>(randomness: &mut R) -> String {
+    let mut bytes = [0_u8; 16];
+    randomness.fill(&mut bytes);
+    let mut token = String::with_capacity(TOKEN_DIGITS);
+    for byte in bytes {
+        for nibble in [byte >> 4, byte & 0x0f] {
+            token.push(char::from(
+                HEX.get(usize::from(nibble)).copied().unwrap_or(b'0'),
+            ));
+        }
+    }
+    token
+}

@@ -12,7 +12,7 @@
 //! parts of one bundle. A quarantine name never ends in `.jsonl`, so no retention and no reader
 //! takes it for a receipt, and it names the original, so the original name can always be given
 //! back. Recovery admits only a name of exactly this shape whose stem is a run id
-//! ([`RunId::parse`]): any other `.retention-*` entry is not this module's, and is never
+//! ([`RunId::parse`](crate::write::RunId::parse)): any other `.retention-*` entry is not this module's, and is never
 //! renamed.
 //!
 //! # Deleting one bundle
@@ -67,31 +67,21 @@
 //! stem, so each bundle has its own decision. A dry run runs this same recovery on an overlay
 //! (the parent module's rule 11), so it moves nothing on the host.
 
-use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::candidates::{
     Judgement, Seen, SidecarName, eligible, head_is_of_run, head_tool, judge, observe, sidecar_name,
 };
-use super::{Recovery, RetentionOutcome, Stop, StopAt, StrandCause, Stranded};
+use super::{RetentionOutcome, Stop, StopAt, StrandCause, Stranded};
 use crate::port::{DirHandle, EntryKind, Filesystem, FsErrorKind, Randomness, UnixNanos};
-use crate::write::line::RunId;
 
-/// The prefix of every quarantine name.
-const QUARANTINE_PREFIX: &str = ".retention-";
+mod names;
+mod recover;
 
-/// The suffix of a quarantined receipt.
-const HELD: &str = ".held";
+use names::{Bundle, Part, parse, token};
 
-/// The suffix of a quarantined sidecar directory.
-const SIDECARS: &str = ".sidecars";
-
-/// The digits of a token.
-const HEX: &[u8; 16] = b"0123456789abcdef";
-
-/// How many digits a token has: 128 bits.
-const TOKEN_DIGITS: usize = 32;
+pub(super) use recover::recover;
 
 /// What deleting needs to know of the run: where, whose receipts, and the filesystem's time to
 /// judge a receipt's age by.
@@ -110,26 +100,6 @@ struct Tally {
     left: Vec<String>,
     spared: Vec<String>,
     stranded: Vec<Stranded>,
-}
-
-/// The quarantine names of one bundle, and the names they stand for.
-struct Bundle {
-    receipt: String,
-    stem: String,
-    held: String,
-    sidecars: String,
-}
-
-impl Bundle {
-    fn new(receipt: &str, token: &str) -> Self {
-        let stem = receipt.strip_suffix(".jsonl").unwrap_or(receipt);
-        Self {
-            receipt: String::from(receipt),
-            stem: String::from(stem),
-            held: alloc::format!("{QUARANTINE_PREFIX}{token}-{stem}{HELD}"),
-            sidecars: alloc::format!("{QUARANTINE_PREFIX}{token}-{stem}{SIDECARS}"),
-        }
-    }
 }
 
 /// What became of one bundle the pass tried to delete.
@@ -494,174 +464,4 @@ fn give_name_back<F: Filesystem>(
             Err(e.kind())
         }
     }
-}
-
-/// Gives back, without replacing anything, what earlier passes left under quarantine names
-/// beneath the held directory, and deletes none of it. See the module's "Recovery". Entries are
-/// grouped by token and stem, so each bundle has its own decision. A host error, the listing's
-/// included, ends recovery with the recovery so far and the stop, and the pass stops before its
-/// scan.
-pub(super) fn recover<F: Filesystem>(
-    fs: &mut F,
-    dir: DirHandle,
-    tool: &str,
-) -> Result<Recovery, (Recovery, Stop)> {
-    let mut recovery = Recovery::default();
-    let mut names = match fs.list_dir_in(dir, "") {
-        Ok(names) => names,
-        Err(e) => return Err((recovery, stop(StopAt::Recovery, e.kind()))),
-    };
-    names.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-    // One pass over the entries, grouped by (token, stem): each bundle its own decision.
-    let mut bundles: BTreeMap<(&str, &str), Aside<'_>> = BTreeMap::new();
-    for part in names.iter().filter_map(|name| parse(name)) {
-        let bundle = bundles.entry((part.token, part.stem)).or_default();
-        if part.held {
-            bundle.held = Some(part);
-        } else {
-            bundle.sidecars = Some(part);
-        }
-    }
-    let mut stopped = None;
-    for bundle in bundles.values() {
-        if let Err(kind) = recover_bundle(fs, dir, tool, bundle, &mut recovery) {
-            stopped = Some(stop(StopAt::Recovery, kind));
-            break;
-        }
-    }
-    recovery
-        .restored
-        .sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-    match stopped {
-        None => Ok(recovery),
-        Some(at) => Err((recovery, at)),
-    }
-}
-
-/// The parts of one bundle left aside under one token and stem.
-#[derive(Default)]
-struct Aside<'a> {
-    held: Option<Part<'a>>,
-    sidecars: Option<Part<'a>>,
-}
-
-/// Recovers the parts of one bundle, in the reverse of the order they were moved aside: the
-/// receipt, then its sidecars, which go back only behind the receipt of their own run. A host
-/// error is returned, with the part it left stranded.
-fn recover_bundle<F: Filesystem>(
-    fs: &mut F,
-    dir: DirHandle,
-    tool: &str,
-    bundle: &Aside<'_>,
-    recovery: &mut Recovery,
-) -> Result<(), FsErrorKind> {
-    let mut move_back = |fs: &mut F, part: &Part<'_>| -> Result<bool, FsErrorKind> {
-        let original = part.original();
-        let back = give_name_back(fs, dir, part.name, &original, &mut recovery.stranded)?;
-        if back {
-            recovery.restored.push(original);
-        }
-        Ok(back)
-    };
-    // The receipt the sidecars would follow: the one just given back from `.held`, or, with
-    // none aside, the one at its name. The receipt goes back first, whatever it is: its name is
-    // its own.
-    let owner = match &bundle.held {
-        Some(part) => move_back(fs, part)?.then(|| part.original()),
-        None => bundle
-            .sidecars
-            .as_ref()
-            .map(|part| alloc::format!("{}.jsonl", part.stem)),
-    };
-    let Some(part) = &bundle.sidecars else {
-        return Ok(());
-    };
-    // One rule for every branch: sidecars go back only behind the receipt of their own run (its
-    // head's `run` is the stem, its `tool` this tool's), since a run id is unique with high
-    // probability and a tool name is not. A receipt replaced before it was moved aside is given
-    // its name back, alone.
-    let theirs = match owner {
-        None => Ok(false),
-        Some(at) => head_is_of_run(fs, dir, &at, tool, part.stem),
-    };
-    match theirs {
-        Ok(true) => {
-            move_back(fs, part)?;
-        }
-        Ok(false) => recovery
-            .stranded
-            .push(part.stranded(StrandCause::OwnershipUnconfirmed)),
-        Err(kind) => {
-            recovery
-                .stranded
-                .push(part.stranded(StrandCause::InspectionFailed));
-            return Err(kind);
-        }
-    }
-    Ok(())
-}
-
-/// One part of a bundle under its quarantine name.
-struct Part<'a> {
-    name: &'a str,
-    token: &'a str,
-    stem: &'a str,
-    /// The receipt (`.held`), or its sidecar directory (`.sidecars`).
-    held: bool,
-}
-
-/// The parts of a quarantine name, or `None` for any other name.
-fn parse(name: &str) -> Option<Part<'_>> {
-    let rest = name.strip_prefix(QUARANTINE_PREFIX)?;
-    let token = rest.get(..TOKEN_DIGITS)?;
-    if !token.bytes().all(|b| HEX.contains(&b)) {
-        return None;
-    }
-    let rest = rest.get(TOKEN_DIGITS..)?.strip_prefix('-')?;
-    let (stem, held) = match rest.strip_suffix(HELD) {
-        Some(stem) => (stem, true),
-        None => (rest.strip_suffix(SIDECARS)?, false),
-    };
-    // Only what this module generates: a 32-digit lowercase token and a run id.
-    RunId::parse(stem)?;
-    Some(Part {
-        name,
-        token,
-        stem,
-        held,
-    })
-}
-
-impl Part<'_> {
-    /// The name it stands for: `<stem>.jsonl` for a receipt, `<stem>` for its sidecars.
-    fn original(&self) -> String {
-        if self.held {
-            alloc::format!("{}.jsonl", self.stem)
-        } else {
-            String::from(self.stem)
-        }
-    }
-
-    fn stranded(&self, cause: StrandCause) -> Stranded {
-        Stranded {
-            receipt: self.original(),
-            quarantined_as: String::from(self.name),
-            cause,
-        }
-    }
-}
-
-/// A token only this call knows: 128 bits from the randomness port, as lowercase hexadecimal.
-fn token<R: Randomness>(randomness: &mut R) -> String {
-    let mut bytes = [0_u8; 16];
-    randomness.fill(&mut bytes);
-    let mut token = String::with_capacity(TOKEN_DIGITS);
-    for byte in bytes {
-        for nibble in [byte >> 4, byte & 0x0f] {
-            token.push(char::from(
-                HEX.get(usize::from(nibble)).copied().unwrap_or(b'0'),
-            ));
-        }
-    }
-    token
 }
