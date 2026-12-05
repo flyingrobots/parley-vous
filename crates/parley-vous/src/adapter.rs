@@ -14,7 +14,6 @@ pub type NativeHost<'a> =
     Host<'a, NativeFilesystem, NativeEnvironment, NativeClock, NativeRandomness, NativeStreams>;
 
 /// One bridge and its native host. Handles belong to the instance that starts them.
-#[derive(Default)]
 pub struct Adapter {
     bridge: Bridge,
     fs: NativeFilesystem,
@@ -29,6 +28,9 @@ pub struct Adapter {
 pub enum AdapterError {
     /// A typed bridge payload could not be encoded or decoded.
     Json(serde_json::Error),
+    /// The linked core version or one of its schema-set digests differs from the adapter’s
+    /// independent package pins (ADR 0001).
+    SchemaSetMismatch,
     /// The core reported a handle outside the bridge's integer range.
     Handle(std::num::TryFromIntError),
     /// A handler returned an error. Its handle remains available for explicit recovery.
@@ -44,6 +46,7 @@ impl fmt::Display for AdapterError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Json(e) => write!(f, "bridge payload: {e}"),
+            Self::SchemaSetMismatch => f.write_str("bridge.schema_set_mismatch"),
             Self::Handle(e) => write!(f, "bridge handle: {e}"),
             Self::Handler { run, source } => write!(f, "handler for run {run}: {source}"),
         }
@@ -53,6 +56,7 @@ impl std::error::Error for AdapterError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Json(e) => Some(e),
+            Self::SchemaSetMismatch => None,
             Self::Handle(e) => Some(e),
             Self::Handler { source, .. } => Some(source.as_ref()),
         }
@@ -82,6 +86,27 @@ pub struct HandledRun {
 }
 
 impl Adapter {
+    /// Check the directly linked core against the identities compiled into this adapter
+    /// package, before constructing a host or allowing any operation.
+    ///
+    /// # Errors
+    /// A mismatch in the core version, protocol schema set or bridge schema set returns
+    /// [`AdapterError::SchemaSetMismatch`]. An unreadable identity returns a payload error.
+    pub fn new() -> Result<Self, AdapterError> {
+        let required: Identity = decoded(include_bytes!("../core-identity.json"))?;
+        if Self::identity()? != required {
+            return Err(AdapterError::SchemaSetMismatch);
+        }
+        Ok(Self {
+            bridge: Bridge::new(),
+            fs: NativeFilesystem::default(),
+            env: NativeEnvironment,
+            clock: NativeClock::default(),
+            randomness: NativeRandomness,
+            streams: NativeStreams,
+        })
+    }
+
     /// Borrow the linked bridge and its native ports to submit original payload bytes.
     pub fn wire(&mut self) -> (&mut Bridge, NativeHost<'_>) {
         (

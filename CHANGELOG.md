@@ -9,6 +9,8 @@ the entry under it names each schema version it releases, and those are separate
 
 ### Added to the Rust adapter
 
+- Native programs construct the adapter with `Adapter::new()?`. It checks the linked core version and both schema-set digests against the identities shipped with the crate and returns `bridge.schema_set_mismatch` before startup on a difference. [#315](https://github.com/flyingrobots/parley-vous/issues/315)
+
 - The Unix crate `parley-vous` links the core directly. Rust tools can start a handler, emit records, open receipts and query a digest. The adapter supplies filesystem access, process streams, clocks, environment and OS randomness. The crate is available in the workspace pending the coordinated release. [#242](https://github.com/flyingrobots/parley-vous/issues/242)
 
 ### Changed in the spec

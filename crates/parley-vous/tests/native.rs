@@ -26,7 +26,7 @@ fn native_ports_observe_the_process() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn typed_operations_return_core_refusals() -> Result<(), Box<dyn Error>> {
-    let mut adapter = Adapter::default();
+    let mut adapter = Adapter::new()?;
     let identity = Adapter::identity()?;
     assert_eq!(identity.core, env!("CARGO_PKG_VERSION"));
     let request = EmitRequest {
@@ -44,9 +44,9 @@ fn typed_operations_return_core_refusals() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn reader_refusals_and_original_payload_bytes_reach_the_core() {
+fn reader_refusals_and_original_payload_bytes_reach_the_core() -> Result<(), Box<dyn Error>> {
     use parley_vous::read::{OpenOutcome, OpenRequest, QueryOptions, QueryOutcome, QueryRequest};
-    let mut adapter = Adapter::default();
+    let mut adapter = Adapter::new()?;
     let options = QueryOptions::default();
     assert!(matches!(
         adapter.open(&OpenRequest::default(), &options),
@@ -62,4 +62,5 @@ fn reader_refusals_and_original_payload_bytes_reach_the_core() {
         reply,
         br#"{"outcome":{"code":"bridge.payload_unreadable"}}"#
     );
+    Ok(())
 }
