@@ -211,6 +211,17 @@ impl Relocation {
         })
     }
 
+    /// Why the repository location took no receipt, without the warning's account of where it
+    /// went: for a failure that names this cause beside another.
+    pub(crate) fn why(&self) -> &str {
+        &self.why
+    }
+
+    /// What would let the repository location take the receipt, as [`Relocation::why`].
+    pub(crate) fn fix(&self) -> &str {
+        &self.fix
+    }
+
     /// The warning as a record, for the part of the run that writes it once the head is in place:
     /// a `parley-vous.warning` with `code`, `problem`, `remedy` and `remedy_target`.
     ///
@@ -780,28 +791,48 @@ fn reserve<F: Filesystem>(
 
 /// The outcome of an id retired in the state directory `dir`: why, for the run's failure if no id
 /// is ever placed, with what may remain.
-fn state_retired(unmade: Unmade, dir: String, path: &str, run: &str, left: Leftovers) -> NotPlaced {
-    let problem = if unmade == Unmade::Retired {
+fn state_retired(
+    unmade: Unmade,
+    dir: String,
+    path: &str,
+    run: &str,
+    left: Leftovers,
+    repo: &Relocation,
+) -> NotPlaced {
+    // Both causes, as for any placement that found neither location usable.
+    let state = if unmade == Unmade::Retired {
         format!(
-            "No receipt: {path} could not be created (no space, no permission, or a host error), so run id {run} is retired"
+            "{path} could not be created (no space, no permission, or a host error), so run id {run} is retired"
         )
     } else {
         format!(
-            "No receipt: {dir} could not be listed, and the receipt made there could not be shown gone, so run id {run} is retired"
+            "{dir} could not be listed, and the receipt made there could not be shown gone, so run id {run} is retired"
         )
     };
     NotPlaced::Retired {
         dir,
-        failure: Box::new(StartupFailure {
-            code: StartupCode::ReceiptUnwritable,
-            problem,
-            remedy: String::from(
-                "make the state directory writable and readable, or set XDG_STATE_HOME to one that is",
-            ),
-        }),
+        failure: Box::new(both_failed(
+            repo,
+            &state,
+            "make the state directory writable and readable, or set XDG_STATE_HOME to one that is",
+        )),
         left_behind: left.files,
         ignore_created: left.ignore_created,
     }
+}
+
+/// Placement's failure when the working directory is not known.
+fn no_working_directory() -> NotPlaced {
+    NotPlaced::Failed(
+        StartupFailure {
+            code: StartupCode::ReceiptUnwritable,
+            problem: String::from(
+                "No writable receipt location: the working directory is not known",
+            ),
+            remedy: String::from("run from a directory that exists"),
+        },
+        Vec::new(),
+    )
 }
 
 /// The startup failure when neither location can be used: it says what stopped each.
@@ -953,18 +984,7 @@ pub(crate) fn place_new<F: Filesystem, E: Environment>(
     // A `RunId` is never the placeholder, which is no run's id (spec §3.2), and always a safe
     // file name: this is the one boundary every receipt passes.
     let run = run.as_str();
-    let cwd = resolve_cwd(env, None).map_err(|_| {
-        NotPlaced::Failed(
-            StartupFailure {
-                code: StartupCode::ReceiptUnwritable,
-                problem: String::from(
-                    "No writable receipt location: the working directory is not known",
-                ),
-                remedy: String::from("run from a directory that exists"),
-            },
-            Vec::new(),
-        )
-    })?;
+    let cwd = resolve_cwd(env, None).map_err(|_| no_working_directory())?;
     let mut left = Leftovers::default();
     // A repository location where a create already failed is not tried again in this start: a
     // fresh id goes straight to the state location, for the same reason.
@@ -1018,7 +1038,14 @@ pub(crate) fn place_new<F: Filesystem, E: Environment>(
         Err(Unmade::Held) => return Err(left.held(state_dir)),
         // An id retired here is redrawn, and the reason is kept for the run's failure.
         Err(unmade @ (Unmade::Retired | Unmade::UnlistedLeft)) => {
-            return Err(state_retired(unmade, state_dir, &state_path, run, left));
+            return Err(state_retired(
+                unmade,
+                state_dir,
+                &state_path,
+                run,
+                left,
+                &relocation,
+            ));
         }
         Err(Unmade::Unlisted) => {
             return Err(NotPlaced::Failed(

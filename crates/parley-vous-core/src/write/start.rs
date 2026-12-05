@@ -389,6 +389,13 @@ where
                 if !held_dirs.contains(&dir) {
                     held_dirs.push(dir);
                 }
+                // Until a later attempt says otherwise, this is why no id is placed: the
+                // repository retired it, which is not evidence holding it.
+                retired = Some(StartupFailure {
+                    code: StartupCode::ReceiptUnwritable,
+                    problem: alloc::format!("No receipt: {}", relocation.why()),
+                    remedy: String::from(relocation.fix()),
+                });
                 skip_repo = Some(relocation);
             }
         }
