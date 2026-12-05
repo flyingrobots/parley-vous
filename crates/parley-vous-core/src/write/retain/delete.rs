@@ -137,25 +137,31 @@ impl Bundle {
 enum Fate {
     /// Its receipt was removed.
     Removed,
-    /// Its receipt was removed, and then a host error stopped the pass.
-    RemovedThenStopped,
-    /// It is still this tool's receipt, kept: spared, changed, or put back after its check.
+    /// It is confirmed still this tool's receipt, kept: spared, changed, or put back after its
+    /// check.
     Kept,
-    /// It went, or is no longer this tool's: it no longer counts.
+    /// It is confirmed gone, or confirmed no longer this tool's: it no longer counts.
     Lost,
-    /// A host error stopped the pass before its receipt was removed.
-    Stopped,
+    /// A host error stopped the pass. The bundle's receipt may already be gone (the outcome
+    /// lists it as unfinished).
+    Stopped(Stop),
+}
+
+/// A stop at `at` on a host error of `kind`.
+const fn stop(at: StopAt, kind: FsErrorKind) -> Stop {
+    Stop { at, kind }
 }
 
 impl Deleting<'_> {
     /// Walks `candidates`, oldest first, judging each at its decision and deleting each that
     /// may be, until as many receipts are removed as the count is still exceeded by, or the
-    /// candidates run out. The excess is recomputed as the pass goes: a candidate that went or
-    /// is no longer this tool's no longer counts, so the excess shrinks with it, and the pass
+    /// candidates run out. Only a confirmed state changes the excess: a candidate confirmed gone
+    /// or no longer this tool's no longer counts, so the excess shrinks with it, and the pass
     /// never deletes below the count; one spared, changed or put back still counts, and the next
-    /// eligible one takes its place. A host error while quarantining or deleting a bundle stops
-    /// the pass: no later bundle is touched, so a live pass never deletes one a dry run did not
-    /// list. With nothing eligible, it says whether every candidate was in flight.
+    /// eligible one takes its place. A host error, at the judgment or while quarantining or
+    /// deleting a bundle, stops the pass (after the rollback its step needs): no later bundle is
+    /// touched, so a live pass never deletes one a dry run did not list. With nothing eligible
+    /// and no stop, it says whether every candidate was in flight.
     pub(super) fn delete<F: Filesystem, R: Randomness>(
         &self,
         fs: &mut F,
@@ -168,26 +174,29 @@ impl Deleting<'_> {
         let mut excess = excess;
         let (mut removed, mut eligible, mut in_flight, mut unconfirmed) =
             (0_u64, 0_u64, 0_u64, 0_u64);
-        let mut stopped = false;
+        let mut stopped = None;
         for candidate in candidates {
             if removed >= excess {
                 break;
             }
-            match judge(fs, self.dir, self.tool, candidate, self.reference) {
+            let judgement = match judge(fs, self.dir, self.tool, candidate, self.reference) {
+                Ok(judgement) => judgement,
+                Err(kind) => {
+                    stopped = Some(stop(StopAt::Judgment, kind));
+                    break;
+                }
+            };
+            match judgement {
                 Judgement::Eligible => {
                     eligible = eligible.saturating_add(1);
                     match self.delete_one(fs, randomness, candidate, &mut tally) {
                         Fate::Removed => removed = removed.saturating_add(1),
-                        Fate::RemovedThenStopped => {
-                            removed = removed.saturating_add(1);
-                            stopped = true;
-                        }
                         Fate::Kept => {}
                         Fate::Lost => excess = excess.saturating_sub(1),
-                        Fate::Stopped => stopped = true,
-                    }
-                    if stopped {
-                        break;
+                        Fate::Stopped(at) => {
+                            stopped = Some(at);
+                            break;
+                        }
                     }
                 }
                 Judgement::InFlight => in_flight = in_flight.saturating_add(1),
@@ -198,7 +207,7 @@ impl Deleting<'_> {
                 }
             }
         }
-        if eligible == 0 {
+        if eligible == 0 && stopped.is_none() {
             return if unconfirmed == 0 {
                 RetentionOutcome::InFlight { counted }
             } else {
@@ -215,10 +224,7 @@ impl Deleting<'_> {
             unfinished: tally.unfinished,
             left: tally.left,
             spared: tally.spared,
-            stopped: stopped.then_some(Stop {
-                at: StopAt::Deletion,
-                kind: FsErrorKind::Other,
-            }),
+            stopped,
             stranded: tally.stranded,
         }
     }
@@ -230,203 +236,281 @@ impl Deleting<'_> {
         decided: &Seen,
         tally: &mut Tally,
     ) -> Fate {
+        let quarantine = |kind| Fate::Stopped(stop(StopAt::Quarantine, kind));
         // It moved since the decision, or another tool's file is at the name: not ours to touch.
         // This is only a filter; the check that binds is the one under the quarantine name.
         match observe(fs, self.dir, &decided.name) {
-            None => return Fate::Lost,
-            Some(now) if now != *decided => return Fate::Kept,
-            Some(_) => {}
+            Err(kind) => return quarantine(kind),
+            Ok(None) => return Fate::Lost,
+            Ok(Some(now)) if now != *decided => return Fate::Kept,
+            Ok(Some(_)) => {}
         }
-        if head_tool(fs, self.dir, &decided.name).as_deref() != Some(self.tool) {
-            return Fate::Lost;
+        match head_tool(fs, self.dir, &decided.name) {
+            Err(kind) => return quarantine(kind),
+            Ok(owner) if owner.as_deref() != Some(self.tool) => return Fate::Lost,
+            Ok(_) => {}
         }
         let bundle = Bundle::new(&decided.name, &token(randomness));
         // Only a directory at the stem is the bundle's sidecar directory. A file, a link or
-        // anything else there spares the whole bundle, and neither name is touched; one that
-        // cannot be looked at is a host error.
+        // anything else there spares the whole bundle, and neither name is touched.
         let has_sidecars = match sidecar_name(fs, self.dir, &bundle.stem) {
-            SidecarName::Absent => false,
-            SidecarName::Directory => true,
-            SidecarName::Stranger => {
+            Err(kind) => return quarantine(kind),
+            Ok(SidecarName::Absent) => false,
+            Ok(SidecarName::Directory) => true,
+            Ok(SidecarName::Stranger) => {
                 tally.spared.push(bundle.receipt);
                 return Fate::Kept;
             }
-            SidecarName::Unreadable => return Fate::Stopped,
         };
         // The sidecars first: while they still sit at the stem the receipt holds its name, so no
         // new receipt can take the name and find them there. On an error nothing moved.
         if has_sidecars {
-            if fs
-                .rename_in(self.dir, &bundle.stem, &bundle.sidecars)
-                .is_err()
-            {
-                return Fate::Stopped;
+            if let Err(e) = fs.rename_in(self.dir, &bundle.stem, &bundle.sidecars) {
+                return quarantine(e.kind());
             }
-            // What moved must be the directory looked at. Anything else put at the stem since
-            // goes back where it was, and the bundle is spared; an entry that cannot be looked
-            // at is not known to be either, so it stays quarantined, reported, and the pass
-            // stops.
-            match fs.metadata_in(self.dir, &bundle.sidecars) {
-                Ok(meta) if !meta.is_link() && meta.kind() == EntryKind::Directory => {}
-                Ok(_) => {
-                    give_name_back(
-                        fs,
-                        self.dir,
-                        &bundle.sidecars,
-                        &bundle.stem,
-                        &mut tally.stranded,
-                    );
-                    tally.spared.push(bundle.receipt);
-                    return Fate::Kept;
-                }
-                Err(_) => {
-                    tally.stranded.push(Stranded {
-                        receipt: bundle.stem.clone(),
-                        quarantined_as: bundle.sidecars.clone(),
-                        cause: StrandCause::NameTaken,
-                    });
-                    return Fate::Stopped;
-                }
+            if let Some(fate) = self.check_moved_sidecars(fs, &bundle, tally) {
+                return fate;
             }
         }
-        if fs
-            .rename_in(self.dir, &bundle.receipt, &bundle.held)
-            .is_err()
+        if let Err(e) = fs.rename_in(self.dir, &bundle.receipt, &bundle.held) {
+            // The receipt never moved: its sidecars go back to the stem it still holds, by the
+            // ownership rule. A receipt confirmed gone is lost; anything else stops the pass.
+            let rollback = if has_sidecars {
+                self.return_sidecars(fs, &bundle, &bundle.receipt, &mut tally.stranded)
+            } else {
+                Ok(())
+            };
+            return match (e.kind(), rollback) {
+                (FsErrorKind::NotFound, Ok(())) => Fate::Lost,
+                // The rollback's error, else the rename's.
+                (_, Err(kind)) | (kind, Ok(())) => quarantine(kind),
+            };
+        }
+        match self.check_held(fs, decided, &bundle) {
+            Err(kind) => {
+                // Not a confirmed state: put it back, by the ownership rule, and stop.
+                let _ = self.give_back(fs, &bundle, has_sidecars, &mut tally.stranded);
+                return quarantine(kind);
+            }
+            Ok(Some(ours)) => {
+                return match self.give_back(fs, &bundle, has_sidecars, &mut tally.stranded) {
+                    Err(kind) => quarantine(kind),
+                    Ok(_) if ours => Fate::Kept,
+                    Ok(_) => Fate::Lost,
+                };
+            }
+            Ok(None) => {}
+        }
+        self.remove_bundle(fs, &bundle, has_sidecars, tally)
+    }
+
+    /// Looks again at what moved to the sidecars' quarantine name: `None` when it is the
+    /// directory looked at, else the bundle's fate. A confirmed stranger goes back where it was
+    /// and spares the bundle; an entry that cannot be looked at stays quarantined, reported,
+    /// and stops the pass.
+    fn check_moved_sidecars<F: Filesystem>(
+        &self,
+        fs: &mut F,
+        bundle: &Bundle,
+        tally: &mut Tally,
+    ) -> Option<Fate> {
+        match fs.metadata_in(self.dir, &bundle.sidecars) {
+            Ok(meta) if !meta.is_link() && meta.kind() == EntryKind::Directory => None,
+            Ok(_) => Some(
+                match give_name_back(
+                    fs,
+                    self.dir,
+                    &bundle.sidecars,
+                    &bundle.stem,
+                    &mut tally.stranded,
+                ) {
+                    Ok(_) => {
+                        tally.spared.push(bundle.receipt.clone());
+                        Fate::Kept
+                    }
+                    Err(kind) => Fate::Stopped(stop(StopAt::Quarantine, kind)),
+                },
+            ),
+            Err(e) => {
+                tally.stranded.push(Stranded {
+                    receipt: bundle.stem.clone(),
+                    quarantined_as: bundle.sidecars.clone(),
+                    cause: StrandCause::InspectionFailed,
+                });
+                Some(Fate::Stopped(stop(StopAt::Quarantine, e.kind())))
+            }
+        }
+    }
+
+    /// Deletes the receipt under its quarantine name, then its sidecars under theirs. A receipt
+    /// that cannot be removed goes back with its sidecars (by the ownership rule) and stops the
+    /// pass; sidecars that cannot be wholly removed stay under their quarantine name and stop it.
+    fn remove_bundle<F: Filesystem>(
+        &self,
+        fs: &mut F,
+        bundle: &Bundle,
+        has_sidecars: bool,
+        tally: &mut Tally,
+    ) -> Fate {
+        // `NotFound` is a confirmed state: it is gone already.
+        if let Err(e) = fs.remove_in(self.dir, &bundle.held)
+            && e.kind() != FsErrorKind::NotFound
         {
-            // The receipt never moved: its sidecars go back to the stem it still holds, if what
-            // holds the name is still the run's own receipt.
-            if has_sidecars {
-                self.return_sidecars(fs, &bundle, &bundle.receipt, &mut tally.stranded);
-            }
-            return Fate::Stopped;
-        }
-        if !self.still_ours(fs, decided, &bundle.held) {
-            // Whose it is decides whether it still counts.
-            let ours = head_tool(fs, self.dir, &bundle.held).as_deref() == Some(self.tool);
-            self.give_back(fs, &bundle, has_sidecars, &mut tally.stranded);
-            return if ours { Fate::Kept } else { Fate::Lost };
-        }
-        let receipt_gone = match fs.remove_in(self.dir, &bundle.held) {
-            Ok(()) => true,
-            Err(e) => e.kind() == FsErrorKind::NotFound,
-        };
-        if !receipt_gone {
             // Kept whole, under its own names again where they are free.
-            let receipt_back = self.give_back(fs, &bundle, has_sidecars, &mut tally.stranded);
-            let at = if receipt_back {
+            let receipt_back = self.give_back(fs, bundle, has_sidecars, &mut tally.stranded);
+            let at = if receipt_back == Ok(true) {
                 &bundle.receipt
             } else {
                 &bundle.held
             };
             tally.left.push(alloc::format!("{}/{at}", self.dir_path));
-            tally.unfinished.push(bundle.receipt);
-            return Fate::Stopped;
+            tally.unfinished.push(bundle.receipt.clone());
+            return Fate::Stopped(stop(StopAt::Deletion, e.kind()));
         }
-        let sidecars_gone = !has_sidecars
-            || match fs.remove_dir_all_in(self.dir, &bundle.sidecars) {
-                Ok(()) => true,
-                Err(e) => e.kind() == FsErrorKind::NotFound,
-            };
-        if sidecars_gone {
-            tally.receipts.push(bundle.receipt);
-            Fate::Removed
-        } else {
+        if has_sidecars
+            && let Err(e) = fs.remove_dir_all_in(self.dir, &bundle.sidecars)
+            && e.kind() != FsErrorKind::NotFound
+        {
             // Never moved back to the stem, which a new receipt may own by now.
             tally
                 .left
                 .push(alloc::format!("{}/{}", self.dir_path, bundle.sidecars));
-            tally.unfinished.push(bundle.receipt);
-            Fate::RemovedThenStopped
+            tally.unfinished.push(bundle.receipt.clone());
+            return Fate::Stopped(stop(StopAt::Deletion, e.kind()));
         }
+        tally.receipts.push(bundle.receipt.clone());
+        Fate::Removed
     }
 
     /// Moves the bundle's parts back under their own names, the receipt first and its sidecars
     /// only behind it, if it went back and is the run's own; each part that cannot go back is
-    /// stranded. Says whether the receipt went back.
+    /// stranded with its cause. Says whether the receipt went back, or the kind of the host
+    /// error that refused a rename or an inspection.
     fn give_back<F: Filesystem>(
         &self,
         fs: &mut F,
         bundle: &Bundle,
         has_sidecars: bool,
         stranded: &mut Vec<Stranded>,
-    ) -> bool {
-        let receipt_back = give_name_back(fs, self.dir, &bundle.held, &bundle.receipt, stranded);
+    ) -> Result<bool, FsErrorKind> {
+        let receipt_back = give_name_back(fs, self.dir, &bundle.held, &bundle.receipt, stranded)?;
         if has_sidecars {
             if receipt_back {
-                self.return_sidecars(fs, bundle, &bundle.receipt, stranded);
+                self.return_sidecars(fs, bundle, &bundle.receipt, stranded)?;
             } else {
                 stranded.push(Stranded {
                     receipt: bundle.stem.clone(),
                     quarantined_as: bundle.sidecars.clone(),
-                    cause: StrandCause::NameTaken,
+                    cause: StrandCause::OwnershipUnconfirmed,
                 });
             }
         }
-        receipt_back
+        Ok(receipt_back)
     }
 
     /// Puts the bundle's sidecars back at its stem behind the receipt now at `receipt_at`, by
-    /// the one ownership rule recovery uses ([`head_is_of_run`]): only when that receipt is the
-    /// run's own (its head's `run` is the stem, its `tool` this tool's). Otherwise, as when the
-    /// stem is taken, they stay under their quarantine name, reported.
+    /// the one ownership rule recovery uses ([`head_is_of_run`]): only when that receipt is
+    /// confirmed the run's own. Otherwise they stay under their quarantine name, reported with
+    /// the cause: ownership unconfirmed, the receipt could not be inspected (a host error,
+    /// returned), or the stem was taken.
     fn return_sidecars<F: Filesystem>(
         &self,
         fs: &mut F,
         bundle: &Bundle,
         receipt_at: &str,
         stranded: &mut Vec<Stranded>,
-    ) {
-        if head_is_of_run(fs, self.dir, receipt_at, self.tool, &bundle.stem) {
-            give_name_back(fs, self.dir, &bundle.sidecars, &bundle.stem, stranded);
-        } else {
-            stranded.push(Stranded {
-                receipt: bundle.stem.clone(),
-                quarantined_as: bundle.sidecars.clone(),
-                cause: StrandCause::NameTaken,
-            });
+    ) -> Result<(), FsErrorKind> {
+        let strand = |cause| Stranded {
+            receipt: bundle.stem.clone(),
+            quarantined_as: bundle.sidecars.clone(),
+            cause,
+        };
+        match head_is_of_run(fs, self.dir, receipt_at, self.tool, &bundle.stem) {
+            Ok(true) => {
+                give_name_back(fs, self.dir, &bundle.sidecars, &bundle.stem, stranded)?;
+                Ok(())
+            }
+            Ok(false) => {
+                stranded.push(strand(StrandCause::OwnershipUnconfirmed));
+                Ok(())
+            }
+            Err(kind) => {
+                stranded.push(strand(StrandCause::InspectionFailed));
+                Err(kind)
+            }
         }
     }
 
-    /// Whether the file under `held` is the receipt decided on: this tool's head, the same
-    /// length and modification time, and still eligible.
-    fn still_ours<F: Filesystem>(&self, fs: &F, decided: &Seen, held: &str) -> bool {
-        let Some(now) = observe(fs, self.dir, held) else {
-            return false;
+    /// Checks the file under `.held` against the decision: `None` when it is the receipt
+    /// decided on (this tool's head, the same length and time, still eligible), `Some(ours)`
+    /// when it is confirmed not (with whether it is still this tool's receipt), or a host
+    /// error's kind.
+    fn check_held<F: Filesystem>(
+        &self,
+        fs: &F,
+        decided: &Seen,
+        bundle: &Bundle,
+    ) -> Result<Option<bool>, FsErrorKind> {
+        let Some(now) = observe(fs, self.dir, &bundle.held)? else {
+            return Ok(Some(false));
         };
-        now.len == decided.len
-            && now.modified == decided.modified
-            && head_tool(fs, self.dir, held).as_deref() == Some(self.tool)
-            && eligible(fs, self.dir, &now, self.reference)
+        let ours = head_tool(fs, self.dir, &bundle.held)?.as_deref() == Some(self.tool);
+        if !ours {
+            return Ok(Some(false));
+        }
+        let same = now.len == decided.len && now.modified == decided.modified;
+        if same && eligible(fs, self.dir, &now, self.reference)? {
+            Ok(None)
+        } else {
+            Ok(Some(true))
+        }
     }
 }
 
-/// Renames `quarantine` back to `name`, never replacing anything; when it cannot, the entry is
-/// stranded. Says whether it went back.
+/// Renames `quarantine` back to `name`, never replacing anything. `Ok(true)` when it went back;
+/// `Ok(false)` when its name is taken (stranded, `NameTaken`) or it is confirmed gone; a host
+/// error strands it (`HostError`) and is returned.
 fn give_name_back<F: Filesystem>(
     fs: &mut F,
     dir: DirHandle,
     quarantine: &str,
     name: &str,
     stranded: &mut Vec<Stranded>,
-) -> bool {
-    let back = fs.rename_in(dir, quarantine, name).is_ok();
-    if !back {
-        stranded.push(Stranded {
-            receipt: String::from(name),
-            quarantined_as: String::from(quarantine),
-            cause: StrandCause::NameTaken,
-        });
+) -> Result<bool, FsErrorKind> {
+    let strand = |cause| Stranded {
+        receipt: String::from(name),
+        quarantined_as: String::from(quarantine),
+        cause,
+    };
+    match fs.rename_in(dir, quarantine, name) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == FsErrorKind::AlreadyExists => {
+            stranded.push(strand(StrandCause::NameTaken));
+            Ok(false)
+        }
+        Err(e) if e.kind() == FsErrorKind::NotFound => Ok(false),
+        Err(e) => {
+            stranded.push(strand(StrandCause::HostError));
+            Err(e.kind())
+        }
     }
-    back
 }
 
 /// Gives back, without replacing anything, what earlier passes left under quarantine names
 /// beneath the held directory, and deletes none of it. See the module's "Recovery". Entries are
-/// grouped by token and stem, so each bundle has its own decision. `None` when the directory
-/// cannot be listed: the pass then stops.
-pub(super) fn recover<F: Filesystem>(fs: &mut F, dir: DirHandle, tool: &str) -> Option<Recovery> {
+/// grouped by token and stem, so each bundle has its own decision. A host error, the listing's
+/// included, ends recovery with the recovery so far and the stop, and the pass stops before its
+/// scan.
+pub(super) fn recover<F: Filesystem>(
+    fs: &mut F,
+    dir: DirHandle,
+    tool: &str,
+) -> Result<Recovery, (Recovery, Stop)> {
     let mut recovery = Recovery::default();
-    let mut names = fs.list_dir_in(dir, "").ok()?;
+    let mut names = match fs.list_dir_in(dir, "") {
+        Ok(names) => names,
+        Err(e) => return Err((recovery, stop(StopAt::Recovery, e.kind()))),
+    };
     names.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     // One pass over the entries, grouped by (token, stem): each bundle its own decision.
     let mut bundles: BTreeMap<(&str, &str), Aside<'_>> = BTreeMap::new();
@@ -438,13 +522,20 @@ pub(super) fn recover<F: Filesystem>(fs: &mut F, dir: DirHandle, tool: &str) -> 
             bundle.sidecars = Some(part);
         }
     }
+    let mut stopped = None;
     for bundle in bundles.values() {
-        recover_bundle(fs, dir, tool, bundle, &mut recovery);
+        if let Err(kind) = recover_bundle(fs, dir, tool, bundle, &mut recovery) {
+            stopped = Some(stop(StopAt::Recovery, kind));
+            break;
+        }
     }
     recovery
         .restored
         .sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-    Some(recovery)
+    match stopped {
+        None => Ok(recovery),
+        Some(at) => Err((recovery, at)),
+    }
 }
 
 /// The parts of one bundle left aside under one token and stem.
@@ -455,46 +546,59 @@ struct Aside<'a> {
 }
 
 /// Recovers the parts of one bundle, in the reverse of the order they were moved aside: the
-/// receipt, then its sidecars, which go back only behind the receipt of their own run.
+/// receipt, then its sidecars, which go back only behind the receipt of their own run. A host
+/// error is returned, with the part it left stranded.
 fn recover_bundle<F: Filesystem>(
     fs: &mut F,
     dir: DirHandle,
     tool: &str,
     bundle: &Aside<'_>,
     recovery: &mut Recovery,
-) {
-    let move_back = |fs: &mut F, part: &Part<'_>, recovery: &mut Recovery| {
+) -> Result<(), FsErrorKind> {
+    let mut move_back = |fs: &mut F, part: &Part<'_>| -> Result<bool, FsErrorKind> {
         let original = part.original();
-        let back = fs.rename_in(dir, part.name, &original).is_ok();
+        let back = give_name_back(fs, dir, part.name, &original, &mut recovery.stranded)?;
         if back {
             recovery.restored.push(original);
-        } else {
-            recovery.stranded.push(part.stranded());
         }
-        back
+        Ok(back)
     };
     // The receipt the sidecars would follow: the one just given back from `.held`, or, with
     // none aside, the one at its name. The receipt goes back first, whatever it is: its name is
     // its own.
     let owner = match &bundle.held {
-        Some(part) => move_back(fs, part, recovery).then(|| part.original()),
+        Some(part) => move_back(fs, part)?.then(|| part.original()),
         None => bundle
             .sidecars
             .as_ref()
             .map(|part| alloc::format!("{}.jsonl", part.stem)),
     };
     let Some(part) = &bundle.sidecars else {
-        return;
+        return Ok(());
     };
     // One rule for every branch: sidecars go back only behind the receipt of their own run (its
     // head's `run` is the stem, its `tool` this tool's), since a run id is unique with high
-    // probability and a tool name is not. A receipt replaced before it was moved aside is given its name back, alone.
-    let theirs = owner.is_some_and(|at| head_is_of_run(fs, dir, &at, tool, part.stem));
-    if theirs {
-        move_back(fs, part, recovery);
-    } else {
-        recovery.stranded.push(part.stranded());
+    // probability and a tool name is not. A receipt replaced before it was moved aside is given
+    // its name back, alone.
+    let theirs = match owner {
+        None => Ok(false),
+        Some(at) => head_is_of_run(fs, dir, &at, tool, part.stem),
+    };
+    match theirs {
+        Ok(true) => {
+            move_back(fs, part)?;
+        }
+        Ok(false) => recovery
+            .stranded
+            .push(part.stranded(StrandCause::OwnershipUnconfirmed)),
+        Err(kind) => {
+            recovery
+                .stranded
+                .push(part.stranded(StrandCause::InspectionFailed));
+            return Err(kind);
+        }
     }
+    Ok(())
 }
 
 /// One part of a bundle under its quarantine name.
@@ -538,11 +642,11 @@ impl Part<'_> {
         }
     }
 
-    fn stranded(&self) -> Stranded {
+    fn stranded(&self, cause: StrandCause) -> Stranded {
         Stranded {
             receipt: self.original(),
             quarantined_as: String::from(self.name),
-            cause: StrandCause::NameTaken,
+            cause,
         }
     }
 }

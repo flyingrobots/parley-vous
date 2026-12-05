@@ -1915,7 +1915,11 @@ fn a_pass_that_cannot_list_still_removes_its_lock() {
     let retained = retain(&mut w, &mut run, 1);
     assert_eq!(
         retained.outcome,
-        RetentionOutcome::NotPerformed(NotRetained::Unlisted)
+        // Round 11: a listing that fails is a host error, which stops the pass at recovery.
+        RetentionOutcome::Stopped(Stop {
+            at: StopAt::Recovery,
+            kind: FsErrorKind::Other,
+        })
     );
     assert!(!exists(&w.fs, LOCK));
 }
@@ -2313,7 +2317,11 @@ fn a_pass_whose_recovery_cannot_list_deletes_nothing() {
     let retained = retain(&mut w, &mut run, 1);
     assert_eq!(
         retained.outcome,
-        RetentionOutcome::NotPerformed(NotRetained::Unlisted)
+        // Round 11: a listing that fails is a host error, which stops the pass at recovery.
+        RetentionOutcome::Stopped(Stop {
+            at: StopAt::Recovery,
+            kind: FsErrorKind::Other,
+        })
     );
     assert!(exists(&w.fs, &format!("{DIR}/{}", file("OLD"))));
     assert!(!exists(&w.fs, LOCK));
@@ -3103,9 +3111,10 @@ fn a_host_error_quarantining_the_oldest_stops_the_pass() {
     );
 }
 
-// Round 10, finding 6: a tail that cannot be read is not evidence of a receipt in flight.
+// Round 10, finding 6, restated by round 11: a tail that cannot be read is not evidence of a
+// receipt in flight, nor any other state: a host error stops the pass.
 #[test]
-fn a_tail_that_cannot_be_read_is_unconfirmed_not_in_flight() {
+fn a_tail_that_cannot_be_read_stops_the_pass() {
     let mut fs = memory();
     plant(&mut fs, "UNREAD", "count", -HOUR_MS, true);
     // Its reads: the head at the scan, the head at the decision, then the tail.
@@ -3116,10 +3125,17 @@ fn a_tail_that_cannot_be_read_is_unconfirmed_not_in_flight() {
     let retained = retain(&mut w, &mut run, 1);
     assert_eq!(
         retained.outcome,
-        RetentionOutcome::NoneConfirmed {
+        RetentionOutcome::Deleted {
             counted: 2,
-            in_flight: 0,
-            unconfirmed: 1,
+            receipts: vec![],
+            unfinished: vec![],
+            left: vec![],
+            spared: vec![],
+            stopped: Some(Stop {
+                at: StopAt::Judgment,
+                kind: FsErrorKind::Other,
+            }),
+            stranded: vec![],
         }
     );
 }

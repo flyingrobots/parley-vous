@@ -90,16 +90,27 @@
 //!     overlay cannot see a write the host would fail at the time (a full disk, a permission
 //!     changed later). Such a failure stops a live pass (rule 13), so it can only make a live
 //!     pass do less than the dry run said, never something else.
-//! 12. **A recovery that cannot list the directory stops the pass**: nothing is scanned or
-//!     deleted ([`NotRetained::Unlisted`]), and the lock is released.
-//! 13. **A host error stops the pass.** A host error while quarantining or deleting a bundle
-//!     (a refused rename or removal, a sidecar name or a moved sidecar entry that cannot be
-//!     looked at) ends the walk: no later bundle is touched, and `Deleted`'s `stopped` says so.
-//!     A moved sidecar entry that cannot be looked at stays quarantined and is reported. A
-//!     confirmed condition (a bundle spared, a receipt changed or no longer this tool's) does
-//!     not stop the pass. The excess is recomputed as the pass goes: a receipt that went or is
-//!     no longer this tool's no longer counts, so the pass never deletes below the count; one
-//!     whose last line cannot be read is not taken for one in flight (`NoneConfirmed`).
+//! 12. **A recovery that meets a host error stops the pass before its scan**, its listing's
+//!     included: nothing is scanned or deleted ([`RetentionOutcome::Stopped`]), and the lock is
+//!     released.
+//! 13. **A host error stops the pass.** A host error at any step (recovery, the scan, a
+//!     judgment, a bundle's quarantine or check, its deletion) ends the pass after the rollback
+//!     its step needs, the ownership rule still applying: no later scan, judgment or deletion is
+//!     made, and the outcome says where and the error's kind (`Stopped`, or `Deleted`'s
+//!     `stopped`). A moved sidecar entry that cannot be looked at stays quarantined and is
+//!     reported. A confirmed condition (a bundle spared, a receipt changed, gone or no longer
+//!     this tool's) does not stop the pass. The excess is recomputed as the pass goes: a receipt
+//!     confirmed gone or no longer this tool's no longer counts, so the pass never deletes below
+//!     the count.
+//! 14. **A host error is never a confirmed state.** Every read and write in recovery, the scan,
+//!     a judgment, a quarantine check and a deletion has one of three results: a confirmed state
+//!     (there, this tool's, another's, gone by `NotFound`, eligible), an expected refusal where
+//!     the port documents one (`AlreadyExists` for a name taken, `NotFound` for a name gone), or
+//!     an unexpected host error. Only a confirmed state changes the excess or a bundle's fate;
+//!     an unexpected host error is never read as "not ours", "gone", "kept" or "in flight", and
+//!     stops the pass (rule 13). A stranded entry says which it was
+//!     ([`StrandCause`]): its name taken, its ownership unconfirmed, an inspection failed, or a
+//!     host error refusing its rename back.
 //!
 //! The lock is between retention passes only. No lock between a running program and retention
 //! is defined, and the window it leaves is accepted (spec §5.1).
@@ -199,8 +210,6 @@ pub enum NotRetained {
     NoHeldDirectory,
     /// The head declares no `delete` bookkeeping whose scope covers the receipt directory.
     Undeclared,
-    /// The receipt directory could not be listed through the handle.
-    Unlisted,
     /// The head did not reach the receipt whole, so no deletion is declared there, and the
     /// receipt cannot record one.
     HeadNotInReceipt,
@@ -521,16 +530,14 @@ fn live_pass<F: Filesystem, R: Randomness>(
         }
         Err(_) => return Pass::not_performed(NotRetained::LockFailed),
     }
-    // A recovery that cannot list the directory stops the pass: nothing is scanned or deleted.
+    // A recovery that meets a host error, its listing's included, stops the pass: nothing is
+    // scanned or deleted.
     let (recovery, outcome) = match delete::recover(fs, dir, &declared.tool) {
-        Some(recovery) => {
+        Ok(recovery) => {
             let outcome = decide(fs, randomness, place, declared, policy, dir);
             (recovery, outcome)
         }
-        None => (
-            Recovery::default(),
-            RetentionOutcome::NotPerformed(NotRetained::Unlisted),
-        ),
+        Err((recovery, stop)) => (recovery, RetentionOutcome::Stopped(stop)),
     };
     // On every path from here: nothing above returns early.
     let lock_left = match fs.remove_in(dir, LOCK_NAME) {
@@ -583,14 +590,26 @@ fn decide<F: Filesystem, R: Randomness>(
     dir: DirHandle,
 ) -> RetentionOutcome {
     let own = place.path.rsplit('/').next().unwrap_or_default();
-    let Ok(found) = scan(fs, dir, &declared.tool) else {
-        return RetentionOutcome::NotPerformed(NotRetained::Unlisted);
+    let scan_stop = |kind| {
+        RetentionOutcome::Stopped(Stop {
+            at: StopAt::Scan,
+            kind,
+        })
+    };
+    let found = match scan(fs, dir, &declared.tool) {
+        Ok(found) => found,
+        Err(kind) => return scan_stop(kind),
     };
     let counted = u64::try_from(found.len()).unwrap_or(u64::MAX);
     let Some(excess) = counted.checked_sub(policy.count().get()).filter(|n| *n > 0) else {
         return RetentionOutcome::WithinCount { counted };
     };
-    let reference = observe(fs, dir, own).map(|seen| seen.modified);
+    // The filesystem's clock, from the run's own receipt: a host error looking at it stops the
+    // pass, rather than passing for "no reference".
+    let reference = match observe(fs, dir, own) {
+        Ok(seen) => seen.map(|seen| seen.modified),
+        Err(kind) => return scan_stop(kind),
+    };
     let mut candidates: Vec<Seen> = found.into_iter().filter(|seen| seen.name != own).collect();
     candidates.sort_by(|a, b| {
         a.modified

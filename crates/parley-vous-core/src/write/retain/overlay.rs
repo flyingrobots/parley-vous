@@ -274,12 +274,15 @@ impl<F: Filesystem> Filesystem for Overlay<'_, F> {
             .into_iter()
             .filter(|name| !self.names.contains_key(name))
             .collect();
-        names.extend(
-            self.names
-                .keys()
-                .filter(|name| self.look(dir, name).is_ok())
-                .cloned(),
-        );
+        // A name the pass made is listed when something is there now; a host error looking is
+        // the listing's error, never an absent name.
+        for name in self.names.keys() {
+            match self.look(dir, name) {
+                Ok(_) => names.push(name.clone()),
+                Err(e) if e.kind() == FsErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
         Ok(names)
     }
 
