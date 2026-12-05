@@ -221,7 +221,7 @@ fn pending_start_owns_one_reservation_and_rejects_out_of_order_calls() {
         code(&value(bridge.reserve_start(&mut world.host(), handle))),
         "bridge.start_phase"
     );
-    assert!(world.stdout().is_empty());
+    assert_eq!(world.stdout(), "");
     assert_eq!(
         code(&value(bridge.complete_start(
             &mut world.host(),
