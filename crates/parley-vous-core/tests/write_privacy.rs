@@ -326,7 +326,8 @@ fn a_run_id_parses_exactly_what_generate_gives() {
             id.as_str()
         );
     }
-    assert_eq!(RunId::parse(PLACEHOLDER_RUN_ID), Some(RunId::placeholder()));
+    // The placeholder is no run's id: it is not a run id at all (flyingrobots/parley-vous#362).
+    assert_eq!(RunId::parse(PLACEHOLDER_RUN_ID), None);
     for text in [
         "",
         "01ARZ3NDEKTSV4RRFFQ69G5FA",

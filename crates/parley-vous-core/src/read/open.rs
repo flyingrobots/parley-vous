@@ -1019,7 +1019,7 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
         Ok(load) => load,
         Err(error) => return Err(load_failed(ports, run, error)),
     };
-    let own_run = String::from(run.started().writer.run().as_str());
+    let own_run = String::from(run.started().writer.id());
     let query_id = QueryId {
         run: own_run.clone(),
         seq,
