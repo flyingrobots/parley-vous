@@ -71,6 +71,8 @@ pub enum SidecarState {
     EscapesBundle,
     /// The bytes are not one JSON object this reader reads.
     Unparseable,
+    /// The stored object contains a number the consuming reader cannot return exactly.
+    NumberUnrepresentable,
     /// The stored record is not the one the event expects: another run, another `seq`, no
     /// `event`, or the event itself.
     WrongRecord,
@@ -88,6 +90,7 @@ impl SidecarState {
             Self::DigestMismatch => "sidecar.digest_mismatch",
             Self::BytesMismatch => "sidecar.bytes_mismatch",
             Self::EscapesBundle => "sidecar.escapes_bundle",
+            Self::NumberUnrepresentable => "sidecar.number_unrepresentable",
             Self::Unparseable => "sidecar.unparseable",
             Self::WrongRecord => "sidecar.wrong_record",
             Self::Unchecked => "sidecar.unchecked",
@@ -652,7 +655,7 @@ fn resolve_sidecar(
     fs: &impl Filesystem,
     run: &str,
     event: &SidecarEvent,
-    read: bool,
+    (read, numbers): (bool, super::NumberProfile),
 ) -> (SidecarResolution, Option<Map<String, Value>>) {
     let (seq, obj) = (event.seq, &event.base);
     let source = plain_u64(obj.get("source"));
@@ -717,6 +720,20 @@ fn resolve_sidecar(
         );
     }
     match parse_stored(&stored) {
+        Some(_)
+            if numbers == super::NumberProfile::JavaScript
+                && core::str::from_utf8(&stored)
+                    .is_ok_and(|s| crate::number::unrepresentable_tokens(s).next().is_some()) =>
+        {
+            (
+                at(
+                    SidecarState::NumberUnrepresentable,
+                    Some(canonical),
+                    Some(actual),
+                ),
+                None,
+            )
+        }
         Some(map) if is_the_record(&map, run, source) => (
             at(SidecarState::Intact, Some(canonical), Some(actual)),
             Some(map),
@@ -757,6 +774,13 @@ fn sidecar_problem(s: &SidecarResolution) -> (DefectCode, String) {
             DefectCode::SidecarEscapesBundle,
             format!(
                 "the sidecar path {} is absolute or leaves the receipt's directory and was not read",
+                s.path
+            ),
+        ),
+        SidecarState::NumberUnrepresentable => (
+            DefectCode::SidecarNumberUnrepresentable,
+            format!(
+                "the sidecar at {} holds a number this reader cannot represent exactly",
                 s.path
             ),
         ),
@@ -894,7 +918,7 @@ fn restore_sidecars(
     run: &str,
     held: &mut BTreeMap<u64, Held>,
     defects: &mut Vec<Defect>,
-    read: bool,
+    read: (bool, super::NumberProfile),
 ) -> (Vec<SidecarResolution>, Vec<Verified>) {
     let events: Vec<SidecarEvent> = held
         .iter()
@@ -1068,7 +1092,7 @@ pub(super) fn build_bundle(
     run: &str,
     sources: &[Source<'_>],
     attributed: Vec<Defect>,
-    read_sidecars: bool,
+    read_sidecars: (bool, super::NumberProfile),
     validator: Option<&Validator>,
 ) -> Bundle {
     let mut defects = attributed;

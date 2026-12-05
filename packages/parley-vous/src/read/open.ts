@@ -31,12 +31,14 @@
 // compared with the stored bytes before the record is restored (§5), and this module reports the
 // loader's resolution rather than reading the file a second time.
 import { resolve } from "node:path";
+import { openWithCore } from "../core/reader-open.ts";
+import { planWithCore } from "../core/reader-plan.ts";
 import { defineTool, exactText, main, parseExact } from "../write/index.ts";
 import type { RecordRef } from "./digest.ts";
 import { BEYOND_READER_LIMIT, NUMBER_UNREPRESENTABLE, loadReceipts, type Bundle, type Load, type LoadedRecord, type Replay, type SidecarResolution } from "./load.ts";
 import { repoReceiptDir, stateReceiptDir } from "./locate.ts";
 import {
-  Deadline, MONOTONIC, NO_RETENTION, QUERY_SCHEMA, READER, Tee, declineOnRun, planQuery, queryRecord, shipped,
+  Deadline, MONOTONIC, NO_RETENTION, QUERY_SCHEMA, READER, Tee, declineOnRun, queryRecord, shipped,
   type AcceptedQuery, type Asker, type BudgetDecline, type QueryOptions, type QueryRefusal, type QueryRequest, type QueryWindow, type View,
 } from "./query.ts";
 
@@ -163,10 +165,6 @@ export type OpenOutcome = OpenAnswer | OpenDeclined | OpenRefused;
 export type OpenOptions = QueryOptions;
 
 
-const isRef = (r: { readonly run?: unknown; readonly seq?: unknown }): boolean =>
-  r !== null && typeof r === "object" && typeof r.run === "string" && r.run.length > 0
-  && typeof r.seq === "number" && Number.isInteger(r.seq) && r.seq >= 0;
-
 export type OpenPlan = { readonly refused: false; readonly query: AcceptedQuery; readonly records: readonly RecordRef[] } | OpenRefused;
 
 /**
@@ -174,37 +172,7 @@ export type OpenPlan = { readonly refused: false; readonly query: AcceptedQuery;
  * the window and the note, and two of its own for the ids.
  */
 export function planOpen(request: OpenRequest): OpenPlan {
-  const ids = request.records;
-  // The record bound is the ids: one record per id asked, stated rather than defaulted. A byte
-  // bound is the caller's, and is validated by the query's own rule for a budget.
-  const n = Array.isArray(ids) && ids.length > 0 ? ids.length : 1;
-  const bytes = request.budget?.bytes;
-  const ms = request.budget?.ms;
-  const plan = planQuery({
-    ...(request.asker === undefined ? {} : { asker: request.asker }),
-    ...(request.view === undefined ? {} : { view: request.view }),
-    ...(request.window === undefined ? {} : { window: request.window }),
-    ...(request.note === undefined ? {} : { note: request.note }),
-    budget: { records: n, ...(bytes === undefined ? {} : { bytes }), ...(ms === undefined ? {} : { ms }) },
-  });
-  const refusals: OpenRefusal[] = plan.refused ? [...plan.refusals] : [];
-  if (!Array.isArray(ids) || ids.length === 0) {
-    refusals.push({
-      code: "open.records_missing", field: "records",
-      problem: "the drill-down names no records to open",
-      remedy: "name at least one record by (run, seq), as a parley-vous.lens names them in its records",
-      section: "§9",
-    });
-  } else if (!ids.every(isRef)) {
-    refusals.push({
-      code: "open.records_invalid", field: "records",
-      problem: "a record is not named by a non-empty run and a non-negative integer seq",
-      remedy: "name each record as {run, seq}, exactly as a parley-vous.lens carries it",
-      section: "§1.3",
-    });
-  }
-  if (refusals.length > 0 || plan.refused || !Array.isArray(ids)) return { refused: true, refusals };
-  return { refused: false, query: plan.query, records: ids.map((r) => ({ run: r.run as string, seq: r.seq as number })) };
+  return planWithCore(request);
 }
 
 /**
@@ -324,6 +292,9 @@ export async function openRecords(request: OpenRequest, opts: OpenOptions = {}):
   const cwd = resolve(opts.cwd ?? process.cwd());
   const plan = planOpen({ ...request, asker: { ...request.asker, cwd: request.asker?.cwd ?? cwd } });
   if (plan.refused) return plan;
+  // A caller-supplied validator decides which numeric places are integers before merging and
+  // validates each resulting record. Keep that public callback path until the bridge exposes it.
+  if (opts.validate === undefined) return openWithCore(plan, cwd, started, opts);
   const { query, records: ids } = plan;
   const deadline = new Deadline(query.budget.ms, clock, started);
   const budget = { records: ids.length, ...(query.budget.bytes === undefined ? {} : { bytes: query.budget.bytes }), ...(query.budget.ms === undefined ? {} : { ms: query.budget.ms }) };

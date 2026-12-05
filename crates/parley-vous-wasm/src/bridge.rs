@@ -78,6 +78,10 @@ impl Guest for Exports {
         with_bridge(|bridge| bridge.close(run))
     }
 
+    fn plan_open(request: Vec<u8>) -> Vec<u8> {
+        Bridge::plan_open(&request)
+    }
+
     fn read(request: Vec<u8>) -> Vec<u8> {
         hosted(|_, host| Bridge::read(host, &request))
     }

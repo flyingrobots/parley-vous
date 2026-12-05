@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use super::bundle::{Bundle, Source, build_bundle};
 use super::defect::{Defect, DefectCode};
 use super::file::ReadError;
-use super::locate::{LocateError, LocateOptions, Located, Where, read_located};
+use super::locate::{LocateError, LocateOptions, Located, Where};
 use super::validate::{Validation, Validator};
 use crate::port::{Environment, Filesystem};
 
@@ -104,7 +104,16 @@ pub fn load_receipts(
     env: &impl Environment,
     opts: &LoadOptions,
 ) -> Result<Load, LocateError> {
-    let loaded = read_located(fs, env, &opts.locate)?;
+    load_for(fs, env, opts, super::NumberProfile::Exact)
+}
+
+pub(super) fn load_for(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    opts: &LoadOptions,
+    numbers: super::NumberProfile,
+) -> Result<Load, LocateError> {
+    let loaded = super::locate::read_located_for(fs, env, &opts.locate, numbers)?;
     let mut load = Load {
         located: loaded.located.clone(),
         ..Load::default()
@@ -186,7 +195,7 @@ pub fn load_receipts(
             &run,
             &sources,
             attributed,
-            opts.sidecars,
+            (opts.sidecars, numbers),
             validator.as_ref(),
         ));
     }

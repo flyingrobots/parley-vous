@@ -444,6 +444,10 @@ fn is_beyond_limit(ins: &Inspection) -> Option<String> {
 ///
 /// The order of the checks is the one in this module's documentation.
 pub fn scan_line(file: &str, n: usize, bytes: &[u8]) -> LineOutcome {
+    scan_for(file, n, bytes, super::NumberProfile::Exact)
+}
+
+fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile) -> LineOutcome {
     let (text, ins) = match text_of_object(file, n, bytes) {
         Ok(found) => found,
         Err(d) => return LineOutcome::Defect(*d),
@@ -471,6 +475,25 @@ pub fn scan_line(file: &str, n: usize, bytes: &[u8]) -> LineOutcome {
     // Then what this reader cannot read: not invalid, since another reader may read it.
     if let Some(problem) = is_beyond_limit(&ins) {
         return LineOutcome::Defect(held_back(file, n, bytes, &ins, problem));
+    }
+    if numbers == super::NumberProfile::JavaScript
+        && crate::number::unrepresentable_tokens(text).next().is_some()
+    {
+        let mut d = naming_its_run(
+            defect(
+                DefectCode::NumberUnrepresentable,
+                "§1.1",
+                file,
+                n,
+                String::from(
+                    "the line holds a number this reader cannot represent exactly and is kept verbatim",
+                ),
+                bytes,
+            ),
+            &ins,
+        );
+        d.seq = stated_seq(&ins.hits);
+        return LineOutcome::Defect(d);
     }
     let (Some(run), Some(seq)) = (stated_run(&ins), stated_seq(&ins.hits)) else {
         let problem = String::from(
@@ -570,6 +593,16 @@ pub fn read_receipt_file(
     path: &str,
     opts: &ReadOptions,
 ) -> Result<FileRead, ReadError> {
+    read_file_for(fs, env, path, opts, super::NumberProfile::Exact)
+}
+
+pub(super) fn read_file_for(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    path: &str,
+    opts: &ReadOptions,
+    numbers: super::NumberProfile,
+) -> Result<FileRead, ReadError> {
     // An absolute path needs no base, so a stated cwd it ignores is not even resolved.
     let base = match opts.cwd.as_deref() {
         _ if path.starts_with('/') => String::from("/"),
@@ -611,7 +644,7 @@ pub fn read_receipt_file(
     };
     read.lines = split.lines.len();
     for line in &split.lines {
-        match scan_line(&path, line.n, &line.bytes) {
+        match scan_for(&path, line.n, &line.bytes, numbers) {
             LineOutcome::Record(record) => read.records.push(*record),
             LineOutcome::Defect(d) => read.defects.push(d),
         }

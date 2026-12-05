@@ -52,6 +52,7 @@ mod defect;
 mod file;
 mod fold;
 pub(crate) mod identity;
+pub(crate) mod javascript;
 mod lens;
 mod lines;
 mod load;
@@ -62,6 +63,7 @@ mod path;
 mod query;
 mod rank;
 mod recorded;
+pub(crate) use recorded::object;
 mod replay;
 mod reply;
 mod respond;
@@ -102,6 +104,15 @@ pub use locate::{
     resolve_named, state_receipt_dir,
 };
 pub use number::values_agree;
+
+/// Number values the consuming reader can hand to its caller.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NumberProfile {
+    Exact,
+    JavaScript,
+}
+
+pub(crate) use open::open_records_with_profile;
 pub use open::{
     AcceptedOpen, OpenAnswer, OpenBudgetRequest, OpenCounts, OpenDeclined, OpenOutcome,
     OpenOutcomeKind, OpenRefusal, OpenRefusalCode, OpenRefusalField, OpenRequest, Opened,

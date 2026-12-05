@@ -8,7 +8,9 @@
 //! [`plan_open`](crate::read::plan_open) accepts or refuses and the `session` the read's lines
 //! carry. Presence of `records` selects a drill-down, including an empty list, which is refused.
 
+mod complete;
 mod open;
+mod plan;
 
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -81,18 +83,30 @@ impl Bridge {
                             name: package.name,
                             version: package.version,
                         });
+                let mut options = QueryOptions {
+                    reader,
+                    session,
+                    ..QueryOptions::default()
+                };
+                let mut numbers = crate::read::NumberProfile::Exact;
+                if let Some(load) = request.load {
+                    if load.javascript_numbers == Some(true) {
+                        numbers = crate::read::NumberProfile::JavaScript;
+                    }
+                    options.history = load.history.unwrap_or_default();
+                    options.sidecars = load.sidecars.unwrap_or(options.sidecars);
+                    options.validate = load.validate.unwrap_or(options.validate);
+                }
                 Ok((
                     question,
-                    QueryOptions {
-                        reader,
-                        session,
-                        ..QueryOptions::default()
-                    },
+                    options,
+                    request.complete.unwrap_or(false),
+                    numbers,
                 ))
             }) {
-                Ok((Question::Query(query), options)) => ask(host, &query, &options),
-                Ok((Question::Open(request), options)) => {
-                    (open::run(host, &request, &options), None)
+                Ok((Question::Query(query), options, _, _)) => ask(host, &query, &options),
+                Ok((Question::Open(request), options, complete, numbers)) => {
+                    (open::run(host, &request, &options, complete, numbers), None)
                 }
                 Err(refused) => (answer(refused), None),
             };
@@ -108,6 +122,7 @@ fn answer(outcome: Outcome) -> ReadAnswer {
         outcome,
         answer: None,
         opened: None,
+        complete: None,
         status: None,
         recorded: None,
         left: None,
@@ -260,18 +275,7 @@ fn question(query: &Map<String, Value>) -> Result<(Question, Option<String>), Ou
         wrong.push("/query/event".to_owned());
     }
     let session = optional_string(query, "session", "/query", &mut wrong);
-    let request = QueryRequest {
-        asker: query.get("asker").map(|asker| asker_of(asker, &mut wrong)),
-        view: optional_string(query, "view", "/query", &mut wrong),
-        budget: query
-            .get("budget")
-            .map(|budget| budget_of(budget, &mut wrong)),
-        window: query
-            .get("window")
-            .map(|window| window_of(window, &mut wrong)),
-        note: optional_string(query, "note", "/query", &mut wrong),
-        fold: query.get("fold").cloned(),
-    };
+    let request = query_fields(query, &mut wrong);
     let question = match records {
         Some(ids) => Question::Open(open::request(request, ids, &mut wrong)),
         None => Question::Query(request),
@@ -280,6 +284,17 @@ fn question(query: &Map<String, Value>) -> Result<(Question, Option<String>), Ou
         Ok((question, session))
     } else {
         Err(invalid(wrong))
+    }
+}
+
+fn query_fields(query: &Map<String, Value>, wrong: &mut Vec<String>) -> QueryRequest {
+    QueryRequest {
+        asker: query.get("asker").map(|asker| asker_of(asker, wrong)),
+        view: optional_string(query, "view", "/query", wrong),
+        budget: query.get("budget").map(|budget| budget_of(budget, wrong)),
+        window: query.get("window").map(|window| window_of(window, wrong)),
+        note: optional_string(query, "note", "/query", wrong),
+        fold: query.get("fold").cloned(),
     }
 }
 

@@ -22,6 +22,8 @@ pub enum DefectCode {
     /// (spec §1.5, "limits of a reader"). Held back, which is more than quarantined: a run it
     /// names, or may belong to, is never folded into another.
     BeyondReaderLimit,
+    /// A valid line contains a number the consuming reader cannot return exactly.
+    NumberUnrepresentable,
     /// A receipt file that could not be read at all.
     ReceiptUnreadable,
     /// A history segment that could not be read at all.
@@ -52,6 +54,8 @@ pub enum DefectCode {
     SidecarEscapesBundle,
     /// A sidecar whose stored bytes are not one JSON object this reader reads.
     SidecarUnparseable,
+    /// The verified sidecar contains a number the consuming reader cannot return exactly.
+    SidecarNumberUnrepresentable,
     /// A sidecar whose stored record is not the one its event expects.
     SidecarWrongRecord,
     /// A record that breaks the schema for its pair, or the bound on `t` and `seq` (§4.5, §1.5).
@@ -71,6 +75,8 @@ impl DefectCode {
             Self::Blank => "line.blank",
             Self::NoEnvelope => "line.no_envelope",
             Self::Unterminated => "line.unterminated",
+            Self::NumberUnrepresentable => "line.number_unrepresentable",
+            Self::SidecarNumberUnrepresentable => "sidecar.number_unrepresentable",
             Self::BeyondReaderLimit => "line.beyond_reader_limit",
             Self::ReceiptUnreadable => "receipt.unreadable",
             Self::HistoryUnreadable => "history.unreadable",
@@ -98,6 +104,7 @@ impl DefectCode {
         !matches!(
             self,
             Self::BeyondReaderLimit
+                | Self::NumberUnrepresentable
                 | Self::ReceiptUnreadable
                 | Self::HistoryUnreadable
                 | Self::LocationUnreadable
@@ -110,6 +117,7 @@ impl DefectCode {
                 | Self::SidecarBytesMismatch
                 | Self::SidecarEscapesBundle
                 | Self::SidecarUnparseable
+                | Self::SidecarNumberUnrepresentable
                 | Self::SidecarWrongRecord
                 | Self::RecordInvalid
                 | Self::RecordUnknownPair
@@ -129,6 +137,7 @@ impl DefectCode {
                 | Self::SidecarBytesMismatch
                 | Self::SidecarEscapesBundle
                 | Self::SidecarUnparseable
+                | Self::SidecarNumberUnrepresentable
                 | Self::SidecarWrongRecord
         )
     }
@@ -136,7 +145,7 @@ impl DefectCode {
     /// Whether the reader held the line back: it could not read it, so it cannot say what it
     /// held (spec §1.5). A run with such a line is never folded into another.
     pub const fn is_held_back(self) -> bool {
-        matches!(self, Self::BeyondReaderLimit)
+        matches!(self, Self::BeyondReaderLimit | Self::NumberUnrepresentable)
     }
 }
 
