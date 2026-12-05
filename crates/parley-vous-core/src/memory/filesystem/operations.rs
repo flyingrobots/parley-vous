@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use super::{MemoryFilesystem, Node, Owner, STICKY, error};
 use crate::memory::fault::{Fault, Op};
-use crate::memory::path::{Last, child, child_prefix, normalised, parent, resolve};
+use crate::memory::path::{Last, child, child_prefix, normalised, parent, resolve, resolve_noting};
 use crate::port::{
     Access, ByteWindow, DirHandle, EntryKind, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata,
 };
@@ -197,13 +197,16 @@ impl Filesystem for MemoryFilesystem {
 
     fn open_dir(&mut self, path: &str) -> Result<DirHandle, FsError> {
         let key = resolve(&self.nodes, path, Last::Follow)?;
-        let Some(Node::Directory { id: directory, .. }) = self.nodes.get(&key) else {
-            return Err(error(FsErrorKind::Other, "not a directory: ", path));
+        let directory = match self.nodes.get(&key) {
+            Some(Node::Directory { id, .. }) => *id,
+            Some(_) => return Err(error(FsErrorKind::Other, "not a directory: ", path)),
+            None => return Err(error(FsErrorKind::NotFound, "no such directory: ", path)),
         };
         self.require_secure_chain(path)?;
+        self.require_links_held_securely(path)?;
         let id = self.next_handle;
         self.next_handle += 1;
-        self.handles.insert(id, *directory);
+        self.handles.insert(id, directory);
         Ok(DirHandle::new(id))
     }
 
@@ -475,7 +478,7 @@ impl MemoryFilesystem {
         let names: Vec<&str> = relative.split('/').collect();
         if names
             .iter()
-            .any(|name| name.is_empty() || *name == "." || *name == "..")
+            .any(|name| name.is_empty() || *name == "." || *name == ".." || name.contains('\0'))
         {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
         }
@@ -528,7 +531,7 @@ impl MemoryFilesystem {
         let names: Vec<&str> = relative.split('/').collect();
         if names
             .iter()
-            .any(|name| name.is_empty() || *name == "." || *name == "..")
+            .any(|name| name.is_empty() || *name == "." || *name == ".." || name.contains('\0'))
         {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
         }
@@ -645,13 +648,17 @@ impl MemoryFilesystem {
     /// canonicalised at placement: neither kind of host checks them.
     fn require_path_trust(&self, path: &str, key: &str) -> Result<(), FsError> {
         self.require_dir_trusted(parent(key))?;
-        for (at, _) in path.match_indices('/').skip(1) {
-            let prefix = path.get(..at).unwrap_or("");
-            let own = resolve(&self.nodes, prefix, Last::NoFollow)?;
-            if matches!(self.nodes.get(&own), Some(Node::Symlink { .. })) {
-                let holder = parent(prefix);
-                self.require_dir_trusted(holder)?;
-            }
+        self.require_links_held_securely(path)
+    }
+
+    /// The directory holding every link the resolver follows on `path` is one only this user can
+    /// write: links before the last component, a final link, and links reached through another
+    /// link's target, each checked where it is held, as the resolver meets them.
+    fn require_links_held_securely(&self, path: &str) -> Result<(), FsError> {
+        let mut links = Vec::new();
+        resolve_noting(&self.nodes, path, Last::Follow, &mut links)?;
+        for link in &links {
+            self.require_dir_trusted(parent(link))?;
         }
         Ok(())
     }
@@ -693,6 +700,15 @@ impl MemoryFilesystem {
                     return refused("not a directory only this user can write: ");
                 }
             }
+        }
+        // A writable sticky directory is accepted only with this user's directory below it: one
+        // that ends the chain is a directory others can write.
+        if sticky_above {
+            return Err(error(
+                FsErrorKind::Other,
+                "a sticky directory others can write, with no directory of this user's below it: ",
+                &end,
+            ));
         }
         Ok(())
     }
