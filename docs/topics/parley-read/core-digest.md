@@ -102,4 +102,4 @@ _Table 4. Evidence, row by row._
 
 ## What is not in this slice
 
-The drill-down (`openRecords`, slice 8, flyingrobots/parley-vous#292). No adapter calls `query_receipts` yet.
+The drill-down is `open_records` ([`core-drilldown.md`](core-drilldown.md)); it applies the same deadline and decline. No adapter calls `query_receipts` yet.

@@ -1164,3 +1164,28 @@ fn a_repository_retirement_whose_draws_repeat_is_reported_as_that() {
     assert!(problem.contains("could not be held open"), "{problem}");
     assert!(!problem.contains("already holds"), "{problem}");
 }
+
+#[test]
+fn a_retirement_that_may_have_left_a_receipt_never_says_there_is_none() {
+    // Codex round 10: the repository receipt was created, the listing failed and it could not be
+    // taken back, and every later draw repeats that id. The failure must not claim no receipt.
+    let run = {
+        let (mut fs, env) = world();
+        start(&mut fs, &env, &mut Stuck { calls: 0 })
+            .unwrap()
+            .writer()
+            .id()
+            .to_owned()
+    };
+    let stuck = format!("{REPO}/{run}.jsonl");
+    let (mut fs, env) = world();
+    fs.create_dir_all(REPO, Access::Default).unwrap();
+    refuse(&mut fs, Op::ListDir, REPO);
+    refuse(&mut fs, Op::RemoveFile, &stuck);
+    let Err(StartError::Failed(failed)) = start(&mut fs, &env, &mut Stuck { calls: 0 }) else {
+        panic!("a run whose every draw repeats a retired id must not start");
+    };
+    let problem = &failed.failure.problem;
+    assert!(!problem.starts_with("No receipt"), "{problem}");
+    assert!(problem.starts_with("Run could not start"), "{problem}");
+}

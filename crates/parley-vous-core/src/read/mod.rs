@@ -13,8 +13,9 @@
 //! accepted read as a run of its own through the core's writer and answers it, and
 //! [`rank_records`] orders a window by the read's view (spec §9; reference
 //! `docs/topics/parley-read/core-query.md`); the read answers with a digest ([`digest_for`]) or
-//! declines on its budget (reference `docs/topics/parley-read/core-digest.md`). Not built: the
-//! drill-down (flyingrobots/parley-vous#292). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
+//! declines on its budget (reference `docs/topics/parley-read/core-digest.md`). [`open_records`]
+//! is the drill-down: it records a read that names records by `(run, seq)` and answers with each in
+//! full (reference `docs/topics/parley-read/core-drilldown.md`). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
 //! capability to the package code that still decides it.
 //!
 //! # What a line becomes
@@ -56,6 +57,7 @@ mod lines;
 mod load;
 mod locate;
 mod number;
+mod open;
 mod path;
 mod query;
 mod rank;
@@ -100,6 +102,11 @@ pub use locate::{
     resolve_named, state_receipt_dir,
 };
 pub use number::values_agree;
+pub use open::{
+    AcceptedOpen, OpenAnswer, OpenBudgetRequest, OpenCounts, OpenDeclined, OpenOutcome,
+    OpenOutcomeKind, OpenRefusal, OpenRefusalCode, OpenRefusalField, OpenRequest, Opened,
+    RecordKey, RecordRequest, open_in_order, open_one, open_records, plan_open, record_bytes,
+};
 pub use path::{PathError, normalise};
 pub use query::{
     AcceptedQuery, AskerRequest, BudgetRequest, DEFAULT_RECORDS, QueryRefusal, QueryRequest,
