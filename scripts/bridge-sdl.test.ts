@@ -85,7 +85,7 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
     // Oracle: ADR 0001 Decision 1: the emitted record and line, the sidecar line, the end line, the
     // query record and the reader's answer are protocol messages carried by a payload; so is the
     // first line a start wrote, the bootstrap or startup.failed line.
-    expect(embedded.sort()).toEqual(["CompleteOpenRead.counts", "CompleteOpenRead.decline", "CompleteOpenRead.load", "CompleteOpenRead.question", "EmitOutcome.line", "EmitOutcome.receiptCopy", "EmitOutcome.sidecar", "EmitRequest.receiptExtra", "EmitRequest.record", "EndOutcome.line", "HookReply.record", "HookRequest.record", "OpenPlanOutcome.query", "OpenPlanRequest.request", "OpenedRecord.held", "OpenedRecord.record", "ReadAnswer.answer", "ReadRequest.query", "StartConfiguration.resolved", "StartOutcome.line"]);
+    expect(embedded.sort()).toEqual(["CompleteOpenRead.counts", "CompleteOpenRead.decline", "CompleteOpenRead.load", "CompleteOpenRead.question", "EmitOutcome.line", "EmitOutcome.receiptCopy", "EmitOutcome.sidecar", "EmitRequest.receiptExtra", "EmitRequest.record", "EndOutcome.line", "HookReply.record", "HookRequest.record", "OpenPlanOutcome.query", "OpenPlanRequest.request", "OpenedRecord.held", "OpenedRecord.record", "ReadAnswer.answer", "ReadRequest.query", "StartConfiguration.resolved", "StartOutcome.line", "StartupResolution.resolved"]);
     expect(sdl).toMatch(/^scalar ProtocolMessage @parley_vous_scalar\(json: "object"\)$/m);
   });
   test("each embedded field's schema is `type: object` with its description, and no other keyword", () => {
@@ -139,6 +139,7 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
       "EmitRequest.receiptExtra": { record: {}, route: "stdout", receiptExtra: lens },
       "EmitOutcome.receiptCopy": { outcome, receiptCopy: lens },
       "EmitRequest.record": { record: lens, route: "stdout" },
+      "StartupResolution.resolved": { resolved: lens },
       "StartConfiguration.resolved": { argv: [], resolved: lens },
       "EmitOutcome.line": { outcome, line: lens },
       "EmitOutcome.sidecar": { outcome, sidecar: lens },

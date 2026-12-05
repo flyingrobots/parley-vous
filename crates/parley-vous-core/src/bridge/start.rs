@@ -280,6 +280,16 @@ fn opened<F: Filesystem, E: Environment, C: Clock, R: Randomness, S: Streams>(
         .and_then(core::num::NonZeroU64::new)
         .map(Retention::by_count);
     let mut bookkeeping = bookkeeping(&run.started().place, retention.is_some());
+    bookkeeping.extend(
+        configuration
+            .capture_directories
+            .iter()
+            .flatten()
+            .map(|scope| Bookkeeping {
+                op: String::from("create"),
+                scope: scope.clone(),
+            }),
+    );
     bookkeeping.extend(run.started().history_bookkeeping());
     if write_head(
         host,

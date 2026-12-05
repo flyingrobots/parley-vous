@@ -22,6 +22,8 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     )?;
     let config = StartConfiguration {
         argument_failure: None,
+        capture_directories: None,
+        interactive_failure: None,
         present_sources: None,
         captured: None,
         human_renderer: None,

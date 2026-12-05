@@ -8,6 +8,21 @@
   ],
   "additionalProperties": false,
   "properties": {
+    "interactiveFailure": {
+      "enum": [
+        "capture_directory",
+        "terminal",
+        "notification"
+      ],
+      "description": "The stage that failed while the caller set up interactive output. The writer reports the corresponding startup diagnostic."
+    },
+    "captureDirectories": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Private capture directories the interactive host created or used, with trailing separators. The writer records their creation as bookkeeping."
+    },
     "argv": {
       "type": "array",
       "items": {

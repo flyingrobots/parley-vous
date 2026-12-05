@@ -23,6 +23,33 @@ use crate::write::{
     collect_secret_values, discovery_records,
 };
 
+fn interactive_failure(kind: &super::generated::InteractiveStartupFailure) -> StartupFailure {
+    use super::generated::InteractiveStartupFailure;
+    use crate::write::StartupCode;
+    let (code, problem, remedy) = match kind {
+        InteractiveStartupFailure::CaptureDirectory => (
+            StartupCode::InteractiveSink,
+            "private interactive captures could not be opened",
+            "choose a writable log directory with trusted parent directories",
+        ),
+        InteractiveStartupFailure::Terminal => (
+            StartupCode::InteractiveTerminal,
+            "a controlling terminal could not be opened",
+            "start the application from a terminal session",
+        ),
+        InteractiveStartupFailure::Notification => (
+            StartupCode::InteractiveCaptureCallback,
+            "the interactive capture path callback failed",
+            "fix the application's capture path callback",
+        ),
+    };
+    StartupFailure {
+        code,
+        problem: problem.into(),
+        remedy: remedy.into(),
+    }
+}
+
 /// The declaration as discovery describes it; the pointers of each command whose name repeats one
 /// before it.
 pub(super) fn tool_spec(declaration: &ToolDeclaration) -> Result<ToolSpec, Vec<String>> {
@@ -103,9 +130,14 @@ impl Asked {
                 .iter()
                 .flat_map(|(_, c)| c.secrets.iter().map(String::as_str)),
         );
-        let mut early = None;
+        let mut early = configuration
+            .interactive_failure
+            .as_ref()
+            .map(interactive_failure);
         let invocation = super::invocation::parse(&configuration.argv, spec)
-            .map_err(|failure| early = Some(failure))
+            .map_err(|failure| {
+                early.get_or_insert(failure);
+            })
             .ok();
         let (known, unreadable) = known_secrets(&argv, spec, env);
         let supplied = match unreadable {

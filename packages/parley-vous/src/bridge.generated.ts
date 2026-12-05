@@ -5,6 +5,7 @@ export type HistoryProjectionKind = "host" | "declared" | "suspected";
 export type HookAction = "render" | "default_prose" | "project" | "withhold" | "refuse" | "failed";
 export type HookContract = "human_v1" | "history_v1";
 export type InputAction = "read" | "supply" | "unreadable" | "digest_at_end" | "finalise";
+export type InteractiveStartupFailure = "capture_directory" | "terminal" | "notification";
 export type InvocationDiscovery = "help" | "schema";
 export type OpenedKind = "opened" | "over_budget" | "sidecar_unavailable" | "run_not_found" | "seq_not_found";
 export type OpenedSidecarState = "intact" | "missing" | "unreadable" | "digest_mismatch" | "bytes_mismatch" | "escapes_bundle" | "unparseable" | "number_unrepresentable" | "wrong_record" | "unchecked";
@@ -416,6 +417,10 @@ export interface SchemaPair {
 }
 /** How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them. */
 export interface StartConfiguration {
+    /** The stage that failed while the caller set up interactive output. The writer reports the corresponding startup diagnostic. */
+    interactiveFailure?: InteractiveStartupFailure;
+    /** Private capture directories the interactive host created or used, with trailing separators. The writer records their creation as bookkeeping. */
+    captureDirectories?: string[];
     /** The arguments the program was given after its own name, in order, as received. */
     argv: string[];
     /** Names of declared logical sources the running command’s resolvers found present, never their credential values. */

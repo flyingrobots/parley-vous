@@ -112,6 +112,7 @@ export async function conductCoreWriter(
   options: Parameters<typeof nodePorts>[0] & Resolvers & Pick<MainOptions, "history">,
   handler: (run: Run, args: string[]) => void | Promise<void>,
   history?: Hooks["history"],
+  initialize?: () => Pick<StartConfiguration, "captureDirectories" | "interactiveFailure">,
 ): Promise<number> {
   const hooks: Hooks = {
     ...(spec.human ? { human: spec.human } : {}),
@@ -141,6 +142,7 @@ export async function conductCoreWriter(
   let run: Run | undefined;
   let pendingStart: number | undefined;
   try {
+    if (initialize) Object.assign(config, initialize());
     const plan = planInvocation(bridge, declarationBytes, config.argv);
     const identified = response<StartOutcome>(bridge.identifyStart(declarationBytes, encode(config)));
     if (identified.outcome.code !== "run.identified" || identified.run === undefined) {

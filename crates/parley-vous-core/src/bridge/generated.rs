@@ -131,6 +131,24 @@ pub enum InputAction {
     ::serde::Serialize,
     ::serde::Deserialize
 )]
+pub enum InteractiveStartupFailure {
+    #[serde(rename = "capture_directory")]
+    CaptureDirectory,
+    #[serde(rename = "terminal")]
+    Terminal,
+    #[serde(rename = "notification")]
+    Notification,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
 pub enum InvocationDiscovery {
     #[serde(rename = "help")]
     Help,
@@ -1138,6 +1156,24 @@ pub struct SchemaPair {
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StartConfiguration {
+    /// The stage that failed while the caller set up interactive output. The writer reports the corresponding startup diagnostic.
+    #[serde(rename = "interactiveFailure")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_configuration_interactive_failure",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub interactive_failure: ::core::option::Option<InteractiveStartupFailure>,
+    /// Private capture directories the interactive host created or used, with trailing separators. The writer records their creation as bookkeeping.
+    #[serde(rename = "captureDirectories")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_configuration_capture_directories",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub capture_directories: ::core::option::Option<
+        ::alloc::vec::Vec<::alloc::string::String>,
+    >,
     /// The arguments the program was given after its own name, in order, as received.
     pub argv: ::alloc::vec::Vec<::alloc::string::String>,
     /// Names of declared logical sources the running command’s resolvers found present, never their credential values.
@@ -1904,6 +1940,17 @@ fn deserialize_start_configuration_argument_failure<'de, D: ::serde::Deserialize
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "argumentFailure")
 }
+fn deserialize_start_configuration_capture_directories<
+    'de,
+    D: ::serde::Deserializer<'de>,
+>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "captureDirectories")
+}
 fn deserialize_start_configuration_captured<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<
@@ -1932,6 +1979,17 @@ fn deserialize_start_configuration_inputs<'de, D: ::serde::Deserializer<'de>>(
     D::Error,
 > {
     refuse_null_field(deserializer, "inputs")
+}
+fn deserialize_start_configuration_interactive_failure<
+    'de,
+    D: ::serde::Deserializer<'de>,
+>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<InteractiveStartupFailure>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "interactiveFailure")
 }
 fn deserialize_start_configuration_inv<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

@@ -6,6 +6,7 @@ HistoryProjectionKind = Literal['host', 'declared', 'suspected']
 HookAction = Literal['render', 'default_prose', 'project', 'withhold', 'refuse', 'failed']
 HookContract = Literal['human_v1', 'history_v1']
 InputAction = Literal['read', 'supply', 'unreadable', 'digest_at_end', 'finalise']
+InteractiveStartupFailure = Literal['capture_directory', 'terminal', 'notification']
 InvocationDiscovery = Literal['help', 'schema']
 OpenedKind = Literal['opened', 'over_budget', 'sidecar_unavailable', 'run_not_found', 'seq_not_found']
 OpenedSidecarState = Literal['intact', 'missing', 'unreadable', 'digest_mismatch', 'bytes_mismatch', 'escapes_bundle', 'unparseable', 'number_unrepresentable', 'wrong_record', 'unchecked']
@@ -377,11 +378,13 @@ class SchemaPair(_SchemaPairRequired):
     version: The schema's version, as given.
     """
 _StartConfigurationRequired = TypedDict('_StartConfigurationRequired', {'argv': List[str]})
-_StartConfigurationOptional = TypedDict('_StartConfigurationOptional', {'presentSources': List[str], 'argumentFailure': str, 'captured': List[CaptureRequest], 'humanRenderer': HumanRenderer, 'historyProjection': HistoryProjection, 'resolved': Dict[str, Any], 'inputs': List[DeclaredRunInput], 'session': str, 'inv': str}, total=False)
+_StartConfigurationOptional = TypedDict('_StartConfigurationOptional', {'interactiveFailure': InteractiveStartupFailure, 'captureDirectories': List[str], 'presentSources': List[str], 'argumentFailure': str, 'captured': List[CaptureRequest], 'humanRenderer': HumanRenderer, 'historyProjection': HistoryProjection, 'resolved': Dict[str, Any], 'inputs': List[DeclaredRunInput], 'session': str, 'inv': str}, total=False)
 
 class StartConfiguration(_StartConfigurationRequired, _StartConfigurationOptional):
     """How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them.
 
+    interactiveFailure: The stage that failed while the caller set up interactive output. The writer reports the corresponding startup diagnostic.
+    captureDirectories: Private capture directories the interactive host created or used, with trailing separators. The writer records their creation as bookkeeping.
     argv: The arguments the program was given after its own name, in order, as received.
     presentSources: Names of declared logical sources the running command’s resolvers found present, never their credential values.
     argumentFailure: An argument or input resolver failed before start. The core scrubs this caller-supplied explanation and reports startup.arguments_invalid.

@@ -6,8 +6,10 @@ import { join, parse, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 import { isatty } from "node:tty";
 import { carriesSecret } from "./redact.ts";
-import type { Run, Sink } from "./run.ts";
-import { fdSink, mainWithRouting, type MainOptions, type ToolSpec } from "./tool.ts";
+import type { Run } from "../core/opened-run.ts";
+import type { Sink } from "./run.ts";
+import { mainWithCoreRouting } from "./core-main.ts";
+import { fdSink, type MainOptions, type ToolSpec } from "./tool.ts";
 
 export type InteractiveCapturePaths = Readonly<{ stdout: string | null; stderr: string | null }>;
 
@@ -255,7 +257,7 @@ export async function mainInteractive(
   };
 
   try {
-    return await mainWithRouting(spec, argv, async (run, args) => {
+    return await mainWithCoreRouting(spec, argv, async (run, args) => {
       try {
         await handler(run, args, {
           input: input!, output: output!,
