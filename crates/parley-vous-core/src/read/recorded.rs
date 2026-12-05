@@ -2,6 +2,7 @@
 //! and `inv`), its head and declared effects, starting it through the core's writer, and the
 //! records it writes, the `parley-vous.query` record and its steps.
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
@@ -208,6 +209,38 @@ where
         return Err(QueryError::Abandoned { refusal, left });
     }
     Ok(run)
+}
+
+/// Closes a recorded read whose answer failed, and says what failed: a refused line ends the run
+/// with status 4 where the writer allows it, the status of that `end` kept on the error, and
+/// otherwise the run stays without an `end`, which says truthfully that it did not finish. A run
+/// that could not end still lets go of its directory; its receipt stays.
+pub(super) fn settle<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    mut run: Run,
+    mut error: QueryError,
+) -> QueryError {
+    if matches!(error.cause(), QueryError::Write(_))
+        && !run.has_ended()
+        && let Ok(ended) = run.end(ports.fs, ports.clock, ports.streams, SINK_FAILED_STATUS)
+    {
+        error = match error {
+            QueryError::Unfinished {
+                recorded, error, ..
+            } => QueryError::Unfinished {
+                recorded,
+                status: Some(ended.status),
+                error,
+            },
+            other => QueryError::Unfinished {
+                recorded: None,
+                status: Some(ended.status),
+                error: Box::new(other),
+            },
+        };
+    }
+    run.release(ports.fs);
+    error
 }
 
 /// Reports receipts that could not be located as the run's `error`, and ends it with status 2.

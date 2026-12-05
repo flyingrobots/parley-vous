@@ -32,8 +32,10 @@
 //! event opened by its own `seq` brings the record it stores only when the bundle's record at its
 //! source is exactly that record ([`SidecarResolution::matches_record`]).
 //!
-//! `budget.ms` is accepted and recorded; the deadline it states is checked when the read's deadline
-//! exists in the core (flyingrobots/parley-vous#290), as a plain read's is.
+//! `budget.ms` is the read's deadline (`budget.rs`, flyingrobots/parley#71): measured from the call,
+//! checked after the load and after the ids are opened. A drill-down past it declines with the
+//! read's `query.over_budget` and opens nothing ([`OpenOutcome::Declined`]): opening some ids and
+//! not others by the clock would make an id's outcome depend on how busy the machine was.
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
@@ -44,7 +46,7 @@ use alloc::vec::Vec;
 use serde_json::{Map, Value, json};
 
 use super::answer::{Pinned, QueryError, QueryId, QueryOptions};
-use super::budget::BudgetDecline;
+use super::budget::{BudgetDecline, BudgetPhase, Deadline, Over, decline};
 use super::bundle::{LoadedRecord, SidecarResolution, SidecarState};
 use super::defect::Defect;
 use super::load::{Load, LoadOptions, load_receipts};
@@ -53,11 +55,12 @@ use super::query::{
     AcceptedQuery, AskerRequest, BudgetRequest, QueryRefusal, QueryRequest, RefusalCode,
     RefusalField, WindowRequest, bounded_integer, plan_query,
 };
-use super::recorded::{Ports, detail, load_failed, query_message, start_run_as};
+use super::recorded::{Ports, detail, load_failed, query_message, settle, start_run_as};
 use super::replay::{Lookup, Ruling};
+use super::respond::decline_on_run;
 use crate::messages::RecordId;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
-use crate::write::{Record, Route, Run, SINK_FAILED_STATUS};
+use crate::write::{Record, Route, Run};
 
 /// One id as the caller states it: a `run` and a `seq`, either possibly absent, and `seq` a JSON
 /// value so that a fraction or a negative number is refused rather than rejected by a type.
@@ -753,6 +756,9 @@ pub enum OpenOutcome {
 /// from [`QueryOptions::reader`]), under the command `open`: its bootstrap line and its
 /// `parley-vous.query` record, `records` naming the ids, go to stdout, and its receipt holds the
 /// head, the query, a step saying it was recorded, a step stating the outcome counts, and `end`.
+/// It reads the monotonic clock once at the call, after the load and after the ids are opened; past
+/// `budget.ms` at either check it declines as a read does (a step, a `query.over_budget` error,
+/// status 2) and opens nothing.
 /// `inv` is over the question: the ids, the view, the window, `budget.bytes` and `budget.ms` when
 /// stated, the asker's tool and task, never the directory (§2.2). The load is the read's: both
 /// receipt locations and [`QueryOptions::history`], with [`QueryOptions::sidecars`] and
@@ -781,6 +787,8 @@ where
         Ok(accepted) => accepted,
         Err(refusals) => return Ok(OpenOutcome::Refused(refusals)),
     };
+    // The deadline is the whole drill-down's, so its clock starts before anything else is read.
+    let deadline = Deadline::start(accepted.query.budget().ms, clock);
     let cwd = resolve_cwd(env, None).map_err(QueryError::Cwd)?;
     accepted.query.infer_cwd(&cwd);
     let env = &Pinned { env, cwd: &cwd };
@@ -794,34 +802,8 @@ where
         &cwd,
         opts,
     )?;
-    match answer(&mut ports, env, &mut run, accepted, &cwd, opts) {
-        Ok(answer) => Ok(OpenOutcome::Answered(Box::new(answer))),
-        Err(mut error) => {
-            // As a read: a refused line ends the run with status 4 where the writer allows it, and
-            // a run that cannot end still lets go of its directory.
-            if matches!(error.cause(), QueryError::Write(_))
-                && !run.has_ended()
-                && let Ok(ended) = run.end(ports.fs, ports.clock, ports.streams, SINK_FAILED_STATUS)
-            {
-                error = match error {
-                    QueryError::Unfinished {
-                        recorded, error, ..
-                    } => QueryError::Unfinished {
-                        recorded,
-                        status: Some(ended.status),
-                        error,
-                    },
-                    other => QueryError::Unfinished {
-                        recorded: None,
-                        status: Some(ended.status),
-                        error: Box::new(other),
-                    },
-                };
-            }
-            run.release(ports.fs);
-            Err(error)
-        }
-    }
+    answer(&mut ports, env, &mut run, accepted, (&cwd, opts, &deadline))
+        .map_err(|error| settle(&mut ports, run, error))
 }
 
 /// Records the drill-down, then the rest of it.
@@ -830,9 +812,9 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     env: &E,
     run: &mut Run,
     accepted: AcceptedOpen,
-    cwd: &str,
-    opts: &QueryOptions,
-) -> Result<OpenAnswer, QueryError> {
+    read: (&str, &QueryOptions, &Deadline),
+) -> Result<OpenOutcome, QueryError> {
+    let opts = read.1;
     let mut message = query_message(&accepted.query, opts.session.as_deref());
     message.records = Some(
         accepted
@@ -853,7 +835,7 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
             status: None,
             error: Box::new(error),
         })?;
-    finish(ports, env, run, accepted, cwd, opts, (seq, recorded)).map_err(|error| {
+    finish(ports, env, run, accepted, read, (seq, recorded)).map_err(|error| {
         QueryError::Unfinished {
             recorded: Some(recorded),
             status: None,
@@ -869,10 +851,9 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     env: &E,
     run: &mut Run,
     accepted: AcceptedOpen,
-    cwd: &str,
-    opts: &QueryOptions,
+    (cwd, opts, deadline): (&str, &QueryOptions, &Deadline),
     (seq, recorded): (u64, bool),
-) -> Result<OpenAnswer, QueryError> {
+) -> Result<OpenOutcome, QueryError> {
     let query = &accepted.query;
     ports.step(
         run,
@@ -904,8 +885,35 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
         Err(error) => return Err(load_failed(ports, run, error)),
     };
     let own_run = String::from(run.started().writer.run().as_str());
+    let query_id = QueryId {
+        run: own_run.clone(),
+        seq,
+    };
+    // Past the deadline after the load, nothing is opened: an id's outcome never depends on how
+    // busy the machine was.
+    let reading = deadline.check(ports.clock);
+    if reading.passed {
+        return declined(
+            ports,
+            run,
+            accepted,
+            (BudgetPhase::Load, reading.elapsed),
+            (query_id, recorded, load),
+        );
+    }
     let bytes = query.budget().bytes.and_then(|b| u64::try_from(b).ok());
     let opened = open_in_order(&load, &own_run, &accepted.records, bytes);
+    let reading = deadline.check(ports.clock);
+    if reading.passed {
+        drop(opened);
+        return declined(
+            ports,
+            run,
+            accepted,
+            (BudgetPhase::Open, reading.elapsed),
+            (query_id, recorded, load),
+        );
+    }
     let counts = OpenCounts::of(&opened);
     ports.step(
         run,
@@ -927,17 +935,50 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     let ended = run
         .end(ports.fs, ports.clock, ports.streams, 0)
         .map_err(QueryError::Write)?;
-    Ok(OpenAnswer {
-        run: own_run.clone(),
+    Ok(OpenOutcome::Answered(Box::new(OpenAnswer {
+        run: own_run,
         receipt: run.started().place.path.clone(),
-        query: QueryId { run: own_run, seq },
+        query: query_id,
         accepted,
         opened,
         counts,
         load,
         status: ended.status,
         recorded,
-    })
+    })))
+}
+
+/// Reports a drill-down past its deadline at `phase` as a read's decline (a step and a
+/// `query.over_budget` error, status 2), and says what it came to. After the opening, only the
+/// answer was left to write, so the time spent is sufficient; after the load it is a lower bound.
+fn declined<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    run: &mut Run,
+    accepted: AcceptedOpen,
+    (phase, elapsed): (BudgetPhase, u64),
+    (query, recorded, load): (QueryId, bool, Load),
+) -> Result<OpenOutcome, QueryError> {
+    let over = Over {
+        elapsed: Some(elapsed),
+        ..Over::default()
+    };
+    let refusal = decline(
+        accepted.query.budget(),
+        phase,
+        phase == BudgetPhase::Open,
+        over,
+    );
+    let status = decline_on_run(ports, run, &refusal)?;
+    Ok(OpenOutcome::Declined(Box::new(OpenDeclined {
+        run: query.run.clone(),
+        receipt: run.started().place.path.clone(),
+        query,
+        accepted,
+        decline: refusal,
+        load,
+        status,
+        recorded,
+    })))
 }
 
 /// The head's `resolved`, and what enters `inv`: the ids, the view, the window, the bounds the

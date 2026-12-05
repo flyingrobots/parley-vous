@@ -24,7 +24,8 @@ _Table 1. The drill-down's own refusals._ Each carries §6's fields. A malformed
 3. Its lines are the bootstrap line (stdout), the head, the `parley-vous.query@1.0.0` record with `records` naming the ids in the order asked (stdout and the receipt), a `receipt.step` saying the drill-down was recorded (its `detail` holds the view, the window, the budget and `asked`), a `receipt.step` stating the outcome counts, and `end` with status 0. The view and the window are recorded and select nothing.
 4. The load is a read's: both receipt locations and `QueryOptions::history`, with `QueryOptions::sidecars` and `QueryOptions::validate`. So a run present only in a named history segment opens when the segment is named and is `run_not_found` when it is not.
 5. `read::open_in_order` resolves each id against the load in the order asked, applying `budget.bytes` as it goes, and an id asked twice is answered twice. A record is copied out of the load only when its outcome is returned, so an id past the bound costs no copy however large its record or however often it is asked for. `read::open_one` resolves a single id with no bound.
-6. The answer (`OpenAnswer`) carries the run, the receipt, the query's `(run, seq)`, the accepted drill-down (`accepted.query().budget()` is the budget applied and recorded), one `Opened` per id, the counts (`OpenCounts`), the whole load, the status and `recorded`, which means what `QueryAnswer::recorded` means.
+6. `budget.ms` is a read's deadline (`core-digest.md`): the monotonic clock is read at the call, after the load and after the ids are opened, and the bound is inclusive. Past it at either check, the drill-down declines as a read does: a `receipt.step` and a `parley-vous.error` with code `query.over_budget`, status 2, and `OpenOutcome::Declined` with the `BudgetDecline` (`phase` `load` or `open`), the load and no outcome. After the opening only the answer was left, so the time spent is `sufficient`; after the load it is `at_least`. Opening some ids and not others by the clock would make an id's outcome depend on how busy the machine was.
+7. The answer (`OpenAnswer`) carries the run, the receipt, the query's `(run, seq)`, the accepted drill-down (`accepted.query().budget()` is the budget applied and recorded), one `Opened` per id, the counts (`OpenCounts`), the whole load, the status and `recorded`, which means what `QueryAnswer::recorded` means.
 
 A failure once the run has started is a read's: the same `QueryError`, the run ended with status 4 when a line was refused and the writer allows it, and the directory let go of when the run cannot end.
 
@@ -49,7 +50,6 @@ _Table 2. The outcomes._ An id that is a `sidecar` event has that event's own ou
 | Case | TypeScript reader | Core | Why |
 | --- | --- | --- | --- |
 | A record's size against `budget.bytes` | The UTF-8 bytes of the JSON of its `LoadedRecord`, the loader's wrapper (`file`, `line`, `validation` and the rest) around the record | The UTF-8 bytes of the record's own JSON text | The wrapper is the TypeScript package's in-memory shape; the record's text is what every reader of the receipt agrees on |
-| `budget.ms` | The deadline is checked after the load and after the ids are opened; a drill-down past it declines with `query.over_budget` and opens nothing | Accepted, recorded in the `parley-vous.query` and in `resolved`, and not checked | The read's deadline and its decline are flyingrobots/parley-vous#290; RD-74 needs them |
 | A `seq` past 2^53-1 | Accepted, then a `query` line that fails its own schema | `open.records_invalid` | A value `parley-vous.query` could not carry is refused, not written |
 | An id naming the drill-down's own run | `run_not_found`: no receipt holds the run | `run_not_found`, with a problem saying it is the drill-down's own run | The run is there; a read does not answer with itself |
 | A run known only by a line this reader held back | `run_not_found` | `seq_not_found`, naming the held-back line, with a ruling whose replay is unavailable | `Load::lookup`'s answer: the line is found by its place (`core-replay.md`) |
@@ -74,6 +74,6 @@ _Table 3. Differences from the TypeScript reader._
 | A missing and an intact pointer for one source, in both orders | `read_open.rs`, `a_source_restored_by_an_intact_pointer_…` |
 | An intact pointer whose source another copy overrode | `read_open.rs`, `an_intact_pointer_whose_source_another_copy_overrode_…`; the loader's half, `read_bundles.rs`, `an_intact_sidecar_says_whether_…` |
 | The cost of an exponent at the exact boundary | `read_open.rs`, `a_records_cost_is_its_rendered_json_…` |
-| RD-30b, RD-34a, RD-74a | Not covered: RD-30b and RD-34a open the ids a `parley-vous.lens` names, and RD-74a the deadline's decline, which the core does not have yet (flyingrobots/parley-vous#290) |
+| RD-30b, RD-34a, RD-74a | `read_open_digest.rs`, `rd_30b_…`, `rd_34a_…`, `rd_74a_…`. RD-34a runs three runs the core's writer wrote (one failing) in place of the TypeScript row's real processes, and reads the lens back from the read's receipt. RD-74a also declines at the `open` phase |
 
 _Table 4. Evidence, row by row._ No adapter calls `open_records` yet.
