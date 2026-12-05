@@ -101,6 +101,8 @@ pub struct How<'a> {
     pub delete: bool,
     /// Whether that bookkeeping includes its `create`.
     pub create: bool,
+    /// Whether that bookkeeping includes its `append`.
+    pub append: bool,
     /// The head's `resolved` holds one value this many bytes long.
     pub resolved_bytes: usize,
 }
@@ -115,6 +117,7 @@ pub fn how(tool: &str) -> How<'_> {
         declare: true,
         delete: true,
         create: true,
+        append: true,
         resolved_bytes: 0,
     }
 }
@@ -164,6 +167,7 @@ pub fn start(h: &mut Host, p: &mut Proc, how: How<'_>) -> Run {
             let kept = match entry.op.as_str() {
                 "delete" => how.delete,
                 "create" => how.create,
+                "append" => how.append,
                 _ => true,
             };
             if kept {

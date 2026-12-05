@@ -865,3 +865,30 @@ fn an_end_line_that_landed_before_the_host_failed_is_reported_and_present() {
         "the end line is there"
     );
 }
+
+// Codex round 3: a `create` declaration alone does not authorize appending.
+
+#[test]
+fn a_head_that_declares_create_but_not_append_leaves_the_segment_alone() {
+    let mut h = host();
+    plant(&mut h, SEGMENT, OTHER_LINE, 0);
+    let mut p = proc();
+    let mut run = start(
+        &mut h,
+        &mut p,
+        history_common::How {
+            append: false,
+            ..how("count")
+        },
+    );
+    assert_eq!(short_run(&mut h, &mut p, &mut run), 0);
+    assert_eq!(
+        h.fs.read(SEGMENT).unwrap(),
+        OTHER_LINE,
+        "its bytes are unchanged"
+    );
+    assert_eq!(
+        run.started().history_unavailable().map(|u| u.cause),
+        Some(NoStream::Undeclared)
+    );
+}

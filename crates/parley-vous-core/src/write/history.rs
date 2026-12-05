@@ -63,18 +63,23 @@
 //! writers, crashes and host errors. A process of the same user that means harm can already write
 //! the stream, and is out of scope.
 //!
-//! Two limits are accepted, as spec §5.1 accepts them for receipts:
+//! Two limits remain:
 //!
-//! - **No lock between a writer and retention.** Retention deletes a segment only after it has
-//!   gone unmodified for more than 24 hours, moved aside and found unchanged; a writer whose
-//!   append has opened the old segment and not yet written when it is unlinked loses that line.
-//!   Only a run that started on that old day and wrote nothing for 24 hours can be that writer,
-//!   which is the window §5.1 accepts for an incomplete receipt. Closing it needs a lock between
-//!   writers and retention, which the specification does not define.
-//! - **The directory is created before the head declares it**, as the receipt's is at
-//!   placement: the bootstrap line names the segment, so the directory must exist before it is
-//!   written. The stream is then written only when the head declares both `create` and `append`
-//!   scopes covering the segment; otherwise a directory the run made stays, empty of this run.
+//! - **No lock between a writer and retention.** Retention deletes a segment only once it has
+//!   gone unmodified for more than 24 hours, after moving it aside and finding it unchanged. An
+//!   append that has opened that segment and not yet written when it is unlinked loses its line:
+//!   the append of any run whose segment is that old day's, a run whose clock reads that day as
+//!   it starts included, whatever it wrote before. The window is from the append's open to its
+//!   write. Closing it needs a lock between writers and retention, which the specification does
+//!   not define; spec §5.1 accepts the like window for receipts, and the stream, informative
+//!   (§8), takes the same position until a lock is specified.
+//! - **The directory is created before the head declares it.** A missing directory
+//!   [`HISTORY_ENV`] names is created at reservation, so that an unusable one means no
+//!   `paths.history` on the bootstrap line (PE-22f), before the head can declare its `create`.
+//!   This is a limitation of this implementation against spec §4.3, not an exception the
+//!   specification grants. The stream is then written only when the head declares both `create`
+//!   and `append` scopes covering the segment; otherwise a directory the run made stays, and
+//!   nothing of the run is in it.
 
 mod day;
 mod quarantine;
