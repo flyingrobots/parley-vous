@@ -1290,3 +1290,23 @@ fn a_projected_sidecar_events_declared_numbers_past_two_to_the_53_are_not_read()
     let pointer = answer.opened[0].sidecar.as_ref().unwrap();
     assert_eq!((pointer.source, pointer.declared_bytes), (None, None));
 }
+
+#[test]
+fn a_record_only_a_projection_holds_opens_as_itself_though_a_projected_sidecar_event_names_it() {
+    let mut w = World::new();
+    let a = run_id(1);
+    let opts = with_projection(
+        &mut w,
+        &a,
+        &[head(&a, 1, T0), end(&a, 5, T0 + 100, 0)],
+        &[
+            decision(&a, 2, "projected"),
+            projected_pointer(&a, &json!(2), &json!(10)),
+        ],
+    );
+    let answer = opened_with(&mut w, &ask(vec![id(&a, 2), id(&a, 3)], None), &opts);
+    assert_eq!(kinds(&answer), [OPEN, SIDECAR]);
+    let record = record_of(&answer.opened[0]);
+    assert!(record.projected);
+    assert_eq!(record.value["decision"], json!("projected"));
+}
