@@ -1363,6 +1363,14 @@ pub struct SchemaPair {
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StartConfiguration {
+    /// Retain the supplied member order in writer output for hosts whose public records expose it. Invocation identity always uses canonical ordering.
+    #[serde(rename = "sourceMemberOrder")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_configuration_source_member_order",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub source_member_order: ::core::option::Option<bool>,
     /// The stage that failed while the caller set up interactive output. The writer reports the corresponding startup diagnostic.
     #[serde(rename = "interactiveFailure")]
     #[serde(
@@ -2374,6 +2382,12 @@ fn deserialize_start_configuration_session<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "session")
+}
+fn deserialize_start_configuration_source_member_order<
+    'de,
+    D: ::serde::Deserializer<'de>,
+>(deserializer: D) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
+    refuse_null_field(deserializer, "sourceMemberOrder")
 }
 fn deserialize_start_outcome_left<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

@@ -224,6 +224,7 @@ pub use discovery::{
     Bookkeeping, CommandSpec, Discovery, DiscoveryError, DiscoveryLine, Effects, EmittedType,
     Invocation, ToolSpec, discovery_records, parse_invocation,
 };
+pub(crate) use head::build_head_with_order;
 pub use head::{Head, HeadInput, InputDecl, build_head};
 pub use history::{
     ContextualTransform, DeclaredProjection, HISTORY_DAYS_ENV, HISTORY_DEFAULT_DAYS, HISTORY_ENV,

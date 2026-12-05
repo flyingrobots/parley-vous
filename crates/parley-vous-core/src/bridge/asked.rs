@@ -104,6 +104,7 @@ fn emitted(declared: &DeclaredType) -> EmittedType {
 
 /// What the run is asked, before anything is written.
 pub(super) struct Asked {
+    pub(super) source_member_order: bool,
     /// The program's name and version, and the session.
     pub(super) tool: String,
     pub(super) version: String,
@@ -157,6 +158,7 @@ impl Asked {
             }
         };
         let mut asked = Self {
+            source_member_order: configuration.source_member_order.unwrap_or(false),
             tool: declaration.tool.clone(),
             version: declaration.version.clone(),
             session: configuration.session.clone(),

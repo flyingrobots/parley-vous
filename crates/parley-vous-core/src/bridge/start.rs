@@ -10,7 +10,7 @@
 //!    (`startup.declaration_invalid`), `resolved` and `inv`. A failure here is reported by
 //!    [`crate::write::reserve_run_with_output`] as the startup failure it is, after its own checks.
 //! 2. The run id, the receipt and the bootstrap line ([`crate::write::reserve_run_with_output`], `Reserved::bootstrap`).
-//! 3. The head ([`build_head`], [`Run::write_head`]): `argv` is the tool's name and then the
+//! 3. The head ([`crate::write::build_head`], [`Run::write_head`]): `argv` is the tool's name and then the
 //!    arguments. The caller's resolved object defaults to the chosen command and its arguments.
 //!    The head lists declared inputs, whose content identity is determined at settlement.
 //!    Discovery uses its own question, declares no inputs and reads or writes no subject matter.
@@ -42,8 +42,8 @@ use crate::messages::HeadEffects;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{
     Bookkeeping, Effects, HeadInput, InputDecl, Invocation, OutputMode, Place, Refusal, Retention,
-    Run, SINK_FAILED_STATUS, StartError, Supplied, ToolSpec, build_head, human_requested,
-    identify_run,
+    Run, SINK_FAILED_STATUS, StartError, Supplied, ToolSpec, build_head_with_order,
+    human_requested, identify_run,
 };
 
 /// What a start came to when the run is already over, before it is written as a [`StartOutcome`].
@@ -394,7 +394,7 @@ where
         effects: head_effects(&effects, bookkeeping),
         dry_run: invocation.dry_run,
     };
-    let head = build_head(&input, &asked.declared, supplied)?;
+    let head = build_head_with_order(&input, &asked.declared, supplied, asked.source_member_order)?;
     run.write_head(host.fs, host.clock, host.streams, &head, supplied)
 }
 

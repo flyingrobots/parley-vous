@@ -11,7 +11,7 @@ use alloc::string::ToString as _;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::messages::from_line;
+use crate::messages::from_ordered_line;
 use crate::messages::{LineError, SchemaRef, Warning};
 use crate::write::check::unreadable;
 use crate::write::number::unrepresentable_in;
@@ -62,6 +62,7 @@ pub struct Record {
     unrepresentable: Vec<String>,
     /// Body members to write first, in this order (see [`Record::ordered`]).
     order: Vec<&'static str>,
+    pub(super) source_member_order: bool,
     /// Places (JSON Pointers into the body) whose strings the record's builder wrote already
     /// scrubbed, from a `ScrubbedPointer`: a writer-mode scrub writes them as they are.
     verbatim: Vec<String>,
@@ -93,8 +94,12 @@ impl Record {
     /// refuse the record, which may yet replace it as a secret: the writer refuses the line and
     /// names it, as the text spells it, unless it is a secret.
     pub fn parse(text: &str) -> Result<Self, Refusal> {
-        let members: Map<String, Value> = from_line(text).map_err(parse_refusal)?;
-        let mut record = Self::from_map(members)?;
+        Self::parse_with_order(text, false)
+    }
+
+    pub(crate) fn parse_with_order(text: &str, source_member_order: bool) -> Result<Self, Refusal> {
+        let members: Map<String, Value> = from_ordered_line(text).map_err(parse_refusal)?;
+        let mut record = Self::from_map_with_order(members, source_member_order)?;
         record.unrepresentable = unrepresentable_in(text);
         Ok(record)
     }
@@ -107,18 +112,31 @@ impl Record {
     /// `_schema` is an object of exactly a string `id` and a string `version`;
     /// [`Refusal::OwnedMember`] when the object carries `t`, `seq` or `run`; [`Refusal::TooDeep`]
     /// when it nests beyond [`MAX_DEPTH`] levels, the line's own object counted as the first.
-    pub fn from_map(mut members: Map<String, Value>) -> Result<Self, Refusal> {
+    pub fn from_map(members: Map<String, Value>) -> Result<Self, Refusal> {
+        Self::from_map_with_order(members, false)
+    }
+
+    pub(crate) fn from_map_with_order(
+        mut members: Map<String, Value>,
+        source_member_order: bool,
+    ) -> Result<Self, Refusal> {
         // Before anything walks it: `serde_json` drops and clones a value recursively, so a record
         // nested without end is taken apart here, one level at a time, and refused.
         if nests_beyond(&members, MAX_DEPTH) {
             dismantle(members);
             return Err(Refusal::TooDeep);
         }
-        let event = match members.remove("event") {
+        if !source_member_order {
+            members.sort_keys();
+            for value in members.values_mut() {
+                value.sort_all_objects();
+            }
+        }
+        let event = match members.shift_remove("event") {
             Some(Value::String(event)) if !event.is_empty() => event,
             _ => return Err(Refusal::NoEvent),
         };
-        let (schema_id, schema_version) = match members.remove("_schema") {
+        let (schema_id, schema_version) = match members.shift_remove("_schema") {
             Some(Value::Object(stamp)) if stamp.len() == 2 => {
                 match (stamp.get("id"), stamp.get("version")) {
                     (Some(Value::String(id)), Some(Value::String(version))) => {
@@ -141,6 +159,7 @@ impl Record {
             body: members,
             unrepresentable: Vec::new(),
             order: Vec::new(),
+            source_member_order,
             verbatim: Vec::new(),
             redacted: Vec::new(),
         })
@@ -154,6 +173,13 @@ impl Record {
     /// [`Refusal::Invalid`] when two members of the message come out as one name (an `extra` entry
     /// named like a field), and every refusal of [`Record::from_map`].
     pub fn from_message<T: Serialize>(message: &T) -> Result<Self, Refusal> {
+        Self::from_message_with_order(message, false)
+    }
+
+    pub(super) fn from_message_with_order<T: Serialize>(
+        message: &T,
+        source_member_order: bool,
+    ) -> Result<Self, Refusal> {
         // Before it is serialised: serialising a message nested without end aborts the process.
         if !crate::write::measure::within(message, MAX_DEPTH) {
             return Err(Refusal::TooDeep);
@@ -161,11 +187,11 @@ impl Record {
         let text = serde_json::to_string(message)
             .map_err(|_| Refusal::Unreadable(String::from("the message does not serialise")))?;
         // Through the one entry point, so a repeated name is refused and not silently merged.
-        let mut members: Map<String, Value> = from_line(&text).map_err(unreadable)?;
+        let mut members: Map<String, Value> = from_ordered_line(&text).map_err(unreadable)?;
         for owned in ["t", "seq", "run"] {
-            members.remove(owned);
+            members.shift_remove(owned);
         }
-        Self::from_map(members)
+        Self::from_map_with_order(members, source_member_order)
     }
 
     /// The event name.

@@ -19,7 +19,7 @@ use super::replay::{Replay, rule};
 use super::scan::{READER_DEPTH_LIMIT, Top, inspect};
 use super::validate::{UnvalidatedWhy, Validation, Validator};
 use crate::digest::sha256_hex;
-use crate::messages::from_line;
+use crate::messages::sorted_value;
 use crate::port::{Filesystem, FsErrorKind};
 use crate::schema::values_equal;
 
@@ -600,7 +600,7 @@ fn parse_stored(bytes: &[u8]) -> Option<Map<String, Value>> {
     {
         return None;
     }
-    match from_line::<Value>(text).ok()? {
+    match sorted_value(text).ok()? {
         Value::Object(map) => Some(map),
         _ => None,
     }

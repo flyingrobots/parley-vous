@@ -179,8 +179,8 @@ impl Bridge {
         let source = core::str::from_utf8(request_bytes).ok();
         let text = source.and_then(|s| payload::member_text(s, "record"));
         let record = match text {
-            Some(text) => Record::parse(text),
-            None => Record::from_map(request.record),
+            Some(text) => Record::parse_with_order(text, open.source_member_order),
+            None => Record::from_map_with_order(request.record, open.source_member_order),
         };
         let mut record = match record {
             Ok(record) => record,

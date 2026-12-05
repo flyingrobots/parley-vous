@@ -33,7 +33,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use super::outcome::{self, Outcome};
-use crate::messages::from_line;
+use crate::messages::from_ordered_line;
 use crate::schema::{Declared, evaluate_declared};
 
 /// A payload type: its name and the text of its generated schema.
@@ -133,7 +133,7 @@ fn read_object(bytes: &[u8]) -> Result<Map<String, Value>, Outcome> {
     if text.starts_with('\u{feff}') {
         return Err(unreadable());
     }
-    match from_line::<Value>(text).map_err(|_| unreadable())? {
+    match from_ordered_line::<Value>(text).map_err(|_| unreadable())? {
         Value::Object(object) => Ok(object),
         _ => Err(outcome::pointing(
             outcome::PAYLOAD_INVALID,

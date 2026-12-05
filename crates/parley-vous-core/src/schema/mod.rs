@@ -170,6 +170,9 @@ fn descend(
     match keyword {
         "properties" => {
             if let (Value::Object(properties), Value::Object(members)) = (held, value) {
+                // Report invalid properties in lexical order, independent of the schema source.
+                let mut properties: Vec<_> = properties.iter().collect();
+                properties.sort_unstable_by_key(|(name, _)| *name);
                 for (name, sub) in properties {
                     if let Some(member) = members.get(name) {
                         within(out, &format!("properties/{}", token(name)), |o| {

@@ -142,7 +142,7 @@ export async function conductCoreWriter(
     });
     // Keep start tied to the exact declaration and argv used by the plan across async callbacks.
     const declarationBytes = declareTool(spec);
-    const config: StartConfiguration = { ...configuration, argv: [...configuration.argv] };
+    const config: StartConfiguration = { ...configuration, sourceMemberOrder: true, argv: [...configuration.argv] };
     if (settings?.sink === null) config.historySink = { kind: "off" };
     else if (hooks.sink) config.historySink = { kind: "host", slot: 3, dir: hooks.sink.dir, path: hooks.sink.path };
     if (hooks.human) config.humanRenderer = { slot: 1, ...(hooks.verbatim === undefined ? {} : { verbatim: hooks.verbatim }) };

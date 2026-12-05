@@ -476,6 +476,8 @@ export interface SchemaPair {
 }
 /** How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them. */
 export interface StartConfiguration {
+    /** Retain the supplied member order in writer output for hosts whose public records expose it. Invocation identity always uses canonical ordering. */
+    sourceMemberOrder?: boolean;
     /** The stage that failed while the caller set up interactive output. The writer reports the corresponding startup diagnostic. */
     interactiveFailure?: InteractiveStartupFailure;
     /** Private capture directories the interactive host created or used, with trailing separators. The writer records their creation as bookkeeping. */
