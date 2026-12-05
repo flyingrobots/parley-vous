@@ -19,6 +19,22 @@ pub enum Route {
     #[serde(rename = "receipt")]
     Receipt,
 }
+/// What giving a run up came to: the run is taken back without an end, and its handle is closed.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AbortOutcome {
+    /// What happened: the run was given up (run.aborted), or why not.
+    pub outcome: Outcome,
+    /// Every part of the run's bundle that remains or may remain, its receipt first: empty only when nothing does. A listed path may or may not still exist; an unlisted one is known gone.
+    pub left: ::alloc::vec::Vec<::alloc::string::String>,
+}
+/// What closing a handle came to.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CloseOutcome {
+    /// What happened: the handle was closed (run.closed), or why not.
+    pub outcome: Outcome,
+}
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeclaredCommand {
@@ -126,6 +142,19 @@ pub struct EndOutcome {
         ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
     >,
 }
+/// Which core the module is (ADR 0001, Decision 3): what a package compares with the digests it was built with before its first call.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Identity {
+    /// The core's package version.
+    pub core: ::alloc::string::String,
+    /// The schemaSetDigest of the protocol's schema set the core was built with, from generated/manifest.json.
+    #[serde(rename = "schemaSetDigest")]
+    pub schema_set_digest: ::alloc::string::String,
+    /// The bridgeSetDigest of the bridge's payload schemas the core was built with, from generated/manifest.json.
+    #[serde(rename = "bridgeSetDigest")]
+    pub bridge_set_digest: ::alloc::string::String,
+}
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Outcome {
@@ -138,6 +167,34 @@ pub struct Outcome {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub pointers: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// On bridge.unknown_schema only (ADR 0001, Table 7): what the operation takes where the pair was given: the payload type's name (StartConfiguration) for a payload's own \_schema, or the id@version of the protocol message it expects (parley-vous.query@1.0.0) for an embedded one.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_outcome_expected",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub expected: ::core::option::Option<::alloc::string::String>,
+    /// On bridge.unknown_schema only (ADR 0001, Table 7): the complete \_schema pair given, as written. It is a pair of strings, never any other value of the payload.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_outcome_given",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub given: ::core::option::Option<SchemaPair>,
+    /// On write.unrepresentable only (ADR 0001, Decision 2): each number the record holds that no double states, as written, in document order, except one that is a declared secret or holds one.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_outcome_tokens",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub tokens: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// On write.unrepresentable only: how many such numbers were left out of tokens because each is a declared secret or holds one.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_outcome_withheld",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub withheld: ::core::option::Option<i64>,
 }
 /// The reader's answer.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -154,6 +211,27 @@ pub struct ReadAnswer {
     pub answer: ::core::option::Option<
         ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
     >,
+    /// The read's own exit status (spec §3.4), when its run ended: 4 when a sink of the read failed.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_read_answer_status",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub status: ::core::option::Option<i64>,
+    /// Whether the read's receipt confirmed its query record (spec §9): false means the next read may not find it. Present when the read was recorded or tried to be.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_read_answer_recorded",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub recorded: ::core::option::Option<bool>,
+    /// Every part of a read's run that was given up and remains or may remain, its receipt first; present only on run.abandoned.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_read_answer_left",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub left: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
 }
 /// A question for the reader.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -161,6 +239,14 @@ pub struct ReadAnswer {
 pub struct ReadRequest {
     /// The parley-vous.query record the read writes, built as an emitted record is: event query, its \_schema pair, and no t, seq or run, which the read's own run gives it. Carried as it is; the core holds it to its schema.
     pub query: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SchemaPair {
+    /// The schema's id, as given.
+    pub id: ::alloc::string::String,
+    /// The schema's version, as given.
+    pub version: ::alloc::string::String,
 }
 /// How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -182,6 +268,51 @@ pub struct StartConfiguration {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub inv: ::core::option::Option<::alloc::string::String>,
+}
+/// What starting a run came to. A run that started is open, and the handle it is given names it to emit, end, abort and close; a run that is already over (a discovery run, or one that could not start) has no handle.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StartOutcome {
+    /// What happened: the run started and is open (run.started), a discovery run was written and ended (run.discovered), or why the run did not start: a startup code (spec §3.2), a refusal of the payload, or a run given up after its bootstrap line (run.abandoned).
+    pub outcome: Outcome,
+    /// The open run's handle, issued by the core, never 0 and never issued twice in one instance: present exactly when the outcome is run.started.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_outcome_run",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub run: ::core::option::Option<i64>,
+    /// The exit status the process exits with (spec §3.4) when the run is already over: 0 or 4 after a discovery run, 3 when it could not start, 4 when it was given up; absent when the run is open.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_outcome_status",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub status: ::core::option::Option<i64>,
+    /// The first line the run wrote, as written: the bootstrap line on stdout, or the startup.failed line once stderr took it; absent when none was written.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_outcome_line",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub line: ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    /// True when the run could not start, its startup.failed line was built, and stderr refused it: the line is then absent, and nothing said why the run did not start.
+    #[serde(rename = "stderrRefused")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_outcome_stderr_refused",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub stderr_refused: ::core::option::Option<bool>,
+    /// Every part of a run given up after its bootstrap line that remains or may remain, its receipt first; absent unless the run was given up.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_outcome_left",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub left: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
 }
 /// A tool as it declares itself to the core before a run starts: its name, its version and its commands, in the order it declares them (spec §4.1 to §4.3).
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -274,6 +405,16 @@ fn deserialize_end_outcome_status<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
     refuse_null_field(deserializer, "status")
 }
+fn deserialize_outcome_expected<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "expected")
+}
+fn deserialize_outcome_given<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<SchemaPair>, D::Error> {
+    refuse_null_field(deserializer, "given")
+}
 fn deserialize_outcome_pointers<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<
@@ -281,6 +422,19 @@ fn deserialize_outcome_pointers<'de, D: ::serde::Deserializer<'de>>(
     D::Error,
 > {
     refuse_null_field(deserializer, "pointers")
+}
+fn deserialize_outcome_tokens<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "tokens")
+}
+fn deserialize_outcome_withheld<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "withheld")
 }
 fn deserialize_read_answer_answer<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -292,6 +446,24 @@ fn deserialize_read_answer_answer<'de, D: ::serde::Deserializer<'de>>(
 > {
     refuse_null_field(deserializer, "answer")
 }
+fn deserialize_read_answer_left<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "left")
+}
+fn deserialize_read_answer_recorded<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
+    refuse_null_field(deserializer, "recorded")
+}
+fn deserialize_read_answer_status<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "status")
+}
 fn deserialize_start_configuration_inv<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
@@ -301,4 +473,37 @@ fn deserialize_start_configuration_session<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "session")
+}
+fn deserialize_start_outcome_left<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "left")
+}
+fn deserialize_start_outcome_line<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "line")
+}
+fn deserialize_start_outcome_run<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "run")
+}
+fn deserialize_start_outcome_status<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "status")
+}
+fn deserialize_start_outcome_stderr_refused<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
+    refuse_null_field(deserializer, "stderrRefused")
 }

@@ -115,6 +115,16 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo test --workspace --all-features --locked
+      # Again with serde_json's `raw_value` on: Cargo unifies features, so a crate that links the
+      # core may turn it on, and the core must read and write evidence unchanged either way (its
+      # reserved-key rule covers that feature's private key, flyingrobots/parley-vous#311).
+      - run: cargo test -p parley-vous-core --features serde_json/raw_value --locked
+      # The documentation of private items is read by whoever works on the core, so a broken or
+      # redundant link there fails like one in the public documentation
+      # (flyingrobots/parley-vous#370).
+      - run: cargo doc -p parley-vous-core --no-deps --document-private-items --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
       - run: cargo build -p parley-vous-core --target wasm32-unknown-unknown --locked
       - run: cargo build -p parley-vous-core --target wasm32v1-none --locked
       # The loadable module (flyingrobots/parley-vous#249): crates/parley-vous-wasm, built from

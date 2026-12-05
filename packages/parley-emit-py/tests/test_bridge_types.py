@@ -22,13 +22,26 @@ import parley_vous_bridge as bridge  # noqa: E402
 
 # Oracle: the bridge SDL, spec/parley-vous-bridge.graphql: each field typed ProtocolMessage.
 EMBEDDED = {
+    "StartOutcome": ["line"],
     "EmitRequest": ["record"],
     "EmitOutcome": ["line", "sidecar"],
     "EndOutcome": ["line"],
     "ReadRequest": ["query"],
     "ReadAnswer": ["answer"],
 }
-PAYLOADS = ["EmitOutcome", "EmitRequest", "EndOutcome", "ReadAnswer", "ReadRequest", "StartConfiguration", "ToolDeclaration"]
+PAYLOADS = [
+    "AbortOutcome",
+    "CloseOutcome",
+    "EmitOutcome",
+    "EmitRequest",
+    "EndOutcome",
+    "Identity",
+    "ReadAnswer",
+    "ReadRequest",
+    "StartConfiguration",
+    "StartOutcome",
+    "ToolDeclaration",
+]
 
 
 class EmbeddedMessages(unittest.TestCase):
@@ -39,7 +52,7 @@ class EmbeddedMessages(unittest.TestCase):
             for field in fields:
                 self.assertEqual(hints[field], typing.Dict[str, typing.Any], f"{payload}.{field}")
                 seen += 1
-        self.assertEqual(seen, 6)
+        self.assertEqual(seen, 7)
 
     def test_a_payload_holds_the_callers_message_object_unconverted(self):
         record = {
@@ -59,7 +72,7 @@ class EmbeddedMessages(unittest.TestCase):
 
 
 class TypesOnly(unittest.TestCase):
-    def test_the_module_declares_the_seven_payloads_and_no_schema_identity_or_line(self):
+    def test_the_module_declares_the_eleven_payloads_and_no_schema_identity_or_line(self):
         for name in PAYLOADS:
             self.assertTrue(hasattr(bridge, name), name)
         for name in ["Line", "SCHEMA_ID", "SCHEMA_VERSION"]:

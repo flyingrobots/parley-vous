@@ -38,15 +38,45 @@ struct Asked<'r> {
     recorded: bool,
 }
 
-/// Records the query, loads, ranks, answers with the digest or declines, and ends the run.
+/// Records the query, loads, ranks, answers with the digest or declines, and ends the run. A failure
+/// once the query is written says whether the receipt took it ([`QueryError::Unfinished`]).
 pub(super) fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     ports: &mut Ports<'_, F, C, S>,
     env: &E,
     run: &mut Run,
     accepted: AcceptedQuery,
-    (cwd, opts, deadline): (&str, &QueryOptions, &Deadline),
+    read: (&str, &QueryOptions, &Deadline),
 ) -> Result<QueryOutcome, QueryError> {
-    let (seq, recorded) = record_query(ports, run, &accepted, opts)?;
+    let record = Record::from_message(&query_message(&accepted, read.1.session.as_deref()))
+        .map_err(QueryError::Write)?;
+    let (seq, recorded) = ports
+        .emit_recorded(run, Route::Stdout, &record)
+        .map_err(|error| QueryError::Unfinished {
+            recorded: None,
+            status: None,
+            error: Box::new(error),
+        })?;
+    // From here the query is written: a later failure still says whether the receipt took it.
+    finish(ports, env, run, accepted, read, (seq, recorded)).map_err(|error| {
+        QueryError::Unfinished {
+            recorded: Some(recorded),
+            status: None,
+            error: Box::new(error),
+        }
+    })
+}
+
+/// The rest of a read once its query record is written: the step that says so, the load, the
+/// ranking, and the digest or the decline.
+fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    env: &E,
+    run: &mut Run,
+    accepted: AcceptedQuery,
+    (cwd, opts, deadline): (&str, &QueryOptions, &Deadline),
+    (seq, recorded): (u64, bool),
+) -> Result<QueryOutcome, QueryError> {
+    recorded_step(ports, run, &accepted)?;
     let load_options = LoadOptions {
         locate: LocateOptions {
             cwd: Some(String::from(cwd)),
@@ -84,17 +114,12 @@ pub(super) fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     digest_and_end(ports, run, asked, (ranking, counts, &never), load)
 }
 
-/// Writes the `parley-vous.query` record and the step that says the read was recorded. Returns the
-/// query's `seq` and whether the receipt confirmed it.
-fn record_query<F: Filesystem, C: Clock, S: Streams>(
+/// The step that says the read was recorded.
+fn recorded_step<F: Filesystem, C: Clock, S: Streams>(
     ports: &mut Ports<'_, F, C, S>,
     run: &mut Run,
     accepted: &AcceptedQuery,
-    opts: &QueryOptions,
-) -> Result<(u64, bool), QueryError> {
-    let record = Record::from_message(&query_message(accepted, opts.session.as_deref()))
-        .map_err(QueryError::Write)?;
-    let recorded = ports.emit_recorded(run, Route::Stdout, &record)?;
+) -> Result<u64, QueryError> {
     ports.step(
         run,
         String::from("recorded the read before answering it"),
@@ -105,8 +130,7 @@ fn record_query<F: Filesystem, C: Clock, S: Streams>(
             "budget": accepted.budget(),
             "budget_defaulted": accepted.budget_defaulted(),
         }), accepted.fold()),
-    )?;
-    Ok(recorded)
+    )
 }
 
 /// The deadline's check before the digest is built: what passed it, if it did.

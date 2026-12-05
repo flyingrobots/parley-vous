@@ -141,8 +141,8 @@ interface randomness {
   fill: func(len: u32) -> list<u8>;
 }
 
-/// Until the core has rules (flyingrobots/parley-vous#222, flyingrobots/parley-vous#223), the
-/// module exports this probe and `conformance`. Each probe function up to `fill` calls the port
+/// The boundary's own check, beside `conformance`; a package calls `bridge`. Each probe function
+/// up to `fill` calls the port
 /// operation of the same name through the core's port trait, over the imports, and returns what
 /// the trait returned. An echo proves transport and ownership, not codes or field order: a host
 /// that lowers and lifts with the same wrong table gets its own value back. `conformance` checks
@@ -214,6 +214,57 @@ interface conformance {
   known-stream-error: func(%stream: string) -> result<_, stream-error>;
 }
 
+/// The bridge (ADR 0001, flyingrobots/parley-vous#311): the core's writer and reader, called by a
+/// language package. Each function takes its payloads and returns its result as the bytes of one
+/// UTF-8 JSON object, the bridge payloads generated from `spec/parley-vous-bridge.graphql`, whose
+/// schemas are `generated/bridge/<Type>.schema.json`; an embedded protocol message is carried as
+/// the exact line the run wrote. `docs/ARCHITECTURE.md` ("The bridge") lists every outcome code.
+///
+/// Every answer the protocol defines is a value in the result, a refusal included: a payload the
+/// core cannot read (`bridge.payload_unreadable`), one of the wrong shape
+/// (`bridge.payload_invalid`, naming JSON Pointers), a handle the bridge does not hold
+/// (`bridge.unknown_handle`), a record the writer refuses, a run that cannot start. No function
+/// returns a WIT error, and none traps on what it is passed: a trap is a failure of the host or the
+/// runtime (an import that throws, a panic, memory exhausted), after which the adapter discards
+/// the instance and every run it held. An adapter never parses a result with a JSON reader that
+/// rounds a number or merges a repeated name.
+interface bridge {
+  /// A run the core holds, from `start` to `close` or `abort`. The core issues it, never 0 and
+  /// never twice in one instance, so a closed handle stays refused and a stale one cannot name a
+  /// newer run; at most 2^31-1 are issued, then `start` answers `bridge.handles_exhausted`.
+  type run-handle = u32;
+
+  /// Which core this is: an `Identity`, its package version and the `schemaSetDigest` and
+  /// `bridgeSetDigest` it was built with. A package checks them, and the SHA-256 of the module's
+  /// bytes it pins, before any other call, and touches no port to do it.
+  identity: func() -> list<u8>;
+  /// Starts a run of the tool a `ToolDeclaration` describes, with a `StartConfiguration` (its
+  /// `argv` after the program's name, its session and `inv`): a `StartOutcome`. `run.started` holds
+  /// the open run's handle and the bootstrap line; `run.discovered` (`--schema`, `--help`), a
+  /// `startup.` code (status 3) and `run.abandoned` (status 4) are runs already over, with no handle.
+  start: func(declaration: list<u8>, configuration: list<u8>) -> list<u8>;
+  /// Writes one record of the open run `run`, an `EmitRequest` (the record, with its `_schema` pair
+  /// and no `t`, `seq` or `run`, and the route): an `EmitOutcome`. `write.written` holds the line as
+  /// written, and the `sidecar` line when the record was stored beside the receipt; a refusal is the
+  /// writer's code, with the run as the writer leaves it.
+  emit: func(run: run-handle, request: list<u8>) -> list<u8>;
+  /// Ends the run `run` with the tool's exit `status`: an `EndOutcome`. `run.ended` holds the status
+  /// the process exits with and the `end` line; a reserved status the run has not earned is
+  /// `write.reserved_status` and the run stays open. The handle stays open until `close`.
+  end: func(run: run-handle, status: u8) -> list<u8>;
+  /// Gives the run `run` up without an `end` and closes its handle: an `AbortOutcome`, whose `left`
+  /// names every part of the run's bundle that remains or may remain. An ended run is only closed.
+  abort: func(run: run-handle) -> list<u8>;
+  /// Closes the handle of the ended run `run`: a `CloseOutcome`, `run.closed` once and
+  /// `bridge.unknown_handle` after, which an adapter takes as success. A run that has not ended is
+  /// `bridge.run_open` and stays open.
+  close: func(run: run-handle) -> list<u8>;
+  /// Makes a read, a `ReadRequest` holding a `parley-vous.query@1.0.0` record: a `ReadAnswer`. The
+  /// read is a run of its own, recorded, ranked and ended within the call (`read.recorded`); a
+  /// refused question is its `query.` code, naming the fields under `/query`, and writes nothing.
+  read: func(request: list<u8>) -> list<u8>;
+}
+
 /// The core module: the five ports imported, the core's API exported.
 world core {
   import filesystem;
@@ -224,4 +275,5 @@ world core {
 
   export probe;
   export conformance;
+  export bridge;
 }

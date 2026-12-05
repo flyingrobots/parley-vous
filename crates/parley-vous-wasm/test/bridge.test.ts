@@ -1,0 +1,120 @@
+// The bridge exports (flyingrobots/parley-vous#311, ADR 0001), seen from Bun: a stub host runs the
+// call script `crates/parley-vous-core/tests/fixtures/bridge/calls.jsonl` through the module (start,
+// emit, end, abort, close and read among them) and gets, byte for byte, the results, streams and
+// files the core's native test `bridge_api.rs` gets running the same script on the same host
+// natively. The fixtures are that test's; nothing here computes an expected value.
+//
+// Runs only when PARLEY_VOUS_WASM_MODULE names the built module (required.ts).
+
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { MemoryHost } from "./memory-host.ts";
+import { envPath, missingInput } from "./required.ts";
+import { instantiate, type Bridge } from "./stub-host.ts";
+
+const modulePath = envPath("PARLEY_VOUS_WASM_MODULE");
+const fixtures = new URL("../../parley-vous-core/tests/fixtures/bridge/", import.meta.url);
+const fixture = (name: string): string => readFileSync(new URL(name, fixtures), "utf8");
+const utf8 = new TextEncoder();
+const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+type Payload = string | { hex: string };
+type Call = { op: string; run?: number; status?: number; declaration?: Payload; configuration?: Payload; request?: Payload };
+
+/** A call's argument: the exact text, or `{"hex": …}` for bytes that are not UTF-8. */
+function payload(value: Payload | undefined): Uint8Array {
+  if (value === undefined) throw new Error("a call is missing its payload");
+  if (typeof value === "string") return utf8.encode(value);
+  return Uint8Array.from(value.hex.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16));
+}
+
+function handle(call: Call): number {
+  if (call.run === undefined) throw new Error(`${call.op} needs a run`);
+  return call.run;
+}
+
+/** Makes one call of the script; the result is the bytes the module returned, decoded strictly. */
+function make(bridge: Bridge, call: Call): string {
+  const bytes = (() => {
+    switch (call.op) {
+      case "identity": return bridge.identity();
+      case "start": return bridge.start(payload(call.declaration), payload(call.configuration));
+      case "emit": return bridge.emit(handle(call), payload(call.request));
+      case "end": return bridge.end(handle(call), call.status ?? -1);
+      case "abort": return bridge.abort(handle(call));
+      case "close": return bridge.close(handle(call));
+      case "read": return bridge.read(payload(call.request));
+      default: throw new Error(`no op ${call.op}`);
+    }
+  })();
+  return strict.decode(bytes);
+}
+
+if (modulePath === undefined) {
+  missingInput("PARLEY_VOUS_WASM_MODULE", "the bridge exports");
+} else {
+  const module = new WebAssembly.Module(readFileSync(modulePath));
+  // The script's arguments are strings and small integers: JSON.parse reads them exactly. A
+  // result is never parsed here, only compared as text.
+  const calls: Call[] = fixture("calls.jsonl").trimEnd().split("\n").map((line) => JSON.parse(line) as Call); // checked: the script's own shape
+
+  describe("the call script through the module gives the core's native bytes", () => {
+    const host = new MemoryHost();
+    const core = instantiate(module, host.ports());
+    const results = calls.map((call) => make(core.bridge, call));
+
+    test("each result, byte for byte", () => {
+      expect(results.length).toBe(35);
+      expect(results.map((r) => `${r}\n`).join("")).toBe(fixture("results.jsonl"));
+    });
+    test("stdout and stderr", () => {
+      expect(strict.decode(host.written("stdout"))).toBe(fixture("stdout.jsonl"));
+      expect(strict.decode(host.written("stderr"))).toBe(fixture("stderr.jsonl"));
+    });
+    test("every file the host holds: the receipts and the ignore file", () => {
+      const expected = fixture("files.jsonl").trimEnd().split("\n").map((line): [string, string] => {
+        const { path, text } = JSON.parse(line) as { path: string; text: string }; // checked: two strings
+        return [path, text];
+      });
+      expect(host.files()).toEqual(expected);
+    });
+  });
+
+  describe("identity", () => {
+    test("is the core's version and the two digests of generated/manifest.json", () => {
+      // Oracle: the manifest the generation pipeline wrote, read here.
+      const manifest = JSON.parse(readFileSync(new URL("../../../generated/manifest.json", import.meta.url), "utf8"));
+      const identity = strict.decode(instantiate(module, new MemoryHost().ports()).bridge.identity());
+      expect(identity).toBe(
+        `{"core":"0.0.0","schemaSetDigest":"${manifest.bundle.schemaSetDigest}","bridgeSetDigest":"${manifest.bridge.bridgeSetDigest}"}`,
+      );
+    });
+  });
+
+  describe("outcomes are values, and a host failure is a trap", () => {
+    const declaration = payload(calls[1]?.declaration); // the script's first start
+    test("a handle the module does not hold is an outcome", () => {
+      const bridge = instantiate(module, new MemoryHost().ports()).bridge;
+      expect(strict.decode(bridge.close(0xffff_ffff))).toBe('{"outcome":{"code":"bridge.unknown_handle"}}');
+    });
+    test("a complete _schema pair on a payload names the type expected and the pair given", () => {
+      // Oracle: ADR 0001 Table 7, schema identity.
+      const bridge = instantiate(module, new MemoryHost().ports()).bridge;
+      const configuration = utf8.encode('{"argv":[],"_schema":{"id":"x.config","version":"1.0.0"}}');
+      expect(strict.decode(bridge.start(declaration, configuration))).toBe(
+        '{"outcome":{"code":"bridge.unknown_schema","pointers":["/_schema"],"expected":"StartConfiguration","given":{"id":"x.config","version":"1.0.0"}}}',
+      );
+    });
+    test("a clock that throws during start traps the call, and the error reaches the adapter", () => {
+      const host = new MemoryHost();
+      const ports = { ...host.ports(), wall: (): bigint => { throw new Error("the clock failed"); } };
+      const bridge = instantiate(module, ports).bridge;
+      expect(() => bridge.start(declaration, utf8.encode('{"argv":["count"]}'))).toThrow("the clock failed");
+    });
+    test("a handle or a status that does not fit its type is refused before it is lowered", () => {
+      const bridge = instantiate(module, new MemoryHost().ports()).bridge;
+      expect(() => bridge.close(-1)).toThrow("not a u32 run handle");
+      expect(() => bridge.end(1, 256)).toThrow("not a u8 exit status");
+    });
+  });
+}

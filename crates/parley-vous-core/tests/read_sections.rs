@@ -490,11 +490,13 @@ fn a_resolved_the_writer_cannot_write_is_refused_not_listed_as_dropped() {
         &budgeted("everything", PAST, 20, None, None),
         &QueryOptions::default(),
     );
+    // The read's query was written, so the failure comes wrapped with what the read still knows.
+    let error = read.unwrap_err();
     assert!(
         matches!(
-            read,
-            Err(QueryError::Write(Refusal::Unrepresentable { .. }))
+            error.cause(),
+            QueryError::Write(Refusal::Unrepresentable { .. })
         ),
-        "{read:?}"
+        "{error:?}"
     );
 }

@@ -33,7 +33,7 @@
 //! - [`Run::end`] reads it once, to build the one `end` line every sink and [`Ended::line`] carry.
 //!
 //! A [`Run`] takes a [`Started`] and the three ports it writes through on every call; it keeps no
-//! port. Every line is built by the run's one [`LineWriter`], so there is one `seq` and nothing is
+//! port. Every line is built by the run's one [`LineWriter`](crate::write::line::LineWriter), so there is one `seq` and nothing is
 //! written twice under two.
 //!
 //! - **Routing.** A [`Route`] names the stream a line goes to, `stdout` for a result and `stderr`

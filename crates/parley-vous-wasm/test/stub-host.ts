@@ -1,5 +1,5 @@
 // A host for the core module built from wit/parley-vous.wit, for tests: it provides the 28
-// port imports from a `Ports` object, calls the probe and conformance exports, and lifts and
+// port imports from a `Ports` object, calls the probe, conformance and bridge exports, and lifts and
 // lowers the canonical ABI by hand, as an adapter does (flyingrobots/parley-vous#249). Its
 // layouts and codes are Table 1f's and Table 1g's in docs/ARCHITECTURE.md. Three checks hold
 // them: layout.test.ts compares each lowering and lifting with byte images transcribed from
@@ -110,10 +110,26 @@ export interface Conformance {
   knownStreamError(stream: string): Result<null, StreamError>;
 }
 
-/** An instance of the module: its two exported interfaces and the size of its memory. */
+/**
+ * The bridge exports, lifted (flyingrobots/parley-vous#311): each takes its payloads and returns
+ * its result as the bytes of one UTF-8 JSON object, which the host compares or reads with a reader
+ * that keeps every number exact, never a lossy one. A run handle is a `u32` the core issued.
+ */
+export interface Bridge {
+  identity(): Uint8Array;
+  start(declaration: Uint8Array, configuration: Uint8Array): Uint8Array;
+  emit(run: number, request: Uint8Array): Uint8Array;
+  end(run: number, status: number): Uint8Array;
+  abort(run: number): Uint8Array;
+  close(run: number): Uint8Array;
+  read(request: Uint8Array): Uint8Array;
+}
+
+/** An instance of the module: its three exported interfaces and the size of its memory. */
 export interface Core {
   probe: Probe;
   conformance: Conformance;
+  bridge: Bridge;
   memoryBytes(): number;
 }
 
@@ -317,6 +333,12 @@ export function liftEntryMetadata(mem: GuestMemory, at: number): EntryMetadata {
 export function handleBits(dir: DirHandle): number {
   if (!Number.isInteger(dir) || dir < 0 || dir > 0xffff_ffff) throw new Error(`${dir} is not a u32 directory handle`);
   return dir | 0;
+}
+
+/** A run handle or an exit status as the host lowers it, refused before it is lowered if it is not a `u32` or a `u8`. */
+export function unsignedBits(value: number, bits: 8 | 32, what: string): number {
+  if (!Number.isInteger(value) || value < 0 || value > 2 ** bits - 1) throw new Error(`${value} is not a u${bits} ${what}`);
+  return value | 0;
 }
 
 // dir-handle, inside a result<dir-handle, fs-error>'s ok at 8: a u32.
@@ -526,5 +548,17 @@ export function instantiate(module: WebAssembly.Module, ports: Ports): Core {
     knownVar: (name) => known("known-var", mem.putString(name), envOption),
     knownStreamError: (stream) => known("known-stream-error", mem.putString(stream), (ret) => liftStreamResult(mem, ret)),
   };
-  return { probe, conformance, memoryBytes: () => memory().buffer.byteLength };
+  // Every bridge export returns a list<u8> through a return area: its pointer at 0, its length at 4.
+  const viaBridge = (name: string, args: (number | bigint)[]): Uint8Array => call("bridge", name, args, (ret) => mem.bytesAt(ret));
+  const run = (handle: number): number => unsignedBits(handle, 32, "run handle");
+  const bridge: Bridge = {
+    identity: () => viaBridge("identity", []),
+    start: (declaration, configuration) => viaBridge("start", [...mem.putBytes(declaration), ...mem.putBytes(configuration)]),
+    emit: (handle, request) => viaBridge("emit", [run(handle), ...mem.putBytes(request)]),
+    end: (handle, status) => viaBridge("end", [run(handle), unsignedBits(status, 8, "exit status")]),
+    abort: (handle) => viaBridge("abort", [run(handle)]),
+    close: (handle) => viaBridge("close", [run(handle)]),
+    read: (request) => viaBridge("read", mem.putBytes(request)),
+  };
+  return { probe, conformance, bridge, memoryBytes: () => memory().buffer.byteLength };
 }
