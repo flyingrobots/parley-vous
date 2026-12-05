@@ -190,6 +190,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Check an installed native Rust tool with the doctor
         run: python3 scripts/check-rust-adapter.py
+      - name: Refuse incompatible linked Rust cores
+        run: python3 scripts/check-native-identity.py
       - run: bun test crates/parley-vous-wasm/test
         env:
           PARLEY_VOUS_REQUIRE_WASM: "1"

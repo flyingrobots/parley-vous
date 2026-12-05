@@ -1,0 +1,105 @@
+// Exercise the Linux CI build as a consumer would: stage it, pack with npm, verify the archive
+// against the release tree, then load the extracted tarball with the real Bun host.
+import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { loadBundledCore } from "../../../packages/parley-vous/src/core-loader.ts";
+import { checkCoreArchive } from "../../../scripts/core-artifact.ts";
+import { packCore } from "../../../scripts/pack-core.ts";
+import { MemoryHost } from "./memory-host.ts";
+import { envPath, missingInput } from "./required.ts";
+import { instantiate } from "./stub-host.ts";
+
+const modulePath = envPath("PARLEY_VOUS_WASM_MODULE");
+if (modulePath === undefined) {
+  missingInput("PARLEY_VOUS_WASM_MODULE", "the packaged bridge identity");
+} else {
+  test("the packed module and both generated schema sets are independently pinned", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pv-core-packed-"));
+    try {
+      const repo = resolve(import.meta.dir, "../../..");
+      const pkg = join(dir, "packages/parley-vous");
+      const staged = join(pkg, "core");
+      packCore(repo, modulePath, staged);
+      for (const path of ["generated/manifest.json", "crates/parley-vous-core/Cargo.toml"]) {
+        mkdirSync(join(dir, path, ".."), { recursive: true });
+        cpSync(join(repo, path), join(dir, path));
+      }
+      writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "identity-fixture", version: "0.0.1", files: ["core"] }));
+      const pack = spawnSync("npm", ["pack", "--ignore-scripts", "--pack-destination", dir], { cwd: pkg, encoding: "utf8" });
+      expect(pack.status).toBe(0);
+      const archive = join(dir, "identity-fixture-0.0.1.tgz");
+      checkCoreArchive(dir, archive);
+      expect(spawnSync("tar", ["-xzf", archive, "-C", dir]).status).toBe(0);
+      const coreDir = join(dir, "package/core");
+      const pins = JSON.parse(readFileSync(join(coreDir, "identity.json"), "utf8"));
+      const url = pathToFileURL(coreDir + "/");
+      const host = (module: WebAssembly.Module) => instantiate(module, new MemoryHost().ports()).bridge;
+      const good = loadBundledCore(url, host);
+      const rawIdentity = JSON.parse(new TextDecoder().decode(good.identity()));
+      expect(rawIdentity.schemaSetDigest).toBe(pins.schemaSetDigest);
+      expect(rawIdentity.bridgeSetDigest).toBe(pins.bridgeSetDigest);
+      // Re-pack the modified directory so the gate is presented with another tarball each
+      // time. The source metadata in the repository stays untouched.
+      const refuseArchive = () => {
+        expect(spawnSync("tar", ["-czf", archive, "-C", dir, "package"]).status).toBe(0);
+        expect(() => checkCoreArchive(dir, archive)).toThrow();
+      };
+      const pythonDir = join(dir, "packages/parley-emit-py/parley_vous/core");
+      mkdirSync(pythonDir, { recursive: true });
+      cpSync(join(staged, "identity.json"), join(pythonDir, "identity.json"));
+      const wheel = join(dir, "parley_vous-0.0.1-py3-none-any.whl");
+      const packWheel = () => {
+        const script = `
+from pathlib import Path
+from sys import argv
+from zipfile import ZipFile
+with ZipFile(argv[1], "w") as wheel:
+    for member in Path(argv[2]).iterdir():
+        wheel.write(member, "parley_vous/core/" + member.name)
+`;
+        expect(spawnSync("python3", ["-c", script, wheel, coreDir]).status).toBe(0);
+      };
+      packWheel();
+      const wheelGate = () => spawnSync(process.execPath, [join(repo, "scripts/release-gate.ts"), "verify-core", wheel], { cwd: dir, encoding: "utf8" });
+      const proved = wheelGate();
+      expect(proved.status).toBe(0);
+      expect(JSON.parse(proved.stdout)).toMatchObject({ event: "core.checked" });
+      writeFileSync(join(coreDir, "identity.json"), "null");
+      packWheel();
+      const refused = wheelGate();
+      expect(refused.status).toBe(1);
+      expect(JSON.parse(refused.stdout)).toMatchObject({ event: "error", code: "gate.artifact_mismatch" });
+      const nativeSource = join(dir, "crates/parley-vous");
+      mkdirSync(nativeSource, { recursive: true });
+      writeFileSync(join(nativeSource, "core-identity.json"), JSON.stringify(rawIdentity));
+      const native = join(dir, "parley-vous-0.0.1");
+      mkdirSync(native);
+      cpSync(join(nativeSource, "core-identity.json"), join(native, "core-identity.json"));
+      const crate = native + ".crate";
+      const packCrate = () => expect(spawnSync("tar", ["-czf", crate, "-C", dir, "parley-vous-0.0.1"]).status).toBe(0);
+      packCrate();
+      checkCoreArchive(dir, crate);
+      writeFileSync(join(native, "core-identity.json"), JSON.stringify({ ...rawIdentity, schemaSetDigest: "a".repeat(64) }));
+      packCrate();
+      expect(() => checkCoreArchive(dir, crate)).toThrow();
+      const wrong = "a".repeat(64);
+      for (const entry of [
+        { ...pins, coreSha256: wrong }, { ...pins, schemaSetDigest: wrong },
+        { ...pins, bridgeSetDigest: wrong }, { ...pins, core: "0.0.2" }, {},
+      ]) {
+        writeFileSync(join(coreDir, "identity.json"), JSON.stringify(entry));
+        refuseArchive();
+      }
+      writeFileSync(join(coreDir, "identity.json"), JSON.stringify(pins));
+      writeFileSync(join(coreDir, "parley-vous.wasm"), Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
+      refuseArchive();
+      expect(() => loadBundledCore(url, host)).toThrow(expect.objectContaining({ code: "bridge.core_digest_mismatch" }));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+}
