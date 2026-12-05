@@ -101,10 +101,19 @@ _TEMP_DIRS = []
 
 
 def _drain_pending():
-    """The fallback for a run that never reached `tearDownModule` (Ctrl-C raises
-    KeyboardInterrupt past it): removes what is still pending when the process ends."""
+    """Removes every temporary directory still pending, trying each even when an earlier one
+    fails, then raises one `OSError` naming every failure. `tearDownModule` calls it, so unittest
+    records a failure; so does the exit fallback, for a run that never reached `tearDownModule`
+    (Ctrl-C raises KeyboardInterrupt past it)."""
+    failed = []
     while _TEMP_DIRS:
-        _remove_tree(_TEMP_DIRS.pop())
+        d = _TEMP_DIRS.pop()
+        try:
+            _remove_tree(d)
+        except OSError as e:
+            failed.append(f"{d}: {e}")
+    if failed:
+        raise OSError("temporary directories could not be removed: " + "; ".join(failed))
 
 
 atexit.register(_drain_pending)
@@ -122,15 +131,7 @@ def tearDownModule():
     """Removes every temporary directory this module made. A directory that cannot be removed is
     raised here, which unittest records as an error, so the run exits nonzero (#245). (A cleanup
     registered with `unittest.addModuleCleanup` from inside a test does not run on Python 3.9.)"""
-    failed = []
-    while _TEMP_DIRS:
-        d = _TEMP_DIRS.pop()
-        try:
-            _remove_tree(d)
-        except OSError as e:
-            failed.append(f"{d}: {e}")
-    if failed:
-        raise OSError("temporary directories could not be removed: " + "; ".join(failed))
+    _drain_pending()
 
 
 def scratch():
@@ -2803,6 +2804,36 @@ class TestParleyVousNames(unittest.TestCase):
         o = run_count(d, {**env, "PARLEY_SESSION": "ses_old"}, ["count"], lambda r: None)
         self.assertNotIn("session", o.stdout.objs[0])
 
+
+
+class TempDirCleanupTest(unittest.TestCase):
+    """#245: draining the pending temporary directories tries every one, even after a failure."""
+
+    def test_a_failed_removal_does_not_stop_the_next(self):
+        first = tempfile.mkdtemp(prefix="parley-py-drain-")
+        second = tempfile.mkdtemp(prefix="parley-py-drain-")
+        saved = list(_TEMP_DIRS)
+        _TEMP_DIRS[:] = [second, first]  # popped last first: `first` is tried first
+        real = _remove_tree
+        calls = []
+
+        def flaky(path):
+            calls.append(path)
+            if path == first:
+                raise PermissionError("denied")
+            real(path)
+
+        try:
+            with unittest.mock.patch(f"{__name__}._remove_tree", flaky):
+                with self.assertRaises(OSError) as raised:
+                    _drain_pending()
+            self.assertEqual(calls, [first, second])
+            self.assertIn(first, str(raised.exception))
+            self.assertFalse(os.path.exists(second), "the second was removed")
+            self.assertEqual(_TEMP_DIRS, [])
+        finally:
+            _TEMP_DIRS[:] = saved
+            real(first)
 
 if __name__ == "__main__":
     unittest.main()
