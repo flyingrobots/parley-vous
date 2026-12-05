@@ -29,6 +29,8 @@ const QUERY: &str = r#"{"query":{"event":"query","asker":{"tool":"agent"},"view"
 /// `remove_file` when `refuse_remove` is set; otherwise the transcript's.
 struct Failing {
     inner: PathOnly,
+    race_receipt: bool,
+    other_receipt: Option<String>,
     refuse_append: Option<&'static str>,
     refuse_remove: bool,
 }
@@ -57,6 +59,16 @@ impl Filesystem for Failing {
         self.inner.create_dir_all(path, access)
     }
     fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
+        if self.race_receipt
+            && std::path::Path::new(path)
+                .extension()
+                .is_some_and(|ext| ext == "jsonl")
+        {
+            self.race_receipt = false;
+            self.inner.create_new(path, b"other writer\n", access)?;
+            self.other_receipt = Some(path.to_owned());
+            return Err(refused());
+        }
         self.inner.create_new(path, bytes, access)
     }
     fn creates_anchored(&self) -> bool {
@@ -107,6 +119,8 @@ impl Clock for FailingClock {
 fn failing(refuse_append: Option<&'static str>, refuse_remove: bool) -> Failing {
     Failing {
         inner: World::new().fs,
+        race_receipt: false,
+        other_receipt: None,
         refuse_append,
         refuse_remove,
     }
@@ -439,6 +453,96 @@ fn a_read_that_fails_after_its_query_says_the_query_was_recorded() {
 
 /// How many clock readings a read takes up to and including its query line.
 const QUERY_WRITTEN: u32 = 5;
+
+#[test]
+fn successful_start_reports_ambiguous_placement_and_abort_preserves_the_other_receipt() {
+    let mut world = World::new();
+    let mut fs = failing(None, false);
+    fs.race_receipt = true;
+    let mut bridge = Bridge::new();
+    let mut host = Host {
+        fs: &mut fs,
+        env: &world.env,
+        clock: &mut world.clock,
+        randomness: &mut world.randomness,
+        streams: &mut world.streams,
+    };
+    let started = value(&bridge.start(&mut host, COUNT.as_bytes(), br#"{"argv":["count"]}"#));
+    assert_eq!(started["outcome"]["code"], "run.started");
+    let run = u32::try_from(started["run"].as_u64().unwrap()).unwrap();
+    let other = fs.other_receipt.clone().unwrap();
+    assert_eq!(fs.read(&other).unwrap(), b"other writer\n");
+    assert_eq!(started["left"], json!([other]));
+    let aborted = value(&bridge.abort(&mut fs, run));
+    assert_eq!(
+        aborted["left"],
+        json!([]),
+        "the successfully removed bundle was this run's"
+    );
+    assert_eq!(fs.read(&other).unwrap(), b"other writer\n");
+}
+
+#[test]
+fn discovery_reports_ambiguous_placement() {
+    check_placement_result(20, br#"{"argv":["--help"]}"#, "run.discovered");
+}
+
+#[test]
+fn abandoned_start_reports_ambiguous_placement() {
+    check_placement_result(4, br#"{"argv":["count"]}"#, "run.abandoned");
+}
+
+fn check_placement_result(good: u32, argv: &[u8], expected: &str) {
+    let cleanup_fails = expected == "run.abandoned";
+    let mut fs = failing(None, cleanup_fails);
+    fs.race_receipt = true;
+    let mut clock = FailingClock { good };
+    let mut world = World::new();
+    let mut host = Host {
+        fs: &mut fs,
+        env: &world.env,
+        clock: &mut clock,
+        randomness: &mut world.randomness,
+        streams: &mut world.streams,
+    };
+    let response = value(&Bridge::new().start(&mut host, COUNT.as_bytes(), argv));
+    assert_eq!(response["outcome"]["code"], expected, "{response}");
+    let other = fs.other_receipt.clone().unwrap();
+    let mut expected_paths = Vec::new();
+    if cleanup_fails {
+        let receipt = response["line"]["paths"]["receipt"].as_str().unwrap();
+        assert!(fs.metadata(receipt).is_ok());
+        expected_paths.push(receipt.to_owned());
+        // The same removal fault also kept the temporary ignore file made during placement.
+        let directory = "/work/.parley-vous";
+        let temporary = fs
+            .list_dir(directory)
+            .unwrap()
+            .into_iter()
+            .find(|name| {
+                std::path::Path::new(name)
+                    .extension()
+                    .is_some_and(|ext| ext == "tmp")
+            })
+            .unwrap();
+        expected_paths.push(format!("{directory}/{temporary}"));
+    }
+    expected_paths.push(other.clone());
+    assert_eq!(response["left"], json!(expected_paths));
+    assert_eq!(fs.read(&other).unwrap(), b"other writer\n");
+}
+
+#[test]
+fn a_started_run_reports_an_empty_placement_list_when_nothing_was_left() {
+    for argv in [
+        br#"{"argv":["count"]}"#.as_slice(),
+        br#"{"argv":["--help"]}"#.as_slice(),
+    ] {
+        let response =
+            value(&Bridge::new().start(&mut World::new().host(), COUNT.as_bytes(), argv));
+        assert_eq!(response["left"], json!([]));
+    }
+}
 
 #[test]
 fn an_abandoned_human_run_never_reports_a_suppressed_bootstrap() {
