@@ -436,7 +436,7 @@ export interface Context {
   /** Each generated module's path relative to its package or crate directory. */
   wanted: readonly string[];
   /** Every top-level schema under `schemas/` in the working tree, and the digest of that set as generation computes `schemaSetDigest`; null with no repository. */
-  treeSet: { digest: string; bundled: Bundled[] } | null;
+  treeSet: { digest: string; bundled: Bundled[]; /** Files in the set that pin no identity: the set cannot be judged while one does. */ unpinned: string[] } | null;
   /** The version of the `parley-vous-core` crate the working tree builds; null when it names none. */
   coreVersion: string | null;
   /** Each crate's directory under `crates/`, by its name. */
@@ -454,16 +454,26 @@ export const WHEEL_HOME = "packages/parley-emit-py";
 function treeSetOf(repo: string): Context["treeSet"] {
   const dir = join(repo, "schemas");
   if (!existsSync(dir)) return null;
-  const files: Record<string, string> = {}, bundled: Bundled[] = [];
+  const files: Record<string, string> = {}, bundled: Bundled[] = [], unpinned: string[] = [];
   for (const f of readdirSync(dir).filter((x) => x.endsWith(".schema.json")).sort()) {
     const bytes = readFileSync(join(dir, f)), text = bytes.toString("utf8"), doc = readDef(text), pair = pairOf(doc.value);
     files[f] = sha256(bytes);
     if (pair) bundled.push({ ...pair, schema: doc.value, file: f, text, problem: doc.problem });
+    else unpinned.push(`schemas/${f}`);
   }
-  return { digest: pinnedSetDigest(files), bundled };
+  return { digest: pinnedSetDigest(files), bundled, unpinned };
 }
 
 const hex64 = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
+/** A regular file's bytes, or null for anything else: absent, a directory, unreadable. An archive is data, so its shape is never trusted. */
+function readRegular(path: string): Buffer | null {
+  try { return statSync(path).isFile() ? readFileSync(path) : null; } catch { return null; }
+}
+/** Why the working tree's set cannot stand for the set a core embeds, or null when it can. */
+function treeSetProblem(set: NonNullable<Context["treeSet"]>): string | null {
+  return set.unpinned.length === 0 ? null
+    : `the set is read from the working tree, and ${set.unpinned.join(", ")} pins no (id, version) by const: it is inside the set the digest names, so its identity cannot be judged`;
+}
 /** The SHA-256 of each wanted generated module the directory holds, by its relative path. */
 function modulesIn(dir: string, wanted: readonly string[]): Record<string, string> {
   const out: Record<string, string> = {};
@@ -494,26 +504,32 @@ function readCrateDir(root: string, as: Pick<Inventory, "source" | "path" | "sha
   const home = ctx.crates.get(name);
   const found = { ...base, name, version, declared: declaredUnder(root, /\.rs$/), modules: modulesIn(root, ctx.wanted), ...(home ? { home } : {}) };
   const unreadable = (problem: string): Inventory => ({ ...found, unreadable: { code: "inventory.unreadable", problem } });
-  const data = join(root, "schema-data/schemas");
-  if (existsSync(data) && statSync(data).isDirectory()) {
+  // Only the core crate embeds the set; any other crate is judged by the core it links, whatever copies it carries.
+  if (name === CORE_CRATE) {
+    const data = join(root, "schema-data/schemas");
+    if (!existsSync(data) || !statSync(data).isDirectory()) return unreadable(`${CORE_CRATE} carries no schema-data/schemas/, so the set it embeds cannot be read from it`);
     const files: Record<string, string> = {}, bundled: Bundled[] = [];
     for (const f of readdirSync(data).filter((x) => x.endsWith(".schema.json")).sort()) {
-      const bytes = readFileSync(join(data, f)), text = bytes.toString("utf8"), doc = readDef(text), pair = pairOf(doc.value);
+      const bytes = readRegular(join(data, f));
+      if (!bytes) return unreadable(`schema-data/schemas/${f} is not a regular file`);
+      const text = bytes.toString("utf8"), doc = readDef(text), pair = pairOf(doc.value);
       if (!pair) return unreadable(`schema-data/schemas/${f} pins no (id, version) by const, so the identity the crate embeds cannot be read from it`);
       files[f] = sha256(bytes);
       bundled.push({ ...pair, schema: doc.value, file: f, text, problem: doc.problem });
     }
-    const stated = (parseJson(existsSync(join(root, "schema-data/generated/manifest.json")) ? readFileSync(join(root, "schema-data/generated/manifest.json")) : "") as { bundle?: { schemaSetDigest?: unknown } } | undefined)?.bundle?.schemaSetDigest;
+    const stated = (parseJson(readRegular(join(root, "schema-data/generated/manifest.json")) ?? "") as { bundle?: { schemaSetDigest?: unknown } } | undefined)?.bundle?.schemaSetDigest;
     if (!hex64(stated)) return unreadable("the crate embeds schema-data/schemas/, and schema-data/generated/manifest.json states no schemaSetDigest, so the set the core reports as its identity cannot be compared with the files it embeds");
     return { ...found, bundled, setDigest: pinnedSetDigest(files), core: stated };
   }
   if (existsSync(join(root, "core-identity.json"))) {
-    const identity = parseJson(readFileSync(join(root, "core-identity.json"))) as { core?: unknown; schemaSetDigest?: unknown } | undefined;
+    const identity = parseJson(readRegular(join(root, "core-identity.json")) ?? "") as { core?: unknown; schemaSetDigest?: unknown } | undefined;
     if (!hex64(identity?.schemaSetDigest) || typeof identity?.core !== "string") return unreadable("core-identity.json states no core version and schemaSetDigest, so the schema set the linked core embeds cannot be identified");
     const dep = manifest.dependencies?.[CORE_CRATE];
     const req = typeof dep === "string" ? dep : (dep as { version?: unknown } | undefined)?.version;
     if (req !== `=${identity.core}`) return unreadable(`the crate's dependency on ${CORE_CRATE} is ${req === undefined ? "absent" : JSON.stringify(req)}, and its core-identity.json names core ${identity.core}: only an exact requirement, =${identity.core}, links the core whose set the identity names`);
     if (ctx.coreVersion === null || identity.core !== ctx.coreVersion || !ctx.treeSet) return unreadable(`the crate links ${CORE_CRATE} ${identity.core}, and this repository builds ${ctx.coreVersion === null ? "no core version" : `core ${ctx.coreVersion}`}: the set that core embeds cannot be read from this repository`);
+    const problem = treeSetProblem(ctx.treeSet);
+    if (problem) return unreadable(problem);
     return { ...found, bundled: ctx.treeSet.bundled, setDigest: ctx.treeSet.digest, core: identity.schemaSetDigest };
   }
   return unreadable(`the crate carries neither the schema set (schema-data/schemas/, as ${CORE_CRATE} does) nor the identity of the core it links (core-identity.json), so it has no schema inventory to read`);
@@ -527,9 +543,9 @@ function readCrateDir(root: string, as: Pick<Inventory, "source" | "path" | "sha
  */
 function readWheelDir(root: string, as: Pick<Inventory, "source" | "path" | "sha256">, ctx: Context): Inventory {
   const base = { ...as, name: basename(as.path), version: null, pin: null, bundled: [], declared: [] };
-  const infos = readdirSync(root).filter((d) => d.endsWith(".dist-info") && existsSync(join(root, d, "METADATA")));
+  const infos = readdirSync(root).filter((d) => d.endsWith(".dist-info")).flatMap((d) => { const b = readRegular(join(root, d, "METADATA")); return b ? [b] : []; });
   if (infos.length !== 1) return { ...base, unreadable: { code: "artifact.unreadable", problem: `the wheel holds ${infos.length} .dist-info/METADATA files, and a wheel holds one: it is not a wheel` } };
-  const headers = readFileSync(join(root, infos[0]!, "METADATA"), "utf8").split(/\r?\n\r?\n/)[0] ?? "";
+  const headers = infos[0]!.toString("utf8").split(/\r?\n\r?\n/)[0] ?? "";
   const field = (n: string) => new RegExp(`^${n}:[ \\t]*(.+?)[ \\t]*$`, "mi").exec(headers)?.[1] ?? null;
   const name = field("Name") ?? base.name, version = field("Version");
   const blocks: { file: string; parsed: ReturnType<typeof parsePyBundle> }[] = [];
@@ -545,13 +561,15 @@ function readWheelDir(root: string, as: Pick<Inventory, "source" | "path" | "sha
   const identity = join(root, WHEEL_CORE, "identity.json");
   let core: string | undefined;
   if (existsSync(identity) || existsSync(join(root, WHEEL_CORE, "parley-vous.wasm"))) {
-    const stated = (parseJson(existsSync(identity) ? readFileSync(identity) : "") as { schemaSetDigest?: unknown } | undefined)?.schemaSetDigest;
+    const stated = (parseJson(readRegular(identity) ?? "") as { schemaSetDigest?: unknown } | undefined)?.schemaSetDigest;
     if (!hex64(stated)) return unreadable(`the wheel ships a core, and ${WHEEL_CORE}/identity.json states no schemaSetDigest, so the schema set the core embeds cannot be identified`);
     core = stated;
   }
   if (block) return { ...found, pin: block.pin, bundled: block.bundled, setDigest: block.pin ? pinnedSetDigest(block.pin.files) : null, ...(core === undefined ? {} : { core }) };
   if (core === undefined) return unreadable(`the wheel carries neither a core (${WHEEL_CORE}/identity.json) nor a schema block, so it has no schema inventory to read`);
   if (!ctx.treeSet) return unreadable("the wheel's set is the one its core embeds, and there is no repository to read that set from");
+  const problem = treeSetProblem(ctx.treeSet);
+  if (problem) return unreadable(problem);
   return { ...found, bundled: ctx.treeSet.bundled, setDigest: ctx.treeSet.digest, core };
 }
 
