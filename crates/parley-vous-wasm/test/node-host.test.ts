@@ -11,7 +11,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { nodePorts } from "./node-host.ts";
+import { nodePorts } from "../../../packages/parley-vous/src/core/node-host.ts";
 import { envPath, missingInput } from "./required.ts";
 import { instantiate, type Ports } from "./stub-host.ts";
 
