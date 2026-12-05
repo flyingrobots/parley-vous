@@ -40,6 +40,10 @@ the entry under it names each schema version it releases, and those are separate
 
 - **The generated message types refuse `null` where a schema forbids it** (spec §1.5 rule 3; flyingrobots/parley-vous#223, wesley-parley-vous#19). `config.wesleyParleyVous` moves to `0.1.0-alpha.2` and the types are regenerated: an `Option` field refuses a `null` instead of reading it as absent, and the module names `::alloc::` paths, so the core drops its `extern crate alloc as std;` alias. The two `messages_limits.rs` tests that pinned the old reading and the two `line_vectors.rs` pins become refusals. No schema moves.
 
+### Fixed in the core
+
+- **A read without a working directory says so** (flyingrobots/parley-vous#427). A query or a drill-down whose working directory could not be read returned having written nothing; it now writes spec §3.2's one `startup.failed` line (`startup.receipt_unwritable`) on stderr, as a tool's own start does, and the bridge's `read` answers with that startup code. `QueryError::Cwd` and the bridge outcome `read.cwd_unavailable` are gone.
+
 ### Added to the core
 
 - **A load's allocations are shown linear in the number of receipts** (flyingrobots/parley-vous#409). `read_scale` counts the allocator calls a load makes per receipt at 1,000 and 10,000 receipts of two shapes and fails if the ratio reaches 1.25; the count is the same at both sizes (about 3,385 per five-record receipt, 1,370 per one-record receipt). Grouping by run is n log n by design (`BTreeMap`), which the counter does not see; no step rescans the receipts per receipt. `core-query.md` says what this does and does not establish about #140's timings. The tests in `read_scale` now run one at a time, since its allocator counters are process-wide.
