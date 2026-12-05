@@ -109,7 +109,7 @@ fn pe15b_failed_renderer_falls_back_and_result_precedes_warning() {
 #[test]
 fn pe18e_failing_on_every_line_warns_once_and_stops_calling_renderer() {
     let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let invoked = calls.clone();
+    let invoked = std::sync::Arc::clone(&calls);
     let (mut w, mut run) = human(false, move |_| {
         invoked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Err(RenderFailed)
@@ -148,4 +148,94 @@ fn pe35j_default_and_custom_renderers_preserve_integer_digits() {
             assert!(stdout.starts_with("result: {") && stdout.contains(wide));
         }
     }
+}
+
+#[test]
+fn renderer_failing_first_on_end_warns_before_the_final_record() {
+    let (mut w, mut run) = human(false, |line| {
+        if line["event"] == "end" {
+            Err(RenderFailed)
+        } else {
+            Ok(None)
+        }
+    });
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let records = receipt(&w, &run);
+    assert_eq!(events(&records), ["receipt.head", "warning", "end"]);
+    assert_eq!(records[1]["seq"], 2);
+    assert_eq!(records[2]["seq"], 3);
+    assert_eq!(text(&w, StreamName::Stdout), "");
+}
+
+#[test]
+fn renderer_receives_scrubbed_values_and_its_own_text_is_scrubbed() {
+    let mut w = world();
+    let mut run = started_with_output(
+        &mut w,
+        &["synthetic-example"],
+        &Map::new(),
+        OutputMode::human(true, |line| {
+            if line["event"] != "result" {
+                return Ok(None);
+            }
+            assert_eq!(line["value"], "[redacted]");
+            Ok(Some("synthetic-example".into()))
+        }),
+    );
+    let r = record(
+        r#"{"event":"result","value":"synthetic-example","_schema":{"id":"x.result","version":"1.0.0"}}"#,
+    );
+    run.hold_schema(
+        "x.result",
+        "1.0.0",
+        json!({"type":"object","properties":{"value":{"type":"string"}}}),
+    );
+    emit(&mut w, &mut run, Route::Stdout, &r);
+    end(&mut w, &mut run, 0);
+    assert_eq!(text(&w, StreamName::Stdout), "[redacted]");
+}
+
+#[test]
+fn built_in_prose_keeps_startup_failure_on_stderr() {
+    let mut w = world();
+    let cfg = StartConfig {
+        session: Some("private-session"),
+        ..config(&["private-session"])
+    };
+    let _failure = parley_vous_core::write::reserve_run_with_output(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut MemoryRandomness::from_seed(11),
+        &mut w.streams,
+        &cfg,
+        OutputMode::prose(),
+    )
+    .unwrap_err();
+    assert!(
+        text(&w, StreamName::Stderr).starts_with("startup failed startup.secret_in_identity: ")
+    );
+    assert!(!text(&w, StreamName::Stderr).contains("private-session"));
+    assert_eq!(text(&w, StreamName::Stdout), "");
+}
+
+#[test]
+fn pe35j_diagnostic_detail_and_host_exception_remain_exact() {
+    let wide = "987654321098765432109876543210";
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    let error = record(&format!(
+        r#"{{"event":"error","code":"app.failed","problem":"failed","measured":{{"count":{wide}}},"detail":{{"count":{wide}}},"_schema":{{"id":"parley-vous.error","version":"1.0.0"}}}}"#
+    ));
+    emit(&mut w, &mut run, Route::Stderr, &error);
+    run.uncaught(&mut w.fs, &mut w.clock, &mut w.streams, wide)
+        .unwrap();
+    assert_eq!(end(&mut w, &mut run, 2), 2);
+    let diagnostics = lines(&w, StreamName::Stderr);
+    assert_eq!(diagnostics[0]["detail"]["count"].to_string(), wide);
+    assert_eq!(diagnostics[0]["measured"]["count"].to_string(), wide);
+    assert_eq!(diagnostics[1]["code"], "uncaught.exception");
+    assert_eq!(diagnostics[1]["problem"], wide);
+    let receipt = receipt(&w, &run);
+    assert_eq!(diagnostics.as_slice(), &receipt[1..3]);
 }

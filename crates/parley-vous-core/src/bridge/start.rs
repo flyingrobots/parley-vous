@@ -8,8 +8,8 @@
 //!    every command and their values from `argv` and the environment, for a discovery run the
 //!    discovery lines once, to refuse a declaration they cannot describe before any receipt exists
 //!    (`startup.declaration_invalid`), `resolved` and `inv`. A failure here is reported by
-//!    [`reserve_run`] as the startup failure it is, after its own checks.
-//! 2. The run id, the receipt and the bootstrap line ([`reserve_run`], `Reserved::bootstrap`).
+//!    [`reserve_run_with_output`] as the startup failure it is, after its own checks.
+//! 2. The run id, the receipt and the bootstrap line ([`reserve_run_with_output`], `Reserved::bootstrap`).
 //! 3. The head ([`build_head`], [`Run::write_head`]): `argv` is the tool's name and then the
 //!    arguments; `resolved` is `{"command", "args"}`, or `{"discovery", "command"}` for a
 //!    discovery run; no input is declared; the effects are the command's (a discovery run reads
@@ -39,8 +39,9 @@ use super::session::{Bridge, Host};
 use crate::messages::HeadEffects;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{
-    Bookkeeping, Effects, HeadInput, Invocation, Place, Refusal, Run, SINK_FAILED_STATUS,
-    StartError, Supplied, ToolSpec, build_head, reserve_run,
+    Bookkeeping, Effects, HeadInput, Invocation, OutputMode, Place, Refusal, Run,
+    SINK_FAILED_STATUS, StartError, Supplied, ToolSpec, build_head, human_requested,
+    reserve_run_with_output,
 };
 
 /// What a start came to when the run is already over, before it is written as a [`StartOutcome`].
@@ -166,13 +167,23 @@ where
     let env = ReadOnce::new(host.env);
     let asked = Asked::new(&env, declaration, configuration, spec);
     let config = asked.config();
-    let started = reserve_run(
+    let human = asked.invocation.as_ref().map_or_else(
+        || human_requested(&configuration.argv),
+        |invocation| invocation.human,
+    );
+    let output = if human {
+        OutputMode::prose()
+    } else {
+        OutputMode::default()
+    };
+    let started = reserve_run_with_output(
         host.fs,
         &env,
         host.clock,
         host.randomness,
         host.streams,
         &config,
+        output,
     )
     .and_then(|reserved| reserved.bootstrap(host.fs, host.clock, host.streams, &config));
     let mut run = match started {

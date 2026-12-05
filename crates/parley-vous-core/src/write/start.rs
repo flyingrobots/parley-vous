@@ -102,6 +102,7 @@ pub enum StartError {
 /// A run with a run id and a receipt that exists, empty, and no line written yet.
 #[derive(Debug)]
 pub struct Reserved {
+    output: super::OutputMode,
     writer: LineWriter,
     place: Place,
     /// The shared history stream (spec §8), resolved once the receipt is placed.
@@ -111,6 +112,7 @@ pub struct Reserved {
 /// A run that has announced its receipt.
 #[derive(Debug)]
 pub struct Started {
+    pub(super) output: super::OutputMode,
     /// The run's writer: its next `seq` is 1, the receipt head's.
     pub writer: LineWriter,
     /// Where the receipt is.
@@ -180,7 +182,7 @@ pub fn reserve_run_with_output<
     randomness: &mut R,
     streams: &mut S,
     config: &StartConfig<'_>,
-    _output: super::OutputMode,
+    mut output: super::OutputMode,
 ) -> Result<Reserved, StartError> {
     // Nothing is created, and no id is spent, for a clock no line can carry.
     line_time(clock.wall()).map_err(|refusal| StartError::Refused {
@@ -228,6 +230,7 @@ pub fn reserve_run_with_output<
                 // Opt-in and unable to fail the run: resolved only once the run has a receipt.
                 let history = History::open(fs, env, clock, &config.secrets);
                 return Ok(Reserved {
+                    output,
                     writer,
                     place,
                     history,
@@ -236,7 +239,7 @@ pub fn reserve_run_with_output<
             Err(failure) => failure,
         }
     };
-    match say(&mut writer, clock, streams, config, failure) {
+    match say(&mut writer, clock, streams, config, failure, &mut output) {
         Ok(failed) => Err(StartError::Failed(Box::new(failed))),
         Err(refusal) => Err(StartError::Refused {
             refusal,
@@ -254,6 +257,7 @@ fn say<C: Clock, S: Streams>(
     streams: &mut S,
     config: &StartConfig<'_>,
     failure: StartupFailure,
+    output: &mut super::OutputMode,
 ) -> Result<StartFailed, Refusal> {
     let message = StartupFailed {
         event: String::from("startup.failed"),
@@ -276,7 +280,9 @@ fn say<C: Clock, S: Streams>(
     let record =
         Record::from_message(&message)?.ordered(&["tool", "v", "code", "problem", "remedy"]);
     let line = writer.line(clock, &record, &Scrub::Writer { verbatim: &[] })?;
-    let stderr_failure = streams.write(StreamName::Stderr, &line.to_bytes()).err();
+    let stderr_failure = output
+        .write(streams, StreamName::Stderr, &line, writer.secrets())
+        .err();
     Ok(StartFailed {
         status: STARTUP_FAILED_STATUS,
         failure,
@@ -368,8 +374,12 @@ impl Reserved {
                 });
             }
         };
-        let stdout_failure = streams.write(StreamName::Stdout, &line.to_bytes()).err();
+        let stdout_failure = self
+            .output
+            .write(streams, StreamName::Stdout, &line, self.writer.secrets())
+            .err();
         Ok(Started {
+            output: self.output,
             writer: self.writer,
             place: self.place,
             bootstrap: line,
@@ -393,7 +403,14 @@ impl Reserved {
     ) -> StartFailed {
         let receipt_left = remove_receipt(fs, &self.place);
         self.history.close(fs);
-        match say(&mut self.writer, clock, streams, config, failure.clone()) {
+        match say(
+            &mut self.writer,
+            clock,
+            streams,
+            config,
+            failure.clone(),
+            &mut self.output,
+        ) {
             Ok(mut failed) => {
                 failed.receipt_left = receipt_left;
                 failed
@@ -544,7 +561,10 @@ impl Started {
         } else {
             None
         };
-        written.stderr_failure = streams.write(StreamName::Stderr, &line.to_bytes()).err();
+        written.stderr_failure = self
+            .output
+            .write(streams, StreamName::Stderr, &line, self.writer.secrets())
+            .err();
         written.line = Some(line);
         written
     }
