@@ -14,7 +14,7 @@ if (!modulePath) {
   const calls = readFileSync(new URL("../../parley-vous-core/tests/fixtures/bridge/calls.jsonl", import.meta.url), "utf8");
   const { declaration, configuration } = JSON.parse(calls.split("\n")[1]!);
   const schema = { id: "count.result", version: "1.0.0" };
-  function open(refuseResult?: "stdout" | "receipt") {
+  function open(refuseResult?: "stdout" | "receipt", declarationText: string = declaration) {
     const host = new MemoryHost();
     const ports = host.ports();
     const bridge = instantiateBridge(module, {
@@ -32,9 +32,9 @@ if (!modulePath) {
         return ports.write(stream, bytes);
       },
     });
-    const started = JSON.parse(Buffer.from(bridge.start(Buffer.from(declaration), Buffer.from(configuration))).toString());
+    const started = JSON.parse(Buffer.from(bridge.start(Buffer.from(declarationText), Buffer.from(configuration))).toString());
     expect(started.outcome.code).toBe("run.started");
-    return { run: new OpenedRun(bridge, started.run), host };
+    return { run: new OpenedRun(bridge, started.run), host, bridge, handle: started.run as number };
   }
 
   test("the handle returns the core's seq and carries exact callback values to the intended sinks", () => {
@@ -75,11 +75,71 @@ if (!modulePath) {
     expect(run.end()).toBe(4);
     run.close();
   });
-  test("unsupported receipt copies are refused before emission and abort reports core cleanup", () => {
+  test("result, page and error preserve the core's exact stream and receipt bytes", () => {
+    const { run, host } = open();
+    const reference = open();
+    const encode = (text: string) => Buffer.from(text, "utf8");
+    const raw = (json: string) => {
+      const bytes = reference.bridge.emit(reference.handle, encode(json));
+      const reply = JSON.parse(Buffer.from(bytes).toString("utf8"));
+      expect(reply.outcome.code).toBe("write.written");
+      return reply.line.seq;
+    };
+
+    let reads = 0;
+    const receiptExtra = {
+      toJSON() {
+        reads++;
+        return { debug: "detail hunter2", exact: 123456789012345678901234567890n, omitted: undefined, literal: null };
+      },
+    };
+    const resultSeq = raw('{"route":"stdout","record":{"event":"result","_schema":{"id":"count.result","version":"1.0.0"}},"receiptExtra":{"debug":"detail hunter2","exact":123456789012345678901234567890,"literal":null}}');
+    expect(run.result({ event: "result" }, schema, receiptExtra)).toBe(resultSeq);
+    expect(reads).toBe(1);
+    const pageSeq = raw('{"route":"stdout","record":{"event":"page","has_more":false,"_schema":{"id":"parley-vous.page","version":"1.0.0"}},"receiptExtra":{"rows":["receipt row"]}}');
+    expect(run.page(null, false, {}, { rows: ["receipt row"] })).toBe(pageSeq);
+    const errorSeq = raw('{"route":"stderr","record":{"event":"error","code":"tool.err","problem":"failed","_schema":{"id":"parley-vous.error","version":"1.0.0"}},"receiptExtra":{"detail":{"stack":"receipt stack"}}}');
+    expect(run.error({ code: "tool.err", problem: "failed" }, { detail: { stack: "receipt stack" } })).toBe(errorSeq);
+
+    expect(run.end()).toBe(reference.run.end());
+    run.close();
+    reference.run.close();
+    for (const stream of ["stdout", "stderr"] as const) {
+      expect(host.written(stream)).toEqual(reference.host.written(stream));
+      expect(Buffer.from(host.written(stream)).toString("utf8")).not.toMatch(/receipt row|receipt stack|detail hunter2|123456789012345678901234567890/);
+    }
+    expect(host.files()).toEqual(reference.host.files());
+    const receipt = host.files().find(([path]) => path.endsWith(".jsonl"))?.[1];
+    expect(receipt).toContain('"exact":123456789012345678901234567890');
+    expect(receipt).toContain('"literal":null');
+    expect(receipt).toContain('detail [redacted]');
+    expect(receipt).toContain('receipt row');
+    expect(receipt).toContain('receipt stack');
+    expect(receipt).not.toMatch(/hunter2|"omitted"/);
+  });
+  test("a redaction conflict reports the pointer within the public receipt copy", () => {
+    const limited = JSON.parse(declaration);
+    limited.commands[0].emits[0].schema.properties["x/y~z"] = { type: "string", maxLength: 7 };
+    const { run } = open(undefined, JSON.stringify(limited));
+    let refusal: unknown;
+    try {
+      run.result({ event: "result" }, schema, { "x/y~z": "hunter2" });
+    } catch (error) {
+      refusal = error;
+    }
+    expect(refusal).toMatchObject({ name: "ParleyRedactionConflict", pointers: ["/x~1y~0z"] });
+    expect(run.end()).toBe(4);
+    run.close();
+  });
+  test("unwritable and conflicting receipt extras do not emit, and abort reports core cleanup", () => {
     const { run, host } = open();
     const before = host.written("stdout");
-    expect(() => run.result({ event: "result" }, schema, { private: "receipt only" })).toThrow(/receiptExtra/);
+    const files = host.files();
+    expect(() => run.page(null, false, {}, { sample: Infinity })).toThrow(TypeError);
+    expect(() => run.result({ event: "result", same: 1 }, schema, { same: 2 })).toThrow(/write.copies_disagree.*\/receiptExtra\/same/);
     expect(host.written("stdout")).toEqual(before);
+    expect(host.files()).toEqual(files);
+    expect(run.result({ event: "result" }, schema, {})).toBe(2);
     expect(() => run.close()).toThrow(/bridge.run_open/);
     expect(run.abort()).toEqual([]);
     expect(run.abort()).toEqual([]);
