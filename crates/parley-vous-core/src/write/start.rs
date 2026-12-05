@@ -324,8 +324,12 @@ where
 /// candidates and the names listed, and each step is a new id.
 ///
 /// When a directory cannot be listed no id is shown free, and the first step that is none of
-/// the ids known to be taken is used unproven. When every step carries a declared secret, the
-/// line names the placeholder, §3.2's one case for it.
+/// the ids known to be taken is used **unproven**. That is accepted by the retention threat
+/// model (owner's ruling of 2026-12-04, `retain` module, "Threat model"): run-id uniqueness is
+/// probabilistic, not an enforced invariant, and a random source that repeats every candidate
+/// together with a host error at the last listing is outside the guarantee (spec §2.1). When
+/// every step carries a declared secret, the line names the placeholder, §3.2's one case for it,
+/// and never otherwise.
 fn failure_id<F: Filesystem, C: Clock, R: Randomness>(
     fs: &F,
     clock: &mut C,
