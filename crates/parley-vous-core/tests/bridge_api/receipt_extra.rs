@@ -50,10 +50,12 @@ fn distinct_copies_share_the_envelope_and_scrub_receipt_only_secrets() {
     let wire = std::str::from_utf8(&bytes).unwrap();
     assert!(wire.contains(&format!(r#""line":{emitted}"#)));
     let files = world.files();
+    let bootstrap: serde_json::Value =
+        serde_json::from_str(stdout.lines().next().unwrap()).unwrap();
     let receipt_text = files
         .lines()
         .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
-        .find(|file| file["path"].as_str().unwrap().ends_with(".jsonl"))
+        .find(|file| file["path"] == bootstrap["paths"]["receipt"])
         .unwrap();
     let receipt_line = receipt_text["text"]
         .as_str()
@@ -129,5 +131,103 @@ fn arbitrary_records_cannot_select_writer_scrubbing_exemptions() {
     let result = emit(&mut bridge, &mut world, run, &req);
     assert_eq!(code(&result), "bridge.payload_invalid");
     assert_eq!(pointers(&result), ["/writer"]);
+    assert!(!world.files().contains("hunter2"));
+}
+
+#[test]
+fn numeric_refusals_never_reveal_a_secret_in_the_original_receipt_spelling() {
+    let mut world = World::new();
+    let mut bridge = Bridge::new();
+    let open = start(
+        &mut bridge,
+        &mut world,
+        COUNT,
+        r#"{"argv":["count","--token","E-10"]}"#,
+    );
+    let run = u32::try_from(open["run"].as_u64().unwrap()).unwrap();
+    let answer = emit(
+        &mut bridge,
+        &mut world,
+        run,
+        &request(r#"{"debug":1.000000000000000000001E-10}"#),
+    );
+    assert_eq!(code(&answer), "write.unrepresentable", "{answer}");
+    assert_eq!(answer["outcome"]["withheld"], 1);
+    assert!(answer["outcome"].get("tokens").is_none());
+    assert!(!answer.to_string().contains("E-10"));
+}
+
+#[test]
+fn a_receipt_only_route_returns_one_complete_line() {
+    let mut world = World::new();
+    let mut bridge = Bridge::new();
+    let run = open(&mut world, &mut bridge);
+    let before = world.stdout();
+    let req = request(r#"{"details":["one",null]}"#)
+        .replace(r#""stdout""#, r#""receipt""#)
+        .replace(r#""event":"result""#, r#""event":"progress""#);
+    let answer = emit(&mut bridge, &mut world, run, &req);
+    assert_eq!(code(&answer), "write.written", "{answer}");
+    assert_eq!(answer["line"]["details"], json!(["one", null]));
+    assert!(answer.get("receiptCopy").is_none());
+    assert_eq!(world.stdout(), before);
+}
+
+#[test]
+fn an_unconfirmed_append_reports_the_constructed_copy_and_keeps_it_out_of_stdout() {
+    use parley_vous_core::memory::{Fault, Op, Paths};
+    use parley_vous_core::port::FsErrorKind;
+    let mut world = World::new();
+    let mut bridge = Bridge::new();
+    let run = open(&mut world, &mut bridge);
+    world
+        .fs
+        .0
+        .inject(
+            Op::Append,
+            Paths::Under("/work"),
+            Fault::Refuse(FsErrorKind::Other, "refused".into()),
+            0,
+            Some(1),
+        )
+        .unwrap();
+    let answer = emit(
+        &mut bridge,
+        &mut world,
+        run,
+        &request(r#"{"trace":"private-debug-evidence"}"#),
+    );
+    assert_eq!(code(&answer), "write.unconfirmed", "{answer}");
+    assert_eq!(answer["receiptCopy"]["trace"], "private-debug-evidence");
+    assert!(answer["line"].get("trace").is_none());
+    assert!(!world.stdout().contains("private-debug-evidence"));
+    assert!(!world.files().contains("private-debug-evidence"));
+}
+
+#[test]
+fn a_redaction_conflict_in_a_receipt_only_field_names_its_escaped_input_pointer() {
+    let mut world = World::new();
+    let mut bridge = Bridge::new();
+    let declaration = COUNT.replace(
+        r#""schema":{"type":"object"}"#,
+        r#""schema":{"type":"object","properties":{"x/y~z":{"type":"string","maxLength":7}}}"#,
+    );
+    let opened = start(
+        &mut bridge,
+        &mut world,
+        &declaration,
+        r#"{"argv":["count","--token","hunter2"]}"#,
+    );
+    let run = u32::try_from(opened["run"].as_u64().unwrap()).unwrap();
+    let answer = emit(
+        &mut bridge,
+        &mut world,
+        run,
+        &request(r#"{"x/y~z":"hunter2"}"#),
+    );
+    assert_eq!(code(&answer), "redaction.schema_conflict", "{answer}");
+    assert_eq!(pointers(&answer), ["/receiptExtra/x~1y~0z"]);
+    assert!(answer.get("line").is_none());
+    assert!(answer.get("receiptCopy").is_none());
     assert!(!world.files().contains("hunter2"));
 }

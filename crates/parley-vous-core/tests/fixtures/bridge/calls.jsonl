@@ -8,6 +8,7 @@
 {"op":"emit","run":1,"request":"{\"record\":{\"event\":\"end\",\"_schema\":{\"id\":\"count.result\",\"version\":\"1.0.0\"}},\"route\":\"stdout\"}"}
 {"op":"emit","run":99,"request":"{\"record\":{\"event\":\"result\",\"_schema\":{\"id\":\"count.result\",\"version\":\"1.0.0\"}},\"route\":\"stdout\"}"}
 {"op":"close","run":1}
+{"op":"emit","run":1,"request":"{\"record\":{\"event\":\"result\",\"_schema\":{\"id\":\"count.result\",\"version\":\"1.0.0\"}},\"route\":\"stdout\",\"receiptExtra\":{\"debug\":\"detail hunter2\",\"omitted\":null,\"n\":123456789012345678901234567890}}"}
 {"op":"end","run":1,"status":3}
 {"op":"end","run":1,"status":0}
 {"op":"emit","run":1,"request":"{\"record\":{\"event\":\"result\",\"n\":3,\"_schema\":{\"id\":\"count.result\",\"version\":\"1.0.0\"}},\"route\":\"stdout\"}"}

@@ -244,9 +244,10 @@ interface bridge {
   /// `startup.` code (status 3) and `run.abandoned` (status 4) are runs already over, with no handle.
   start: func(declaration: list<u8>, configuration: list<u8>) -> list<u8>;
   /// Writes one record of the open run `run`, an `EmitRequest` (the record, with its `_schema` pair
-  /// and no `t`, `seq` or `run`, and the route): an `EmitOutcome`. `write.written` holds the line as
-  /// written, and the `sidecar` line when the record was stored beside the receipt; a refusal is the
-  /// writer's code, with the run as the writer leaves it.
+  /// and no `t`, `seq` or `run`, the route and optional `receiptExtra` members). The `EmitOutcome`
+  /// holds the line, its distinct `receiptCopy` when present, and the `sidecar` reference when
+  /// stored beside the receipt. Both inputs are caller data subject to the run's redaction rules.
+  /// A refusal is the writer's code, with the run as the writer leaves it.
   emit: func(run: run-handle, request: list<u8>) -> list<u8>;
   /// Ends the run `run` with the tool's exit `status`: an `EndOutcome`. `run.ended` holds the status
   /// the process exits with and the `end` line; a reserved status the run has not earned is
