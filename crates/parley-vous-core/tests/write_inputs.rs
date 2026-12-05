@@ -1413,3 +1413,13 @@ fn a_secret_in_the_path_is_never_in_the_warning() {
     let (_, problem, _) = warnings.first().unwrap();
     assert!(!problem.contains("hunter2"), "{problem}");
 }
+
+#[test]
+fn a_declared_directory_with_no_tree_role_is_not_warned_about() {
+    // Codex on #401: a directory is digested as a tree whatever its role, so it is not this
+    // rule's, which is for files.
+    let mut fs = fs();
+    put(&mut fs, "/work/d/x.txt", "x");
+    let mut inputs = inputs_of(vec![file("d")], &[]);
+    assert_eq!(settle_warnings(&mut fs, &mut inputs), Vec::new());
+}

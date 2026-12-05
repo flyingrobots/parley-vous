@@ -3207,3 +3207,48 @@ fn an_input_warning_whose_path_was_redacted_has_its_redaction_recorded() {
         "{r:?}"
     );
 }
+
+#[test]
+fn an_input_warning_keeps_the_marker_settlement_wrote() {
+    // Codex on #401: a secret that is part of the marker (`red`) is not scrubbed again into
+    // `[[redacted]acted]`; the warning names the path as the descriptor does.
+    let mut w = world();
+    w.fs.create_new("/work/red.txt", b"a", Access::Default)
+        .unwrap();
+    let mut run = started(&mut w, &["red"], &Map::new());
+    let resolved = Map::new();
+    let question = Question {
+        tool: "count",
+        version: "0.1.0",
+        command: "count",
+        resolved: &resolved,
+    };
+    let declared = vec![DeclaredInput {
+        path: "red.txt".into(),
+        role: None,
+        exclude: vec![],
+        digest_at_end: false,
+    }];
+    let mut inputs = Inputs::new("/work", declared, SecretSet::new(["red"])).unwrap();
+    let settled = inputs.settle(&mut w.fs, &question).unwrap().unwrap();
+    run.emit(
+        &mut w.fs,
+        &mut w.clock,
+        &mut w.streams,
+        Route::Stderr,
+        settled.warnings().first().unwrap().record(),
+        &Scrub::Writer { verbatim: &[] },
+    )
+    .unwrap();
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let r = receipt(&w, &run);
+    let problem = r
+        .iter()
+        .find(|l| l["code"] == "input.digested_at_end")
+        .unwrap()["problem"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(problem.contains("[redacted].txt"), "{problem}");
+    assert!(!problem.contains("[[redacted]"), "{problem}");
+}
