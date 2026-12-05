@@ -500,3 +500,59 @@ fn a_resolved_the_writer_cannot_write_is_refused_not_listed_as_dropped() {
         "{error:?}"
     );
 }
+
+/// A writable run, then a run whose `resolved` the writer cannot write: a byte bound that names
+/// only the first answers with it; one that names the second refuses; and one too small for any
+/// digest still says it does not fit, so the read declines (Codex round 2 of #367).
+#[test]
+fn an_unwritable_section_refuses_only_a_digest_that_names_its_run() {
+    let mut w = World::new();
+    let (good, bad) = (run_id(1), run_id(2));
+    dated(&mut w, &good, T0 - 2 * DAY);
+    let mut bad_head = head(&bad, 1, T0 - DAY);
+    bad_head["resolved"] = serde_json::from_str(r#"{"x": 0.1000000000000000055}"#).unwrap();
+    w.receipt(&bad, &[bad_head, end(&bad, 2, T0 - DAY + 1, 0)]);
+    let load = w.load();
+    let records: Vec<&LoadedRecord> = load.bundles.iter().flat_map(|b| b.records.iter()).collect();
+    let ranking = rank_records(parley_vous_core::read::View::Everything, &records);
+    let ranked = ranking.records();
+    let answers = QueryId {
+        run: run_id(9),
+        seq: 2,
+    };
+    let envelope = LineEnvelope {
+        run: run_id(9),
+        seq: 5,
+        t: T0 + DAY,
+    };
+    let under = |bytes: u64| {
+        let query = plan_query(&budgeted("everything", PAST, 20, Some(bytes), None)).unwrap();
+        let spec = DigestSpec {
+            query: &query,
+            answers: &answers,
+            session: None,
+            envelope: &envelope,
+        };
+        digest_for(&spec, &ranked, Some(&ranking.outcomes), &BTreeSet::new())
+            .map(|d| (d.records.len(), d.fits, d.lens.runs.unwrap_or_default()))
+    };
+    assert!(matches!(under(1), Ok((0, false, _))), "{:?}", under(1));
+    let good_only = (1..4000).find_map(|b| match under(b) {
+        Ok((3, true, runs)) => Some(runs),
+        _ => None,
+    });
+    let runs = good_only.expect("a bound that names the first run's three records");
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].run, good);
+    assert!(matches!(
+        under(100_000),
+        Err(Refusal::Unrepresentable { .. })
+    ));
+    // Through a read: a bound too small for any digest declines rather than fails.
+    let declined =
+        read_query_common::declined(w.ask(&budgeted("everything", PAST, 20, Some(1), None)));
+    assert_eq!(
+        declined.decline.bound,
+        parley_vous_core::read::BudgetBound::Bytes
+    );
+}

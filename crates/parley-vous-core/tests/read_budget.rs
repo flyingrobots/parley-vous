@@ -364,6 +364,10 @@ fn a_decline_over_both_bounds_names_a_pair_a_retry_meets_across_a_digit() {
         out.decline.sufficient.bytes.unwrap(),
     );
     assert_eq!(ms, 100);
+    // `measured` is the empty digest as this read stated its budget (`"ms":9`); `sufficient` the
+    // one a retry states (`"ms":100`), two digits wider (Codex round 2 of #367).
+    assert_eq!(out.decline.measured.ms, Some(100));
+    assert_eq!(out.decline.measured.bytes, Some(bytes - 2));
     let mut clock = Scripted::new(&[0, 1, 2, 100]);
     let retry = answered(w.ask_on(
         &mut clock,
@@ -456,4 +460,41 @@ fn the_held_back_warning_names_the_limits_not_only_nesting() {
     for cause in ["nest", "surrogate", "reserves"] {
         assert!(problem.contains(cause), "{cause}: {problem}");
     }
+}
+
+/// A deadline-only decline whose recommended `ms` would put the empty digest over the stated
+/// `bytes`: the decline names the `bytes` the retry needs too (Codex round 2 of #367).
+#[test]
+fn a_deadline_decline_names_the_bytes_its_recommended_ms_needs() {
+    let mut w = seeded();
+    // The empty digest's size under `{records: 20, bytes, ms: 9}`, from a read that met its ms.
+    let mut clock = Scripted::new(&[0]);
+    let sized = declined(w.ask_on(
+        &mut clock,
+        &budgeted("everything", PAST, 20, Some(1), Some(9)),
+    ));
+    assert_eq!(sized.decline.bound, BudgetBound::Bytes);
+    let exact = sized.decline.sufficient.bytes.unwrap();
+    // At exactly that size the empty digest fits, so only the deadline fails, at 100 ms.
+    let mut clock = Scripted::new(&[0, 1, 2, 100]);
+    let out = declined(w.ask_on(
+        &mut clock,
+        &budgeted("everything", PAST, 20, Some(exact), Some(9)),
+    ));
+    let d = &out.decline;
+    assert_eq!((d.bound, d.phase), (BudgetBound::Ms, BudgetPhase::Digest));
+    assert_eq!(d.measured.bytes, None);
+    assert_eq!(d.sufficient.ms, Some(100));
+    assert_eq!(d.sufficient.bytes, Some(exact + 2));
+    assert!(
+        d.remedy.contains(&format!("budget.bytes of {}", exact + 2)),
+        "{}",
+        d.remedy
+    );
+    let mut clock = Scripted::new(&[0, 1, 2, 100]);
+    let retry = answered(w.ask_on(
+        &mut clock,
+        &budgeted("everything", PAST, 20, Some(exact + 2), Some(100)),
+    ));
+    assert_eq!(retry.status, 0);
 }
