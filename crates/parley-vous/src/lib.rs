@@ -1,6 +1,7 @@
 //! Native Rust access to the Parley-vous writer and reader.
 //!
-//! On Unix, [`Adapter`] connects the shared bridge directly to the operating system.
+//! On Unix, [`Adapter::new`] checks the core version and both schema digests against the
+//! adapter’s packaged `core-identity.json`, then connects the linked bridge to the OS.
 //! [`bridge`] contains its generated declaration, configuration, request and result types.
 //! [`messages::from_line`] reads external JSON text without losing the core's exact numbers.
 //! Use [`Adapter::wire`] when the original request bytes, including a refused number's

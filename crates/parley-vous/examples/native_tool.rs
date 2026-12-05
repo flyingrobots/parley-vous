@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     let argv = process_arguments().map_err(|error| error.to_string())?;
-    let mut adapter = Adapter::default();
+    let mut adapter = Adapter::new().map_err(|error| error.to_string())?;
     if argv.first().is_some_and(|arg| arg == "query") {
         let request: ReadRequest = from_line(
             r#"{"query":{"event":"query","asker":{"tool":"sample"},"view":"what-ran","window":{"from":0,"to":9007199254740991},"_schema":{"id":"parley-vous.query","version":"1.0.0"}}}"#,

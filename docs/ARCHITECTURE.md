@@ -337,6 +337,12 @@ The `bridge` interface is the core's API for a package ([ADR 0001](adr/0001-the-
 
 _Table 1k. The bridge's functions. The WIT documents each beside its signature, and `parley_vous_core::bridge` documents each in full._
 
+A package that migrates to the Wasm core stages the build with `bun scripts/pack-core.ts <module.wasm> <package-core-directory>`. The packer calls the actual module's `identity` export with host ports that refuse every operation. It checks the core version and the two schema digests against the release tree, then writes `parley-vous.wasm` and `identity.json`. Keep the identity file in the release tree so the gate has an independent record of the expected module bytes. The npm package declares `"parleyVousCore": "core"` in its manifest and includes the directory in `files`. The wheel carries both resources under `parley_vous/core/`.
+
+At load time the package hashes the module bytes, instantiates that same snapshot, and compares the core's first response with its recorded version, protocol schema digest and bridge schema digest. A byte mismatch gives `bridge.core_digest_mismatch`. A disagreement in the exported identity gives `bridge.schema_set_mismatch`. The Rust adapter links the core directly and records its version and schema digests in `core-identity.json` inside the crate.
+
+From the release checkout, `bun run release-gate -- verify-core <packed-file>` checks the identity in an npm tarball, PyPI wheel or Rust crate against the appropriate package's release-tree pins. The npm publication gate also runs the identity check when packing a migrated package. The `verify-core` subcommand checks identity alone. The coordinated release workflow runs its other eligibility and consumer checks before it publishes any package.
+
 The calling rules are ADR 0001's:
 
 - **Handles:** a run handle is a `u32` the core issues from 1, never 0 and never twice in one instance, so a closed handle stays refused and a stale one cannot name a newer run. At most 2^31-1 are issued; then `start` answers `bridge.handles_exhausted` and starts nothing. A run is held from `start` until `close` after its `end`, or `abort`.

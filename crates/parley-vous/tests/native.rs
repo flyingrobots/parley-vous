@@ -67,7 +67,7 @@ fn native_home_is_absolute_or_absent() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn typed_operations_return_core_refusals() -> Result<(), Box<dyn Error>> {
-    let mut adapter = Adapter::default();
+    let mut adapter = Adapter::new()?;
     let identity = Adapter::identity()?;
     assert_eq!(identity.core, env!("CARGO_PKG_VERSION"));
     let request = EmitRequest {
@@ -86,9 +86,9 @@ fn typed_operations_return_core_refusals() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn reader_refusals_and_original_payload_bytes_reach_the_core() {
+fn reader_refusals_and_original_payload_bytes_reach_the_core() -> Result<(), Box<dyn Error>> {
     use parley_vous::read::{OpenOutcome, OpenRequest, QueryOptions, QueryOutcome, QueryRequest};
-    let mut adapter = Adapter::default();
+    let mut adapter = Adapter::new()?;
     let options = QueryOptions::default();
     assert!(matches!(
         adapter.open(&OpenRequest::default(), &options),
@@ -104,11 +104,12 @@ fn reader_refusals_and_original_payload_bytes_reach_the_core() {
         reply,
         br#"{"outcome":{"code":"bridge.payload_unreadable"}}"#
     );
+    Ok(())
 }
 
 #[test]
 fn input_operation_reports_a_typed_core_outcome() -> Result<(), Box<dyn Error>> {
-    let mut adapter = Adapter::default();
+    let mut adapter = Adapter::new()?;
     let request = parley_vous::messages::from_line(r#"{"action":"finalise"}"#)?;
     let outcome = adapter.input(0, &request)?;
     assert_eq!(outcome.outcome.code, "bridge.unknown_handle");
