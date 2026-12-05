@@ -332,17 +332,19 @@ enum Unmade {
     /// Evidence there already holds the run id: something at `<run>.jsonl`, at `<run>`, or under
     /// a quarantine name of that stem.
     Held,
-    /// A receipt of this id may be there and is not shown to be another's or gone: a create whose
-    /// publication is uncertain, or one this call made and could not take back. The id is not
-    /// used anywhere, so no second receipt of it is made.
+    /// The create of the receipt failed, other than for a name already taken: it shows nothing
+    /// about evidence that already holds the id (a create can fail while staging, before it
+    /// meets the name), and on a host that creates by path it may have published something. The
+    /// id is not used anywhere, so no second receipt of it is made.
     Retired,
     /// The directory could not be listed, so the run id could not be shown free there; the
     /// receipt this call made is gone.
     Unlisted,
-    /// The receipt could not be created, and nothing was published at its name: no permission, a
-    /// link that does not resolve, a host error. The id is retired all the same: a create that
-    /// fails shows nothing about evidence that already holds the id, so it is never placed in
-    /// another location.
+    /// The directory could not be listed, and the receipt this call made could not be shown
+    /// gone: the id is retired, and its path is in `left`.
+    UnlistedLeft,
+    /// The directory could not be used (made, resolved or held open): no create was tried, so
+    /// nothing of the id is there.
     Failed,
 }
 
@@ -404,14 +406,16 @@ pub(crate) fn names_hold(names: &[String], run: &str) -> bool {
 /// holds the run id.
 ///
 /// A name something else held is never touched: the create refuses it with `AlreadyExists`,
-/// which is [`Unmade::Held`], and nothing is removed. On a host that creates by path, a create
-/// that fails some other way may still have published something at the name (the port says a
-/// create that fails at the close "may exist"), and another writer may have published it in the
-/// meantime, so nothing is removed then either: unless a look shows the name empty, the path is
-/// named in `left` and the id is [`Unmade::Retired`]. (A host that holds directories open
-/// publishes nothing at the name when its create fails, by the port's contract.) A receipt this
-/// call created for an id that is held, or that cannot be shown free, is taken back; one that
-/// cannot be shown gone is named in `left`, and the id is not relocated: it is retired.
+/// which is [`Unmade::Held`], and nothing is removed. A create that fails some other way shows
+/// nothing about the id (it can fail while staging, before it meets the name), so the id is
+/// [`Unmade::Retired`] and never placed elsewhere. On a host that creates by path such a create
+/// may also have published something at the name (the port says a create that fails at the close
+/// "may exist"), and another writer may have published it in the meantime, so nothing is removed:
+/// unless a look shows the name empty, the path is named in `left`. (A host that holds
+/// directories open publishes nothing at the name when its create fails, by the port's
+/// contract.) A receipt this call created for an id that is held, or that cannot be shown free, is
+/// taken back; one that cannot be shown gone is named in `left`, and the id is
+/// [`Unmade::UnlistedLeft`]: retired, not relocated.
 ///
 /// The listing comes after the create on purpose: while this receipt holds `<run>.jsonl`, a
 /// retention pass's recovery cannot give a set-aside receipt of that id its name back, and cannot
@@ -435,12 +439,12 @@ fn create_receipt<F: Filesystem>(
         // be another's: nothing is removed here. A create can fail before its exclusive
         // publication (while staging the file), so a failure other than `AlreadyExists` shows
         // nothing about the id: a receipt of it may be set aside, or another writer may take the
-        // name next. The id is retired, never placed anywhere else ([`Unmade::Failed`]).
+        // name next. The id is retired, never placed anywhere else ([`Unmade::Retired`]).
         if let Err(e) = fs.create_new_in(held, name, b"", Access::Default) {
             let unmade = if e.kind() == FsErrorKind::AlreadyExists {
                 Unmade::Held
             } else {
-                Unmade::Failed
+                Unmade::Retired
             };
             fs.close_dir(held);
             return Err(unmade);
@@ -448,21 +452,19 @@ fn create_receipt<F: Filesystem>(
         Some(held)
     } else {
         if let Err(e) = fs.create_new(path, b"", Access::Default) {
-            return Err(match e.kind() {
-                FsErrorKind::AlreadyExists => Unmade::Held,
-                // No directory to create in: nothing was published.
-                FsErrorKind::NotFound => Unmade::Failed,
-                _ if fs
+            if e.kind() == FsErrorKind::AlreadyExists {
+                return Err(Unmade::Held);
+            }
+            // The id is retired either way; the path is named only when a look cannot show the
+            // name empty (a create by path that fails may still have published something).
+            let shown_empty = e.kind() == FsErrorKind::NotFound
+                || fs
                     .metadata(path)
-                    .is_err_and(|e| e.kind() == FsErrorKind::NotFound) =>
-                {
-                    Unmade::Failed
-                }
-                _ => {
-                    left.files.push(String::from(path));
-                    Unmade::Retired
-                }
-            });
+                    .is_err_and(|e| e.kind() == FsErrorKind::NotFound);
+            if !shown_empty {
+                left.files.push(String::from(path));
+            }
+            return Err(Unmade::Retired);
         }
         None
     };
@@ -480,7 +482,7 @@ fn create_receipt<F: Filesystem>(
         fs.close_dir(dir);
     }
     Err(match verdict {
-        Unmade::Unlisted if !gone => Unmade::Retired,
+        Unmade::Unlisted if !gone => Unmade::UnlistedLeft,
         verdict => verdict,
     })
 }
@@ -651,9 +653,9 @@ enum RepoMiss {
     Relocate(Box<Relocation>),
     /// Evidence in it holds the run id: no location is tried with that id.
     Held(String),
-    /// The receipt could not be created there: the id is retired, and a fresh id goes to the
-    /// state location, for this reason.
-    NotCreated(Box<Relocation>),
+    /// The id is retired there (its create failed, or the receipt it made there could not be
+    /// listed past or taken back): a fresh id goes to the state location, for this reason.
+    NotCreated(String, Box<Relocation>),
 }
 
 impl From<Box<Relocation>> for RepoMiss {
@@ -706,15 +708,36 @@ fn try_repo<F: Filesystem>(
     let handle = match create_receipt(fs, &repo_dir, &repo_path, left) {
         Ok(handle) => handle,
         Err(Unmade::Held) => return Err(RepoMiss::Held(repo_dir)),
-        Err(Unmade::Retired | Unmade::Failed) => {
-            return Err(RepoMiss::NotCreated(Relocation::new(
+        Err(Unmade::Retired) => {
+            let why = Relocation::new(
                 Why::ReceiptNotCreated,
                 format!(
-                    "{repo_path} could not be created (no permission, or a host error), so run id {run} was retired and a fresh one placed here"
+                    "{repo_path} could not be created (no permission, or a host error), so run id {run} is retired"
                 ),
                 "make .parley-vous/receipts writable",
                 Some(&repo_dir),
-            )));
+            );
+            return Err(RepoMiss::NotCreated(repo_dir, why));
+        }
+        Err(Unmade::UnlistedLeft) => {
+            let why = Relocation::new(
+                Why::ReceiptDirUnlisted,
+                format!(
+                    "{repo_dir} could not be listed, and the receipt made there could not be shown gone, so run id {run} is retired"
+                ),
+                "make .parley-vous/receipts readable",
+                Some(&repo_dir),
+            );
+            return Err(RepoMiss::NotCreated(repo_dir, why));
+        }
+        Err(Unmade::Failed) => {
+            return Err(Relocation::new(
+                Why::ReceiptDirUnusable,
+                format!("{repo_dir} could not be held open as a directory (a host error)"),
+                "make .parley-vous/receipts a usable directory",
+                Some(&repo_dir),
+            )
+            .into());
         }
         Err(Unmade::Unlisted) => {
             return Err(Relocation::new(
@@ -779,6 +802,8 @@ pub(crate) enum NotPlaced {
     /// fresh id goes straight to the state location, explained by `relocation`
     /// ([`place_new`]'s `skip_repo`).
     NotCreated {
+        /// The repository receipt directory, normalised.
+        dir: String,
         /// Why the repository location took no receipt.
         relocation: Box<Relocation>,
         /// Paths that may remain, as in [`NotPlaced::Held`].
@@ -845,7 +870,7 @@ pub fn place_receipt<F: Filesystem, E: Environment>(
                 StartupFailure {
                     code: StartupCode::ReceiptUnwritable,
                     problem: format!(
-                        "No receipt for run id {run}: the receipt could not be created in the repository location, so the id is retired and placed nowhere else ({})",
+                        "No receipt for run id {run}: the id is retired and placed nowhere else ({})",
                         relocation.why,
                         run = run.as_str()
                     ),
@@ -905,8 +930,9 @@ pub(crate) fn place_new<F: Filesystem, E: Environment>(
             }
             Err(RepoMiss::Relocate(relocation)) => relocation,
             Err(RepoMiss::Held(dir)) => return Err(left.held(dir)),
-            Err(RepoMiss::NotCreated(relocation)) => {
+            Err(RepoMiss::NotCreated(dir, relocation)) => {
                 return Err(NotPlaced::NotCreated {
+                    dir,
                     relocation,
                     left_behind: left.files,
                     ignore_created: left.ignore_created,
@@ -941,7 +967,10 @@ pub(crate) fn place_new<F: Filesystem, E: Environment>(
     }
     let handle = match reserve(fs, &state_dir, &state_path, &mut left) {
         Ok(handle) => handle,
-        Err(Unmade::Held | Unmade::Retired) => return Err(left.held(state_dir)),
+        // An id retired here, for any reason, is redrawn like one evidence holds.
+        Err(Unmade::Held | Unmade::Retired | Unmade::UnlistedLeft) => {
+            return Err(left.held(state_dir));
+        }
         Err(Unmade::Unlisted) => {
             return Err(NotPlaced::Failed(
                 both_failed(

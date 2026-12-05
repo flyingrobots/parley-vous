@@ -321,12 +321,17 @@ where
                 collision = Some((candidate.clone(), dir));
             }
             Err(NotPlaced::NotCreated {
+                dir,
                 relocation,
                 left_behind: mut left,
                 ignore_created: created,
             }) => {
                 left_behind.append(&mut left);
                 ignore_created = ignore_created.or(created);
+                // The repository directory is listed again before the failure line names an id.
+                if !held_dirs.contains(&dir) {
+                    held_dirs.push(dir);
+                }
                 skip_repo = Some(relocation);
             }
         }
