@@ -975,7 +975,12 @@ impl Run {
             let warning = HistoryWarning::WriteFailed(kind);
             self.pending.push_back(Pending::History(warning));
         }
-        for line in self.started.history.take_withheld() {
+        for mut line in self.started.history.take_withheld() {
+            // Ordinary warnings go to the line writer with their original prose so it can
+            // record redaction pointers. Only the terminal diagnostic bypasses that writer.
+            if self.phase == Phase::Ended {
+                line.scrub_terminal_refusal(self.started.writer.secrets());
+            }
             let warning = HistoryWarning::Withheld(Box::new(line));
             self.pending.push_back(Pending::History(warning));
         }

@@ -45,9 +45,9 @@
 //! A transform that returns the receipt line's record unchanged appends the receipt line's own
 //! bytes, so an identity transform's copy is the receipt's, after the opening line.
 //!
-//! The warnings quote nothing the transform said and no value of the record: they name the
-//! transform as configured (scrubbed like any text of the tool's), the `seq`, and for an
-//! uncheckable line the schema pair, which is the tool's public identity.
+//! Writer-generated warnings name the configured transform, the `seq`, and for an uncheckable
+//! line the schema pair. Explicit callback refusals instead supply their own diagnostic. The
+//! writer scrubs its prose on publication and records the affected fields (spec §5.3).
 //!
 //! A panic inside a transform is not caught here: the core is `no_std`, and an adapter that runs a
 //! transform in another language reports its exception as [`TransformFailed`].
@@ -426,26 +426,13 @@ impl Projection {
     }
 
     /// Preserve a callback's diagnostic only if its code is safe on every sink.
-    fn refused(
-        &self,
-        mut refusal: HistoryRefusal,
-        secrets: &SecretSet,
-        seq: Option<u64>,
-    ) -> Projected {
+    fn refused(&self, refusal: HistoryRefusal, secrets: &SecretSet, seq: Option<u64>) -> Projected {
         if secrets.occurs_in(&refusal.code) {
             return self.withheld(
                 WithholdCause::Unredacted,
                 "refused the line under a code carrying a declared secret",
                 seq,
             );
-        }
-        if let Some(scrubbed) = secrets.replace(&refusal.problem) {
-            refusal.problem = scrubbed;
-        }
-        if let Some(remedy) = &mut refusal.remedy
-            && let Some(scrubbed) = secrets.replace(remedy)
-        {
-            *remedy = scrubbed;
         }
         Projected::Withheld(Some(WithheldLine {
             diagnostic: Diagnostic::Callback(refusal),
@@ -599,6 +586,22 @@ impl WithheldLine {
         match self.diagnostic {
             Diagnostic::Writer(cause) => cause,
             Diagnostic::Callback(_) => WithholdCause::Refused,
+        }
+    }
+
+    /// The terminal refusal is returned to the caller without a warning record. Scrub its
+    /// prose here since it never goes through the line writer.
+    pub(crate) fn scrub_terminal_refusal(&mut self, secrets: &SecretSet) {
+        let Diagnostic::Callback(refusal) = &mut self.diagnostic else {
+            return;
+        };
+        if let Some(scrubbed) = secrets.replace(&refusal.problem) {
+            refusal.problem = scrubbed;
+        }
+        if let Some(remedy) = &mut refusal.remedy
+            && let Some(scrubbed) = secrets.replace(remedy)
+        {
+            *remedy = scrubbed;
         }
     }
 
