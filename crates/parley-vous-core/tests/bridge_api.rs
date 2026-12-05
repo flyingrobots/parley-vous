@@ -536,8 +536,21 @@ fn a_handle_the_bridge_does_not_hold_is_an_outcome_for_every_operation() {
 fn a_read_records_its_query_and_ends_its_run() {
     // Oracle: spec §9: a query is itself an event, written to stdout and the read's receipt.
     let mut world = World::new();
-    let answer = value(Bridge::read(&mut world.host(), QUERY.as_bytes()));
+    let result = text(Bridge::read(&mut world.host(), QUERY.as_bytes()));
+    let answer: Value = serde_json::from_str(&result).unwrap();
     assert_eq!(code(&answer), "read.recorded");
+    // The answer is spliced in as the exact text the read wrote: its bytes are the stdout line's,
+    // member order and every number as written (ADR 0001, "Writing a result").
+    let written = world
+        .stdout()
+        .lines()
+        .find(|l| l.contains(r#""event":"lens""#))
+        .unwrap()
+        .to_owned();
+    assert!(
+        result.contains(&format!(r#""answer":{written}"#)),
+        "{result}"
+    );
     let lines: Vec<Value> = world
         .stdout()
         .lines()
