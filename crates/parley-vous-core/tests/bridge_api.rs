@@ -752,7 +752,7 @@ fn a_refused_json_bootstrap_is_absent_from_both_start_outcomes() {
             &json!({"argv":argv}).to_string(),
         );
         assert_eq!(code(&response), expected);
-        assert!(world.stdout().is_empty());
+        assert_eq!(world.stdout(), "");
         assert_eq!(response.get("line"), None);
     }
 }

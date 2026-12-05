@@ -113,6 +113,8 @@ pub struct Reserved {
 #[derive(Debug)]
 pub struct Started {
     pub(super) output: super::OutputMode,
+    /// The complete structured bootstrap reached stdout, even after its failure report is drained.
+    bootstrap_delivered: bool,
     /// The run's writer: its next `seq` is 1, the receipt head's.
     pub writer: LineWriter,
     /// Where the receipt is.
@@ -379,6 +381,7 @@ impl Reserved {
             .write(streams, StreamName::Stdout, &line, self.writer.secrets())
             .err();
         Ok(Started {
+            bootstrap_delivered: self.output.is_protocol() && stdout_failure.is_none(),
             output: self.output,
             writer: self.writer,
             place: self.place,
@@ -479,6 +482,12 @@ pub struct RelocationWritten {
 }
 
 impl Started {
+    /// The structured bootstrap line when stdout took its bytes. Human output suppresses this
+    /// evidence even when the renderer successfully produced prose on stdout.
+    pub fn delivered_bootstrap(&self) -> Option<&Line> {
+        self.bootstrap_delivered.then_some(&self.bootstrap)
+    }
+
     /// The path of the run's segment of the shared history stream (spec §8), when it has one:
     /// what the bootstrap line names in `paths.history`.
     pub fn history_path(&self) -> Option<&str> {

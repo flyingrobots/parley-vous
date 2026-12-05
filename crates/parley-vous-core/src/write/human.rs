@@ -36,6 +36,10 @@ impl fmt::Debug for OutputMode {
 }
 
 impl OutputMode {
+    pub(super) fn is_protocol(&self) -> bool {
+        self.human.is_none()
+    }
+
     /// Use built-in prose, with silent bootstrap and successful end.
     pub fn prose() -> Self {
         Self {
