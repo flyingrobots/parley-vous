@@ -505,7 +505,12 @@ impl History {
     }
 
     /// Holds a tool's schema document for re-validating a projected line of its pair.
-    pub(crate) fn hold_schema(&mut self, id: &str, version: &str, document: &serde_json::Value) {
+    pub(crate) fn hold_schema(
+        &mut self,
+        id: &str,
+        version: &str,
+        document: &crate::schema::HeldSchema,
+    ) {
         if let Self::Open(stream) = self
             && let Some(projection) = stream.projection.as_mut()
         {

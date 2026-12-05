@@ -371,7 +371,7 @@ impl LineWriter {
         scrub: &Scrub<'_>,
         check: &Check<'_>,
     ) -> Result<Line, Refusal> {
-        self.copies_checked(clock, record, scrub, check, Wanted::StreamAndReceipt)
+        self.copies_checked(clock, record, scrub, check, Wanted::StreamAndReceipt, &[])
             .map(Copies::into_receipt)
     }
 
@@ -432,6 +432,7 @@ impl LineWriter {
         scrub: &Scrub<'_>,
         check: &Check<'_>,
         wanted: Wanted,
+        inexact: &[String],
     ) -> Result<Copies, Refusal> {
         self.refused_at.clear();
         if matches!(scrub, Scrub::Tool) && self.secrets.occurs_in(record.event()) {
@@ -478,7 +479,7 @@ impl LineWriter {
             };
             judge(
                 &self.secrets,
-                &judged,
+                (&judged, inexact),
                 original,
                 &body,
                 &self.envelope_head(record, t, seq),

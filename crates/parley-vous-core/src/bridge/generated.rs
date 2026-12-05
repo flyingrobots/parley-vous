@@ -529,6 +529,16 @@ pub struct DeclaredType {
     pub schema: ::core::option::Option<
         ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
     >,
+    /// RFC 6901 pointers into schema to integer-valued numeric literals whose host representation lost source precision. Omit for an exact document.
+    #[serde(rename = "inexactNumbers")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_declared_type_inexact_numbers",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub inexact_numbers: ::core::option::Option<
+        ::alloc::vec::Vec<::alloc::string::String>,
+    >,
     /// The host was given a schema document but could not serialize it as JSON. Mutually exclusive with schema.
     #[serde(rename = "schemaUnreadable")]
     #[serde(
@@ -1933,6 +1943,14 @@ fn deserialize_declared_run_input_role<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "role")
+}
+fn deserialize_declared_type_inexact_numbers<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "inexactNumbers")
 }
 fn deserialize_declared_type_schema<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

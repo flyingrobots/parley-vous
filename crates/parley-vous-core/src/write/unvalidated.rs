@@ -30,7 +30,7 @@ use alloc::vec::Vec;
 use serde_json::{Map, Value};
 
 use crate::messages::Warning as WarningMessage;
-use crate::schema::{Declared, evaluate_declared};
+use crate::schema::Declared;
 use crate::write::line::LineWriter;
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
@@ -58,7 +58,11 @@ pub(crate) enum Verdict {
 }
 
 /// Evaluates each copy of a written line (its text, as a sink took it) against `document`.
-pub(crate) fn evaluate(document: &Value, copies: &[&str], secrets: &SecretSet) -> Verdict {
+pub(crate) fn evaluate(
+    document: &crate::schema::HeldSchema,
+    copies: &[&str],
+    secrets: &SecretSet,
+) -> Verdict {
     let mut at: Vec<ScrubbedPointer> = Vec::new();
     let mut undecided = false;
     for text in copies {
@@ -68,7 +72,7 @@ pub(crate) fn evaluate(document: &Value, copies: &[&str], secrets: &SecretSet) -
             undecided = true;
             continue;
         };
-        match evaluate_declared(document, &value) {
+        match document.evaluate(&value) {
             Declared::Valid => {}
             Declared::Undecided { .. } => undecided = true,
             Declared::Invalid { pointers, .. } => {

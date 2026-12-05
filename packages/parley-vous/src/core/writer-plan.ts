@@ -13,6 +13,18 @@ export function loadWriterBridge(ports: Ports): Bridge {
   return loadBundledCore(new URL(path, import.meta.url), module => instantiateBridge(module, ports));
 }
 
+/** Remember numeric literals that the host can no longer attest to exactly. */
+function inexactNumbers(value: unknown, path = "", found: string[] = []): string[] {
+  if (typeof value === "number" && Number.isInteger(value) && !Number.isSafeInteger(value)) {
+    found.push(path);
+  } else if (value !== null && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      inexactNumbers(item, path + "/" + key.replaceAll("~", "~0").replaceAll("/", "~1"), found);
+    }
+  }
+  return found;
+}
+
 export function declareTool(spec: ToolSpec, purpose: "start" | "selection" = "start"): Uint8Array {
   // Selection uses names. A tool's schema document is read during startup/discovery, where
   // its serialization error can still be reported in the run and receipt.
@@ -24,7 +36,8 @@ export function declareTool(spec: ToolSpec, purpose: "start" | "selection" = "st
       if (document === undefined) return pair;
       const copy = plain(document, "schema");
       if (copy && typeof copy === "object" && !Array.isArray(copy) && !unwritablePlain(copy, false)) {
-        return { ...pair, schema: copy as Record<string, unknown> };
+        const uncertain = inexactNumbers(copy);
+        return { ...pair, schema: copy as Record<string, unknown>, ...(uncertain.length ? { inexactNumbers: uncertain } : {}) };
       }
     } catch { /* A getter, toJSON or cyclic value could not produce the declared document. */ }
     return { ...pair, schemaUnreadable: true };
