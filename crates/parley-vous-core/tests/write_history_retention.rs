@@ -223,8 +223,11 @@ fn a_link_at_a_stale_segments_name_is_neither_followed_nor_deleted() {
     let mut h = host();
     plant(&mut h, "/elsewhere/keep", b"kept\n", -5 * DAY_MS);
     h.fs.create_dir_all(HIST, Access::OwnerOnly).unwrap();
+    // The link itself is old too, so only its being a link spares it.
+    h.fs.set_time(history_common::at(-5 * DAY_MS));
     h.fs.symlink(&format!("{HIST}/2026-11-01.jsonl"), "/elsewhere/keep")
         .unwrap();
+    h.fs.set_time(history_common::at(0));
     let mut p = proc();
     let mut run = start(&mut h, &mut p, how("count"));
     let retained = retain(&mut h, &mut p, &mut run);

@@ -130,7 +130,7 @@ pub enum IfAbsent {
     /// Fail with [`FsErrorKind::NotFound`]. A receipt is appended to this way: one that retention
     /// deleted is not created again.
     Fail,
-    /// Create it with this access. A history segment is appended to this way.
+    /// Create it with this access.
     Create(Access),
 }
 
@@ -334,10 +334,14 @@ pub trait Filesystem {
     }
 
     /// Opens the directory at `path` and returns a handle to **that directory**, not to the name.
-    /// The core calls it once, at receipt placement, **before** the receipt exists, with the
+    /// The core calls it at receipt placement, **before** the receipt exists, with the
     /// canonical path of the receipt directory (any link on the way, a symlinked `receipts`
     /// among them, was accepted and resolved by the core's own placement); it then creates the
-    /// receipt itself through the handle. From then on every create, append or removal inside the
+    /// receipt itself through the handle. It calls it once more for a run with a shared history
+    /// stream (spec §8), with the stream's normalised directory, and appends to, creates and
+    /// deletes the stream's daily segments only through that handle
+    /// ([`Filesystem::append_in`], [`Filesystem::create_new_in`], [`Filesystem::list_dir_in`],
+    /// [`Filesystem::metadata_in`], [`Filesystem::remove_in`]), under the same rules. From then on every create, append or removal inside the
     /// bundle goes through the handle, and **no operation resolves the bundle's root by path
     /// again**: an ancestor replaced by a link afterwards cannot redirect anything, because the
     /// handle still names the directory that was opened. A host that returns
@@ -703,13 +707,15 @@ pub trait Filesystem {
     ///
     /// A symbolic link at `path` to an existing file is followed, and the file is appended to.
     /// Creation never follows a final link: under [`IfAbsent::Create`], a dangling link at `path`
-    /// is refused and nothing is created, so a link planted at a history segment's name cannot
-    /// make the core create a file elsewhere. (The TypeScript writer's `openSync(path, "a")`
-    /// follows such a link today.)
+    /// is refused and nothing is created, so a link planted at the name cannot make the core
+    /// create a file elsewhere. (The core appends to a history segment beneath the stream's held
+    /// directory instead, with [`Filesystem::append_in`] and [`Filesystem::create_new_in`], so a
+    /// link at a segment's name is not followed at all; the TypeScript writer's
+    /// `openSync(path, "a")` follows one today.)
     ///
-    /// Several writers may append to one file, and create it, at once (the history stream).
-    /// A POSIX host implements [`IfAbsent::Create`] this way, which never refuses a regular file
-    /// another writer created first:
+    /// Several writers may append to one file, and create it, at once. A POSIX host implements
+    /// [`IfAbsent::Create`] this way, which never refuses a regular file another writer created
+    /// first:
     ///
     /// 1. Open `path` with `O_WRONLY | O_APPEND | O_CREAT | O_EXCL | O_NOFOLLOW` and the access's
     ///    mode. On success the file is new: write. `ENOENT` here means the directory is absent:

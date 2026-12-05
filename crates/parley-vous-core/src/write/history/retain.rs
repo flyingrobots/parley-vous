@@ -37,9 +37,10 @@ use alloc::vec::Vec;
 
 use serde_json::{Map, Value};
 
-use super::History;
+use super::day::Day;
+use super::{History, Stream};
 use crate::messages::{ReceiptStep, SchemaRef};
-use crate::port::{Filesystem, FsErrorKind};
+use crate::port::{DirHandle, EntryKind, Filesystem, FsErrorKind, UnixNanos};
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 use crate::write::retain::{Declared, INCOMPLETE_GRACE_NANOS, StepWritten};
@@ -114,8 +115,127 @@ pub(crate) fn retain_segments<F: Filesystem>(
     history: &History,
     declared: &Declared,
 ) -> HistoryRetention {
-    let _ = (fs, history, declared, INCOMPLETE_GRACE_NANOS);
-    HistoryRetention::NotPerformed(HistoryNotRetained::NoStream)
+    let not = HistoryRetention::NotPerformed;
+    let Some((stream, dir)) = history
+        .stream()
+        .and_then(|stream| stream.handle.map(|dir| (stream, dir)))
+    else {
+        return not(HistoryNotRetained::NoStream);
+    };
+    if !declared.in_receipt() {
+        return not(HistoryNotRetained::HeadNotInReceipt);
+    }
+    if !declared.covers(&stream.dir) {
+        return not(HistoryNotRetained::Undeclared);
+    }
+    // The reference time is the run's own segment's, stamped by the host that holds the others.
+    let own = match fs.metadata_in(dir, &stream.name) {
+        Ok(found) if !found.is_link() && found.kind() == EntryKind::File => found.modified(),
+        _ => return not(HistoryNotRetained::NoOwnSegment),
+    };
+    let mut pass = Pass {
+        live: !declared.dry_run(),
+        chosen: Vec::new(),
+        spared: Vec::new(),
+    };
+    let stopped = pass.run(fs, dir, stream, own);
+    let Pass {
+        live,
+        chosen,
+        spared,
+    } = pass;
+    if live {
+        HistoryRetention::Deleted {
+            days: stream.days,
+            deleted: chosen,
+            spared,
+            stopped,
+        }
+    } else {
+        HistoryRetention::WouldDelete {
+            days: stream.days,
+            segments: chosen,
+            spared,
+            stopped,
+        }
+    }
+}
+
+/// One pass over the stream's directory.
+struct Pass {
+    /// Not a dry run: segments are deleted.
+    live: bool,
+    /// The segments deleted, or that a live pass would delete.
+    chosen: Vec<String>,
+    /// The segments outside the window that are spared.
+    spared: Vec<String>,
+}
+
+impl Pass {
+    /// Walks the segments outside the window, oldest first, and deletes or would delete each
+    /// that is a regular file last modified more than the grace period before the run's own
+    /// segment (`own`). Returns the host error that stopped it, if one did.
+    fn run<F: Filesystem>(
+        &mut self,
+        fs: &mut F,
+        dir: DirHandle,
+        stream: &Stream,
+        own: UnixNanos,
+    ) -> Option<HistoryStop> {
+        let stop = |at: Option<&str>, kind| {
+            Some(HistoryStop {
+                at: at.map(String::from),
+                kind,
+            })
+        };
+        // The window is the run's own day and the `days - 1` before it; a start below the
+        // calendar leaves nothing older.
+        let from = stream.day.back(stream.days.saturating_sub(1))?;
+        let mut names = match fs.list_dir_in(dir, "") {
+            Ok(names) => names,
+            Err(e) => return stop(None, e.kind()),
+        };
+        // The core's order, whatever the host's: by name, which for this grammar is by day.
+        names.sort();
+        for name in names {
+            let outside = Day::of_segment(&name).is_some_and(|day| day < from);
+            if !outside || name == stream.name {
+                continue;
+            }
+            match fs.metadata_in(dir, &name) {
+                // Another run deleted it first.
+                Err(e) if e.kind() == FsErrorKind::NotFound => continue,
+                Err(e) => return stop(Some(&name), e.kind()),
+                Ok(found)
+                    if found.is_link()
+                        || found.kind() != EntryKind::File
+                        || !aged(own, found.modified()) =>
+                {
+                    self.spared.push(name);
+                    continue;
+                }
+                Ok(_) => {}
+            }
+            if !self.live {
+                self.chosen.push(name);
+                continue;
+            }
+            match fs.remove_in(dir, &name) {
+                Ok(()) => self.chosen.push(name),
+                Err(e) if e.kind() == FsErrorKind::NotFound => {}
+                Err(e) => return stop(Some(&name), e.kind()),
+            }
+        }
+        None
+    }
+}
+
+/// Whether a segment last modified at `modified` is older than the run's own segment, modified
+/// at `own`, by more than the grace period. A time that cannot be compared is not.
+fn aged(own: UnixNanos, modified: UnixNanos) -> bool {
+    own.get()
+        .checked_sub(modified.get())
+        .is_some_and(|age| age > INCOMPLETE_GRACE_NANOS)
 }
 
 /// The kind of a host error, as a step names it.
@@ -198,10 +318,9 @@ impl HistoryRetention {
             detail.insert(String::from("spared"), names(spared));
         }
         if let Some(stop) = stopped {
-            because.push_str(&alloc::format!(
-                "; a host error ({}) stopped the pass: no later segment was touched",
-                kind_name(stop.kind)
-            ));
+            because.push_str("; a host error (");
+            because.push_str(kind_name(stop.kind));
+            because.push_str(") stopped the pass: no later segment was touched");
             let mut entry = Map::new();
             // With no segment named, the listing stopped the pass.
             if let Some(at) = &stop.at {

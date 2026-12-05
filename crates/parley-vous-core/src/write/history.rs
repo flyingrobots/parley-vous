@@ -43,7 +43,9 @@
 //!
 //! The first append that fails, or is cut short, ends the stream for the run: it is reported once
 //! as a `history.write_failed` warning, and no later line is appended, since continuing a line
-//! cut short could interleave with another writer's (spec §8).
+//! cut short could interleave with another writer's (spec §8). The stream is append-only: what it
+//! received stays there, even of a run that is then abandoned and takes its receipt back
+//! ([`Run::abort`](crate::write::Run::abort)).
 //!
 //! # Retention by day
 //!
@@ -60,6 +62,7 @@
 
 mod day;
 mod retain;
+mod warning;
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -68,13 +71,14 @@ use alloc::vec::Vec;
 pub use day::{HISTORY_DEFAULT_DAYS, HISTORY_MAX_DAYS, history_days};
 pub(crate) use retain::retain_segments;
 pub use retain::{HistoryNotRetained, HistoryRetained, HistoryRetention, HistoryStop};
+pub(crate) use warning::HistoryWarning;
+pub use warning::{HistoryUnavailable, NoStream};
 
 use crate::location::{join, normalise, state_base};
-use crate::messages::{SchemaRef, Warning};
-use crate::port::{Access, Clock, DirHandle, Environment, Filesystem, FsErrorKind};
+use crate::port::{
+    Access, Clock, DirHandle, EntryKind, Environment, Filesystem, FsError, FsErrorKind,
+};
 use crate::write::discovery::Bookkeeping;
-use crate::write::record::Record;
-use crate::write::refusal::Refusal;
 use crate::write::secrets::SecretSet;
 use day::Day;
 
@@ -89,138 +93,6 @@ const OFF: [&str; 5] = ["0", "off", "false", "no", "none"];
 
 /// The member of the bootstrap line's `paths` that names the segment.
 pub(crate) const FIELD: &str = "history";
-
-/// Why a run has no stream although one was asked for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum NoStream {
-    /// The segment's path, or the field name `history` that would print it, carries a declared
-    /// secret value (spec §5.3).
-    SecretInPath,
-    /// [`HISTORY_ENV`] is not an absolute path.
-    NotAbsolute,
-    /// [`HISTORY_ENV`], `XDG_STATE_HOME` or the home directory could not be read as a path.
-    Unreadable,
-    /// The state directory's stream could not be looked at: whether it exists is not known.
-    StateUnknown,
-    /// The clock's reading falls on a day whose segment has no name: after 9999-12-31
-    /// (flyingrobots/parley-vous#207 waits for the owner's choice).
-    DayUnnamed,
-    /// The host cannot hold a directory open, so an append would be by path, and a link at the
-    /// segment's name would redirect it.
-    NoHeldDirectory,
-    /// The directory [`HISTORY_ENV`] names could not be created.
-    CannotCreate,
-    /// The directory could not be held open: it fails the secure-path rule, or the host refused.
-    CannotOpen,
-}
-
-/// Why a run has no stream although one was asked for: the `history.unavailable` warning the run
-/// writes once its head is in place. Its texts name no path and quote no host message, so they
-/// carry nothing of a declared secret but by coincidence of words, which the line's scrub
-/// replaces.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HistoryUnavailable {
-    /// What happened.
-    pub cause: NoStream,
-    /// What was found, and that the run has no stream.
-    pub problem: String,
-    /// The lever to pull.
-    pub remedy: String,
-}
-
-impl HistoryUnavailable {
-    fn new(cause: NoStream) -> Self {
-        let (why, fix) = match cause {
-            NoStream::SecretInPath => (
-                "the shared history stream's path or field name would carry a declared secret value",
-                "point PARLEY_VOUS_HISTORY at a path that does not contain the secret, or do not pass that value as a declared secret",
-            ),
-            NoStream::NotAbsolute => (
-                "PARLEY_VOUS_HISTORY is not an absolute path",
-                "set PARLEY_VOUS_HISTORY to an absolute directory path, or unset it to use $XDG_STATE_HOME/parley-vous/history",
-            ),
-            NoStream::Unreadable => (
-                "the shared history stream's directory could not be read from the environment as a path",
-                "set PARLEY_VOUS_HISTORY to an absolute directory path in UTF-8, or set it to off",
-            ),
-            NoStream::StateUnknown => (
-                "the state directory's shared history stream could not be looked at",
-                "make $XDG_STATE_HOME/parley-vous/history readable, or set PARLEY_VOUS_HISTORY=off",
-            ),
-            NoStream::DayUnnamed => (
-                "the clock reads a day after 9999-12-31, which no segment of the shared history stream is named for",
-                "check the clock; a segment name for a year past 9999 is not defined yet",
-            ),
-            NoStream::NoHeldDirectory => (
-                "this host cannot hold the shared history stream's directory open, so a link at a segment's name could redirect its lines",
-                "run on a host that holds directories open, or set PARLEY_VOUS_HISTORY=off",
-            ),
-            NoStream::CannotCreate => (
-                "the shared history stream's directory could not be created",
-                "make the directory's parent writable, point PARLEY_VOUS_HISTORY somewhere writable, or set PARLEY_VOUS_HISTORY=off",
-            ),
-            NoStream::CannotOpen => (
-                "the shared history stream's directory could not be held open: it is missing, not a directory, or writable by someone other than this user",
-                "make the directory this user's alone to write, point PARLEY_VOUS_HISTORY somewhere that is, or set PARLEY_VOUS_HISTORY=off",
-            ),
-        };
-        Self {
-            cause,
-            problem: alloc::format!("{why}, so no stream was used; the receipt is unaffected"),
-            remedy: String::from(fix),
-        }
-    }
-
-    /// The warning as a record: a `parley-vous.warning` with code `history.unavailable`.
-    ///
-    /// # Errors
-    ///
-    /// A [`Refusal`] only if the warning could not be built, which it always can.
-    pub fn to_record(&self) -> Result<Record, Refusal> {
-        warning("history.unavailable", &self.problem, &self.remedy)
-    }
-}
-
-/// A `parley-vous.warning` the writer raises about the stream.
-fn warning(code: &str, problem: &str, remedy: &str) -> Result<Record, Refusal> {
-    let message = Warning {
-        event: String::from("warning"),
-        t: 0,
-        seq: 0,
-        run: String::new(),
-        code: String::from(code),
-        problem: String::from(problem),
-        measured: None,
-        limit: None,
-        remedy: Some(String::from(remedy)),
-        remedy_target: None,
-        schema: SchemaRef {
-            id: String::from(Warning::SCHEMA_ID),
-            version: String::from(Warning::SCHEMA_VERSION),
-        },
-        extra: serde_json::Map::new(),
-    };
-    Record::from_message(&message)
-}
-
-/// The `history.write_failed` warning for an append that failed with `kind`. It names the kind,
-/// never the host's message, which may name a path.
-pub(crate) fn write_failed_record(kind: FsErrorKind) -> Result<Record, Refusal> {
-    let what = match kind {
-        FsErrorKind::ShortWrite { .. } => "was cut short and was not continued",
-        FsErrorKind::NotFound => "found the stream's directory gone",
-        FsErrorKind::AlreadyExists => "met something at the segment's name that is not a file",
-        _ => "failed",
-    };
-    warning(
-        "history.write_failed",
-        &alloc::format!(
-            "appending to the shared history stream {what}; the receipt is unaffected and the rest of this run is not in the stream"
-        ),
-        "free space or fix permissions on the stream's directory, or set PARLEY_VOUS_HISTORY=off; the receipt is the record and the stream is a convenience",
-    )
-}
 
 /// The run's stream, open: its directory held, and what it has done.
 #[derive(Debug)]
@@ -243,6 +115,75 @@ pub(crate) struct Stream {
     unreported: Option<FsErrorKind>,
 }
 
+/// Where the environment asks for the stream.
+enum Asked {
+    /// Nowhere: no stream.
+    Off,
+    /// Somewhere that cannot be had.
+    Unavailable(NoStream),
+    /// In `dir`, normalised, created if `create` and missing.
+    At { dir: String, create: bool },
+}
+
+/// Where the environment asks for the stream: [`HISTORY_ENV`] when it is set, else the state
+/// directory's `parley-vous/history` when that is already a directory.
+fn asked<F: Filesystem, E: Environment>(fs: &F, env: &E) -> Asked {
+    match env.var(HISTORY_ENV) {
+        Err(_) => Asked::Unavailable(NoStream::Unreadable),
+        Ok(Some(raw)) => {
+            let value = raw.trim();
+            if value.is_empty() || OFF.iter().any(|off| value.eq_ignore_ascii_case(off)) {
+                return Asked::Off;
+            }
+            if !value.starts_with('/') {
+                return Asked::Unavailable(NoStream::NotAbsolute);
+            }
+            match normalise("/", value) {
+                Ok(dir) => Asked::At { dir, create: true },
+                Err(_) => Asked::Unavailable(NoStream::Unreadable),
+            }
+        }
+        Ok(None) => {
+            let base = match state_base(env) {
+                Ok(Some(base)) => base,
+                Ok(None) => return Asked::Off,
+                Err(_) => return Asked::Unavailable(NoStream::Unreadable),
+            };
+            let dir = join(&base, "parley-vous/history");
+            // Opted into by creating the directory once: anything else there, or nothing, is no
+            // stream. A host error is not "nothing": whether it was opted into is not known.
+            match fs.metadata(&dir) {
+                Ok(found) if found.kind() == EntryKind::Directory => {
+                    Asked::At { dir, create: false }
+                }
+                Ok(_) => Asked::Off,
+                Err(e) if e.kind() == FsErrorKind::NotFound => Asked::Off,
+                Err(_) => Asked::Unavailable(NoStream::StateUnknown),
+            }
+        }
+    }
+}
+
+/// Appends one whole line to the segment `name` beneath `dir`, in one write. A segment that is
+/// missing is created whole with the line, owner-only, and one another run created first is
+/// appended to. No link is followed, at the name or anywhere beneath the handle.
+fn append_line<F: Filesystem>(
+    fs: &mut F,
+    dir: DirHandle,
+    name: &str,
+    bytes: &[u8],
+) -> Result<(), FsError> {
+    match fs.append_in(dir, name, bytes) {
+        Err(e) if e.kind() == FsErrorKind::NotFound => {}
+        appended => return appended,
+    }
+    match fs.create_new_in(dir, name, bytes, Access::OwnerOnly) {
+        // Another run created it between the two calls: append, once.
+        Err(e) if e.kind() == FsErrorKind::AlreadyExists => fs.append_in(dir, name, bytes),
+        created => created,
+    }
+}
+
 /// Whether, and where, a run has a stream.
 #[derive(Debug)]
 pub(crate) enum History {
@@ -263,8 +204,46 @@ impl History {
         E: Environment,
         C: Clock,
     {
-        let _ = (fs, env, clock, secrets);
-        Self::Off
+        let unavailable = |cause| Self::Unavailable(Box::new(HistoryUnavailable::new(cause)));
+        let (dir, create) = match asked(fs, env) {
+            Asked::Off => return Self::Off,
+            Asked::Unavailable(cause) => return unavailable(cause),
+            Asked::At { dir, create } => (dir, create),
+        };
+        // An unreadable window is no reason to fail anything: it is the default.
+        let days = history_days(env.var(HISTORY_DAYS_ENV).ok().flatten().as_deref());
+        let day = Day::of_millis(clock.wall().get());
+        let Some(name) = day.segment_name() else {
+            return unavailable(NoStream::DayUnnamed);
+        };
+        let path = join(&dir, &name);
+        // §5.3, as for the receipt's path: the bootstrap line cannot print a path, or a field
+        // name, that discloses a declared secret. The receipt has nowhere else to go; the stream
+        // is optional, so it yields, before anything is created.
+        if secrets.occurs_in(&path) || secrets.occurs_in(FIELD) {
+            return unavailable(NoStream::SecretInPath);
+        }
+        if !fs.creates_anchored() {
+            return unavailable(NoStream::NoHeldDirectory);
+        }
+        if create && fs.create_dir_all(&dir, Access::OwnerOnly).is_err() {
+            return unavailable(NoStream::CannotCreate);
+        }
+        // Held from here to the end of the run: no append or deletion resolves the directory by
+        // path again, and the host applies the secure-path rule to it and everything above.
+        let Ok(handle) = fs.open_dir(&dir) else {
+            return unavailable(NoStream::CannotOpen);
+        };
+        Self::Open(Box::new(Stream {
+            dir,
+            path,
+            name,
+            day,
+            days,
+            handle: Some(handle),
+            failed: false,
+            unreported: None,
+        }))
     }
 
     /// The segment's path, when the run has a stream.
@@ -294,7 +273,16 @@ impl History {
     /// Appends one line the receipt took whole. A failure ends the stream for the run and is
     /// held until [`History::take_failure`].
     pub(crate) fn mirror<F: Filesystem>(&mut self, fs: &mut F, bytes: &[u8]) {
-        let _ = (fs, bytes);
+        let Self::Open(stream) = self else {
+            return;
+        };
+        let Some(dir) = stream.handle.filter(|_| !stream.failed) else {
+            return;
+        };
+        if let Err(e) = append_line(fs, dir, &stream.name, bytes) {
+            stream.failed = true;
+            stream.unreported = Some(e.kind());
+        }
     }
 
     /// The failure of an append, once, for the run to report.
@@ -332,29 +320,5 @@ impl History {
                 },
             })
             .collect()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_cause_has_a_warning_that_is_a_line() {
-        for cause in [
-            NoStream::SecretInPath,
-            NoStream::NotAbsolute,
-            NoStream::Unreadable,
-            NoStream::StateUnknown,
-            NoStream::DayUnnamed,
-            NoStream::NoHeldDirectory,
-            NoStream::CannotCreate,
-            NoStream::CannotOpen,
-        ] {
-            let record = HistoryUnavailable::new(cause)
-                .to_record()
-                .expect("a record");
-            assert_eq!(record.event(), "warning");
-        }
     }
 }

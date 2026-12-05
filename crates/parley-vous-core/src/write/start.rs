@@ -7,7 +7,9 @@
 //! 1. [`reserve_run`] chooses a run id that carries no declared secret, refuses a session that
 //!    carries one, and creates the receipt, empty and exclusively ([`place_receipt`]). It takes
 //!    nothing from the clock before it has checked the reading is usable, and creates nothing for a
-//!    run that cannot print.
+//!    run that cannot print. Once the receipt is placed it resolves the shared history stream
+//!    (spec §8): the directory is held open for the run, or the run has none and says why after
+//!    its head ([`Started::history_unavailable`]). No stream is a reason for a run not to start.
 //! 2. [`Reserved::bootstrap`] writes the bootstrap line to stdout, which is `seq` 0 and names the
 //!    absolute path of the receipt that exists; or [`Reserved::abandon`] removes the receipt and
 //!    writes the one `startup.failed` line to stderr.
@@ -303,13 +305,12 @@ impl Reserved {
                 extra: self
                     .history
                     .path()
-                    .map(|path| {
+                    .map_or_else(serde_json::Map::new, |path| {
                         serde_json::Map::from_iter([(
                             String::from(HISTORY_FIELD),
                             serde_json::Value::String(String::from(path)),
                         )])
-                    })
-                    .unwrap_or_default(),
+                    }),
             },
             schema: SchemaRef {
                 id: String::from(RunBootstrap::SCHEMA_ID),

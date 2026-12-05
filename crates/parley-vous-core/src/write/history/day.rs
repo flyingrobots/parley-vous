@@ -110,10 +110,6 @@ impl Day {
 /// a fraction, an exponent, a word, a number past the maximum) is [`HISTORY_DEFAULT_DAYS`]: a
 /// retention window is not worth failing a run over.
 pub fn history_days(raw: Option<&str>) -> u32 {
-    let _ = raw;
-    if true {
-        return HISTORY_DEFAULT_DAYS;
-    }
     raw.map(str::trim)
         .filter(|text| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|text| text.parse::<u32>().ok())

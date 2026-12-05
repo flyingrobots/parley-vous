@@ -65,9 +65,7 @@ use crate::port::{Access, Clock, Filesystem, FsErrorKind, Randomness, StreamName
 use crate::write::copies::{Copies, with_receipt_extra};
 use crate::write::declared::Supplied;
 use crate::write::head::Head;
-use crate::write::history::{
-    HistoryRetained, HistoryUnavailable, retain_segments, write_failed_record,
-};
+use crate::write::history::{HistoryRetained, HistoryWarning, retain_segments};
 use crate::write::line::{Line, Wanted};
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
@@ -242,24 +240,6 @@ impl core::fmt::Debug for Pending {
             Self::History(_) => f.debug_struct("History").finish_non_exhaustive(),
             #[cfg(test)]
             Self::Raw(_) => f.debug_struct("Raw").finish_non_exhaustive(),
-        }
-    }
-}
-
-/// A warning about the shared history stream, waiting to be written.
-#[derive(Clone)]
-enum HistoryWarning {
-    /// The run has no stream although one was asked for (`history.unavailable`).
-    Unavailable(Box<HistoryUnavailable>),
-    /// An append failed, and the stream ended for the run (`history.write_failed`).
-    WriteFailed(FsErrorKind),
-}
-
-impl HistoryWarning {
-    fn to_record(&self) -> Result<Record, Refusal> {
-        match self {
-            Self::Unavailable(why) => why.to_record(),
-            Self::WriteFailed(kind) => write_failed_record(*kind),
         }
     }
 }
