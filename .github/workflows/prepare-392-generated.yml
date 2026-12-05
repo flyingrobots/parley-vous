@@ -1,0 +1,29 @@
+name: Prepare bridge 392 generated files
+on:
+  push:
+    branches: [build/392-generate-bridge]
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun run generate
+      - name: Export generator changes
+        run: |
+          git diff --binary -- generated/ crates/ packages/ schemas/ > "$RUNNER_TEMP/generated.patch"
+          test -s "$RUNNER_TEMP/generated.patch"
+          sha256sum spec/parley-vous-bridge.graphql
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bridge-generated
+          path: ${{ runner.temp }}/generated.patch
+          retention-days: 1
