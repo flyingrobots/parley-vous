@@ -25,7 +25,16 @@ jobs:
           dirname "$(uv python find 3.9)" >> "$GITHUB_PATH"
       - run: python3 --version && python3 -c "import sys; assert sys.version_info[:2] == (3, 9), sys.version"
       - run: bun install --frozen-lockfile
-      - run: bun test
+      # The full run leaves $TMPDIR as it found it (flyingrobots/parley-vous#245): count the
+      # parley-* entries before and after.
+      - name: bun test, leaving TMPDIR as it found it
+        run: |
+          tmp="${TMPDIR:-/tmp}"
+          before=$(find "$tmp" -maxdepth 1 -name 'parley-*' | wc -l)
+          bun test
+          after=$(find "$tmp" -maxdepth 1 -name 'parley-*' | wc -l)
+          echo "parley-* entries in $tmp: $before before, $after after"
+          test "$before" -eq "$after"
       - run: bun run check
       - run: bun run typecheck
   packed-node-writer:
