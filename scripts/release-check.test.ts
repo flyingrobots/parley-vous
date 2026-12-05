@@ -8,11 +8,12 @@ import { liftDefaultTimeout } from "./test-timeout";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020.js";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { RETIRED_SNAPSHOTS, checkRelease, human, stamp, type Line, type PackageLine, type Phase, type Refusal } from "./release-check.ts";
-import { VOUS, PY, READ, REPO, SLOW, acceptOnMain, addDrafts, buildReleased, commit, edit, get, git, put, releaseDrafts, run, schemaDoc, snap, sync, text, top } from "./release-fixtures.ts";
+import { VOUS, PY, READ, REPO, SLOW, FOLD, acceptOnMain, addDrafts, buildReleased, commit, edit, get, git, put, releaseDrafts, run, schemaDoc, snap, sync, text, top } from "./release-fixtures.ts";
 
 liftDefaultTimeout();
 
@@ -549,7 +550,7 @@ describe("release eligibility: a backdated heading and the frozen-since referenc
     const refused = cli(["--phase", "publication", "--repo", dir, "--frozen-since", "spec-v0.2.0"]);
     expect(refused.status).toBe(1);
     const lines = refused.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
-    expect(lines[0]).toMatchObject({ event: "release.baseline", frozen_since: "spec-v0.2.0", frozen_since_commit: before, _schema: { id: "parley-vous.tooling.release_check", version: "1.2.0" } });
+    expect(lines[0]).toMatchObject({ event: "release.baseline", frozen_since: "spec-v0.2.0", frozen_since_commit: before, _schema: { id: "parley-vous.tooling.release_check", version: "1.3.0" } });
     expect(lines.filter((l) => l.event === "release.refusal").map((l) => l.code)).toEqual(["snapshot.modified"]);
     const prose = cli(["--phase", "publication", "--repo", dir, "--frozen-since", "spec-v0.2.0", "--human"]);
     expect(prose.stdout.split("\n")[0]).toContain(`frozen since spec-v0.2.0 = ${before}`);
@@ -707,6 +708,186 @@ describe("release eligibility: what a TypeScript bundle can carry (flyingrobots/
     const unreadable = refusals(lines).filter((r) => r.package === VOUS && r.code === "definition.unreadable");
     expect(unreadable.map((r) => `${r.id}@${r.version}`).sort()).toEqual(["parley-vous.error@2.0.0", "parley-vous.lens@1.0.0", "parley-vous.query@1.0.0"]);
     for (const r of unreadable) expect(r.problem).toContain("nests too deeply");
+  }, SLOW);
+});
+
+// One coherent schema set (flyingrobots/parley-vous#149, ADR 0001). The core embeds every top-level
+// schema under schemas/, the set generated/manifest.json pins as `schemaSetDigest`, and a wrapper
+// selects no subset of it. So a draft is outside a distribution only when it is no protocol identity
+// of that set: a tool-owned `parley-vous.tooling.*` schema, a bridge payload (no id, no version), or
+// a protocol-shaped document that is not under schemas/ and so is neither generated, embedded nor
+// bundled. A draft in the set is inside every distribution, whatever a wrapper's inventory lists.
+describe("release eligibility: one coherent schema set (flyingrobots/parley-vous#149)", () => {
+  const sha = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+  /** `schemaSetDigest` as scripts/generate.ts defines it: each `schemas/<file>` with its SHA-256, sorted, one per line, hashed. */
+  const setDigestOf = (dir: string) => sha(readdirSync(join(dir, "schemas")).filter((f) => f.endsWith(".schema.json")).sort()
+    .map((f) => `schemas/${f} ${sha(readFileSync(join(dir, "schemas", f)))}\n`).join(""));
+  const TYPES = "packages/parley-vous/src/messages.generated.ts";
+  /** generated/manifest.json, reduced to what the release check reads: the set's digest and the generated module a package ships. */
+  const writeManifest = (dir: string) => put(dir, "generated/manifest.json", text({
+    bundle: { path: "generated/parley-vous.schema.json", schemaSetDigest: setDigestOf(dir) },
+    ...(existsSync(join(dir, TYPES)) ? { typescript: { path: TYPES, sha256: sha(readFileSync(join(dir, TYPES))) } } : {}),
+  }));
+  /** Public types that advertise pairs as packages/parley-vous/src/messages.generated.ts spells them. */
+  const typesFor = (pairs: [string, string][]) => pairs.map(([id, version], i) =>
+    `export interface Message${i} {\n    _schema: {\n        id: "${id}";\n        /** Full validation is against the schema for this exact id and version (spec §4.5, §4.6). */\n        version: "${version}";\n    };\n}\n`).join("");
+  const RELEASED: [string, string][] = [["parley-vous.error", "2.0.0"], ["parley-vous.query", "1.0.0"], ["parley-vous.lens", "1.0.0"]];
+  /** Drop a pair from a staged TypeScript bundle together with its pin entry, in the form the sync script writes: an inventory consistent with itself that omits it. */
+  function omit(staged: string, id: string, version: string): void {
+    const file = join(staged, "src/schemas.ts"), source = readFileSync(file, "utf8");
+    const pin = /^export const SCHEMA_SOURCE = \{ commit: ("[0-9a-f]{40}"), files: (\{[\s\S]*?\}) \} as const;$/m.exec(source);
+    const all = /^export const SCHEMAS: ReadonlyArray<[^\n]*> = (\[[\s\S]*\]);$/m.exec(source);
+    if (!pin || !all) throw new Error("setup: the staged bundle is not in the sync script's form");
+    const files = JSON.parse(pin[2] ?? "") as Record<string, string>, entries = JSON.parse(all[1] ?? "") as { id: string; version: string }[];
+    const kept = entries.filter((e) => !(e.id === id && e.version === version));
+    if (kept.length !== entries.length - 1 || !(`${id}.schema.json` in files)) throw new Error(`setup: the bundle holds no top-level ${id}@${version}`);
+    delete files[`${id}.schema.json`];
+    writeFileSync(file, [
+      "// Generated by scripts/sync-schemas.ts. Do not edit; edit schemas/ at the repository root.",
+      `export const SCHEMA_SOURCE = { commit: ${pin[1]}, files: ${JSON.stringify(files, null, 2)} } as const;`,
+      `export const SCHEMAS: ReadonlyArray<{ id: string; version: string; schema: Record<string, unknown> }> = ${JSON.stringify(kept, null, 2)};`, "",
+    ].join("\n"));
+  }
+  /** A core's identity record beside the bundle, in the shape scripts/pack-core.ts writes. */
+  function withCore(staged: string, schemaSetDigest: string): void {
+    mkdirSync(join(staged, "core"), { recursive: true });
+    writeFileSync(join(staged, "core/identity.json"), text({ core: "0.1.0", coreSha256: "c".repeat(64), schemaSetDigest, bridgeSetDigest: "b".repeat(64) }));
+  }
+  /** The released tree with one draft in the set, `parley-vous.lens` 1.1.0, every package synced; with or without the generation manifest. */
+  function lensDraft(manifest: boolean): string {
+    const dir = fixture("released");
+    put(dir, top("parley-vous.lens"), text(schemaDoc("parley-vous.lens", "1.1.0", FOLD)));
+    edit(dir, "CHANGELOG.md", "## [Unreleased]\n", "## [Unreleased]\n\n### Added\n\n- `parley-vous.lens` 1.1.0, a draft.\n");
+    commit(dir, "draft: parley-vous.lens 1.1.0");
+    sync(dir);
+    if (manifest) writeManifest(dir);
+    commit(dir, "package copies synced from the draft");
+    acceptOnMain(dir);
+    return dir;
+  }
+  /** The released tree with generated public types in the TypeScript package and a manifest that pins them and the set. */
+  function coherent(): string {
+    const dir = fixture("released");
+    put(dir, TYPES, typesFor(RELEASED));
+    writeManifest(dir);
+    commit(dir, "generated types and their manifest");
+    acceptOnMain(dir);
+    return dir;
+  }
+
+  test("RLC-37: a draft genuinely outside the distribution does not block it: a tooling schema, a bridge payload, a protocol-shaped document outside schemas/", () => {
+    const dir = fixture("released");
+    put(dir, "scripts/example.schema.json", text(schemaDoc("parley-vous.tooling.example", "1.1.0")));
+    edit(dir, "packages/parley-vous/src/run.ts", "} as const;", '  example: { id: "parley-vous.tooling.example", version: "1.1.0" },\n} as const;');
+    put(dir, "generated/bridge/Example.schema.json", text({ $schema: "https://json-schema.org/draft/2020-12/schema", title: "Example", type: "object" }));
+    put(dir, "docs/proposals/parley-vous.future.schema.json", text(schemaDoc("parley-vous.future", "0.1.0")));
+    edit(dir, "CHANGELOG.md", "## [Unreleased]\n", "## [Unreleased]\n\n### Proposed\n\n- `parley-vous.future` 0.1.0, a draft outside schemas/.\n");
+    writeManifest(dir);
+    commit(dir, "unrelated drafts beside the distribution");
+    acceptOnMain(dir);
+    const artifacts = [pack(dir, "parley-vous"), pack(dir, "parley-read"), join(dir, "packages/parley-emit-py/parley_emit.py")];
+    for (const lines of [check({ phase: "publication", repo: dir }), check({ phase: "publication", repo: dir, artifacts })]) {
+      expect(refusals(lines)).toEqual([]);
+      expect(summary(lines)).toMatchObject({ passed: true, packages: 3, not_eligible: [] });
+      for (const p of packages(lines)) expect(p, p.package).toMatchObject({ eligible: true, blocking: [], blockers: [], bundled: 3 });
+    }
+  }, SLOW);
+
+  test("RLC-38: the same draft under schemas/ is in the set every distribution carries, and blocks each of them", () => {
+    const dir = fixture("released");
+    put(dir, top("parley-vous.future"), text(schemaDoc("parley-vous.future", "0.1.0")));
+    edit(dir, "CHANGELOG.md", "## [Unreleased]\n", "## [Unreleased]\n\n### Added\n\n- `parley-vous.future` 0.1.0, a draft.\n");
+    commit(dir, "draft: parley-vous.future 0.1.0");
+    sync(dir);
+    writeManifest(dir);
+    commit(dir, "package copies synced from the draft");
+    acceptOnMain(dir);
+    const artifacts = [pack(dir, "parley-vous"), pack(dir, "parley-read"), join(dir, "packages/parley-emit-py/parley_emit.py")];
+    for (const lines of [check({ phase: "publication", repo: dir }), check({ phase: "publication", repo: dir, artifacts })]) {
+      expect(summary(lines)).toMatchObject({ passed: false, eligible: [] });
+      for (const p of packages(lines)) expect(p.blocking, p.package).toEqual([{ id: "parley-vous.future", version: "0.1.0", code: "schema.unreleased" }]);
+    }
+  }, SLOW);
+
+  test("RLC-39: a wrapper that omits a draft its core embeds is refused: the inventory is not the core's set", () => {
+    const dir = lensDraft(false);
+    const tarball = pack(dir, "parley-vous", (staged) => { omit(staged, "parley-vous.lens", "1.1.0"); withCore(staged, setDigestOf(dir)); });
+    const lines = check({ phase: "publication", repo: dir, artifacts: [tarball] });
+    expect(refusals(lines).filter((r) => r.code === "inventory.set_differs").map((r) => r.package)).toEqual([VOUS]);
+    expect(pkg(lines, VOUS)).toMatchObject({ passed: false, eligible: false });
+  }, SLOW);
+
+  test("RLC-40: a wrapper with no core that omits a draft of the generated set is refused: ADR 0001 admits no subset", () => {
+    const dir = lensDraft(true);
+    const tarball = pack(dir, "parley-vous", (staged) => omit(staged, "parley-vous.lens", "1.1.0"));
+    const lines = check({ phase: "publication", repo: dir, artifacts: [tarball] });
+    expect(refusals(lines).filter((r) => r.code === "inventory.set_differs").map((r) => r.package)).toEqual([VOUS]);
+    expect(pkg(lines, VOUS)).toMatchObject({ passed: false, eligible: false });
+  }, SLOW);
+
+  test("RLC-41: a wrapper whose generated types advertise a pair its inventory omits is refused, and the pair blocks it", () => {
+    const dir = lensDraft(false);
+    const tarball = pack(dir, "parley-vous", (staged) => {
+      omit(staged, "parley-vous.lens", "1.1.0");
+      writeFileSync(join(staged, "src/messages.generated.ts"), typesFor([["parley-vous.error", "2.0.0"], ["parley-vous.query", "1.0.0"], ["parley-vous.lens", "1.1.0"]]));
+    });
+    const lines = check({ phase: "publication", repo: dir, artifacts: [tarball] });
+    expect(refusals(lines).filter((r) => r.code === "inventory.declared_not_bundled").map((r) => `${r.package} ${r.id}@${r.version}`)).toEqual([`${VOUS} parley-vous.lens@1.1.0`]);
+    expect(pkg(lines, VOUS).blocking).toContainEqual({ id: "parley-vous.lens", version: "1.1.0", code: "schema.unreleased" });
+    expect(pkg(lines, VOUS).eligible).toBe(false);
+    // The Python spelling of the generated types (packages/parley-emit-py/parley_vous_messages.py), in a vendorable file.
+    const vendored = join(scratch, `typed_parley_emit_${++made}.py`);
+    writeFileSync(vendored, get(dir, "packages/parley-emit-py/parley_emit.py") + "\n_LensSchemaRefRequired = TypedDict('_LensSchemaRefRequired', {'id': Literal['parley-vous.lens'], 'version': Literal['1.2.0']})\n");
+    const py = check({ phase: "publication", repo: dir, artifacts: [vendored] });
+    expect(refusals(py).filter((r) => r.code === "inventory.declared_not_bundled").map((r) => `${r.id}@${r.version}`)).toEqual(["parley-vous.lens@1.2.0"]);
+  }, SLOW);
+
+  test("RLC-42: generated types, the package's pin and its core's identity that agree on the full set pass publication", () => {
+    const dir = coherent();
+    const tarball = pack(dir, "parley-vous", (staged) => withCore(staged, setDigestOf(dir)));
+    const lines = check({ phase: "publication", repo: dir, artifacts: [tarball] });
+    expect(refusals(lines)).toEqual([]);
+    // The three pairs the types advertise are declared, beside the one run.ts stamps.
+    expect(pkg(lines, VOUS)).toMatchObject({ passed: true, eligible: true, bundled: 3, declared: 3 });
+  }, SLOW);
+
+  test("RLC-43: a core identity that names another schema set is refused, and one that names none is unreadable", () => {
+    const dir = coherent();
+    const other = pack(dir, "parley-vous", (staged) => withCore(staged, "d".repeat(64)));
+    const differs = check({ phase: "publication", repo: dir, artifacts: [other] });
+    expect(refusals(differs).filter((r) => r.code === "inventory.set_differs").map((r) => r.package)).toEqual([VOUS]);
+    const none = pack(dir, "parley-vous", (staged) => { withCore(staged, "d".repeat(64)); writeFileSync(join(staged, "core/identity.json"), "{}\n"); });
+    const unreadable = check({ phase: "publication", repo: dir, artifacts: [none] });
+    expect(codes(unreadable)).toEqual(["inventory.unreadable"]);
+  }, SLOW);
+
+  test("RLC-45: a generation manifest that states no schemaSetDigest is refused in every phase, never passed over", () => {
+    const dir = fixture("released");
+    put(dir, "generated/manifest.json", text({ bundle: { path: "generated/parley-vous.schema.json" } }));
+    commit(dir, "a manifest with no set digest");
+    for (const phase of PHASES) {
+      const r = refusals(check({ phase, repo: dir })).filter((x) => x.code === "inventory.unreadable");
+      expect(r.map((x) => `${x.package} ${x.path}`), phase).toEqual(["null generated/manifest.json"]);
+    }
+  }, SLOW);
+
+  test("RLC-44: generated types in the artifact that are not the ones generated with the set are refused", () => {
+    const dir = coherent();
+    const tarball = pack(dir, "parley-vous", (staged) => {
+      const file = join(staged, "src/messages.generated.ts");
+      writeFileSync(file, readFileSync(file, "utf8") + "// edited after generation\n");
+    });
+    const lines = check({ phase: "publication", repo: dir, artifacts: [tarball] });
+    expect(refusals(lines).filter((r) => r.code === "inventory.types_differ").map((r) => `${r.package} ${r.path}`)).toEqual([`${VOUS} ${TYPES}`]);
+  }, SLOW);
+
+  test("RLC-46: an artifact that leaves out a generated module the manifest records is refused, not skipped", () => {
+    // CodeRabbit on #421: with no digest held for the module, the comparison was skipped and the
+    // package passed, while src/index.ts re-exports the missing types.
+    const dir = coherent();
+    const tarball = pack(dir, "parley-vous", (staged) => rmSync(join(staged, "src/messages.generated.ts")));
+    const lines = check({ phase: "publication", repo: dir, artifacts: [tarball] });
+    expect(refusals(lines).filter((r) => r.code === "inventory.types_differ").map((r) => `${r.package} ${r.path}`)).toEqual([`${VOUS} ${TYPES}`]);
   }, SLOW);
 });
 

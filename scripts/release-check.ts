@@ -26,13 +26,14 @@ import { basename, join, relative, resolve } from "node:path";
 import { exactJson } from "../packages/parley-vous/src/write/exact.ts";
 import { readSchemaText, sameJsonValue } from "./json-value.ts";
 
-export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.release_check", version: "1.2.0" } as const;
+export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.release_check", version: "1.3.0" } as const;
 
 export type Phase = "development" | "candidate" | "publication";
 export const PHASES: readonly Phase[] = ["development", "candidate", "publication"];
 
 export type Code =
   | "artifact.unreadable" | "inventory.unreadable" | "inventory.empty" | "inventory.declared_not_bundled"
+  | "inventory.set_differs" | "inventory.types_differ"
   | "copy.stale" | "copy.inexact" | "toplevel.differs"
   | "schema.unreleased" | "release.heading_missing" | "release.heading_backdated" | "release.not_accepted" | "definition.differs" | "definition.unreadable"
   | "snapshot.modified" | "snapshot.deleted" | "snapshot.mismatched" | "baseline.unresolved"
@@ -42,6 +43,9 @@ export type Code =
 /** What `development` refuses: an inconsistent source. Everything else it reports as a blocker. */
 const INCONSISTENT: ReadonlySet<Code> = new Set<Code>([
   "artifact.unreadable", "inventory.unreadable", "inventory.empty", "inventory.declared_not_bundled",
+  // One coherent set (flyingrobots/parley-vous#149, ADR 0001): a wrapper that is not the set its
+  // core embeds, or that generation made, is inconsistent whatever its drafts.
+  "inventory.set_differs", "inventory.types_differ",
   "copy.stale", "copy.inexact", "toplevel.differs", "snapshot.modified", "snapshot.deleted", "snapshot.mismatched", "pin.malformed",
   // A schema text that states no single exact value cannot be compared with anything (spec §4.5).
   "definition.unreadable",
@@ -268,17 +272,26 @@ interface Inventory {
   name: string; version: string | null; source: "tree" | "artifact"; path: string; sha256: string | null;
   pin: { commit: string; files: Record<string, string> } | null;
   bundled: Bundled[]; declared: Pair[];
+  /** The digest of the top-level schema set the pin records, computed as `schemaSetDigest` is; null when there is no pin. */
+  setDigest?: string | null;
+  /** The `schemaSetDigest` the package's bundled core states (`core/identity.json`); absent when it ships no core. */
+  core?: string;
+  /** The SHA-256 of each file in the package, by path relative to it, that generation wrote into a package (the manifest's modules). */
+  modules?: Record<string, string>;
   /** Set when there is no inventory to judge. */
   unreadable?: { code: "artifact.unreadable" | "inventory.unreadable"; problem: string };
 }
 
 /**
- * The identities a source file stamps: every literal `{ id: "parley-vous.…", version: "X.Y.Z" }`,
- * in TypeScript or Python spelling: the protocol's reserved prefix (spec §4.6). A
- * `parley-vous.tooling.*` id is a tool-owned schema, which the rule does not govern: the
- * repository's own tooling stamps those ids (flyingrobots/parley-vous#214).
+ * The identities a source file stamps or advertises: every literal `{ id: "parley-vous.…", version:
+ * "X.Y.Z" }`, in TypeScript or Python spelling: the protocol's reserved prefix (spec §4.6). That
+ * includes the generated public types, which spell a message's pair as a type, `{ id: "…"; /** … *\/
+ * version: "…"; }` in TypeScript and `{'id': Literal['…'], 'version': Literal['…']}` in Python: what
+ * a package's types advertise it declares (flyingrobots/parley-vous#149). A `parley-vous.tooling.*`
+ * id is a tool-owned schema, which the rule does not govern: the repository's own tooling stamps
+ * those ids (flyingrobots/parley-vous#214).
  */
-const DECLARED = /\{\s*"?id"?\s*:\s*"(parley-vous\.[a-z0-9_.]+)"\s*,\s*"?version"?\s*:\s*"(\d+\.\d+\.\d+)"\s*\}/g;
+const DECLARED = /\{\s*["']?id["']?\s*:\s*(?:Literal\[)?["'](parley-vous\.[a-z0-9_.]+)["']\]?\s*[,;]\s*(?:\/\*[\s\S]*?\*\/\s*)?["']?version["']?\s*:\s*(?:Literal\[)?["'](\d+\.\d+\.\d+)["']\]?\s*[,;]?\s*\}/g;
 function declaredIn(source: string): Pair[] {
   const out = new Map<string, Pair>();
   for (const m of source.matchAll(DECLARED)) {
@@ -292,6 +305,17 @@ function codeFiles(root: string): string[] {
   if (!existsSync(root)) return [];
   if (statSync(root).isFile()) return CODE.test(root) ? [root] : [];
   return readdirSync(root).filter((n) => n !== "node_modules").flatMap((n) => codeFiles(join(root, n))).sort();
+}
+
+/**
+ * The digest of the schema set a pin records, computed as generation computes `schemaSetDigest`
+ * (scripts/generate.ts): each top-level `schemas/<file>` with its SHA-256, sorted, one per line.
+ * A released snapshot of another version (`released/…`) is outside the generated set. Defined here,
+ * not imported, since generate.ts imports this module; RLC-18 holds the two to one digest on this
+ * repository. The pin's digests are what pinFindings verifies against the pinned commit.
+ */
+function pinnedSetDigest(files: Record<string, string>): string {
+  return sha256(Object.keys(files).filter((f) => !f.includes("/")).sort().map((f) => `schemas/${f} ${files[f]}\n`).join(""));
 }
 
 /** `src/schemas.ts` as `scripts/sync-schemas.ts` writes it. Read as text: nothing from a candidate is executed. */
@@ -354,7 +378,7 @@ function readPyFile(file: string, as: Pick<Inventory, "name" | "source" | "path"
   const version = /^__version__\s*=\s*"([^"]+)"/m.exec(source)?.[1] ?? null;
   const parsed = parsePyBundle(source);
   if (!parsed) return { ...as, version, pin: null, bundled: [], declared: [], unreadable: { code: "inventory.unreadable", problem: `${basename(file)} holds no schema block in the form scripts/sync_schemas.py writes, between "# BEGIN SCHEMAS" and "# END SCHEMAS"` } };
-  return { ...as, version, pin: parsed.pin, bundled: parsed.bundled, declared: declaredIn(parsed.rest) };
+  return { ...as, version, pin: parsed.pin, bundled: parsed.bundled, declared: declaredIn(parsed.rest), setDigest: parsed.pin ? pinnedSetDigest(parsed.pin.files) : null };
 }
 
 /**
@@ -362,8 +386,8 @@ function readPyFile(file: string, as: Pick<Inventory, "name" | "source" | "path"
  * `shipped` names what a consumer receives. In a tarball that is everything; in a source package
  * it is the manifest's `files`, so a test that stamps a wrong pair on purpose is not a declaration.
  */
-function readPackageDir(dir: string, as: Pick<Inventory, "source" | "path" | "sha256">, everything: boolean): Inventory {
-  const manifest = parseJson(readFileSync(join(dir, "package.json"), "utf8")) as { name?: unknown; version?: unknown; files?: unknown } | undefined;
+function readPackageDir(dir: string, as: Pick<Inventory, "source" | "path" | "sha256">, everything: boolean, wanted: readonly string[] = []): Inventory {
+  const manifest = parseJson(readFileSync(join(dir, "package.json"), "utf8")) as { name?: unknown; version?: unknown; files?: unknown; parleyVousCore?: unknown } | undefined;
   const name = typeof manifest?.name === "string" ? manifest.name : basename(as.path);
   const version = typeof manifest?.version === "string" ? manifest.version : null;
   const bundle = join(dir, "src/schemas.ts");
@@ -373,7 +397,20 @@ function readPackageDir(dir: string, as: Pick<Inventory, "source" | "path" | "sh
     const roots = everything || !Array.isArray(manifest?.files) ? [dir] : manifest.files.filter((f): f is string => typeof f === "string").map((f) => join(dir, f));
     const declared = new Map<string, Pair>();
     for (const f of roots.flatMap(codeFiles)) if (resolve(f) !== resolve(bundle)) for (const p of declaredIn(readFileSync(f, "utf8"))) declared.set(key(p), p);
-    return { ...as, name, version, ...parsed, declared: [...declared.values()] };
+    const modules: Record<string, string> = {};
+    for (const rel of wanted) { const f = join(dir, rel); if (existsSync(f) && statSync(f).isFile()) modules[rel] = sha256(readFileSync(f)); }
+    // The core a package ships (ADR 0001) is `core/`, as scripts/release-gate.ts requires it. In a
+    // source tree it is staged only when packing, so there only a staged one is read; an artifact
+    // that declares one must carry its identity.
+    const identity = join(dir, "core/identity.json");
+    const shipsCore = existsSync(identity) || existsSync(join(dir, "core/parley-vous.wasm")) || (everything && manifest?.parleyVousCore !== undefined);
+    let core: string | undefined;
+    if (shipsCore) {
+      const stated = (parseJson(existsSync(identity) ? readFileSync(identity) : "") as { schemaSetDigest?: unknown } | undefined)?.schemaSetDigest;
+      if (typeof stated !== "string" || !/^[0-9a-f]{64}$/.test(stated)) return { ...as, name, version, ...parsed, declared: [...declared.values()], unreadable: { code: "inventory.unreadable", problem: "the package ships a core, and core/identity.json states no schemaSetDigest, so the schema set the core embeds cannot be compared with the package's inventory" } };
+      core = stated;
+    }
+    return { ...as, name, version, ...parsed, declared: [...declared.values()], setDigest: parsed.pin ? pinnedSetDigest(parsed.pin.files) : null, modules, ...(core === undefined ? {} : { core }) };
   }
   const py = readdirSync(dir).filter((f) => f.endsWith(".py")).sort();
   for (const f of py) {
@@ -383,7 +420,7 @@ function readPackageDir(dir: string, as: Pick<Inventory, "source" | "path" | "sh
   return { ...as, name, version, pin: null, bundled: [], declared: [], unreadable: { code: "inventory.unreadable", problem: "the package holds neither src/schemas.ts nor a .py file with an embedded schema block, so it has no schema inventory to read" } };
 }
 
-function readArtifact(path: string): Inventory {
+function readArtifact(path: string, wanted: readonly string[] = []): Inventory {
   const as = { name: basename(path), version: null, source: "artifact" as const, path, sha256: null, pin: null, bundled: [], declared: [] };
   const unreadable = (problem: string): Inventory => ({ ...as, unreadable: { code: "artifact.unreadable", problem } });
   let bytes: Buffer;
@@ -396,7 +433,7 @@ function readArtifact(path: string): Inventory {
     const r = spawnSync("tar", ["-xzf", path, "-C", dir], { encoding: "utf8" });
     if (r.status !== 0) return { ...unreadable(`the tarball could not be unpacked: ${(r.stderr || "tar failed").trim().split("\n")[0]}`), sha256: digest };
     if (!existsSync(join(dir, "package/package.json"))) return { ...unreadable("the tarball holds no package/package.json, so it is not an npm package"), sha256: digest };
-    return readPackageDir(join(dir, "package"), { source: "artifact", path, sha256: digest }, true);
+    return readPackageDir(join(dir, "package"), { source: "artifact", path, sha256: digest }, true, wanted);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -418,7 +455,35 @@ export function artifactInventory(path: string): ArtifactInventory {
 interface Finding { code: Code; problem: string; id?: string; version?: string; path?: string }
 /** The frozen-since reference: as asked for, the commit it names, and the repository there when it is usable. */
 interface Frozen { label: string; commit: string | null; state: State | null }
-interface World { git: Git; head: string | null; tree: State; base: State | null; baseCommit: string | null; frozen: Frozen | null; treeIndex: Map<string, { path: string; value: unknown; problem: string | null }> }
+interface World {
+  git: Git; head: string | null; tree: State; base: State | null; baseCommit: string | null; frozen: Frozen | null; treeIndex: Map<string, { path: string; value: unknown; problem: string | null }>;
+  /** What generated/manifest.json in the working tree says generation made; null when there is none. */
+  generated: Generated | null;
+  /** Each package's directory under packages/, by its published name. */
+  homes: Map<string, string>;
+}
+
+const MANIFEST = "generated/manifest.json";
+/** The schema set generation made, and the modules it wrote into packages, by path and SHA-256. */
+interface Generated { setDigest: string | null; modules: { path: string; sha256: string }[] }
+function readGenerated(tree: State): Generated | null {
+  const bytes = tree.read(MANIFEST);
+  if (!bytes) return null;
+  const m = parseJson(bytes) as { bundle?: { schemaSetDigest?: unknown } } | undefined;
+  const stated = m?.bundle?.schemaSetDigest;
+  const modules: Generated["modules"] = [];
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) { v.forEach(walk); return; }
+    if (v === null || typeof v !== "object") return;
+    const o = v as { path?: unknown; sha256?: unknown };
+    if (typeof o.path === "string" && o.path.startsWith("packages/") && typeof o.sha256 === "string") modules.push({ path: o.path, sha256: o.sha256 });
+    Object.values(v).forEach(walk);
+  };
+  walk(m);
+  return { setDigest: typeof stated === "string" && /^[0-9a-f]{64}$/.test(stated) ? stated : null, modules };
+}
+/** A generated module's path relative to its package directory: `packages/<dir>/<rel>` gives `<rel>`. */
+const inPackage = (path: string) => path.split("/").slice(2).join("/");
 
 /** Every schema the working tree holds, by pair: the top-level file where there is one, else the snapshot. */
 function indexTree(repo: string, tree: State): World["treeIndex"] {
@@ -435,6 +500,7 @@ function indexTree(repo: string, tree: State): World["treeIndex"] {
 /** What is wrong with the repository itself, whichever package is asked about. */
 function repositoryFindings(w: World, repo: string, baseLabel: string): Finding[] {
   const out: Finding[] = [];
+  if (w.generated && !w.generated.setDigest) out.push({ code: "inventory.unreadable", path: MANIFEST, problem: `${MANIFEST} states no schemaSetDigest, so no package's inventory can be compared with the schema set generation made` });
   if (!w.base) out.push({ code: "baseline.unresolved", problem: `the baseline ${baseLabel} names no commit in this repository, so released snapshots cannot be compared with anything the candidate did not choose` });
   // Two references the candidate did not choose, compared the same way and reported once per path.
   const told = new Set<string>();
@@ -553,6 +619,25 @@ function packageFindings(w: World, rules: "tree" | "base", inv: Inventory): Find
   // Never a pass over nothing: a package with no bundled schema has no inventory to be eligible by.
   if (inv.bundled.length === 0) return [{ code: "inventory.empty", problem: "the package bundles no schema, so there is no inventory to judge; an empty inventory is a failure, never a pass" }];
   const out: Finding[] = [];
+  // One coherent set (flyingrobots/parley-vous#149, ADR 0001). A wrapper selects no subset: its
+  // inventory is the set its core embeds and the set generation made, so an identity it omits is
+  // not thereby outside the distribution, and is judged below like every other.
+  if (inv.core !== undefined && inv.setDigest !== inv.core)
+    out.push({ code: "inventory.set_differs", problem: `the package's inventory is the schema set with digest ${inv.setDigest ?? "none"}, and the core it ships embeds the set ${inv.core} (core/identity.json): a wrapper carries exactly its core's set (ADR 0001), so an identity it omits would still be embedded and emitted, unjudged` });
+  if (w.generated?.setDigest && inv.setDigest !== w.generated.setDigest)
+    out.push({ code: "inventory.set_differs", path: MANIFEST, problem: `the package's inventory is the schema set with digest ${inv.setDigest ?? "none"}, and generation made the set ${w.generated.setDigest} (${MANIFEST}): a wrapper selects no subset of it (ADR 0001); re-sync the package` });
+  const home = inv.source === "tree" ? inv.path : w.homes.get(inv.name);
+  for (const m of w.generated?.modules ?? []) {
+    const ours = Boolean(home && m.path.startsWith(`${home}/`));
+    const held = ours ? inv.modules?.[inPackage(m.path)] : undefined;
+    // An inventory that reads module digests (inv.modules) and holds none for a module the manifest
+    // records under its home has left it out: refused, never a skipped comparison. Python
+    // inventories record no modules and stay exempt.
+    if (ours && inv.modules !== undefined && held === undefined)
+      out.push({ code: "inventory.types_differ", path: m.path, problem: `the package carries no ${inPackage(m.path)}, which generation wrote (${MANIFEST}) with the schema set it pins: the package's generated types are missing` });
+    else if (held !== undefined && held !== m.sha256)
+      out.push({ code: "inventory.types_differ", path: m.path, problem: `the package's ${inPackage(m.path)} has digest ${held}, and generation wrote ${m.sha256} (${MANIFEST}) with the schema set it pins: the package's generated types are not those of the set it carries` });
+  }
   const bundled = new Map(inv.bundled.map((b) => [key(b), b]));
   for (const d of inv.declared) if (!bundled.has(key(d))) out.push({ code: "inventory.declared_not_bundled", ...d, problem: `the package's source stamps ${key(d)} and its bundle holds no schema for that pair` });
   for (const b of inv.bundled) if (b.problem) out.push({ code: "definition.unreadable", id: b.id, version: b.version, problem: `the definition bundled for ${key(b)} states no single exact value: ${b.problem} (spec §4.5)` });
@@ -590,14 +675,17 @@ export function checkRelease(o: Options): Line[] {
     const commit = git.commit(o.frozenSince);
     frozen = { label: o.frozenSince, commit, state: commit && head && git.isAncestor(commit, head) ? atCommit(git, commit) : null };
   }
-  const w: World = { git, head, tree, base, baseCommit, frozen, treeIndex: indexTree(repo, tree) };
+  const dirs = existsSync(join(repo, "packages")) ? readdirSync(join(repo, "packages")).sort().filter((d) => existsSync(join(repo, "packages", d, "package.json"))) : [];
+  const homes = new Map<string, string>();
+  for (const d of dirs) { const n = (parseJson(readFileSync(join(repo, "packages", d, "package.json"))) as { name?: unknown } | undefined)?.name; if (typeof n === "string") homes.set(n, `packages/${d}`); }
+  const generated = readGenerated(tree);
+  const w: World = { git, head, tree, base, baseCommit, frozen, treeIndex: indexTree(repo, tree), generated, homes };
+  const wanted = [...new Set((generated?.modules ?? []).map((m) => inPackage(m.path)))];
   const { phase } = o;
 
   const inventories: Inventory[] = o.artifacts?.length
-    ? o.artifacts.map((a) => readArtifact(resolve(a)))
-    : (existsSync(join(repo, "packages")) ? readdirSync(join(repo, "packages")).sort() : [])
-      .filter((d) => existsSync(join(repo, "packages", d, "package.json")))
-      .map((d) => readPackageDir(join(repo, "packages", d), { source: "tree", path: relative(repo, join(repo, "packages", d)), sha256: null }, false));
+    ? o.artifacts.map((a) => readArtifact(resolve(a), wanted))
+    : dirs.map((d) => readPackageDir(join(repo, "packages", d), { source: "tree", path: relative(repo, join(repo, "packages", d)), sha256: null }, false, wanted));
 
   const refuses = (f: Finding) => phase !== "development" || INCONSISTENT.has(f.code);
   const lines: Line[] = [{ event: "release.baseline", phase, base: baseLabel, commit: baseCommit, resolved: baseCommit !== null, snapshots: base?.snapshots().length ?? 0,
