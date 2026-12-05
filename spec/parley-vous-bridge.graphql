@@ -170,8 +170,28 @@ enum HistoryProjectionKind {
   declared
   suspected
 }
+enum CaptureContract {
+  console_v1
+  stdout_v1
+  stderr_v1
+}
+
+"A host captured stray process output before it reached the protocol streams."
+type CaptureRequest @parley_vous_payload @parley_vous_closed {
+  "The capture source selects the fixed receipt.step wording and detail keys."
+  contract: CaptureContract!
+  "The captured JavaScript console method. Required only for console_v1."
+  method: String @parley_vous_optional
+  "The captured text, scrubbed with the run’s declared secrets."
+  text: String!
+}
+
 enum DiagnosticContract {
   uncaught_v1
+  writer_failure_v1
+  reporting_failure_v1
+  unreported_v1
+  exit_v1
 }
 
 type HumanRenderer @parley_vous_closed {
@@ -220,16 +240,18 @@ type HookReply @parley_vous_payload @parley_vous_closed {
   "Required for refuse. A malformed diagnostic has the core's generic transform-failure semantics."
   diagnostic: HookDiagnostic @parley_vous_optional
 }
-"A tool handler exception reported by its adapter through the core-owned error builder."
+"A captured handler exception, writer failure or intercepted exit, reported by its adapter through the core-owned error builder."
 type UncaughtRequest @parley_vous_payload @parley_vous_closed {
-  "The version of the diagnostic contract."
+  "The versioned failure kind. reporting_failure_v1 reports a writer failure after a required diagnostic was lost. unreported_v1 marks failed protocol delivery without writing a diagnostic. Both fix the terminal status at four."
   contract: DiagnosticContract!
-  "The exception explanation. The core owns the diagnostic code."
-  problem: String!
+  "The scrubbed explanation, required for every diagnostic. unreported_v1 accepts only contract."
+  problem: String @parley_vous_optional
   "Optional remediation, scrubbed as diagnostic text."
   remedy: String @parley_vous_optional
-  "Optional stack text for the receipt alone."
+  "Optional receipt-only detail.stack. Mutually exclusive with traceback."
   stack: String @parley_vous_optional
+  "Optional receipt-only detail.traceback. Mutually exclusive with stack."
+  traceback: String @parley_vous_optional
 }
 
 type DeclaredRunInput @parley_vous_closed {
@@ -247,6 +269,10 @@ type DeclaredRunInput @parley_vous_closed {
 type StartConfiguration @parley_vous_payload @parley_vous_closed {
   "The arguments the program was given after its own name, in order, as received."
   argv: [String!]!
+  "Names of declared logical sources the running command’s resolvers found present, never their credential values."
+  presentSources: [String!] @parley_vous_optional
+  "Output captured by the package before start. The core writes these receipt steps in order after the head, including on discovery runs."
+  captured: [CaptureRequest!] @parley_vous_optional
   "The adapter's renderer slot when the invocation selects human output."
   humanRenderer: HumanRenderer @parley_vous_optional
   "The transformation of the history copy, if there is an opted-in stream."

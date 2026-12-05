@@ -5,15 +5,54 @@ use alloc::vec::Vec;
 use serde_json::{Map, Value};
 
 use super::{Bridge, Host};
-use crate::bridge::generated::{EmitOutcome, EmitRequest, Route, UncaughtRequest};
+use crate::bridge::generated::{
+    DiagnosticContract, EmitOutcome, EmitRequest, Route, UncaughtRequest,
+};
 use crate::bridge::outcome::{self, Outcome};
 use crate::bridge::payload::{self, EMIT_REQUEST};
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
-use crate::write::{self, Emitted, Record, Refusal, Scrub};
+use crate::write::{self, CapturedFailure, Emitted, Record, Refusal, Scrub};
 
 impl Bridge {
-    /// Reports a handler exception. Only the explanation, remedy and receipt-only stack come
-    /// from the package. The writer defines the code, schema, event identity and stderr route.
+    /// Records text captured by the package in a receipt-only writer step. Callers cannot
+    /// choose the event's fields or its route.
+    pub fn capture<F: Filesystem, E, C: Clock, R, S: Streams>(
+        &mut self,
+        host: &mut Host<'_, F, E, C, R, S>,
+        run: u32,
+        bytes: &[u8],
+    ) -> Vec<u8> {
+        let Some(open) = self.runs.get_mut(&run) else {
+            return emit_outcome(outcome::code(outcome::UNKNOWN_HANDLE), None);
+        };
+        let request = match payload::read(bytes, &payload::CAPTURE_REQUEST) {
+            Ok(request) => request,
+            Err(refused) => return emit_outcome(refused, None),
+        };
+        if !crate::bridge::capture::method_valid(&request) {
+            return emit_outcome(
+                outcome::pointing(
+                    outcome::PAYLOAD_INVALID,
+                    alloc::vec![String::from("/method")],
+                ),
+                None,
+            );
+        }
+        match crate::bridge::capture::write(&mut open.run, host, &request) {
+            Ok(written) => emit_outcome(
+                outcome::code(if written.receipt {
+                    outcome::RECORD_WRITTEN
+                } else {
+                    outcome::RECORD_UNCONFIRMED
+                }),
+                Some(&written),
+            ),
+            Err(refused) => emit_outcome(outcome::refusal(&refused, ""), None),
+        }
+    }
+
+    /// Reports one of the closed writer diagnostics. The package supplies its explanation,
+    /// remedy and receipt-only trace. The writer owns the schema, event identity and stderr route.
     pub fn uncaught<F: Filesystem, E, C: Clock, R, S: Streams>(
         &mut self,
         host: &mut Host<'_, F, E, C, R, S>,
@@ -27,13 +66,60 @@ impl Bridge {
             Ok(request) => request,
             Err(refused) => return emit_outcome(refused, None),
         };
-        match open.run.uncaught_with_context(
+        let unreported = request.contract == DiagnosticContract::UnreportedV1;
+        let both_traces = request.stack.is_some() && request.traceback.is_some();
+        let invalid: Vec<_> = [
+            ("/problem", unreported == request.problem.is_some()),
+            ("/remedy", unreported && request.remedy.is_some()),
+            (
+                "/stack",
+                both_traces || (unreported && request.stack.is_some()),
+            ),
+            (
+                "/traceback",
+                both_traces || (unreported && request.traceback.is_some()),
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, invalid)| *invalid)
+        .map(|(field, _)| String::from(field))
+        .collect();
+        if !invalid.is_empty() {
+            return emit_outcome(outcome::pointing(outcome::PAYLOAD_INVALID, invalid), None);
+        }
+        let code = match request.contract {
+            DiagnosticContract::UnreportedV1 => {
+                return match open.run.note_unreported_failure() {
+                    Ok(()) => emit_outcome(outcome::code("write.failure_recorded"), None),
+                    Err(refused) => emit_outcome(outcome::refusal(&refused, ""), None),
+                };
+            }
+            DiagnosticContract::UncaughtV1 => "uncaught.exception",
+            DiagnosticContract::WriterFailureV1 | DiagnosticContract::ReportingFailureV1 => {
+                "uncaught.writer_failure"
+            }
+            DiagnosticContract::ExitV1 => "uncaught.exit",
+        };
+        let trace = request
+            .stack
+            .as_deref()
+            .map(|s| ("stack", s))
+            .or_else(|| request.traceback.as_deref().map(|s| ("traceback", s)));
+        if request.contract == DiagnosticContract::ReportingFailureV1
+            && let Err(refused) = open.run.note_unreported_failure()
+        {
+            return emit_outcome(outcome::refusal(&refused, ""), None);
+        }
+        match open.run.report_failure(
             host.fs,
             host.clock,
             host.streams,
-            &request.problem,
-            request.remedy.as_deref(),
-            request.stack.as_deref(),
+            CapturedFailure {
+                code,
+                problem: request.problem.as_deref().unwrap_or_default(),
+                remedy: request.remedy.as_deref(),
+                trace,
+            },
         ) {
             Ok(written) => emit_outcome(
                 outcome::code(if written.receipt {

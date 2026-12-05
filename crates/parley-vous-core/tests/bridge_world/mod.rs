@@ -241,6 +241,7 @@ pub fn run_transcript() -> Transcript {
                 &payload(&call["declaration"]),
                 &payload(&call["configuration"]),
             ),
+            "capture" => bridge.capture(&mut world.host(), handle(), &payload(&call["request"])),
             "uncaught" => bridge.uncaught(&mut world.host(), handle(), &payload(&call["request"])),
             "input" => bridge.input(&mut world.host(), handle(), &payload(&call["request"])),
             "emit" => bridge.emit(&mut world.host(), handle(), &payload(&call["request"])),

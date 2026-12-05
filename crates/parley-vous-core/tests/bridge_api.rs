@@ -123,7 +123,7 @@ fn every_result_reads_as_the_payload_its_operation_returns() {
             }
             "start" => from_line::<StartOutcome>(result).map(|r| r.outcome),
             "input" => from_line::<InputOutcome>(result).map(|r| r.outcome),
-            "uncaught" => from_line::<EmitOutcome>(result).map(|r| r.outcome),
+            "capture" | "uncaught" => from_line::<EmitOutcome>(result).map(|r| r.outcome),
             "emit" => from_line::<EmitOutcome>(result).map(|r| r.outcome),
             "end" => from_line::<EndOutcome>(result).map(|r| r.outcome),
             "abort" => from_line::<AbortOutcome>(result).map(|r| r.outcome),
@@ -142,7 +142,7 @@ fn every_result_reads_as_the_payload_its_operation_returns() {
         }
         seen += 1;
     }
-    assert_eq!(seen, 61, "every call of calls.jsonl is checked");
+    assert_eq!(seen, 62, "every call of calls.jsonl is checked");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -621,7 +621,7 @@ fn every_payload_schema_is_inside_the_evaluators_subset() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 16, "all sixteen bridge payload schemas");
+    assert_eq!(seen, 17, "all seventeen bridge payload schemas");
 }
 
 #[test]
