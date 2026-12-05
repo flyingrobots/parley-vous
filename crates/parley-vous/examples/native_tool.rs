@@ -21,6 +21,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         r#"{"tool":"sample","version":"1.0.0","commands":[{"name":"count","intent":"count one value","effects":{"reads":[],"writes":[],"network":false,"idempotent":true},"secrets":[],"emits":[{"id":"sample.result","version":"1.0.0","schema":{"type":"object"}}]}]}"#,
     )?;
     let config = StartConfiguration {
+        source_member_order: None,
         argument_failure: None,
         present_sources: None,
         captured: None,

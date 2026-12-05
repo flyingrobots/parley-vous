@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { defineTool, main, refuse, Run } from "./package/dist/write.js";
+import { defineTool, main, ParleyRedactionConflict, refuse, Run } from "./package/dist/write.js";
 import { conductCoreWriter, invokeWriterHook } from "./package/src/core/writer-session.ts";
 const declaration = defineTool({
   name: "demo", version: "1", retention: { count: 10 },
@@ -305,6 +305,23 @@ assert.equal(failedRun.withheldFromHistory, 0);
   ]}}};
   assert.equal(await main(invalid, ["demo", "--schema"], notCalled, opts), 3);
   assert.equal(diagnostics.at(-1).code, "startup.declaration_invalid");
+}
+
+// The writer's bundled diagnostic schema applies when a tool supplies its own error.
+{
+  const tool = {...declaration, commands: {go: {...declaration.commands.go, secrets: ["MY_TOKEN"]}}};
+  const errors = [];
+  let thrown;
+  const status = await main(tool, ["demo", "go"], run => {
+    try { run.error({code: "fetch.failed", problem: "the fetch failed", retryable: true}); }
+    catch (error) { thrown = error; throw error; }
+  }, {...options, env: {MY_TOKEN: "true"}, history: null, stderr: {write: text => errors.push(JSON.parse(text))}});
+  assert.equal(status, 4);
+  assert.deepEqual(errors.map(e => e.code), ["redaction.schema_conflict"]);
+  assert.ok(thrown instanceof ParleyRedactionConflict);
+  assert.deepEqual(thrown.schema, errors[0].detail.schema);
+  assert.deepEqual(thrown.pointers, errors[0].detail.at);
+  assert.deepEqual(errors[0].detail.redacted, ["/retryable"]);
 }
 
 // A caller can read a receipt as exact text. Nested objects keep their JavaScript order.
