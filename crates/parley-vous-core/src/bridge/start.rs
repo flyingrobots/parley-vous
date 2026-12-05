@@ -11,10 +11,11 @@
 //!    [`reserve_run_with_output`] as the startup failure it is, after its own checks.
 //! 2. The run id, the receipt and the bootstrap line ([`reserve_run_with_output`], `Reserved::bootstrap`).
 //! 3. The head ([`build_head`], [`Run::write_head`]): `argv` is the tool's name and then the
-//!    arguments; `resolved` is `{"command", "args"}`, or `{"discovery", "command"}` for a
-//!    discovery run; no input is declared; the effects are the command's (a discovery run reads
-//!    and writes nothing) and the bookkeeping is what placement did, as a read's run declares it.
-//!    `inv` is the configuration's, else derived from that question when a command is chosen.
+//!    arguments. The caller's resolved object defaults to the chosen command and its arguments.
+//!    The head lists declared inputs, whose content identity is determined at settlement.
+//!    Discovery uses its own question, declares no inputs and reads or writes no subject matter.
+//!    With no inputs, the configuration can supply `inv`; otherwise the chosen command's
+//!    question determines it. Bookkeeping describes what placement did.
 //! 4. Each schema document the tool declared is held by the run ([`Run::hold_schema`]), so a
 //!    record redaction changes is held to it (spec §5.3).
 //! 5. A discovery run writes its `command` and `schema` lines and ends (`discover`); any other run
@@ -35,11 +36,11 @@ use super::generated::{StartConfiguration, StartOutcome, ToolDeclaration};
 use super::once::ReadOnce;
 use super::outcome::{self, Outcome};
 use super::payload::{self, START_CONFIGURATION, TOOL_DECLARATION};
-use super::session::{Bridge, Host};
+use super::session::{Bridge, Host, OpenRun};
 use crate::messages::HeadEffects;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{
-    Bookkeeping, Effects, HeadInput, Invocation, OutputMode, Place, Refusal, Run,
+    Bookkeeping, Effects, HeadInput, InputDecl, Invocation, OutputMode, Place, Refusal, Run,
     SINK_FAILED_STATUS, StartError, Supplied, ToolSpec, build_head, human_requested,
     reserve_run_with_output,
 };
@@ -56,7 +57,7 @@ pub(super) struct Over {
 }
 
 enum Begun {
-    Open(Box<Run>),
+    Open(Box<OpenRun>),
     Over(Box<Over>),
 }
 
@@ -111,10 +112,11 @@ impl Bridge {
         match begin(host, &declaration, &configuration, &spec) {
             Begun::Open(run) => {
                 let bootstrap = run
+                    .run
                     .started()
                     .delivered_bootstrap()
                     .map(|line| line.text().to_owned());
-                let left = run.started().place.left_behind.clone();
+                let left = run.run.started().place.left_behind.clone();
                 let payload = StartOutcome {
                     outcome: outcome::code(outcome::RUN_STARTED),
                     run: self.issue(*run).map(i64::from),
@@ -232,7 +234,7 @@ where
             };
             Begun::Over(Box::new(discover(host, run, &described)))
         }
-        None => Begun::Open(Box::new(run)),
+        None => Begun::Open(Box::new(OpenRun::new(run, asked))),
     }
 }
 
@@ -264,6 +266,16 @@ where
             idempotent: true,
         },
     };
+    let inputs: Vec<InputDecl<'_>> = asked
+        .inputs
+        .iter()
+        .flat_map(crate::write::Inputs::declared)
+        .map(|i| InputDecl {
+            path: &i.path,
+            role: i.role.as_deref(),
+            sha256: None,
+        })
+        .collect();
     let input = HeadInput {
         tool: &asked.tool,
         version: &asked.version,
@@ -271,7 +283,7 @@ where
         session: asked.session.as_deref(),
         argv: &asked.argv,
         resolved: &asked.resolved,
-        inputs: &[],
+        inputs: &inputs,
         effects: head_effects(&effects, bookkeeping),
         dry_run: invocation.dry_run,
     };

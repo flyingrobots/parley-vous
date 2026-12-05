@@ -139,7 +139,7 @@ fn every_result_reads_as_the_payload_its_operation_returns() {
         }
         seen += 1;
     }
-    assert_eq!(seen, 35, "every call of calls.jsonl is checked");
+    assert_eq!(seen, 39, "every call of calls.jsonl is checked");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -756,3 +756,34 @@ fn a_refused_json_bootstrap_is_absent_from_both_start_outcomes() {
         assert_eq!(response.get("line"), None);
     }
 }
+
+#[test]
+fn a_read_records_the_embedding_package_separately_from_the_asker() {
+    let mut world = World::new();
+    let mut request: Value = serde_json::from_str(QUERY).unwrap();
+    request["reader"] = json!({"name": "parley-vous", "version": "0.1.0"});
+    let result = value(Bridge::read(
+        &mut world.host(),
+        &serde_json::to_vec(&request).unwrap(),
+    ));
+    assert_eq!(code(&result), "read.recorded", "{result}");
+    let stdout = world.stdout();
+    let bootstrap: Value = serde_json::from_str(stdout.lines().next().unwrap()).unwrap();
+    assert_eq!(bootstrap["tool"], "parley-vous");
+    assert_eq!(bootstrap["v"], "0.1.0");
+    let query = stdout
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).unwrap())
+        .find(|line| line["event"] == "query")
+        .unwrap();
+    assert_eq!(query["asker"]["tool"], "agent");
+}
+
+#[path = "bridge_api/drilldown.rs"]
+mod drilldown;
+
+#[path = "bridge_api/receipt_extra.rs"]
+mod receipt_extra;
+
+#[path = "bridge_api/start_inputs.rs"]
+mod start_inputs;

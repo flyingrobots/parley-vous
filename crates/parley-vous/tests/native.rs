@@ -72,6 +72,7 @@ fn typed_operations_return_core_refusals() -> Result<(), Box<dyn Error>> {
     assert_eq!(identity.core, env!("CARGO_PKG_VERSION"));
     let request = EmitRequest {
         record: serde_json::Map::new(),
+        receipt_extra: None,
         route: Route::Receipt,
     };
     assert_eq!(

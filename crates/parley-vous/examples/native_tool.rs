@@ -22,6 +22,8 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
     )?;
     let config = StartConfiguration {
         argv,
+        resolved: None,
+        inputs: None,
         session: None,
         inv: None,
     };

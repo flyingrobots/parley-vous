@@ -239,14 +239,17 @@ interface bridge {
   /// bytes it pins, before any other call, and touches no port to do it.
   identity: func() -> list<u8>;
   /// Starts a run of the tool a `ToolDeclaration` describes, with a `StartConfiguration` (its
-  /// `argv` after the program's name, its session and `inv`): a `StartOutcome`. `run.started` holds
+  /// `argv` after the program's name, its session, resolved arguments and declared inputs): a
+  /// `StartOutcome`. With inputs, the content-derived `inv` is deferred to `receipt.inputs` at
+  /// settlement. With none, startup accepts an explicit `inv` or computes it. `run.started` holds
   /// the open run's handle and the bootstrap line; `run.discovered` (`--schema`, `--help`), a
   /// `startup.` code (status 3) and `run.abandoned` (status 4) are runs already over, with no handle.
   start: func(declaration: list<u8>, configuration: list<u8>) -> list<u8>;
   /// Writes one record of the open run `run`, an `EmitRequest` (the record, with its `_schema` pair
-  /// and no `t`, `seq` or `run`, and the route): an `EmitOutcome`. `write.written` holds the line as
-  /// written, and the `sidecar` line when the record was stored beside the receipt; a refusal is the
-  /// writer's code, with the run as the writer leaves it.
+  /// and no `t`, `seq` or `run`, the route and optional `receiptExtra` members). The `EmitOutcome`
+  /// holds the line, its distinct `receiptCopy` when present, and the `sidecar` reference when
+  /// stored beside the receipt. Both inputs are caller data subject to the run's redaction rules.
+  /// A refusal is the writer's code, with the run as the writer leaves it.
   emit: func(run: run-handle, request: list<u8>) -> list<u8>;
   /// Ends the run `run` with the tool's exit `status`: an `EndOutcome`. `run.ended` holds the status
   /// the process exits with and the `end` line; a reserved status the run has not earned is
@@ -260,8 +263,10 @@ interface bridge {
   /// `bridge.run_open` and stays open.
   close: func(run: run-handle) -> list<u8>;
   /// Makes a read, a `ReadRequest` holding a `parley-vous.query@1.0.0` record: a `ReadAnswer`. The
-  /// read is a run of its own, recorded, ranked and ended within the call (`read.recorded`); a
-  /// refused question is its `query.` code, naming the fields under `/query`, and writes nothing.
+  /// optional `reader` names the package recording the read. Without it the core records the run
+  /// under its own name and version. A ranked read returns the emitted lens in `answer`. A
+  /// query with `records` returns one outcome per ID in `opened`, in order including duplicates.
+  /// The IDs supply the record bound. A refused question names its fields under `/query`.
   read: func(request: list<u8>) -> list<u8>;
 }
 

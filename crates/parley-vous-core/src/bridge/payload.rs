@@ -143,30 +143,31 @@ pub(super) fn pair<'v>(member: &'v Value, at: &str) -> Result<(&'v str, &'v str)
 /// reads a payload with `serde_json`'s `raw_value`, which would read an object whose first key is
 /// its private token as other JSON.
 pub(super) fn member_text<'t>(text: &'t str, name: &str) -> Option<&'t str> {
+    object_members(text).find_map(|(key, value)| (key == name).then_some(value))
+}
+
+/// The top-level members of an already validated object, in source order, with each value's
+/// original spelling. Strings, nested objects and escaped member names are scanned once.
+pub(super) fn object_members(text: &str) -> impl Iterator<Item = (String, &str)> {
     let bytes = text.as_bytes();
-    let mut at = skip_space(bytes, 0);
-    if bytes.get(at) != Some(&b'{') {
-        return None;
-    }
-    at = skip_space(bytes, at + 1);
-    loop {
-        let key_end = string_end(bytes, at)?;
-        let key: String = serde_json::from_str(text.get(at..key_end)?).ok()?;
-        at = skip_space(bytes, key_end);
-        if bytes.get(at) != Some(&b':') {
+    let start = skip_space(bytes, 0);
+    let mut at = (bytes.get(start) == Some(&b'{')).then(|| skip_space(bytes, start + 1));
+    core::iter::from_fn(move || {
+        let from = at.take()?;
+        let key_end = string_end(bytes, from)?;
+        let key = serde_json::from_str(text.get(from..key_end)?).ok()?;
+        let colon = skip_space(bytes, key_end);
+        if bytes.get(colon) != Some(&b':') {
             return None;
         }
-        at = skip_space(bytes, at + 1);
-        let end = value_end(bytes, at)?;
-        if key == name {
-            return text.get(at..end);
+        let start = skip_space(bytes, colon + 1);
+        let end = value_end(bytes, start)?;
+        let next = skip_space(bytes, end);
+        if bytes.get(next) == Some(&b',') {
+            at = Some(skip_space(bytes, next + 1));
         }
-        at = skip_space(bytes, end);
-        if bytes.get(at) != Some(&b',') {
-            return None;
-        }
-        at = skip_space(bytes, at + 1);
-    }
+        Some((key, text.get(start..end)?))
+    })
 }
 
 fn skip_space(bytes: &[u8], mut at: usize) -> usize {
