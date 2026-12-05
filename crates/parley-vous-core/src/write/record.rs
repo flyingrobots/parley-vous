@@ -265,6 +265,18 @@ fn dismantle(members: Map<String, Value>) {
     }
 }
 
+/// Drops `value` without recursion, as [`dismantle`] drops an object.
+pub(crate) fn dismantle_value(value: Value) {
+    let mut stack: Vec<Value> = alloc::vec![value];
+    while let Some(value) = stack.pop() {
+        match value {
+            Value::Array(items) => stack.extend(items),
+            Value::Object(children) => stack.extend(children.into_iter().map(|(_, v)| v)),
+            _ => {}
+        }
+    }
+}
+
 /// What the text of a record that is not read is refused as: a text nested beyond the depth the
 /// core reads is [`Refusal::TooDeep`], as a record built any other way is.
 fn parse_refusal(error: LineError) -> Refusal {

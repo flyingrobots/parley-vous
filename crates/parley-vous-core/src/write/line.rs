@@ -231,6 +231,16 @@ impl LineWriter {
         self.next_seq
     }
 
+    /// Gives back every `seq` from `seq` on, for lines built and staged that no sink will ever
+    /// receive (the history stream's opening line, when the head after it is refused). A `seq`
+    /// any sink was handed must never be given back: one event, one `seq`. Nothing happens
+    /// unless `seq` is at most the next one.
+    pub(crate) fn rewind_to(&mut self, seq: u64) {
+        if seq <= self.next_seq {
+            self.next_seq = seq;
+        }
+    }
+
     /// Writes one line: scrubs the record of declared secrets, reads the clock for `t`, takes the
     /// next `seq`, and renders exactly one JSON line, which it holds to spec §1.5 before it
     /// returns it. The first line of a run takes `seq` 0 whatever it is (see the module's order

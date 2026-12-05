@@ -208,6 +208,10 @@ enum Pending {
     Redaction {
         seq: u64,
         at: String,
+        /// The event records a replacement in a warning about a withheld history line: the
+        /// transform withholding it raises no warning either (spec §8), so a warning cannot
+        /// raise warnings for ever through its own redaction events.
+        quiet: bool,
     },
     /// A record that was withheld, with what is safe to say of it: the pointers of the fields
     /// that broke their schema and the record's schema pair (spec §5.3).
@@ -526,16 +530,34 @@ impl Run {
             .path()
             .is_some_and(|path| !Declared::of(head).covers_append_and_create(path));
         // A projected copy opens with the line that names its transform, before the head, so a
-        // reader of the stream meets the projection before any line it projected (spec §8).
-        if !undeclared {
-            self.announce_projection(fs, clock)?;
-        }
-        let line = head
-            .line(&mut self.started.writer, clock, supplied)
-            .map_err(|e| self.clock_refusal(e))?;
+        // reader of the stream meets the projection before any line it projected (spec §8). It
+        // is staged: built with its `seq` first, published only once the head is built, and
+        // taken back with its `seq` when the head is refused, so a refusal changes nothing.
+        let before = self.started.writer.next_seq();
+        let opening = if undeclared {
+            Announcement::None
+        } else {
+            self.stage_projection(clock)?
+        };
+        let line = match head.line(&mut self.started.writer, clock, supplied) {
+            Ok(line) => line,
+            Err(refusal) => {
+                self.started.writer.rewind_to(before);
+                return Err(self.clock_refusal(refusal));
+            }
+        };
         self.phase = Phase::HeadWritten;
         if undeclared {
             self.started.history.decline(fs, NoStream::Undeclared);
+        }
+        match opening {
+            Announcement::None => {}
+            Announcement::Line(opening) => {
+                self.started
+                    .history
+                    .announce(fs, &opening.to_bytes(), opening.seq());
+            }
+            Announcement::Unbuildable => self.started.history.decline(fs, NoStream::Unannounced),
         }
         let (written, may_hold) = self.deliver_receipt_detail(fs, &line);
         // Retention acts on what the receipt declares: only a head the receipt took whole
@@ -921,23 +943,20 @@ impl Run {
         }
     }
 
-    /// Writes the opening line of the projected stream copy, when a transform is configured and
+    /// Builds the opening line of the projected stream copy, when a transform is configured and
     /// the stream is open: `parley-vous.history.transform`, naming the transform (scrubbed like
-    /// any text of the tool's) and its digest, with the next `seq`, to the stream alone. A line
-    /// that cannot be built for a reason other than the clock gives the stream up
-    /// ([`NoStream::Unannounced`]): a projected copy never goes out unannounced, and the
+    /// any text of the tool's) and its digest, with the next `seq`. Nothing is written here: the
+    /// caller publishes it to the stream alone once the head is built. A line that cannot be built
+    /// for a reason other than the clock is [`Announcement::Unbuildable`], and the stream is then
+    /// given up ([`NoStream::Unannounced`]): a projected copy never goes out unannounced, and the
     /// receipt's whole copy never goes out in its place.
     ///
     /// # Errors
     ///
-    /// The clock's refusal: nothing written, no `seq` taken, a failed port.
-    fn announce_projection<F: Filesystem, C: Clock>(
-        &mut self,
-        fs: &mut F,
-        clock: &mut C,
-    ) -> Result<(), Refusal> {
+    /// The clock's refusal: nothing built, no `seq` taken, a failed port.
+    fn stage_projection<C: Clock>(&mut self, clock: &mut C) -> Result<Announcement, Refusal> {
         let Some(identity) = self.started.history.to_announce() else {
-            return Ok(());
+            return Ok(Announcement::None);
         };
         let message = HistoryTransformLine {
             event: String::from("history.transform"),
@@ -959,17 +978,9 @@ impl Run {
                 .line(clock, &record, &Scrub::Writer { verbatim: &[] })
         });
         match built {
-            Ok(line) => {
-                self.started
-                    .history
-                    .announce(fs, &line.to_bytes(), line.seq());
-                Ok(())
-            }
+            Ok(line) => Ok(Announcement::Line(Box::new(line))),
             Err(refusal @ Refusal::ClockOutOfRange { .. }) => Err(self.clock_refusal(refusal)),
-            Err(_) => {
-                self.started.history.decline(fs, NoStream::Unannounced);
-                Ok(())
-            }
+            Err(_) => Ok(Announcement::Unbuildable),
         }
     }
 
@@ -1093,11 +1104,16 @@ impl Run {
             Pending::History(HistoryWarning::WriteFailed(kind)) => Some(*kind),
             _ => None,
         });
+        // So did the transform's withholding of `end`, whose warning nothing may follow.
+        let history_withheld = self.pending.iter().find_map(|item| match item {
+            Pending::History(HistoryWarning::Withheld(line)) => Some(line.cause),
+            _ => None,
+        });
         Ok(Ended {
             status: exit,
             line: Some(line),
             history_failed,
-            history_withheld: None,
+            history_withheld,
         })
     }
 
@@ -1353,10 +1369,17 @@ impl Run {
     /// after the line, in order, as soon as the clock allows: a clock that refuses is not a sink
     /// failure, and `end` is not written while one still waits.
     fn queue_redactions(&mut self, line: &Line) {
+        self.queue_redactions_quiet(line, false);
+    }
+
+    /// As [`Run::queue_redactions`], marking each event `quiet` when `line` is a warning about a
+    /// withheld history line.
+    fn queue_redactions_quiet(&mut self, line: &Line, quiet: bool) {
         for place in line.redacted_at() {
             self.pending.push_back(Pending::Redaction {
                 seq: line.seq(),
                 at: place.clone(),
+                quiet,
             });
         }
     }
@@ -1419,7 +1442,7 @@ impl Run {
                 Pending::Projection { seq, name, sha256 } => projection_step(*seq, name, sha256),
                 #[cfg(test)]
                 Pending::Raw(record) => Ok(record.clone()),
-                Pending::Redaction { seq, at } => redaction_record(*seq, at),
+                Pending::Redaction { seq, at, .. } => redaction_record(*seq, at),
             };
             // Nowhere to say it, or not a record that can be built: it is dropped.
             let (true, Ok(record)) = (sinks_left, built) else {
@@ -1466,8 +1489,9 @@ impl Run {
                     self.started.history.set_quiet(quiet);
                     let found = self.deliver(fs, streams, &line, Route::Stderr);
                     self.started.history.set_quiet(false);
-                    // A diagnostic is a line like any other: a secret replaced in it is recorded.
-                    self.queue_redactions(&line);
+                    // A diagnostic is a line like any other: a secret replaced in it is recorded,
+                    // and the events that record it carry the warning's quiet.
+                    self.queue_redactions_quiet(&line, quiet);
                     found
                 }
                 Pending::Projection { .. } => {
@@ -1475,8 +1499,10 @@ impl Run {
                     self.queue_redactions(&line);
                     found.into_iter().collect()
                 }
-                Pending::Redaction { .. } => {
+                Pending::Redaction { quiet, .. } => {
+                    self.started.history.set_quiet(quiet);
                     let (written, may_hold) = self.deliver_receipt_detail(fs, &line);
+                    self.started.history.set_quiet(false);
                     // `end.redacted` is true once the receipt may hold a redaction event.
                     self.redacted |= may_hold;
                     written.err().flatten().into_iter().collect()
@@ -1489,6 +1515,16 @@ impl Run {
         }
         Ok(())
     }
+}
+
+/// The opening line of a projected stream copy, staged until the head is built.
+enum Announcement {
+    /// No transform, no stream, or a stream the head does not declare.
+    None,
+    /// The line, its `seq` taken, to publish to the stream alone.
+    Line(Box<Line>),
+    /// It cannot be built: the stream is given up.
+    Unbuildable,
 }
 
 /// The `receipt.step` that records the `seq` the projected stream copy's opening line took.
@@ -1808,6 +1844,7 @@ mod tests {
         run.pending.push_back(Pending::Redaction {
             seq: 1,
             at: String::from("/argv/0"),
+            quiet: false,
         });
         (run, fs, clock, streams)
     }
@@ -1885,6 +1922,7 @@ mod tests {
         run.pending.push_back(Pending::Redaction {
             seq: 1,
             at: String::from("/argv/0"),
+            quiet: false,
         });
         let ended = run.end(&mut fs, &mut clock, &mut streams, 0).unwrap();
         assert_eq!(end_line(&ended)["redacted"], false);

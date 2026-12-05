@@ -54,6 +54,7 @@
 
 use alloc::borrow::ToOwned as _;
 use alloc::boxed::Box;
+use alloc::collections::{BTreeMap, VecDeque};
 use alloc::string::String;
 use alloc::string::ToString as _;
 use alloc::vec::Vec;
@@ -65,6 +66,7 @@ use crate::read::Validator;
 use crate::schema::{Declared, evaluate_declared};
 use crate::write::check::check_line;
 use crate::write::number::unrepresentable_in;
+use crate::write::record::{dismantle_value, value_nests_beyond};
 use crate::write::refusal::Refusal;
 use crate::write::render::{MAX_DEPTH, render_value};
 use crate::write::secrets::SecretSet;
@@ -333,6 +335,16 @@ impl Projection {
                 return self.withheld(WithholdCause::Failed, "failed", seq);
             }
             Ok(None) => return Projected::Withheld(None),
+            // Measured and, when too deep, taken apart without recursion, before anything else
+            // walks or drops it: `serde_json` drops a value by recursing.
+            Ok(Some(value)) if value_nests_beyond(&value, MAX_DEPTH) => {
+                dismantle_value(value);
+                return self.withheld(
+                    WithholdCause::Failed,
+                    "returned a record nested deeper than the writer writes",
+                    seq,
+                );
+            }
             Ok(Some(Value::Object(returned))) => returned,
             Ok(Some(_)) => {
                 return self.withheld(
@@ -522,6 +534,77 @@ fn with_envelope(envelope: &Envelope, returned: Map<String, Value>) -> Map<Strin
     out
 }
 
+/// Which element of the receipt line's array each returned element is compared with
+/// (flyingrobots/parley-vous#205): one equal to it by its written text, after the last one
+/// matched, in order; else the receipt's element at the same index. Each receipt element vouches
+/// for at most one returned element, whichever way it was chosen, so one element of the receipt
+/// cannot cover two copies of what it holds. The receipt's elements are indexed by their text
+/// once, so matching looks at each at most a few times, not once per returned element.
+struct Matcher<'a> {
+    prior: &'a [Value],
+    /// The receipt's elements by written text, each list ascending.
+    by_text: BTreeMap<String, VecDeque<usize>>,
+    used: Vec<bool>,
+    /// Matched elements come after this index.
+    next: usize,
+    track: bool,
+}
+
+impl<'a> Matcher<'a> {
+    fn new(prior: &'a [Value], track: bool, looks: &mut usize) -> Self {
+        let mut by_text: BTreeMap<String, VecDeque<usize>> = BTreeMap::new();
+        if track {
+            for (at, element) in prior.iter().enumerate() {
+                *looks += 1;
+                if let Ok(text) = render_value(element) {
+                    by_text.entry(text).or_default().push_back(at);
+                }
+            }
+        }
+        Self {
+            prior,
+            by_text,
+            used: alloc::vec![false; if track { prior.len() } else { 0 }],
+            next: 0,
+            track,
+        }
+    }
+
+    /// The receipt element `item`, at `index` of the returned array, is compared with, if any.
+    fn take(&mut self, index: usize, item: &Value, looks: &mut usize) -> Option<&'a Value> {
+        if !self.track {
+            return None;
+        }
+        let found = render_value(item)
+            .ok()
+            .and_then(|text| self.by_text.get_mut(&text))
+            .and_then(|queue| {
+                while let Some(&at) = queue.front() {
+                    *looks += 1;
+                    if at < self.next || self.used.get(at).copied().unwrap_or(true) {
+                        queue.pop_front();
+                        continue;
+                    }
+                    queue.pop_front();
+                    return Some(at);
+                }
+                None
+            });
+        let at = match found {
+            Some(at) => {
+                self.next = at + 1;
+                at
+            }
+            None if self.used.get(index) == Some(&false) => index,
+            None => return None,
+        };
+        if let Some(slot) = self.used.get_mut(at) {
+            *slot = true;
+        }
+        self.prior.get(at)
+    }
+}
+
 /// A projected record written as its line, with the byte ranges of the leaves and member names
 /// the transform left as the receipt line had them at the same place, and whether a changed
 /// number equals a declared number in value.
@@ -534,6 +617,9 @@ struct Marked {
     /// How many receipt elements were looked at to match array elements: the cost the bound
     /// on matching is stated in.
     comparisons: usize,
+    /// Whether to mark at all: with no declared secret there is nothing to vouch for, and no
+    /// element is matched.
+    track: bool,
 }
 
 impl Marked {
@@ -549,6 +635,7 @@ impl Marked {
             own: Vec::new(),
             secret_number: false,
             comparisons: 0,
+            track: !secrets.is_empty(),
         };
         marked.text.push('{');
         let order = ["event", "t", "seq", "run"]
@@ -568,7 +655,8 @@ impl Marked {
                 marked.text.push(',');
             }
             // The line's own object is level 1, so its members' values are at 2.
-            marked.member(key, value, prior.get(key), secrets, 2)?;
+            let before = prior.get(key).filter(|_| marked.track);
+            marked.member(key, value, before, secrets, 2)?;
         }
         marked.text.push('}');
         Ok(marked)
@@ -629,33 +717,13 @@ impl Marked {
                     return Err(Refusal::TooDeep);
                 }
                 let prior: &[Value] = was.and_then(Value::as_array).map_or(&[], Vec::as_slice);
+                let mut matcher = Matcher::new(prior, self.track, &mut self.comparisons);
                 self.text.push('[');
-                // flyingrobots/parley-vous#205: an element equal to one of the receipt's, matched
-                // in order and each at most once, is that element; one that matches none is
-                // compared with the receipt's at its own index.
-                let mut next = 0;
                 for (index, item) in items.iter().enumerate() {
                     if index > 0 {
                         self.text.push(',');
                     }
-                    let mut looked = 0;
-                    let matched = prior
-                        .get(next..)
-                        .and_then(|rest| {
-                            rest.iter().position(|p| {
-                                looked += 1;
-                                p == item
-                            })
-                        })
-                        .map(|offset| next + offset);
-                    self.comparisons += looked;
-                    let before = match matched {
-                        Some(at) => {
-                            next = at + 1;
-                            prior.get(at)
-                        }
-                        None => prior.get(index),
-                    };
+                    let before = matcher.take(index, item, &mut self.comparisons);
                     self.value(item, before, secrets, depth + 1)?;
                 }
                 self.text.push(']');
