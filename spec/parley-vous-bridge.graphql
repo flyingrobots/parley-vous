@@ -321,8 +321,18 @@ type StartupResolution @parley_vous_payload @parley_vous_closed {
   inputs: [DeclaredRunInput!] @parley_vous_optional
 }
 
+enum InteractiveStartupFailure {
+  capture_directory
+  terminal
+  notification
+}
+
 "How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them."
 type StartConfiguration @parley_vous_payload @parley_vous_closed {
+  "The stage that failed while the caller set up interactive output. The writer reports the corresponding startup diagnostic."
+  interactiveFailure: InteractiveStartupFailure @parley_vous_optional
+  "Private capture directories the interactive host created or used, with trailing separators. The writer records their creation as bookkeeping."
+  captureDirectories: [String!] @parley_vous_optional
   "The arguments the program was given after its own name, in order, as received."
   argv: [String!]!
   "Names of declared logical sources the running command’s resolvers found present, never their credential values."
