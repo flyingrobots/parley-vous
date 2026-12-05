@@ -19,7 +19,7 @@ use super::generated::{ReadAnswer, ReadRequest};
 use super::outcome::{self, Outcome};
 use super::payload::{self, READ_REQUEST};
 use super::session::{Bridge, Host};
-use crate::messages::ReadQuery;
+use crate::messages::{Lens, ReadQuery};
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::read::{
     AskerRequest, BudgetRequest, OVER_BUDGET, QueryError, QueryOptions, QueryOutcome, QueryRequest,
@@ -38,8 +38,8 @@ impl Bridge {
     ///
     /// | Outcome | When |
     /// | --- | --- |
-    /// | `read.recorded` | the read ran as a run of its own, ranked and ended, and its receipt confirmed the query record (`read::QueryAnswer::recorded`): `status` is its exit status and `recorded` true. It says nothing of stdout. The core writes a `lens` (`read::QueryAnswer::digest`), which `answer` does not carry yet, so `answer` is absent |
-    /// | `read.unrecorded` | as `read.recorded`, but the receipt did not confirm the query record: `recorded` is false and `status` 4. A read that fails after its query record was written answers with its failure's code and `recorded` as well |
+    /// | `read.recorded` | the read ran as a run of its own, ranked and ended, and its receipt confirmed the query record (`read::QueryAnswer::recorded`): `status` is its exit status and `recorded` true. `answer` is the `parley-vous.lens` record the read wrote (`read::QueryAnswer::digest`), its envelope and `_schema` included. It says nothing of stdout |
+    /// | `read.unrecorded` | as `read.recorded`, `answer` included, but the receipt did not confirm the query record: `recorded` is false and `status` 4. A read that fails after its query record was written answers with its failure's code and `recorded` as well |
     /// | a `query.` code | `plan_query` refused the question; the pointers name each field it refused, under `/query`. Nothing is written |
     /// | `query.over_budget` | the read ran and was recorded, and declined on its budget (`read::QueryOutcome::Declined`): `status` is its exit status, 2 or 4, and `recorded` whether the receipt confirmed the query record. It wrote no digest |
     /// | `read.receipts_unlocatable` | the receipts could not be located: the read's run reported it and ended with `status` |
@@ -110,6 +110,8 @@ where
         Ok(QueryOutcome::Answered(answered)) => ReadAnswer {
             status: Some(i64::from(answered.status)),
             recorded: Some(answered.recorded),
+            // The lens the read wrote, whole: its envelope and `_schema` too (ADR 0001).
+            answer: lens_message(&answered.digest),
             ..answer(outcome::code(if answered.recorded {
                 outcome::READ_RECORDED
             } else {
@@ -133,6 +135,14 @@ where
             answer(outcome::pointing(code, pointers))
         }
         Err(error) => failure(error),
+    }
+}
+
+/// The read's `parley-vous.lens` record as a message, its envelope and `_schema` included.
+fn lens_message(lens: &Lens) -> Option<Map<String, Value>> {
+    match serde_json::to_value(lens) {
+        Ok(Value::Object(message)) => Some(message),
+        _ => None,
     }
 }
 

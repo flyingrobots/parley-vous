@@ -209,7 +209,13 @@ fn rd_72a_a_bytes_budget_that_cannot_hold_an_empty_digest_declines_and_names_the
         (BudgetPhase::Digest, BudgetBound::Bytes)
     );
     let size = first.decline.sufficient.bytes.unwrap();
-    assert_eq!(first.decline.measured.bytes, Some(size));
+    // `measured` is the empty digest's line as this read stated `"bytes":1`; the bound that
+    // holds it states its own size, digits wider.
+    assert_eq!(
+        first.decline.measured.bytes,
+        Some(rendered_empty(&w, &first))
+    );
+    assert!(first.decline.measured.bytes.unwrap() < size);
     let fits = w.answer(&budgeted("everything", PAST, 20, Some(size), None));
     assert_eq!(fits.digest.records, []);
     assert!(u64::try_from(fits.digest_bytes).unwrap() <= size);
@@ -230,7 +236,8 @@ fn rd_72b_a_read_over_both_bounds_at_the_last_check_names_both() {
     assert_eq!(d.measured.ms, Some(150));
     assert_eq!(d.sufficient.ms, Some(150));
     let bytes = d.sufficient.bytes.unwrap();
-    assert_eq!(d.measured.bytes, Some(bytes));
+    assert_eq!(d.measured.bytes, Some(rendered_empty(&w, &out)));
+    assert!(d.measured.bytes.unwrap() < bytes);
     assert!(d.problem.contains("100 ms deadline"), "{}", d.problem);
     assert!(d.problem.contains("budget.bytes of 1"), "{}", d.problem);
 }

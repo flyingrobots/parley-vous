@@ -216,12 +216,10 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams>(
             let spec = DigestSpec { query, ..spec };
             sufficient_bytes(&spec, total, digested.folded).map_err(QueryError::Write)
         };
-        // As the read stated its budget, when the stated `bytes` cannot hold an empty digest.
-        let measured_bytes = if digested.fits {
-            None
-        } else {
-            Some(smallest(&asked.accepted)?)
-        };
+        // When the stated `bytes` cannot hold an empty digest, the digest `digest_for` returned is
+        // that empty digest, rendered and checked under the budget as the read stated it.
+        let measured_bytes =
+            (!digested.fits).then(|| u64::try_from(digested.bytes).unwrap_or(u64::MAX));
         // The decline names an `ms` when the deadline passed, and the line states the budget, so
         // what a retry needs is measured with that `ms` in it: against a stated `bytes` it may be
         // more than this read's empty digest, or more than the `bytes` that held it.
@@ -231,7 +229,10 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams>(
                 let over = u64::try_from(stated).map_or(true, |stated| needed > stated);
                 (measured_bytes.is_some() || over).then_some(needed)
             }
-            _ => measured_bytes,
+            // What a retry needs is the smallest `bytes` that holds the empty digest, the line
+            // then stating that very bound: more digits than the `bytes` that could not.
+            _ if measured_bytes.is_some() => Some(smallest(&asked.accepted)?),
+            _ => None,
         };
         let over = Over {
             elapsed: reading.passed.then_some(reading.elapsed),

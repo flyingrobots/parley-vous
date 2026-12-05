@@ -352,7 +352,7 @@ The calling rules are ADR 0001's:
 | `run.ended` | `end` | The run ended: `status` is the exit status and `line` the `end` line |
 | `run.aborted` | `abort` | The run was given up and its handle closed |
 | `run.closed` | `close` | The handle was closed |
-| `read.recorded` | `read` | The read was ranked and ended, and its receipt confirmed the query record: `status` is its exit status and `recorded` true. It says nothing of stdout |
+| `read.recorded` | `read` | The read was ranked, answered and ended, and its receipt confirmed the query record: `status` is its exit status, `recorded` true, and `answer` the `parley-vous.lens` record it wrote, envelope and `_schema` included. It says nothing of stdout |
 | `read.unrecorded` | `read` | As `read.recorded`, but the receipt did not confirm the query record: `recorded` false and `status` 4; the next read may not find it. A read that fails after its query was written answers its failure's code with `recorded` too |
 | a `query.` code | `read` | `read::plan_query` refused the question, naming each field it refused under `/query`; nothing is written |
 | `query.over_budget` | `read` | The read ran and was recorded, and declined on its budget (spec §9): `status` 2, or 4 when a sink failed, and `recorded`. It wrote no digest |
