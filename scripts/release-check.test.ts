@@ -1099,6 +1099,64 @@ describe("release eligibility: a Rust crate and a Python wheel (flyingrobots/par
       expect(codesOf(lines, line(lines, artifact).package), what).toEqual(["inventory.types_differ"]);
     }
   }, SLOW);
+
+  test("RLC-53: a tree schema whose identity cannot be read is a refusal, never left out of the set a crate or a wheel links", () => {
+    // CodeRabbit on #424: the file's bytes were in the set's digest and it was not in the inventory,
+    // so an identity the generation manifest and the core both name went unjudged.
+    const dir = nativeTree();
+    put(dir, top("parley-vous.future"), "{}\n");
+    const manifest = JSON.parse(get(dir, "generated/manifest.json")) as { bundle: { schemaSetDigest: string } };
+    manifest.bundle.schemaSetDigest = setDigestOf(dir);
+    put(dir, "generated/manifest.json", text(manifest));
+    commit(dir, "a top-level schema that pins no identity, inside the set");
+    acceptOnMain(dir);
+    for (const artifact of [adapterCrate(dir), wheel(dir)]) {
+      const lines = check({ phase: "publication", repo: dir, artifacts: [artifact] });
+      expect(codes(lines), artifact).toEqual(["inventory.unreadable"]);
+      expect(refusals(lines)[0]?.problem, artifact).toContain("schemas/parley-vous.future.schema.json");
+      expect(line(lines, artifact).eligible, artifact).toBe(false);
+    }
+  }, SLOW);
+
+  test("RLC-54: only the core crate is judged by the schema files it carries: another crate with schema-data/ still needs its exact core", () => {
+    // CodeRabbit on #424: an adapter that carried schema copies skipped core-identity.json and the exact dependency.
+    const dir = nativeTree();
+    const withCopies = (root: string) => {
+      for (const f of readdirSync(join(dir, "schemas")).filter((x) => x.endsWith(".schema.json"))) put(root, `schema-data/schemas/${f}`, get(dir, `schemas/${f}`));
+      put(root, "schema-data/generated/manifest.json", get(dir, "generated/manifest.json"));
+    };
+    const cases: [string, string][] = [
+      ["an adapter linking a core this tree does not build", adapterCrate(dir, { core: "0.2.0" }, withCopies)],
+      ["an adapter with no core identity", adapterCrate(dir, {}, (root) => { withCopies(root); rmSync(join(root, "core-identity.json")); })],
+    ];
+    for (const [what, artifact] of cases) {
+      const lines = check({ phase: "publication", repo: dir, artifacts: [artifact] });
+      expect(codes(lines), what).toEqual(["inventory.unreadable"]);
+      expect(line(lines, artifact).eligible, what).toBe(false);
+    }
+    // The core crate without its schema files is not read through a core identity either.
+    const bare = coreCrate(dir, (root) => { rmSync(join(root, "schema-data"), { recursive: true }); put(root, "core-identity.json", text({ core: CORE_VERSION, schemaSetDigest: setDigestOf(dir), bridgeSetDigest: "b".repeat(64) })); });
+    expect(codes(check({ phase: "publication", repo: dir, artifacts: [bare] }))).toEqual(["inventory.unreadable"]);
+  }, SLOW);
+
+  test("RLC-55: a directory where an archive member should be a file is a refusal for that artifact, and the batch goes on", () => {
+    // CodeRabbit on #424: a directory at a wheel's METADATA path threw and aborted every artifact's check.
+    const dir = nativeTree();
+    const asDir = (path: string) => (root: string) => { rmSync(join(root, path), { force: true }); mkdirSync(join(root, path), { recursive: true }); writeFileSync(join(root, path, "x"), ""); };
+    const cases: [string, string, Code][] = [
+      ["wheel METADATA", wheel(dir, asDir("parley_vous_py-0.3.0.dist-info/METADATA")), "artifact.unreadable"],
+      ["wheel core identity", wheel(dir, asDir("parley_vous/core/identity.json")), "inventory.unreadable"],
+      ["adapter core identity", adapterCrate(dir, {}, asDir("core-identity.json")), "inventory.unreadable"],
+      ["core crate manifest", coreCrate(dir, asDir("schema-data/generated/manifest.json")), "inventory.unreadable"],
+    ];
+    const clean = coreCrate(dir);
+    for (const [what, artifact, code] of cases) {
+      const lines = check({ phase: "publication", repo: dir, artifacts: [artifact, clean] });
+      expect(codesOf(lines, line(lines, artifact).package), what).toEqual([code]);
+      expect(line(lines, artifact).eligible, what).toBe(false);
+      expect(line(lines, clean).eligible, what).toBe(true);
+    }
+  }, SLOW);
 });
 
 describe("release eligibility: output and the real tree (flyingrobots/parley#145)", () => {
