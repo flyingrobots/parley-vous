@@ -25,6 +25,8 @@ export type Done = Result<null, FsError>;
 
 /** What a host provides: one function per port operation, in the WIT's terms. */
 export interface Ports {
+  /** Invoke a registered package callback with the exact request bytes. */
+  invokeCallback?(slot: number, request: Uint8Array): Uint8Array;
   read(path: string): Result<Uint8Array, FsError>;
   readAt(path: string, window: ByteWindow): Result<Uint8Array, FsError>;
   metadata(path: string): Result<FileMetadata, FsError>;

@@ -1,0 +1,89 @@
+{
+  "sdl": {
+    "path": "spec/parley-vous.graphql",
+    "sha256": "e2d2ef79e737a08743296f9fc92cb605a229197395ed574f95974a7b5f7b3be9"
+  },
+  "dockerfile": {
+    "path": "spec/generate/Dockerfile",
+    "sha256": "95892c6e692055de33c7a8203523e7b9c3baa10b9167752a8eff8eb98080c19e"
+  },
+  "generators": {
+    "wesley": "0.3.0-alpha.4",
+    "wesleyParleyVous": "0.1.0-alpha.3",
+    "wesleyParleyVousPy": "0.1.0a3",
+    "wesleyPython": "0.1.0a1"
+  },
+  "schemas": {
+    "schemas/parley-vous.cache.hit.schema.json": "ccc5526a45ce711c407690606d0a78035b07f89f66227792427e0a909ba1c8eb",
+    "schemas/parley-vous.command.schema.json": "8fcec4dc2a098f23fa2e8318669499472dd02668cbc3eb1ca11c97cfeb9b856d",
+    "schemas/parley-vous.end.schema.json": "9bbab6fd15f620a1bac6ad63d7fcb9b220ac6f2acc326c6b06ad6cb57ae0831e",
+    "schemas/parley-vous.error.schema.json": "7a1eec7b7b22aaafe6eb1e2ba36f4ab6630f989f677947b23a562482d9d40eaa",
+    "schemas/parley-vous.history.transform.schema.json": "ff09ce1b0bcbcaed8b5c7077cbf023d9782b1eb62b0782c17e25baea873ac233",
+    "schemas/parley-vous.lens.schema.json": "cbc52058559490aad683541e134b10cb405e56ff92b31528a5da6c906761fc00",
+    "schemas/parley-vous.page.schema.json": "9bd5fbd3439a99f310ca6c980e796771119bcd736ee2250b0c61b26cf21b3479",
+    "schemas/parley-vous.query.schema.json": "66e8fa9841b886d2b1490f69a0c93101bfd3fd171c869ac8a857c36ad9893a93",
+    "schemas/parley-vous.receipt.head.schema.json": "54da2fba6e35628f1e764bc5c9d3b714f0d387502f269d30a8e0eb6a9fa21b0d",
+    "schemas/parley-vous.receipt.inputs.schema.json": "8fa8b98b9952b221ce44c9b7766eff558a41cbdd7488f3ac5a906b80053c2c3c",
+    "schemas/parley-vous.receipt.step.schema.json": "3dbb6b593e5102eab2df4113943e93e350eea77c8193694066d7d1578d3f5015",
+    "schemas/parley-vous.redaction.schema.json": "912df7a773a73b71f17fba727140ae255ecc28d3af7e8958a6c70ca322d184f8",
+    "schemas/parley-vous.run.bootstrap.schema.json": "ad610db305f096c1440a7a3ad2dcf74b5554311f0697f5cd1058d94768b007d0",
+    "schemas/parley-vous.schema.schema.json": "ed25461adb50a407ea7179d087f7821e55537f41e18460aeef74fb5834befc7f",
+    "schemas/parley-vous.sidecar.schema.json": "e02b3d94ed951d77cc0d5e5ee566189a6080322850bee159b964a086f9322aa0",
+    "schemas/parley-vous.startup.failed.schema.json": "eed2ee9640f9f2c7a301d12d9abf80e96ae2b377a81e13c7fa334dcdd47dad49",
+    "schemas/parley-vous.warning.schema.json": "1662165c58a761545de38f7e7bd6f690a9c16b9453263c166e51372e0ba6e3d9"
+  },
+  "bundle": {
+    "path": "generated/parley-vous.schema.json",
+    "sha256": "8b3231dbab6cb61be86ea3d464f8dfdeb24a4eb0412bb0f6ffb994c267858dbd",
+    "schemaSetDigest": "13dd699dc4290e0f691884f2b1ea4fbeff6017b8364ce68a0b727a3568ab3e3e"
+  },
+  "messages": {
+    "path": "crates/parley-vous-core/src/messages/generated.rs",
+    "sha256": "5c8fab954dd20c3dde59f54ffe70e435372e1811434f09dd6ad70b4c5b24e547"
+  },
+  "typescript": {
+    "path": "packages/parley-vous/src/messages.generated.ts",
+    "sha256": "b95d5644db6bf309d8fffa1b61db0d0d150c8622b3977c1734bcdf1a39d6b377"
+  },
+  "python": {
+    "path": "packages/parley-emit-py/parley_vous_messages.py",
+    "sha256": "129cd5e508105174354ab14def3304095dedfbe7347ee08f0b9a20d65b5c98ea"
+  },
+  "bridge": {
+    "sdl": {
+      "path": "spec/parley-vous-bridge.graphql",
+      "sha256": "4f3a6d8abb01072faeab451584476c1b992304e8ed47a95a798af32ca3810339"
+    },
+    "schemas": {
+      "generated/bridge/AbortOutcome.schema.json": "291ffae5bbd0c0a9d80399cf68037e76955a408a3c5167152f2bc650a0f90fa2",
+      "generated/bridge/CloseOutcome.schema.json": "6be0305eda819cb20481d698b7b2af69152c2510da69dd68f339db9db54d9068",
+      "generated/bridge/EmitOutcome.schema.json": "1de6995ffe96bcbbb4a39c222ae7981de7ad1dc4441cd368c3b94b317f8b59ed",
+      "generated/bridge/EmitRequest.schema.json": "896730875e5965d215c93ac7fa3d169e4eee47037eb4732707fb2d2f3bac5551",
+      "generated/bridge/EndOutcome.schema.json": "c19c44698e7b9c537158dcad2756a38f378a7bc6b23db0d988bfe78a651c51d4",
+      "generated/bridge/HookReply.schema.json": "69068eb3d3d4feb000dc5c463f4f455a74bf64f541697aa3cc9c9364edcdfc18",
+      "generated/bridge/HookRequest.schema.json": "cbca7da9bddea96a83bc54bd191afb7863d4b777ae41bdc0ee25d4f79d01b589",
+      "generated/bridge/Identity.schema.json": "9acbd7e3f3e2b3b1102cf8da105b795a5cc1338eee69f3557ca0d1821d62eb07",
+      "generated/bridge/InputOutcome.schema.json": "d4e833a9520da258854dd4d8c09f8c1b3c5d93873a6a9c0945825837f525a3ca",
+      "generated/bridge/InputRequest.schema.json": "31a771403493899e5bdc35a967b3179bfcef333f3c99e128a2df55065eef6a46",
+      "generated/bridge/ReadAnswer.schema.json": "58b9bcbb194046615490ba7c4c0ad43b5a476ba396cda4b37a1a36f59f13ba80",
+      "generated/bridge/ReadRequest.schema.json": "e568f99cee47f57cbcad18edf582d51c3368eb703489a402b56a2195e0864866",
+      "generated/bridge/StartConfiguration.schema.json": "4ef5306021e4b71bf16a4d357b02c58e215cf522561c88cab385d66f03403d6d",
+      "generated/bridge/StartOutcome.schema.json": "8770cab2a780f2a57a18d1edaf88b7fbfbc936987e519f93318db59da41fd4a9",
+      "generated/bridge/ToolDeclaration.schema.json": "62338350883a23021fdf2b761d6dbfa09afb27eb465f525a9b1f40404077625e",
+      "generated/bridge/UncaughtRequest.schema.json": "8b4f9be76a20b93fc4a262a107b6db736b6b325f146785065b6367017637e7e9"
+    },
+    "bridgeSetDigest": "2474d69d847b2044262c55c50907bdad36ee5ce21711ea25ae4de5d414ea899e",
+    "rust": {
+      "path": "crates/parley-vous-core/src/bridge/generated.rs",
+      "sha256": "11b661d93ba865577044e8996ef2664634fee264e2ba38768adf1ac0cc6a83c6"
+    },
+    "typescript": {
+      "path": "packages/parley-vous/src/bridge.generated.ts",
+      "sha256": "3ca7d610fdea28e61b057160f94530de1e371c43579229f4436359ad72c79229"
+    },
+    "python": {
+      "path": "packages/parley-emit-py/parley_vous_bridge.py",
+      "sha256": "ad2a0fe2fea0e52ccaef68493531b5f8e9e230de77ad0da1d8d5dbec83333558"
+    }
+  }
+}

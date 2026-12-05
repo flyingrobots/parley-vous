@@ -260,6 +260,12 @@ export function hostImports(mem: GuestMemory, ports: Ports): WebAssembly.Imports
       "home-dir": (ret: number) =>
         lowerEnvResult(mem, ret, ports.homeDir(), (at, ok) => lowerOptionString(mem, at, ok)),
     },
+    [`${PREFIX}callbacks`]: {
+      invoke: (slot: number, ptr: number, len: number, ret: number) => {
+        const reply = ports.invokeCallback?.(slot >>> 0, mem.bytes(ptr, len)) ?? new Uint8Array();
+        mem.setPair(ret, mem.putBytes(reply));
+      },
+    },
     [`${PREFIX}randomness`]: {
       fill: (len: number, ret: number) => mem.setPair(ret, mem.putBytes(ports.fill(len >>> 0))),
     },

@@ -12,6 +12,7 @@ pub(super) use inputs::OpenRun;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
+use super::callbacks::Dispatcher;
 use super::generated::{AbortOutcome, CloseOutcome, EndOutcome};
 use super::outcome::{self, Outcome};
 use super::payload;
@@ -46,6 +47,7 @@ const LAST_HANDLE: u32 = 0x7fff_ffff;
 pub struct Bridge {
     runs: BTreeMap<u32, OpenRun>,
     next: u32,
+    pub(super) callbacks: Option<Dispatcher>,
 }
 
 impl Default for Bridge {
@@ -60,6 +62,18 @@ impl Bridge {
         Self {
             runs: BTreeMap::new(),
             next: 1,
+            callbacks: None,
+        }
+    }
+
+    /// A bridge whose slots invoke the adapter's synchronous callback dispatcher. The request
+    /// and reply are versioned bridge JSON. A callback may not re-enter this bridge.
+    pub fn with_callbacks(
+        dispatch: impl Fn(u32, &[u8]) -> Vec<u8> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            callbacks: Some(Dispatcher::new(dispatch)),
+            ..Self::new()
         }
     }
 

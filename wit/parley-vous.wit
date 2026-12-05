@@ -244,6 +244,8 @@ interface bridge {
   /// settlement. With none, startup accepts an explicit `inv` or computes it. `run.started` holds
   /// the open run's handle and the bootstrap line; `run.discovered` (`--schema`, `--help`), a
   /// `startup.` code (status 3) and `run.abandoned` (status 4) are runs already over, with no handle.
+  /// After the receipt head, apply any declared retention.count and the active history stream’s
+  /// retention before discovery or handler entry. The core enforces host capabilities and dry runs.
   start: func(declaration: list<u8>, configuration: list<u8>) -> list<u8>;
   /// Writes one record of the open run `run`, an `EmitRequest` (the record, with its `_schema` pair
   /// and no `t`, `seq` or `run`, the route and optional `receiptExtra` members). The `EmitOutcome`
@@ -251,6 +253,9 @@ interface bridge {
   /// stored beside the receipt. Both inputs are caller data subject to the run's redaction rules.
   /// A refusal is the writer's code, with the run as the writer leaves it.
   emit: func(run: run-handle, request: list<u8>) -> list<u8>;
+  /// Reports a handler exception from UncaughtRequest, returning an EmitOutcome. Its code and
+  /// schema are writer-owned. An optional stack is scrubbed and limited to the receipt copy.
+  uncaught: func(run: run-handle, request: list<u8>) -> list<u8>;
   /// Observes or settles a run's declared inputs (§2.2). InputRequest and InputOutcome carry
   /// the action, exact bytes as hexadecimal for read/supply, and scrubbed descriptors at finalise.
   input: func(run: run-handle, request: list<u8>) -> list<u8>;
@@ -273,13 +278,22 @@ interface bridge {
   read: func(request: list<u8>) -> list<u8>;
 }
 
-/// The core module: the five ports imported, the core's API exported.
+/// Synchronous dispatch to a slot that the package owns. The core calls this import only when
+/// start selected that slot. Tool callback exceptions return a failed HookReply; a host trap
+/// invalidates the instance. The callback must not re-enter this module.
+interface callbacks {
+  /// The versioned HookRequest and HookReply are exact UTF-8 bridge JSON.
+  invoke: func(slot: u32, request: list<u8>) -> list<u8>;
+}
+
+/// The five ports and the package callback dispatcher are imports; the core API is exported.
 world core {
   import filesystem;
   import streams;
   import clock;
   import environment;
   import randomness;
+  import callbacks;
 
   export probe;
   export conformance;

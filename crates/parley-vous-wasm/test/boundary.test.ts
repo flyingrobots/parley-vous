@@ -133,14 +133,14 @@ if (modulePath === undefined) {
   };
 
   describe("the module's imports and exports", () => {
-    test("it imports exactly the 28 port operations docs/ARCHITECTURE.md lists, each a function", () => {
+    test("it imports exactly the 29 host operations docs/ARCHITECTURE.md lists, each a function", () => {
       const documented = tableRows(readFileSync(architecture, "utf8"), "| Import module |")
         .map(([mod, name]) => `${mod}#${name}`)
         .sort();
       const actual = WebAssembly.Module.imports(module)
         .map((i) => `${i.module}#${i.name}${i.kind === "function" ? "" : ` (${i.kind})`}`)
         .sort();
-      expect(documented).toHaveLength(28);
+      expect(documented).toHaveLength(29);
       expect(actual).toEqual(documented);
     });
 

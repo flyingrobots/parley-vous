@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StartConfiguration",
+  "description": "How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them.",
+  "type": "object",
+  "required": [
+    "argv"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "argv": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The arguments the program was given after its own name, in order, as received."
+    },
+    "humanRenderer": {
+      "type": "object",
+      "required": [
+        "slot"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "slot": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "A positive slot in the adapter's callback registry."
+        },
+        "verbatim": {
+          "type": "boolean",
+          "description": "When true the core preserves whether the rendered text ends in a newline."
+        }
+      },
+      "description": "The adapter's renderer slot when the invocation selects human output."
+    },
+    "historyProjection": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "host",
+            "declared",
+            "suspected"
+          ],
+          "description": "The version-one host projection, declared-value projection or shipped suspected-secret rules."
+        },
+        "slot": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Host projection only. A positive slot in the adapter's callback registry."
+        },
+        "name": {
+          "type": "string",
+          "description": "Host projection only. The name the history segment declares."
+        },
+        "source": {
+          "type": "string",
+          "description": "Host projection only. Exact source text; the core derives its SHA-256 for the opening line."
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Declared projection only. Values to remove from the history copy. An empty list disables that transform."
+        }
+      },
+      "description": "The transformation of the history copy, if there is an opted-in stream."
+    },
+    "resolved": {
+      "type": "object",
+      "description": "The tool's resolved argument object after defaults. Without it the writer derives command and args from argv. Discovery uses its own resolved question."
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The declared path, relative to the initial working directory or absolute. Use - with role stdin for standard input."
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The purpose of the input, including tree or stdin."
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Paths relative to a tree that the digester must leave out."
+          },
+          "digestAtEnd": {
+            "type": "boolean",
+            "description": "The tool intends to digest this file at settlement. Suppresses the fallback acquisition warning."
+          }
+        }
+      },
+      "description": "The inputs declared for this invocation, in order. Discovery has no declared inputs. Input content digests and the resulting inv are recorded at settlement."
+    },
+    "session": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The session, when the caller supplied one or one was inherited (spec §2.1). Never invented."
+    },
+    "inv": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The identity of the question, when known before the run starts (spec §2.2)."
+    }
+  }
+}
