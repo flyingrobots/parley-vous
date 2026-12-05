@@ -65,6 +65,7 @@ mod recorded;
 mod replay;
 mod reply;
 mod respond;
+mod retention;
 mod scan;
 mod shipped;
 mod validate;
@@ -118,6 +119,7 @@ pub use rank::{
 };
 pub use replay::{Lookup, Replay, ReplayReason, Ruling};
 pub use respond::BEYOND_LIMIT_WARNING;
+pub use retention::{DEFAULT_READ_RECEIPTS_KEPT, ReaderRetention};
 pub use scan::READER_DEPTH_LIMIT;
 pub(crate) use scan::{RESERVED_KEYS, Seg};
 pub use validate::{SchemaRef, UnvalidatedWhy, Validation, Validator};
