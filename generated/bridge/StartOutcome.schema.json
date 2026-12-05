@@ -94,7 +94,7 @@
       "items": {
         "type": "string"
       },
-      "description": "Every part of a run given up after its bootstrap line that remains or may remain, its receipt first; absent unless the run was given up."
+      "description": "Paths that remain or may remain, whose owner may not be known: a caller must never delete one. For a run given up after its bootstrap line (run.abandoned), every part of it that remains or may remain, its receipt first, empty when none does. For a run that could not start, any path its start met before its bootstrap line and could not show gone, which may be another writer's receipt, present only when there is one. Absent otherwise."
     }
   }
 }
