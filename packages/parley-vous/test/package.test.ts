@@ -98,11 +98,11 @@ describe("PV-3 one changelog", () => {
     for (const v of ["0.3.0", "0.1.0"]) expect(text, `parley-read ${v}`).toMatch(new RegExp(`^#### \\[${v.replace(/\./g, "\\.")}\\] — \\d{4}-\\d{2}-\\d{2}$`, "m"));
   });
 
-  test("no former release reads as a release of parley-vous: the release gate finds no dated heading until 0.1.0 is cut", () => {
-    // The reader's first release was 0.1.0; kept as a level-2 heading, it would satisfy the gate's
-    // gate.changelog_heading_missing for a version of parley-vous that was never released.
-    const entries = changelogEntries(log());
-    expect(entries.releases).toEqual([]);
+  test("archived package headings never supply a Parley-vous release", () => {
+    const [current, former] = log().split("## The former packages");
+    expect(former).toBeDefined();
+    expect(changelogEntries(former!).releases).toEqual([]);
+    expect(changelogEntries(current!).releases).toEqual(changelogEntries(log()).releases);
     expect(log()).toMatch(/^## \[Unreleased\]$/m);
   });
 });
