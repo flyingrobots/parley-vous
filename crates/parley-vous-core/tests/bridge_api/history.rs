@@ -23,7 +23,7 @@ fn anchored(
     }
 }
 
-fn run_with_count(b: &mut Bridge, w: &mut World, args: Value, count: u64) -> Value {
+fn run_with_count(b: &mut Bridge, w: &mut World, args: &Value, count: u64) -> Value {
     let mut tool: Value = serde_json::from_str(COUNT).unwrap();
     tool["retention"] = json!({"count":count});
     value(b.start(
@@ -47,7 +47,7 @@ fn receipt_retention_runs_after_head_before_handler_and_respects_dry_run() {
         code(&value(b.end(&mut anchored(&mut w), 1, 0))),
         "run.ended"
     );
-    let dry = run_with_count(&mut b, &mut w, json!(["count", "--dry-run"]), 1);
+    let dry = run_with_count(&mut b, &mut w, &json!(["count", "--dry-run"]), 1);
     assert_eq!(code(&dry), "run.started", "{dry}");
     let bytes =
         w.fs.0
@@ -60,7 +60,7 @@ fn receipt_retention_runs_after_head_before_handler_and_respects_dry_run() {
         code(&value(b.end(&mut anchored(&mut w), 2, 0))),
         "run.ended"
     );
-    let discovered = run_with_count(&mut b, &mut w, json!(["--schema"]), 1);
+    let discovered = run_with_count(&mut b, &mut w, &json!(["--schema"]), 1);
     assert_eq!(code(&discovered), "run.discovered", "{discovered}");
     assert!(w.fs.0.metadata(original).is_err());
 }
@@ -93,10 +93,34 @@ fn opted_in_history_declares_the_segment_and_retires_old_days_before_the_handler
     let effects = head["effects"]["bookkeeping"].as_array().unwrap();
     assert!(effects.contains(&json!({"op":"append","scope":file})));
     assert!(effects.contains(&json!({"op":"delete","scope":"/work/history/"})));
-    assert!(!w.fs.0.metadata(old).is_ok());
+    assert!(w.fs.0.metadata(old).is_err());
     assert!(
         String::from_utf8(receipt)
             .unwrap()
             .contains("history retention: deleted")
     );
+}
+
+#[test]
+fn retention_refuses_invalid_counts_before_writing_or_deleting() {
+    let mut w = World::new();
+    let mut b = Bridge::new();
+    for count in [
+        json!(0),
+        json!(-1),
+        json!(1.5),
+        json!(9_007_199_254_740_992_u64),
+        Value::Null,
+    ] {
+        let mut tool: Value = serde_json::from_str(COUNT).unwrap();
+        tool["retention"] = json!({"count":count});
+        let refused = value(b.start(
+            &mut anchored(&mut w),
+            tool.to_string().as_bytes(),
+            br#"{"argv":["count"]}"#,
+        ));
+        assert_eq!(code(&refused), "bridge.payload_invalid");
+        assert_eq!(refused["outcome"]["pointers"], json!(["/retention/count"]));
+    }
+    assert_eq!(w.files(), "");
 }
