@@ -239,7 +239,9 @@ interface bridge {
   /// bytes it pins, before any other call, and touches no port to do it.
   identity: func() -> list<u8>;
   /// Starts a run of the tool a `ToolDeclaration` describes, with a `StartConfiguration` (its
-  /// `argv` after the program's name, its session and `inv`): a `StartOutcome`. `run.started` holds
+  /// `argv` after the program's name, its session, resolved arguments and declared inputs): a
+  /// `StartOutcome`. With inputs, the content-derived `inv` is deferred to `receipt.inputs` at
+  /// settlement. With none, startup accepts an explicit `inv` or computes it. `run.started` holds
   /// the open run's handle and the bootstrap line; `run.discovered` (`--schema`, `--help`), a
   /// `startup.` code (status 3) and `run.abandoned` (status 4) are runs already over, with no handle.
   start: func(declaration: list<u8>, configuration: list<u8>) -> list<u8>;
@@ -249,6 +251,9 @@ interface bridge {
   /// stored beside the receipt. Both inputs are caller data subject to the run's redaction rules.
   /// A refusal is the writer's code, with the run as the writer leaves it.
   emit: func(run: run-handle, request: list<u8>) -> list<u8>;
+  /// Observes or settles a run's declared inputs (§2.2). InputRequest and InputOutcome carry
+  /// the action, exact bytes as hexadecimal for read/supply, and scrubbed descriptors at finalise.
+  input: func(run: run-handle, request: list<u8>) -> list<u8>;
   /// Ends the run `run` with the tool's exit `status`: an `EndOutcome`. `run.ended` holds the status
   /// the process exits with and the `end` line; a reserved status the run has not earned is
   /// `write.reserved_status` and the run stays open. The handle stays open until `close`.

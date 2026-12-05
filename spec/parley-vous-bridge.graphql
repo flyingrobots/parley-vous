@@ -146,10 +146,25 @@ type ToolDeclaration @parley_vous_payload @parley_vous_closed {
 # The start configuration
 # ---------------------------------------------------------------------------------------------
 
+type DeclaredRunInput @parley_vous_closed {
+  "The declared path, relative to the initial working directory or absolute. Use - with role stdin for standard input."
+  path: String! @parley_vous_minLength(value: 1)
+  "The purpose of the input, including tree or stdin."
+  role: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "Paths relative to a tree that the digester must leave out."
+  exclude: [String!] @parley_vous_optional
+  "The tool intends to digest this file at settlement. Suppresses the fallback acquisition warning."
+  digestAtEnd: Boolean @parley_vous_optional
+}
+
 "How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them."
 type StartConfiguration @parley_vous_payload @parley_vous_closed {
   "The arguments the program was given after its own name, in order, as received."
   argv: [String!]!
+  "The tool's resolved argument object after defaults. Without it the writer derives command and args from argv. Discovery uses its own resolved question."
+  resolved: ProtocolMessage @parley_vous_optional
+  "The inputs declared for this invocation, in order. Discovery has no declared inputs. Input content digests and the resulting inv are recorded at settlement."
+  inputs: [DeclaredRunInput!] @parley_vous_optional
   "The session, when the caller supplied one or one was inherited (spec §2.1). Never invented."
   session: String @parley_vous_optional @parley_vous_minLength(value: 1)
   "The identity of the question, when known before the run starts (spec §2.2)."
@@ -207,6 +222,39 @@ type EmitOutcome @parley_vous_payload @parley_vous_closed {
 # ---------------------------------------------------------------------------------------------
 # Ending a run
 # ---------------------------------------------------------------------------------------------
+
+"The operation on the run's declared input ledger."
+enum InputAction {
+  read
+  supply
+  unreadable
+  digest_at_end
+  finalise
+}
+
+"A handler observation or an explicit request to settle the declared inputs (§2.2)."
+type InputRequest @parley_vous_payload @parley_vous_closed {
+  "The operation to perform."
+  action: InputAction!
+  "The declared path for every action except finalise."
+  path: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "Only for supply. Two lowercase hexadecimal digits per byte, in order. Empty means zero bytes."
+  hex: String @parley_vous_optional
+  "Only for unreadable. An omitted code records input.unreadable."
+  code: String @parley_vous_optional
+}
+
+"The outcome of observing or settling a declared input."
+type InputOutcome @parley_vous_payload @parley_vous_closed {
+  "The stable success or refusal code."
+  outcome: Outcome!
+  "Only for a successful read. Two lowercase hexadecimal digits per byte, in order."
+  hex: String @parley_vous_optional
+  "Only when the host could not read a declared file. The filesystem port's error kind."
+  readError: String @parley_vous_optional
+  "Only for successful finalise. Scrubbed descriptors in declaration order on first settlement, otherwise empty."
+  inputs: [ProtocolMessage!] @parley_vous_optional
+}
 
 "What ending a run came to."
 type EndOutcome @parley_vous_payload @parley_vous_closed {

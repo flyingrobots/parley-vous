@@ -15,6 +15,44 @@
       },
       "description": "The arguments the program was given after its own name, in order, as received."
     },
+    "resolved": {
+      "type": "object",
+      "description": "The tool's resolved argument object after defaults. Without it the writer derives command and args from argv. Discovery uses its own resolved question."
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The declared path, relative to the initial working directory or absolute. Use - with role stdin for standard input."
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The purpose of the input, including tree or stdin."
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Paths relative to a tree that the digester must leave out."
+          },
+          "digestAtEnd": {
+            "type": "boolean",
+            "description": "The tool intends to digest this file at settlement. Suppresses the fallback acquisition warning."
+          }
+        }
+      },
+      "description": "The inputs declared for this invocation, in order. Discovery has no declared inputs. Input content digests and the resulting inv are recorded at settlement."
+    },
     "session": {
       "type": "string",
       "minLength": 1,

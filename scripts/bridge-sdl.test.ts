@@ -38,7 +38,8 @@ describe("the bridge SDL is apart from the protocol", () => {
   test("it declares the payloads of ADR 0001 and the bridge's exports, and no message", () => {
     // Oracle: ADR 0001 Decision 1's seven, and what the exports of wit/parley-vous.wit's `bridge`
     // interface return besides them: the start, abort and close outcomes and `identity`.
-    expect(payloads).toEqual(["AbortOutcome", "CloseOutcome", "EmitOutcome", "EmitRequest", "EndOutcome", "Identity", "ReadAnswer", "ReadRequest", "StartConfiguration", "StartOutcome", "ToolDeclaration"]);
+    expect(payloads).toEqual(["AbortOutcome", "CloseOutcome", "EmitOutcome", "EmitRequest", "EndOutcome", "Identity", "InputOutcome", "InputRequest", "ReadAnswer", "ReadRequest", "StartConfiguration", "StartOutcome", "ToolDeclaration"]);
+    expect(schemaOf("InputOutcome").properties.inputs.items).toEqual({ type: "object" });
     expect(sdl).not.toContain("@parley_vous_message(");
     expect(sdl).not.toContain("@parley_vous_message_ref");
   });
@@ -80,17 +81,16 @@ describe("the bridge SDL is apart from the protocol", () => {
 });
 
 describe("an embedded protocol message is a JSON object and nothing more (owner decision, 2026-12-04)", () => {
-  test("the SDL types the writer and reader object fields ProtocolMessage, and ProtocolMessage is a JSON object", () => {
-    expect(embedded.sort()).toEqual([
-      "EmitOutcome.line", "EmitOutcome.receiptCopy", "EmitOutcome.sidecar",
-      "EmitRequest.receiptExtra", "EmitRequest.record", "EndOutcome.line",
-      "OpenedRecord.held", "OpenedRecord.record", "ReadAnswer.answer", "ReadRequest.query", "StartOutcome.line",
-    ]);
+  test("the SDL carries protocol messages and open tool objects as JSON objects", () => {
+    // Oracle: ADR 0001 Decision 1: the emitted record and line, the sidecar line, the end line, the
+    // query record and the reader's answer are protocol messages carried by a payload; so is the
+    // first line a start wrote, the bootstrap or startup.failed line.
+    expect(embedded.sort()).toEqual(["EmitOutcome.line", "EmitOutcome.receiptCopy", "EmitOutcome.sidecar", "EmitRequest.receiptExtra", "EmitRequest.record", "EndOutcome.line", "OpenedRecord.held", "OpenedRecord.record", "ReadAnswer.answer", "ReadRequest.query", "StartConfiguration.resolved", "StartOutcome.line"]);
     expect(sdl).toMatch(/^scalar ProtocolMessage @parley_vous_scalar\(json: "object"\)$/m);
   });
   test("each embedded field's schema is `type: object` with its description, and no other keyword", () => {
     // Harvested from every payload schema: any property that is a bare object, wherever it sits, must
-    // be accounted for, and each embedded field must have exactly the scalar schema.
+    // be declared as an embedded object, or as the schema document checked below.
     const bare: string[] = [];
     const walk = (node: unknown, payload: string): void => {
       if (Array.isArray(node)) return node.forEach((n) => walk(n, payload));
@@ -109,8 +109,14 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
     for (const p of payloads) walk(schemaOf(p), p);
     // The tool's declared schema document is the one other bare object, typed SchemaDocument: once
     // in a command's emits and once in its errors.
-    const enclosingPayload = (field: string) => field.replace(/^OpenedRecord[.]/, "ReadAnswer.");
-    expect(bare.sort()).toEqual([...embedded.map(enclosingPayload), "ToolDeclaration.schema", "ToolDeclaration.schema"].sort());
+    expect(bare.sort()).toEqual([...embedded.map(e => e.replace(/^OpenedRecord\./, "ReadAnswer.")), "ToolDeclaration.schema", "ToolDeclaration.schema"].sort());
+    for (const e of embedded) {
+      const [p, f] = e.split(".") as [string, string];
+      const fields = p === "OpenedRecord" ? schemaOf("ReadAnswer").properties.opened.items.properties : schemaOf(p).properties;
+      const s = fields[f];
+      expect(Object.keys(s).sort(), e).toEqual(["description", "type"]);
+      expect(s.type, e).toBe("object");
+    }
   });
   test("a payload valid against its schema does not make the message inside it valid", () => {
     // A lens line its own shipped schema refuses: no envelope, no lens field, an unknown version.
@@ -126,6 +132,7 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
       "EmitRequest.receiptExtra": { record: {}, route: "stdout", receiptExtra: lens },
       "EmitOutcome.receiptCopy": { outcome, receiptCopy: lens },
       "EmitRequest.record": { record: lens, route: "stdout" },
+      "StartConfiguration.resolved": { argv: [], resolved: lens },
       "EmitOutcome.line": { outcome, line: lens },
       "EmitOutcome.sidecar": { outcome, sidecar: lens },
       "EndOutcome.line": { outcome, line: lens },
