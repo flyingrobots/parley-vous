@@ -4,7 +4,7 @@ import type { InputDescriptor } from "../messages.generated.ts";
 import type { AbortOutcome, CaptureRequest, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, InputOutcome, InputRequest, Outcome, Route, RunState, StartOutcome, UncaughtRequest } from "../bridge.generated.ts";
 import { exactText, parseExact, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
 import {
-  ParleyClosed, ParleyRedactionConflict, ParleyRedactionUnchecked,
+  checkPageCursor, checkRequestedStatus, diagnosticMembers, ParleyClosed, ParleyRedactionConflict, ParleyRedactionUnchecked,
   REDACTION_CONFLICT_CODE, REDACTION_UNCHECKED_CODE, SCHEMA_IDS,
   type Diagnostic, type Record_, type SchemaRef,
 } from "../write/run-contract.ts";
@@ -157,6 +157,7 @@ export class OpenedRun {
 
   page(cursor: string | null, hasMore: boolean, record: Record_ = {}, receiptExtra?: Record_): number {
     this.requireOpen();
+    checkPageCursor(cursor, hasMore);
     const body = requireObject(plain({ event: "page", ...record, ...(cursor ? { cursor } : {}), has_more: hasMore }));
     if (body.event !== "page") throw new TypeError("a page must carry event page");
     return this.emit("stdout", SCHEMA_IDS.page, body, receiptExtra);
@@ -168,12 +169,7 @@ export class OpenedRun {
   }
 
   private diagnostic(event: "warning" | "error", diagnostic: Diagnostic, receiptExtra?: Record_): number {
-    const given = requireObject(plain(diagnostic));
-    const record: Record_ = { event };
-    for (const key of ["code", "problem", "remedy", "remedy_target", "measured", "limit", "retryable", "detail"]) {
-      if (Object.hasOwn(given, key)) record[key] = given[key];
-    }
-    return this.emit("stderr", SCHEMA_IDS[event], record, receiptExtra);
+    return this.emit("stderr", SCHEMA_IDS[event], { event, ...diagnosticMembers(diagnostic) }, receiptExtra);
   }
 
   warning(diagnostic: Diagnostic): number {
@@ -204,6 +200,7 @@ export class OpenedRun {
   end(status?: number): number {
     if (this.finalStatus !== null) return this.finalStatus;
     this.requireOpen();
+    checkRequestedStatus(status);
     let result = response<EndOutcome>(this.bridge.end(this.handle, status === undefined ? 0 : status));
     if (status === undefined && result.outcome.code === "write.status_contradicts_error") {
       result = response<EndOutcome>(this.bridge.end(this.handle, 2));

@@ -218,11 +218,13 @@ pub use copies::Copies;
 pub use declared::{
     DeclaredSecrets, Supplied, UnreadableVariable, collect_secret_values, redact_argv,
 };
+pub(crate) use discovery::discovery_preflight;
 pub(crate) use discovery::human_requested;
 pub use discovery::{
     Bookkeeping, CommandSpec, Discovery, DiscoveryError, DiscoveryLine, Effects, EmittedType,
     Invocation, ToolSpec, discovery_records, parse_invocation,
 };
+pub(crate) use head::build_head_with_order;
 pub use head::{Head, HeadInput, InputDecl, build_head};
 pub use history::{
     ContextualTransform, DeclaredProjection, HISTORY_DAYS_ENV, HISTORY_DEFAULT_DAYS, HISTORY_ENV,

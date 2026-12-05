@@ -111,44 +111,45 @@ export async function conductCoreWriter(
   handler: (run: Run, args: string[]) => void | Promise<void>,
   history?: Hooks["history"],
   initialize?: () => Pick<StartConfiguration, "captureDirectories" | "interactiveFailure">,
+  capture = captureConsole(),
 ): Promise<number> {
-  const supplied = options.history;
-  const settings = supplied === null || (supplied !== undefined && isHistorySink(supplied))
-    ? { sink: supplied } : supplied;
-  const projection = history ?? (settings?.transform ? {
-    transform: settings.transform, ...(settings.name === undefined ? {} : { name: settings.name }),
-  } : undefined);
-  const hooks: Hooks = {
-    ...(spec.human ? { human: spec.human } : {}),
-    ...(spec.humanVerbatim === undefined ? {} : { verbatim: spec.humanVerbatim }),
-    ...(projection === undefined ? {} : { history: projection }),
-    ...(settings?.sink ? { sink: settings.sink } : {}),
-  };
-  // A callback executes inside the guest call. Its console output must wait until that call returns.
-  let inCallback = false;
-  const pending: { method: string; text: string }[] = [];
-  const bridge = loadWriterBridge({
-    ...nodePorts(options),
-    invokeCallback(slot, bytes) {
-      inCallback = true;
-      try { return invokeWriterHook(slot, bytes, hooks); }
-      finally { inCallback = false; }
-    },
-  });
-  // Keep start tied to the exact declaration and argv used by the plan across async callbacks.
-  const declarationBytes = declareTool(spec);
-  const config: StartConfiguration = { ...configuration, argv: [...configuration.argv] };
-  if (settings?.sink === null) config.historySink = { kind: "off" };
-  else if (hooks.sink) config.historySink = { kind: "host", slot: 3, dir: hooks.sink.dir, path: hooks.sink.path };
-  if (hooks.human) config.humanRenderer = { slot: 1, ...(hooks.verbatim === undefined ? {} : { verbatim: hooks.verbatim }) };
-  if (hooks.history) {
-    const { transform, name } = hooks.history;
-    config.historyProjection = { kind: "host", slot: 2, name: (name ?? transform.name).trim() || "anonymous", source: transform.toString() };
-  }
-  const capture = captureConsole();
   let run: Run | undefined;
   let pendingStart: number | undefined;
+  let bridge: ReturnType<typeof loadWriterBridge> | undefined;
   try {
+    const supplied = options.history;
+    const settings = supplied === null || (supplied !== undefined && isHistorySink(supplied))
+      ? { sink: supplied } : supplied;
+    const projection = history ?? (settings?.transform ? {
+      transform: settings.transform, ...(settings.name === undefined ? {} : { name: settings.name }),
+    } : undefined);
+    const hooks: Hooks = {
+      ...(spec.human ? { human: spec.human } : {}),
+      ...(spec.humanVerbatim === undefined ? {} : { verbatim: spec.humanVerbatim }),
+      ...(projection === undefined ? {} : { history: projection }),
+      ...(settings?.sink ? { sink: settings.sink } : {}),
+    };
+    // A callback executes inside the guest call. Its console output must wait until that call returns.
+    let inCallback = false;
+    const pending: { method: string; text: string }[] = [];
+    bridge = loadWriterBridge({
+      ...nodePorts(options),
+      invokeCallback(slot, bytes) {
+        inCallback = true;
+        try { return invokeWriterHook(slot, bytes, hooks); }
+        finally { inCallback = false; }
+      },
+    });
+    // Keep start tied to the exact declaration and argv used by the plan across async callbacks.
+    const declarationBytes = declareTool(spec);
+    const config: StartConfiguration = { ...configuration, sourceMemberOrder: true, argv: [...configuration.argv] };
+    if (settings?.sink === null) config.historySink = { kind: "off" };
+    else if (hooks.sink) config.historySink = { kind: "host", slot: 3, dir: hooks.sink.dir, path: hooks.sink.path };
+    if (hooks.human) config.humanRenderer = { slot: 1, ...(hooks.verbatim === undefined ? {} : { verbatim: hooks.verbatim }) };
+    if (hooks.history) {
+      const { transform, name } = hooks.history;
+      config.historyProjection = { kind: "host", slot: 2, name: (name ?? transform.name).trim() || "anonymous", source: transform.toString() };
+    }
     if (initialize) Object.assign(config, initialize());
     const plan = planInvocation(bridge, declarationBytes, config.argv);
     const identified = response<StartOutcome>(bridge.identifyStart(declarationBytes, encode(config)));
@@ -206,9 +207,10 @@ export async function conductCoreWriter(
     }
     return opened.end();
   } finally {
-    capture.release();
-    if (run?.ended) run.close();
-    else if (run) run.abort();
-    else if (pendingStart !== undefined) bridge.abort(pendingStart);
+    try {
+      if (run?.ended) run.close();
+      else if (run) run.abort();
+      else if (pendingStart !== undefined) bridge?.abort(pendingStart);
+    } finally { capture.release(); }
   }
 }

@@ -103,5 +103,5 @@ mod generated;
 mod line;
 
 pub use generated::*;
-pub(crate) use line::RESERVED_KEYS;
 pub use line::{LineError, from_line};
+pub(crate) use line::{RESERVED_KEYS, from_ordered_line, sorted_value};

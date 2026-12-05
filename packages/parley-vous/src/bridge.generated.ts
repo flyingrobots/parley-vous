@@ -138,6 +138,8 @@ export interface DeclaredType {
     version: string;
     /** The JSON Schema document, for a type of the tool's own; absent for a repository message, whose document is the core's. */
     schema?: Record<string, unknown>;
+    /** The host was given a schema document but could not serialize it as JSON. Mutually exclusive with schema. */
+    schemaUnreadable?: boolean;
 }
 /** What an emit came to. */
 export interface EmitOutcome {
@@ -526,6 +528,8 @@ export interface SchemaPair {
 }
 /** How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them. */
 export interface StartConfiguration {
+    /** Retain the supplied member order in writer output for hosts whose public records expose it. Invocation identity always uses canonical ordering. */
+    sourceMemberOrder?: boolean;
     /** The stage that failed while the caller set up interactive output. The writer reports the corresponding startup diagnostic. */
     interactiveFailure?: InteractiveStartupFailure;
     /** Private capture directories the interactive host created or used, with trailing separators. The writer records their creation as bookkeeping. */

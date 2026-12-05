@@ -279,6 +279,53 @@ assert.equal(failedRun.withheldFromHistory, 0);
   assert.ok(![caught.message, JSON.stringify(caught), diagnostics.join("")].join("").includes(secretKey));
 }
 
+// JavaScript may hand the package a document without a JSON representation.
+{
+  let reads = 0;
+  const cycle = {}; cycle.self = cycle;
+  const bad = {...declaration, commands: {go: {...declaration.commands.go, emits: [{
+    id: "tool.cycle", version: "1.0.0", get schema() { reads++; console.warn("reading the schema"); return cycle; },
+  }]}}};
+  const emitted = [], diagnostics = [];
+  const opts = {...options, history: null,
+    stdout: {write: text => emitted.push(JSON.parse(text))},
+    stderr: {write: text => diagnostics.push(JSON.parse(text))}};
+  const notCalled = () => assert.fail("an unreadable document reached the handler");
+  assert.equal(await main(bad, ["demo", "--schema"], notCalled, opts), 2);
+  assert.equal(reads, 1);
+  assert.equal(emitted[0].event, "run");
+  assert.equal(emitted.at(-1).status, 2);
+  assert.ok(readFileSync(emitted[0].paths.receipt, "utf8").includes("reading the schema"));
+  assert.ok(diagnostics.some(line => line.code === "uncaught.exception"));
+  assert.equal(await main(bad, ["demo", "go"], notCalled, opts), 3);
+  assert.equal(reads, 2);
+  assert.equal(diagnostics.at(-1).code, "startup.declaration_invalid");
+  const invalid = {...bad, commands: {go: {...bad.commands.go, emits: [
+    ...bad.commands.go.emits, {id: "tool.missing", version: "1.0.0"},
+  ]}}};
+  assert.equal(await main(invalid, ["demo", "--schema"], notCalled, opts), 3);
+  assert.equal(diagnostics.at(-1).code, "startup.declaration_invalid");
+}
+
+// A caller can read a receipt as exact text. Nested objects keep their JavaScript order.
+{
+  const pair = {id: "tool.members", version: "1.0.0"};
+  let receiptPath;
+  const lines = [];
+  const opts = {...options, history: null, stdout: {write: text => lines.push(text)},
+    resolved: () => ({command: "go", limit: 18446744073709551615n, floor: -9007199254740993n})};
+  assert.equal(await main(declaration, ["demo", "go"], run => {
+    receiptPath = run.receiptPath;
+    run.result({event: "result", zebra: [{next: 9007199254740993n, floor: 2n}], alpha: 1}, pair,
+      {tail: {zebra: 9, alpha: 0}, detail: true});
+  }, opts), 0);
+  const receipt = readFileSync(receiptPath, "utf8");
+  const emitted = '"zebra":[{"next":9007199254740993,"floor":2}],"alpha":1';
+  assert.ok(lines.some(line => line.includes(emitted)), "result members lost caller order");
+  assert.ok(receipt.includes(emitted + ',"tail":{"zebra":9,"alpha":0},"detail":true'));
+  assert.ok(receipt.includes('"resolved":{"command":"go","limit":18446744073709551615,"floor":-9007199254740993}'));
+}
+
 // Observe calls into the actual extracted module. Every wrapped export delegates to Wasm.
 const writerCalls = [];
 const originalInstance = WebAssembly.Instance;
@@ -299,6 +346,11 @@ try {
   let publicRun;
   assert.equal(await main(declaration, ["demo", "go"], run => {
     publicRun = run;
+    assert.throws(() => run.page(null, true), TypeError);
+    assert.throws(() => run.warning({ code: "invalid", problem: "problem" }), TypeError);
+    assert.throws(() => run.error({ code: "demo.error", problem: "" }), TypeError);
+    for (const status of [256, -1, 1.5, NaN, 1n]) assert.throws(() => run.end(status), TypeError);
+    assert.equal(run.ended, false);
     run.step("observed", "the handler ran");
   }, options), 0);
   assert.ok(publicRun instanceof Run);

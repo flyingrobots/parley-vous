@@ -494,6 +494,7 @@ impl LineWriter {
             run: self.named.text(),
             order: record.order(),
             nested_order: record.nested_order(),
+            source_member_order: record.source_member_order,
         };
         let text = render_checked(&self.secrets, &mut self.refused_at, record, &parts, &body)?;
         let projection_context =
@@ -503,7 +504,7 @@ impl LineWriter {
         } else {
             let mut stream_body = body.clone();
             for name in &own {
-                stream_body.remove(name);
+                stream_body.shift_remove(name);
             }
             let text = render_checked(
                 &self.secrets,
@@ -649,6 +650,7 @@ pub(crate) fn render_record_unchecked(
         run,
         order: record.order(),
         nested_order: record.nested_order(),
+        source_member_order: record.source_member_order,
     };
     render_line(
         &parts,

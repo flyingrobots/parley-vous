@@ -17,12 +17,11 @@ fn receipt(world: &World, bootstrap: &Value) -> Vec<Value> {
 }
 
 fn inv(resolved: &Value, inputs: &Value) -> String {
-    // These vectors contain ASCII keys. The map's lexical key order gives spec §2.2's preimage.
-    sha256_hex(
-        json!({"tool":"count","v":"0.1.0","command":"count","inputs":inputs,"resolved":resolved})
-            .to_string()
-            .as_bytes(),
-    )
+    // These vectors contain ASCII keys, so sorting them gives the canonical preimage.
+    let mut preimage =
+        json!({"tool":"count","v":"0.1.0","command":"count","inputs":inputs,"resolved":resolved});
+    preimage.sort_all_objects();
+    sha256_hex(preimage.to_string().as_bytes())
 }
 
 #[test]

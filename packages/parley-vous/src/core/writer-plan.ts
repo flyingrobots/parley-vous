@@ -1,7 +1,7 @@
 // Both the installed Node bundle and the Bun source export use this identity-checked bridge.
-import type { InvocationPlan, ToolDeclaration } from "../bridge.generated.ts";
+import type { DeclaredType, InvocationPlan, ToolDeclaration } from "../bridge.generated.ts";
 import { loadBundledCore } from "../core-loader.ts";
-import { exactJson } from "../write/exact.ts";
+import { exactJson, plain, unwritablePlain } from "../write/exact.ts";
 import type { EmittedType, ToolSpec } from "../write/tool.ts";
 import { instantiateBridge, type Bridge, type Ports } from "./bridge.ts";
 import { nodePorts } from "./node-host.ts";
@@ -16,9 +16,19 @@ export function loadWriterBridge(ports: Ports): Bridge {
 export function declareTool(spec: ToolSpec, purpose: "start" | "selection" = "start"): Uint8Array {
   // Selection uses names. A tool's schema document is read during startup/discovery, where
   // its serialization error can still be reported in the run and receipt.
-  const types = (declared: readonly EmittedType[]) => purpose === "selection"
-    ? declared.map(({ id, version }) => ({ id, version }))
-    : [...declared];
+  const types = (declared: readonly EmittedType[]): DeclaredType[] => declared.map(type => {
+    const pair = { id: type.id, version: type.version };
+    if (purpose === "selection") return pair;
+    try {
+      const document = type.schema;
+      if (document === undefined) return pair;
+      const copy = plain(document, "schema");
+      if (copy && typeof copy === "object" && !Array.isArray(copy) && !unwritablePlain(copy, false)) {
+        return { ...pair, schema: copy as Record<string, unknown> };
+      }
+    } catch { /* A getter, toJSON or cyclic value could not produce the declared document. */ }
+    return { ...pair, schemaUnreadable: true };
+  });
   const declaration: ToolDeclaration = {
     tool: spec.name, version: spec.version, ...(purpose === "start" ? { retention: spec.retention } : {}),
     commands: Object.entries(spec.commands).map(([name, command]) => ({

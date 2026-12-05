@@ -11,12 +11,11 @@ import { canonicalPlain, computeInvPlain, digestInput, sha256, type InputDecl, t
 import { carriesSecret, changedCarriesSecret, replaceSecrets, scrubPlain, scrubPointer } from "./redact.ts";
 import { isHistoryRefusal, type HistoryRefusal } from "./refusal.ts";
 import { readClock } from "./ulid.ts";
-import { ParleyClosed, ParleyRedactionConflict, ParleyRedactionUnchecked, REDACTION_CONFLICT_CODE, REDACTION_UNCHECKED_CODE, SCHEMA_IDS, type Diagnostic, type Record_, type SchemaRef } from "./run-contract.ts";
+import { CODE, checkPageCursor, checkRequestedStatus, diagnosticMembers, ParleyClosed, ParleyRedactionConflict, ParleyRedactionUnchecked, REDACTION_CONFLICT_CODE, REDACTION_UNCHECKED_CODE, SCHEMA_IDS, type Diagnostic, type Record_, type SchemaRef } from "./run-contract.ts";
 export * from "./run-contract.ts";
 
 export interface Sink { write(line: string): void }
 export const SIDECAR_THRESHOLD = 65_536;
-export const CODE = /^[a-z0-9_]+(\.[a-z0-9_]+)+$/;
 const ENVELOPE_KEYS = ["t", "seq", "run", "_schema"] as const;
 /**
  * Writer-owned string fields never scrubbed in a writer-built record: digests (a secret cannot
@@ -678,7 +677,7 @@ export class Run {
 
   /** One page of unbounded output (§7.2); rows belong in `receiptExtra` or in the stream copy as the tool documents. */
   page(cursor: string | null, hasMore: boolean, record: Record_ = {}, receiptExtra?: Record_): number {
-    if (hasMore && !cursor) throw new TypeError("a page with has_more needs a cursor (spec §7.2)");
+    checkPageCursor(cursor, hasMore);
     return this.emit({ to: { stdout: true, receipt: true }, event: "page" }, { event: "page", ...record, ...(cursor ? { cursor } : {}), has_more: hasMore }, SCHEMA_IDS.page, receiptExtra);
   }
 
@@ -733,14 +732,7 @@ export class Run {
   }
 
   private diagnostic(given: Diagnostic): Record_ {
-    // Read once, here: the code that is checked is the code that is written.
-    const d = plain(given) as Diagnostic;
-    if (d === null || typeof d !== "object" || Array.isArray(d)) throw new TypeError("a diagnostic must be an object once written as JSON");
-    if (typeof d.code !== "string" || !CODE.test(d.code)) throw new TypeError(`code ${JSON.stringify(d.code)} is not two or more dot-separated lowercase segments (spec §6)`);
-    if (!d.problem) throw new TypeError("problem is never empty (spec §6)");
-    const out: Record_ = { code: d.code, problem: d.problem };
-    for (const k of ["remedy", "remedy_target", "measured", "limit", "retryable", "detail"] as const) if (d[k] !== undefined) out[k] = d[k];
-    return out;
+    return diagnosticMembers(given);
   }
 
   /**
@@ -823,10 +815,7 @@ export class Run {
    */
   end(status?: number): number {
     if (this.closed) return this.finalStatus ?? 4;
-    // The envelope's own numbers are numbers. A status is at most 255, so a `bigint` here is a
-    // mistake to refuse, not a value to convert.
-    if (typeof status === "bigint") throw new TypeError("end status is an integer 0-255 other than 3 (spec §3.4), given as a number, not a bigint");
-    if (status !== undefined && (!Number.isInteger(status) || status < 0 || status > 255 || status === 3)) throw new TypeError("end status is an integer 0-255 other than 3 (spec §3.4)");
+    checkRequestedStatus(status);
     if (status === 0 && this.errorReported) throw new TypeError("a run that reported an error cannot end with status 0 (spec §3.4); a recovered condition is a warning");
     try { this.finaliseInputs(); } catch { /* an unreadable input is already recorded; nothing else can fail here */ }
     let s = status ?? (this.errorReported ? 2 : 0);

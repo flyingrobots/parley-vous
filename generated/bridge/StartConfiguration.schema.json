@@ -8,6 +8,10 @@
   ],
   "additionalProperties": false,
   "properties": {
+    "sourceMemberOrder": {
+      "type": "boolean",
+      "description": "Retain the supplied member order in writer output for hosts whose public records expose it. Invocation identity always uses canonical ordering."
+    },
     "interactiveFailure": {
       "enum": [
         "capture_directory",

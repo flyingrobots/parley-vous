@@ -523,9 +523,9 @@ fn copies(
         // would scrub to, which may be the name of another member.
         for name in receipt_only {
             if original.contains_key(*name) {
-                stream.0.remove(*name);
+                stream.0.shift_remove(*name);
                 let renamed = secrets.replace(name);
-                stream.1.remove(renamed.as_deref().unwrap_or(name));
+                stream.1.shift_remove(renamed.as_deref().unwrap_or(name));
             }
         }
         all.push(stream);

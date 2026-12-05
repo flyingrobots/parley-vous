@@ -113,12 +113,13 @@ class DeclaredRunInput(_DeclaredRunInputRequired, _DeclaredRunInputOptional):
     digestAtEnd: The tool intends to digest this file at settlement. Suppresses the fallback acquisition warning.
     """
 _DeclaredTypeRequired = TypedDict('_DeclaredTypeRequired', {'id': str, 'version': str})
-_DeclaredTypeOptional = TypedDict('_DeclaredTypeOptional', {'schema': Dict[str, Any]}, total=False)
+_DeclaredTypeOptional = TypedDict('_DeclaredTypeOptional', {'schema': Dict[str, Any], 'schemaUnreadable': bool}, total=False)
 
 class DeclaredType(_DeclaredTypeRequired, _DeclaredTypeOptional):
     """id: The schema's id.
     version: The schema's version.
     schema: The JSON Schema document, for a type of the tool's own; absent for a repository message, whose document is the core's.
+    schemaUnreadable: The host was given a schema document but could not serialize it as JSON. Mutually exclusive with schema.
     """
 _EmitOutcomeRequired = TypedDict('_EmitOutcomeRequired', {'outcome': 'Outcome'})
 _EmitOutcomeOptional = TypedDict('_EmitOutcomeOptional', {'withheld': 'WithheldDiagnostic', 'line': Dict[str, Any], 'receiptCopy': Dict[str, Any], 'sidecar': Dict[str, Any]}, total=False)
@@ -477,11 +478,12 @@ class SchemaPair(_SchemaPairRequired):
     version: The schema's version, as given.
     """
 _StartConfigurationRequired = TypedDict('_StartConfigurationRequired', {'argv': List[str]})
-_StartConfigurationOptional = TypedDict('_StartConfigurationOptional', {'interactiveFailure': InteractiveStartupFailure, 'captureDirectories': List[str], 'presentSources': List[str], 'argumentFailure': str, 'captured': List[CaptureRequest], 'humanRenderer': HumanRenderer, 'historyProjection': HistoryProjection, 'historySink': HistorySinkSelection, 'resolved': Dict[str, Any], 'inputs': List[DeclaredRunInput], 'session': str, 'inv': str}, total=False)
+_StartConfigurationOptional = TypedDict('_StartConfigurationOptional', {'sourceMemberOrder': bool, 'interactiveFailure': InteractiveStartupFailure, 'captureDirectories': List[str], 'presentSources': List[str], 'argumentFailure': str, 'captured': List[CaptureRequest], 'humanRenderer': HumanRenderer, 'historyProjection': HistoryProjection, 'historySink': HistorySinkSelection, 'resolved': Dict[str, Any], 'inputs': List[DeclaredRunInput], 'session': str, 'inv': str}, total=False)
 
 class StartConfiguration(_StartConfigurationRequired, _StartConfigurationOptional):
     """How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them.
 
+    sourceMemberOrder: Retain the supplied member order in writer output for hosts whose public records expose it. Invocation identity always uses canonical ordering.
     interactiveFailure: The stage that failed while the caller set up interactive output. The writer reports the corresponding startup diagnostic.
     captureDirectories: Private capture directories the interactive host created or used, with trailing separators. The writer records their creation as bookkeeping.
     argv: The arguments the program was given after its own name, in order, as received.

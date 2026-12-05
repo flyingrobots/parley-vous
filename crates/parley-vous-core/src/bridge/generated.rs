@@ -529,6 +529,14 @@ pub struct DeclaredType {
     pub schema: ::core::option::Option<
         ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
     >,
+    /// The host was given a schema document but could not serialize it as JSON. Mutually exclusive with schema.
+    #[serde(rename = "schemaUnreadable")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_declared_type_schema_unreadable",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub schema_unreadable: ::core::option::Option<bool>,
 }
 /// What an emit came to.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -1483,6 +1491,14 @@ pub struct SchemaPair {
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StartConfiguration {
+    /// Retain the supplied member order in writer output for hosts whose public records expose it. Invocation identity always uses canonical ordering.
+    #[serde(rename = "sourceMemberOrder")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_configuration_source_member_order",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub source_member_order: ::core::option::Option<bool>,
     /// The stage that failed while the caller set up interactive output. The writer reports the corresponding startup diagnostic.
     #[serde(rename = "interactiveFailure")]
     #[serde(
@@ -1927,6 +1943,11 @@ fn deserialize_declared_type_schema<'de, D: ::serde::Deserializer<'de>>(
     D::Error,
 > {
     refuse_null_field(deserializer, "schema")
+}
+fn deserialize_declared_type_schema_unreadable<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
+    refuse_null_field(deserializer, "schemaUnreadable")
 }
 fn deserialize_emit_outcome_line<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -2572,6 +2593,12 @@ fn deserialize_start_configuration_session<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "session")
+}
+fn deserialize_start_configuration_source_member_order<
+    'de,
+    D: ::serde::Deserializer<'de>,
+>(deserializer: D) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
+    refuse_null_field(deserializer, "sourceMemberOrder")
 }
 fn deserialize_start_outcome_left<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

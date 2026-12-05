@@ -13,7 +13,7 @@ use serde_json::Value;
 use super::generated::Identity;
 use super::payload;
 use super::session::Bridge;
-use crate::messages::from_line;
+use crate::messages::sorted_value;
 
 /// The generated manifest, as the build read it.
 const MANIFEST: &str = include_str!("../../schema-data/generated/manifest.json");
@@ -25,7 +25,7 @@ impl Bridge {
     /// start on a difference (`bridge.schema_set_mismatch`, the package's own error). It touches
     /// no port.
     pub fn identity() -> Vec<u8> {
-        let manifest: Value = from_line(MANIFEST).unwrap_or(Value::Null);
+        let manifest: Value = sorted_value(MANIFEST).unwrap_or(Value::Null);
         let digest = |set: &str, name: &str| {
             let digest = manifest
                 .get(set)

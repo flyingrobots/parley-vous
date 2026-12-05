@@ -17,7 +17,7 @@ use super::path::normalise;
 use super::scan::{
     Hit, Inspection, READER_DEPTH_LIMIT, Seg, Top, inspect, lenient_top_level_string,
 };
-use crate::messages::{LineError, from_line};
+use crate::messages::{LineError, sorted_value};
 use crate::port::{Environment, Filesystem, FsError};
 
 /// Which kind of file a read is of, which decides how a defect is attributed (§5, §8).
@@ -586,7 +586,7 @@ fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile<'_
         let d = defect(DefectCode::NoEnvelope, "§1.3", file, n, problem, bytes);
         return LineOutcome::Defect(naming_its_run(d, &ins));
     };
-    let value = match from_line::<Value>(text) {
+    let value = match sorted_value(text) {
         Ok(value) => value,
         Err(LineError::DuplicateKey(key)) => {
             // The scan found no repeat and the parser did: the two disagree, so say so, and keep

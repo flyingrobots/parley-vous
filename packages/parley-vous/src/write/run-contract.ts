@@ -1,3 +1,4 @@
+import { plain } from "./exact.ts";
 import type { SchemaRef as GeneratedSchemaRef } from "../messages.generated.ts";
 
 export const SCHEMA_IDS = {
@@ -25,6 +26,30 @@ export interface Diagnostic {
   code: string; problem: string; remedy?: string; remedy_target?: string;
   /** A `bigint` is written as exact digits, for a measurement or a limit beyond the safe-integer range. */
   measured?: number | bigint; limit?: number | bigint; retryable?: boolean; detail?: unknown;
+}
+
+export const CODE = /^[a-z0-9_]+(\.[a-z0-9_]+)+$/;
+
+export function checkPageCursor(cursor: string | null, hasMore: boolean): void {
+  if (hasMore && !cursor) throw new TypeError("a page with has_more needs a cursor (spec §7.2)");
+}
+
+export function checkRequestedStatus(status?: number): void {
+  // The envelope's own numbers are numbers. A status is at most 255, so a `bigint` here is a
+  // mistake to refuse, not a value to convert.
+  if (typeof status === "bigint") throw new TypeError("end status is an integer 0-255 other than 3 (spec §3.4), given as a number, not a bigint");
+  if (status !== undefined && (!Number.isInteger(status) || status < 0 || status > 255 || status === 3)) throw new TypeError("end status is an integer 0-255 other than 3 (spec §3.4)");
+}
+
+export function diagnosticMembers(given: Diagnostic): Record_ {
+  // Read once, here: the code that is checked is the code that is written.
+  const d = plain(given) as Diagnostic;
+  if (d === null || typeof d !== "object" || Array.isArray(d)) throw new TypeError("a diagnostic must be an object once written as JSON");
+  if (typeof d.code !== "string" || !CODE.test(d.code)) throw new TypeError(`code ${JSON.stringify(d.code)} is not two or more dot-separated lowercase segments (spec §6)`);
+  if (!d.problem) throw new TypeError("problem is never empty (spec §6)");
+  const out: Record_ = { code: d.code, problem: d.problem };
+  for (const k of ["remedy", "remedy_target", "measured", "limit", "retryable", "detail"] as const) if (d[k] !== undefined) out[k] = d[k];
+  return out;
 }
 
 export class ParleyClosed extends Error {
