@@ -23,7 +23,7 @@ use parley_vous_core::port::{
 use parley_vous_core::read::{Where, state_receipt_dir};
 use parley_vous_core::write::{
     PLACEHOLDER_RUN_ID, RelocationCause, Reserved, RunId, SecretSet, StartConfig, StartError,
-    StartupCode, place_receipt, reserve_run,
+    StartupCode, StartupFailure, place_receipt, reserve_run,
 };
 
 const REPO: &str = "/work/.parley-vous/receipts";
@@ -69,6 +69,15 @@ fn start_on<F: Filesystem, R: Randomness>(
     streams: &mut MemoryStreams,
 ) -> Result<Reserved, StartError> {
     reserve_run(fs, env, &mut clock(), rng, streams, &config())
+}
+
+fn start_at<R: Randomness>(
+    fs: &mut MemoryFilesystem,
+    env: &MemoryEnvironment,
+    rng: &mut R,
+    clock: &mut MemoryClock,
+) -> Result<Reserved, StartError> {
+    reserve_run(fs, env, clock, rng, &mut MemoryStreams::new(), &config())
 }
 
 /// The run id a fresh world's first start takes: the id every planted case below holds.
@@ -519,4 +528,148 @@ fn a_possible_leftover_is_reported_when_the_run_fails_too() {
     refuse(&mut fs, Op::RemoveFile, &left);
     let failure = place_receipt(&mut fs, &env, &run, &SecretSet::none()).unwrap_err();
     assert!(failure.problem.contains(&left), "{}", failure.problem);
+}
+
+/// Randomness whose first two draws are the same: a repeated draw.
+struct Repeat {
+    calls: u8,
+}
+
+impl Randomness for Repeat {
+    fn fill(&mut self, dest: &mut [u8]) {
+        self.calls += 1;
+        dest.fill(if self.calls <= 2 { 7 } else { self.calls });
+    }
+}
+
+#[test]
+fn a_repeated_draw_never_places_an_id_already_tried_elsewhere() {
+    // Codex round 2, finding 1: the first id's receipt cannot be taken back; the draw repeats it,
+    // and the repository then fails before its exclusive create, so a retry of that id would put
+    // a second receipt of it in the state directory.
+    let run = {
+        let (mut fs, env) = world();
+        let reserved = start(&mut fs, &env, &mut Repeat { calls: 0 }).unwrap();
+        reserved.writer().run().as_str().to_owned()
+    };
+    let stuck = format!("{REPO}/{run}.jsonl");
+    let (mut fs, env) = world();
+    plant(&mut fs, REPO, &run, true);
+    refuse(&mut fs, Op::RemoveFile, &stuck);
+    fs.inject(
+        Op::Canonicalize,
+        Paths::Exactly(REPO),
+        Fault::Refuse(FsErrorKind::Other, "eio".into()),
+        1,
+        None,
+    )
+    .unwrap();
+    let state = state_receipt_dir(&fs, &env, None).unwrap().unwrap();
+    let reserved = start(&mut fs, &env, &mut Repeat { calls: 0 }).unwrap();
+    let got = reserved.writer().run().as_str().to_owned();
+    assert_ne!(got, run);
+    assert_eq!(reserved.place().path, format!("{state}/{got}.jsonl"));
+    fs.clear_faults();
+    assert!(
+        fs.metadata(&format!("{state}/{run}.jsonl")).is_err(),
+        "a second receipt of the tried id"
+    );
+}
+
+/// The failure line's run id, from the start's result.
+fn failure_run(result: Result<Reserved, StartError>) -> String {
+    let Err(StartError::Failed(failed)) = result else {
+        panic!("a run whose every candidate is held must not start");
+    };
+    let envelope: serde_json::Value =
+        serde_json::from_str(failed.line.as_ref().unwrap().text()).unwrap();
+    envelope["run"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn the_failure_line_never_names_an_id_evidence_holds_even_the_drawn_ids_successor() {
+    // Codex round 2, finding 2: receipts at the drawn id and at its ULID successor.
+    let run = {
+        let (mut fs, env) = world();
+        let reserved = start(&mut fs, &env, &mut Stuck { calls: 0 }).unwrap();
+        reserved.writer().run().as_str().to_owned()
+    };
+    // Stuck fills 9s: the random part ends in `9`, whose successor ends in `A`, then `B`.
+    let next = format!("{}A", &run[..25]);
+    let after = format!("{}B", &run[..25]);
+    let (mut fs, env) = world();
+    plant(&mut fs, REPO, &format!("{run}.jsonl"), false);
+    plant(&mut fs, REPO, &format!("{next}.jsonl"), false);
+    let named = failure_run(start(&mut fs, &env, &mut Stuck { calls: 0 }));
+    assert_ne!(named, run);
+    assert_ne!(named, next, "the successor's receipt is there");
+    assert_eq!(named, after, "the next id the listing shows free");
+}
+
+#[test]
+fn a_successor_that_wraps_to_the_placeholder_is_never_a_failure_lines_id() {
+    // Codex round 2, finding 4: time 0 and a random part of all `Z` wrap to twenty-six zeros.
+    struct AllZ;
+    impl Randomness for AllZ {
+        fn fill(&mut self, dest: &mut [u8]) {
+            dest.fill(31);
+        }
+    }
+    let at_zero = || MemoryClock::new(UnixMillis::new(0), MonotonicNanos::new(0));
+    let run = {
+        let (mut fs, env) = world();
+        let reserved = start_at(&mut fs, &env, &mut AllZ, &mut at_zero()).unwrap();
+        reserved.writer().run().as_str().to_owned()
+    };
+    assert_eq!(run, "0000000000ZZZZZZZZZZZZZZZZ");
+    let (mut fs, env) = world();
+    plant(&mut fs, REPO, &run, true);
+    let Err(StartError::Failed(failed)) = start_at(&mut fs, &env, &mut AllZ, &mut at_zero()) else {
+        panic!("a run whose every candidate is held must not start");
+    };
+    let envelope: serde_json::Value =
+        serde_json::from_str(failed.line.as_ref().unwrap().text()).unwrap();
+    let named = envelope["run"].as_str().unwrap();
+    assert_ne!(named, PLACEHOLDER_RUN_ID);
+    assert_ne!(named, run);
+}
+
+fn failure() -> StartupFailure {
+    StartupFailure::arguments_invalid("bad")
+}
+
+#[test]
+fn an_abandoned_or_refused_start_keeps_what_earlier_attempts_left() {
+    // Codex round 2, finding 3: the first id's receipt could not be taken back; the run starts
+    // under a fresh id and is then given up.
+    let run = first_id();
+    let left = format!("{REPO}/{run}.jsonl");
+    let world_with_leftover = || {
+        let (mut fs, env) = world();
+        plant(&mut fs, REPO, &run, true);
+        refuse(&mut fs, Op::RemoveFile, &left);
+        (fs, env)
+    };
+    let (mut fs, env) = world_with_leftover();
+    let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
+    assert_eq!(reserved.place().left_behind, [left.clone()]);
+    let failed = reserved.abandon(
+        &mut fs,
+        &mut clock(),
+        &mut MemoryStreams::new(),
+        &config(),
+        failure(),
+    );
+    assert_eq!(failed.receipt_left, [left.clone()], "abandon");
+
+    let (mut fs, env) = world_with_leftover();
+    let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
+    let mut refusing = clock();
+    refusing.set_wall(UnixMillis::new(-1));
+    let Err(StartError::Refused { receipt_left, .. }) =
+        reserved.bootstrap(&mut fs, &mut refusing, &mut MemoryStreams::new(), &config())
+    else {
+        panic!("a refusal");
+    };
+    assert_eq!(receipt_left, [left], "a refused bootstrap");
 }
