@@ -377,6 +377,45 @@ for (const operation of ["identify-start", "reserve-start", "complete-start", "e
   assert.ok(writerCalls.includes(operation), "public main missed " + operation + ": " + writerCalls.join(", "));
 }
 
+// Send the first two reports (or the first end) to an unknown handle. The core returns a
+// structured refusal and keeps the real session alive for the writer to report and close.
+for (const fault of ["describe", "uncaught", "end"]) {
+  const diagnostics = [];
+  let failures = 0, receiptPath;
+  class FaultedInstance extends originalInstance {
+    get exports() {
+      const exports = {...super.exports};
+      const name = "parley-vous:core/bridge#" + fault;
+      if (fault !== "describe") {
+        const real = exports[name];
+        assert.equal(typeof real, "function");
+        exports[name] = (...args) => {
+          if (failures < (fault === "end" ? 1 : 2)) {
+            failures++;
+            return real(0, ...args.slice(1));
+          }
+          return real(...args);
+        };
+      }
+      return exports;
+    }
+  }
+  try {
+    WebAssembly.Instance = FaultedInstance;
+    const status = await main(declaration, ["demo", "go"], run => {
+      receiptPath = run.receiptPath;
+      if (fault === "describe") throw {toString() { throw new Error("no description"); }};
+      if (fault === "uncaught") throw new Error("handler failure");
+    }, {...options, history: null, stderr: {write: text => diagnostics.push(JSON.parse(text))}});
+    assert.equal(status, fault === "end" ? 2 : 4);
+    assert.deepEqual(diagnostics.map(e => e.code), fault === "uncaught" ? [] : ["uncaught.writer_failure"]);
+    const receipt = readFileSync(receiptPath, "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
+    assert.equal(receipt[0].event, "receipt.head");
+    assert.equal(receipt.at(-1).status, status);
+    assert.equal(failures, fault === "end" ? 1 : fault === "uncaught" ? 2 : 0);
+  } finally { WebAssembly.Instance = originalInstance; }
+}
+
 let entered = false;
 assert.equal(await conductCoreWriter(declaration, { argv: ["--help"] }, options, () => { entered = true; }), 0);
 assert.equal(entered, false);

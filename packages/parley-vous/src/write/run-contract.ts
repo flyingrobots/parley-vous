@@ -68,9 +68,8 @@ export const REDACTION_CONFLICT_CODE = "redaction.schema_conflict";
  * delivered; `main` does not report it a second time. A handler may catch it and continue: the
  * status stays 4.
  *
- * The message names the fields by JSON Pointer and the schema pair. It never carries a value, a
- * validator's message or any part of the schema, and its message and `pointers` are scrubbed
- * exactly as the published error line's `problem` and `detail.at` are, so it is safe to log: a
+ * The public writer supplies the scrubbed schema pair and the fields as JSON Pointers. The
+ * emitted line carries the same fields in `detail.at`. A
  * pointer can name a property the scrub renamed, and that name can be the secret.
  */
 export class ParleyRedactionConflict extends Error {

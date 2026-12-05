@@ -828,7 +828,13 @@ describe("PE-37 a number that is not finite is refused, never written as null (f
     });
     expect(r.err).toEqual([]);
     expect(r.status).toBe(0);
-    expect(of(r.out, "result").map(valueText)).toEqual(["[1.7976931348623157e+308,5e-324,0,null]"]);
+    const previous = "1.7976931348623157e+308";
+    expect(JSON.stringify(Number.MAX_VALUE)).toBe(previous);
+    const integer = "17976931348623157" + "0".repeat(292);
+    expect(normal(integer)).toBe(normal(previous));
+    for (const lines of [r.out, r.receipt]) {
+      expect(of(lines, "result").map(valueText)).toEqual([`[${integer},5e-324,0,null]`]);
+    }
     const seqs = r.receipt.map((l) => Number(/"seq":(\d+)/.exec(l)![1]));
     expect(seqs).toEqual(seqs.map((_, i) => seqs[0]! + i));
   });
@@ -1257,7 +1263,10 @@ describe("PE-39 nothing a tool is handed, or hands over in parts, changes what w
       expect(() => run.result({ event: `result.${secret}.x`, note: 1 }, P.any)).toThrow(TypeError);
       run.result({ event: "result", value: 1 }, P.any);
     }, { argv: ["count", "--token", secret], stream: true });
-    expect(r.status).toBe(0);
+    expect(r.status).toBe(4);
+    expect(codes(of(r.err, "error"))).toEqual(["output.record_withheld", "output.record_withheld"]);
+    expect(of(r.out, "result").map(valueText)).toEqual(["1"]);
+    expect(of(r.out, "end")[0]).toContain('"status":4');
     for (const lines of [r.out, r.err, r.receipt, r.stream]) expect(lines.join("\n")).not.toContain(secret);
     const seqs = r.receipt.map((l) => Number(/"seq":(\d+)/.exec(l)![1]));
     expect(seqs).toEqual(seqs.map((_, i) => seqs[0]! + i));
