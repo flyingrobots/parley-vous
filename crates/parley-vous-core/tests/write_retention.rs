@@ -229,14 +229,30 @@ fn head_line_for(tool: &str, run: &str) -> String {
 
 const STEP_LINE: &str = "{\"event\":\"receipt.step\",\"t\":2,\"seq\":2,\"run\":\"R\",\"decision\":\"d\",\"because\":\"b\",\"_schema\":{\"id\":\"parley-vous.receipt.step\",\"version\":\"1.0.0\"}}\n";
 
+/// The protocol `end` of the run `R`, the run of [`head_line`].
 const END_LINE: &str = "{\"event\":\"end\",\"t\":3,\"seq\":3,\"run\":\"R\",\"status\":0,\"receipt\":\"/r\",\"redacted\":false,\"_schema\":{\"id\":\"parley-vous.end\",\"version\":\"1.0.0\"}}\n";
+
+/// The protocol `end` of the run `run`.
+fn end_line(run: &str) -> String {
+    END_LINE.replacen("\"run\":\"R\"", &format!("\"run\":\"{run}\""), 1)
+}
+
+/// `text` followed by the `end` of the run its first line names (`R` when it names none).
+fn with_end(text: &str) -> String {
+    let first = text.lines().next().unwrap_or_default();
+    let run = first
+        .split_once("\"run\":\"")
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .map_or("R", |(run, _)| run);
+    text.to_owned() + &end_line(run)
+}
 
 /// A receipt of `tool` named `<run>.jsonl`, written by the run `rid(label)` as its head says,
 /// last written `ms` milliseconds from now, complete (its last line is `end`) or not.
 fn plant(fs: &mut MemoryFilesystem, label: &str, tool: &str, ms: i64, complete: bool) {
     let mut text = planted(label, tool);
     if complete {
-        text.push_str(END_LINE);
+        text.push_str(&end_line(&rid(label)));
     }
     plant_bytes(fs, &file(label), text.as_bytes(), ms);
 }
@@ -1240,7 +1256,7 @@ fn a_receipt_name_that_is_a_link_is_neither_counted_nor_followed() {
     w.fs.set_time(at(-2 * DAY_MS));
     w.fs.create_new(
         "/elsewhere/victim.jsonl",
-        (head_line("count") + END_LINE).as_bytes(),
+        with_end(&(head_line("count"))).as_bytes(),
         Access::Default,
     )
     .unwrap();
@@ -1468,11 +1484,8 @@ fn retention_with_a_swapped_owner(nth: u32) -> (Retained, bool) {
     plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
     plant(&mut fs, "NEXT", "count", -DAY_MS, true);
     let mut racing = Racing::new(fs, &file("SWAP"), nth);
-    let theirs = planted("SWAP", "other") + END_LINE;
-    assert_eq!(
-        theirs.len(),
-        planted("SWAP", "count").len() + END_LINE.len()
-    );
+    let theirs = with_end(&planted("SWAP", "other"));
+    assert_eq!(theirs.len(), with_end(&planted("SWAP", "count")).len());
     racing.replace = Some(theirs.into_bytes());
     let mut w = world_on(racing);
     let mut run = start(&mut w, tool("count", 1));
@@ -1567,7 +1580,7 @@ fn retention_with_a_last_moment_swap(take_name: bool) -> (Retained, MemoryFilesy
     plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
     sidecars(&mut fs, "SWAP", &["1.json"]);
     let mut racing = Racing::new(fs, &file("SWAP"), 0);
-    racing.before_removal = Some((planted("SWAP", "other") + END_LINE).into_bytes());
+    racing.before_removal = Some(with_end(&(planted("SWAP", "other"))).into_bytes());
     racing.take_name = take_name;
     let mut w = world_on(racing);
     let mut run = start(&mut w, tool("count", 1));
@@ -1632,7 +1645,7 @@ fn sidecars_do_not_go_back_behind_a_replaced_receipt_that_could_not_be_moved() {
     plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
     sidecars(&mut fs, "SWAP", &["1.json"]);
     let mut racing = Racing::new(fs, &file("SWAP"), 0);
-    racing.before_removal = Some((planted("SWAP", "other") + END_LINE).into_bytes());
+    racing.before_removal = Some(with_end(&(planted("SWAP", "other"))).into_bytes());
     racing.refuse_receipt_rename = true;
     let mut w = world_on(racing);
     let mut run = start(&mut w, tool("count", 1));
@@ -1781,7 +1794,7 @@ fn a_later_pass_restores_what_an_interrupted_pass_left_under_a_quarantine_name()
     let fs = w.fs.inner.into_inner();
     assert_eq!(
         fs.read(&format!("{DIR}/{}", file("SWAP"))).unwrap(),
-        (planted("SWAP", "count") + END_LINE).into_bytes(),
+        with_end(&(planted("SWAP", "count"))).into_bytes(),
         "{:?}",
         retained.recovery
     );
@@ -1828,7 +1841,7 @@ fn a_leftover_whose_name_was_taken_is_left_under_its_quarantine_name_and_reporte
     let left = &retained.recovery.stranded[0].quarantined_as;
     assert_eq!(
         fs.read(&format!("{DIR}/{left}")).unwrap(),
-        (planted("SWAP", "count") + END_LINE).into_bytes()
+        with_end(&(planted("SWAP", "count"))).into_bytes()
     );
     assert_eq!(
         fs.read(&format!("{DIR}/{}", file("SWAP"))).unwrap(),
@@ -2317,7 +2330,7 @@ fn a_name_that_is_not_a_run_id_is_never_a_candidate() {
     plant_bytes(
         &mut w.fs,
         &odd,
-        (head_line("count") + END_LINE).as_bytes(),
+        with_end(&(head_line("count"))).as_bytes(),
         -2 * DAY_MS,
     );
     plant(&mut w.fs, "ODD", "other", -2 * DAY_MS, true);
@@ -2329,7 +2342,7 @@ fn a_name_that_is_not_a_run_id_is_never_a_candidate() {
     );
     assert_eq!(
         w.fs.read(&format!("{DIR}/{}", file("ODD"))).unwrap(),
-        (planted("ODD", "other") + END_LINE).into_bytes()
+        with_end(&(planted("ODD", "other"))).into_bytes()
     );
     assert!(exists(&w.fs, &format!("{DIR}/{odd}")));
 }
@@ -2342,7 +2355,7 @@ fn a_file_named_after_the_lock_is_never_a_candidate() {
     plant_bytes(
         &mut w.fs,
         ".retention.lock.jsonl",
-        (head_line("count") + END_LINE).as_bytes(),
+        with_end(&(head_line("count"))).as_bytes(),
         -2 * DAY_MS,
     );
     let mut run = start(&mut w, tool("count", 1));
@@ -2566,7 +2579,7 @@ fn a_candidate_that_changes_after_the_scan_is_skipped_and_order_holds() {
     plant(&mut fs, "FIRST", "count", -HOUR_MS, false);
     plant(&mut fs, "SECOND", "count", -HOUR_MS / 2, true);
     let mut racing = Racing::new(fs, &file("FIRST"), 2);
-    racing.append_bytes = Some(END_LINE.as_bytes().to_vec());
+    racing.append_bytes = Some(end_line(&rid("FIRST")).into_bytes());
     let mut w = world_on(racing);
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 2);
@@ -2643,7 +2656,7 @@ fn plant_quarantined(fs: &mut MemoryFilesystem, name: &str) {
     plant_bytes(
         fs,
         name,
-        (planted("NOTE", "count") + END_LINE).as_bytes(),
+        with_end(&(planted("NOTE", "count"))).as_bytes(),
         -DAY_MS,
     );
 }
@@ -2844,7 +2857,7 @@ fn sidecars_do_not_follow_a_restored_receipt_of_another_run() {
     plant_aside(
         &mut w.fs,
         "SWAP",
-        (head_line("count") + STEP_LINE + END_LINE).as_bytes(),
+        with_end(&(head_line("count") + STEP_LINE)).as_bytes(),
         true,
     );
     let mut run = start(&mut w, tool("count", 1));
@@ -2884,7 +2897,7 @@ fn a_head_under_a_foreign_schema_is_not_a_candidate() {
     plant_bytes(
         &mut w.fs,
         &file("ALIEN"),
-        (foreign_head(&rid("ALIEN")) + END_LINE).as_bytes(),
+        with_end(&(foreign_head(&rid("ALIEN")))).as_bytes(),
         -2 * DAY_MS,
     );
     let mut run = start(&mut w, tool("count", 1));
@@ -2896,31 +2909,57 @@ fn a_head_under_a_foreign_schema_is_not_a_candidate() {
     assert!(exists(&w.fs, &format!("{DIR}/{}", file("ALIEN"))));
 }
 
-// Round 7, finding 2: nor is it a recovery owner for sidecars left aside.
-#[test]
-fn a_head_under_a_foreign_schema_owns_no_stranded_sidecars() {
+/// The first 16 hexadecimal digits of the SHA-256 of `head`'s first line, as a sidecar
+/// quarantine name records it.
+fn digest_of(head: &str) -> String {
+    let line = head.lines().next().unwrap();
+    parley_vous_core::digest::sha256_hex(line.as_bytes())
+        .get(..16)
+        .unwrap()
+        .to_owned()
+}
+
+/// A bundle an interrupted pass left aside under one token: the receipt starting with `head`
+/// under `.held`, and its sidecars under a name recording `head`'s own digest. Recovery runs,
+/// and says whether the sidecars went back to the stem.
+fn sidecars_restored_behind(label: &str, head: &str) -> bool {
     let mut w = world();
+    let stem = rid(label);
     plant_bytes(
         &mut w.fs,
-        &file("ALIEN"),
-        (foreign_head(&rid("ALIEN")) + STEP_LINE).as_bytes(),
+        &format!(".retention-{TOKEN}-{stem}.held"),
+        (head.to_owned() + STEP_LINE).as_bytes(),
         -HOUR_MS,
     );
-    let aside = format!(
-        ".retention-{TOKEN}-{}-{}.sidecars",
-        rid("ALIEN"),
-        owner("ALIEN")
-    );
+    let aside = format!(".retention-{TOKEN}-{stem}-{}.sidecars", digest_of(head));
     w.fs.create_dir_all(&format!("{DIR}/{aside}"), Access::OwnerOnly)
         .unwrap();
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 10);
+    // The receipt goes back under its name in both cases: a receipt alone is its name's.
     assert!(
-        exists(&w.fs, &format!("{DIR}/{aside}")),
+        exists(&w.fs, &format!("{DIR}/{}", file(label))),
         "{:?}",
         retained.recovery
     );
-    assert!(!exists(&w.fs, &format!("{DIR}/{}", rid("ALIEN"))));
+    let restored = exists(&w.fs, &format!("{DIR}/{stem}"));
+    assert_eq!(restored, !exists(&w.fs, &format!("{DIR}/{aside}")));
+    restored
+}
+
+// Round 7, finding 2: nor is it a recovery owner for sidecars left aside. The foreign head is
+// the very receipt quarantined with them, under their token and with their digest, so only its
+// schema keeps them aside; the same bundle with a protocol head is restored.
+#[test]
+fn a_head_under_a_foreign_schema_owns_no_stranded_sidecars() {
+    assert!(!sidecars_restored_behind(
+        "ALIEN",
+        &foreign_head(&rid("ALIEN"))
+    ));
+    assert!(sidecars_restored_behind(
+        "NATIVE",
+        &head_line_for("count", &rid("NATIVE"))
+    ));
 }
 
 // Round 7, finding 2, the same rule for `end`: a last line that names a tool's own schema is not
@@ -2954,7 +2993,7 @@ fn decision_over_a_bundle_aside_with_a_strange_sidecar_entry(
     plant_aside(
         &mut w.fs,
         "ASIDE",
-        (planted("ASIDE", "count") + END_LINE).as_bytes(),
+        with_end(&(planted("ASIDE", "count"))).as_bytes(),
         false,
     );
     let mut run = start(
@@ -3019,13 +3058,13 @@ fn a_dry_run_step_records_what_it_would_spare() {
 
 /// The decision of a pass with a count of 1 over a receipt of this tool left aside under one
 /// token, and, under a later token, a regular file left aside for the same stem's sidecars.
-fn decision_over_split_tokens(dry_run: bool) -> (&'static str, String) {
+fn decision_over_split_tokens(dry_run: bool) -> ((&'static str, String), Vec<String>) {
     let mut w = world();
     let stem = rid("SPLIT");
     plant_bytes(
         &mut w.fs,
         &format!(".retention-{TOKEN}-{stem}.held"),
-        (planted("SPLIT", "count") + END_LINE).as_bytes(),
+        with_end(&(planted("SPLIT", "count"))).as_bytes(),
         -2 * DAY_MS,
     );
     let later = "f".repeat(32);
@@ -3052,7 +3091,12 @@ fn decision_over_split_tokens(dry_run: bool) -> (&'static str, String) {
             "a dry run changes nothing"
         );
     }
-    summary(&outcome)
+    let conflicted = match &outcome {
+        RetentionOutcome::Deleted { conflicted, .. }
+        | RetentionOutcome::WouldDelete { conflicted, .. } => conflicted.clone(),
+        other => panic!("{other:?}"),
+    };
+    (summary(&outcome), conflicted)
 }
 
 // Round 8, finding A: the dry run is the live pass on an overlay, so it decides as a live pass
@@ -3064,9 +3108,12 @@ fn a_dry_run_decides_as_a_live_pass_where_a_bundle_is_split_across_tokens() {
     let expected = String::from("2 [] spared []");
     assert_eq!(
         decision_over_split_tokens(false),
-        ("Deleted", expected.clone())
+        (("Deleted", expected.clone()), vec![file("SPLIT")])
     );
-    assert_eq!(decision_over_split_tokens(true), ("WouldDelete", expected));
+    assert_eq!(
+        decision_over_split_tokens(true),
+        (("WouldDelete", expected), vec![file("SPLIT")])
+    );
 }
 
 // Round 8, finding B: quarantine entries are grouped by token and stem, so two bundles under one
@@ -3078,7 +3125,7 @@ fn two_bundles_under_one_token_are_each_recovered() {
         plant_bytes(
             &mut w.fs,
             &format!(".retention-{TOKEN}-{}.held", rid(label)),
-            (planted(label, "count") + END_LINE).as_bytes(),
+            with_end(&(planted(label, "count"))).as_bytes(),
             -2 * DAY_MS,
         );
     }
@@ -3368,7 +3415,7 @@ fn a_host_error_in_recovery_stops_the_pass_before_the_scan() {
     plant_bytes(
         &mut w.fs,
         &format!(".retention-{TOKEN}-{stem}.held"),
-        (planted("SPLIT", "count") + END_LINE).as_bytes(),
+        with_end(&(planted("SPLIT", "count"))).as_bytes(),
         -2 * DAY_MS,
     );
     let later = TOKEN;
@@ -3481,7 +3528,7 @@ fn sidecars_aside_do_not_go_back_behind_another_tools_receipt_with_the_same_run_
         fs.remove_file(&format!("{DIR}/{}", file("SAME"))).unwrap();
         fs.create_new(
             &format!("{DIR}/{}", file("SAME")),
-            (planted("SAME", "other") + END_LINE).as_bytes(),
+            with_end(&(planted("SAME", "other"))).as_bytes(),
             Access::Default,
         )
         .unwrap();
@@ -3515,7 +3562,7 @@ fn a_stem_recovery_could_not_resolve_is_never_deleted_as_sidecars() {
     plant_bytes(
         &mut w.fs,
         &format!(".retention-{TOKEN}-{stem}.held"),
-        (planted("CLASH", "count") + END_LINE).as_bytes(),
+        with_end(&(planted("CLASH", "count"))).as_bytes(),
         -2 * DAY_MS,
     );
     let aside = format!(
@@ -3676,7 +3723,7 @@ fn sidecars_aside_do_not_go_back_behind_another_head_of_the_same_tool_and_run() 
         let other_head = head_line_for("count", &rid("SAME")).replace("\"t\":1", "\"t\":7");
         fs.create_new(
             &format!("{DIR}/{}", file("SAME")),
-            (other_head + STEP_LINE + END_LINE).as_bytes(),
+            with_end(&(other_head + STEP_LINE)).as_bytes(),
             Access::Default,
         )
         .unwrap();
@@ -3709,7 +3756,7 @@ fn world_under_a_literal_marker() -> (World<MemoryFilesystem>, String) {
     fs.set_time(at(-2 * DAY_MS));
     fs.create_new(
         &format!("{dir}/{}", file("OLD")),
-        (planted("OLD", "count") + END_LINE).as_bytes(),
+        with_end(&(planted("OLD", "count"))).as_bytes(),
         Access::Default,
     )
     .unwrap();
@@ -3810,7 +3857,7 @@ fn a_receipt_with_a_huge_head_is_still_counted() {
     plant_bytes(
         &mut w.fs,
         &file("BIG"),
-        (head + STEP_LINE + END_LINE).as_bytes(),
+        with_end(&(head + STEP_LINE)).as_bytes(),
         -2 * DAY_MS,
     );
     let mut run = start(&mut w, tool("count", 1));
@@ -3907,7 +3954,7 @@ fn a_huge_head_under_a_foreign_schema_is_not_counted() {
     plant_bytes(
         &mut w.fs,
         &file("FOREIGN"),
-        (head + END_LINE).as_bytes(),
+        with_end(&(head)).as_bytes(),
         -2 * DAY_MS,
     );
     let mut run = start(&mut w, tool("count", 1));
@@ -3927,7 +3974,7 @@ fn a_huge_head_out_of_the_line_contract_is_not_counted() {
     plant_bytes(
         &mut w.fs,
         &file("ODDORDER"),
-        (head + END_LINE).as_bytes(),
+        with_end(&(head)).as_bytes(),
         -2 * DAY_MS,
     );
     let mut run = start(&mut w, tool("count", 1));
@@ -3950,7 +3997,7 @@ fn a_huge_head_with_an_invalid_middle_is_not_counted() {
     // An escape JSON does not have, in the middle of the long string.
     bytes[middle] = b'\\';
     bytes[middle + 1] = b'q';
-    bytes.extend_from_slice(END_LINE.as_bytes());
+    bytes.extend_from_slice(end_line(&rid("CORRUPT")).as_bytes());
     plant_bytes(&mut w.fs, &file("CORRUPT"), &bytes, -2 * DAY_MS);
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
@@ -3970,7 +4017,7 @@ fn another_head_swapped_in_before_the_move_is_not_deleted() {
     plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
     let mut racing = Racing::new(fs, &file("SWAP"), 0);
     let other = head_line_for("count", &rid("SWAP")).replace("\"t\":1", "\"t\":7");
-    racing.before_removal = Some((other.clone() + STEP_LINE + END_LINE).into_bytes());
+    racing.before_removal = Some(with_end(&(other.clone() + STEP_LINE)).into_bytes());
     let mut w = world_on(racing);
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
@@ -4087,7 +4134,7 @@ fn a_huge_head_that_repeats_a_member_name_is_not_counted() {
     plant_bytes(
         &mut w.fs,
         &file("TWICE"),
-        (head + END_LINE).as_bytes(),
+        with_end(&(head)).as_bytes(),
         -2 * DAY_MS,
     );
     sidecars(&mut w.fs, "TWICE", &["4.json"]);
@@ -4126,7 +4173,7 @@ fn a_head_that_repeats_a_member_name_at_any_depth_is_not_counted() {
         plant_bytes(
             &mut w.fs,
             &file(label),
-            (head + STEP_LINE + END_LINE).as_bytes(),
+            with_end(&(head + STEP_LINE)).as_bytes(),
             -2 * DAY_MS,
         );
         sidecars(&mut w.fs, label, &["4.json"]);
@@ -4150,12 +4197,13 @@ fn a_head_that_repeats_a_member_name_at_any_depth_is_not_counted() {
 #[test]
 fn a_last_line_that_repeats_event_is_not_an_end() {
     let mut w = world();
-    let last = END_LINE.replacen(
+    let end = end_line(&rid("REPEND"));
+    let last = end.replacen(
         "{\"event\":\"end\"",
         "{\"event\":\"receipt.step\",\"event\":\"end\"",
         1,
     );
-    assert_ne!(last, END_LINE);
+    assert_ne!(last, end);
     plant_bytes(
         &mut w.fs,
         &file("REPEND"),
@@ -4175,7 +4223,11 @@ fn a_last_line_that_repeats_event_is_not_an_end() {
 fn a_last_line_nested_beyond_the_reader_limit_is_unverified() {
     let mut w = world();
     let deep = format!("{}{}", "[".repeat(130), "]".repeat(130));
-    let last = END_LINE.replacen(",\"_schema\"", &format!(",\"pad\":{deep},\"_schema\""), 1);
+    let last = end_line(&rid("DEEPEND")).replacen(
+        ",\"_schema\"",
+        &format!(",\"pad\":{deep},\"_schema\""),
+        1,
+    );
     assert!(last.len() < 8192);
     plant_bytes(
         &mut w.fs,
@@ -4221,7 +4273,7 @@ fn head_survives(label: &str, head: &str, from: &str, to: &str) {
     plant_bytes(
         &mut w.fs,
         &file(label),
-        (head + END_LINE).as_bytes(),
+        with_end(&(head)).as_bytes(),
         -2 * DAY_MS,
     );
     sidecars(&mut w.fs, label, &["4.json"]);
@@ -4290,8 +4342,9 @@ fn a_head_with_a_schema_integer_out_of_bounds_is_not_counted() {
 #[test]
 fn an_end_with_a_violation_is_not_completed() {
     let mut w = world();
-    let last = END_LINE.replacen("\"status\":0", "\"status\":256", 1);
-    assert_ne!(last, END_LINE);
+    let end = end_line(&rid("BADEND"));
+    let last = end.replacen("\"status\":0", "\"status\":256", 1);
+    assert_ne!(last, end);
     plant_bytes(
         &mut w.fs,
         &file("BADEND"),
@@ -4323,7 +4376,7 @@ fn a_head_over_the_member_budget_is_spared_and_reported() {
     plant_bytes(
         &mut w.fs,
         &file("CROWDED"),
-        (head + END_LINE).as_bytes(),
+        with_end(&(head)).as_bytes(),
         -2 * DAY_MS,
     );
     sidecars(&mut w.fs, "CROWDED", &["4.json"]);
@@ -4361,7 +4414,7 @@ fn a_head_with_a_32_mib_member_name_is_judged() {
     plant_bytes(
         &mut w.fs,
         &file("LONGNAME"),
-        (head + END_LINE).as_bytes(),
+        with_end(&(head)).as_bytes(),
         -2 * DAY_MS,
     );
     let mut run = start(&mut w, tool("count", 1));
@@ -4400,7 +4453,7 @@ fn head_is_counted(label: &str, head: &str, from: &str, to: &str) {
     plant_bytes(
         &mut w.fs,
         &file(label),
-        (head + END_LINE).as_bytes(),
+        with_end(&(head)).as_bytes(),
         -2 * DAY_MS,
     );
     let mut run = start(&mut w, tool("count", 1));
@@ -4456,13 +4509,13 @@ fn a_scan_that_stops_still_reports_the_heads_it_could_not_judge() {
     plant_bytes(
         &mut fs,
         &failing,
-        (planted("FAILSB", "count") + END_LINE).as_bytes(),
+        with_end(&(planted("FAILSB", "count"))).as_bytes(),
         -2 * DAY_MS,
     );
     plant_bytes(
         &mut fs,
         &crowded,
-        (crowded_head("CROWDEDA") + END_LINE).as_bytes(),
+        with_end(&(crowded_head("CROWDEDA"))).as_bytes(),
         -2 * DAY_MS,
     );
     // The scan walks the host's listing: the crowded head must come before the failing one.
@@ -4494,4 +4547,284 @@ fn a_scan_that_stops_still_reports_the_heads_it_could_not_judge() {
     let fs = w.fs.inner.borrow();
     assert!(exists(&fs, &format!("{DIR}/{crowded}")));
     assert!(exists(&fs, &format!("{DIR}/{failing}")));
+}
+
+// Round 18, CodeRabbit 1: an `end` closes only its own run. A fresh receipt whose head is run A's
+// and whose last line is run B's `end` is not completed: it is in flight, and survives.
+#[test]
+fn an_end_of_another_run_does_not_complete_a_receipt() {
+    let mut w = world();
+    plant_bytes(
+        &mut w.fs,
+        &file("RUNA"),
+        (planted("RUNA", "count") + &end_line(&rid("RUNB"))).as_bytes(),
+        -HOUR_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(retained.outcome, RetentionOutcome::InFlight { counted: 2 });
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("RUNA"))));
+}
+
+// Round 18, CodeRabbit 1, at the final check: a fresh receipt completed by its own `end` at the
+// decision whose `end` names another run by the check (same length and time) is put back.
+#[test]
+fn an_end_of_another_run_at_the_check_puts_the_receipt_back() {
+    let mut fs = memory();
+    plant(&mut fs, "RUNC", "count", -HOUR_MS, true);
+    let mut racing = Racing::new(fs, &file("RUNC"), 0);
+    let other = planted("RUNC", "count") + &end_line(&rid("RUND"));
+    assert_eq!(other.len(), with_end(&planted("RUNC", "count")).len());
+    racing.before_removal = Some(other.into_bytes());
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let RetentionOutcome::Deleted { receipts, .. } = &retained.outcome else {
+        panic!("{:?}", retained.outcome);
+    };
+    assert_eq!(receipts, &Vec::<String>::new());
+    assert!(exists(
+        &w.fs.inner.borrow(),
+        &format!("{DIR}/{}", file("RUNC"))
+    ));
+}
+
+// Round 18, CodeRabbit 2: a head that cannot be judged at the decision is not lost: it still
+// counts, is reported, and the next eligible receipt takes its place.
+#[test]
+fn a_head_unjudged_at_the_decision_still_counts() {
+    let mut fs = memory();
+    plant(&mut fs, "UNJA", "count", -3 * DAY_MS, true);
+    plant(&mut fs, "UNJB", "count", -2 * DAY_MS, true);
+    // At its second look (the decision's), A's head becomes one over the member budget.
+    let mut racing = Racing::new(fs, &file("UNJA"), 2);
+    racing.replace = Some(with_end(&crowded_head("UNJA")).into_bytes());
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 2);
+    let RetentionOutcome::Deleted { receipts, .. } = &retained.outcome else {
+        panic!("{:?}", retained.outcome);
+    };
+    assert_eq!(receipts, &vec![file("UNJB")]);
+    assert_eq!(retained.unjudged, vec![file("UNJA")]);
+    assert!(exists(
+        &w.fs.inner.borrow(),
+        &format!("{DIR}/{}", file("UNJA"))
+    ));
+}
+
+// Round 18, CodeRabbit 2, at the final check: a receipt whose head cannot be judged under its
+// quarantine name is put back and reported, not lost.
+#[test]
+fn a_head_unjudged_at_the_check_is_put_back_and_reported() {
+    let mut fs = memory();
+    plant(&mut fs, "UNJC", "count", -2 * DAY_MS, true);
+    let mut racing = Racing::new(fs, &file("UNJC"), 0);
+    racing.before_removal = Some(with_end(&crowded_head("UNJC")).into_bytes());
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(retained.unjudged, vec![file("UNJC")]);
+    assert!(exists(
+        &w.fs.inner.borrow(),
+        &format!("{DIR}/{}", file("UNJC"))
+    ));
+}
+
+/// The `end` of `run` padded to exactly `len` bytes, its newline included.
+fn end_of_length(run: &str, len: usize) -> String {
+    let plain = end_line(run);
+    let pad = len - plain.len() - ",\"pad\":\"\"".len();
+    let end = plain.replacen(
+        ",\"_schema\"",
+        &format!(",\"pad\":\"{}\",\"_schema\"", "x".repeat(pad)),
+        1,
+    );
+    assert_eq!(end.len(), len);
+    end
+}
+
+// Round 18, CodeRabbit 3: an `end` of exactly 8192 bytes, its newline included, fills the window
+// retention reads; the newline before it is read too, so it completes a fresh receipt.
+#[test]
+fn an_end_that_fills_the_window_completes_a_receipt() {
+    let mut w = world();
+    plant_bytes(
+        &mut w.fs,
+        &file("FULLEND"),
+        (planted("FULLEND", "count") + &end_of_length(&rid("FULLEND"), 8192)).as_bytes(),
+        -HOUR_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let RetentionOutcome::Deleted {
+        receipts, routes, ..
+    } = &retained.outcome
+    else {
+        panic!("{:?}", retained.outcome);
+    };
+    assert_eq!(receipts, &vec![file("FULLEND")]);
+    assert_eq!(routes, &vec![EligibleBy::Completed]);
+}
+
+// Round 18, CodeRabbit 3: one byte more is longer than retention reads: not verified, so a fresh
+// receipt is in flight.
+#[test]
+fn an_end_one_byte_past_the_window_is_not_verified() {
+    let mut w = world();
+    plant_bytes(
+        &mut w.fs,
+        &file("OVEREND"),
+        (planted("OVEREND", "count") + &end_of_length(&rid("OVEREND"), 8193)).as_bytes(),
+        -HOUR_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(retained.outcome, RetentionOutcome::InFlight { counted: 2 });
+}
+
+// Round 18, CodeRabbit 4: a recovery whose receipt cannot be given back reports its sidecars
+// too, stranded by the host error, before it stops.
+#[test]
+fn a_recovery_that_cannot_give_the_receipt_back_reports_its_sidecars() {
+    let mut w = crashed_pass();
+    let aside = quarantined(&w.fs.inner.borrow());
+    let part = |suffix: &str| {
+        aside
+            .iter()
+            .find(|n| n.strip_suffix(suffix).is_some())
+            .unwrap()
+            .clone()
+    };
+    let (held, sidecars) = (part(".held"), part(".sidecars"));
+    w.fs.inner
+        .get_mut()
+        .inject(
+            Op::Rename,
+            Paths::Exactly(&format!("{DIR}/{held}")),
+            Fault::Refuse(FsErrorKind::Other, "eio".into()),
+            0,
+            None,
+        )
+        .unwrap();
+    let mut run = start(&mut w, tool("count", 2));
+    let retained = retain(&mut w, &mut run, 10);
+    assert!(
+        matches!(retained.outcome, RetentionOutcome::Stopped(_)),
+        "{:?}",
+        retained.outcome
+    );
+    let stranded: Vec<(String, StrandCause)> = retained
+        .recovery
+        .stranded
+        .iter()
+        .map(|s| (s.quarantined_as.clone(), s.cause))
+        .collect();
+    assert_eq!(
+        stranded,
+        vec![
+            (held, StrandCause::HostError),
+            (sidecars, StrandCause::HostError)
+        ]
+    );
+}
+
+/// A head of exactly `len` bytes, its newline excluded, whose `resolved` holds one long string
+/// ending in `tail`.
+fn head_of_length(label: &str, len: usize, tail: &str) -> String {
+    let short = head_line_for("count", &rid(label)).replacen(
+        "\"resolved\":{}",
+        &format!("\"resolved\":{{\"big\":\"{tail}\"}}"),
+        1,
+    );
+    let pad = len + 1 - short.len();
+    let head = short.replacen("\"big\":\"", &format!("\"big\":\"{}", "x".repeat(pad)), 1);
+    assert_eq!(head.len(), len + 1);
+    head
+}
+
+// Round 18, CodeRabbit 5: a head of exactly 64 MiB is read to its end and judged.
+#[test]
+fn a_head_of_exactly_64_mib_is_judged() {
+    let mut w = world();
+    let head = head_of_length("EXACT", 64 * 1024 * 1024, "");
+    plant_bytes(
+        &mut w.fs,
+        &file("EXACT"),
+        with_end(&head).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let RetentionOutcome::Deleted { receipts, .. } = &retained.outcome else {
+        panic!("{:?}", retained.outcome);
+    };
+    assert_eq!(receipts, &vec![file("EXACT")]);
+}
+
+// Round 18, CodeRabbit 5: bytes past 64 MiB are never judged, so an invalid escape just past the
+// limit makes the head unjudged and reported, not "not a head".
+#[test]
+fn a_head_invalid_only_past_64_mib_is_unjudged() {
+    let mut w = world();
+    // The string's last 64 MiB byte is an `x`; the line goes on with `\q`.
+    let head = head_of_length("PAST", 64 * 1024 * 1024 + 2, "\\q");
+    plant_bytes(
+        &mut w.fs,
+        &file("PAST"),
+        with_end(&head).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WithinCount { counted: 1 }
+    );
+    assert_eq!(retained.unjudged, vec![file("PAST")]);
+}
+
+// Round 18, CodeRabbit 6: a long `v` after `tool` crosses the first 64 KiB, but the identity
+// before it is whole: the head is counted.
+#[test]
+fn a_long_value_after_the_identity_keeps_the_head_counted() {
+    let mut w = world();
+    let head = head_line_for("count", &rid("LONGV")).replacen(
+        "\"v\":\"1.0.0\"",
+        &format!("\"v\":\"{}\"", "1".repeat(70 * 1024)),
+        1,
+    );
+    plant_bytes(
+        &mut w.fs,
+        &file("LONGV"),
+        with_end(&head).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let RetentionOutcome::Deleted { receipts, .. } = &retained.outcome else {
+        panic!("{:?}", retained.outcome);
+    };
+    assert_eq!(receipts, &vec![file("LONGV")]);
+}
+
+// Round 18, CodeRabbit 6: a `tool` that crosses the first 64 KiB is not taken in part: the
+// head has no identity, and its receipt is never counted or deleted.
+#[test]
+fn a_tool_that_crosses_the_window_is_not_taken() {
+    let mut w = world();
+    let head = head_line_for(&"c".repeat(70 * 1024), &rid("LONGTOOL"));
+    plant_bytes(
+        &mut w.fs,
+        &file("LONGTOOL"),
+        with_end(&head).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WithinCount { counted: 1 }
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("LONGTOOL"))));
 }
