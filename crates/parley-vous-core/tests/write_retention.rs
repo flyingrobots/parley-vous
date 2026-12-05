@@ -30,9 +30,9 @@ use parley_vous_core::port::{
     MonotonicNanos, UnixMillis, UnixNanos,
 };
 use parley_vous_core::write::{
-    DeclaredSecrets, EligibleBy, HeadInput, NotRetained, Recovery, Refusal, Retained, Retention,
-    RetentionOutcome, Run, SecretSet, StartConfig, Stop, StopAt, StrandCause, Stranded, build_head,
-    collect_secret_values, reserve_run,
+    DeclaredSecrets, EligibleBy, HEAD_MEMBER_BUDGET, HeadInput, NotRetained, Recovery, Refusal,
+    Retained, Retention, RetentionOutcome, Run, SecretSet, StartConfig, Stop, StopAt, StrandCause,
+    Stranded, build_head, collect_secret_values, reserve_run,
 };
 use serde_json::{Map, Value, json};
 
@@ -4198,12 +4198,24 @@ fn a_last_line_nested_beyond_the_reader_limit_is_unverified() {
     assert!(because.contains("nests deeper"), "{because}");
 }
 
-/// Whether a head over 64 KiB that is `huge_head` changed by `from` -> `to` keeps the receipt
-/// and its sidecars, and is not counted.
+/// Asserts that a head over 64 KiB that is `huge_head` changed by `from` -> `to` keeps the
+/// receipt and its sidecars, and is not counted.
 fn huge_head_variant_survives(label: &str, from: &str, to: &str) {
-    let mut w = world();
     let head = huge_head(label, "parley-vous.receipt.head", true);
     assert!(head.len() > 64 * 1024);
+    head_survives(label, &head, from, to);
+}
+
+/// Asserts that a head of a short line changed by `from` -> `to` keeps the receipt and its
+/// sidecars, and is not counted.
+fn short_head_variant_survives(label: &str, from: &str, to: &str) {
+    let head = head_line_for("count", &rid(label));
+    assert!(head.len() < 64 * 1024);
+    head_survives(label, &head, from, to);
+}
+
+fn head_survives(label: &str, head: &str, from: &str, to: &str) {
+    let mut w = world();
     assert!(head.contains(from), "{label}");
     let head = head.replacen(from, to, 1);
     plant_bytes(
@@ -4248,4 +4260,115 @@ fn a_huge_head_with_the_reserved_number_key_is_not_counted() {
         "\"resolved\":{",
         "\"resolved\":{\"n\":{\"$serde_json::private::Number\":\"1\"},",
     );
+}
+
+// Round 16, finding 1: a head the reader quarantines for its integers (spec §1.5 rule 1) is no
+// evidence of ownership, on either side of 64 KiB. `seq` written as a fraction.
+#[test]
+fn a_head_with_a_fractional_seq_is_not_counted() {
+    short_head_variant_survives("SEQFRAC", "\"seq\":1,", "\"seq\":1.0,");
+    huge_head_variant_survives("SEQFRACL", "\"seq\":1,", "\"seq\":1.0,");
+}
+
+// `t` written with an exponent.
+#[test]
+fn a_head_with_an_exponent_t_is_not_counted() {
+    short_head_variant_survives("TEXP", "\"t\":1,", "\"t\":1e3,");
+    huge_head_variant_survives("TEXPL", "\"t\":1,", "\"t\":1e3,");
+}
+
+// An integer field of the `receipt.head` schema out of its bounds.
+#[test]
+fn a_head_with_a_schema_integer_out_of_bounds_is_not_counted() {
+    let to = ",\"redacted\":{\"argv\":[-1]},\"_schema\"";
+    short_head_variant_survives("ARGVNEG", ",\"_schema\"", to);
+    huge_head_variant_survives("ARGVNEGL", ",\"_schema\"", to);
+}
+
+// Round 16, finding 2: an `end` the reader reports a violation of (`status` above 255) is not a
+// completed receipt: a fresh one is in flight and survives the grace period.
+#[test]
+fn an_end_with_a_violation_is_not_completed() {
+    let mut w = world();
+    let last = END_LINE.replacen("\"status\":0", "\"status\":256", 1);
+    assert_ne!(last, END_LINE);
+    plant_bytes(
+        &mut w.fs,
+        &file("BADEND"),
+        (planted("BADEND", "count") + &last).as_bytes(),
+        -HOUR_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(retained.outcome, RetentionOutcome::InFlight { counted: 2 });
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("BADEND"))));
+}
+
+// Round 16, finding 3: a head with more member names open at once than retention's budget is
+// not judged: it is spared, with its sidecars, and reported.
+#[test]
+fn a_head_over_the_member_budget_is_spared_and_reported() {
+    let mut w = world();
+    let mut members = String::new();
+    for i in 0..=HEAD_MEMBER_BUDGET {
+        members.push_str("\"k");
+        members.push_str(&i.to_string());
+        members.push_str("\":0,");
+    }
+    let head = head_line_for("count", &rid("CROWDED")).replacen(
+        "\"resolved\":{}",
+        &format!("\"resolved\":{{{members}\"last\":0}}"),
+        1,
+    );
+    plant_bytes(
+        &mut w.fs,
+        &file("CROWDED"),
+        (head + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    sidecars(&mut w.fs, "CROWDED", &["4.json"]);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WithinCount { counted: 1 }
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("CROWDED"))));
+    assert!(exists(&w.fs, &format!("{DIR}/{}/4.json", rid("CROWDED"))));
+    assert_eq!(retained.unjudged, vec![file("CROWDED")]);
+    let step = retained
+        .unjudged_step
+        .as_ref()
+        .expect("a step")
+        .as_ref()
+        .expect("written");
+    let step: Value = serde_json::from_str(step.line.text()).unwrap();
+    assert_eq!(step["detail"]["unjudged"], json!([file("CROWDED")]));
+}
+
+// Round 16, finding 3: a long member name and a long value within the budget are judged as any
+// head is: the receipt is counted and, complete and past the count, deleted.
+#[test]
+fn a_head_with_a_32_mib_member_name_is_judged() {
+    let mut w = world();
+    let name = "n".repeat(32 * 1024 * 1024);
+    let value = "v".repeat(4 * 1024 * 1024);
+    let head = head_line_for("count", &rid("LONGNAME")).replacen(
+        "\"resolved\":{}",
+        &format!("\"resolved\":{{\"{name}\":\"{value}\"}}"),
+        1,
+    );
+    plant_bytes(
+        &mut w.fs,
+        &file("LONGNAME"),
+        (head + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let RetentionOutcome::Deleted { receipts, .. } = &retained.outcome else {
+        panic!("{:?}", retained.outcome);
+    };
+    assert_eq!(receipts, &vec![file("LONGNAME")]);
+    assert_eq!(retained.unjudged, Vec::<String>::new());
 }

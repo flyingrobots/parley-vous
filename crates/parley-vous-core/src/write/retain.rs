@@ -421,7 +421,17 @@ pub struct Retained {
     /// The absolute path of the lock this pass took and could not remove: retention stays
     /// disabled there until a person removes it, once no retention pass is running.
     pub lock_left: Option<String>,
+    /// The receipts whose first line retention could not judge within its working-memory budget
+    /// ([`HEAD_MEMBER_BUDGET`]): each is spared, never counted or deleted.
+    pub unjudged: Vec<String>,
+    /// The `receipt.step` that records the receipts not judged, or why it could not be written;
+    /// `None` when every receipt was judged.
+    pub unjudged_step: Option<Result<StepWritten, Refusal>>,
 }
+
+/// The most member names retention tracks at once, across the objects open in a head line, to
+/// judge whether it repeats one; a head that needs more is not judged.
+pub const HEAD_MEMBER_BUDGET: usize = json_check::MAX_MEMBERS;
 
 /// What retention did with files an earlier pass left under quarantine names: none is ever
 /// deleted.

@@ -29,6 +29,9 @@ use alloc::vec::Vec;
 
 use crate::read::{RESERVED_KEY, name_units};
 
+/// The most member names tracked at once across the open objects.
+pub(super) const MAX_MEMBERS: usize = 1 << 18;
+
 /// The deepest nesting accepted, as the reader accepts it (spec §1.5).
 const MAX_DEPTH: usize = 127;
 
@@ -151,6 +154,18 @@ impl JsonCheck {
             (Some(units), Some(names)) => names.insert(units),
             _ => false,
         }
+    }
+
+    /// Roughly how many bytes the check holds now, for its memory bound.
+    #[cfg(test)]
+    fn held_bytes(&self) -> usize {
+        self.key.capacity()
+            + self
+                .names
+                .iter()
+                .flat_map(|names| names.iter())
+                .map(|name| name.capacity() * 4 + 24)
+                .sum::<usize>()
     }
 
     /// Whether the whole line, ended here, is one well-formed JSON object.
@@ -525,5 +540,83 @@ mod tests {
         alloc::string::String::from_utf8_lossy(text)
             .replace("BS", "\\")
             .into_bytes()
+    }
+
+    /// Spec §1.5 rule 1 and the `receipt.head` schema's bounds, as the reader applies them: `t`
+    /// and `seq` written as plain integers in range, and each integer field of the schema at its
+    /// path. A number elsewhere is not judged.
+    #[test]
+    fn the_integer_rules_of_a_head_hold() {
+        for text in [
+            &br#"{"seq":1.0}"#[..],
+            br#"{"t":1e3}"#,
+            br#"{"t":-0}"#,
+            br#"{"seq":0}"#,
+            br#"{"seq":9007199254740992}"#,
+            br#"{"seq":123456789012345678901234567890}"#,
+            br#"{"redacted":{"argv":[0,-1]}}"#,
+            br#"{"redacted":{"inputs":[1.5]}}"#,
+            br#"{"redacted":{"argv":[null]}}"#,
+        ] {
+            assert!(
+                !valid(text),
+                "{}",
+                alloc::string::String::from_utf8_lossy(text)
+            );
+        }
+        for text in [
+            &br#"{"t":0,"seq":9007199254740991}"#[..],
+            br#"{"x":1.5,"a":{"seq":1.0,"t":-1},"redacted":{"argv":[0,7],"other":[-1]}}"#,
+            br#"{"redacted":{"argv":[]},"argv":[-1.5]}"#,
+        ] {
+            assert!(
+                valid(text),
+                "{}",
+                alloc::string::String::from_utf8_lossy(text)
+            );
+        }
+    }
+
+    /// The check's memory does not grow with a long name or a long value: a 32 MiB member name
+    /// and a 32 MiB string value are read in a few kilobytes.
+    #[test]
+    fn a_long_name_and_a_long_value_hold_little_memory() {
+        let mut check = JsonCheck::new();
+        let big = alloc::vec![b'a'; 32 * 1024 * 1024];
+        let mut peak = 0;
+        let mut feed = |check: &mut JsonCheck, bytes: &[u8]| {
+            for piece in bytes.chunks(8192) {
+                check.feed(piece);
+                peak = peak.max(check.held_bytes());
+            }
+        };
+        feed(&mut check, b"{\"");
+        feed(&mut check, &big);
+        feed(&mut check, b"\":\"");
+        feed(&mut check, &big);
+        feed(&mut check, b"\"}");
+        assert!(check.finish());
+        assert!(peak < 64 * 1024, "{peak}");
+    }
+
+    /// More member names than the budget, open at once, are not judged.
+    #[test]
+    fn more_members_than_the_budget_fail() {
+        use alloc::string::ToString;
+        let members = |n: usize| {
+            let mut text = alloc::string::String::from("{");
+            for i in 0..n {
+                if i > 0 {
+                    text.push(',');
+                }
+                text.push_str("\"k");
+                text.push_str(&i.to_string());
+                text.push_str("\":0");
+            }
+            text.push('}');
+            text
+        };
+        assert!(valid(members(super::MAX_MEMBERS).as_bytes()));
+        assert!(!valid(members(super::MAX_MEMBERS + 1).as_bytes()));
     }
 }
