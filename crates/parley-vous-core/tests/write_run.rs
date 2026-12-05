@@ -3146,3 +3146,155 @@ fn a_receipt_inputs_record_written_as_settled_still_records_its_redactions() {
 
 #[path = "write_run/human.rs"]
 mod human;
+
+// --- flyingrobots/parley-vous#328 (ADR 0002, option E): a tool record whose pair has a document
+// is validated as written; an invalid one is written unchanged and warned about. ---
+
+fn count_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["event", "n"],
+        "properties": {"n": {"type": "integer"}}
+    })
+}
+
+fn count(n: &str) -> Record {
+    record(&format!(
+        r#"{{"event":"result","n":{n},"_schema":{{"id":"x.count","version":"1.0.0"}}}}"#
+    ))
+}
+
+fn warnings(w: &World, run: &Run, code: &str) -> (usize, usize) {
+    let in_receipt = receipt(w, run).iter().filter(|l| l["code"] == code).count();
+    let on_stderr = lines(w, StreamName::Stderr)
+        .iter()
+        .filter(|l| l["code"] == code)
+        .count();
+    (in_receipt, on_stderr)
+}
+
+#[test]
+fn a_valid_tool_record_is_written_with_no_warning() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    run.hold_schema("x.count", "1.0.0", count_schema());
+    emit(&mut w, &mut run, Route::Stdout, &count("1"));
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(warnings(&w, &run, "output.record_invalid"), (0, 0));
+    assert_eq!(warnings(&w, &run, "output.record_unchecked"), (0, 0));
+}
+
+#[test]
+fn an_invalid_tool_record_is_written_unchanged_with_one_warning_and_the_status_unchanged() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    run.hold_schema("x.count", "1.0.0", count_schema());
+    emit(&mut w, &mut run, Route::Stdout, &count(r#""many""#));
+    assert_eq!(
+        end(&mut w, &mut run, 0),
+        0,
+        "a warning alone changes no status"
+    );
+    let out = lines(&w, StreamName::Stdout);
+    let written = out
+        .iter()
+        .find(|l| l["event"] == "result")
+        .expect("written");
+    assert_eq!(written["n"], "many", "written as it was");
+    assert_eq!(warnings(&w, &run, "output.record_invalid"), (1, 1));
+    let warning = receipt(&w, &run)
+        .into_iter()
+        .find(|l| l["code"] == "output.record_invalid")
+        .unwrap();
+    assert_eq!(warning["event"], "warning");
+    let problem = warning["problem"].as_str().unwrap();
+    assert!(problem.contains("x.count@1.0.0"), "{problem}");
+    assert!(problem.contains("/n"), "{problem}");
+    assert!(!problem.contains("many"), "no value: {problem}");
+}
+
+#[test]
+fn a_document_that_cannot_be_evaluated_is_one_unchecked_warning_per_pair_per_run() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    run.hold_schema(
+        "x.count",
+        "1.0.0",
+        json!({"type": "object", "properties": {"n": {"type": "integer"}}, "patternProperties": {"^a": {}}}),
+    );
+    for n in ["1", "2", "3"] {
+        emit(&mut w, &mut run, Route::Stdout, &count(n));
+    }
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(warnings(&w, &run, "output.record_unchecked"), (1, 1));
+    assert_eq!(warnings(&w, &run, "output.record_invalid"), (0, 0));
+}
+
+#[test]
+fn a_tool_record_whose_pair_has_no_document_is_written_with_no_warning() {
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    emit(&mut w, &mut run, Route::Stdout, &count(r#""many""#));
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(warnings(&w, &run, "output.record_invalid"), (0, 0));
+    assert_eq!(warnings(&w, &run, "output.record_unchecked"), (0, 0));
+}
+
+#[test]
+fn a_redacted_record_that_failed_before_redaction_is_written_and_warned_as_merged() {
+    // Redaction replaced `s3cret` in `note`, which the schema leaves free, and `n` was already
+    // invalid: the merged rule does not withhold it, so it is written and warned about.
+    let mut w = world();
+    let mut run = started(&mut w, &["s3cret"], &Map::new());
+    run.hold_schema("x.count", "1.0.0", count_schema());
+    let r = record(
+        r#"{"event":"result","n":"many","note":"s3cret","_schema":{"id":"x.count","version":"1.0.0"}}"#,
+    );
+    emit(&mut w, &mut run, Route::Stdout, &r);
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(warnings(&w, &run, "output.record_invalid"), (1, 1));
+}
+
+#[test]
+fn a_declared_secret_that_is_a_field_name_appears_in_no_warning() {
+    // The schema requires a member named by the secret, which the record lacks: the pointer to it
+    // is scrubbed, decoded or encoded.
+    let mut w = world();
+    let mut run = started(&mut w, &["hunter2"], &Map::new());
+    run.hold_schema(
+        "x.count",
+        "1.0.0",
+        json!({"type": "object", "required": ["event", "hunter2"]}),
+    );
+    emit(&mut w, &mut run, Route::Stdout, &count("1"));
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(warnings(&w, &run, "output.record_invalid"), (1, 1));
+    let everywhere = format!(
+        "{}{}",
+        String::from_utf8(w.streams.written(StreamName::Stderr).to_vec()).unwrap(),
+        String::from_utf8(w.fs.read(&run.started().place.path).unwrap()).unwrap()
+    );
+    assert!(!everywhere.contains("hunter2"), "{everywhere}");
+}
+
+#[test]
+fn a_writer_warning_never_raises_a_validation_warning() {
+    // The run holds a document its own warnings fail: they are writer-built, so not evaluated,
+    // and the one validation warning raises no other.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    run.hold_schema("x.count", "1.0.0", count_schema());
+    run.hold_schema(
+        "parley-vous.warning",
+        "1.0.0",
+        json!({"type": "object", "required": ["never-present"]}),
+    );
+    emit(&mut w, &mut run, Route::Stdout, &count(r#""many""#));
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    assert_eq!(warnings(&w, &run, "output.record_invalid"), (1, 1));
+    let warning_lines = receipt(&w, &run)
+        .iter()
+        .filter(|l| l["event"] == "warning")
+        .count();
+    assert_eq!(warning_lines, 1, "no warning about the warning");
+}
