@@ -20,8 +20,8 @@ use parley_vous_core::read::{
     digest_for, lens_entry, lens_line, plan_query, rank_records,
 };
 use read_query_common::{
-    DAY, Kind, T0, WIDE, World, answered, budgeted, dated, end, head, millis, request, rich,
-    run_id, silent, step, writer_run,
+    DAY, Kind, T0, WIDE, World, budgeted, dated, end, head, millis, request, rich, run_id, silent,
+    step, writer_run,
 };
 use serde_json::{Value, json};
 
@@ -350,7 +350,7 @@ fn rd_50a_a_lens_names_each_real_record_with_the_event_and_t_the_loader_reports(
     // Twelve records in the window, the first run folded into the third.
     assert_eq!(answer.counts.in_window, 12);
     assert_eq!(answer.digest.records.len(), 8);
-    let lens = loaded(&answer.run, i64::try_from(answer.digest.seq).unwrap());
+    let lens = loaded(&answer.run, answer.digest.seq);
     assert!(validated_as_lens(&lens.validation), "{:?}", lens.validation);
 }
 
@@ -387,7 +387,7 @@ fn rd_50b_a_lens_entrys_summary_cannot_drift_from_the_record_it_names() {
                 .value
                 .get("code")
                 .and_then(Value::as_str)
-                .filter(|c| matches!(record.event.as_deref(), Some("error" | "warning")))
+                .filter(|_| matches!(record.event.as_deref(), Some("error" | "warning")))
                 .filter(|c| format::code(c))
                 .map(str::to_owned);
             assert_eq!(entry.event, record.event, "{view}");
@@ -452,8 +452,13 @@ fn rd_50c_an_undated_record_is_named_with_no_t_rather_than_a_made_up_one() {
         envelope: &envelope,
     };
     let ranked = ranking.records();
-    let digested =
-        digest_for(&spec, &ranked, Some(&ranking.outcomes), &Default::default()).unwrap();
+    let digested = digest_for(
+        &spec,
+        &ranked,
+        Some(&ranking.outcomes),
+        &std::collections::BTreeSet::new(),
+    )
+    .unwrap();
     assert_eq!(digested.records.len(), 4);
     let line: Value = serde_json::from_str(lens_line(&digested.lens).unwrap().trim_end()).unwrap();
     assert!(validated_as_lens(&Validator::shipped().validate(&line)));

@@ -508,6 +508,37 @@ impl LineWriter {
     }
 }
 
+/// The text the writer gives `record` as a line at `t`, `seq` and `run`, without its newline, when
+/// the run declares no secret, so its scrub changes nothing: the envelope, the body in the order
+/// [`Record::ordered`] and the map give it, then `_schema`, each number as the line holds it. A
+/// reader measures a line it is about to write by this, before the writer takes a `seq` (a
+/// digest's byte bound, spec §9), so the size measured is the size written.
+///
+/// # Errors
+///
+/// [`Refusal::Unrepresentable`] for a number that cannot be written exactly, and
+/// [`Refusal::TooDeep`] for a record nested beyond [`MAX_DEPTH`](super::MAX_DEPTH).
+pub(crate) fn render_record(
+    record: &Record,
+    t: u64,
+    seq: u64,
+    run: &str,
+) -> Result<String, Refusal> {
+    let parts = LineParts {
+        event: record.event(),
+        t,
+        seq,
+        run,
+        order: record.order(),
+    };
+    render_line(
+        &parts,
+        record.body(),
+        &stamp_of(record),
+        shape_for(record.schema_id(), record.schema_version()),
+    )
+}
+
 /// The record's `_schema` stamp: its `id` and `version`.
 fn stamp_of(record: &Record) -> Value {
     let mut stamp = Map::new();

@@ -115,8 +115,7 @@ impl World {
             .bundles
             .into_iter()
             .find(|b| b.run == run)
-            .map(|b| b.records)
-            .unwrap_or_default()
+            .map_or_else(Vec::new, |b| b.records)
     }
 
     /// Makes a read with the default options.
@@ -353,10 +352,20 @@ pub fn millis(t: u64) -> i64 {
 /// One run of a `count` tool written by the core's writer: a head, a step, then its result, or an
 /// error and status 2, then `end`. Returns the run id.
 pub fn writer_run(w: &mut World, at: u64, fails: bool) -> String {
+    writer_run_with(w, at, fails, None)
+}
+
+/// [`writer_run`], with `secret` declared as the variable `TOKEN` and carried in the head's
+/// `resolved` as `token`, so the writer redacts it there.
+pub fn writer_run_with(w: &mut World, at: u64, fails: bool, secret: Option<&str>) -> String {
     w.clock.set_wall(UnixMillis::new(millis(at)));
     let mut resolved = Map::new();
     resolved.insert("path".to_owned(), json!("/work"));
-    let secrets = SecretSet::new(std::iter::empty::<&str>());
+    if let Some(secret) = secret {
+        w.env.set_var("TOKEN", secret);
+        resolved.insert("token".to_owned(), json!(secret));
+    }
+    let secrets = SecretSet::new(secret);
     let question = Question {
         tool: "count",
         version: "0.1.0",
@@ -388,7 +397,7 @@ pub fn writer_run(w: &mut World, at: u64, fails: bool) -> String {
         .unwrap();
     let mut run = Run::new(began);
     let argv = vec!["count".to_owned()];
-    let declared = DeclaredSecrets::classify(std::iter::empty::<&str>());
+    let declared = DeclaredSecrets::classify(secret.map(|_| "TOKEN"));
     let supplied = collect_secret_values(&argv, &declared, &w.env).unwrap();
     let effects = HeadEffects {
         reads: Some(vec!["<cwd>/**".into()]),

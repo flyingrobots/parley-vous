@@ -44,11 +44,13 @@
 
 mod answer;
 mod bounds;
+mod budget;
 mod bundle;
 mod defect;
 mod file;
 mod fold;
 pub(crate) mod identity;
+mod lens;
 mod lines;
 mod load;
 mod locate;
@@ -58,6 +60,8 @@ mod query;
 mod rank;
 mod recorded;
 mod replay;
+mod reply;
+mod respond;
 mod scan;
 mod shipped;
 mod validate;
@@ -66,11 +70,12 @@ pub use crate::schema::{
     SUPPORTED_KEYWORDS, Shape, Treatment, Verdict, positions, validate_against,
 };
 pub use answer::{
-    AnswerCounts, QueryAnswer, QueryError, QueryId, QueryOptions, QueryOutcome, ReaderIdentity,
-    query_receipts,
+    AnswerCounts, QueryAnswer, QueryDeclined, QueryError, QueryId, QueryOptions, QueryOutcome,
+    ReaderIdentity, query_receipts,
 };
 pub use bounds::{MAX_INTEGER, integer_places};
 pub(crate) use bounds::{binds, keeps_integer_rules};
+pub use budget::{BudgetBound, BudgetDecline, BudgetFigures, BudgetPhase, OVER_BUDGET};
 pub use bundle::{
     Bundle, BundleSource, FoldRefusal, LoadedRecord, Projection, SidecarResolution, SidecarState,
 };
@@ -80,6 +85,10 @@ pub use file::{
     read_receipt_file, scan_line,
 };
 pub use fold::{Coverage, Folding, Outcome, RunFold, View, coverage, fold_bundles, fold_runs};
+pub use lens::{
+    DigestSpec, Digested, LineEnvelope, RUN_SECTION_BYTES, digest_for, lens_entry, lens_line,
+    run_section, sufficient_bytes,
+};
 pub use lines::{
     CHUNK_BYTES, LineBuffer, RawLine, Split, read_lines, read_lines_chunked, split_lines,
 };
@@ -100,6 +109,7 @@ pub use rank::{
     run_outcomes, tool_owned,
 };
 pub use replay::{Lookup, Replay, ReplayReason, Ruling};
+pub use respond::BEYOND_LIMIT_WARNING;
 pub use scan::READER_DEPTH_LIMIT;
 pub(crate) use scan::{RESERVED_KEY, Seg};
 pub use validate::{SchemaRef, UnvalidatedWhy, Validation, Validator};

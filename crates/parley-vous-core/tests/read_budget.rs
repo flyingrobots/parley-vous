@@ -177,7 +177,7 @@ fn rd_71a_a_declined_read_is_a_recorded_run_that_ends_with_a_structured_error() 
         error.value["detail"]["given"],
         json!({"records": 20, "ms": 100})
     );
-    assert!(of("lens").is_empty());
+    assert_eq!(of("lens").len(), 0);
     assert_eq!(of("end")[0].value["status"], json!(2));
 }
 

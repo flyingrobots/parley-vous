@@ -20,7 +20,7 @@ use read_query_common::{
     DAY, Kind, T0, WIDE, World, at, dated, end, error, events, head, ids, millis, placed, request,
     result, rich, run_id, silent, time_order, warning, writer_run,
 };
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 fn read(w: &mut World, view: &str) -> QueryAnswer {
     w.answer(&request(view, WIDE))

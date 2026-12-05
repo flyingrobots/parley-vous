@@ -1,0 +1,341 @@
+//! This module owns answering a read once its run has started (spec §9): recording the question,
+//! the load, the ranking and the digest, with `budget.ms` checked between them, and the decline in
+//! place of the digest when the budget cannot be met. [`query_receipts`](super::query_receipts)
+//! starts the run and hands it here.
+
+use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use serde_json::json;
+
+use super::answer::{
+    AnswerCounts, QueryAnswer, QueryDeclined, QueryError, QueryId, QueryOptions, QueryOutcome,
+};
+use super::budget::{BudgetDecline, BudgetPhase, Deadline, Over, decline};
+use super::bundle::LoadedRecord;
+use super::lens::{DigestSpec, digest_for, sufficient_bytes};
+use super::load::{Load, LoadOptions, load_receipts};
+use super::locate::LocateOptions;
+use super::query::AcceptedQuery;
+use super::rank::{Ranking, rank_records};
+use super::recorded::{Ports, detail, load_failed, query_message};
+use super::respond::{decline_on_run, emit_lens, envelope_now, never_fold, warn_held_back};
+use crate::messages::{LensLossBound, QueryWindow};
+use crate::port::{Clock, Environment, Filesystem, Streams};
+use crate::write::{Record, Route, Run};
+
+/// The read in hand: what was asked, its run, its receipt and its recorded query, and its deadline.
+struct Asked<'r> {
+    accepted: AcceptedQuery,
+    opts: &'r QueryOptions,
+    deadline: &'r Deadline,
+    run: String,
+    receipt: String,
+    query: QueryId,
+    recorded: bool,
+}
+
+/// Records the query, loads, ranks, answers with the digest or declines, and ends the run.
+pub(super) fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    env: &E,
+    run: &mut Run,
+    accepted: AcceptedQuery,
+    (cwd, opts, deadline): (&str, &QueryOptions, &Deadline),
+) -> Result<QueryOutcome, QueryError> {
+    let (seq, recorded) = record_query(ports, run, &accepted, opts)?;
+    let load_options = LoadOptions {
+        locate: LocateOptions {
+            cwd: Some(String::from(cwd)),
+            history: opts.history.clone(),
+        },
+        sidecars: opts.sidecars,
+        validate: opts.validate,
+    };
+    let load = match load_receipts(ports.fs, env, &load_options) {
+        Ok(load) => load,
+        Err(error) => return Err(load_failed(ports, run, error)),
+    };
+    let own = String::from(run.started().writer.run().as_str());
+    let asked = Asked {
+        accepted,
+        opts,
+        deadline,
+        run: own.clone(),
+        receipt: run.started().place.path.clone(),
+        query: QueryId { run: own, seq },
+        recorded,
+    };
+    if let Some(over) = past(ports, &asked) {
+        return declined(ports, run, asked, (BudgetPhase::Load, over), load);
+    }
+    // A line the reader could not hold is said, not passed over (flyingrobots/parley-vous#198).
+    warn_held_back(ports, run, &load)?;
+    let (inside, counts) = window_of(&load, &asked.run, asked.accepted.window());
+    let ranking = rank_records(asked.accepted.view(), &inside);
+    ranking_step(ports, run, &asked.accepted, &ranking, &counts)?;
+    if let Some(over) = past(ports, &asked) {
+        return declined(ports, run, asked, (BudgetPhase::Rank, over), load);
+    }
+    let never = never_fold(&load, &inside);
+    digest_and_end(ports, run, asked, (ranking, counts, &never), load)
+}
+
+/// Writes the `parley-vous.query` record and the step that says the read was recorded. Returns the
+/// query's `seq` and whether the receipt confirmed it.
+fn record_query<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    run: &mut Run,
+    accepted: &AcceptedQuery,
+    opts: &QueryOptions,
+) -> Result<(u64, bool), QueryError> {
+    let record = Record::from_message(&query_message(accepted, opts.session.as_deref()))
+        .map_err(QueryError::Write)?;
+    let recorded = ports.emit_recorded(run, Route::Stdout, &record)?;
+    ports.step(
+        run,
+        String::from("recorded the read before answering it"),
+        "spec §9: a query is itself an event, so the store learns what was asked and a result can name the query it answers",
+        detail(json!({
+            "view": accepted.view().as_str(),
+            "window": accepted.window(),
+            "budget": accepted.budget(),
+            "budget_defaulted": accepted.budget_defaulted(),
+        }), accepted.fold()),
+    )?;
+    Ok(recorded)
+}
+
+/// The deadline's check before the digest is built: what passed it, if it did.
+fn past<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    asked: &Asked<'_>,
+) -> Option<Over> {
+    let reading = asked.deadline.check(ports.clock);
+    reading.passed.then_some(Over {
+        elapsed: Some(reading.elapsed),
+        bytes: None,
+    })
+}
+
+/// The step that says how the window ranked.
+fn ranking_step<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    run: &mut Run,
+    accepted: &AcceptedQuery,
+    ranking: &Ranking,
+    counts: &AnswerCounts,
+) -> Result<u64, QueryError> {
+    ports.step(
+        run,
+        format!(
+            "ranked {} record(s) of the window by the {} view",
+            counts.in_window,
+            accepted.view().as_str()
+        ),
+        "spec §9's purpose is the ranking function, not a filter: every record in the window is ranked, so a bound cuts the tail of one total order and can say how long that tail was (flyingrobots/parley#49)",
+        detail(json!({
+            "scanned": counts.scanned,
+            "in_window": counts.in_window,
+            "undated": counts.undated,
+            "own": counts.own,
+            "view": accepted.view().as_str(),
+            "implies_change": ranking.implies_change,
+            "tiers": {
+                "failure": ranking.counts.failure,
+                "surface": ranking.counts.surface,
+                "other": ranking.counts.other,
+                "failed_runs": ranking.counts.failed_runs,
+                "undetermined_runs": ranking.counts.undetermined_runs,
+                "succeeded_runs": ranking.counts.succeeded_runs,
+            },
+        }), None),
+    )
+}
+
+/// What the digest named and left out.
+struct Tally {
+    answered: usize,
+    excluded: usize,
+    folded: usize,
+}
+
+/// Builds the digest at the envelope its line will take, checks the deadline and the byte bound a
+/// last time, then writes the digest and the step that says what it named and ends the run, or
+/// declines.
+fn digest_and_end<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    run: &mut Run,
+    asked: Asked<'_>,
+    (ranking, counts, never): (Ranking, AnswerCounts, &BTreeSet<String>),
+    load: Load,
+) -> Result<QueryOutcome, QueryError> {
+    let (envelope, wall) = envelope_now(ports, run)?;
+    let spec = DigestSpec {
+        query: &asked.accepted,
+        answers: &asked.query,
+        session: asked.opts.session.as_deref(),
+        envelope: &envelope,
+    };
+    let ranked = ranking.records();
+    let digested =
+        digest_for(&spec, &ranked, Some(&ranking.outcomes), never).map_err(QueryError::Write)?;
+    // The last check: the digest is built and only writing it is left. A byte bound that even an
+    // empty digest is over declines here too, beside the deadline when both fail.
+    let reading = asked.deadline.check(ports.clock);
+    if reading.passed || !digested.fits {
+        let bytes = if digested.fits {
+            None
+        } else {
+            let total = ranked.len();
+            Some(sufficient_bytes(&spec, total, digested.folded).map_err(QueryError::Write)?)
+        };
+        let over = Over {
+            elapsed: reading.passed.then_some(reading.elapsed),
+            bytes,
+        };
+        return declined(ports, run, asked, (BudgetPhase::Digest, over), load);
+    }
+    let named: BTreeSet<(String, u64)> = digested
+        .records
+        .iter()
+        .map(|r| (r.run.clone(), r.seq))
+        .collect();
+    let tally = Tally {
+        answered: named.len(),
+        excluded: digested.excluded,
+        folded: digested.folded,
+    };
+    let lens = digested.lens;
+    let (_, digest_bytes) = emit_lens(ports, run, &lens, wall)?;
+    let mut said = detail(
+        json!({
+            "records_bound": asked.accepted.budget().records,
+            "named": tally.answered,
+            "excluded": tally.excluded,
+            "folded": tally.folded,
+            "loss_bound": if lens.loss.bound == LensLossBound::None { "none" } else { "count-only" },
+            "digest_bytes": digest_bytes,
+        }),
+        None,
+    );
+    if let Some(bytes) = asked.accepted.budget().bytes {
+        said.insert(String::from("bytes_bound"), json!(bytes));
+    }
+    ports.step(
+        run,
+        answered_with(&tally, counts.in_window),
+        "spec §9: a result is bounded and reports what it excluded, at least as a count, so a later reader cannot mistake a digest for the whole (flyingrobots/parley#50)",
+        said,
+    )?;
+    let ended = run
+        .end(ports.fs, ports.clock, ports.streams, 0)
+        .map_err(QueryError::Write)?;
+    // The ranking stops where the digest does; its outcomes and counts stay the window's.
+    let mut ranking = ranking;
+    ranking
+        .ranked
+        .retain(|r| named.contains(&(r.record.run.clone(), r.record.seq)));
+    Ok(QueryOutcome::Answered(Box::new(QueryAnswer {
+        run: asked.run,
+        receipt: asked.receipt,
+        query: asked.query,
+        accepted: asked.accepted,
+        ranking,
+        digest: lens,
+        digest_bytes,
+        counts: AnswerCounts {
+            answered: tally.answered,
+            excluded: tally.excluded,
+            folded: tally.folded,
+            ..counts
+        },
+        load,
+        status: ended.status,
+        recorded: asked.recorded,
+    })))
+}
+
+/// The decision of the step that follows the digest.
+fn answered_with(tally: &Tally, in_window: usize) -> String {
+    if tally.excluded == 0 {
+        return format!(
+            "answered with all {} ranked record(s): the budget cut nothing",
+            tally.answered
+        );
+    }
+    let folded = if tally.folded == 0 {
+        String::new()
+    } else {
+        format!(
+            ", {} of them folded into a run of the same invocation and result",
+            tally.folded
+        )
+    };
+    format!(
+        "answered with {} of {in_window} ranked record(s) and excluded {}{folded}",
+        tally.answered, tally.excluded
+    )
+}
+
+/// Reports the decline of what could not be met at a phase on the run, ends it, and says what the
+/// read came to.
+fn declined<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    run: &mut Run,
+    asked: Asked<'_>,
+    (phase, over): (BudgetPhase, Over),
+    load: Load,
+) -> Result<QueryOutcome, QueryError> {
+    let last = phase == BudgetPhase::Digest;
+    let refusal: BudgetDecline = decline(asked.accepted.budget(), phase, last, over);
+    let status = decline_on_run(ports, run, &refusal)?;
+    Ok(QueryOutcome::Declined(Box::new(QueryDeclined {
+        run: asked.run,
+        receipt: asked.receipt,
+        query: asked.query,
+        accepted: asked.accepted,
+        decline: refusal,
+        load,
+        status,
+        recorded: asked.recorded,
+    })))
+}
+
+/// The records of other runs the window holds, and the counts of what it was drawn from: a read
+/// does not answer itself, and a record with no usable `t` is in no window.
+fn window_of<'l>(
+    load: &'l Load,
+    own_run: &str,
+    window: &QueryWindow,
+) -> (Vec<&'l LoadedRecord>, AnswerCounts) {
+    let (from, to) = bounds(window);
+    let mut counts = AnswerCounts::default();
+    let mut inside: Vec<&LoadedRecord> = Vec::new();
+    for record in load.bundles.iter().flat_map(|b| b.records.iter()) {
+        counts.scanned += 1;
+        if record.run == own_run {
+            counts.own += 1;
+        } else if let Some(t) = record.t {
+            if (from..=to).contains(&t) {
+                inside.push(record);
+            }
+        } else {
+            counts.undated += 1;
+        }
+    }
+    counts.in_window = inside.len();
+    (inside, counts)
+}
+
+/// The window's bounds as the `t` they are compared with. A planned window is 0 to 2^53-1, so
+/// neither conversion fails.
+fn bounds(window: &QueryWindow) -> (u64, u64) {
+    (
+        u64::try_from(window.from).unwrap_or(0),
+        u64::try_from(window.to).unwrap_or(0),
+    )
+}

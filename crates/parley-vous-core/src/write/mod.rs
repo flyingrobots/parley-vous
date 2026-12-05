@@ -202,7 +202,9 @@ pub use inputs::{
     digest_input, digest_tree,
 };
 pub use inv::Question;
+pub(crate) use line::render_record;
 pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, PLACEHOLDER_RUN_ID, RunId};
+pub(crate) use measure::within;
 pub use place::{Place, Relocation, RelocationCause, StartupCode, StartupFailure, place_receipt};
 pub use record::Record;
 pub use refusal::{IntegerFault, Refusal, Violation};
