@@ -17,8 +17,8 @@ use bridge_world::{PathOnly, PatternRandomness, WALL, World};
 use parley_vous_core::bridge::{Bridge, Host};
 use parley_vous_core::memory::{MemoryEnvironment, MemoryStreams};
 use parley_vous_core::port::{
-    Access, ByteWindow, Clock, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata,
-    MonotonicNanos, StreamName, UnixMillis,
+    Access, ByteWindow, Clock, EnvError, Environment, Filesystem, FsError, FsErrorKind, IfAbsent,
+    Metadata, MonotonicNanos, StreamName, UnixMillis,
 };
 use serde_json::{Value, json};
 
@@ -321,3 +321,116 @@ fn a_startup_line_stderr_refused_is_not_returned_and_the_refusal_is_said() {
         (&json!(true), &json!(3))
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// Round 2. 1: each declared variable is read once
+// ---------------------------------------------------------------------------------------------
+
+/// The transcript's environment, but `PV_TOKEN` holds the run id's time part on its first lookup
+/// and is unset after, as a host whose environment changes between two reads.
+struct Changing {
+    inner: MemoryEnvironment,
+    reads: core::cell::Cell<u32>,
+}
+
+impl Environment for Changing {
+    fn var(&self, name: &str) -> Result<Option<String>, EnvError> {
+        if name == "PV_TOKEN" {
+            self.reads.set(self.reads.get() + 1);
+            return Ok((self.reads.get() == 1).then(|| "01M8TBWYSD".to_owned()));
+        }
+        self.inner.var(name)
+    }
+    fn current_dir(&self) -> Result<String, EnvError> {
+        self.inner.current_dir()
+    }
+    fn home_dir(&self) -> Result<Option<String>, EnvError> {
+        self.inner.home_dir()
+    }
+}
+
+#[test]
+fn a_declared_variable_is_read_once_so_a_value_it_gave_stays_secret() {
+    // Oracle: spec §5.3. A value the host gave is a secret of the run, whatever a second lookup
+    // would say; the run id equal to it is never printed.
+    let declaration = COUNT.replace(r#"["--token"]"#, r#"["PV_TOKEN","PV_UNREADABLE"]"#);
+    let mut world = World::new();
+    let env = Changing {
+        inner: world.env.clone(),
+        reads: core::cell::Cell::new(0),
+    };
+    let mut host = Host {
+        fs: &mut world.fs,
+        env: &env,
+        clock: &mut world.clock,
+        randomness: &mut world.randomness,
+        streams: &mut world.streams,
+    };
+    let result = Bridge::new().start(&mut host, declaration.as_bytes(), br#"{"argv":["count"]}"#);
+    let result = String::from_utf8(result).unwrap();
+    assert!(!result.contains("01M8TBWYSD"), "the result: {result}");
+    assert!(
+        !world.stderr().contains("01M8TBWYSD"),
+        "stderr: {}",
+        world.stderr()
+    );
+    assert_eq!(env.reads.get(), 1, "PV_TOKEN is read once");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Round 2. 2: unrepresentable tokens in document order, as written
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn unrepresentable_tokens_are_in_document_order_and_spelt_as_written() {
+    // Oracle: the request's own bytes: `z` comes before `a`, and `1.0000000000000000000001E-5` keeps its capital E.
+    let mut world = World::new();
+    let mut bridge = Bridge::new();
+    let started = value(&bridge.start(
+        &mut world.host(),
+        COUNT.as_bytes(),
+        br#"{"argv":["count"]}"#,
+    ));
+    let run = u32::try_from(started["run"].as_u64().unwrap()).unwrap();
+    let request = br#"{"record":{"event":"result","z":1.0000000000000000000001E-5,"a":0.1000000000000000000000001,"_schema":{"id":"count.result","version":"1.0.0"}},"route":"stdout"}"#;
+    let refused = value(&bridge.emit(&mut world.host(), run, request));
+    assert_eq!(refused["outcome"]["code"], "write.unrepresentable");
+    assert_eq!(
+        refused["outcome"]["tokens"],
+        json!(["1.0000000000000000000001E-5", "0.1000000000000000000000001"])
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Round 2. 3: a read that fails after its query still says whether the query was recorded
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn a_read_that_fails_after_its_query_says_the_query_was_recorded() {
+    // Oracle: read::QueryAnswer::recorded, the writer's outcome for the query's receipt copy,
+    // which a later failure does not undo. The clock refuses once the query is written.
+    let mut fs = failing(None, false);
+    let mut clock = FailingClock {
+        good: QUERY_WRITTEN,
+    };
+    let (mut randomness, mut streams) = (PatternRandomness::default(), MemoryStreams::new());
+    let env = env();
+    let mut host = Host {
+        fs: &mut fs,
+        env: &env,
+        clock: &mut clock,
+        randomness: &mut randomness,
+        streams: &mut streams,
+    };
+    let answer = value(&Bridge::read(&mut host, QUERY.as_bytes()));
+    let stdout = String::from_utf8(streams.written(StreamName::Stdout).to_vec()).unwrap();
+    assert!(
+        stdout.contains(r#""event":"query""#),
+        "the query was written: {stdout}"
+    );
+    assert_eq!(answer["outcome"]["code"], "port.clock_refused");
+    assert_eq!(answer["recorded"], json!(true), "{answer}");
+}
+
+/// How many clock readings a read takes up to and including its query line.
+const QUERY_WRITTEN: u32 = 5;
