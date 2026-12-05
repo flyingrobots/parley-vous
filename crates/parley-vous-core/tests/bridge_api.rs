@@ -789,3 +789,6 @@ mod receipt_extra;
 
 #[path = "bridge_api/start_inputs.rs"]
 mod start_inputs;
+
+#[path = "bridge_api/history.rs"]
+mod history;
