@@ -39,6 +39,7 @@ function make(bridge: Bridge, call: Call): string {
     switch (call.op) {
       case "identity": return bridge.identity();
       case "start": return bridge.start(payload(call.declaration), payload(call.configuration));
+      case "capture": return bridge.capture(handle(call), payload(call.request));
       case "uncaught": return bridge.uncaught(handle(call), payload(call.request));
       case "input": return bridge.input(handle(call), payload(call.request));
       case "emit": return bridge.emit(handle(call), payload(call.request));
@@ -76,7 +77,7 @@ if (modulePath === undefined) {
     const results = calls.map((call) => make(core.bridge, call));
 
     test("each result, byte for byte", () => {
-      expect(results.length).toBe(56);
+      expect(results.length).toBe(62);
       expect(results.map((r) => `${r}\n`).join("")).toBe(fixture("results.jsonl"));
     });
     test("stdout and stderr", () => {
@@ -90,6 +91,40 @@ if (modulePath === undefined) {
       });
       expect(host.files()).toEqual(expected);
     });
+  });
+
+  test("all 64 numeric corpus texts cross the bridge with their exact spelling or refusal", () => {
+    // The corpus JSON contains strings, including the input and expected rendering. Neither
+    // number under test passes through JSON.parse. The templates describe the shared host.
+    type NumericCase =
+      | { id: string; text: string; outcome: "exact"; emit: string }
+      | { id: string; text: string; outcome: "unrepresentable"; tokens: string[] };
+    const rows = (name: string): NumericCase[] => readFileSync(
+      new URL(`../../../conformance/numbers/${name}.jsonl`, import.meta.url), "utf8",
+    ).trimEnd().split("\n").map((row) => JSON.parse(row) as NumericCase);
+    const cases = rows("cases");
+    const ties = rows("ties");
+    expect([cases.length, ties.length]).toEqual([50, 14]);
+    const [request, written, refused] = fixture("number-templates.jsonl").trimEnd().split("\n");
+    if (!request || !written || !refused || !calls[1]) throw new Error("missing numeric fixture");
+    const started = fixture("results.jsonl").split("\n")[1];
+    if (!started) throw new Error("missing start outcome");
+    for (const item of [...cases, ...ties]) {
+      const host = new MemoryHost();
+      const bridge = instantiate(module, host.ports()).bridge;
+      expect(make(bridge, calls[1]), item.id).toBe(started); // run handle 1
+      const before = strict.decode(host.written("stdout"));
+      const input = request.replace('"<value>"', () => item.text);
+      const actual = strict.decode(bridge.emit(1, utf8.encode(input)));
+      if (item.outcome === "exact") {
+        const line = written.replace('"<value>"', () => item.emit);
+        expect(actual, item.id).toBe(`{"outcome":{"code":"write.written"},"line":${line}}`);
+        expect(strict.decode(host.written("stdout")), item.id).toBe(`${before}${line}\n`);
+      } else {
+        expect(actual, item.id).toBe(refused.replace('"<tokens>"', () => JSON.stringify(item.tokens)));
+        expect(strict.decode(host.written("stdout")), item.id).toBe(before);
+      }
+    }
   });
 
   describe("identity", () => {
@@ -142,6 +177,29 @@ if (modulePath === undefined) {
         expect(receipt).not.toContain("unexpected");
       });
     }
+    test("an outer package failure is a writer diagnostic with a receipt-only JS stack", () => {
+      const bridge = instantiate(module, new MemoryHost().ports()).bridge;
+      bridge.start(declaration, utf8.encode('{"argv":["count","--token","hunter2"]}'));
+      const describe = () => { throw new Error("while formatting hunter2"); };
+      let reply: string;
+      try {
+        describe();
+        throw new Error("unexpected successful description");
+      } catch (failure) {
+        if (!(failure instanceof Error)) throw failure;
+        reply = strict.decode(bridge.uncaught(1, utf8.encode(JSON.stringify({
+          contract: "reporting_failure_v1", problem: failure.message, stack: failure.stack,
+        }))));
+      }
+      expect(reply).not.toContain("hunter2");
+      const result = JSON.parse(reply);
+      expect(result.line.code).toBe("uncaught.writer_failure");
+      expect(result.line.problem).toBe("while formatting [redacted]");
+      expect(result.line.detail).toBeUndefined();
+      expect(Object.keys(result.receiptCopy.detail)).toEqual(["stack"]);
+      expect(result.receiptCopy.detail.stack).toContain("Error: while formatting [redacted]");
+      expect(strict.decode(bridge.end(1, 4))).toContain('"status":4');
+    });
     test("a host dispatcher that throws traps its calling export", () => {
       const ports = { ...new MemoryHost().ports(), invokeCallback: (): Uint8Array => {
         throw new Error("host dispatch unavailable");

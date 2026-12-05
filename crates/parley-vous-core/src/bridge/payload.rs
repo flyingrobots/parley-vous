@@ -55,6 +55,10 @@ pub(super) const HOOK_REPLY: Shape = Shape {
     name: "HookReply",
     schema: include_str!("../../schema-data/generated/bridge/HookReply.schema.json"),
 };
+pub(super) const CAPTURE_REQUEST: Shape = Shape {
+    name: "CaptureRequest",
+    schema: include_str!("../../schema-data/generated/bridge/CaptureRequest.schema.json"),
+};
 pub(super) const UNCAUGHT_REQUEST: Shape = Shape {
     name: "UncaughtRequest",
     schema: include_str!("../../schema-data/generated/bridge/UncaughtRequest.schema.json"),

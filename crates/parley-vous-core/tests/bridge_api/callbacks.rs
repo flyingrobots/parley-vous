@@ -175,3 +175,133 @@ fn both_builtins_can_be_selected_without_a_host_slot() {
         assert!(segment.contains(expected), "{segment}");
     }
 }
+
+#[test]
+fn outer_writer_failure_and_system_exit_use_closed_identities_and_native_trace_shapes() {
+    for (contract, code_expected, label) in [
+        ("writer_failure_v1", "uncaught.writer_failure", "traceback"),
+        ("writer_failure_v1", "uncaught.writer_failure", "stack"),
+        ("uncaught_v1", "uncaught.exception", "traceback"),
+        ("exit_v1", "uncaught.exit", ""),
+    ] {
+        let mut b = Bridge::new();
+        let mut w = World::new();
+        start(
+            &mut b,
+            &mut w,
+            COUNT,
+            r#"{"argv":["count","--token","code"]}"#,
+        );
+        let mut request = json!({"contract":contract,"problem":"failed code","remedy":"fix code"});
+        if !label.is_empty() {
+            request[label] = json!("at code");
+        }
+        let fault = value(b.uncaught(&mut w.host(), 1, request.to_string().as_bytes()));
+        assert_eq!(code(&fault), "write.written", "{fault}");
+        assert_eq!(fault["line"]["code"], code_expected);
+        assert_eq!(fault["line"]["problem"], "failed [redacted]");
+        assert!(fault["line"].get("detail").is_none());
+        if label.is_empty() {
+            assert!(fault.get("receiptCopy").is_none());
+        } else {
+            assert_eq!(
+                fault["receiptCopy"]["detail"],
+                json!({(label):"at [redacted]"})
+            );
+        }
+        assert_eq!(value(b.end(&mut w.host(), 1, 2))["status"], 2);
+    }
+}
+
+#[test]
+fn contradictory_trace_labels_are_refused_without_an_error_event() {
+    let mut b = Bridge::new();
+    let mut w = World::new();
+    super::started(&mut b, &mut w);
+    let invalid = br#"{"contract":"writer_failure_v1","problem":"private","stack":"left","traceback":"right"}"#;
+    let result = value(b.uncaught(&mut w.host(), 1, invalid));
+    assert_eq!(code(&result), "bridge.payload_invalid");
+    assert_eq!(super::pointers(&result), ["/stack", "/traceback"]);
+    assert!(!w.files().contains("private"));
+    assert_eq!(value(b.end(&mut w.host(), 1, 0))["status"], 0);
+}
+
+#[test]
+fn an_unreported_failure_writes_no_diagnostic_and_the_core_owns_the_terminal_status() {
+    let mut b = Bridge::new();
+    let mut w = World::new();
+    super::started(&mut b, &mut w);
+    let before = w.files();
+    let refused = value(b.uncaught(
+        &mut w.host(),
+        1,
+        br#"{"contract":"unreported_v1","remedy":"do not publish","problem":"discard"}"#,
+    ));
+    assert_eq!(super::pointers(&refused), ["/problem", "/remedy"]);
+    assert_eq!(
+        code(&value(b.end(&mut w.host(), 1, 4))),
+        "write.reserved_status"
+    );
+    let marked = value(b.uncaught(&mut w.host(), 1, br#"{"contract":"unreported_v1"}"#));
+    assert_eq!(marked, json!({"outcome":{"code":"write.failure_recorded"}}));
+    assert_eq!(w.files(), before);
+    let ended = value(b.end(&mut w.host(), 1, 0));
+    assert_eq!(ended["status"], 4);
+    assert_eq!(ended["line"]["status"], 4);
+    let after = value(b.uncaught(&mut w.host(), 1, br#"{"contract":"unreported_v1"}"#));
+    assert_eq!(code(&after), "write.after_end");
+}
+
+#[test]
+fn captured_output_is_a_receipt_only_writer_step_even_when_a_secret_names_a_field() {
+    for (contract, method, expected) in [
+        ("console_v1", Some("warn"), "captured console output"),
+        ("stdout_v1", None, "captured stray output"),
+        ("stderr_v1", None, "captured stray output"),
+    ] {
+        let mut w = World::new();
+        let mut b = Bridge::new();
+        start(
+            &mut b,
+            &mut w,
+            COUNT,
+            r#"{"argv":["count","--token","decision"]}"#,
+        );
+        let before = w.stdout();
+        let mut request = json!({"contract":contract,"text":"a decision"});
+        if let Some(name) = method {
+            request["method"] = json!(name);
+        }
+        let out = value(b.capture(&mut w.host(), 1, request.to_string().as_bytes()));
+        assert_eq!(code(&out), "write.written", "{out}");
+        assert_eq!(out["line"]["decision"], expected);
+        assert_eq!(out["line"]["detail"]["text"], "a [redacted]");
+        assert_eq!(w.stdout(), before);
+        assert_eq!(value(b.end(&mut w.host(), 1, 0))["status"], 0);
+    }
+}
+
+#[test]
+fn live_capture_checks_its_source_and_writes_only_to_an_open_run() {
+    let mut b = Bridge::new();
+    let mut w = World::new();
+    super::started(&mut b, &mut w);
+    let saved = w.files();
+    let bad = value(b.capture(
+        &mut w.host(),
+        1,
+        br#"{"contract":"stdout_v1","method":"log","text":"private"}"#,
+    ));
+    assert_eq!(super::pointers(&bad), ["/method"]);
+    assert_eq!(w.files(), saved);
+    assert_eq!(value(b.end(&mut w.host(), 1, 0))["status"], 0);
+    let request = br#"{"contract":"stdout_v1","text":"private"}"#;
+    assert_eq!(
+        code(&value(b.capture(&mut w.host(), 1, request))),
+        "write.after_end"
+    );
+    assert_eq!(
+        code(&value(b.capture(&mut w.host(), 17, request))),
+        "bridge.unknown_handle"
+    );
+}

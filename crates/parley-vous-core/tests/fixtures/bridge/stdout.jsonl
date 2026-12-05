@@ -39,3 +39,7 @@
 {"event":"end","t":1796181228333,"seq":3,"run":"01M8TBWYSDE9ENJEPJA5TMBQE6","receipt":"/work/.parley-vous/receipts/01M8TBWYSDE9ENJEPJA5TMBQE6.jsonl","redacted":false,"status":0,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}
 answer [redacted]
 end: status 2, receipt redacted; receipt at /work/.parley-vous/receipts/01M8TBWYSDPF3HV85SVYEG64TK.jsonl
+{"event":"run","t":1796181228333,"seq":0,"run":"01M8TBWYSDVNQ3W9A3N430X57D","tool":"count","v":"0.1.0","inv":"0d4f86a6b2093da02e42abecb76eefb6aad6f83841b9a8f8bd1bd6a78c917f49","paths":{"receipt":"/work/.parley-vous/receipts/01M8TBWYSDVNQ3W9A3N430X57D.jsonl"},"_schema":{"id":"parley-vous.run.bootstrap","version":"1.0.0"}}
+{"event":"result","t":1796181228333,"seq":2,"run":"01M8TBWYSDVNQ3W9A3N430X57D","_schema":{"id":"count.result","version":"1.0.0"}}
+{"event":"result","t":1796181228333,"seq":3,"run":"01M8TBWYSDVNQ3W9A3N430X57D","note":null,"_schema":{"id":"count.result","version":"1.0.0"}}
+{"event":"end","t":1796181228333,"seq":4,"run":"01M8TBWYSDVNQ3W9A3N430X57D","receipt":"/work/.parley-vous/receipts/01M8TBWYSDVNQ3W9A3N430X57D.jsonl","redacted":false,"status":0,"_schema":{"id":"parley-vous.end","version":"1.0.0"}}

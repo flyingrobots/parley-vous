@@ -5,6 +5,7 @@
 //!
 //! [`reserve_run`]: crate::write::reserve_run
 
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -143,6 +144,46 @@ impl Asked {
         asked.configure_inputs(env, configuration);
         asked.derive_inv();
         asked
+    }
+
+    /// Only declared logical sources of the selected command may have resolved. Preserve
+    /// declaration order independently of any asynchronous completion order in the package.
+    pub(super) fn present_sources(
+        &mut self,
+        config: &StartConfiguration,
+        spec: &ToolSpec,
+    ) -> Vec<String> {
+        let Some(names) = &config.present_sources else {
+            return Vec::new();
+        };
+        let selected = self.invocation.as_ref().and_then(|i| i.command.as_ref());
+        let declared = DeclaredSecrets::classify(
+            spec.commands
+                .iter()
+                .filter(|(name, _)| Some(name) == selected)
+                .flat_map(|(_, command)| command.secrets.iter().map(String::as_str)),
+        );
+        let allowed: BTreeSet<_> = declared.sources().iter().collect();
+        let invalid: Vec<_> = names
+            .iter()
+            .enumerate()
+            .filter(|(_, name)| !allowed.contains(name))
+            .map(|(i, _)| format!("/presentSources/{i}"))
+            .collect();
+        if invalid.is_empty()
+            && let Some(supplied) = self.supplied.as_mut()
+        {
+            let present: BTreeSet<_> = names.iter().collect();
+            supplied.set_present_sources(
+                declared
+                    .sources()
+                    .iter()
+                    .filter(|name| present.contains(name))
+                    .cloned()
+                    .collect(),
+            );
+        }
+        invalid
     }
 
     fn configure_inputs(&mut self, env: &impl Environment, configuration: &StartConfiguration) {
