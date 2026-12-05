@@ -5,9 +5,7 @@ the spec and from any package (spec §4.4). The `$id` of each file ends in `/<id
 the same exact id and version are pinned inside the schema's `_schema` constraint, because full
 validation is against the schema for the exact advertised pair (spec §4.5).
 
-Every version in the table is a **draft**: spec v0.3 renamed every message to `parley-vous.*` and
-restarted it at `1.0.0` (flyingrobots/parley-vous#212), and each is named under `Unreleased` in
-[`CHANGELOG.md`](../CHANGELOG.md) until a release freezes it. A released version is immutable: its
+Spec 0.3.0 releases the seventeen message types below at version 1.0.0. A released version is immutable: its
 snapshot is at `released/<id>/<version>.schema.json` (spec §4.6), frozen byte for byte, and a
 top-level file holds a released version only when it states the snapshot's JSON value (spec
 §4.5, rule (A)). The repository's checks read every number here exactly, by the rules in
@@ -21,8 +19,7 @@ double's range, such as `1e400`, which it writes as `null`) passes the loader, b
 carries another value, and the release-eligibility checker refuses the package with
 `copy.inexact`, naming the number and what the bundle holds; syncing again cannot help. The
 Python writer embeds each schema's text and carries such a number exactly. No schema holds one
-today. No snapshot exists until the first
-Parley-vous release, so `released/` is absent: the snapshots released under the old `parley.*` ids,
+today. The snapshots under the old `parley.*` ids,
 which are not versions of any `parley-vous.*` message (spec v0.3, History), were deleted under the
 owner's one-time exception
 ([the reinvention as Parley-vous](../docs/workflows/release-review/README.md#the-one-time-reinvention-as-parley-vous);
@@ -32,7 +29,7 @@ which may change in place, while its changelog entry is under `Unreleased` (spec
 `scripts/schemas.test.ts` fails if a top-level file changes a released pair's JSON value, or carries a
 version that is neither released nor named under `Unreleased`.
 
-| Schema | Current version | Message | Spec |
+| Schema | Released version | Message | Spec |
 | --- | --- | --- | --- |
 | `parley-vous.run.bootstrap` | 1.0.0 | First line of stdout, before work begins | §3 |
 | `parley-vous.receipt.head` | 1.0.0 | First line of the receipt file | §5 |
