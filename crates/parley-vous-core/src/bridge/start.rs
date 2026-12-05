@@ -25,7 +25,6 @@ use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use serde_json::{Map, Value, json};
@@ -38,6 +37,7 @@ use super::once::ReadCache;
 use super::outcome::{self, Outcome};
 use super::payload::{self, START_CONFIGURATION, TOOL_DECLARATION};
 use super::session::{Bridge, Host, OpenRun};
+use crate::location::{Where, repo_receipt_dir, state_receipt_dir};
 use crate::messages::HeadEffects;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{
@@ -281,7 +281,7 @@ fn opened<F: Filesystem, E: Environment, C: Clock, R: Randomness, S: Streams>(
         .and_then(|policy| u64::try_from(policy.count).ok())
         .and_then(core::num::NonZeroU64::new)
         .map(Retention::by_count);
-    let mut bookkeeping = bookkeeping(&run.started().place, retention.is_some());
+    let mut bookkeeping = bookkeeping(host.fs, host.env, &run.started().place, retention.is_some());
     bookkeeping.extend(
         configuration
             .capture_directories
@@ -447,30 +447,51 @@ fn given_up<F: Filesystem>(fs: &mut F, run: Run) -> Over {
 /// What the run writes of its own (spec §4.3): it creates its receipt in the directory placement
 /// chose and appends to it, and creates `.parley-vous/.gitignore` exactly when placement made it.
 /// A declared retention policy additionally covers deletion in the receipt directory.
-fn bookkeeping(place: &Place, retention: bool) -> Vec<Bookkeeping> {
-    let dir = format!("{}/", place.dir);
-    let mut entries = vec![
-        Bookkeeping {
-            op: "create".to_owned(),
-            scope: dir.clone(),
-        },
-        Bookkeeping {
-            op: "append".to_owned(),
-            scope: dir.clone(),
-        },
-    ];
-    if retention {
+fn bookkeeping(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    place: &Place,
+    retention: bool,
+) -> Vec<Bookkeeping> {
+    // Use the selected location verbatim. The other one is still a possible effect of this
+    // command, even on a run which did not have to relocate or create its ignore file (§4.3).
+    let repo = if place.kind == Where::Repo {
+        Some(place.dir.clone())
+    } else {
+        repo_receipt_dir(env, None).ok()
+    };
+    let state = if place.kind == Where::State {
+        Some(place.dir.clone())
+    } else {
+        state_receipt_dir(fs, env, None).ok().flatten()
+    };
+    let mut entries = Vec::new();
+    let mut add = |op: &str, scope: String| {
         entries.push(Bookkeeping {
-            op: "delete".to_owned(),
-            scope: dir,
+            op: op.into(),
+            scope,
         });
+    };
+    let ignore = place.ignore_created.clone().or_else(|| {
+        let parent = repo.as_deref()?.strip_suffix("/receipts")?;
+        Some(format!("{parent}/.gitignore"))
+    });
+    if let Some(dir) = &repo {
+        add("create", format!("{dir}/"));
     }
-    if let Some(ignore) = &place.ignore_created {
-        entries.push(Bookkeeping {
-            op: "create".to_owned(),
-            scope: ignore.clone(),
-        });
+    if let Some(ignore) = ignore {
+        add("create", ignore);
     }
+    if retention && let Some(dir) = &repo {
+        add("delete", format!("{dir}/"));
+    }
+    if let Some(dir) = &state {
+        add("create", format!("{dir}/"));
+        if retention {
+            add("delete", format!("{dir}/"));
+        }
+    }
+    add("append", format!("{}/", place.dir));
     entries
 }
 
