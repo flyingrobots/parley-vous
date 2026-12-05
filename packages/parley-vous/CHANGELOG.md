@@ -10,6 +10,8 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ## [Unreleased]
 
+## [0.1.0] — 2026-12-04
+
 ### Added
 
 - `mainInteractive` routes terminal-bound protocol streams to private files while an application uses its controlling terminal for display, keys, and resize. The packed `parley-vous/write` export includes a Node 22 JavaScript entry (flyingrobots/parley-vous#360).
