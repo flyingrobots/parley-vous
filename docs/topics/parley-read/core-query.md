@@ -61,6 +61,38 @@ A record is in the `failure` tier when the view implies a change (`View::implies
 
 _Table 3. The surfaces._ A run's outcome (`run_outcomes`) is what the ranked records establish: `failed` on an `error`, a `startup.failed` or an `end` whose status is not zero; `succeeded` on an `end` of exactly zero with nothing against it; otherwise `undetermined`. So a run with no `end` in the window is undetermined only when the window holds no failure evidence for it: a protocol `error` or `startup.failed` makes it failed without an `end` (§1.2a: no `end` is not success, and an error is not to be ignored). A status is decided by its exact value (`number::value_key`), so `0.0` is zero and an integer past 2^53-1 is not.
 
+## At scale
+
+The core reader was measured on synthetic histories much larger than the fifty-receipt default retention (flyingrobots/parley-vous#140). Each phase reads the whole history first: there is no index, so a read and a drill-down by a known id cost a full load.
+
+**There is no default time budget.** A read that states no `budget.ms` has no deadline (test `rd_73a_a_read_that_states_no_ms_has_no_deadline`), so no history size exceeds a default; a caller that needs a bound states `budget.ms`, and the reader declines when the deadline passes (`core-digest.md`). The table says how long each phase took, so a caller can choose one.
+
+Captured 2026-12-05 at commit `386bcdc9` on a Mac17,3 (Apple M5, 10 CPUs, 16 GiB), macOS 26.6, rustc 1.100.1, with:
+
+```sh
+cargo test --release -p parley-vous-core --test read_scale -- --ignored --nocapture
+```
+
+| Shape | Records | Load ms | Query ms | Drill-down ms (20 ids) | Peak MiB (each phase) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Receipts of five records | 1,000 | 27 | 29 | 27 | 3 |
+| Receipts of five records | 10,000 | 339 | 313 | 332 | 33 to 34 |
+| Receipts of five records | 100,000 | 5,219 | 3,910 | 10,514 | 341 |
+| One receipt | 100,000 | 1,738 | 1,816 | 4,068 | 383 |
+| One record per receipt | 100,000 | 61,192 | 41,991 | 28,915 | 601 |
+
+_Table 3. The core reader on synthetic histories, release build, in the in-memory filesystem (no disk I/O)._
+
+How to read it:
+
+- **The machine was loaded.** Other builds ran at the same time: the one-minute load average was 13 before the run and 56 after it. The times are upper bounds and vary between runs; the memory is counted by the test's allocator and does not depend on load.
+- **The histories are written by the query tests' builders**, as protocol lines (head, step, a warning or an error, a result, end), not through the writer.
+- **Memory grows with the history**, about 3.4 KiB per record for receipts of five, since the whole history is loaded.
+- **Cost grows faster than the number of receipts.** 100,000 receipts of one record take about twelve times as long to load as 20,000 receipts of five, for the same number of records.
+- `read_scale`'s `measures_one_thousand_records` runs the smallest size in every `cargo test`, as a smoke test; its times are not asserted.
+
+What the numbers justify is filed as its own work: the cost that grows faster than the receipt count (flyingrobots/parley-vous#409), and whether a drill-down by a known `(run, seq)` reads only the receipts it names instead of the whole history (flyingrobots/parley-vous#410, a decision).
+
 ## Where the core is not the TypeScript reader
 
 | Case | TypeScript reader | Core | Why |
