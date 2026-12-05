@@ -55,4 +55,9 @@ export interface Ports {
   listDirIn(dir: DirHandle, relative: string): Result<string[], FsError>;
   readIn(dir: DirHandle, relative: string): Result<Uint8Array, FsError>;
   appendIn(dir: DirHandle, relative: string, bytes: Uint8Array): Done;
+  readAtIn(dir: DirHandle, relative: string, window: ByteWindow): Result<Uint8Array, FsError>;
+  renameIn(dir: DirHandle, from: string, to: string): Done;
+  removeDirAllIn(dir: DirHandle, relative: string): Done;
+  supportsRenameIn(): boolean;
+  supportsRemoveDirAllIn(): boolean;
 }

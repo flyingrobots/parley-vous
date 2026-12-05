@@ -242,6 +242,13 @@ export function hostImports(mem: GuestMemory, ports: Ports): WebAssembly.Imports
       "read-in": (dir: number, p: number, n: number, ret: number) => fsBytes(ret, ports.readIn(dir >>> 0, str(p, n))),
       "append-in": (dir: number, p: number, n: number, bp: number, bn: number, ret: number) =>
         fsDone(ret, ports.appendIn(dir >>> 0, str(p, n), mem.bytes(bp, bn))),
+      "read-at-in": (dir: number, p: number, n: number, offset: bigint, maxLen: number, ret: number) =>
+        fsBytes(ret, ports.readAtIn(dir >>> 0, str(p, n), { offset: BigInt.asUintN(64, offset), maxLen: maxLen >>> 0 })),
+      "rename-in": (dir: number, fp: number, fn: number, tp: number, tn: number, ret: number) =>
+        fsDone(ret, ports.renameIn(dir >>> 0, str(fp, fn), str(tp, tn))),
+      "remove-dir-all-in": (dir: number, p: number, n: number, ret: number) => fsDone(ret, ports.removeDirAllIn(dir >>> 0, str(p, n))),
+      "supports-rename-in": () => (ports.supportsRenameIn() ? 1 : 0),
+      "supports-remove-dir-all-in": () => (ports.supportsRemoveDirAllIn() ? 1 : 0),
     },
     [`${PREFIX}streams`]: {
       // result<_, string>: discriminant at 0, the message at 4.

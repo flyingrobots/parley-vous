@@ -11,7 +11,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { envPath, missingInput } from "./required.ts";
 import { asked, EXPECTED, FIXTURE_CANONICAL, FIXTURE_CURRENT_DIR, FIXTURE_HOME_DIR, FIXTURE_LIST, FIXTURE_METADATA, FIXTURE_METADATA_IN, FIXTURE_MONOTONIC, FIXTURE_OPEN_DIR, FIXTURE_OPEN_DIR_TO_READ, FIXTURE_READ_BYTES, FIXTURE_VAR_SET, FIXTURE_WALL, KNOWN_ENTRY_METADATA, KNOWN_METADATA, KNOWN_VAR_SET, SENT, WRITTEN } from "./known.ts";
-import { instantiate, type EntryMetadata, type FsError, type FsErrorKind, type Ports } from "./stub-host.ts";
+import { instantiate, type ByteWindow, type EntryMetadata, type FsError, type FsErrorKind, type Ports } from "./stub-host.ts";
 
 const modulePath = envPath("PARLEY_VOUS_WASM_MODULE");
 /** A host that records every call and answers the expect-known fixture of Table 1i. */
@@ -101,6 +101,15 @@ function knownHost(): { ports: Ports; calls: unknown[][] } {
     }),
     listDirIn: record("listDirIn", (_dir: number, relative: string) => failingIn(relative) ?? { ok: FIXTURE_LIST }),
     readIn: record("readIn", (_dir: number, relative: string) => failingIn(relative) ?? { ok: new Uint8Array(FIXTURE_READ_BYTES) }),
+    readAtIn: record("readAtIn", (_dir: number, relative: string, _window: ByteWindow) =>
+      failingIn(relative) ?? { ok: new Uint8Array(FIXTURE_READ_BYTES) },
+    ),
+    // Table 1i: `rename-in` is answered by its `from`.
+    renameIn: record("renameIn", (_dir: number, from: string, _to: string) => failingIn(from) ?? { ok: null }),
+    removeDirAllIn: record("removeDirAllIn", unitIn),
+    // Table 1i: opposite answers, so one bound to the other, or a bool lowered inverted, fails.
+    supportsRenameIn: record("supportsRenameIn", () => true),
+    supportsRemoveDirAllIn: record("supportsRemoveDirAllIn", () => false),
   };
   return { ports, calls };
 }

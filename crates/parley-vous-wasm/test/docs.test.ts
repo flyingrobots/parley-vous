@@ -15,7 +15,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { envPath, missingInput } from "./required.ts";
-import { FIXTURE_CANONICAL, FIXTURE_CURRENT_DIR, FIXTURE_FILL, FIXTURE_HELD, FIXTURE_HOME_DIR, FIXTURE_LIST, FIXTURE_METADATA, FIXTURE_METADATA_IN, FIXTURE_MONOTONIC, FIXTURE_OPEN_DIR, FIXTURE_OPEN_DIR_TO_READ, FIXTURE_READ_BYTES, FIXTURE_VAR_SET, FIXTURE_WALL, FS_ERROR_NAMES, KNOWN_ENTRY_METADATA, KNOWN_METADATA, KNOWN_VAR_SET, SENT, WRITTEN } from "./known.ts";
+import { FIXTURE_CANONICAL, FIXTURE_CURRENT_DIR, FIXTURE_FILL, FIXTURE_HELD, FIXTURE_HOME_DIR, FIXTURE_LIST, FIXTURE_METADATA, FIXTURE_METADATA_IN, FIXTURE_MONOTONIC, FIXTURE_OPEN_DIR, FIXTURE_OPEN_DIR_TO_READ, FIXTURE_READ_AT_IN, FIXTURE_READ_BYTES, FIXTURE_VAR_SET, FIXTURE_WALL, FS_ERROR_NAMES, KNOWN_ENTRY_METADATA, KNOWN_METADATA, KNOWN_VAR_SET, SENT, WRITTEN } from "./known.ts";
 
 const witJson = envPath("PARLEY_VOUS_WIT_JSON");
 const architecture = new URL("../../../docs/ARCHITECTURE.md", import.meta.url);
@@ -418,14 +418,17 @@ if (witJson === undefined) {
     ],
     [[s("remove-file")], [s("/known/err/<kind>")], [s("<kind>"), s("short-write"), s("written"), n(WRITTEN)]],
     [[s("creates-anchored")], [], [w("true"), w("false")]],
+    [[s("supports-rename-in"), s("supports-remove-dir-all-in")], [], [w("true"), w("false")]],
     [[s("open-dir"), s("open-dir-to-read")], [s("/known/handle")], [n(FIXTURE_OPEN_DIR), n(FIXTURE_OPEN_DIR_TO_READ)]],
     [[s("metadata-in")], [n(FIXTURE_HELD), s("file"), s("link")], entryAtoms([FIXTURE_METADATA_IN.file, FIXTURE_METADATA_IN.link])],
     [[s("list-dir-in")], [n(FIXTURE_HELD), s("names")], FIXTURE_LIST.filter((item) => item !== "").map(s)],
     [[s("read-in")], [n(FIXTURE_HELD), s("bytes")], [bytes(FIXTURE_READ_BYTES)]],
-    [["create-new-in", "append-in", "remove-in"].map(s), [n(FIXTURE_HELD), s("ok")], [w("ok")]],
+    [[s("read-at-in")], [n(FIXTURE_HELD), s("bytes"), n(FIXTURE_READ_AT_IN.offset), n(FIXTURE_READ_AT_IN.maxLen)], [bytes(FIXTURE_READ_BYTES)]],
+    [["create-new-in", "append-in", "remove-in", "remove-dir-all-in"].map(s), [n(FIXTURE_HELD), s("ok")], [w("ok")]],
+    [[s("rename-in")], [n(FIXTURE_HELD), s("ok"), s("to")], [w("ok")]],
     [[s("open-dir"), s("open-dir-to-read")], [s("/known/err/short-write")], shortWriteAnswer],
     [
-      ["metadata-in", "list-dir-in", "read-in", "create-new-in", "append-in", "remove-in"].map(s),
+      ["metadata-in", "list-dir-in", "read-in", "create-new-in", "append-in", "remove-in", "read-at-in", "remove-dir-all-in", "rename-in", "from"].map(s),
       [n(FIXTURE_HELD), s("err/short-write")],
       shortWriteAnswer,
     ],
@@ -498,7 +501,7 @@ if (witJson === undefined) {
         rawRows(header).flatMap(([cell = ""]) => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1] ?? ""));
       for (const header of ["| Import called | Arguments, in order |", "| Import called | With | The host answers |"]) {
         for (const name of firstColumn(header)) {
-          if (name !== "existing") expect(importNames.has(name)).toBe(true);
+          if (name !== "existing" && name !== "from") expect(importNames.has(name)).toBe(true);
         }
       }
       for (const name of firstColumn("| Export | Called with | Returns |")) expect(conformance.has(name)).toBe(true);

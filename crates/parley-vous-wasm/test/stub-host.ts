@@ -42,8 +42,15 @@ export interface Probe {
   listDirIn(dir: DirHandle, relative: string): Result<string[], FsError>;
   readIn(dir: DirHandle, relative: string): Result<Uint8Array, FsError>;
   appendIn(dir: DirHandle, relative: string, bytes: Uint8Array): Done;
+  readAtIn(dir: DirHandle, relative: string, window: ByteWindow): Result<Uint8Array, FsError>;
+  renameIn(dir: DirHandle, from: string, to: string): Done;
+  removeDirAllIn(dir: DirHandle, relative: string): Done;
+  supportsRenameIn(): boolean;
+  supportsRemoveDirAllIn(): boolean;
   digestTree(root: string): Result<string, FsError>;
   placeReceipt(run: string): Result<Placed, string>;
+  /** One run of `tool` that retains the `keep` newest of its receipts: the core's outcome, as its `Debug` prints it. */
+  retain(tool: string, keep: bigint, dryRun: boolean): Result<string, string>;
 }
 
 /** The conformance exports, lifted. */
@@ -112,6 +119,12 @@ export function liftPlacedResult(mem: GuestMemory, ret: number): Result<Placed, 
   const v = mem.view();
   if (v.getUint8(ret) === 0) return { ok: { path: mem.stringAt(ret + 4), anchored: v.getUint8(ret + 12) !== 0 } };
   return { err: mem.stringAt(ret + 4) };
+}
+
+// result<string, string>: discriminant at 0; ok's string and err's at 4.
+export function liftStringResult(mem: GuestMemory, ret: number): Result<string, string> {
+  const text = mem.stringAt(ret + 4);
+  return mem.view().getUint8(ret) === 0 ? { ok: text } : { err: text };
 }
 
 export function liftStringList(mem: GuestMemory, at: number): string[] {
@@ -186,8 +199,18 @@ export function instantiate(module: WebAssembly.Module, ports: Ports): Core {
     readIn: (dir, relative) => viaReturnArea("read-in", [handleBits(dir), ...mem.putString(relative)], fsBytes),
     appendIn: (dir, relative, bytes) =>
       viaReturnArea("append-in", [handleBits(dir), ...mem.putString(relative), ...mem.putBytes(bytes)], fsDone),
+    readAtIn: (dir, relative, window) =>
+      viaReturnArea("read-at-in", [handleBits(dir), ...mem.putString(relative), BigInt.asIntN(64, window.offset), window.maxLen | 0], fsBytes),
+    renameIn: (dir, from, to) => viaReturnArea("rename-in", [handleBits(dir), ...mem.putString(from), ...mem.putString(to)], fsDone),
+    removeDirAllIn: (dir, relative) => viaReturnArea("remove-dir-all-in", [handleBits(dir), ...mem.putString(relative)], fsDone),
+    supportsRenameIn: () => i32(fn("supports-rename-in")(), "supports-rename-in") !== 0,
+    supportsRemoveDirAllIn: () => i32(fn("supports-remove-dir-all-in")(), "supports-remove-dir-all-in") !== 0,
     digestTree: (root) => viaReturnArea("digest-tree", mem.putString(root), (ret) => liftFsResult(mem, ret, (at) => mem.stringAt(at))),
     placeReceipt: (run) => viaReturnArea("place-receipt", mem.putString(run), (ret) => liftPlacedResult(mem, ret)),
+    retain: (tool, keep, dryRun) => {
+      if (keep < 0n || keep > 0xffff_ffff_ffff_ffffn) throw new Error(`${keep} is not a u64 count`);
+      return viaReturnArea("retain", [...mem.putString(tool), BigInt.asIntN(64, keep), dryRun ? 1 : 0], (ret) => liftStringResult(mem, ret));
+    },
   };
   const conformance: Conformance = {
     sendKnown: () => {
