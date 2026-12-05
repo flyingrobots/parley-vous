@@ -209,7 +209,16 @@ pub struct Transcript {
 pub fn run_transcript() -> Transcript {
     let calls = std::fs::read_to_string(format!("{FIXTURES}/calls.jsonl")).unwrap();
     let mut world = World::new();
-    let mut bridge = Bridge::new();
+    let mut bridge = Bridge::with_callbacks(|slot, request| {
+        let request = std::str::from_utf8(request).unwrap();
+        assert_eq!(slot, 17);
+        if request.contains(r#""event":"count.result""#) {
+            assert!(request.contains(r#""n":9007199254740993123"#));
+            br#"{"contract":"human_v1","action":"render","text":"answer hunter2"}"#.to_vec()
+        } else {
+            br#"{"contract":"human_v1","action":"default_prose"}"#.to_vec()
+        }
+    });
     let mut ops = Vec::new();
     let mut results = Vec::new();
     for line in calls.lines() {
@@ -223,6 +232,7 @@ pub fn run_transcript() -> Transcript {
                 &payload(&call["declaration"]),
                 &payload(&call["configuration"]),
             ),
+            "uncaught" => bridge.uncaught(&mut world.host(), handle(), &payload(&call["request"])),
             "input" => bridge.input(&mut world.host(), handle(), &payload(&call["request"])),
             "emit" => bridge.emit(&mut world.host(), handle(), &payload(&call["request"])),
             "end" => bridge.end(

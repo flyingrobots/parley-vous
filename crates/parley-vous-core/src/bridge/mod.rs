@@ -58,6 +58,7 @@
 mod generated;
 
 mod asked;
+mod callbacks;
 mod discover;
 mod identity;
 mod once;

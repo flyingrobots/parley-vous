@@ -31,6 +31,7 @@ use alloc::vec::Vec;
 use serde_json::{Map, Value, json};
 
 use super::asked::{Asked, REPOSITORY_PREFIX, tool_spec};
+use super::callbacks::Hooks;
 use super::discover::{Described, discover};
 use super::generated::{StartConfiguration, StartOutcome, ToolDeclaration};
 use super::once::ReadOnce;
@@ -109,7 +110,11 @@ impl Bridge {
         if !self.can_issue() {
             return refused_start(outcome::code(outcome::HANDLES_EXHAUSTED));
         }
-        match begin(host, &declaration, &configuration, &spec) {
+        let hooks = match Hooks::from_config(&configuration, self.callbacks.as_ref()) {
+            Ok(hooks) => hooks,
+            Err(refused) => return refused_start(*refused),
+        };
+        match begin(host, &declaration, &configuration, &spec, hooks) {
             Begun::Open(run) => {
                 let bootstrap = run
                     .run
@@ -163,6 +168,7 @@ fn begin<F, E, C, R, S>(
     declaration: &ToolDeclaration,
     configuration: &StartConfiguration,
     spec: &ToolSpec,
+    hooks: Hooks,
 ) -> Begun
 where
     F: Filesystem,
@@ -180,7 +186,7 @@ where
         |invocation| invocation.human,
     );
     let output = if human {
-        OutputMode::prose()
+        hooks.human.unwrap_or_else(OutputMode::prose)
     } else {
         OutputMode::default()
     };
@@ -198,6 +204,12 @@ where
         Ok(started) => Run::new(started),
         Err(error) => return Begun::Over(Box::new(not_started(error, human))),
     };
+    if let Some((identity, transform)) = hooks.projection {
+        // A freshly bootstrapped run accepts its transform only before the head.
+        if run.project_history(identity, transform).is_err() {
+            return Begun::Over(Box::new(given_up(host.fs, run)));
+        }
+    }
     // `reserve_run` reports an early failure, so a run that bootstrapped had both.
     let (Some(invocation), Some(supplied)) = (&asked.invocation, &asked.supplied) else {
         return Begun::Over(Box::new(given_up(host.fs, run)));

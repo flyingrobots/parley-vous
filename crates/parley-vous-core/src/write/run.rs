@@ -1068,19 +1068,41 @@ impl Run {
         streams: &mut S,
         problem: &str,
     ) -> Result<Emitted, Refusal> {
-        // §6: a problem is never empty.
+        self.uncaught_with_context(fs, clock, streams, problem, None, None)
+    }
+
+    /// Reports a tool handler exception with optional remediation and a receipt-only stack.
+    /// The writer owns the schema, event and code; it scrubs the caller's diagnostic text.
+    ///
+    /// # Errors
+    ///
+    /// A writer refusal under the same rules as [`Self::emit_with_receipt_extra`].
+    pub fn uncaught_with_context<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        problem: &str,
+        remedy: Option<&str>,
+        stack: Option<&str>,
+    ) -> Result<Emitted, Refusal> {
         let problem = if problem.is_empty() {
             "an uncaught failure reported no message"
         } else {
             problem
         };
-        let record = error_record("uncaught.exception", problem)?;
-        self.emit(
+        let record = error_record_with("uncaught.exception", problem, remedy, Map::new())?;
+        let mut extra = Map::new();
+        if let Some(stack) = stack {
+            extra.insert(String::from("detail"), serde_json::json!({"stack":stack}));
+        }
+        self.emit_with_receipt_extra(
             fs,
             clock,
             streams,
             Route::Stderr,
             &record,
+            &extra,
             &Scrub::Writer { verbatim: &[] },
         )
     }
@@ -1733,18 +1755,20 @@ fn withheld_record(
     Ok(error_record_with(
         "output.record_withheld",
         "a record could not be written and was withheld; the run ends with status 4",
+        None,
         extra,
     )?
     .with_verbatim_places(fields.places("/fields/")))
 }
 
 fn error_record(code: &str, problem: &str) -> Result<Record, Refusal> {
-    error_record_with(code, problem, Map::new())
+    error_record_with(code, problem, None, Map::new())
 }
 
 fn error_record_with(
     code: &str,
     problem: &str,
+    remedy: Option<&str>,
     extra: Map<String, serde_json::Value>,
 ) -> Result<Record, Refusal> {
     let message = Error {
@@ -1756,7 +1780,7 @@ fn error_record_with(
         problem: String::from(problem),
         measured: None,
         limit: None,
-        remedy: None,
+        remedy: remedy.map(String::from),
         remedy_target: None,
         retryable: None,
         schema: SchemaRef {

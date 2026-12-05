@@ -1,8 +1,8 @@
 //! The native calling convention. The core owns every protocol decision.
 use crate::bridge::{
-    AbortOutcome, Bridge, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, Host, Identity,
-    InputOutcome, InputRequest, ReadAnswer, ReadRequest, StartConfiguration, StartOutcome,
-    ToolDeclaration,
+    AbortOutcome, Bridge, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, HookAction,
+    HookReply, HookRequest, Host, Identity, InputOutcome, InputRequest, ReadAnswer, ReadRequest,
+    StartConfiguration, StartOutcome, ToolDeclaration, UncaughtRequest,
 };
 use crate::{
     NativeClock, NativeEnvironment, NativeFilesystem, NativeRandomness, NativeStreams, read,
@@ -106,6 +106,45 @@ impl Adapter {
             randomness: NativeRandomness,
             streams: NativeStreams,
         })
+    }
+
+    /// Dispatch typed package callbacks by slot. Returning an error follows the core's callback
+    /// failure policy. A callback must complete synchronously and must not re-enter this adapter.
+    ///
+    /// # Errors
+    /// Returns the same package identity errors as [`Self::new`].
+    pub fn with_callbacks<E>(
+        dispatch: impl Fn(u32, HookRequest) -> Result<HookReply, E> + Send + Sync + 'static,
+    ) -> Result<Self, AdapterError> {
+        let adapter = Self::new()?;
+        let bridge = Bridge::with_callbacks(move |slot, bytes| {
+            let Ok(request) = serde_json::from_slice::<HookRequest>(bytes) else {
+                return Vec::new();
+            };
+            let contract = request.contract;
+            let reply = dispatch(slot, request).unwrap_or(HookReply {
+                contract,
+                action: HookAction::Failed,
+                text: None,
+                record: None,
+                diagnostic: None,
+            });
+            serde_json::to_vec(&reply).unwrap_or_default()
+        });
+        Ok(Self { bridge, ..adapter })
+    }
+
+    /// Report a tool handler exception with the writer's fixed diagnostic identity.
+    ///
+    /// # Errors
+    /// Returns a payload conversion error. Protocol refusals are ordinary outcomes.
+    pub fn uncaught(
+        &mut self,
+        run: u32,
+        request: &UncaughtRequest,
+    ) -> Result<EmitOutcome, AdapterError> {
+        let (bridge, mut host) = self.wire();
+        decoded(&bridge.uncaught(&mut host, run, &serde_json::to_vec(request)?))
     }
 
     /// Borrow the linked bridge and its native ports to submit original payload bytes.

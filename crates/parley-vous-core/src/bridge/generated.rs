@@ -11,6 +11,78 @@
     ::serde::Serialize,
     ::serde::Deserialize
 )]
+pub enum DiagnosticContract {
+    #[serde(rename = "uncaught_v1")]
+    UncaughtV1,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
+pub enum HistoryProjectionKind {
+    #[serde(rename = "host")]
+    Host,
+    #[serde(rename = "declared")]
+    Declared,
+    #[serde(rename = "suspected")]
+    Suspected,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
+pub enum HookAction {
+    #[serde(rename = "render")]
+    Render,
+    #[serde(rename = "default_prose")]
+    DefaultProse,
+    #[serde(rename = "project")]
+    Project,
+    #[serde(rename = "withhold")]
+    Withhold,
+    #[serde(rename = "refuse")]
+    Refuse,
+    #[serde(rename = "failed")]
+    Failed,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
+pub enum HookContract {
+    #[serde(rename = "human_v1")]
+    HumanV1,
+    #[serde(rename = "history_v1")]
+    HistoryV1,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
 pub enum InputAction {
     #[serde(rename = "read")]
     Read,
@@ -269,6 +341,109 @@ pub struct EndOutcome {
     pub line: ::core::option::Option<
         ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
     >,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HistoryProjection {
+    /// The version-one host projection, declared-value projection or shipped suspected-secret rules.
+    pub kind: HistoryProjectionKind,
+    /// Host projection only. A positive slot in the adapter's callback registry.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_history_projection_slot",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub slot: ::core::option::Option<i64>,
+    /// Host projection only. The name the history segment declares.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_history_projection_name",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub name: ::core::option::Option<::alloc::string::String>,
+    /// Host projection only. Exact source text; the core derives its SHA-256 for the opening line.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_history_projection_source",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub source: ::core::option::Option<::alloc::string::String>,
+    /// Declared projection only. Values to remove from the history copy. An empty list disables that transform.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_history_projection_values",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub values: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HookDiagnostic {
+    /// The projection's refusal code.
+    pub code: ::alloc::string::String,
+    /// The refusal explanation, scrubbed by the core before publication.
+    pub problem: ::alloc::string::String,
+    /// Optional remediation, scrubbed by the core.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_hook_diagnostic_remedy",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub remedy: ::core::option::Option<::alloc::string::String>,
+}
+/// The package's response to a callback. The core checks the action and members against the request contract.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HookReply {
+    /// The contract of the request this reply answers.
+    pub contract: HookContract,
+    /// Human rendering returns render or default_prose. History projection returns project, withhold or refuse. A tool callback exception returns failed.
+    pub action: HookAction,
+    /// Required for render. The writer scrubs this text before it reaches a stream.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_hook_reply_text",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub text: ::core::option::Option<::alloc::string::String>,
+    /// Required for project. The core restores the envelope and validates the projected copy.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_hook_reply_record",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub record: ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    /// Required for refuse. A malformed diagnostic has the core's generic transform-failure semantics.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_hook_reply_diagnostic",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub diagnostic: ::core::option::Option<HookDiagnostic>,
+}
+/// The core's invocation of a registered callback.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HookRequest {
+    /// The versioned callback contract.
+    pub contract: HookContract,
+    /// The core's record, including exact numbers. The callback receives a copy.
+    pub record: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HumanRenderer {
+    /// A positive slot in the adapter's callback registry.
+    pub slot: i64,
+    /// When true the core preserves whether the rendered text ends in a newline.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_human_renderer_verbatim",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub verbatim: ::core::option::Option<bool>,
 }
 /// Which core the module is (ADR 0001, Decision 3): what a package compares with the digests it was built with before its first call.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -620,6 +795,22 @@ pub struct SchemaPair {
 pub struct StartConfiguration {
     /// The arguments the program was given after its own name, in order, as received.
     pub argv: ::alloc::vec::Vec<::alloc::string::String>,
+    /// The adapter's renderer slot when the invocation selects human output.
+    #[serde(rename = "humanRenderer")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_configuration_human_renderer",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub human_renderer: ::core::option::Option<HumanRenderer>,
+    /// The transformation of the history copy, if there is an opted-in stream.
+    #[serde(rename = "historyProjection")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_configuration_history_projection",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub history_projection: ::core::option::Option<HistoryProjection>,
     /// The tool's resolved argument object after defaults. Without it the writer derives command and args from argv. Discovery uses its own resolved question.
     #[serde(
         default,
@@ -713,6 +904,29 @@ pub struct ToolDeclaration {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub retention: ::core::option::Option<DeclaredRetention>,
+}
+/// A tool handler exception reported by its adapter through the core-owned error builder.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UncaughtRequest {
+    /// The version of the diagnostic contract.
+    pub contract: DiagnosticContract,
+    /// The exception explanation. The core owns the diagnostic code.
+    pub problem: ::alloc::string::String,
+    /// Optional remediation, scrubbed as diagnostic text.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_uncaught_request_remedy",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub remedy: ::core::option::Option<::alloc::string::String>,
+    /// Optional stack text for the receipt alone.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_uncaught_request_stack",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub stack: ::core::option::Option<::alloc::string::String>,
 }
 /// Reads an optional field that the schema does not allow to be `null`: an absent field
 /// stays `None` through `#[serde(default)]`, and a present `null` is an error naming `field`.
@@ -831,6 +1045,59 @@ fn deserialize_end_outcome_status<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
     refuse_null_field(deserializer, "status")
+}
+fn deserialize_history_projection_name<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "name")
+}
+fn deserialize_history_projection_slot<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "slot")
+}
+fn deserialize_history_projection_source<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "source")
+}
+fn deserialize_history_projection_values<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "values")
+}
+fn deserialize_hook_diagnostic_remedy<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "remedy")
+}
+fn deserialize_hook_reply_diagnostic<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<HookDiagnostic>, D::Error> {
+    refuse_null_field(deserializer, "diagnostic")
+}
+fn deserialize_hook_reply_record<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "record")
+}
+fn deserialize_hook_reply_text<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "text")
+}
+fn deserialize_human_renderer_verbatim<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
+    refuse_null_field(deserializer, "verbatim")
 }
 fn deserialize_input_outcome_hex<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -1021,6 +1288,19 @@ fn deserialize_read_request_reader<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<ReaderPackage>, D::Error> {
     refuse_null_field(deserializer, "reader")
 }
+fn deserialize_start_configuration_history_projection<
+    'de,
+    D: ::serde::Deserializer<'de>,
+>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<HistoryProjection>, D::Error> {
+    refuse_null_field(deserializer, "historyProjection")
+}
+fn deserialize_start_configuration_human_renderer<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<HumanRenderer>, D::Error> {
+    refuse_null_field(deserializer, "humanRenderer")
+}
 fn deserialize_start_configuration_inputs<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<
@@ -1086,4 +1366,14 @@ fn deserialize_tool_declaration_retention<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<DeclaredRetention>, D::Error> {
     refuse_null_field(deserializer, "retention")
+}
+fn deserialize_uncaught_request_remedy<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "remedy")
+}
+fn deserialize_uncaught_request_stack<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "stack")
 }

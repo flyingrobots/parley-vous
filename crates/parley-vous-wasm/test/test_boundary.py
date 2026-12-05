@@ -153,10 +153,10 @@ def func_signature(func_type: Any) -> Tuple[List[str], List[str]]:
 
 
 class ImportsTest(unittest.TestCase):
-    def test_imports_exactly_the_28_documented_port_operations(self) -> None:
+    def test_imports_exactly_the_29_documented_host_operations(self) -> None:
         documented = sorted(f"{row[0]}#{row[1]}" for row in table_rows("| Import module |"))
         actual = sorted(f"{i.module}#{i.name}" for i in MODULE.imports)
-        self.assertEqual(len(documented), 28)
+        self.assertEqual(len(documented), 29)
         self.assertEqual(actual, documented)
 
     def test_each_import_has_its_documented_core_signature(self) -> None:

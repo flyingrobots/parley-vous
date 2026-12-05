@@ -4,7 +4,7 @@ use super::{Bridge, COUNT, Value, World, code, json, value};
 use parley_vous_core::bridge::Host;
 use parley_vous_core::port::{Access, Filesystem, UnixNanos};
 
-fn anchored(
+pub(super) fn anchored(
     w: &mut World,
 ) -> Host<
     '_,
