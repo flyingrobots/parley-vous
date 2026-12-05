@@ -4,12 +4,12 @@
 //! The composition is the writer's rules in their order, so that every package gets the same run
 //! from the same arguments:
 //!
-//! 1. The writer's flags and the command ([`parse_invocation`]); the declared secrets of every
-//!    command and their values from `argv` and the environment ([`collect_secret_values`]); for a
-//!    discovery run, the discovery lines once, to refuse a declaration they cannot describe before
-//!    any receipt exists (`startup.declaration_invalid`). A failure here is reported by
+//! 1. What the run is asked (`asked`): the writer's flags and the command, the declared secrets of
+//!    every command and their values from `argv` and the environment, for a discovery run the
+//!    discovery lines once, to refuse a declaration they cannot describe before any receipt exists
+//!    (`startup.declaration_invalid`), `resolved` and `inv`. A failure here is reported by
 //!    [`reserve_run`] as the startup failure it is, after its own checks.
-//! 2. The run id, the receipt and the bootstrap line ([`reserve_run`], [`Reserved::bootstrap`]).
+//! 2. The run id, the receipt and the bootstrap line ([`reserve_run`], `Reserved::bootstrap`).
 //! 3. The head ([`build_head`], [`Run::write_head`]): `argv` is the tool's name and then the
 //!    arguments; `resolved` is `{"command", "args"}`, or `{"discovery", "command"}` for a
 //!    discovery run; no input is declared; the effects are the command's (a discovery run reads
@@ -17,36 +17,37 @@
 //!    `inv` is the configuration's, else derived from that question when a command is chosen.
 //! 4. Each schema document the tool declared is held by the run ([`Run::hold_schema`]), so a
 //!    record redaction changes is held to it (spec §5.3).
-//! 5. A discovery run writes its `command` and `schema` lines and ends; any other run is open.
+//! 5. A discovery run writes its `command` and `schema` lines and ends (`discover`); any other run
+//!    is open.
 
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use serde_json::{Map, Value, json};
 
-use super::generated::{DeclaredType, StartConfiguration, StartOutcome, ToolDeclaration};
+use super::asked::{Asked, tool_spec};
+use super::discover::{Described, discover};
+use super::generated::{StartConfiguration, StartOutcome, ToolDeclaration};
 use super::outcome::{self, Outcome};
 use super::payload::{self, START_CONFIGURATION, TOOL_DECLARATION};
 use super::session::{Bridge, Host};
 use crate::messages::HeadEffects;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{
-    Bookkeeping, CommandSpec, DeclaredSecrets, Discovery, Effects, EmittedType, HeadInput,
-    Invocation, Place, Question, Reserved, Route, Run, Scrub, SecretSet, StartConfig, StartError,
-    StartupFailure, Supplied, ToolSpec, build_head, collect_secret_values, discovery_records,
-    parse_invocation, reserve_run,
+    Bookkeeping, Effects, HeadInput, Invocation, Place, Refusal, Run, SINK_FAILED_STATUS,
+    StartError, Supplied, ToolSpec, build_head, reserve_run,
 };
 
-/// What a start came to, before it is written as a [`StartOutcome`].
-struct Over {
-    outcome: Outcome,
-    status: u8,
-    line: Option<String>,
-    left: Option<Vec<String>>,
+/// What a start came to when the run is already over, before it is written as a [`StartOutcome`].
+pub(super) struct Over {
+    pub(super) outcome: Outcome,
+    pub(super) status: u8,
+    pub(super) line: Option<String>,
+    pub(super) left: Option<Vec<String>>,
 }
 
 enum Begun {
@@ -82,20 +83,17 @@ impl Bridge {
         R: Randomness,
         S: Streams,
     {
-        let declaration: ToolDeclaration = match payload::read(declaration, &TOOL_DECLARATION) {
-            Ok(declaration) => declaration,
+        let read = payload::read::<ToolDeclaration>(declaration, &TOOL_DECLARATION).and_then(
+            |declaration| {
+                let configuration = payload::read(configuration, &START_CONFIGURATION)?;
+                let spec = tool_spec(&declaration)
+                    .map_err(|pointers| outcome::pointing(outcome::PAYLOAD_INVALID, pointers))?;
+                Ok((declaration, configuration, spec))
+            },
+        );
+        let (declaration, configuration, spec) = match read {
+            Ok(read) => read,
             Err(refused) => return refused_start(refused),
-        };
-        let configuration: StartConfiguration =
-            match payload::read(configuration, &START_CONFIGURATION) {
-                Ok(configuration) => configuration,
-                Err(refused) => return refused_start(refused),
-            };
-        let spec = match tool_spec(&declaration) {
-            Ok(spec) => spec,
-            Err(pointers) => {
-                return refused_start(outcome::pointing(outcome::PAYLOAD_INVALID, pointers));
-            }
         };
         if !self.can_issue() {
             return refused_start(outcome::code(outcome::HANDLES_EXHAUSTED));
@@ -103,10 +101,9 @@ impl Bridge {
         match begin(host, &declaration, &configuration, &spec) {
             Begun::Open(run) => {
                 let bootstrap = run.started().bootstrap.text().to_owned();
-                let handle = self.issue(*run);
                 let payload = StartOutcome {
                     outcome: outcome::code(outcome::RUN_STARTED),
-                    run: handle.map(i64::from),
+                    run: self.issue(*run).map(i64::from),
                     status: None,
                     line: None,
                     left: None,
@@ -139,148 +136,7 @@ fn refused_start(outcome: Outcome) -> Vec<u8> {
     payload::write(&payload, &[])
 }
 
-/// The declaration as discovery describes it; the pointers of a command whose name repeats one
-/// before it.
-fn tool_spec(declaration: &ToolDeclaration) -> Result<ToolSpec, Vec<String>> {
-    let mut commands: Vec<(String, CommandSpec)> = Vec::new();
-    let mut repeated = Vec::new();
-    for (i, command) in declaration.commands.iter().enumerate() {
-        if commands.iter().any(|(name, _)| *name == command.name) {
-            repeated.push(format!("/commands/{i}/name"));
-            continue;
-        }
-        let spec = CommandSpec {
-            intent: command.intent.clone(),
-            effects: Effects {
-                reads: command.effects.reads.clone(),
-                writes: command.effects.writes.clone(),
-                network: command.effects.network,
-                idempotent: command.effects.idempotent,
-            },
-            secrets: command.secrets.clone(),
-            emits: command.emits.iter().map(emitted).collect(),
-            errors: command
-                .errors
-                .as_ref()
-                .map(|errors| errors.iter().map(emitted).collect()),
-        };
-        commands.push((command.name.clone(), spec));
-    }
-    if repeated.is_empty() {
-        Ok(ToolSpec { commands })
-    } else {
-        Err(repeated)
-    }
-}
-
-fn emitted(declared: &DeclaredType) -> EmittedType {
-    EmittedType {
-        id: declared.id.clone(),
-        version: declared.version.clone(),
-        schema: declared.schema.clone().map(Value::Object),
-    }
-}
-
-/// What the run is asked, before anything is written.
-struct Asked {
-    argv: Vec<String>,
-    invocation: Option<Invocation>,
-    declared: DeclaredSecrets,
-    supplied: Option<Supplied>,
-    resolved: Map<String, Value>,
-    inv: Option<String>,
-    early: Option<StartupFailure>,
-}
-
-/// Step 1: the flags, the command, the secrets and `inv`, and the first failure among them.
-fn ask<E: Environment>(
-    env: &E,
-    declaration: &ToolDeclaration,
-    configuration: &StartConfiguration,
-    spec: &ToolSpec,
-) -> Asked {
-    let mut argv = vec![declaration.tool.clone()];
-    argv.extend(configuration.argv.iter().cloned());
-    let names: Vec<&str> = spec.commands.iter().map(|(n, _)| n.as_str()).collect();
-    let declared = DeclaredSecrets::classify(
-        spec.commands
-            .iter()
-            .flat_map(|(_, c)| c.secrets.iter().map(String::as_str)),
-    );
-    let mut early = None;
-    let invocation = parse_invocation(&configuration.argv, &names)
-        .map_err(|failure| early = Some(failure))
-        .ok();
-    let supplied = collect_secret_values(&argv, &declared, env)
-        .map_err(|unreadable| {
-            early.get_or_insert(StartupFailure::arguments_invalid(&unreadable.to_string()));
-        })
-        .ok();
-    let resolved = invocation.as_ref().map_or_else(Map::new, resolved_of);
-    if let Some(Invocation {
-        discovery: Some(discovery),
-        command,
-        ..
-    }) = &invocation
-        && let Err(error) = discovery_records(spec, *discovery, command.as_deref(), &[])
-    {
-        early.get_or_insert(error.startup_failure());
-    }
-    let mut inv = configuration.inv.clone();
-    if inv.is_none()
-        && let (
-            Some(Invocation {
-                command: Some(command),
-                ..
-            }),
-            Some(supplied),
-        ) = (&invocation, &supplied)
-    {
-        let question = Question {
-            tool: &declaration.tool,
-            version: &declaration.version,
-            command,
-            resolved: &resolved,
-        };
-        match question.inv(supplied.values(), &[]) {
-            Ok(derived) => inv = derived,
-            Err(refusal) => {
-                early.get_or_insert(StartupFailure::arguments_invalid(&refusal.to_string()));
-            }
-        }
-    }
-    Asked {
-        argv,
-        invocation,
-        declared,
-        supplied,
-        resolved,
-        inv,
-        early,
-    }
-}
-
-/// The head's `resolved`: what the writer's default interpretation says the run was asked.
-fn resolved_of(invocation: &Invocation) -> Map<String, Value> {
-    let mut resolved = Map::new();
-    if let Some(discovery) = invocation.discovery {
-        let name = match discovery {
-            Discovery::Schema => "schema",
-            Discovery::Help => "help",
-        };
-        resolved.insert("discovery".into(), Value::String(name.into()));
-    }
-    if let Some(command) = &invocation.command {
-        resolved.insert("command".into(), Value::String(command.clone()));
-    }
-    if invocation.discovery.is_none() {
-        let args = invocation.rest.iter().cloned().map(Value::String).collect();
-        resolved.insert("args".into(), Value::Array(args));
-    }
-    resolved
-}
-
-/// Steps 2 to 5.
+/// Steps 1 to 5.
 fn begin<F, E, C, R, S>(
     host: &mut Host<'_, F, E, C, R, S>,
     declaration: &ToolDeclaration,
@@ -294,71 +150,36 @@ where
     R: Randomness,
     S: Streams,
 {
-    let asked = ask(host.env, declaration, configuration, spec);
-    let config = StartConfig {
-        tool: &declaration.tool,
-        version: &declaration.version,
-        session: configuration.session.as_deref(),
-        inv: asked.inv.as_deref(),
-        dry_run: asked.invocation.as_ref().is_some_and(|i| i.dry_run),
-        secrets: asked.supplied.as_ref().map_or_else(
-            || SecretSet::new(core::iter::empty::<&str>()),
-            |s| s.values().clone(),
-        ),
-        early_failure: asked.early.clone(),
-    };
-    let reserved: Reserved = match reserve_run(
+    let asked = Asked::new(host.env, declaration, configuration, spec);
+    let config = asked.config();
+    let started = reserve_run(
         host.fs,
         host.env,
         host.clock,
         host.randomness,
         host.streams,
         &config,
-    ) {
-        Ok(reserved) => reserved,
+    )
+    .and_then(|reserved| reserved.bootstrap(host.fs, host.clock, host.streams, &config));
+    let mut run = match started {
+        Ok(started) => Run::new(started),
         Err(error) => return Begun::Over(not_started(error)),
     };
-    let started = match reserved.bootstrap(host.fs, host.clock, host.streams, &config) {
-        Ok(started) => started,
-        Err(error) => return Begun::Over(not_started(error)),
-    };
-    // Reached only when every early check passed: `reserve_run` reports an early failure.
+    // `reserve_run` reports an early failure, so a run that bootstrapped had both.
     let (Some(invocation), Some(supplied)) = (&asked.invocation, &asked.supplied) else {
-        return Begun::Over(given_up(host.fs, Run::new(started)));
+        return Begun::Over(given_up(host.fs, run));
     };
-    let mut run = Run::new(started);
     let bookkeeping = bookkeeping(&run.started().place);
-    let command = invocation
-        .command
-        .as_ref()
-        .and_then(|name| spec.commands.iter().find(|(n, _)| n == name));
-    let effects = match (invocation.discovery, command) {
-        (None, Some((_, command))) => head_effects(&command.effects, &bookkeeping),
-        // A discovery run reads and writes nothing of the subject matter, and can run again.
-        _ => head_effects(
-            &Effects {
-                reads: Vec::new(),
-                writes: Vec::new(),
-                network: false,
-                idempotent: true,
-            },
-            &bookkeeping,
-        ),
-    };
-    let input = HeadInput {
-        tool: &declaration.tool,
-        version: &declaration.version,
-        inv: asked.inv.as_deref(),
-        session: configuration.session.as_deref(),
-        argv: &asked.argv,
-        resolved: &asked.resolved,
-        inputs: &[],
-        effects,
-        dry_run: invocation.dry_run,
-    };
-    let written = build_head(&input, &asked.declared, supplied)
-        .and_then(|head| run.write_head(host.fs, host.clock, host.streams, &head, supplied));
-    if written.is_err() {
+    if write_head(
+        host,
+        &mut run,
+        &asked,
+        (invocation, supplied),
+        spec,
+        &bookkeeping,
+    )
+    .is_err()
+    {
         return Begun::Over(given_up(host.fs, run));
     }
     for (_, command) in &spec.commands {
@@ -369,16 +190,60 @@ where
         }
     }
     match invocation.discovery {
-        Some(discovery) => Begun::Over(discover(
-            host,
-            run,
-            spec,
-            discovery,
-            invocation.command.as_deref(),
-            &bookkeeping,
-        )),
+        Some(discovery) => {
+            let described = Described {
+                spec,
+                discovery,
+                command: invocation.command.as_deref(),
+                bookkeeping: &bookkeeping,
+            };
+            Begun::Over(discover(host, run, &described))
+        }
         None => Begun::Open(Box::new(run)),
     }
+}
+
+/// Step 3: builds the head and writes it as the receipt's first line.
+fn write_head<F, E, C, R, S>(
+    host: &mut Host<'_, F, E, C, R, S>,
+    run: &mut Run,
+    asked: &Asked,
+    (invocation, supplied): (&Invocation, &Supplied),
+    spec: &ToolSpec,
+    bookkeeping: &[Bookkeeping],
+) -> Result<(), Refusal>
+where
+    F: Filesystem,
+    C: Clock,
+    S: Streams,
+{
+    let command = invocation
+        .command
+        .as_ref()
+        .and_then(|name| spec.commands.iter().find(|(n, _)| n == name));
+    let effects = match (invocation.discovery, command) {
+        (None, Some((_, command))) => command.effects.clone(),
+        // A discovery run reads and writes nothing of the subject matter, and can run again.
+        _ => Effects {
+            reads: Vec::new(),
+            writes: Vec::new(),
+            network: false,
+            idempotent: true,
+        },
+    };
+    let input = HeadInput {
+        tool: &asked.tool,
+        version: &asked.version,
+        inv: asked.inv.as_deref(),
+        session: asked.session.as_deref(),
+        argv: &asked.argv,
+        resolved: &asked.resolved,
+        inputs: &[],
+        effects: head_effects(&effects, bookkeeping),
+        dry_run: invocation.dry_run,
+    };
+    let head = build_head(&input, &asked.declared, supplied)?;
+    run.write_head(host.fs, host.clock, host.streams, &head, supplied)
 }
 
 /// A run that never reached its bootstrap line, or whose bootstrap line could not be written.
@@ -392,7 +257,7 @@ fn not_started(error: StartError) -> Over {
         },
         StartError::Refused { receipt_left, .. } => Over {
             outcome: outcome::code(outcome::CLOCK_REFUSED),
-            status: crate::write::SINK_FAILED_STATUS,
+            status: SINK_FAILED_STATUS,
             line: None,
             left: receipt_left.map(|path| vec![path]),
         },
@@ -404,72 +269,9 @@ fn given_up<F: Filesystem>(fs: &mut F, run: Run) -> Over {
     let line = run.started().bootstrap.text().to_owned();
     Over {
         outcome: outcome::code(outcome::RUN_ABANDONED),
-        status: crate::write::SINK_FAILED_STATUS,
+        status: SINK_FAILED_STATUS,
         line: Some(line),
         left: Some(run.abort(fs)),
-    }
-}
-
-/// Step 5 of a discovery run: its lines, then `end`. A line that cannot be built or written is the
-/// writer's own failure, reported as `uncaught.exception`, and the run ends 2 (or 4).
-fn discover<F, E, C, R, S>(
-    host: &mut Host<'_, F, E, C, R, S>,
-    mut run: Run,
-    spec: &ToolSpec,
-    discovery: Discovery,
-    command: Option<&str>,
-    bookkeeping: &[Bookkeeping],
-) -> Over
-where
-    F: Filesystem,
-    C: Clock,
-    S: Streams,
-{
-    let line = run.started().bootstrap.text().to_owned();
-    let mut status = 0;
-    let written = discovery_records(spec, discovery, command, bookkeeping)
-        .map_err(|error| error.startup_failure().problem)
-        .and_then(|lines| {
-            lines.iter().try_for_each(|line| {
-                let scrub = Scrub::Writer {
-                    verbatim: line.verbatim,
-                };
-                run.emit(
-                    host.fs,
-                    host.clock,
-                    host.streams,
-                    Route::Stdout,
-                    &line.record,
-                    &scrub,
-                )
-                .map(|_| ())
-                .map_err(|refusal| refusal.to_string())
-            })
-        });
-    if let Err(problem) = written {
-        let problem = format!("the tool's declaration could not be described: {problem}");
-        if run
-            .uncaught(host.fs, host.clock, host.streams, &problem)
-            .is_ok()
-        {
-            status = crate::write::ERROR_STATUS;
-        }
-    }
-    let (outcome, status) = match run.end(host.fs, host.clock, host.streams, status) {
-        Ok(ended) => (outcome::code(outcome::RUN_DISCOVERED), ended.status),
-        Err(refusal) => {
-            run.release(host.fs);
-            (
-                outcome::refusal(&refusal, ""),
-                crate::write::SINK_FAILED_STATUS,
-            )
-        }
-    };
-    Over {
-        outcome,
-        status,
-        line: Some(line),
-        left: None,
     }
 }
 

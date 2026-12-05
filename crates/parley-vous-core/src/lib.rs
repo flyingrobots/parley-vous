@@ -9,14 +9,14 @@
 //! It is `no_std`, so it cannot reach the operating system except through a port, and it is built
 //! for `wasm32-unknown-unknown`, with no system interface, so that the packages other than
 //! Rust's can load one WebAssembly build of it (flyingrobots/parley-vous#240). That build, in the
-//! `parley-vous-wasm` crate, exports the ports' probe and conformance checks and none of the rules
-//! below.
+//! `parley-vous-wasm` crate, exports [`bridge::Bridge`] as its `bridge` interface, beside the
+//! ports' probe and conformance checks.
 //!
 //! [`messages`] holds the message types, generated from the SDL.
 //!
-//! [`bridge`] holds the bridge's payload types, generated from the bridge SDL (ADR 0001): what
-//! crosses between the core and a language package and is not a protocol message. No export uses
-//! them yet (flyingrobots/parley-vous#311).
+//! [`bridge`] is the API a language package calls (ADR 0001, flyingrobots/parley-vous#311):
+//! [`Bridge`](bridge::Bridge) starts, writes, ends and gives up runs it holds by handle, and makes
+//! reads, each over bridge JSON, the payload types generated from the bridge SDL.
 //!
 //! [`mod@write`] holds the writer's rules, built in parts (flyingrobots/parley-vous#222): writing
 //! one line, placing the receipt and starting a run, the secrets of a run and the receipt head,

@@ -72,7 +72,7 @@ if (modulePath === undefined) {
       expect(strict.decode(host.written("stderr"))).toBe(fixture("stderr.jsonl"));
     });
     test("every file the host holds: the receipts and the ignore file", () => {
-      const expected = fixture("files.jsonl").trimEnd().split("\n").map((line) => {
+      const expected = fixture("files.jsonl").trimEnd().split("\n").map((line): [string, string] => {
         const { path, text } = JSON.parse(line) as { path: string; text: string }; // checked: two strings
         return [path, text];
       });

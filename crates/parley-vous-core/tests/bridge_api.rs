@@ -573,3 +573,34 @@ fn every_payload_schema_is_inside_the_evaluators_subset() {
     }
     assert_eq!(seen, 11, "the eleven payload schemas");
 }
+
+#[test]
+fn every_code_the_transcript_returns_is_in_the_architectures_table_of_codes() {
+    // Oracle: docs/ARCHITECTURE.md Table 1l, which documents every outcome code by name, or a
+    // protocol family (`startup.`, `query.`) as "a `<family>` code".
+    let architecture = include_str!("../../../docs/ARCHITECTURE.md");
+    let (_, after) = architecture
+        .split_once("| Code | From | Meaning |")
+        .expect("Table 1l");
+    let (table, _) = after.split_once("_Table 1l.").expect("its caption");
+    let transcript = run_transcript();
+    let mut codes: Vec<String> = transcript
+        .results
+        .iter()
+        .filter_map(|r| {
+            serde_json::from_str::<Value>(r).ok()?["outcome"]["code"]
+                .as_str()
+                .map(str::to_owned)
+        })
+        .collect();
+    codes.sort();
+    codes.dedup();
+    for code in &codes {
+        let (family, _) = code.split_once('.').unwrap();
+        assert!(
+            table.contains(&format!("`{code}`")) || table.contains(&format!("a `{family}.` code")),
+            "{code} is not in Table 1l"
+        );
+    }
+    assert!(codes.len() >= 18, "{codes:?}");
+}
