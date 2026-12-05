@@ -61,7 +61,7 @@ use alloc::vec::Vec;
 
 use serde_json::{Map, Value};
 
-use crate::digest::sha256_hex;
+use crate::digest::{sha256, sha256_hex};
 use crate::read::Validator;
 use crate::schema::{Declared, evaluate_declared};
 use crate::write::check::check_line;
@@ -545,7 +545,7 @@ fn with_envelope(envelope: &Envelope, returned: Map<String, Value>) -> Map<Strin
 struct Matcher<'a> {
     prior: &'a [Value],
     /// The receipt's elements by the digest of their written text, each list ascending.
-    by_text: BTreeMap<String, VecDeque<usize>>,
+    by_text: BTreeMap<[u8; 32], VecDeque<usize>>,
     used: Vec<bool>,
     /// Matched elements come after this index.
     next: usize,
@@ -554,7 +554,7 @@ struct Matcher<'a> {
 
 impl<'a> Matcher<'a> {
     fn new(prior: &'a [Value], track: bool, looks: &mut usize) -> Self {
-        let mut by_text: BTreeMap<String, VecDeque<usize>> = BTreeMap::new();
+        let mut by_text: BTreeMap<[u8; 32], VecDeque<usize>> = BTreeMap::new();
         if track {
             for (at, element) in prior.iter().enumerate() {
                 *looks += 1;
@@ -608,10 +608,8 @@ impl<'a> Matcher<'a> {
 
 /// The SHA-256 of `value`'s written text: what array elements are matched by. The text is
 /// dropped at once.
-fn text_key(value: &Value) -> Option<String> {
-    render_value(value)
-        .ok()
-        .map(|text| sha256_hex(text.as_bytes()))
+fn text_key(value: &Value) -> Option<[u8; 32]> {
+    render_value(value).ok().map(|text| sha256(text.as_bytes()))
 }
 
 /// A projected record written as its line, with the byte ranges of the leaves and member names
