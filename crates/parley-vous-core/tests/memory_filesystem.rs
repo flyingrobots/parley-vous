@@ -1195,3 +1195,80 @@ fn create_new_in_refuses_a_nul_before_it_makes_any_directory() {
         );
     }
 }
+
+// flyingrobots/parley-vous#301: the secure-path trust rule as the double implements it (the port
+// doc on `creates_anchored`). `/work/evil` is a directory another user owns and can write: a link
+// it holds could be repointed by that user.
+
+/// `/work/real` (a directory, with `file` in it) and `/work/evil`, which another user owns and
+/// can write.
+fn with_evil_dir() -> MemoryFilesystem {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/real", Access::Default).unwrap();
+    fs.create_new("/work/real/file", b"x", Access::Default).unwrap();
+    fs.create_dir_all("/work/evil", Access::Default).unwrap();
+    fs.set_owner("/work/evil", Owner::Other).unwrap();
+    fs.set_mode("/work/evil", 0o777).unwrap();
+    fs
+}
+
+#[test]
+fn a_link_reached_through_another_links_target_is_checked_where_it_is_held() {
+    let mut fs = with_evil_dir();
+    fs.symlink("/work/evil/l2", "/work/real").unwrap();
+    fs.symlink("/work/l1", "/work/evil/l2").unwrap();
+    assert!(
+        fs.create_new("/work/l1/new", b"x", Access::Default).is_err(),
+        "created through a link another user can repoint"
+    );
+    assert!(fs.metadata("/work/real/new").is_err());
+}
+
+#[test]
+fn a_final_link_an_append_follows_is_checked_where_it_is_held() {
+    let mut fs = with_evil_dir();
+    fs.symlink("/work/evil/link", "/work/real/file").unwrap();
+    assert!(
+        fs.append("/work/evil/link", b"y", IfAbsent::Fail).is_err(),
+        "appended through a link another user can repoint"
+    );
+    assert_eq!(fs.read("/work/real/file").unwrap(), b"x");
+}
+
+#[test]
+fn open_dir_checks_the_directory_holding_every_link_it_traverses() {
+    let mut fs = with_evil_dir();
+    fs.symlink("/work/evil/d", "/work/real").unwrap();
+    assert!(
+        fs.open_dir("/work/evil/d").is_err(),
+        "opened through a link another user can repoint"
+    );
+}
+
+#[test]
+fn a_writable_sticky_directory_that_ends_the_chain_is_refused() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/shared", Access::Default).unwrap();
+    fs.set_owner("/shared", Owner::Root).unwrap();
+    fs.set_mode("/shared", 0o777 | STICKY).unwrap();
+    assert!(fs.open_dir("/shared").is_err(), "no user-owned directory below it");
+    fs.create_dir_all("/shared/mine", Access::Default).unwrap();
+    fs.set_mode("/shared/mine", 0o700).unwrap();
+    assert!(fs.open_dir("/shared/mine").is_ok());
+}
+
+#[test]
+fn a_held_root_owned_anchor_operates_beneath_itself_under_the_user_only_rule() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/anchor/sub", Access::Default).unwrap();
+    fs.set_owner("/anchor", Owner::Root).unwrap();
+    fs.set_mode("/anchor", 0o755).unwrap();
+    fs.set_owner("/anchor/sub", Owner::Root).unwrap();
+    fs.set_mode("/anchor/sub", 0o755).unwrap();
+    let held = fs.open_dir("/anchor").unwrap();
+    fs.create_new_in(held, "f", b"x", Access::Default).unwrap();
+    assert!(
+        fs.create_new_in(held, "sub/g", b"x", Access::Default).is_err(),
+        "beneath the anchor, only this user's directories"
+    );
+}
