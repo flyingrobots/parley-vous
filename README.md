@@ -126,7 +126,7 @@ Every run that starts leaves a receipt on disk, whether anyone asked for it or n
 | Capability | State |
 | --- | --- |
 | A receipt for every run that reaches its bootstrap line, its path announced in that first line, before any work | Rust core |
-| A run that cannot start (no usable receipt location, unparseable arguments) normally writes one `startup.failed` line to stderr, exits `3` and leaves no receipt, so captured stderr is its evidence (spec §3.2). A host failure can change that: an empty receipt reserved before the failure stays on disk when it cannot be removed, and the writer reports its path; a clock reading no line can hold leaves stderr empty and ends the run with status `4` | Rust core |
+| A run that cannot start (no usable receipt location, unparseable arguments) normally writes one `startup.failed` line to stderr, exits `3` and leaves no receipt, so captured stderr is its evidence (spec §3.2). A host failure can change that. An empty receipt reserved before the failure may remain when its removal fails or cannot be confirmed; the writer then reports its path as the place to inspect. A clock reading no line can hold leaves stderr empty: a run that fails to start still exits `3`, and a clock that refuses during bootstrap or reservation itself ends the run with status `4` | Rust core |
 | The receipt under `.parley-vous/receipts/` in the repository, or under the XDG state directory, with its own ignore file | Rust core |
 | Raw arguments beside their resolved interpretation, and decision records (`receipt.step`) | Rust core |
 | Fields a record carries in the receipt copy only (`receiptExtra`) | Rust core |
