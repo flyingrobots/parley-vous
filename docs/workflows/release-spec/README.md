@@ -17,6 +17,22 @@ govern a tool-owned schema that a writer can emit for a tool, nor the `parley-vo
 this repository's scripts. The three version spaces stay separate (spec §4.4): a package version
 cannot confer release status on a schema.
 
+### What is inside a distribution
+
+Under [ADR 0001](../../adr/0001-the-bridge-contract.md) there is one schema set: every top-level
+schema under `schemas/`, which generation pins as `schemaSetDigest` in `generated/manifest.json`, the
+core embeds and every wrapper carries. A wrapper selects no subset of it. So a draft in that set is
+inside every distribution and blocks each of them, whatever a wrapper's own list says
+(flyingrobots/parley-vous#149). A draft is outside a distribution, and blocks none, only when it is
+not a protocol identity of that set:
+
+- a tool-owned `parley-vous.tooling.*` schema, such as this repository's script output;
+- a bridge payload under `generated/bridge/`, which has no `$id` and no version (ADR 0001);
+- a protocol-shaped document that is not under `schemas/`, so is neither generated, embedded nor
+  bundled.
+
+`scripts/release-check.test.ts` cases RLC-37 to RLC-45 hold each side of that line.
+
 The checks that existed before this rule establish that the package copies agree with the working
 tree, and `scripts/schemas.test.ts` deliberately admits a top-level schema that is a draft named
 under `## [Unreleased]`. That is right for development and is not a release permit.
@@ -72,7 +88,17 @@ A package's **inventory** is what it bundles and what it declares.
   which is how the writers and the reader state the pair they stamp on a line. In a source tree
   that is the code under the manifest's `files`; in a tarball it is every code file.
 
-Both are read as text. Nothing from the tree or the artifact under test is executed. Given a
+- **The set**: the top-level schemas the pin records, as one digest computed the way generation
+  computes `schemaSetDigest`. It must be the `schemaSetDigest` of `generated/manifest.json` in the
+  working tree, and, when the package ships a core (`core/identity.json`, or `parleyVousCore` in an
+  artifact's manifest), the one the core's identity states. The release gate binds that identity
+  to the module's own `identity` export and to the release tree ([the release gate](#the-release-gate)).
+- **The generated modules**: each file the manifest records under the package's directory, such as
+  `src/messages.generated.ts`, must have the digest the manifest records.
+
+Declared pairs include the generated public types, which spell a pair as a type
+(`_schema: { id: "…"; version: "…"; }`, and `{'id': Literal['…'], 'version': Literal['…']}` in
+Python). Both are read as text. Nothing from the tree or the artifact under test is executed. Given a
 tarball, the checker unpacks it to a temporary directory and reads `package/` there; given a `.py`
 file, it reads that file. It does not look at the neighbouring workspace for either.
 
@@ -106,6 +132,9 @@ And for the inventory and the repository:
 | The artifact is missing, is not a tarball or a `.py` file, or does not unpack to a package | `artifact.unreadable` |
 | The bundle is missing or is not in the form the sync script writes | `inventory.unreadable` |
 | The bundle holds no schema | `inventory.empty` |
+| The set the pin records is not the core's (`core/identity.json`), or not generation's (`schemaSetDigest`): the wrapper selects a subset, or carries another set | `inventory.set_differs` |
+| A generated module in the package is not the one the manifest records | `inventory.types_differ` |
+| The package ships a core whose identity states no `schemaSetDigest`, or `generated/manifest.json` states none | `inventory.unreadable` |
 | A source package's bundled definition is not the tree's schema of that pair | `copy.stale` |
 | A TypeScript bundle cannot carry the tree's schema of that pair exactly: it holds an integer a double does not hold, which the bundle, written through `JSON.parse`, holds as another value; syncing again cannot help | `copy.inexact` |
 | A released snapshot at the baseline has other bytes in the candidate | `snapshot.modified` |
@@ -127,7 +156,7 @@ the owner's one-time exception
 only their deletion, against the baseline or the frozen-since reference: an edit to one of them is
 still `snapshot.modified`, and every other released path is frozen as before.
 
-`development` refuses only what makes the source inconsistent: `artifact.unreadable`, the three
+`development` refuses only what makes the source inconsistent: `artifact.unreadable`, the five
 `inventory.*` codes, `copy.stale`, `copy.inexact`, `toplevel.differs`, the three `snapshot.*` codes,
 `pin.malformed`, `definition.unreadable` and the two `frozen_since.*` codes, since a reference the caller named and the
 check cannot use is never passed over. Everything else it reports, per package, as what blocks a
@@ -196,7 +225,7 @@ checks workflow fetches full history.
 
 ### Output
 
-JSON Lines, each stamped `_schema: {id: "parley-vous.tooling.release_check", version: "1.2.0"}`. The
+JSON Lines, each stamped `_schema: {id: "parley-vous.tooling.release_check", version: "1.3.0"}`. The
 schema is `scripts/release-check.schema.json`, and a test asserts that every line the checker
 emitted across its cases validates against it. Like the other scripts here it is repository
 tooling, not a parley program: its lines carry no `t`, `seq` or `run`.
