@@ -52,6 +52,19 @@
             }
           },
           "description": "On bridge.unknown_schema only (ADR 0001, Table 7): the complete _schema pair given, as written. It is a pair of strings, never any other value of the payload."
+        },
+        "tokens": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "On write.unrepresentable only (ADR 0001, Decision 2): each number the record holds that no double states, as written, in document order, except one that is a declared secret or holds one."
+        },
+        "withheld": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "On write.unrepresentable only: how many such numbers were left out of tokens because each is a declared secret or holds one."
         }
       },
       "description": "What happened: the handle was closed (run.closed), or why not."

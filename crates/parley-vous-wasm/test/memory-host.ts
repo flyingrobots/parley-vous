@@ -8,7 +8,8 @@
 // - The clock reads WALL and monotonic 0, always.
 // - Randomness is xorshift32 (shifts 13, 17, 5) from the state 0x2545F491, one step per byte, each
 //   byte the state's low eight bits after its step.
-// - The environment has the working directory `/work`, `XDG_STATE_HOME` `/state` and no home.
+// - The environment has the working directory `/work`, `XDG_STATE_HOME` `/state`, no home, and
+//   `PV_UNREADABLE` set to bytes that are not text (`not-unicode`).
 
 import type { Access, ByteWindow, Done, FileMetadata, FsError, IfAbsent, Ports, Result, StreamName } from "./stub-host.ts";
 
@@ -138,7 +139,10 @@ export class MemoryHost {
       },
       wall: () => WALL,
       monotonic: () => 0n,
-      var: (name) => ({ ok: name === "XDG_STATE_HOME" ? "/state" : null }),
+      var: (name) =>
+        name === "PV_UNREADABLE"
+          ? { err: { kind: "not-unicode", message: "PV_UNREADABLE is not text" } }
+          : { ok: name === "XDG_STATE_HOME" ? "/state" : null },
       currentDir: () => ({ ok: "/work" }),
       homeDir: () => ({ ok: null }),
       fill: (len) => {

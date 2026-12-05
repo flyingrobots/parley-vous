@@ -81,22 +81,27 @@ class Identity(_IdentityRequired):
     bridgeSetDigest: The bridgeSetDigest of the bridge's payload schemas the core was built with, from generated/manifest.json.
     """
 _OutcomeRequired = TypedDict('_OutcomeRequired', {'code': str})
-_OutcomeOptional = TypedDict('_OutcomeOptional', {'pointers': List[str], 'expected': str, 'given': 'SchemaPair'}, total=False)
+_OutcomeOptional = TypedDict('_OutcomeOptional', {'pointers': List[str], 'expected': str, 'given': 'SchemaPair', 'tokens': List[str], 'withheld': int}, total=False)
 
 class Outcome(_OutcomeRequired, _OutcomeOptional):
     """code: The outcome's stable code (ADR 0001, Decision 3 and Table 7): the operation's code for what happened, a refusal's included. An adapter passes a code it does not know through under that code, and never maps it to success.
     pointers: The JSON Pointers (RFC 6901) the outcome names, such as the members of a payload that do not match; never a value.
     expected: On bridge.unknown_schema only (ADR 0001, Table 7): what the operation takes where the pair was given: the payload type's name (StartConfiguration) for a payload's own _schema, or the id@version of the protocol message it expects (parley-vous.query@1.0.0) for an embedded one.
     given: On bridge.unknown_schema only (ADR 0001, Table 7): the complete _schema pair given, as written. It is a pair of strings, never any other value of the payload.
+    tokens: On write.unrepresentable only (ADR 0001, Decision 2): each number the record holds that no double states, as written, in document order, except one that is a declared secret or holds one.
+    withheld: On write.unrepresentable only: how many such numbers were left out of tokens because each is a declared secret or holds one.
     """
 _ReadAnswerRequired = TypedDict('_ReadAnswerRequired', {'outcome': Outcome})
-_ReadAnswerOptional = TypedDict('_ReadAnswerOptional', {'answer': Dict[str, Any]}, total=False)
+_ReadAnswerOptional = TypedDict('_ReadAnswerOptional', {'answer': Dict[str, Any], 'status': int, 'recorded': bool, 'left': List[str]}, total=False)
 
 class ReadAnswer(_ReadAnswerRequired, _ReadAnswerOptional):
     """The reader's answer.
 
     outcome: What happened: the read answered, or why it could not.
     answer: The answer, a parley-vous.lens or a parley-vous.page line as the reader wrote it; absent when the read did not answer.
+    status: The read's own exit status (spec §3.4), when its run ended: 4 when a sink of the read failed.
+    recorded: Whether the read's receipt confirmed its query record (spec §9): false means the next read may not find it. Present when the read was recorded or tried to be.
+    left: Every part of a read's run that was given up and remains or may remain, its receipt first; present only on run.abandoned.
     """
 _ReadRequestRequired = TypedDict('_ReadRequestRequired', {'query': Dict[str, Any]})
 
@@ -122,7 +127,7 @@ class StartConfiguration(_StartConfigurationRequired, _StartConfigurationOptiona
     inv: The identity of the question, when known before the run starts (spec §2.2).
     """
 _StartOutcomeRequired = TypedDict('_StartOutcomeRequired', {'outcome': Outcome})
-_StartOutcomeOptional = TypedDict('_StartOutcomeOptional', {'run': int, 'status': int, 'line': Dict[str, Any], 'left': List[str]}, total=False)
+_StartOutcomeOptional = TypedDict('_StartOutcomeOptional', {'run': int, 'status': int, 'line': Dict[str, Any], 'stderrRefused': bool, 'left': List[str]}, total=False)
 
 class StartOutcome(_StartOutcomeRequired, _StartOutcomeOptional):
     """What starting a run came to. A run that started is open, and the handle it is given names it to emit, end, abort and close; a run that is already over (a discovery run, or one that could not start) has no handle.
@@ -130,7 +135,8 @@ class StartOutcome(_StartOutcomeRequired, _StartOutcomeOptional):
     outcome: What happened: the run started and is open (run.started), a discovery run was written and ended (run.discovered), or why the run did not start: a startup code (spec §3.2), a refusal of the payload, or a run given up after its bootstrap line (run.abandoned).
     run: The open run's handle, issued by the core, never 0 and never issued twice in one instance: present exactly when the outcome is run.started.
     status: The exit status the process exits with (spec §3.4) when the run is already over: 0 or 4 after a discovery run, 3 when it could not start, 4 when it was given up; absent when the run is open.
-    line: The first line the run wrote, as written: the bootstrap line on stdout, or the startup.failed line on stderr; absent when none was written.
+    line: The first line the run wrote, as written: the bootstrap line on stdout, or the startup.failed line once stderr took it; absent when none was written.
+    stderrRefused: True when the run could not start, its startup.failed line was built, and stderr refused it: the line is then absent, and nothing said why the run did not start.
     left: Every part of a run given up after its bootstrap line that remains or may remain, its receipt first; absent unless the run was given up.
     """
 _ToolDeclarationRequired = TypedDict('_ToolDeclarationRequired', {'tool': str, 'version': str, 'commands': List[DeclaredCommand]})

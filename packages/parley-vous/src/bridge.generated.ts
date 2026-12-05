@@ -87,6 +87,10 @@ export interface Outcome {
     expected?: string;
     /** On bridge.unknown_schema only (ADR 0001, Table 7): the complete _schema pair given, as written. It is a pair of strings, never any other value of the payload. */
     given?: SchemaPair;
+    /** On write.unrepresentable only (ADR 0001, Decision 2): each number the record holds that no double states, as written, in document order, except one that is a declared secret or holds one. */
+    tokens?: string[];
+    /** On write.unrepresentable only: how many such numbers were left out of tokens because each is a declared secret or holds one. */
+    withheld?: number | bigint;
 }
 /** The reader's answer. */
 export interface ReadAnswer {
@@ -94,6 +98,12 @@ export interface ReadAnswer {
     outcome: Outcome;
     /** The answer, a parley-vous.lens or a parley-vous.page line as the reader wrote it; absent when the read did not answer. */
     answer?: Record<string, unknown>;
+    /** The read's own exit status (spec §3.4), when its run ended: 4 when a sink of the read failed. */
+    status?: number;
+    /** Whether the read's receipt confirmed its query record (spec §9): false means the next read may not find it. Present when the read was recorded or tried to be. */
+    recorded?: boolean;
+    /** Every part of a read's run that was given up and remains or may remain, its receipt first; present only on run.abandoned. */
+    left?: string[];
 }
 /** A question for the reader. */
 export interface ReadRequest {
@@ -123,8 +133,10 @@ export interface StartOutcome {
     run?: number;
     /** The exit status the process exits with (spec §3.4) when the run is already over: 0 or 4 after a discovery run, 3 when it could not start, 4 when it was given up; absent when the run is open. */
     status?: number;
-    /** The first line the run wrote, as written: the bootstrap line on stdout, or the startup.failed line on stderr; absent when none was written. */
+    /** The first line the run wrote, as written: the bootstrap line on stdout, or the startup.failed line once stderr took it; absent when none was written. */
     line?: Record<string, unknown>;
+    /** True when the run could not start, its startup.failed line was built, and stderr refused it: the line is then absent, and nothing said why the run did not start. */
+    stderrRefused?: boolean;
     /** Every part of a run given up after its bootstrap line that remains or may remain, its receipt first; absent unless the run was given up. */
     left?: string[];
 }

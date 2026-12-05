@@ -106,6 +106,7 @@ impl Bridge {
                     run: self.issue(*run).map(i64::from),
                     status: None,
                     line: None,
+                    stderr_refused: None,
                     left: None,
                 };
                 payload::write(&payload, &[("line", &bootstrap)])
@@ -116,6 +117,7 @@ impl Bridge {
                     run: None,
                     status: Some(i64::from(over.status)),
                     line: None,
+                    stderr_refused: None,
                     left: over.left,
                 };
                 let line = over.line.as_deref().map(|l| ("line", l));
@@ -131,6 +133,7 @@ fn refused_start(outcome: Outcome) -> Vec<u8> {
         run: None,
         status: None,
         line: None,
+        stderr_refused: None,
         left: None,
     };
     payload::write(&payload, &[])

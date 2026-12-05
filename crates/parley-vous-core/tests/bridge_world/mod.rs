@@ -10,7 +10,8 @@
 //!   `0x2545F491`, one step per byte, each byte the state's low eight bits after its step: a rule
 //!   each stub host states in its own language, and one whose low bits do not repeat within a
 //!   transcript, so no two of its runs share a run id.
-//! - The environment has the working directory `/work`, `XDG_STATE_HOME` `/state` and no home.
+//! - The environment has the working directory `/work`, `XDG_STATE_HOME` `/state`, no home, and
+//!   `PV_UNREADABLE` set to bytes that are not text (`not-unicode`).
 //!
 //! [`run_transcript`] reads `fixtures/bridge/calls.jsonl` and makes each call, returning the exact
 //! bytes of each result, the streams and every file the filesystem holds.
@@ -118,6 +119,8 @@ impl World {
         let mut env = MemoryEnvironment::new("/work");
         env.set_var("XDG_STATE_HOME", "/state");
         env.set_home_dir(None);
+        // A declared secret's variable that is not text: only the call that declares it reads it.
+        env.set_var_not_unicode("PV_UNREADABLE");
         Self {
             fs: PathOnly(fs),
             env,

@@ -9,14 +9,15 @@ takes the same paths and writes the same bytes through both:
 - The clock reads ``WALL`` and monotonic 0, always.
 - Randomness is xorshift32 (shifts 13, 17, 5) from the state 0x2545F491, one step per byte, each
   byte the state's low eight bits after its step.
-- The environment has the working directory ``/work``, ``XDG_STATE_HOME`` ``/state`` and no home.
+- The environment has the working directory ``/work``, ``XDG_STATE_HOME`` ``/state``, no home, and
+  ``PV_UNREADABLE`` set to bytes that are not text (``not-unicode``).
 """
 
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from stub_host import Err, FileMetadata, FsError, IfAbsent, Ok
+from stub_host import EnvError, Err, FileMetadata, FsError, IfAbsent, Ok
 
 WALL = 1_796_181_228_333
 MASK = 0xFFFF_FFFF
@@ -194,6 +195,8 @@ class MemoryHost:
         return 0
 
     def var(self, name: str) -> Any:
+        if name == "PV_UNREADABLE":
+            return Err(EnvError("not-unicode", "PV_UNREADABLE is not text"))
         return Ok("/state" if name == "XDG_STATE_HOME" else None)
 
     def current_dir(self) -> Any:

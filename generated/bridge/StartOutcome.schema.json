@@ -52,6 +52,19 @@
             }
           },
           "description": "On bridge.unknown_schema only (ADR 0001, Table 7): the complete _schema pair given, as written. It is a pair of strings, never any other value of the payload."
+        },
+        "tokens": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "On write.unrepresentable only (ADR 0001, Decision 2): each number the record holds that no double states, as written, in document order, except one that is a declared secret or holds one."
+        },
+        "withheld": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "On write.unrepresentable only: how many such numbers were left out of tokens because each is a declared secret or holds one."
         }
       },
       "description": "What happened: the run started and is open (run.started), a discovery run was written and ended (run.discovered), or why the run did not start: a startup code (spec §3.2), a refusal of the payload, or a run given up after its bootstrap line (run.abandoned)."
@@ -70,7 +83,11 @@
     },
     "line": {
       "type": "object",
-      "description": "The first line the run wrote, as written: the bootstrap line on stdout, or the startup.failed line on stderr; absent when none was written."
+      "description": "The first line the run wrote, as written: the bootstrap line on stdout, or the startup.failed line once stderr took it; absent when none was written."
+    },
+    "stderrRefused": {
+      "type": "boolean",
+      "description": "True when the run could not start, its startup.failed line was built, and stderr refused it: the line is then absent, and nothing said why the run did not start."
     },
     "left": {
       "type": "array",

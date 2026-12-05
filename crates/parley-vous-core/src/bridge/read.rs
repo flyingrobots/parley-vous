@@ -64,6 +64,9 @@ impl Bridge {
             &ReadAnswer {
                 outcome,
                 answer: None,
+                status: None,
+                recorded: None,
+                left: None,
             },
             &[],
         )

@@ -58,6 +58,8 @@ pub(super) fn code(code: &str) -> Outcome {
         pointers: None,
         expected: None,
         given: None,
+        tokens: None,
+        withheld: None,
     }
 }
 
@@ -70,6 +72,8 @@ pub(super) fn pointing(code: &str, mut pointers: Vec<String>) -> Outcome {
         pointers: (!pointers.is_empty()).then_some(pointers),
         expected: None,
         given: None,
+        tokens: None,
+        withheld: None,
     }
 }
 

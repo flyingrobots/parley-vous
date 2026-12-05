@@ -52,6 +52,19 @@
             }
           },
           "description": "On bridge.unknown_schema only (ADR 0001, Table 7): the complete _schema pair given, as written. It is a pair of strings, never any other value of the payload."
+        },
+        "tokens": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "On write.unrepresentable only (ADR 0001, Decision 2): each number the record holds that no double states, as written, in document order, except one that is a declared secret or holds one."
+        },
+        "withheld": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "On write.unrepresentable only: how many such numbers were left out of tokens because each is a declared secret or holds one."
         }
       },
       "description": "What happened: the read answered, or why it could not."
@@ -59,6 +72,23 @@
     "answer": {
       "type": "object",
       "description": "The answer, a parley-vous.lens or a parley-vous.page line as the reader wrote it; absent when the read did not answer."
+    },
+    "status": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "description": "The read's own exit status (spec §3.4), when its run ended: 4 when a sink of the read failed."
+    },
+    "recorded": {
+      "type": "boolean",
+      "description": "Whether the read's receipt confirmed its query record (spec §9): false means the next read may not find it. Present when the read was recorded or tried to be."
+    },
+    "left": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Every part of a read's run that was given up and remains or may remain, its receipt first; present only on run.abandoned."
     }
   }
 }
