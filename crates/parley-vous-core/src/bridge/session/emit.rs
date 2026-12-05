@@ -74,7 +74,7 @@ impl Bridge {
                 }
             }
         }
-        match open.emit_with_receipt_extra(
+        match open.run.emit_with_receipt_extra(
             host.fs,
             host.clock,
             host.streams,

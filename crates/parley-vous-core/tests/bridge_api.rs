@@ -139,7 +139,7 @@ fn every_result_reads_as_the_payload_its_operation_returns() {
         }
         seen += 1;
     }
-    assert_eq!(seen, 42, "every call of calls.jsonl is checked");
+    assert_eq!(seen, 44, "every call of calls.jsonl is checked");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -863,3 +863,6 @@ mod drilldown;
 
 #[path = "bridge_api/receipt_extra.rs"]
 mod receipt_extra;
+
+#[path = "bridge_api/start_inputs.rs"]
+mod start_inputs;
