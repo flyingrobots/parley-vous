@@ -26,6 +26,8 @@ the entry under it names each schema version it releases, and those are separate
 
 ### Added to the core
 
+- **Human stream rendering** (spec §1.2, flyingrobots/parley-vous#287). The bridge honors `--human` and `--humanize` with default prose. Native callers can supply a renderer and choose verbatim output. A failed renderer falls back to default prose, records one warning, and preserves the run status when delivery succeeds. The receipt retains the structured events.
+
 - **The bridge, first slice: start, emit, end and read exported from the core module**
   (part of flyingrobots/parley-vous#311; ADR 0001). `parley_vous_core::bridge::Bridge` is the API a language package calls, and the
   module exports it as `wit/parley-vous.wit`'s `bridge` interface: `identity`, `start`, `emit`,
