@@ -41,8 +41,12 @@ struct Counting;
 
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
+/// Allocator calls (`alloc` and growing `realloc`): a count of work that does not depend on how
+/// loaded the machine is.
+static CALLS: AtomicUsize = AtomicUsize::new(0);
 
 fn grew(by: usize) {
+    CALLS.fetch_add(1, Ordering::Relaxed);
     let now = LIVE.fetch_add(by, Ordering::Relaxed) + by;
     PEAK.fetch_max(now, Ordering::Relaxed);
 }
@@ -264,5 +268,30 @@ fn measures_large_histories() {
             records,
             &mut tiny(records),
         );
+    }
+}
+
+/// Allocator calls for one load of `w`, per receipt in it, in thousandths.
+fn calls_per_receipt(w: &World, receipts: usize) -> usize {
+    let before = CALLS.load(Ordering::Relaxed);
+    let load = load_receipts(&w.fs, &w.env, &LoadOptions::default()).unwrap();
+    let calls = CALLS.load(Ordering::Relaxed) - before;
+    drop(load);
+    calls * 1000 / receipts
+}
+
+#[test]
+fn a_loads_work_per_receipt_does_not_grow_with_the_number_of_receipts() {
+    // flyingrobots/parley-vous#409: the allocator calls a load makes, per receipt, at 1,000 and
+    // 10,000 receipts of each shape. Linear work keeps the ratio near one; a step that rescans the
+    // receipts per receipt would multiply it by about ten.
+    for (shape, small, large) in [
+        ("receipts of five", spread(5_000), spread(50_000)),
+        ("one record per receipt", tiny(1_000), tiny(10_000)),
+    ] {
+        let a = calls_per_receipt(&small, 1_000);
+        let b = calls_per_receipt(&large, 10_000);
+        println!("{shape}: {a} then {b} thousandths of a call per receipt at 1,000 and 10,000");
+        assert!(b * 4 < a * 5, "{shape}: {a} then {b}");
     }
 }

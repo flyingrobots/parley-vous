@@ -37,6 +37,7 @@ the entry under it names each schema version it releases, and those are separate
 
 ### Added to the core
 
+- **A load is shown linear in the number of receipts** (flyingrobots/parley-vous#409). `read_scale` counts the allocator calls a load makes per receipt at 1,000 and 10,000 receipts of two shapes and fails if the ratio reaches 1.25; the count is the same at both sizes (about 3,385 per five-record receipt, 1,370 per one-record receipt). The faster growth #140's timings showed was the loaded machine, not extra work; `core-query.md` says so.
 - **The core reader measured at scale** (flyingrobots/parley-vous#140). `tests/read_scale.rs` generates histories of exactly 1,000 to 100,000 records in three shapes and measures load, query and drill-down time and the memory each phase allocates; the smallest size runs in every `cargo test`. The captured numbers are in `docs/topics/parley-read/core-query.md` ("At scale"): there is no default time budget, and every read and drill-down loads the whole history. Follow-ups: #410 (a decision on reading only the receipts a drill-down names) and #409 (whether loading many receipts grows faster than linear).
 - **Human stream rendering** (spec §1.2, flyingrobots/parley-vous#287). The bridge honors `--human` and `--humanize` with default prose. Native callers can supply a renderer and choose verbatim output. A failed renderer falls back to default prose, records one warning, and preserves the run status when delivery succeeds. The receipt retains the structured events.
 
