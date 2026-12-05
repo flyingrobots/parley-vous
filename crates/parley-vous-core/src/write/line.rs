@@ -21,12 +21,10 @@ use crate::write::withhold::{ScrubbedPointer, occurs_outside_markers};
 /// The latest time a run id's 48 bits hold: 2^48-1 ms, in the year 10889.
 pub const MAX_RUN_ID_MILLIS: i64 = (1 << 48) - 1;
 
-/// A reading as the 48-bit time of a run id: clamped to 1 to [`MAX_RUN_ID_MILLIS`]. This is the
-/// run id's own timestamp and is never written as a line's `t`, which is the reading itself. It is
-/// never 0, so no generated id is the placeholder ([`PLACEHOLDER_RUN_ID`], a ULID of time 0),
-/// whatever the randomness gives.
+/// A reading as the 48-bit time of a run id: clamped to 0 to [`MAX_RUN_ID_MILLIS`]. This is the
+/// run id's own timestamp and is never written as a line's `t`, which is the reading itself.
 fn run_id_time(reading: UnixMillis) -> u64 {
-    u64::try_from(reading.get().clamp(1, MAX_RUN_ID_MILLIS)).unwrap_or(1)
+    u64::try_from(reading.get().clamp(0, MAX_RUN_ID_MILLIS)).unwrap_or(0)
 }
 
 /// A reading as a line's `t`: the reading exactly, if it is a time a line can hold (0 to 2^53-1).
@@ -52,7 +50,9 @@ pub const PLACEHOLDER_RUN_ID: &str = "00000000000000000000000000";
 /// Crockford base32, so run ids sort by the time they were made (spec §2.1).
 ///
 /// **It is never the placeholder** ([`PLACEHOLDER_RUN_ID`]), which is no run's id (spec §3.2):
-/// [`RunId::generate`] never gives it and [`RunId::parse`] refuses it, so nothing that takes a
+/// [`RunId::generate`] never gives it (the one draw that would spell it, time 0 and a random
+/// part of zeros, takes the next id, `…0001`, so ids still sort by time) and [`RunId::parse`]
+/// refuses it, so nothing that takes a
 /// `RunId` (placement, a [`LineWriter`], the bootstrap line) can be handed it. The one line that
 /// names the placeholder is written by a [`LineWriter`] the core builds for that line alone, with no
 /// `RunId` (flyingrobots/parley-vous#362).
@@ -85,6 +85,11 @@ impl RunId {
                 .iter()
                 .map(|b| char::from(CROCKFORD.get(usize::from(b & 31)).copied().unwrap_or(b'0'))),
         );
+        // Time 0 and a random part of zeros would spell the placeholder, which is no run's id:
+        // that one draw takes the next id instead. Every other draw is the id it spells.
+        if id == PLACEHOLDER_RUN_ID {
+            return Self(id).successor();
+        }
         Self(id)
     }
 

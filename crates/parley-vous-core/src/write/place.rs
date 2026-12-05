@@ -430,14 +430,23 @@ fn create_receipt<F: Filesystem>(
         let canonical = fs.canonicalize(dir).map_err(|_| Unmade::Failed)?;
         let held = fs.open_dir(&canonical).map_err(|_| Unmade::Failed)?;
         // The host leaves nothing it created when a create fails, and what is at the name now may
-        // be another's: nothing is removed here.
+        // be another's: nothing is removed here. A create can fail before its exclusive
+        // publication (while staging the file), so it never says the name is taken: the name is
+        // looked at through the handle still open before the id may go anywhere else. Only
+        // `NotFound` shows it free; anything there holds the id, and a look that fails retires
+        // it.
         if let Err(e) = fs.create_new_in(held, name, b"", Access::Default) {
-            fs.close_dir(held);
-            return Err(if e.kind() == FsErrorKind::AlreadyExists {
+            let unmade = if e.kind() == FsErrorKind::AlreadyExists {
                 Unmade::Held
             } else {
-                Unmade::Failed
-            });
+                match fs.metadata_in(held, name) {
+                    Err(look) if look.kind() == FsErrorKind::NotFound => Unmade::Failed,
+                    Ok(_) => Unmade::Held,
+                    Err(_) => Unmade::Retired,
+                }
+            };
+            fs.close_dir(held);
+            return Err(unmade);
         }
         Some(held)
     } else {
