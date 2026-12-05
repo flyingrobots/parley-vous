@@ -730,25 +730,29 @@ fn try_repo<F: Filesystem>(
             );
             return Err(RepoMiss::NotCreated(repo_dir, why));
         }
+        // Every other way the receipt directory failed shows nothing about what it holds, so the
+        // id is retired there too and never placed in the state location.
         Err(Unmade::Failed) => {
-            return Err(Relocation::new(
+            let why = Relocation::new(
                 Why::ReceiptDirUnusable,
-                format!("{repo_dir} could not be held open as a directory (a host error)"),
+                format!(
+                    "{repo_dir} could not be held open as a directory (a host error), so run id {run} is retired"
+                ),
                 "make .parley-vous/receipts a usable directory",
                 Some(&repo_dir),
-            )
-            .into());
+            );
+            return Err(RepoMiss::NotCreated(repo_dir, why));
         }
         Err(Unmade::Unlisted) => {
-            return Err(Relocation::new(
+            let why = Relocation::new(
                 Why::ReceiptDirUnlisted,
                 format!(
-                    "{repo_dir} could not be listed, so the run id could not be shown free of a sidecar directory or a receipt set aside that already holds it"
+                    "{repo_dir} could not be listed, so run id {run} could not be shown free of a sidecar directory or a receipt set aside that already holds it, and is retired"
                 ),
                 "make .parley-vous/receipts readable",
                 Some(&repo_dir),
-            )
-            .into());
+            );
+            return Err(RepoMiss::NotCreated(repo_dir, why));
         }
     };
     Ok(Place {
@@ -772,6 +776,32 @@ fn reserve<F: Filesystem>(
     fs.create_dir_all(dir, Access::Default)
         .map_err(|_| Unmade::Failed)?;
     create_receipt(fs, dir, path, left)
+}
+
+/// The outcome of an id retired in the state directory `dir`: why, for the run's failure if no id
+/// is ever placed, with what may remain.
+fn state_retired(unmade: Unmade, dir: String, path: &str, run: &str, left: Leftovers) -> NotPlaced {
+    let problem = if unmade == Unmade::Retired {
+        format!(
+            "No receipt: {path} could not be created (no space, no permission, or a host error), so run id {run} is retired"
+        )
+    } else {
+        format!(
+            "No receipt: {dir} could not be listed, and the receipt made there could not be shown gone, so run id {run} is retired"
+        )
+    };
+    NotPlaced::Retired {
+        dir,
+        failure: Box::new(StartupFailure {
+            code: StartupCode::ReceiptUnwritable,
+            problem,
+            remedy: String::from(
+                "make the state directory writable and readable, or set XDG_STATE_HOME to one that is",
+            ),
+        }),
+        left_behind: left.files,
+        ignore_created: left.ignore_created,
+    }
 }
 
 /// The startup failure when neither location can be used: it says what stopped each.
@@ -806,6 +836,19 @@ pub(crate) enum NotPlaced {
         dir: String,
         /// Why the repository location took no receipt.
         relocation: Box<Relocation>,
+        /// Paths that may remain, as in [`NotPlaced::Held`].
+        left_behind: Vec<String>,
+        /// The ignore file this attempt created, as in [`NotPlaced::Held`].
+        ignore_created: Option<String>,
+    },
+    /// The receipt could not be made in the state directory `dir` (its create failed, or it could
+    /// not be listed past and not taken back): the id is retired, and a fresh id may be placed.
+    /// `failure` says why, for the run's failure if no id is ever placed.
+    Retired {
+        /// The directory, normalised.
+        dir: String,
+        /// Why the id was retired there.
+        failure: Box<StartupFailure>,
         /// Paths that may remain, as in [`NotPlaced::Held`].
         left_behind: Vec<String>,
         /// The ignore file this attempt created, as in [`NotPlaced::Held`].
@@ -878,7 +921,12 @@ pub fn place_receipt<F: Filesystem, E: Environment>(
                 },
                 left_behind,
             ),
-            NotPlaced::Failed(failure, left) => (failure, left),
+            NotPlaced::Retired {
+                failure,
+                left_behind,
+                ..
+            } => (*failure, left_behind),
+            NotPlaced::Failed(failure, left_behind) => (failure, left_behind),
         };
         // This call returns no place to report them in, so the paths that may remain are named in
         // what the failure says. Their owner may not be known.
@@ -967,9 +1015,10 @@ pub(crate) fn place_new<F: Filesystem, E: Environment>(
     }
     let handle = match reserve(fs, &state_dir, &state_path, &mut left) {
         Ok(handle) => handle,
-        // An id retired here, for any reason, is redrawn like one evidence holds.
-        Err(Unmade::Held | Unmade::Retired | Unmade::UnlistedLeft) => {
-            return Err(left.held(state_dir));
+        Err(Unmade::Held) => return Err(left.held(state_dir)),
+        // An id retired here is redrawn, and the reason is kept for the run's failure.
+        Err(unmade @ (Unmade::Retired | Unmade::UnlistedLeft)) => {
+            return Err(state_retired(unmade, state_dir, &state_path, run, left));
         }
         Err(Unmade::Unlisted) => {
             return Err(NotPlaced::Failed(

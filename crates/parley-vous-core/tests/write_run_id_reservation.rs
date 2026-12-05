@@ -297,8 +297,9 @@ fn a_name_that_only_looks_like_a_quarantine_name_holds_nothing() {
 
 #[test]
 fn a_receipt_directory_that_cannot_be_listed_is_not_trusted_to_be_free() {
-    // The repository directory cannot be listed: the receipt goes to the state directory, says
-    // why, and leaves nothing in the repository.
+    // The repository directory cannot be listed: the id cannot be shown free there, so it is
+    // retired (Codex round 8), and a fresh id goes to the state directory, which says why. Nothing
+    // is left in the repository.
     let run = first_id();
     let (mut fs, env) = world();
     fs.create_dir_all(REPO, Access::Default).unwrap();
@@ -311,7 +312,7 @@ fn a_receipt_directory_that_cannot_be_listed_is_not_trusted_to_be_free() {
     )
     .unwrap();
     let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
-    assert_eq!(reserved.writer().id(), run);
+    assert_ne!(reserved.writer().id(), run);
     assert_eq!(reserved.place().kind, Where::State);
     let why = reserved.place().relocated.as_ref().unwrap();
     assert_eq!(why.cause, RelocationCause::ReceiptDirUnlisted);

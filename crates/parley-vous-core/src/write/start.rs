@@ -249,6 +249,46 @@ where
 /// When every draw is used up, the failure names the last collision, its id and its directory,
 /// and how many draws were not usable apart from it; the failure line takes an id no candidate
 /// had ([`failure_id`]).
+/// The failure of a start that placed no id in all its tries: the last retirement's reason when
+/// the last unusable attempt was one (a persistent create failure is not a collision), else the
+/// last collision, with the draws that were not usable counted apart.
+fn exhausted(
+    retired: Option<&StartupFailure>,
+    collision: Option<&(RunId, String)>,
+    unusable: usize,
+) -> StartupFailure {
+    let remedy = "check that the host's randomness and clock change between run ids";
+    let mut failure = match (retired, collision) {
+        (Some(failure), _) => failure.clone(),
+        (None, Some((id, dir))) => held_failure(id.as_str(), dir, remedy),
+        (None, None) => StartupFailure {
+            code: StartupCode::ReceiptUnwritable,
+            problem: String::from("No receipt: no draw gave a usable run id"),
+            remedy: String::from(remedy),
+        },
+    };
+    failure.problem = if retired.is_some() {
+        alloc::format!(
+            "{}; no run id could be placed in {} tries",
+            failure.problem,
+            RUN_ID_RETRIES + 1
+        )
+    } else {
+        alloc::format!(
+            "{}; no run id that existing evidence does not already hold could be chosen in {} tries",
+            failure.problem,
+            RUN_ID_RETRIES + 1
+        )
+    };
+    if unusable > 0 {
+        failure.problem = alloc::format!(
+            "{}; {unusable} more draws were not usable (a repeat of an id already tried, or one carrying a declared secret)",
+            failure.problem
+        );
+    }
+    failure
+}
+
 fn place_fresh<F, E, C, R>(
     fs: &mut F,
     env: &E,
@@ -266,6 +306,9 @@ where
     let mut left_behind = Vec::new();
     let mut ignore_created = None;
     let mut collision: Option<(RunId, String)> = None;
+    // The last attempt whose id was retired in the state directory, and why: when no id is ever
+    // placed, the failure is that, not a collision (a persistent create failure is not one).
+    let mut retired: Option<StartupFailure> = None;
     let mut unusable = 0_usize;
     let mut tried: Vec<RunId> = Vec::new();
     let mut held_dirs: Vec<String> = Vec::new();
@@ -319,6 +362,20 @@ where
                     held_dirs.push(dir.clone());
                 }
                 collision = Some((candidate.clone(), dir));
+                retired = None;
+            }
+            Err(NotPlaced::Retired {
+                dir,
+                failure,
+                left_behind: mut left,
+                ignore_created: created,
+            }) => {
+                left_behind.append(&mut left);
+                ignore_created = ignore_created.or(created);
+                if !held_dirs.contains(&dir) {
+                    held_dirs.push(dir);
+                }
+                retired = Some(*failure);
             }
             Err(NotPlaced::NotCreated {
                 dir,
@@ -336,26 +393,7 @@ where
             }
         }
     }
-    let remedy = "check that the host's randomness and clock change between run ids";
-    let mut failure = match &collision {
-        Some((id, dir)) => held_failure(id.as_str(), dir, remedy),
-        None => StartupFailure {
-            code: StartupCode::ReceiptUnwritable,
-            problem: String::from("No receipt: no draw gave a usable run id"),
-            remedy: String::from(remedy),
-        },
-    };
-    failure.problem = alloc::format!(
-        "{}; no run id that existing evidence does not already hold could be chosen in {} tries",
-        failure.problem,
-        RUN_ID_RETRIES + 1
-    );
-    if unusable > 0 {
-        failure.problem = alloc::format!(
-            "{}; {unusable} more draws were not usable (a repeat of an id already tried, or one carrying a declared secret)",
-            failure.problem
-        );
-    }
+    let failure = exhausted(retired.as_ref(), collision.as_ref(), unusable);
     *writer = match failure_id(&*fs, clock, randomness, &tried, &held_dirs, secrets) {
         Some(named) => LineWriter::new(named, secrets.clone()),
         // Every id the search allows carries a secret: §3.2's one case for the placeholder.
