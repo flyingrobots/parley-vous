@@ -173,7 +173,9 @@ where
     })?;
     let mut run = RunId::generate(clock, randomness);
     for _ in 0..RUN_ID_RETRIES {
-        if !config.secrets.occurs_in(run.as_str()) {
+        // The placeholder is no run's id (spec §3.2): a draw of it is redrawn like one that
+        // carries a secret.
+        if !config.secrets.occurs_in(run.as_str()) && run.as_str() != PLACEHOLDER_RUN_ID {
             break;
         }
         run = RunId::generate(clock, randomness);
@@ -273,6 +275,10 @@ where
             }
             *writer = LineWriter::new(candidate, secrets.clone());
         }
+        // The placeholder is never placed, the first draw included: no run has it.
+        if writer.run().as_str() == PLACEHOLDER_RUN_ID {
+            continue;
+        }
         tried.push(writer.run().clone());
         match place_new(fs, env, writer.run().as_str(), secrets) {
             Ok(mut place) => {
@@ -327,9 +333,11 @@ where
 /// the ids known to be taken is used **unproven**. That is accepted by the retention threat
 /// model (owner's ruling of 2026-12-04, `retain` module, "Threat model"): run-id uniqueness is
 /// probabilistic, not an enforced invariant, and a random source that repeats every candidate
-/// together with a host error at the last listing is outside the guarantee (spec §2.1). When
-/// every step carries a declared secret, the line names the placeholder, §3.2's one case for it,
-/// and never otherwise.
+/// together with a host error at the last listing is outside the guarantee (spec §2.1). Ids that
+/// carry a declared secret have an allowance of their own, [`RUN_ID_RETRIES`] and one more, so
+/// they never use up the taken steps; only when that allowance is spent does the line name the
+/// placeholder, §3.2's one case for it, and never otherwise (the taken steps cannot run out: see
+/// the budget below).
 fn failure_id<F: Filesystem, C: Clock, R: Randomness>(
     fs: &F,
     clock: &mut C,
@@ -338,30 +346,64 @@ fn failure_id<F: Filesystem, C: Clock, R: Randomness>(
     dirs: &[String],
     secrets: &SecretSet,
 ) -> RunId {
+    // A directory that cannot be listed adds no names: the id found is then unproven (spec
+    // §2.1), and is used all the same, as the first usable one.
     let mut names = Vec::new();
-    let mut listed = true;
     for dir in dirs {
-        match fs.list_dir(dir) {
-            Ok(mut found) => names.append(&mut found),
-            Err(_) => listed = false,
+        if let Ok(mut found) = fs.list_dir(dir) {
+            names.append(&mut found);
         }
     }
-    let mut id = RunId::generate(clock, randomness);
-    let mut unproven = None;
-    for _ in 0..tried.len() + names.len() + 2 {
-        let taken = tried.contains(&id)
+    let first = RunId::generate(clock, randomness);
+    // Every taken id is a candidate, the placeholder or a name listed, so this many taken steps
+    // always reach one that is none of them. Ids that carry a secret have an allowance of their
+    // own, so they never use up the search for a free one.
+    let taken_budget = tried.len() + names.len() + 2;
+    let found = first_free(first, taken_budget, RUN_ID_RETRIES + 1, |id| {
+        if secrets.occurs_in(id.as_str()) {
+            Step::Secret
+        } else if tried.contains(id)
             || id.as_str() == PLACEHOLDER_RUN_ID
-            || secrets.occurs_in(id.as_str())
-            || names_hold(&names, id.as_str());
-        if !taken {
-            if listed {
-                return id;
-            }
-            unproven.get_or_insert(id.clone());
+            || names_hold(&names, id.as_str())
+        {
+            Step::Taken
+        } else {
+            Step::Free
         }
+    });
+    found.unwrap_or_else(RunId::placeholder)
+}
+
+/// What one step of the search for a failure id found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// Usable: none of the ids known to be taken, and free of a secret.
+    Free,
+    /// It carries a declared secret.
+    Secret,
+    /// A candidate, the placeholder, or held by a name listed.
+    Taken,
+}
+
+/// From `id`, its successors until `judge` finds one [`Step::Free`], which is returned at once:
+/// one judgement per step. At most `taken` steps may be judged [`Step::Taken`] and `secret`
+/// judged [`Step::Secret`]; `None` when one more of either is found.
+fn first_free(
+    mut id: RunId,
+    taken: usize,
+    secret: usize,
+    mut judge: impl FnMut(&RunId) -> Step,
+) -> Option<RunId> {
+    let (mut taken_left, mut secret_left) = (taken, secret);
+    loop {
+        let left = match judge(&id) {
+            Step::Free => return Some(id),
+            Step::Taken => &mut taken_left,
+            Step::Secret => &mut secret_left,
+        };
+        *left = left.checked_sub(1)?;
         id = id.successor();
     }
-    unproven.unwrap_or_else(RunId::placeholder)
 }
 
 /// Writes the one `startup.failed` line to stderr: `seq` 0, the run's identity, `tool` and `v`, the
