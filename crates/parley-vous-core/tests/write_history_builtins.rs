@@ -555,6 +555,53 @@ fn custom_refusal_prose_is_scrubbed_and_a_non_string_remedy_is_omitted() {
 }
 
 #[test]
+fn callback_warning_records_each_replacement_in_receipt_and_history() {
+    // Spec §5.3: each changed field has a redaction event naming the warning's seq and pointer.
+    let transform = ContextualTransform(|record: Value, _| {
+        if record["decision"] == "checked" {
+            Err(ProjectionError::refuse(
+                "tool.refused",
+                "private issue at private site",
+                Some("visit private site"),
+            ))
+        } else {
+            Ok(Some(record))
+        }
+    });
+    let c = copies(
+        Some((
+            TransformIdentity::new("checked", "checked"),
+            Box::new(transform),
+        )),
+        How {
+            secrets: &["private"],
+            ..how("tool")
+        },
+        &[json!("data")],
+    );
+    let warning = line(&c.stderr, "warning");
+    assert_eq!(warning["code"], "tool.refused");
+    assert_eq!(warning["problem"], "[redacted] issue at [redacted] site");
+    assert_eq!(warning["remedy"], "visit [redacted] site");
+    assert!(!c.stderr.contains("private"));
+    for copy in [&c.receipt, &c.segment] {
+        assert!(!copy.contains("private"));
+        assert_eq!(line(copy, "warning"), warning);
+        let records = parsed(copy);
+        let places: Vec<_> = records
+            .iter()
+            .filter(|r| r["event"] == "redaction" && r["in"] == warning["seq"])
+            .map(|r| {
+                assert!(r["seq"].as_u64().unwrap() > warning["seq"].as_u64().unwrap());
+                r["at"].as_str().unwrap()
+            })
+            .collect();
+        assert_eq!(places, ["/problem", "/remedy"]);
+        assert_eq!(line(copy, "end")["redacted"], true);
+    }
+}
+
+#[test]
 fn receipt_only_free_members_never_inherit_writer_identity() {
     use parley_vous_core::write::Scrub;
     let (mut h, mut p) = (host(), proc());
@@ -637,28 +684,40 @@ fn terminal_refusal_keeps_legacy_copy_types_and_the_callback_diagnostic() {
     copy_type::<WithholdCause>();
     copy_type::<TransformFailed>();
     let (mut h, mut p) = (host(), proc());
-    let mut run = start_with(&mut h, &mut p, how("tool"), |r| {
-        let callback = ContextualTransform(|v: Value, _| {
-            if v["event"] == "end" {
-                Err(ProjectionError::refuse(
-                    "tool.refused",
-                    "test refused end",
-                    None,
-                ))
-            } else {
-                Ok(Some(v))
-            }
-        });
-        r.project_history(TransformIdentity::new("test", "test"), Box::new(callback))
-            .unwrap();
-    });
+    let mut run = start_with(
+        &mut h,
+        &mut p,
+        How {
+            secrets: &["private"],
+            ..how("tool")
+        },
+        |r| {
+            let callback = ContextualTransform(|v: Value, _| {
+                if v["event"] == "end" {
+                    Err(ProjectionError::refuse(
+                        "tool.refused",
+                        "private refused end",
+                        Some("retry private"),
+                    ))
+                } else {
+                    Ok(Some(v))
+                }
+            });
+            r.project_history(TransformIdentity::new("test", "test"), Box::new(callback))
+                .unwrap();
+        },
+    );
     assert!(run.history_refusal().is_none());
     let ended = run.end(&mut h.fs, &mut h.clock, &mut p.streams, 0).unwrap();
     assert_eq!(ended.history_withheld, Some(WithholdCause::Refused));
     let refusal = run.history_refusal().unwrap();
     assert_eq!(
         (refusal.code(), refusal.problem(), refusal.remedy()),
-        ("tool.refused", "test refused end", None)
+        (
+            "tool.refused",
+            "[redacted] refused end",
+            Some("retry [redacted]")
+        )
     );
     assert_eq!(line(&receipt_text(&h, &run), "end")["status"], 0);
     assert!(!text(&h, SEGMENT).contains("tool.refused"));
