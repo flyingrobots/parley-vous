@@ -9,6 +9,8 @@ the entry under it names each schema version it releases, and those are separate
 
 ### Added to the Rust adapter
 
+- **The `parley-vous` command, `query` and `open`** (part of [#138](https://github.com/flyingrobots/parley-vous/issues/138)). The crate builds a `parley-vous` binary that reads the working directory's receipts from a shell: `query --asker TOOL --view VIEW` answers with the core's digest, over the whole history unless `--from` and `--to` say otherwise, and `open RUN:SEQ...` is the core's drill-down. Each is the bridge's read, recorded under `parley-vous` and the crate's version. Every line it prints is the core's: `--schema` and `--help` are the core's discovery, and a bad argument or a question the core refuses is the core's `startup.failed` with status 3. `open` prints no line carrying the opened records, which the core does not write yet; `doctor` and `--human` are not built. See [the command's reference](docs/topics/parley-read/core-cli.md).
+
 - Native programs construct the adapter with `Adapter::new()?`. It checks the linked core version and both schema-set digests against the identities shipped with the crate and returns `bridge.schema_set_mismatch` before startup on a difference. [#315](https://github.com/flyingrobots/parley-vous/issues/315)
 
 - The Unix crate `parley-vous` links the core directly. Rust tools can start a handler, emit records, open receipts and query a digest. The adapter supplies filesystem access, process streams, clocks, environment and OS randomness. The crate is available in the workspace pending the coordinated release. [#242](https://github.com/flyingrobots/parley-vous/issues/242)
@@ -42,6 +44,7 @@ the entry under it names each schema version it releases, and those are separate
 
 ### Fixed in the core
 
+- **A read that cannot start reports its status through the bridge** (found on PR #425, part of #138). The bridge's `read` answered a read whose own run could not start with its startup code and no `status`, so a caller could not tell a delivered `startup.failed` line from one stderr refused. It now gives `status` 3 (spec §3.2), or 4 when stderr refused the line, which outranks it (§3.4).
 - **A read without a working directory says so** (flyingrobots/parley-vous#427). A query or a drill-down whose working directory could not be read returned having written nothing; it now writes spec §3.2's one `startup.failed` line (`startup.receipt_unwritable`) on stderr, as a tool's own start does, and the bridge's `read` answers with that startup code. `QueryError::Cwd` and the bridge outcome `read.cwd_unavailable` are gone.
 
 ### Added to the core
