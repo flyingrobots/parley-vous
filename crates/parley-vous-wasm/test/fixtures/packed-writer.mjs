@@ -70,6 +70,72 @@ assert.deepEqual(JSON.parse(hook(() => refuse("tool.private", "keep private"))).
 assert.equal(JSON.parse(hook(() => null)).action, "withhold");
 assert.equal(JSON.parse(hook(() => { throw new Error("callback"); })).action, "failed");
 
+// Host callbacks use the core's one selection for credentials, argument resolution and entry.
+const activity = [];
+const secret = "fixture-private-argument";
+const declared = {
+  ...declaration,
+  commands: {
+    other: { ...declaration.commands.go, secrets: ["other_source"] },
+    go: { ...declaration.commands.go, secrets: ["first_source", "second_source", "--token"] },
+  },
+  sources: {
+    other_source() { assert.fail("unselected credential resolver"); },
+    async first_source() { activity.push("source 1"); console.log("source capture"); return true; },
+    async second_source() { activity.push("source 2"); throw new Error("unavailable"); },
+  },
+};
+const received = ["operand", "--token", secret, "--help", "--", "go"];
+const resolvedOptions = {
+  ...options,
+  async resolved(args, command) {
+    activity.push("resolved");
+    assert.equal(command, "go"); assert.deepEqual(args, received);
+    console.log("resolved capture");
+    return { command, huge: 9007199254740993n };
+  },
+  async inputs(args, command) {
+    activity.push("inputs");
+    assert.equal(command, "go"); assert.deepEqual(args, received);
+    return [{ path: "-", role: "stdin", digestAtEnd: true }];
+  },
+};
+let resolverReceipt;
+const invocation = { argv: ["--dry-run", "go", "operand", "--token", secret, "--", "--help", "--", "go"] };
+assert.equal(await conductCoreWriter(declared, invocation, resolvedOptions, (run, args) => {
+  activity.push("handler"); assert.deepEqual(args, received); resolverReceipt = run.receiptPath;
+}), 0);
+assert.deepEqual(activity, ["source 1", "source 2", "resolved", "inputs", "handler"]);
+const savedText = readFileSync(resolverReceipt, "utf8");
+assert.ok(savedText.includes('"huge":9007199254740993'));
+assert.ok(!savedText.includes(secret));
+const saved = savedText.trim().split("\n").map(JSON.parse);
+assert.deepEqual(saved[0].redacted.sources, ["first_source"]);
+assert.deepEqual(saved.filter(line => line.phase === "console" || line.detail?.method === "log")
+  .map(line => line.detail?.text), ["source capture", "resolved capture"]);
+activity.length = 0;
+assert.equal(await conductCoreWriter(declared, { argv: ["--help", "go"] }, resolvedOptions,
+  () => assert.fail("discovery entered handler")), 0);
+assert.deepEqual(activity, ["source 1", "source 2"]);
+const discovery = stdout.flatMap(line => line.trim().split("\n")).map(line => {
+  try { return JSON.parse(line); } catch { return {}; }
+}).filter(line => line.event === "run").at(-1);
+assert.ok(readFileSync(discovery.paths.receipt, "utf8").includes("source capture"));
+activity.length = 0;
+const failureOffset = stderr.length;
+assert.equal(await conductCoreWriter(declared, invocation, {
+  ...resolvedOptions,
+  resolved() { activity.push("resolved"); throw new Error("bad argument " + secret); },
+}, () => assert.fail("invalid arguments entered handler")), 3);
+assert.deepEqual(activity, ["source 1", "source 2", "resolved"]);
+const failureText = stderr.slice(failureOffset).join("");
+assert.equal(JSON.parse(failureText).code, "startup.arguments_invalid");
+assert.ok(!failureText.includes(secret));
+activity.length = 0;
+assert.equal(await conductCoreWriter(declared, { argv: ["unrecognised"] }, resolvedOptions,
+  () => assert.fail("unknown command entered handler")), 3);
+assert.deepEqual(activity, []);
+
 let entered = false;
 assert.equal(await conductCoreWriter(declaration, { argv: ["--help"] }, options, () => { entered = true; }), 0);
 assert.equal(entered, false);

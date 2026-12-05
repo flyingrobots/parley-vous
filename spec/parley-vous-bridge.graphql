@@ -292,6 +292,8 @@ type InvocationPlan @parley_vous_payload @parley_vous_closed {
   outcome: Outcome!
   "Present exactly when the arguments were understood. On a startup refusal, call start with the original argv so the core reports the failure."
   selection: InvocationSelection @parley_vous_optional
+  "The stream mode chosen by argv when command selection failed. Absent for a plan or a bridge payload refusal."
+  humanOnFailure: Boolean @parley_vous_optional
 }
 
 "How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them."
