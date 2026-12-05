@@ -49,6 +49,7 @@ mod bounds;
 mod budget;
 mod bundle;
 mod defect;
+mod direct;
 mod file;
 mod fold;
 pub(crate) mod identity;
@@ -83,6 +84,7 @@ pub use bundle::{
     Bundle, BundleSource, FoldRefusal, LoadedRecord, Projection, SidecarResolution, SidecarState,
 };
 pub use defect::{Defect, DefectCode};
+pub use direct::{Resolution, RunsLoad, Unlocated, UnlocatedWhy, load_runs};
 pub use file::{
     FileRead, LineOutcome, PairStatus, ReadError, ReadOptions, Record, Source, Violation,
     read_receipt_file, scan_line,
