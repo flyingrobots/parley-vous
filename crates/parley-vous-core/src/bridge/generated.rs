@@ -11,6 +11,24 @@
     ::serde::Serialize,
     ::serde::Deserialize
 )]
+pub enum CaptureContract {
+    #[serde(rename = "console_v1")]
+    ConsoleV1,
+    #[serde(rename = "stdout_v1")]
+    StdoutV1,
+    #[serde(rename = "stderr_v1")]
+    StderrV1,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
 pub enum DiagnosticContract {
     #[serde(rename = "uncaught_v1")]
     UncaughtV1,
@@ -181,6 +199,22 @@ pub struct AbortOutcome {
     pub outcome: Outcome,
     /// Every part of the run's bundle that remains or may remain, its receipt first: empty only when nothing does. A listed path may or may not still exist; an unlisted one is known gone.
     pub left: ::alloc::vec::Vec<::alloc::string::String>,
+}
+/// A host captured stray process output before it reached the protocol streams.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CaptureRequest {
+    /// The capture source selects the fixed receipt.step wording and detail keys.
+    pub contract: CaptureContract,
+    /// The captured JavaScript console method. Required only for console_v1.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_capture_request_method",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub method: ::core::option::Option<::alloc::string::String>,
+    /// The captured text, scrubbed with the run’s declared secrets.
+    pub text: ::alloc::string::String,
 }
 /// What closing a handle came to.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -803,6 +837,23 @@ pub struct SchemaPair {
 pub struct StartConfiguration {
     /// The arguments the program was given after its own name, in order, as received.
     pub argv: ::alloc::vec::Vec<::alloc::string::String>,
+    /// Names of declared logical sources the running command’s resolvers found present, never their credential values.
+    #[serde(rename = "presentSources")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_configuration_present_sources",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub present_sources: ::core::option::Option<
+        ::alloc::vec::Vec<::alloc::string::String>,
+    >,
+    /// Output captured by the package before start. The core writes these receipt steps in order after the head, including on discovery runs.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_configuration_captured",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub captured: ::core::option::Option<::alloc::vec::Vec<CaptureRequest>>,
     /// The adapter's renderer slot when the invocation selects human output.
     #[serde(rename = "humanRenderer")]
     #[serde(
@@ -974,6 +1025,11 @@ where
             )
         }
     }
+}
+fn deserialize_capture_request_method<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "method")
 }
 fn deserialize_declared_command_errors<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -1308,6 +1364,14 @@ fn deserialize_read_request_reader<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<ReaderPackage>, D::Error> {
     refuse_null_field(deserializer, "reader")
 }
+fn deserialize_start_configuration_captured<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<CaptureRequest>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "captured")
+}
 fn deserialize_start_configuration_history_projection<
     'de,
     D: ::serde::Deserializer<'de>,
@@ -1333,6 +1397,14 @@ fn deserialize_start_configuration_inv<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "inv")
+}
+fn deserialize_start_configuration_present_sources<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "presentSources")
 }
 fn deserialize_start_configuration_resolved<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
