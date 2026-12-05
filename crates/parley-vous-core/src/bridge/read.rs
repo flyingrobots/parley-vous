@@ -53,7 +53,7 @@ impl Bridge {
     /// | a `query.` code | `plan_query` refused the question; the pointers name each field it refused, under `/query`. Nothing is written |
     /// | `query.over_budget` | the read ran and was recorded, and declined on its budget (`read::QueryOutcome::Declined`): `status` is its exit status, 2 or 4, and `recorded` whether the receipt confirmed the query record. It wrote no digest |
     /// | `read.receipts_unlocatable` | the receipts could not be located: the read's run reported it and ended with `status` |
-    /// | `read.cwd_unavailable`, `read.environment_unreadable` | the working directory, or a declared secret's variable, could not be read; nothing is written |
+    /// | `read.environment_unreadable` | a declared secret's variable could not be read; nothing is written. A working directory that cannot be read is a startup failure, `startup.receipt_unwritable`, with its one line (spec §3.2) |
     /// | a `startup.` code, `port.clock_refused` | the read's own run could not start |
     /// | `run.abandoned` | the read's head could not be built or written: its run was taken back, and `left` names every part of it that remains or may remain |
     /// | a `write.` code | a line of the read's run was refused |
@@ -213,7 +213,6 @@ fn field(field: RefusalField) -> &'static str {
 
 fn failed(error: &QueryError) -> Outcome {
     match error {
-        QueryError::Cwd(_) => outcome::code("read.cwd_unavailable"),
         QueryError::Secrets(_) => outcome::code("read.environment_unreadable"),
         QueryError::Start(StartError::Failed(failed)) => {
             outcome::code(failed.failure.code.as_str())
