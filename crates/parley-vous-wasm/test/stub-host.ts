@@ -35,6 +35,8 @@ export type Done = Result<null, FsError>;
 
 /** What a host provides: one function per port operation, in the WIT's terms. */
 export interface Ports {
+  /** Invoke a versioned package callback. A missing slot returns an unreadable reply. */
+  invokeCallback?(slot: number, request: Uint8Array): Uint8Array;
   read(path: string): Result<Uint8Array, FsError>;
   readAt(path: string, window: ByteWindow): Result<Uint8Array, FsError>;
   metadata(path: string): Result<FileMetadata, FsError>;
@@ -118,6 +120,7 @@ export interface Conformance {
 export interface Bridge {
   identity(): Uint8Array;
   start(declaration: Uint8Array, configuration: Uint8Array): Uint8Array;
+  uncaught(run: number, request: Uint8Array): Uint8Array;
   input(run: number, request: Uint8Array): Uint8Array;
   emit(run: number, request: Uint8Array): Uint8Array;
   end(run: number, status: number): Uint8Array;
@@ -451,6 +454,12 @@ function hostImports(mem: GuestMemory, ports: Ports): WebAssembly.Imports {
       "home-dir": (ret: number) =>
         lowerEnvResult(mem, ret, ports.homeDir(), (at, ok) => lowerOptionString(mem, at, ok)),
     },
+    [`${PREFIX}callbacks`]: {
+      invoke: (slot: number, ptr: number, len: number, ret: number) => {
+        const reply = ports.invokeCallback?.(slot >>> 0, mem.bytes(ptr, len)) ?? new Uint8Array();
+        mem.setPair(ret, mem.putBytes(reply));
+      },
+    },
     [`${PREFIX}randomness`]: {
       fill: (len: number, ret: number) => mem.setPair(ret, mem.putBytes(ports.fill(len >>> 0))),
     },
@@ -555,6 +564,7 @@ export function instantiate(module: WebAssembly.Module, ports: Ports): Core {
   const bridge: Bridge = {
     identity: () => viaBridge("identity", []),
     start: (declaration, configuration) => viaBridge("start", [...mem.putBytes(declaration), ...mem.putBytes(configuration)]),
+    uncaught: (handle, request) => viaBridge("uncaught", [run(handle), ...mem.putBytes(request)]),
     input: (handle, request) => viaBridge("input", [run(handle), ...mem.putBytes(request)]),
     emit: (handle, request) => viaBridge("emit", [run(handle), ...mem.putBytes(request)]),
     end: (handle, status) => viaBridge("end", [run(handle), unsignedBits(status, 8, "exit status")]),

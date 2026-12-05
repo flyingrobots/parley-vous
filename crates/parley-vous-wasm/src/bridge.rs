@@ -49,6 +49,10 @@ impl Guest for Exports {
         hosted(|bridge, host| bridge.emit(host, run, &request))
     }
 
+    fn uncaught(run: u32, request: Vec<u8>) -> Vec<u8> {
+        hosted(|bridge, host| bridge.uncaught(host, run, &request))
+    }
+
     fn input(run: u32, request: Vec<u8>) -> Vec<u8> {
         hosted(|bridge, host| bridge.input(host, run, &request))
     }

@@ -100,3 +100,78 @@ fn history_slot_is_checked_and_only_changes_the_stream_copy() {
     assert!(history.contains("projected"));
     assert!(!history.contains("original"));
 }
+
+#[test]
+fn configuration_refusals_report_the_callback_fields_before_bootstrap() {
+    for (config, expected, pointers) in [
+        (
+            json!({"humanRenderer":{"slot":1}}),
+            "bridge.callback_unavailable",
+            vec!["/humanRenderer/slot"],
+        ),
+        (
+            json!({"humanRenderer":{"slot":-1}}),
+            "bridge.payload_invalid",
+            vec!["/humanRenderer/slot"],
+        ),
+        (
+            json!({"historyProjection":{"kind":"host","values":[]}}),
+            "bridge.payload_invalid",
+            vec![
+                "/historyProjection/name",
+                "/historyProjection/slot",
+                "/historyProjection/source",
+                "/historyProjection/values",
+            ],
+        ),
+    ] {
+        let mut b = Bridge::new();
+        let mut w = World::new();
+        let mut config = config;
+        config["argv"] = json!(["count"]);
+        let result = start(&mut b, &mut w, COUNT, &config.to_string());
+        assert_eq!(code(&result), expected);
+        assert_eq!(super::pointers(&result), pointers);
+        assert!(w.stdout().is_empty() && w.files().is_empty());
+    }
+}
+
+#[test]
+fn both_builtins_can_be_selected_without_a_host_slot() {
+    for (projection, original, expected) in [
+        (
+            json!({"kind":"declared","values":["local-name"]}),
+            "local-name".to_owned(),
+            "[redacted]",
+        ),
+        (
+            json!({"kind":"suspected"}),
+            format!("AKIA{}", "X".repeat(16)),
+            "history.suspected_secret",
+        ),
+    ] {
+        let mut b = Bridge::new();
+        let mut w = World::new();
+        w.env.set_var("PARLEY_VOUS_HISTORY", "/work/history");
+        let mut h = super::history::anchored(&mut w);
+        let cfg = json!({"argv":["count"],"historyProjection":projection}).to_string();
+        let begun = value(b.start(&mut h, COUNT.as_bytes(), cfg.as_bytes()));
+        assert_eq!(code(&begun), "run.started");
+        let request = json!({"route":"stdout","record":{"event":"count.result","note":original,"_schema":{"id":"count.result","version":"1.0.0"}}});
+        assert_eq!(
+            code(&value(b.emit(&mut h, 1, request.to_string().as_bytes()))),
+            "write.written"
+        );
+        let file = |name: &str| {
+            String::from_utf8(
+                h.fs.read(begun["line"]["paths"][name].as_str().unwrap())
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        assert!(file("receipt").contains(&original));
+        let segment = file("history");
+        assert!(!segment.contains(&original));
+        assert!(segment.contains(expected), "{segment}");
+    }
+}

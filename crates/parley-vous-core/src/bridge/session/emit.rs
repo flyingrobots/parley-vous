@@ -5,13 +5,48 @@ use alloc::vec::Vec;
 use serde_json::{Map, Value};
 
 use super::{Bridge, Host};
-use crate::bridge::generated::{EmitOutcome, EmitRequest, Route};
+use crate::bridge::generated::{EmitOutcome, EmitRequest, Route, UncaughtRequest};
 use crate::bridge::outcome::{self, Outcome};
 use crate::bridge::payload::{self, EMIT_REQUEST};
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{self, Emitted, Record, Refusal, Scrub};
 
 impl Bridge {
+    /// Reports a handler exception. Only the explanation, remedy and receipt-only stack come
+    /// from the package. The writer defines the code, schema, event identity and stderr route.
+    pub fn uncaught<F: Filesystem, E, C: Clock, R, S: Streams>(
+        &mut self,
+        host: &mut Host<'_, F, E, C, R, S>,
+        run: u32,
+        bytes: &[u8],
+    ) -> Vec<u8> {
+        let Some(open) = self.runs.get_mut(&run) else {
+            return emit_outcome(outcome::code(outcome::UNKNOWN_HANDLE), None);
+        };
+        let request: UncaughtRequest = match payload::read(bytes, &payload::UNCAUGHT_REQUEST) {
+            Ok(request) => request,
+            Err(refused) => return emit_outcome(refused, None),
+        };
+        match open.run.uncaught_with_context(
+            host.fs,
+            host.clock,
+            host.streams,
+            &request.problem,
+            request.remedy.as_deref(),
+            request.stack.as_deref(),
+        ) {
+            Ok(written) => emit_outcome(
+                outcome::code(if written.receipt {
+                    outcome::RECORD_WRITTEN
+                } else {
+                    outcome::RECORD_UNCONFIRMED
+                }),
+                Some(&written),
+            ),
+            Err(refused) => emit_outcome(outcome::refusal(&refused, ""), None),
+        }
+    }
+
     /// Writes one caller-provided record to the run and returns an [`EmitOutcome`]. Both
     /// `record` and `receiptExtra` are scrubbed as tool data. The core validates their copies,
     /// assigns one event identity and records any redactions. An invalid payload names the
