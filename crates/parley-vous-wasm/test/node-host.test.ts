@@ -1,14 +1,14 @@
 // A host that cannot hold a directory open, on a real filesystem, through the module
 // (flyingrobots/parley-vous#309): `node-host.ts` over Bun's `node:fs`, which has no `openat`. It
-// answers `creates-anchored` with false and refuses every directory-handle operation, and the
-// core takes its documented fallback: the receipt is created by path and holds no directory, and a
-// declared tree has no digest. The host's own secure-path rule, which the core relies on for a
+// answers `creates-anchored` and retention's two capability queries with false and refuses every
+// directory-handle operation, and the core takes its documented fallback: the receipt is created by
+// path and holds no directory, a declared tree has no digest, and a run has no retention. The host's own secure-path rule, which the core relies on for a
 // receipt created by path, refuses a directory others can write, and the core relocates.
 //
 // Runs only when PARLEY_VOUS_WASM_MODULE names the built module (see boundary.test.ts).
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nodePorts } from "./node-host.ts";
@@ -61,6 +61,21 @@ if (modulePath === undefined) {
       expect(probeOver(nodePorts({ cwd: scratch() })).createsAnchored()).toBe(false);
     });
 
+    test("answers both of retention's capability queries with false through the module", () => {
+      const probe = probeOver(nodePorts({ cwd: scratch() }));
+      expect([probe.supportsRenameIn(), probe.supportsRemoveDirAllIn()]).toEqual([false, false]);
+    });
+
+    test.each([[false], [true]])("a run that declares deletion retains nothing, dry run %p, and is never asked to rename", (dryRun) => {
+      const work = scratch();
+      const host = recording(nodePorts({ cwd: work, home: join(work, "home") }));
+      const probe = probeOver(host.ports);
+      expect(probe.retain("tool", 100n, false)).toEqual({ ok: "NotPerformed(NoHeldDirectory)" });
+      expect(probe.retain("tool", 1n, dryRun)).toEqual({ ok: "NotPerformed(NoHeldDirectory)" });
+      expect(readdirSync(join(work, ".parley-vous", "receipts")).filter((name) => name.endsWith(".jsonl"))).toHaveLength(2);
+      expect(host.names.filter((name) => name.endsWith("In"))).toEqual([]);
+    });
+
     test("refuses open-dir and open-dir-to-read with other", () => {
       const dir = scratch();
       const probe = probeOver(nodePorts({ cwd: dir }));
@@ -78,7 +93,10 @@ if (modulePath === undefined) {
         probe.metadataIn(1, "x"),
         probe.listDirIn(1, ""),
         probe.readIn(1, "x"),
-      ].map((result) => ("err" in result ? result.err.kind.tag : "ok"))).toEqual(["other", "other", "other", "other", "other", "other"]);
+        probe.readAtIn(1, "x", { offset: 0n, maxLen: 1 }),
+        probe.renameIn(1, "x", "y"),
+        probe.removeDirAllIn(1, "x"),
+      ].map((result) => ("err" in result ? result.err.kind.tag : "ok"))).toEqual(Array(9).fill("other"));
       expect(existsSync(join(dir, "x"))).toBe(false);
     });
 

@@ -1,7 +1,8 @@
 //! The native calling convention. The core owns every protocol decision.
 use crate::bridge::{
-    AbortOutcome, Bridge, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, Host, Identity,
-    ReadAnswer, ReadRequest, StartConfiguration, StartOutcome, ToolDeclaration,
+    AbortOutcome, Bridge, CaptureRequest, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome,
+    HookAction, HookReply, HookRequest, Host, Identity, InputOutcome, InputRequest, ReadAnswer,
+    ReadRequest, StartConfiguration, StartOutcome, ToolDeclaration, UncaughtRequest,
 };
 use crate::{
     NativeClock, NativeEnvironment, NativeFilesystem, NativeRandomness, NativeStreams, read,
@@ -14,7 +15,6 @@ pub type NativeHost<'a> =
     Host<'a, NativeFilesystem, NativeEnvironment, NativeClock, NativeRandomness, NativeStreams>;
 
 /// One bridge and its native host. Handles belong to the instance that starts them.
-#[derive(Default)]
 pub struct Adapter {
     bridge: Bridge,
     fs: NativeFilesystem,
@@ -29,6 +29,9 @@ pub struct Adapter {
 pub enum AdapterError {
     /// A typed bridge payload could not be encoded or decoded.
     Json(serde_json::Error),
+    /// The linked core version or one of its schema-set digests differs from the adapter’s
+    /// independent package pins (ADR 0001).
+    SchemaSetMismatch,
     /// The core reported a handle outside the bridge's integer range.
     Handle(std::num::TryFromIntError),
     /// A handler returned an error. Its handle remains available for explicit recovery.
@@ -44,6 +47,7 @@ impl fmt::Display for AdapterError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Json(e) => write!(f, "bridge payload: {e}"),
+            Self::SchemaSetMismatch => f.write_str("bridge.schema_set_mismatch"),
             Self::Handle(e) => write!(f, "bridge handle: {e}"),
             Self::Handler { run, source } => write!(f, "handler for run {run}: {source}"),
         }
@@ -53,6 +57,7 @@ impl std::error::Error for AdapterError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Json(e) => Some(e),
+            Self::SchemaSetMismatch => None,
             Self::Handle(e) => Some(e),
             Self::Handler { source, .. } => Some(source.as_ref()),
         }
@@ -82,6 +87,79 @@ pub struct HandledRun {
 }
 
 impl Adapter {
+    /// Check the directly linked core against the identities compiled into this adapter
+    /// package, before constructing a host or allowing any operation.
+    ///
+    /// # Errors
+    /// A mismatch in the core version, protocol schema set or bridge schema set returns
+    /// [`AdapterError::SchemaSetMismatch`]. An unreadable identity returns a payload error.
+    pub fn new() -> Result<Self, AdapterError> {
+        let required: Identity = decoded(include_bytes!("../core-identity.json"))?;
+        if Self::identity()? != required {
+            return Err(AdapterError::SchemaSetMismatch);
+        }
+        Ok(Self {
+            bridge: Bridge::new(),
+            fs: NativeFilesystem::default(),
+            env: NativeEnvironment,
+            clock: NativeClock::default(),
+            randomness: NativeRandomness,
+            streams: NativeStreams,
+        })
+    }
+
+    /// Dispatch typed package callbacks by slot. Returning an error follows the core's callback
+    /// failure policy. A callback must complete synchronously and must not re-enter this adapter.
+    ///
+    /// # Errors
+    /// Returns the same package identity errors as [`Self::new`].
+    pub fn with_callbacks<E>(
+        dispatch: impl Fn(u32, HookRequest) -> Result<HookReply, E> + Send + Sync + 'static,
+    ) -> Result<Self, AdapterError> {
+        let adapter = Self::new()?;
+        let bridge = Bridge::with_callbacks(move |slot, bytes| {
+            let Ok(request) = serde_json::from_slice::<HookRequest>(bytes) else {
+                return Vec::new();
+            };
+            let contract = request.contract;
+            let reply = dispatch(slot, request).unwrap_or(HookReply {
+                contract,
+                action: HookAction::Failed,
+                text: None,
+                record: None,
+                diagnostic: None,
+            });
+            serde_json::to_vec(&reply).unwrap_or_default()
+        });
+        Ok(Self { bridge, ..adapter })
+    }
+
+    /// Record text captured by the package as a receipt-only step.
+    ///
+    /// # Errors
+    /// Returns a payload conversion error. Protocol refusals are ordinary outcomes.
+    pub fn capture(
+        &mut self,
+        run: u32,
+        request: &CaptureRequest,
+    ) -> Result<EmitOutcome, AdapterError> {
+        let (bridge, mut host) = self.wire();
+        decoded(&bridge.capture(&mut host, run, &serde_json::to_vec(request)?))
+    }
+
+    /// Report a tool handler exception with the writer's fixed diagnostic identity.
+    ///
+    /// # Errors
+    /// Returns a payload conversion error. Protocol refusals are ordinary outcomes.
+    pub fn uncaught(
+        &mut self,
+        run: u32,
+        request: &UncaughtRequest,
+    ) -> Result<EmitOutcome, AdapterError> {
+        let (bridge, mut host) = self.wire();
+        decoded(&bridge.uncaught(&mut host, run, &serde_json::to_vec(request)?))
+    }
+
     /// Borrow the linked bridge and its native ports to submit original payload bytes.
     pub fn wire(&mut self) -> (&mut Bridge, NativeHost<'_>) {
         (
@@ -128,6 +206,19 @@ impl Adapter {
     pub fn emit(&mut self, run: u32, request: &EmitRequest) -> Result<EmitOutcome, AdapterError> {
         let (bridge, mut host) = self.wire();
         decoded(&bridge.emit(&mut host, run, &serde_json::to_vec(request)?))
+    }
+
+    /// Observe or settle a declared input through the core.
+    ///
+    /// # Errors
+    /// Returns a payload conversion error. Input refusals are ordinary outcomes.
+    pub fn input(
+        &mut self,
+        run: u32,
+        request: &InputRequest,
+    ) -> Result<InputOutcome, AdapterError> {
+        let (bridge, mut host) = self.wire();
+        decoded(&bridge.input(&mut host, run, &serde_json::to_vec(request)?))
     }
 
     /// End the run with its handler's status.

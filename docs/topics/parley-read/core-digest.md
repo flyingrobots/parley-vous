@@ -102,4 +102,4 @@ _Table 4. Evidence, row by row._
 
 ## What is not in this slice
 
-The drill-down is `open_records` ([`core-drilldown.md`](core-drilldown.md)); it applies the same deadline and decline. No adapter calls `query_receipts` yet.
+The drill-down is `open_records` ([`core-drilldown.md`](core-drilldown.md)); it applies the same deadline and decline. The Rust crate's `Adapter::query` calls `query_receipts` directly, and the bridge's `read` reaches it; no package over the WebAssembly module calls it yet.

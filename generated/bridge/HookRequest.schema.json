@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HookRequest",
+  "description": "The core's invocation of a registered callback.",
+  "type": "object",
+  "required": [
+    "contract",
+    "record"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "enum": [
+        "human_v1",
+        "history_v1"
+      ],
+      "description": "The versioned callback contract."
+    },
+    "record": {
+      "type": "object",
+      "description": "The core's record, including exact numbers. The callback receives a copy."
+    }
+  }
+}
