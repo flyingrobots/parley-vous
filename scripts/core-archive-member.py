@@ -13,7 +13,7 @@ def stream_member(archive: Path, member: str) -> None:
     if archive.suffix == ".whl":
         with zipfile.ZipFile(archive) as wheel:
             matches = [entry for entry in wheel.infolist() if entry.filename == member]
-            if len(matches) != 1 or matches[0].is_dir() or stat.S_ISLNK(matches[0].external_attr >> 16):
+            if len(matches) != 1 or matches[0].is_dir() or stat.S_IFMT(matches[0].external_attr >> 16) not in (0, stat.S_IFREG):
                 raise ValueError(f"wheel needs one regular {member}")
             with wheel.open(matches[0]) as source:
                 shutil.copyfileobj(source, sys.stdout.buffer)

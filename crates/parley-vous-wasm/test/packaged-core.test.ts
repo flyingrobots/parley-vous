@@ -81,8 +81,20 @@ with ZipFile(argv[1], "w") as wheel:
       cpSync(join(nativeSource, "core-identity.json"), join(native, "core-identity.json"));
       const crate = native + ".crate";
       const packCrate = () => expect(spawnSync("tar", ["-czf", crate, "-C", dir, "parley-vous-0.0.1"]).status).toBe(0);
+      const manifest = join(native, "Cargo.toml");
+      const pinDependency = (requirement: string) => writeFileSync(manifest,
+        `[package]\nname = "parley-vous"\nversion = "0.0.1"\n[dependencies.parley-vous-core]\nversion = "${requirement}"\n`);
+      pinDependency(`=${rawIdentity.core}`);
       packCrate();
       checkCoreArchive(dir, crate);
+      pinDependency("^2.0.0");
+      packCrate();
+      expect(() => checkCoreArchive(dir, crate)).toThrow(/core dependency/);
+      pinDependency(`=${rawIdentity.core}`);
+      writeFileSync(manifest, readFileSync(manifest, "utf8") + 'registry-index = "https://example.invalid/index"');
+      packCrate();
+      expect(() => checkCoreArchive(dir, crate)).toThrow(/core dependency/);
+      pinDependency(`=${rawIdentity.core}`);
       writeFileSync(join(native, "core-identity.json"), JSON.stringify({ ...rawIdentity, schemaSetDigest: "a".repeat(64) }));
       packCrate();
       expect(() => checkCoreArchive(dir, crate)).toThrow();
