@@ -99,6 +99,15 @@ function decimal(token: string): Decimal {
   return { negative: m[1] === "-", digits, exponent: digits === "" ? 0 : exponent };
 }
 
+/** A binary64 value as the core renders its JSON decimal in the identity preimage. */
+export function canonicalNumber(value: number): string {
+  if (!Number.isFinite(value)) throw new TypeError("a number that is not finite (NaN or an infinity) has no canonical form");
+  const text = JSON.stringify(value);
+  if (!Number.isInteger(value) || !text.includes("e")) return text;
+  const at = decimal(text);
+  return (at.negative ? "-" : "") + at.digits + "0".repeat(at.exponent);
+}
+
 /** How a token is held: as the number it parses to, as a `bigint`, or not at all. */
 type Kind = "number" | "bigint" | "none";
 
