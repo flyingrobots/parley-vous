@@ -306,7 +306,7 @@ pub struct StartOutcome {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub stderr_refused: ::core::option::Option<bool>,
-    /// Paths that remain or may remain, whose owner may not be known: a caller must never delete one. For a run given up after its bootstrap line (run.abandoned), every part of it that remains or may remain, its receipt first, empty when none does. For a run that could not start, the paths its placement or cleanup may have left before its bootstrap line, including an ambiguous create whose path may be another writer's receipt, present only when there is one; names the collision checks found already held by other evidence are not listed. Absent otherwise.
+    /// Paths that placement or cleanup left or may have left. Their owner may not be known: the caller must never delete one. A started run, including a discovery run, reports every path retained from placement before its bootstrap line, or an empty list. If the run is abandoned during start, its remaining bundle paths (receipt first) precede the placement paths. A run that could not start reports a list only when a path may remain. Names found already occupied by collision checks are excluded. An explicit abort later reports its own bundle cleanup; keep this start outcome for the placement paths.
     #[serde(
         default,
         deserialize_with = "deserialize_start_outcome_left",
