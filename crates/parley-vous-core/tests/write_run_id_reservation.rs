@@ -883,6 +883,7 @@ fn the_exhaustion_problem_names_the_last_collision_and_the_unusable_draws_apart(
 /// taken.
 struct StagingFails {
     inner: MemoryFilesystem,
+    /// The name whose create fails while staging; `*` fails every create through a handle.
     stage: String,
 }
 
@@ -924,7 +925,7 @@ impl Filesystem for StagingFails {
         bytes: &[u8],
         access: Access,
     ) -> Result<(), FsError> {
-        if relative == self.stage {
+        if relative == self.stage || self.stage == "*" {
             return Err(FsError::new(
                 FsErrorKind::Other,
                 String::from("staging failed"),
@@ -1088,4 +1089,59 @@ fn a_refused_given_id_never_claims_a_replacement_was_placed() {
     .unwrap_err();
     assert!(!failure.problem.contains("fresh"), "{}", failure.problem);
     assert!(failure.problem.contains("retired"), "{}", failure.problem);
+}
+
+#[test]
+fn a_repository_directory_that_cannot_be_held_open_retires_the_id() {
+    // Codex round 8, finding 1: `<run>.jsonl` is already in the repository and the directory
+    // cannot be resolved to hold it open, so nothing about its contents is known. The id is
+    // retired: a fresh id goes to the state directory, and a given id is refused.
+    let run = first_id();
+    let (mut fs, env) = world();
+    plant(&mut fs, REPO, &format!("{run}.jsonl"), false);
+    refuse(&mut fs, Op::Canonicalize, REPO);
+    let state = state_receipt_dir(&fs, &env, None).unwrap().unwrap();
+    let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
+    let got = reserved.writer().id().to_owned();
+    assert_ne!(got, run, "the id evidence may hold was used");
+    assert_eq!(reserved.place().path, format!("{state}/{got}.jsonl"));
+    assert!(fs.metadata(&format!("{state}/{run}.jsonl")).is_err());
+
+    let (mut fs, env) = world();
+    plant(&mut fs, REPO, &format!("{run}.jsonl"), false);
+    refuse(&mut fs, Op::Canonicalize, REPO);
+    let failure = place_receipt(
+        &mut fs,
+        &env,
+        &RunId::parse(&run).unwrap(),
+        &SecretSet::none(),
+    )
+    .unwrap_err();
+    assert_eq!(failure.code, StartupCode::ReceiptUnwritable);
+    fs.clear_faults();
+    assert_eq!(names(&fs, &state), Vec::<String>::new());
+}
+
+#[test]
+fn a_state_create_that_always_fails_is_reported_as_that_not_as_held_evidence() {
+    // Codex round 8, finding 2: the repository cannot be used and every create in the empty
+    // state directory fails while staging (no space). Each id is retired and redrawn, and the
+    // failure says the receipt could not be created, never that evidence holds the id or that
+    // the randomness repeats.
+    let (mut inner, env) = world();
+    inner.make_read_only("/work").unwrap();
+    let mut fs = StagingFails {
+        inner,
+        stage: String::from("*"),
+    };
+    let Err(StartError::Failed(failed)) =
+        start(&mut fs, &env, &mut MemoryRandomness::from_seed(11))
+    else {
+        panic!("a run whose every create fails must not start");
+    };
+    let problem = &failed.failure.problem;
+    let remedy = &failed.failure.remedy;
+    assert!(problem.contains("could not be created"), "{problem}");
+    assert!(!problem.contains("already holds"), "{problem}");
+    assert!(!remedy.contains("randomness"), "{remedy}");
 }
