@@ -567,7 +567,47 @@ type OpenPlanOutcome @parley_vous_payload @parley_vous_closed {
 }
 
 
+enum ReaderValidationContract {
+  integer_places_v1
+  validate_v1
+}
+type ReaderPathStep @parley_vous_closed {
+  "Object member name, including a numeric-looking name. Exactly one of member and index is set."
+  member: String @parley_vous_optional
+  "Array index."
+  index: Int @parley_vous_optional @parley_vous_minimum(value: 0)
+}
+type ReaderPath @parley_vous_closed {
+  "Steps from the outer record, retaining the distinction between member names and array indices."
+  steps: [ReaderPathStep!]!
+}
+"The core asks the registered reader validator about numeric spellings before merging, or about one merged record."
+type ReaderValidationRequest @parley_vous_payload @parley_vous_closed {
+  "The versioned operation."
+  contract: ReaderValidationContract!
+  "For integer_places_v1, the original JSON line so the caller sees the exact or partially representable value."
+  source: String @parley_vous_optional
+  "For integer_places_v1, the non-envelope fraction, exponent and negative-zero paths, in source order."
+  places: [ReaderPath!] @parley_vous_optional
+  "For validate_v1, the merged record, including exact integer values."
+  record: ProtocolMessage @parley_vous_optional
+}
+"The registered reader validator's synchronous reply to one core invocation."
+type ReaderValidationReply @parley_vous_payload @parley_vous_closed {
+  "The versioned operation being answered."
+  contract: ReaderValidationContract!
+  "For integer_places_v1, paths the caller identified as integer fields, in caller order."
+  places: [ReaderPath!] @parley_vous_optional
+  "For validate_v1, the validator's state, schema and applicable errors, missing fields or reason."
+  validation: ProtocolMessage @parley_vous_optional
+  "A callback exception. The read reports the error and settles its own receipt."
+  problem: String @parley_vous_optional
+  "Optional receipt-only stack for a callback exception."
+  stack: String @parley_vous_optional
+}
 type ReadLoadOptions @parley_vous_closed {
+  "For drill-downs, the synchronous validator to consult before merging and once per merged record."
+  validatorSlot: Int @parley_vous_optional @parley_vous_minimum(value: 1) @parley_vous_maximum(value: 2147483647)
   "For drill-downs, hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation."
   javascriptNumbers: Boolean @parley_vous_optional
   "Additional history segments in caller order; paths may be relative to the read's working directory."
