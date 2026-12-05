@@ -33,7 +33,7 @@
 //! - [`Run::end`] reads it once, to build the one `end` line every sink and [`Ended::line`] carry.
 //!
 //! A [`Run`] takes a [`Started`] and the three ports it writes through on every call; it keeps no
-//! port. Every line is built by the run's one [`LineWriter`], so there is one `seq` and nothing is
+//! port. Every line is built by the run's one [`LineWriter`](crate::write::line::LineWriter), so there is one `seq` and nothing is
 //! written twice under two.
 //!
 //! - **Routing.** A [`Route`] names the stream a line goes to, `stdout` for a result and `stderr`
@@ -398,6 +398,26 @@ impl Run {
     pub fn release<F: Filesystem>(mut self, fs: &mut F) {
         self.started.place.release(fs);
         self.started.history.close(fs);
+    }
+
+    /// Writes every line still waiting (a diagnostic of a failed sink, a `redaction` event) now,
+    /// so the next line takes exactly the writer's next `seq` ([`LineWriter::next_seq`]). A reader
+    /// that measures a line before writing it calls this first.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::ClockOutOfRange`] when the clock gives no time a waiting line can hold: the lines
+    /// before it stay written and the rest still wait, and the run ends with status 4.
+    ///
+    /// [`LineWriter::next_seq`]: super::LineWriter::next_seq
+    pub(crate) fn settle<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+    ) -> Result<(), Refusal> {
+        self.drain(fs, clock, streams)
+            .map_err(|e| self.port_refusal(e))
     }
 
     /// Whether the run has ended: nothing may follow `end`.
