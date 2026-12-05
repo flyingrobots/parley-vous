@@ -149,14 +149,7 @@ pub(crate) struct Stream {
     pub(crate) dir: String,
     /// The segment's absolute path: what `paths.history` says.
     pub(crate) path: String,
-    /// The segment's name beneath `dir`.
-    pub(crate) name: String,
-    /// The day the segment is named for.
-    pub(crate) day: Day,
-    /// How many daily segments are kept.
-    pub(crate) days: u32,
-    /// The directory, held open since the run started; `None` once let go.
-    pub(crate) handle: Option<DirHandle>,
+    destination: Option<Destination>,
     /// An append failed: nothing more is appended.
     failed: bool,
     /// The failure not yet told to the run.
@@ -171,6 +164,81 @@ pub(crate) struct Stream {
     /// The line being mirrored is a warning about a withheld line: one withheld in turn raises no
     /// warning of its own, so one failure cannot raise another for ever.
     quiet: bool,
+}
+
+/// A package-supplied destination receives complete lines after the writer's projection.
+pub(crate) trait ExternalHistory: core::fmt::Debug + Send + Sync {
+    fn append(&mut self, line: &str) -> Result<(), FsErrorKind>;
+    fn close(&mut self);
+}
+
+#[derive(Debug, Default)]
+pub(crate) enum HistorySelection {
+    #[default]
+    Environment,
+    Off,
+    Host {
+        dir: String,
+        path: String,
+        sink: Box<dyn ExternalHistory>,
+    },
+}
+
+#[derive(Debug)]
+struct Segment {
+    handle: DirHandle,
+    name: String,
+    day: Day,
+    days: u32,
+}
+
+#[derive(Debug)]
+enum Destination {
+    Segment(Segment),
+    Host(Box<dyn ExternalHistory>),
+}
+
+impl Stream {
+    fn new(dir: String, path: String, destination: Destination) -> Self {
+        Self {
+            dir,
+            path,
+            destination: Some(destination),
+            failed: false,
+            unreported: None,
+            projection: None,
+            withheld: 0,
+            withheld_unreported: Vec::new(),
+            quiet: false,
+        }
+    }
+
+    fn append<F: Filesystem>(&mut self, fs: &mut F, bytes: &[u8]) {
+        let result = match self.destination.as_mut() {
+            Some(Destination::Segment(segment)) => {
+                append_line(fs, segment.handle, &segment.name, bytes).map_err(|e| e.kind())
+            }
+            Some(Destination::Host(sink)) => core::str::from_utf8(bytes)
+                .map_err(|_| FsErrorKind::Other)
+                .and_then(|line| sink.append(line)),
+            None => return,
+        };
+        if let Err(kind) = result {
+            self.failed = true;
+            self.unreported = Some(kind);
+            if matches!(self.destination, Some(Destination::Host(_))) {
+                self.close(fs);
+            }
+        }
+    }
+
+    fn close<F: Filesystem>(&mut self, fs: &mut F) {
+        match self.destination.take() {
+            Some(Destination::Segment(segment)) => fs.close_dir(segment.handle),
+            Some(Destination::Host(mut sink)) => sink.close(),
+            None => {}
+        }
+    }
 }
 
 /// Where the environment asks for the stream.
@@ -281,13 +349,34 @@ pub(crate) enum History {
 impl History {
     /// Resolves the stream from the environment and holds its directory open. It reads the clock
     /// only when a stream is asked for, and creates nothing for a run that cannot have one.
-    pub(crate) fn open<F, E, C>(fs: &mut F, env: &E, clock: &mut C, secrets: &SecretSet) -> Self
+    pub(crate) fn open<F, E, C>(
+        fs: &mut F,
+        env: &E,
+        clock: &mut C,
+        secrets: &SecretSet,
+        selection: HistorySelection,
+    ) -> Self
     where
         F: Filesystem,
         E: Environment,
         C: Clock,
     {
         let unavailable = |cause| Self::Unavailable(Box::new(HistoryUnavailable::new(cause)));
+        match selection {
+            HistorySelection::Off => return Self::Off,
+            HistorySelection::Host {
+                dir,
+                path,
+                mut sink,
+            } => {
+                if secrets.occurs_in(&dir) || secrets.occurs_in(&path) || secrets.occurs_in(FIELD) {
+                    sink.close();
+                    return unavailable(NoStream::SecretInPath);
+                }
+                return Self::Open(Box::new(Stream::new(dir, path, Destination::Host(sink))));
+            }
+            HistorySelection::Environment => {}
+        }
         let (dir, create) = match asked(fs, env) {
             Asked::Off => return Self::Off,
             Asked::Unavailable(cause) => return unavailable(cause),
@@ -328,20 +417,16 @@ impl History {
         let Ok(handle) = fs.open_dir(&dir) else {
             return unavailable(NoStream::CannotOpen);
         };
-        Self::Open(Box::new(Stream {
+        Self::Open(Box::new(Stream::new(
             dir,
             path,
-            name,
-            day,
-            days,
-            handle: Some(handle),
-            failed: false,
-            unreported: None,
-            projection: None,
-            withheld: 0,
-            withheld_unreported: Vec::new(),
-            quiet: false,
-        }))
+            Destination::Segment(Segment {
+                handle,
+                name,
+                day,
+                days,
+            }),
+        )))
     }
 
     /// The segment's path, when the run has a stream.
@@ -382,9 +467,9 @@ impl History {
         let Self::Open(stream) = self else {
             return;
         };
-        let Some(dir) = stream.handle.filter(|_| !stream.failed) else {
+        if stream.failed || stream.destination.is_none() {
             return;
-        };
+        }
         let projected;
         let bytes = match stream.projection.as_mut() {
             None => bytes,
@@ -404,10 +489,7 @@ impl History {
                 }
             },
         };
-        if let Err(e) = append_line(fs, dir, &stream.name, bytes) {
-            stream.failed = true;
-            stream.unreported = Some(e.kind());
-        }
+        stream.append(fs, bytes);
     }
 
     /// Configures the transform that projects the stream's copy. A run with no stream has nothing
@@ -437,7 +519,7 @@ impl History {
         let Self::Open(stream) = self else {
             return None;
         };
-        if stream.failed || stream.handle.is_none() {
+        if stream.failed || stream.destination.is_none() {
             return None;
         }
         stream
@@ -457,13 +539,10 @@ impl History {
             return;
         };
         projection.opened = Some(seq);
-        let Some(dir) = stream.handle.filter(|_| !stream.failed) else {
+        if stream.failed || stream.destination.is_none() {
             return;
-        };
-        if let Err(e) = append_line(fs, dir, &stream.name, bytes) {
-            stream.failed = true;
-            stream.unreported = Some(e.kind());
         }
+        stream.append(fs, bytes);
     }
 
     /// The opening line's `seq` and the transform's identity, once the line has taken its `seq`.
@@ -511,10 +590,8 @@ impl History {
 
     /// Lets go of the directory held open. Calling it again does nothing.
     pub(crate) fn close<F: Filesystem>(&mut self, fs: &mut F) {
-        if let Self::Open(stream) = self
-            && let Some(dir) = stream.handle.take()
-        {
-            fs.close_dir(dir);
+        if let Self::Open(stream) = self {
+            stream.close(fs);
         }
     }
 

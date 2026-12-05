@@ -124,3 +124,44 @@ fn retention_refuses_invalid_counts_before_writing_or_deleting() {
     }
     assert_eq!(w.files(), "");
 }
+
+#[test]
+fn caller_history_receives_the_exact_receipt_and_closes_once_instead_of_opening_a_directory() {
+    use std::sync::{Arc, Mutex};
+    let mut w = World::new();
+    w.env.set_var("PARLEY_VOUS_HISTORY", "/work/env-history");
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let captured = Arc::clone(&calls);
+    let mut b = Bridge::with_callbacks(move |slot, bytes| {
+        assert_eq!(slot, 3);
+        let request: Value = serde_json::from_slice(bytes).unwrap();
+        captured.lock().unwrap().push(request.clone());
+        json!({"contract":request["contract"],"action":"accepted"})
+            .to_string()
+            .into_bytes()
+    });
+    let begun = value(b.start(&mut anchored(&mut w), COUNT.as_bytes(),
+        br#"{"argv":["count"],"historySink":{"kind":"host","slot":3,"dir":"/provided","path":"/provided/stream"}}"#));
+    assert_eq!(code(&begun), "run.started", "{begun}");
+    assert_eq!(begun["line"]["paths"]["history"], "/provided/stream");
+    assert_eq!(
+        code(&value(b.end(&mut anchored(&mut w), 1, 0))),
+        "run.ended"
+    );
+    let receipt =
+        w.fs.0
+            .read(begun["line"]["paths"]["receipt"].as_str().unwrap())
+            .unwrap();
+    let calls = calls.lock().unwrap();
+    let (last, appends) = calls.split_last().unwrap();
+    assert_eq!(last["contract"], "history_close_v1");
+    let mut bytes = Vec::new();
+    for append in appends {
+        assert_eq!(append["contract"], "history_append_v1");
+        let line = append["record"]["line"].as_str().unwrap();
+        assert!(line.ends_with('\n'));
+        bytes.extend_from_slice(line.as_bytes());
+    }
+    assert_eq!(bytes, receipt);
+    assert!(w.fs.0.metadata("/work/env-history").is_err());
+}

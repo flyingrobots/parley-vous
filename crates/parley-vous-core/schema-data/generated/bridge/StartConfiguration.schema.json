@@ -8,6 +8,21 @@
   ],
   "additionalProperties": false,
   "properties": {
+    "interactiveFailure": {
+      "enum": [
+        "capture_directory",
+        "terminal",
+        "notification"
+      ],
+      "description": "The stage that failed while the caller set up interactive output. The writer reports the corresponding startup diagnostic."
+    },
+    "captureDirectories": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Private capture directories the interactive host created or used, with trailing separators. The writer records their creation as bookkeeping."
+    },
     "argv": {
       "type": "array",
       "items": {
@@ -114,6 +129,36 @@
         }
       },
       "description": "The transformation of the history copy, if there is an opted-in stream."
+    },
+    "historySink": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "off",
+            "host"
+          ]
+        },
+        "slot": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Host callback slot for append and close; absent for off."
+        },
+        "dir": {
+          "type": "string",
+          "description": "Directory named in bookkeeping; present only for host."
+        },
+        "path": {
+          "type": "string",
+          "description": "Stream path named in the bootstrap; present only for host."
+        }
+      },
+      "description": "An explicit history destination; omission uses environment discovery."
     },
     "resolved": {
       "type": "object",

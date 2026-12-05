@@ -69,9 +69,27 @@ pub enum HistoryProjectionKind {
     ::serde::Serialize,
     ::serde::Deserialize
 )]
+pub enum HistorySinkKind {
+    #[serde(rename = "off")]
+    Off,
+    #[serde(rename = "host")]
+    Host,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
 pub enum HookAction {
     #[serde(rename = "render")]
     Render,
+    #[serde(rename = "accepted")]
+    Accepted,
     #[serde(rename = "default_prose")]
     DefaultProse,
     #[serde(rename = "project")]
@@ -98,6 +116,10 @@ pub enum HookContract {
     HumanV1,
     #[serde(rename = "history_v1")]
     HistoryV1,
+    #[serde(rename = "history_append_v1")]
+    HistoryAppendV1,
+    #[serde(rename = "history_close_v1")]
+    HistoryCloseV1,
 }
 #[derive(
     Debug,
@@ -120,6 +142,24 @@ pub enum InputAction {
     DigestAtEnd,
     #[serde(rename = "finalise")]
     Finalise,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
+pub enum InteractiveStartupFailure {
+    #[serde(rename = "capture_directory")]
+    CaptureDirectory,
+    #[serde(rename = "terminal")]
+    Terminal,
+    #[serde(rename = "notification")]
+    Notification,
 }
 #[derive(
     Debug,
@@ -538,6 +578,32 @@ pub struct HistoryProjection {
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct HistorySinkSelection {
+    pub kind: HistorySinkKind,
+    /// Host callback slot for append and close; absent for off.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_history_sink_selection_slot",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub slot: ::core::option::Option<i64>,
+    /// Directory named in bookkeeping; present only for host.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_history_sink_selection_dir",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub dir: ::core::option::Option<::alloc::string::String>,
+    /// Stream path named in the bootstrap; present only for host.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_history_sink_selection_path",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub path: ::core::option::Option<::alloc::string::String>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HookDiagnostic {
     /// The projection's refusal code.
     pub code: ::alloc::string::String,
@@ -589,7 +655,7 @@ pub struct HookReply {
 pub struct HookRequest {
     /// The versioned callback contract.
     pub contract: HookContract,
-    /// The core's record, including exact numbers. The callback receives a copy.
+    /// The core's record, including exact numbers. For history_append_v1 the record carries line as a string including its newline; for history_close_v1 it is empty.
     pub record: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -1138,6 +1204,24 @@ pub struct SchemaPair {
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StartConfiguration {
+    /// The stage that failed while the caller set up interactive output. The writer reports the corresponding startup diagnostic.
+    #[serde(rename = "interactiveFailure")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_configuration_interactive_failure",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub interactive_failure: ::core::option::Option<InteractiveStartupFailure>,
+    /// Private capture directories the interactive host created or used, with trailing separators. The writer records their creation as bookkeeping.
+    #[serde(rename = "captureDirectories")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_configuration_capture_directories",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub capture_directories: ::core::option::Option<
+        ::alloc::vec::Vec<::alloc::string::String>,
+    >,
     /// The arguments the program was given after its own name, in order, as received.
     pub argv: ::alloc::vec::Vec<::alloc::string::String>,
     /// Names of declared logical sources the running command’s resolvers found present, never their credential values.
@@ -1181,6 +1265,14 @@ pub struct StartConfiguration {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub history_projection: ::core::option::Option<HistoryProjection>,
+    /// An explicit history destination; omission uses environment discovery.
+    #[serde(rename = "historySink")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_configuration_history_sink",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub history_sink: ::core::option::Option<HistorySinkSelection>,
     /// The tool's resolved argument object after defaults. Without it the writer derives command and args from argv. Discovery uses its own resolved question.
     #[serde(
         default,
@@ -1581,6 +1673,21 @@ fn deserialize_history_projection_values<'de, D: ::serde::Deserializer<'de>>(
 > {
     refuse_null_field(deserializer, "values")
 }
+fn deserialize_history_sink_selection_dir<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "dir")
+}
+fn deserialize_history_sink_selection_path<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "path")
+}
+fn deserialize_history_sink_selection_slot<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "slot")
+}
 fn deserialize_hook_diagnostic_remedy<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
@@ -1904,6 +2011,17 @@ fn deserialize_start_configuration_argument_failure<'de, D: ::serde::Deserialize
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "argumentFailure")
 }
+fn deserialize_start_configuration_capture_directories<
+    'de,
+    D: ::serde::Deserializer<'de>,
+>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "captureDirectories")
+}
 fn deserialize_start_configuration_captured<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<
@@ -1920,6 +2038,11 @@ fn deserialize_start_configuration_history_projection<
 ) -> ::core::result::Result<::core::option::Option<HistoryProjection>, D::Error> {
     refuse_null_field(deserializer, "historyProjection")
 }
+fn deserialize_start_configuration_history_sink<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<HistorySinkSelection>, D::Error> {
+    refuse_null_field(deserializer, "historySink")
+}
 fn deserialize_start_configuration_human_renderer<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<HumanRenderer>, D::Error> {
@@ -1932,6 +2055,17 @@ fn deserialize_start_configuration_inputs<'de, D: ::serde::Deserializer<'de>>(
     D::Error,
 > {
     refuse_null_field(deserializer, "inputs")
+}
+fn deserialize_start_configuration_interactive_failure<
+    'de,
+    D: ::serde::Deserializer<'de>,
+>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<InteractiveStartupFailure>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "interactiveFailure")
 }
 fn deserialize_start_configuration_inv<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

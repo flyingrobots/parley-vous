@@ -62,6 +62,65 @@ assert.deepEqual(projected, []);
 assert(stderr.some(line => line.includes('"code":"history.unavailable"')));
 assert.equal(existsSync(history), false);
 
+// A caller can own the destination while the writer owns every byte that reaches it.
+for (const engine of ["public", "core"]) {
+  const lines = [];
+  let closes = 0, receiptPath;
+  const sink = { dir: "/external", path: "/external/log", append(line) { lines.push(line); }, close() { closes++; } };
+  const opts = { ...options, env: { PARLEY_VOUS_HISTORY: history }, history: sink };
+  const handle = run => { receiptPath = run.receiptPath; run.step("transport", "keep the exact bytes"); };
+  const code = engine === "public"
+    ? await main(declaration, ["demo", "go"], handle, opts)
+    : await conductCoreWriter(declaration, { argv: ["go"] }, opts, handle);
+  assert.equal(code, 0);
+  assert.equal(closes, 1);
+  assert(lines.every(line => line.endsWith("\n") && !line.slice(0, -1).includes("\n")));
+  assert.equal(lines.join(""), readFileSync(receiptPath, "utf8"));
+  assert.equal(existsSync(history), false);
+}
+// A failed append disables only history. Close errors cannot replace the run's own status.
+{
+  let attempts = 0, closes = 0, receiptPath;
+  const sink = {dir: "/external", path: "/external/log",
+    append() { attempts++; throw new Error("append failed"); },
+    close() { closes++; throw new Error("close failed"); }};
+  const code = await conductCoreWriter(declaration, {argv: ["go"]}, {...options, history: sink},
+    run => { receiptPath = run.receiptPath; run.step("still running", "the receipt is authoritative"); });
+  assert.equal(code, 0);
+  assert.equal(attempts, 1);
+  assert.equal(closes, 1);
+  const records = readFileSync(receiptPath, "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
+  assert.equal(records.filter(r => r.code === "history.write_failed").length, 1);
+  assert.equal(records.at(-1).status, 0);
+}
+{
+  let closes = 0;
+  const sink = {dir: "/external", path: "/external/log", append() { assert.fail("unstarted run appended"); }, close() { closes++; }};
+  const code = await conductCoreWriter(declaration, {argv: ["go"]},
+    {...options, history: sink, resolved() { throw new Error("bad arguments"); }},
+    () => assert.fail("invalid arguments reached handler"));
+  assert.equal(code, 3);
+  assert.equal(closes, 1);
+}
+{
+  const lines = [];
+  const sink = {dir: "/external", path: "/external/log", append(line) { lines.push(JSON.parse(line)); }, close() {}};
+  const code = await conductCoreWriter(declaration, {argv: ["go"]},
+    {...options, history: {sink, name: "skip-steps", transform: r => r.event === "receipt.step" ? null : r}},
+    run => run.step("private step", "withhold the stream copy"));
+  assert.equal(code, 0);
+  assert.equal(lines[0].event, "history.transform");
+  assert(lines.some(line => line.event === "end"));
+  assert(!lines.some(line => line.event === "receipt.step"));
+}
+{
+  const beforeStderr = stderr.length;
+  assert.equal(await conductCoreWriter(declaration, {argv: ["go"]},
+    {...options, env: {PARLEY_VOUS_HISTORY: history}, history: null}, () => {}), 0);
+  assert(!stderr.slice(beforeStderr).some(line => line.includes("history.unavailable")));
+  assert.equal(existsSync(history), false);
+}
+
 // A host that cannot hold a directory open does not receive a live history callback.
 const request = Buffer.from('{"contract":"history_v1","record":{"n":12345678901234567890}}');
 const hook = transform => Buffer.from(invokeWriterHook(2, request, {history:{transform}})).toString();

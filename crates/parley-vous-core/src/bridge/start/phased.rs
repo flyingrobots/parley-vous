@@ -118,7 +118,7 @@ impl Bridge {
                         configuration,
                         spec,
                         cache,
-                        stage: Stage::Identified(identity),
+                        stage: Stage::Identified(identity.with_history(hooks.history_sink)),
                     },
                 );
                 progress("run.identified", handle)

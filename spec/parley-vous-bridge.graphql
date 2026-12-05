@@ -156,14 +156,31 @@ type ToolDeclaration @parley_vous_payload @parley_vous_closed {
 enum HookContract {
   human_v1
   history_v1
+  history_append_v1
+  history_close_v1
 }
 enum HookAction {
   render
+  accepted
   default_prose
   project
   withhold
   refuse
   failed
+}
+enum HistorySinkKind {
+  off
+  host
+}
+
+type HistorySinkSelection @parley_vous_closed {
+  kind: HistorySinkKind!
+  "Host callback slot for append and close; absent for off."
+  slot: Int @parley_vous_optional @parley_vous_minimum(value: 1) @parley_vous_maximum(value: 2147483647)
+  "Directory named in bookkeeping; present only for host."
+  dir: String @parley_vous_optional
+  "Stream path named in the bootstrap; present only for host."
+  path: String @parley_vous_optional
 }
 enum HistoryProjectionKind {
   host
@@ -224,7 +241,7 @@ type HookDiagnostic @parley_vous_closed {
 type HookRequest @parley_vous_payload @parley_vous_closed {
   "The versioned callback contract."
   contract: HookContract!
-  "The core's record, including exact numbers. The callback receives a copy."
+  "The core's record, including exact numbers. For history_append_v1 the record carries line as a string including its newline; for history_close_v1 it is empty."
   record: ProtocolMessage!
 }
 "The package's response to a callback. The core checks the action and members against the request contract."
@@ -345,6 +362,8 @@ type StartConfiguration @parley_vous_payload @parley_vous_closed {
   humanRenderer: HumanRenderer @parley_vous_optional
   "The transformation of the history copy, if there is an opted-in stream."
   historyProjection: HistoryProjection @parley_vous_optional
+  "An explicit history destination; omission uses environment discovery."
+  historySink: HistorySinkSelection @parley_vous_optional
   "The tool's resolved argument object after defaults. Without it the writer derives command and args from argv. Discovery uses its own resolved question."
   resolved: ProtocolMessage @parley_vous_optional
   "The inputs declared for this invocation, in order. Discovery has no declared inputs. Input content digests and the resulting inv are recorded at settlement."

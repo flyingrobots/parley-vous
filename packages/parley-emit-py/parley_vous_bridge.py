@@ -3,9 +3,11 @@ from typing import Any, Dict, List, Literal, TypedDict
 CaptureContract = Literal['console_v1', 'stdout_v1', 'stderr_v1']
 DiagnosticContract = Literal['uncaught_v1', 'writer_failure_v1', 'reporting_failure_v1', 'unreported_v1', 'exit_v1']
 HistoryProjectionKind = Literal['host', 'declared', 'suspected']
-HookAction = Literal['render', 'default_prose', 'project', 'withhold', 'refuse', 'failed']
-HookContract = Literal['human_v1', 'history_v1']
+HistorySinkKind = Literal['off', 'host']
+HookAction = Literal['render', 'accepted', 'default_prose', 'project', 'withhold', 'refuse', 'failed']
+HookContract = Literal['human_v1', 'history_v1', 'history_append_v1', 'history_close_v1']
 InputAction = Literal['read', 'supply', 'unreadable', 'digest_at_end', 'finalise']
+InteractiveStartupFailure = Literal['capture_directory', 'terminal', 'notification']
 InvocationDiscovery = Literal['help', 'schema']
 OpenedKind = Literal['opened', 'over_budget', 'sidecar_unavailable', 'run_not_found', 'seq_not_found']
 OpenedSidecarState = Literal['intact', 'missing', 'unreadable', 'digest_mismatch', 'bytes_mismatch', 'escapes_bundle', 'unparseable', 'number_unrepresentable', 'wrong_record', 'unchecked']
@@ -144,6 +146,14 @@ class HistoryProjection(_HistoryProjectionRequired, _HistoryProjectionOptional):
     source: Host projection only. Exact source text; the core derives its SHA-256 for the opening line.
     values: Declared projection only. Values to remove from the history copy. An empty list disables that transform.
     """
+_HistorySinkSelectionRequired = TypedDict('_HistorySinkSelectionRequired', {'kind': HistorySinkKind})
+_HistorySinkSelectionOptional = TypedDict('_HistorySinkSelectionOptional', {'slot': int, 'dir': str, 'path': str}, total=False)
+
+class HistorySinkSelection(_HistorySinkSelectionRequired, _HistorySinkSelectionOptional):
+    """slot: Host callback slot for append and close; absent for off.
+    dir: Directory named in bookkeeping; present only for host.
+    path: Stream path named in the bootstrap; present only for host.
+    """
 _HookDiagnosticRequired = TypedDict('_HookDiagnosticRequired', {'code': str, 'problem': str})
 _HookDiagnosticOptional = TypedDict('_HookDiagnosticOptional', {'remedy': str}, total=False)
 
@@ -170,7 +180,7 @@ class HookRequest(_HookRequestRequired):
     """The core's invocation of a registered callback.
 
     contract: The versioned callback contract.
-    record: The core's record, including exact numbers. The callback receives a copy.
+    record: The core's record, including exact numbers. For history_append_v1 the record carries line as a string including its newline; for history_close_v1 it is empty.
     """
 _HumanRendererRequired = TypedDict('_HumanRendererRequired', {'slot': int})
 _HumanRendererOptional = TypedDict('_HumanRendererOptional', {'verbatim': bool}, total=False)
@@ -377,17 +387,20 @@ class SchemaPair(_SchemaPairRequired):
     version: The schema's version, as given.
     """
 _StartConfigurationRequired = TypedDict('_StartConfigurationRequired', {'argv': List[str]})
-_StartConfigurationOptional = TypedDict('_StartConfigurationOptional', {'presentSources': List[str], 'argumentFailure': str, 'captured': List[CaptureRequest], 'humanRenderer': HumanRenderer, 'historyProjection': HistoryProjection, 'resolved': Dict[str, Any], 'inputs': List[DeclaredRunInput], 'session': str, 'inv': str}, total=False)
+_StartConfigurationOptional = TypedDict('_StartConfigurationOptional', {'interactiveFailure': InteractiveStartupFailure, 'captureDirectories': List[str], 'presentSources': List[str], 'argumentFailure': str, 'captured': List[CaptureRequest], 'humanRenderer': HumanRenderer, 'historyProjection': HistoryProjection, 'historySink': HistorySinkSelection, 'resolved': Dict[str, Any], 'inputs': List[DeclaredRunInput], 'session': str, 'inv': str}, total=False)
 
 class StartConfiguration(_StartConfigurationRequired, _StartConfigurationOptional):
     """How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them.
 
+    interactiveFailure: The stage that failed while the caller set up interactive output. The writer reports the corresponding startup diagnostic.
+    captureDirectories: Private capture directories the interactive host created or used, with trailing separators. The writer records their creation as bookkeeping.
     argv: The arguments the program was given after its own name, in order, as received.
     presentSources: Names of declared logical sources the running command’s resolvers found present, never their credential values.
     argumentFailure: An argument or input resolver failed before start. The core scrubs this caller-supplied explanation and reports startup.arguments_invalid.
     captured: Output captured by the package before start. The core writes these receipt steps in order after the head, including on discovery runs.
     humanRenderer: The adapter's renderer slot when the invocation selects human output.
     historyProjection: The transformation of the history copy, if there is an opted-in stream.
+    historySink: An explicit history destination; omission uses environment discovery.
     resolved: The tool's resolved argument object after defaults. Without it the writer derives command and args from argv. Discovery uses its own resolved question.
     inputs: The inputs declared for this invocation, in order. Discovery has no declared inputs. Input content digests and the resulting inv are recorded at settlement.
     session: The session, when the caller supplied one or one was inherited (spec §2.1). Never invented.
