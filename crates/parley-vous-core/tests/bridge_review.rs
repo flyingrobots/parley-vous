@@ -59,7 +59,11 @@ impl Filesystem for Failing {
         self.inner.create_dir_all(path, access)
     }
     fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
-        if self.race_receipt && path.ends_with(".jsonl") {
+        if self.race_receipt
+            && std::path::Path::new(path)
+                .extension()
+                .is_some_and(|ext| ext == "jsonl")
+        {
             self.race_receipt = false;
             self.inner.create_new(path, b"other writer\n", access)?;
             self.other_receipt = Some(path.to_owned());
@@ -484,7 +488,8 @@ fn abandoned_start_reports_ambiguous_placement() {
 }
 
 fn check_placement_result(good: u32, argv: &[u8], expected: &str) {
-    let mut fs = failing(None, false);
+    let cleanup_fails = expected == "run.abandoned";
+    let mut fs = failing(None, cleanup_fails);
     fs.race_receipt = true;
     let mut clock = FailingClock { good };
     let mut world = World::new();
@@ -498,7 +503,27 @@ fn check_placement_result(good: u32, argv: &[u8], expected: &str) {
     let response = value(&Bridge::new().start(&mut host, COUNT.as_bytes(), argv));
     assert_eq!(response["outcome"]["code"], expected, "{response}");
     let other = fs.other_receipt.clone().unwrap();
-    assert_eq!(response["left"], json!([other]));
+    let mut expected_paths = Vec::new();
+    if cleanup_fails {
+        let receipt = response["line"]["paths"]["receipt"].as_str().unwrap();
+        assert!(fs.metadata(receipt).is_ok());
+        expected_paths.push(receipt.to_owned());
+        // The same removal fault also kept the temporary ignore file made during placement.
+        let directory = "/work/.parley-vous";
+        let temporary = fs
+            .list_dir(directory)
+            .unwrap()
+            .into_iter()
+            .find(|name| {
+                std::path::Path::new(name)
+                    .extension()
+                    .is_some_and(|ext| ext == "tmp")
+            })
+            .unwrap();
+        expected_paths.push(format!("{directory}/{temporary}"));
+    }
+    expected_paths.push(other.clone());
+    assert_eq!(response["left"], json!(expected_paths));
     assert_eq!(fs.read(&other).unwrap(), b"other writer\n");
 }
 

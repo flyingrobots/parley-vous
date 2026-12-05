@@ -109,13 +109,14 @@ impl Bridge {
         match begin(host, &declaration, &configuration, &spec) {
             Begun::Open(run) => {
                 let bootstrap = run.started().bootstrap.text().to_owned();
+                let left = run.started().place.left_behind.clone();
                 let payload = StartOutcome {
                     outcome: outcome::code(outcome::RUN_STARTED),
                     run: self.issue(*run).map(i64::from),
                     status: None,
                     line: None,
                     stderr_refused: None,
-                    left: None,
+                    left: Some(left),
                 };
                 payload::write(&payload, &[("line", &bootstrap)])
             }
@@ -293,12 +294,15 @@ fn not_started(error: StartError) -> Over {
 /// A run taken back after its bootstrap line: its head could not be built or written.
 fn given_up<F: Filesystem>(fs: &mut F, run: Run) -> Over {
     let line = run.started().bootstrap.text().to_owned();
+    let placement = run.started().place.left_behind.clone();
+    let mut left = run.abort(fs);
+    left.extend(placement);
     Over {
         outcome: outcome::code(outcome::RUN_ABANDONED),
         status: SINK_FAILED_STATUS,
         line: Some(line),
         stderr_refused: false,
-        left: Some(run.abort(fs)),
+        left: Some(left),
     }
 }
 
