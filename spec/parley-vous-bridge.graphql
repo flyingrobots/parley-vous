@@ -453,6 +453,7 @@ enum OpenedSidecarState {
   bytes_mismatch
   escapes_bundle
   unparseable
+  number_unrepresentable
   wrong_record
   unchecked
 }
@@ -570,6 +571,8 @@ type OpenPlanOutcome @parley_vous_payload @parley_vous_closed {
 
 "Options for loading the receipt set. Omitted members retain the core reader's defaults."
 type ReadLoadOptions @parley_vous_closed {
+  "For drill-downs, hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation."
+  javascriptNumbers: Boolean @parley_vous_optional
   "Additional history segments in caller order; paths may be relative to the read's working directory."
   history: [String!] @parley_vous_optional
   "Whether to resolve and verify stored sidecars. Defaults to true."
