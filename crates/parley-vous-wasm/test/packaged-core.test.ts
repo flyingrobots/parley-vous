@@ -2,7 +2,7 @@
 // against the release tree, then load the extracted tarball with the real Bun host.
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -102,4 +102,34 @@ with ZipFile(argv[1], "w") as wheel:
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
+}
+
+if (modulePath !== undefined) {
+  test("the npm package prepack stages the verified module and exposes the packed writer", () => {
+    const repo = resolve(import.meta.dir, "../../..");
+    const dir = mkdtempSync(join(tmpdir(), "pv-real-npm-package-"));
+    try {
+      const pkg = join(dir, "packages/parley-vous");
+      for (const path of ["packages/parley-vous/src", "packages/parley-vous/package.json", "scripts",
+        "generated/manifest.json", "crates/parley-vous-core/Cargo.toml"]) {
+        mkdirSync(join(dir, path, ".."), { recursive: true });
+        cpSync(join(repo, path), join(dir, path), { recursive: true });
+      }
+      symlinkSync(join(repo, "node_modules"), join(dir, "node_modules"), "dir");
+      if (existsSync(join(repo, "packages/parley-vous/node_modules")))
+        symlinkSync(join(repo, "packages/parley-vous/node_modules"), join(pkg, "node_modules"), "dir");
+      const result = spawnSync("npm", ["pack", "--pack-destination", dir], {
+        cwd: pkg, encoding: "utf8", env: { ...process.env, PARLEY_VOUS_WASM_MODULE: modulePath },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      const metadata = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
+      const archive = join(dir, `parley-vous-${metadata.version}.tgz`);
+      checkCoreArchive(dir, archive);
+      expect(metadata.parleyVousCore).toBe("core");
+      const listing = spawnSync("tar", ["-tzf", archive], { encoding: "utf8" });
+      expect(listing.stdout.split("\n")).toContain("package/dist/write.js");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 45_000);
 }
