@@ -321,8 +321,14 @@ fn a_dangling_link_where_the_receipt_directory_or_the_receipt_goes_is_not_create
         "/elsewhere/file",
     )
     .unwrap();
-    assert_eq!(place(&mut fs, &env, &[]).unwrap().kind, Where::State);
+    // A link at the receipt's name holds the run id: refused, not created through, and no second
+    // receipt of that id in the state directory (flyingrobots/parley-vous#362).
+    assert_eq!(
+        place(&mut fs, &env, &[]).unwrap_err().code,
+        StartupCode::ReceiptUnwritable
+    );
     assert!(!exists(&fs, "/elsewhere"));
+    assert_eq!(names(&fs, &state_dir(&fs, &env)), Vec::<String>::new());
 }
 
 #[test]
@@ -433,18 +439,17 @@ fn a_state_directory_that_cannot_be_made_is_a_startup_failure() {
 
 #[test]
 fn a_receipt_that_already_exists_is_never_taken_over() {
-    // The run id is unique, but a second creation of one path must not truncate the first.
+    // The run id is unique only with high probability, and a second creation of one path must
+    // not truncate the first. The name taken holds the run id: placement refuses it rather than
+    // put a second receipt of that id in the state directory (flyingrobots/parley-vous#362).
     let (mut fs, env) = world();
     let first = place(&mut fs, &env, &[]).unwrap();
     fs.append(&first.path, b"x\n", parley_vous_core::port::IfAbsent::Fail)
         .unwrap();
-    let again = place(&mut fs, &env, &[]).unwrap();
-    assert_eq!(
-        again.kind,
-        Where::State,
-        "the name is taken, so the next location is tried"
-    );
+    let again = place(&mut fs, &env, &[]).unwrap_err();
+    assert_eq!(again.code, StartupCode::ReceiptUnwritable);
     assert_eq!(fs.read(&first.path).unwrap(), b"x\n");
+    assert_eq!(names(&fs, &state_dir(&fs, &env)), Vec::<String>::new());
 }
 
 #[test]
@@ -600,7 +605,7 @@ fn a_file_that_was_there_is_never_removed_on_a_failed_create() {
         Access::Default,
     )
     .unwrap();
-    place(&mut fs, &env, &[]).unwrap();
+    place(&mut fs, &env, &[]).unwrap_err();
     assert_eq!(
         fs.read(&format!("/work/.parley-vous/receipts/{RUN}.jsonl"))
             .unwrap(),

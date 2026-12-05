@@ -153,16 +153,11 @@ fn a_directory_that_is_not_one_or_cannot_be_made_is_explained() {
         Some(&dir),
     );
     assert!(fs.metadata("/elsewhere").is_err());
+    // A link at the receipt's own name holds the run id, like anything else there: placement
+    // refuses that id instead of relocating (flyingrobots/parley-vous#362,
+    // `write_run_id_reservation.rs`). A receipt that cannot be created for another reason is
+    // still explained.
     let receipt = format!("{dir}/{RUN}.jsonl");
-    let (mut fs, env) = world();
-    fs.create_dir_all(&dir, Access::Default).unwrap();
-    fs.symlink(&receipt, "/elsewhere/file").unwrap();
-    explained(
-        &relocated(&mut fs, &env, &[]),
-        RelocationCause::ReceiptNotCreated,
-        Some(&receipt),
-    );
-    assert!(fs.metadata("/elsewhere").is_err());
     let (mut fs, env) = world();
     fs.inject(
         Op::CreateNew,
