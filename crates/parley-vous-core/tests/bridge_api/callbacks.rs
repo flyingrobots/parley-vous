@@ -212,3 +212,42 @@ fn outer_writer_failure_and_system_exit_use_closed_identities_and_native_trace_s
         assert_eq!(value(b.end(&mut w.host(), 1, 2))["status"], 2);
     }
 }
+
+#[test]
+fn contradictory_trace_labels_are_refused_without_an_error_event() {
+    let mut b = Bridge::new();
+    let mut w = World::new();
+    super::started(&mut b, &mut w);
+    let invalid = br#"{"contract":"writer_failure_v1","problem":"private","stack":"left","traceback":"right"}"#;
+    let result = value(b.uncaught(&mut w.host(), 1, invalid));
+    assert_eq!(code(&result), "bridge.payload_invalid");
+    assert_eq!(super::pointers(&result), ["/stack", "/traceback"]);
+    assert!(!w.files().contains("private"));
+    assert_eq!(value(b.end(&mut w.host(), 1, 0))["status"], 0);
+}
+
+#[test]
+fn an_unreported_failure_writes_no_diagnostic_and_the_core_owns_the_terminal_status() {
+    let mut b = Bridge::new();
+    let mut w = World::new();
+    super::started(&mut b, &mut w);
+    let before = w.files();
+    let refused = value(b.uncaught(
+        &mut w.host(),
+        1,
+        br#"{"contract":"unreported_v1","remedy":"do not publish","problem":"discard"}"#,
+    ));
+    assert_eq!(super::pointers(&refused), ["/problem", "/remedy"]);
+    assert_eq!(
+        code(&value(b.end(&mut w.host(), 1, 4))),
+        "write.reserved_status"
+    );
+    let marked = value(b.uncaught(&mut w.host(), 1, br#"{"contract":"unreported_v1"}"#));
+    assert_eq!(marked, json!({"outcome":{"code":"write.failure_recorded"}}));
+    assert_eq!(w.files(), before);
+    let ended = value(b.end(&mut w.host(), 1, 0));
+    assert_eq!(ended["status"], 4);
+    assert_eq!(ended["line"]["status"], 4);
+    let after = value(b.uncaught(&mut w.host(), 1, br#"{"contract":"unreported_v1"}"#));
+    assert_eq!(code(&after), "write.after_end");
+}

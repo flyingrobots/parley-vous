@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import unittest
+import traceback
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -100,6 +101,34 @@ class TheCallScript(unittest.TestCase):
     def test_every_file_the_host_holds(self) -> None:
         expected = [(o["path"], o["text"]) for o in map(json.loads, fixture("files.jsonl").splitlines())]
         self.assertEqual(self.host.files(), expected)
+
+
+class AdapterDiagnostics(unittest.TestCase):
+    def test_outer_failure_keeps_python_traceback_in_the_receipt_and_scrubs_it(self) -> None:
+        host = MemoryHost()
+        core = Probe(ENGINE, MODULE, host)
+        start = json.loads(core.bridge_start(payload(CALLS[1]["declaration"]), b'{"argv":["count","--token","hunter2"]}'))
+        self.assertEqual(start["outcome"]["code"], "run.started")
+        # An exception escaping the package's attempt to describe the original tool failure.
+        class Undescribable(Exception):
+            def __str__(self) -> str:
+                raise ValueError("while formatting hunter2")
+
+        try:
+            str(Undescribable())
+        except ValueError as failure:
+            request = {"contract": "reporting_failure_v1", "problem": str(failure),
+                       "traceback": traceback.format_exc()}
+            result = json.loads(core.bridge_uncaught(start["run"], json.dumps(request).encode()))
+
+        self.assertEqual(result["line"]["code"], "uncaught.writer_failure")
+        self.assertEqual(result["line"]["problem"], "while formatting [redacted]")
+        self.assertNotIn("detail", result["line"])
+        trace = result["receiptCopy"]["detail"]
+        self.assertEqual(list(trace), ["traceback"])
+        self.assertIn("ValueError: while formatting [redacted]", trace["traceback"])
+        self.assertNotIn("hunter2", json.dumps(result))
+        self.assertEqual(json.loads(core.bridge_end(start["run"], 4))["status"], 4)
 
 
 class Identity(unittest.TestCase):

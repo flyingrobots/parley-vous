@@ -253,8 +253,11 @@ interface bridge {
   /// stored beside the receipt. Both inputs are caller data subject to the run's redaction rules.
   /// A refusal is the writer's code, with the run as the writer leaves it.
   emit: func(run: run-handle, request: list<u8>) -> list<u8>;
-  /// Reports a handler exception from UncaughtRequest, returning an EmitOutcome. Its code and
-  /// schema are writer-owned. An optional stack is scrubbed and limited to the receipt copy.
+  /// Reports a package diagnostic from UncaughtRequest, returning an EmitOutcome.
+  /// The versioned contract selects the writer's fixed handler, writer-failure or exit code.
+  /// Optional JavaScript stack or Python traceback text is scrubbed and kept in the receipt.
+  /// Failure to deliver a required diagnostic fixes exit status at four. unreported_v1 records
+  /// that loss without emitting a line; reporting_failure_v1 also writes the outer error.
   uncaught: func(run: run-handle, request: list<u8>) -> list<u8>;
   /// Observes or settles a run's declared inputs (§2.2). InputRequest and InputOutcome carry
   /// the action, exact bytes as hexadecimal for read/supply, and scrubbed descriptors at finalise.

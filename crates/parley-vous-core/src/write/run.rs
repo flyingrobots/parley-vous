@@ -103,6 +103,15 @@ pub enum Route {
     Receipt,
 }
 
+/// A package diagnostic after the core has checked its closed kind and trace shape.
+#[derive(Clone, Copy)]
+pub(crate) struct CapturedFailure<'a> {
+    pub code: &'static str,
+    pub problem: &'a str,
+    pub remedy: Option<&'a str>,
+    pub trace: Option<(&'static str, &'a str)>,
+}
+
 /// The events the writer owns, each with a method of its own.
 const RESERVED_EVENTS: [&str; 6] = [
     "run",
@@ -1086,15 +1095,51 @@ impl Run {
         remedy: Option<&str>,
         stack: Option<&str>,
     ) -> Result<Emitted, Refusal> {
+        self.report_failure(
+            fs,
+            clock,
+            streams,
+            CapturedFailure {
+                code: "uncaught.exception",
+                problem,
+                remedy,
+                trace: stack.map(|text| ("stack", text)),
+            },
+        )
+    }
+
+    /// The package lost a required diagnostic while formatting or reporting it. Its run
+    /// remains open so delivered records can finish, but even a successful retry cannot
+    /// retroactively deliver the missing output (§3.4).
+    pub(crate) fn note_unreported_failure(&mut self) -> Result<(), Refusal> {
+        self.require_lines()?;
+        self.failed = true;
+        Ok(())
+    }
+
+    /// Writes a fixed diagnosis selected by the core's caller boundary.
+    pub(crate) fn report_failure<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        failure: CapturedFailure<'_>,
+    ) -> Result<Emitted, Refusal> {
+        let CapturedFailure {
+            code,
+            problem,
+            remedy,
+            trace,
+        } = failure;
         let problem = if problem.is_empty() {
             "an uncaught failure reported no message"
         } else {
             problem
         };
-        let record = error_record_with("uncaught.exception", problem, remedy, Map::new())?;
+        let record = error_record_with(code, problem, remedy, Map::new())?;
         let mut extra = Map::new();
-        if let Some(stack) = stack {
-            extra.insert(String::from("detail"), serde_json::json!({"stack":stack}));
+        if let Some((key, text)) = trace {
+            extra.insert(String::from("detail"), serde_json::json!({(key):text}));
         }
         self.emit_with_receipt_extra(
             fs,
