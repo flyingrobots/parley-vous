@@ -455,6 +455,20 @@ impl Head {
         self.redacted.is_some()
     }
 
+    /// The head's secret-state check alone: [`Refusal::SecretsDiffer`] when `supplied` is not the
+    /// state the head was built from, or `writer` does not scrub with its values. It reads no
+    /// clock and takes no `seq`, so a caller can check it before staging anything.
+    pub(crate) fn check_supplied(
+        &self,
+        writer: &LineWriter,
+        supplied: &Supplied,
+    ) -> Result<(), Refusal> {
+        if !self.supplied.same_state(supplied) || !writer.scrubs_with(supplied.values()) {
+            return Err(Refusal::SecretsDiffer);
+        }
+        Ok(())
+    }
+
     /// Gives the head its envelope: the receipt's first line, the run's `seq` 1 after the bootstrap
     /// line. The `argv`, `effects`, `inputs`, `resolved` and `redacted` members were scrubbed as they were
     /// built and are written as they are (the effects' places are in [`Line::redacted_at`], to be
@@ -478,9 +492,7 @@ impl Head {
         // state it was built from, through a writer that scrubs with that state's values, makes
         // both impossible by construction; re-scrubbing here instead would damage the markers and
         // lose the pointers.
-        if !self.supplied.same_state(supplied) || !writer.scrubs_with(supplied.values()) {
-            return Err(Refusal::SecretsDiffer);
-        }
+        self.check_supplied(writer, supplied)?;
         let line = writer.line(
             clock,
             &self.record,

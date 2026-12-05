@@ -366,7 +366,7 @@ impl Run {
     ///
     /// The stream's copy then opens with a `parley-vous.history.transform` line naming the
     /// transform and the digest of its source ([`TransformIdentity`]), which takes the next `seq`
-    /// before the head and reaches the stream alone, and the receipt records that `seq` in a
+    /// before the head and is written to the stream alone, and the receipt records that `seq` in a
     /// `receipt.step` after the head. A run with no stream, or whose head does not declare it,
     /// writes neither, and its receipt is the one it writes with no transform. Calling it again
     /// before the head replaces the transform.
@@ -553,6 +553,9 @@ impl Run {
         // reader of the stream meets the projection before any line it projected (spec §8). It
         // is staged: built with its `seq` first, published only once the head is built, and
         // taken back with its `seq` when the head is refused, so a refusal changes nothing.
+        // The head's secret state is checked first, before any clock is read or `seq` taken, so
+        // a head refused for its secrets is refused as that whatever the clock says.
+        head.check_supplied(&self.started.writer, supplied)?;
         let before = self.started.writer.next_seq();
         let opening = if undeclared {
             Announcement::None
@@ -1556,7 +1559,7 @@ fn projection_step(seq: u64, name: &str, sha256: &str) -> Result<Record, Refusal
         run: String::new(),
         decision: alloc::format!("the shared stream's copy of this run is a projection by {name}"),
         because: alloc::format!(
-            "a history transform is configured, so the stream copy is narrowed and says so: seq {seq} is its parley-vous.history.transform line, which reaches the stream alone and is why this receipt has no line at that seq. The transform's source digests to {sha256}. The receipt is never projected (spec §8, informative)"
+            "a history transform is configured, so the stream copy is narrowed and says so: seq {seq} is reserved for its parley-vous.history.transform line, which is written only to the stream (whether that append succeeded, failed or is uncertain), and is why this receipt has no line at that seq. The transform's source digests to {sha256}. The receipt is never projected (spec §8, informative)"
         ),
         detail: None,
         schema: SchemaRef {
