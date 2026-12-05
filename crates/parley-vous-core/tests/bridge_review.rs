@@ -262,9 +262,17 @@ fn a_read_given_up_names_what_it_left() {
     let answer = value(&Bridge::read(&mut host, QUERY.as_bytes()));
     assert_eq!(answer["outcome"]["code"], "run.abandoned");
     let left = answer["left"].as_array().expect("left is present");
-    assert_eq!(left.len(), 1, "{answer}");
+    // What placement could not take back (the ignore file's temporary name, on this filesystem
+    // that refuses removals) comes first, then the receipt (flyingrobots/parley-vous#392).
+    assert_eq!(left.len(), 2, "{answer}");
     assert!(
         left[0]
+            .as_str()
+            .unwrap()
+            .starts_with("/work/.parley-vous/.gitignore.")
+    );
+    assert!(
+        left[1]
             .as_str()
             .unwrap()
             .starts_with("/work/.parley-vous/receipts/")
