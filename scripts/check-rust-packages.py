@@ -60,6 +60,7 @@ def check() -> None:
         config = ["--config", 'source.crates-io.replace-with="vendor"',
                   "--config", f"source.vendor.directory={json.dumps(str(vendor))}"]
         adapter = package("parley-vous", target, "--offline", *config)
+        subprocess.run(["bun", "scripts/release-gate.ts", "verify-core", str(adapter)], cwd=ROOT, check=True)
         check_distribution(adapter, *config)
         # Inspect Cargo's normalized dependency as an installed consumer sees it.
         metadata = subprocess.check_output(
@@ -69,7 +70,7 @@ def check() -> None:
         dependency, = [dep for dep in json.loads(metadata)["packages"][0]["dependencies"]
                        if dep["name"] == "parley-vous-core"]
         version = core.stem.removeprefix("parley-vous-core-")
-        if dependency["req"] != f"={version}" or dependency.get("path") or not dependency["source"]:
+        if dependency["req"] != f"={version}" or dependency.get("path") or dependency.get("registry") is not None or dependency["source"] != "registry+https://github.com/rust-lang/crates.io-index":
             raise RuntimeError(f"packaged adapter must require exactly core {version} from the registry")
 
 

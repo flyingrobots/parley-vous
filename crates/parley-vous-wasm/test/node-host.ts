@@ -2,9 +2,9 @@
 // `node:fs` (flyingrobots/parley-vous#309). `node:fs` has no `openat`: it can open a directory but
 // cannot resolve a name beneath the descriptor, so it cannot keep the containment obligation of
 // the trait's directory-handle operations. So this host reports only what it can do: it answers
-// `creates-anchored` with false, refuses `open-dir`, `open-dir-to-read` and every `-in` operation
-// with `other`, as the trait's defaults do, and applies the secure-path rule in `create-new` and
-// `append`, as `Filesystem::creates_anchored` requires of a host that creates by path. Its
+// `creates-anchored`, `supports-rename-in` and `supports-remove-dir-all-in` with false, refuses
+// `open-dir`, `open-dir-to-read` and every `-in` operation with `other`, as the trait's defaults
+// do, and applies the secure-path rule in `create-new` and `append`, as `Filesystem::creates_anchored` requires of a host that creates by path. Its
 // environment is what the test gives it, so a run's placement reads no real variable.
 
 import {
@@ -372,5 +372,12 @@ export function nodePorts(options: {
     listDirIn: () => cannot("list beneath an open directory"),
     readIn: () => cannot("read beneath an open directory"),
     appendIn: () => cannot("append beneath an open directory"),
+    readAtIn: () => cannot("read beneath an open directory"),
+    renameIn: () => cannot("rename beneath an open directory"),
+    removeDirAllIn: () => cannot("remove a directory beneath an open directory"),
+    // Capability queries, answered without touching the filesystem: with no `openat` this host
+    // can keep neither obligation, so it has no retention, live or dry.
+    supportsRenameIn: () => false,
+    supportsRemoveDirAllIn: () => false,
   };
 }

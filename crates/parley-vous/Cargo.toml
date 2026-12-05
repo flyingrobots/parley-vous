@@ -25,3 +25,10 @@ nix = { version = "0.31", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"
+
+# The `parley-vous` command (flyingrobots/parley-vous#138). Its docs are the crate's: a
+# binary documented under the library's name would collide with it.
+[[bin]]
+name = "parley-vous"
+path = "src/bin/parley-vous/main.rs"
+doc = false

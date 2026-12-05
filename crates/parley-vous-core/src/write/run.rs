@@ -104,6 +104,15 @@ pub enum Route {
     Receipt,
 }
 
+/// A package diagnostic after the core has checked its closed kind and trace shape.
+#[derive(Clone, Copy)]
+pub(crate) struct CapturedFailure<'a> {
+    pub code: &'static str,
+    pub problem: &'a str,
+    pub remedy: Option<&'a str>,
+    pub trace: Option<(&'static str, &'a str)>,
+}
+
 /// The events the writer owns, each with a method of its own.
 const RESERVED_EVENTS: [&str; 6] = [
     "run",
@@ -1090,21 +1099,97 @@ impl Run {
         streams: &mut S,
         problem: &str,
     ) -> Result<Emitted, Refusal> {
-        // §6: a problem is never empty.
+        self.uncaught_with_context(fs, clock, streams, problem, None, None)
+    }
+
+    /// Reports a tool handler exception with optional remediation and a receipt-only stack.
+    /// The writer owns the schema, event and code; it scrubs the caller's diagnostic text.
+    ///
+    /// # Errors
+    ///
+    /// A writer refusal under the same rules as [`Self::emit_with_receipt_extra`].
+    pub fn uncaught_with_context<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        problem: &str,
+        remedy: Option<&str>,
+        stack: Option<&str>,
+    ) -> Result<Emitted, Refusal> {
+        self.report_failure(
+            fs,
+            clock,
+            streams,
+            CapturedFailure {
+                code: "uncaught.exception",
+                problem,
+                remedy,
+                trace: stack.map(|text| ("stack", text)),
+            },
+        )
+    }
+
+    /// The package lost a required diagnostic while formatting or reporting it. Its run
+    /// remains open so delivered records can finish, but even a successful retry cannot
+    /// retroactively deliver the missing output (§3.4).
+    pub(crate) fn note_unreported_failure(&mut self) -> Result<(), Refusal> {
+        self.require_lines()?;
+        self.failed = true;
+        Ok(())
+    }
+
+    /// Writes a fixed diagnosis selected by the core's caller boundary.
+    pub(crate) fn report_failure<F: Filesystem, C: Clock, S: Streams>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        failure: CapturedFailure<'_>,
+    ) -> Result<Emitted, Refusal> {
+        let CapturedFailure {
+            code,
+            problem,
+            remedy,
+            trace,
+        } = failure;
         let problem = if problem.is_empty() {
             "an uncaught failure reported no message"
         } else {
             problem
         };
-        let record = error_record("uncaught.exception", problem)?;
-        self.emit(
+        let record = error_record_with(code, problem, remedy, Map::new())?;
+        let mut extra = Map::new();
+        if let Some((key, text)) = trace {
+            extra.insert(String::from("detail"), serde_json::json!({(key):text}));
+        }
+        self.emit_with_receipt_extra(
             fs,
             clock,
             streams,
             Route::Stderr,
             &record,
+            &extra,
             &Scrub::Writer { verbatim: &[] },
         )
+    }
+
+    /// Admission for end, before an adapter settles its inputs or the run writes diagnostics.
+    pub(crate) fn check_end_status(&self, status: u8) -> Result<(), Refusal> {
+        self.require_lines()?;
+        // 3 is a startup failure, and 4 a failure the run must have recorded (spec §3.4).
+        if status == 3 || (status == 4 && !self.failed) {
+            return Err(Refusal::ReservedStatus);
+        }
+        // A failed sink fixes the status at 4 (spec §5.4): the tool's own `0` or `2` is not a
+        // contradiction then, since it does not decide the status.
+        if status == 0 && self.reported_error && !self.failed {
+            return Err(Refusal::StatusContradictsError);
+        }
+        if status == 2 && !self.reported_error && !self.failed {
+            return Err(Refusal::ReservedStatus);
+        }
+        Ok(())
     }
 
     /// Closes the run with `end`, to stdout and the receipt as one event, and gives the exit
@@ -1134,19 +1219,7 @@ impl Run {
         streams: &mut S,
         status: u8,
     ) -> Result<Ended, Refusal> {
-        self.require_lines()?;
-        // 3 is a startup failure, and 4 a failure the run must have recorded (spec §3.4).
-        if status == 3 || (status == 4 && !self.failed) {
-            return Err(Refusal::ReservedStatus);
-        }
-        // A failed sink fixes the status at 4 (spec §5.4): the tool's own `0` or `2` is not a
-        // contradiction then, since it does not decide the status.
-        if status == 0 && self.reported_error && !self.failed {
-            return Err(Refusal::StatusContradictsError);
-        }
-        if status == 2 && !self.reported_error && !self.failed {
-            return Err(Refusal::ReservedStatus);
-        }
+        self.check_end_status(status)?;
         // A diagnostic a sink can still take is written before `end`, which fixes the run's
         // contents: with a clock that still refuses, so does `end`, and the run stays open.
         self.drain(fs, clock, streams)
@@ -1835,18 +1908,20 @@ fn withheld_record(
     Ok(error_record_with(
         "output.record_withheld",
         "a record could not be written and was withheld; the run ends with status 4",
+        None,
         extra,
     )?
     .with_verbatim_places(fields.places("/fields/")))
 }
 
 fn error_record(code: &str, problem: &str) -> Result<Record, Refusal> {
-    error_record_with(code, problem, Map::new())
+    error_record_with(code, problem, None, Map::new())
 }
 
 fn error_record_with(
     code: &str,
     problem: &str,
+    remedy: Option<&str>,
     extra: Map<String, serde_json::Value>,
 ) -> Result<Record, Refusal> {
     let message = Error {
@@ -1858,7 +1933,7 @@ fn error_record_with(
         problem: String::from(problem),
         measured: None,
         limit: None,
-        remedy: None,
+        remedy: remedy.map(String::from),
         remedy_target: None,
         retryable: None,
         schema: SchemaRef {

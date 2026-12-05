@@ -3,7 +3,8 @@
 // takes the same paths and writes the same bytes through both.
 //
 // - The filesystem is held in memory and path-based: `creates-anchored` is false and every
-//   directory-handle operation is refused with `other`, as the trait's defaults do. It starts with
+//   directory-handle operation is refused with `other`, as the trait's defaults do; it answers
+//   false to `supports-rename-in` and `supports-remove-dir-all-in`, so it has no retention. It starts with
 //   `/` and `/work`; every file and directory is modified at 0.
 // - The clock reads WALL and monotonic 0, always.
 // - Randomness is xorshift32 (shifts 13, 17, 5) from the state 0x2545F491, one step per byte, each
@@ -167,6 +168,11 @@ export class MemoryHost {
       listDirIn: () => noHandle,
       readIn: () => noHandle,
       appendIn: () => noHandle,
+      readAtIn: () => noHandle,
+      renameIn: () => noHandle,
+      removeDirAllIn: () => noHandle,
+      supportsRenameIn: () => false,
+      supportsRemoveDirAllIn: () => false,
     };
   }
 }
