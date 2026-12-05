@@ -6,8 +6,9 @@
 //! after its bootstrap line: the sinks, sidecars, `redaction` events, `receiptExtra`, `end` and
 //! the exit status ("A run after its bootstrap line"), redaction against the declared schema
 //! ([`LineWriter::line_checked`]), discovery and command selection ("Discovery and the command"),
-//! the declared inputs and `inv` ("Inputs and `inv`"), and retention ("Retention"). Not built:
-//! the history stream and its transforms (#283, #284, #285), the `--human` rendering decision
+//! the declared inputs and `inv` ("Inputs and `inv`"), retention ("Retention"), and the shared
+//! history stream ("The history stream"). Not built: the history stream's transforms (#284,
+//! #285), the `--human` rendering decision
 //! (#287), validating a tool record the scrub left unchanged against its schema document (#328),
 //! and the warning for a declared input not read through the writer (#333). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
 //! capability to the package code that still decides it.
@@ -147,6 +148,19 @@
 //! clock, never the run's own receipt, oldest first, and nothing on a dry run;
 //! [`RetentionOutcome`] says what it did, and what remains of a bundle it could not finish.
 //!
+//! # The history stream
+//!
+//! [`reserve_run`] resolves the shared history stream (spec §8, informative) once the receipt is
+//! placed: from [`HISTORY_ENV`], or the state directory's `parley-vous/history` when it exists,
+//! held open for the run. The bootstrap line names the run's daily segment in `paths.history`,
+//! and [`Started::history_bookkeeping`] gives the `create`, `append` and `delete` entries the head
+//! declares beside the receipt's. Every line the receipt takes whole is then appended to the
+//! segment, so the stream is the receipt's bytes and nothing else. A stream asked for and not had
+//! is a `history.unavailable` warning after the head ([`HistoryUnavailable`]); an append that fails
+//! is one `history.write_failed` warning, and the stream ends for the run. Neither changes the exit
+//! status. [`Run::retain_history`] keeps [`history_days`] daily segments and deletes older ones
+//! whole ([`HistoryRetention`]).
+//!
 //! # What each refusal means for the caller
 //!
 //! A refusal writes nothing and takes no `seq`, and never carries a declared secret from the record. (The clock's reading in [`Refusal::ClockOutOfRange`] is the clock's, public like `t`, and is named even if a secret equals it.) What the run
@@ -168,6 +182,7 @@ mod copies;
 mod declared;
 mod discovery;
 mod head;
+mod history;
 mod ignore;
 mod inputs;
 mod inv;
@@ -196,6 +211,11 @@ pub use discovery::{
     Invocation, ToolSpec, discovery_records, parse_invocation,
 };
 pub use head::{Head, HeadInput, InputDecl, build_head};
+pub use history::{
+    HISTORY_DAYS_ENV, HISTORY_DEFAULT_DAYS, HISTORY_ENV, HISTORY_MAX_DAYS, HistoryNotRetained,
+    HistoryRetained, HistoryRetention, HistoryStop, HistoryStranded, HistoryUnavailable, NoStream,
+    history_days,
+};
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
 pub use inputs::{
     DeclaredInput, INPUT_UNREAD, INPUT_UNREADABLE, InputError, Inputs, MAX_TREE_DEPTH, Settled,

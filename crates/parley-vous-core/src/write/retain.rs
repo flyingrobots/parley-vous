@@ -470,6 +470,9 @@ pub(crate) struct Declared {
     tool: String,
     dry_run: bool,
     delete_scopes: Vec<String>,
+    /// The `append` and `create` scopes: the history stream is written only under both (spec §8).
+    append_scopes: Vec<String>,
+    create_scopes: Vec<String>,
 }
 
 /// Whether the head's record of its effects' replacements touched the declaration of the
@@ -501,29 +504,13 @@ impl Declared {
             .and_then(Value::as_str)
             .map_or_else(String::new, String::from);
         let dry_run = body.get("dry_run") == Some(&Value::Bool(true));
-        let delete_scopes = body
-            .get("effects")
-            .and_then(|effects| effects.get("bookkeeping"))
-            .and_then(Value::as_array)
-            .map_or_else(Vec::new, |entries| {
-                entries
-                    .iter()
-                    .enumerate()
-                    // A scope the head redacted authorizes nothing: its text is no longer the
-                    // declaration. The head's own record of the replacements decides, never the
-                    // marker's text, so a scope that literally holds it still counts.
-                    .filter(|(index, _)| !redacted_entry(head.effects_redacted(), *index))
-                    .map(|(_, entry)| entry)
-                    .filter(|entry| entry.get("op").and_then(Value::as_str) == Some("delete"))
-                    .filter_map(|entry| entry.get("scope").and_then(Value::as_str))
-                    .map(String::from)
-                    .collect()
-            });
         Self {
             in_receipt: true,
             tool,
             dry_run,
-            delete_scopes,
+            delete_scopes: scopes_of(head, "delete"),
+            append_scopes: scopes_of(head, "append"),
+            create_scopes: scopes_of(head, "create"),
         }
     }
 
@@ -532,25 +519,68 @@ impl Declared {
         self.dry_run = true;
     }
 
+    /// Whether the receipt took the head whole: only then does it declare anything.
+    pub(crate) fn in_receipt(&self) -> bool {
+        self.in_receipt
+    }
+
+    /// Whether this is a dry run, by the bootstrap line or the head.
+    pub(crate) fn dry_run(&self) -> bool {
+        self.dry_run
+    }
+
     /// Whether a declared `delete` scope covers `dir`: the scope is absolute and names `dir` or a
     /// directory above it, by whole components.
-    fn covers(&self, dir: &str) -> bool {
-        self.delete_scopes.iter().any(|scope| {
-            let Some(rest) = scope.strip_prefix('/') else {
-                return false;
-            };
-            let scope_names = rest.split('/').filter(|name| !name.is_empty());
-            let mut dir_names = dir.split('/').filter(|name| !name.is_empty());
-            let mut matched = true;
-            for name in scope_names {
-                if matches!(name, "." | "..") || dir_names.next() != Some(name) {
-                    matched = false;
-                    break;
-                }
-            }
-            matched
-        })
+    pub(crate) fn covers(&self, dir: &str) -> bool {
+        self.delete_scopes
+            .iter()
+            .any(|scope| scope_covers(scope, dir))
     }
+
+    /// Whether a declared `append` scope and a declared `create` scope both cover `path`, as
+    /// [`Declared::covers`] compares: the history stream appends to its segment and creates it
+    /// when it is missing.
+    pub(crate) fn covers_append_and_create(&self, path: &str) -> bool {
+        let covered = |scopes: &[String]| scopes.iter().any(|scope| scope_covers(scope, path));
+        covered(&self.append_scopes) && covered(&self.create_scopes)
+    }
+}
+
+/// The scopes of the head's bookkeeping entries of `op`. A scope the head redacted authorizes
+/// nothing: its text is no longer the declaration. The head's own record of the replacements
+/// decides, never the marker's text, so a scope that literally holds it still counts.
+fn scopes_of(head: &Head, op: &str) -> Vec<String> {
+    head.record()
+        .body()
+        .get("effects")
+        .and_then(|effects| effects.get("bookkeeping"))
+        .and_then(Value::as_array)
+        .map_or_else(Vec::new, |entries| {
+            entries
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| !redacted_entry(head.effects_redacted(), *index))
+                .map(|(_, entry)| entry)
+                .filter(|entry| entry.get("op").and_then(Value::as_str) == Some(op))
+                .filter_map(|entry| entry.get("scope").and_then(Value::as_str))
+                .map(String::from)
+                .collect()
+        })
+}
+
+/// Whether `scope` is absolute and names `path` or a directory above it, by whole components.
+fn scope_covers(scope: &str, path: &str) -> bool {
+    let Some(rest) = scope.strip_prefix('/') else {
+        return false;
+    };
+    let scope_names = rest.split('/').filter(|name| !name.is_empty());
+    let mut path_names = path.split('/').filter(|name| !name.is_empty());
+    for name in scope_names {
+        if matches!(name, "." | "..") || path_names.next() != Some(name) {
+            return false;
+        }
+    }
+    true
 }
 
 /// The name of the lock one retention pass holds at a time, beneath the receipt directory. It

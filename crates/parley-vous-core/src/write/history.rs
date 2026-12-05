@@ -1,0 +1,394 @@
+//! This module owns the shared history stream (spec §8, informative): where it is, its daily
+//! segments, the appends that copy the receipt into it, and retention by day.
+//!
+//! The stream is an opt-in second copy of the receipt, one timeline across tools, repositories,
+//! agents and people. The dependency runs one way: the stream consumes the format and the format
+//! never requires the stream, so a run with no stream configured is the run that existed before
+//! the stream did, and a stream that cannot be written is a warning, never a failure and never a
+//! change to the exit status.
+//!
+//! # Where it is
+//!
+//! [`HISTORY_ENV`] (`PARLEY_VOUS_HISTORY`) names the directory, which is created owner-only when
+//! it is missing; an off value (`0`, `off`, `false`, `no`, `none`, in any case, or empty) switches
+//! the stream off. With the variable unset, the known state path
+//! `$XDG_STATE_HOME/parley-vous/history` (or `~/.local/state/parley-vous/history`) is used when it
+//! is already a directory, so the stream is opted into by creating that directory once and never
+//! by surprise. The run's segment is `<dir>/YYYY-MM-DD.jsonl`, the UTC date of the clock's reading
+//! when the run starts (the `day` module), and the bootstrap line names it in `paths.history`.
+//!
+//! A run has no stream, and says why once its head is written (a `history.unavailable`
+//! warning, [`HistoryUnavailable`]), when its head declares no `append` bookkeeping covering the
+//! segment (the stream is a write, spec §4.3), when the stream's path or the field name `history` would
+//! carry a declared secret (the bootstrap line could not print it, §5.3), when the variable is
+//! not an absolute path, when the reading's day has no segment name (after 9999-12-31,
+//! flyingrobots/parley-vous#207), when the host cannot hold a directory open, or when the
+//! directory cannot be created or held open. A missing directory is created only beneath an
+//! existing one the host can hold open under the secure-path rule. Nothing is appended for a run
+//! that has no stream.
+//!
+//! # Appends
+//!
+//! The stream receives the receipt's bytes, line by line, after the receipt has taken each one:
+//! every line the receipt took whole is appended, in one write, to the segment, and nothing else
+//! is. So the segment holds the receipt's redactions and nothing more (a declared secret cannot
+//! reach the stream unless it reached the receipt first), a record stored as a sidecar reaches
+//! the stream as its `sidecar` event and never as its stored bytes, and the bootstrap line, which
+//! the receipt does not hold, is not on the stream.
+//!
+//! Every append goes through the directory held open since the run started
+//! ([`Filesystem::open_dir`], under the secure-path rule), never by path, and no link is followed:
+//! a link planted at a segment's name cannot redirect a line, and a dangling one is not created
+//! through. A segment that is missing is created whole with its first line
+//! ([`Filesystem::create_new_in`], owner-only); one another run created first is appended to. A
+//! host that cannot hold a directory open has no stream, since appending by path would follow a
+//! link at the segment's name.
+//!
+//! The first append that fails, or is cut short, ends the stream for the run: it is reported once
+//! as a `history.write_failed` warning, and no later line is appended, since continuing a line
+//! cut short could interleave with another writer's (spec §8). The stream is append-only: what it
+//! received stays there, even of a run that is then abandoned and takes its receipt back
+//! ([`Run::abort`](crate::write::Run::abort)).
+//!
+//! # Retention by day
+//!
+//! [`Run::retain_history`](crate::write::Run::retain_history) keeps
+//! [`history_days`] daily segments, the run's own day included, and deletes the older ones whole,
+//! since an append-only file with concurrent writers cannot be rewritten to expire a record. The
+//! rules are those of the `retain` module.
+//!
+//! # Threat model
+//!
+//! As retention's (the owner's ruling of 2026-12-04): the stream is built for cooperating
+//! writers, crashes and host errors. A process of the same user that means harm can already write
+//! the stream, and is out of scope.
+//!
+//! Two limits remain:
+//!
+//! - **No lock between a writer and retention.** Retention deletes a segment only once it has
+//!   gone unmodified for more than 24 hours, after moving it aside and finding it unchanged. The
+//!   last look at it under its quarantine name is the cutoff: a line written before that look is
+//!   seen and the segment goes back, but an append that opened the segment before the move and
+//!   writes after that look loses its line, whether it finishes before the unlink or after it.
+//!   That can be the append of any run whose segment is that old day's, a run whose clock reads
+//!   that day as it starts included, whatever it wrote before. Closing it needs a lock between writers and retention, which the specification does
+//!   not define; spec §5.1 accepts the like window for receipts, and the stream, informative
+//!   (§8), takes the same position until a lock is specified.
+//! - **The directory is created before the head declares it.** A missing directory
+//!   [`HISTORY_ENV`] names is created at reservation, so that an unusable one means no
+//!   `paths.history` on the bootstrap line (PE-22f), before the head can declare its `create`.
+//!   This is a limitation of this implementation against spec §4.3, not an exception the
+//!   specification grants. The stream is then written only when the head declares both `create`
+//!   and `append` scopes covering the segment; otherwise a directory the run made stays, and
+//!   nothing of the run is in it.
+
+mod day;
+mod quarantine;
+mod retain;
+mod warning;
+
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+pub use day::{HISTORY_DEFAULT_DAYS, HISTORY_MAX_DAYS, history_days};
+pub(crate) use retain::retain_segments;
+pub use retain::{
+    HistoryNotRetained, HistoryRetained, HistoryRetention, HistoryStop, HistoryStranded,
+};
+pub(crate) use warning::HistoryWarning;
+pub use warning::{HistoryUnavailable, NoStream};
+
+use crate::location::{join, normalise, state_base};
+use crate::port::{
+    Access, Clock, DirHandle, EntryKind, Environment, Filesystem, FsError, FsErrorKind,
+};
+use crate::write::discovery::Bookkeeping;
+use crate::write::secrets::SecretSet;
+use day::Day;
+
+/// The variable that names the stream's directory, or switches the stream off.
+pub const HISTORY_ENV: &str = "PARLEY_VOUS_HISTORY";
+
+/// The variable that says how many daily segments the stream keeps ([`history_days`]).
+pub const HISTORY_DAYS_ENV: &str = "PARLEY_VOUS_HISTORY_DAYS";
+
+/// The values of [`HISTORY_ENV`] that switch the stream off, compared without case once trimmed.
+const OFF: [&str; 5] = ["0", "off", "false", "no", "none"];
+
+/// The member of the bootstrap line's `paths` that names the segment.
+pub(crate) const FIELD: &str = "history";
+
+/// The run's stream, open: its directory held, and what it has done.
+#[derive(Debug)]
+pub(crate) struct Stream {
+    /// The directory, normalised.
+    pub(crate) dir: String,
+    /// The segment's absolute path: what `paths.history` says.
+    pub(crate) path: String,
+    /// The segment's name beneath `dir`.
+    pub(crate) name: String,
+    /// The day the segment is named for.
+    pub(crate) day: Day,
+    /// How many daily segments are kept.
+    pub(crate) days: u32,
+    /// The directory, held open since the run started; `None` once let go.
+    pub(crate) handle: Option<DirHandle>,
+    /// An append failed: nothing more is appended.
+    failed: bool,
+    /// The failure not yet told to the run.
+    unreported: Option<FsErrorKind>,
+}
+
+/// Where the environment asks for the stream.
+enum Asked {
+    /// Nowhere: no stream.
+    Off,
+    /// Somewhere that cannot be had.
+    Unavailable(NoStream),
+    /// In `dir`, normalised, created if `create` and missing.
+    At { dir: String, create: bool },
+}
+
+/// Where the environment asks for the stream: [`HISTORY_ENV`] when it is set, else the state
+/// directory's `parley-vous/history` when that is already a directory.
+fn asked<F: Filesystem, E: Environment>(fs: &F, env: &E) -> Asked {
+    match env.var(HISTORY_ENV) {
+        Err(_) => Asked::Unavailable(NoStream::Unreadable),
+        Ok(Some(raw)) => {
+            let value = raw.trim();
+            if value.is_empty() || OFF.iter().any(|off| value.eq_ignore_ascii_case(off)) {
+                return Asked::Off;
+            }
+            if !value.starts_with('/') {
+                return Asked::Unavailable(NoStream::NotAbsolute);
+            }
+            match normalise("/", value) {
+                Ok(dir) => Asked::At { dir, create: true },
+                Err(_) => Asked::Unavailable(NoStream::Unreadable),
+            }
+        }
+        Ok(None) => {
+            let base = match state_base(env) {
+                Ok(Some(base)) => base,
+                Ok(None) => return Asked::Off,
+                Err(_) => return Asked::Unavailable(NoStream::Unreadable),
+            };
+            let dir = join(&base, "parley-vous/history");
+            // Opted into by creating the directory once: anything else there, or nothing, is no
+            // stream. A host error is not "nothing": whether it was opted into is not known.
+            match fs.metadata(&dir) {
+                Ok(found) if found.kind() == EntryKind::Directory => {
+                    Asked::At { dir, create: false }
+                }
+                Ok(_) => Asked::Off,
+                Err(e) if e.kind() == FsErrorKind::NotFound => Asked::Off,
+                Err(_) => Asked::Unavailable(NoStream::StateUnknown),
+            }
+        }
+    }
+}
+
+/// Whether the nearest existing directory at or above `dir` can be held open, under the
+/// secure-path rule. It is let go at once.
+fn trusted_ancestor<F: Filesystem>(fs: &mut F, dir: &str) -> bool {
+    let mut at = dir;
+    loop {
+        match fs.metadata(at) {
+            Ok(found) if found.kind() == EntryKind::Directory => break,
+            Err(e) if e.kind() == FsErrorKind::NotFound && at != "/" => {}
+            _ => return false,
+        }
+        match at.rsplit_once('/') {
+            Some(("", _)) => at = "/",
+            Some((parent, _)) => at = parent,
+            None => return false,
+        }
+    }
+    match fs.open_dir(at) {
+        Ok(handle) => {
+            fs.close_dir(handle);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Appends one whole line to the segment `name` beneath `dir`, in one write. A segment that is
+/// missing is created whole with the line, owner-only, and one another run created first is
+/// appended to. No link is followed, at the name or anywhere beneath the handle.
+fn append_line<F: Filesystem>(
+    fs: &mut F,
+    dir: DirHandle,
+    name: &str,
+    bytes: &[u8],
+) -> Result<(), FsError> {
+    match fs.append_in(dir, name, bytes) {
+        Err(e) if e.kind() == FsErrorKind::NotFound => {}
+        appended => return appended,
+    }
+    match fs.create_new_in(dir, name, bytes, Access::OwnerOnly) {
+        // Another run created it between the two calls: append, once.
+        Err(e) if e.kind() == FsErrorKind::AlreadyExists => fs.append_in(dir, name, bytes),
+        created => created,
+    }
+}
+
+/// Whether, and where, a run has a stream.
+#[derive(Debug)]
+pub(crate) enum History {
+    /// None was asked for.
+    Off,
+    /// One was asked for and cannot be had: the warning to write after the head.
+    Unavailable(Box<HistoryUnavailable>),
+    /// The stream.
+    Open(Box<Stream>),
+}
+
+impl History {
+    /// Resolves the stream from the environment and holds its directory open. It reads the clock
+    /// only when a stream is asked for, and creates nothing for a run that cannot have one.
+    pub(crate) fn open<F, E, C>(fs: &mut F, env: &E, clock: &mut C, secrets: &SecretSet) -> Self
+    where
+        F: Filesystem,
+        E: Environment,
+        C: Clock,
+    {
+        let unavailable = |cause| Self::Unavailable(Box::new(HistoryUnavailable::new(cause)));
+        let (dir, create) = match asked(fs, env) {
+            Asked::Off => return Self::Off,
+            Asked::Unavailable(cause) => return unavailable(cause),
+            Asked::At { dir, create } => (dir, create),
+        };
+        // An unreadable window is no reason to fail anything: it is the default.
+        let days = history_days(env.var(HISTORY_DAYS_ENV).ok().flatten().as_deref());
+        let day = Day::of_millis(clock.wall().get());
+        let Some(name) = day.segment_name() else {
+            return unavailable(NoStream::DayUnnamed);
+        };
+        let path = join(&dir, &name);
+        // §5.3, as for the receipt's path: the bootstrap line cannot print a path, or a field
+        // name, that discloses a declared secret. The receipt has nowhere else to go; the stream
+        // is optional, so it yields, before anything is created.
+        if secrets.occurs_in(&path) || secrets.occurs_in(FIELD) {
+            return unavailable(NoStream::SecretInPath);
+        }
+        if !fs.creates_anchored() {
+            return unavailable(NoStream::NoHeldDirectory);
+        }
+        if create
+            && !fs
+                .metadata(&dir)
+                .is_ok_and(|m| m.kind() == EntryKind::Directory)
+        {
+            // Nothing is created beneath a directory the secure-path rule refuses: the nearest
+            // that exists is held open, and so checked, first.
+            if !trusted_ancestor(fs, &dir) {
+                return unavailable(NoStream::CannotOpen);
+            }
+            if fs.create_dir_all(&dir, Access::OwnerOnly).is_err() {
+                return unavailable(NoStream::CannotCreate);
+            }
+        }
+        // Held from here to the end of the run: no append or deletion resolves the directory by
+        // path again, and the host applies the secure-path rule to it and everything above.
+        let Ok(handle) = fs.open_dir(&dir) else {
+            return unavailable(NoStream::CannotOpen);
+        };
+        Self::Open(Box::new(Stream {
+            dir,
+            path,
+            name,
+            day,
+            days,
+            handle: Some(handle),
+            failed: false,
+            unreported: None,
+        }))
+    }
+
+    /// The segment's path, when the run has a stream.
+    pub(crate) fn path(&self) -> Option<&str> {
+        match self {
+            Self::Open(stream) => Some(&stream.path),
+            _ => None,
+        }
+    }
+
+    /// Why the run has no stream although one was asked for.
+    pub(crate) fn unavailable(&self) -> Option<&HistoryUnavailable> {
+        match self {
+            Self::Unavailable(why) => Some(why),
+            _ => None,
+        }
+    }
+
+    /// The stream, when there is one.
+    pub(crate) fn stream(&self) -> Option<&Stream> {
+        match self {
+            Self::Open(stream) => Some(stream),
+            _ => None,
+        }
+    }
+
+    /// Appends one line the receipt took whole. A failure ends the stream for the run and is
+    /// held until [`History::take_failure`].
+    pub(crate) fn mirror<F: Filesystem>(&mut self, fs: &mut F, bytes: &[u8]) {
+        let Self::Open(stream) = self else {
+            return;
+        };
+        let Some(dir) = stream.handle.filter(|_| !stream.failed) else {
+            return;
+        };
+        if let Err(e) = append_line(fs, dir, &stream.name, bytes) {
+            stream.failed = true;
+            stream.unreported = Some(e.kind());
+        }
+    }
+
+    /// The failure of an append, once, for the run to report.
+    pub(crate) fn take_failure(&mut self) -> Option<FsErrorKind> {
+        match self {
+            Self::Open(stream) => stream.unreported.take(),
+            _ => None,
+        }
+    }
+
+    /// Gives the stream up before anything is appended to it, for `cause`: the run then has none,
+    /// and says why after its head.
+    pub(crate) fn decline<F: Filesystem>(&mut self, fs: &mut F, cause: NoStream) {
+        if matches!(self, Self::Open(_)) {
+            self.close(fs);
+            *self = Self::Unavailable(Box::new(HistoryUnavailable::new(cause)));
+        }
+    }
+
+    /// Lets go of the directory held open. Calling it again does nothing.
+    pub(crate) fn close<F: Filesystem>(&mut self, fs: &mut F) {
+        if let Self::Open(stream) = self
+            && let Some(dir) = stream.handle.take()
+        {
+            fs.close_dir(dir);
+        }
+    }
+
+    /// The bookkeeping a run with a stream declares beside the receipt's (spec §4.3): it may
+    /// create the directory, append to the segment and delete old segments. Empty with no stream.
+    pub(crate) fn bookkeeping(&self) -> Vec<Bookkeeping> {
+        let Some(stream) = self.stream() else {
+            return Vec::new();
+        };
+        let dir = alloc::format!("{}/", stream.dir.trim_end_matches('/'));
+        ["create", "append", "delete"]
+            .into_iter()
+            .map(|op| Bookkeeping {
+                op: String::from(op),
+                scope: if op == "append" {
+                    stream.path.clone()
+                } else {
+                    dir.clone()
+                },
+            })
+            .collect()
+    }
+}

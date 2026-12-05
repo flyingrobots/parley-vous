@@ -100,6 +100,8 @@ describe("parley doctor", () => {
     const seg =
       JSON.stringify({ event: "history.transform", t: 1, seq: 1, run, name: "n", sha256: "c".repeat(64), _schema: { id: "parley-vous.history.transform", version: "1.0.0" } }) + "\n" +
       JSON.stringify({ event: "end", t: 2, seq: 3, run, status: 0, receipt: "/w/r.jsonl", redacted: false, _schema: { id: "parley-vous.end", version: "1.0.0" } }) + "\n" +
+      // A transform whose name is not a string and whose sha256 is missing: two findings and no projection line.
+      JSON.stringify({ event: "history.transform", t: 1, seq: 1, run: "01JD3KS9T4U8V1W5X2Y7Z3A6B9", name: [[1]], _schema: { id: "parley-vous.history.transform", version: "1.0.0" } }) + "\n" +
       "{}\n" + '{"event":"x","t":1,"seq":9}\n' + '{"broken"';
     const vs: SegmentVerdict[] = inspectSegment(seg);
     expect(vs.length).toBeGreaterThan(4);
@@ -472,6 +474,37 @@ describe("parley doctor", () => {
     const c = conforming(); const end = lines(c.receipt)[6]!.replace('"seq":7', `"seq":${deepArray}`);
     expect(rules(doctor({ receipt: replaceLine(c.receipt, 6, end) }))).toEqual(["R2.seq", "R3.invalid", "R7.end_not_final"]);
   });
+  // flyingrobots/parley-vous#355: a segment's projection names its transform and digest only when
+  // they are strings; any other value is a finding named by its kind, never put through String().
+  for (const field of ["name", "sha256"] as const) {
+    test(`a segment whose transform ${field} is a deeply nested array reports the field and has no projection line`, () => {
+      const run = "01JD3KN8A3B6C1D4E9F2G7H5J8";
+      const fields = { name: '"drop-detail"', sha256: `"${"a".repeat(64)}"`, [field]: deepArray };
+      const seg =
+        `{"event":"history.transform","t":1,"seq":1,"run":"${run}","name":${fields.name},"sha256":${fields.sha256},"_schema":{"id":"parley-vous.history.transform","version":"1.0.0"}}\n` +
+        JSON.stringify({ event: "end", t: 2, seq: 2, run, status: 0, receipt: "/w/r.jsonl", redacted: false, _schema: { id: "parley-vous.end", version: "1.0.0" } }) + "\n";
+      const vs = inspectSegment(seg);
+      expect(vs.filter((v) => v.event === "doctor.violation")).toEqual([{ event: "doctor.violation", rule: "R3.invalid", section: "§4.5", stream: "history", line: 1, problem: `history.transform ${field} is not a string (an array)` }]);
+      expect(vs.filter((v) => v.event === "doctor.projection")).toEqual([]);
+      expect(vs.at(-1)).toEqual({ event: "doctor.segment", passed: false, lines: 2, runs: 1, projected: 1, gaps: 0, torn: 0, incomplete: 0 });
+    });
+  }
+  // Codex round 1 on #364: the finding names a non-string name or sha256 by its kind alone, never
+  // by its value, scalars included.
+  const kinds: [string, string, string][] = [
+    ['"name":987654321', "name", "a number"], ['"sha256":true', "sha256", "a boolean"], ['"name":null', "name", "null"],
+    ['"sha256":{"a":1}', "sha256", "an object"], ['"name":[1]', "name", "an array"], ["", "sha256", "missing"],
+  ];
+  for (const [value, field, kind] of kinds) {
+    test(`a segment whose transform ${field} is ${kind} reports the field by its kind alone`, () => {
+      const run = "01JD3KN8A3B6C1D4E9F2G7H5J8";
+      const fields = { name: '"name":"drop-detail"', sha256: field === "sha256" && !value ? "" : `"sha256":"${"a".repeat(64)}"`, [field]: value };
+      const seg = `{"event":"history.transform","t":1,"seq":1,"run":"${run}",${[fields.name, fields.sha256].filter(Boolean).join(",")},"_schema":{"id":"parley-vous.history.transform","version":"1.0.0"}}\n`;
+      const vs = inspectSegment(seg);
+      expect(vs.filter((v) => v.event === "doctor.violation").map((v) => v.problem)).toEqual([`history.transform ${field} is not a string (${kind})`]);
+      expect(vs.filter((v) => v.event === "doctor.projection")).toEqual([]);
+    });
+  }
   test("in a receipt alone whose seqs are all negative, the end at the greatest of them is final", () => {
     // Codex round 1 on #352: the final seq is the greatest integer seq present (-2 here), not a floor
     // of -1. Each negative seq is R2.seq's finding (§1.3), and R3's for the head and end schemas.
