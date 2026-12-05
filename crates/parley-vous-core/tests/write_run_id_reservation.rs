@@ -246,7 +246,10 @@ fn seventeen_candidates_are_tried_before_a_run_whose_id_is_always_held_is_given_
     assert_eq!(envelope["code"], "startup.receipt_unwritable");
     let named = envelope["run"].as_str().unwrap();
     assert_ne!(named, run, "the failure line names the held id");
-    assert_ne!(named, PLACEHOLDER_RUN_ID, "the placeholder is for a secret alone");
+    assert_ne!(
+        named, PLACEHOLDER_RUN_ID,
+        "the placeholder is for a secret alone"
+    );
     assert!(RunId::parse(named).is_some(), "{named} is a run id");
     // Nothing is left behind: the held evidence alone, and no receipt anywhere.
     assert_eq!(names(&fs, REPO), [run.as_str()]);
@@ -357,7 +360,10 @@ impl Filesystem for PathOnly {
         if self.race.as_deref() == Some(path) {
             self.race = None;
             self.inner.create_new(path, b"B\n", access).unwrap();
-            return Err(FsError::new(FsErrorKind::Other, String::from("close failed")));
+            return Err(FsError::new(
+                FsErrorKind::Other,
+                String::from("close failed"),
+            ));
         }
         self.inner.create_new(path, bytes, access)
     }
@@ -398,7 +404,11 @@ fn a_path_host_never_removes_a_receipt_another_writer_published_while_its_create
         race: Some(raced.clone()),
     };
     let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
-    assert_eq!(fs.inner.read(&raced).unwrap(), b"B\n", "B's receipt is kept");
+    assert_eq!(
+        fs.inner.read(&raced).unwrap(),
+        b"B\n",
+        "B's receipt is kept"
+    );
     let got = reserved.writer().run().as_str();
     assert_ne!(got, run, "the id whose publication is uncertain is retired");
     assert_eq!(reserved.place().path, format!("{REPO}/{got}.jsonl"));
@@ -424,7 +434,10 @@ fn a_repository_receipt_that_cannot_be_taken_back_is_never_followed_by_one_in_th
     let state = state_receipt_dir(&fs, &env, None).unwrap().unwrap();
     let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
     let got = reserved.writer().run().as_str().to_owned();
-    assert_ne!(got, run, "the id whose receipt may remain is not used elsewhere");
+    assert_ne!(
+        got, run,
+        "the id whose receipt may remain is not used elsewhere"
+    );
     assert!(
         reserved.place().left_behind.contains(&stuck),
         "{:?}",

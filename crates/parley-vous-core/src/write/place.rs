@@ -324,10 +324,15 @@ enum Unmade {
     /// Evidence there already holds the run id: something at `<run>.jsonl`, at `<run>`, or under
     /// a quarantine name of that stem.
     Held,
-    /// The directory could not be listed, so the run id could not be shown free there.
+    /// A receipt of this id may be there and is not shown to be another's or gone: a create whose
+    /// publication is uncertain, or one this call made and could not take back. The id is not
+    /// used anywhere, so no second receipt of it is made.
+    Retired,
+    /// The directory could not be listed, so the run id could not be shown free there; the
+    /// receipt this call made is gone.
     Unlisted,
-    /// The receipt could not be created: no permission, a link that does not resolve, a host
-    /// error.
+    /// The receipt could not be created, and nothing was published at its name: no permission, a
+    /// link that does not resolve, a host error.
     Failed,
 }
 
@@ -347,14 +352,48 @@ impl Leftovers {
     }
 }
 
+/// Takes back the receipt this call created, through the held directory when there is one, and
+/// says whether it is shown gone. Only a removal that succeeds, or a removal or a later look that
+/// says `NotFound`, shows it; anything else, a look that fails some other way included, counts it
+/// as possibly left, and its path goes in `left`.
+fn take_back<F: Filesystem>(
+    fs: &mut F,
+    held: Option<DirHandle>,
+    name: &str,
+    path: &str,
+    left: &mut Leftovers,
+) -> bool {
+    let removed = match held {
+        Some(dir) => fs.remove_in(dir, name),
+        None => fs.remove_file(path),
+    };
+    let gone = match removed {
+        Ok(()) => true,
+        Err(e) if e.kind() == FsErrorKind::NotFound => true,
+        Err(_) => match held {
+            Some(dir) => fs.metadata_in(dir, name),
+            None => fs.metadata(path),
+        }
+        .is_err_and(|e| e.kind() == FsErrorKind::NotFound),
+    };
+    if !gone {
+        left.files.push(String::from(path));
+    }
+    gone
+}
+
 /// Creates the receipt, empty and exclusively, then lists its directory for evidence that already
 /// holds the run id.
 ///
-/// On an error the file may exist (the port says a create that fails at the close "may exist"),
-/// so when nothing was at the name before, what is there now is this call's and is removed. A
-/// name something else held is never touched: the create refuses it with `AlreadyExists`, which
-/// is [`Unmade::Held`], and nothing is removed. A receipt this call created for an id that is held
-/// or that cannot be shown free is taken back; one that cannot be is named in `left`.
+/// A name something else held is never touched: the create refuses it with `AlreadyExists`,
+/// which is [`Unmade::Held`], and nothing is removed. On a host that creates by path, a create
+/// that fails some other way may still have published something at the name (the port says a
+/// create that fails at the close "may exist"), and another writer may have published it in the
+/// meantime, so nothing is removed then either: unless a look shows the name empty, the path is
+/// named in `left` and the id is [`Unmade::Retired`]. (A host that holds directories open
+/// publishes nothing at the name when its create fails, by the port's contract.) A receipt this
+/// call created for an id that is held, or that cannot be shown free, is taken back; one that
+/// cannot be shown gone is named in `left`, and the id is not relocated: it is retired.
 ///
 /// The listing comes after the create on purpose: while this receipt holds `<run>.jsonl`, a
 /// retention pass's recovery cannot give a set-aside receipt of that id its name back, and cannot
@@ -367,53 +406,61 @@ fn create_receipt<F: Filesystem>(
 ) -> Result<Option<DirHandle>, Unmade> {
     let name = path.rsplit('/').next().unwrap_or(path);
     let run = name.strip_suffix(".jsonl").unwrap_or(name);
-    if !fs.creates_anchored() {
-        let there_before = fs.metadata(path).is_ok();
+    let held = if fs.creates_anchored() {
+        // The directory is held open FIRST, at its canonical path (which resolves a link placement
+        // accepted), and the receipt is created through that handle, as is everything after it. A
+        // host that holds directories open and cannot hold this one has failed this location:
+        // there is no silent switch to creating by path.
+        let canonical = fs.canonicalize(dir).map_err(|_| Unmade::Failed)?;
+        let held = fs.open_dir(&canonical).map_err(|_| Unmade::Failed)?;
+        // The host leaves nothing it created when a create fails, and what is at the name now may
+        // be another's: nothing is removed here.
+        if let Err(e) = fs.create_new_in(held, name, b"", Access::Default) {
+            fs.close_dir(held);
+            return Err(if e.kind() == FsErrorKind::AlreadyExists {
+                Unmade::Held
+            } else {
+                Unmade::Failed
+            });
+        }
+        Some(held)
+    } else {
         if let Err(e) = fs.create_new(path, b"", Access::Default) {
-            if e.kind() == FsErrorKind::AlreadyExists {
-                return Err(Unmade::Held);
-            }
-            if !there_before {
-                let _ = fs.remove_file(path);
-            }
-            return Err(Unmade::Failed);
+            return Err(match e.kind() {
+                FsErrorKind::AlreadyExists => Unmade::Held,
+                // No directory to create in: nothing was published.
+                FsErrorKind::NotFound => Unmade::Failed,
+                _ if fs
+                    .metadata(path)
+                    .is_err_and(|e| e.kind() == FsErrorKind::NotFound) =>
+                {
+                    Unmade::Failed
+                }
+                _ => {
+                    left.files.push(String::from(path));
+                    Unmade::Retired
+                }
+            });
         }
-        let verdict = match fs.list_dir(dir) {
-            Ok(names) if names.iter().any(|n| holds(n, run)) => Unmade::Held,
-            Ok(_) => return Ok(None),
-            Err(_) => Unmade::Unlisted,
-        };
-        if fs.remove_file(path).is_err() && fs.metadata(path).is_ok() {
-            left.files.push(String::from(path));
-        }
-        return Err(verdict);
-    }
-    // The directory is held open FIRST, at its canonical path (which resolves a link placement
-    // accepted), and the receipt is created through that handle, as is everything after it. A host
-    // that holds directories open and cannot hold this one has failed this location: there is no
-    // silent switch to creating by path.
-    let canonical = fs.canonicalize(dir).map_err(|_| Unmade::Failed)?;
-    let held = fs.open_dir(&canonical).map_err(|_| Unmade::Failed)?;
-    // The host leaves nothing it created when a create fails, and what is at the name now may be
-    // another's: nothing is removed here.
-    if let Err(e) = fs.create_new_in(held, name, b"", Access::Default) {
-        fs.close_dir(held);
-        return Err(if e.kind() == FsErrorKind::AlreadyExists {
-            Unmade::Held
-        } else {
-            Unmade::Failed
-        });
-    }
-    let verdict = match fs.list_dir_in(held, "") {
+        None
+    };
+    let listed = match held {
+        Some(dir) => fs.list_dir_in(dir, ""),
+        None => fs.list_dir(dir),
+    };
+    let verdict = match listed {
         Ok(names) if names.iter().any(|n| holds(n, run)) => Unmade::Held,
-        Ok(_) => return Ok(Some(held)),
+        Ok(_) => return Ok(held),
         Err(_) => Unmade::Unlisted,
     };
-    if fs.remove_in(held, name).is_err() && fs.metadata_in(held, name).is_ok() {
-        left.files.push(String::from(path));
+    let gone = take_back(fs, held, name, path, left);
+    if let Some(dir) = held {
+        fs.close_dir(dir);
     }
-    fs.close_dir(held);
-    Err(verdict)
+    Err(match verdict {
+        Unmade::Unlisted if !gone => Unmade::Retired,
+        verdict => verdict,
+    })
 }
 
 /// Establishes §5.2 in `parley`: the ignore file exists, is a regular file, and is the writer's to
@@ -633,7 +680,7 @@ fn try_repo<F: Filesystem>(
     }
     let handle = match create_receipt(fs, &repo_dir, &repo_path, left) {
         Ok(handle) => handle,
-        Err(Unmade::Held) => return Err(RepoMiss::Held(repo_dir)),
+        Err(Unmade::Held | Unmade::Retired) => return Err(RepoMiss::Held(repo_dir)),
         Err(Unmade::Unlisted) => {
             return Err(Relocation::new(
                 Why::ReceiptDirUnlisted,
@@ -690,7 +737,8 @@ fn both_failed(repo: &Relocation, state: &str, state_fix: &str) -> StartupFailur
 /// Why [`place_new`] placed no receipt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum NotPlaced {
-    /// Evidence in the receipt directory `dir` already holds the run id: a fresh id may be placed.
+    /// Evidence in the receipt directory `dir` already holds the run id, or a receipt of it this
+    /// placement made there may remain: the id is not used anywhere, and a fresh id may be placed.
     Held {
         /// The directory, normalised.
         dir: String,
@@ -701,8 +749,8 @@ pub(crate) enum NotPlaced {
         /// places a fresh id finds it there and declares it all the same.
         ignore_created: Option<String>,
     },
-    /// No location can be used.
-    Failed(StartupFailure),
+    /// No location can be used. The paths are what this placement made and could not show gone.
+    Failed(StartupFailure, Vec<String>),
 }
 
 /// The startup failure for a run id that evidence in `dir` already holds.
@@ -710,7 +758,7 @@ pub(crate) fn held_failure(run: &str, dir: &str, remedy: &str) -> StartupFailure
     StartupFailure {
         code: StartupCode::ReceiptUnwritable,
         problem: format!(
-            "No receipt for run id {run}: {dir} already holds evidence of a run with that id (a receipt, a sidecar directory or a receipt retention set aside)"
+            "No receipt for run id {run}: {dir} already holds evidence of a run with that id (a receipt, a sidecar directory or a receipt retention set aside), or a receipt of it this writer made there could not be shown gone"
         ),
         remedy: String::from(remedy),
     }
@@ -744,9 +792,26 @@ pub fn place_receipt<F: Filesystem, E: Environment>(
     run: &str,
     secrets: &SecretSet,
 ) -> Result<Place, StartupFailure> {
-    place_new(fs, env, run, secrets).map_err(|not| match not {
-        NotPlaced::Held { dir, .. } => held_failure(run, &dir, "choose another run id"),
-        NotPlaced::Failed(failure) => failure,
+    place_new(fs, env, run, secrets).map_err(|not| {
+        let (mut failure, left) = match not {
+            NotPlaced::Held {
+                dir, left_behind, ..
+            } => (
+                held_failure(run, &dir, "choose another run id"),
+                left_behind,
+            ),
+            NotPlaced::Failed(failure, left) => (failure, left),
+        };
+        // This call returns no place to report them in, so what it made and could not show gone
+        // is named in what the failure says.
+        if !left.is_empty() {
+            failure.problem = format!(
+                "{}; this placement left what it could not take back: {}",
+                failure.problem,
+                left.join(", ")
+            );
+        }
+        failure
     })
 }
 
@@ -758,15 +823,17 @@ pub(crate) fn place_new<F: Filesystem, E: Environment>(
     run: &str,
     secrets: &SecretSet,
 ) -> Result<Place, NotPlaced> {
-    let failed = NotPlaced::Failed;
     let cwd = resolve_cwd(env, None).map_err(|_| {
-        failed(StartupFailure {
-            code: StartupCode::ReceiptUnwritable,
-            problem: String::from(
-                "No writable receipt location: the working directory is not known",
-            ),
-            remedy: String::from("run from a directory that exists"),
-        })
+        NotPlaced::Failed(
+            StartupFailure {
+                code: StartupCode::ReceiptUnwritable,
+                problem: String::from(
+                    "No writable receipt location: the working directory is not known",
+                ),
+                remedy: String::from("run from a directory that exists"),
+            },
+            Vec::new(),
+        )
     })?;
     let mut left = Leftovers::default();
     let relocation = match try_repo(fs, &cwd, run, secrets, &mut left) {
@@ -779,40 +846,52 @@ pub(crate) fn place_new<F: Filesystem, E: Environment>(
         Err(RepoMiss::Held(dir)) => return Err(left.held(dir)),
     };
     let Ok(Some(state_dir)) = state_receipt_dir(&*fs, env, Some(&cwd)) else {
-        return Err(failed(both_failed(
-            &relocation,
-            "there is no state directory (XDG_STATE_HOME is not set to an absolute path and there is no home directory)",
-            "set XDG_STATE_HOME to an absolute path or set HOME",
-        )));
+        return Err(NotPlaced::Failed(
+            both_failed(
+                &relocation,
+                "there is no state directory (XDG_STATE_HOME is not set to an absolute path and there is no home directory)",
+                "set XDG_STATE_HOME to an absolute path or set HOME",
+            ),
+            left.files,
+        ));
     };
     let state_path = join(&state_dir, &format!("{run}.jsonl"));
     if secrets.occurs_in(&state_path) {
-        return Err(failed(StartupFailure {
-            code: StartupCode::SecretInPath,
-            problem: String::from(
-                "every receipt location this writer can choose has a path carrying a declared secret value; no receipt path can be printed without disclosing it",
-            ),
-            remedy: String::from(
-                "set XDG_STATE_HOME to an absolute path that does not contain the secret, or do not pass that value as a declared secret",
-            ),
-        }));
+        return Err(NotPlaced::Failed(
+            StartupFailure {
+                code: StartupCode::SecretInPath,
+                problem: String::from(
+                    "every receipt location this writer can choose has a path carrying a declared secret value; no receipt path can be printed without disclosing it",
+                ),
+                remedy: String::from(
+                    "set XDG_STATE_HOME to an absolute path that does not contain the secret, or do not pass that value as a declared secret",
+                ),
+            },
+            left.files,
+        ));
     }
     let handle = match reserve(fs, &state_dir, &state_path, &mut left) {
         Ok(handle) => handle,
-        Err(Unmade::Held) => return Err(left.held(state_dir)),
+        Err(Unmade::Held | Unmade::Retired) => return Err(left.held(state_dir)),
         Err(Unmade::Unlisted) => {
-            return Err(failed(both_failed(
-                &relocation,
-                "the state directory could not be listed, so the run id could not be shown free of evidence that already holds it",
-                "make the state directory readable or set XDG_STATE_HOME to a readable absolute path",
-            )));
+            return Err(NotPlaced::Failed(
+                both_failed(
+                    &relocation,
+                    "the state directory could not be listed, so the run id could not be shown free of evidence that already holds it",
+                    "make the state directory readable or set XDG_STATE_HOME to a readable absolute path",
+                ),
+                left.files,
+            ));
         }
         Err(Unmade::Failed) => {
-            return Err(failed(both_failed(
-                &relocation,
-                "the state directory could not be made (no permission, or a link that does not resolve)",
-                "make the state directory writable or set XDG_STATE_HOME to a writable absolute path",
-            )));
+            return Err(NotPlaced::Failed(
+                both_failed(
+                    &relocation,
+                    "the state directory could not be made (no permission, or a link that does not resolve)",
+                    "make the state directory writable or set XDG_STATE_HOME to a writable absolute path",
+                ),
+                left.files,
+            ));
         }
     };
     Ok(Place {

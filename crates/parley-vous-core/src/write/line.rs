@@ -98,6 +98,24 @@ impl RunId {
         shaped.then(|| Self(String::from(text)))
     }
 
+    /// The next id in a ULID's monotonic order: the same time, the random part plus one (it wraps
+    /// to all zeros past its largest value, and the time is never touched). A start whose
+    /// candidates were all used up takes its failure line's id from here when its randomness
+    /// gives nothing new.
+    #[must_use]
+    pub(crate) fn successor(&self) -> Self {
+        let mut bytes = self.0.clone().into_bytes();
+        for slot in bytes.iter_mut().skip(10).rev() {
+            let digit = CROCKFORD.iter().position(|b| b == slot).unwrap_or(0);
+            if digit + 1 < CROCKFORD.len() {
+                *slot = CROCKFORD.get(digit + 1).copied().unwrap_or(b'0');
+                break;
+            }
+            *slot = b'0';
+        }
+        Self(String::from_utf8(bytes).unwrap_or_else(|_| self.0.clone()))
+    }
+
     /// The id as text.
     pub fn as_str(&self) -> &str {
         &self.0

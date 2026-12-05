@@ -83,9 +83,11 @@ pub struct StartFailed {
     /// Why no line was written, when the clock's reading was one a line cannot hold: with `line`
     /// `None` and this `None`, nothing was attempted.
     pub refusal: Option<Refusal>,
-    /// The path of a reserved receipt that could not be removed, when the run was abandoned after
-    /// reserving one: the caller is told, since "no receipt" is then not true.
-    pub receipt_left: Option<String>,
+    /// The paths of what this start made and could not show gone: a reserved receipt that could
+    /// not be removed when the run was abandoned, or one placement could not take back while it
+    /// tried run ids (and a temporary ignore file it could not remove). The caller is told, since
+    /// "no receipt" is then not true. Empty when nothing is left.
+    pub receipt_left: Vec<String>,
 }
 
 /// Why a run did not start.
@@ -99,9 +101,9 @@ pub enum StartError {
     Refused {
         /// What the clock gave.
         refusal: Refusal,
-        /// The path of an empty receipt that was reserved and could not be removed; `None` when
-        /// none was reserved or it is gone.
-        receipt_left: Option<String>,
+        /// The paths of empty receipts that were reserved and could not be shown removed; empty
+        /// when none was reserved or every one is gone.
+        receipt_left: Vec<String>,
     },
 }
 
@@ -161,7 +163,7 @@ where
     // Nothing is created, and no id is spent, for a clock no line can carry.
     line_time(clock.wall()).map_err(|refusal| StartError::Refused {
         refusal,
-        receipt_left: None,
+        receipt_left: Vec::new(),
     })?;
     let mut run = RunId::generate(clock, randomness);
     for _ in 0..RUN_ID_RETRIES {
@@ -171,6 +173,7 @@ where
         run = RunId::generate(clock, randomness);
     }
     let mut writer = LineWriter::new(run, config.secrets.clone());
+    let mut left = Vec::new();
     let failure = if config.secrets.occurs_in(writer.run().as_str()) {
         // The line must not name a candidate, which carries a secret: it names the placeholder.
         writer = LineWriter::new(RunId::placeholder(), config.secrets.clone());
@@ -209,23 +212,32 @@ where
                     history,
                 });
             }
-            Err(failure) => failure,
+            Err((failure, possibly_left)) => {
+                left = possibly_left;
+                failure
+            }
         }
     };
     match say(&mut writer, clock, streams, config, failure) {
-        Ok(failed) => Err(StartError::Failed(Box::new(failed))),
+        Ok(mut failed) => {
+            failed.receipt_left = left;
+            Err(StartError::Failed(Box::new(failed)))
+        }
         Err(refusal) => Err(StartError::Refused {
             refusal,
-            receipt_left: None,
+            receipt_left: left,
         }),
     }
 }
 
-/// Places the receipt for the writer's run id, and while evidence already holds that id, for a
-/// fresh one, which replaces the writer's (nothing is written yet): up to [`RUN_ID_RETRIES`] more
-/// candidates, a candidate that carries a declared secret counting as one. What a held attempt
-/// made and could not take back, and the ignore file it created, are the placed receipt's to
-/// report and declare.
+/// Places the receipt for the writer's run id, and while that id cannot be used (evidence already
+/// holds it, or a receipt of it may remain), for a fresh one, which replaces the writer's (nothing
+/// is written yet): up to [`RUN_ID_RETRIES`] more candidates, a candidate that carries a declared
+/// secret counting as one. What an attempt made and could not show gone, and the ignore file it
+/// created, are the placed receipt's to report and declare, or the failure's to report.
+///
+/// When every candidate is used up, the failure line takes an id no candidate had
+/// ([`failure_id`]), so its `(run, 0)` is never a held run's bootstrap event (spec §1.3).
 fn place_fresh<F, E, C, R>(
     fs: &mut F,
     env: &E,
@@ -233,7 +245,7 @@ fn place_fresh<F, E, C, R>(
     randomness: &mut R,
     writer: &mut LineWriter,
     secrets: &SecretSet,
-) -> Result<Place, StartupFailure>
+) -> Result<Place, (StartupFailure, Vec<String>)>
 where
     F: Filesystem,
     E: Environment,
@@ -242,7 +254,8 @@ where
 {
     let mut left_behind = Vec::new();
     let mut ignore_created = None;
-    let mut held = String::new();
+    let mut held_dir = String::new();
+    let mut tried: Vec<RunId> = Vec::new();
     for attempt in 0..=RUN_ID_RETRIES {
         if attempt > 0 {
             let candidate = RunId::generate(clock, randomness);
@@ -251,6 +264,7 @@ where
             }
             *writer = LineWriter::new(candidate, secrets.clone());
         }
+        tried.push(writer.run().clone());
         match place_new(fs, env, writer.run().as_str(), secrets) {
             Ok(mut place) => {
                 left_behind.append(&mut place.left_behind);
@@ -258,7 +272,10 @@ where
                 place.ignore_created = place.ignore_created.or(ignore_created);
                 return Ok(place);
             }
-            Err(NotPlaced::Failed(failure)) => return Err(failure),
+            Err(NotPlaced::Failed(failure, mut left)) => {
+                left_behind.append(&mut left);
+                return Err((failure, left_behind));
+            }
             Err(NotPlaced::Held {
                 dir,
                 left_behind: mut left,
@@ -266,13 +283,14 @@ where
             }) => {
                 left_behind.append(&mut left);
                 ignore_created = ignore_created.or(created);
-                held = dir;
+                held_dir = dir;
             }
         }
     }
+    let last = String::from(writer.run().as_str());
     let mut failure = held_failure(
-        writer.run().as_str(),
-        &held,
+        &last,
+        &held_dir,
         "check that the host's randomness and clock change between run ids",
     );
     failure.problem = alloc::format!(
@@ -280,7 +298,34 @@ where
         failure.problem,
         RUN_ID_RETRIES + 1
     );
-    Err(failure)
+    *writer = LineWriter::new(
+        failure_id(clock, randomness, &tried, secrets),
+        secrets.clone(),
+    );
+    Err((failure, left_behind))
+}
+
+/// The id of the failure line of a run whose every candidate was used up: one fresh draw, and
+/// while that is a candidate or carries a declared secret, its successor (a ULID's monotonic
+/// step: the random part plus one), so randomness and a clock that are stuck still give an id no
+/// candidate had. A draw that steps past every candidate and still finds only ids carrying a secret
+/// is the one case §3.2 already covers, and the line names the placeholder.
+fn failure_id<C: Clock, R: Randomness>(
+    clock: &mut C,
+    randomness: &mut R,
+    tried: &[RunId],
+    secrets: &SecretSet,
+) -> RunId {
+    let mut id = RunId::generate(clock, randomness);
+    // `tried` has at most RUN_ID_RETRIES + 1 ids, so as many steps and one more reach one that is
+    // not among them.
+    for _ in 0..=tried.len() + RUN_ID_RETRIES {
+        if !tried.contains(&id) && !secrets.occurs_in(id.as_str()) {
+            return id;
+        }
+        id = id.successor();
+    }
+    RunId::placeholder()
 }
 
 /// Writes the one `startup.failed` line to stderr: `seq` 0, the run's identity, `tool` and `v`, the
@@ -321,7 +366,7 @@ fn say<C: Clock, S: Streams>(
         line: Some(line),
         stderr_failure,
         refusal: None,
-        receipt_left: None,
+        receipt_left: Vec::new(),
     })
 }
 
@@ -475,13 +520,13 @@ pub(crate) fn remove_receipt_file<F: Filesystem>(fs: &mut F, place: &Place) -> b
 
 /// Removes the receipt this run reserved; the path comes back when it could not be removed (and is
 /// still there), so the caller is told rather than left to assume "no receipt".
-pub(crate) fn remove_receipt<F: Filesystem>(fs: &mut F, place: &Place) -> Option<String> {
+pub(crate) fn remove_receipt<F: Filesystem>(fs: &mut F, place: &Place) -> Vec<String> {
     let left = remove_receipt_file(fs, place);
     // The run is over: the directory held since placement is let go.
     if let Some(dir) = place.handle {
         fs.close_dir(dir);
     }
-    left.then(|| place.path.clone())
+    left.then(|| place.path.clone()).into_iter().collect()
 }
 
 /// What writing the `receipt.relocated` warning came to. Each sink is reported on its own: a

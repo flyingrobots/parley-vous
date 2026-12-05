@@ -627,7 +627,7 @@ fn a_bootstrap_that_the_clock_refuses_leaves_no_receipt_or_names_the_one_it_coul
         panic!("a refusal");
     };
     assert_eq!(refusal, Refusal::ClockOutOfRange { reading: -1 });
-    assert_eq!(receipt_left, None);
+    assert_eq!(receipt_left, Vec::<String>::new());
     assert!(
         w.fs.metadata(&path).is_err(),
         "no empty receipt is orphaned"
@@ -662,7 +662,7 @@ fn a_bootstrap_that_the_clock_refuses_leaves_no_receipt_or_names_the_one_it_coul
     else {
         panic!("a refusal");
     };
-    assert_eq!(receipt_left, Some(path));
+    assert_eq!(receipt_left, [path]);
 }
 
 #[test]
@@ -698,7 +698,7 @@ fn an_abandon_reports_a_receipt_it_could_not_remove_and_a_line_it_could_not_writ
     let failed = reserved.abandon(&mut w.fs, &mut w.clock, &mut w.streams, &c, failure());
     assert_eq!(
         failed.receipt_left,
-        Some(path),
+        [path],
         "an empty receipt is still there, and the caller is told"
     );
     assert!(failed.line.is_some() && failed.refusal.is_none());

@@ -1700,7 +1700,7 @@ fn abandoning_after_the_directory_moved_removes_the_reservation_from_that_direct
             remedy: "y".into(),
         },
     );
-    assert_eq!(failed.receipt_left, None);
+    assert_eq!(failed.receipt_left, Vec::<String>::new());
     assert!(
         w.fs.metadata(&format!("/hidden/pv/receipts/{name}"))
             .is_err(),
@@ -2531,7 +2531,7 @@ fn abandoning_when_the_held_directory_is_gone_reports_no_leftover() {
             remedy: "y".into(),
         },
     );
-    assert_eq!(failed.receipt_left, None);
+    assert_eq!(failed.receipt_left, Vec::<String>::new());
 }
 
 #[test]
