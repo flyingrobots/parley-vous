@@ -260,7 +260,8 @@ interface bridge {
   /// `bridge.run_open` and stays open.
   close: func(run: run-handle) -> list<u8>;
   /// Makes a read, a `ReadRequest` holding a `parley-vous.query@1.0.0` record: a `ReadAnswer`. The
-  /// read is a run of its own, recorded, ranked and ended within the call (`read.recorded`); a
+  /// optional `reader` names the package recording the read. Without it the core records the run
+  /// under its own name and version. The run is recorded, ranked and ended within the call (`read.recorded`); a
   /// refused question is its `query.` code, naming the fields under `/query`, and writes nothing.
   read: func(request: list<u8>) -> list<u8>;
 }

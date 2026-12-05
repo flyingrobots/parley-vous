@@ -23,7 +23,7 @@ use crate::messages::ReadQuery;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::read::{
     AskerRequest, BudgetRequest, OVER_BUDGET, QueryError, QueryOptions, QueryOutcome, QueryRequest,
-    RefusalField, WindowRequest, query_receipts,
+    ReaderIdentity, RefusalField, WindowRequest, query_receipts,
 };
 use crate::write::StartError;
 
@@ -61,12 +61,28 @@ impl Bridge {
         R: Randomness,
         S: Streams,
     {
-        let (answer, lens) = match payload::read::<ReadRequest>(request, &READ_REQUEST)
-            .and_then(|request| question(&request.query))
-        {
-            Ok((question, session)) => ask(host, &question, session),
-            Err(refused) => (answer(refused), None),
-        };
+        let (answer, lens) =
+            match payload::read::<ReadRequest>(request, &READ_REQUEST).and_then(|request| {
+                let (question, session) = question(&request.query)?;
+                let reader =
+                    request
+                        .reader
+                        .map_or_else(ReaderIdentity::core, |package| ReaderIdentity {
+                            name: package.name,
+                            version: package.version,
+                        });
+                Ok((
+                    question,
+                    QueryOptions {
+                        session,
+                        reader,
+                        ..QueryOptions::default()
+                    },
+                ))
+            }) {
+                Ok((question, options)) => ask(host, &question, &options),
+                Err(refused) => (answer(refused), None),
+            };
         // The lens is spliced in as the exact text the read wrote (ADR 0001, "Writing a result").
         let messages: Vec<(&str, &str)> = lens.iter().map(|l| ("answer", l.as_str())).collect();
         payload::write(&answer, &messages)
@@ -78,6 +94,7 @@ fn answer(outcome: Outcome) -> ReadAnswer {
     ReadAnswer {
         outcome,
         answer: None,
+        opened: None,
         status: None,
         recorded: None,
         left: None,
@@ -87,7 +104,7 @@ fn answer(outcome: Outcome) -> ReadAnswer {
 fn ask<F, E, C, R, S>(
     host: &mut Host<'_, F, E, C, R, S>,
     question: &QueryRequest,
-    session: Option<String>,
+    options: &QueryOptions,
 ) -> (ReadAnswer, Option<String>)
 where
     F: Filesystem,
@@ -96,10 +113,6 @@ where
     R: Randomness,
     S: Streams,
 {
-    let options = QueryOptions {
-        session,
-        ..QueryOptions::default()
-    };
     match query_receipts(
         host.fs,
         host.env,
@@ -107,7 +120,7 @@ where
         host.randomness,
         host.streams,
         question,
-        &options,
+        options,
     ) {
         // The lens the read wrote goes out beside the answer, to be spliced in as written.
         Ok(QueryOutcome::Answered(answered)) => (
