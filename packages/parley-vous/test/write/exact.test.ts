@@ -743,8 +743,10 @@ describe("PE-35 nothing throws on a bigint", () => {
     const r = await go((run) => {
       run.result({ event: "result", value: { toJSON() { return past; } } }, P.any);
     });
-    expect(r.status).toBe(2);
-    expect(codes(of(r.err, "error"))).toEqual(["uncaught.exception"]);
+    expect(r.status).toBe(4);
+    expect(codes(of(r.err, "error"))).toEqual(["output.record_withheld", "uncaught.exception"]);
+    expect(r.thrown[0]).toBeInstanceOf(TypeError);
+    expect(of(r.out, "end")[0]).toContain('"status":4');
     expect(of(r.receipt, "result")).toEqual([]);
     // No line anywhere carries the digits.
     expect([...r.out, ...r.err, ...r.receipt].some((l) => l.includes("1" + "0".repeat(64)))).toBe(false);
@@ -808,8 +810,10 @@ describe("PE-35 what the writer refuses", () => {
       ]) expect(emitIt).toThrow(TypeError);
       run.result({ event: "result", value: atCap }, P.any);
     });
-    expect(r.err).toEqual([]);
-    expect(r.status).toBe(0);
+    expect(codes(of(r.err, "error"))).toEqual(Array(3).fill("output.record_withheld"));
+    expect(r.status).toBe(4);
+    expect(of(r.out, "end")[0]).toContain('"status":4');
+    expect(of(r.receipt, "result").map(valueText)).toEqual(["9".repeat(4096)]);
     expect(of(r.out, "result").map(valueText)).toEqual(["9".repeat(4096)]);
     // No gap: the refused emissions took no seq.
     const seqs = r.receipt.map((l) => Number(/"seq":(\d+)/.exec(l)![1]));
