@@ -914,6 +914,22 @@ pub struct StartOutcome {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub run: ::core::option::Option<i64>,
+    /// The open run's protocol identifier in every output mode. Absent when the call issued no handle.
+    #[serde(rename = "runId")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_outcome_run_id",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub run_id: ::core::option::Option<::alloc::string::String>,
+    /// The normalized absolute path to the open run's receipt, including in human mode. Absent when the call issued no handle.
+    #[serde(rename = "receiptPath")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_start_outcome_receipt_path",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub receipt_path: ::core::option::Option<::alloc::string::String>,
     /// The exit status the process exits with (spec §3.4) when the run is already over: 0 or 4 after a discovery run, 3 when it could not start, 4 when it was given up; absent when the run is open.
     #[serde(
         default,
@@ -1439,10 +1455,20 @@ fn deserialize_start_outcome_line<'de, D: ::serde::Deserializer<'de>>(
 > {
     refuse_null_field(deserializer, "line")
 }
+fn deserialize_start_outcome_receipt_path<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "receiptPath")
+}
 fn deserialize_start_outcome_run<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
     refuse_null_field(deserializer, "run")
+}
+fn deserialize_start_outcome_run_id<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "runId")
 }
 fn deserialize_start_outcome_status<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

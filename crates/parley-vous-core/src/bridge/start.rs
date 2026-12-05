@@ -125,10 +125,15 @@ impl Bridge {
                     .started()
                     .delivered_bootstrap()
                     .map(|line| line.text().to_owned());
-                let left = run.run.started().place.left_behind.clone();
+                let started = run.run.started();
+                let left = started.place.left_behind.clone();
+                let run_id = started.writer.id().to_owned();
+                let receipt_path = started.place.path.clone();
                 let payload = StartOutcome {
                     outcome: outcome::code(outcome::RUN_STARTED),
                     run: self.issue(*run).map(i64::from),
+                    run_id: Some(run_id),
+                    receipt_path: Some(receipt_path),
                     status: None,
                     line: None,
                     stderr_refused: None,
@@ -142,6 +147,8 @@ impl Bridge {
                 let payload = StartOutcome {
                     outcome: over.outcome,
                     run: None,
+                    run_id: None,
+                    receipt_path: None,
                     status: Some(i64::from(over.status)),
                     line: None,
                     stderr_refused: over.stderr_refused.then_some(true),
@@ -158,6 +165,8 @@ fn refused_start(outcome: Outcome) -> Vec<u8> {
     let payload = StartOutcome {
         outcome,
         run: None,
+        run_id: None,
+        receipt_path: None,
         status: None,
         line: None,
         stderr_refused: None,

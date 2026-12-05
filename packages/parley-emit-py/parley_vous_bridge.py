@@ -294,13 +294,15 @@ class StartConfiguration(_StartConfigurationRequired, _StartConfigurationOptiona
     inv: The identity of the question, when known before the run starts (spec §2.2).
     """
 _StartOutcomeRequired = TypedDict('_StartOutcomeRequired', {'outcome': Outcome})
-_StartOutcomeOptional = TypedDict('_StartOutcomeOptional', {'run': int, 'status': int, 'line': Dict[str, Any], 'stderrRefused': bool, 'left': List[str]}, total=False)
+_StartOutcomeOptional = TypedDict('_StartOutcomeOptional', {'run': int, 'runId': str, 'receiptPath': str, 'status': int, 'line': Dict[str, Any], 'stderrRefused': bool, 'left': List[str]}, total=False)
 
 class StartOutcome(_StartOutcomeRequired, _StartOutcomeOptional):
     """What starting a run came to. A run that started is open, and the handle it is given names it to emit, end, abort and close; a run that is already over (a discovery run, or one that could not start) has no handle.
 
     outcome: What happened: the run started and is open (run.started), a discovery run was written and ended (run.discovered), or why the run did not start: a startup code (spec §3.2), a refusal of the payload, or a run given up after its bootstrap line (run.abandoned).
     run: The open run's handle, issued by the core, never 0 and never issued twice in one instance: present exactly when the outcome is run.started.
+    runId: The open run's protocol identifier in every output mode. Absent when the call issued no handle.
+    receiptPath: The normalized absolute path to the open run's receipt, including in human mode. Absent when the call issued no handle.
     status: The exit status the process exits with (spec §3.4) when the run is already over: 0 or 4 after a discovery run, 3 when it could not start, 4 when it was given up; absent when the run is open.
     line: The first line the run wrote, as written: the bootstrap line on stdout, or the startup.failed line once stderr took it; absent when none was written.
     stderrRefused: True when the run could not start, its startup.failed line was built, and stderr refused it: the line is then absent, and nothing said why the run did not start.

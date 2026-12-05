@@ -322,6 +322,10 @@ export interface StartOutcome {
     outcome: Outcome;
     /** The open run's handle, issued by the core, never 0 and never issued twice in one instance: present exactly when the outcome is run.started. */
     run?: number;
+    /** The open run's protocol identifier in every output mode. Absent when the call issued no handle. */
+    runId?: string;
+    /** The normalized absolute path to the open run's receipt, including in human mode. Absent when the call issued no handle. */
+    receiptPath?: string;
     /** The exit status the process exits with (spec §3.4) when the run is already over: 0 or 4 after a discovery run, 3 when it could not start, 4 when it was given up; absent when the run is open. */
     status?: number;
     /** The first line the run wrote, as written: the bootstrap line on stdout, or the startup.failed line once stderr took it; absent when none was written. */

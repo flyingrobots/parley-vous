@@ -52,7 +52,7 @@
   "bridge": {
     "sdl": {
       "path": "spec/parley-vous-bridge.graphql",
-      "sha256": "5f3edcb632fbbbe55809ecbdf12376a9cecb23b0815c8fcb15363208cc773159"
+      "sha256": "d86ea458b2476b164ca8c22fd1656a20829c0e6969cd5d472ae39b511a7c889f"
     },
     "schemas": {
       "generated/bridge/AbortOutcome.schema.json": "291ffae5bbd0c0a9d80399cf68037e76955a408a3c5167152f2bc650a0f90fa2",
@@ -69,22 +69,22 @@
       "generated/bridge/ReadAnswer.schema.json": "58b9bcbb194046615490ba7c4c0ad43b5a476ba396cda4b37a1a36f59f13ba80",
       "generated/bridge/ReadRequest.schema.json": "e568f99cee47f57cbcad18edf582d51c3368eb703489a402b56a2195e0864866",
       "generated/bridge/StartConfiguration.schema.json": "cd24ce7a930a25dc032ddfa422ce01cd0af45955fafdd05c8fc085ad698e1b6a",
-      "generated/bridge/StartOutcome.schema.json": "8770cab2a780f2a57a18d1edaf88b7fbfbc936987e519f93318db59da41fd4a9",
+      "generated/bridge/StartOutcome.schema.json": "1363203b67d08c3cef369a327fcadeca6ebf2da7ecfaed96b8f077e4cac46e17",
       "generated/bridge/ToolDeclaration.schema.json": "62338350883a23021fdf2b761d6dbfa09afb27eb465f525a9b1f40404077625e",
       "generated/bridge/UncaughtRequest.schema.json": "96b782ba3a60ab34b437fed10ab385a7dc85138765bc6b4d6608e8476ac318da"
     },
-    "bridgeSetDigest": "fa71767be619b25433658f949eafa942227c7d40ab0d91e44985afeed6a70996",
+    "bridgeSetDigest": "068808ebbef6e855fc57d47c3bd99b0546b3a2b8d494f2af75e9349b28f57398",
     "rust": {
       "path": "crates/parley-vous-core/src/bridge/generated.rs",
-      "sha256": "e874caa2184a9334de8eb73ec093cfa3f6bb389a07723defb75299f0c4474e74"
+      "sha256": "2deb0b215ccc17e93e61e4712287a9df09a0b82d69a562ffc9932fb02c3b671e"
     },
     "typescript": {
       "path": "packages/parley-vous/src/bridge.generated.ts",
-      "sha256": "4258be7a3439190854feaae1ec4236c3ab63ab2024100cbe365bbb0d74e7ed2a"
+      "sha256": "d936ff7209cc0ebf83e3dd169effbcbdf2cc7d3f54839a14ff802771e344f6f7"
     },
     "python": {
       "path": "packages/parley-emit-py/parley_vous_bridge.py",
-      "sha256": "261e0cb0593769671523c236cdc88feba30c5c0c1baada1c4eddc9d446339033"
+      "sha256": "c764bc4a115f7d1359df7fe0d8ea774a581b8dd9a3c180f593b5c38cb343b845"
     }
   }
 }

@@ -35,7 +35,7 @@ if (!modulePath) {
     });
     const started = JSON.parse(Buffer.from(bridge.start(Buffer.from(declarationText), Buffer.from(configuration))).toString());
     expect(started.outcome.code).toBe("run.started");
-    return { run: new OpenedRun(bridge, started.run), host, bridge, handle: started.run as number };
+    return { run: new OpenedRun(bridge, started), host, bridge, handle: started.run as number };
   }
 
   test("opened run records supplied binary inputs, failed reads and repeated finalisation", () => {
@@ -46,7 +46,7 @@ if (!modulePath) {
     const bridge = instantiateBridge(module, host.ports());
     const started = JSON.parse(Buffer.from(bridge.start(Buffer.from(declaration), Buffer.from(config))).toString());
     expect(started.outcome.code).toBe("run.started");
-    const run = new OpenedRun(bridge, started.run);
+    const run = new OpenedRun(bridge, started);
     run.input("-", "discarded");
     run.input("-", Uint8Array.of(255, 0, 128));
     expect(() => run.readInput("missing")).toThrow(expect.objectContaining({ code: "ENOENT", path: "missing" }));

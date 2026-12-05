@@ -1,6 +1,7 @@
+import { dirname } from "node:path";
 import type { InputDescriptor } from "../messages.generated.ts";
 // JavaScript tool calls on a handle issued by the core's start operation.
-import type { AbortOutcome, CaptureRequest, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, InputOutcome, InputRequest, Outcome, Route, UncaughtRequest } from "../bridge.generated.ts";
+import type { AbortOutcome, CaptureRequest, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, InputOutcome, InputRequest, Outcome, Route, StartOutcome, UncaughtRequest } from "../bridge.generated.ts";
 import { exactText, parseExact, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
 import {
   ParleyClosed, ParleyRedactionConflict, ParleyRedactionUnchecked,
@@ -34,9 +35,19 @@ export class OpenedRun {
   private released = false;
   private finalStatus: number | null = null;
 
-  constructor(bridge: Bridge, handle: number, private readonly flushCapture?: () => void) {
+  readonly id: string;
+  readonly receiptPath: string;
+  readonly receiptDir: string;
+
+  constructor(bridge: Bridge, start: StartOutcome, private readonly flushCapture?: () => void) {
+    if (typeof start.run !== "number" || typeof start.runId !== "string" || typeof start.receiptPath !== "string") {
+      throw new TypeError("Core returned an incomplete open run");
+    }
+    this.id = start.runId;
+    this.receiptPath = start.receiptPath;
+    this.receiptDir = dirname(start.receiptPath);
     this.bridge = bridge;
-    this.handle = handle;
+    this.handle = start.run;
   }
 
   get ended(): boolean { return this.finalStatus !== null; }

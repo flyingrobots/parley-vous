@@ -75,6 +75,16 @@
       "maximum": 2147483647,
       "description": "The open run's handle, issued by the core, never 0 and never issued twice in one instance: present exactly when the outcome is run.started."
     },
+    "runId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The open run's protocol identifier in every output mode. Absent when the call issued no handle."
+    },
+    "receiptPath": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The normalized absolute path to the open run's receipt, including in human mode. Absent when the call issued no handle."
+    },
     "status": {
       "type": "integer",
       "minimum": 0,

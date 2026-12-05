@@ -99,8 +99,7 @@ export async function conductCoreWriter(
       if (typeof start.status === "number") return start.status;
       throw Object.assign(new TypeError(start.outcome.code), { outcome: start.outcome });
     }
-    if (typeof start.run !== "number") throw new TypeError("Core returned no open run handle");
-    const opened = new OpenedRun(bridge, start.run, () => {
+    const opened = new OpenedRun(bridge, start, () => {
       for (const item of pending.splice(0)) opened.capture({ contract: "console_v1", ...item });
     });
     run = opened;
@@ -116,8 +115,7 @@ export async function conductCoreWriter(
     } catch (error) {
       if (opened.ended) return 4;
       if (!(error instanceof ParleyRedactionConflict)) {
-        const path = (start.line?.paths as { receipt?: string } | undefined)?.receipt;
-        const remedy = path ? `this is a defect in the tool; report it with the receipt at ${path}` : "this is a defect in the tool; report it with the receipt";
+        const remedy = `this is a defect in the tool; report it with the receipt at ${opened.receiptPath}`;
         try { opened.report({ contract: "uncaught_v1", ...describe(error), remedy }); }
         catch (reporting) {
           try { opened.report({ contract: "reporting_failure_v1", ...describe(reporting) }); }
