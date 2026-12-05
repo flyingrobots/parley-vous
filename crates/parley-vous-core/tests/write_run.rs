@@ -3339,3 +3339,43 @@ fn a_copy_no_sink_took_is_not_evaluated() {
     end(&mut w, &mut run, 0);
     assert_eq!(warnings(&w, &run, "output.record_invalid").0, 0);
 }
+
+#[test]
+fn a_secret_that_is_part_of_the_marker_leaves_the_warnings_pointer_intact() {
+    // Codex and CodeRabbit on #400: a pointer already written `/[redacted]` is not scrubbed again
+    // into `/[[redacted]acted]` when the warning is written.
+    let mut w = world();
+    let mut run = started(&mut w, &["red"], &Map::new());
+    run.hold_schema(
+        "x.count",
+        "1.0.0",
+        json!({"type": "object", "required": ["event", "red"]}),
+    );
+    emit(&mut w, &mut run, Route::Stdout, &count("1"));
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let problem = receipt(&w, &run)
+        .into_iter()
+        .find(|l| l["code"] == "output.record_invalid")
+        .unwrap()["problem"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(problem.contains("/[redacted]"), "{problem}");
+    assert!(!problem.contains("[[redacted]"), "{problem}");
+}
+
+#[test]
+fn a_runs_debug_never_prints_an_unchecked_schema_pair() {
+    // CodeRabbit on #400: the run remembers the pairs it warned as unchecked; its Debug shows how
+    // many, never a pair, which can hold a declared secret.
+    let mut w = world();
+    let mut run = started(&mut w, &["hunter2"], &Map::new());
+    run.hold_schema(
+        "x.hunter2",
+        "1.0.0",
+        json!({"type": "object", "patternProperties": {"^a": {}}}),
+    );
+    let r = record(r#"{"event":"result","n":1,"_schema":{"id":"x.hunter2","version":"1.0.0"}}"#);
+    emit(&mut w, &mut run, Route::Stdout, &r);
+    assert!(!format!("{run:?}").contains("hunter2"));
+}
