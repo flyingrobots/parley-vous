@@ -1,5 +1,6 @@
 // The boundary suites must not pass by skipping when CI has run them (flyingrobots/parley-vous#249).
-// Without PARLEY_VOUS_WASM_MODULE (boundary.test.ts, conformance.test.ts, node-host.test.ts) or
+// Without PARLEY_VOUS_WASM_MODULE (boundary.test.ts, conformance.test.ts, node-host.test.ts,
+// bridge.test.ts) or
 // PARLEY_VOUS_WIT_JSON (docs.test.ts) the suites skip, so that the root `bun test` passes where no
 // module is built. The workflow's cargo job builds the module and sets PARLEY_VOUS_REQUIRE_WASM=1
 // beside the two variables: then a missing or empty variable is a failing test, so a renamed
@@ -16,6 +17,7 @@ const suites = [
   { file: "boundary.test.ts", variable: "PARLEY_VOUS_WASM_MODULE" },
   { file: "conformance.test.ts", variable: "PARLEY_VOUS_WASM_MODULE" },
   { file: "node-host.test.ts", variable: "PARLEY_VOUS_WASM_MODULE" },
+  { file: "bridge.test.ts", variable: "PARLEY_VOUS_WASM_MODULE" },
   { file: "docs.test.ts", variable: "PARLEY_VOUS_WIT_JSON" },
 ];
 
