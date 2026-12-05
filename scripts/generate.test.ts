@@ -476,7 +476,7 @@ describe("the bundle is packaging, not a schema identity", () => {
   });
   test("no check counts it as a message schema: it is not among the schema files", () => {
     expect(schemaFiles("schemas").some((p) => p.includes("bundle") || p === BUNDLE)).toBe(false);
-    expect(schemaFiles("schemas")).toHaveLength(17);
+    expect(schemaFiles("schemas").filter((p) => !p.startsWith("schemas/released/"))).toHaveLength(17);
   });
   test("it embeds each message schema, unchanged, under its id", () => {
     const files = schemaFiles("schemas").filter((p) => !p.startsWith("schemas/released/"));
