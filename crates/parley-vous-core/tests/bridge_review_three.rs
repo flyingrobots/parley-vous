@@ -92,6 +92,22 @@ fn the_raw_value_key_is_beyond_the_readers_limits_as_the_number_key_is() {
     }
 }
 
+#[test]
+fn a_line_with_the_raw_value_key_and_no_seq_is_held_back_by_the_scan_naming_its_run() {
+    // Oracle: the reader's own scan, not `from_line`: a line that names its run and has no `seq`
+    // is `line.no_envelope` unless the scan finds a reserved key first, which holds it beyond the
+    // reader's limits and keeps its run.
+    use parley_vous_core::read::{DefectCode, LineOutcome, scan_line};
+    let line = r#"{"event":"result","t":1,"run":"named-run","x":{"$serde_json::private::RawValue":"[1,2]"},"_schema":{"id":"count.result","version":"1.0.0"}}"#;
+    let LineOutcome::Defect(defect) = scan_line("r.jsonl", 1, line.as_bytes()) else {
+        panic!("a record: {line}");
+    };
+    assert_eq!(
+        (defect.code, defect.run.as_deref()),
+        (DefectCode::BeyondReaderLimit, Some("named-run"))
+    );
+}
+
 // ---------------------------------------------------------------------------------------------
 // 2. One start reads each variable once, placement included
 // ---------------------------------------------------------------------------------------------
