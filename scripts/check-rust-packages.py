@@ -60,6 +60,7 @@ def check() -> None:
         config = ["--config", 'source.crates-io.replace-with="vendor"',
                   "--config", f"source.vendor.directory={json.dumps(str(vendor))}"]
         adapter = package("parley-vous", target, "--offline", *config)
+        subprocess.run(["bun", "scripts/release-gate.ts", "verify-core", str(adapter)], cwd=ROOT, check=True)
         check_distribution(adapter, *config)
         # Inspect Cargo's normalized dependency as an installed consumer sees it.
         metadata = subprocess.check_output(
