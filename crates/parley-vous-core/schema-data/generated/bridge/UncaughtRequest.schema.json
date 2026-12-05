@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UncaughtRequest",
+  "description": "A tool handler exception reported by its adapter through the core-owned error builder.",
+  "type": "object",
+  "required": [
+    "contract",
+    "problem"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "enum": [
+        "uncaught_v1"
+      ],
+      "description": "The version of the diagnostic contract."
+    },
+    "problem": {
+      "type": "string",
+      "description": "The exception explanation. The core owns the diagnostic code."
+    },
+    "remedy": {
+      "type": "string",
+      "description": "Optional remediation, scrubbed as diagnostic text."
+    },
+    "stack": {
+      "type": "string",
+      "description": "Optional stack text for the receipt alone."
+    }
+  }
+}

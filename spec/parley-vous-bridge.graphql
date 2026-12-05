@@ -153,6 +153,85 @@ type ToolDeclaration @parley_vous_payload @parley_vous_closed {
 # The start configuration
 # ---------------------------------------------------------------------------------------------
 
+enum HookContract {
+  human_v1
+  history_v1
+}
+enum HookAction {
+  render
+  default_prose
+  project
+  withhold
+  refuse
+  failed
+}
+enum HistoryProjectionKind {
+  host
+  declared
+  suspected
+}
+enum DiagnosticContract {
+  uncaught_v1
+}
+
+type HumanRenderer @parley_vous_closed {
+  "A positive slot in the adapter's callback registry."
+  slot: Int! @parley_vous_minimum(value: 1) @parley_vous_maximum(value: 2147483647)
+  "When true the core preserves whether the rendered text ends in a newline."
+  verbatim: Boolean @parley_vous_optional
+}
+type HistoryProjection @parley_vous_closed {
+  "The version-one host projection, declared-value projection or shipped suspected-secret rules."
+  kind: HistoryProjectionKind!
+  "Host projection only. A positive slot in the adapter's callback registry."
+  slot: Int @parley_vous_optional @parley_vous_minimum(value: 1) @parley_vous_maximum(value: 2147483647)
+  "Host projection only. The name the history segment declares."
+  name: String @parley_vous_optional
+  "Host projection only. Exact source text; the core derives its SHA-256 for the opening line."
+  source: String @parley_vous_optional
+  "Declared projection only. Values to remove from the history copy. An empty list disables that transform."
+  values: [String!] @parley_vous_optional
+}
+type HookDiagnostic @parley_vous_closed {
+  "The projection's refusal code."
+  code: String!
+  "The refusal explanation, scrubbed by the core before publication."
+  problem: String!
+  "Optional remediation, scrubbed by the core."
+  remedy: String @parley_vous_optional
+}
+"The core's invocation of a registered callback."
+type HookRequest @parley_vous_payload @parley_vous_closed {
+  "The versioned callback contract."
+  contract: HookContract!
+  "The core's record, including exact numbers. The callback receives a copy."
+  record: ProtocolMessage!
+}
+"The package's response to a callback. The core checks the action and members against the request contract."
+type HookReply @parley_vous_payload @parley_vous_closed {
+  "The contract of the request this reply answers."
+  contract: HookContract!
+  "Human rendering returns render or default_prose. History projection returns project, withhold or refuse. A tool callback exception returns failed."
+  action: HookAction!
+  "Required for render. The writer scrubs this text before it reaches a stream."
+  text: String @parley_vous_optional
+  "Required for project. The core restores the envelope and validates the projected copy."
+  record: ProtocolMessage @parley_vous_optional
+  "Required for refuse. A malformed diagnostic has the core's generic transform-failure semantics."
+  diagnostic: HookDiagnostic @parley_vous_optional
+}
+"A tool handler exception reported by its adapter through the core-owned error builder."
+type UncaughtRequest @parley_vous_payload @parley_vous_closed {
+  "The version of the diagnostic contract."
+  contract: DiagnosticContract!
+  "The exception explanation. The core owns the diagnostic code."
+  problem: String!
+  "Optional remediation, scrubbed as diagnostic text."
+  remedy: String @parley_vous_optional
+  "Optional stack text for the receipt alone."
+  stack: String @parley_vous_optional
+}
+
 type DeclaredRunInput @parley_vous_closed {
   "The declared path, relative to the initial working directory or absolute. Use - with role stdin for standard input."
   path: String! @parley_vous_minLength(value: 1)
@@ -168,6 +247,10 @@ type DeclaredRunInput @parley_vous_closed {
 type StartConfiguration @parley_vous_payload @parley_vous_closed {
   "The arguments the program was given after its own name, in order, as received."
   argv: [String!]!
+  "The adapter's renderer slot when the invocation selects human output."
+  humanRenderer: HumanRenderer @parley_vous_optional
+  "The transformation of the history copy, if there is an opted-in stream."
+  historyProjection: HistoryProjection @parley_vous_optional
   "The tool's resolved argument object after defaults. Without it the writer derives command and args from argv. Discovery uses its own resolved question."
   resolved: ProtocolMessage @parley_vous_optional
   "The inputs declared for this invocation, in order. Discovery has no declared inputs. Input content digests and the resulting inv are recorded at settlement."

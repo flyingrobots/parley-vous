@@ -15,6 +15,65 @@
       },
       "description": "The arguments the program was given after its own name, in order, as received."
     },
+    "humanRenderer": {
+      "type": "object",
+      "required": [
+        "slot"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "slot": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "A positive slot in the adapter's callback registry."
+        },
+        "verbatim": {
+          "type": "boolean",
+          "description": "When true the core preserves whether the rendered text ends in a newline."
+        }
+      },
+      "description": "The adapter's renderer slot when the invocation selects human output."
+    },
+    "historyProjection": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "host",
+            "declared",
+            "suspected"
+          ],
+          "description": "The version-one host projection, declared-value projection or shipped suspected-secret rules."
+        },
+        "slot": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Host projection only. A positive slot in the adapter's callback registry."
+        },
+        "name": {
+          "type": "string",
+          "description": "Host projection only. The name the history segment declares."
+        },
+        "source": {
+          "type": "string",
+          "description": "Host projection only. Exact source text; the core derives its SHA-256 for the opening line."
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Declared projection only. Values to remove from the history copy. An empty list disables that transform."
+        }
+      },
+      "description": "The transformation of the history copy, if there is an opted-in stream."
+    },
     "resolved": {
       "type": "object",
       "description": "The tool's resolved argument object after defaults. Without it the writer derives command and args from argv. Discovery uses its own resolved question."
