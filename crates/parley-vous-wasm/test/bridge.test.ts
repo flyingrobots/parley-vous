@@ -39,6 +39,7 @@ function make(bridge: Bridge, call: Call): string {
     switch (call.op) {
       case "identity": return bridge.identity();
       case "start": return bridge.start(payload(call.declaration), payload(call.configuration));
+      case "uncaught": return bridge.uncaught(handle(call), payload(call.request));
       case "input": return bridge.input(handle(call), payload(call.request));
       case "emit": return bridge.emit(handle(call), payload(call.request));
       case "end": return bridge.end(handle(call), call.status ?? -1);
@@ -61,11 +62,21 @@ if (modulePath === undefined) {
 
   describe("the call script through the module gives the core's native bytes", () => {
     const host = new MemoryHost();
-    const core = instantiate(module, host.ports());
+    const ports = host.ports();
+    ports.invokeCallback = (slot, request) => {
+      const text = strict.decode(request);
+      expect(slot).toBe(17);
+      if (text.includes('"event":"count.result"')) {
+        expect(text).toContain('"n":9007199254740993123');
+        return new TextEncoder().encode('{"contract":"human_v1","action":"render","text":"answer hunter2"}');
+      }
+      return new TextEncoder().encode('{"contract":"human_v1","action":"default_prose"}');
+    };
+    const core = instantiate(module, ports);
     const results = calls.map((call) => make(core.bridge, call));
 
     test("each result, byte for byte", () => {
-      expect(results.length).toBe(57);
+      expect(results.length).toBe(61);
       expect(results.map((r) => `${r}\n`).join("")).toBe(fixture("results.jsonl"));
     });
     test("stdout and stderr", () => {
@@ -139,6 +150,39 @@ if (modulePath === undefined) {
       expect(strict.decode(bridge.start(declaration, configuration))).toBe(
         '{"outcome":{"code":"bridge.unknown_schema","pointers":["/_schema"],"expected":"StartConfiguration","given":{"id":"x.config","version":"1.0.0"}}}',
       );
+    });
+    for (const reply of [
+      '{"contract":"human_v1","action":"failed"}',
+      '{"contract":"human_v1","action":"default_prose","text":"unexpected"}',
+      '{"contract":"history_v1","action":"withhold"}',
+    ]) {
+      test(`renderer failure disables the slot once for ${reply}`, () => {
+        const host = new MemoryHost();
+        let invoked = 0;
+        const bridge = instantiate(module, { ...host.ports(), invokeCallback: () => {
+          invoked++;
+          return utf8.encode(reply);
+        } }).bridge;
+        const start = strict.decode(bridge.start(declaration, utf8.encode('{"argv":["count","--human"],"humanRenderer":{"slot":1}}')));
+        expect(start).toContain('"code":"run.started"');
+        for (let i = 0; i < 2; i++) {
+          const request = utf8.encode('{"route":"stdout","record":{"event":"count.result","_schema":{"id":"count.result","version":"1.0.0"}}}');
+          expect(strict.decode(bridge.emit(1, request))).toContain('"code":"write.written"');
+        }
+        bridge.end(1, 0);
+        expect(invoked).toBe(1);
+        const receipt = host.files().find(([path]) => path.endsWith(".jsonl"))?.[1] ?? "";
+        expect(receipt.split('"code":"human.renderer_failed"').length - 1).toBe(1);
+        expect(receipt).not.toContain("unexpected");
+      });
+    }
+    test("a host dispatcher that throws traps its calling export", () => {
+      const ports = { ...new MemoryHost().ports(), invokeCallback: (): Uint8Array => {
+        throw new Error("host dispatch unavailable");
+      } };
+      const bridge = instantiate(module, ports).bridge;
+      const config = utf8.encode('{"argv":["count","--human"],"humanRenderer":{"slot":1}}');
+      expect(() => bridge.start(declaration, config)).toThrow("host dispatch unavailable");
     });
     test("a clock that throws during start traps the call, and the error reaches the adapter", () => {
       const host = new MemoryHost();

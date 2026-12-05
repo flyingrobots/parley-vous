@@ -18,7 +18,7 @@ use parley_vous_core::bridge::Bridge;
 use crate::runtime::trap;
 
 /// The instance's bridge.
-struct Instance(RefCell<Bridge>);
+struct Instance(RefCell<Option<Bridge>>);
 
 // SAFETY: `Sync` lets `BRIDGE` be shared between threads, and there is only one: the module is
 // built for `wasm32-unknown-unknown` without the `atomics` feature (refused above), so it has no
@@ -28,7 +28,7 @@ struct Instance(RefCell<Bridge>);
 // aliases the bridge.
 unsafe impl Sync for Instance {}
 
-static BRIDGE: Instance = Instance(RefCell::new(Bridge::new()));
+static BRIDGE: Instance = Instance(RefCell::new(None));
 
 /// Calls `operation` with the instance's bridge. A call that re-enters it while it is borrowed is a
 /// host that broke the contract, and traps: the instance is then discarded.
@@ -36,5 +36,7 @@ pub(crate) fn with_bridge<T>(operation: impl FnOnce(&mut Bridge) -> T) -> T {
     let Ok(mut bridge) = BRIDGE.0.try_borrow_mut() else {
         trap()
     };
-    operation(&mut bridge)
+    operation(bridge.get_or_insert_with(|| {
+        Bridge::with_callbacks(crate::bindings::parley_vous::core::callbacks::invoke)
+    }))
 }

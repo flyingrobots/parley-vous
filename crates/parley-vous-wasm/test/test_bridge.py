@@ -46,6 +46,8 @@ def make(core: Probe, call: Dict[str, Any]) -> str:
         result = core.bridge_identity()
     elif op == "start":
         result = core.bridge_start(payload(call["declaration"]), payload(call["configuration"]))
+    elif op == "uncaught":
+        result = core.bridge_uncaught(call["run"], payload(call["request"]))
     elif op == "input":
         result = core.bridge_input(call["run"], payload(call["request"]))
     elif op == "emit":
@@ -74,11 +76,21 @@ class TheCallScript(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.host = MemoryHost()
+        def render(slot: int, request: bytes) -> bytes:
+            if slot != 17:
+                raise AssertionError(slot)
+            if b'"event":"count.result"' in request:
+                if b'"n":9007199254740993123' not in request:
+                    raise AssertionError("the callback changed the exact integer")
+                return b'{"contract":"human_v1","action":"render","text":"answer hunter2"}'
+            return b'{"contract":"human_v1","action":"default_prose"}'
+
+        cls.host.invoke_callback = render
         core = Probe(ENGINE, MODULE, cls.host)
         cls.results = [make(core, call) for call in CALLS]
 
     def test_each_result_byte_for_byte(self) -> None:
-        self.assertEqual(len(self.results), 57)
+        self.assertEqual(len(self.results), 61)
         self.assertEqual("".join(r + "\n" for r in self.results), fixture("results.jsonl"))
 
     def test_stdout_and_stderr(self) -> None:
