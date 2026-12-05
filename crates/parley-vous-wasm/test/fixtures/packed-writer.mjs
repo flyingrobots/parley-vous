@@ -121,6 +121,28 @@ for (const engine of ["public", "core"]) {
   assert.equal(existsSync(history), false);
 }
 
+// The original spelling of a large bound can be lost when JavaScript loads a schema.
+for (const [maximum, projected, warning] of [
+  [18446744073709551615, 18446744073709551616n, "history.transform_uncheckable"],
+  [18446744073709551615n, 18446744073709551616n, "history.transform_invalid"],
+  [18446744073709551615n, 18446744073709551615n, null],
+  [18446744073709551615, 7, null],
+]) {
+  const pair = { id: "demo.count", version: "1.0.0" };
+  const command = {...declaration.commands.go, emits: [{...pair, schema: {
+    type: "object", properties: {value: {type: "integer", maximum}},
+  }}]};
+  const lines = [], errors = [];
+  const sink = {dir: "/external", path: "/external/log", append: line => lines.push(line), close() {}};
+  const transform = record => record.event === "result" ? {...record, value: projected} : record;
+  const code = await main({...declaration, commands: {go: command}}, ["demo", "go"],
+    run => run.result({event: "result", value: 1}, pair),
+    {...options, history: {sink, transform}, stderr: {write: line => errors.push(JSON.parse(line).code)}});
+  assert.equal(code, 0);
+  assert.deepEqual(errors, warning ? [warning] : []);
+  assert.equal(lines.some(line => line.includes('"event":"result"')), warning === null);
+}
+
 // A host that cannot hold a directory open does not receive a live history callback.
 const request = Buffer.from('{"contract":"history_v1","record":{"n":12345678901234567890}}');
 const hook = transform => Buffer.from(invokeWriterHook(2, request, {history:{transform}})).toString();
