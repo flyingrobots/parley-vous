@@ -261,6 +261,12 @@ pub enum RetentionOutcome {
         /// The receipt file names a live pass would spare: something other than a directory is
         /// at their sidecar name.
         spared: Vec<String>,
+        /// The receipt file names a live pass would spare for a recovery conflict at their
+        /// stem.
+        conflicted: Vec<String>,
+        /// The host error that stopped the simulated pass, if one did: what it would do past
+        /// that point could not be determined.
+        stopped: Option<Stop>,
     },
     /// A host error stopped the pass before it deleted anything: in recovery or the scan.
     Stopped(Stop),
@@ -280,6 +286,10 @@ pub enum RetentionOutcome {
         /// The receipt file names whose sidecar name holds something other than a directory (a
         /// file, a link): the whole bundle is spared, and nothing at either name is touched.
         spared: Vec<String>,
+        /// The receipt file names spared because recovery left a conflict at their stem
+        /// (something of theirs could not be given back there): the stem is not theirs to
+        /// delete.
+        conflicted: Vec<String>,
         /// The host error that stopped the pass, if one did: no later bundle was touched.
         stopped: Option<Stop>,
         /// Files retention moved aside to check and found were not this tool's eligible receipt,
@@ -561,11 +571,15 @@ impl Pass {
                 counted,
                 receipts,
                 spared,
+                conflicted,
+                stopped,
                 ..
             } => RetentionOutcome::WouldDelete {
                 counted,
                 receipts,
                 spared,
+                conflicted,
+                stopped: stopped.filter(|_| false),
             },
             other => other,
         };

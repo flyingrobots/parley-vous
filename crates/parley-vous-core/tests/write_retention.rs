@@ -253,6 +253,15 @@ fn rid(label: &str) -> String {
     format!("01JD{hash:020}00")
 }
 
+/// The owner a sidecar quarantine name records: the first 16 hexadecimal digits of the SHA-256
+/// of the tool's name, as the head publishes it.
+fn owner(tool: &str) -> String {
+    parley_vous_core::digest::sha256_hex(tool.as_bytes())
+        .get(..16)
+        .unwrap()
+        .to_owned()
+}
+
 /// The receipt file a test names `label`.
 fn file(label: &str) -> String {
     format!("{}.jsonl", rid(label))
@@ -356,6 +365,8 @@ fn a_dry_run_deletes_nothing_and_says_so() {
             counted: 4,
             receipts: vec![file("A1"), file("A2"), file("A3")],
             spared: vec![],
+            conflicted: vec![],
+            stopped: None,
         }
     );
     assert!(names(&w.fs).is_superset(&set(&[&file("A1"), &file("A2"), &file("A3")])));
@@ -413,6 +424,7 @@ fn retention_deletes_a_bundles_sidecar_directory_with_its_receipt() {
             unfinished: vec![],
             left: vec![],
             spared: vec![],
+            conflicted: vec![],
             stopped: None,
             stranded: vec![],
         }
@@ -802,6 +814,7 @@ fn retention_spares_a_receipt_that_moved_since_the_decision() {
             unfinished: vec![],
             left: vec![],
             spared: vec![],
+            conflicted: vec![],
             stopped: None,
             stranded: vec![],
         }
@@ -903,6 +916,7 @@ fn retention_counts_the_runs_own_receipt_and_never_deletes_it() {
             unfinished: vec![],
             left: vec![],
             spared: vec![],
+            conflicted: vec![],
             stopped: None,
             stranded: vec![],
         }
@@ -962,6 +976,7 @@ fn the_tools_own_excess_is_still_expired_oldest_first_and_a_neighbours_receipts_
             unfinished: vec![],
             left: vec![],
             spared: vec![],
+            conflicted: vec![],
             stopped: None,
             stranded: vec![],
         }
@@ -1051,7 +1066,7 @@ fn a_bundle_whose_sidecar_removal_fails_partway_is_reported_with_what_remains() 
     let aside = quarantined(&w.fs);
     assert_eq!(aside.len(), 1, "{:?}", retained.outcome);
     assert!(
-        aside[0].ends_with(&format!("-{}.sidecars", rid("PART"))),
+        aside[0].ends_with(&format!("-{}-{}.sidecars", rid("PART"), owner("count"))),
         "{aside:?}"
     );
     assert_eq!(
@@ -1062,6 +1077,7 @@ fn a_bundle_whose_sidecar_removal_fails_partway_is_reported_with_what_remains() 
             unfinished: vec![file("PART")],
             left: vec![format!("{DIR}/{}", aside[0])],
             spared: vec![],
+            conflicted: vec![],
             // Round 10, finding 5: a host error stops the pass.
             stopped: Some(Stop {
                 at: StopAt::Deletion,
@@ -1113,6 +1129,7 @@ fn a_receipt_that_cannot_be_removed_keeps_its_sidecars() {
             unfinished: vec![file("STUCK")],
             left: vec![format!("{DIR}/{}", file("STUCK"))],
             spared: vec![],
+            conflicted: vec![],
             // Round 10, finding 5: a host error stops the pass.
             stopped: Some(Stop {
                 at: StopAt::Deletion,
@@ -1178,6 +1195,7 @@ fn a_sidecar_name_that_is_a_link_spares_the_bundle_and_its_target() {
             unfinished: vec![],
             left: vec![],
             spared: vec![file("OLD")],
+            conflicted: vec![],
             stopped: None,
             stranded: vec![],
         }
@@ -1412,6 +1430,7 @@ fn another_tools_receipt_swapped_in_before_the_deletion_is_not_deleted() {
             unfinished: vec![],
             left: vec![],
             spared: vec![],
+            conflicted: vec![],
             stopped: None,
             stranded: vec![],
         }
@@ -1502,6 +1521,7 @@ fn another_tools_receipt_swapped_in_after_the_final_owner_read_is_not_deleted() 
             unfinished: vec![],
             left: vec![],
             spared: vec![],
+            conflicted: vec![],
             stopped: None,
             stranded: vec![Stranded {
                 receipt: rid("SWAP"),
@@ -1556,7 +1576,7 @@ fn a_file_whose_name_was_taken_meanwhile_is_left_under_its_quarantine_name_and_r
     // newcomer's.
     let sidecars_aside = quarantined(&fs)
         .into_iter()
-        .find(|n| n.ends_with(&format!("-{}.sidecars", rid("SWAP"))))
+        .find(|n| n.ends_with(&format!("-{}-{}.sidecars", rid("SWAP"), owner("count"))))
         .expect("the sidecars are aside");
     assert!(
         exists(&fs, &format!("{DIR}/{sidecars_aside}/1.json")),
@@ -1570,6 +1590,7 @@ fn a_file_whose_name_was_taken_meanwhile_is_left_under_its_quarantine_name_and_r
             unfinished: vec![],
             left: vec![],
             spared: vec![],
+            conflicted: vec![],
             stopped: None,
             stranded: vec![
                 Stranded {
@@ -2145,6 +2166,8 @@ fn a_dry_run_leaves_the_tree_byte_identical_and_says_what_it_would_do() {
             counted: 4,
             receipts: vec![file("OLDER"), file("SWAP")],
             spared: vec![],
+            conflicted: vec![],
+            stopped: None,
         }
     );
     assert_eq!(retained.recovery.restored, vec![rid("SWAP"), file("SWAP")]);
@@ -2222,6 +2245,7 @@ fn a_file_at_the_sidecar_name_spares_the_bundle() {
             unfinished: vec![],
             left: vec![],
             spared: vec![file("OLD")],
+            conflicted: vec![],
             stopped: None,
             stranded: vec![],
         }
@@ -2295,6 +2319,8 @@ fn a_dry_run_the_bootstrap_announced_deletes_nothing_whatever_the_head_says() {
             counted: 2,
             receipts: vec![file("OLD")],
             spared: vec![],
+            conflicted: vec![],
+            stopped: None,
         }
     );
 }
@@ -2371,6 +2397,7 @@ fn summary(outcome: &RetentionOutcome) -> (&'static str, String) {
             counted,
             receipts,
             spared,
+            ..
         } => (
             "WouldDelete",
             format!("{counted} {receipts:?} spared {spared:?}"),
@@ -2549,7 +2576,11 @@ fn sidecars_aside_behind_another_runs_receipt_stay_stranded() {
         (head_line("count") + STEP_LINE).as_bytes(),
         -HOUR_MS,
     );
-    let aside = format!(".retention-{TOKEN}-{}.sidecars", rid("SWAP"));
+    let aside = format!(
+        ".retention-{TOKEN}-{}-{}.sidecars",
+        rid("SWAP"),
+        owner("count")
+    );
     w.fs.create_dir_all(&format!("{DIR}/{aside}"), Access::OwnerOnly)
         .unwrap();
     w.fs.create_new(&format!("{DIR}/{aside}/1.json"), b"{}", Access::OwnerOnly)
@@ -2664,7 +2695,10 @@ fn plant_aside(fs: &mut MemoryFilesystem, label: &str, held: &[u8], sidecars_dir
         held,
         -2 * DAY_MS,
     );
-    let aside = format!("{DIR}/.retention-{TOKEN}-{stem}.sidecars");
+    let aside = format!(
+        "{DIR}/.retention-{TOKEN}-{stem}-{}.sidecars",
+        owner("count")
+    );
     if sidecars_dir {
         fs.create_dir_all(&aside, Access::OwnerOnly).unwrap();
         fs.create_new(&format!("{aside}/1.json"), b"{}", Access::OwnerOnly)
@@ -2698,7 +2732,11 @@ fn sidecars_do_not_follow_a_restored_receipt_of_another_run() {
         retained.recovery.stranded,
         vec![Stranded {
             receipt: rid("SWAP"),
-            quarantined_as: format!(".retention-{TOKEN}-{}.sidecars", rid("SWAP")),
+            quarantined_as: format!(
+                ".retention-{TOKEN}-{}-{}.sidecars",
+                rid("SWAP"),
+                owner("count")
+            ),
             cause: StrandCause::OwnershipUnconfirmed,
         }]
     );
@@ -2741,7 +2779,11 @@ fn a_head_under_a_foreign_schema_owns_no_stranded_sidecars() {
         (foreign_head(&rid("ALIEN")) + STEP_LINE).as_bytes(),
         -HOUR_MS,
     );
-    let aside = format!(".retention-{TOKEN}-{}.sidecars", rid("ALIEN"));
+    let aside = format!(
+        ".retention-{TOKEN}-{}-{}.sidecars",
+        rid("ALIEN"),
+        owner("count")
+    );
     w.fs.create_dir_all(&format!("{DIR}/{aside}"), Access::OwnerOnly)
         .unwrap();
     let mut run = start(&mut w, tool("count", 1));
@@ -2862,7 +2904,7 @@ fn decision_over_split_tokens(dry_run: bool) -> (&'static str, String) {
     let later = "f".repeat(32);
     plant_bytes(
         &mut w.fs,
-        &format!(".retention-{later}-{stem}.sidecars"),
+        &format!(".retention-{later}-{stem}-{}.sidecars", owner("count")),
         b"a file",
         -2 * DAY_MS,
     );
@@ -3052,6 +3094,7 @@ fn a_moved_sidecar_entry_that_cannot_be_looked_at_stays_quarantined() {
             unfinished: vec![],
             left: vec![],
             spared: vec![],
+            conflicted: vec![],
             stopped: Some(Stop {
                 at: StopAt::Quarantine,
                 kind: FsErrorKind::Other,
@@ -3102,6 +3145,7 @@ fn a_host_error_quarantining_the_oldest_stops_the_pass() {
             unfinished: vec![],
             left: vec![],
             spared: vec![],
+            conflicted: vec![],
             stopped: Some(Stop {
                 at: StopAt::Quarantine,
                 kind: FsErrorKind::Other,
@@ -3131,6 +3175,7 @@ fn a_tail_that_cannot_be_read_stops_the_pass() {
             unfinished: vec![],
             left: vec![],
             spared: vec![],
+            conflicted: vec![],
             stopped: Some(Stop {
                 at: StopAt::Judgment,
                 kind: FsErrorKind::Other,
@@ -3167,6 +3212,7 @@ fn a_host_error_checking_the_quarantined_receipt_stops_the_pass() {
             unfinished: vec![],
             left: vec![],
             spared: vec![],
+            conflicted: vec![],
             stopped: Some(Stop {
                 at: StopAt::Quarantine,
                 kind: FsErrorKind::Other,
@@ -3191,7 +3237,7 @@ fn a_host_error_in_recovery_stops_the_pass_before_the_scan() {
     let later = "f".repeat(32);
     plant_bytes(
         &mut w.fs,
-        &format!(".retention-{later}-{stem}.sidecars"),
+        &format!(".retention-{later}-{stem}-{}.sidecars", owner("count")),
         b"a file",
         -2 * DAY_MS,
     );
@@ -3223,7 +3269,7 @@ fn a_host_error_in_recovery_stops_the_pass_before_the_scan() {
         retained.recovery.stranded,
         vec![Stranded {
             receipt: stem.clone(),
-            quarantined_as: format!(".retention-{later}-{stem}.sidecars"),
+            quarantined_as: format!(".retention-{later}-{stem}-{}.sidecars", owner("count")),
             cause: StrandCause::HostError,
         }]
     );
@@ -3259,11 +3305,206 @@ fn a_transient_head_read_error_stops_the_pass_and_deletes_nothing() {
             unfinished: vec![],
             left: vec![],
             spared: vec![],
+            conflicted: vec![],
             stopped: Some(Stop {
                 at: StopAt::Judgment,
                 kind: FsErrorKind::Other,
             }),
             stranded: vec![],
         }
+    );
+}
+
+// Round 12, finding 1: run ids are unique only with high probability. Tool A's sidecars, left
+// aside by a pass that stopped after moving them, do not go back behind a receipt of tool B
+// that has the same run id: the quarantine name records A, and B's head does not match it.
+#[test]
+fn sidecars_aside_do_not_go_back_behind_another_tools_receipt_with_the_same_run_id() {
+    let mut fs = memory();
+    plant(&mut fs, "SAME", "count", -2 * DAY_MS, true);
+    sidecars(&mut fs, "SAME", &["1.json"]);
+    let mut racing = Racing::new(fs, &file("SAME"), 0);
+    racing.crash_after_rename = Some(1);
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let died = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        retain(&mut w, &mut run, 1);
+    }));
+    assert!(
+        died.is_err(),
+        "the pass dies after moving the sidecars aside"
+    );
+    w.fs.crash_after_rename = None;
+    // A person removes the lock; tool A's receipt is gone, and tool B's has the same run id.
+    {
+        let fs = w.fs.inner.get_mut();
+        fs.remove_file(LOCK).unwrap();
+        fs.remove_file(&format!("{DIR}/{}", file("SAME"))).unwrap();
+        fs.create_new(
+            &format!("{DIR}/{}", file("SAME")),
+            (planted("SAME", "other") + END_LINE).as_bytes(),
+            Access::Default,
+        )
+        .unwrap();
+    }
+    let mut other = start(&mut w, tool("other", 2));
+    let retained = retain(&mut w, &mut other, 10);
+    let fs = w.fs.inner.into_inner();
+    assert!(
+        !exists(&fs, &format!("{DIR}/{}", rid("SAME"))),
+        "{:?}",
+        retained.recovery
+    );
+    let aside = quarantined(&fs);
+    assert_eq!(aside.len(), 1, "{aside:?}");
+    assert_eq!(
+        retained.recovery.stranded,
+        vec![Stranded {
+            receipt: rid("SAME"),
+            quarantined_as: aside[0].clone(),
+            cause: StrandCause::OwnershipUnconfirmed,
+        }]
+    );
+}
+
+// Round 12, finding 2: when recovery gives a receipt back but cannot give its sidecars back
+// (the stem is taken), the decision spares the bundle: what is at the stem is not its sidecars.
+#[test]
+fn a_stem_recovery_could_not_resolve_is_never_deleted_as_sidecars() {
+    let mut w = world();
+    let stem = rid("CLASH");
+    plant_bytes(
+        &mut w.fs,
+        &format!(".retention-{TOKEN}-{stem}.held"),
+        (planted("CLASH", "count") + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let aside = format!(
+        "{DIR}/.retention-{TOKEN}-{stem}-{}.sidecars",
+        owner("count")
+    );
+    w.fs.create_dir_all(&aside, Access::OwnerOnly).unwrap();
+    w.fs.create_new(&format!("{aside}/1.json"), b"{}", Access::OwnerOnly)
+        .unwrap();
+    // Something else occupies the stem.
+    w.fs.create_dir_all(&format!("{DIR}/{stem}"), Access::OwnerOnly)
+        .unwrap();
+    w.fs.create_new(
+        &format!("{DIR}/{stem}/mine.json"),
+        b"mine",
+        Access::OwnerOnly,
+    )
+    .unwrap();
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        w.fs.read(&format!("{DIR}/{stem}/mine.json")).unwrap(),
+        b"mine",
+        "{:?}",
+        retained.outcome
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("CLASH"))));
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Deleted {
+            counted: 2,
+            receipts: vec![],
+            unfinished: vec![],
+            left: vec![],
+            spared: vec![],
+            conflicted: vec![file("CLASH")],
+            stopped: None,
+            stranded: vec![],
+        }
+    );
+}
+
+// Round 12, finding 3: a dry run whose simulated pass stopped on a host error keeps the stop.
+#[test]
+fn a_dry_run_that_stopped_says_where_and_why() {
+    let mut fs = memory();
+    plant(&mut fs, "UNREAD", "count", -HOUR_MS, true);
+    // Its reads: the head at the scan, the head at the decision, then the tail, which fails.
+    let mut racing = Racing::new(fs, &file("UNREAD"), 0);
+    racing.fail_read_nth = Some(3);
+    let mut w = world_on(racing);
+    let mut run = start(
+        &mut w,
+        Start {
+            dry_run: true,
+            ..tool("count", 1)
+        },
+    );
+    let retained = retain(&mut w, &mut run, 1);
+    let expected_stop = Stop {
+        at: StopAt::Judgment,
+        kind: FsErrorKind::Other,
+    };
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WouldDelete {
+            counted: 2,
+            receipts: vec![],
+            spared: vec![],
+            conflicted: vec![],
+            stopped: Some(expected_stop),
+        }
+    );
+    let because = step_of(&retained)["because"].as_str().unwrap().to_owned();
+    assert!(
+        because.contains("could not determine") && because.contains("at judgment"),
+        "{because}"
+    );
+}
+
+// Round 12, finding 4: when the receipt cannot be removed, goes back under its name, and its
+// sidecars cannot, each part is reported where it is.
+#[test]
+fn each_part_of_a_bundle_whose_rollback_half_failed_is_reported_where_it_is() {
+    let mut w = world();
+    plant(&mut w.fs, "HALF", "count", -2 * DAY_MS, true);
+    sidecars(&mut w.fs, "HALF", &["1.json"]);
+    let stem = rid("HALF");
+    // The receipt cannot be removed under its quarantine name.
+    w.fs.inject(
+        Op::RemoveFile,
+        Paths::Under(DIR),
+        Fault::Refuse(FsErrorKind::Other, "eio".into()),
+        0,
+        None,
+    )
+    .unwrap();
+    // The stem is met first as the source of the sidecars' move aside, which passes, then as
+    // the target of their move back, which fails, once.
+    w.fs.inject(
+        Op::Rename,
+        Paths::Exactly(&format!("{DIR}/{stem}")),
+        Fault::Refuse(FsErrorKind::Other, "eio".into()),
+        1,
+        Some(1),
+    )
+    .unwrap();
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let aside = quarantined(&w.fs);
+    assert_eq!(aside.len(), 1, "{aside:?} {:?}", retained.outcome);
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("HALF"))));
+    let RetentionOutcome::Deleted { left, stranded, .. } = &retained.outcome else {
+        panic!("{:?}", retained.outcome);
+    };
+    assert_eq!(
+        left,
+        &vec![
+            format!("{DIR}/{}", file("HALF")),
+            format!("{DIR}/{}", aside[0]),
+        ]
+    );
+    assert_eq!(
+        stranded,
+        &vec![Stranded {
+            receipt: stem,
+            quarantined_as: aside[0].clone(),
+            cause: StrandCause::HostError,
+        }]
     );
 }

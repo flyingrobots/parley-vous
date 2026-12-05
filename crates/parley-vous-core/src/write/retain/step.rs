@@ -212,6 +212,7 @@ impl RetentionOutcome {
                 counted,
                 receipts,
                 spared,
+                ..
             } => {
                 counts(&mut detail, *counted, count);
                 detail.insert(String::from("receipts"), strings(receipts));

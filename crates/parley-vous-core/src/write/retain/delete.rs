@@ -194,6 +194,7 @@ impl Deleting<'_> {
             unfinished: tally.unfinished,
             left: tally.left,
             spared: tally.spared,
+            conflicted: Vec::new(),
             stopped,
             stranded: tally.stranded,
         }
