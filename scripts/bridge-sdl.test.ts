@@ -85,7 +85,7 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
     // Oracle: ADR 0001 Decision 1: the emitted record and line, the sidecar line, the end line, the
     // query record and the reader's answer are protocol messages carried by a payload; so is the
     // first line a start wrote, the bootstrap or startup.failed line.
-    expect(embedded.sort()).toEqual(["EmitOutcome.line", "EmitOutcome.receiptCopy", "EmitOutcome.sidecar", "EmitRequest.receiptExtra", "EmitRequest.record", "EndOutcome.line", "HookReply.record", "HookRequest.record", "OpenedRecord.held", "OpenedRecord.record", "ReadAnswer.answer", "ReadRequest.query", "StartConfiguration.resolved", "StartOutcome.line"]);
+    expect(embedded.sort()).toEqual(["CompleteOpenRead.counts", "CompleteOpenRead.decline", "CompleteOpenRead.load", "CompleteOpenRead.question", "EmitOutcome.line", "EmitOutcome.receiptCopy", "EmitOutcome.sidecar", "EmitRequest.receiptExtra", "EmitRequest.record", "EndOutcome.line", "HookReply.record", "HookRequest.record", "OpenPlanOutcome.query", "OpenPlanRequest.request", "OpenedRecord.held", "OpenedRecord.record", "ReadAnswer.answer", "ReadRequest.query", "StartConfiguration.resolved", "StartOutcome.line"]);
     expect(sdl).toMatch(/^scalar ProtocolMessage @parley_vous_scalar\(json: "object"\)$/m);
   });
   test("each embedded field's schema is `type: object` with its description, and no other keyword", () => {
@@ -109,10 +109,10 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
     for (const p of payloads) walk(schemaOf(p), p);
     // The tool's declared schema document is the one other bare object, typed SchemaDocument: once
     // in a command's emits and once in its errors.
-    expect(bare.sort()).toEqual([...embedded.map(e => e.replace(/^OpenedRecord\./, "ReadAnswer.")), "ToolDeclaration.schema", "ToolDeclaration.schema"].sort());
+    expect(bare.sort()).toEqual([...embedded.map(e => e.replace(/^(OpenedRecord|CompleteOpenRead)\./, "ReadAnswer.")), "ToolDeclaration.schema", "ToolDeclaration.schema"].sort());
     for (const e of embedded) {
       const [p, f] = e.split(".") as [string, string];
-      const fields = p === "OpenedRecord" ? schemaOf("ReadAnswer").properties.opened.items.properties : schemaOf(p).properties;
+      const fields = p === "OpenedRecord" ? schemaOf("ReadAnswer").properties.opened.items.properties : p === "CompleteOpenRead" ? schemaOf("ReadAnswer").properties.complete.properties : schemaOf(p).properties;
       const s = fields[f];
       expect(Object.keys(s).sort(), e).toEqual(["description", "type"]);
       expect(s.type, e).toBe("object");
@@ -126,7 +126,14 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
     expect(a.validate(lensSchema, lens)).toBe(false);
     const outcome = { code: "read.answered" };
     const opened = { id: { run: "run-1", seq: 1 }, outcome: "opened" };
+    const complete = { run: "run-1", receipt: "receipt.jsonl", query: opened.id, records: [], question: {}, load: {} };
     const cases: Record<string, unknown> = {
+      "CompleteOpenRead.counts": { outcome, complete: { ...complete, counts: lens } },
+      "CompleteOpenRead.decline": { outcome, complete: { ...complete, decline: lens } },
+      "CompleteOpenRead.load": { outcome, complete: { ...complete, load: lens } },
+      "CompleteOpenRead.question": { outcome, complete: { ...complete, question: lens } },
+      "OpenPlanRequest.request": { request: lens },
+      "OpenPlanOutcome.query": { outcome, query: lens },
       "OpenedRecord.record": { outcome, opened: [{ ...opened, record: lens }] },
       "OpenedRecord.held": { outcome, opened: [{ ...opened, held: lens }] },
       "EmitRequest.receiptExtra": { record: {}, route: "stdout", receiptExtra: lens },
@@ -144,7 +151,7 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
     };
     expect(Object.keys(cases).sort()).toEqual([...embedded].sort());
     for (const [e, payload] of Object.entries(cases)) {
-      const validate = a.compile(schemaOf(e.startsWith("OpenedRecord.") ? "ReadAnswer" : e.split(".")[0]!));
+      const validate = a.compile(schemaOf(/^(OpenedRecord|CompleteOpenRead)\./.test(e) ? "ReadAnswer" : e.split(".")[0]!));
       expect(validate(payload), `${e}: ${JSON.stringify(validate.errors)}`).toBe(true);
     }
   });
