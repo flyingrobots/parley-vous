@@ -69,6 +69,9 @@ pub enum HistoryNotRetained {
     /// ([`Filesystem::supports_rename_in`]), so the file deleted could not be bound to the file
     /// judged. A dry run says so too, as a live pass would.
     Unsupported,
+    /// The clock reads a day outside the supported calendar (after 9999-12-31), so no window can
+    /// be placed: nothing is deleted.
+    ClockUnusable,
 }
 
 /// A segment retention moved aside, found it must not delete, and could not give its name back:
