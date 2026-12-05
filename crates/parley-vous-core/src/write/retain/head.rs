@@ -8,12 +8,14 @@
 //! schema"). A receipt head's own members begin with `tool` (`write::build_head`), so `event`,
 //! `run` and `tool` come before `argv`, `resolved` and the rest, which may be any size.
 //!
-//! A head is evidence of ownership only when the reader would read it as a record with nothing
-//! wrong in it (spec §1.5). Every first line is checked whole, streamed through a check that
-//! holds no value and applies the reader's line rules (the `json_check` module: one object, no
-//! repeated member name, the integer rules, nothing beyond the reader's limits), and only a line
-//! that passes has an identity. A line no longer than [`WINDOW`] bytes is then judged by the
-//! reader itself (`read::scan_line`): it must be a record with no violation. A longer one is read in chunks of
+//! A head is evidence of ownership only when it passes the reader's line rules and integer rules
+//! (spec §1.5); this is not schema validation. Every first line is checked whole, streamed
+//! through a check that holds no value (the `json_check` module: one object, no repeated member
+//! name, nothing beyond the reader's limits, the envelope's integers, and the shipped head's
+//! integer fields, which bind only when `_schema` is exactly that pair), and only a line that
+//! passes has an identity. A line no longer than [`WINDOW`] bytes is then judged by the reader
+//! itself (`read::scan_line`), whose verdict is taken as it is: it must be a record with no
+//! violation. A longer one is read in chunks of
 //! [`CHUNK`] bytes, keeping only its first [`WINDOW`] bytes, its last [`TAIL`] bytes and a running
 //! SHA-256: the identity comes from the leading scalar members of the first window, and the
 //! `_schema` from the last member of the tail. A long line that does not follow the contract
@@ -31,6 +33,7 @@ use sha2::{Digest, Sha256};
 
 use super::candidates::Checked;
 use super::json_check::JsonCheck;
+use crate::messages::ReceiptHead;
 use crate::port::{ByteWindow, DirHandle, Filesystem, FsErrorKind};
 use crate::read::LineOutcome;
 use crate::read::identity::is_protocol_record;
@@ -107,10 +110,17 @@ pub(super) fn read_head<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Ch
             _ => return Ok(HeadRead::NotHead),
         }
     } else {
-        // The check applied the reader's rules to the whole line; the envelope's `seq` must be
-        // there, as the reader needs it to place the line.
+        // The check applied the reader's line rules and the envelope's integer rules to the
+        // whole line; the shipped head's integer fields bind only when `_schema` names exactly
+        // that pair, as the reader binds them. The envelope's `seq` must be there, as the reader
+        // needs it to place the line.
         match long_line_fields(&line.window, &line.tail) {
-            Some(fields) if fields.get("seq").is_some_and(Value::is_number) => fields,
+            Some(fields)
+                if fields.get("seq").is_some_and(Value::is_number)
+                    && !(line.breaks_shipped_head && names_shipped_head(&fields)) =>
+            {
+                fields
+            }
             _ => return Ok(HeadRead::NotHead),
         }
     };
@@ -130,13 +140,26 @@ pub(super) fn read_head<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Ch
         }))
 }
 
-/// A first line as read: its first bytes, its last bytes, whether `window` is all of it, and
-/// its digest.
+/// Whether `fields` name exactly the shipped `receipt.head` pair in their `_schema`.
+fn names_shipped_head(fields: &Map<String, Value>) -> bool {
+    let schema = |key: &str| {
+        fields
+            .get("_schema")
+            .and_then(|s| s.get(key))
+            .and_then(Value::as_str)
+    };
+    schema("id") == Some(ReceiptHead::SCHEMA_ID)
+        && schema("version") == Some(ReceiptHead::SCHEMA_VERSION)
+}
+
+/// A first line as read: its first bytes, its last bytes, whether `window` is all of it, its
+/// digest, and whether it breaks the shipped head's integer fields.
 struct ScannedLine {
     window: Vec<u8>,
     tail: Vec<u8>,
     whole: bool,
     digest: String,
+    breaks_shipped_head: bool,
 }
 
 /// A first line as the scan found it.
@@ -200,6 +223,7 @@ fn scan_line<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Checked<Scann
         tail,
         whole,
         digest,
+        breaks_shipped_head: check.breaks_shipped_head(),
     }))
 }
 

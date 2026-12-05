@@ -1,5 +1,5 @@
-//! This module owns a streaming check that a receipt head's line is one the reader would read as
-//! a record with nothing wrong in it, in bounded memory whatever its length: retention validates
+//! This module owns a streaming check of a receipt head's line by the reader's line rules and
+//! integer rules, in bounded memory whatever its length: retention validates
 //! a long head whole without holding it (the `head` module).
 //!
 //! It holds no value, only the containers open, capped at [`MAX_DEPTH`] (the reader's nesting
@@ -7,16 +7,21 @@
 //! its UTF-8, no control character), every number and literal, the commas and colons, that the
 //! line is one object, and that nothing but whitespace follows it. And it applies the reader's
 //! rules (spec §1.5, `read::scan_line`), so retention never takes as evidence of ownership a line
-//! the reader would quarantine or hold back:
+//! the reader would quarantine or hold back for these:
 //!
 //! - **Repeated names** (rule 2): no object repeats a member name, at any depth, compared once
-//!   its escapes are read, so `"a"` and `"a"` are one name.
-//! - **Integers** (rule 1 and the schema's bounds, rule 3): `t` and `seq` written as plain
-//!   integers in range, and each integer field of the shipped `receipt.head` schema at its path
-//!   in its bounds and never `null` (`read::keeps_integer_rules`, from the reader's table). The
-//!   pair is that of the head, which a line's `_schema` names only at its end, so the head's
-//!   fields are checked whatever the line names: a line of another pair is no head anyway, and a
-//!   line with no `_schema` is checked more strictly than the reader would, which only spares it.
+//!   its escapes are read, so `"a"` and `"\u0061"` are one name.
+//! - **Integers** (rule 1, rule 3 and the schema's bounds, by the reader's table through
+//!   `read::keeps_integer_rules`): `t` and `seq` written as plain integers in the range that
+//!   binds them whatever the pair; a break of these fails the line. The shipped `receipt.head`
+//!   schema's own integer fields (`redacted.argv` and `redacted.inputs` items, and `seq` from 1)
+//!   bind only a line whose `_schema` is exactly that pair, which a line names only at its end,
+//!   so a break of them is only noted ([`JsonCheck::breaks_shipped_head`]) and the `head` module
+//!   applies it once it knows the pair; for any other pair only the envelope's rules count, as
+//!   in the reader.
+//!
+//! It is not schema validation: a member of the wrong type (`"t":"yesterday"`) or one a schema
+//! requires and the line lacks is not caught, as the reader's line rules do not catch it.
 //! - **Beyond the reader's limits**: nesting deeper than [`MAX_DEPTH`]; a lone surrogate escape
 //!   in any string (a high one, `\uD800` to `\uDBFF`, not immediately followed by a low one's
 //!   escape, `\uDC00` to `\uDFFF`, or a low one on its own); and an object with the key
@@ -156,6 +161,9 @@ pub(super) struct JsonCheck {
     number: Option<(Vec<u8>, Vec<Seg>)>,
     valid: bool,
     over_budget: bool,
+    /// A value breaks an integer field rule of the shipped `receipt.head` schema, which binds
+    /// only if the line's `_schema` names that pair.
+    breaks_shipped_head: bool,
 }
 
 impl JsonCheck {
@@ -170,6 +178,7 @@ impl JsonCheck {
             number: None,
             valid: true,
             over_budget: false,
+            breaks_shipped_head: false,
         }
     }
 
@@ -186,6 +195,12 @@ impl JsonCheck {
     /// Whether the line so far could still be a head.
     pub(super) fn holds(&self) -> bool {
         self.valid
+    }
+
+    /// Whether a value breaks a rule of the shipped `receipt.head` schema's integer fields
+    /// beyond the envelope's: it decides only for a line whose `_schema` is that pair.
+    pub(super) fn breaks_shipped_head(&self) -> bool {
+        self.breaks_shipped_head
     }
 
     /// Whether the line needed more than [`MAX_MEMBERS`] names tracked at once, so it was not
@@ -363,19 +378,27 @@ impl JsonCheck {
         )
     }
 
-    /// Whether an integer rule of a head binds the value at `path`.
+    /// The pair whose integer fields are checked beside the envelope's.
+    const HEAD: Option<(&'static str, &'static str)> =
+        Some((ReceiptHead::SCHEMA_ID, ReceiptHead::SCHEMA_VERSION));
+
+    /// Whether an integer rule may bind the value at `path`: the envelope's, or the shipped
+    /// head's.
     fn binds(path: &[Seg]) -> bool {
-        binds(ReceiptHead::SCHEMA_ID, ReceiptHead::SCHEMA_VERSION, path)
+        binds(Self::HEAD, path)
     }
 
-    /// Whether `token` at `path` keeps the reader's integer rules for a head.
-    fn keeps(path: &[Seg], token: &str) -> bool {
-        keeps_integer_rules(
-            ReceiptHead::SCHEMA_ID,
-            ReceiptHead::SCHEMA_VERSION,
-            path,
-            token,
-        )
+    /// Judges `token` at `path`: a break of the envelope's rules, which bind whatever the pair,
+    /// fails the line; a break of the shipped head's alone is noted, for the `head` module to
+    /// apply once the line's `_schema` is known.
+    fn keeps(&mut self, path: &[Seg], token: &str) -> bool {
+        if !keeps_integer_rules(None, path, token) {
+            return false;
+        }
+        if !keeps_integer_rules(Self::HEAD, path, token) {
+            self.breaks_shipped_head = true;
+        }
+        true
     }
 
     /// The first byte of a value.
@@ -398,8 +421,11 @@ impl JsonCheck {
             b't' => self.enter(State::Literal { rest: b"rue" }),
             b'f' => self.enter(State::Literal { rest: b"alse" }),
             b'n' => {
-                self.path().is_none_or(|path| Self::keeps(&path, "null"))
-                    && self.enter(State::Literal { rest: b"ull" })
+                let kept = match self.path() {
+                    Some(path) => self.keeps(&path, "null"),
+                    None => true,
+                };
+                kept && self.enter(State::Literal { rest: b"ull" })
             }
             _ => false,
         }
@@ -536,12 +562,19 @@ impl JsonCheck {
             _ => None,
         };
         if let Some(next) = next {
-            if let Some((token, _)) = self.number.as_mut() {
-                // Longer than any plain integer in range: it breaks the rules where it is.
-                if token.len() >= NUMBER_KEPT {
+            if let Some((token, path)) = self.number.as_mut() {
+                if token.len() < NUMBER_KEPT {
+                    token.push(byte);
+                } else {
+                    // Longer than any plain integer in range, it breaks the rule that binds it:
+                    // the envelope's, which fails the line, or the shipped head's alone.
+                    if !binds(None, path) {
+                        self.breaks_shipped_head = true;
+                        self.number = None;
+                        return self.enter(State::Number(next));
+                    }
                     return false;
                 }
-                token.push(byte);
             }
             return self.enter(State::Number(next));
         }
@@ -549,10 +582,13 @@ impl JsonCheck {
         if !matches!(num, Num::Zero | Num::Int | Num::Frac | Num::ExpDigit) {
             return false;
         }
-        if let Some((token, path)) = self.number.take()
-            && !core::str::from_utf8(&token).is_ok_and(|token| Self::keeps(&path, token))
-        {
-            return false;
+        if let Some((token, path)) = self.number.take() {
+            let Ok(token) = core::str::from_utf8(&token) else {
+                return false;
+            };
+            if !self.keeps(&path, token) {
+                return false;
+            }
         }
         self.state = State::AfterValue;
         self.step(byte)
@@ -726,24 +762,37 @@ mod tests {
             .into_bytes()
     }
 
-    /// Spec §1.5 rule 1 and the `receipt.head` schema's bounds, as the reader applies them: `t`
-    /// and `seq` written as plain integers in range, and each integer field of the schema at its
-    /// path. A number elsewhere is not judged.
+    /// Spec §1.5 rule 1, as the reader applies it: `t` and `seq` written as plain integers in
+    /// range fail the line whatever its pair. The shipped `receipt.head` schema's own bounds
+    /// (`seq` from 1, `redacted.argv` and `redacted.inputs` items) are only noted, since they
+    /// bind only a line whose `_schema` is that pair. A number elsewhere is not judged.
     #[test]
     fn the_integer_rules_of_a_head_hold() {
         for text in [
             &br#"{"seq":1.0}"#[..],
             br#"{"t":1e3}"#,
             br#"{"t":-0}"#,
-            br#"{"seq":0}"#,
+            br#"{"t":-1}"#,
             br#"{"seq":9007199254740992}"#,
             br#"{"seq":123456789012345678901234567890}"#,
-            br#"{"redacted":{"argv":[0,-1]}}"#,
-            br#"{"redacted":{"inputs":[1.5]}}"#,
-            br#"{"redacted":{"argv":[null]}}"#,
         ] {
             assert!(
                 !valid(text),
+                "{}",
+                alloc::string::String::from_utf8_lossy(text)
+            );
+        }
+        for text in [
+            &br#"{"seq":0}"#[..],
+            br#"{"redacted":{"argv":[0,-1]}}"#,
+            br#"{"redacted":{"inputs":[1.5]}}"#,
+            br#"{"redacted":{"argv":[null]}}"#,
+            br#"{"redacted":{"argv":[1.00000000000000000000000000001]}}"#,
+        ] {
+            let mut check = JsonCheck::new();
+            check.feed(text);
+            assert!(
+                check.finish() && check.breaks_shipped_head(),
                 "{}",
                 alloc::string::String::from_utf8_lossy(text)
             );
@@ -753,8 +802,10 @@ mod tests {
             br#"{"x":1.5,"a":{"seq":1.0,"t":-1},"redacted":{"argv":[0,7],"other":[-1]}}"#,
             br#"{"redacted":{"argv":[]},"argv":[-1.5]}"#,
         ] {
+            let mut check = JsonCheck::new();
+            check.feed(text);
             assert!(
-                valid(text),
+                check.finish() && !check.breaks_shipped_head(),
                 "{}",
                 alloc::string::String::from_utf8_lossy(text)
             );

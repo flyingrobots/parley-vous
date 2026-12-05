@@ -46,25 +46,43 @@ pub(super) struct Scan {
 ///
 /// Only a name of the shape this writer gives a receipt counts, a run id and `.jsonl`
 /// ([`RunId::parse`]): the lock, a quarantine name, and any other name are never candidates.
-pub(super) fn scan<F: Filesystem>(fs: &F, dir: DirHandle, tool: &str) -> Checked<Scan> {
-    let names = fs.list_dir_in(dir, "").map_err(|e| unexpected(&e))?;
+///
+/// # Errors
+///
+/// A host error stops the scan: its kind is returned with the receipts not judged so far, which
+/// are still reported.
+pub(super) fn scan<F: Filesystem>(
+    fs: &F,
+    dir: DirHandle,
+    tool: &str,
+) -> Result<Scan, (FsErrorKind, Vec<String>)> {
+    let names = fs
+        .list_dir_in(dir, "")
+        .map_err(|e| (unexpected(&e), Vec::new()))?;
     let mut scan = Scan {
         found: Vec::new(),
         unjudged: Vec::new(),
     };
-    for name in names.into_iter().filter(|name| is_receipt_name(name)) {
-        let Some(seen) = observe(fs, dir, &name)? else {
-            continue;
-        };
-        match read_head(fs, dir, &seen.name)? {
-            HeadRead::Head(head) if head.tool == tool => scan.found.push(seen),
-            HeadRead::Unjudged => scan.unjudged.push(seen.name),
-            HeadRead::Head(_) | HeadRead::NotHead => {}
-        }
-    }
+    let stopped = names
+        .into_iter()
+        .filter(|name| is_receipt_name(name))
+        .try_for_each(|name| {
+            let Some(seen) = observe(fs, dir, &name)? else {
+                return Ok(());
+            };
+            match read_head(fs, dir, &seen.name)? {
+                HeadRead::Head(head) if head.tool == tool => scan.found.push(seen),
+                HeadRead::Unjudged => scan.unjudged.push(seen.name),
+                HeadRead::Head(_) | HeadRead::NotHead => {}
+            }
+            Ok(())
+        });
     scan.unjudged
         .sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-    Ok(scan)
+    match stopped {
+        Ok(()) => Ok(scan),
+        Err(kind) => Err((kind, scan.unjudged)),
+    }
 }
 
 /// Whether `name` is a receipt's name as this writer gives one: a run id and `.jsonl`.

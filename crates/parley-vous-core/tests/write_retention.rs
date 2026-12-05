@@ -4452,21 +4452,23 @@ fn crowded_head(label: &str) -> String {
 #[test]
 fn a_scan_that_stops_still_reports_the_heads_it_could_not_judge() {
     let mut fs = memory();
-    let mut names = [file("CROWDEDA"), file("FAILSB")];
-    names.sort();
-    let [crowded, failing] = names;
-    plant_bytes(
-        &mut fs,
-        &crowded,
-        (crowded_head("CROWDEDA") + END_LINE).as_bytes(),
-        -2 * DAY_MS,
-    );
+    let (crowded, failing) = (file("CROWDEDA"), file("FAILSB"));
     plant_bytes(
         &mut fs,
         &failing,
         (planted("FAILSB", "count") + END_LINE).as_bytes(),
         -2 * DAY_MS,
     );
+    plant_bytes(
+        &mut fs,
+        &crowded,
+        (crowded_head("CROWDEDA") + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    // The scan walks the host's listing: the crowded head must come before the failing one.
+    let listed = fs.list_dir(DIR).unwrap();
+    let at = |name: &str| listed.iter().position(|n| n == name).unwrap();
+    assert!(at(&crowded) < at(&failing), "{listed:?}");
     // The failing receipt's first read is its head, at the scan.
     let mut racing = Racing::new(fs, &failing, 0);
     racing.fail_read_nth = Some(1);

@@ -219,17 +219,20 @@ pub(super) fn is_place_anywhere(path: &[Seg]) -> bool {
 }
 
 /// Whether the value `token` (a number as the line writes it, or `null`) at `path` keeps the
-/// integer rules the reader applies to a line of the shipped pair `(id, version)`: spec §1.5
+/// integer rules the reader applies to a line of the pair `(id, version)` (`None`: a line whose
+/// pair is not known, or not shipped, which only the envelope's rules bind): spec §1.5
 /// rule 1 for the envelope's `t` and `seq` and the pair's integer fields, the range that places
 /// `seq`, and the schema's bounds; and rule 3, no `null` in an integer field. A value at no such
 /// place is not judged. It is `file::integer_rules` for one value, with a broken bound counted as
 /// a break, since the reader then reports a violation: the writer's retention takes a head as
 /// evidence of ownership only when the reader would read it as a record with none.
-pub(crate) fn keeps_integer_rules(id: &str, version: &str, path: &[Seg], token: &str) -> bool {
-    if !binds(id, version, path) {
+pub(crate) fn keeps_integer_rules(pair: Option<(&str, &str)>, path: &[Seg], token: &str) -> bool {
+    if !binds(pair, path) {
         return true;
     }
-    let place = shipped(id, version).and_then(|pair| place_of(pair, path));
+    let place = pair
+        .and_then(|(id, version)| shipped(id, version))
+        .and_then(|pair| place_of(pair, path));
     if token == "null" {
         return place.is_none();
     }
@@ -240,11 +243,14 @@ pub(crate) fn keeps_integer_rules(id: &str, version: &str, path: &[Seg], token: 
     within(token, min, max) == Within::In
 }
 
-/// Whether an integer rule binds the value at `path` of a line of the pair `(id, version)`: the
-/// envelope's `t` and `seq`, or an integer field of the pair's schema.
-pub(crate) fn binds(id: &str, version: &str, path: &[Seg]) -> bool {
+/// Whether an integer rule binds the value at `path` of a line of the pair `(id, version)`
+/// (`None`: the envelope's rules only): the envelope's `t` and `seq`, or an integer field of the
+/// pair's schema when the core ships it.
+pub(crate) fn binds(pair: Option<(&str, &str)>, path: &[Seg]) -> bool {
     matches!(path, [Seg::Key(k)] if k == "t" || k == "seq")
-        || shipped(id, version).is_some_and(|pair| place_of(pair, path).is_some())
+        || pair
+            .and_then(|(id, version)| shipped(id, version))
+            .is_some_and(|pair| place_of(pair, path).is_some())
 }
 
 /// Where an integer lies against a range.

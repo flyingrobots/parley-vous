@@ -35,10 +35,10 @@
 //!    an `end`. The first line is read in bounded memory, whatever its length: whole when it is
 //!    at most 64 KiB, and otherwise by the writer's line contract (identity in its first 64 KiB,
 //!    `_schema` last; the `head` module and `write::build_head`), and the whole line is
-//!    validated in bounded memory by the reader's line rules (spec §1.5: a repeated member name,
-//!    an integer that breaks its rules, a line beyond the reader's limits). Only a head the
-//!    reader would read as a record with no violation, with a string `run` and a `seq`, is
-//!    evidence of ownership: an empty file, a first line that is not one, is not a head, or is a
+//!    validated in bounded memory by the reader's line rules and integer rules (spec §1.5: a valid
+//!    line, nothing beyond the reader's limits, the envelope's `t` and `seq`, and the shipped
+//!    head's integer fields when `_schema` is exactly that pair; not full schema validation).
+//!    Only a head that passes, with a string `run` and a `seq`, is evidence of ownership: an empty file, a first line that is not one, is not a head, or is a
 //!    long one out of the contract, is not this tool's and is never counted or deleted. A head
 //!    longer than 64 MiB, or with more member names open at once than [`HEAD_MEMBER_BUDGET`], is
 //!    not judged: it may be this tool's, so it is never counted or deleted, and it is reported
@@ -715,7 +715,8 @@ fn decide<F: Filesystem, R: Randomness>(
     };
     let Scan { found, unjudged } = match scan(fs, dir, &declared.tool) {
         Ok(scan) => scan,
-        Err(kind) => return (scan_stop(kind), Vec::new()),
+        // The heads not judged before the stop are still reported.
+        Err((kind, unjudged)) => return (scan_stop(kind), unjudged),
     };
     let counted = u64::try_from(found.len()).unwrap_or(u64::MAX);
     let Some(excess) = counted.checked_sub(policy.count().get()).filter(|n| *n > 0) else {
