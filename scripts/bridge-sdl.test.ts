@@ -80,16 +80,17 @@ describe("the bridge SDL is apart from the protocol", () => {
 });
 
 describe("an embedded protocol message is a JSON object and nothing more (owner decision, 2026-12-04)", () => {
-  test("the SDL types seven fields ProtocolMessage, and ProtocolMessage is a JSON object", () => {
-    // Oracle: ADR 0001 Decision 1: the emitted record and line, the sidecar line, the end line, the
-    // query record and the reader's answer are protocol messages carried by a payload; so is the
-    // first line a start wrote, the bootstrap or startup.failed line.
-    expect(embedded.sort()).toEqual(["EmitOutcome.line", "EmitOutcome.sidecar", "EmitRequest.record", "EndOutcome.line", "ReadAnswer.answer", "ReadRequest.query", "StartOutcome.line"]);
+  test("the SDL types the writer and reader object fields ProtocolMessage, and ProtocolMessage is a JSON object", () => {
+    expect(embedded.sort()).toEqual([
+      "EmitOutcome.line", "EmitOutcome.receiptCopy", "EmitOutcome.sidecar",
+      "EmitRequest.receiptExtra", "EmitRequest.record", "EndOutcome.line",
+      "OpenedRecord.held", "OpenedRecord.record", "ReadAnswer.answer", "ReadRequest.query", "StartOutcome.line",
+    ]);
     expect(sdl).toMatch(/^scalar ProtocolMessage @parley_vous_scalar\(json: "object"\)$/m);
   });
   test("each embedded field's schema is `type: object` with its description, and no other keyword", () => {
     // Harvested from every payload schema: any property that is a bare object, wherever it sits, must
-    // be one of the seven; and each of the seven must be exactly that.
+    // be accounted for, and each embedded field must have exactly the scalar schema.
     const bare: string[] = [];
     const walk = (node: unknown, payload: string): void => {
       if (Array.isArray(node)) return node.forEach((n) => walk(n, payload));
@@ -97,7 +98,10 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
       const o = node as Record<string, unknown>;
       if (o.properties && typeof o.properties === "object") {
         for (const [k, v] of Object.entries(o.properties as Record<string, Record<string, unknown>>)) {
-          if (v.type === "object" && !("properties" in v)) bare.push(`${payload}.${k}`);
+          if (v.type === "object" && !("properties" in v)) {
+            bare.push(`${payload}.${k}`);
+            expect(Object.keys(v).sort(), `${payload}.${k}`).toEqual(["description", "type"]);
+          }
         }
       }
       for (const v of Object.values(o)) walk(v, payload);
@@ -105,13 +109,8 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
     for (const p of payloads) walk(schemaOf(p), p);
     // The tool's declared schema document is the one other bare object, typed SchemaDocument: once
     // in a command's emits and once in its errors.
-    expect(bare.sort()).toEqual([...embedded, "ToolDeclaration.schema", "ToolDeclaration.schema"].sort());
-    for (const e of embedded) {
-      const [p, f] = e.split(".") as [string, string];
-      const s = schemaOf(p).properties[f];
-      expect(Object.keys(s).sort(), e).toEqual(["description", "type"]);
-      expect(s.type, e).toBe("object");
-    }
+    const enclosingPayload = (field: string) => field.replace(/^OpenedRecord[.]/, "ReadAnswer.");
+    expect(bare.sort()).toEqual([...embedded.map(enclosingPayload), "ToolDeclaration.schema", "ToolDeclaration.schema"].sort());
   });
   test("a payload valid against its schema does not make the message inside it valid", () => {
     // A lens line its own shipped schema refuses: no envelope, no lens field, an unknown version.
@@ -120,7 +119,12 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
     const lensSchema = JSON.parse(readFileSync("schemas/parley-vous.lens.schema.json", "utf8"));
     expect(a.validate(lensSchema, lens)).toBe(false);
     const outcome = { code: "read.answered" };
+    const opened = { id: { run: "run-1", seq: 1 }, outcome: "opened" };
     const cases: Record<string, unknown> = {
+      "OpenedRecord.record": { outcome, opened: [{ ...opened, record: lens }] },
+      "OpenedRecord.held": { outcome, opened: [{ ...opened, held: lens }] },
+      "EmitRequest.receiptExtra": { record: {}, route: "stdout", receiptExtra: lens },
+      "EmitOutcome.receiptCopy": { outcome, receiptCopy: lens },
       "EmitRequest.record": { record: lens, route: "stdout" },
       "EmitOutcome.line": { outcome, line: lens },
       "EmitOutcome.sidecar": { outcome, sidecar: lens },
@@ -131,7 +135,7 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
     };
     expect(Object.keys(cases).sort()).toEqual([...embedded].sort());
     for (const [e, payload] of Object.entries(cases)) {
-      const validate = a.compile(schemaOf(e.split(".")[0]!));
+      const validate = a.compile(schemaOf(e.startsWith("OpenedRecord.") ? "ReadAnswer" : e.split(".")[0]!));
       expect(validate(payload), `${e}: ${JSON.stringify(validate.errors)}`).toBe(true);
     }
   });
