@@ -168,6 +168,27 @@ for (const [value, reason] of [[NaN,"not finite"], [Infinity,"not finite"], [10n
   assert.ok(!historyLines.some(line=>line.includes('"event":"result"')));
 }
 
+// Reordering two original members can create a new secret in the projected bytes.
+for (const [secret, payload, change, withheld] of [
+  ['x","b":"y',{b:"y",note:"x"},({b,note,...rest})=>({...rest,note,b}),true],
+  ['none-of-these',{b:"y",note:"x"},({b,note,...rest})=>({...rest,note,b}),false],
+  ['x","b":"y',{b:"y",note:"x"},r=>r,false],
+  ['","1":"x',{note:"n"},r=>({...r,1:"x"}),true],
+]) {
+  const pair = {id:"demo.open",version:"1.0.0"};
+  const command = {...declaration.commands.go, secrets:["--token"], emits:[{...pair,schema:{type:"object"}}]};
+  const lines = [], errors = [];
+  const sink = {dir:"/external",path:"/external/log",append:s=>lines.push(s),close(){}};
+  const transform = r => r.event === "result" ? change(r) : r;
+  assert.equal(await main({...declaration,commands:{go:command}},["demo","go","--token",secret],
+    run=>run.result({event:"result",...payload},pair),
+    {...options,history:{sink,transform},stderr:{write:s=>errors.push(JSON.parse(s).code)}}),0);
+  assert.deepEqual(errors,withheld ? ["history.transform_unredacted"] : []);
+  const projected = lines.find(line=>line.includes('"event":"result"'));
+  assert.equal(projected === undefined,withheld);
+  if (secret === "none-of-these") assert.ok(projected.includes('"note":"x","b":"y"'));
+}
+
 // The original spelling of a large bound can be lost when JavaScript loads a schema.
 for (const [maximum, projected, warning] of [
   [18446744073709551615, 18446744073709551616n, "history.transform_uncheckable"],

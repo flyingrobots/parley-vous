@@ -547,13 +547,15 @@ impl Projection {
                 );
             }
         };
-        let unchanged = out == line;
+        // JSON equality ignores member order. A reordered copy can introduce a secret
+        // spanning adjacent members even when every value is unchanged.
+        let unchanged = marked.text == text;
         // Rule 3. A record returned unchanged is the receipt's line, which the stream would carry
         // with no transform at all.
         if !unchanged && marked.discloses(secrets) {
             return self.withheld(
                 WithholdCause::Unredacted,
-                "returned a body that carries a declared secret value outside what it left as the receipt line had it",
+                "returned a body that carries a declared secret value outside the leaves and member names it left as the receipt line had them",
                 seq,
             );
         }
@@ -566,11 +568,7 @@ impl Projection {
         match verdict {
             Declared::Valid => {}
             Declared::Invalid { .. } => {
-                return self.withheld(
-                    WithholdCause::Invalid,
-                    "returned a body that no longer validates against the schema for its pair",
-                    seq,
-                );
+                return self.invalid_projection(seq, id, version);
             }
             Declared::Undecided { .. } => return self.uncheckable(seq, id, version),
         }
@@ -596,6 +594,17 @@ impl Projection {
             seq,
             pair: None,
             numbers,
+            name: self.identity.name.clone(),
+        }))
+    }
+
+    fn invalid_projection(&self, seq: Option<u64>, id: String, version: String) -> Projected {
+        Projected::Withheld(Some(WithheldLine {
+            diagnostic: Diagnostic::Writer(WithholdCause::Invalid),
+            why: "returned a body that no longer validates against the schema for its pair",
+            seq,
+            pair: Some((id, version)),
+            numbers: Vec::new(),
             name: self.identity.name.clone(),
         }))
     }
@@ -657,6 +666,11 @@ impl WithheldLine {
             .map_or_else(|| String::from("?"), |seq| alloc::format!("{seq}"));
         let name = &self.name;
         let why = self.why;
+        let pair = || {
+            self.pair
+                .as_ref()
+                .map_or_else(String::new, |(i, v)| alloc::format!(" ({i}@{v})"))
+        };
         match &self.diagnostic {
             Diagnostic::Callback(refusal) => refusal.problem.clone(),
             Diagnostic::Writer(WithholdCause::NumberUnrepresentable) => {
@@ -679,10 +693,7 @@ impl WithheldLine {
                 )
             }
             Diagnostic::Writer(WithholdCause::Uncheckable) => {
-                let pair = self
-                    .pair
-                    .as_ref()
-                    .map_or_else(String::new, |(i, v)| alloc::format!(" ({i}@{v})"));
+                let pair = pair();
                 alloc::format!(
                     "seq {seq} {why}{pair}, so the projection by {name} could not be re-validated and that line is not on the shared stream; the receipt is unaffected"
                 )
@@ -691,8 +702,9 @@ impl WithheldLine {
                 "the history transform {name} {why} on seq {seq}; that line is not on the shared stream and the receipt is unaffected"
             ),
             Diagnostic::Writer(WithholdCause::Invalid | WithholdCause::Unredacted) => {
+                let pair = pair();
                 alloc::format!(
-                    "the history transform {name} {why} for seq {seq}; that line is not on the shared stream and the receipt is unaffected"
+                    "the history transform {name} {why}{pair} for seq {seq}; that line is not on the shared stream and the receipt is unaffected"
                 )
             }
         }

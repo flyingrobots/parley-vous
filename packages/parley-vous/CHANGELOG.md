@@ -26,6 +26,11 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 - A tool that catches a refusal for an event name containing a declared secret can continue writing other records. The public writer reports `output.record_withheld` and ends with status 4. Earlier versions could return 0. If a resolved field would expose a secret in the receipt head's redaction pointer, the writer abandons the run after bootstrap with status 4, before the head reaches the receipt or history.
 
+- History projections preserve the returned order of body members and scan the actual stream bytes for declared secrets. The shared writer always places `event`, `t`, `seq` and `run` before the body, including integer-like member names. Earlier npm versions could write these names ahead of `event` under JavaScript property ordering.
+- When a history transform throws, `history.transform_failed` names the sequence and transform. The exception message is private to the callback. A transform can explicitly return a structured refusal to supply a diagnostic.
+
+- An integer exceeding the 4096-digit limit in an emitted record or its receipt-only fields now follows the shared writer’s delivery rule. The writer reports `output.record_withheld` and ends with status 4 even if the handler catches the exception. Previously a caught TypeError allowed status 0, and an uncaught one ended with status 2. A nonfinite JavaScript number is refused at serialization, before delivery.
+
 - History retention preserves an expired daily segment when its filesystem modification time is within 24 hours of the live segment. This lets a run continue writing after midnight. Earlier npm versions removed these files by their date alone.
 
 - The public writer prints integer-valued payload numbers as plain decimal digits under the shared numeric corpus. For example, a JavaScript `Number.MAX_VALUE` previously appeared as `1.7976931348623157e+308` and now appears as `17976931348623157` followed by 292 zeros. Both spellings carry the same JSON decimal value. Noninteger values such as `5e-324` retain their exact shortest representation. The public `canonical` and `computeInv` helpers follow the same rule as the receipt. A historical `inv` computed with an integer in exponential notation differs from the current digest for that question, and existing receipts retain their original digest.

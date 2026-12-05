@@ -743,8 +743,10 @@ describe("PE-35 nothing throws on a bigint", () => {
     const r = await go((run) => {
       run.result({ event: "result", value: { toJSON() { return past; } } }, P.any);
     });
-    expect(r.status).toBe(2);
-    expect(codes(of(r.err, "error"))).toEqual(["uncaught.exception"]);
+    expect(r.status).toBe(4);
+    expect(codes(of(r.err, "error"))).toEqual(["output.record_withheld", "uncaught.exception"]);
+    expect(r.thrown[0]).toBeInstanceOf(TypeError);
+    expect(of(r.out, "end")[0]).toContain('"status":4');
     expect(of(r.receipt, "result")).toEqual([]);
     // No line anywhere carries the digits.
     expect([...r.out, ...r.err, ...r.receipt].some((l) => l.includes("1" + "0".repeat(64)))).toBe(false);
@@ -808,8 +810,10 @@ describe("PE-35 what the writer refuses", () => {
       ]) expect(emitIt).toThrow(TypeError);
       run.result({ event: "result", value: atCap }, P.any);
     });
-    expect(r.err).toEqual([]);
-    expect(r.status).toBe(0);
+    expect(codes(of(r.err, "error"))).toEqual(Array(3).fill("output.record_withheld"));
+    expect(r.status).toBe(4);
+    expect(of(r.out, "end")[0]).toContain('"status":4');
+    expect(of(r.receipt, "result").map(valueText)).toEqual(["9".repeat(4096)]);
     expect(of(r.out, "result").map(valueText)).toEqual(["9".repeat(4096)]);
     // No gap: the refused emissions took no seq.
     const seqs = r.receipt.map((l) => Number(/"seq":(\d+)/.exec(l)![1]));
@@ -1681,7 +1685,16 @@ describe("PE-39 nothing a tool is handed, or hands over in parts, changes what w
     const last = await go((run) => { run.result({ event: "result", note: "n" }, P.note); }, { argv: ["count", "--token", 'x","_schema'], transform: onResult((rec) => ({ ...rec, tail: "x" })) });
     withheld(last, "result", 'x","_schema');
     const first = await go((run) => { run.result({ event: "result", note: "n" }, P.note); }, { argv: ["count", "--token", 'x","event'], transform: onResult((rec) => ({ ...rec, 1: "x" })) });
-    withheld(first, "result", 'x","event');
+    // The core puts event first even when JavaScript orders an integer-like key before it.
+    expect(first.status).toBe(0);
+    expect(unredacted(first)).toEqual([]);
+    expect(of(first.stream, "result")[0]).toStartWith('{"event":"result"');
+    expect(of(first.stream, "result")[0]).toContain('"1":"x"');
+    expect(first.stream.every(line => !line.includes('x","event'))).toBe(true);
+    const adjacent = await go((run) => { run.result({event:"result",note:"n"}, P.note); }, {
+      argv: ["count", "--token", '","1":"x'], transform: onResult(rec => ({...rec, 1:"x"})),
+    });
+    withheld(adjacent, "result", '","1":"x');
   });
 
   test("every occurrence of a declared value is judged: one inside a number the transform left alone excuses no other (Baker Street case 2026-11-27-parley-pr199-r2, checker C-F-2)", async () => {
