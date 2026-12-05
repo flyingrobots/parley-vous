@@ -1,6 +1,6 @@
 # ADR 0005: Should Parley-vous export a chosen set of receipts as a portable evidence capsule?
 
-Status: **proposed**, awaiting the owner's build or don't-build decision (flyingrobots/parley-vous#380). Nothing here is implemented. Written 2026-12-05 against `main` at `c576e9c6`. Agent-written and not yet reviewed by a person.
+Status: **accepted** by the owner on 2026-12-05: build later, high priority. Implementation: flyingrobots/parley-vous#438. This record is research; merging it does not build the capability.
 
 ## Contents
 
@@ -13,6 +13,7 @@ Status: **proposed**, awaiting the owner's build or don't-build decision (flying
 - [Options and cost](#options-and-cost)
 - [Limits of this record](#limits-of-this-record)
 - [The decision asked of the owner](#the-decision-asked-of-the-owner)
+- [The owner's decision](#the-owners-decision)
 
 ## Recommendation
 
@@ -165,3 +166,12 @@ Choose one:
 - **Build A now, on the Rust adapter:** file the same task unblocked, and move it to the CLI when that lands.
 - **Build B:** file a spec task for the `parley-vous.capsule` message and the §8 rule first, then the exporter (not recommended: see Table 5).
 - **Don't build:** close #380.
+
+## The owner's decision
+
+Ruled 2026-12-05: **build later, high priority**. The capability is built in flyingrobots/parley-vous#438, under these constraints:
+
+- Preserve the exact bytes of the evidence, schema identities, sidecars and query lenses.
+- The manifest identifies the contents; it does not certify that their claims are true.
+- Exporting is a disclosure boundary: an explicit inventory, no unrelated history, and no treating historical redaction as proof that a bundle holds nothing sensitive.
+- No automatic upload. A possible Keep integration later, never a mandatory dependency.
