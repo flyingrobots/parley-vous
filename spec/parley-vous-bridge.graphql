@@ -172,6 +172,8 @@ enum HistoryProjectionKind {
 }
 enum DiagnosticContract {
   uncaught_v1
+  writer_failure_v1
+  exit_v1
 }
 
 type HumanRenderer @parley_vous_closed {
@@ -220,16 +222,18 @@ type HookReply @parley_vous_payload @parley_vous_closed {
   "Required for refuse. A malformed diagnostic has the core's generic transform-failure semantics."
   diagnostic: HookDiagnostic @parley_vous_optional
 }
-"A tool handler exception reported by its adapter through the core-owned error builder."
+"A captured handler exception, writer failure or intercepted exit, reported by its adapter through the core-owned error builder."
 type UncaughtRequest @parley_vous_payload @parley_vous_closed {
-  "The version of the diagnostic contract."
+  "The versioned diagnostic kind. The writer selects uncaught.exception, uncaught.writer_failure or uncaught.exit from this closed set."
   contract: DiagnosticContract!
   "The exception explanation. The core owns the diagnostic code."
   problem: String!
   "Optional remediation, scrubbed as diagnostic text."
   remedy: String @parley_vous_optional
-  "Optional stack text for the receipt alone."
+  "Optional receipt-only detail.stack. Mutually exclusive with traceback."
   stack: String @parley_vous_optional
+  "Optional receipt-only detail.traceback. Mutually exclusive with stack."
+  traceback: String @parley_vous_optional
 }
 
 type DeclaredRunInput @parley_vous_closed {
