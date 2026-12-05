@@ -252,7 +252,8 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams>(
         folded: digested.folded,
     };
     let lens = digested.lens;
-    let (_, digest_bytes) = emit_lens(ports, run, &lens, wall)?;
+    let (emitted, digest_bytes) = emit_lens(ports, run, &lens, wall)?;
+    let digest_line = String::from(emitted.line.text());
     let mut said = detail(
         json!({
             "records_bound": asked.accepted.budget().records,
@@ -289,6 +290,7 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams>(
         ranking,
         digest: lens,
         digest_bytes,
+        digest_line,
         counts: AnswerCounts {
             answered: tally.answered,
             excluded: tally.excluded,
