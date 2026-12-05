@@ -91,6 +91,8 @@ pub fn proc() -> Proc {
 )]
 pub struct How<'a> {
     pub tool: &'a str,
+    /// An additional argument to include in the receipt head.
+    pub argument: Option<&'a str>,
     pub session: Option<&'a str>,
     pub seed: u64,
     pub secrets: &'a [&'a str],
@@ -110,6 +112,7 @@ pub struct How<'a> {
 pub fn how(tool: &str) -> How<'_> {
     How {
         tool,
+        argument: None,
         session: None,
         seed: 7,
         secrets: &[],
@@ -172,7 +175,8 @@ pub fn prepare(
         .unwrap();
     let mut run = Run::new(began);
     configure(&mut run);
-    let argv = vec![how.tool.to_owned()];
+    let mut argv = vec![how.tool.to_owned()];
+    argv.extend(how.argument.map(str::to_owned));
     let mut env = p.env.clone();
     let vars: Vec<String> = (0..how.secrets.len())
         .map(|i| format!("SECRET_{i}"))

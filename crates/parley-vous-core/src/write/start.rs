@@ -812,10 +812,12 @@ impl Started {
     pub(crate) fn append_receipt<F: Filesystem>(
         &mut self,
         fs: &mut F,
-        bytes: &[u8],
+        line: &crate::write::Line,
     ) -> Result<(), FsError> {
-        self.place.append(fs, bytes)?;
-        self.history.mirror(fs, bytes, self.writer.secrets());
+        let bytes = line.to_bytes();
+        self.place.append(fs, &bytes)?;
+        self.history
+            .mirror(fs, &bytes, self.writer.secrets(), line.projection_context);
         Ok(())
     }
 
@@ -860,7 +862,7 @@ impl Started {
         };
         self.warned = true;
         written.receipt_failure = if to_receipt {
-            self.append_receipt(fs, &line.to_bytes()).err()
+            self.append_receipt(fs, &line).err()
         } else {
             None
         };

@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 
 use crate::port::FsErrorKind;
 use crate::write::history::project::WithheldLine;
-use crate::write::record::{Record, warning};
+use crate::write::record::{Record, warning, warning_with_remedy};
 use crate::write::refusal::Refusal;
 
 /// Why a run has no stream although one was asked for.
@@ -139,7 +139,9 @@ impl HistoryWarning {
         match self {
             Self::Unavailable(why) => why.to_record(),
             Self::WriteFailed(kind) => write_failed_record(*kind),
-            Self::Withheld(line) => warning(line.cause.code(), &line.problem(), line.remedy()),
+            Self::Withheld(line) => {
+                warning_with_remedy(line.code(), &line.problem(), line.remedy())
+            }
         }
     }
 }

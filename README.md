@@ -47,7 +47,7 @@ The repository is one protocol and four things built on it. Table 3 names each a
 | Protocol | A contract for the output of agent-facing programs | Spec `0.3.0` and 17 draft schemas, unreleased |
 | Writer | Instrument a tool so it produces structured execution evidence | Most writer rules are in the Rust core; the TypeScript package and the Python file still run their own |
 | Reader | Interpret, validate, fold and query that evidence | The core reads, validates, folds, queries, ranks, digests under a budget or declines, and drills down; the native Rust adapter calls it |
-| History | Shared operational memory across tools, agents, repositories and sessions | The shared stream and its transform are in the core; the built-in transforms are in the TypeScript package only |
+| History | Shared operational memory across tools, agents, repositories and sessions | The core owns the shared stream, declared-value projection and suspected-secret refusal. The legacy TypeScript package supplies its own transforms. |
 | Developer SDK and tooling | Make the protocol easy to adopt, generate types and check conformance | SDL generation, release gates and the doctor work; the Rust crate runs on Unix and the CLI is planned |
 
 _Table 3. The five products. The protocol is the product; the other four implement or support it._

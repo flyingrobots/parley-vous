@@ -20,6 +20,15 @@ use crate::write::render::MAX_DEPTH;
 
 /// A `parley-vous.warning` the writer raises.
 pub(crate) fn warning(code: &str, problem: &str, remedy: &str) -> Result<Record, Refusal> {
+    warning_with_remedy(code, problem, Some(remedy))
+}
+
+/// Build a warning whose remedy can be absent.
+pub(crate) fn warning_with_remedy(
+    code: &str,
+    problem: &str,
+    remedy: Option<&str>,
+) -> Result<Record, Refusal> {
     let message = Warning {
         event: String::from("warning"),
         t: 0,
@@ -29,7 +38,7 @@ pub(crate) fn warning(code: &str, problem: &str, remedy: &str) -> Result<Record,
         problem: String::from(problem),
         measured: None,
         limit: None,
-        remedy: Some(String::from(remedy)),
+        remedy: remedy.map(String::from),
         remedy_target: None,
         schema: SchemaRef {
             id: String::from(Warning::SCHEMA_ID),

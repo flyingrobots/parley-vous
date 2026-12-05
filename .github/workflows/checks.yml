@@ -126,6 +126,15 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo test --workspace --all-features --locked
+      - name: Check PE-25g timing with the optimized writer
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test -p parley-vous-core --release --locked --test write_history_builtins \
+            pe25g_ten_thousand_records_including_one_percent_matches -- --exact --nocapture \
+            | tee "$RUNNER_TEMP/pe25g.log"
+          # A misspelled filter exits successfully with zero tests. Require the two timed assertions.
+          grep -Fq 'PE-25g timing passed' "$RUNNER_TEMP/pe25g.log"
       # Again with serde_json's `raw_value` on: Cargo unifies features, so a crate that links the
       # core may turn it on, and the core must read and write evidence unchanged either way (its
       # reserved-key rule covers that feature's private key, flyingrobots/parley-vous#311).

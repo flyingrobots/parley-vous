@@ -137,13 +137,24 @@ impl RunId {
 }
 
 /// One line the writer wrote: its text, and what it took to write it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Line {
+    /// For projecting the receipt copy. This private routing metadata is outside line equality.
+    pub(crate) projection_context: crate::write::ProjectionContext,
     text: String,
     seq: u64,
     t: u64,
     redacted_at: Vec<String>,
 }
+
+impl PartialEq for Line {
+    fn eq(&self, other: &Self) -> bool {
+        (self.text.as_str(), self.seq, self.t, &self.redacted_at)
+            == (other.text.as_str(), other.seq, other.t, &other.redacted_at)
+    }
+}
+
+impl Eq for Line {}
 
 impl Line {
     /// The line's text, without its newline: one JSON object.
@@ -484,6 +495,8 @@ impl LineWriter {
             order: record.order(),
         };
         let text = render_checked(&self.secrets, &mut self.refused_at, record, &parts, &body)?;
+        let projection_context =
+            crate::write::ProjectionContext::for_line(record, scrub, check.receipt_only);
         let stream = if own.is_empty() || matches!(wanted, Wanted::ReceiptAlone) {
             None
         } else {
@@ -499,6 +512,7 @@ impl LineWriter {
                 &stream_body,
             )?;
             Some(Line {
+                projection_context,
                 text,
                 seq,
                 t,
@@ -512,6 +526,7 @@ impl LineWriter {
         self.next_seq += 1;
         Ok(Copies {
             receipt: Line {
+                projection_context,
                 text,
                 seq,
                 t,
