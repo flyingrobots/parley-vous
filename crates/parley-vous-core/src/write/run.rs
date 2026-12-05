@@ -113,6 +113,33 @@ pub(crate) struct CapturedFailure<'a> {
     pub trace: Option<(&'static str, &'a str)>,
 }
 
+/// Which record fields belong solely to the receipt, and who provided them.
+#[derive(Clone, Copy)]
+enum ReceiptMembers<'a> {
+    Shared,
+    Tool(&'a [&'a str]),
+    CapturedTrace,
+    ReceiptWarning,
+}
+
+impl<'a> ReceiptMembers<'a> {
+    fn copies(self, route: Route) -> Wanted {
+        match (route, self) {
+            (Route::Receipt, _) => Wanted::ReceiptAlone,
+            (_, Self::CapturedTrace) => Wanted::WithCapturedTrace,
+            _ => Wanted::StreamAndReceipt,
+        }
+    }
+
+    fn names(self) -> &'a [&'a str] {
+        match self {
+            Self::Tool(names) => names,
+            Self::CapturedTrace => &["detail"],
+            _ => &[],
+        }
+    }
+}
+
 /// The events the writer owns, each with a method of its own.
 const RESERVED_EVENTS: [&str; 6] = [
     "run",
@@ -769,7 +796,15 @@ impl Run {
         scrub: &Scrub<'_>,
     ) -> Result<Emitted, Refusal> {
         self.require_lines()?;
-        self.emit_event(fs, clock, streams, route, record, &[], scrub, false)
+        self.emit_event(
+            fs,
+            clock,
+            streams,
+            route,
+            record,
+            ReceiptMembers::Shared,
+            scrub,
+        )
     }
 
     /// Writes one record as [`Run::emit`] does, with `receipt_extra` the members only the
@@ -817,12 +852,28 @@ impl Run {
     ) -> Result<Emitted, Refusal> {
         self.require_lines()?;
         if receipt_extra.is_empty() {
-            return self.emit_event(fs, clock, streams, route, record, &[], scrub, false);
+            return self.emit_event(
+                fs,
+                clock,
+                streams,
+                route,
+                record,
+                ReceiptMembers::Shared,
+                scrub,
+            );
         }
         let (whole, own) =
             with_receipt_extra(record, receipt_extra, self.started.writer.secrets())?;
         let own: Vec<&str> = own.iter().map(String::as_str).collect();
-        self.emit_event(fs, clock, streams, route, &whole, &own, scrub, false)
+        self.emit_event(
+            fs,
+            clock,
+            streams,
+            route,
+            &whole,
+            ReceiptMembers::Tool(&own),
+            scrub,
+        )
     }
 
     /// Writes a `warning` to the receipt alone, not to standard error: the one case spec §1.2
@@ -845,11 +896,19 @@ impl Run {
         if record.event() != "warning" {
             return Err(Refusal::WrongRoute);
         }
-        self.emit_event(fs, clock, streams, Route::Receipt, record, &[], scrub, true)
+        self.emit_event(
+            fs,
+            clock,
+            streams,
+            Route::Receipt,
+            record,
+            ReceiptMembers::ReceiptWarning,
+            scrub,
+        )
     }
 
     /// [`Run::emit`] of `record`, whose members named in `receipt_only` are the receipt's alone.
-    /// With `as_named` the route is kept even for a warning (spec §1.2's receipt-only exception,
+    /// For a receipt-only warning the route is kept (spec §1.2's receipt-only exception,
     /// [`Run::emit_receipt_warning`]); otherwise errors and warnings go to standard error.
     #[expect(
         clippy::too_many_arguments,
@@ -862,9 +921,8 @@ impl Run {
         streams: &mut S,
         route: Route,
         record: &Record,
-        receipt_only: &[&str],
+        members: ReceiptMembers<'_>,
         scrub: &Scrub<'_>,
-        as_named: bool,
     ) -> Result<Emitted, Refusal> {
         check_route(record, route)?;
         // A diagnostic that waited for a clock is written ahead of this record, and this record
@@ -873,7 +931,7 @@ impl Run {
             .map_err(|e| self.port_refusal(e))?;
         // Errors and warnings are stderr's (spec §1.2, §6) whatever route the caller named, except
         // the receipt-only warning §1.2 allows (`emit_receipt_warning`).
-        let route = if as_named {
+        let route = if matches!(members, ReceiptMembers::ReceiptWarning) {
             route
         } else if matches!(record.event(), "error" | "warning") {
             Route::Stderr
@@ -885,21 +943,16 @@ impl Run {
             .find(record.schema_id(), record.schema_version());
         let check = Check {
             document: held.map(|schema| &schema.document),
-            receipt_only,
+            receipt_only: members.names(),
         };
         // With no stream copy, the receipt's is the one line; its own members are still scrubbed
         // as a tool's text.
-        let wanted = if route == Route::Receipt {
-            Wanted::ReceiptAlone
-        } else {
-            Wanted::StreamAndReceipt
-        };
         let copies = match self.started.writer.copies_checked(
             clock,
             record,
             scrub,
             &check,
-            wanted,
+            members.copies(route),
             held.map_or(&[], |schema| schema.inexact_numbers.as_slice()),
         ) {
             Ok(copies) => copies,
@@ -1216,18 +1269,22 @@ impl Run {
         } else {
             problem
         };
-        let record = error_record_with(code, problem, remedy, Map::new())?;
-        let mut extra = Map::new();
-        if let Some((key, text)) = trace {
-            extra.insert(String::from("detail"), serde_json::json!({(key):text}));
-        }
-        self.emit_with_receipt_extra(
+        let mut fields = Map::new();
+        let members = match trace {
+            Some((key, text)) => {
+                fields.insert(String::from("detail"), serde_json::json!({(key):text}));
+                ReceiptMembers::CapturedTrace
+            }
+            None => ReceiptMembers::Shared,
+        };
+        let record = error_record_with(code, problem, remedy, fields)?;
+        self.emit_event(
             fs,
             clock,
             streams,
             Route::Stderr,
             &record,
-            &extra,
+            members,
             &Scrub::Writer { verbatim: &[] },
         )
     }
