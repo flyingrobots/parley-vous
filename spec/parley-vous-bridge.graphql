@@ -509,7 +509,6 @@ type OpenPlanRequest @parley_vous_payload @parley_vous_closed {
   request: ProtocolMessage!
 }
 
-"One refusal of a proposed read, in the order the reader reports it."
 type ReadPlanRefusal @parley_vous_closed {
   "The stable reason code."
   code: String!
@@ -536,7 +535,6 @@ type OpenPlanOutcome @parley_vous_payload @parley_vous_closed {
 }
 
 
-"Options for loading the receipt set. Omitted members retain the core reader's defaults."
 type ReadLoadOptions @parley_vous_closed {
   "For drill-downs, hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation."
   javascriptNumbers: Boolean @parley_vous_optional
@@ -548,7 +546,6 @@ type ReadLoadOptions @parley_vous_closed {
   validate: Boolean @parley_vous_optional
 }
 
-"One opened result in the complete-load representation. Record bodies reside once in the load."
 type CompleteOpenedRecord @parley_vous_closed {
   "The identity requested."
   id: OpenedId!
@@ -570,7 +567,6 @@ type CompleteOpenedRecord @parley_vous_closed {
   remedy: String @parley_vous_optional
 }
 
-"The recorded drill-down together with the load it actually consulted."
 type CompleteOpenRead @parley_vous_closed {
   "The drill-down's own run id."
   run: String!
