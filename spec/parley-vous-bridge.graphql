@@ -115,6 +115,8 @@ type DeclaredType @parley_vous_closed {
   version: String! @parley_vous_minLength(value: 1)
   "The JSON Schema document, for a type of the tool's own; absent for a repository message, whose document is the core's."
   schema: SchemaDocument @parley_vous_optional
+  "The host was given a schema document but could not serialize it as JSON. Mutually exclusive with schema."
+  schemaUnreadable: Boolean @parley_vous_optional
 }
 
 type DeclaredCommand @parley_vous_closed {
