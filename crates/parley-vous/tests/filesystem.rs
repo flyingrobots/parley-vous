@@ -125,18 +125,36 @@ fn read_handles_never_write_and_retention_never_overwrites() -> Result<(), Box<d
             .map(|e| e.kind()),
         Some(FsErrorKind::AlreadyExists)
     );
+    // POSIX hosts without an atomic no-replace rename must refuse the operation.
+    let supports_rename = cfg!(any(
+        target_os = "linux",
+        target_os = "android",
+        target_vendor = "apple"
+    ));
+    assert_eq!(host.supports_rename_in(), supports_rename);
+    let occupied = if supports_rename {
+        FsErrorKind::AlreadyExists
+    } else {
+        FsErrorKind::Other
+    };
     assert_eq!(
         host.rename_in(writer, "a", "b").err().map(|e| e.kind()),
-        Some(FsErrorKind::AlreadyExists)
+        Some(occupied)
     );
     assert_eq!(fs::read(base.join("a"))?, b"first");
     assert_eq!(fs::read(base.join("b"))?, b"second");
-    host.rename_in(writer, "a", "c")?;
+    let readable = if supports_rename {
+        host.rename_in(writer, "a", "c")?;
+        "c"
+    } else {
+        assert!(host.rename_in(writer, "a", "c").is_err());
+        "a"
+    };
     host.close_dir(writer);
     fs::set_permissions(&base, fs::Permissions::from_mode(0o777))?;
     assert!(host.open_dir(name).is_err());
     let reader = host.open_dir_to_read(name)?;
-    assert_eq!(host.read_in(reader, "c")?, b"first");
+    assert_eq!(host.read_in(reader, readable)?, b"first");
     host.close_dir(reader);
     Ok(())
 }
