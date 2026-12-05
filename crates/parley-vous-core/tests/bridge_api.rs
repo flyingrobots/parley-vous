@@ -784,3 +784,6 @@ mod drilldown;
 
 #[path = "bridge_api/receipt_extra.rs"]
 mod receipt_extra;
+
+#[path = "bridge_api/start_inputs.rs"]
+mod start_inputs;

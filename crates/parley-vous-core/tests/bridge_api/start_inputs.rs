@@ -1,0 +1,152 @@
+//! Spec §§2.2, 5 and 5.3 through the real start and end bridge boundaries.
+
+use super::{Bridge, COUNT, PAIR, Value, World, code, json, pointers, start, value};
+use parley_vous_core::digest::sha256_hex;
+use parley_vous_core::port::{Access, Filesystem};
+
+fn receipt(world: &World, bootstrap: &Value) -> Vec<Value> {
+    let bytes = world
+        .fs
+        .read(bootstrap["paths"]["receipt"].as_str().unwrap())
+        .unwrap();
+    std::str::from_utf8(&bytes)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+fn inv(resolved: &Value, inputs: &Value) -> String {
+    // These vectors contain ASCII keys. The map's lexical key order gives spec §2.2's preimage.
+    sha256_hex(
+        json!({"tool":"count","v":"0.1.0","command":"count","inputs":inputs,"resolved":resolved})
+            .to_string()
+            .as_bytes(),
+    )
+}
+
+#[test]
+fn supplied_resolution_is_exact_scrubbed_and_drives_the_bootstrap_and_head_identity() {
+    let mut w = World::new();
+    let request = r#"{"argv":["count","--token","hunter2"],"resolved":{"secret":"hunter2","id":90071992547409931111,"missing":null}}"#;
+    let begun = start(&mut Bridge::new(), &mut w, COUNT, request);
+    assert_eq!(code(&begun), "run.started", "{begun}");
+    let clean: Value =
+        serde_json::from_str(r#"{"id":90071992547409931111,"missing":null,"secret":"[redacted]"}"#)
+            .unwrap();
+    let expected = inv(&clean, &json!([]));
+    assert_eq!(begun["line"]["inv"], expected);
+    let lines = receipt(&w, &begun["line"]);
+    assert_eq!(lines[0]["resolved"], clean);
+    assert_eq!(lines[0]["inv"], expected);
+    assert!(!w.files().contains("hunter2"));
+}
+
+#[test]
+fn inputs_defer_identity_until_settlement_with_the_actual_bytes_and_declared_warning_policy() {
+    let mut w = World::new();
+    w.fs.create_new("/work/first", b"\x00\xff\n", Access::Default)
+        .unwrap();
+    w.fs.create_new("/work/second", b"ok", Access::Default)
+        .unwrap();
+    let mut bridge = Bridge::new();
+    let resolved = json!({"target":"first"});
+    let request = json!({"argv":["count"],"resolved":resolved,"inputs":[{"path":"first","role":"source"},{"path":"second","digestAtEnd":true}]});
+    let begun = start(&mut bridge, &mut w, COUNT, &request.to_string());
+    assert_eq!(code(&begun), "run.started", "{begun}");
+    assert!(begun["line"].get("inv").is_none());
+    let run = u32::try_from(begun["run"].as_u64().unwrap()).unwrap();
+    let original = receipt(&w, &begun["line"]);
+    assert_eq!(
+        original[0]["inputs"],
+        json!([{"path":"first","role":"source"},{"path":"second"}])
+    );
+    assert!(original[0].get("inv").is_none());
+    let refused = value(bridge.end(&mut w.host(), run, 3));
+    assert_eq!(code(&refused), "write.reserved_status");
+    assert_eq!(receipt(&w, &begun["line"]), original);
+    assert_eq!(code(&value(bridge.end(&mut w.host(), run, 0))), "run.ended");
+    let lines = receipt(&w, &begun["line"]);
+    let settled = lines
+        .iter()
+        .find(|l| l["event"] == "receipt.inputs")
+        .unwrap();
+    let descriptors = json!([{"path":"first","role":"source","sha256":sha256_hex(b"\x00\xff\n")},{"path":"second","sha256":sha256_hex(b"ok")}]);
+    assert_eq!(settled["inputs"], descriptors);
+    assert_eq!(settled["inv"], inv(&resolved, &descriptors));
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| l["code"] == "input.digested_at_end")
+            .count(),
+        1
+    );
+    assert_eq!(
+        w.stderr()
+            .lines()
+            .filter(|l| l.contains("input.digested_at_end"))
+            .count(),
+        1
+    );
+    assert_eq!(lines.last().unwrap()["event"], "end");
+}
+
+#[test]
+fn discovery_uses_its_own_resolution_no_inputs_and_only_a_named_commands_identity() {
+    for (tool, args, command) in [
+        (COUNT, json!(["--help"]), Some("count")),
+        (PAIR, json!(["--schema"]), None),
+    ] {
+        let mut world = World::new();
+        let request =
+            json!({"argv":args,"resolved":{"unused":"sensitive"},"inputs":[{"path":"unused"}]});
+        let started = start(&mut Bridge::new(), &mut world, tool, &request.to_string());
+        assert_eq!(code(&started), "run.discovered", "{started}");
+        let lines = receipt(&world, &started["line"]);
+        assert_eq!(lines[0]["inputs"], json!([]));
+        if let Some(command) = command {
+            let question = json!({"discovery":"help","command":command});
+            assert_eq!(lines[0]["resolved"], question);
+            assert_eq!(started["line"]["inv"], inv(&question, &json!([])));
+        } else {
+            assert_eq!(lines[0]["resolved"], json!({"discovery":"schema"}));
+            assert!(started["line"].get("inv").is_none());
+        }
+        assert!(!world.files().contains("sensitive"));
+        assert!(!lines.iter().any(|l| l["event"] == "receipt.inputs"));
+    }
+}
+
+#[test]
+fn wrong_declaration_shapes_refuse_before_start_and_missing_stdin_has_no_inv() {
+    let mut w = World::new();
+    let mut bridge = Bridge::new();
+    let bad = start(
+        &mut bridge,
+        &mut w,
+        COUNT,
+        r#"{"argv":[],"inputs":[{"path":"x","exclude":null}]}"#,
+    );
+    assert_eq!(code(&bad), "bridge.payload_invalid");
+    assert_eq!(pointers(&bad), ["/inputs/0/exclude"]);
+    assert_eq!(w.stdout(), "");
+    let begun = start(
+        &mut bridge,
+        &mut w,
+        COUNT,
+        r#"{"argv":[],"inputs":[{"path":"-","role":"stdin"}]}"#,
+    );
+    assert_eq!(code(&begun), "run.started", "{begun}");
+    let run = u32::try_from(begun["run"].as_u64().unwrap()).unwrap();
+    assert_eq!(code(&value(bridge.end(&mut w.host(), run, 0))), "run.ended");
+    let lines = receipt(&w, &begun["line"]);
+    let settled = lines
+        .iter()
+        .find(|l| l["event"] == "receipt.inputs")
+        .unwrap();
+    assert_eq!(
+        settled["inputs"],
+        json!([{"path":"-","role":"stdin","error":"input.unread"}])
+    );
+    assert!(settled.get("inv").is_none());
+}
