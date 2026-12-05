@@ -37,6 +37,7 @@
 //! read's `query.over_budget` and opens nothing ([`OpenOutcome::Declined`]): opening some ids and
 //! not others by the clock would make an id's outcome depend on how busy the machine was.
 
+use alloc::borrow::Cow;
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -348,7 +349,7 @@ struct Found<'l> {
     outcome: OpenOutcomeKind,
     record: Option<&'l LoadedRecord>,
     held: Option<&'l LoadedRecord>,
-    sidecar: Option<&'l SidecarResolution>,
+    sidecar: Option<Cow<'l, SidecarResolution>>,
     bundle: Option<Ruling>,
     problem: Option<String>,
     remedy: Option<String>,
@@ -379,6 +380,11 @@ impl<'l> Found<'l> {
         }
     }
 
+    fn with_sidecar(mut self, sidecar: SidecarResolution) -> Self {
+        self.sidecar = Some(Cow::Owned(sidecar));
+        self
+    }
+
     /// [`Opened::cost`], each record rendered once however often it is asked for.
     fn cost(&self, rendered: &mut BTreeMap<(&'l str, u64), u64>) -> u64 {
         if self.outcome != OpenOutcomeKind::Opened {
@@ -402,7 +408,7 @@ impl<'l> Found<'l> {
             outcome: self.outcome,
             record: self.record.cloned(),
             held: self.held.cloned(),
-            sidecar: self.sidecar.cloned(),
+            sidecar: self.sidecar.map(Cow::into_owned),
             bytes: None,
             bundle: self.bundle,
             problem: self.problem,
@@ -454,6 +460,15 @@ fn resolve<'l>(load: &'l Load, own_run: &str, id: &RecordKey) -> Found<'l> {
     if let Some(pointer) = bundle.sidecars.iter().find(|s| s.seq == id.seq) {
         return open_pointer(pointer, record_at(pointer.seq), record_at, ruling);
     }
+    // A `sidecar` event the loader resolved no file for: one only a projected history copy holds
+    // (§8), whose segment never carries the stored bytes. Opened by its own seq or by its source,
+    // it is unchecked, never a plain record nor a missing one.
+    let unresolved = |r: &&LoadedRecord| {
+        r.is_protocol("sidecar") && !bundle.sidecars.iter().any(|s| s.seq == r.seq)
+    };
+    if let Some(pointer) = record_at(id.seq).filter(unresolved) {
+        return unresolved_pointer(pointer, ruling);
+    }
     let record = record_at(id.seq);
     // The record a sidecar restored opens with a sidecar that restored it and whose payload it is
     // (its provenance), even when another event naming the same source did not resolve. When
@@ -465,7 +480,7 @@ fn resolve<'l>(load: &'l Load, own_run: &str, id: &RecordKey) -> Found<'l> {
                 && record.restored_by.contains(&s.seq)
         });
         return Found {
-            sidecar: restorer,
+            sidecar: restorer.map(Cow::Borrowed),
             ..Found::opened(record, ruling)
         };
     }
@@ -478,7 +493,7 @@ fn resolve<'l>(load: &'l Load, own_run: &str, id: &RecordKey) -> Found<'l> {
     {
         return Found {
             record: record_at(sidecar.seq),
-            sidecar: Some(sidecar),
+            sidecar: Some(Cow::Borrowed(sidecar)),
             bundle: Some(ruling),
             ..Found::failed(
                 OpenOutcomeKind::SidecarUnavailable,
@@ -486,6 +501,14 @@ fn resolve<'l>(load: &'l Load, own_run: &str, id: &RecordKey) -> Found<'l> {
                 sidecar_remedy(sidecar.state),
             )
         };
+    }
+    if let Some(pointer) = bundle
+        .records
+        .iter()
+        .filter(unresolved)
+        .find(|r| r.value.get("source").and_then(Value::as_u64) == Some(id.seq))
+    {
+        return unresolved_pointer(pointer, ruling);
     }
     let Some(record) = record else {
         let held_back = bundle
@@ -511,7 +534,7 @@ fn open_pointer<'l>(
     if pointer.state != SidecarState::Intact {
         return Found {
             record,
-            sidecar: Some(pointer),
+            sidecar: Some(Cow::Borrowed(pointer)),
             bundle: Some(ruling),
             ..Found::failed(
                 OpenOutcomeKind::SidecarUnavailable,
@@ -523,7 +546,7 @@ fn open_pointer<'l>(
     let Some(record) = record else {
         // An intact sidecar's event is a record of its bundle; this is not reached by a load.
         return Found {
-            sidecar: Some(pointer),
+            sidecar: Some(Cow::Borrowed(pointer)),
             bundle: Some(ruling),
             ..Found::failed(
                 OpenOutcomeKind::SeqNotFound,
@@ -554,7 +577,7 @@ fn open_pointer<'l>(
             )
         };
         return Found {
-            sidecar: Some(pointer),
+            sidecar: Some(Cow::Borrowed(pointer)),
             problem: Some(format!(
                 "the sidecar at {} is intact, but the run's record at seq {source} is not the record it stores: {why}, so that record is not returned as this sidecar's contents",
                 pointer.path
@@ -565,9 +588,46 @@ fn open_pointer<'l>(
     }
     Found {
         held: record_at(source),
-        sidecar: Some(pointer),
+        sidecar: Some(Cow::Borrowed(pointer)),
         ..Found::opened(record, ruling)
     }
+}
+
+/// The outcome of an id that is, or names the source of, a `sidecar` event with no resolution:
+/// `sidecar_unavailable`, the event itself as the record, and an `unchecked` resolution built from
+/// what the event declares, with nothing resolved and nothing read.
+fn unresolved_pointer(pointer: &LoadedRecord, ruling: Ruling) -> Found<'_> {
+    let declared = |key: &str| pointer.value.get(key);
+    let sidecar = SidecarResolution {
+        source: declared("source").and_then(Value::as_u64),
+        seq: pointer.seq,
+        path: String::from(declared("path").and_then(Value::as_str).unwrap_or_default()),
+        resolved: None,
+        state: SidecarState::Unchecked,
+        declared_bytes: declared("bytes").and_then(Value::as_u64),
+        declared_sha256: declared("sha256").and_then(Value::as_str).map(String::from),
+        actual: None,
+        matches_record: false,
+        disagrees: false,
+    };
+    Found {
+        record: Some(pointer),
+        bundle: Some(ruling),
+        ..Found::failed(
+            OpenOutcomeKind::SidecarUnavailable,
+            format!(
+                "the sidecar event at seq {} is only in a history copy of the run, so its file was never resolved: the record it stands for is not established either way",
+                pointer.seq
+            ),
+            &format!(
+                "open it from the receipt that holds the run, whose directory holds the sidecar's file (§5); a history segment never carries the stored bytes{}",
+                sidecar
+                    .source
+                    .map_or_else(String::new, |s| format!(", so seq {s} cannot be restored from it"))
+            ),
+        )
+    }
+    .with_sidecar(sidecar)
 }
 
 fn seq_not_found<'l>(id: &RecordKey, held_back: Option<&Defect>) -> Found<'l> {
