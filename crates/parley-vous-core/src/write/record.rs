@@ -224,6 +224,12 @@ impl Record {
         &self.order
     }
 
+    /// Retains original numeric spellings from a receipt-only member parsed from bridge JSON.
+    /// The writer alone can decide which failed numbers are safe to disclose.
+    pub(crate) fn remember_receipt_numbers(&mut self, member_text: &str) {
+        self.unrepresentable.extend(unrepresentable_in(member_text));
+    }
+
     pub(crate) fn unrepresentable(&self) -> &[String] {
         &self.unrepresentable
     }

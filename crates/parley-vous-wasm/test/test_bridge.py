@@ -76,7 +76,7 @@ class TheCallScript(unittest.TestCase):
         cls.results = [make(core, call) for call in CALLS]
 
     def test_each_result_byte_for_byte(self) -> None:
-        self.assertEqual(len(self.results), 40)
+        self.assertEqual(len(self.results), 42)
         self.assertEqual("".join(r + "\n" for r in self.results), fixture("results.jsonl"))
 
     def test_stdout_and_stderr(self) -> None:
