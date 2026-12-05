@@ -90,7 +90,7 @@ pub struct Counts {
 /// Every run in both receipt locations of a working directory, and in the history segments
 /// named.
 ///
-/// The files are located and read as [`read_located`] does, then the lines are grouped by run into
+/// The files are located and read as [`super::read_located`] does, then the lines are grouped by run into
 /// bundles: a run found in more than one place is one bundle naming each, its copies folded by
 /// `(run, seq)` (§1.3, §8), its sidecars resolved (§5). A line this reader kept that is not a
 /// record is the defect of the run it names, or, when it is held back and names none, of every run
