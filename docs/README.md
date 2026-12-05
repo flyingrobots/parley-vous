@@ -4,6 +4,7 @@
 | --- | --- |
 | [The specification](../spec/parley-vous-v0.3.md) | Normative. What a conforming program must do. |
 | [Architecture](ARCHITECTURE.md) | The design: one core holding every protocol rule, ports it declares and an adapter per language; which parts are built on `main` and which are not |
+| [Roadmap](ROADMAP.md) | The seven milestones from the foundation to ecosystem expansion: each one's outcome, its state and the issues that own it |
 | [Glossary](../GLOSSARY.md) | The project's terms, one canonical word per concept, including core, port and adapter |
 | [Schemas](../schemas/README.md) | JSON Schema per message type, versioned independently; the table lists each schema and its current version |
 | [Message SDL](topics/message-sdl/README.md) | The Wesley SDL that is the source of the 17 messages (spec §4.4), and that generates the schemas: its interim directives and the Wesley issue that retires each, how `bun run generate` and its freshness checks hold the schemas to it; its [test plan](topics/message-sdl/test-plan.md) is the contract ledger |

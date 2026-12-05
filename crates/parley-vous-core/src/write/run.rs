@@ -65,6 +65,7 @@ use crate::port::{Access, Clock, Filesystem, FsErrorKind, Randomness, StreamName
 use crate::write::copies::{Copies, with_receipt_extra};
 use crate::write::declared::Supplied;
 use crate::write::head::Head;
+use crate::write::history::{HistoryRetained, HistoryWarning, NoStream, retain_segments};
 use crate::write::line::{Line, Wanted};
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
@@ -212,6 +213,9 @@ enum Pending {
     /// A record withheld because redaction left it invalid under its declared schema, or because
     /// that document cannot be evaluated (spec §5.3): the structured error that stands in for it.
     Schema(Box<Withheld>),
+    /// A warning about the shared history stream (spec §8): it is not an error and changes no
+    /// status.
+    History(HistoryWarning),
     /// A record to write as it is, for the unit test of the branch that drops one that cannot be
     /// built.
     #[cfg(test)]
@@ -233,6 +237,7 @@ impl core::fmt::Debug for Pending {
                 .field("fields", &fields.len())
                 .finish_non_exhaustive(),
             Self::Schema(_) => f.debug_struct("Schema").finish_non_exhaustive(),
+            Self::History(_) => f.debug_struct("History").finish_non_exhaustive(),
             #[cfg(test)]
             Self::Raw(_) => f.debug_struct("Raw").finish_non_exhaustive(),
         }
@@ -258,6 +263,12 @@ pub struct Ended {
     pub status: u8,
     /// The `end` line, when one was built.
     pub line: Option<Line>,
+    /// An append to the shared history stream failed while `end` was written, with this kind:
+    /// the append is unconfirmed, so the stream may lack the run's last line, or may hold it when
+    /// the host failed after the bytes landed (a close error). Nothing may follow `end` (spec
+    /// §3.3), so the run cannot say it in a line, and the status is unchanged, as for any stream
+    /// failure (spec §8); the caller is told here.
+    pub history_failed: Option<FsErrorKind>,
 }
 
 /// What one emission came to.
@@ -372,6 +383,8 @@ impl Run {
         if let Some(dir) = place.handle {
             fs.close_dir(dir);
         }
+        let mut history = self.started.history;
+        history.close(fs);
         left
     }
 
@@ -384,6 +397,7 @@ impl Run {
     /// [`Place::release`]: super::Place::release
     pub fn release<F: Filesystem>(mut self, fs: &mut F) {
         self.started.place.release(fs);
+        self.started.history.close(fs);
     }
 
     /// Writes every line still waiting (a diagnostic of a failed sink, a `redaction` event) now,
@@ -462,6 +476,13 @@ impl Run {
             .line(&mut self.started.writer, clock, supplied)
             .map_err(|e| self.clock_refusal(e))?;
         self.phase = Phase::HeadWritten;
+        // The stream is a write: one the head does not declare, its creation and its appends,
+        // is not made (spec §4.3, §8).
+        if let Some(path) = self.started.history.path()
+            && !Declared::of(head).covers_append_and_create(path)
+        {
+            self.started.history.decline(fs, NoStream::Undeclared);
+        }
         let (written, may_hold) = self.deliver_receipt_detail(fs, &line);
         // Retention acts on what the receipt declares: only a head the receipt took whole
         // declares a deletion, and a receipt that refused it cannot record one.
@@ -489,9 +510,16 @@ impl Run {
         if relocation.refusal.is_some() {
             failures.extend(self.kill(Sink::Warning));
         }
+        self.note_history();
         self.queue_redactions(&line);
         if let Some(relocated) = &relocation.line {
             self.queue_redactions(relocated);
+        }
+        // A stream asked for and not had is said once, after the head (spec §8: a warning, never
+        // a failure).
+        if let Some(why) = self.started.history.unavailable() {
+            let warning = HistoryWarning::Unavailable(Box::new(why.clone()));
+            self.pending.push_back(Pending::History(warning));
         }
         if self.started.stdout_failure.take().is_some() {
             failures.extend(self.kill(Sink::Stdout));
@@ -773,6 +801,59 @@ impl Run {
         })
     }
 
+    /// Applies retention by day to the shared history stream (spec §5.1 for the stream, §8): keeps
+    /// the run's own day and the days before it up to [`history_days`](super::history_days) in
+    /// all, deletes older segments whole, and records the decision as a `receipt.step`. The rules
+    /// are those of the history module's `retain`: only beneath the stream's directory held since
+    /// the run started, only under a `delete` bookkeeping effect the head declared, never the
+    /// run's own segment or one modified within the last 24 hours by the filesystem's clock, each
+    /// segment moved aside and checked again before it is deleted, so that a line another run
+    /// appended up to that check is given back, not deleted (one an append that opened the
+    /// segment earlier writes after the check is lost: the history module's "Threat model"), and
+    /// nothing on a dry run. `randomness` names the
+    /// quarantine.
+    ///
+    /// A run with no stream does nothing and records nothing. A deletion that fails is not a sink
+    /// failure and does not change the exit status.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::OutOfOrder`] before the head and [`Refusal::AfterEnd`] after `end`: nothing is
+    /// listed or deleted. A refusal of the step's own line is in [`HistoryRetained::step`].
+    pub fn retain_history<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        randomness: &mut R,
+    ) -> Result<HistoryRetained, Refusal> {
+        self.require_lines()?;
+        let outcome = retain_segments(fs, randomness, &self.started.history, &self.declared);
+        let step = outcome.step_record().map(|record| {
+            let emitted = self.emit(
+                fs,
+                clock,
+                streams,
+                Route::Receipt,
+                &record?,
+                &Scrub::Writer { verbatim: &[] },
+            )?;
+            Ok(StepWritten {
+                line: emitted.line,
+                in_receipt: emitted.receipt,
+            })
+        });
+        Ok(HistoryRetained { outcome, step })
+    }
+
+    /// Queues the warning of a history append that failed, once: the stream ended for the run.
+    fn note_history(&mut self) {
+        if let Some(kind) = self.started.history.take_failure() {
+            let warning = HistoryWarning::WriteFailed(kind);
+            self.pending.push_back(Pending::History(warning));
+        }
+    }
+
     /// Reports an uncaught failure of the tool as the `error` the protocol requires, code
     /// `uncaught.exception` (spec §6). The problem is the tool's text and is scrubbed.
     ///
@@ -877,18 +958,26 @@ impl Run {
         // From here its contents are fixed and nothing follows it (spec §3.3).
         self.phase = Phase::Ended;
         let failures = self.deliver(fs, streams, &line, Route::Stdout);
-        // The directory held open since placement is let go with the last line.
+        // The directory held open since placement is let go with the last line, and so is the
+        // stream's.
         if let Some(dir) = self.started.place.handle.take() {
             fs.close_dir(dir);
         }
+        self.started.history.close(fs);
         let exit = if failures.is_empty() {
             status
         } else {
             SINK_FAILED_STATUS
         };
+        // The queue was drained before `end`: a stream failure in it now came with `end`.
+        let history_failed = self.pending.iter().find_map(|item| match item {
+            Pending::History(HistoryWarning::WriteFailed(kind)) => Some(*kind),
+            _ => None,
+        });
         Ok(Ended {
             status: exit,
             line: Some(line),
+            history_failed,
         })
     }
 
@@ -1048,7 +1137,9 @@ impl Run {
             return (Err(None), false);
         }
         // `Fail`: a receipt that was removed while the run was writing is not created again.
-        match self.started.place.append(fs, &line.to_bytes()) {
+        let appended = self.started.append_receipt(fs, &line.to_bytes());
+        self.note_history();
+        match appended {
             Ok(()) => (Ok(()), true),
             Err(e) => {
                 let may_hold = match e.kind() {
@@ -1182,9 +1273,10 @@ impl Run {
     ) -> Result<(), Refusal> {
         while let Some(item) = self.pending.front().cloned() {
             let sinks_left = match item {
-                Pending::Diagnostic(_) | Pending::Withheld { .. } | Pending::Schema(_) => {
-                    self.alive(Sink::Stderr) || self.alive(Sink::Receipt)
-                }
+                Pending::Diagnostic(_)
+                | Pending::Withheld { .. }
+                | Pending::Schema(_)
+                | Pending::History(_) => self.alive(Sink::Stderr) || self.alive(Sink::Receipt),
                 #[cfg(test)]
                 Pending::Raw(_) => true,
                 Pending::Redaction { .. } => self.alive(Sink::Receipt),
@@ -1202,6 +1294,7 @@ impl Run {
                     schema_version,
                 ),
                 Pending::Schema(withheld) => withheld.to_record(&self.started.writer),
+                Pending::History(warning) => warning.to_record(),
                 #[cfg(test)]
                 Pending::Raw(record) => Ok(record.clone()),
                 Pending::Redaction { seq, at } => redaction_record(*seq, at),
@@ -1228,7 +1321,10 @@ impl Run {
             };
             self.pending.pop_front();
             let found = match item {
-                Pending::Diagnostic(_) | Pending::Withheld { .. } | Pending::Schema(_) => {
+                Pending::Diagnostic(_)
+                | Pending::Withheld { .. }
+                | Pending::Schema(_)
+                | Pending::History(_) => {
                     // Where the error's own line was scrubbed before it was built is recorded too.
                     let replaced: Vec<String> = match &item {
                         Pending::Schema(withheld) => withheld.replaced_at(&self.started.writer),
