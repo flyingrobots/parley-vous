@@ -144,8 +144,9 @@ pub struct TransformFailed;
 /// on the stream (`Ok(Some(..))`), nothing to withhold the line (`Ok(None)`), or
 /// [`TransformFailed`]. Whatever it returns, the envelope is the receipt line's, and the rules of
 /// this module's documentation hold. A closure `FnMut(Value) -> Result<Option<Value>,
-/// TransformFailed>` is a transform.
-pub trait HistoryTransform {
+/// TransformFailed>` is a transform. It is `Send` and `Sync`, so a [`Run`](crate::write::Run)
+/// that stores one can still move to, and be shared with, another thread.
+pub trait HistoryTransform: Send + Sync {
     /// Projects one record.
     ///
     /// # Errors
@@ -156,7 +157,7 @@ pub trait HistoryTransform {
 
 impl<F> HistoryTransform for F
 where
-    F: FnMut(Value) -> Result<Option<Value>, TransformFailed>,
+    F: FnMut(Value) -> Result<Option<Value>, TransformFailed> + Send + Sync,
 {
     fn project(&mut self, record: Value) -> Result<Option<Value>, TransformFailed> {
         self(record)
@@ -799,18 +800,18 @@ mod tests {
         assert_eq!(marked.comparisons, 0);
     }
 
-    use alloc::rc::Rc;
-    use core::cell::Cell;
+    use alloc::sync::Arc;
+    use core::sync::atomic::{AtomicBool, Ordering};
 
     // PE-35f: receipt text holding a number the writer cannot represent. No public call writes
     // such text (the writer refuses a record it could not read back), so it is handed to the
     // projection directly.
     #[test]
     fn a_number_the_writer_cannot_represent_is_never_rounded_for_a_transform() {
-        let called = Rc::new(Cell::new(false));
-        let seen = Rc::clone(&called);
+        let called = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&called);
         let transform = move |record: Value| -> Result<Option<Value>, TransformFailed> {
-            seen.set(true);
+            seen.store(true, Ordering::Relaxed);
             Ok(Some(record))
         };
         let mut projection = Projection::new(
@@ -827,7 +828,10 @@ mod tests {
         else {
             panic!("the line is withheld, with a warning");
         };
-        assert!(!called.get(), "the transform is never handed the record");
+        assert!(
+            !called.load(Ordering::Relaxed),
+            "the transform is never handed the record"
+        );
         assert_eq!(withheld.cause, WithholdCause::NumberUnrepresentable);
         assert_eq!(withheld.seq, Some(5));
         assert_eq!(withheld.numbers, ["0.10000000000000001"]);

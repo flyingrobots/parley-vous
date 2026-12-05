@@ -20,8 +20,7 @@
 
 mod history_common;
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use history_common::{
     DAY_MS, HIST, Host, Proc, SEGMENT, emit, end, host, how, parsed, plant, prepare, proc, proc_in,
@@ -43,7 +42,7 @@ use serde_json::{Value, json};
 type Outcome = Result<Option<Value>, TransformFailed>;
 
 /// A transform from a closure.
-fn tf(f: impl FnMut(Value) -> Outcome + 'static) -> Box<dyn HistoryTransform> {
+fn tf(f: impl FnMut(Value) -> Outcome + Send + Sync + 'static) -> Box<dyn HistoryTransform> {
     Box::new(f)
 }
 
@@ -668,13 +667,13 @@ fn the_reader_reports_a_segments_projection_and_its_withheld_gaps() {
 
 #[test]
 fn a_transform_cannot_see_or_restore_a_declared_secret() {
-    let seen: Rc<RefCell<Vec<String>>> = Rc::default();
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
     let mut restorers: Vec<(&str, Box<dyn HistoryTransform>)> = Vec::new();
-    let saw = Rc::clone(&seen);
+    let saw = Arc::clone(&seen);
     restorers.push((
         "restore",
         tf(move |mut r| {
-            saw.borrow_mut().push(r.to_string());
+            saw.lock().unwrap().push(r.to_string());
             if r["decision"] == "surface" {
                 r["because"] = json!("token hunter2");
             }
@@ -731,7 +730,7 @@ fn a_transform_cannot_see_or_restore_a_declared_secret() {
         assert_eq!(found[0]["code"], TRANSFORM_UNREDACTED_CODE, "{which}");
         assert!(all_valid(&segment_text) > 0);
     }
-    let seen = seen.borrow();
+    let seen = seen.lock().unwrap();
     assert!(!seen.is_empty());
     assert!(seen.iter().all(|r| !r.contains("hunter2")), "{seen:?}");
     assert!(
@@ -778,7 +777,7 @@ fn run_inputs(elements: &Value, t: Box<dyn HistoryTransform>) -> (Host, Proc, Ru
 }
 
 /// A transform over the inputs step's array.
-fn on_inputs(f: impl Fn(&mut Vec<Value>) + 'static) -> Box<dyn HistoryTransform> {
+fn on_inputs(f: impl Fn(&mut Vec<Value>) + Send + Sync + 'static) -> Box<dyn HistoryTransform> {
     tf(move |mut r| {
         if r["decision"] == "inputs" {
             f(r["detail"]["inputs"].as_array_mut().unwrap());
@@ -1082,16 +1081,16 @@ fn set_value(token: &'static str) -> Box<dyn HistoryTransform> {
 
 #[test]
 fn an_identity_transform_carries_a_number_beyond_the_safe_range_digit_for_digit() {
-    let seen: Rc<RefCell<Vec<String>>> = Rc::default();
-    let saw = Rc::clone(&seen);
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let saw = Arc::clone(&seen);
     let identity = tf(move |r| {
         if r["event"] == "result" {
-            saw.borrow_mut().push(r["value"].to_string());
+            saw.lock().unwrap().push(r["value"].to_string());
         }
         Ok(Some(r))
     });
     let (h, _, run) = numeric_run("9007199254740993", integer_schema(), &[], identity);
-    assert_eq!(seen.borrow().as_slice(), ["9007199254740993"]);
+    assert_eq!(seen.lock().unwrap().as_slice(), ["9007199254740993"]);
     let receipt_line = receipt_text(&h, &run)
         .lines()
         .find(|l| l.contains("\"event\":\"result\""))
@@ -1123,16 +1122,16 @@ fn a_number_the_receipt_writes_beyond_the_safe_range_reaches_the_transform_as_th
         ("9007199254740992", "9007199254740992"),
         ("1e21", "1000000000000000000000"),
     ] {
-        let seen: Rc<RefCell<Vec<String>>> = Rc::default();
-        let saw = Rc::clone(&seen);
+        let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+        let saw = Arc::clone(&seen);
         let identity = tf(move |r| {
             if r["event"] == "result" {
-                saw.borrow_mut().push(r["value"].to_string());
+                saw.lock().unwrap().push(r["value"].to_string());
             }
             Ok(Some(r))
         });
         let (h, _, _) = numeric_run(value, integer_schema(), &[], identity);
-        assert_eq!(seen.borrow().as_slice(), [written], "{value}");
+        assert_eq!(seen.lock().unwrap().as_slice(), [written], "{value}");
         assert!(
             result_text(&h)
                 .unwrap()
