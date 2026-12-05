@@ -389,7 +389,7 @@ impl<'l> Found<'l> {
     fn cost(
         &self,
         rendered: &mut BTreeMap<(&'l str, u64), u64>,
-        numbers: super::NumberProfile,
+        numbers: super::NumberProfile<'_>,
     ) -> u64 {
         if self.outcome != OpenOutcomeKind::Opened {
             return 0;
@@ -398,12 +398,13 @@ impl<'l> Found<'l> {
             .iter()
             .chain(self.held.iter())
             .map(|r| {
-                *rendered
-                    .entry((r.run.as_str(), r.seq))
-                    .or_insert_with(|| match numbers {
-                        super::NumberProfile::Exact => record_bytes(r),
-                        super::NumberProfile::JavaScript => super::javascript::record_bytes(r),
-                    })
+                *rendered.entry((r.run.as_str(), r.seq)).or_insert_with(|| {
+                    if numbers.javascript() {
+                        super::javascript::record_bytes(r)
+                    } else {
+                        record_bytes(r)
+                    }
+                })
             })
             .fold(0, u64::saturating_add)
     }
@@ -788,7 +789,7 @@ fn open_in_order_for(
     own_run: &str,
     ids: &[RecordKey],
     bytes: Option<u64>,
-    numbers: super::NumberProfile,
+    numbers: super::NumberProfile<'_>,
 ) -> Vec<Opened> {
     let mut rendered = BTreeMap::new();
     // Each bundle's unresolved sidecar events, indexed the first time an id names its run.
@@ -970,7 +971,7 @@ pub(crate) fn open_records_with_profile<F, E, C, R, S>(
     randomness: &mut R,
     streams: &mut S,
     request: &OpenRequest,
-    (opts, numbers): (&QueryOptions, super::NumberProfile),
+    (opts, numbers): (&QueryOptions, super::NumberProfile<'_>),
 ) -> Result<OpenOutcome, QueryError>
 where
     F: Filesystem,
@@ -1014,7 +1015,7 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     env: &E,
     run: &mut Run,
     accepted: AcceptedOpen,
-    read: (&str, &QueryOptions, &Deadline, super::NumberProfile),
+    read: (&str, &QueryOptions, &Deadline, super::NumberProfile<'_>),
 ) -> Result<OpenOutcome, QueryError> {
     let opts = read.1;
     let mut message = query_message(&accepted.query, opts.session.as_deref());
@@ -1046,6 +1047,50 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     })
 }
 
+/// Flush the callback's captured output before reporting any exception, on the same recorded run.
+fn finish_validation<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    run: &mut Run,
+    validator: &dyn super::ReadValidator,
+) -> Result<(), QueryError> {
+    for capture in validator.take_captures() {
+        run.emit(
+            ports.fs,
+            ports.clock,
+            ports.streams,
+            Route::Receipt,
+            &capture,
+            &crate::write::Scrub::Writer { verbatim: &[] },
+        )
+        .map_err(QueryError::Write)?;
+    }
+    if let Some((problem, stack)) = validator.take_failure() {
+        let remedy = format!(
+            "this is a defect in the tool; report it with the receipt at {}",
+            run.started().place.path
+        );
+        let emitted = run.uncaught_with_context(
+            ports.fs,
+            ports.clock,
+            ports.streams,
+            &problem,
+            Some(&remedy),
+            stack.as_deref(),
+        );
+        let status = run
+            .end(
+                ports.fs,
+                ports.clock,
+                ports.streams,
+                if emitted.is_ok() { 2 } else { 4 },
+            )
+            .map_err(QueryError::Write)?
+            .status;
+        return Err(QueryError::Validator { status });
+    }
+    Ok(())
+}
+
 /// The rest of a drill-down once its query record is written: the step that says so, the load,
 /// the outcomes, the step that counts them, and `end`.
 fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
@@ -1053,7 +1098,7 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     env: &E,
     run: &mut Run,
     accepted: AcceptedOpen,
-    (cwd, opts, deadline, numbers): (&str, &QueryOptions, &Deadline, super::NumberProfile),
+    (cwd, opts, deadline, numbers): (&str, &QueryOptions, &Deadline, super::NumberProfile<'_>),
     (seq, recorded): (u64, bool),
 ) -> Result<OpenOutcome, QueryError> {
     let query = &accepted.query;
@@ -1086,6 +1131,9 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
         Ok(load) => load,
         Err(error) => return Err(load_failed(ports, run, error)),
     };
+    if let Some(validator) = numbers.validator() {
+        finish_validation(ports, run, validator)?;
+    }
     let own_run = String::from(run.started().writer.id());
     let query_id = QueryId {
         run: own_run.clone(),

@@ -9,6 +9,7 @@ import { exactText, parseExact } from "../write/exact.ts";
 import { instantiateBridge } from "./bridge.ts";
 import { nodePorts } from "./node-host.ts";
 import { captureReadOrder } from "./reader-order.ts";
+import { validatorCallback } from "./reader-validator.ts";
 import { response } from "./opened-run.ts";
 
 type Accepted = Extract<OpenPlan, { refused: false }>;
@@ -44,7 +45,8 @@ export function openWithCore(plan: Accepted, cwd: string, started: number, opts:
   const stdout = new Tee(opts.stdout);
   const stderr = new Tee(opts.stderr);
   const ports = nodePorts({ cwd, env: opts.env, home: opts.home, stdout, stderr });
-  const restoreOrder = captureReadOrder(ports);
+  const { recordOrder, restore } = captureReadOrder(ports);
+  if (opts.validate) ports.invokeCallback = validatorCallback(opts.validate, recordOrder);
   const clock = opts.clock ?? MONOTONIC;
   // The caller took the first clock reading at its public entry point. Pass the elapsed time;
   // a scripted clock may start negative, and only differences are part of the public contract.
@@ -59,11 +61,14 @@ export function openWithCore(plan: Accepted, cwd: string, started: number, opts:
   const { bytes, ms } = budget;
   const request: ReadRequest = {
     reader: opts.tool ?? READER, complete: true,
-    load: { javascriptNumbers: true, history: opts.history && [...opts.history], sidecars: opts.sidecars },
+    load: { javascriptNumbers: true, ...(opts.validate ? { validatorSlot: 1 } : {}), history: opts.history && [...opts.history], sidecars: opts.sidecars },
     query: { event: "query", _schema: QUERY_SCHEMA, asker, view, window, note,
       budget: { bytes, ms }, records: plan.records, session: opts.session },
   };
   const result = response<ReadAnswer>(bridge.read(utf8.encode(exactText(request))));
+  if (result.outcome.code === "read.validator_failed") {
+    throw new Error(`the drill-down did not complete: status ${result.status}; see the receipt it recorded`);
+  }
   const detail = result.complete;
   if (!detail || typeof result.status !== "number") {
     throw Object.assign(new Error(`the drill-down did not complete: ${result.outcome.code}`), { outcome: result.outcome });
@@ -76,7 +81,7 @@ export function openWithCore(plan: Accepted, cwd: string, started: number, opts:
   // The identity-verified complete-read projection's load and question are carried as objects so
   // nested user records can retain exact, arbitrary members.
   const load = detail.load as unknown as Load;
-  restoreOrder(load);
+  restore(load);
   const shared = { refused: false as const, run: detail.run, receipt: detail.receipt, query: detail.query,
     ...(detail.question as unknown as Pick<OpenAnswer, "asker" | "view" | "window" | "note" | "budget">),
     records: detail.records, load, lines, status: result.status };

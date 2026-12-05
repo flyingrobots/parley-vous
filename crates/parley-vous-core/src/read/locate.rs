@@ -330,7 +330,7 @@ pub(super) fn read_located_for(
     fs: &impl Filesystem,
     env: &impl Environment,
     opts: &LocateOptions,
-    numbers: super::NumberProfile,
+    numbers: super::NumberProfile<'_>,
 ) -> Result<Loaded, LocateError> {
     let located = locate_receipt_files(fs, env, opts)?;
     let mut reads = Vec::new();
@@ -343,7 +343,23 @@ pub(super) fn read_located_for(
         let read_opts = ReadOptions { cwd: None, source };
         match super::file::read_file_for(fs, env, &file.path, &read_opts, numbers) {
             Ok(read) => reads.push((file.kind, read)),
-            Err(e) => unreadable.push((file.kind, e)),
+            Err(e) => {
+                // A complete custom-validator read lists a failed source at its original
+                // position, with zero lines. Its diagnostic is carried in unreadable.
+                if numbers.validator().is_some()
+                    && let ReadError::Unreadable { defect, .. } = &e
+                {
+                    reads.push((
+                        file.kind,
+                        FileRead {
+                            path: file.path.clone(),
+                            run: defect.run.clone(),
+                            ..FileRead::default()
+                        },
+                    ));
+                }
+                unreadable.push((file.kind, e));
+            }
         }
     }
     Ok(Loaded {

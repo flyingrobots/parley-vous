@@ -32,7 +32,7 @@ function arrange(value: unknown, shape: Layout | undefined): unknown {
   return Object.fromEntries(keys.map(key => [key, arrange(object[key], shape.get(key))]));
 }
 
-export function captureReadOrder(ports: Ports): (load: Load) => void {
+export function captureReadOrder(ports: Ports) {
   const receipts = new Map<string, (Layout | undefined)[]>();
   const buffers = new Map<string, LineBuffer>();
   const sidecars = new Map<string, Layout>();
@@ -60,7 +60,11 @@ export function captureReadOrder(ports: Ports): (load: Load) => void {
     if (lines && buffer) for (const line of buffer.push(result.ok)) lines.push(readLayout(line.raw));
     return result;
   };
-  return load => {
+  function recordOrder(record: Record<string, unknown>, file: string, line: number, digest?: string): Record<string, unknown> {
+    const shape = digest ? sidecars.get(digest) : receipts.get(file)?.[line - 1];
+    return arrange(record, shape) as Record<string, unknown>;
+  }
+  function restore(load: Load): void {
     for (const bundle of load.bundles) {
       // A restored record reports the line of its sidecar event, not a line inside the stored file.
       const pointers = new Map(bundle.records.filter(r => r.event === "sidecar").map(r => [r.seq, r]));
@@ -77,5 +81,6 @@ export function captureReadOrder(ports: Ports): (load: Load) => void {
         if (shape) Object.assign(entry, { record: arrange(entry.record, shape) });
       }
     }
-  };
+  }
+  return { recordOrder, restore };
 }

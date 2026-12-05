@@ -11,6 +11,7 @@
 mod complete;
 mod open;
 mod plan;
+mod validator;
 
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -54,6 +55,8 @@ impl Bridge {
     /// | `read.unrecorded` | as `read.recorded`, including the lens or drill-down results, but the receipt did not confirm the query record: `recorded` is false and `status` 4. A read that fails after its query record was written answers with its failure's code and `recorded` as well |
     /// | a `query.` code | `plan_query` refused the question; the pointers name each field it refused, under `/query`. Nothing is written |
     /// | `query.over_budget` | the read ran and was recorded, and declined on its budget (`read::QueryOutcome::Declined`): `status` is its exit status, 2 or 4, and `recorded` whether the receipt confirmed the query record. It wrote no digest |
+    /// | `bridge.callback_unavailable` | a validator slot was requested without a dispatcher. No run has started |
+    /// | `read.validator_failed` | validation of a merged record threw or returned an invalid reply. The read reported the diagnostic and settled its run |
     /// | `read.receipts_unlocatable` | the receipts could not be located: the read's run reported it and ended with `status` |
     /// | `read.cwd_unavailable`, `read.environment_unreadable` | the working directory, or a declared secret's variable, could not be read; nothing is written |
     /// | a `startup.` code, `port.clock_refused` | the read's own run could not start |
@@ -61,10 +64,6 @@ impl Bridge {
     /// | a `write.` code | a line of the read's run was refused |
     /// | `bridge.payload_invalid` | the query record names a member it may not carry (`t`, `seq`, `run`, any other), is not a `query`, has no complete `_schema` pair, or holds a question member of the wrong JSON type |
     /// | `bridge.unknown_schema` | its `_schema` is a complete pair other than `parley-vous.query@1.0.0`, which `expected` names beside the pair `given` |
-    #[allow(
-        clippy::result_large_err,
-        reason = "the payload is read in one chain whose error is the call's answer, written once; allowed, not expected: on wasm32 the outcome is small enough not to trigger it"
-    )]
     pub fn read<F, E, C, R, S>(host: &mut Host<'_, F, E, C, R, S>, request: &[u8]) -> Vec<u8>
     where
         F: Filesystem,
@@ -73,6 +72,25 @@ impl Bridge {
         R: Randomness,
         S: Streams,
     {
+        Self::new().read_with_callbacks(host, request)
+    }
+
+    /// Makes a recorded read using this instance's synchronous validator registry.
+    #[allow(
+        clippy::result_large_err,
+        reason = "the payload is read in one chain whose error is the call's answer, written once; allowed, not expected: on wasm32 the outcome is small enough not to trigger it"
+    )]
+    pub fn read_with_callbacks<
+        F: Filesystem,
+        E: Environment,
+        C: Clock,
+        R: Randomness,
+        S: Streams,
+    >(
+        &self,
+        host: &mut Host<'_, F, E, C, R, S>,
+        request: &[u8],
+    ) -> Vec<u8> {
         let (answer, lens) =
             match payload::read::<ReadRequest>(request, &READ_REQUEST).and_then(|request| {
                 let (question, session) = question(&request.query)?;
@@ -88,10 +106,23 @@ impl Bridge {
                     session,
                     ..QueryOptions::default()
                 };
-                let mut numbers = crate::read::NumberProfile::Exact;
+                let mut javascript = false;
+                let mut custom = None;
                 if let Some(load) = request.load {
-                    if load.javascript_numbers == Some(true) {
-                        numbers = crate::read::NumberProfile::JavaScript;
+                    javascript = load.javascript_numbers == Some(true);
+                    if let Some(slot) = load.validator_slot {
+                        let at = vec![String::from("/load/validatorSlot")];
+                        if !matches!(question, Question::Open(_)) || load.validate == Some(false) {
+                            return Err(outcome::pointing(outcome::PAYLOAD_INVALID, at));
+                        }
+                        let dispatch = self
+                            .callbacks
+                            .as_ref()
+                            .ok_or_else(|| outcome::pointing("bridge.callback_unavailable", at))?;
+                        custom = Some(validator::Callback::new(
+                            dispatch,
+                            u32::try_from(slot).unwrap_or_default(),
+                        ));
                     }
                     options.history = load.history.unwrap_or_default();
                     options.sidecars = load.sidecars.unwrap_or(options.sidecars);
@@ -101,11 +132,19 @@ impl Bridge {
                     question,
                     options,
                     request.complete.unwrap_or(false),
-                    numbers,
+                    (javascript, custom),
                 ))
             }) {
                 Ok((Question::Query(query), options, _, _)) => ask(host, &query, &options),
-                Ok((Question::Open(request), options, complete, numbers)) => {
+                Ok((Question::Open(request), options, complete, (javascript, custom))) => {
+                    let numbers = match custom.as_ref() {
+                        Some(validator) => crate::read::NumberProfile::Custom {
+                            javascript,
+                            validator,
+                        },
+                        None if javascript => crate::read::NumberProfile::JavaScript,
+                        None => crate::read::NumberProfile::Exact,
+                    };
                     (open::run(host, &request, &options, complete, numbers), None)
                 }
                 Err(refused) => (answer(refused), None),
@@ -207,6 +246,10 @@ fn failure(error: QueryError) -> ReadAnswer {
             left: Some(left),
             ..answer(outcome::code(outcome::RUN_ABANDONED))
         },
+        QueryError::Validator { status } => ReadAnswer {
+            status: Some(i64::from(status)),
+            ..answer(outcome::code("read.validator_failed"))
+        },
         QueryError::Load { status, .. } => ReadAnswer {
             status: Some(i64::from(status)),
             ..answer(outcome::code("read.receipts_unlocatable"))
@@ -236,6 +279,7 @@ fn failed(error: &QueryError) -> Outcome {
         QueryError::Start(StartError::Refused { .. }) => outcome::code(outcome::CLOCK_REFUSED),
         QueryError::Write(refusal) => outcome::refusal(refusal, ""),
         QueryError::Abandoned { .. } => outcome::code(outcome::RUN_ABANDONED),
+        QueryError::Validator { .. } => outcome::code("read.validator_failed"),
         QueryError::Load { .. } => outcome::code("read.receipts_unlocatable"),
         QueryError::Unfinished { error, .. } => failed(error),
     }

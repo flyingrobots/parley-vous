@@ -70,7 +70,7 @@ pub(super) fn run<F, E, C, R, S>(
     request: &OpenRequest,
     options: &QueryOptions,
     complete: bool,
-    numbers: NumberProfile,
+    numbers: NumberProfile<'_>,
 ) -> ReadAnswer
 where
     F: Filesystem,
