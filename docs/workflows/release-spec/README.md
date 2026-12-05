@@ -32,7 +32,7 @@ not a protocol identity of that set:
   bundled.
 
 `scripts/release-check.test.ts` cases RLC-37 to RLC-46 hold each side of that line, and RLC-47 to
-RLC-52 hold it for a Rust crate and a Python wheel (flyingrobots/parley-vous#423).
+RLC-55 hold it for a Rust crate and a Python wheel (flyingrobots/parley-vous#423).
 
 The checks that existed before this rule establish that the package copies agree with the working
 tree, and `scripts/schemas.test.ts` deliberately admits a top-level schema that is a draft named
@@ -115,18 +115,23 @@ then reads its identities from the archive or from the working tree
 
 | Archive | The set it embeds | What it declares | Generated modules |
 | --- | --- | --- | --- |
-| The core crate, `parley-vous-core-X.crate` | The files under `schema-data/schemas/`, read from the archive; the core reports the `schemaSetDigest` of `schema-data/generated/manifest.json` as its identity, which must be the files' own digest | Every pair in its `.rs` files, the generated `SCHEMA_ID` and `SCHEMA_VERSION` included | `src/messages/generated.rs` and the bridge's `src/bridge/generated.rs`, under `crates/parley-vous-core/` in the manifest |
-| Another crate, such as `parley-vous-X.crate` | The set its linked core embeds: `core-identity.json` names it by digest. The crate must require `parley-vous-core` at exactly `=<core>`, the version that identity names, and that version must be the one the working tree builds; the digest then names the working tree's `schemas/` or is refused | Every pair in its `.rs` files, examples included | Those the manifest records under its directory in `crates/` |
+| The core crate, `parley-vous-core-X.crate`, and only that crate | The files under `schema-data/schemas/`, read from the archive; the core reports the `schemaSetDigest` of `schema-data/generated/manifest.json` as its identity, which must be the files' own digest | Every pair in its `.rs` files, the generated `SCHEMA_ID` and `SCHEMA_VERSION` included | `src/messages/generated.rs` and the bridge's `src/bridge/generated.rs`, under `crates/parley-vous-core/` in the manifest |
+| Another crate, such as `parley-vous-X.crate` | The set its linked core embeds: `core-identity.json` names it by digest, whatever schema copies the crate carries. The crate must require `parley-vous-core` at exactly `=<core>`, the version that identity names, and that version must be the one the working tree builds; the digest then names the working tree's `schemas/` or is refused | Every pair in its `.rs` files, examples included | Those the manifest records under its directory in `crates/` |
 | A wheel, `*.whl` | The set its bundled core embeds, named by `parley_vous/core/identity.json`, read from the working tree's `schemas/` as for a crate; a vendorable file in it with a schema block is read as that file is, and its pin must agree with the core | Every pair in its `.py` files | Those the manifest records under `packages/parley-emit-py/`, the directory a wheel is built from, at the same relative paths |
 
 A crate unpacks to one `<name>-<version>/` directory with a `Cargo.toml`; a wheel holds one
 `.dist-info/METADATA`, whose `Name` and `Version` name it. Reading a set from the working tree is
 sound because a set digest is the digest of each file's name and SHA-256: a core identity that
 states the digest of the tree's `schemas/` names exactly those files, and one that states another is
-`inventory.set_differs`. The checker reads the identity as the archive states it. That the bundled
-or linked core really is that identity is `bun run release-gate -- verify-core <file>`'s question
-(`scripts/core-artifact.ts`): for a wheel it loads the module and compares its own `identity`
-export; for a crate it holds `core-identity.json` and the exact dependency to the release tree.
+`inventory.set_differs`. A file in the tree's `schemas/` that pins no `(id, version)` is inside
+that digest and has no identity to judge, so a set read from the tree while one is there is
+`inventory.unreadable`. A member the checker reads (`METADATA`, an identity, the core crate's
+manifest or schema files) that is not a regular file is unreadable too, for that artifact alone. The
+checker reads the identity as the archive states it. That the bundled or linked core really is that
+identity is `bun run release-gate -- verify-core <file>`'s question (`scripts/core-artifact.ts`), for
+the adapter crate and a wheel only: for a wheel it loads the module and compares its own `identity`
+export; for the adapter crate it holds `core-identity.json` and the exact dependency to the release
+tree. The core crate has no such step; `release-check --phase publication` is its check.
 
 ### What `candidate` and `publication` require
 
@@ -157,7 +162,7 @@ And for the inventory and the repository:
 | --- | --- |
 | The artifact is missing, is not a tarball, a crate, a wheel or a `.py` file, or does not unpack to a package of its kind | `artifact.unreadable` |
 | The bundle is missing or is not in the form the sync script writes | `inventory.unreadable` |
-| A crate carries neither `schema-data/schemas/` nor `core-identity.json`; a core crate's manifest states no `schemaSetDigest`; another crate's identity states no core or set, its dependency on `parley-vous-core` is not exactly `=<that core>`, or that core is not the version the working tree builds; a wheel carries neither a core nor a schema block | `inventory.unreadable` |
+| A crate carries neither `schema-data/schemas/` nor `core-identity.json`; the core crate carries no `schema-data/schemas/`, or its manifest states no `schemaSetDigest`; a member it reads is not a regular file; a set read from the working tree holds a file that pins no identity; another crate's identity states no core or set, its dependency on `parley-vous-core` is not exactly `=<that core>`, or that core is not the version the working tree builds; a wheel carries neither a core nor a schema block | `inventory.unreadable` |
 | The bundle holds no schema | `inventory.empty` |
 | The set the pin records, or a core crate's files, is not the core's (`core/identity.json`, a crate's `core-identity.json` or `schema-data/generated/manifest.json`, a wheel's `parley_vous/core/identity.json`), or not generation's (`schemaSetDigest`): the wrapper selects a subset, or carries another set | `inventory.set_differs` |
 | A generated module in the package or crate is not the one the manifest records, or one the manifest records under its directory is missing; a vendorable `.py` file records no modules and is exempt | `inventory.types_differ` |
@@ -328,8 +333,12 @@ failed).
 The gate builds an npm tarball or the vendorable Python file, the packages under `packages/`. No
 workflow publishes a Rust crate or a Python wheel yet (flyingrobots/parley-vous#224); until one
 does, such an archive is judged by the checker directly,
-`bun run release-check --phase publication --artifact <file>`, beside
-`bun run release-gate -- verify-core <file>` ([a Rust crate and a Python wheel](#a-rust-crate-and-a-python-wheel)).
+`bun run release-check --phase publication --artifact <file>`
+([a Rust crate and a Python wheel](#a-rust-crate-and-a-python-wheel)). For the adapter crate,
+`parley-vous`, and for a wheel, `bun run release-gate -- verify-core <file>` also checks the core
+identity. `verify-core` cannot check the core crate, `parley-vous-core`: it accepts only a crate that
+requires that core at an exact version. The core crate's check is `release-check --phase
+publication` alone, which reads the set from its own files.
 
 ### What it does
 
