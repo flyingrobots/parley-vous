@@ -90,7 +90,13 @@
 //!   and `append` scopes covering the segment; otherwise a directory the run made stays, and
 //!   nothing of the run is in it.
 
+mod context;
 mod day;
+mod declared;
+mod shapes;
+mod suspected;
+pub use declared::DeclaredProjection;
+pub use suspected::SuspectedSecrets;
 mod project;
 mod quarantine;
 mod retain;
@@ -100,12 +106,13 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+pub use context::ProjectionContext;
 pub use day::{HISTORY_DEFAULT_DAYS, HISTORY_MAX_DAYS, history_days};
 pub(crate) use project::WithheldLine;
 pub use project::{
-    HistoryTransform, NUMBER_UNREPRESENTABLE_CODE, TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE,
-    TRANSFORM_UNCHECKABLE_CODE, TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity,
-    WithholdCause,
+    ContextualTransform, HistoryRefusal, HistoryTransform, NUMBER_UNREPRESENTABLE_CODE,
+    ProjectionError, TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE,
+    TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity, WithholdCause,
 };
 pub(crate) use retain::retain_segments;
 pub use retain::{
@@ -365,7 +372,13 @@ impl History {
     /// (`secrets` are the run's, which a projection must not restore). A failure ends the stream
     /// for the run and is held until [`History::take_failure`]; a line the transform withheld is
     /// counted, and its warning held until [`History::take_withheld`].
-    pub(crate) fn mirror<F: Filesystem>(&mut self, fs: &mut F, bytes: &[u8], secrets: &SecretSet) {
+    pub(crate) fn mirror<F: Filesystem>(
+        &mut self,
+        fs: &mut F,
+        bytes: &[u8],
+        secrets: &SecretSet,
+        context: ProjectionContext,
+    ) {
         let Self::Open(stream) = self else {
             return;
         };
@@ -375,7 +388,7 @@ impl History {
         let projected;
         let bytes = match stream.projection.as_mut() {
             None => bytes,
-            Some(projection) => match projection.project(bytes, secrets) {
+            Some(projection) => match projection.project(bytes, secrets, context) {
                 Projected::Line(line) => {
                     projected = line;
                     &projected
