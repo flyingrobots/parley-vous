@@ -176,6 +176,16 @@ fn rd_34a_every_id_a_digest_the_cores_writer_wrote_names_opens() {
         &mut clock,
         &ask("what-changed", window, &ids, None),
     ));
+    let returned: Vec<(String, u64)> = answer
+        .opened
+        .iter()
+        .map(|o| (o.id.run.clone(), o.id.seq))
+        .collect();
+    assert_eq!(returned, ids);
+    for (o, (run, seq)) in answer.opened.iter().zip(&ids) {
+        let r = o.record.as_ref().unwrap();
+        assert_eq!((&r.run, r.seq), (run, *seq));
+    }
     assert!(
         answer
             .opened
@@ -264,6 +274,23 @@ fn rd_74a_a_drill_down_past_its_deadline_declines_and_opens_nothing() {
     assert_eq!(
         (out.decline.sufficient.ms, out.decline.at_least.ms),
         (Some(41), None)
+    );
+    assert_eq!(out.status, 2);
+    let load = w.load();
+    let own = load.bundles.iter().find(|b| b.run == out.run).unwrap();
+    assert_eq!(own.status, Some(2));
+    let error = own
+        .records
+        .iter()
+        .find(|r| r.event.as_deref() == Some("error"))
+        .unwrap();
+    assert_eq!(error.value["code"], json!("query.over_budget"));
+    assert_eq!(error.value["detail"]["phase"], json!("open"));
+    assert!(
+        !own.records
+            .iter()
+            .any(|r| r.event.as_deref() == Some("receipt.step")
+                && r.value["detail"].get("opened").is_some())
     );
 
     // Met exactly: every id opens, and the clock was read at the call, after the load and after

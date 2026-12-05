@@ -257,8 +257,17 @@ fn rd_30c_an_id_asked_twice_is_answered_twice() {
     five_steps(&mut w, &a, 0);
     let answer = opened(&mut w, &ask(vec![id(&a, 2), id(&a, 3), id(&a, 2)], None));
     assert_eq!(kinds(&answer), [OPEN, OPEN, OPEN]);
+    let asked: Vec<_> = answer
+        .opened
+        .iter()
+        .map(|o| (o.id.run.as_str(), o.id.seq))
+        .collect();
+    assert_eq!(asked, [(a.as_str(), 2), (a.as_str(), 3), (a.as_str(), 2)]);
+    for o in &answer.opened {
+        assert_eq!(record_of(o).seq, o.id.seq);
+        assert_eq!(record_of(o), &loaded(&w, &a, o.id.seq));
+    }
     assert_eq!(record_of(&answer.opened[0]), record_of(&answer.opened[2]));
-    assert_eq!(answer.opened[0].id, answer.opened[2].id);
 }
 
 #[test]
@@ -747,8 +756,30 @@ fn rd_60f_a_record_is_never_cut_part_way() {
     let a = run_id(1);
     big_results(&mut w, &a);
     let ids = || vec![id(&a, 2), id(&a, 3), id(&a, 4), id(&a, 5)];
+    let all: u64 = [2, 3, 4, 5]
+        .iter()
+        .map(|s| record_bytes(&loaded(&w, &a, *s)))
+        .sum();
+    assert!(all <= 25_000, "{all}");
     for bytes in [1_u64, 5000, 6500, 13_000, 20_000, 25_000] {
         let answer = opened(&mut w, &ask(ids(), Some(json!(bytes))));
+        let asked: Vec<_> = answer
+            .opened
+            .iter()
+            .map(|o| (o.id.run.as_str(), o.id.seq))
+            .collect();
+        assert_eq!(
+            asked,
+            [
+                (a.as_str(), 2),
+                (a.as_str(), 3),
+                (a.as_str(), 4),
+                (a.as_str(), 5)
+            ]
+        );
+        if bytes >= all {
+            assert_eq!(kinds(&answer), [OPEN; 4], "{bytes}");
+        }
         let mut used = 0;
         for o in &answer.opened {
             let whole = loaded(&w, &o.id.run, o.id.seq);
@@ -1145,4 +1176,44 @@ fn a_sidecar_that_agrees_on_every_member_it_stores_is_not_said_to_disagree_when_
             .unwrap()
             .contains("copies.disagree")
     );
+}
+
+// ---- review threads on #390 --------------------------------------------------------------------
+
+#[test]
+fn a_sidecar_event_only_a_projected_history_copy_holds_is_unchecked_by_either_seq() {
+    let mut w = World::new();
+    let a = run_id(1);
+    w.receipt(&a, &[head(&a, 1, T0), end(&a, 5, T0 + 100, 0)]);
+    // A projection of the run (§8) carries a `sidecar` event at seq 3 for source 2; the whole
+    // receipt has neither, and a history segment never carries the stored bytes.
+    let segment = [
+        json!({"event": "history.transform", "t": T0, "seq": 8, "run": a, "name": "narrow",
+            "sha256": "a".repeat(64), "_schema": {"id": "parley-vous.history.transform", "version": "1.0.0"}}),
+        json!({"event": "sidecar", "t": T0 + 60, "seq": 3, "run": a, "source": 2, "path": format!("{a}/2.json"),
+            "bytes": 10, "sha256": "b".repeat(64), "_schema": {"id": "parley-vous.sidecar", "version": "1.0.0"}}),
+    ];
+    let text: String = segment.iter().map(|l| l.to_string() + "\n").collect();
+    w.fs.create_dir_all("/work/h", Access::Default).unwrap();
+    w.fs.create_new("/work/h/seg.jsonl", text.as_bytes(), Access::Default)
+        .unwrap();
+    let opts = QueryOptions {
+        history: vec!["h/seg.jsonl".to_owned()],
+        ..QueryOptions::default()
+    };
+    let answer = opened_with(&mut w, &ask(vec![id(&a, 3), id(&a, 2)], None), &opts);
+    assert_eq!(kinds(&answer), [SIDECAR, SIDECAR]);
+    for o in &answer.opened {
+        let sidecar = o.sidecar.as_ref().unwrap();
+        assert_eq!(
+            (sidecar.seq, sidecar.source, sidecar.state),
+            (3, Some(2), SidecarState::Unchecked)
+        );
+        assert!(sidecar.resolved.is_none() && sidecar.actual.is_none());
+        assert_eq!(record_of(o).event.as_deref(), Some("sidecar"));
+        assert!(o.held.is_none());
+        let remedy = o.remedy.as_deref().unwrap();
+        assert!(remedy.contains("history"), "{remedy}");
+        assert!(!remedy.contains("resolution on"), "{remedy}");
+    }
 }
