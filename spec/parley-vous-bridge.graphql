@@ -414,10 +414,25 @@ type EmitRequest @parley_vous_payload @parley_vous_closed {
   route: Route!
 }
 
+type WithheldDiagnostic @parley_vous_closed {
+  "The withheld record's schema identity with declared secrets replaced."
+  schema: SchemaPair!
+  "The explanation written on the error line."
+  problem: String!
+  "The invalid fields, in the same form as the emitted diagnostic."
+  at: [String!]!
+  "The fields the writer scrubbed."
+  redacted: [String!]!
+  "The schema construct the writer could not evaluate, when safe to disclose."
+  construct: String @parley_vous_optional
+}
+
 "What an emit came to."
 type EmitOutcome @parley_vous_payload @parley_vous_closed {
   "What happened: the record was written, or why it was not."
   outcome: Outcome!
+  "The scrubbed diagnostic for an emit withheld by schema checking."
+  withheld: WithheldDiagnostic @parley_vous_optional
   "The line as the run wrote it, with its t, seq and run, after redaction; absent when nothing was written."
   line: ProtocolMessage @parley_vous_optional
   "The receipt copy the core constructed, when its contents differ from the stream copy. It has the same run, seq and t. Confirmation of receipt delivery is reported by the outcome."
