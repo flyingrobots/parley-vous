@@ -1,0 +1,22 @@
+{
+  "findings": [
+    {
+      "rule": "R5.receipt_missing",
+      "section": "§3.1",
+      "stream": "receipt",
+      "line": 0
+    }
+  ],
+  "summary": {
+    "passed": false,
+    "violations": 1,
+    "lines": {
+      "stdout": 0,
+      "stderr": 0,
+      "receipt": 0
+    },
+    "run": null,
+    "status": null,
+    "partial": 0
+  }
+}

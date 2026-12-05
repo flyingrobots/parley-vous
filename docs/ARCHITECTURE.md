@@ -435,7 +435,7 @@ The core holds part of the protocol's rules, and the TypeScript and Python packa
 | Rust public crate | Working on Unix, including an installed example checked by the doctor | [Native adapter](../crates/parley-vous/src/lib.rs) | flyingrobots/parley-vous#242 |
 | Rust CLI | Working in part on Unix: `parley-vous query` and `open` make the core's read under the command's own name, and `--schema` and `--help` are the core's discovery; `doctor` and `--human` are not built | [The `parley-vous` command](topics/parley-read/core-cli.md) | flyingrobots/parley-vous#138 |
 | C# and Go packages | Planned: no code, no claim of support | | flyingrobots/parley-vous#316, flyingrobots/parley-vous#317 |
-| Doctor | Working; repository tooling, not a conforming program | [`scripts/doctor.ts`](../scripts/doctor.ts), [Conformance checking](topics/conformance/README.md) | |
+| Doctor | Working; repository tooling, not a conforming program. Its rules are migrated to the core (`doctor::check`), held to the script's verdicts on 56 captured runs; the command that prints them is not built | [`scripts/doctor.ts`](../scripts/doctor.ts), [Conformance checking](topics/conformance/README.md), [The core's doctor](topics/parley-read/core-doctor.md) | flyingrobots/parley-vous#436 |
 | Numeric corpus | Working: 50 cases; the TypeScript and Python writers, the TypeScript reader and the core's writer run it | [`conformance/numbers`](../conformance/numbers/README.md) | |
 | Conformance suite for every package | Planned | | flyingrobots/parley-vous#226 |
 | Installed-artifact integration and the enforcement check | Planned | | flyingrobots/parley-vous#313, flyingrobots/parley-vous#314 |
