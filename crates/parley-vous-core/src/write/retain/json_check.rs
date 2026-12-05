@@ -426,4 +426,68 @@ mod tests {
             );
         }
     }
+
+    /// A surrogate escape is read as the reader reads it: a high one immediately followed by a
+    /// low one is one code point; any other is a lone surrogate, beyond the reader's limits
+    /// (spec §1.5), in a name or a value alike.
+    #[test]
+    fn surrogate_escapes_pair_or_fail() {
+        for text in [
+            &br#"{"a":"BSud83dBSude00"}"#[..],
+            br#"{"BSud83dBSude00":1}"#,
+            br#"{"a":"xBSuDBFFBSuDFFFy","b":"BSuD7FFBSuE000"}"#,
+        ] {
+            let text = text_of(text);
+            assert!(
+                valid(&text),
+                "{}",
+                alloc::string::String::from_utf8_lossy(&text)
+            );
+        }
+        for text in [
+            &br#"{"a":"BSud800"}"#[..],
+            br#"{"a":"BSud800x"}"#,
+            br#"{"a":"BSud800BSn"}"#,
+            br#"{"a":"BSud800BSud800"}"#,
+            br#"{"a":"BSud800BSu0041"}"#,
+            br#"{"a":"BSudc00"}"#,
+            br#"{"a":"BSudfffBSud800"}"#,
+            br#"{"BSud800":1}"#,
+            br#"{"a":[{"b":"xBSudbffy"}]}"#,
+        ] {
+            let text = text_of(text);
+            assert!(
+                !valid(&text),
+                "{}",
+                alloc::string::String::from_utf8_lossy(&text)
+            );
+        }
+    }
+
+    /// The key `serde_json` reserves for a number it holds as text is beyond the reader's limits at
+    /// any depth, spelt plainly or with escapes; as a value it is an ordinary string.
+    #[test]
+    fn the_reserved_number_key_fails() {
+        for text in [
+            &br#"{"$serde_json::private::Number":"1"}"#[..],
+            br#"{"a":[{"b":{"$serde_json::private::Number":"1"}}]}"#,
+            br#"{"BSu0024serde_json::private::Number":"1"}"#,
+        ] {
+            let text = text_of(text);
+            assert!(
+                !valid(&text),
+                "{}",
+                alloc::string::String::from_utf8_lossy(&text)
+            );
+        }
+        assert!(valid(br#"{"a":"$serde_json::private::Number"}"#));
+        assert!(valid(br#"{"$serde_json::private::Numbers":"1"}"#));
+    }
+
+    /// `BS` stands for a backslash, so the cases read without doubled escapes.
+    fn text_of(text: &[u8]) -> alloc::vec::Vec<u8> {
+        alloc::string::String::from_utf8_lossy(text)
+            .replace("BS", "\\")
+            .into_bytes()
+    }
 }

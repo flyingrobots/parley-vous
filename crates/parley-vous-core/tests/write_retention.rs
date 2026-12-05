@@ -4197,3 +4197,55 @@ fn a_last_line_nested_beyond_the_reader_limit_is_unverified() {
     let because = step["because"].as_str().unwrap();
     assert!(because.contains("nests deeper"), "{because}");
 }
+
+/// Whether a head over 64 KiB that is `huge_head` changed by `from` -> `to` keeps the receipt
+/// and its sidecars, and is not counted.
+fn huge_head_variant_survives(label: &str, from: &str, to: &str) {
+    let mut w = world();
+    let head = huge_head(label, "parley-vous.receipt.head", true);
+    assert!(head.len() > 64 * 1024);
+    assert!(head.contains(from), "{label}");
+    let head = head.replacen(from, to, 1);
+    plant_bytes(
+        &mut w.fs,
+        &file(label),
+        (head + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    sidecars(&mut w.fs, label, &["4.json"]);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WithinCount { counted: 1 },
+        "{label}"
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file(label))), "{label}");
+    assert!(
+        exists(&w.fs, &format!("{DIR}/{}/4.json", rid(label))),
+        "{label}"
+    );
+}
+
+// Round 15, the gap closed: a head the reader holds back as beyond its limits (spec §1.5) has
+// no identity. A lone high surrogate escape in a value of a long head.
+#[test]
+fn a_huge_head_with_a_lone_high_surrogate_is_not_counted() {
+    huge_head_variant_survives("LONEHIGH", "\"big\":\"xxxx", "\"big\":\"\\ud800xxxx");
+}
+
+// A lone low surrogate escape in a value of a long head.
+#[test]
+fn a_huge_head_with_a_lone_low_surrogate_is_not_counted() {
+    huge_head_variant_survives("LONELOW", "\"big\":\"xxxx", "\"big\":\"\\udc00xxxx");
+}
+
+// The key serde_json reserves for a number it holds as text, nested in a long head.
+#[test]
+fn a_huge_head_with_the_reserved_number_key_is_not_counted() {
+    huge_head_variant_survives(
+        "RESERVED",
+        "\"resolved\":{",
+        "\"resolved\":{\"n\":{\"$serde_json::private::Number\":\"1\"},",
+    );
+}
