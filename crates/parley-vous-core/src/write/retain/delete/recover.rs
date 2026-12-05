@@ -4,8 +4,9 @@
 use alloc::collections::BTreeMap;
 use alloc::format;
 
-use super::super::candidates::head_is_of_run;
+use super::super::candidates::head_identity;
 use super::super::{Recovery, Stop, StopAt, StrandCause};
+use super::names::owner_of;
 use super::{Part, give_name_back, parse, stop};
 use crate::port::{DirHandle, Filesystem, FsErrorKind};
 
@@ -17,7 +18,6 @@ use crate::port::{DirHandle, Filesystem, FsErrorKind};
 pub(in crate::write::retain) fn recover<F: Filesystem>(
     fs: &mut F,
     dir: DirHandle,
-    tool: &str,
 ) -> Result<Recovery, (Recovery, Stop)> {
     let mut recovery = Recovery::default();
     let mut names = match fs.list_dir_in(dir, "") {
@@ -37,7 +37,7 @@ pub(in crate::write::retain) fn recover<F: Filesystem>(
     }
     let mut stopped = None;
     for bundle in bundles.values() {
-        if let Err(kind) = recover_bundle(fs, dir, tool, bundle, &mut recovery) {
+        if let Err(kind) = recover_bundle(fs, dir, bundle, &mut recovery) {
             stopped = Some(stop(StopAt::Recovery, kind));
             break;
         }
@@ -64,7 +64,6 @@ struct Aside<'a> {
 fn recover_bundle<F: Filesystem>(
     fs: &mut F,
     dir: DirHandle,
-    tool: &str,
     bundle: &Aside<'_>,
     recovery: &mut Recovery,
 ) -> Result<(), FsErrorKind> {
@@ -89,13 +88,18 @@ fn recover_bundle<F: Filesystem>(
     let Some(part) = &bundle.sidecars else {
         return Ok(());
     };
-    // One rule for every branch: sidecars go back only behind the receipt of their own run (its
-    // head's `run` is the stem, its `tool` this tool's), since a run id is unique with high
-    // probability and a tool name is not. A receipt replaced before it was moved aside is given
-    // its name back, alone.
+    // One rule for every branch: sidecars go back only behind the receipt of their own run: its
+    // head's `run` is the stem and its `tool` has the digest the sidecars' name records (the
+    // tool that moved them aside, not the one recovering). A run id is unique only with high
+    // probability, so the run alone does not identify it; a receipt replaced before it was
+    // moved aside is given its name back, alone.
     let theirs = match owner {
         None => Ok(false),
-        Some(at) => head_is_of_run(fs, dir, &at, tool, part.stem),
+        Some(at) => head_identity(fs, dir, &at).map(|identity| {
+            identity.is_some_and(|(owner_tool, run)| {
+                run == part.stem && part.owner == Some(owner_of(&owner_tool).as_str())
+            })
+        }),
     };
     match theirs {
         Ok(true) => {

@@ -96,8 +96,9 @@
 //! 13. **A host error stops the pass.** A host error at any step (recovery, the scan, a
 //!     judgment, a bundle's quarantine or check, its deletion) ends the pass after the rollback
 //!     its step needs, the ownership rule still applying: no later scan, judgment or deletion is
-//!     made, and the outcome says where and the error's kind (`Stopped`, or `Deleted`'s
-//!     `stopped`). A moved sidecar entry that cannot be looked at stays quarantined and is
+//!     made, and the outcome says where and the error's kind (`Stopped`, or the `stopped` of
+//!     `Deleted` or, for a dry run, `WouldDelete`, whose step then says it could not determine
+//!     what else it would do). A moved sidecar entry that cannot be looked at stays quarantined and is
 //!     reported. A confirmed condition (a bundle spared, a receipt changed, gone or no longer
 //!     this tool's) does not stop the pass. The excess is recomputed as the pass goes: a receipt
 //!     confirmed gone or no longer this tool's no longer counts, so the pass never deletes below
@@ -542,9 +543,22 @@ fn live_pass<F: Filesystem, R: Randomness>(
     }
     // A recovery that meets a host error, its listing's included, stops the pass: nothing is
     // scanned or deleted.
-    let (recovery, outcome) = match delete::recover(fs, dir, &declared.tool) {
+    let (recovery, outcome) = match delete::recover(fs, dir) {
         Ok(recovery) => {
-            let outcome = decide(fs, randomness, place, declared, policy, dir);
+            // A stem where recovery left something stranded is not settled: no bundle there is
+            // deleted, since what is at the stem may not be its sidecars.
+            let conflicts: Vec<String> = recovery
+                .stranded
+                .iter()
+                .map(|entry| {
+                    let stem = entry
+                        .receipt
+                        .strip_suffix(".jsonl")
+                        .unwrap_or(&entry.receipt);
+                    String::from(stem)
+                })
+                .collect();
+            let outcome = decide(fs, randomness, place, declared, policy, dir, &conflicts);
             (recovery, outcome)
         }
         Err((recovery, stop)) => (recovery, RetentionOutcome::Stopped(stop)),
@@ -579,7 +593,7 @@ impl Pass {
                 receipts,
                 spared,
                 conflicted,
-                stopped: stopped.filter(|_| false),
+                stopped,
             },
             other => other,
         };
@@ -602,6 +616,7 @@ fn decide<F: Filesystem, R: Randomness>(
     declared: &Declared,
     policy: Retention,
     dir: DirHandle,
+    conflicts: &[String],
 ) -> RetentionOutcome {
     let own = place.path.rsplit('/').next().unwrap_or_default();
     let scan_stop = |kind| {
@@ -635,6 +650,7 @@ fn decide<F: Filesystem, R: Randomness>(
         dir_path: &place.dir,
         tool: &declared.tool,
         reference,
+        conflicts,
     };
     deleting.delete(fs, randomness, &candidates, excess, counted)
 }

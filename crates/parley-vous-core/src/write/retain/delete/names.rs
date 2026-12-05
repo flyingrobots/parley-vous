@@ -4,6 +4,7 @@
 use alloc::string::String;
 
 use super::super::{StrandCause, Stranded};
+use crate::digest::sha256_hex;
 use crate::port::Randomness;
 use crate::write::line::RunId;
 
@@ -31,15 +32,29 @@ pub(super) struct Bundle {
 }
 
 impl Bundle {
-    pub(super) fn new(receipt: &str, token: &str) -> Self {
+    /// The bundle of `receipt`, written by `tool`, under `token`.
+    pub(super) fn new(receipt: &str, token: &str, tool: &str) -> Self {
         let stem = receipt.strip_suffix(".jsonl").unwrap_or(receipt);
+        let owner = owner_of(tool);
         Self {
             receipt: String::from(receipt),
             stem: String::from(stem),
             held: alloc::format!("{QUARANTINE_PREFIX}{token}-{stem}{HELD}"),
-            sidecars: alloc::format!("{QUARANTINE_PREFIX}{token}-{stem}{SIDECARS}"),
+            sidecars: alloc::format!("{QUARANTINE_PREFIX}{token}-{stem}-{owner}{SIDECARS}"),
         }
     }
+}
+
+/// How many hexadecimal digits of the owning tool's digest a sidecar quarantine name carries.
+const OWNER_DIGITS: usize = 16;
+
+/// The owner a sidecar quarantine name records: the first [`OWNER_DIGITS`] lowercase
+/// hexadecimal digits of the SHA-256 of `tool`, the tool's name as its head publishes it. Run
+/// ids are unique only with high probability, so sidecars go back only behind a receipt whose
+/// head's tool has this digest and whose run is the stem.
+pub(super) fn owner_of(tool: &str) -> String {
+    let digest = sha256_hex(tool.as_bytes());
+    String::from(digest.get(..OWNER_DIGITS).unwrap_or(&digest))
 }
 
 /// One part of a bundle under its quarantine name.
@@ -49,6 +64,8 @@ pub(super) struct Part<'a> {
     pub(super) stem: &'a str,
     /// The receipt (`.held`), or its sidecar directory (`.sidecars`).
     pub(super) held: bool,
+    /// For sidecars, the owning tool's digest ([`owner_of`]) the name records.
+    pub(super) owner: Option<&'a str>,
 }
 
 /// The parts of a quarantine name, or `None` for any other name.
@@ -59,17 +76,24 @@ pub(super) fn parse(name: &str) -> Option<Part<'_>> {
         return None;
     }
     let rest = rest.get(TOKEN_DIGITS..)?.strip_prefix('-')?;
-    let (stem, held) = match rest.strip_suffix(HELD) {
-        Some(stem) => (stem, true),
-        None => (rest.strip_suffix(SIDECARS)?, false),
+    // `<stem>.held`, or `<stem>-<owner>.sidecars`: a run id has no `-`, so the owner is what
+    // follows the last one.
+    let (stem, held, owner) = if let Some(stem) = rest.strip_suffix(HELD) {
+        (stem, true, None)
+    } else {
+        let (stem, owner) = rest.strip_suffix(SIDECARS)?.rsplit_once('-')?;
+        let shaped = owner.len() == OWNER_DIGITS && owner.bytes().all(|b| HEX.contains(&b));
+        (stem, false, Some(shaped.then_some(owner)?))
     };
-    // Only what this module generates: a 32-digit lowercase token and a run id.
+    // Only what this module generates: a 32-digit lowercase token, a run id and, for sidecars,
+    // a 16-digit lowercase owner.
     RunId::parse(stem)?;
     Some(Part {
         name,
         token,
         stem,
         held,
+        owner,
     })
 }
 

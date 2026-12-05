@@ -169,6 +169,19 @@ pub(super) fn head_is_of_run<F: Filesystem>(
     }))
 }
 
+/// The `tool` and `run` the first line of `name` names, when it is a protocol `receipt.head`
+/// with both as strings; `None` when it is confirmed not one. A host error is returned.
+pub(super) fn head_identity<F: Filesystem>(
+    fs: &F,
+    dir: DirHandle,
+    name: &str,
+) -> Checked<Option<(String, String)>> {
+    Ok(read_head(fs, dir, name)?.and_then(|head| {
+        let field = |key: &str| head.get(key).and_then(Value::as_str).map(String::from);
+        Some((field("tool")?, field("run")?))
+    }))
+}
+
 /// The first line of `name` when it is a `receipt.head` no longer than [`HEAD_READ_LIMIT`];
 /// `None` when it is confirmed not one (nothing there, empty, not JSON, not a protocol head, too
 /// long). A read error other than `NotFound` is returned.

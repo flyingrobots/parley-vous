@@ -212,31 +212,23 @@ impl RetentionOutcome {
                 counted,
                 receipts,
                 spared,
-                ..
-            } => {
-                counts(&mut detail, *counted, count);
-                detail.insert(String::from("receipts"), strings(receipts));
-                let mut because = alloc::format!(
-                    "{}; a dry run performs no retention deletion (§4.3)",
-                    exceeded(*counted, count)
-                );
-                if !spared.is_empty() {
-                    detail.insert(String::from("spared"), strings(spared));
-                    because.push_str(SPARED_BECAUSE);
-                }
-                (
-                    alloc::format!(
-                        "retention: would delete {} receipt bundle(s)",
-                        receipts.len()
-                    ),
-                    because,
-                )
-            }
+                conflicted,
+                stopped,
+            } => would_delete(
+                &mut detail,
+                *counted,
+                count,
+                receipts,
+                spared,
+                conflicted,
+                *stopped,
+            ),
             Self::Deleted {
                 counted,
                 receipts,
                 unfinished,
                 spared,
+                conflicted,
                 stopped,
                 stranded,
                 ..
@@ -247,6 +239,7 @@ impl RetentionOutcome {
                     "{}; the oldest completed bundles are deleted with their sidecars (§5.1)",
                     exceeded(*counted, count)
                 );
+                note_conflicted(&mut detail, &mut because, conflicted);
                 note_unfinished_parts(
                     &mut detail,
                     &mut because,
@@ -262,6 +255,51 @@ impl RetentionOutcome {
             }
         };
         Some(step(decision, because, detail))
+    }
+}
+
+/// A dry run's decision: what it would delete and spare, and where a host error stopped it.
+fn would_delete(
+    detail: &mut Map<String, Value>,
+    counted: u64,
+    count: u64,
+    receipts: &[String],
+    spared: &[String],
+    conflicted: &[String],
+    stopped: Option<Stop>,
+) -> (String, String) {
+    counts(detail, counted, count);
+    detail.insert(String::from("receipts"), strings(receipts));
+    let mut because = alloc::format!(
+        "{}; a dry run performs no retention deletion (§4.3)",
+        exceeded(counted, count)
+    );
+    if !spared.is_empty() {
+        detail.insert(String::from("spared"), strings(spared));
+        because.push_str(SPARED_BECAUSE);
+    }
+    note_conflicted(detail, &mut because, conflicted);
+    if let Some(stop) = stopped {
+        detail.insert(String::from("stopped"), stop_value(stop));
+        because.push_str("; could not determine what else it would do: ");
+        because.push_str(&stop_text(stop));
+    }
+    (
+        alloc::format!(
+            "retention: would delete {} receipt bundle(s)",
+            receipts.len()
+        ),
+        because,
+    )
+}
+
+/// Adds to a step the bundles spared for a recovery conflict at their stem.
+fn note_conflicted(detail: &mut Map<String, Value>, because: &mut String, conflicted: &[String]) {
+    if !conflicted.is_empty() {
+        detail.insert(String::from("conflicted"), strings(conflicted));
+        because.push_str(
+            "; the bundles in conflicted are spared, since recovery left something at their stem unresolved and what is there may not be their sidecars",
+        );
     }
 }
 
