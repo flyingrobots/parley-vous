@@ -51,6 +51,7 @@ extern crate alloc;
 pub mod bridge;
 mod contain;
 pub mod digest;
+pub mod doctor;
 pub mod format;
 pub mod location;
 pub mod memory;
