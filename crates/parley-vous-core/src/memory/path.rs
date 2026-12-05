@@ -57,6 +57,18 @@ pub(super) fn resolve(
     path: &str,
     last: Last,
 ) -> Result<String, FsError> {
+    resolve_noting(nodes, path, last, &mut Vec::new())
+}
+
+/// [`resolve`], noting in `links` the key of every symbolic link it follows, in the order it
+/// follows them, links reached through another link's target included: the trust rule checks the
+/// directory that holds each one.
+pub(super) fn resolve_noting(
+    nodes: &BTreeMap<String, Node>,
+    path: &str,
+    last: Last,
+    links: &mut Vec<String>,
+) -> Result<String, FsError> {
     normalised(path)?;
     let mut pending: VecDeque<String> = components(path);
     let mut resolved: Vec<String> = Vec::new();
@@ -97,6 +109,7 @@ pub(super) fn resolve(
                         format_owned("too many symbolic links: ", path),
                     ));
                 }
+                links.push(key.clone());
                 resolved.pop();
                 if target.starts_with('/') {
                     resolved.clear();

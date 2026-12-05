@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use super::{MemoryFilesystem, Node, Owner, STICKY, error};
 use crate::memory::fault::{Fault, Op};
-use crate::memory::path::{Last, child, child_prefix, normalised, parent, resolve};
+use crate::memory::path::{Last, child, child_prefix, normalised, parent, resolve, resolve_noting};
 use crate::port::{
     Access, ByteWindow, DirHandle, EntryKind, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata,
 };
@@ -203,6 +203,7 @@ impl Filesystem for MemoryFilesystem {
             None => return Err(error(FsErrorKind::NotFound, "no such directory: ", path)),
         };
         self.require_secure_chain(path)?;
+        self.require_links_held_securely(path)?;
         let id = self.next_handle;
         self.next_handle += 1;
         self.handles.insert(id, directory);
@@ -234,7 +235,7 @@ impl Filesystem for MemoryFilesystem {
             // through it does; a handle opened to read has containment only.
             let held = self.held_path(dir)?;
             if !self.readers.contains(&dir.get()) {
-                self.require_trusted(&held)?;
+                self.require_held_trusted(&held)?;
             }
             return self.list_dir(&held);
         }
@@ -485,7 +486,7 @@ impl MemoryFilesystem {
         // A handle opened to read has containment, not the secure-path rule.
         let trust = !self.readers.contains(&dir.get());
         if trust {
-            self.require_trusted(&current)?;
+            self.require_held_trusted(&current)?;
         }
         let Some((last, middle)) = names.split_last() else {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
@@ -541,7 +542,7 @@ impl MemoryFilesystem {
             ));
         }
         let mut current = self.held_path(dir)?;
-        self.require_trusted(&current)?;
+        self.require_held_trusted(&current)?;
         let Some((last, middle)) = names.split_last() else {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
         };
@@ -647,13 +648,17 @@ impl MemoryFilesystem {
     /// canonicalised at placement: neither kind of host checks them.
     fn require_path_trust(&self, path: &str, key: &str) -> Result<(), FsError> {
         self.require_dir_trusted(parent(key))?;
-        for (at, _) in path.match_indices('/').skip(1) {
-            let prefix = path.get(..at).unwrap_or("");
-            let own = resolve(&self.nodes, prefix, Last::NoFollow)?;
-            if matches!(self.nodes.get(&own), Some(Node::Symlink { .. })) {
-                let holder = parent(prefix);
-                self.require_dir_trusted(holder)?;
-            }
+        self.require_links_held_securely(path)
+    }
+
+    /// The directory holding every link the resolver follows on `path` is one only this user can
+    /// write: links before the last component, a final link, and links reached through another
+    /// link's target, each checked where it is held, as the resolver meets them.
+    fn require_links_held_securely(&self, path: &str) -> Result<(), FsError> {
+        let mut links = Vec::new();
+        resolve_noting(&self.nodes, path, Last::Follow, &mut links)?;
+        for link in &links {
+            self.require_dir_trusted(parent(link))?;
         }
         Ok(())
     }
@@ -696,11 +701,42 @@ impl MemoryFilesystem {
                 }
             }
         }
+        // A writable sticky directory is accepted only with this user's directory below it: one
+        // that ends the chain is a directory others can write.
+        if sticky_above {
+            return Err(error(
+                FsErrorKind::Other,
+                "a sticky directory others can write, with no directory of this user's below it: ",
+                &end,
+            ));
+        }
         Ok(())
     }
 
     fn require_dir_trusted(&self, dir: &str) -> Result<(), FsError> {
         self.require_secure_chain(dir)
+    }
+
+    /// The held directory itself, under the anchor rule it was opened by: this user's or root's,
+    /// and writable by neither group nor other (a root-owned `0755` anchor qualifies). Beneath it,
+    /// [`Self::require_trusted`]'s user-only rule applies.
+    fn require_held_trusted(&self, path: &str) -> Result<(), FsError> {
+        let key = resolve(&self.nodes, path, Last::NoFollow)?;
+        match self.nodes.get(&key) {
+            Some(Node::Directory { id, .. }) => {
+                let (owner, mode) = self.attrs.get(id).copied().unwrap_or((Owner::User, 0o755));
+                if matches!(owner, Owner::User | Owner::Root) && mode & 0o022 == 0 {
+                    Ok(())
+                } else {
+                    Err(error(
+                        FsErrorKind::Other,
+                        "not a directory only this user can write (or root, for a held anchor): ",
+                        path,
+                    ))
+                }
+            }
+            _ => Ok(()),
+        }
     }
 
     /// A directory beneath a held one is this user's alone to write.
