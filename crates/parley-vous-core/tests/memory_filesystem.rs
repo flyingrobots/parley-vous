@@ -1123,3 +1123,69 @@ fn rename_in_moves_a_name_that_is_not_unicode_with_its_directory() {
     fs.create_dir_all("/work/a", Access::Default).unwrap();
     assert_eq!(fs.list_dir("/work/a").unwrap(), Vec::<String>::new());
 }
+
+// flyingrobots/parley-vous#301: the test double's own helpers and handle operations, against the
+// port's contract.
+
+#[test]
+fn move_dir_refuses_a_file_a_destination_inside_the_source_and_the_root() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/f", b"x", Access::Default).unwrap();
+    fs.create_dir_all("/work/d", Access::Default).unwrap();
+    assert_eq!(
+        fs.move_dir("/work/f", "/work/g").unwrap_err().kind(),
+        FsErrorKind::Other,
+        "a file is not a directory"
+    );
+    assert!(fs.read("/work/f").is_ok(), "the refused source is untouched");
+    assert_eq!(
+        fs.move_dir("/work/d", "/work/d/inner").unwrap_err().kind(),
+        FsErrorKind::InvalidPath,
+        "a directory cannot move inside itself"
+    );
+    assert_eq!(fs.list_dir("/work/d").unwrap(), Vec::<String>::new());
+    assert_eq!(
+        fs.move_dir("/", "/elsewhere").unwrap_err().kind(),
+        FsErrorKind::InvalidPath,
+        "the root does not move"
+    );
+}
+
+#[test]
+fn move_dir_takes_a_name_that_is_not_unicode_with_the_directory() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/d", Access::Default).unwrap();
+    fs.add_name_not_unicode("/work/d").unwrap();
+    fs.move_dir("/work/d", "/work/e").unwrap();
+    assert_eq!(
+        fs.list_dir("/work/e").unwrap_err().kind(),
+        FsErrorKind::NotUnicode
+    );
+    fs.create_dir_all("/work/d", Access::Default).unwrap();
+    assert_eq!(fs.list_dir("/work/d").unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn open_dir_of_an_absent_path_is_not_found() {
+    let mut fs = with_work_dir();
+    assert_eq!(
+        fs.open_dir("/work/absent").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+}
+
+#[test]
+fn create_new_in_refuses_a_nul_before_it_makes_any_directory() {
+    let mut fs = with_work_dir();
+    let dir = fs.open_dir("/work").unwrap();
+    for relative in ["a/b\0c/f", "a/b/f\0"] {
+        assert_eq!(
+            fs.create_new_in(dir, relative, b"x", Access::Default)
+                .unwrap_err()
+                .kind(),
+            FsErrorKind::InvalidPath,
+            "{relative:?}"
+        );
+        assert!(fs.metadata("/work/a").is_err(), "nothing was made: {relative:?}");
+    }
+}
