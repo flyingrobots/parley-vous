@@ -363,7 +363,10 @@ fn a_transform_that_withholds_everything_leaves_the_opening_line_alone() {
     assert_eq!(stream_warnings(&p), 0);
     assert_eq!(withheld_warnings(&receipt_text(&h, &run)).len(), 0);
     let receipt_lines = parsed(&receipt_text(&h, &run)).len();
-    assert_eq!(run.withheld_from_history(), receipt_lines as u64);
+    assert_eq!(
+        run.withheld_from_history(),
+        u64::try_from(receipt_lines).unwrap()
+    );
 }
 
 // PE-23g
@@ -580,7 +583,10 @@ fn a_transform_that_fails_on_every_line_cannot_warn_about_its_own_warning() {
     }
     assert_eq!(receipt.last().unwrap()["event"], "end");
     assert_eq!(segment(&h).len(), 1, "the opening line alone");
-    assert_eq!(run.withheld_from_history(), receipt.len() as u64);
+    assert_eq!(
+        run.withheld_from_history(),
+        u64::try_from(receipt.len()).unwrap()
+    );
 }
 
 // PE-23m
@@ -1162,7 +1168,10 @@ fn a_projected_number_that_breaks_its_bound_is_withheld_and_no_rounded_copy_reac
         let found = withheld_warnings(&receipt_text(&h, &run));
         assert_eq!(found.len(), 1, "{which}");
         assert_eq!(found[0]["code"], TRANSFORM_INVALID_CODE, "{which}");
-        assert!(!text(&h, SEGMENT).contains(&token[..16]), "{which}");
+        assert!(
+            !text(&h, SEGMENT).contains(token.get(..16).unwrap()),
+            "{which}"
+        );
     }
 }
 
@@ -1184,4 +1193,31 @@ fn a_transform_that_restores_a_numeric_secret_is_withheld_as_unredacted() {
         assert!(!text(&h, SEGMENT).contains("900719925474099312"), "{token}");
         assert!(!stream(&p, StreamName::Stderr).contains("900719925474099312"));
     }
+}
+
+#[test]
+fn a_protocol_pair_is_re_validated_against_the_shipped_schema_whatever_the_tool_holds() {
+    let mut h = host();
+    let mut p = proc();
+    let drop_because = tf(|mut r| {
+        if r["decision"] == "read" {
+            r.as_object_mut().unwrap().remove("because");
+        }
+        Ok(Some(r))
+    });
+    let mut run = start_with(&mut h, &mut p, how("count"), |run| {
+        // A document that accepts anything, held for the protocol's own step.
+        run.hold_schema("parley-vous.receipt.step", "1.0.0", json!({}));
+        run.project_history(named("careless"), drop_because)
+            .unwrap();
+    });
+    assert_eq!(short_run(&mut h, &mut p, &mut run), 0);
+    assert_eq!(at_seq(&segment(&h), STEP_SEQ), None);
+    let found = withheld_warnings(&receipt_text(&h, &run));
+    assert_eq!(
+        found.len(),
+        2,
+        "the step, and the result no document is held for"
+    );
+    assert_eq!(found[0]["code"], TRANSFORM_INVALID_CODE);
 }

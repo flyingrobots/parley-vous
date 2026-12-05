@@ -50,6 +50,14 @@
 //! received stays there, even of a run that is then abandoned and takes its receipt back
 //! ([`Run::abort`](crate::write::Run::abort)).
 //!
+//! # The transform
+//!
+//! A run may project its copy with a [`HistoryTransform`]
+//! ([`Run::project_history`](crate::write::Run::project_history)): the receipt is never projected,
+//! and what the transform returns reaches the stream only under the rules of the `project`
+//! module, each fail closed. The stream's copy then opens with a `parley-vous.history.transform`
+//! line, and a line the transform withholds is a warning, never a failure.
+//!
 //! # Retention by day
 //!
 //! [`Run::retain_history`](crate::write::Run::retain_history) keeps
@@ -93,6 +101,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 pub use day::{HISTORY_DEFAULT_DAYS, HISTORY_MAX_DAYS, history_days};
+pub(crate) use project::WithheldLine;
 pub use project::{
     HistoryTransform, NUMBER_UNREPRESENTABLE_CODE, TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE,
     TRANSFORM_UNCHECKABLE_CODE, TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity,
@@ -112,6 +121,7 @@ use crate::port::{
 use crate::write::discovery::Bookkeeping;
 use crate::write::secrets::SecretSet;
 use day::Day;
+use project::{Projected, Projection};
 
 /// The variable that names the stream's directory, or switches the stream off.
 pub const HISTORY_ENV: &str = "PARLEY_VOUS_HISTORY";
@@ -144,6 +154,16 @@ pub(crate) struct Stream {
     failed: bool,
     /// The failure not yet told to the run.
     unreported: Option<FsErrorKind>,
+    /// The transform that projects the stream's copy, when one is configured (the `project`
+    /// module).
+    projection: Option<Box<Projection>>,
+    /// How many lines the transform kept off the stream.
+    withheld: u64,
+    /// The warnings of withheld lines not yet told to the run.
+    withheld_unreported: Vec<WithheldLine>,
+    /// The line being mirrored is a warning about a withheld line: one withheld in turn raises no
+    /// warning of its own, so one failure cannot raise another for ever.
+    quiet: bool,
 }
 
 /// Where the environment asks for the stream.
@@ -310,6 +330,10 @@ impl History {
             handle: Some(handle),
             failed: false,
             unreported: None,
+            projection: None,
+            withheld: 0,
+            withheld_unreported: Vec::new(),
+            quiet: false,
         }))
     }
 
@@ -337,18 +361,121 @@ impl History {
         }
     }
 
-    /// Appends one line the receipt took whole. A failure ends the stream for the run and is
-    /// held until [`History::take_failure`].
-    pub(crate) fn mirror<F: Filesystem>(&mut self, fs: &mut F, bytes: &[u8]) {
+    /// Appends one line the receipt took whole, or its projection when a transform is configured
+    /// (`secrets` are the run's, which a projection must not restore). A failure ends the stream
+    /// for the run and is held until [`History::take_failure`]; a line the transform withheld is
+    /// counted, and its warning held until [`History::take_withheld`].
+    pub(crate) fn mirror<F: Filesystem>(&mut self, fs: &mut F, bytes: &[u8], secrets: &SecretSet) {
         let Self::Open(stream) = self else {
             return;
         };
         let Some(dir) = stream.handle.filter(|_| !stream.failed) else {
             return;
         };
+        let projected;
+        let bytes = match stream.projection.as_mut() {
+            None => bytes,
+            Some(projection) => match projection.project(bytes, secrets) {
+                Projected::Line(line) => {
+                    projected = line;
+                    &projected
+                }
+                Projected::Withheld(warning) => {
+                    stream.withheld += 1;
+                    if let Some(warning) = warning
+                        && !stream.quiet
+                    {
+                        stream.withheld_unreported.push(warning);
+                    }
+                    return;
+                }
+            },
+        };
         if let Err(e) = append_line(fs, dir, &stream.name, bytes) {
             stream.failed = true;
             stream.unreported = Some(e.kind());
+        }
+    }
+
+    /// Configures the transform that projects the stream's copy. A run with no stream has nothing
+    /// to project, and keeps nothing.
+    pub(crate) fn project(
+        &mut self,
+        identity: TransformIdentity,
+        transform: Box<dyn HistoryTransform>,
+    ) {
+        if let Self::Open(stream) = self {
+            stream.projection = Some(Box::new(Projection::new(identity, transform)));
+        }
+    }
+
+    /// Holds a tool's schema document for re-validating a projected line of its pair.
+    pub(crate) fn hold_schema(&mut self, id: &str, version: &str, document: &serde_json::Value) {
+        if let Self::Open(stream) = self
+            && let Some(projection) = stream.projection.as_mut()
+        {
+            projection.hold_schema(id, version, document.clone());
+        }
+    }
+
+    /// The identity of the transform whose opening line is still to be written: a transform is
+    /// configured, the stream is open and working, and no line has been written for it.
+    pub(crate) fn to_announce(&self) -> Option<&TransformIdentity> {
+        let Self::Open(stream) = self else {
+            return None;
+        };
+        if stream.failed || stream.handle.is_none() {
+            return None;
+        }
+        stream
+            .projection
+            .as_ref()
+            .filter(|p| p.opened.is_none())
+            .map(|p| &p.identity)
+    }
+
+    /// Appends the opening line of the projected copy, which took `seq` and reaches no other
+    /// sink. The `seq` is kept whatever the append did: the receipt has no line there either way.
+    pub(crate) fn announce<F: Filesystem>(&mut self, fs: &mut F, bytes: &[u8], seq: u64) {
+        let Self::Open(stream) = self else {
+            return;
+        };
+        let Some(projection) = stream.projection.as_mut() else {
+            return;
+        };
+        projection.opened = Some(seq);
+        let Some(dir) = stream.handle.filter(|_| !stream.failed) else {
+            return;
+        };
+        if let Err(e) = append_line(fs, dir, &stream.name, bytes) {
+            stream.failed = true;
+            stream.unreported = Some(e.kind());
+        }
+    }
+
+    /// The opening line's `seq` and the transform's identity, once the line has taken its `seq`.
+    pub(crate) fn announced(&self) -> Option<(u64, &TransformIdentity)> {
+        let projection = self.stream()?.projection.as_ref()?;
+        Some((projection.opened?, &projection.identity))
+    }
+
+    /// The warnings of withheld lines, once each, for the run to write.
+    pub(crate) fn take_withheld(&mut self) -> Vec<WithheldLine> {
+        match self {
+            Self::Open(stream) => core::mem::take(&mut stream.withheld_unreported),
+            _ => Vec::new(),
+        }
+    }
+
+    /// How many lines the transform kept off the stream.
+    pub(crate) fn withheld(&self) -> u64 {
+        self.stream().map_or(0, |stream| stream.withheld)
+    }
+
+    /// Says whether the lines mirrored from now on are warnings about withheld lines.
+    pub(crate) fn set_quiet(&mut self, quiet: bool) {
+        if let Self::Open(stream) = self {
+            stream.quiet = quiet;
         }
     }
 

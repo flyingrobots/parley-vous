@@ -7,8 +7,8 @@
 //! the exit status ("A run after its bootstrap line"), redaction against the declared schema
 //! ([`LineWriter::line_checked`]), discovery and command selection ("Discovery and the command"),
 //! the declared inputs and `inv` ("Inputs and `inv`"), retention ("Retention"), and the shared
-//! history stream ("The history stream"). Not built: the history stream's transforms (#284,
-//! #285), the `--human` rendering decision
+//! history stream and its transform ("The history stream"). Not built: the built-in history
+//! transforms (#285), the `--human` rendering decision
 //! (#287), validating a tool record the scrub left unchanged against its schema document (#328),
 //! and the warning for a declared input not read through the writer (#333). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
 //! capability to the package code that still decides it.
@@ -160,6 +160,14 @@
 //! is one `history.write_failed` warning, and the stream ends for the run. Neither changes the exit
 //! status. [`Run::retain_history`] keeps [`history_days`] daily segments and deletes older ones
 //! whole ([`HistoryRetention`]).
+//!
+//! [`Run::project_history`], before the head, configures a [`HistoryTransform`] that projects the
+//! stream's copy, never the receipt's. The copy then opens with a `parley-vous.history.transform`
+//! line naming it ([`TransformIdentity`]), stream only, and the receipt records that line's `seq`
+//! in a step. Each projected line keeps the receipt line's envelope, is withheld when it would
+//! carry a declared secret the receipt line did not carry at that place, and is re-validated
+//! against the schema for its exact pair; a withheld line is one warning naming its `seq`
+//! ([`WithholdCause`]), and never changes the exit status.
 //!
 //! # What each refusal means for the caller
 //!
