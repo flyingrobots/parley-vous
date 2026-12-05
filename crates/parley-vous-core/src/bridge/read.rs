@@ -74,8 +74,8 @@ impl Bridge {
                 Ok((
                     question,
                     QueryOptions {
-                        session,
                         reader,
+                        session,
                         ..QueryOptions::default()
                     },
                 ))

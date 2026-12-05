@@ -934,7 +934,7 @@ mod drilldown {
             let answer = read(&mut world, &request(records));
             assert_eq!(code(&answer), expected, "{answer}");
             assert_eq!(pointers(&answer), [pointer]);
-            assert!(world.stdout().is_empty());
+            assert_eq!(world.stdout(), "");
         }
     }
 }
