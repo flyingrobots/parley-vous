@@ -18,7 +18,8 @@ pub use filesystem::NativeFilesystem;
 
 mod ports;
 pub use ports::{
-    NativeClock, NativeEnvironment, NativeRandomness, NativeStreams, process_arguments,
+    NativeClock, NativeEnvironment, NativeRandomness, NativeStreams, NonUnicodeArgument,
+    process_arguments,
 };
 
 #[cfg(unix)]

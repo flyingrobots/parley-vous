@@ -61,13 +61,39 @@ impl Environment for NativeEnvironment {
     }
 }
 
+/// A process argument cannot be represented in a bridge JSON string (ADR 0001, Table 7).
+/// Its position after the program name is safe to report; the argument itself is never retained.
+#[derive(Debug, PartialEq, Eq)]
+pub struct NonUnicodeArgument {
+    /// Zero-based index into the arguments after the program name.
+    pub index: usize,
+}
+
+impl NonUnicodeArgument {
+    /// The adapter refusal callers can match across language boundaries.
+    pub const CODE: &'static str = "bridge.not_unicode";
+}
+
+impl std::fmt::Display for NonUnicodeArgument {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} at argv[{}]", Self::CODE, self.index)
+    }
+}
+
+impl std::error::Error for NonUnicodeArgument {}
+
 /// Collects arguments after the program name without lossy replacement.
 ///
 /// # Errors
 ///
-/// Returns a non-Unicode environment error if any argument is not UTF-8.
-pub fn process_arguments() -> Result<Vec<String>, EnvError> {
-    std::env::args_os().skip(1).map(unicode).collect()
+/// Returns [`NonUnicodeArgument`] with the first argument position that cannot cross
+/// the UTF-8 bridge boundary.
+pub fn process_arguments() -> Result<Vec<String>, NonUnicodeArgument> {
+    std::env::args_os()
+        .skip(1)
+        .enumerate()
+        .map(|(index, arg)| arg.into_string().map_err(|_| NonUnicodeArgument { index }))
+        .collect()
 }
 
 /// Unix wall time and a monotonic clock with an instance-local origin.

@@ -6,7 +6,7 @@ use std::error::Error;
 use std::process::ExitCode;
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
-    let argv = process_arguments()?;
+    let argv = process_arguments().map_err(|error| error.to_string())?;
     let mut adapter = Adapter::default();
     if argv.first().is_some_and(|arg| arg == "query") {
         let request: ReadRequest = from_line(
