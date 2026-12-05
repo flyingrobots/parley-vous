@@ -220,11 +220,11 @@ pub use discovery::{
 };
 pub use head::{Head, HeadInput, InputDecl, build_head};
 pub use history::{
-    HISTORY_DAYS_ENV, HISTORY_DEFAULT_DAYS, HISTORY_ENV, HISTORY_MAX_DAYS, HistoryNotRetained,
-    HistoryRetained, HistoryRetention, HistoryStop, HistoryStranded, HistoryTransform,
-    HistoryUnavailable, NUMBER_UNREPRESENTABLE_CODE, NoStream, TRANSFORM_FAILED_CODE,
-    TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE, TRANSFORM_UNREDACTED_CODE, TransformFailed,
-    TransformIdentity, WithholdCause, history_days,
+    DeclaredProjection, HISTORY_DAYS_ENV, HISTORY_DEFAULT_DAYS, HISTORY_ENV, HISTORY_MAX_DAYS,
+    HistoryNotRetained, HistoryRefusal, HistoryRetained, HistoryRetention, HistoryStop,
+    HistoryStranded, HistoryTransform, HistoryUnavailable, NUMBER_UNREPRESENTABLE_CODE, NoStream,
+    SuspectedSecrets, TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE,
+    TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity, WithholdCause, history_days,
 };
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
 pub use inputs::{

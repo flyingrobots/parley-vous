@@ -91,6 +91,11 @@
 //!   nothing of the run is in it.
 
 mod day;
+mod declared;
+mod shapes;
+mod suspected;
+pub use declared::DeclaredProjection;
+pub use suspected::SuspectedSecrets;
 mod project;
 mod quarantine;
 mod retain;
@@ -103,9 +108,9 @@ use alloc::vec::Vec;
 pub use day::{HISTORY_DEFAULT_DAYS, HISTORY_MAX_DAYS, history_days};
 pub(crate) use project::WithheldLine;
 pub use project::{
-    HistoryTransform, NUMBER_UNREPRESENTABLE_CODE, TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE,
-    TRANSFORM_UNCHECKABLE_CODE, TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity,
-    WithholdCause,
+    HistoryRefusal, HistoryTransform, NUMBER_UNREPRESENTABLE_CODE, TRANSFORM_FAILED_CODE,
+    TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE, TRANSFORM_UNREDACTED_CODE, TransformFailed,
+    TransformIdentity, WithholdCause,
 };
 pub(crate) use retain::retain_segments;
 pub use retain::{

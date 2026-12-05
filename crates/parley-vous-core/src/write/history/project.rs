@@ -37,7 +37,7 @@
 //!    evaluate, is withheld too (`history.transform_uncheckable`): an unchecked projection is
 //!    never passed off as a checked one.
 //! 5. **Withholding is a warning, never a failure.** A transform that fails
-//!    ([`TransformFailed`]), or returns a record the writer cannot even write (nested past
+//!    ([`enum@TransformFailed`]), or returns a record the writer cannot even write (nested past
 //!    [`MAX_DEPTH`]), withholds the line (`history.transform_failed`). Every withheld line is one
 //!    warning naming its `seq`, on stderr and in the receipt, and none changes the exit status.
 //!    Returning nothing withholds a line with no warning: that is the configured way to narrow.
@@ -50,7 +50,7 @@
 //! uncheckable line the schema pair, which is the tool's public identity.
 //!
 //! A panic inside a transform is not caught here: the core is `no_std`, and an adapter that runs a
-//! transform in another language reports its exception as [`TransformFailed`].
+//! transform in another language reports its exception as [`enum@TransformFailed`].
 
 use alloc::borrow::ToOwned as _;
 use alloc::boxed::Box;
@@ -89,7 +89,7 @@ pub const TRANSFORM_UNREDACTED_CODE: &str = "history.transform_unredacted";
 pub const NUMBER_UNREPRESENTABLE_CODE: &str = "history.number_unrepresentable";
 
 /// The members of the envelope, which are the receipt line's on every copy (§1.3).
-const ENVELOPE: [&str; 5] = ["event", "t", "seq", "run", "_schema"];
+pub(super) const ENVELOPE: [&str; 5] = ["event", "t", "seq", "run", "_schema"];
 
 /// How many of the numbers a `history.number_unrepresentable` warning names, and how many
 /// characters of each.
@@ -132,17 +132,72 @@ impl TransformIdentity {
     }
 }
 
-/// A transform failed on a record: the line is withheld (`history.transform_failed`). It carries
-/// nothing, so nothing a transform said can reach a sink.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TransformFailed;
+/// A transform failed, or explicitly withheld a line with a diagnostic.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TransformFailed {
+    /// The callback could not project the line. Its exception text is private.
+    Failed,
+    /// A structured refusal the writer checks before reporting.
+    Refused(HistoryRefusal),
+}
+
+/// The original fieldless callback failure, retained for existing transforms.
+#[allow(
+    non_upper_case_globals,
+    reason = "preserves the original public unit constructor"
+)]
+pub const TransformFailed: TransformFailed = TransformFailed::Failed;
+
+/// A tool-supplied diagnostic for a withheld stream line.
+#[derive(Clone, PartialEq, Eq)]
+pub struct HistoryRefusal {
+    code: String,
+    problem: String,
+    remedy: Option<String>,
+}
+
+impl core::fmt::Debug for HistoryRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("HistoryRefusal").finish_non_exhaustive()
+    }
+}
+
+impl TransformFailed {
+    /// Builds a refusal with the caller's code and explanation. Invalid codes and empty
+    /// explanations become ordinary callback failures. The projection also checks the code
+    /// against the active run's declared secrets before any diagnostic can leave the process.
+    pub fn refuse(code: &str, problem: &str, remedy: Option<&str>) -> Self {
+        if !crate::format::code(code) || problem.is_empty() {
+            return Self::Failed;
+        }
+        Self::Refused(HistoryRefusal {
+            code: code.into(),
+            problem: problem.into(),
+            remedy: remedy.map(String::from),
+        })
+    }
+
+    /// Reads the refusal fields supplied by a dynamically typed callback. Only strings
+    /// can be a code or a problem, and a non-string optional remedy is dropped.
+    pub fn from_refusal(fields: &Value) -> Self {
+        match (
+            fields.get("code").and_then(Value::as_str),
+            fields.get("problem").and_then(Value::as_str),
+        ) {
+            (Some(code), Some(problem)) => {
+                Self::refuse(code, problem, fields.get("remedy").and_then(Value::as_str))
+            }
+            _ => Self::Failed,
+        }
+    }
+}
 
 /// A projection of one record for the stream's copy of a run (spec §8): configured in code with
 /// [`Run::project_history`](crate::write::Run::project_history), never by the environment.
 ///
 /// It is handed the record the receipt holds, as one JSON object, and returns the record to put
 /// on the stream (`Ok(Some(..))`), nothing to withhold the line (`Ok(None)`), or
-/// [`TransformFailed`]. Whatever it returns, the envelope is the receipt line's, and the rules of
+/// [`enum@TransformFailed`]. Whatever it returns, the envelope is the receipt line's, and the rules of
 /// this module's documentation hold. A closure `FnMut(Value) -> Result<Option<Value>,
 /// TransformFailed>` is a transform. It is `Send` and `Sync`, so a [`Run`](crate::write::Run)
 /// that stores one can still move to, and be shared with, another thread.
@@ -151,7 +206,7 @@ pub trait HistoryTransform: Send + Sync {
     ///
     /// # Errors
     ///
-    /// [`TransformFailed`] when the transform cannot project it: the line is withheld and warned.
+    /// [`enum@TransformFailed`] when the transform cannot project it: the line is withheld and warned.
     fn project(&mut self, record: Value) -> Result<Option<Value>, TransformFailed>;
 }
 
@@ -165,9 +220,11 @@ where
 }
 
 /// Why a line was withheld from the stream: the code of its warning.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum WithholdCause {
+    /// A checked refusal. Its code is secret-free and its prose has been scrubbed.
+    Refused(HistoryRefusal),
     /// The transform failed, or returned a record the writer cannot write at all
     /// ([`TRANSFORM_FAILED_CODE`]).
     Failed,
@@ -185,8 +242,9 @@ pub enum WithholdCause {
 
 impl WithholdCause {
     /// The code of the warning.
-    pub fn code(self) -> &'static str {
+    pub fn code(&self) -> &str {
         match self {
+            Self::Refused(refusal) => &refusal.code,
             Self::Failed => TRANSFORM_FAILED_CODE,
             Self::Invalid => TRANSFORM_INVALID_CODE,
             Self::Uncheckable => TRANSFORM_UNCHECKABLE_CODE,
@@ -304,6 +362,31 @@ impl Projection {
         }))
     }
 
+    /// Preserve a callback's diagnostic only if its code is safe on every sink.
+    fn refused(
+        &self,
+        mut refusal: HistoryRefusal,
+        secrets: &SecretSet,
+        seq: Option<u64>,
+    ) -> Projected {
+        if secrets.occurs_in(&refusal.code) {
+            return self.withheld(
+                WithholdCause::Unredacted,
+                "refused the line under a code carrying a declared secret",
+                seq,
+            );
+        }
+        if let Some(scrubbed) = secrets.replace(&refusal.problem) {
+            refusal.problem = scrubbed;
+        }
+        if let Some(remedy) = &mut refusal.remedy
+            && let Some(scrubbed) = secrets.replace(remedy)
+        {
+            *remedy = scrubbed;
+        }
+        self.withheld(WithholdCause::Refused(refusal), "refused the line", seq)
+    }
+
     /// Projects one receipt line, `bytes` with its newline, under the run's declared `secrets`:
     /// the bytes to append, or the line withheld.
     pub(crate) fn project(&mut self, bytes: &[u8], secrets: &SecretSet) -> Projected {
@@ -332,7 +415,8 @@ impl Projection {
         };
         // Rule 2: the envelope was taken above, from a reading the transform is never handed.
         let returned = match self.transform.project(Value::Object(line.clone())) {
-            Err(TransformFailed) => {
+            Err(TransformFailed::Refused(refusal)) => return self.refused(refusal, secrets, seq),
+            Err(TransformFailed::Failed) => {
                 return self.withheld(WithholdCause::Failed, "failed", seq);
             }
             Ok(None) => return Projected::Withheld(None),
@@ -436,7 +520,8 @@ impl WithheldLine {
             .map_or_else(|| String::from("?"), |seq| alloc::format!("{seq}"));
         let name = &self.name;
         let why = self.why;
-        match self.cause {
+        match &self.cause {
+            WithholdCause::Refused(refusal) => refusal.problem.clone(),
             WithholdCause::NumberUnrepresentable => {
                 let shown: Vec<String> = self
                     .numbers
@@ -475,8 +560,9 @@ impl WithheldLine {
     }
 
     /// The warning's `remedy`.
-    pub(crate) fn remedy(&self) -> &'static str {
-        match self.cause {
+    pub(crate) fn remedy(&self) -> Option<&str> {
+        Some(match &self.cause {
+            WithholdCause::Refused(refusal) => return refusal.remedy.as_deref(),
             WithholdCause::NumberUnrepresentable => {
                 "write an integer of at most 4096 digits, or a decimal as JSON.stringify writes it; a value that is neither belongs in a string"
             }
@@ -492,7 +578,7 @@ impl WithheldLine {
             WithholdCause::Unredacted => {
                 "a transform narrows a record; it never adds a declared secret value, or restores one spec §5.3 replaced"
             }
-        }
+        })
     }
 }
 

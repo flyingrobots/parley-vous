@@ -34,7 +34,7 @@ This milestone moves the rest of the writer's and reader's rules into the core, 
 | --- | --- | --- |
 | [#283](https://github.com/flyingrobots/parley-vous/issues/283) | The shared history stream: daily segments, appends, retention by segment | Closed (merged in [PR #368](https://github.com/flyingrobots/parley-vous/pull/368)) |
 | [#284](https://github.com/flyingrobots/parley-vous/issues/284) | Transforms of the history stream copy, with provenance and revalidation | Open; TypeScript package only |
-| [#285](https://github.com/flyingrobots/parley-vous/issues/285) | `declaredProjection` and refusing a line that looks like it carries a credential | Open; TypeScript package only |
+| [#285](https://github.com/flyingrobots/parley-vous/issues/285) | `declaredProjection` and refusing a line that looks like it carries a credential | Implemented in the core and the legacy TypeScript package |
 | [#287](https://github.com/flyingrobots/parley-vous/issues/287) | The `--human` rendering decision | Open; the packages only |
 | [#290](https://github.com/flyingrobots/parley-vous/issues/290) | The bounded digest, its budget and decline | Closed (merged in [PR #367](https://github.com/flyingrobots/parley-vous/pull/367)) |
 | [#292](https://github.com/flyingrobots/parley-vous/issues/292) | Drill-down: opening the records a digest names | Open; in review ([PR #390](https://github.com/flyingrobots/parley-vous/pull/390)) |

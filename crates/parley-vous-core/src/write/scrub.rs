@@ -115,6 +115,7 @@ pub(crate) fn scrub_body_pointers_at(
         places,
         renamed: Vec::new(),
         full: matches!(how, Scrub::Tool),
+        protect_identity: false,
         path: Vec::new(),
         names: Vec::new(),
         found: Vec::new(),
@@ -153,6 +154,7 @@ pub(crate) fn scrub_value(
         places: &[],
         renamed: Vec::new(),
         full: matches!(how, Scrub::Tool),
+        protect_identity: false,
         path: Vec::new(),
         names: Vec::new(),
         found: Vec::new(),
@@ -165,6 +167,27 @@ pub(crate) fn scrub_value(
         }
     }
     Ok((out, seen))
+}
+
+/// Scrub a history copy's body, including member names. Keep the writer's fixed
+/// identity scalars on protocol messages. Free values beneath a tool's own
+/// keys are scrubbed even if those keys are named `id` or `sha256`.
+pub(crate) fn projection_body(
+    body: &Map<String, Value>,
+    secrets: &SecretSet,
+    protocol: bool,
+) -> Result<Map<String, Value>, Refusal> {
+    let mut walker = Walker {
+        secrets,
+        places: &[],
+        renamed: Vec::new(),
+        full: true,
+        protect_identity: protocol,
+        path: Vec::new(),
+        names: Vec::new(),
+        found: Vec::new(),
+    };
+    walker.members(body, &[])
 }
 
 /// A JSON Pointer a writer publishes, with which of its bytes came from the tool's member names.
@@ -255,6 +278,8 @@ struct Walker<'a> {
     renamed: Vec<bool>,
     /// Tool mode: scalars and member names are scrubbed too.
     full: bool,
+    /// A history projection also scrubs names and scalars but preserves writer identity positions.
+    protect_identity: bool,
     path: Vec<String>,
     /// Whether each segment of `path` is a member name (not an array index).
     names: Vec<bool>,
@@ -264,9 +289,8 @@ struct Walker<'a> {
 impl Walker<'_> {
     /// Whether the string at the current place is the writer's own and is written as it is.
     fn own(&self) -> bool {
-        !self.full
-            && (exempt(&self.path)
-                || (!self.places.is_empty() && self.places.contains(&pointer(&self.path))))
+        ((!self.full || self.protect_identity) && exempt(&self.path))
+            || (!self.places.is_empty() && self.places.contains(&pointer(&self.path)))
     }
 
     fn name(&self, name: &str) -> String {
@@ -306,7 +330,13 @@ impl Walker<'_> {
     ) -> Result<Map<String, Value>, Refusal> {
         let mut out = Map::new();
         for (name, member) in members {
-            let renamed = self.name(name);
+            let keep = self.protect_identity && member.is_string() && {
+                self.path.push(name.clone());
+                let exempt = exempt(&self.path);
+                self.path.pop();
+                exempt
+            };
+            let renamed = if keep { name.clone() } else { self.name(name) };
             self.path.push(renamed.clone());
             self.names.push(true);
             self.renamed.push(renamed != *name);

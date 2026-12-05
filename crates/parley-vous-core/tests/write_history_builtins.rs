@@ -44,7 +44,7 @@ fn copies(config: Option<Config>, how: How<'_>, details: &[Value]) -> Copies {
         }
     });
     for detail in details {
-        let message = json!({"event":"receipt.step", "decision":"checked", "because":"test", "detail":detail,
+        let message = json!({"event":"receipt.step", "decision":"checked", "because":"test", "detail":{"payload":detail},
             "_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}});
         emit(
             &mut h,
@@ -65,7 +65,7 @@ fn copies(config: Option<Config>, how: How<'_>, details: &[Value]) -> Copies {
 fn line(text: &str, event: &str) -> Value {
     parsed(text)
         .into_iter()
-        .find(|v| v["event"] == event)
+        .find(|v| v["event"] == event && (event != "receipt.step" || v["decision"] == "checked"))
         .unwrap()
 }
 
@@ -77,11 +77,11 @@ fn pe24ab_longest_first_and_key_renaming_only_in_stream() {
         &[json!({"site.local.host":"site.local/site"})],
     );
     assert_eq!(
-        line(&c.receipt, "receipt.step")["detail"],
+        line(&c.receipt, "receipt.step")["detail"]["payload"],
         json!({"site.local.host":"site.local/site"})
     );
     assert_eq!(
-        line(&c.segment, "receipt.step")["detail"],
+        line(&c.segment, "receipt.step")["detail"]["payload"],
         json!({"[redacted].host":"[redacted]/[redacted]"})
     );
 }
@@ -130,20 +130,24 @@ fn pe25adfj_refusal_preserves_receipt_and_explains_the_gap() {
     let token = fixture();
     let details = [json!({"a~/b":[token]})];
     let c = copies(Some(suspected()), how("tool"), &details);
-    let unprojected = copies(None, how("tool"), &details);
+    let identity: Config = (
+        TransformIdentity::new("identity", "identity"),
+        Box::new(|v| Ok(Some(v))),
+    );
+    let unprojected = copies(Some(identity), how("tool"), &details);
     let step = line(&c.receipt, "receipt.step");
     assert_eq!(
-        step["detail"],
-        line(&unprojected.receipt, "receipt.step")["detail"]
+        step["detail"]["payload"],
+        line(&unprojected.receipt, "receipt.step")["detail"]["payload"]
     );
-    assert_eq!(step["detail"], details[0]);
+    assert_eq!(step["detail"]["payload"], details[0]);
     for destination in [&c.segment, &c.stderr] {
         assert!(!destination.contains(&token));
     }
     let warning = line(&c.stderr, "warning");
     for part in [
         "github.token",
-        "/detail/a~0~1b/0",
+        "/detail/payload/a~0~1b/0",
         &format!("seq {}", step["seq"]),
     ] {
         assert!(warning["problem"].as_str().unwrap().contains(part));
@@ -175,7 +179,7 @@ fn pe25adfj_refusal_preserves_receipt_and_explains_the_gap() {
 #[test]
 fn pe25ce_scan_individual_body_values_only() {
     let token = fixture();
-    let input = json!({"event":token,"t":0,"seq":0,"run":token,"_schema":{"id":token},"body":{(token.clone()):[&token[..12],&token[12..]]}});
+    let input = json!({"event":token,"t":0,"seq":0,"run":token,"_schema":{"id":token},"body":{(token.clone()):[token.get(..12).unwrap(),token.get(12..).unwrap()]}});
     assert_eq!(
         SuspectedSecrets::default().project(input.clone()).unwrap(),
         Some(input)
@@ -236,7 +240,10 @@ fn pe25n_composition_scrubs_then_refuses() {
     );
     assert!(c.receipt.contains("local-host") && c.receipt.contains(&fixture()));
     assert!(!c.segment.contains("local-host") && !c.segment.contains(&fixture()));
-    assert_eq!(line(&c.segment, "receipt.step")["detail"], "[redacted]");
+    assert_eq!(
+        line(&c.segment, "receipt.step")["detail"]["payload"],
+        "[redacted]"
+    );
     assert_eq!(warnings(&c.stderr, "history.suspected_secret"), 1);
     assert!(all_valid(&c.segment) > 0);
 }
@@ -294,7 +301,7 @@ fn pe25i_custom_refusal_must_be_valid_and_secret_free() {
     ] {
         let raw = json!({"code":code,"problem":problem,"remedy":remedy});
         let callback = move |v: Value| {
-            if v["event"] == "receipt.step" {
+            if v["event"] == "receipt.step" && v["decision"] == "checked" {
                 Err(TransformFailed::from_refusal(&raw))
             } else {
                 Ok(Some(v))
@@ -343,7 +350,9 @@ fn pe25g_ten_thousand_records_including_one_percent_matches() {
     assert!(at.elapsed() < Duration::from_secs(10));
     let seg = parsed(&c.segment);
     assert_eq!(
-        seg.iter().filter(|v| v["event"] == "receipt.step").count(),
+        seg.iter()
+            .filter(|v| v["event"] == "receipt.step" && v["decision"] == "checked")
+            .count(),
         9900
     );
     assert_eq!(warnings(&c.stderr, "history.suspected_secret"), 100);
@@ -416,6 +425,63 @@ fn pe25b_the_shipped_table_has_a_positive_and_negative_for_each_shape() {
                 .unwrap()
                 .contains(name)
         );
-        assert_eq!(line(&c.segment, "receipt.step")["detail"], neg);
+        assert_eq!(line(&c.segment, "receipt.step")["detail"]["payload"], neg);
     }
+}
+
+#[test]
+fn free_identity_named_properties_are_scrubbed_inside_the_body() {
+    let c = copies(
+        declared(&["internal.example"]),
+        how("tool"),
+        &[json!({"id":"internal.example", "name":"internal.example"})],
+    );
+    assert!(!c.segment.contains("internal.example"));
+    assert_eq!(
+        line(&c.segment, "receipt.step")["detail"]["payload"],
+        json!({"id":"[redacted]","name":"[redacted]"})
+    );
+}
+
+#[test]
+fn a_suspected_value_used_as_a_custom_pattern_name_cannot_leave_in_the_warning() {
+    let sensitive_label = "fixture-marker";
+    let guard = SuspectedSecrets::compile(&[(sensitive_label, "fixture")], |_| {
+        Ok::<_, ()>(|v: &str| v.contains("fixture-marker"))
+    })
+    .unwrap();
+    let c = copies(
+        Some((SuspectedSecrets::identity(), Box::new(guard))),
+        how("tool"),
+        &[json!(sensitive_label)],
+    );
+    assert_eq!(warnings(&c.stderr, "history.suspected_secret"), 1);
+    assert!(!c.stderr.contains(sensitive_label));
+    assert!(!c.segment.contains(sensitive_label));
+}
+
+#[test]
+fn custom_refusal_prose_is_scrubbed_and_a_non_string_remedy_is_omitted() {
+    let tf = |record: Value| {
+        if record["decision"] == "checked" {
+            Err(TransformFailed::from_refusal(
+                &json!({"code":"local.stop","problem":"private location","remedy":17}),
+            ))
+        } else {
+            Ok(Some(record))
+        }
+    };
+    let c = copies(
+        Some((TransformIdentity::new("checked", "checked"), Box::new(tf))),
+        How {
+            secrets: &["private"],
+            ..how("tool")
+        },
+        &[json!("data")],
+    );
+    let warning = line(&c.stderr, "warning");
+    assert_eq!(warning["code"], "local.stop");
+    assert_eq!(warning["problem"], "[redacted] location");
+    assert!(warning.get("remedy").is_none());
+    assert_eq!(line(&c.segment, "warning"), warning);
 }

@@ -124,6 +124,10 @@ impl HistoryUnavailable {
 
 /// A `parley-vous.warning` the writer raises about the stream.
 fn warning(code: &str, problem: &str, remedy: &str) -> Result<Record, Refusal> {
+    warning_with_remedy(code, problem, Some(remedy))
+}
+
+fn warning_with_remedy(code: &str, problem: &str, remedy: Option<&str>) -> Result<Record, Refusal> {
     let message = Warning {
         event: String::from("warning"),
         t: 0,
@@ -133,7 +137,7 @@ fn warning(code: &str, problem: &str, remedy: &str) -> Result<Record, Refusal> {
         problem: String::from(problem),
         measured: None,
         limit: None,
-        remedy: Some(String::from(remedy)),
+        remedy: remedy.map(String::from),
         remedy_target: None,
         schema: SchemaRef {
             id: String::from(Warning::SCHEMA_ID),
@@ -162,7 +166,9 @@ impl HistoryWarning {
         match self {
             Self::Unavailable(why) => why.to_record(),
             Self::WriteFailed(kind) => write_failed_record(*kind),
-            Self::Withheld(line) => warning(line.cause.code(), &line.problem(), line.remedy()),
+            Self::Withheld(line) => {
+                warning_with_remedy(line.cause.code(), &line.problem(), line.remedy())
+            }
         }
     }
 }

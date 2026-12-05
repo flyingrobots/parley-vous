@@ -1129,7 +1129,7 @@ impl Run {
         });
         // So did the transform's withholding of `end`, whose warning nothing may follow.
         let history_withheld = self.pending.iter().find_map(|item| match item {
-            Pending::History(HistoryWarning::Withheld(line)) => Some(line.cause),
+            Pending::History(HistoryWarning::Withheld(line)) => Some(line.cause.clone()),
             _ => None,
         });
         Ok(Ended {
