@@ -114,13 +114,15 @@ impl Bridge {
                     .started()
                     .delivered_bootstrap()
                     .map(|line| line.text().to_owned());
+                // What placement left on its way to this run (flyingrobots/parley-vous#392).
+                let left = run.started().place.left_behind.clone();
                 let payload = StartOutcome {
                     outcome: outcome::code(outcome::RUN_STARTED),
                     run: self.issue(*run).map(i64::from),
                     status: None,
                     line: None,
                     stderr_refused: None,
-                    left: None,
+                    left: (!left.is_empty()).then_some(left),
                 };
                 let line = bootstrap.as_deref().map(|text| ("line", text));
                 payload::write(&payload, line.as_slice())

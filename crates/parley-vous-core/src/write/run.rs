@@ -416,6 +416,10 @@ impl Run {
     /// may not still exist, and an unlisted one is known gone. The directory is released whatever
     /// remains.
     ///
+    /// Before the bundle's own parts it lists, untouched, the paths earlier placement attempts may
+    /// have left ([`Place::left_behind`](crate::write::Place::left_behind)): their owner may not be
+    /// known, possibly another writer's receipt, and a caller must never delete one.
+    ///
     /// On a run that has ended it does **nothing** and returns nothing left: the receipt is
     /// complete, `end` already released the directory, and a finished receipt is never taken back.
     pub fn abort<F: Filesystem>(self, fs: &mut F) -> Vec<String> {
@@ -423,7 +427,9 @@ impl Run {
             return Vec::new();
         }
         let place = &self.started.place;
-        let mut left = Vec::new();
+        // What earlier placement attempts may have left (another writer's receipt among them,
+        // flyingrobots/parley-vous#392) is reported first; it is never removed here.
+        let mut left = place.left_behind.clone();
         let receipt_left = remove_receipt_file(fs, place);
         if receipt_left {
             left.push(place.path.clone());
