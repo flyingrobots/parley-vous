@@ -127,6 +127,24 @@ if (modulePath === undefined) {
     }
   });
 
+  test("planning a drill-down returns its full plan and ordered refusals without touching a host", () => {
+    const host = new MemoryHost();
+    const bridge = instantiateBridge(module, host.ports());
+    const question = { asker: { tool: "fixture" }, view: "what-failed", window: { from: 0, to: 5 }, records: [{ run: "r", seq: 0 }] };
+    const plan = (request: object) => JSON.parse(strict.decode(bridge.planOpen(utf8.encode(JSON.stringify({ request })))));
+    expect(plan(question)).toEqual({
+      outcome: { code: "open.planned" },
+      query: { asker: question.asker, view: "what-failed", window: question.window, budget: { records: 1 }, budgetDefaulted: false },
+      records: question.records,
+    });
+    const invalid = plan({});
+    expect(invalid.refusals.map((r: { code: string }) => r.code)).toEqual([
+      "query.asker_unnamed", "query.view_missing", "query.window_missing", "open.records_missing",
+    ]);
+    expect(invalid.refusals.every((r: Record<string, string>) => r.field && r.problem && r.remedy && r.section)).toBe(true);
+    expect(host.written("stdout").length + host.written("stderr").length).toBe(0);
+  });
+
   describe("identity", () => {
     test("is the core's version and the two digests of generated/manifest.json", () => {
       // Oracle: the manifest the generation pipeline wrote, read here.
