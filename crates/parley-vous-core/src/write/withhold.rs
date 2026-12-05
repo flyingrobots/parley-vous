@@ -454,7 +454,7 @@ impl Rendered {
 
 /// `name` with its secrets replaced, leaving a marker that is already in it alone (the writer's
 /// own text), and whether anything was replaced.
-fn scrub_keeping_markers(name: &str, secrets: &SecretSet) -> (String, bool) {
+pub(crate) fn scrub_keeping_markers(name: &str, secrets: &SecretSet) -> (String, bool) {
     let mut out = String::new();
     let mut changed = false;
     let mut rest = name;

@@ -19,8 +19,9 @@
 //! 5. The warning carries no value, no validator wording and no part of the schema. Every pointer
 //!    is scrubbed token by token ([`ScrubbedPointer`]), and the pair is the tool's text, scrubbed
 //!    as any other: a declared secret that is a field name or part of the pair is never named.
-//!    The `warning` message has no member for them, so they are in its `problem`: the pair is
-//!    scrubbed by the line writer as it writes the line, which records each replacement.
+//!    The `warning` message has no member for them, so they are in its `problem`, which is
+//!    scrubbed once as the warning is built, keeping the markers the pointers already hold, and
+//!    written as it is, its replacement recorded.
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -34,7 +35,7 @@ use crate::write::line::LineWriter;
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 use crate::write::secrets::SecretSet;
-use crate::write::withhold::{Rendered, ScrubbedPointer};
+use crate::write::withhold::{Rendered, ScrubbedPointer, scrub_keeping_markers};
 
 /// The code of the warning about a written tool record that does not validate against the schema
 /// document the run holds for its pair (ADR 0002).
@@ -130,12 +131,16 @@ impl Unvalidated {
     ///
     /// A [`Refusal`] only if the warning could not be built, which it always can.
     pub(crate) fn to_record(&self, writer: &LineWriter) -> Result<Record, Refusal> {
-        // The pair is left to the line writer's scrub, which records each replacement it makes
-        // in this warning's `problem` (§5.3); the pointers are scrubbed already.
+        // The whole problem is scrubbed here, once, keeping the markers the pointers already hold
+        // (a secret `red` would otherwise turn `/[redacted]` into `/[[redacted]acted]`), and is
+        // then written as it is: a verbatim place, with its replacement recorded (§5.3).
         let secrets = writer.secrets();
+        let mut pointer_replaced = false;
         let (code, problem, remedy) = match self {
             Self::Invalid { id, version, at } => {
                 let rendered = Rendered::of(at, secrets);
+                // Only pointers the text includes count as a replacement in it.
+                pointer_replaced = !rendered.replaced_places("").is_empty();
                 let mut fields = rendered.texts.join(", ");
                 if rendered.omitted > 0 {
                     if !fields.is_empty() {
@@ -161,6 +166,7 @@ impl Unvalidated {
                 "keep the type's schema within the keywords this writer evaluates to have its records checked; the records were written as they were, and this warning does not change the exit status",
             ),
         };
+        let (problem, scrubbed) = scrub_keeping_markers(&problem, secrets);
         let mut members = Map::new();
         members.insert(
             String::from("event"),
@@ -179,6 +185,12 @@ impl Unvalidated {
             Value::String(String::from(WarningMessage::SCHEMA_VERSION)),
         );
         members.insert(String::from("_schema"), Value::Object(stamp));
-        Record::from_map(members)
+        let record =
+            Record::from_map(members)?.with_verbatim_places(alloc::vec![String::from("/problem")]);
+        Ok(if scrubbed || pointer_replaced {
+            record.with_redacted_places(alloc::vec![String::from("/problem")])
+        } else {
+            record
+        })
     }
 }

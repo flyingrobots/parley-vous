@@ -170,7 +170,7 @@ pub struct Run {
     /// A line cannot be built with a clock that refuses, so they wait for a valid reading.
     pending: VecDeque<Pending>,
     /// The `(id, version)` pairs already warned as not checked: one warning per pair per run.
-    unchecked: BTreeSet<(String, String)>,
+    unchecked: Unchecked,
     /// A sink failed: the run ends with status 4.
     failed: bool,
     /// An `error` line was written: the run ends with status 2 unless a sink failed.
@@ -193,6 +193,19 @@ impl Documents {
             .iter()
             .find(|(i, v, _)| i == id && v == version)
             .map(|(_, _, document)| document)
+    }
+}
+
+/// The `(id, version)` pairs already warned as not checked. The pairs are a tool's text and can
+/// hold a declared secret, so its `Debug` shows only how many.
+#[derive(Default)]
+struct Unchecked(BTreeSet<(String, String)>);
+
+impl core::fmt::Debug for Unchecked {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Unchecked")
+            .field("pairs", &self.0.len())
+            .finish()
     }
 }
 
@@ -347,7 +360,7 @@ impl Run {
             sidecars: Vec::new(),
             dead: Vec::new(),
             pending: VecDeque::new(),
-            unchecked: BTreeSet::new(),
+            unchecked: Unchecked::default(),
             failed: false,
             reported_error: false,
             redacted: false,
@@ -1482,7 +1495,7 @@ impl Run {
                     })));
             }
             Some(Verdict::Unchecked) => {
-                if self.unchecked.insert((id.clone(), version.clone())) {
+                if self.unchecked.0.insert((id.clone(), version.clone())) {
                     self.pending.push_back(Pending::Unvalidated(Box::new(
                         Unvalidated::Unchecked { id, version },
                     )));
@@ -1623,15 +1636,6 @@ impl Run {
                             Rendered::of(fields, self.started.writer.secrets())
                                 .replaced_places("/fields/")
                         }
-                        // A pointer scrubbed into the problem is a replacement in this line.
-                        Pending::Unvalidated(warning) => match warning.as_ref() {
-                            Unvalidated::Invalid { at, .. }
-                                if at.iter().any(ScrubbedPointer::replaced) =>
-                            {
-                                alloc::vec![String::from("/problem")]
-                            }
-                            _ => Vec::new(),
-                        },
                         _ => Vec::new(),
                     };
                     let line = line.with_redacted_at(&replaced);

@@ -1056,15 +1056,16 @@ it **MUST** withhold the record in the same way, with no copy on any stream or i
 and status `4`.
 
 **A record that does not validate.** A program that holds a schema document for a record's pair
-**SHOULD** report a record it writes that is invalid under that document: one `warning` (§6)
+**SHOULD** report a tool's record it writes that is invalid under that document: one `warning` (§6)
 naming the schema by its `id` and `version` and each affected field by JSON Pointer, under the same
 limits as the error above (no value, no validator's text, no part of the schema, and no pointer
-token that is a declared secret). This applies to every record it writes, redacted or not, once
+token that is a declared secret). This applies to every tool record it writes, redacted or not, once
 the rule above has let it through. A program that holds the document and cannot evaluate it
 **SHOULD** say so once per `(id, version)` pair per run, with one `warning`. The warning reports;
 it does not relax anything: the record is still written as it was, the run's status does not
 change because of the warning, and an invalid record remains a violation of the producer's
-contract (§4.5). The warnings a writer generates itself are not evaluated this way.
+contract (§4.5). A record the writer builds itself (its own warnings, errors and bookkeeping
+lines) is not evaluated this way.
 
 A schema checks the shape of `redacted`, not its truth. Whether an indexed element contains
 `[redacted]`, whether a pointer resolves, and whether a `[redacted]` marker in the head has a
