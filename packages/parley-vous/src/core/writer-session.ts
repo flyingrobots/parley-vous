@@ -8,7 +8,7 @@ import type { MainOptions, ToolSpec } from "../write/tool.ts";
 import { isHistoryRefusal } from "../write/refusal.ts";
 import { ParleyRedactionConflict } from "../write/run-contract.ts";
 import { nodePorts } from "./node-host.ts";
-import { OpenedRun, response } from "./opened-run.ts";
+import { Run, response } from "./opened-run.ts";
 
 interface Hooks {
   human?: (line: Record<string, unknown>) => string | null;
@@ -110,7 +110,7 @@ export async function conductCoreWriter(
   spec: ToolSpec,
   configuration: Omit<StartConfiguration, "humanRenderer" | "historyProjection">,
   options: Parameters<typeof nodePorts>[0] & Resolvers & Pick<MainOptions, "history">,
-  handler: (run: OpenedRun, args: string[]) => void | Promise<void>,
+  handler: (run: Run, args: string[]) => void | Promise<void>,
   history?: Hooks["history"],
 ): Promise<number> {
   const hooks: Hooks = {
@@ -138,7 +138,7 @@ export async function conductCoreWriter(
     config.historyProjection = { kind: "host", slot: 2, name: (name ?? transform.name).trim() || "anonymous", source: transform.toString() };
   }
   const capture = captureConsole();
-  let run: OpenedRun | undefined;
+  let run: Run | undefined;
   let pendingStart: number | undefined;
   try {
     const plan = planInvocation(bridge, declarationBytes, config.argv);
@@ -163,7 +163,10 @@ export async function conductCoreWriter(
       if (typeof start.status === "number") return start.status;
       throw Object.assign(new TypeError(start.outcome.code), { outcome: start.outcome });
     }
-    const opened = new OpenedRun(bridge, start, () => {
+    const opened = new Run(bridge, start, {
+      tool: spec.name, version: spec.version, cwd: options.cwd, dryRun: plan.selection?.dryRun ?? false,
+      ...(config.session === undefined ? {} : { session: config.session }),
+    }, () => {
       for (const item of pending.splice(0)) opened.capture({ contract: "console_v1", ...item });
     });
     run = opened;

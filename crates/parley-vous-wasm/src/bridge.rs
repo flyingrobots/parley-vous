@@ -57,6 +57,10 @@ impl Guest for Exports {
         hosted(|bridge, host| bridge.complete_start(host, run, &resolution))
     }
 
+    fn run_state(run: u32) -> Vec<u8> {
+        with_bridge(|bridge| bridge.run_state(run))
+    }
+
     fn start(declaration: Vec<u8>, configuration: Vec<u8>) -> Vec<u8> {
         hosted(|bridge, host| bridge.start(host, &declaration, &configuration))
     }

@@ -14,6 +14,7 @@ export interface Bridge {
   identifyStart(declaration: Uint8Array, configuration: Uint8Array): Uint8Array;
   reserveStart(run: number): Uint8Array;
   completeStart(run: number, resolution: Uint8Array): Uint8Array;
+  runState(run: number): Uint8Array;
   start(declaration: Uint8Array, configuration: Uint8Array): Uint8Array;
   capture(run: number, request: Uint8Array): Uint8Array;
   uncaught(run: number, request: Uint8Array): Uint8Array;
@@ -93,6 +94,7 @@ export function bindBridge({ mem, call }: ReturnType<typeof instantiateRuntime>)
       const id = run(handle);
       return invoke("complete-start", () => [id, ...mem.putBytes(resolution)]);
     },
+    runState: handle => invoke("run-state", () => [run(handle)]),
     start: (declaration, configuration) => invoke("start", () => [...mem.putBytes(declaration), ...mem.putBytes(configuration)]),
     capture(handle, request) {
       const id = run(handle);

@@ -1095,6 +1095,37 @@ pub struct ReaderPackage {
     /// The version of the program recording the read.
     pub version: ::alloc::string::String,
 }
+/// An observation of a run's stream failures and history projection. Reading it changes no state.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunState {
+    /// run.state for a known run, or bridge.unknown_handle.
+    pub outcome: Outcome,
+    /// Whether a public stream, receipt, or sidecar sink has failed.
+    #[serde(rename = "sinkFailed")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_run_state_sink_failed",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub sink_failed: ::core::option::Option<bool>,
+    /// Whether redaction prevented the writer from publishing a record under its schema.
+    #[serde(rename = "redactionRefused")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_run_state_redaction_refused",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub redaction_refused: ::core::option::Option<bool>,
+    /// Number of history copies the projection withheld.
+    #[serde(rename = "withheldFromHistory")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_run_state_withheld_from_history",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub withheld_from_history: ::core::option::Option<i64>,
+}
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SchemaPair {
@@ -1852,6 +1883,21 @@ fn deserialize_read_request_reader<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<ReaderPackage>, D::Error> {
     refuse_null_field(deserializer, "reader")
+}
+fn deserialize_run_state_redaction_refused<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
+    refuse_null_field(deserializer, "redactionRefused")
+}
+fn deserialize_run_state_sink_failed<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
+    refuse_null_field(deserializer, "sinkFailed")
+}
+fn deserialize_run_state_withheld_from_history<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "withheldFromHistory")
 }
 fn deserialize_start_configuration_argument_failure<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
