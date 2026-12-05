@@ -402,3 +402,38 @@ fn acquisition_uses_the_last_observed_bytes_and_allows_finalise_after_end() {
         json!([])
     );
 }
+
+#[test]
+fn source_resolvers_report_presence_only_for_the_selected_commands_declared_sources() {
+    let mut spec: Value = serde_json::from_str(PAIR).unwrap();
+    spec["commands"][0]["secrets"] = json!(["--token", "keychain", "vault", "ENV_KEY"]);
+    spec["commands"][1]["secrets"] = json!(["other-source"]);
+    let mut b = Bridge::new();
+    let mut w = World::new();
+    // The package may resolve in parallel; the receipt records source names in declaration order.
+    let ok = start(
+        &mut b,
+        &mut w,
+        &spec.to_string(),
+        r#"{"argv":["plan"],"presentSources":["vault","keychain","vault"]}"#,
+    );
+    assert_eq!(code(&ok), "run.started", "{ok}");
+    let lines = receipt(&w, &ok["line"]);
+    let head = lines.iter().find(|v| v["event"] == "receipt.head").unwrap();
+    assert_eq!(head["redacted"]["sources"], json!(["keychain", "vault"]));
+    let bad = start(
+        &mut b,
+        &mut w,
+        &spec.to_string(),
+        r#"{"argv":["plan"],"presentSources":["other-source","ENV_KEY","private-value"]}"#,
+    );
+    assert_eq!(
+        pointers(&bad),
+        [
+            "/presentSources/0",
+            "/presentSources/1",
+            "/presentSources/2"
+        ]
+    );
+    assert!(!bad.to_string().contains("private-value"));
+}

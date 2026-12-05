@@ -251,3 +251,32 @@ fn an_unreported_failure_writes_no_diagnostic_and_the_core_owns_the_terminal_sta
     let after = value(b.uncaught(&mut w.host(), 1, br#"{"contract":"unreported_v1"}"#));
     assert_eq!(code(&after), "write.after_end");
 }
+
+#[test]
+fn captured_output_is_a_receipt_only_writer_step_even_when_a_secret_names_a_field() {
+    for (contract, method, expected) in [
+        ("console_v1", Some("warn"), "captured console output"),
+        ("stdout_v1", None, "captured stray output"),
+        ("stderr_v1", None, "captured stray output"),
+    ] {
+        let mut w = World::new();
+        let mut b = Bridge::new();
+        start(
+            &mut b,
+            &mut w,
+            COUNT,
+            r#"{"argv":["count","--token","decision"]}"#,
+        );
+        let before = w.stdout();
+        let mut request = json!({"contract":contract,"text":"a decision"});
+        if let Some(name) = method {
+            request["method"] = json!(name);
+        }
+        let out = value(b.capture(&mut w.host(), 1, request.to_string().as_bytes()));
+        assert_eq!(code(&out), "write.written", "{out}");
+        assert_eq!(out["line"]["decision"], expected);
+        assert_eq!(out["line"]["detail"]["text"], "a [redacted]");
+        assert_eq!(w.stdout(), before);
+        assert_eq!(value(b.end(&mut w.host(), 1, 0))["status"], 0);
+    }
+}
