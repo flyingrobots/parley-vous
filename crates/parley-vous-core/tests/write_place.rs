@@ -818,3 +818,23 @@ fn a_failed_create_never_relocates_its_id() {
     assert!(failure.problem.contains(RUN), "{}", failure.problem);
     assert_eq!(names(&fs, &state_dir(&fs, &env)), Vec::<String>::new());
 }
+
+#[test]
+fn a_receipts_folder_reached_through_a_link_is_announced_by_its_canonical_path() {
+    // flyingrobots/parley-vous#302: the announced path is the directory placement opened and
+    // created the receipt in, not the alias it was given.
+    let (mut fs, env) = world();
+    fs.create_dir_all("/work/.parley-vous", Access::Default)
+        .unwrap();
+    fs.create_dir_all("/real/receipts", Access::Default)
+        .unwrap();
+    fs.symlink("/work/.parley-vous/receipts", "/real/receipts")
+        .unwrap();
+    let placed = place(&mut fs, &env, &[]).unwrap();
+    assert_eq!(placed.path, format!("/real/receipts/{RUN}.jsonl"));
+    assert_eq!(placed.dir, "/real/receipts");
+    assert!(
+        fs.metadata(&placed.path).is_ok(),
+        "the receipt is where it is announced"
+    );
+}
