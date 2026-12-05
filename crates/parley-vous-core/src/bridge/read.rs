@@ -1,11 +1,14 @@
 //! This module owns `read`: a `parley-vous.query` record, to a read the core makes, records and
-//! answers through its reader ([`query_receipts`], spec §9), with the receipts' own bytes read in
-//! the core.
+//! answers through its reader ([`query_receipts`] or [`open_records`](crate::read::open_records),
+//! spec §9). The core loads the receipt and sidecar bytes itself.
 //!
 //! The query record is built as an emitted record is: `event` `query`, the `_schema` pair
 //! `parley-vous.query@1.0.0`, and no `t`, `seq` or `run`, which the read's own run gives it. Its
-//! members are the question [`plan_query`](crate::read::plan_query) accepts or refuses (`asker`,
-//! `view`, `budget`, `window`, `note`, `fold`) and the `session` the read's lines carry.
+//! members are the question [`plan_query`](crate::read::plan_query) or
+//! [`plan_open`](crate::read::plan_open) accepts or refuses and the `session` the read's lines
+//! carry. Presence of `records` selects a drill-down, including an empty list, which is refused.
+
+mod open;
 
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -22,15 +25,20 @@ use super::session::{Bridge, Host};
 use crate::messages::ReadQuery;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::read::{
-    AskerRequest, BudgetRequest, OVER_BUDGET, QueryError, QueryOptions, QueryOutcome, QueryRequest,
-    ReaderIdentity, RefusalField, WindowRequest, query_receipts,
+    AskerRequest, BudgetRequest, OVER_BUDGET, OpenRequest, QueryError, QueryOptions, QueryOutcome,
+    QueryRequest, ReaderIdentity, RefusalField, WindowRequest, query_receipts,
 };
 use crate::write::StartError;
 
 /// The members a query record may carry besides its question.
 const ENVELOPE: [&str; 3] = ["event", "_schema", "session"];
 /// The members of the question.
-const QUESTION: [&str; 6] = ["asker", "view", "budget", "window", "note", "fold"];
+const QUESTION: [&str; 5] = ["asker", "view", "budget", "window", "note"];
+
+enum Question {
+    Query(QueryRequest),
+    Open(OpenRequest),
+}
 
 impl Bridge {
     /// Makes a read: the payload is a [`ReadRequest`], the result a [`ReadAnswer`]. A read holds no
@@ -39,7 +47,9 @@ impl Bridge {
     /// | Outcome | When |
     /// | --- | --- |
     /// | `read.recorded` | the read ran as a run of its own, ranked and ended, and its receipt confirmed the query record (`read::QueryAnswer::recorded`): `status` is its exit status and `recorded` true. `answer` is the `parley-vous.lens` line the read wrote, spliced in as its exact text (`read::QueryAnswer::digest_line`). It says nothing of stdout |
-    /// | `read.unrecorded` | as `read.recorded`, `answer` included, but the receipt did not confirm the query record: `recorded` is false and `status` 4. A read that fails after its query record was written answers with its failure's code and `recorded` as well |
+    /// | `read.recorded` with `query.records` | the drill-down ended. `opened` carries one outcome per requested id in order. The records and any intact sidecar contents come from the core's merged load |
+    /// | an `open.` code | the drill-down refused the requested list of ids before starting a run |
+    /// | `read.unrecorded` | as `read.recorded`, including the lens or drill-down results, but the receipt did not confirm the query record: `recorded` is false and `status` 4. A read that fails after its query record was written answers with its failure's code and `recorded` as well |
     /// | a `query.` code | `plan_query` refused the question; the pointers name each field it refused, under `/query`. Nothing is written |
     /// | `query.over_budget` | the read ran and was recorded, and declined on its budget (`read::QueryOutcome::Declined`): `status` is its exit status, 2 or 4, and `recorded` whether the receipt confirmed the query record. It wrote no digest |
     /// | `read.receipts_unlocatable` | the receipts could not be located: the read's run reported it and ended with `status` |
@@ -80,7 +90,10 @@ impl Bridge {
                     },
                 ))
             }) {
-                Ok((question, options)) => ask(host, &question, &options),
+                Ok((Question::Query(query), options)) => ask(host, &query, &options),
+                Ok((Question::Open(request), options)) => {
+                    (open::run(host, &request, &options), None)
+                }
                 Err(refused) => (answer(refused), None),
             };
         // The lens is spliced in as the exact text the read wrote (ADR 0001, "Writing a result").
@@ -218,7 +231,7 @@ fn failed(error: &QueryError) -> Outcome {
     clippy::result_large_err,
     reason = "the outcome is the call's answer, built once and written once; a box would only move it; allowed, not expected: on wasm32 the outcome is small enough not to trigger it"
 )]
-fn question(query: &Map<String, Value>) -> Result<(QueryRequest, Option<String>), Outcome> {
+fn question(query: &Map<String, Value>) -> Result<(Question, Option<String>), Outcome> {
     let invalid = |pointers: Vec<String>| outcome::pointing(outcome::PAYLOAD_INVALID, pointers);
     let Some(member) = query.get("_schema") else {
         return Err(invalid(vec!["/query/_schema".to_owned()]));
@@ -232,9 +245,15 @@ fn question(query: &Map<String, Value>) -> Result<(QueryRequest, Option<String>)
             (id, version),
         ));
     }
+    let records = query.get("records");
+    let selector = if records.is_some() { "records" } else { "fold" };
     let mut wrong: Vec<String> = query
         .keys()
-        .filter(|name| !ENVELOPE.contains(&name.as_str()) && !QUESTION.contains(&name.as_str()))
+        .filter(|name| {
+            *name != selector
+                && !ENVELOPE.contains(&name.as_str())
+                && !QUESTION.contains(&name.as_str())
+        })
         .map(|name| pointer("/query", name))
         .collect();
     if query.get("event").and_then(Value::as_str) != Some("query") {
@@ -253,8 +272,12 @@ fn question(query: &Map<String, Value>) -> Result<(QueryRequest, Option<String>)
         note: optional_string(query, "note", "/query", &mut wrong),
         fold: query.get("fold").cloned(),
     };
+    let question = match records {
+        Some(ids) => Question::Open(open::request(request, ids, &mut wrong)),
+        None => Question::Query(request),
+    };
     if wrong.is_empty() {
-        Ok((request, session))
+        Ok((question, session))
     } else {
         Err(invalid(wrong))
     }
