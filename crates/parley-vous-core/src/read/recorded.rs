@@ -2,6 +2,7 @@
 //! and `inv`), its head and declared effects, starting it through the core's writer, and the
 //! records it writes, the `parley-vous.query` record and its steps.
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec;
@@ -114,18 +115,46 @@ where
     R: Randomness,
     S: Streams,
 {
-    let resolved = question(accepted);
+    start_run_as(
+        ports,
+        env,
+        randomness,
+        "read",
+        &question(accepted),
+        cwd,
+        opts,
+    )
+}
+
+/// Starts the run a read is recorded as, under `command`, with `resolved` as the head's `resolved`
+/// and the preimage of its `inv`: [`start_run`] for any recorded read, a drill-down included.
+pub(super) fn start_run_as<F, E, C, R, S>(
+    ports: &mut Ports<'_, F, C, S>,
+    env: &E,
+    randomness: &mut R,
+    command: &str,
+    resolved: &Map<String, Value>,
+    cwd: &str,
+    opts: &QueryOptions,
+) -> Result<Run, QueryError>
+where
+    F: Filesystem,
+    E: Environment,
+    C: Clock,
+    R: Randomness,
+    S: Streams,
+{
     let secrets = SecretSet::new(core::iter::empty::<&str>());
     let reader = &opts.reader;
     let inv = Question {
         tool: &reader.name,
         version: &reader.version,
-        command: "read",
-        resolved: &resolved,
+        command,
+        resolved,
     }
     .inv(&secrets, &[])
     .map_err(QueryError::Write)?;
-    let argv = [reader.name.clone(), String::from("read")];
+    let argv = [reader.name.clone(), String::from(command)];
     let declared = DeclaredSecrets::classify(core::iter::empty::<&str>());
     let supplied = collect_secret_values(&argv, &declared, env).map_err(QueryError::Secrets)?;
     let config = StartConfig {
@@ -158,7 +187,7 @@ where
             inv: inv.as_deref(),
             session: opts.session.as_deref(),
             argv: &argv,
-            resolved: &resolved,
+            resolved,
             inputs: &[],
             effects: effects(ports.fs, env, cwd, &opts.history, &run.started().place),
             dry_run: false,
@@ -180,6 +209,38 @@ where
         return Err(QueryError::Abandoned { refusal, left });
     }
     Ok(run)
+}
+
+/// Closes a recorded read whose answer failed, and says what failed: a refused line ends the run
+/// with status 4 where the writer allows it, the status of that `end` kept on the error, and
+/// otherwise the run stays without an `end`, which says truthfully that it did not finish. A run
+/// that could not end still lets go of its directory; its receipt stays.
+pub(super) fn settle<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    mut run: Run,
+    mut error: QueryError,
+) -> QueryError {
+    if matches!(error.cause(), QueryError::Write(_))
+        && !run.has_ended()
+        && let Ok(ended) = run.end(ports.fs, ports.clock, ports.streams, SINK_FAILED_STATUS)
+    {
+        error = match error {
+            QueryError::Unfinished {
+                recorded, error, ..
+            } => QueryError::Unfinished {
+                recorded,
+                status: Some(ended.status),
+                error,
+            },
+            other => QueryError::Unfinished {
+                recorded: None,
+                status: Some(ended.status),
+                error: Box::new(other),
+            },
+        };
+    }
+    run.release(ports.fs);
+    error
 }
 
 /// Reports receipts that could not be located as the run's `error`, and ends it with status 2.

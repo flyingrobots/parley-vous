@@ -84,15 +84,18 @@ class AnchoredPlacementTest(HostCase):
         self.assertEqual(ports.open_handles(), 0)
         self.assertEqual([n for n in os.listdir(self.path(".parley-vous", "receipts")) if n.startswith(".staging-")], [])
 
-    def test_a_receipts_directory_others_can_write_fails_the_location_and_the_core_relocates(self) -> None:
+    def test_a_receipts_directory_others_can_write_retires_the_given_run_id(self) -> None:
+        # The receipts directory fails open_dir, which shows nothing about what it holds, so the
+        # core retires the run id there and places it nowhere else (#362): a given id is refused,
+        # and nothing of it is made in either location.
         os.makedirs(self.path("work", ".parley-vous", "receipts"))
         os.chmod(self.path("work", ".parley-vous", "receipts"), 0o777)
         probe, ports = self.probe(cwd=self.path("work"), env={"XDG_STATE_HOME": self.path("state")})
         placed = probe.place_receipt("01KBX300000000000000000309")
-        self.assertIsInstance(placed, Ok, placed)
-        self.assertTrue(placed.value.anchored)
-        self.assertTrue(placed.value.path.startswith(self.path("state") + "/"), placed.value.path)
+        self.assertNotIsInstance(placed, Ok, placed)
         self.assertFalse(os.path.exists(self.path("work", ".parley-vous", "receipts", "01KBX300000000000000000309.jsonl")))
+        for at, _, names in os.walk(self.path("state")) if os.path.exists(self.path("state")) else []:
+            self.assertNotIn("01KBX300000000000000000309.jsonl", names, at)
         self.assertEqual(ports.open_handles(), 0)
 
 

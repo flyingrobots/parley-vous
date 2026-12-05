@@ -746,3 +746,92 @@ fn transcript_keeps_omission_distinct_from_explicit_null() {
     let ended: Value = serde_json::from_str(ended).unwrap();
     assert_eq!(ended["status"], 0);
 }
+
+#[test]
+fn human_flags_select_default_prose_through_the_bridge() {
+    for flag in ["--human", "--humanize"] {
+        let mut world = World::new();
+        let mut bridge = Bridge::new();
+        let started = start(
+            &mut bridge,
+            &mut world,
+            COUNT,
+            &json!({"argv": ["count", flag]}).to_string(),
+        );
+        let run = u32::try_from(started["run"].as_u64().unwrap()).unwrap();
+        emit(&mut bridge, &mut world, run, &result_record(r#""n":42,"#));
+        assert_eq!(
+            code(&value(bridge.end(&mut world.host(), run, 0))),
+            "run.ended"
+        );
+        assert!(world.stdout().starts_with("result: {"));
+        assert_eq!(world.stdout().lines().count(), 1);
+        assert!(world.stdout().contains(r#""n":42"#));
+        assert_eq!(started.get("line"), None, "human bootstrap wrote no JSON");
+    }
+}
+
+#[test]
+fn missing_command_still_respects_human_and_the_end_of_options() {
+    for (argv, prose) in [
+        (json!(["--human"]), true),
+        (json!(["--", "--human"]), false),
+    ] {
+        let mut world = World::new();
+        let mut bridge = Bridge::new();
+        let response = start(
+            &mut bridge,
+            &mut world,
+            PAIR,
+            &json!({"argv":argv}).to_string(),
+        );
+        assert_eq!(response["status"], 3);
+        assert_eq!(
+            world
+                .stderr()
+                .starts_with("startup failed startup.unknown_command: "),
+            prose
+        );
+        if prose {
+            assert_eq!(response.get("line"), None);
+        } else {
+            assert_eq!(response["line"]["event"], "startup.failed");
+        }
+    }
+}
+
+#[test]
+fn human_discovery_returns_no_bootstrap_object_and_still_writes_prose() {
+    let (mut bridge, mut world) = (Bridge::new(), World::new());
+    let response = start(
+        &mut bridge,
+        &mut world,
+        COUNT,
+        r#"{"argv":["--help","--human"]}"#,
+    );
+    assert_eq!(code(&response), "run.discovered");
+    assert!(world.stdout().starts_with("command: "));
+    assert_eq!(response.get("line"), None);
+}
+
+#[test]
+fn a_refused_json_bootstrap_is_absent_from_both_start_outcomes() {
+    for (argv, expected) in [
+        (json!(["count"]), "run.started"),
+        (json!(["--help"]), "run.discovered"),
+    ] {
+        let (mut bridge, mut world) = (Bridge::new(), World::new());
+        world
+            .streams
+            .refuse(parley_vous_core::port::StreamName::Stdout);
+        let response = start(
+            &mut bridge,
+            &mut world,
+            COUNT,
+            &json!({"argv":argv}).to_string(),
+        );
+        assert_eq!(code(&response), expected);
+        assert_eq!(world.stdout(), "");
+        assert_eq!(response.get("line"), None);
+    }
+}

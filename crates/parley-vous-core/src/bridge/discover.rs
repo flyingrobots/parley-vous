@@ -36,7 +36,10 @@ where
     C: Clock,
     S: Streams,
 {
-    let line = run.started().bootstrap.text().to_owned();
+    let line = run
+        .started()
+        .delivered_bootstrap()
+        .map(|line| line.text().to_owned());
     let mut status = 0;
     if let Err(problem) = write_lines(host, &mut run, described) {
         let problem = format!("the tool's declaration could not be described: {problem}");
@@ -58,7 +61,7 @@ where
     Over {
         outcome,
         status,
-        line: Some(line),
+        line,
         stderr_refused: false,
         left: Some(left),
     }

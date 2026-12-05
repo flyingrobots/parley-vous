@@ -23,11 +23,11 @@ use super::load::{Load, LoadOptions};
 use super::locate::{LocateError, resolve_cwd};
 use super::query::{AcceptedQuery, QueryRefusal, QueryRequest, plan_query};
 use super::rank::Ranking;
-use super::recorded::{Ports, start_run};
+use super::recorded::{Ports, settle, start_run};
 use super::reply::answer;
 use crate::messages::Lens;
 use crate::port::{Clock, EnvError, Environment, Filesystem, Randomness, Streams};
-use crate::write::{Refusal, SINK_FAILED_STATUS, StartError, UnreadableVariable};
+use crate::write::{Refusal, StartError, UnreadableVariable};
 
 /// The program a read records itself as (§2.1): not the asker, who the read is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -298,44 +298,16 @@ where
     let env = &Pinned { env, cwd: &cwd };
     let mut ports = Ports { fs, clock, streams };
     let mut run = start_run(&mut ports, env, randomness, &accepted, &cwd, opts)?;
-    match answer(&mut ports, env, &mut run, accepted, (&cwd, opts, &deadline)) {
-        Ok(outcome) => Ok(outcome),
-        Err(mut error) => {
-            if matches!(error.cause(), QueryError::Write(_)) && !run.has_ended() {
-                // A refused line: status 4 where the writer recorded the failure. Otherwise the
-                // run stays without an `end`, which says truthfully that it did not finish.
-                // The status of the `end` that closed it is kept, whatever had been written.
-                if let Ok(ended) = run.end(ports.fs, ports.clock, ports.streams, SINK_FAILED_STATUS)
-                {
-                    error = match error {
-                        QueryError::Unfinished {
-                            recorded, error, ..
-                        } => QueryError::Unfinished {
-                            recorded,
-                            status: Some(ended.status),
-                            error,
-                        },
-                        other => QueryError::Unfinished {
-                            recorded: None,
-                            status: Some(ended.status),
-                            error: Box::new(other),
-                        },
-                    };
-                }
-            }
-            // A run that could not end still lets go of its directory; its receipt stays.
-            run.release(ports.fs);
-            Err(error)
-        }
-    }
+    answer(&mut ports, env, &mut run, accepted, (&cwd, opts, &deadline))
+        .map_err(|error| settle(&mut ports, run, error))
 }
 
 /// The environment with its working directory fixed at the one reading the read was made against,
 /// so the writer's placement (`reserve_run`, which reads it again) puts the receipt where the
 /// query says the read was made and where the load looks.
-struct Pinned<'e, E> {
-    env: &'e E,
-    cwd: &'e str,
+pub(super) struct Pinned<'e, E> {
+    pub(super) env: &'e E,
+    pub(super) cwd: &'e str,
 }
 
 impl<E: Environment> Environment for Pinned<'_, E> {

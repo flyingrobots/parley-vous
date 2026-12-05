@@ -944,7 +944,7 @@ pub fn place_receipt<F: Filesystem, E: Environment>(
                 StartupFailure {
                     code: StartupCode::ReceiptUnwritable,
                     problem: format!(
-                        "No receipt for run id {run}: the id is retired and placed nowhere else ({})",
+                        "Run id {run} could not be placed: it is retired and placed nowhere else ({})",
                         relocation.why,
                         run = run.as_str()
                     ),
