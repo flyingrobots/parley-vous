@@ -1,6 +1,6 @@
 # ADR 0003: Should `--schema` list the file formats a tool reads and writes?
 
-Status: **proposed**, awaiting the owner's build or don't-build decision (flyingrobots/parley-vous#238). Nothing here is implemented. Written 2026-12-05 against `main` at `dc2a7c39`.
+Status: **accepted** by the owner on 2026-12-05: build now, option C, before the first unified release; #431 blocks #224. Implementation: flyingrobots/parley-vous#431. This record is research; merging it does not build the capability.
 
 ## Contents
 
@@ -13,6 +13,7 @@ Status: **proposed**, awaiting the owner's build or don't-build decision (flying
 - [Cost and protocol impact](#cost-and-protocol-impact)
 - [Limits of this record](#limits-of-this-record)
 - [The decision asked of the owner](#the-decision-asked-of-the-owner)
+- [The owner's decision](#the-owners-decision)
 
 ## Recommendation
 
@@ -95,3 +96,14 @@ Choose one:
 - **Build C now**, before #224: a core task (declaration, discovery, checks) and the two draft message changes. Filing it would block on nothing and block #224 only if the owner wants it in the first release.
 - **Build C later** (option D): file the same task, not blocking #224.
 - **Don't build** (option A): close #238; theme-book keeps its schemas in its repository.
+
+## The owner's decision
+
+Ruled 2026-12-05: **build now, option C, before the first unified release; #431 blocks #224**. The capability is built in flyingrobots/parley-vous#431, under these constraints:
+
+- Accept `reads_formats`, `writes_formats` and `describes`.
+- Distinguish file schemas from message schemas in discovery and in any later validation. A format declaration names an exact identity and document; conflicting documents for one identity are refused, never silently deduplicated.
+- A file-format declaration is not evidence that the tool read or wrote a particular file, and it does not authorize filesystem access.
+- Keep file-format schemas opaque where the core cannot evaluate them: publishing a document for discovery is not a claim that Parley-vous validates every conforming document, and it must not reintroduce regex into the protocol's own validator.
+- No general-purpose file-validation engine.
+- Declare once through Wesley, generate everything, implement once in the core, expose through the thin APIs.
