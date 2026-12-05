@@ -16,7 +16,7 @@ Table 1 is the order of the work. A milestone is done when its outcome holds on 
 | 6. Context recovery at scale | A reproducible cold-resume demonstration, and reader performance work driven by measurement | Planned |
 | 7. Ecosystem expansion | C# and Go packages over the core, and richer self-description of tools | Planned |
 
-_Table 1. The seven milestones in order. Milestones 2 and 3 run side by side, and the packages of milestone 4 reach the core through the bridge of milestone 3._
+_Table 1. The seven milestones in order. Milestones 2 and 3 run side by side. The TypeScript and Python packages of milestone 4 reach the core through the WebAssembly bridge of milestone 3; the Rust crate links the core directly and does not wait for it._
 
 The sections below give each milestone's issues and their states.
 
@@ -54,9 +54,9 @@ This milestone makes the core callable from any language without changing a valu
 | [#315](https://github.com/flyingrobots/parley-vous/issues/315) | A distributable records the core build and schema set it was built with | Open |
 | [#358](https://github.com/flyingrobots/parley-vous/issues/358) | Every host carries the WIT's `read_at_in` and `remove_dir_all_in` | Open |
 
-_Table 3. Milestone 3. The bridge is the one path from a language package to the core, so the packages of milestone 4 depend on it._
+_Table 3. Milestone 3. The bridge is the path to the core for every package that calls it through WebAssembly, so the TypeScript and Python packages of milestone 4 depend on it; the Rust crate does not._
 
-The umbrella for this alignment is [#318](https://github.com/flyingrobots/parley-vous/issues/318). When it is done, a package can call every core operation and get back exactly what the core decided.
+The umbrella for this alignment is [#318](https://github.com/flyingrobots/parley-vous/issues/318). When it is done, a package that calls through WebAssembly can reach every core operation and get back exactly what the core decided.
 
 ## 4. Developer-ready SDKs
 

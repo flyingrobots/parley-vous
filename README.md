@@ -7,7 +7,7 @@ Parley-vous is a portable protocol for the evidence and history of programs that
 | Verb | What the tool does | What carries it |
 | --- | --- | --- |
 | Speak | Describes its commands, effects and output, and answers in JSON Lines, every line carrying a versioned schema id | Structured contracts: the [specification](spec/parley-vous-v0.3.md) and its [schemas](schemas/README.md) |
-| Record | Writes a receipt of every run, announced before the work starts, with its arguments, interpretation, inputs, decisions and outcome | Durable receipts on disk |
+| Record | Writes a receipt of every run that starts, announced before the work begins, with its arguments, interpretation, inputs, decisions and outcome | Durable receipts on disk |
 | Remember | Lets an agent query receipts and the optional shared history by purpose, and states what each answer left out | Queryable history |
 
 _Table 1. Speak, record, remember. Each layer is useful without the next: a tool that only speaks and records needs nothing else installed._
@@ -20,7 +20,7 @@ Parley-vous is a protocol first and libraries second: the specification defines 
 
 A tool developer gains a protocol around the tool's own logic, and an agent gains evidence it can query instead of a transcript it never saw. This section shows each side.
 
-A tool that adds the writer library gets structured output, self-describing commands and schemas, a receipt for every run, a content-addressed identity for each invocation, structured errors, secret redaction, a record of its inputs, local retention, optional shared history, and human-readable output that does not displace the machine-readable records. The tool owns its domain logic, and Parley-vous owns the execution protocol around it.
+A tool that adds the writer library gets structured output, self-describing commands and schemas, a receipt for every run that starts, a content-addressed identity for each invocation whose inputs can be settled, structured errors, redaction of the secrets and credential sources it declares, a record of its inputs, local retention, optional shared history, and human-readable output that does not displace the machine-readable records. The tool owns its domain logic, and Parley-vous owns the execution protocol around it.
 
 An agent can answer questions that are otherwise hard to answer without having taken part in the run or inherited the context window that did. Table 2 lists them; each works today through the TypeScript reader, and the core is taking them over (see [Reader and context recovery](#reader-and-context-recovery)).
 
@@ -28,7 +28,7 @@ An agent can answer questions that are otherwise hard to answer without having t
 | --- | --- |
 | What happened while I was gone? | Query the receipts and the shared history |
 | Why was that decision made? | Read the recorded decision (`receipt.step`) and its reason |
-| Did we already run this? | Compare invocation identities (`inv`) |
+| Did we already run this? | Compare invocation identities (`inv`), where both runs carry one |
 | Did the answer change? | Compare the results of runs with one `inv`; runs that differ are kept apart, never folded together |
 | Did it really finish? | Inspect the run's lifecycle and its `end` record |
 | What supports this summary? | Open the records the digest names |
@@ -77,7 +77,7 @@ flowchart TB
     ts -.->|"missing: #243, #311"| wasm
     py -.->|"missing: #218, #311"| wasm
     others -.->|"missing: #316, #317"| wasm
-    wasm -.->|"no rule exported yet: #311"| core
+    wasm -.->|"no write or read API exported yet: #311"| core
     rs -.->|"missing: #242"| core
 ```
 
@@ -109,7 +109,7 @@ An agent can learn what a tool does, what it emits, what effects it declares and
 | --- | --- |
 | JSON Lines on stdout and stderr, every line carrying a schema id and version | Rust core |
 | Seventeen versioned message schemas, generated from one SDL | Rust core (drafts at `1.0.0`, unreleased) |
-| A run identity unique per execution, and one `seq` counter across every stream of a run | Rust core |
+| A fresh run id generated for each execution, and one `seq` counter across every stream of a run | Rust core; checking that no existing evidence already holds the id is planned ([#362](https://github.com/flyingrobots/parley-vous/issues/362)) |
 | Structured errors and warnings with stable codes | Rust core |
 | Command discovery (`--schema`, `--help`), declared effects and bookkeeping | Rust core |
 | Pagination through `page` records | Rust core |
@@ -121,11 +121,12 @@ Sections 1 to 7 of the specification define all of this normatively.
 
 ### Execution receipts
 
-Every run leaves a receipt on disk, whether anyone asked for it or not. Table 6 lists what the receipt machinery does.
+Every run that starts leaves a receipt on disk, whether anyone asked for it or not. Table 6 lists what the receipt machinery does.
 
 | Capability | State |
 | --- | --- |
-| A receipt for every run, its path announced in the first line, before any work | Rust core |
+| A receipt for every run that reaches its bootstrap line, its path announced in that first line, before any work | Rust core |
+| A run that cannot start (no usable receipt location, unparseable arguments) writes one `startup.failed` line to stderr, exits `3` and leaves no receipt, so captured stderr is its only evidence (spec §3.2) | Rust core |
 | The receipt under `.parley-vous/receipts/` in the repository, or under the XDG state directory, with its own ignore file | Rust core |
 | Raw arguments beside their resolved interpretation, and decision records (`receipt.step`) | Rust core |
 | Fields a record carries in the receipt copy only (`receiptExtra`) | Rust core |
@@ -155,7 +156,7 @@ Spec §2.2 defines `inv` and links the derivation the core supplies.
 
 ### Privacy and evidence integrity
 
-Secrets are kept out of every stream and receipt, and the protocol keeps apart what a producer reports, what a digest establishes, what schema validation establishes and what independent verification establishes. A receipt is a record of what the program reports it did, not proof that it is true. Table 8 lists the parts.
+Secrets a tool declares are kept out of every stream and receipt; a credential the tool does not declare is written as it is, so tool authors must declare every secret argument, variable and credential source (spec §5.3). The protocol also keeps apart what a producer reports, what a digest establishes, what schema validation establishes and what independent verification establishes. A receipt is a record of what the program reports it did, not proof that it is true. Table 8 lists the parts.
 
 | Capability | State |
 | --- | --- |
@@ -164,7 +165,7 @@ Secrets are kept out of every stream and receipt, and the protocol keeps apart w
 | Withholding a record that redaction made invalid against its schema | Rust core |
 | `end.redacted` true whenever a redacted line may have reached the receipt (fails closed) | Rust core ([#329](https://github.com/flyingrobots/parley-vous/issues/329)); the legacy packages set it on any redaction |
 | Refusing duplicate keys; exact numbers beyond a double's range | Rust core |
-| Filesystem operations held inside their directory, never through a link | Rust core |
+| Operations beneath a directory handle the writer holds open never follow a link; receipt placement does follow a link that resolves to a directory (spec §5) | Rust core |
 | Validating a tool's unchanged records against their schema, with a warning | Planned ([#328](https://github.com/flyingrobots/parley-vous/issues/328)) |
 
 _Table 8. Privacy and evidence integrity. The fail-closed redaction flag is the core's alone: the legacy packages decide it differently._
@@ -179,7 +180,8 @@ The shared history stream is an optional, infrastructure-free memory layer: each
 | --- | --- |
 | The stream, at `PARLEY_VOUS_HISTORY` or an existing state directory, in daily segments | Rust core ([#283](https://github.com/flyingrobots/parley-vous/issues/283)) |
 | Appends from concurrent writers, and retention by whole segments | Rust core ([#283](https://github.com/flyingrobots/parley-vous/issues/283)) |
-| A session id, supplied by the caller or inherited, that correlates runs across tools and agents | Rust core |
+| Recording a session id that correlates runs across tools and agents, never inventing one | Rust core, given the session already resolved |
+| Inheriting the session from `PARLEY_VOUS_SESSION` | Legacy TypeScript package (migrating), and the Python writer |
 | Projections and transforms of the stream copy, with their provenance (`history.transform`) and revalidation | Legacy TypeScript package (migrating); core [#284](https://github.com/flyingrobots/parley-vous/issues/284) |
 | The built-in `declaredProjection`, and refusing a line that looks like it carries a credential | Legacy TypeScript package (migrating); core [#285](https://github.com/flyingrobots/parley-vous/issues/285) |
 
@@ -195,7 +197,7 @@ The reader rebuilds runs from receipts and answers a query shaped by who is aski
 | --- | --- |
 | Locating receipts, parsing lines as a stream, and quarantining malformed lines | Rust core |
 | Rebuilding bundles: copies deduplicated by `(run, seq)`, sidecars restored and checked | Rust core |
-| Validating each record against its exact schema version | Rust core |
+| Validating each recognised protocol record against its exact schema version; a tool's own record is reported unvalidated (Listing 1's `theme-book.count` is one), and a `parley-vous.*` version the core ships no schema for is checked only in part | Rust core |
 | Ruling a run in or out for replay | Rust core |
 | Folding runs with one `inv` and one result; runs that diverge stay apart | Rust core |
 | A query that names its asker and purpose, is refused with structured reasons or recorded as evidence, and ranks records by one of five views | Rust core ([#289](https://github.com/flyingrobots/parley-vous/issues/289)) |
