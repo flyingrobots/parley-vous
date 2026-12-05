@@ -688,7 +688,7 @@ fn human_flags_select_default_prose_through_the_bridge() {
         assert!(world.stdout().starts_with("result: {"));
         assert_eq!(world.stdout().lines().count(), 1);
         assert!(world.stdout().contains(r#""n":42"#));
-        assert_eq!(started["line"]["event"], "run");
+        assert_eq!(started.get("line"), None, "human bootstrap wrote no JSON");
     }
 }
 
@@ -713,6 +713,46 @@ fn missing_command_still_respects_human_and_the_end_of_options() {
                 .starts_with("startup failed startup.unknown_command: "),
             prose
         );
-        assert_eq!(response["line"]["event"], "startup.failed");
+        if prose {
+            assert_eq!(response.get("line"), None);
+        } else {
+            assert_eq!(response["line"]["event"], "startup.failed");
+        }
+    }
+}
+
+#[test]
+fn human_discovery_returns_no_bootstrap_object_and_still_writes_prose() {
+    let (mut bridge, mut world) = (Bridge::new(), World::new());
+    let response = start(
+        &mut bridge,
+        &mut world,
+        COUNT,
+        r#"{"argv":["--help","--human"]}"#,
+    );
+    assert_eq!(code(&response), "run.discovered");
+    assert!(world.stdout().starts_with("command: "));
+    assert_eq!(response.get("line"), None);
+}
+
+#[test]
+fn a_refused_json_bootstrap_is_absent_from_both_start_outcomes() {
+    for (argv, expected) in [
+        (json!(["count"]), "run.started"),
+        (json!(["--help"]), "run.discovered"),
+    ] {
+        let (mut bridge, mut world) = (Bridge::new(), World::new());
+        world
+            .streams
+            .refuse(parley_vous_core::port::StreamName::Stdout);
+        let response = start(
+            &mut bridge,
+            &mut world,
+            COUNT,
+            &json!({"argv":argv}).to_string(),
+        );
+        assert_eq!(code(&response), expected);
+        assert!(world.stdout().is_empty());
+        assert_eq!(response.get("line"), None);
     }
 }

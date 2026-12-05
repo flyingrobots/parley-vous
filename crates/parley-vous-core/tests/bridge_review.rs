@@ -434,3 +434,31 @@ fn a_read_that_fails_after_its_query_says_the_query_was_recorded() {
 
 /// How many clock readings a read takes up to and including its query line.
 const QUERY_WRITTEN: u32 = 5;
+
+#[test]
+fn an_abandoned_human_run_never_reports_a_suppressed_bootstrap() {
+    for (argv, expect_line) in [
+        (json!(["count", "--human"]), false),
+        (json!(["count"]), true),
+    ] {
+        let mut fs = failing(None, true);
+        let mut clock = FailingClock { good: 3 };
+        let (mut randomness, mut streams) = (PatternRandomness::default(), MemoryStreams::new());
+        let env = env();
+        let mut host = Host {
+            fs: &mut fs,
+            env: &env,
+            clock: &mut clock,
+            randomness: &mut randomness,
+            streams: &mut streams,
+        };
+        let result = value(&Bridge::new().start(
+            &mut host,
+            COUNT.as_bytes(),
+            json!({"argv":argv}).to_string().as_bytes(),
+        ));
+        assert_eq!(result["outcome"]["code"], "run.abandoned");
+        assert_eq!(!streams.written(StreamName::Stdout).is_empty(), expect_line);
+        assert_eq!(result.get("line").is_some(), expect_line);
+    }
+}
