@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { defineTool, main, refuse } from "./package/dist/write.js";
+import { defineTool, main, refuse, Run } from "./package/dist/write.js";
 import { conductCoreWriter, invokeWriterHook } from "./package/src/core/writer-session.ts";
 const declaration = defineTool({
   name: "demo", version: "1", retention: { count: 10 },
@@ -296,7 +296,13 @@ class ObservedInstance extends originalInstance {
 }
 try {
   WebAssembly.Instance = ObservedInstance;
-  assert.equal(await main(declaration, ["demo", "go"], run => run.step("observed", "the handler ran"), options), 0);
+  let publicRun;
+  assert.equal(await main(declaration, ["demo", "go"], run => {
+    publicRun = run;
+    run.step("observed", "the handler ran");
+  }, options), 0);
+  assert.ok(publicRun instanceof Run);
+  assert.equal(publicRun.status, 0);
 } finally { WebAssembly.Instance = originalInstance; }
 for (const operation of ["identify-start", "reserve-start", "complete-start", "emit", "end", "close"]) {
   assert.ok(writerCalls.includes(operation), "public main missed " + operation + ": " + writerCalls.join(", "));
