@@ -44,6 +44,7 @@ the entry under it names each schema version it releases, and those are separate
 
 ### Fixed in the core
 
+- **A read that cannot start reports its status through the bridge** (found on PR #425, part of #138). The bridge's `read` answered a read whose own run could not start with its startup code and no `status`, so a caller could not tell a delivered `startup.failed` line from one stderr refused. It now gives `status` 3 (spec §3.2), or 4 when stderr refused the line, which outranks it (§3.4).
 - **A read without a working directory says so** (flyingrobots/parley-vous#427). A query or a drill-down whose working directory could not be read returned having written nothing; it now writes spec §3.2's one `startup.failed` line (`startup.receipt_unwritable`) on stderr, as a tool's own start does, and the bridge's `read` answers with that startup code. `QueryError::Cwd` and the bridge outcome `read.cwd_unavailable` are gone.
 
 ### Added to the core

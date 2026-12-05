@@ -67,7 +67,11 @@ pub(crate) fn declaration() -> ToolDeclaration {
                 QUERY_INTENT,
                 &["run.bootstrap", "query", "lens", "warning", "end"],
             ),
-            command("open", OPEN_INTENT, &["run.bootstrap", "query", "end"]),
+            command(
+                "open",
+                OPEN_INTENT,
+                &["run.bootstrap", "query", "warning", "end"],
+            ),
         ],
         retention: None,
     }

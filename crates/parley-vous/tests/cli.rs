@@ -551,3 +551,32 @@ fn a_refusal_that_cannot_reach_stderr_exits_with_the_sink_failure_status() {
         assert_eq!(status.code(), Some(4), "{args:?}");
     }
 }
+
+#[test]
+fn a_read_that_cannot_start_exits_3_with_its_line_or_4_when_stderr_refused_it() {
+    // Codex and CodeRabbit on #425: the read's own startup failure (spec §3.2), and §3.4's
+    // precedence of a failed stderr over it. Neither receipt location is writable.
+    use std::os::unix::fs::PermissionsExt;
+    let scene = Scene::new();
+    for dir in ["work", "state"] {
+        std::fs::set_permissions(scene.dir(dir), std::fs::Permissions::from_mode(0o500)).unwrap();
+    }
+    let args = ["query", "--asker", "cli-test", "--view", "everything"];
+    let printed = scene.cli(&args);
+    assert_eq!(printed.status, Some(3), "{printed:?}");
+    assert_eq!(printed.stderr.len(), 1, "{printed:?}");
+    assert_eq!(printed.stderr[0]["event"], "startup.failed", "{printed:?}");
+    assert!(printed.stdout.is_empty(), "{printed:?}");
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = scene
+        .command(Path::new(env!("CARGO_BIN_EXE_parley-vous")))
+        .args(args)
+        .stderr(writer)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(4));
+    for dir in ["work", "state"] {
+        std::fs::set_permissions(scene.dir(dir), std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+}

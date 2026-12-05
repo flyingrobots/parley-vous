@@ -28,7 +28,7 @@ use crate::read::{
     AskerRequest, BudgetRequest, OVER_BUDGET, OpenRequest, QueryError, QueryOptions, QueryOutcome,
     QueryRequest, ReaderIdentity, RefusalField, WindowRequest, query_receipts,
 };
-use crate::write::StartError;
+use crate::write::{SINK_FAILED_STATUS, StartError};
 
 /// The members a query record may carry besides its question.
 const ENVELOPE: [&str; 3] = ["event", "_schema", "session"];
@@ -191,6 +191,16 @@ fn failure(error: QueryError) -> ReadAnswer {
         QueryError::Abandoned { left, .. } => ReadAnswer {
             left: Some(left),
             ..answer(outcome::code(outcome::RUN_ABANDONED))
+        },
+        // A read whose run could not start ended there (spec §3.2), with status 3; a startup line
+        // stderr refused makes it 4, which outranks it (§3.4, flyingrobots/parley-vous#425).
+        QueryError::Start(StartError::Failed(failed)) => ReadAnswer {
+            status: Some(i64::from(if failed.stderr_failure.is_some() {
+                SINK_FAILED_STATUS
+            } else {
+                failed.status
+            })),
+            ..answer(outcome::code(failed.failure.code.as_str()))
         },
         QueryError::Load { status, .. } => ReadAnswer {
             status: Some(i64::from(status)),

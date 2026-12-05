@@ -41,8 +41,8 @@ The command prints what the core writes, and nothing else. `query` and `open` ar
 
 | Invocation | stdout | stderr |
 | --- | --- | --- |
-| `query` | `run` (bootstrap), `query`, `lens`, `end` ([core-query.md](core-query.md), step 3; [core-digest.md](core-digest.md), step 8) | A `warning` `read.beyond_reader_limit` when the load held lines back; an `error` on a decline, on receipts that cannot be located, or on a failed sink |
-| `open` | `run` (bootstrap), `query` naming the ids, `end` ([core-drilldown.md](core-drilldown.md), step 3) | An `error`, as for `query` |
+| `query` | `run` (bootstrap), `query`, `lens`, `end` ([core-query.md](core-query.md), step 3; [core-digest.md](core-digest.md), step 8) | A `warning` `read.beyond_reader_limit` when the load held lines back, or `receipt.relocated` when the read's receipt went to the state directory; an `error` on a decline, on receipts that cannot be located, or on a failed sink |
+| `open` | `run` (bootstrap), `query` naming the ids, `end` ([core-drilldown.md](core-drilldown.md), step 3) | A `warning` `receipt.relocated` when the read's receipt went to the state directory; an `error`, as for `query` |
 | `--schema`, `--help`, `<command> --help` | `run`, a `command` line for each command described, a `schema` line for each type, `end` | None |
 | A refusal | None | One `startup.failed` |
 
@@ -65,13 +65,14 @@ Table 3 gives every status.
 | The read answered | The read's own | `0`, or `4` when a sink failed |
 | The read declined on its budget, or could not locate the receipts | The read's own, with its `error` | `2`, or `4` when a sink failed |
 | `--schema` or `--help` | The core's discovery | `0`, or `4` when a sink failed |
-| No command named | The core's `startup.unknown_command` || `3`, or `4` when stderr refused the line (spec §3.4) |
-| An argument the command cannot take, `--human`, `--dry-run`, or a question the core refuses | The core's `startup.arguments_invalid` || `3`, or `4` when stderr refused the line (spec §3.4) |
-| The read's own run could not start | The core's `startup.failed` || `3`, or `4` when stderr refused the line (spec §3.4) |
-| The working directory or the environment could not be read, or the clock gave a time no line can hold | None: the core writes nothing (an unreadable working directory gets its `startup.failed` line once flyingrobots/parley-vous#427 lands) | `4` |
+| No command named | The core's `startup.unknown_command` | `3`, or `4` when stderr refused the line (spec §3.4) |
+| An argument the command cannot take, `--human`, `--dry-run`, or a question the core refuses | The core's `startup.arguments_invalid` | `3`, or `4` when stderr refused the line (spec §3.4) |
+| The read's own run could not start | The core's `startup.failed` | `3`, or `4` when stderr refused the line (spec §3.4) |
+| The working directory could not be read | The core's `startup.failed` (`startup.receipt_unwritable`, flyingrobots/parley-vous#427) | `3`, or `4` when stderr refused the line (spec §3.4) |
+| The clock gave a time no line can hold | None: no line can be written | `4` |
 
 _Table 3. Exit statuses._ The status of a read that ran is the read's own, as the core's answer gives it.
 
 ## What is not done
 
-The `doctor` command and `--human` prose are part of flyingrobots/parley-vous#138 and are not built. `open` cannot print the records it opened until the core writes a line that carries them. A read that fails before its run starts because the working directory or the environment cannot be read exits 4 with no line, since the core's read writes none for it.
+The `doctor` command and `--human` prose are part of flyingrobots/parley-vous#138 and are not built. `open` cannot print the records it opened until the core writes a line that carries them (flyingrobots/parley-vous#426, a decision). 
