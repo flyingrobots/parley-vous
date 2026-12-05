@@ -26,14 +26,16 @@ jobs:
       - run: python3 --version && python3 -c "import sys; assert sys.version_info[:2] == (3, 9), sys.version"
       - run: bun install --frozen-lockfile
       # The full run leaves $TMPDIR as it found it (flyingrobots/parley-vous#245): count the
-      # parley-* entries before and after.
+      # parley-* entries and the run's own pvx-* directory (scripts/test-tmpdir.ts) before and
+      # after.
       - name: bun test, leaving TMPDIR as it found it
         run: |
           tmp="${TMPDIR:-/tmp}"
-          before=$(find "$tmp" -maxdepth 1 -name 'parley-*' | wc -l)
+          count() { find "$tmp" -mindepth 1 -maxdepth 1 \( -name 'parley-*' -o -name 'pvx-*' \) | wc -l; }
+          before=$(count)
           bun test
-          after=$(find "$tmp" -maxdepth 1 -name 'parley-*' | wc -l)
-          echo "parley-* entries in $tmp: $before before, $after after"
+          after=$(count)
+          echo "parley-* and pvx-* entries in $tmp: $before before, $after after"
           test "$before" -eq "$after"
       - run: bun run check
       - run: bun run typecheck
