@@ -60,6 +60,7 @@ mod generated;
 mod asked;
 mod discover;
 mod identity;
+mod once;
 mod outcome;
 mod payload;
 mod read;

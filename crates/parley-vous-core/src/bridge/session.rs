@@ -6,8 +6,6 @@
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-use serde_json::value::RawValue;
-
 use super::generated::{AbortOutcome, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, Route};
 use super::outcome::{self, Outcome};
 use super::payload::{self, EMIT_REQUEST};
@@ -128,7 +126,9 @@ impl Bridge {
             Route::Receipt => write::Route::Receipt,
         };
         // The record from its own text, so the writer names a number as the tool wrote it.
-        let text = record_text(request_bytes);
+        let text = core::str::from_utf8(request_bytes)
+            .ok()
+            .and_then(|request| payload::member_text(request, "record"));
         let record = match text {
             Some(text) => Record::parse(text),
             None => Record::from_map(request.record),
@@ -225,20 +225,6 @@ impl Bridge {
         };
         payload::write(&CloseOutcome { outcome }, &[])
     }
-}
-
-/// The record's own text inside an emit request already read as one, or `None` when it cannot be
-/// taken (not reached: the request was read whole).
-fn record_text(request: &[u8]) -> Option<&str> {
-    #[derive(serde::Deserialize)]
-    struct Raw<'a> {
-        #[serde(borrow)]
-        record: &'a RawValue,
-    }
-    let text = core::str::from_utf8(request).ok()?;
-    serde_json::from_str::<Raw<'_>>(text)
-        .ok()
-        .map(|raw| raw.record.get())
 }
 
 /// A refusal of numbers the record cannot hold, its tokens in the order the record's text holds

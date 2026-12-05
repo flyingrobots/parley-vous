@@ -32,6 +32,7 @@ use serde_json::{Map, Value, json};
 use super::asked::{Asked, REPOSITORY_PREFIX, tool_spec};
 use super::discover::{Described, discover};
 use super::generated::{StartConfiguration, StartOutcome, ToolDeclaration};
+use super::once::ReadOnce;
 use super::outcome::{self, Outcome};
 use super::payload::{self, START_CONFIGURATION, TOOL_DECLARATION};
 use super::session::{Bridge, Host};
@@ -161,11 +162,13 @@ where
     R: Randomness,
     S: Streams,
 {
-    let asked = Asked::new(host.env, declaration, configuration, spec);
+    // One reading of the environment for the whole start: secrets and placement agree.
+    let env = ReadOnce::new(host.env);
+    let asked = Asked::new(&env, declaration, configuration, spec);
     let config = asked.config();
     let started = reserve_run(
         host.fs,
-        host.env,
+        &env,
         host.clock,
         host.randomness,
         host.streams,

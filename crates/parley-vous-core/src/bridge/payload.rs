@@ -137,6 +137,100 @@ pub(super) fn pair<'v>(member: &'v Value, at: &str) -> Result<(&'v str, &'v str)
     }
 }
 
+/// The exact text of the member `name` of the JSON object `text`, a payload [`read`] already
+/// admitted, found by a scan of its bytes that honours strings and their escapes; `None` when the
+/// object has no such member. A member name is compared once its escapes are read. The core never
+/// reads a payload with `serde_json`'s `raw_value`, which would read an object whose first key is
+/// its private token as other JSON.
+pub(super) fn member_text<'t>(text: &'t str, name: &str) -> Option<&'t str> {
+    let bytes = text.as_bytes();
+    let mut at = skip_space(bytes, 0);
+    if bytes.get(at) != Some(&b'{') {
+        return None;
+    }
+    at = skip_space(bytes, at + 1);
+    loop {
+        let key_end = string_end(bytes, at)?;
+        let key: String = serde_json::from_str(text.get(at..key_end)?).ok()?;
+        at = skip_space(bytes, key_end);
+        if bytes.get(at) != Some(&b':') {
+            return None;
+        }
+        at = skip_space(bytes, at + 1);
+        let end = value_end(bytes, at)?;
+        if key == name {
+            return text.get(at..end);
+        }
+        at = skip_space(bytes, end);
+        if bytes.get(at) != Some(&b',') {
+            return None;
+        }
+        at = skip_space(bytes, at + 1);
+    }
+}
+
+fn skip_space(bytes: &[u8], mut at: usize) -> usize {
+    while bytes
+        .get(at)
+        .is_some_and(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
+    {
+        at += 1;
+    }
+    at
+}
+
+/// The index just past the string that starts at `at`.
+fn string_end(bytes: &[u8], at: usize) -> Option<usize> {
+    if bytes.get(at) != Some(&b'"') {
+        return None;
+    }
+    let mut i = at + 1;
+    loop {
+        match bytes.get(i)? {
+            b'\\' => i += 2,
+            b'"' => return Some(i + 1),
+            _ => i += 1,
+        }
+    }
+}
+
+/// The index just past the JSON value that starts at `at`.
+fn value_end(bytes: &[u8], at: usize) -> Option<usize> {
+    match bytes.get(at)? {
+        b'"' => string_end(bytes, at),
+        b'{' | b'[' => {
+            let (mut i, mut depth) = (at, 0_usize);
+            loop {
+                match bytes.get(i)? {
+                    b'"' => {
+                        i = string_end(bytes, i)?;
+                        continue;
+                    }
+                    b'{' | b'[' => depth += 1,
+                    b'}' | b']' => {
+                        depth = depth.checked_sub(1)?;
+                        if depth == 0 {
+                            return Some(i + 1);
+                        }
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+        }
+        _ => {
+            let mut i = at;
+            while bytes
+                .get(i)
+                .is_some_and(|b| !matches!(b, b',' | b'}' | b']' | b' ' | b'\t' | b'\n' | b'\r'))
+            {
+                i += 1;
+            }
+            Some(i)
+        }
+    }
+}
+
 /// `value` written as bridge JSON, with each `(name, text)` of `messages` added as a member whose
 /// value is `text`, verbatim: the exact text of a line the run wrote, which is one JSON object.
 pub(super) fn write<T: Serialize>(value: &T, messages: &[(&str, &str)]) -> Vec<u8> {

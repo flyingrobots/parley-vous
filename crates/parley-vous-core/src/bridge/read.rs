@@ -133,10 +133,18 @@ where
 fn failure(error: QueryError) -> ReadAnswer {
     match error {
         // The query was written before the failure: whether the receipt took it is still known.
-        QueryError::AfterQuery { recorded, error } => ReadAnswer {
-            recorded: Some(recorded),
-            ..failure(*error)
-        },
+        QueryError::AfterQuery {
+            recorded,
+            status,
+            error,
+        } => {
+            let answer = failure(*error);
+            ReadAnswer {
+                recorded: Some(recorded),
+                status: status.map(i64::from).or(answer.status),
+                ..answer
+            }
+        }
         QueryError::Abandoned { left, .. } => ReadAnswer {
             left: Some(left),
             ..answer(outcome::code(outcome::RUN_ABANDONED))

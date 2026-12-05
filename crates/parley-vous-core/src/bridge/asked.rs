@@ -5,8 +5,6 @@
 //!
 //! [`reserve_run`]: crate::write::reserve_run
 
-use alloc::borrow::ToOwned;
-use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -15,9 +13,7 @@ use alloc::vec::Vec;
 use serde_json::{Map, Value};
 
 use super::generated::{DeclaredType, StartConfiguration, ToolDeclaration};
-use core::cell::RefCell;
-
-use crate::port::{EnvError, Environment};
+use crate::port::Environment;
 use crate::schema::values_equal;
 use crate::write::{
     CommandSpec, DeclaredSecrets, Discovery, DiscoveryError, Effects, EmittedType, Invocation,
@@ -241,12 +237,8 @@ fn known_secrets<E: Environment>(
     spec: &ToolSpec,
     env: &E,
 ) -> (Supplied, Option<StartupFailure>) {
-    // Every lookup goes through one reading of each variable: a retry after a failure never asks
-    // the host again, so a value it gave once is kept even if it would answer otherwise now.
-    let env = &ReadOnce {
-        env,
-        seen: RefCell::new(BTreeMap::new()),
-    };
+    // `env` is the start's read-once environment: a retry after a failure never asks the host
+    // again, so a value it gave once is kept even if it would answer otherwise now.
     let mut names: Vec<&str> = spec
         .commands
         .iter()
@@ -266,34 +258,6 @@ fn known_secrets<E: Environment>(
     // Not reached: a failure always names a declared variable. Fail closed: nothing is known,
     // and the run does not start.
     (Supplied::default(), first)
-}
-
-/// The environment, each variable looked up at most once: the first answer, a value, absence or
-/// an error, is the answer from then on.
-struct ReadOnce<'e, E> {
-    env: &'e E,
-    seen: RefCell<BTreeMap<String, Result<Option<String>, EnvError>>>,
-}
-
-impl<E: Environment> Environment for ReadOnce<'_, E> {
-    fn var(&self, name: &str) -> Result<Option<String>, EnvError> {
-        if let Some(answer) = self.seen.borrow().get(name) {
-            return answer.clone();
-        }
-        let answer = self.env.var(name);
-        self.seen
-            .borrow_mut()
-            .insert(name.to_owned(), answer.clone());
-        answer
-    }
-
-    fn current_dir(&self) -> Result<String, EnvError> {
-        self.env.current_dir()
-    }
-
-    fn home_dir(&self) -> Result<Option<String>, EnvError> {
-        self.env.home_dir()
-    }
 }
 
 /// The head's `resolved`: what the writer's default interpretation says the run was asked.

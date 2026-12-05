@@ -190,6 +190,9 @@ pub enum QueryError {
     AfterQuery {
         /// Whether the receipt confirmed the query record.
         recorded: bool,
+        /// The read's exit status when its run ended after the failure (the `end` that closes a
+        /// refused line with status 4); `None` when it did not end.
+        status: Option<u8>,
         /// What failed after it: never `AfterQuery` itself.
         error: Box<QueryError>,
     },
@@ -247,11 +250,14 @@ where
     let mut run = start_run(&mut ports, env, randomness, &accepted, &cwd, opts)?;
     match answer(&mut ports, env, &mut run, accepted, &cwd, opts) {
         Ok(answer) => Ok(QueryOutcome::Answered(Box::new(answer))),
-        Err(error) => {
+        Err(mut error) => {
             if matches!(error.cause(), QueryError::Write(_)) && !run.has_ended() {
                 // A refused line: status 4 where the writer recorded the failure. Otherwise the
                 // run stays without an `end`, which says truthfully that it did not finish.
-                let _ = run.end(ports.fs, ports.clock, ports.streams, SINK_FAILED_STATUS);
+                let ended = run.end(ports.fs, ports.clock, ports.streams, SINK_FAILED_STATUS);
+                if let (QueryError::AfterQuery { status, .. }, Ok(ended)) = (&mut error, ended) {
+                    *status = Some(ended.status);
+                }
             }
             // A run that could not end still lets go of its directory; its receipt stays.
             run.release(ports.fs);
@@ -276,6 +282,7 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     finish(ports, env, run, accepted, cwd, opts, (seq, recorded)).map_err(|error| {
         QueryError::AfterQuery {
             recorded,
+            status: None,
             error: Box::new(error),
         }
     })
