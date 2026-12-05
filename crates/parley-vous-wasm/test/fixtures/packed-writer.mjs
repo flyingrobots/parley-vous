@@ -284,7 +284,7 @@ assert.equal(failedRun.withheldFromHistory, 0);
   let reads = 0;
   const cycle = {}; cycle.self = cycle;
   const bad = {...declaration, commands: {go: {...declaration.commands.go, emits: [{
-    id: "tool.cycle", version: "1.0.0", get schema() { reads++; return cycle; },
+    id: "tool.cycle", version: "1.0.0", get schema() { reads++; console.warn("reading the schema"); return cycle; },
   }]}}};
   const emitted = [], diagnostics = [];
   const opts = {...options, history: null,
@@ -295,6 +295,7 @@ assert.equal(failedRun.withheldFromHistory, 0);
   assert.equal(reads, 1);
   assert.equal(emitted[0].event, "run");
   assert.equal(emitted.at(-1).status, 2);
+  assert.ok(readFileSync(emitted[0].paths.receipt, "utf8").includes("reading the schema"));
   assert.ok(diagnostics.some(line => line.code === "uncaught.exception"));
   assert.equal(await main(bad, ["demo", "go"], notCalled, opts), 3);
   assert.equal(reads, 2);
