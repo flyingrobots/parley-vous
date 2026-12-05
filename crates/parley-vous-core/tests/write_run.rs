@@ -1174,6 +1174,11 @@ impl Filesystem for Swapping {
     fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
         self.inner.remove_in(dir, relative)
     }
+    // Placement lists the held directory once the receipt is created (flyingrobots/parley-vous#362),
+    // and a host that holds directories open must answer it.
+    fn list_dir_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<String>, FsError> {
+        self.inner.list_dir_in(dir, relative)
+    }
     fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
         self.inner.append(path, bytes, if_absent)
     }

@@ -10,6 +10,9 @@
 //!    run that cannot print. Once the receipt is placed it resolves the shared history stream
 //!    (spec §8): the directory is held open for the run, or the run has none and says why after
 //!    its head ([`Started::history_unavailable`]). No stream is a reason for a run not to start.
+//!    A run id that evidence in the receipt directory already holds (a receipt, a sidecar
+//!    directory, a receipt retention set aside) is never used: placement takes back what it made
+//!    and a fresh id is placed, up to [`RUN_ID_RETRIES`] more times (flyingrobots/parley-vous#362).
 //! 2. [`Reserved::bootstrap`] writes the bootstrap line to stdout, which is `seq` 0 and names the
 //!    absolute path of the receipt that exists; or [`Reserved::abandon`] removes the receipt and
 //!    writes the one `startup.failed` line to stderr.
@@ -30,7 +33,7 @@ use crate::port::{
 use crate::write::discovery::Bookkeeping;
 use crate::write::history::{FIELD as HISTORY_FIELD, History, HistoryUnavailable};
 use crate::write::line::{Line, LineWriter, RunId, line_time};
-use crate::write::place::{Place, StartupCode, StartupFailure, place_receipt};
+use crate::write::place::{NotPlaced, Place, StartupCode, StartupFailure, held_failure, place_new};
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 use crate::write::scrub::Scrub;
@@ -40,7 +43,10 @@ use crate::write::secrets::SecretSet;
 pub const STARTUP_FAILED_STATUS: u8 = 3;
 
 /// How many times a run id that carries a declared secret is replaced before the run is given up as
-/// unable to avoid one: seventeen ids in all, as the TypeScript and Python writers try.
+/// unable to avoid one: seventeen ids in all, as the TypeScript and Python writers try. A run id
+/// that evidence already holds is replaced as many times, by the same count: one held id is
+/// already a once-in-a-lifetime collision, so seventeen in a row say the host's randomness or
+/// clock does not change between ids.
 const RUN_ID_RETRIES: usize = 16;
 
 /// What a run is, for the lines that start it.
@@ -133,8 +139,9 @@ pub struct Started {
 ///
 /// [`StartError::Failed`] after writing one `startup.failed` line to stderr when no run id free of
 /// a declared secret can be chosen (`startup.secret_in_path`), the session carries a secret
-/// (`startup.secret_in_identity`), or no receipt location is usable (`startup.receipt_unwritable`,
-/// or `startup.secret_in_path` when every path would carry a secret); [`StartError::Refused`]
+/// (`startup.secret_in_identity`), no receipt location is usable (`startup.receipt_unwritable`,
+/// or `startup.secret_in_path` when every path would carry a secret), or every candidate id is
+/// one that evidence already holds (`startup.receipt_unwritable`); [`StartError::Refused`]
 /// when the clock reads a time a line cannot hold.
 pub fn reserve_run<F, E, C, R, S>(
     fs: &mut F,
@@ -192,7 +199,7 @@ where
         // session are known to be free of a secret, and before anything is created.
         early
     } else {
-        match place_receipt(fs, env, writer.run().as_str(), &config.secrets) {
+        match place_fresh(fs, env, clock, randomness, &mut writer, &config.secrets) {
             Ok(place) => {
                 // Opt-in and unable to fail the run: resolved only once the run has a receipt.
                 let history = History::open(fs, env, clock, &config.secrets);
@@ -212,6 +219,68 @@ where
             receipt_left: None,
         }),
     }
+}
+
+/// Places the receipt for the writer's run id, and while evidence already holds that id, for a
+/// fresh one, which replaces the writer's (nothing is written yet): up to [`RUN_ID_RETRIES`] more
+/// candidates, a candidate that carries a declared secret counting as one. What a held attempt
+/// made and could not take back, and the ignore file it created, are the placed receipt's to
+/// report and declare.
+fn place_fresh<F, E, C, R>(
+    fs: &mut F,
+    env: &E,
+    clock: &mut C,
+    randomness: &mut R,
+    writer: &mut LineWriter,
+    secrets: &SecretSet,
+) -> Result<Place, StartupFailure>
+where
+    F: Filesystem,
+    E: Environment,
+    C: Clock,
+    R: Randomness,
+{
+    let mut left_behind = Vec::new();
+    let mut ignore_created = None;
+    let mut held = String::new();
+    for attempt in 0..=RUN_ID_RETRIES {
+        if attempt > 0 {
+            let candidate = RunId::generate(clock, randomness);
+            if secrets.occurs_in(candidate.as_str()) {
+                continue;
+            }
+            *writer = LineWriter::new(candidate, secrets.clone());
+        }
+        match place_new(fs, env, writer.run().as_str(), secrets) {
+            Ok(mut place) => {
+                left_behind.append(&mut place.left_behind);
+                place.left_behind = left_behind;
+                place.ignore_created = place.ignore_created.or(ignore_created);
+                return Ok(place);
+            }
+            Err(NotPlaced::Failed(failure)) => return Err(failure),
+            Err(NotPlaced::Held {
+                dir,
+                left_behind: mut left,
+                ignore_created: created,
+            }) => {
+                left_behind.append(&mut left);
+                ignore_created = ignore_created.or(created);
+                held = dir;
+            }
+        }
+    }
+    let mut failure = held_failure(
+        writer.run().as_str(),
+        &held,
+        "check that the host's randomness and clock change between run ids",
+    );
+    failure.problem = alloc::format!(
+        "{}; no run id that existing evidence does not already hold could be chosen in {} tries",
+        failure.problem,
+        RUN_ID_RETRIES + 1
+    );
+    Err(failure)
 }
 
 /// Writes the one `startup.failed` line to stderr: `seq` 0, the run's identity, `tool` and `v`, the

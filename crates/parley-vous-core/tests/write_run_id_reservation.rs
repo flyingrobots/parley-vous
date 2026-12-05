@@ -139,13 +139,19 @@ fn a_run_id_held_by_any_evidence_in_the_repository_directory_is_never_used_again
             "{kind}: a held id is not a reason to leave the repository"
         );
         assert!(reserved.place().relocated.is_none(), "{kind}");
-        assert_eq!(reserved.place().path, format!("{REPO}/{got}.jsonl"), "{kind}");
-        untouched(&fs, REPO, &name, directory, kind);
-        // Nothing for the held id was made, here or in the state directory.
-        assert!(
-            fs.metadata(&format!("{REPO}/{run}.jsonl")).is_err() || name.ends_with(".jsonl"),
+        assert_eq!(
+            reserved.place().path,
+            format!("{REPO}/{got}.jsonl"),
             "{kind}"
         );
+        untouched(&fs, REPO, &name, directory, kind);
+        // Nothing for the held id was made, here or in the state directory.
+        if kind != "a receipt" {
+            assert!(
+                fs.metadata(&format!("{REPO}/{run}.jsonl")).is_err(),
+                "{kind}: the receipt made for the held id was not taken back"
+            );
+        }
         let state = state_receipt_dir(&fs, &env, None).unwrap().unwrap();
         assert_eq!(names(&fs, &state), Vec::<String>::new(), "{kind}");
     }
@@ -164,7 +170,11 @@ fn a_run_id_held_by_any_evidence_in_the_state_directory_is_never_used_again() {
         let got = reserved.writer().run().as_str();
         assert_ne!(got, run, "{kind}: the held id was used again");
         assert_eq!(reserved.place().kind, Where::State, "{kind}");
-        assert_eq!(reserved.place().path, format!("{state}/{got}.jsonl"), "{kind}");
+        assert_eq!(
+            reserved.place().path,
+            format!("{state}/{got}.jsonl"),
+            "{kind}"
+        );
         untouched(&fs, &state, &name, directory, kind);
     }
 }
@@ -219,7 +229,7 @@ fn seventeen_candidates_are_tried_before_a_run_whose_id_is_always_held_is_given_
     assert_eq!(failed.failure.code, StartupCode::ReceiptUnwritable);
     assert_eq!(rng.calls, 17, "the first candidate and sixteen more");
     // Nothing is left behind: the held evidence alone, and no receipt anywhere.
-    assert_eq!(names(&fs, REPO), [run.clone()]);
+    assert_eq!(names(&fs, REPO), [run.as_str()]);
     untouched(&fs, REPO, &run, true, "a sidecar directory");
     let state = state_receipt_dir(&fs, &env, None).unwrap().unwrap();
     assert_eq!(names(&fs, &state), Vec::<String>::new());
