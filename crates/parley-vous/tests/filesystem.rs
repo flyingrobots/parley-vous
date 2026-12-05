@@ -263,3 +263,45 @@ fn rename_reports_a_missing_source_and_preserves_existing_non_directory_names()
     assert!(fs::symlink_metadata(base.join("link"))?.is_symlink());
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_held_publication_creates_only_the_final_directory_entry() -> Result<(), Box<dyn Error>> {
+    use rustix::fs::inotify::{self, CreateFlags, Reader, WatchFlags};
+    use std::mem::MaybeUninit;
+
+    let temporary = tempfile::tempdir()?;
+    let path = fs::canonicalize(temporary.path())?;
+    let watcher = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC)?;
+    inotify::add_watch(&watcher, &path, WatchFlags::CREATE)?;
+    let mut host = NativeFilesystem::default();
+    let directory = host.open_dir(path.to_str().ok_or("non-UTF-8 directory")?)?;
+    host.create_new_in(directory, "receipt", b"complete", Access::OwnerOnly)?;
+    let occupied = host.create_new_in(directory, "receipt", b"second", Access::OwnerOnly);
+    assert_eq!(
+        occupied.err().map(|e| e.kind()),
+        Some(FsErrorKind::AlreadyExists)
+    );
+    host.close_dir(directory);
+    assert_eq!(fs::read(path.join("receipt"))?, b"complete");
+
+    // inotify retains even an entry created and removed within create_new_in.
+    let mut buffer = [MaybeUninit::uninit(); 1024];
+    let mut events = Reader::new(&watcher, &mut buffer);
+    let mut created = Vec::new();
+    loop {
+        match events.next() {
+            Ok(event) => created.push(
+                event
+                    .file_name()
+                    .ok_or("missing name")?
+                    .to_str()?
+                    .to_owned(),
+            ),
+            Err(rustix::io::Errno::AGAIN) => break,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    assert_eq!(created, ["receipt"]);
+    Ok(())
+}
