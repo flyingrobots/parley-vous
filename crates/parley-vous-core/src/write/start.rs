@@ -5,7 +5,7 @@
 //! arguments, its declared sources) can still fail it:
 //!
 //! 1. [`reserve_run`] chooses a run id that carries no declared secret, refuses a session that
-//!    carries one, and creates the receipt, empty and exclusively ([`place_receipt`]). It takes
+//!    carries one, and creates the receipt, empty and exclusively ([`place_receipt`](crate::write::place_receipt)). It takes
 //!    nothing from the clock before it has checked the reading is usable, and creates nothing for a
 //!    run that cannot print. Once the receipt is placed it resolves the shared history stream
 //!    (spec §8): the directory is held open for the run, or the run has none and says why after
@@ -675,5 +675,45 @@ impl Started {
         written.stderr_failure = streams.write(StreamName::Stderr, &line.to_bytes()).err();
         written.line = Some(line);
         written
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::string::String;
+
+    use super::{RunId, Step, first_free};
+
+    #[test]
+    fn the_search_for_a_failure_id_stops_at_the_first_free_one() {
+        // Codex round 3, finding 3: once an id is usable the search returns it, whatever the
+        // listings came to; it never goes on judging the rest of its budget.
+        let start = RunId::parse("01M8TBWYSD9999999999999999").unwrap_or_else(RunId::placeholder);
+        let mut judged = 0_usize;
+        let found = first_free(start, 1_000, 1_000, |_| {
+            judged += 1;
+            if judged < 3 { Step::Taken } else { Step::Free }
+        });
+        assert_eq!(judged, 3, "one judgement per step, up to the first free id");
+        assert_eq!(
+            found.map(|id| String::from(id.as_str())),
+            Some(String::from("01M8TBWYSD999999999999999B"))
+        );
+    }
+
+    #[test]
+    fn secret_steps_have_their_own_allowance() {
+        let start = RunId::parse("01M8TBWYSD9999999999999999").unwrap_or_else(RunId::placeholder);
+        let mut judged = 0_usize;
+        // One taken step allowed: four secrets then a free id are still found.
+        let found = first_free(start, 1, 4, |_| {
+            judged += 1;
+            if judged <= 4 {
+                Step::Secret
+            } else {
+                Step::Free
+            }
+        });
+        assert!(found.is_some());
     }
 }

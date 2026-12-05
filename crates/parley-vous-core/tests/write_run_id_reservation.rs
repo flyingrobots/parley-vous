@@ -678,3 +678,72 @@ fn an_abandoned_or_refused_start_keeps_what_earlier_attempts_left() {
     };
     assert_eq!(receipt_left, [left], "a refused bootstrap");
 }
+
+/// Randomness whose first draw is 9s and every later one zeros: at time 0, a held id and then the
+/// placeholder itself.
+struct ThenZeros {
+    calls: u32,
+}
+
+impl Randomness for ThenZeros {
+    fn fill(&mut self, dest: &mut [u8]) {
+        self.calls += 1;
+        dest.fill(if self.calls == 1 { 9 } else { 0 });
+    }
+}
+
+#[test]
+fn the_placeholder_is_never_placed_even_when_drawn() {
+    // Codex round 3, finding 1: at time 0 a draw of zeros is the placeholder, which no run has.
+    let at_zero = || MemoryClock::new(UnixMillis::new(0), MonotonicNanos::new(0));
+    let run = {
+        let (mut fs, env) = world();
+        let reserved =
+            start_at(&mut fs, &env, &mut ThenZeros { calls: 0 }, &mut at_zero()).unwrap();
+        reserved.writer().run().as_str().to_owned()
+    };
+    assert_eq!(run, "00000000009999999999999999");
+    let (mut fs, env) = world();
+    plant(&mut fs, REPO, &run, true);
+    let state = state_receipt_dir(&fs, &env, None).unwrap().unwrap();
+    let result = start_at(&mut fs, &env, &mut ThenZeros { calls: 0 }, &mut at_zero());
+    let placeholder = format!("{PLACEHOLDER_RUN_ID}.jsonl");
+    assert!(
+        !names(&fs, REPO).contains(&placeholder),
+        "{:?}",
+        names(&fs, REPO)
+    );
+    assert!(!names(&fs, &state).contains(&placeholder));
+    if let Ok(reserved) = result {
+        assert_ne!(reserved.writer().run().as_str(), PLACEHOLDER_RUN_ID);
+    }
+}
+
+#[test]
+fn secret_holding_successors_do_not_use_up_the_search_for_a_free_failure_id() {
+    // Codex round 3, finding 2: the drawn id is held, and its next four successors carry a
+    // declared secret; the fifth is free.
+    let run = {
+        let (mut fs, env) = world();
+        let reserved = start(&mut fs, &env, &mut Stuck { calls: 0 }).unwrap();
+        reserved.writer().run().as_str().to_owned()
+    };
+    let stem = run.strip_suffix('9').unwrap();
+    let (mut fs, env) = world();
+    plant(&mut fs, REPO, &run, true);
+    let secrets = ["99A", "99B", "99C", "99D"];
+    assert!(secrets.iter().all(|s| !run.contains(s)));
+    let mut config = config();
+    config.secrets = SecretSet::new(secrets);
+    let result = reserve_run(
+        &mut fs,
+        &env,
+        &mut clock(),
+        &mut Stuck { calls: 0 },
+        &mut MemoryStreams::new(),
+        &config,
+    );
+    let named = failure_run(result);
+    assert_ne!(named, PLACEHOLDER_RUN_ID, "a free successor was there");
+    assert_eq!(named, format!("{stem}E"));
+}
