@@ -1258,6 +1258,7 @@ impl Run {
         streams: &mut S,
         failure: CapturedFailure<'_>,
     ) -> Result<Emitted, Refusal> {
+        self.require_lines()?;
         let CapturedFailure {
             code,
             problem,
