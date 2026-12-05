@@ -48,7 +48,7 @@ impl fmt::Display for LineError {
         match self {
             Self::ReservedKey => write!(
                 f,
-                "an object in the line has a key serde_json reserves ({} or {}): the first is read as a number, and the second, in a build with serde_json's raw_value feature enabled, as the JSON its string holds; the core refuses both so every build answers alike",
+                "an object in the line has a key serde_json reserves ({} or {}): the first can make the object read as a number, and the second, in a build with serde_json's raw_value feature enabled, as the JSON its string holds (serde_json checks only an object's first member name); the core refuses both, wherever they stand, so every build answers alike",
                 RESERVED_KEYS[0], RESERVED_KEYS[1]
             ),
             Self::DuplicateKey(key) => {

@@ -450,7 +450,10 @@ describe("the generator versions are exact, and the build args come from them (M
     const r = root();
     const snapped = Object.keys(outputs(r)).filter((f) => f.startsWith(`${BRIDGE_SCHEMAS}/`));
     expect(snapped.sort()).toEqual(readdirSync(join(r, BRIDGE_SCHEMAS)).map((n) => `${BRIDGE_SCHEMAS}/${n}`).sort());
-    expect(snapped.length).toBe(7);
+    // Oracle: the bridge SDL, one schema per type it declares @parley_vous_payload.
+    const payloads = [...readFileSync(join(r, BRIDGE_SDL), "utf8").matchAll(/^type (\w+) @parley_vous_payload\b/gm)];
+    expect(payloads.length).toBeGreaterThan(0);
+    expect(snapped.length).toBe(payloads.length);
     const out = changedImage();
     for (const n of readdirSync(join(out, IMAGE_BRIDGE_SCHEMAS))) expect(readFileSync(join(out, IMAGE_BRIDGE_SCHEMAS, n)).equals(readFileSync(join(r, BRIDGE_SCHEMAS, n))), n).toBe(false);
   });
