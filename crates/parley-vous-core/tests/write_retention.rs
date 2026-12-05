@@ -4390,3 +4390,106 @@ fn a_head_without_a_usable_envelope_is_not_counted() {
     let (from, to) = empty("RUNEMPTYL");
     huge_head_variant_survives("RUNEMPTYL", &from, &to);
 }
+
+/// Asserts that a head changed by `from` -> `to`, old and complete, is counted and, past the
+/// count, deleted.
+fn head_is_counted(label: &str, head: &str, from: &str, to: &str) {
+    let mut w = world();
+    assert!(head.contains(from), "{label}");
+    let head = head.replacen(from, to, 1);
+    plant_bytes(
+        &mut w.fs,
+        &file(label),
+        (head + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let RetentionOutcome::Deleted { receipts, .. } = &retained.outcome else {
+        panic!("{label}: {:?}", retained.outcome);
+    };
+    assert_eq!(receipts, &vec![file(label)], "{label}");
+}
+
+// Round 17, finding 1: for a version of `receipt.head` the core does not ship, the reader checks
+// only the envelope's integers, so a `redacted.argv` item of 0.5 does not stop the head from
+// being this tool's, on either side of 64 KiB.
+#[test]
+fn an_unshipped_head_version_is_judged_by_the_envelope_rules_only() {
+    let from = ",\"_schema\":{\"id\":\"parley-vous.receipt.head\",\"version\":\"1.0.0\"}";
+    let to = ",\"redacted\":{\"argv\":[0.5]},\"_schema\":{\"id\":\"parley-vous.receipt.head\",\"version\":\"1.1.0\"}";
+    head_is_counted(
+        "UNSHIPPED",
+        &head_line_for("count", &rid("UNSHIPPED")),
+        from,
+        to,
+    );
+    head_is_counted(
+        "UNSHIPPEDL",
+        &huge_head("UNSHIPPEDL", "parley-vous.receipt.head", true),
+        from,
+        to,
+    );
+}
+
+/// A head with one more member name than the budget allows open at once.
+fn crowded_head(label: &str) -> String {
+    let mut members = String::new();
+    for i in 0..=HEAD_MEMBER_BUDGET {
+        members.push_str("\"k");
+        members.push_str(&i.to_string());
+        members.push_str("\":0,");
+    }
+    head_line_for("count", &rid(label)).replacen(
+        "\"resolved\":{}",
+        &format!("\"resolved\":{{{members}\"last\":0}}"),
+        1,
+    )
+}
+
+// Round 17, finding 2: a scan that stops on a host error after it met a head it could not judge
+// still reports that head, and deletes nothing.
+#[test]
+fn a_scan_that_stops_still_reports_the_heads_it_could_not_judge() {
+    let mut fs = memory();
+    let mut names = [file("CROWDEDA"), file("FAILSB")];
+    names.sort();
+    let [crowded, failing] = names;
+    plant_bytes(
+        &mut fs,
+        &crowded,
+        (crowded_head("CROWDEDA") + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    plant_bytes(
+        &mut fs,
+        &failing,
+        (planted("FAILSB", "count") + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    // The failing receipt's first read is its head, at the scan.
+    let mut racing = Racing::new(fs, &failing, 0);
+    racing.fail_read_nth = Some(1);
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Stopped(Stop {
+            at: StopAt::Scan,
+            kind: FsErrorKind::Other,
+        })
+    );
+    assert_eq!(retained.unjudged, vec![crowded.clone()]);
+    let step = retained
+        .unjudged_step
+        .as_ref()
+        .expect("a step")
+        .as_ref()
+        .expect("written");
+    let step: Value = serde_json::from_str(step.line.text()).unwrap();
+    assert_eq!(step["detail"]["unjudged"], json!([crowded.clone()]));
+    let fs = w.fs.inner.borrow();
+    assert!(exists(&fs, &format!("{DIR}/{crowded}")));
+    assert!(exists(&fs, &format!("{DIR}/{failing}")));
+}
