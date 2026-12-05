@@ -17,6 +17,7 @@ const suites = [
   { file: "boundary.test.ts", variable: "PARLEY_VOUS_WASM_MODULE" },
   { file: "conformance.test.ts", variable: "PARLEY_VOUS_WASM_MODULE" },
   { file: "node-host.test.ts", variable: "PARLEY_VOUS_WASM_MODULE" },
+  { file: "opened-run.test.ts", variable: "PARLEY_VOUS_WASM_MODULE" },
   { file: "bridge.test.ts", variable: "PARLEY_VOUS_WASM_MODULE" },
   { file: "docs.test.ts", variable: "PARLEY_VOUS_WIT_JSON" },
 ];

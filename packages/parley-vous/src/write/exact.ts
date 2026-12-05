@@ -287,16 +287,17 @@ export function unwritable(value: unknown, key = ""): "integer" | "number" | und
   return unwritablePlain(plain(value, key));
 }
 
-/** `unwritable` for a value that is plain data already (`plain`'s result): no hook is called. */
-export function unwritablePlain(value: unknown): "integer" | "number" | undefined {
+/** Checks plain data without calling hooks. The bridge can leave JSON integer limits to the core. */
+export function unwritablePlain(value: unknown, checkIntegerLimit = true): "integer" | "number" | undefined {
   if (typeof value === "bigint") {
+    if (!checkIntegerLimit) return undefined;
     pastCap ??= 10n ** BigInt(MAX_EXACT_DIGITS);
     return value >= pastCap || value <= -pastCap ? "integer" : undefined;
   }
   if (typeof value === "number") return Number.isFinite(value) ? undefined : "number";
   if (value === null || typeof value !== "object") return undefined;
-  if (Array.isArray(value)) { for (const item of value) { const why = unwritablePlain(item); if (why) return why; } return undefined; }
-  for (const k of Object.keys(value)) { const why = unwritablePlain((value as Record<string, unknown>)[k]); if (why) return why; }
+  if (Array.isArray(value)) { for (const item of value) { const why = unwritablePlain(item, checkIntegerLimit); if (why) return why; } return undefined; }
+  for (const k of Object.keys(value)) { const why = unwritablePlain((value as Record<string, unknown>)[k], checkIntegerLimit); if (why) return why; }
   return undefined;
 }
 

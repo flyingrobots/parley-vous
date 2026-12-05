@@ -14,13 +14,19 @@ if (!modulePath) {
   const calls = readFileSync(new URL("../../parley-vous-core/tests/fixtures/bridge/calls.jsonl", import.meta.url), "utf8");
   const { declaration, configuration } = JSON.parse(calls.split("\n")[1]!);
   const schema = { id: "count.result", version: "1.0.0" };
-  function open(refuseResult = false) {
+  function open(refuseResult?: "stdout" | "receipt") {
     const host = new MemoryHost();
     const ports = host.ports();
     const bridge = instantiateBridge(module, {
       ...ports,
+      append(path, bytes, ifAbsent) {
+        if (refuseResult === "receipt" && Buffer.from(bytes).toString().includes('"event":"result"')) {
+          return { err: { kind: { tag: "other" }, message: "receipt refused the result" } };
+        }
+        return ports.append(path, bytes, ifAbsent);
+      },
       write(stream, bytes) {
-        if (refuseResult && stream === "stdout" && Buffer.from(bytes).toString().includes('"event":"result"')) {
+        if (refuseResult === "stdout" && stream === "stdout" && Buffer.from(bytes).toString().includes('"event":"result"')) {
           return { err: "sink refused the result" };
         }
         return ports.write(stream, bytes);
@@ -55,10 +61,17 @@ if (!modulePath) {
     run.close();
   });
   test("a JS serialization exception leaves the run open, and a later refused sink fixes end status at 4", () => {
-    const { run } = open(true);
+    const { run } = open("stdout");
     const failure = new Error("callback failed");
     expect(() => run.result({ get event() { throw failure; } }, schema)).toThrow(failure);
+    expect(() => run.result({ event: "result", n: Number.POSITIVE_INFINITY }, schema)).toThrow(TypeError);
     expect(run.result({ event: "result", n: 3 }, schema)).toBe(2);
+    expect(run.end()).toBe(4);
+    run.close();
+  });
+  test("an unconfirmed receipt still has a seq and ends with status 4", () => {
+    const { run } = open("receipt");
+    expect(run.result({ event: "result", n: 4 }, schema)).toBe(2);
     expect(run.end()).toBe(4);
     run.close();
   });
