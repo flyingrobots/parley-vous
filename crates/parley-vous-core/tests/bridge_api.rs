@@ -667,3 +667,40 @@ fn a_read_over_its_byte_budget_declines_through_the_bridge() {
     assert_eq!(answer["recorded"], json!(true));
     assert_eq!(answer.get("answer"), None);
 }
+
+#[test]
+fn read_classifies_the_original_receipt_bytes() {
+    use parley_vous_core::port::Access;
+    const SOURCE: &[u8] = include_bytes!("fixtures/bridge/boundary-receipt.jsonl");
+    const RUN: &str = "01M8TBWYSD0000000000000000";
+    for malformed in [false, true] {
+        let mut world = World::new();
+        let mut bytes = SOURCE.to_vec();
+        if malformed {
+            let at = bytes.windows(2).position(|w| w == "é".as_bytes()).unwrap();
+            bytes[at] = 0xff;
+        }
+        let dir = "/work/.parley-vous/receipts";
+        let path = format!("{dir}/{RUN}.jsonl");
+        world.fs.create_dir_all(dir, Access::Default).unwrap();
+        world.fs.create_new(&path, &bytes, Access::Default).unwrap();
+        let answer = value(Bridge::read(
+            &mut world.host(),
+            include_bytes!("fixtures/bridge/boundary-query.json"),
+        ));
+        assert_eq!(code(&answer), "read.recorded");
+        assert_eq!(answer["status"], json!(0));
+        assert_eq!(answer["recorded"], json!(true));
+        let events: Vec<_> = answer["answer"]["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["run"] == RUN)
+            .map(|r| r["event"].as_str().unwrap())
+            .collect();
+        assert!(events.contains(&"receipt.head"), "{answer}");
+        assert!(events.contains(&"end"));
+        assert_eq!(events.contains(&"result"), !malformed);
+        assert_eq!(world.fs.read(&path).unwrap(), bytes);
+    }
+}
