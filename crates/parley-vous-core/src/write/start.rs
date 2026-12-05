@@ -464,7 +464,7 @@ impl Started {
         bytes: &[u8],
     ) -> Result<(), FsError> {
         self.place.append(fs, bytes)?;
-        self.history.mirror(fs, bytes);
+        self.history.mirror(fs, bytes, self.writer.secrets());
         Ok(())
     }
 

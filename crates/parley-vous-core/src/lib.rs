@@ -21,8 +21,8 @@
 //! [`mod@write`] holds the writer's rules, built in parts (flyingrobots/parley-vous#222): writing
 //! one line, placing the receipt and starting a run, the secrets of a run and the receipt head,
 //! redaction against the declared schema, discovery and command selection, sinks, sidecars, `end`
-//! and the exit status, the declared inputs and `inv`, retention, and the history stream. Not
-//! built: the history stream's transforms and the `--human` rendering decision.
+//! and the exit status, the declared inputs and `inv`, retention, and the history stream with its transform. Not
+//! built: the built-in history transforms and the `--human` rendering decision.
 //!
 //! [`read`] holds the reader's rules, one rule area at a time (flyingrobots/parley-vous#223): the
 //! lines of a receipt file and quarantine, locating receipts in both places a writer may have put
