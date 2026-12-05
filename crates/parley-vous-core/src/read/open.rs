@@ -39,7 +39,7 @@
 
 use alloc::borrow::Cow;
 use alloc::boxed::Box;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -48,7 +48,7 @@ use serde_json::{Map, Value, json};
 
 use super::answer::{Pinned, QueryError, QueryId, QueryOptions};
 use super::budget::{BudgetDecline, BudgetPhase, Deadline, Over, decline};
-use super::bundle::{LoadedRecord, SidecarResolution, SidecarState};
+use super::bundle::{LoadedRecord, SidecarResolution, SidecarState, plain_u64};
 use super::defect::Defect;
 use super::load::{Load, LoadOptions, load_receipts};
 use super::locate::{LocateOptions, resolve_cwd};
@@ -420,10 +420,15 @@ impl<'l> Found<'l> {
 /// Resolves one id against a load. Pure over the load: it reads nothing further. `own_run` is the
 /// drill-down's own run, which it does not answer with.
 pub fn open_one(load: &Load, own_run: &str, id: &RecordKey) -> Opened {
-    resolve(load, own_run, id).into_opened(id)
+    resolve(load, own_run, id, &mut BTreeMap::new()).into_opened(id)
 }
 
-fn resolve<'l>(load: &'l Load, own_run: &str, id: &RecordKey) -> Found<'l> {
+fn resolve<'l>(
+    load: &'l Load,
+    own_run: &str,
+    id: &RecordKey,
+    index: &mut BTreeMap<&'l str, Unresolved<'l>>,
+) -> Found<'l> {
     if id.run == own_run {
         return Found::failed(
             OpenOutcomeKind::RunNotFound,
@@ -463,8 +468,9 @@ fn resolve<'l>(load: &'l Load, own_run: &str, id: &RecordKey) -> Found<'l> {
     // A `sidecar` event the loader resolved no file for: one only a projected history copy holds
     // (§8), whose segment never carries the stored bytes. Opened by its own seq or by its source,
     // it is unchecked, never a plain record nor a missing one.
-    let unresolved =
-        unresolved_pointers(bundle.records.iter(), bundle.sidecars.iter().map(|s| s.seq));
+    let unresolved = index.entry(bundle.run.as_str()).or_insert_with(|| {
+        unresolved_pointers(bundle.records.iter(), bundle.sidecars.iter().map(|s| s.seq))
+    });
     if let Some(pointer) = unresolved.by_seq.get(&id.seq) {
         return unresolved_pointer(pointer, ruling);
     }
@@ -501,10 +507,11 @@ fn resolve<'l>(load: &'l Load, own_run: &str, id: &RecordKey) -> Found<'l> {
             )
         };
     }
-    if let Some(pointer) = unresolved.by_source.get(&id.seq) {
-        return unresolved_pointer(pointer, ruling);
-    }
     let Some(record) = record else {
+        // Absent from every whole copy: a projected sidecar event that names it stands in for it.
+        if let Some(pointer) = unresolved.by_source.get(&id.seq) {
+            return unresolved_pointer(pointer, ruling);
+        }
         let held_back = bundle
             .defects
             .iter()
@@ -597,18 +604,21 @@ struct Unresolved<'l> {
     by_source: BTreeMap<u64, &'l LoadedRecord>,
 }
 
+/// Builds [`Unresolved`] in one pass over each: the resolved `seq`s are collected once, and only a
+/// projected record (the only kind the loader leaves unresolved, §8) is looked up among them.
 fn unresolved_pointers<'l>(
     records: impl Iterator<Item = &'l LoadedRecord>,
-    resolved: impl Iterator<Item = u64> + Clone,
+    resolved: impl Iterator<Item = u64>,
 ) -> Unresolved<'l> {
+    let resolved: BTreeSet<u64> = resolved.collect();
     let mut out = Unresolved {
         by_seq: BTreeMap::new(),
         by_source: BTreeMap::new(),
     };
     for r in records {
-        if r.is_protocol("sidecar") && !resolved.clone().any(|seq| seq == r.seq) {
+        if r.projected && r.is_protocol("sidecar") && !resolved.contains(&r.seq) {
             out.by_seq.insert(r.seq, r);
-            if let Some(source) = r.value.get("source").and_then(Value::as_u64) {
+            if let Some(source) = plain_u64(r.value.get("source")) {
                 out.by_source.entry(source).or_insert(r);
             }
         }
@@ -619,12 +629,12 @@ fn unresolved_pointers<'l>(
 fn unresolved_pointer(pointer: &LoadedRecord, ruling: Ruling) -> Found<'_> {
     let declared = |key: &str| pointer.value.get(key);
     let sidecar = SidecarResolution {
-        source: declared("source").and_then(Value::as_u64),
+        source: plain_u64(declared("source")),
         seq: pointer.seq,
         path: String::from(declared("path").and_then(Value::as_str).unwrap_or_default()),
         resolved: None,
         state: SidecarState::Unchecked,
-        declared_bytes: declared("bytes").and_then(Value::as_u64),
+        declared_bytes: plain_u64(declared("bytes")),
         declared_sha256: declared("sha256").and_then(Value::as_str).map(String::from),
         actual: None,
         matches_record: false,
@@ -706,10 +716,12 @@ pub fn open_in_order(
     bytes: Option<u64>,
 ) -> Vec<Opened> {
     let mut rendered = BTreeMap::new();
+    // Each bundle's unresolved sidecar events, indexed the first time an id names its run.
+    let mut index = BTreeMap::new();
     let mut used: u64 = 0;
     ids.iter()
         .map(|id| {
-            let found = resolve(load, own_run, id);
+            let found = resolve(load, own_run, id, &mut index);
             let Some(bound) = bytes else {
                 return found.into_opened(id);
             };

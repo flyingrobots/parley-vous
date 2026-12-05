@@ -272,7 +272,9 @@ fn str_of<'a>(obj: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
     obj.get(key).and_then(Value::as_str)
 }
 
-fn plain_u64(value: Option<&Value>) -> Option<u64> {
+/// A JSON number that is a plain integer from 0 to 2^53-1, as a `sidecar` event's `source` and
+/// `bytes` are read.
+pub(super) fn plain_u64(value: Option<&Value>) -> Option<u64> {
     value
         .and_then(Value::as_u64)
         .filter(|n| *n <= u64::try_from(MAX_INTEGER).unwrap_or(0))

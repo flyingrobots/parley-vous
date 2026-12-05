@@ -1243,7 +1243,7 @@ fn with_projection(
     }
 }
 
-fn projected_pointer(run: &str, source: Value, bytes: Value) -> Value {
+fn projected_pointer(run: &str, source: &Value, bytes: &Value) -> Value {
     json!({"event": "sidecar", "t": T0 + 60, "seq": 3, "run": run, "source": source,
         "path": format!("{run}/2.json"), "bytes": bytes, "sha256": "b".repeat(64),
         "_schema": {"id": "parley-vous.sidecar", "version": "1.0.0"}})
@@ -1261,7 +1261,7 @@ fn a_record_the_receipt_holds_opens_though_a_projected_sidecar_event_names_it() 
             decision(&a, 2, "kept"),
             end(&a, 5, T0 + 100, 0),
         ],
-        &[projected_pointer(&a, json!(2), json!(10))],
+        &[projected_pointer(&a, &json!(2), &json!(10))],
     );
     let answer = opened_with(&mut w, &ask(vec![id(&a, 2), id(&a, 3)], None), &opts);
     assert_eq!(kinds(&answer), [OPEN, SIDECAR]);
@@ -1283,7 +1283,7 @@ fn a_projected_sidecar_events_declared_numbers_past_two_to_the_53_are_not_read()
         &mut w,
         &a,
         &[head(&a, 1, T0), end(&a, 5, T0 + 100, 0)],
-        &[projected_pointer(&a, past.clone(), past)],
+        &[projected_pointer(&a, &past, &past)],
     );
     let answer = opened_with(&mut w, &ask(vec![id(&a, 3)], None), &opts);
     assert_eq!(kinds(&answer), [SIDECAR]);
