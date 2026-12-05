@@ -94,6 +94,10 @@ pub enum HookAction {
     DefaultProse,
     #[serde(rename = "project")]
     Project,
+    #[serde(rename = "nonfinite_number")]
+    NonfiniteNumber,
+    #[serde(rename = "oversized_integer")]
+    OversizedInteger,
     #[serde(rename = "withhold")]
     Withhold,
     #[serde(rename = "refuse")]
@@ -713,7 +717,7 @@ pub struct HookDiagnostic {
 pub struct HookReply {
     /// The contract of the request this reply answers.
     pub contract: HookContract,
-    /// Human rendering returns render or default_prose. History projection returns project, withhold or refuse. A tool callback exception returns failed.
+    /// Human rendering returns render or default_prose. History projection returns project, withhold or refuse. A host unable to encode a nonfinite number or an oversized integer returns nonfinite_number or oversized_integer respectively, without any record. A tool callback exception returns failed.
     pub action: HookAction,
     /// Required for render. The writer scrubs this text before it reaches a stream.
     #[serde(

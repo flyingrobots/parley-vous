@@ -4,7 +4,7 @@ CaptureContract = Literal['console_v1', 'stdout_v1', 'stderr_v1']
 DiagnosticContract = Literal['uncaught_v1', 'writer_failure_v1', 'reporting_failure_v1', 'unreported_v1', 'exit_v1']
 HistoryProjectionKind = Literal['host', 'declared', 'suspected']
 HistorySinkKind = Literal['off', 'host']
-HookAction = Literal['render', 'accepted', 'default_prose', 'project', 'withhold', 'refuse', 'failed']
+HookAction = Literal['render', 'accepted', 'default_prose', 'project', 'nonfinite_number', 'oversized_integer', 'withhold', 'refuse', 'failed']
 HookContract = Literal['human_v1', 'history_v1', 'history_append_v1', 'history_close_v1']
 InputAction = Literal['read', 'supply', 'unreadable', 'digest_at_end', 'finalise']
 InteractiveStartupFailure = Literal['capture_directory', 'terminal', 'notification']
@@ -187,7 +187,7 @@ class HookReply(_HookReplyRequired, _HookReplyOptional):
     """The package's response to a callback. The core checks the action and members against the request contract.
 
     contract: The contract of the request this reply answers.
-    action: Human rendering returns render or default_prose. History projection returns project, withhold or refuse. A tool callback exception returns failed.
+    action: Human rendering returns render or default_prose. History projection returns project, withhold or refuse. A host unable to encode a nonfinite number or an oversized integer returns nonfinite_number or oversized_integer respectively, without any record. A tool callback exception returns failed.
     text: Required for render. The writer scrubs this text before it reaches a stream.
     record: Required for project. The core restores the envelope and validates the projected copy.
     diagnostic: Required for refuse. A malformed diagnostic has the core's generic transform-failure semantics.

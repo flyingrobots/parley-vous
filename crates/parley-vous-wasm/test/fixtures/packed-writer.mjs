@@ -153,6 +153,21 @@ for (const secret of ["detail", "stack", "trace-private-token"]) {
   assert.equal(JSON.parse(readFileSync(path,"utf8").split("\n")[0]).inv, digest);
 }
 
+// A projection whose JavaScript value has no JSON number must never become a valid null.
+for (const [value, reason] of [[NaN,"not finite"], [Infinity,"not finite"], [10n**4096n,"more than 4096 digits"]]) {
+  const pair = {id:"demo.open",version:"1.0.0"};
+  const command = {...declaration.commands.go, emits:[{...pair,schema:{type:"object"}}]};
+  const errors = [], historyLines = [];
+  const sink = {dir:"/external",path:"/external/log",append:s=>historyLines.push(s),close(){}};
+  const transform = record => record.event === "result" ? {...record,value} : record;
+  assert.equal(await main({...declaration,commands:{go:command}}, ["demo","go"],
+    run => run.result({event:"result",value:1},pair),
+    {...options,history:{sink,transform},stderr:{write:s=>errors.push(JSON.parse(s))}}),0);
+  assert.deepEqual(errors.map(e=>e.code),["history.transform_invalid"]);
+  assert.ok(errors[0].problem.includes(reason));
+  assert.ok(!historyLines.some(line=>line.includes('"event":"result"')));
+}
+
 // The original spelling of a large bound can be lost when JavaScript loads a schema.
 for (const [maximum, projected, warning] of [
   [18446744073709551615, 18446744073709551616n, "history.transform_uncheckable"],
@@ -182,6 +197,7 @@ assert.equal(hook(r => r), '{"contract":"history_v1","action":"project","record"
 assert.deepEqual(JSON.parse(hook(() => refuse("tool.private", "keep private"))).diagnostic,
   { code: "tool.private", problem: "keep private" });
 assert.equal(JSON.parse(hook(() => null)).action, "withhold");
+assert.deepEqual(JSON.parse(hook(() => ({event:Infinity, t:NaN, seq:10n**4096n, value:1}))).record, {value:1});
 assert.equal(JSON.parse(hook(() => { throw new Error("callback"); })).action, "failed");
 
 // Host callbacks use the core's one selection for credentials, argument resolution and entry.

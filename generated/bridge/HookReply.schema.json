@@ -24,11 +24,13 @@
         "accepted",
         "default_prose",
         "project",
+        "nonfinite_number",
+        "oversized_integer",
         "withhold",
         "refuse",
         "failed"
       ],
-      "description": "Human rendering returns render or default_prose. History projection returns project, withhold or refuse. A tool callback exception returns failed."
+      "description": "Human rendering returns render or default_prose. History projection returns project, withhold or refuse. A host unable to encode a nonfinite number or an oversized integer returns nonfinite_number or oversized_integer respectively, without any record. A tool callback exception returns failed."
     },
     "text": {
       "type": "string",

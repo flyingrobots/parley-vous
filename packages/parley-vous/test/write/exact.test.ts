@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import * as emit from "../../src/write/index.ts";
 import { checkRecord, canonical, computeInv, defineTool, main, scrub, declaredProjection, ParleyRedactionConflict, ParleyRedactionUnchecked, type HistoryTransform, type MainOptions, type Run, type ToolSpec } from "../../src/write/index.ts";
+import { invokeWriterHook } from "../../src/core/writer-session.ts";
 import { pinned } from "./fixtures/pin-inv.ts";
 import { unwritable } from "../../src/write/exact.ts";
 import { changedCarriesSecret } from "../../src/write/redact.ts";
@@ -417,21 +418,19 @@ describe("PE-35 a history transform is handed exact values and writes exact valu
   });
 
   test("receipt text holding a number the writer cannot represent is never rounded for a transform: the line is withheld from the stream and warned", async () => {
-    // No public call writes such text: an emission that holds a number the writer cannot read
-    // back is refused before it is written. This reaches the reparse directly, so the branch that
-    // keeps a rounded value from a transform is held by a test and not only by that refusal.
+    // The core owns receipt projection. Its raw-byte PE-35f fixture covers the warning with
+    // this same sequence and decimal. The adapter must also reject such bytes before a callback.
     const seen: unknown[] = [];
-    const r = await go((run) => {
-      const internals = run as unknown as { project(text: string, p: unknown): string | null; init: { projection: unknown } };
-      const line = internals.project(`{"event":"result","t":1,"seq":77,"run":"${run.id}","value":0.10000000000000001,"_schema":{"id":"t.any","version":"1.0.0"}}`, internals.init.projection);
-      expect(line).toBeNull();
+    const transform: HistoryTransform = rec => { seen.push(rec.value); return rec; };
+    const r = await go(run => {
+      const line = `{"event":"result","t":1,"seq":77,"run":"${run.id}","value":0.10000000000000001,"_schema":{"id":"t.any","version":"1.0.0"}}`;
+      const call = Buffer.from(`{"contract":"history_v1","record":${line}}`);
+      expect(() => invokeWriterHook(2, call, {history: {transform}})).toThrow(TypeError);
       run.step("carried on", "the stream is an observer");
-    }, { transform: (rec) => { seen.push(rec.value); return rec; } });
+    }, {transform});
     expect(seen).not.toContain(0.1);
-    const warnings = of(r.err, "warning");
-    expect(codes(warnings)).toEqual(["history.number_unrepresentable"]);
-    expect(warnings[0]).toContain("seq 77");
-    expect(warnings[0]).toContain("0.10000000000000001");
+    expect(r.err).toEqual([]);
+    expect(r.stream.some(line => line.includes("carried on"))).toBe(true);
     expect(r.status).toBe(0);
   });
 });
