@@ -164,6 +164,19 @@ for (const engine of ["public", "core"]) {
   assert.ok(!text.includes(secret));
 }
 
+// Every public metadata getter reflects the same core run before and after its handle closes.
+let failedRun, metadata;
+const refusedOutput = { write() { throw new Error("unwritable stream"); } };
+assert.equal(await conductCoreWriter(declaration, { argv: ["--dry-run", "go"], session: "writer-session" },
+  { ...options, stdout: refusedOutput }, run => {
+    failedRun = run;
+    metadata = [run.tool, run.v, run.session, run.cwd, run.dryRun, run.sinkFailed, run.redactionRefused, run.withheldFromHistory];
+  }), 4);
+assert.deepEqual(metadata, [declaration.name, declaration.version, "writer-session", options.cwd, true, true, false, 0]);
+assert.equal(failedRun.sinkFailed, true);
+assert.equal(failedRun.redactionRefused, false);
+assert.equal(failedRun.withheldFromHistory, 0);
+
 let entered = false;
 assert.equal(await conductCoreWriter(declaration, { argv: ["--help"] }, options, () => { entered = true; }), 0);
 assert.equal(entered, false);
