@@ -274,12 +274,17 @@ fn rd_74a_a_drill_down_past_its_deadline_declines_and_opens_nothing() {
         &mut exact,
         &ask("everything", WIDE, &ids, Some(40)),
     ));
-    assert!(
-        answer
-            .opened
-            .iter()
-            .all(|o| o.outcome == OpenOutcomeKind::Opened)
-    );
+    // Every id asked for opens, in the order asked: a partial or empty answer fails.
+    let got: Vec<(String, u64, OpenOutcomeKind)> = answer
+        .opened
+        .iter()
+        .map(|o| (o.id.run.clone(), o.id.seq, o.outcome))
+        .collect();
+    let want: Vec<(String, u64, OpenOutcomeKind)> = ids
+        .iter()
+        .map(|(run, seq)| (run.clone(), *seq, OpenOutcomeKind::Opened))
+        .collect();
+    assert_eq!(got, want);
     assert_eq!(exact.taken, 3);
     let budget = answer.accepted.query().budget();
     assert_eq!((budget.records, budget.ms), (2, Some(40)));

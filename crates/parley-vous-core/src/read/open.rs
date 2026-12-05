@@ -756,7 +756,9 @@ pub enum OpenOutcome {
 /// from [`QueryOptions::reader`]), under the command `open`: its bootstrap line and its
 /// `parley-vous.query` record, `records` naming the ids, go to stdout, and its receipt holds the
 /// head, the query, a step saying it was recorded, a step stating the outcome counts, and `end`.
-/// It reads the monotonic clock once at the call, after the load and after the ids are opened; past
+/// It reads the monotonic clock once when the request is accepted (after [`plan_open`] has
+/// validated it, so a refused request touches no port and validation is outside `budget.ms`), after
+/// the load and after the ids are opened; past
 /// `budget.ms` at either check it declines as a read does (a step, a `query.over_budget` error,
 /// status 2) and opens nothing.
 /// `inv` is over the question: the ids, the view, the window, `budget.bytes` and `budget.ms` when
