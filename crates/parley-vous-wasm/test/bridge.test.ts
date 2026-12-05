@@ -10,7 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { MemoryHost } from "./memory-host.ts";
 import { envPath, missingInput } from "./required.ts";
-import { instantiate, type Bridge } from "./stub-host.ts";
+import { instantiateBridge, type Bridge } from "../../../packages/parley-vous/src/core/bridge.ts";
 
 const modulePath = envPath("PARLEY_VOUS_WASM_MODULE");
 const fixtures = new URL("../../parley-vous-core/tests/fixtures/bridge/", import.meta.url);
@@ -60,8 +60,8 @@ if (modulePath === undefined) {
 
   describe("the call script through the module gives the core's native bytes", () => {
     const host = new MemoryHost();
-    const core = instantiate(module, host.ports());
-    const results = calls.map((call) => make(core.bridge, call));
+    const bridge = instantiateBridge(module, host.ports());
+    const results = calls.map((call) => make(bridge, call));
 
     test("each result, byte for byte", () => {
       expect(results.length).toBe(40);
@@ -98,7 +98,7 @@ if (modulePath === undefined) {
     if (!started) throw new Error("missing start outcome");
     for (const item of [...cases, ...ties]) {
       const host = new MemoryHost();
-      const bridge = instantiate(module, host.ports()).bridge;
+      const bridge = instantiateBridge(module, host.ports());
       expect(make(bridge, calls[1]), item.id).toBe(started); // run handle 1
       const before = strict.decode(host.written("stdout"));
       const input = request.replace('"<value>"', () => item.text);
@@ -118,7 +118,7 @@ if (modulePath === undefined) {
     test("is the core's version and the two digests of generated/manifest.json", () => {
       // Oracle: the manifest the generation pipeline wrote, read here.
       const manifest = JSON.parse(readFileSync(new URL("../../../generated/manifest.json", import.meta.url), "utf8"));
-      const identity = strict.decode(instantiate(module, new MemoryHost().ports()).bridge.identity());
+      const identity = strict.decode(instantiateBridge(module, new MemoryHost().ports()).identity());
       expect(identity).toBe(
         `{"core":"0.0.0","schemaSetDigest":"${manifest.bundle.schemaSetDigest}","bridgeSetDigest":"${manifest.bridge.bridgeSetDigest}"}`,
       );
@@ -128,12 +128,12 @@ if (modulePath === undefined) {
   describe("outcomes are values, and a host failure is a trap", () => {
     const declaration = payload(calls[1]?.declaration); // the script's first start
     test("a handle the module does not hold is an outcome", () => {
-      const bridge = instantiate(module, new MemoryHost().ports()).bridge;
+      const bridge = instantiateBridge(module, new MemoryHost().ports());
       expect(strict.decode(bridge.close(0xffff_ffff))).toBe('{"outcome":{"code":"bridge.unknown_handle"}}');
     });
     test("a complete _schema pair on a payload names the type expected and the pair given", () => {
       // Oracle: ADR 0001 Table 7, schema identity.
-      const bridge = instantiate(module, new MemoryHost().ports()).bridge;
+      const bridge = instantiateBridge(module, new MemoryHost().ports());
       const configuration = utf8.encode('{"argv":[],"_schema":{"id":"x.config","version":"1.0.0"}}');
       expect(strict.decode(bridge.start(declaration, configuration))).toBe(
         '{"outcome":{"code":"bridge.unknown_schema","pointers":["/_schema"],"expected":"StartConfiguration","given":{"id":"x.config","version":"1.0.0"}}}',
@@ -142,13 +142,17 @@ if (modulePath === undefined) {
     test("a clock that throws during start traps the call, and the error reaches the adapter", () => {
       const host = new MemoryHost();
       const ports = { ...host.ports(), wall: (): bigint => { throw new Error("the clock failed"); } };
-      const bridge = instantiate(module, ports).bridge;
+      const bridge = instantiateBridge(module, ports);
       expect(() => bridge.start(declaration, utf8.encode('{"argv":["count"]}'))).toThrow("the clock failed");
+      expect(() => bridge.identity()).toThrow(/discarded/i);
+      const fresh = instantiateBridge(module, host.ports());
+      expect(fresh.identity().length).toBeGreaterThan(0);
     });
     test("a handle or a status that does not fit its type is refused before it is lowered", () => {
-      const bridge = instantiate(module, new MemoryHost().ports()).bridge;
+      const bridge = instantiateBridge(module, new MemoryHost().ports());
       expect(() => bridge.close(-1)).toThrow("not a u32 run handle");
       expect(() => bridge.end(1, 256)).toThrow("not a u8 exit status");
+      expect(bridge.identity().length).toBeGreaterThan(0);
     });
   });
 }
