@@ -1,0 +1,421 @@
+//! Built-in history transforms (spec §8): evidence for PE-24 and PE-25.
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "test fixtures fail loudly"
+)]
+mod history_common;
+use history_common::*;
+use parley_vous_core::port::StreamName;
+use parley_vous_core::write::{
+    DeclaredProjection, HistoryTransform, Route, SuspectedSecrets, TransformFailed,
+    TransformIdentity,
+};
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+type Config = (TransformIdentity, Box<dyn HistoryTransform>);
+
+fn declared(values: &[&str]) -> Option<Config> {
+    Some((
+        DeclaredProjection::identity(),
+        Box::new(DeclaredProjection::new(values)?),
+    ))
+}
+
+fn suspected() -> Config {
+    (
+        SuspectedSecrets::identity(),
+        Box::new(SuspectedSecrets::default()),
+    )
+}
+
+struct Copies {
+    receipt: String,
+    segment: String,
+    stderr: String,
+}
+
+fn copies(config: Option<Config>, how: How<'_>, details: &[Value]) -> Copies {
+    let (mut h, mut p) = (host(), proc());
+    let mut run = start_with(&mut h, &mut p, how, |run| {
+        if let Some((identity, transform)) = config {
+            run.project_history(identity, transform).unwrap();
+        }
+    });
+    for detail in details {
+        let message = json!({"event":"receipt.step", "decision":"checked", "because":"test", "detail":detail,
+            "_schema":{"id":"parley-vous.receipt.step","version":"1.0.0"}});
+        emit(
+            &mut h,
+            &mut p,
+            &mut run,
+            Route::Receipt,
+            &record(&message.to_string()),
+        );
+    }
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+    Copies {
+        receipt: receipt_text(&h, &run),
+        segment: text(&h, SEGMENT),
+        stderr: stream(&p, StreamName::Stderr),
+    }
+}
+
+fn line(text: &str, event: &str) -> Value {
+    parsed(text)
+        .into_iter()
+        .find(|v| v["event"] == event)
+        .unwrap()
+}
+
+#[test]
+fn pe24ab_longest_first_and_key_renaming_only_in_stream() {
+    let c = copies(
+        declared(&["site", "site.local"]),
+        how("tool"),
+        &[json!({"site.local.host":"site.local/site"})],
+    );
+    assert_eq!(
+        line(&c.receipt, "receipt.step")["detail"],
+        json!({"site.local.host":"site.local/site"})
+    );
+    assert_eq!(
+        line(&c.segment, "receipt.step")["detail"],
+        json!({"[redacted].host":"[redacted]/[redacted]"})
+    );
+}
+
+#[test]
+fn pe24c_no_values_no_opening() {
+    let c = copies(declared(&[]), how("tool"), &[json!("site")]);
+    assert_eq!(c.receipt, c.segment);
+}
+
+#[test]
+fn pe24df_envelope_and_writer_identity_survive() {
+    let mut d = DeclaredProjection::new(&["result"]).unwrap();
+    let input = json!({"event":"result","t":1,"seq":2,"run":"result","_schema":{"id":"result","version":"1.0.0"},"note":"result"});
+    let output = d.project(input.clone()).unwrap().unwrap();
+    for key in ["event", "t", "seq", "run", "_schema"] {
+        assert_eq!(input[key], output[key]);
+    }
+    assert_eq!(output["note"], "[redacted]");
+    let c = copies(declared(&["tool"]), how("tool"), &[]);
+    let head = line(&c.segment, "receipt.head");
+    assert_eq!(head["tool"], "tool");
+    assert_eq!(head["argv"], json!(["[redacted]"]));
+}
+
+#[test]
+fn pe24e_name_and_digest_are_independent_of_values() {
+    let mut digests = vec![];
+    for value in ["site-A", "site-B"] {
+        let c = copies(declared(&[value]), how("tool"), &[]);
+        let opener = line(&c.segment, "history.transform");
+        assert_eq!(opener["name"], "declaredProjection");
+        assert!(!opener.to_string().contains(value));
+        digests.push(opener["sha256"].as_str().unwrap().to_owned());
+    }
+    assert_eq!(digests[0].len(), 64);
+    assert_eq!(digests[0], digests[1]);
+}
+
+fn fixture() -> String {
+    format!("ghp_{}", "X".repeat(36))
+}
+
+#[test]
+fn pe25adfj_refusal_preserves_receipt_and_explains_the_gap() {
+    let token = fixture();
+    let details = [json!({"a~/b":[token]})];
+    let c = copies(Some(suspected()), how("tool"), &details);
+    let unprojected = copies(None, how("tool"), &details);
+    let step = line(&c.receipt, "receipt.step");
+    assert_eq!(
+        step["detail"],
+        line(&unprojected.receipt, "receipt.step")["detail"]
+    );
+    assert_eq!(step["detail"], details[0]);
+    for destination in [&c.segment, &c.stderr] {
+        assert!(!destination.contains(&token));
+    }
+    let warning = line(&c.stderr, "warning");
+    for part in [
+        "github.token",
+        "/detail/a~0~1b/0",
+        &format!("seq {}", step["seq"]),
+    ] {
+        assert!(warning["problem"].as_str().unwrap().contains(part));
+    }
+    for destination in [&c.segment, &c.receipt, &c.stderr] {
+        assert_eq!(warnings(destination, "history.suspected_secret"), 1);
+        assert_eq!(line(destination, "warning"), warning);
+        assert!(all_valid(destination) > 0);
+    }
+    assert!(!parsed(&c.segment).iter().any(|v| v["seq"] == step["seq"]));
+    let events = |text: &str| {
+        parsed(text)
+            .into_iter()
+            .map(|v| v["event"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        events(&c.receipt)
+            .into_iter()
+            .filter(|event| event != "warning")
+            .collect::<Vec<_>>(),
+        events(&unprojected.receipt)
+            .into_iter()
+            .filter(|event| event != "history.transform")
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn pe25ce_scan_individual_body_values_only() {
+    let token = fixture();
+    let input = json!({"event":token,"t":0,"seq":0,"run":token,"_schema":{"id":token},"body":{(token.clone()):[&token[..12],&token[12..]]}});
+    assert_eq!(
+        SuspectedSecrets::default().project(input.clone()).unwrap(),
+        Some(input)
+    );
+}
+
+#[test]
+fn pe25k_a_shape_in_a_pointer_is_never_printed() {
+    let token = fixture();
+    let key = format!("npm_{}", "Y".repeat(36));
+    let c = copies(
+        Some(suspected()),
+        how("tool"),
+        &[json!({(key.clone()):token})],
+    );
+    for dest in [&c.stderr, &c.segment] {
+        assert!(!dest.contains(&key) && !dest.contains(&token));
+        assert!(dest.contains("github.token") && dest.contains("npm.token"));
+    }
+}
+
+#[test]
+fn pe25m_argv_withholds_only_the_stream_head() {
+    let token = fixture();
+    let c = copies(
+        Some(suspected()),
+        How {
+            argument: Some(&token),
+            ..how("tool")
+        },
+        &[],
+    );
+    assert_eq!(line(&c.receipt, "receipt.head")["argv"][1], token);
+    assert!(
+        !parsed(&c.segment)
+            .iter()
+            .any(|v| v["event"] == "receipt.head")
+    );
+    assert!(!c.segment.contains(&token));
+    assert_eq!(warnings(&c.stderr, "history.suspected_secret"), 1);
+}
+
+#[test]
+fn pe25n_composition_scrubs_then_refuses() {
+    let mut declared = DeclaredProjection::new(&["local-host"]).unwrap();
+    let mut guard = SuspectedSecrets::default();
+    let both = move |v| match declared.project(v)? {
+        Some(projected) => guard.project(projected),
+        None => Ok(None),
+    };
+    let c = copies(
+        Some((
+            TransformIdentity::new("combined", "combined"),
+            Box::new(both),
+        )),
+        how("tool"),
+        &[json!("local-host"), json!(fixture())],
+    );
+    assert!(c.receipt.contains("local-host") && c.receipt.contains(&fixture()));
+    assert!(!c.segment.contains("local-host") && !c.segment.contains(&fixture()));
+    assert_eq!(line(&c.segment, "receipt.step")["detail"], "[redacted]");
+    assert_eq!(warnings(&c.stderr, "history.suspected_secret"), 1);
+    assert!(all_valid(&c.segment) > 0);
+}
+
+#[test]
+fn pe25hl_custom_patterns_compile_once_at_configuration_and_replace_defaults() {
+    let compile = |expression: &str| match expression {
+        "^fixture$" => Ok(|s: &str| s == "fixture"),
+        _ => Err("invalid expression"),
+    };
+    assert!(SuspectedSecrets::compile(&[("fixture", "[")], compile).is_err());
+    let mut custom = SuspectedSecrets::compile(&[("custom.shape", "^fixture$")], compile).unwrap();
+    assert!(custom.project(json!({"text":"fixture"})).is_err());
+    let native = json!({"text":fixture()});
+    assert_eq!(
+        custom.project(native.clone()).unwrap(),
+        Some(native.clone())
+    );
+    assert_eq!(
+        SuspectedSecrets::compile(&[], compile)
+            .unwrap()
+            .project(native.clone())
+            .unwrap(),
+        Some(native)
+    );
+}
+
+#[test]
+fn pe25i_custom_refusal_must_be_valid_and_secret_free() {
+    for (code, problem, remedy, expected) in [
+        (
+            json!("local.stop"),
+            json!("stopped"),
+            json!("check the run"),
+            "local.stop",
+        ),
+        (
+            json!("broken"),
+            json!("stopped"),
+            json!("check"),
+            "history.transform_failed",
+        ),
+        (
+            json!("local.stop"),
+            json!(5),
+            json!(6),
+            "history.transform_failed",
+        ),
+        (
+            json!("local.private"),
+            json!("stopped"),
+            json!("check"),
+            "history.transform_unredacted",
+        ),
+    ] {
+        let raw = json!({"code":code,"problem":problem,"remedy":remedy});
+        let callback = move |v: Value| {
+            if v["event"] == "receipt.step" {
+                Err(TransformFailed::from_refusal(&raw))
+            } else {
+                Ok(Some(v))
+            }
+        };
+        let c = copies(
+            Some((
+                TransformIdentity::new("callback", "callback"),
+                Box::new(callback),
+            )),
+            How {
+                secrets: &["private"],
+                ..how("tool")
+            },
+            &[json!("normal")],
+        );
+        assert_eq!(warnings(&c.stderr, expected), 1);
+        assert!(!c.stderr.contains("local.private"));
+    }
+}
+
+#[test]
+fn pe25g_ten_thousand_records_including_one_percent_matches() {
+    let tok = json!(fixture());
+    let mut guard = SuspectedSecrets::default();
+    let at = Instant::now();
+    let mut withheld = 0;
+    for n in 0..10_000 {
+        let input = json!({"detail":if n%100==0 {tok.clone()}else{json!("ordinary")}});
+        assert_eq!(guard.project(input).is_err(), n % 100 == 0);
+        withheld += usize::from(n % 100 == 0);
+    }
+    assert_eq!(withheld, 100);
+    assert!(at.elapsed() < Duration::from_secs(2));
+    let details = (0..10_000)
+        .map(|n| {
+            if n % 100 == 0 {
+                tok.clone()
+            } else {
+                json!("ordinary")
+            }
+        })
+        .collect::<Vec<_>>();
+    let at = Instant::now();
+    let c = copies(Some(suspected()), how("tool"), &details);
+    assert!(at.elapsed() < Duration::from_secs(10));
+    let seg = parsed(&c.segment);
+    assert_eq!(
+        seg.iter().filter(|v| v["event"] == "receipt.step").count(),
+        9900
+    );
+    assert_eq!(warnings(&c.stderr, "history.suspected_secret"), 100);
+}
+
+#[test]
+fn pe25b_the_shipped_table_has_a_positive_and_negative_for_each_shape() {
+    let token = fixture();
+    let samples = vec![
+        (
+            "aws.access_key_id",
+            format!("AKIA{}", "X".repeat(16)),
+            "AKIAshort",
+        ),
+        ("github.token", token, "ghp_short"),
+        (
+            "github.fine_grained_pat",
+            format!("github_pat_{}_{}", "X".repeat(22), "Y".repeat(59)),
+            "github_pat_short",
+        ),
+        (
+            "slack.token",
+            format!("xoxb-{}", "1".repeat(9)),
+            "xoxb-short",
+        ),
+        (
+            "google.api_key",
+            format!("AIza{}", "X".repeat(35)),
+            "AIzashort",
+        ),
+        (
+            "pem.private_key",
+            "-----BEGIN TEST PRIVATE KEY-----".into(),
+            "-----BEGIN CERTIFICATE-----",
+        ),
+        (
+            "jwt",
+            format!(
+                "eyJ{}.{}.{}",
+                "X".repeat(10),
+                "Y".repeat(10),
+                "Z".repeat(10)
+            ),
+            "eyJshort",
+        ),
+        (
+            "http.bearer_token",
+            format!("Bearer {}", "X".repeat(20)),
+            "Bearer short",
+        ),
+        ("npm.token", format!("npm_{}", "X".repeat(36)), "npm_short"),
+        (
+            "stripe.live_key",
+            format!("sk_live_{}", "X".repeat(10)),
+            "sk_test_EXAMPLE",
+        ),
+    ];
+    let catalog: Value = serde_json::from_str(include_str!(
+        "../../../shared/secret-shapes/src/patterns.json"
+    ))
+    .unwrap();
+    assert_eq!(catalog.as_array().unwrap().len(), samples.len());
+    for (row, (name, pos, neg)) in catalog.as_array().unwrap().iter().zip(samples) {
+        assert_eq!(row["name"], name);
+        let c = copies(Some(suspected()), how("tool"), &[json!(pos), json!(neg)]);
+        assert_eq!(warnings(&c.stderr, "history.suspected_secret"), 1);
+        assert!(
+            line(&c.stderr, "warning")["problem"]
+                .as_str()
+                .unwrap()
+                .contains(name)
+        );
+        assert_eq!(line(&c.segment, "receipt.step")["detail"], neg);
+    }
+}
