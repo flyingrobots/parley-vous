@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { instantiateBridge } from "../../../packages/parley-vous/src/core/bridge.ts";
@@ -37,6 +38,32 @@ if (!modulePath) {
     return { run: new OpenedRun(bridge, started.run), host, bridge, handle: started.run as number };
   }
 
+  test("opened run records supplied binary inputs, failed reads and repeated finalisation", () => {
+    const config = JSON.stringify({ argv: ["count"], inputs: [
+      { path: "-", role: "stdin" }, { path: "missing" }, { path: ".parley-vous/.gitignore" },
+    ] });
+    const host = new MemoryHost();
+    const bridge = instantiateBridge(module, host.ports());
+    const started = JSON.parse(Buffer.from(bridge.start(Buffer.from(declaration), Buffer.from(config))).toString());
+    expect(started.outcome.code).toBe("run.started");
+    const run = new OpenedRun(bridge, started.run);
+    run.input("-", "discarded");
+    run.input("-", Uint8Array.of(255, 0, 128));
+    expect(() => run.readInput("missing")).toThrow();
+    run.inputUnreadable("missing", "input.gone");
+    const read = run.readInput(".parley-vous/.gitignore");
+    expect(Buffer.isBuffer(read)).toBe(true);
+    expect(read.length).toBeGreaterThan(0);
+    const values = run.finaliseInputs();
+    expect(values.map(item => item.path)).toEqual(["-", "missing", ".parley-vous/.gitignore"]);
+    expect(values[0]?.sha256).toBe(createHash("sha256").update(Uint8Array.of(255, 0, 128)).digest("hex"));
+    expect(values[1]?.error).toBe("input.gone");
+    expect(values[2]?.sha256).toBe(createHash("sha256").update(read).digest("hex"));
+    expect(run.finaliseInputs()).toEqual([]);
+    expect(() => run.input("-", "late")).toThrow();
+    expect(run.end()).toBe(0);
+    run.close();
+  });
   test("the handle returns the core's seq and carries exact callback values to the intended sinks", () => {
     const { run, host } = open();
     const value = 123456789012345678901234567890n;
