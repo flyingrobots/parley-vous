@@ -58,6 +58,7 @@ pub(super) struct Over {
 }
 
 enum Begun {
+    Invalid(Vec<String>),
     Open(Box<OpenRun>),
     Over(Box<Over>),
 }
@@ -115,6 +116,9 @@ impl Bridge {
             Err(refused) => return refused_start(*refused),
         };
         match begin(host, &declaration, &configuration, &spec, hooks) {
+            Begun::Invalid(pointers) => {
+                refused_start(outcome::pointing(outcome::PAYLOAD_INVALID, pointers))
+            }
             Begun::Open(run) => {
                 let bootstrap = run
                     .run
@@ -179,7 +183,20 @@ where
 {
     // One reading of the environment for the whole start: secrets and placement agree.
     let env = ReadOnce::new(host.env);
-    let asked = Asked::new(&env, declaration, configuration, spec);
+    let mut asked = Asked::new(&env, declaration, configuration, spec);
+    let mut invalid = asked.present_sources(configuration, spec);
+    let captured = configuration.captured.as_deref().unwrap_or_default();
+    invalid.extend(
+        captured
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| !super::capture::method_valid(entry))
+            .map(|(i, _)| format!("/captured/{i}/method")),
+    );
+    if !invalid.is_empty() {
+        return Begun::Invalid(invalid);
+    }
+
     let config = asked.config();
     let human = asked.invocation.as_ref().map_or_else(
         || human_requested(&configuration.argv),
@@ -243,6 +260,12 @@ where
                 run.hold_schema(&declared.id, &declared.version, document.clone());
             }
         }
+    }
+    // Before the handle exists the package buffers captured text. Drain it in capture order
+    // while even a discovery run is still open. As with a live capture, a sink failure is
+    // recorded by the writer and its terminal status.
+    for entry in captured {
+        let _ = super::capture::write(&mut run, host, entry);
     }
     // Only the head may authorise retention, and a failed sink cannot record the pass.
     // Native retention records the outcome and keeps a step's port failure on the run for end.

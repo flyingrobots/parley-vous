@@ -1,8 +1,8 @@
 //! The native calling convention. The core owns every protocol decision.
 use crate::bridge::{
-    AbortOutcome, Bridge, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, HookAction,
-    HookReply, HookRequest, Host, Identity, InputOutcome, InputRequest, ReadAnswer, ReadRequest,
-    StartConfiguration, StartOutcome, ToolDeclaration, UncaughtRequest,
+    AbortOutcome, Bridge, CaptureRequest, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome,
+    HookAction, HookReply, HookRequest, Host, Identity, InputOutcome, InputRequest, ReadAnswer,
+    ReadRequest, StartConfiguration, StartOutcome, ToolDeclaration, UncaughtRequest,
 };
 use crate::{
     NativeClock, NativeEnvironment, NativeFilesystem, NativeRandomness, NativeStreams, read,
@@ -106,6 +106,19 @@ impl Adapter {
             bridge,
             ..Self::default()
         }
+    }
+
+    /// Record text captured by the package as a receipt-only step.
+    ///
+    /// # Errors
+    /// Returns a payload conversion error. Protocol refusals are ordinary outcomes.
+    pub fn capture(
+        &mut self,
+        run: u32,
+        request: &CaptureRequest,
+    ) -> Result<EmitOutcome, AdapterError> {
+        let (bridge, mut host) = self.wire();
+        decoded(&bridge.capture(&mut host, run, &serde_json::to_vec(request)?))
     }
 
     /// Report a tool handler exception with the writer's fixed diagnostic identity.

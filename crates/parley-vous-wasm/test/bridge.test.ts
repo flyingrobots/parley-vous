@@ -39,6 +39,7 @@ function make(bridge: Bridge, call: Call): string {
     switch (call.op) {
       case "identity": return bridge.identity();
       case "start": return bridge.start(payload(call.declaration), payload(call.configuration));
+      case "capture": return bridge.capture(handle(call), payload(call.request));
       case "uncaught": return bridge.uncaught(handle(call), payload(call.request));
       case "input": return bridge.input(handle(call), payload(call.request));
       case "emit": return bridge.emit(handle(call), payload(call.request));
@@ -76,7 +77,7 @@ if (modulePath === undefined) {
     const results = calls.map((call) => make(core.bridge, call));
 
     test("each result, byte for byte", () => {
-      expect(results.length).toBe(61);
+      expect(results.length).toBe(62);
       expect(results.map((r) => `${r}\n`).join("")).toBe(fixture("results.jsonl"));
     });
     test("stdout and stderr", () => {
@@ -176,6 +177,29 @@ if (modulePath === undefined) {
         expect(receipt).not.toContain("unexpected");
       });
     }
+    test("an outer package failure is a writer diagnostic with a receipt-only JS stack", () => {
+      const bridge = instantiate(module, new MemoryHost().ports()).bridge;
+      bridge.start(declaration, utf8.encode('{"argv":["count","--token","hunter2"]}'));
+      const describe = () => { throw new Error("while formatting hunter2"); };
+      let reply: string;
+      try {
+        describe();
+        throw new Error("unexpected successful description");
+      } catch (failure) {
+        if (!(failure instanceof Error)) throw failure;
+        reply = strict.decode(bridge.uncaught(1, utf8.encode(JSON.stringify({
+          contract: "reporting_failure_v1", problem: failure.message, stack: failure.stack,
+        }))));
+      }
+      expect(reply).not.toContain("hunter2");
+      const result = JSON.parse(reply);
+      expect(result.line.code).toBe("uncaught.writer_failure");
+      expect(result.line.problem).toBe("while formatting [redacted]");
+      expect(result.line.detail).toBeUndefined();
+      expect(Object.keys(result.receiptCopy.detail)).toEqual(["stack"]);
+      expect(result.receiptCopy.detail.stack).toContain("Error: while formatting [redacted]");
+      expect(strict.decode(bridge.end(1, 4))).toContain('"status":4');
+    });
     test("a host dispatcher that throws traps its calling export", () => {
       const ports = { ...new MemoryHost().ports(), invokeCallback: (): Uint8Array => {
         throw new Error("host dispatch unavailable");
