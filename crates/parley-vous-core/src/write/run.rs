@@ -1085,6 +1085,24 @@ impl Run {
         )
     }
 
+    /// Admission for end, before an adapter settles its inputs or the run writes diagnostics.
+    pub(crate) fn check_end_status(&self, status: u8) -> Result<(), Refusal> {
+        self.require_lines()?;
+        // 3 is a startup failure, and 4 a failure the run must have recorded (spec §3.4).
+        if status == 3 || (status == 4 && !self.failed) {
+            return Err(Refusal::ReservedStatus);
+        }
+        // A failed sink fixes the status at 4 (spec §5.4): the tool's own `0` or `2` is not a
+        // contradiction then, since it does not decide the status.
+        if status == 0 && self.reported_error && !self.failed {
+            return Err(Refusal::StatusContradictsError);
+        }
+        if status == 2 && !self.reported_error && !self.failed {
+            return Err(Refusal::ReservedStatus);
+        }
+        Ok(())
+    }
+
     /// Closes the run with `end`, to stdout and the receipt as one event, and gives the exit
     /// status. A sink that failed before makes the status 4 whatever `status` is; a write that
     /// fails during `end` makes the exit status 4 and leaves the `end` as it was written.
@@ -1112,19 +1130,7 @@ impl Run {
         streams: &mut S,
         status: u8,
     ) -> Result<Ended, Refusal> {
-        self.require_lines()?;
-        // 3 is a startup failure, and 4 a failure the run must have recorded (spec §3.4).
-        if status == 3 || (status == 4 && !self.failed) {
-            return Err(Refusal::ReservedStatus);
-        }
-        // A failed sink fixes the status at 4 (spec §5.4): the tool's own `0` or `2` is not a
-        // contradiction then, since it does not decide the status.
-        if status == 0 && self.reported_error && !self.failed {
-            return Err(Refusal::StatusContradictsError);
-        }
-        if status == 2 && !self.reported_error && !self.failed {
-            return Err(Refusal::ReservedStatus);
-        }
+        self.check_end_status(status)?;
         // A diagnostic a sink can still take is written before `end`, which fixes the run's
         // contents: with a clock that still refuses, so does `end`, and the run stays open.
         self.drain(fs, clock, streams)

@@ -4,6 +4,9 @@
 //! is `read` and the core's identity is `identity`, each in a module of its own.
 
 mod emit;
+mod inputs;
+
+pub(super) use inputs::OpenRun;
 
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
@@ -12,7 +15,7 @@ use super::generated::{AbortOutcome, CloseOutcome, EndOutcome};
 use super::outcome::{self, Outcome};
 use super::payload;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
-use crate::write::{Line, Run};
+use crate::write::Line;
 
 /// The five ports an operation reaches the host through, as the core's rules take them.
 pub struct Host<'p, F, E, C, R, S> {
@@ -40,7 +43,7 @@ const LAST_HANDLE: u32 = 0x7fff_ffff;
 /// instance, and every run it held with it.
 #[derive(Debug)]
 pub struct Bridge {
-    runs: BTreeMap<u32, Run>,
+    runs: BTreeMap<u32, OpenRun>,
     next: u32,
 }
 
@@ -60,7 +63,7 @@ impl Bridge {
     }
 
     /// Takes a handle for `run`, or `None` once every handle has been issued.
-    pub(super) fn issue(&mut self, run: Run) -> Option<u32> {
+    pub(super) fn issue(&mut self, run: OpenRun) -> Option<u32> {
         let handle = self.next;
         if handle > LAST_HANDLE {
             return None;
@@ -99,7 +102,7 @@ impl Bridge {
         let Some(open) = self.runs.get_mut(&run) else {
             return end_outcome(outcome::code(outcome::UNKNOWN_HANDLE), None, None);
         };
-        match open.end(host.fs, host.clock, host.streams, status) {
+        match open.end(host, status) {
             Ok(ended) => end_outcome(
                 outcome::code(outcome::RUN_ENDED),
                 Some(ended.status),
@@ -117,7 +120,7 @@ impl Bridge {
     /// `bridge.unknown_handle`, with nothing left.
     pub fn abort<F: Filesystem>(&mut self, fs: &mut F, run: u32) -> Vec<u8> {
         let (outcome, left) = match self.runs.remove(&run) {
-            Some(open) => (outcome::code(outcome::RUN_ABORTED), open.abort(fs)),
+            Some(open) => (outcome::code(outcome::RUN_ABORTED), open.run.abort(fs)),
             None => (outcome::code(outcome::UNKNOWN_HANDLE), Vec::new()),
         };
         payload::write(&AbortOutcome { outcome, left }, &[])
@@ -131,7 +134,7 @@ impl Bridge {
     pub fn close(&mut self, run: u32) -> Vec<u8> {
         let outcome = match self.runs.get(&run) {
             None => outcome::code(outcome::UNKNOWN_HANDLE),
-            Some(open) if !open.has_ended() => outcome::code(outcome::RUN_OPEN),
+            Some(open) if !open.run.has_ended() => outcome::code(outcome::RUN_OPEN),
             Some(_) => {
                 self.runs.remove(&run);
                 outcome::code(outcome::RUN_CLOSED)

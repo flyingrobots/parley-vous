@@ -239,7 +239,9 @@ interface bridge {
   /// bytes it pins, before any other call, and touches no port to do it.
   identity: func() -> list<u8>;
   /// Starts a run of the tool a `ToolDeclaration` describes, with a `StartConfiguration` (its
-  /// `argv` after the program's name, its session and `inv`): a `StartOutcome`. `run.started` holds
+  /// `argv` after the program's name, its session, resolved arguments and declared inputs): a
+  /// `StartOutcome`. With inputs, the content-derived `inv` is deferred to `receipt.inputs` at
+  /// settlement. With none, startup accepts an explicit `inv` or computes it. `run.started` holds
   /// the open run's handle and the bootstrap line; `run.discovered` (`--schema`, `--help`), a
   /// `startup.` code (status 3) and `run.abandoned` (status 4) are runs already over, with no handle.
   start: func(declaration: list<u8>, configuration: list<u8>) -> list<u8>;

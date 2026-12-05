@@ -13,12 +13,13 @@ use alloc::vec::Vec;
 use serde_json::{Map, Value};
 
 use super::generated::{DeclaredType, StartConfiguration, ToolDeclaration};
+use crate::location::resolve_cwd;
 use crate::port::Environment;
 use crate::schema::values_equal;
 use crate::write::{
-    CommandSpec, DeclaredSecrets, Discovery, DiscoveryError, Effects, EmittedType, Invocation,
-    Question, SecretSet, StartConfig, StartupFailure, Supplied, ToolSpec, collect_secret_values,
-    discovery_records, parse_invocation,
+    CommandSpec, DeclaredInput, DeclaredSecrets, Discovery, DiscoveryError, Effects, EmittedType,
+    Inputs, Invocation, Question, SecretSet, StartConfig, StartupFailure, Supplied, ToolSpec,
+    collect_secret_values, discovery_records, parse_invocation,
 };
 
 /// The declaration as discovery describes it; the pointers of each command whose name repeats one
@@ -81,6 +82,7 @@ pub(super) struct Asked {
     known: SecretSet,
     pub(super) resolved: Map<String, Value>,
     pub(super) inv: Option<String>,
+    pub(super) inputs: Option<Inputs>,
     /// The first failure found before any receipt exists.
     pub(super) early: Option<StartupFailure>,
 }
@@ -117,7 +119,17 @@ impl Asked {
             tool: declaration.tool.clone(),
             version: declaration.version.clone(),
             session: configuration.session.clone(),
-            resolved: invocation.as_ref().map_or_else(Map::new, resolved_of),
+            resolved: invocation.as_ref().map_or_else(Map::new, |invocation| {
+                if invocation.discovery.is_some() {
+                    resolved_of(invocation)
+                } else {
+                    configuration
+                        .resolved
+                        .clone()
+                        .unwrap_or_else(|| resolved_of(invocation))
+                }
+            }),
+            inputs: None,
             argv,
             invocation,
             declared,
@@ -128,8 +140,60 @@ impl Asked {
         };
         asked.check_documents(spec);
         asked.check_discovery(spec);
+        asked.configure_inputs(env, configuration);
         asked.derive_inv();
         asked
+    }
+
+    fn configure_inputs(&mut self, env: &impl Environment, configuration: &StartConfiguration) {
+        if self
+            .invocation
+            .as_ref()
+            .is_none_or(|i| i.discovery.is_some())
+        {
+            return;
+        }
+        // Like the public adapter, reject an unwritable resolution before the first line,
+        // even when a caller supplied an inv or declared inputs that defer its computation.
+        if let Some(resolved) = &configuration.resolved
+            && crate::write::render_value(&Value::Object(resolved.clone())).is_err()
+        {
+            self.early.get_or_insert_with(|| {
+                StartupFailure::arguments_invalid(
+                    "the resolved arguments cannot be written exactly",
+                )
+            });
+        }
+        let Some(declarations) = configuration
+            .inputs
+            .as_ref()
+            .filter(|inputs| !inputs.is_empty())
+        else {
+            return;
+        };
+        // PE-2d: content still has to be acquired. The input-free inv hint cannot establish
+        // the identity of this new question; the settled descriptors decide it.
+        self.inv = None;
+        let Ok(cwd) = resolve_cwd(env, None) else {
+            // Placement reports its own working-directory failure using this cached answer.
+            return;
+        };
+        let declared = declarations
+            .iter()
+            .map(|d| DeclaredInput {
+                path: d.path.clone(),
+                role: d.role.clone(),
+                exclude: d.exclude.clone().unwrap_or_default(),
+                digest_at_end: d.digest_at_end.unwrap_or(false),
+            })
+            .collect();
+        match Inputs::new(&cwd, declared, self.known.clone()) {
+            Ok(inputs) => self.inputs = Some(inputs),
+            Err(error) => {
+                self.early
+                    .get_or_insert_with(|| StartupFailure::arguments_invalid(&error.to_string()));
+            }
+        }
     }
 
     /// Two different documents declared for one tool-owned pair (spec §4.5: exact pairs) are
@@ -182,8 +246,11 @@ impl Asked {
     }
 
     /// `inv`, derived from the question (spec §2.2) when the configuration names none and a
-    /// command is chosen; no input is declared, so it is known before the bootstrap line.
+    /// command is chosen. With declared inputs it is derived later, at settlement.
     fn derive_inv(&mut self) {
+        if self.inputs.is_some() {
+            return;
+        }
         let (
             None,
             Some(Invocation {

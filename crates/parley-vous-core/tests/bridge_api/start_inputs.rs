@@ -134,9 +134,11 @@ fn wrong_declaration_shapes_refuse_before_start_and_missing_stdin_has_no_inv() {
         &mut bridge,
         &mut w,
         COUNT,
-        r#"{"argv":[],"inputs":[{"path":"-","role":"stdin"}]}"#,
+        r#"{"argv":[],"inv":"early-hint","inputs":[{"path":"-","role":"stdin"}]}"#,
     );
     assert_eq!(code(&begun), "run.started", "{begun}");
+    assert!(begun["line"].get("inv").is_none());
+    assert!(!w.files().contains("early-hint"));
     let run = u32::try_from(begun["run"].as_u64().unwrap()).unwrap();
     assert_eq!(code(&value(bridge.end(&mut w.host(), run, 0))), "run.ended");
     let lines = receipt(&w, &begun["line"]);
@@ -149,4 +151,77 @@ fn wrong_declaration_shapes_refuse_before_start_and_missing_stdin_has_no_inv() {
         json!([{"path":"-","role":"stdin","error":"input.unread"}])
     );
     assert!(settled.get("inv").is_none());
+}
+
+#[test]
+fn duplicate_paths_and_unwritable_resolutions_are_startup_failures_before_the_bootstrap() {
+    for configuration in [
+        r#"{"argv":[],"inputs":[{"path":"x"},{"path":"x","role":"second"}]}"#,
+        r#"{"argv":[],"resolved":{"n":1.0000000000000000000000000000000001},"inputs":[{"path":"x"}]}"#,
+    ] {
+        let mut w = World::new();
+        let answer = start(&mut Bridge::new(), &mut w, COUNT, configuration);
+        assert_eq!(code(&answer), "startup.arguments_invalid", "{answer}");
+        assert_eq!(answer["status"], 3);
+        assert_eq!(w.stdout(), "");
+        assert_eq!(w.files(), "");
+    }
+}
+
+#[test]
+fn end_retry_resumes_delivery_without_digesting_a_changed_file_again() {
+    use parley_vous_core::bridge::Host;
+    use parley_vous_core::port::{Clock, IfAbsent, MonotonicNanos, UnixMillis};
+    struct Once(bool);
+    impl Clock for Once {
+        fn wall(&mut self) -> UnixMillis {
+            UnixMillis::new(if core::mem::take(&mut self.0) {
+                1_796_181_228_333
+            } else {
+                -1
+            })
+        }
+        fn monotonic(&mut self) -> MonotonicNanos {
+            MonotonicNanos::new(0)
+        }
+    }
+    let mut w = World::new();
+    w.fs.create_new("/work/data", b"before", Access::Default)
+        .unwrap();
+    let mut bridge = Bridge::new();
+    let begun = start(
+        &mut bridge,
+        &mut w,
+        COUNT,
+        r#"{"argv":[],"inputs":[{"path":"data"}]}"#,
+    );
+    let run = u32::try_from(begun["run"].as_u64().unwrap()).unwrap();
+    let mut clock = Once(true);
+    let mut host = Host {
+        fs: &mut w.fs,
+        env: &w.env,
+        clock: &mut clock,
+        randomness: &mut w.randomness,
+        streams: &mut w.streams,
+    };
+    let failed = value(bridge.end(&mut host, run, 0));
+    assert_eq!(code(&failed), "port.clock_refused", "{failed}");
+    w.fs.append("/work/data", b"-after", IfAbsent::Fail)
+        .unwrap();
+    let ended = value(bridge.end(&mut w.host(), run, 0));
+    assert_eq!(code(&ended), "run.ended", "{ended}");
+    let lines = receipt(&w, &begun["line"]);
+    let settled: Vec<_> = lines
+        .iter()
+        .filter(|l| l["event"] == "receipt.inputs")
+        .collect();
+    assert_eq!(settled.len(), 1);
+    assert_eq!(settled[0]["inputs"][0]["sha256"], sha256_hex(b"before"));
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| l["code"] == "input.digested_at_end")
+            .count(),
+        1
+    );
 }
