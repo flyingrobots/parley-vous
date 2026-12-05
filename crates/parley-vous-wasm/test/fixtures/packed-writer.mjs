@@ -307,6 +307,25 @@ assert.equal(failedRun.withheldFromHistory, 0);
   assert.equal(diagnostics.at(-1).code, "startup.declaration_invalid");
 }
 
+// A caller can read a receipt as exact text. Nested objects keep their JavaScript order.
+{
+  const pair = {id: "tool.members", version: "1.0.0"};
+  let receiptPath;
+  const lines = [];
+  const opts = {...options, history: null, stdout: {write: text => lines.push(text)},
+    resolved: () => ({command: "go", limit: 18446744073709551615n, floor: -9007199254740993n})};
+  assert.equal(await main(declaration, ["demo", "go"], run => {
+    receiptPath = run.receiptPath;
+    run.result({event: "result", zebra: [{next: 9007199254740993n, floor: 2n}], alpha: 1}, pair,
+      {tail: {zebra: 9, alpha: 0}, detail: true});
+  }, opts), 0);
+  const receipt = readFileSync(receiptPath, "utf8");
+  const emitted = '"zebra":[{"next":9007199254740993,"floor":2}],"alpha":1';
+  assert.ok(lines.some(line => line.includes(emitted)), "result members lost caller order");
+  assert.ok(receipt.includes(emitted + ',"tail":{"zebra":9,"alpha":0},"detail":true'));
+  assert.ok(receipt.includes('"resolved":{"command":"go","limit":18446744073709551615,"floor":-9007199254740993}'));
+}
+
 // Observe calls into the actual extracted module. Every wrapped export delegates to Wasm.
 const writerCalls = [];
 const originalInstance = WebAssembly.Instance;
