@@ -18,12 +18,15 @@
 
 use alloc::boxed::Box;
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use crate::messages::{ReceiptPaths, RunBootstrap, SchemaRef, StartupFailed};
 use crate::port::{
     Clock, Environment, Filesystem, FsError, FsErrorKind, Randomness, StreamError, StreamName,
     Streams,
 };
+use crate::write::discovery::Bookkeeping;
+use crate::write::history::{FIELD as HISTORY_FIELD, History, HistoryUnavailable};
 use crate::write::line::{Line, LineWriter, RunId, line_time};
 use crate::write::place::{Place, StartupCode, StartupFailure, place_receipt};
 use crate::write::record::Record;
@@ -99,6 +102,8 @@ pub enum StartError {
 pub struct Reserved {
     writer: LineWriter,
     place: Place,
+    /// The shared history stream (spec §8), resolved once the receipt is placed.
+    history: History,
 }
 
 /// A run that has announced its receipt.
@@ -116,6 +121,8 @@ pub struct Started {
     pub stdout_failure: Option<StreamError>,
     /// Whether the relocation warning has been written (it is written once).
     warned: bool,
+    /// The shared history stream (spec §8): it receives every line the receipt takes.
+    pub(crate) history: History,
 }
 
 /// Starts a run: see the module's description of the two steps.
@@ -184,7 +191,15 @@ where
         early
     } else {
         match place_receipt(fs, env, writer.run().as_str(), &config.secrets) {
-            Ok(place) => return Ok(Reserved { writer, place }),
+            Ok(place) => {
+                // Opt-in and unable to fail the run: resolved only once the run has a receipt.
+                let history = History::open(fs, env, clock, &config.secrets);
+                return Ok(Reserved {
+                    writer,
+                    place,
+                    history,
+                });
+            }
             Err(failure) => failure,
         }
     };
@@ -250,6 +265,12 @@ impl Reserved {
         &self.writer
     }
 
+    /// The path of the run's segment of the shared history stream (spec §8), when it has one:
+    /// what the bootstrap line names in `paths.history`.
+    pub fn history_path(&self) -> Option<&str> {
+        self.history.path()
+    }
+
     /// Writes the bootstrap line to stdout: `seq` 0, naming the absolute path of the receipt that
     /// exists (spec §3.1). It is not mirrored into the receipt, whose first line is the head.
     ///
@@ -277,7 +298,18 @@ impl Reserved {
             session: config.session.map(String::from),
             paths: ReceiptPaths {
                 receipt: self.place.path.clone(),
-                extra: serde_json::Map::new(),
+                // `paths` is open and the protocol defines only `receipt`: `history` is the
+                // writer's own, documented beside the stream (spec §8).
+                extra: self
+                    .history
+                    .path()
+                    .map(|path| {
+                        serde_json::Map::from_iter([(
+                            String::from(HISTORY_FIELD),
+                            serde_json::Value::String(String::from(path)),
+                        )])
+                    })
+                    .unwrap_or_default(),
             },
             schema: SchemaRef {
                 id: String::from(RunBootstrap::SCHEMA_ID),
@@ -297,6 +329,7 @@ impl Reserved {
             Ok(line) => line,
             Err(refusal) => {
                 let receipt_left = remove_receipt(fs, &self.place);
+                self.history.close(fs);
                 return Err(StartError::Refused {
                     refusal,
                     receipt_left,
@@ -310,6 +343,7 @@ impl Reserved {
             bootstrap: line,
             stdout_failure,
             warned: false,
+            history: self.history,
         })
     }
 
@@ -326,6 +360,7 @@ impl Reserved {
         failure: StartupFailure,
     ) -> StartFailed {
         let receipt_left = remove_receipt(fs, &self.place);
+        self.history.close(fs);
         match say(&mut self.writer, clock, streams, config, failure.clone()) {
             Ok(mut failed) => {
                 failed.receipt_left = receipt_left;
@@ -395,6 +430,43 @@ pub struct RelocationWritten {
 }
 
 impl Started {
+    /// The path of the run's segment of the shared history stream (spec §8), when it has one:
+    /// what the bootstrap line names in `paths.history`.
+    pub fn history_path(&self) -> Option<&str> {
+        self.history.path()
+    }
+
+    /// Why the run has no stream although one was asked for: the `history.unavailable` warning
+    /// [`Run::write_head`](crate::write::Run::write_head) writes after the head.
+    pub fn history_unavailable(&self) -> Option<&HistoryUnavailable> {
+        self.history.unavailable()
+    }
+
+    /// The bookkeeping the run's stream needs declared beside the receipt's, in the head's
+    /// effects (spec §4.3): `create` and `delete` of the stream's directory and `append` to the
+    /// segment. Empty when the run has no stream. Retention by day deletes nothing unless the
+    /// head declares the `delete`.
+    pub fn history_bookkeeping(&self) -> Vec<Bookkeeping> {
+        self.history.bookkeeping()
+    }
+
+    /// Appends `bytes` to the receipt and, once the receipt has taken them whole, to the shared
+    /// history stream. A failure of the stream is held for the run to report; it is never the
+    /// receipt's.
+    ///
+    /// # Errors
+    ///
+    /// The receipt's append failed: nothing was appended to the stream.
+    pub(crate) fn append_receipt<F: Filesystem>(
+        &mut self,
+        fs: &mut F,
+        bytes: &[u8],
+    ) -> Result<(), FsError> {
+        self.place.append(fs, bytes)?;
+        self.history.mirror(fs, bytes);
+        Ok(())
+    }
+
     /// Writes the `receipt.relocated` warning when the receipt went to the state directory: the
     /// next line of the run, to the receipt and to stderr as one event with one `seq` and `t`
     /// (§1.3). Call it after the receipt head, where the TypeScript writer wrote its own: the
@@ -436,7 +508,7 @@ impl Started {
         };
         self.warned = true;
         written.receipt_failure = if to_receipt {
-            self.place.append(fs, &line.to_bytes()).err()
+            self.append_receipt(fs, &line.to_bytes()).err()
         } else {
             None
         };

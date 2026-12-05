@@ -92,7 +92,7 @@ pub fn repo_receipt_dir(env: &impl Environment, cwd: Option<&str>) -> Result<Str
 
 /// The state base: `XDG_STATE_HOME` when set, non-empty and absolute, else `~/.local/state`
 /// (§5); `None` when neither is to be had.
-fn state_base(env: &impl Environment) -> Result<Option<String>, LocateError> {
+pub(crate) fn state_base(env: &impl Environment) -> Result<Option<String>, LocateError> {
     let xdg = env.var("XDG_STATE_HOME").map_err(LocateError::Env)?;
     if let Some(x) = xdg.filter(|x| x.starts_with('/')) {
         return normalise("/", &x).map(Some).map_err(LocateError::Path);

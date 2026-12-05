@@ -532,9 +532,19 @@ impl Declared {
         self.dry_run = true;
     }
 
+    /// Whether the receipt took the head whole: only then does it declare anything.
+    pub(crate) fn in_receipt(&self) -> bool {
+        self.in_receipt
+    }
+
+    /// Whether this is a dry run, by the bootstrap line or the head.
+    pub(crate) fn dry_run(&self) -> bool {
+        self.dry_run
+    }
+
     /// Whether a declared `delete` scope covers `dir`: the scope is absolute and names `dir` or a
     /// directory above it, by whole components.
-    fn covers(&self, dir: &str) -> bool {
+    pub(crate) fn covers(&self, dir: &str) -> bool {
         self.delete_scopes.iter().any(|scope| {
             let Some(rest) = scope.strip_prefix('/') else {
                 return false;

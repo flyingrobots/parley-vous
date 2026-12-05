@@ -168,6 +168,7 @@ mod copies;
 mod declared;
 mod discovery;
 mod head;
+mod history;
 mod ignore;
 mod inputs;
 mod inv;
@@ -196,6 +197,10 @@ pub use discovery::{
     Invocation, ToolSpec, discovery_records, parse_invocation,
 };
 pub use head::{Head, HeadInput, InputDecl, build_head};
+pub use history::{
+    HISTORY_DAYS_ENV, HISTORY_DEFAULT_DAYS, HISTORY_ENV, HISTORY_MAX_DAYS, HistoryNotRetained,
+    HistoryRetained, HistoryRetention, HistoryStop, HistoryUnavailable, NoStream, history_days,
+};
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
 pub use inputs::{
     DeclaredInput, INPUT_UNREAD, INPUT_UNREADABLE, InputError, Inputs, MAX_TREE_DEPTH, Settled,
