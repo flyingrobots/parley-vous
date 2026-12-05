@@ -434,8 +434,11 @@ pub struct Retained {
     /// or deleted.
     pub unjudged: Vec<String>,
     /// The receipts this tool's at the scan, so counted, whose first line could no longer be
-    /// judged at the decision or the final check: each is kept, put back under its name if it
-    /// was moved, never deleted, and still counts toward the policy.
+    /// judged at the decision or the final check: each is kept, never deleted, and still counts
+    /// toward the policy. If it had been moved aside, retention attempts to put it back under its
+    /// name; when that fails (the name was taken meanwhile, or a host error), it stays under its
+    /// quarantine name, which the outcome's `stranded` entries give. This list names it by its
+    /// original name either way.
     pub unjudged_counted: Vec<String>,
     /// The `receipt.step` that records the receipts not judged, or why it could not be written;
     /// `None` when every receipt was judged.
