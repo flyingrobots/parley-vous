@@ -14,6 +14,14 @@
 pub enum DiagnosticContract {
     #[serde(rename = "uncaught_v1")]
     UncaughtV1,
+    #[serde(rename = "writer_failure_v1")]
+    WriterFailureV1,
+    #[serde(rename = "reporting_failure_v1")]
+    ReportingFailureV1,
+    #[serde(rename = "unreported_v1")]
+    UnreportedV1,
+    #[serde(rename = "exit_v1")]
+    ExitV1,
 }
 #[derive(
     Debug,
@@ -905,14 +913,19 @@ pub struct ToolDeclaration {
     )]
     pub retention: ::core::option::Option<DeclaredRetention>,
 }
-/// A tool handler exception reported by its adapter through the core-owned error builder.
+/// A captured handler exception, writer failure or intercepted exit, reported by its adapter through the core-owned error builder.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UncaughtRequest {
-    /// The version of the diagnostic contract.
+    /// The versioned failure kind. reporting_failure_v1 reports a writer failure after a required diagnostic was lost. unreported_v1 marks failed protocol delivery without writing a diagnostic. Both fix the terminal status at four.
     pub contract: DiagnosticContract,
-    /// The exception explanation. The core owns the diagnostic code.
-    pub problem: ::alloc::string::String,
+    /// The scrubbed explanation, required for every diagnostic. unreported_v1 accepts only contract.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_uncaught_request_problem",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub problem: ::core::option::Option<::alloc::string::String>,
     /// Optional remediation, scrubbed as diagnostic text.
     #[serde(
         default,
@@ -920,13 +933,20 @@ pub struct UncaughtRequest {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub remedy: ::core::option::Option<::alloc::string::String>,
-    /// Optional stack text for the receipt alone.
+    /// Optional receipt-only detail.stack. Mutually exclusive with traceback.
     #[serde(
         default,
         deserialize_with = "deserialize_uncaught_request_stack",
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub stack: ::core::option::Option<::alloc::string::String>,
+    /// Optional receipt-only detail.traceback. Mutually exclusive with stack.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_uncaught_request_traceback",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub traceback: ::core::option::Option<::alloc::string::String>,
 }
 /// Reads an optional field that the schema does not allow to be `null`: an absent field
 /// stays `None` through `#[serde(default)]`, and a present `null` is an error naming `field`.
@@ -1367,6 +1387,11 @@ fn deserialize_tool_declaration_retention<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<DeclaredRetention>, D::Error> {
     refuse_null_field(deserializer, "retention")
 }
+fn deserialize_uncaught_request_problem<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "problem")
+}
 fn deserialize_uncaught_request_remedy<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
@@ -1376,4 +1401,9 @@ fn deserialize_uncaught_request_stack<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "stack")
+}
+fn deserialize_uncaught_request_traceback<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "traceback")
 }
