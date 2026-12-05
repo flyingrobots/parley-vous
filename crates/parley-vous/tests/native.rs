@@ -25,6 +25,47 @@ fn native_ports_observe_the_process() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn native_home_is_absolute_or_absent() -> Result<(), Box<dyn Error>> {
+    use parley_vous::port::EnvErrorKind;
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::process::Command;
+
+    const CASE: &str = "PARLEY_TEST_NATIVE_HOME_CASE";
+    if let Ok(case) = std::env::var(CASE) {
+        let home = NativeEnvironment.home_dir();
+        match case.as_str() {
+            "absolute" => assert_eq!(home?.as_deref(), Some("/example/home")),
+            "relative" => assert_eq!(home?, None),
+            "absolute-nonunicode" | "relative-nonunicode" => {
+                assert_eq!(home.unwrap_err().kind(), EnvErrorKind::NotUnicode);
+            }
+            _ => panic!("unexpected child case"),
+        }
+        return Ok(());
+    }
+
+    for (case, home) in [
+        ("absolute", b"/example/home".as_slice()),
+        ("absolute-nonunicode", b"/bad-\xff"),
+        ("relative-nonunicode", b"bad-\xff"),
+        ("relative", b"relative-home"),
+    ] {
+        let output = Command::new(std::env::current_exe()?)
+            .args(["--exact", "native_home_is_absolute_or_absent"])
+            .env(CASE, case)
+            .env("HOME", OsStr::from_bytes(home))
+            .output()?;
+        let report = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && report.contains("1 passed"),
+            "{case}: {report}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn typed_operations_return_core_refusals() -> Result<(), Box<dyn Error>> {
     let mut adapter = Adapter::new()?;
     let identity = Adapter::identity()?;
