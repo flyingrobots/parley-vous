@@ -125,6 +125,42 @@ pub(super) fn parent<'a>(
     Ok((directories(held, dirs, make)?, name))
 }
 
+/// Keep an unnamed inode in the destination directory's filesystem until its contents are complete.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub(super) fn publish(dir: &File, name: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
+    use std::os::fd::AsRawFd as _;
+
+    let inode = File::from(
+        sys::openat(
+            dir,
+            ".",
+            OFlags::TMPFILE | OFlags::WRONLY | OFlags::CLOEXEC,
+            io::mode(access, false),
+        )
+        .map_err(err)?,
+    );
+    // Keep the inode alive across the explicit checked close of the descriptor that wrote it.
+    io::write_close(inode.try_clone().map_err(io_err)?, bytes, false)?;
+    match sys::linkat(&inode, "", dir, name, AtFlags::EMPTY_PATH) {
+        Ok(()) => Ok(()),
+        // Older kernels require CAP_DAC_READ_SEARCH for AT_EMPTY_PATH. The procfs link
+        // identifies our still-open inode and linkat refuses an occupied destination.
+        Err(Errno::NOENT | Errno::PERM) => {
+            let source = format!("/proc/self/fd/{}", inode.as_raw_fd());
+            sys::linkat(
+                sys::CWD,
+                source.as_str(),
+                dir,
+                name,
+                AtFlags::SYMLINK_FOLLOW,
+            )
+            .map_err(err)
+        }
+        Err(e) => Err(err(e)),
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 pub(super) fn publish(dir: &File, name: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(|_| other("could not generate a private staging name"))?;
