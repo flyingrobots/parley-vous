@@ -245,6 +245,77 @@ impl Filesystem for MemoryFilesystem {
         self.read(&path)
     }
 
+    fn read_at_in(
+        &self,
+        dir: DirHandle,
+        relative: &str,
+        window: ByteWindow,
+    ) -> Result<Vec<u8>, FsError> {
+        let path = self.beneath_no_link(dir, relative)?;
+        self.read_at(&path, window)
+    }
+
+    fn remove_dir_all_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        // Every component on the way is checked and none followed; `remove_dir_all` removes a
+        // link at the last name, and every link inside, without following it.
+        let (parent, last) = self.walk_beneath(dir, relative, None)?;
+        self.remove_dir_all(&alloc::format!("{parent}/{last}"))
+    }
+
+    fn supports_rename_in(&self) -> bool {
+        true
+    }
+
+    fn supports_remove_dir_all_in(&self) -> bool {
+        true
+    }
+
+    fn rename_in(&mut self, dir: DirHandle, from: &str, to: &str) -> Result<(), FsError> {
+        let (from_dir, from_last) = self.walk_beneath(dir, from, None)?;
+        let (to_dir, to_last) = self.walk_beneath(dir, to, None)?;
+        // The entry itself moves, a link included; nothing at `to` is ever replaced.
+        let source = resolve(
+            &self.nodes,
+            &alloc::format!("{from_dir}/{from_last}"),
+            Last::NoFollow,
+        )?;
+        if !self.nodes.contains_key(&source) {
+            return Err(error(FsErrorKind::NotFound, "no such entry: ", from));
+        }
+        let target = self.vacant(&alloc::format!("{to_dir}/{to_last}"))?;
+        let prefix = child_prefix(&source);
+        // A directory cannot move beneath itself (EINVAL on a native host): the tree would lose
+        // it. Refused before anything changes.
+        if target == source || target.starts_with(&prefix) {
+            return Err(error(
+                FsErrorKind::Other,
+                "cannot move a directory beneath itself: ",
+                to,
+            ));
+        }
+        // A rename writes both directories: the one it leaves and the one it enters.
+        self.fault(Op::Rename, &source)?;
+        self.fault(Op::Rename, &target)?;
+        let moving: Vec<String> = self
+            .nodes
+            .keys()
+            .filter(|key| **key == source || key.starts_with(&prefix))
+            .cloned()
+            .collect();
+        for key in moving {
+            let rest = key.get(source.len()..).unwrap_or("");
+            let moved = alloc::format!("{target}{rest}");
+            // A directory's name that is not UTF-8 goes with it: the marker is keyed by path.
+            if self.not_unicode.remove(&key) {
+                self.not_unicode.insert(moved.clone());
+            }
+            if let Some(node) = self.nodes.remove(&key) {
+                self.nodes.insert(moved, node);
+            }
+        }
+        Ok(())
+    }
+
     fn create_new_in(
         &mut self,
         dir: DirHandle,

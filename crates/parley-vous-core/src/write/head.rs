@@ -18,6 +18,19 @@
 //!
 //! The head is written to the receipt by the part that writes it; [`Head::line`] gives it its
 //! envelope as the run's `seq` 1.
+//!
+//! **The line contract retention relies on.** A head's line opens with its envelope (`event`,
+//! `t`, `seq`, `run`) and then `tool`, the first of its own members (`ORDER` below), before
+//! `argv`, `resolved` and anything else that may be large, and ends with `_schema`, as every
+//! line does. Retention (`write::retain`'s `head` module) reads a head longer than 64 KiB from
+//! its first 64 KiB, for `event`, `seq`, `run` and `tool`, and its last 4 KiB, for `_schema`, so
+//! a receipt with a large `resolved` is still counted, the whole line validated in bounded
+//! memory. Two separate limits apply, and a head must fit both to be judged: 64 MiB is the
+//! length of the whole serialised head line, every member included; and, apart from that, at
+//! most `HEAD_MEMBER_BUDGET` member names may be open at once across its objects, so a
+//! `resolved` well under 64 MiB with more names than that is not judged either. A head over
+//! either limit is never counted or deleted, and is reported as not judged. A head that does not
+//! keep this order is never counted or deleted as the tool's. Keep `tool` first in `ORDER`.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -428,6 +441,12 @@ impl Head {
     /// What the head records as redacted, when anything was.
     pub fn redacted(&self) -> Option<&HeadRedacted> {
         self.redacted.as_ref()
+    }
+
+    /// The JSON Pointers into the head of each place in its effects where a declared secret was
+    /// replaced (a bookkeeping `scope` among them).
+    pub(crate) fn effects_redacted(&self) -> &[String] {
+        &self.effects_redacted
     }
 
     /// Whether the head says the receipt is redacted: `end.redacted` is true once a head that does

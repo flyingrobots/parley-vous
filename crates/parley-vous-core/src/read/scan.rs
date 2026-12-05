@@ -27,11 +27,11 @@ const TRACKED_DEPTH: usize = 6;
 const REPEATS_KEPT: usize = 3;
 
 /// The key `serde_json` reserves for a number it holds as text (see `messages::from_line`).
-const RESERVED_KEY: &str = "$serde_json::private::Number";
+pub(crate) const RESERVED_KEY: &str = "$serde_json::private::Number";
 
 /// One step from the line's own object to a value.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Seg {
+pub(crate) enum Seg {
     Key(String),
     Item(usize),
     /// A step below [`TRACKED_DEPTH`], whose name is not kept.

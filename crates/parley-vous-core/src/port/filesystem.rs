@@ -304,7 +304,13 @@ pub trait Filesystem {
     /// appended to by path and its large records stay inline, because a write that followed a
     /// swapped link has already disclosed the record and cannot be undone. (Reading a declared
     /// tree is separate: [`Filesystem::open_dir_to_read`] says what it asks of a host, whatever
-    /// this returns.)
+    /// this returns.) Retention (spec §5.1) lists, looks at, reads and deletes receipts only
+    /// through the handle as well, with [`Filesystem::list_dir_in`], [`Filesystem::metadata_in`],
+    /// [`Filesystem::read_at_in`], [`Filesystem::rename_in`], [`Filesystem::remove_in`] and
+    /// [`Filesystem::remove_dir_all_in`]: a host that returns `false`, or refuses any of them,
+    /// has no retention, and never one by path. A host says it implements the two that are not
+    /// in the list above with [`Filesystem::supports_rename_in`] and
+    /// [`Filesystem::supports_remove_dir_all_in`]; one that says `false` has no retention.
     ///
     /// **One trust rule (the secure-path rule of OpenSSH's `StrictModes`).** Walk from the
     /// directory that holds the entry up to `/`. Each directory must be owned by this process's
@@ -574,6 +580,104 @@ pub trait Filesystem {
             FsErrorKind::Other,
             String::from("this host cannot read beneath an open directory"),
         ))
+    }
+
+    /// The bytes of the file at `relative` beneath the directory `dir` holds open inside `window`,
+    /// as [`Filesystem::read_at`] gives them, found as [`Filesystem::read_in`] finds the file: no
+    /// component, the file included, is followed if it is a link. Retention reads a receipt's
+    /// head and its last line through it (spec §5.1), so it never reads a whole receipt to learn
+    /// whose it is, and never reads one through a link.
+    ///
+    /// A host that refuses, which the default does, is one whose receipts retention cannot tell
+    /// apart: it counts none and deletes none.
+    ///
+    /// # Errors
+    ///
+    /// As [`Filesystem::read_in`].
+    fn read_at_in(
+        &self,
+        dir: DirHandle,
+        relative: &str,
+        window: ByteWindow,
+    ) -> Result<Vec<u8>, FsError> {
+        let _ = (dir, relative, window);
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot read beneath an open directory"),
+        ))
+    }
+
+    /// Removes the directory at `relative` beneath the directory `dir` holds open, and everything
+    /// under it, as [`Filesystem::remove_dir_all`] removes one: retention removes a receipt's
+    /// sidecars this way once the receipt is gone (spec §5, §5.1).
+    ///
+    /// **Adapter obligation.** The same containment as [`Filesystem::remove_in`], on every
+    /// component and at every depth: `relative` is resolved beneath the handle with no component
+    /// followed if it is a link; a link at `relative` itself is removed, not followed; and the
+    /// removal walks the directory through descriptors (`openat(O_NOFOLLOW | O_DIRECTORY)` on each
+    /// subdirectory, `unlinkat` on each entry, `AT_REMOVEDIR` for a directory), so a link inside is
+    /// removed and what it points to is never touched. A handle opened to read
+    /// ([`Filesystem::open_dir_to_read`]) is refused. The removal is not atomic: when it fails
+    /// partway, some entries may already be gone and the rest remain.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when nothing is at `relative`, or when the directory `dir` holds
+    /// is gone; [`FsErrorKind::Other`] when it is a file, when a component on the way is a link,
+    /// when an entry could not be removed (some may already be gone), or when the host cannot do
+    /// this, which the default says.
+    fn remove_dir_all_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        let _ = (dir, relative);
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot remove a directory beneath an open directory"),
+        ))
+    }
+
+    /// Gives the entry at `from` beneath the directory `dir` holds open the name `to` beneath the
+    /// same directory, in one atomic step that **never replaces** anything at `to`. Retention
+    /// moves a receipt it has chosen to a name only it knows before it reads the receipt's owner
+    /// a last time and deletes it, so the file it deletes is the file it checked (spec §5.1).
+    ///
+    /// **Adapter obligation.** Both names are resolved beneath the handle with containment on
+    /// every component and no link followed, as [`Filesystem::remove_in`] resolves one; the entry
+    /// at `from` is moved itself, a link included, never what it points to. The move is a single
+    /// no-replace rename relative to the held descriptor: Linux `renameat2(RENAME_NOREPLACE)`,
+    /// macOS `renameatx_np(RENAME_EXCL)`. Plain `renameat` is **not** acceptable, since it
+    /// replaces what is at `to`, and neither is `link` then `unlink`, which leaves two names for
+    /// a moment and cannot move a directory. A handle opened to read
+    /// ([`Filesystem::open_dir_to_read`]) is refused. A host that cannot make the move atomic
+    /// refuses, which the default does, and then has no retention.
+    ///
+    /// # Errors
+    ///
+    /// [`FsErrorKind::NotFound`] when nothing is at `from`, or when the directory `dir` holds is
+    /// gone; [`FsErrorKind::AlreadyExists`] when anything is at `to`, a dangling link included,
+    /// and nothing moved; [`FsErrorKind::InvalidPath`] for a name that is not names;
+    /// [`FsErrorKind::Other`] when a component on the way is a link, when `to` is at or beneath
+    /// `from` (a directory never moves beneath itself), when either directory may not be
+    /// written, or when the host cannot do this, which the default says. On any error nothing
+    /// moved.
+    fn rename_in(&mut self, dir: DirHandle, from: &str, to: &str) -> Result<(), FsError> {
+        let _ = (dir, from, to);
+        Err(FsError::new(
+            FsErrorKind::Other,
+            String::from("this host cannot rename beneath an open directory"),
+        ))
+    }
+
+    /// Whether [`Filesystem::rename_in`] is implemented, atomic and no-replace, as its contract
+    /// says. Retention moves a receipt aside with it before it deletes one, so a host that says
+    /// `false`, which the default does, has no retention, live or dry.
+    fn supports_rename_in(&self) -> bool {
+        false
+    }
+
+    /// Whether [`Filesystem::remove_dir_all_in`] is implemented, under its containment
+    /// obligation. Retention removes a bundle's sidecars with it, so a host that says `false`,
+    /// which the default does, has no retention, live or dry.
+    fn supports_remove_dir_all_in(&self) -> bool {
+        false
     }
 
     /// Appends all of `bytes` to the existing file at `relative` beneath the directory `dir` holds

@@ -1031,3 +1031,95 @@ fn listing_a_write_handles_own_directory_meets_the_trust_rule() {
     let reader = fs.open_dir_to_read("/work/held").unwrap();
     assert_eq!(fs.list_dir_in(reader, "").unwrap(), ["f"]);
 }
+
+#[test]
+fn rename_in_moves_beneath_the_handle_and_never_replaces() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/a", b"a", Access::Default).unwrap();
+    fs.create_new("/work/b", b"b", Access::Default).unwrap();
+    let work = fs.open_dir("/work").unwrap();
+    let refused = fs.rename_in(work, "a", "b").unwrap_err();
+    assert_eq!(refused.kind(), FsErrorKind::AlreadyExists);
+    assert_eq!(
+        (fs.read("/work/a").unwrap(), fs.read("/work/b").unwrap()),
+        (b"a".to_vec(), b"b".to_vec())
+    );
+    fs.symlink("/work/dangling", "/nowhere").unwrap();
+    let onto_link = fs.rename_in(work, "a", "dangling").unwrap_err();
+    assert_eq!(onto_link.kind(), FsErrorKind::AlreadyExists);
+    fs.rename_in(work, "a", "c").unwrap();
+    assert_eq!(fs.read("/work/c").unwrap(), b"a");
+    assert_eq!(
+        fs.metadata("/work/a").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+}
+
+#[test]
+fn rename_in_moves_a_link_itself_and_follows_none_on_the_way() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/elsewhere", Access::Default).unwrap();
+    fs.create_new("/elsewhere/g", b"g", Access::Default)
+        .unwrap();
+    fs.symlink("/work/link", "/elsewhere/g").unwrap();
+    fs.symlink("/work/via", "/elsewhere").unwrap();
+    let work = fs.open_dir("/work").unwrap();
+    fs.rename_in(work, "link", "moved").unwrap();
+    assert!(fs.metadata("/elsewhere/g").is_ok(), "the target stays");
+    assert!(fs.metadata_in(work, "moved").unwrap().is_link());
+    assert!(fs.rename_in(work, "via/g", "taken").is_err());
+    assert!(fs.metadata("/elsewhere/g").is_ok());
+    let reader = fs.open_dir_to_read("/work").unwrap();
+    assert!(fs.rename_in(reader, "moved", "again").is_err());
+}
+
+#[test]
+fn rename_in_on_a_read_only_directory_is_refused() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/a", b"a", Access::Default).unwrap();
+    let work = fs.open_dir("/work").unwrap();
+    fs.make_read_only("/work").unwrap();
+    assert!(fs.rename_in(work, "a", "c").is_err());
+    assert!(fs.metadata("/work/a").is_ok());
+}
+
+#[test]
+fn rename_in_refuses_to_move_a_directory_beneath_itself() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/a/sub", Access::Default).unwrap();
+    fs.create_new("/work/a/sub/f", b"f", Access::Default)
+        .unwrap();
+    let work = fs.open_dir("/work").unwrap();
+    assert!(fs.rename_in(work, "a", "a/sub/new").is_err());
+    assert!(fs.rename_in(work, "a", "a").is_err());
+    assert_eq!(fs.read("/work/a/sub/f").unwrap(), b"f");
+    assert_eq!(fs.list_dir("/work/a").unwrap(), ["sub"]);
+    assert_eq!(fs.list_dir("/work").unwrap(), ["a"]);
+}
+
+#[test]
+fn rename_in_out_of_a_read_only_directory_is_refused() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/ro", Access::Default).unwrap();
+    fs.create_new("/work/ro/a", b"a", Access::Default).unwrap();
+    let work = fs.open_dir("/work").unwrap();
+    fs.make_read_only("/work/ro").unwrap();
+    assert!(fs.rename_in(work, "ro/a", "out").is_err());
+    assert_eq!(fs.read("/work/ro/a").unwrap(), b"a");
+    assert!(fs.metadata("/work/out").is_err());
+}
+
+#[test]
+fn rename_in_moves_a_name_that_is_not_unicode_with_its_directory() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/a", Access::Default).unwrap();
+    fs.add_name_not_unicode("/work/a").unwrap();
+    let work = fs.open_dir("/work").unwrap();
+    fs.rename_in(work, "a", "b").unwrap();
+    assert_eq!(
+        fs.list_dir("/work/b").unwrap_err().kind(),
+        FsErrorKind::NotUnicode
+    );
+    fs.create_dir_all("/work/a", Access::Default).unwrap();
+    assert_eq!(fs.list_dir("/work/a").unwrap(), Vec::<String>::new());
+}

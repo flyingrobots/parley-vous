@@ -6,11 +6,10 @@
 //! after its bootstrap line: the sinks, sidecars, `redaction` events, `receiptExtra`, `end` and
 //! the exit status ("A run after its bootstrap line"), redaction against the declared schema
 //! ([`LineWriter::line_checked`]), discovery and command selection ("Discovery and the command"),
-//! and the declared inputs and `inv` ("Inputs and `inv`"). Not built: retention
-//! (flyingrobots/parley-vous#282), the history stream and its transforms (#283, #284, #285), the
-//! `--human` rendering decision (#287), validating a tool record the scrub left unchanged against
-//! its schema document (#328), and the warning for a declared input not read through the writer
-//! (#333). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
+//! the declared inputs and `inv` ("Inputs and `inv`"), and retention ("Retention"). Not built:
+//! the history stream and its transforms (#283, #284, #285), the `--human` rendering decision
+//! (#287), validating a tool record the scrub left unchanged against its schema document (#328),
+//! and the warning for a declared input not read through the writer (#333). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
 //! capability to the package code that still decides it.
 //!
 //! - A [`Record`] is what to write: an event, its schema pair and its body, with no envelope.
@@ -138,6 +137,16 @@
 //! gives the `receipt.inputs` record and `inv`. [`Question::inv`] is the derivation, documented in
 //! the [`Question`] type's module; with no inputs it is known at the bootstrap line.
 //!
+//! # Retention
+//!
+//! [`Run::retain`] applies a [`Retention`] policy to the tool's receipts in the run's receipt
+//! directory once the head is written (spec §5.1), and records the decision as a `receipt.step`.
+//! It deletes only beneath the directory held since placement and never through a link, only
+//! under a `delete` bookkeeping effect the head declared, only the tool's own completed bundles
+//! or incomplete ones unmodified for more than [`INCOMPLETE_GRACE_NANOS`] by the filesystem's
+//! clock, never the run's own receipt, oldest first, and nothing on a dry run;
+//! [`RetentionOutcome`] says what it did, and what remains of a bundle it could not finish.
+//!
 //! # What each refusal means for the caller
 //!
 //! A refusal writes nothing and takes no `seq`, and never carries a declared secret from the record. (The clock's reading in [`Refusal::ClockOutOfRange`] is the clock's, public like `t`, and is named even if a secret equals it.) What the run
@@ -168,6 +177,7 @@ mod place;
 mod record;
 mod refusal;
 mod render;
+mod retain;
 mod run;
 mod scrub;
 mod secrets;
@@ -197,6 +207,10 @@ pub use place::{Place, Relocation, RelocationCause, StartupCode, StartupFailure,
 pub use record::Record;
 pub use refusal::{IntegerFault, Refusal, Violation};
 pub use render::{MAX_DEPTH, render_value};
+pub use retain::{
+    EligibleBy, HEAD_MEMBER_BUDGET, INCOMPLETE_GRACE_NANOS, NotRetained, Recovery, Retained,
+    Retention, RetentionOutcome, StepWritten, Stop, StopAt, StrandCause, Stranded,
+};
 pub use run::{ERROR_STATUS, Emitted, Ended, Route, Run, SIDECAR_THRESHOLD, SINK_FAILED_STATUS};
 pub use scrub::Scrub;
 pub use secrets::{REDACTED, SecretSet};

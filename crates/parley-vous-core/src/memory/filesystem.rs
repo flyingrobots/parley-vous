@@ -45,8 +45,9 @@ struct FileData {
 ///
 /// It stamps each change with a time the test sets, given to [`MemoryFilesystem::new`] and moved
 /// with [`MemoryFilesystem::set_time`], so modification times are what the test says. That time
-/// is separate from any [`MemoryClock`](super::MemoryClock): a test of a rule that compares a
-/// file's time with the clock (retention by age, §5.1) sets both.
+/// is separate from any [`MemoryClock`](super::MemoryClock), as a host's file times are from a
+/// clock a test injects: retention judges a receipt's age by file times alone (§5.1), so a test
+/// of it sets this time.
 ///
 /// [`list_dir`](crate::port::Filesystem::list_dir) returns names in descending byte order. The
 /// port promises no order, so a core that forgets to sort fails its tests instead of passing on
@@ -110,7 +111,9 @@ fn error(kind: FsErrorKind, what: &str, path: &str) -> FsError {
 fn reports(op: Op, kind: FsErrorKind) -> bool {
     match kind {
         FsErrorKind::NotFound | FsErrorKind::Other => true,
-        FsErrorKind::AlreadyExists => matches!(op, Op::CreateNew | Op::Append | Op::HardLink),
+        FsErrorKind::AlreadyExists => {
+            matches!(op, Op::CreateNew | Op::Append | Op::HardLink | Op::Rename)
+        }
         FsErrorKind::NotUnicode => op == Op::ListDir,
         FsErrorKind::ShortWrite { .. } | FsErrorKind::InvalidPath => false,
     }
@@ -124,13 +127,14 @@ fn scope_is_normalised(paths: Paths<'_>) -> Result<(), FsError> {
 }
 
 /// The operations a read-only directory refuses.
-const WRITES: [Op; 6] = [
+const WRITES: [Op; 7] = [
     Op::CreateDirAll,
     Op::CreateNew,
     Op::Append,
     Op::HardLink,
     Op::RemoveFile,
     Op::RemoveDirAll,
+    Op::Rename,
 ];
 
 impl MemoryFilesystem {

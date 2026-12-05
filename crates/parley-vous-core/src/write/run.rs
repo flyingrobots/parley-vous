@@ -61,13 +61,16 @@ use serde_json::Map;
 
 use crate::digest::sha256_hex;
 use crate::messages::{End, Error, Redaction, SchemaRef, Sidecar};
-use crate::port::{Access, Clock, Filesystem, FsErrorKind, StreamName, Streams};
+use crate::port::{Access, Clock, Filesystem, FsErrorKind, Randomness, StreamName, Streams};
 use crate::write::copies::{Copies, with_receipt_extra};
 use crate::write::declared::Supplied;
 use crate::write::head::Head;
 use crate::write::line::{Line, Wanted};
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
+use crate::write::retain::{
+    Declared, Retained, Retention, StepWritten, retain_bundles, unjudged_step,
+};
 use crate::write::scrub::Scrub;
 use crate::write::start::{Started, remove_receipt_file};
 use crate::write::withhold::{Check, Rendered, ScrubbedPointer, Withheld};
@@ -165,6 +168,8 @@ pub struct Run {
     /// A head that carries `redacted`, or a `redaction` event, may have reached the receipt
     /// (`end.redacted`, §3.3). Set fail closed and never cleared.
     redacted: bool,
+    /// What the head declared that retention needs; empty until the head is written.
+    declared: Declared,
     phase: Phase,
 }
 
@@ -287,6 +292,7 @@ impl Run {
             failed: false,
             reported_error: false,
             redacted: false,
+            declared: Declared::default(),
             phase: Phase::Started,
         }
     }
@@ -437,6 +443,16 @@ impl Run {
             .map_err(|e| self.clock_refusal(e))?;
         self.phase = Phase::HeadWritten;
         let (written, may_hold) = self.deliver_receipt_detail(fs, &line);
+        // Retention acts on what the receipt declares: only a head the receipt took whole
+        // declares a deletion, and a receipt that refused it cannot record one.
+        if written.is_ok() {
+            self.declared = Declared::of(head);
+            // A dry run the bootstrap line announced on stdout stays one, whatever the head says
+            // (spec §4.3): retention honours either.
+            if announces_dry_run(&self.started.bootstrap) {
+                self.declared.announce_dry_run();
+            }
+        }
         // The head's `redacted` field counts once the receipt may hold it: fail closed, since a
         // false claim hides a redaction and a true one only says the receipt is redacted.
         self.redacted |= head.redacted_any() && may_hold;
@@ -678,6 +694,62 @@ impl Run {
                 sidecar,
                 receipt: took,
             },
+        })
+    }
+
+    /// Applies the retention policy to this tool's receipts in the run's receipt directory (spec
+    /// §5.1), and records the decision as a `receipt.step` in the receipt. The rules, and the
+    /// order they are applied in, are those of [`Retention`]'s module: only beneath the directory
+    /// held since placement and never through a link, only under a `delete` bookkeeping effect
+    /// the head declared, only this tool's receipts, never the run's own receipt or one still in
+    /// flight, oldest first, nothing on a dry run, and each bundle as one, the receipt first.
+    ///
+    /// Within the count nothing is recorded. A deletion that fails is not a sink failure and does
+    /// not change the exit status: the step and [`Retained::outcome`] say what remains.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::OutOfOrder`] before the head and [`Refusal::AfterEnd`] after `end`: nothing is
+    /// listed or deleted. A refusal of the step's own line (the clock's) is in [`Retained::step`],
+    /// after the deletions it would have recorded.
+    pub fn retain<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
+        &mut self,
+        fs: &mut F,
+        clock: &mut C,
+        streams: &mut S,
+        randomness: &mut R,
+        policy: Retention,
+    ) -> Result<Retained, Refusal> {
+        self.require_lines()?;
+        let pass = retain_bundles(fs, randomness, &self.started.place, &self.declared, policy);
+        let mut record_step = |record: Result<Record, Refusal>| {
+            // `emit` is Ok when a sink failed: whether the receipt took the step is the step's
+            // own append (`Emitted::receipt`), not the sink's state after the lines that follow.
+            let emitted = self.emit(
+                fs,
+                clock,
+                streams,
+                Route::Receipt,
+                &record?,
+                &Scrub::Writer { verbatim: &[] },
+            )?;
+            Ok(StepWritten {
+                line: emitted.line,
+                in_receipt: emitted.receipt,
+            })
+        };
+        let recovery_step = pass.recovery.step_record().map(&mut record_step);
+        let unjudged_step = unjudged_step(&pass.unjudged).map(&mut record_step);
+        let step = pass.outcome.step_record(policy).map(&mut record_step);
+        Ok(Retained {
+            outcome: pass.outcome,
+            step,
+            recovery: pass.recovery,
+            recovery_step,
+            lock_left: pass.lock_left,
+            unjudged: pass.unjudged.at_scan,
+            unjudged_counted: pass.unjudged.counted,
+            unjudged_step,
         })
     }
 
@@ -1168,6 +1240,12 @@ impl Run {
         }
         Ok(())
     }
+}
+
+/// Whether the bootstrap line announced a dry run (`dry_run: true`).
+fn announces_dry_run(bootstrap: &Line) -> bool {
+    serde_json::from_str::<Map<String, serde_json::Value>>(bootstrap.text())
+        .is_ok_and(|line| line.get("dry_run") == Some(&serde_json::Value::Bool(true)))
 }
 
 fn redaction_record(seq: u64, at: &str) -> Result<Record, Refusal> {
