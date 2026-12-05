@@ -619,6 +619,10 @@ class PosixPorts:
                 if error.errno == errno.ENOENT:
                     raise
                 raise _other(f"{relative} could not be wholly removed (some entries may be gone): {error}") from error
+            except RecursionError as error:
+                # A tree deeper than the walk can follow: an fs-error, never an exception past the
+                # call. Every descriptor the walk opened was closed as it unwound.
+                raise _other(f"{relative} is nested too deeply to remove (some entries may be gone)") from error
             finally:
                 os.close(parent)
             return Ok(None)

@@ -17,6 +17,7 @@ PARLEY_VOUS_WASM_MODULE (see test_boundary.py).
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import os
 import shutil
@@ -29,7 +30,7 @@ from typing import Any, Callable, Dict, List, Tuple
 
 from wasmtime import Module
 
-from posix_host import PosixPorts
+from posix_host import CONTAINED_REMOVAL, NO_REPLACE_RENAME, PosixPorts
 from required import module_path
 from stub_host import ByteWindow, Entry, Err, FileMetadata, FsError, IfAbsent, Link, Ok, Placed, Probe, engine
 
@@ -54,14 +55,16 @@ class HostCase(unittest.TestCase):
     def setUp(self) -> None:
         self.root = os.path.realpath(tempfile.mkdtemp(prefix="pv-309-"))
         os.chmod(self.root, 0o700)
-        self.addCleanup(self._remove)
+        # The root is bound now, so a test that calls setUp again for a fresh one removes each.
+        self.addCleanup(self._remove, self.root)
 
-    def _remove(self) -> None:
-        for at, dirs, _ in os.walk(self.root):
+    @staticmethod
+    def _remove(root: str) -> None:
+        for at, dirs, _ in os.walk(root):
             for name in dirs:
                 if not os.path.islink(os.path.join(at, name)):
                     os.chmod(os.path.join(at, name), 0o700)
-        shutil.rmtree(self.root)
+        shutil.rmtree(root)
 
     def path(self, *names: str) -> str:
         return os.path.join(self.root, *names)
@@ -385,11 +388,11 @@ def listing(root: str) -> List[str]:
 
 
 class CapabilityTest(HostCase):
-    def test_it_answers_both_capability_queries_with_true_on_linux_and_macos(self) -> None:
-        if not sys.platform.startswith("linux") and sys.platform != "darwin":
-            self.skipTest("renameat2 and renameatx_np are Linux's and macOS's")
+    def test_it_answers_each_capability_query_with_what_this_platform_has(self) -> None:
+        # True on Linux with renameat2 and on macOS; a C library without either answers false.
         probe, _ = self.probe()
-        self.assertEqual((probe.supports_rename_in(), probe.supports_remove_dir_all_in()), (True, True))
+        self.assertEqual((probe.supports_rename_in(), probe.supports_remove_dir_all_in()),
+                         (NO_REPLACE_RENAME is not None, CONTAINED_REMOVAL))
 
     def test_without_a_no_replace_rename_it_answers_false_and_refuses_rename_in(self) -> None:
         open(self.path("a"), "wb").close()
@@ -430,6 +433,7 @@ class ReadAtInTest(HostCase):
         self.assertEqual(probe.read_at_in(self.held(probe), "none", ByteWindow(0, 1)).error.tag, "not-found")
 
 
+@unittest.skipIf(NO_REPLACE_RENAME is None, "this C library has no no-replace rename")
 class RenameInTest(HostCase):
     def test_it_moves_a_file_and_a_directory_beneath_the_handle(self) -> None:
         tree(self.root, {"r.jsonl": b"r", "r/1.json": b"s"})
@@ -544,6 +548,23 @@ class RemoveDirAllInTest(HostCase):
         self.assertTrue(other(probe.remove_dir_all_in(self.held(probe), "r")))
         self.assertEqual(content(self.path("r", "shared", "f")), b"theirs")
 
+    def test_a_tree_deeper_than_the_walk_can_follow_is_other_not_an_exception(self) -> None:
+        # CodeRabbit on #419: the walk recurses per level, so too deep a tree must come back as
+        # an fs-error. Called on the host itself, with a low recursion limit, never the module.
+        os.makedirs(self.path(*["d"] * 120))
+        ports = PosixPorts(self.root)
+        dir_ = ports.open_dir(self.root)
+        self.assertIsInstance(dir_, Ok, dir_)
+        limit = sys.getrecursionlimit()
+        sys.setrecursionlimit(len(inspect.stack()) + 60)
+        try:
+            result = ports.remove_dir_all_in(dir_.value, "d")
+        finally:
+            sys.setrecursionlimit(limit)
+        self.assertTrue(other(result), result)
+        self.assertEqual(ports.open_handles(), 1)
+        ports.close_dir(dir_.value)
+
     def test_a_file_is_other_and_nothing_there_is_not_found(self) -> None:
         open(self.path("f"), "wb").close()
         probe, _ = self.probe()
@@ -597,6 +618,7 @@ class RetentionTest(HostCase):
         ports.asked.clear()
         return probe, first
 
+    @unittest.skipIf(NO_REPLACE_RENAME is None, "no-replace rename is needed: this C library has no no-replace rename")
     def test_a_live_run_deletes_the_older_receipt(self) -> None:
         ports = Recording(self.root)
         probe, first = self.first_run(ports)
@@ -608,6 +630,7 @@ class RetentionTest(HostCase):
         self.assertEqual([n for n in os.listdir(self.path(".parley-vous", "receipts")) if n.startswith(".retention")], [])
         self.assertEqual(ports.open_handles(), 0)
 
+    @unittest.skipIf(NO_REPLACE_RENAME is None, "no-replace rename is needed: this C library has no no-replace rename")
     def test_a_dry_run_says_it_would_delete_it_and_leaves_it(self) -> None:
         ports = Recording(self.root)
         probe, first = self.first_run(ports)
