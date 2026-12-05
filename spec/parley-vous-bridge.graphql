@@ -132,7 +132,6 @@ type DeclaredCommand @parley_vous_closed {
   errors: [DeclaredType!] @parley_vous_optional
 }
 
-"The receipt retention policy of this tool (§5.1)."
 type DeclaredRetention @parley_vous_closed {
   "How many receipts of this tool to keep in its receipt directory, the active run included."
   count: Int! @parley_vous_minimum(value: 1) @parley_vous_maximum(value: 9007199254740991)
