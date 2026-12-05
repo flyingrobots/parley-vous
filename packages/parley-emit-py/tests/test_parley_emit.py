@@ -8,6 +8,7 @@ bounded checker (PY-17c); the doctor is the independent check.
 """
 
 import ast
+import atexit
 import hashlib
 import io
 import json
@@ -97,6 +98,16 @@ def _remove_tree(path):
 
 
 _TEMP_DIRS = []
+
+
+def _drain_pending():
+    """The fallback for a run that never reached `tearDownModule` (Ctrl-C raises
+    KeyboardInterrupt past it): removes what is still pending when the process ends."""
+    while _TEMP_DIRS:
+        _remove_tree(_TEMP_DIRS.pop())
+
+
+atexit.register(_drain_pending)
 
 
 def temp_dir(prefix):
