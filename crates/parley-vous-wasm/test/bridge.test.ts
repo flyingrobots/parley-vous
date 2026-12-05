@@ -80,6 +80,40 @@ if (modulePath === undefined) {
     });
   });
 
+  test("all 64 numeric corpus texts cross the bridge with their exact spelling or refusal", () => {
+    // The corpus JSON contains strings, including the input and expected rendering. Neither
+    // number under test passes through JSON.parse. The templates describe the shared host.
+    type NumericCase =
+      | { id: string; text: string; outcome: "exact"; emit: string }
+      | { id: string; text: string; outcome: "unrepresentable"; tokens: string[] };
+    const rows = (name: string): NumericCase[] => readFileSync(
+      new URL(`../../../conformance/numbers/${name}.jsonl`, import.meta.url), "utf8",
+    ).trimEnd().split("\n").map((row) => JSON.parse(row) as NumericCase);
+    const cases = rows("cases");
+    const ties = rows("ties");
+    expect([cases.length, ties.length]).toEqual([50, 14]);
+    const [request, written, refused] = fixture("number-templates.jsonl").trimEnd().split("\n");
+    if (!request || !written || !refused || !calls[1]) throw new Error("missing numeric fixture");
+    const started = fixture("results.jsonl").split("\n")[1];
+    if (!started) throw new Error("missing start outcome");
+    for (const item of [...cases, ...ties]) {
+      const host = new MemoryHost();
+      const bridge = instantiate(module, host.ports()).bridge;
+      expect(make(bridge, calls[1]), item.id).toBe(started); // run handle 1
+      const before = strict.decode(host.written("stdout"));
+      const input = request.replace('"<value>"', () => item.text);
+      const actual = strict.decode(bridge.emit(1, utf8.encode(input)));
+      if (item.outcome === "exact") {
+        const line = written.replace('"<value>"', () => item.emit);
+        expect(actual, item.id).toBe(`{"outcome":{"code":"write.written"},"line":${line}}`);
+        expect(strict.decode(host.written("stdout")), item.id).toBe(`${before}${line}\n`);
+      } else {
+        expect(actual, item.id).toBe(refused.replace('"<tokens>"', () => JSON.stringify(item.tokens)));
+        expect(strict.decode(host.written("stdout")), item.id).toBe(before);
+      }
+    }
+  });
+
   describe("identity", () => {
     test("is the core's version and the two digests of generated/manifest.json", () => {
       // Oracle: the manifest the generation pipeline wrote, read here.

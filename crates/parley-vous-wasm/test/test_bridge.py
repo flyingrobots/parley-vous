@@ -88,6 +88,37 @@ class TheCallScript(unittest.TestCase):
         self.assertEqual(self.host.files(), expected)
 
 
+class NumericCorpus(unittest.TestCase):
+    def test_exact_encodings_and_refused_tokens(self) -> None:
+        # The corpus stores input, expected output, and refused tokens as strings. Neither
+        # the wire value nor its expected rendering passes through Python's numeric types.
+        def rows(name: str) -> List[Dict[str, Any]]:
+            texts = (ROOT / "conformance" / "numbers" / (name + ".jsonl")).read_text(encoding="utf-8")
+            return [json.loads(row) for row in texts.splitlines()]
+
+        cases, ties = rows("cases"), rows("ties")
+        self.assertEqual((len(cases), len(ties)), (50, 14))
+        request, written, refused = fixture("number-templates.jsonl").splitlines()
+        started = fixture("results.jsonl").splitlines()[1]
+        for case in cases + ties:
+            with self.subTest(case=case["id"]):
+                host = MemoryHost()
+                core = Probe(ENGINE, MODULE, host)
+                self.assertEqual(make(core, CALLS[1]), started)  # run handle 1
+                before = bytes(host.streams["stdout"])
+                actual = core.bridge_emit(1, request.replace('"<value>"', case["text"]).encode("utf-8"))
+                if case["outcome"] == "exact":
+                    line = written.replace('"<value>"', case["emit"])
+                    expected = '{"outcome":{"code":"write.written"},"line":' + line + '}'
+                    self.assertEqual(actual, expected.encode("utf-8"))
+                    self.assertEqual(bytes(host.streams["stdout"]), before + (line + "\n").encode("utf-8"))
+                else:
+                    self.assertEqual(case["outcome"], "unrepresentable")
+                    tokens = json.dumps(case["tokens"], separators=(",", ":"))
+                    self.assertEqual(actual, refused.replace('"<tokens>"', tokens).encode("utf-8"))
+                    self.assertEqual(bytes(host.streams["stdout"]), before)
+
+
 class Identity(unittest.TestCase):
     def test_is_the_cores_version_and_the_two_digests_of_the_manifest(self) -> None:
         # Oracle: the manifest the generation pipeline wrote, read here.
