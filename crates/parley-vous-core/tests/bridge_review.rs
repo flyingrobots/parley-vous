@@ -249,7 +249,7 @@ fn a_read_given_up_names_what_it_left() {
     // named. The clock reads a usable time for placement and the bootstrap line, then refuses the
     // head; the receipt cannot be removed.
     let mut fs = failing(None, true);
-    let mut clock = FailingClock { good: 2 };
+    let mut clock = FailingClock { good: 3 };
     let (mut randomness, mut streams) = (PatternRandomness::default(), MemoryStreams::new());
     let env = env();
     let mut host = Host {
@@ -279,18 +279,19 @@ fn a_read_given_up_names_what_it_left() {
 fn an_unrepresentable_number_is_named_and_a_secret_one_is_only_counted() {
     // Oracle: write::Refusal::Unrepresentable and ADR 0001 Decision 2: a number no double states
     // is named as written unless it is a declared secret or holds one, which is counted instead.
+    // `b` holds the declared value in its digits.
     let mut world = World::new();
     let mut bridge = Bridge::new();
     let started = value(&bridge.start(
         &mut world.host(),
         COUNT.as_bytes(),
-        br#"{"argv":["count","--token","0.30000000000000000001"]}"#,
+        br#"{"argv":["count","--token","31415926535897932384"]}"#,
     ));
     let run = u32::try_from(started["run"].as_u64().unwrap()).unwrap();
-    let request = br#"{"record":{"event":"result","a":0.1000000000000000000000001,"b":0.30000000000000000001,"_schema":{"id":"count.result","version":"1.0.0"}},"route":"stdout"}"#;
+    let request = br#"{"record":{"event":"result","a":0.1000000000000000000000001,"b":0.314159265358979323846,"_schema":{"id":"count.result","version":"1.0.0"}},"route":"stdout"}"#;
     let refused = bridge.emit(&mut world.host(), run, request);
     let text = String::from_utf8(refused.clone()).unwrap();
-    assert!(!text.contains("0.30000000000000000001"), "{text}");
+    assert!(!text.contains("31415926535897932384"), "{text}");
     let refused = value(&refused);
     assert_eq!(refused["outcome"]["code"], "write.unrepresentable");
     assert_eq!(

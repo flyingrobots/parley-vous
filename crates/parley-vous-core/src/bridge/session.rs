@@ -85,7 +85,8 @@ impl Bridge {
     /// `redaction.` code, or `port.clock_refused`) with the pointers it names under `/record`;
     /// what the run does about it is [`Run::emit`]'s. Written, it is `write.written` with the
     /// stream's line as written and, when the record was stored beside the receipt, the `sidecar`
-    /// line that stands for it.
+    /// line that stands for it; `write.unconfirmed`, with the same lines, when the receipt did
+    /// not confirm its copy (the line is what the run built, which the receipt may not hold).
     pub fn emit<F, E, C, R, S>(
         &mut self,
         host: &mut Host<'_, F, E, C, R, S>,
@@ -135,7 +136,11 @@ impl Bridge {
         });
         match emitted {
             Ok(emitted) => emit_outcome(
-                outcome::code(outcome::RECORD_WRITTEN),
+                outcome::code(if emitted.receipt {
+                    outcome::RECORD_WRITTEN
+                } else {
+                    outcome::RECORD_UNCONFIRMED
+                }),
                 Some((
                     emitted.line.text(),
                     emitted.sidecar.as_ref().map(write::Line::text),

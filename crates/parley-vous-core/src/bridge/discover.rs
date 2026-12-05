@@ -58,6 +58,7 @@ where
         outcome,
         status,
         line: Some(line),
+        stderr_refused: false,
         left: None,
     }
 }

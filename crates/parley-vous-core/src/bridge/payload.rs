@@ -61,6 +61,10 @@ pub(super) const READ_REQUEST: Shape = Shape {
 };
 
 /// Reads `bytes` as the payload `shape` describes, into its generated type.
+#[allow(
+    clippy::result_large_err,
+    reason = "the outcome is the call's answer, built once and written once; a box would only move it; allowed, not expected: on wasm32 the outcome is small enough not to trigger it"
+)]
 pub(super) fn read<T: DeserializeOwned>(bytes: &[u8], shape: &Shape) -> Result<T, Outcome> {
     let object = read_object(bytes)?;
     if let Some(member) = object.get("_schema") {
@@ -91,6 +95,10 @@ pub(super) fn read<T: DeserializeOwned>(bytes: &[u8], shape: &Shape) -> Result<T
 }
 
 /// Step 1 and 2: the bytes as one JSON object.
+#[allow(
+    clippy::result_large_err,
+    reason = "the outcome is the call's answer, built once and written once; a box would only move it; allowed, not expected: on wasm32 the outcome is small enough not to trigger it"
+)]
 fn read_object(bytes: &[u8]) -> Result<Map<String, Value>, Outcome> {
     let unreadable = || outcome::code(outcome::PAYLOAD_UNREADABLE);
     let text = core::str::from_utf8(bytes).map_err(|_| unreadable())?;

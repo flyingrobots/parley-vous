@@ -324,18 +324,20 @@ The calling rules are ADR 0001's:
 | --- | --- | --- |
 | `run.started` | `start` | The run started and is open: `run` is its handle and `line` its bootstrap line |
 | `run.discovered` | `start` | `--schema` or `--help`: the bootstrap, `command` and `schema` lines and `end` were written; `status` is 0, or 4 when a sink failed |
-| a `startup.` code | `start`, `read` | The run could not start (spec §3.2): `status` 3 and the `startup.failed` line, when stderr took it; nothing on stdout and no receipt |
-| `run.abandoned` | `start`, `read` | The run bootstrapped and its head could not be built or written: it was taken back, `status` 4, and `left` names what remains |
+| a `startup.` code | `start`, `read` | The run could not start (spec §3.2): `status` 3 and the `startup.failed` line once stderr took it; when stderr refused it, no line and `stderrRefused` true. Nothing on stdout and no receipt. `start` refuses this way a declaration with two documents for one tool-owned pair (`startup.declaration_invalid`, as discovery does) and a declared variable that is not text (`startup.arguments_invalid`); every secret value already known stays secret in that line |
+| `run.abandoned` | `start`, `read` | The run bootstrapped and its head could not be built or written: it was taken back, and `left` names every part of it that remains or may remain (`start` also gives `status` 4) |
 | `port.clock_refused` | `start`, `emit`, `end`, `read` | The clock read a time no line can hold (spec §5.4) |
-| `write.written` | `emit` | The record was written |
-| a `write.` refusal | `emit`, `end`, `read` | The writer refused: `write.unrepresentable`, `write.invalid`, `write.owned_member`, `write.no_event`, `write.no_schema`, `write.event_carries_secret`, `write.reserved_event`, `write.wrong_route`, `write.out_of_order`, `write.reserved_status`, `write.pointer_carries_secret`, `write.after_end`, `write.status_contradicts_error`, `write.secrets_differ`, `write.copies_disagree`, `write.too_deep`, one per `write::Refusal`, with the pointers it names under `/record`. What the run does about it is `Run::emit`'s or `Run::end`'s |
+| `write.written` | `emit` | The record was written, and the receipt confirmed its copy |
+| `write.unconfirmed` | `emit` | The record was written to its stream, but the receipt did not confirm its copy (spec §5.4): the receipt may or may not hold it, and the run ends with status 4. `line` is the line as the run built it |
+| a `write.` refusal | `emit`, `end`, `read` | The writer refused: `write.unrepresentable`, `write.invalid`, `write.owned_member`, `write.no_event`, `write.no_schema`, `write.event_carries_secret`, `write.reserved_event`, `write.wrong_route`, `write.out_of_order`, `write.reserved_status`, `write.pointer_carries_secret`, `write.after_end`, `write.status_contradicts_error`, `write.secrets_differ`, `write.copies_disagree`, `write.too_deep`, one per `write::Refusal`, with the pointers it names under `/record`; `write.unrepresentable` also carries `tokens`, each number no double states as written, and `withheld`, how many more were left out because each is or holds a declared secret. What the run does about it is `Run::emit`'s or `Run::end`'s |
 | `redaction.schema_conflict`, `redaction.schema_unchecked` | `emit` | The record was withheld in place (spec §5.3): the run ends with status 4 |
 | `run.ended` | `end` | The run ended: `status` is the exit status and `line` the `end` line |
 | `run.aborted` | `abort` | The run was given up and its handle closed |
 | `run.closed` | `close` | The handle was closed |
-| `read.recorded` | `read` | The read was recorded, ranked and ended |
+| `read.recorded` | `read` | The read was recorded, ranked and ended: `status` is its exit status and `recorded` true |
+| `read.unrecorded` | `read` | As `read.recorded`, but the receipt did not confirm the query record: `recorded` false and `status` 4; the next read may not find it |
 | a `query.` code | `read` | `read::plan_query` refused the question, naming each field it refused under `/query`; nothing is written |
-| `read.receipts_unlocatable` | `read` | The receipts could not be located: the read's run said so and ended |
+| `read.receipts_unlocatable` | `read` | The receipts could not be located: the read's run said so and ended with `status` |
 | `read.cwd_unavailable`, `read.environment_unreadable` | `read` | The working directory, or a declared secret's variable, could not be read; nothing is written |
 | `bridge.payload_unreadable`, `bridge.payload_invalid` | every function that takes a payload | The payload is not one; the pointers name what does not match, never a value. `emit` also refuses a record with no complete `_schema` pair, and `read` a query record that is not a `query`, has a member it may not carry, or holds a question member of the wrong JSON type |
 | `bridge.unknown_schema` | every function that takes a payload | A complete `_schema` pair the operation does not take (ADR 0001 Table 7): on a payload itself, or on `read`'s query record when it is not `parley-vous.query@1.0.0`. The pointer names the member; `expected` is what the operation takes there (the payload type's name, such as `StartConfiguration`, or the `id@version` of the message it expects), and `given` the pair as written, two strings and no other value |

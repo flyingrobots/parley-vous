@@ -38,14 +38,20 @@ impl Bridge {
     ///
     /// | Outcome | When |
     /// | --- | --- |
-    /// | `read.recorded` | the read was recorded as a run (its bootstrap and `query` lines on stdout and in its receipt), ranked and ended. The core builds no `lens` or `page` line yet, so `answer` is absent |
+    /// | `read.recorded` | the read was recorded as a run (its bootstrap and `query` lines on stdout and in its receipt), ranked and ended; `status` is its exit status and `recorded` true. The core builds no `lens` or `page` line yet, so `answer` is absent |
+    /// | `read.unrecorded` | as `read.recorded`, but the receipt did not confirm the query record: `recorded` is false and `status` 4 |
     /// | a `query.` code | `plan_query` refused the question; the pointers name each field it refused, under `/query`. Nothing is written |
-    /// | `read.receipts_unlocatable` | the receipts could not be located: the read's run reported it and ended |
+    /// | `read.receipts_unlocatable` | the receipts could not be located: the read's run reported it and ended with `status` |
     /// | `read.cwd_unavailable`, `read.environment_unreadable` | the working directory, or a declared secret's variable, could not be read; nothing is written |
-    /// | a `startup.` code, `run.abandoned`, `port.clock_refused` | the read's own run could not start, or its head could not be written |
+    /// | a `startup.` code, `port.clock_refused` | the read's own run could not start |
+    /// | `run.abandoned` | the read's head could not be built or written: its run was taken back, and `left` names every part of it that remains or may remain |
     /// | a `write.` code | a line of the read's run was refused |
     /// | `bridge.payload_invalid` | the query record names a member it may not carry (`t`, `seq`, `run`, any other), is not a `query`, has no complete `_schema` pair, or holds a question member of the wrong JSON type |
     /// | `bridge.unknown_schema` | its `_schema` is a complete pair other than `parley-vous.query@1.0.0`, which `expected` names beside the pair `given` |
+    #[allow(
+        clippy::result_large_err,
+        reason = "the payload is read in one chain whose error is the call's answer, written once; allowed, not expected: on wasm32 the outcome is small enough not to trigger it"
+    )]
     pub fn read<F, E, C, R, S>(host: &mut Host<'_, F, E, C, R, S>, request: &[u8]) -> Vec<u8>
     where
         F: Filesystem,
@@ -54,22 +60,24 @@ impl Bridge {
         R: Randomness,
         S: Streams,
     {
-        let outcome = match payload::read::<ReadRequest>(request, &READ_REQUEST)
+        let answer = match payload::read::<ReadRequest>(request, &READ_REQUEST)
             .and_then(|request| question(&request.query))
         {
             Ok((question, session)) => ask(host, &question, session),
-            Err(refused) => refused,
+            Err(refused) => answer(refused),
         };
-        payload::write(
-            &ReadAnswer {
-                outcome,
-                answer: None,
-                status: None,
-                recorded: None,
-                left: None,
-            },
-            &[],
-        )
+        payload::write(&answer, &[])
+    }
+}
+
+/// An answer that is its outcome alone.
+fn answer(outcome: Outcome) -> ReadAnswer {
+    ReadAnswer {
+        outcome,
+        answer: None,
+        status: None,
+        recorded: None,
+        left: None,
     }
 }
 
@@ -77,7 +85,7 @@ fn ask<F, E, C, R, S>(
     host: &mut Host<'_, F, E, C, R, S>,
     question: &QueryRequest,
     session: Option<String>,
-) -> Outcome
+) -> ReadAnswer
 where
     F: Filesystem,
     E: Environment,
@@ -98,7 +106,15 @@ where
         question,
         &options,
     ) {
-        Ok(QueryOutcome::Answered(_)) => outcome::code(outcome::READ_RECORDED),
+        Ok(QueryOutcome::Answered(answered)) => ReadAnswer {
+            status: Some(i64::from(answered.status)),
+            recorded: Some(answered.recorded),
+            ..answer(outcome::code(if answered.recorded {
+                outcome::READ_RECORDED
+            } else {
+                outcome::READ_UNRECORDED
+            }))
+        },
         Ok(QueryOutcome::Refused(refusals)) => {
             let code = refusals
                 .first()
@@ -107,9 +123,17 @@ where
                 .iter()
                 .map(|refusal| format!("/query/{}", field(refusal.field)))
                 .collect();
-            outcome::pointing(code, pointers)
+            answer(outcome::pointing(code, pointers))
         }
-        Err(error) => failed(&error),
+        Err(QueryError::Abandoned { left, .. }) => ReadAnswer {
+            left: Some(left),
+            ..answer(outcome::code(outcome::RUN_ABANDONED))
+        },
+        Err(QueryError::Load { status, .. }) => ReadAnswer {
+            status: Some(i64::from(status)),
+            ..answer(outcome::code("read.receipts_unlocatable"))
+        },
+        Err(error) => answer(failed(&error)),
     }
 }
 
@@ -139,6 +163,10 @@ fn failed(error: &QueryError) -> Outcome {
 }
 
 /// The question a query record asks, and its session; or the outcome that refuses the record.
+#[allow(
+    clippy::result_large_err,
+    reason = "the outcome is the call's answer, built once and written once; a box would only move it; allowed, not expected: on wasm32 the outcome is small enough not to trigger it"
+)]
 fn question(query: &Map<String, Value>) -> Result<(QueryRequest, Option<String>), Outcome> {
     let invalid = |pointers: Vec<String>| outcome::pointing(outcome::PAYLOAD_INVALID, pointers);
     let Some(member) = query.get("_schema") else {

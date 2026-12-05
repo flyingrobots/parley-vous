@@ -38,15 +38,23 @@ pub const RUN_DISCOVERED: &str = "run.discovered";
 pub const RUN_ABANDONED: &str = "run.abandoned";
 /// `emit`: the record was written.
 pub const RECORD_WRITTEN: &str = "write.written";
+/// `emit`: the record was written to its stream, but the receipt did not confirm its copy
+/// (`write::Emitted::receipt` false, spec §5.4): the receipt may or may not hold it, and the run
+/// ends with status 4.
+pub const RECORD_UNCONFIRMED: &str = "write.unconfirmed";
 /// `end`: the run ended with the status returned.
 pub const RUN_ENDED: &str = "run.ended";
 /// `abort`: the run was given up and its handle closed.
 pub const RUN_ABORTED: &str = "run.aborted";
 /// `close`: the handle was closed.
 pub const RUN_CLOSED: &str = "run.closed";
-/// `read`: the read was recorded as a run, ranked and ended. The core builds no `lens` or `page`
-/// line yet (flyingrobots/parley-vous#223), so the answer carries none.
+/// `read`: the read was recorded as a run, ranked and ended, and its receipt confirmed the query
+/// record. The core builds no `lens` or `page` line yet (flyingrobots/parley-vous#223), so the
+/// answer carries none.
 pub const READ_RECORDED: &str = "read.recorded";
+/// `read`: as `read.recorded`, but the receipt did not confirm the query record
+/// (`read::QueryAnswer::recorded` false): the next read may not find it, and the status is 4.
+pub const READ_UNRECORDED: &str = "read.unrecorded";
 /// `start` or `read`: the clock read a time no line can hold, so nothing could be written
 /// (spec §5.4); the writer's own code for that failed port.
 pub const CLOCK_REFUSED: &str = "port.clock_refused";
@@ -95,6 +103,14 @@ pub(super) fn unknown_schema(at: &str, expected: &str, (id, version): (&str, &st
 /// the payload). A pointer names a member of the scrubbed line, never a value.
 pub(super) fn refusal(refusal: &Refusal, at: &str) -> Outcome {
     let under = |pointer: &str| alloc::format!("{at}{pointer}");
+    if let Refusal::Unrepresentable { tokens, withheld } = refusal {
+        // The writer names only the numbers that are not secrets, and counts the rest.
+        return Outcome {
+            tokens: (!tokens.is_empty()).then(|| tokens.clone()),
+            withheld: Some(i64::try_from(*withheld).unwrap_or(i64::MAX)),
+            ..code("write.unrepresentable")
+        };
+    }
     let (name, pointers): (&str, Vec<String>) = match refusal {
         Refusal::Unrepresentable { .. } => ("write.unrepresentable", Vec::new()),
         Refusal::Invalid(violation) => ("write.invalid", violated(violation, &under)),

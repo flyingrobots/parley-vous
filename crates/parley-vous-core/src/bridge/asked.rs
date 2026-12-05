@@ -14,10 +14,11 @@ use serde_json::{Map, Value};
 
 use super::generated::{DeclaredType, StartConfiguration, ToolDeclaration};
 use crate::port::Environment;
+use crate::schema::values_equal;
 use crate::write::{
-    CommandSpec, DeclaredSecrets, Discovery, Effects, EmittedType, Invocation, Question, SecretSet,
-    StartConfig, StartupFailure, Supplied, ToolSpec, collect_secret_values, discovery_records,
-    parse_invocation,
+    CommandSpec, DeclaredSecrets, Discovery, DiscoveryError, Effects, EmittedType, Invocation,
+    Question, SecretSet, StartConfig, StartupFailure, Supplied, ToolSpec, collect_secret_values,
+    discovery_records, parse_invocation,
 };
 
 /// The declaration as discovery describes it; the pointers of each command whose name repeats one
@@ -75,6 +76,9 @@ pub(super) struct Asked {
     pub(super) declared: DeclaredSecrets,
     /// The declared secrets' values; `None` when a declared variable could not be read.
     pub(super) supplied: Option<Supplied>,
+    /// Every value known even then: from `argv` and every variable that could be read. A run that
+    /// cannot start still never prints one.
+    known: SecretSet,
     pub(super) resolved: Map<String, Value>,
     pub(super) inv: Option<String>,
     /// The first failure found before any receipt exists.
@@ -101,11 +105,14 @@ impl Asked {
         let invocation = parse_invocation(&configuration.argv, &names)
             .map_err(|failure| early = Some(failure))
             .ok();
-        let supplied = collect_secret_values(&argv, &declared, env)
-            .map_err(|unreadable| {
-                early.get_or_insert(StartupFailure::arguments_invalid(&unreadable.to_string()));
-            })
-            .ok();
+        let (known, unreadable) = known_secrets(&argv, spec, env);
+        let supplied = match unreadable {
+            None => Some(known.clone()),
+            Some(failure) => {
+                early.get_or_insert(failure);
+                None
+            }
+        };
         let mut asked = Self {
             tool: declaration.tool.clone(),
             version: declaration.version.clone(),
@@ -115,12 +122,47 @@ impl Asked {
             invocation,
             declared,
             supplied,
+            known: known.values().clone(),
             inv: configuration.inv.clone(),
             early,
         };
+        asked.check_documents(spec);
         asked.check_discovery(spec);
         asked.derive_inv();
         asked
+    }
+
+    /// Two different documents declared for one tool-owned pair (spec §4.5: exact pairs) are
+    /// refused as discovery refuses them, `startup.declaration_invalid`, before any receipt
+    /// exists: the run could hold only one of them. The repository's `parley-vous.*` pairs are the
+    /// core's, and a tool's document for one is never held.
+    fn check_documents(&mut self, spec: &ToolSpec) {
+        let mut seen: Vec<(&str, &str, &Value)> = Vec::new();
+        for (_, command) in &spec.commands {
+            for declared in command.emits.iter().chain(command.errors.iter().flatten()) {
+                let Some(document) = &declared.schema else {
+                    continue;
+                };
+                if declared.id.starts_with(REPOSITORY_PREFIX) {
+                    continue;
+                }
+                let known = seen
+                    .iter()
+                    .find(|(id, version, _)| *id == declared.id && *version == declared.version);
+                match known {
+                    None => seen.push((&declared.id, &declared.version, document)),
+                    Some((_, _, first)) if !values_equal(first, document) => {
+                        let conflict = DiscoveryError::ConflictingDocuments {
+                            id: declared.id.clone(),
+                            version: declared.version.clone(),
+                        };
+                        self.early.get_or_insert(conflict.startup_failure());
+                        return;
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
     }
 
     /// A discovery run's lines, built once before any receipt exists, so a declaration they cannot
@@ -176,13 +218,44 @@ impl Asked {
             session: self.session.as_deref(),
             inv: self.inv.as_deref(),
             dry_run: self.invocation.as_ref().is_some_and(|i| i.dry_run),
-            secrets: self.supplied.as_ref().map_or_else(
-                || SecretSet::new(core::iter::empty::<&str>()),
-                |s| s.values().clone(),
-            ),
+            secrets: self.known.clone(),
             early_failure: self.early.clone(),
         }
     }
+}
+
+/// The prefix of the repository's own pairs, whose documents are the core's.
+pub(super) const REPOSITORY_PREFIX: &str = "parley-vous.";
+
+/// The values of every command's declared secrets that can be read, and the failure of the first
+/// that cannot. A variable that is not text cannot be known, so the run cannot start; but every
+/// value that is known (from `argv`, and from each variable that can be read) stays a secret of
+/// the startup line that says so (spec §5.3), so each unreadable variable is set aside and the
+/// rest collected again.
+fn known_secrets<E: Environment>(
+    argv: &[String],
+    spec: &ToolSpec,
+    env: &E,
+) -> (Supplied, Option<StartupFailure>) {
+    let mut names: Vec<&str> = spec
+        .commands
+        .iter()
+        .flat_map(|(_, c)| c.secrets.iter().map(String::as_str))
+        .collect();
+    let mut first = None;
+    // Each failure sets one declared name aside, so this ends within one pass per name.
+    for _ in 0..=names.len() {
+        match collect_secret_values(argv, &DeclaredSecrets::classify(names.iter().copied()), env) {
+            Ok(known) => return (known, first),
+            Err(unreadable) => {
+                names.retain(|name| *name != unreadable.name());
+                first.get_or_insert(StartupFailure::arguments_invalid(&unreadable.to_string()));
+            }
+        }
+    }
+    // Not reached: a failure always names a declared variable. Fail closed: nothing is known,
+    // and the run does not start.
+    (Supplied::default(), first)
 }
 
 /// The head's `resolved`: what the writer's default interpretation says the run was asked.

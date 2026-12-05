@@ -29,7 +29,7 @@ use alloc::vec::Vec;
 
 use serde_json::{Map, Value, json};
 
-use super::asked::{Asked, tool_spec};
+use super::asked::{Asked, REPOSITORY_PREFIX, tool_spec};
 use super::discover::{Described, discover};
 use super::generated::{StartConfiguration, StartOutcome, ToolDeclaration};
 use super::outcome::{self, Outcome};
@@ -46,13 +46,16 @@ use crate::write::{
 pub(super) struct Over {
     pub(super) outcome: Outcome,
     pub(super) status: u8,
+    /// The first line the run wrote, once its stream took it.
     pub(super) line: Option<String>,
+    /// The `startup.failed` line was built and stderr refused it.
+    pub(super) stderr_refused: bool,
     pub(super) left: Option<Vec<String>>,
 }
 
 enum Begun {
     Open(Box<Run>),
-    Over(Over),
+    Over(Box<Over>),
 }
 
 impl Bridge {
@@ -63,13 +66,17 @@ impl Bridge {
     /// | --- | --- | --- | --- | --- |
     /// | `run.started` | the run bootstrapped and its head is written | the new handle | absent | the bootstrap line |
     /// | `run.discovered` | `--schema` or `--help`: the discovery lines are written and the run ended | absent | 0, or 4 when a sink failed | the bootstrap line |
-    /// | a `startup.` code | the run could not start (spec §3.2): nothing on stdout, no receipt | absent | 3 | the `startup.failed` line, when stderr took it |
+    /// | a `startup.` code | the run could not start (spec §3.2): nothing on stdout, no receipt; a startup failure is also how a declaration with two documents for one pair, or a declared variable that is not text, is refused | absent | 3 | the `startup.failed` line, when stderr took it; when stderr refused it, none, and `stderrRefused` is true |
     /// | `run.abandoned` | the head could not be built or written: the run is taken back, `left` naming what remains | absent | 4 | the bootstrap line |
     /// | `port.clock_refused` | the clock read a time no line can hold, so no line could be written | absent | 4 | absent |
     /// | `bridge.payload_unreadable`, `bridge.payload_invalid`, `bridge.unknown_schema` | a payload is not one (pointers under the payload that is not) | absent | absent | absent |
     /// | `bridge.handles_exhausted` | every handle has been issued; nothing is started | absent | absent | absent |
     ///
     /// A declaration with two commands of one name is `bridge.payload_invalid` naming the second.
+    #[allow(
+        clippy::result_large_err,
+        reason = "the payload is read in one chain whose error is the call's answer, written once; allowed, not expected: on wasm32 the outcome is small enough not to trigger it"
+    )]
     pub fn start<F, E, C, R, S>(
         &mut self,
         host: &mut Host<'_, F, E, C, R, S>,
@@ -112,12 +119,13 @@ impl Bridge {
                 payload::write(&payload, &[("line", &bootstrap)])
             }
             Begun::Over(over) => {
+                let over = *over;
                 let payload = StartOutcome {
                     outcome: over.outcome,
                     run: None,
                     status: Some(i64::from(over.status)),
                     line: None,
-                    stderr_refused: None,
+                    stderr_refused: over.stderr_refused.then_some(true),
                     left: over.left,
                 };
                 let line = over.line.as_deref().map(|l| ("line", l));
@@ -166,11 +174,11 @@ where
     .and_then(|reserved| reserved.bootstrap(host.fs, host.clock, host.streams, &config));
     let mut run = match started {
         Ok(started) => Run::new(started),
-        Err(error) => return Begun::Over(not_started(error)),
+        Err(error) => return Begun::Over(Box::new(not_started(error))),
     };
     // `reserve_run` reports an early failure, so a run that bootstrapped had both.
     let (Some(invocation), Some(supplied)) = (&asked.invocation, &asked.supplied) else {
-        return Begun::Over(given_up(host.fs, run));
+        return Begun::Over(Box::new(given_up(host.fs, run)));
     };
     let bookkeeping = bookkeeping(&run.started().place);
     if write_head(
@@ -183,11 +191,13 @@ where
     )
     .is_err()
     {
-        return Begun::Over(given_up(host.fs, run));
+        return Begun::Over(Box::new(given_up(host.fs, run)));
     }
     for (_, command) in &spec.commands {
         for declared in command.emits.iter().chain(command.errors.iter().flatten()) {
-            if let Some(document) = &declared.schema {
+            if let Some(document) = &declared.schema
+                && !declared.id.starts_with(REPOSITORY_PREFIX)
+            {
                 run.hold_schema(&declared.id, &declared.version, document.clone());
             }
         }
@@ -200,7 +210,7 @@ where
                 command: invocation.command.as_deref(),
                 bookkeeping: &bookkeeping,
             };
-            Begun::Over(discover(host, run, &described))
+            Begun::Over(Box::new(discover(host, run, &described)))
         }
         None => Begun::Open(Box::new(run)),
     }
@@ -252,16 +262,26 @@ where
 /// A run that never reached its bootstrap line, or whose bootstrap line could not be written.
 fn not_started(error: StartError) -> Over {
     match error {
-        StartError::Failed(failed) => Over {
-            outcome: outcome::code(failed.failure.code.as_str()),
-            status: failed.status,
-            line: failed.line.map(|line| line.text().to_owned()),
-            left: failed.receipt_left.map(|path| vec![path]),
-        },
+        StartError::Failed(failed) => {
+            // The line is returned only when stderr took it; when it refused, the result says so.
+            let refused = failed.stderr_failure.is_some();
+            let built = failed.line.is_some();
+            Over {
+                outcome: outcome::code(failed.failure.code.as_str()),
+                status: failed.status,
+                line: failed
+                    .line
+                    .filter(|_| !refused)
+                    .map(|line| line.text().to_owned()),
+                stderr_refused: refused && built,
+                left: failed.receipt_left.map(|path| vec![path]),
+            }
+        }
         StartError::Refused { receipt_left, .. } => Over {
             outcome: outcome::code(outcome::CLOCK_REFUSED),
             status: SINK_FAILED_STATUS,
             line: None,
+            stderr_refused: false,
             left: receipt_left.map(|path| vec![path]),
         },
     }
@@ -274,6 +294,7 @@ fn given_up<F: Filesystem>(fs: &mut F, run: Run) -> Over {
         outcome: outcome::code(outcome::RUN_ABANDONED),
         status: SINK_FAILED_STATUS,
         line: Some(line),
+        stderr_refused: false,
         left: Some(run.abort(fs)),
     }
 }

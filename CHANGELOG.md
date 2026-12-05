@@ -42,7 +42,13 @@ the entry under it names each schema version it releases, and those are separate
   `_schema` pair cross unchanged. The bridge SDL gains the payloads the exports return:
   `StartOutcome`, `AbortOutcome`, `CloseOutcome` and `Identity`, and `Outcome` gains `expected`
   and `given`, which `bridge.unknown_schema` fills with the type the operation takes and the
-  `_schema` pair given (ADR 0001 Table 7) (a new `bridgeSetDigest`). A Bun and a Python stub host
+  `_schema` pair given (ADR 0001 Table 7), and `tokens` and `withheld`, which
+  `write.unrepresentable` fills; `ReadAnswer` carries the read's `status`, whether its query was
+  `recorded` (`read.unrecorded` when not) and what a read given up `left`; `StartOutcome` says
+  `stderrRefused` when stderr refused the startup line, which it then does not return; and an
+  emit the receipt did not confirm is `write.unconfirmed` (a new `bridgeSetDigest`). `start`
+  refuses two documents for one tool-owned pair as discovery does, and keeps every known secret
+  value secret when a declared variable cannot be read. A Bun and a Python stub host
   run one call script through the module and get the core's native bytes. The rest of #311 is
   not in this slice: a read's `lens` or `page` line, folding and opening a record (they wait on
   the digest, flyingrobots/parley-vous#290, and drill-down, #292; `read.recorded` answers with no
