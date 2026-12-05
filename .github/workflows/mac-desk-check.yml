@@ -7,6 +7,10 @@ on:
 permissions: {}
 jobs:
   verify:
+    strategy:
+      matrix:
+        slot: [1, 2]
+    name: Verify runner slot ${{ matrix.slot }}
     runs-on: [self-hosted, Linux, ARM64, mac-desk]
     timeout-minutes: 3
     steps:
@@ -14,7 +18,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          test "$RUNNER_NAME" = mac-desk
+          case "$RUNNER_NAME" in mac-desk|mac-desk-2) ;; *) exit 1 ;; esac
           test "$RUNNER_OS" = Linux
           test "$RUNNER_ARCH" = ARM64
           test "$(id -un)" = actions
@@ -24,3 +28,5 @@ jobs:
           test ! -S /var/run/docker.sock
           uname -sm
           git --version
+          # Hold this slot briefly so the second job can start alongside it.
+          sleep 25
