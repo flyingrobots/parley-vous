@@ -1287,10 +1287,16 @@ fn move_dir_refuses_a_destination_inside_the_source_through_a_link() {
     fs.create_new("/work/d/f", b"x", Access::Default).unwrap();
     fs.symlink("/work/alias", "/work/d").unwrap();
     assert_eq!(
-        fs.move_dir("/work/d", "/work/alias/child").unwrap_err().kind(),
+        fs.move_dir("/work/d", "/work/alias/child")
+            .unwrap_err()
+            .kind(),
         FsErrorKind::InvalidPath
     );
-    assert_eq!(fs.read("/work/d/f").unwrap(), b"x", "the source is untouched");
+    assert_eq!(
+        fs.read("/work/d/f").unwrap(),
+        b"x",
+        "the source is untouched"
+    );
 }
 
 #[test]

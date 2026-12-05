@@ -256,7 +256,21 @@ impl MemoryFilesystem {
             Some(_) => return Err(error(FsErrorKind::Other, "not a directory: ", from)),
             None => return Err(error(FsErrorKind::NotFound, "no such directory: ", from)),
         }
-        if to == from || to.strip_prefix(from).is_some_and(|r| r.starts_with('/')) {
+        if self.nodes.contains_key(to) {
+            return Err(error(FsErrorKind::AlreadyExists, "exists: ", to));
+        }
+        // The destination as it will be stored: its parent resolved, so a link to the source (or
+        // to a directory inside it) cannot hide that the destination is inside the source.
+        let (dir, name) = to.rsplit_once('/').unwrap_or(("", to));
+        let dir = if dir.is_empty() { "/" } else { dir };
+        let resolved_dir = resolve(&self.nodes, dir, Last::Follow)?;
+        let to = if resolved_dir == "/" {
+            alloc::format!("/{name}")
+        } else {
+            alloc::format!("{resolved_dir}/{name}")
+        };
+        let to = to.as_str();
+        if to.strip_prefix(from).is_some_and(|r| r.starts_with('/')) {
             return Err(error(
                 FsErrorKind::InvalidPath,
                 "a directory cannot move inside itself: ",

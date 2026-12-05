@@ -235,7 +235,7 @@ impl Filesystem for MemoryFilesystem {
             // through it does; a handle opened to read has containment only.
             let held = self.held_path(dir)?;
             if !self.readers.contains(&dir.get()) {
-                self.require_held_trusted(&held)?;
+                self.require_trusted(&held)?;
             }
             return self.list_dir(&held);
         }
@@ -486,7 +486,7 @@ impl MemoryFilesystem {
         // A handle opened to read has containment, not the secure-path rule.
         let trust = !self.readers.contains(&dir.get());
         if trust {
-            self.require_held_trusted(&current)?;
+            self.require_trusted(&current)?;
         }
         let Some((last, middle)) = names.split_last() else {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
@@ -542,7 +542,7 @@ impl MemoryFilesystem {
             ));
         }
         let mut current = self.held_path(dir)?;
-        self.require_held_trusted(&current)?;
+        self.require_trusted(&current)?;
         let Some((last, middle)) = names.split_last() else {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
         };
@@ -715,28 +715,6 @@ impl MemoryFilesystem {
 
     fn require_dir_trusted(&self, dir: &str) -> Result<(), FsError> {
         self.require_secure_chain(dir)
-    }
-
-    /// The held directory itself, under the anchor rule it was opened by: this user's or root's,
-    /// and writable by neither group nor other (a root-owned `0755` anchor qualifies). Beneath it,
-    /// [`Self::require_trusted`]'s user-only rule applies.
-    fn require_held_trusted(&self, path: &str) -> Result<(), FsError> {
-        let key = resolve(&self.nodes, path, Last::NoFollow)?;
-        match self.nodes.get(&key) {
-            Some(Node::Directory { id, .. }) => {
-                let (owner, mode) = self.attrs.get(id).copied().unwrap_or((Owner::User, 0o755));
-                if matches!(owner, Owner::User | Owner::Root) && mode & 0o022 == 0 {
-                    Ok(())
-                } else {
-                    Err(error(
-                        FsErrorKind::Other,
-                        "not a directory only this user can write (or root, for a held anchor): ",
-                        path,
-                    ))
-                }
-            }
-            _ => Ok(()),
-        }
     }
 
     /// A directory beneath a held one is this user's alone to write.
