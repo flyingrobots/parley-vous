@@ -160,7 +160,8 @@ pub struct Defect {
     pub run: Option<String>,
     /// The `seq` the line states, when it states one that can be read without reading the line
     /// (a held-back line names its place by `(run, seq)` so that a drill-down can find it); for a
-    /// sidecar defect, the `seq` of the record the sidecar holds.
+    /// sidecar defect, the `seq` of the record the sidecar holds; for copies of an event that
+    /// disagree, that event's `seq`.
     pub seq: Option<u64>,
     /// The line's bytes, verbatim, for a quarantine; empty for a file that could not be read.
     pub raw: Vec<u8>,

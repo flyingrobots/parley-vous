@@ -36,10 +36,10 @@ This milestone moves the rest of the writer's and reader's rules into the core, 
 | [#284](https://github.com/flyingrobots/parley-vous/issues/284) | Transforms of the history stream copy, with provenance and revalidation | Open; TypeScript package only |
 | [#285](https://github.com/flyingrobots/parley-vous/issues/285) | `declaredProjection` and refusing a line that looks like it carries a credential | Open; TypeScript package only |
 | [#287](https://github.com/flyingrobots/parley-vous/issues/287) | The `--human` rendering decision | Open; the packages only |
-| [#290](https://github.com/flyingrobots/parley-vous/issues/290) | The bounded digest, its budget and decline | Open; in progress in a draft pull request ([PR #367](https://github.com/flyingrobots/parley-vous/pull/367)) |
-| [#292](https://github.com/flyingrobots/parley-vous/issues/292) | Drill-down: opening the records a digest names | Open; TypeScript package only |
+| [#290](https://github.com/flyingrobots/parley-vous/issues/290) | The bounded digest, its budget and decline | Closed (merged in [PR #367](https://github.com/flyingrobots/parley-vous/pull/367)) |
+| [#292](https://github.com/flyingrobots/parley-vous/issues/292) | Drill-down: opening the records a digest names | Open; in review ([PR #390](https://github.com/flyingrobots/parley-vous/pull/390)) |
 
-_Table 2. Milestone 2. The history stream is in the core; the transforms, the human rendering decision, the digest and the drill-down are next._
+_Table 2. Milestone 2. The history stream and the digest are in the core; the drill-down is in review; the transforms and the human rendering decision are next._
 
 Three open writer issues sit beside this milestone: refusing a run id existing evidence reserves ([#362](https://github.com/flyingrobots/parley-vous/issues/362)), warning on a declared input not read through the writer ([#333](https://github.com/flyingrobots/parley-vous/issues/333)), and validating a tool's unchanged records ([#328](https://github.com/flyingrobots/parley-vous/issues/328)). When this milestone is done, the core decides every rule the TypeScript package decides today.
 
