@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { dirname } from "node:path";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { defineTool, refuse } from "./package/dist/write.js";
+import { defineTool, main, refuse } from "./package/dist/write.js";
 import { conductCoreWriter, invokeWriterHook } from "./package/src/core/writer-session.ts";
 const declaration = defineTool({
   name: "demo", version: "1", retention: { count: 10 },
@@ -142,6 +142,13 @@ assert.equal(entered, false);
 const before = [stdout.length, stderr.length];
 writeFileSync("./package/core/parley-vous.wasm", Buffer.from("changed"));
 await assert.rejects(conductCoreWriter(declaration, { argv: ["go"] }, options, () => { entered = true; }),
+  { code: "bridge.core_digest_mismatch" });
+assert.equal(entered, false);
+assert.deepEqual([stdout.length, stderr.length], before);
+
+// The public Node bundle also has to use the verified planner. Tampering must fail before
+// any resolver, handler or output, even after another invocation has succeeded.
+await assert.rejects(main(declaration, ["demo", "go"], () => { entered = true; }, options),
   { code: "bridge.core_digest_mismatch" });
 assert.equal(entered, false);
 assert.deepEqual([stdout.length, stderr.length], before);
