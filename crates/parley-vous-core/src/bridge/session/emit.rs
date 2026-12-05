@@ -196,6 +196,7 @@ impl Bridge {
                 }
             }
         }
+        open.run.hold_shipped_for_tool(&record);
         match open.run.emit_with_receipt_extra(
             host.fs,
             host.clock,

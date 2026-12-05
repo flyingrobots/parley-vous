@@ -406,6 +406,18 @@ impl Run {
             .push((String::from(id), String::from(version), document));
     }
 
+    /// Hold the authoritative document for a protocol record supplied by the host tool.
+    pub(crate) fn hold_shipped_for_tool(&mut self, record: &Record) {
+        let id = record.schema_id();
+        let version = record.schema_version();
+        if id.starts_with("parley-vous.")
+            && self.documents.find(id, version).is_none()
+            && let Some(document) = crate::read::Validator::load_document(id, version)
+        {
+            self.hold_schema(id, version, document);
+        }
+    }
+
     /// Configures the transform that projects the run's copy on the shared history stream (spec
     /// §8, informative), before the head is written. The receipt is never projected. The
     /// transform is handed each record the receipt takes, as the receipt holds it, and what it
