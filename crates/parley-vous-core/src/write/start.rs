@@ -747,8 +747,9 @@ mod tests {
     fn secret_steps_have_their_own_allowance() {
         let start = RunId::parse("01M8TBWYSD9999999999999999").unwrap_or_else(RunId::placeholder);
         let mut judged = 0_usize;
-        // One taken step allowed: four secrets then a free id are still found.
-        let found = first_free(start, 1, 4, |_| {
+        // One taken step allowed: four secrets then a free id are still found when five are
+        // allowed.
+        let found = first_free(start, 1, 5, |_| {
             judged += 1;
             if judged <= 4 {
                 Step::Secret
@@ -757,5 +758,23 @@ mod tests {
             }
         });
         assert!(found.is_some());
+    }
+
+    #[test]
+    fn the_search_stops_on_the_last_allowed_secret() {
+        // Codex round 4, finding 4: an allowance of seventeen admits seventeen ids that carry a
+        // secret, never an eighteenth candidate.
+        let start = RunId::parse("01M8TBWYSD9999999999999999").unwrap_or_else(RunId::placeholder);
+        let mut judged = 0_usize;
+        let found = first_free(start, 1, 17, |_| {
+            judged += 1;
+            if judged <= 17 {
+                Step::Secret
+            } else {
+                Step::Free
+            }
+        });
+        assert!(found.is_none(), "the eighteenth was judged");
+        assert_eq!(judged, 17);
     }
 }

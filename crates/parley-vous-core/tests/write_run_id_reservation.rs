@@ -747,3 +747,110 @@ fn secret_holding_successors_do_not_use_up_the_search_for_a_free_failure_id() {
     assert_ne!(named, PLACEHOLDER_RUN_ID, "a free successor was there");
     assert_eq!(named, format!("{stem}E"));
 }
+
+// --- Codex round 4: one contract for the placeholder. It is never placed and never named by any
+// line, except a `startup.failed` line whose id could not be chosen free of a declared secret
+// (spec §3.2). ---
+
+/// Randomness that gives zeros: at time 0, a draw that would spell the placeholder.
+struct Zeros;
+
+impl Randomness for Zeros {
+    fn fill(&mut self, dest: &mut [u8]) {
+        dest.fill(0);
+    }
+}
+
+fn at_zero() -> MemoryClock {
+    MemoryClock::new(UnixMillis::new(0), MonotonicNanos::new(0))
+}
+
+fn failure_line_run(config: &StartConfig<'_>) -> String {
+    let (mut fs, env) = world();
+    let result = reserve_run(
+        &mut fs,
+        &env,
+        &mut at_zero(),
+        &mut Zeros,
+        &mut MemoryStreams::new(),
+        config,
+    );
+    failure_run(result)
+}
+
+#[test]
+fn an_early_failure_or_a_secret_session_at_time_zero_never_names_the_placeholder() {
+    // Round 4, finding 1: no secret is involved, so the placeholder may not be named.
+    let mut early = config();
+    early.early_failure = Some(StartupFailure::unknown_command(&["count", "list"]));
+    let named = failure_line_run(&early);
+    assert_ne!(named, PLACEHOLDER_RUN_ID, "an early failure");
+    assert!(RunId::parse(&named).is_some(), "{named}");
+
+    let mut session = config();
+    session.session = Some("ses-hunter2");
+    session.secrets = SecretSet::new(["hunter2"]);
+    let named = failure_line_run(&session);
+    assert_ne!(named, PLACEHOLDER_RUN_ID, "a session that carries a secret");
+    assert!(RunId::parse(&named).is_some(), "{named}");
+}
+
+#[test]
+fn the_placeholder_is_not_a_run_id_so_no_receipt_can_be_placed_for_it() {
+    // Round 4, finding 2: `place_receipt` takes a run id, and the placeholder is not one, so the
+    // public call cannot be made with it; the wasm probe refuses it as "not a run id".
+    assert_eq!(RunId::parse(PLACEHOLDER_RUN_ID), None);
+    let (fs, _) = world();
+    assert!(
+        fs.metadata(&format!("{REPO}/{PLACEHOLDER_RUN_ID}.jsonl"))
+            .is_err()
+    );
+}
+
+#[test]
+fn the_exhaustion_problem_names_the_last_collision_and_the_unusable_draws_apart() {
+    // Round 4, finding 3. Stuck randomness: one collision, then sixteen draws that repeat it.
+    let run = {
+        let (mut fs, env) = world();
+        let reserved = start(&mut fs, &env, &mut Stuck { calls: 0 }).unwrap();
+        reserved.writer().run().as_str().to_owned()
+    };
+    let (mut fs, env) = world();
+    plant(&mut fs, REPO, &run, true);
+    let Err(StartError::Failed(failed)) = start(&mut fs, &env, &mut Stuck { calls: 0 }) else {
+        panic!("a run whose every candidate is held must not start");
+    };
+    let problem = &failed.failure.problem;
+    assert!(
+        problem.contains(&run) && problem.contains(REPO),
+        "{problem}"
+    );
+    assert!(
+        problem.contains("16 more draws were not usable"),
+        "the repeats are reported apart: {problem}"
+    );
+
+    // Seventeen different draws, each held: the last collision is named, and no draw was
+    // unusable.
+    let mut draws = MemoryRandomness::from_seed(11);
+    let mut now = clock();
+    let ids: Vec<String> = (0..17)
+        .map(|_| RunId::generate(&mut now, &mut draws).as_str().to_owned())
+        .collect();
+    let (mut fs, env) = world();
+    for id in &ids {
+        plant(&mut fs, REPO, id, true);
+    }
+    let Err(StartError::Failed(failed)) =
+        start(&mut fs, &env, &mut MemoryRandomness::from_seed(11))
+    else {
+        panic!("a run whose every candidate is held must not start");
+    };
+    let problem = &failed.failure.problem;
+    let last = ids.last().unwrap();
+    assert!(
+        problem.contains(last.as_str()) && problem.contains(REPO),
+        "{problem}"
+    );
+    assert!(!problem.contains("not usable"), "{problem}");
+}
