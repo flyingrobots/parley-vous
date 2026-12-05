@@ -25,7 +25,18 @@ jobs:
           dirname "$(uv python find 3.9)" >> "$GITHUB_PATH"
       - run: python3 --version && python3 -c "import sys; assert sys.version_info[:2] == (3, 9), sys.version"
       - run: bun install --frozen-lockfile
-      - run: bun test
+      # The full run leaves $TMPDIR as it found it (flyingrobots/parley-vous#245): count the
+      # parley-* entries and the run's own pvx-* directory (scripts/test-tmpdir.ts) before and
+      # after.
+      - name: bun test, leaving TMPDIR as it found it
+        run: |
+          tmp="${TMPDIR:-/tmp}"
+          count() { find "$tmp" -mindepth 1 -maxdepth 1 \( -name 'parley-*' -o -name 'pvx-*' \) | wc -l; }
+          before=$(count)
+          bun test
+          after=$(count)
+          echo "parley-* and pvx-* entries in $tmp: $before before, $after after"
+          test "$before" -eq "$after"
       - run: bun run check
       - run: bun run typecheck
   packed-node-writer:
@@ -115,6 +126,15 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo test --workspace --all-features --locked
+      - name: Check PE-25g timing with the optimized writer
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test -p parley-vous-core --release --locked --test write_history_builtins \
+            pe25g_ten_thousand_records_including_one_percent_matches -- --exact --nocapture \
+            | tee "$RUNNER_TEMP/pe25g.log"
+          # A misspelled filter exits successfully with zero tests. Require the two timed assertions.
+          grep -Fq 'PE-25g timing passed' "$RUNNER_TEMP/pe25g.log"
       # Again with serde_json's `raw_value` on: Cargo unifies features, so a crate that links the
       # core may turn it on, and the core must read and write evidence unchanged either way (its
       # reserved-key rule covers that feature's private key, flyingrobots/parley-vous#311).
