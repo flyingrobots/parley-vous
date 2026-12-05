@@ -293,6 +293,10 @@ type StartOutcome @parley_vous_payload @parley_vous_closed {
   outcome: Outcome!
   "The open run's handle, issued by the core, never 0 and never issued twice in one instance: present exactly when the outcome is run.started."
   run: Int @parley_vous_optional @parley_vous_minimum(value: 1) @parley_vous_maximum(value: 2147483647)
+  "The open run's protocol identifier in every output mode. Absent when the call issued no handle."
+  runId: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "The normalized absolute path to the open run's receipt, including in human mode. Absent when the call issued no handle."
+  receiptPath: String @parley_vous_optional @parley_vous_minLength(value: 1)
   "The exit status the process exits with (spec §3.4) when the run is already over: 0 or 4 after a discovery run, 3 when it could not start, 4 when it was given up; absent when the run is open."
   status: Int @parley_vous_optional @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 255)
   "The first line the run wrote, as written: the bootstrap line on stdout, or the startup.failed line once stderr took it; absent when none was written."

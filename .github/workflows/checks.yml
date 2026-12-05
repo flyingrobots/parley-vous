@@ -88,7 +88,18 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - run: bun run generate:check
+      - name: Check generated schemas
+        id: generated
+        run: |
+          mkdir -p "$RUNNER_TEMP/schema-image"
+          TMPDIR="$RUNNER_TEMP/schema-image" bun run generate:check
+      - name: Retain the schema image output for the bridge update
+        if: failure() && steps.generated.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bridge-generator-output
+          path: ${{ runner.temp }}/schema-image/parley-generate-image-*/
+          retention-days: 1
       # The version check's failure cases, planted in a temporary tree and run through the image.
       - run: bun run generate:versions-cases
   # parley-vous promises Bun 1.2 or later (`engines` and its README), so its own suite runs
