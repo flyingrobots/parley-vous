@@ -32,7 +32,6 @@ use crate::port::{
 };
 use crate::write::discovery::Bookkeeping;
 use crate::write::history::{FIELD as HISTORY_FIELD, History, HistoryUnavailable};
-use crate::write::line::PLACEHOLDER_RUN_ID;
 use crate::write::line::{Line, LineWriter, RunId, line_time};
 use crate::write::place::{
     NotPlaced, Place, StartupCode, StartupFailure, held_failure, names_hold, place_new,
@@ -171,20 +170,22 @@ where
         refusal,
         receipt_left: Vec::new(),
     })?;
+    // A run id is never the placeholder (`RunId`), so every line below names a run's own id,
+    // except the one that names the placeholder because no id free of a secret was found.
     let mut run = RunId::generate(clock, randomness);
     for _ in 0..RUN_ID_RETRIES {
-        // The placeholder is no run's id (spec §3.2): a draw of it is redrawn like one that
-        // carries a secret.
-        if !config.secrets.occurs_in(run.as_str()) && run.as_str() != PLACEHOLDER_RUN_ID {
+        if !config.secrets.occurs_in(run.as_str()) {
             break;
         }
         run = RunId::generate(clock, randomness);
     }
+    let unchosen = config.secrets.occurs_in(run.as_str());
     let mut writer = LineWriter::new(run, config.secrets.clone());
     let mut left = Vec::new();
-    let failure = if config.secrets.occurs_in(writer.run().as_str()) {
-        // The line must not name a candidate, which carries a secret: it names the placeholder.
-        writer = LineWriter::new(RunId::placeholder(), config.secrets.clone());
+    let failure = if unchosen {
+        // The line must not name a candidate, which carries a secret: it names the placeholder,
+        // the one line that may (spec §3.2).
+        writer = LineWriter::for_secret_placeholder(config.secrets.clone());
         StartupFailure {
             code: StartupCode::SecretInPath,
             problem: String::from("no run id free of a declared secret value could be chosen"),
@@ -240,12 +241,14 @@ where
 
 /// Places the receipt for the writer's run id, and while that id cannot be used (evidence already
 /// holds it, or a receipt of it may remain), for a fresh one, which replaces the writer's (nothing
-/// is written yet): up to [`RUN_ID_RETRIES`] more candidates, a candidate that carries a declared
-/// secret counting as one. What an attempt made and could not show gone, and the ignore file it
-/// created, are the placed receipt's to report and declare, or the failure's to report.
+/// is written yet): up to [`RUN_ID_RETRIES`] more draws, a draw that carries a declared secret or
+/// repeats an id already tried counting as one. What an attempt made and could not show gone, and
+/// the ignore file it created, are the placed receipt's to report and declare, or the failure's
+/// to report.
 ///
-/// When every candidate is used up, the failure line takes an id no candidate had
-/// ([`failure_id`]), so its `(run, 0)` is never a held run's bootstrap event (spec §1.3).
+/// When every draw is used up, the failure names the last collision, its id and its directory,
+/// and how many draws were not usable apart from it; the failure line takes an id no candidate
+/// had ([`failure_id`]).
 fn place_fresh<F, E, C, R>(
     fs: &mut F,
     env: &E,
@@ -262,25 +265,36 @@ where
 {
     let mut left_behind = Vec::new();
     let mut ignore_created = None;
-    let mut held_dir = String::new();
+    let mut collision: Option<(RunId, String)> = None;
+    let mut unusable = 0_usize;
     let mut tried: Vec<RunId> = Vec::new();
     let mut held_dirs: Vec<String> = Vec::new();
+    let Some(first) = writer.run().cloned() else {
+        // Only the writer of a placeholder line has no run, and it is never placed.
+        return Err((
+            StartupFailure {
+                code: StartupCode::SecretInPath,
+                problem: String::from("no run id free of a declared secret value could be chosen"),
+                remedy: String::from("do not pass a value this short as a declared secret"),
+            },
+            left_behind,
+        ));
+    };
+    let mut candidate = first;
     for attempt in 0..=RUN_ID_RETRIES {
         if attempt > 0 {
-            let candidate = RunId::generate(clock, randomness);
+            let drawn = RunId::generate(clock, randomness);
             // A repeated draw is not placed again: an earlier attempt may have left a receipt of
             // it, and a location that fails before its exclusive create would then take a second.
-            if secrets.occurs_in(candidate.as_str()) || tried.contains(&candidate) {
+            if secrets.occurs_in(drawn.as_str()) || tried.contains(&drawn) {
+                unusable += 1;
                 continue;
             }
-            *writer = LineWriter::new(candidate, secrets.clone());
+            candidate = drawn;
+            *writer = LineWriter::new(candidate.clone(), secrets.clone());
         }
-        // The placeholder is never placed, the first draw included: no run has it.
-        if writer.run().as_str() == PLACEHOLDER_RUN_ID {
-            continue;
-        }
-        tried.push(writer.run().clone());
-        match place_new(fs, env, writer.run().as_str(), secrets) {
+        tried.push(candidate.clone());
+        match place_new(fs, env, &candidate, secrets) {
             Ok(mut place) => {
                 left_behind.append(&mut place.left_behind);
                 place.left_behind = left_behind;
@@ -301,43 +315,54 @@ where
                 if !held_dirs.contains(&dir) {
                     held_dirs.push(dir.clone());
                 }
-                held_dir = dir;
+                collision = Some((candidate.clone(), dir));
             }
         }
     }
-    let last = String::from(writer.run().as_str());
-    let mut failure = held_failure(
-        &last,
-        &held_dir,
-        "check that the host's randomness and clock change between run ids",
-    );
+    let remedy = "check that the host's randomness and clock change between run ids";
+    let mut failure = match &collision {
+        Some((id, dir)) => held_failure(id.as_str(), dir, remedy),
+        None => StartupFailure {
+            code: StartupCode::ReceiptUnwritable,
+            problem: String::from("No receipt: no draw gave a usable run id"),
+            remedy: String::from(remedy),
+        },
+    };
     failure.problem = alloc::format!(
         "{}; no run id that existing evidence does not already hold could be chosen in {} tries",
         failure.problem,
         RUN_ID_RETRIES + 1
     );
-    let named = failure_id(&*fs, clock, randomness, &tried, &held_dirs, secrets);
-    *writer = LineWriter::new(named, secrets.clone());
+    if unusable > 0 {
+        failure.problem = alloc::format!(
+            "{}; {unusable} more draws were not usable (a repeat of an id already tried, or one carrying a declared secret)",
+            failure.problem
+        );
+    }
+    *writer = match failure_id(&*fs, clock, randomness, &tried, &held_dirs, secrets) {
+        Some(named) => LineWriter::new(named, secrets.clone()),
+        // Every id the search allows carries a secret: §3.2's one case for the placeholder.
+        None => LineWriter::for_secret_placeholder(secrets.clone()),
+    };
     Err((failure, left_behind))
 }
 
 /// The id of the failure line of a run whose every candidate was used up, so its `(run, 0)` is
 /// no other run's bootstrap event (spec §1.3): one fresh draw, then its successor (a ULID's
-/// monotonic step: the random part plus one) while the id is a candidate, is the placeholder,
-/// carries a declared secret, or is held by evidence in a directory placement found held, as a
-/// listing of it now shows (a receipt `<id>.jsonl`, a sidecar directory, a quarantine name).
-/// Stuck randomness and a stuck clock still reach a free id: the steps are bounded by the
-/// candidates and the names listed, and each step is a new id.
+/// monotonic step: the random part plus one) while the id is a candidate, carries a declared
+/// secret, or is held by evidence in a directory placement found held, as a listing of it now
+/// shows (a receipt `<id>.jsonl`, a sidecar directory, a quarantine name). A `RunId` is never the
+/// placeholder, so neither is any step. Stuck randomness and a stuck clock still reach a free id:
+/// each step is a new id, and the ids taken are finitely many.
 ///
 /// When a directory cannot be listed no id is shown free, and the first step that is none of
 /// the ids known to be taken is used **unproven**. That is accepted by the retention threat
 /// model (owner's ruling of 2026-12-04, `retain` module, "Threat model"): run-id uniqueness is
 /// probabilistic, not an enforced invariant, and a random source that repeats every candidate
-/// together with a host error at the last listing is outside the guarantee (spec §2.1). Ids that
-/// carry a declared secret have an allowance of their own, [`RUN_ID_RETRIES`] and one more, so
-/// they never use up the taken steps; only when that allowance is spent does the line name the
-/// placeholder, §3.2's one case for it, and never otherwise (the taken steps cannot run out: see
-/// the budget below).
+/// together with a host error at the last listing is outside the guarantee (spec §2.1).
+///
+/// `None` only when [`RUN_ID_RETRIES`] and one more steps in all carry a declared secret: the
+/// caller then names the placeholder, §3.2's one case for it.
 fn failure_id<F: Filesystem, C: Clock, R: Randomness>(
     fs: &F,
     clock: &mut C,
@@ -345,7 +370,7 @@ fn failure_id<F: Filesystem, C: Clock, R: Randomness>(
     tried: &[RunId],
     dirs: &[String],
     secrets: &SecretSet,
-) -> RunId {
+) -> Option<RunId> {
     // A directory that cannot be listed adds no names: the id found is then unproven (spec
     // §2.1), and is used all the same, as the first usable one.
     let mut names = Vec::new();
@@ -355,23 +380,18 @@ fn failure_id<F: Filesystem, C: Clock, R: Randomness>(
         }
     }
     let first = RunId::generate(clock, randomness);
-    // Every taken id is a candidate, the placeholder or a name listed, so this many taken steps
-    // always reach one that is none of them. Ids that carry a secret have an allowance of their
-    // own, so they never use up the search for a free one.
-    let taken_budget = tried.len() + names.len() + 2;
-    let found = first_free(first, taken_budget, RUN_ID_RETRIES + 1, |id| {
+    // Every taken id is a candidate or a name listed: this many taken steps always reach one
+    // that is neither. Ids that carry a secret have an allowance of their own.
+    let taken_budget = tried.len() + names.len() + 1;
+    first_free(first, taken_budget, RUN_ID_RETRIES + 1, |id| {
         if secrets.occurs_in(id.as_str()) {
             Step::Secret
-        } else if tried.contains(id)
-            || id.as_str() == PLACEHOLDER_RUN_ID
-            || names_hold(&names, id.as_str())
-        {
+        } else if tried.contains(id) || names_hold(&names, id.as_str()) {
             Step::Taken
         } else {
             Step::Free
         }
-    });
-    found.unwrap_or_else(RunId::placeholder)
+    })
 }
 
 /// What one step of the search for a failure id found.
@@ -381,13 +401,15 @@ enum Step {
     Free,
     /// It carries a declared secret.
     Secret,
-    /// A candidate, the placeholder, or held by a name listed.
+    /// A candidate, or held by a name listed.
     Taken,
 }
 
 /// From `id`, its successors until `judge` finds one [`Step::Free`], which is returned at once:
-/// one judgement per step. At most `taken` steps may be judged [`Step::Taken`] and `secret`
-/// judged [`Step::Secret`]; `None` when one more of either is found.
+/// one judgement per step. `None` on the `secret`-th id judged [`Step::Secret`]: the allowance is
+/// that many ids in all, never one more. After `taken` ids judged [`Step::Taken`] the next id is
+/// returned whatever it is: the caller's count makes that unreachable, and it is never `None`,
+/// which is for a secret alone.
 fn first_free(
     mut id: RunId,
     taken: usize,
@@ -396,12 +418,21 @@ fn first_free(
 ) -> Option<RunId> {
     let (mut taken_left, mut secret_left) = (taken, secret);
     loop {
-        let left = match judge(&id) {
+        match judge(&id) {
             Step::Free => return Some(id),
-            Step::Taken => &mut taken_left,
-            Step::Secret => &mut secret_left,
-        };
-        *left = left.checked_sub(1)?;
+            Step::Secret => {
+                secret_left = secret_left.saturating_sub(1);
+                if secret_left == 0 {
+                    return None;
+                }
+            }
+            Step::Taken => {
+                if taken_left == 0 {
+                    return Some(id.successor());
+                }
+                taken_left -= 1;
+            }
+        }
         id = id.successor();
     }
 }
@@ -730,7 +761,9 @@ mod tests {
     fn the_search_for_a_failure_id_stops_at_the_first_free_one() {
         // Codex round 3, finding 3: once an id is usable the search returns it, whatever the
         // listings came to; it never goes on judging the rest of its budget.
-        let start = RunId::parse("01M8TBWYSD9999999999999999").unwrap_or_else(RunId::placeholder);
+        let Some(start) = RunId::parse("01M8TBWYSD9999999999999999") else {
+            return;
+        };
         let mut judged = 0_usize;
         let found = first_free(start, 1_000, 1_000, |_| {
             judged += 1;
@@ -745,7 +778,9 @@ mod tests {
 
     #[test]
     fn secret_steps_have_their_own_allowance() {
-        let start = RunId::parse("01M8TBWYSD9999999999999999").unwrap_or_else(RunId::placeholder);
+        let Some(start) = RunId::parse("01M8TBWYSD9999999999999999") else {
+            return;
+        };
         let mut judged = 0_usize;
         // One taken step allowed: four secrets then a free id are still found when five are
         // allowed.
@@ -761,10 +796,39 @@ mod tests {
     }
 
     #[test]
+    fn a_step_that_would_wrap_to_the_placeholder_steps_past_it() {
+        // A parsed id of time 0 whose random part is all `Z` wraps to twenty-six zeros, the
+        // placeholder, which no step may be.
+        let Some(start) = RunId::parse("0000000000ZZZZZZZZZZZZZZZZ") else {
+            return;
+        };
+        let mut seen = alloc::vec::Vec::new();
+        let found = first_free(start, 10, 10, |id| {
+            seen.push(String::from(id.as_str()));
+            if seen.len() < 2 {
+                Step::Taken
+            } else {
+                Step::Free
+            }
+        });
+        assert_eq!(
+            found.map(|id| String::from(id.as_str())),
+            Some(String::from("00000000000000000000000001"))
+        );
+        assert!(
+            !seen
+                .iter()
+                .any(|id| id == super::super::line::PLACEHOLDER_RUN_ID)
+        );
+    }
+
+    #[test]
     fn the_search_stops_on_the_last_allowed_secret() {
         // Codex round 4, finding 4: an allowance of seventeen admits seventeen ids that carry a
         // secret, never an eighteenth candidate.
-        let start = RunId::parse("01M8TBWYSD9999999999999999").unwrap_or_else(RunId::placeholder);
+        let Some(start) = RunId::parse("01M8TBWYSD9999999999999999") else {
+            return;
+        };
         let mut judged = 0_usize;
         let found = first_free(start, 1, 17, |_| {
             judged += 1;

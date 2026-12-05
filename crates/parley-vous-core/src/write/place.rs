@@ -58,6 +58,7 @@ use crate::port::{
     Access, DirHandle, EntryKind, Environment, Filesystem, FsError, FsErrorKind, IfAbsent,
 };
 use crate::write::ignore::{IgnoreVerdict, ignore_verdict};
+use crate::write::line::RunId;
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 use crate::write::retain::quarantined_stem;
@@ -804,7 +805,7 @@ pub(crate) fn held_failure(run: &str, dir: &str, remedy: &str) -> StartupFailure
 pub fn place_receipt<F: Filesystem, E: Environment>(
     fs: &mut F,
     env: &E,
-    run: &str,
+    run: &RunId,
     secrets: &SecretSet,
 ) -> Result<Place, StartupFailure> {
     place_new(fs, env, run, secrets).map_err(|not| {
@@ -812,7 +813,7 @@ pub fn place_receipt<F: Filesystem, E: Environment>(
             NotPlaced::Held {
                 dir, left_behind, ..
             } => (
-                held_failure(run, &dir, "choose another run id"),
+                held_failure(run.as_str(), &dir, "choose another run id"),
                 left_behind,
             ),
             NotPlaced::Failed(failure, left) => (failure, left),
@@ -835,9 +836,12 @@ pub fn place_receipt<F: Filesystem, E: Environment>(
 pub(crate) fn place_new<F: Filesystem, E: Environment>(
     fs: &mut F,
     env: &E,
-    run: &str,
+    run: &RunId,
     secrets: &SecretSet,
 ) -> Result<Place, NotPlaced> {
+    // A `RunId` is never the placeholder, which is no run's id (spec §3.2), and always a safe
+    // file name: this is the one boundary every receipt passes.
+    let run = run.as_str();
     let cwd = resolve_cwd(env, None).map_err(|_| {
         NotPlaced::Failed(
             StartupFailure {

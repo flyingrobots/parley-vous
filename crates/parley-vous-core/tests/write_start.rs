@@ -100,7 +100,7 @@ fn the_receipt_exists_before_the_bootstrap_line_names_it_and_that_line_is_first_
     assert_eq!(line.paths.receipt, path);
     assert!(line.paths.receipt.starts_with('/'));
     assert_eq!((line.tool.as_str(), line.v.as_str()), ("count", "0.1.0"));
-    assert_eq!(line.run, started.writer.run().as_str());
+    assert_eq!(line.run, started.writer.id());
     assert_eq!(started.writer.next_seq(), 1, "the head takes seq 1");
     assert_eq!(text(&w, StreamName::Stderr), "");
     assert_eq!(started.bootstrap.seq(), 0);
@@ -301,7 +301,7 @@ fn a_secret_equal_to_the_public_version_does_not_stop_the_run_and_the_version_is
             ("run", "parley-vous.run.bootstrap"),
             "{secret}"
         );
-        assert_eq!(line.run, started.writer.run().as_str(), "{secret}");
+        assert_eq!(line.run, started.writer.id(), "{secret}");
     }
 }
 
@@ -332,7 +332,7 @@ fn a_secret_that_collides_with_the_run_id_gets_another_id_or_a_startup_failure()
     .unwrap();
     assert_eq!(
         reserved.writer().run(),
-        &second,
+        Some(&second),
         "the second id is the first without the secret"
     );
     assert!(!reserved.place().path.contains(secret));

@@ -382,11 +382,7 @@ fn a_large_record_is_stored_beside_the_receipt_and_the_receipt_describes_the_sto
     assert_eq!(event.sha256, sha256_hex(&stored));
     assert!(!event.path.starts_with('/') && !event.path.contains(".."));
     // The directory the core made for the run, and the sidecar in it, are the owner's alone.
-    let run_dir = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
+    let run_dir = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     assert_eq!(w.fs.access(&run_dir), Some(Access::OwnerOnly));
     assert_eq!(
         w.fs.access(&format!("{}/{}", run.started().place.dir, event.path)),
@@ -399,11 +395,7 @@ fn a_sidecar_that_cannot_be_written_leaves_the_record_inline_and_the_run_ends_fo
     // PE-17c and PE-21e: a file where the sidecar directory should go.
     let mut w = world();
     let mut run = started(&mut w, &[], &Map::new());
-    let blocked = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
+    let blocked = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     w.fs.create_new(&blocked, b"in the way", Access::Default)
         .unwrap();
     emit(&mut w, &mut run, Route::Stdout, &big(1));
@@ -645,11 +637,7 @@ fn a_secret_that_overlaps_the_sidecar_reference_keeps_the_record_inline() {
     let r = receipt(&w, &run);
     assert_eq!(events(&r), ["receipt.head", "result", "end"]);
     assert_eq!(r[1]["blob"].as_str().unwrap().len(), 70_000);
-    let dir = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
+    let dir = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     assert!(w.fs.metadata(&dir).is_err(), "nothing was stored");
 }
 
@@ -1054,11 +1042,7 @@ fn a_sidecar_directory_that_is_a_link_out_of_the_bundle_is_not_written_through()
     let mut w = world();
     let mut run = started(&mut w, &[], &Map::new());
     w.fs.create_dir_all("/elsewhere", Access::Default).unwrap();
-    let link = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
+    let link = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     w.fs.symlink(&link, "/elsewhere").unwrap();
     emit(&mut w, &mut run, Route::Stdout, &big(1));
     assert_eq!(end(&mut w, &mut run, 0), 4);
@@ -1234,11 +1218,7 @@ fn run_through(fs: &mut Swapping) -> (Run, MemoryClock, MemoryStreams, String) {
     .unwrap();
     run.write_head(fs, &mut clock, &mut streams, &head, &supplied)
         .unwrap();
-    let dir = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
+    let dir = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     (run, clock, streams, dir)
 }
 
@@ -1569,7 +1549,7 @@ fn an_ancestor_above_the_root_swapped_after_placement_redirects_nothing() {
         0,
         "nothing landed outside"
     );
-    let run_id = run.started().writer.run().as_str().to_owned();
+    let run_id = run.started().writer.id().to_owned();
     let moved = "/hidden/pv/receipts";
     let stored = w.fs.read(&format!("{moved}/{run_id}/2.json")).unwrap();
     assert!(
@@ -1608,7 +1588,7 @@ fn a_symlinked_receipts_directory_accepted_at_placement_gets_its_sidecar_where_i
     );
     emit(&mut w, &mut run, Route::Stdout, &big(1));
     assert_eq!(end(&mut w, &mut run, 0), 0);
-    let run_id = run.started().writer.run().as_str().to_owned();
+    let run_id = run.started().writer.id().to_owned();
     assert!(
         w.fs.read(&format!("/work/real-receipts/{run_id}/2.json"))
             .unwrap()
@@ -1773,7 +1753,7 @@ fn a_sidecar_whose_write_fails_partway_leaves_no_partial_file_and_the_record_inl
     let path = format!(
         "{}/{}/2.json",
         run.started().place.dir,
-        run.started().writer.run().as_str()
+        run.started().writer.id()
     );
     w.fs.inject(
         parley_vous_core::memory::Op::CreateNew,
@@ -1841,11 +1821,7 @@ fn a_receipt_whose_create_fails_partway_leaves_no_partial_file_and_placement_fal
 fn a_run_directory_another_user_could_write_gets_no_sidecar_and_the_record_stays_inline() {
     let mut w = world();
     let mut run = started(&mut w, &[], &Map::new());
-    let dir = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
+    let dir = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     w.fs.create_dir_all(&dir, Access::Default).unwrap();
     w.fs.make_untrusted(&dir).unwrap();
     emit(&mut w, &mut run, Route::Stdout, &big(1));
@@ -2069,7 +2045,7 @@ fn a_sidecar_file_whose_reference_could_not_be_built_is_removed_and_the_record_s
     let path = format!(
         "{}/{}/2.json",
         run.started().place.dir,
-        run.started().writer.run().as_str()
+        run.started().writer.id()
     );
     // One good reading: the record's line; the sidecar event's reading is refused.
     run.emit(
@@ -2169,7 +2145,7 @@ fn a_sidecar_whose_reference_definitely_did_not_land_is_removed_and_one_that_may
     let sidecar = format!(
         "{}/{}/2.json",
         run.started().place.dir,
-        run.started().writer.run().as_str()
+        run.started().writer.id()
     );
     w.fs.remove_file(&run.started().place.path).unwrap();
     let emitted = run
@@ -2193,7 +2169,7 @@ fn a_sidecar_whose_reference_definitely_did_not_land_is_removed_and_one_that_may
     let sidecar = format!(
         "{}/{}/2.json",
         run.started().place.dir,
-        run.started().writer.run().as_str()
+        run.started().writer.id()
     );
     let path = run.started().place.path.clone();
     w.fs.inject(
@@ -2427,7 +2403,7 @@ fn abort_after_a_sidecar_landed_removes_the_sidecar_with_the_receipt() {
     let sidecar = format!(
         "{}/{}/2.json",
         run.started().place.dir,
-        run.started().writer.run().as_str()
+        run.started().writer.id()
     );
     emit(&mut w, &mut run, Route::Stdout, &big(1));
     assert!(w.fs.metadata(&sidecar).is_ok());
@@ -2464,11 +2440,7 @@ fn a_result_is_not_routed_to_standard_error() {
 fn a_failed_sidecar_sink_is_reported_once_and_later_records_go_inline() {
     let mut w = world();
     let mut run = started(&mut w, &[], &Map::new());
-    let blocked = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
+    let blocked = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     w.fs.create_new(&blocked, b"in the way", Access::Default)
         .unwrap();
     emit(&mut w, &mut run, Route::Stdout, &big(1));
@@ -2540,7 +2512,7 @@ fn a_placement_with_no_run_releases_its_directory_when_asked() {
     let mut place = parley_vous_core::write::place_receipt(
         &mut w.fs,
         &w.env,
-        "01M8TBWYSDXG03X4NG1KBTJWA3",
+        &parley_vous_core::write::RunId::parse("01M8TBWYSDXG03X4NG1KBTJWA3").unwrap(),
         &SecretSet::none(),
     )
     .unwrap();
@@ -2616,7 +2588,7 @@ fn blocked_sidecar_removal(w: &mut World, run: &Run) -> String {
     let path = format!(
         "{}/{}/2.json",
         run.started().place.dir,
-        run.started().writer.run().as_str()
+        run.started().writer.id()
     );
     w.fs.inject(
         parley_vous_core::memory::Op::RemoveFile,
@@ -2654,7 +2626,7 @@ fn abort_reports_every_part_of_the_bundle_that_remains() {
     let sidecar = format!(
         "{}/{}/2.json",
         run.started().place.dir,
-        run.started().writer.run().as_str()
+        run.started().writer.id()
     );
     let left = run.abort(&mut w.fs);
     assert_eq!(left, [receipt_path.clone(), sidecar.clone()]);
@@ -2666,11 +2638,7 @@ fn abort_reports_every_part_of_the_bundle_that_remains() {
     emit(&mut w, &mut run, Route::Stdout, &big(1));
     emit(&mut w, &mut run, Route::Stdout, &big(2));
     let receipt_path = run.started().place.path.clone();
-    let run_dir = format!(
-        "{}/{}",
-        run.started().place.dir,
-        run.started().writer.run().as_str()
-    );
+    let run_dir = format!("{}/{}", run.started().place.dir, run.started().writer.id());
     let gone = format!("{run_dir}/2.json");
     let stays = format!("{run_dir}/4.json");
     w.fs.remove_file(&gone).unwrap();
@@ -2782,7 +2750,7 @@ fn a_link_where_a_sidecar_was_is_reported_as_surviving_not_as_gone() {
     let sidecar = format!(
         "{}/{}/2.json",
         run.started().place.dir,
-        run.started().writer.run().as_str()
+        run.started().writer.id()
     );
     // The file is replaced by a link that points nowhere; the name still exists.
     w.fs.remove_file(&sidecar).unwrap();

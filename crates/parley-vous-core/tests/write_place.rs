@@ -16,7 +16,9 @@
 use parley_vous_core::memory::{Fault, MemoryEnvironment, MemoryFilesystem, Op, Paths};
 use parley_vous_core::port::{Access, Filesystem, FsErrorKind, UnixNanos};
 use parley_vous_core::read::{Where, state_receipt_dir};
-use parley_vous_core::write::{Place, RelocationCause, SecretSet, StartupCode, place_receipt};
+use parley_vous_core::write::{
+    Place, RelocationCause, RunId, SecretSet, StartupCode, place_receipt,
+};
 
 const RUN: &str = "01M81NYC9E28S33150VJB00001";
 
@@ -34,7 +36,12 @@ fn place(
     env: &MemoryEnvironment,
     secrets: &[&str],
 ) -> Result<Place, parley_vous_core::write::StartupFailure> {
-    place_receipt(fs, env, RUN, &SecretSet::new(secrets.iter().copied()))
+    place_receipt(
+        fs,
+        env,
+        &RunId::parse(RUN).unwrap(),
+        &SecretSet::new(secrets.iter().copied()),
+    )
 }
 
 fn state_dir(fs: &MemoryFilesystem, env: &MemoryEnvironment) -> String {
@@ -165,7 +172,13 @@ fn runs_one_after_another_and_a_lost_race_end_with_the_ignore_file_in_place() {
     let mut paths = Vec::new();
     for i in 0..8 {
         let run = format!("01M81NYC9E28S33150VJB0000{i}");
-        let placed = place_receipt(&mut fs, &env, &run, &SecretSet::none()).unwrap();
+        let placed = place_receipt(
+            &mut fs,
+            &env,
+            &RunId::parse(&run).unwrap(),
+            &SecretSet::none(),
+        )
+        .unwrap();
         assert_eq!(placed.kind, Where::Repo);
         paths.push(placed.path);
     }

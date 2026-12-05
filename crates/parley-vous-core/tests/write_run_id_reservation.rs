@@ -84,7 +84,7 @@ fn start_at<R: Randomness>(
 fn first_id() -> String {
     let (mut fs, env) = world();
     let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
-    reserved.writer().run().as_str().to_owned()
+    reserved.writer().id().to_owned()
 }
 
 fn names(fs: &MemoryFilesystem, dir: &str) -> Vec<String> {
@@ -143,7 +143,7 @@ fn a_run_id_held_by_any_evidence_in_the_repository_directory_is_never_used_again
         let (mut fs, env) = world();
         plant(&mut fs, REPO, &name, directory);
         let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
-        let got = reserved.writer().run().as_str();
+        let got = reserved.writer().id();
         assert_ne!(got, run, "{kind}: the held id was used again");
         assert_eq!(
             reserved.place().kind,
@@ -179,7 +179,7 @@ fn a_run_id_held_by_any_evidence_in_the_state_directory_is_never_used_again() {
         fs.make_read_only("/work").unwrap();
         plant(&mut fs, &state, &name, directory);
         let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
-        let got = reserved.writer().run().as_str();
+        let got = reserved.writer().id();
         assert_ne!(got, run, "{kind}: the held id was used again");
         assert_eq!(reserved.place().kind, Where::State, "{kind}");
         assert_eq!(
@@ -198,7 +198,13 @@ fn a_receipt_placed_for_a_held_run_id_is_refused_and_nothing_is_made_in_either_l
         let (mut fs, env) = world();
         plant(&mut fs, REPO, &name, directory);
         let before = names(&fs, REPO);
-        let failure = place_receipt(&mut fs, &env, &run, &SecretSet::none()).unwrap_err();
+        let failure = place_receipt(
+            &mut fs,
+            &env,
+            &RunId::parse(&run).unwrap(),
+            &SecretSet::none(),
+        )
+        .unwrap_err();
         assert_eq!(failure.code, StartupCode::ReceiptUnwritable, "{kind}");
         assert!(
             failure.problem.contains(&run),
@@ -230,7 +236,7 @@ fn seventeen_candidates_are_tried_before_a_run_whose_id_is_always_held_is_given_
     let run = {
         let (mut fs, env) = world();
         let reserved = start(&mut fs, &env, &mut Stuck { calls: 0 }).unwrap();
-        reserved.writer().run().as_str().to_owned()
+        reserved.writer().id().to_owned()
     };
     let (mut fs, env) = world();
     plant(&mut fs, REPO, &run, true);
@@ -285,7 +291,7 @@ fn a_name_that_only_looks_like_a_quarantine_name_holds_nothing() {
         let (mut fs, env) = world();
         plant(&mut fs, REPO, &name, false);
         let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
-        assert_eq!(reserved.writer().run().as_str(), run, "{name}");
+        assert_eq!(reserved.writer().id(), run, "{name}");
     }
 }
 
@@ -305,7 +311,7 @@ fn a_receipt_directory_that_cannot_be_listed_is_not_trusted_to_be_free() {
     )
     .unwrap();
     let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
-    assert_eq!(reserved.writer().run().as_str(), run);
+    assert_eq!(reserved.writer().id(), run);
     assert_eq!(reserved.place().kind, Where::State);
     let why = reserved.place().relocated.as_ref().unwrap();
     assert_eq!(why.cause, RelocationCause::ReceiptDirUnlisted);
@@ -418,7 +424,7 @@ fn a_path_host_never_removes_a_receipt_another_writer_published_while_its_create
         b"B\n",
         "B's receipt is kept"
     );
-    let got = reserved.writer().run().as_str();
+    let got = reserved.writer().id();
     assert_ne!(got, run, "the id whose publication is uncertain is retired");
     assert_eq!(reserved.place().path, format!("{REPO}/{got}.jsonl"));
     assert!(
@@ -442,7 +448,7 @@ fn a_repository_receipt_that_cannot_be_taken_back_is_never_followed_by_one_in_th
     refuse(&mut fs, Op::RemoveFile, &stuck);
     let state = state_receipt_dir(&fs, &env, None).unwrap().unwrap();
     let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
-    let got = reserved.writer().run().as_str().to_owned();
+    let got = reserved.writer().id().to_owned();
     assert_ne!(
         got, run,
         "the id whose receipt may remain is not used elsewhere"
@@ -460,7 +466,13 @@ fn a_repository_receipt_that_cannot_be_taken_back_is_never_followed_by_one_in_th
     fs.create_dir_all(REPO, Access::Default).unwrap();
     refuse(&mut fs, Op::ListDir, REPO);
     refuse(&mut fs, Op::RemoveFile, &stuck);
-    let failure = place_receipt(&mut fs, &env, &run, &SecretSet::none()).unwrap_err();
+    let failure = place_receipt(
+        &mut fs,
+        &env,
+        &RunId::parse(&run).unwrap(),
+        &SecretSet::none(),
+    )
+    .unwrap_err();
     assert_eq!(failure.code, StartupCode::ReceiptUnwritable);
     assert!(failure.problem.contains(&stuck), "{}", failure.problem);
     fs.clear_faults();
@@ -478,7 +490,7 @@ fn a_receipt_whose_removal_and_look_both_fail_is_reported_as_possibly_left() {
     refuse(&mut fs, Op::RemoveFile, &left);
     refuse(&mut fs, Op::Metadata, &left);
     let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
-    assert_ne!(reserved.writer().run().as_str(), run);
+    assert_ne!(reserved.writer().id(), run);
     assert!(
         reserved.place().left_behind.contains(&left),
         "anchored: {:?}",
@@ -491,7 +503,7 @@ fn a_receipt_whose_removal_and_look_both_fail_is_reported_as_possibly_left() {
     refuse(&mut inner, Op::Metadata, &left);
     let mut fs = PathOnly { inner, race: None };
     let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
-    assert_ne!(reserved.writer().run().as_str(), run);
+    assert_ne!(reserved.writer().id(), run);
     assert!(
         reserved.place().left_behind.contains(&left),
         "by path: {:?}",
@@ -506,7 +518,7 @@ fn a_possible_leftover_is_reported_when_the_run_fails_too() {
     let run = {
         let (mut fs, env) = world();
         let reserved = start(&mut fs, &env, &mut Stuck { calls: 0 }).unwrap();
-        reserved.writer().run().as_str().to_owned()
+        reserved.writer().id().to_owned()
     };
     let left = format!("{REPO}/{run}.jsonl");
     let (mut fs, env) = world();
@@ -526,7 +538,13 @@ fn a_possible_leftover_is_reported_when_the_run_fails_too() {
     let (mut fs, env) = world();
     plant(&mut fs, REPO, &run, true);
     refuse(&mut fs, Op::RemoveFile, &left);
-    let failure = place_receipt(&mut fs, &env, &run, &SecretSet::none()).unwrap_err();
+    let failure = place_receipt(
+        &mut fs,
+        &env,
+        &RunId::parse(&run).unwrap(),
+        &SecretSet::none(),
+    )
+    .unwrap_err();
     assert!(failure.problem.contains(&left), "{}", failure.problem);
 }
 
@@ -550,7 +568,7 @@ fn a_repeated_draw_never_places_an_id_already_tried_elsewhere() {
     let run = {
         let (mut fs, env) = world();
         let reserved = start(&mut fs, &env, &mut Repeat { calls: 0 }).unwrap();
-        reserved.writer().run().as_str().to_owned()
+        reserved.writer().id().to_owned()
     };
     let stuck = format!("{REPO}/{run}.jsonl");
     let (mut fs, env) = world();
@@ -566,7 +584,7 @@ fn a_repeated_draw_never_places_an_id_already_tried_elsewhere() {
     .unwrap();
     let state = state_receipt_dir(&fs, &env, None).unwrap().unwrap();
     let reserved = start(&mut fs, &env, &mut Repeat { calls: 0 }).unwrap();
-    let got = reserved.writer().run().as_str().to_owned();
+    let got = reserved.writer().id().to_owned();
     assert_ne!(got, run);
     assert_eq!(reserved.place().path, format!("{state}/{got}.jsonl"));
     fs.clear_faults();
@@ -596,7 +614,7 @@ fn the_failure_line_never_names_an_id_evidence_holds_even_the_drawn_ids_successo
     let run = {
         let (mut fs, env) = world();
         let reserved = start(&mut fs, &env, &mut Stuck { calls: 0 }).unwrap();
-        reserved.writer().run().as_str().to_owned()
+        reserved.writer().id().to_owned()
     };
     // Stuck fills 9s: the random part ends in `9`, whose successor ends in `A`, then `B`.
     let stem = run.strip_suffix('9').unwrap();
@@ -624,9 +642,11 @@ fn a_successor_that_wraps_to_the_placeholder_is_never_a_failure_lines_id() {
     let run = {
         let (mut fs, env) = world();
         let reserved = start_at(&mut fs, &env, &mut AllZ, &mut at_zero()).unwrap();
-        reserved.writer().run().as_str().to_owned()
+        reserved.writer().id().to_owned()
     };
-    assert_eq!(run, "0000000000ZZZZZZZZZZZZZZZZ");
+    // A generated id is never of time 0, so this successor cannot wrap to the placeholder; a
+    // parsed one of time 0 can, which the core's unit test of the search covers.
+    assert_eq!(run, "0000000001ZZZZZZZZZZZZZZZZ");
     let (mut fs, env) = world();
     plant(&mut fs, REPO, &run, true);
     let Err(StartError::Failed(failed)) = start_at(&mut fs, &env, &mut AllZ, &mut at_zero()) else {
@@ -700,9 +720,10 @@ fn the_placeholder_is_never_placed_even_when_drawn() {
         let (mut fs, env) = world();
         let reserved =
             start_at(&mut fs, &env, &mut ThenZeros { calls: 0 }, &mut at_zero()).unwrap();
-        reserved.writer().run().as_str().to_owned()
+        reserved.writer().id().to_owned()
     };
-    assert_eq!(run, "00000000009999999999999999");
+    // At time 0 a generated id takes 1 ms, so a draw of zeros is never the placeholder.
+    assert_eq!(run, "00000000019999999999999999");
     let (mut fs, env) = world();
     plant(&mut fs, REPO, &run, true);
     let state = state_receipt_dir(&fs, &env, None).unwrap().unwrap();
@@ -715,7 +736,7 @@ fn the_placeholder_is_never_placed_even_when_drawn() {
     );
     assert!(!names(&fs, &state).contains(&placeholder));
     if let Ok(reserved) = result {
-        assert_ne!(reserved.writer().run().as_str(), PLACEHOLDER_RUN_ID);
+        assert_ne!(reserved.writer().id(), PLACEHOLDER_RUN_ID);
     }
 }
 
@@ -726,7 +747,7 @@ fn secret_holding_successors_do_not_use_up_the_search_for_a_free_failure_id() {
     let run = {
         let (mut fs, env) = world();
         let reserved = start(&mut fs, &env, &mut Stuck { calls: 0 }).unwrap();
-        reserved.writer().run().as_str().to_owned()
+        reserved.writer().id().to_owned()
     };
     let stem = run.strip_suffix('9').unwrap();
     let (mut fs, env) = world();
@@ -813,7 +834,7 @@ fn the_exhaustion_problem_names_the_last_collision_and_the_unusable_draws_apart(
     let run = {
         let (mut fs, env) = world();
         let reserved = start(&mut fs, &env, &mut Stuck { calls: 0 }).unwrap();
-        reserved.writer().run().as_str().to_owned()
+        reserved.writer().id().to_owned()
     };
     let (mut fs, env) = world();
     plant(&mut fs, REPO, &run, true);

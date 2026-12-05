@@ -145,8 +145,11 @@ fn run_ids_sort_by_the_time_they_were_made() {
 #[test]
 fn a_clock_reading_a_run_id_cannot_hold_is_clamped_to_the_nearest_it_can() {
     let at = |ms| RunId::generate(&mut clock(ms), &mut MemoryRandomness::from_seed(1));
-    assert_eq!(&at(-5).as_str()[..10], "0000000000");
-    assert_eq!(&at(i64::MIN).as_str()[..10], "0000000000");
+    // The earliest time a generated run id holds is 1 ms, not 0: a ULID of time 0 could spell
+    // the placeholder, which is no run's id (flyingrobots/parley-vous#362).
+    assert_eq!(&at(-5).as_str()[..10], "0000000001");
+    assert_eq!(&at(i64::MIN).as_str()[..10], "0000000001");
+    assert_eq!(&at(0).as_str()[..10], "0000000001");
     assert_eq!(&at((1 << 48) - 1).as_str()[..10], "7ZZZZZZZZZ");
     assert_eq!(&at(1 << 48).as_str()[..10], "7ZZZZZZZZZ");
     assert_eq!(&at(i64::MAX).as_str()[..10], "7ZZZZZZZZZ");
@@ -158,7 +161,7 @@ fn a_clock_reading_a_run_id_cannot_hold_is_clamped_to_the_nearest_it_can() {
 fn a_line_opens_with_its_event_and_envelope_and_ends_with_its_schema() {
     let mut now = clock(1_796_181_228_333);
     let mut w = writer(&mut now, 7);
-    let run = w.run().as_str().to_owned();
+    let run = w.id().to_owned();
     let line = w
         .line(&mut now, &record(STEP), &Scrub::Tool)
         .expect("written");
@@ -467,7 +470,7 @@ fn a_typed_message_carries_the_writers_envelope_not_its_own() {
         (back["t"].as_u64(), back["seq"].as_u64()),
         (Some(77), Some(1))
     );
-    assert_eq!(back["run"].as_str(), Some(w.run().as_str()));
+    assert_eq!(back["run"].as_str(), Some(w.id()));
 }
 
 #[test]
@@ -643,7 +646,7 @@ fn a_line_the_writer_wrote_reads_back_into_the_message_it_was_built_from() {
         End {
             t: 1_796_181_228_333,
             seq: 1,
-            run: w.run().as_str().to_owned(),
+            run: w.id().to_owned(),
             ..sent
         }
     );

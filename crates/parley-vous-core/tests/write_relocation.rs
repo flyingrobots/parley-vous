@@ -38,7 +38,13 @@ fn deny(op: Op, path: &str) -> Fault {
 }
 
 fn relocated(fs: &mut MemoryFilesystem, env: &MemoryEnvironment, secrets: &[&str]) -> Place {
-    let placed = place_receipt(fs, env, RUN, &SecretSet::new(secrets.iter().copied())).unwrap();
+    let placed = place_receipt(
+        fs,
+        env,
+        &RunId::parse(RUN).unwrap(),
+        &SecretSet::new(secrets.iter().copied()),
+    )
+    .unwrap();
     assert_eq!(placed.kind, Where::State);
     placed
 }
@@ -201,7 +207,13 @@ fn a_secret_in_the_path_is_explained_without_naming_a_path_and_each_cause_has_it
 #[test]
 fn a_placement_in_the_repository_is_not_a_fallback_and_says_nothing() {
     let (mut fs, env) = world();
-    let placed = place_receipt(&mut fs, &env, RUN, &SecretSet::none()).unwrap();
+    let placed = place_receipt(
+        &mut fs,
+        &env,
+        &RunId::parse(RUN).unwrap(),
+        &SecretSet::none(),
+    )
+    .unwrap();
     assert_eq!(placed.kind, Where::Repo);
     assert!(placed.relocated.is_none());
 }
@@ -222,7 +234,13 @@ fn whatever_happens_to_the_repository_location_a_state_placement_is_always_expla
         let (mut fs, env) = world();
         fs.inject(op, Paths::Exactly(&scope), deny(op, &scope), 0, None)
             .unwrap();
-        let placed = place_receipt(&mut fs, &env, RUN, &SecretSet::none()).unwrap();
+        let placed = place_receipt(
+            &mut fs,
+            &env,
+            &RunId::parse(RUN).unwrap(),
+            &SecretSet::none(),
+        )
+        .unwrap();
         assert_eq!(placed.kind, Where::State, "{op:?} {scope}");
         assert!(placed.relocated.is_some(), "{op:?} {scope}");
     }
@@ -241,7 +259,7 @@ fn the_warning_is_a_parley_vous_warning_that_scrubs_what_it_quotes() {
     .unwrap();
     // A negation the writer cannot rule out is quoted in the warning; the secret in it is not.
     let secrets = SecretSet::new(["hunter2"]);
-    let placed = place_receipt(&mut fs, &env, RUN, &secrets).unwrap();
+    let placed = place_receipt(&mut fs, &env, &RunId::parse(RUN).unwrap(), &secrets).unwrap();
     let why = placed.relocated.unwrap();
     let mut clock = MemoryClock::new(UnixMillis::new(1_796_181_228_333), MonotonicNanos::new(0));
     let run = RunId::generate(&mut clock, &mut MemoryRandomness::from_seed(1));
