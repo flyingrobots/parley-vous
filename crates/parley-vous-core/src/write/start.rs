@@ -761,7 +761,9 @@ mod tests {
     fn the_search_for_a_failure_id_stops_at_the_first_free_one() {
         // Codex round 3, finding 3: once an id is usable the search returns it, whatever the
         // listings came to; it never goes on judging the rest of its budget.
-        let Some(start) = RunId::parse("01M8TBWYSD9999999999999999") else {
+        let start = RunId::parse("01M8TBWYSD9999999999999999");
+        assert!(start.is_some(), "the fixture is a run id");
+        let Some(start) = start else {
             return;
         };
         let mut judged = 0_usize;
@@ -778,7 +780,9 @@ mod tests {
 
     #[test]
     fn secret_steps_have_their_own_allowance() {
-        let Some(start) = RunId::parse("01M8TBWYSD9999999999999999") else {
+        let start = RunId::parse("01M8TBWYSD9999999999999999");
+        assert!(start.is_some(), "the fixture is a run id");
+        let Some(start) = start else {
             return;
         };
         let mut judged = 0_usize;
@@ -799,7 +803,9 @@ mod tests {
     fn a_step_that_would_wrap_to_the_placeholder_steps_past_it() {
         // A parsed id of time 0 whose random part is all `Z` wraps to twenty-six zeros, the
         // placeholder, which no step may be.
-        let Some(start) = RunId::parse("0000000000ZZZZZZZZZZZZZZZZ") else {
+        let start = RunId::parse("0000000000ZZZZZZZZZZZZZZZZ");
+        assert!(start.is_some(), "the fixture is a run id");
+        let Some(start) = start else {
             return;
         };
         let mut seen = alloc::vec::Vec::new();
@@ -826,7 +832,9 @@ mod tests {
     fn the_search_stops_on_the_last_allowed_secret() {
         // Codex round 4, finding 4: an allowance of seventeen admits seventeen ids that carry a
         // secret, never an eighteenth candidate.
-        let Some(start) = RunId::parse("01M8TBWYSD9999999999999999") else {
+        let start = RunId::parse("01M8TBWYSD9999999999999999");
+        assert!(start.is_some(), "the fixture is a run id");
+        let Some(start) = start else {
             return;
         };
         let mut judged = 0_usize;

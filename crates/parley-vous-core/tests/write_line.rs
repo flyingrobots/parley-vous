@@ -145,11 +145,8 @@ fn run_ids_sort_by_the_time_they_were_made() {
 #[test]
 fn a_clock_reading_a_run_id_cannot_hold_is_clamped_to_the_nearest_it_can() {
     let at = |ms| RunId::generate(&mut clock(ms), &mut MemoryRandomness::from_seed(1));
-    // The earliest time a generated run id holds is 1 ms, not 0: a ULID of time 0 could spell
-    // the placeholder, which is no run's id (flyingrobots/parley-vous#362).
-    assert_eq!(&at(-5).as_str()[..10], "0000000001");
-    assert_eq!(&at(i64::MIN).as_str()[..10], "0000000001");
-    assert_eq!(&at(0).as_str()[..10], "0000000001");
+    assert_eq!(&at(-5).as_str()[..10], "0000000000");
+    assert_eq!(&at(i64::MIN).as_str()[..10], "0000000000");
     assert_eq!(&at((1 << 48) - 1).as_str()[..10], "7ZZZZZZZZZ");
     assert_eq!(&at(1 << 48).as_str()[..10], "7ZZZZZZZZZ");
     assert_eq!(&at(i64::MAX).as_str()[..10], "7ZZZZZZZZZ");
@@ -663,4 +660,31 @@ fn a_line_the_writer_wrote_reads_back_into_the_message_it_was_built_from() {
     let read: Error = parley_vous_core::messages::from_line(line.text()).expect("an error");
     assert_eq!(read.measured, problem.measured);
     assert_eq!(read.seq, 2);
+}
+
+/// Randomness that gives zeros.
+struct Zeros;
+
+impl parley_vous_core::port::Randomness for Zeros {
+    fn fill(&mut self, dest: &mut [u8]) {
+        dest.fill(0);
+    }
+}
+
+#[test]
+fn run_ids_of_ms_zero_sort_before_those_of_ms_one_and_none_is_the_placeholder() {
+    // Codex full review, finding 3: ms 0 keeps its own timestamp, so ids sort by time across
+    // ms 0 and ms 1 whatever their random parts; only the one all-zero id, the placeholder, is
+    // never given (flyingrobots/parley-vous#362).
+    for zero in 0..20 {
+        for one in 0..20 {
+            let at_zero = RunId::generate(&mut clock(0), &mut MemoryRandomness::from_seed(zero));
+            let at_one = RunId::generate(&mut clock(1), &mut MemoryRandomness::from_seed(one));
+            assert!(at_zero < at_one, "{} {}", at_zero.as_str(), at_one.as_str());
+            assert_eq!(&at_zero.as_str()[..10], "0000000000");
+        }
+    }
+    let never = RunId::generate(&mut clock(0), &mut Zeros);
+    assert_ne!(never.as_str(), parley_vous_core::write::PLACEHOLDER_RUN_ID);
+    assert_eq!(never.as_str(), "00000000000000000000000001");
 }

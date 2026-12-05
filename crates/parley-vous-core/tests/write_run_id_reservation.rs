@@ -17,8 +17,8 @@ use parley_vous_core::memory::{
     Paths,
 };
 use parley_vous_core::port::{
-    Access, ByteWindow, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata, MonotonicNanos,
-    Randomness, StreamName, UnixMillis, UnixNanos,
+    Access, ByteWindow, DirHandle, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata,
+    MonotonicNanos, Randomness, StreamName, UnixMillis, UnixNanos,
 };
 use parley_vous_core::read::{Where, state_receipt_dir};
 use parley_vous_core::write::{
@@ -644,9 +644,7 @@ fn a_successor_that_wraps_to_the_placeholder_is_never_a_failure_lines_id() {
         let reserved = start_at(&mut fs, &env, &mut AllZ, &mut at_zero()).unwrap();
         reserved.writer().id().to_owned()
     };
-    // A generated id is never of time 0, so this successor cannot wrap to the placeholder; a
-    // parsed one of time 0 can, which the core's unit test of the search covers.
-    assert_eq!(run, "0000000001ZZZZZZZZZZZZZZZZ");
+    assert_eq!(run, "0000000000ZZZZZZZZZZZZZZZZ");
     let (mut fs, env) = world();
     plant(&mut fs, REPO, &run, true);
     let Err(StartError::Failed(failed)) = start_at(&mut fs, &env, &mut AllZ, &mut at_zero()) else {
@@ -722,8 +720,7 @@ fn the_placeholder_is_never_placed_even_when_drawn() {
             start_at(&mut fs, &env, &mut ThenZeros { calls: 0 }, &mut at_zero()).unwrap();
         reserved.writer().id().to_owned()
     };
-    // At time 0 a generated id takes 1 ms, so a draw of zeros is never the placeholder.
-    assert_eq!(run, "00000000019999999999999999");
+    assert_eq!(run, "00000000009999999999999999");
     let (mut fs, env) = world();
     plant(&mut fs, REPO, &run, true);
     let state = state_receipt_dir(&fs, &env, None).unwrap().unwrap();
@@ -874,4 +871,108 @@ fn the_exhaustion_problem_names_the_last_collision_and_the_unusable_draws_apart(
         "{problem}"
     );
     assert!(!problem.contains("not usable"), "{problem}");
+}
+
+/// A host that holds directories open, over the in-memory filesystem, whose create of `stage`
+/// fails while staging the file, before the exclusive publication: it never sees that the name is
+/// taken.
+struct StagingFails {
+    inner: MemoryFilesystem,
+    stage: String,
+}
+
+impl Filesystem for StagingFails {
+    fn read(&self, path: &str) -> Result<Vec<u8>, FsError> {
+        self.inner.read(path)
+    }
+    fn read_at(&self, path: &str, window: ByteWindow) -> Result<Vec<u8>, FsError> {
+        self.inner.read_at(path, window)
+    }
+    fn metadata(&self, path: &str) -> Result<Metadata, FsError> {
+        self.inner.metadata(path)
+    }
+    fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
+        self.inner.list_dir(path)
+    }
+    fn canonicalize(&self, path: &str) -> Result<String, FsError> {
+        self.inner.canonicalize(path)
+    }
+    fn create_dir_all(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        self.inner.create_dir_all(path, access)
+    }
+    fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
+        self.inner.create_new(path, bytes, access)
+    }
+    fn creates_anchored(&self) -> bool {
+        true
+    }
+    fn open_dir(&mut self, path: &str) -> Result<DirHandle, FsError> {
+        self.inner.open_dir(path)
+    }
+    fn close_dir(&mut self, dir: DirHandle) {
+        self.inner.close_dir(dir);
+    }
+    fn create_new_in(
+        &mut self,
+        dir: DirHandle,
+        relative: &str,
+        bytes: &[u8],
+        access: Access,
+    ) -> Result<(), FsError> {
+        if relative == self.stage {
+            return Err(FsError::new(
+                FsErrorKind::Other,
+                String::from("staging failed"),
+            ));
+        }
+        self.inner.create_new_in(dir, relative, bytes, access)
+    }
+    fn append_in(&mut self, dir: DirHandle, relative: &str, bytes: &[u8]) -> Result<(), FsError> {
+        self.inner.append_in(dir, relative, bytes)
+    }
+    fn remove_in(&mut self, dir: DirHandle, relative: &str) -> Result<(), FsError> {
+        self.inner.remove_in(dir, relative)
+    }
+    fn metadata_in(&self, dir: DirHandle, relative: &str) -> Result<Metadata, FsError> {
+        self.inner.metadata_in(dir, relative)
+    }
+    fn list_dir_in(&self, dir: DirHandle, relative: &str) -> Result<Vec<String>, FsError> {
+        self.inner.list_dir_in(dir, relative)
+    }
+    fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
+        self.inner.append(path, bytes, if_absent)
+    }
+    fn hard_link(&mut self, existing: &str, new: &str) -> Result<(), FsError> {
+        self.inner.hard_link(existing, new)
+    }
+    fn remove_file(&mut self, path: &str) -> Result<(), FsError> {
+        self.inner.remove_file(path)
+    }
+    fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError> {
+        self.inner.remove_dir_all(path)
+    }
+}
+
+#[test]
+fn a_staging_error_at_a_taken_name_never_relocates_that_id() {
+    // Codex full review, finding 1: another run owns `<run>.jsonl` in the repository, and this
+    // host's create fails while staging, before the exclusive publication that would have said
+    // so. The name is looked at through the handle still open, and the id is not relocated.
+    let run = first_id();
+    let name = format!("{run}.jsonl");
+    let (mut inner, env) = world();
+    plant(&mut inner, REPO, &name, false);
+    let state = state_receipt_dir(&inner, &env, None).unwrap().unwrap();
+    let mut fs = StagingFails {
+        inner,
+        stage: name.clone(),
+    };
+    let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
+    let got = reserved.writer().id().to_owned();
+    assert_ne!(got, run, "the id another run owns was used again");
+    assert!(
+        fs.inner.metadata(&format!("{state}/{name}")).is_err(),
+        "a second receipt of the id in the state directory"
+    );
+    untouched(&fs.inner, REPO, &name, false, "the other run's receipt");
 }
