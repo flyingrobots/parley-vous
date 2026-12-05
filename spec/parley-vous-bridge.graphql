@@ -270,7 +270,6 @@ enum InvocationDiscovery {
   schema
 }
 
-"The core's command selection before the host runs asynchronous resolvers. Contains raw tool arguments for the caller, never a protocol record."
 type InvocationSelection @parley_vous_closed {
   "The selected command, absent for tool-wide discovery."
   command: String @parley_vous_optional
@@ -290,7 +289,7 @@ type InvocationSelection @parley_vous_closed {
 type InvocationPlan @parley_vous_payload @parley_vous_closed {
   "invocation.planned, a startup refusal for command selection, or a bridge payload refusal."
   outcome: Outcome!
-  "Present exactly when the arguments were understood. On a startup refusal, call start with the original argv so the core reports the failure."
+  "Present exactly when the arguments were understood. The selection carries raw arguments for the caller. On a startup refusal, call start with the original argv so the core reports the failure."
   selection: InvocationSelection @parley_vous_optional
   "The stream mode chosen by argv when command selection failed. Absent for a plan or a bridge payload refusal."
   humanOnFailure: Boolean @parley_vous_optional
