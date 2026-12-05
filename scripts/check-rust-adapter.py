@@ -20,6 +20,13 @@ class NativeAdapter(unittest.TestCase):
             program = directory / "install/bin/native_tool"
             env = {**os.environ, "HOME": str(directory), "XDG_STATE_HOME": str(directory / "state"),
                    "PARLEY_VOUS_HISTORY": "off"}
+            # Unix argv is bytes. Refuse invalid UTF-8 before a receipt or output is created.
+            invalid = subprocess.run([program, b"private-\xff"], cwd=directory, env=env, capture_output=True)
+            self.assertNotEqual(invalid.returncode, 0)
+            self.assertEqual(invalid.stdout, b"")
+            self.assertIn(b"bridge.not_unicode", invalid.stderr)
+            self.assertNotIn(b"private-", invalid.stderr)
+            self.assertFalse((directory / ".parley-vous").exists())
             for command in ("count", "query"):
                 with self.subTest(command=command):
                     process = subprocess.run([program, command], cwd=directory, env=env, capture_output=True)
