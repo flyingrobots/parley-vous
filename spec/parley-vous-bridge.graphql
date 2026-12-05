@@ -502,6 +502,39 @@ type ReaderPackage @parley_vous_closed {
   version: String! @parley_vous_minLength(value: 1)
 }
 
+"A drill-down to plan without starting or recording a read. Its incomplete fields belong to the core reader's refusal rules."
+type OpenPlanRequest @parley_vous_payload @parley_vous_closed {
+  "The supplied asker, view, window, optional note and budget, and record ids. Missing fields remain missing."
+  request: ProtocolMessage!
+}
+
+"One refusal of a proposed read, in the order the reader reports it."
+type ReadPlanRefusal @parley_vous_closed {
+  "The stable reason code."
+  code: String!
+  "The caller's field."
+  field: String!
+  "What is wrong."
+  problem: String!
+  "How to correct the request."
+  remedy: String!
+  "The protocol section governing the refusal."
+  section: String!
+}
+
+"The result of pure drill-down planning. No host port is touched."
+type OpenPlanOutcome @parley_vous_payload @parley_vous_closed {
+  "open.planned, open.refused, or the bridge's input refusal."
+  outcome: Outcome!
+  "The accepted query with its budget and budgetDefaulted indicator. Absent on refusal."
+  query: ProtocolMessage @parley_vous_optional
+  "The accepted record identities in request order, including repeats."
+  records: [OpenedId!] @parley_vous_optional
+  "Every planning refusal, in order; absent on acceptance."
+  refusals: [ReadPlanRefusal!] @parley_vous_optional
+}
+
+
 "A question for the reader."
 type ReadRequest @parley_vous_payload @parley_vous_closed {
   "The calling package that records this read. When omitted, the read uses the core's own name and version. The asker in the query is independent."
