@@ -1,0 +1,303 @@
+//! The three limits of the shared history stream the owner ruled on (flyingrobots/parley-vous#369,
+//! ruling of 2026-12-05: A, B, B), through the in-memory ports:
+//!
+//! 1. The supported calendar ends at 9999-12-31: a reading past it places no line on the stream
+//!    and deletes nothing, says so in a structured line, and leaves the receipt whole.
+//! 2. A line goes to the segment of the UTC day of its own `t`, reassessed at every append, and
+//!    retention places its window by the clock when it runs, sparing a safety margin of days.
+//! 3. The stream's directory is created after the head declares it; `paths.history` states the
+//!    intended placement, and a creation that fails later is a structured warning.
+//!
+//! The oracle of each expected value is the ruling and spec §8 (draft under Unreleased): segment
+//! names are UTC dates `YYYY-MM-DD` from 0000-01-01 to 9999-12-31, today's and yesterday's
+//! segments are never deleted whatever the window, and bookkeeping is declared before it is
+//! performed (§4.3).
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "test code fails loudly"
+)]
+
+mod history_common;
+
+use history_common::{
+    DAY_MS, HIST, Host, NOW_MS, Proc, SEGMENT, TODAY, bootstrap, emit, end, host, how, names,
+    parsed, plant, prepare, proc, proc_in, receipt_text, result, start, text, warnings,
+};
+use parley_vous_core::memory::MemoryRandomness;
+use parley_vous_core::port::{Filesystem, FsErrorKind, UnixMillis};
+use parley_vous_core::write::{
+    HistoryNotRetained, HistoryRetained, HistoryRetention, NoStream, Route, Run,
+};
+use serde_json::{Value, json};
+
+/// The first millisecond of 2026-12-03 (UTC), the day after the test's "now".
+const MIDNIGHT: i64 = NOW_MS - NOW_MS % DAY_MS + DAY_MS;
+
+/// 10000-01-01T00:00:00Z: the first reading past the supported calendar. Oracle: 253 402 300 800
+/// seconds is 9999-12-31T23:59:59Z plus one second (ISO 8601, proleptic Gregorian).
+const PAST_9999: i64 = 253_402_300_800_000;
+
+fn retain(h: &mut Host, p: &mut Proc, run: &mut Run) -> HistoryRetained {
+    run.retain_history(
+        &mut h.fs,
+        &mut h.clock,
+        &mut p.streams,
+        &mut MemoryRandomness::from_seed(5),
+    )
+    .unwrap()
+}
+
+/// The warnings of `code` in `text`, each line parsed.
+fn warning_lines(text: &str, code: &str) -> Vec<Value> {
+    parsed(text)
+        .into_iter()
+        .filter(|l| l["event"] == "warning" && l["code"] == code)
+        .collect()
+}
+
+/// Whether the result line numbered `n` is in `text`.
+fn holds_result(text: &str, n: u32) -> bool {
+    parsed(text)
+        .iter()
+        .any(|l| l["event"] == "result" && l["n"] == n)
+}
+
+// Ruling point 1: an unusable clock prevents history placement and retention with a structured
+// warning, and does not prevent the receipt.
+
+#[test]
+fn a_clock_that_passes_9999_mid_run_ends_the_stream_with_a_warning_and_keeps_the_receipt() {
+    let mut h = host();
+    let mut p = proc();
+    let mut run = start(&mut h, &mut p, how("count"));
+    emit(&mut h, &mut p, &mut run, Route::Stdout, &result(1));
+    h.clock.set_wall(UnixMillis::new(PAST_9999));
+    emit(&mut h, &mut p, &mut run, Route::Stdout, &result(2));
+    assert_eq!(end(&mut h, &mut p, &mut run), 0, "the status is unchanged");
+    let receipt = receipt_text(&h, &run);
+    assert!(
+        holds_result(&receipt, 2),
+        "the receipt holds the later line"
+    );
+    assert_eq!(parsed(&receipt).last().unwrap()["event"], "end");
+    let segment = text(&h, SEGMENT);
+    assert!(
+        holds_result(&segment, 1),
+        "the earlier line is on the stream"
+    );
+    assert!(
+        !holds_result(&segment, 2),
+        "no line past 9999-12-31 is placed in any segment: {segment}"
+    );
+    assert_eq!(names(&h, HIST), [TODAY], "no segment name is fabricated");
+    let said = warning_lines(&receipt, "history.unavailable");
+    assert_eq!(said.len(), 1, "{receipt}");
+    let problem = said[0]["problem"].as_str().unwrap();
+    assert!(problem.contains("9999-12-31"), "{problem}");
+}
+
+#[test]
+fn retention_on_a_clock_past_9999_deletes_nothing_and_records_why() {
+    let mut h = host();
+    plant(
+        &mut h,
+        &format!("{HIST}/2000-01-01.jsonl"),
+        b"{}\n",
+        -30 * DAY_MS,
+    );
+    let mut p = proc();
+    let mut run = start(&mut h, &mut p, how("count"));
+    h.clock.set_wall(UnixMillis::new(PAST_9999));
+    let retained = retain(&mut h, &mut p, &mut run);
+    assert_eq!(
+        retained.outcome,
+        HistoryRetention::NotPerformed(HistoryNotRetained::ClockUnusable)
+    );
+    assert!(names(&h, HIST).contains(&"2000-01-01.jsonl".to_owned()));
+    let step = retained.step.unwrap().unwrap();
+    let line: Value = serde_json::from_str(step.line.text()).unwrap();
+    assert_eq!(line["decision"], "history retention: not performed");
+    let because = line["because"].as_str().unwrap();
+    assert!(because.contains("9999-12-31"), "{because}");
+}
+
+// Ruling point 2: the current segment is reassessed at append time, and retention's window and
+// safety margin are placed by the clock when it runs.
+
+#[test]
+fn a_line_written_after_midnight_utc_goes_to_the_new_days_segment() {
+    let mut h = host();
+    h.clock.set_wall(UnixMillis::new(MIDNIGHT - 1_000));
+    let mut p = proc();
+    let mut run = start(&mut h, &mut p, how("count"));
+    emit(&mut h, &mut p, &mut run, Route::Stdout, &result(1));
+    h.clock.set_wall(UnixMillis::new(MIDNIGHT + 1_000));
+    emit(&mut h, &mut p, &mut run, Route::Stdout, &result(2));
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+    let before = text(&h, SEGMENT);
+    let after = text(&h, "/hist/2026-12-03.jsonl");
+    assert!(
+        holds_result(&before, 1) && !holds_result(&before, 2),
+        "{before}"
+    );
+    assert!(holds_result(&after, 2), "{after}");
+    assert_eq!(
+        format!("{before}{after}"),
+        receipt_text(&h, &run),
+        "the two segments hold the receipt's bytes, split at midnight"
+    );
+    assert_eq!(
+        bootstrap(&p)["paths"]["history"],
+        SEGMENT,
+        "the bootstrap line names the segment the run starts in"
+    );
+}
+
+#[test]
+fn a_run_that_declared_only_its_first_segment_ends_its_stream_at_midnight() {
+    let mut h = host();
+    h.clock.set_wall(UnixMillis::new(MIDNIGHT - 1_000));
+    let mut p = proc();
+    let mut run = start(
+        &mut h,
+        &mut p,
+        history_common::How {
+            append_scope: Some(SEGMENT),
+            ..how("count")
+        },
+    );
+    emit(&mut h, &mut p, &mut run, Route::Stdout, &result(1));
+    h.clock.set_wall(UnixMillis::new(MIDNIGHT + 1_000));
+    emit(&mut h, &mut p, &mut run, Route::Stdout, &result(2));
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+    assert!(!holds_result(&text(&h, SEGMENT), 2), "no undeclared append");
+    assert_eq!(names(&h, HIST), [TODAY], "no undeclared segment");
+    let receipt = receipt_text(&h, &run);
+    assert!(holds_result(&receipt, 2));
+    assert_eq!(warnings(&receipt, "history.unavailable"), 1, "{receipt}");
+}
+
+#[test]
+fn retention_places_its_window_by_the_clock_when_it_runs() {
+    let mut h = host();
+    plant(
+        &mut h,
+        &format!("{HIST}/2026-12-01.jsonl"),
+        b"{}\n",
+        -5 * DAY_MS,
+    );
+    let mut p = proc();
+    p.env.set_var("PARLEY_VOUS_HISTORY_DAYS", "2");
+    let mut run = start(&mut h, &mut p, how("count"));
+    // Two days on, by the clock: the window is 2026-12-03 and 2026-12-04.
+    h.clock.set_wall(UnixMillis::new(NOW_MS + 2 * DAY_MS));
+    emit(&mut h, &mut p, &mut run, Route::Stdout, &result(1));
+    let retained = retain(&mut h, &mut p, &mut run);
+    assert_eq!(
+        retained.outcome,
+        HistoryRetention::Deleted {
+            days: 2,
+            deleted: vec!["2026-12-01.jsonl".to_owned()],
+            // Written within the last 24 hours by the filesystem's clock.
+            spared: vec![TODAY.to_owned()],
+            stopped: None,
+            stranded: vec![],
+        }
+    );
+}
+
+#[test]
+fn a_one_day_window_never_deletes_yesterdays_segment() {
+    let mut h = host();
+    for name in ["2026-11-30.jsonl", "2026-12-01.jsonl"] {
+        plant(&mut h, &format!("{HIST}/{name}"), b"{}\n", -5 * DAY_MS);
+    }
+    let mut p = proc();
+    p.env.set_var("PARLEY_VOUS_HISTORY_DAYS", "1");
+    let mut run = start(&mut h, &mut p, how("count"));
+    let retained = retain(&mut h, &mut p, &mut run);
+    assert_eq!(
+        retained.outcome,
+        HistoryRetention::Deleted {
+            days: 1,
+            deleted: vec!["2026-11-30.jsonl".to_owned()],
+            // Within the safety margin: today's and yesterday's segments are never deleted.
+            spared: vec!["2026-12-01.jsonl".to_owned()],
+            stopped: None,
+            stranded: vec![],
+        }
+    );
+    assert_eq!(names(&h, HIST), ["2026-12-01.jsonl", TODAY]);
+}
+
+// Ruling point 3: declare the bookkeeping effect before performing it.
+
+#[test]
+fn the_streams_directory_is_created_only_after_the_head_declares_it() {
+    let mut h = host();
+    let mut p = proc_in("/work");
+    p.env.set_var("PARLEY_VOUS_HISTORY", "/home/u/deep/hist");
+    let (mut run, head, supplied) = prepare(&mut h, &mut p, how("count"), |_| {});
+    assert_eq!(
+        h.fs.metadata("/home/u/deep/hist").map_err(|e| e.kind()),
+        Err(FsErrorKind::NotFound),
+        "nothing is created before the head"
+    );
+    assert_eq!(
+        bootstrap(&p)["paths"]["history"],
+        "/home/u/deep/hist/2026-12-02.jsonl",
+        "the intended placement"
+    );
+    run.write_head(&mut h.fs, &mut h.clock, &mut p.streams, &head, &supplied)
+        .unwrap();
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+    assert_eq!(
+        text(&h, "/home/u/deep/hist/2026-12-02.jsonl"),
+        receipt_text(&h, &run)
+    );
+}
+
+#[test]
+fn a_stream_the_head_does_not_declare_creates_no_directory() {
+    let mut h = host();
+    let mut p = proc_in("/work");
+    p.env.set_var("PARLEY_VOUS_HISTORY", "/home/u/new/hist");
+    let mut run = start(
+        &mut h,
+        &mut p,
+        history_common::How {
+            declare: false,
+            ..how("count")
+        },
+    );
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+    assert_eq!(
+        h.fs.metadata("/home/u/new/hist").map_err(|e| e.kind()),
+        Err(FsErrorKind::NotFound)
+    );
+    assert_eq!(
+        run.started().history_unavailable().map(|u| u.cause),
+        Some(NoStream::Undeclared)
+    );
+}
+
+#[test]
+fn the_stream_declares_appends_to_every_segment_of_its_directory() {
+    let mut h = host();
+    let mut p = proc();
+    let run = start(&mut h, &mut p, how("count"));
+    let declared: Vec<Value> = run
+        .started()
+        .history_bookkeeping()
+        .into_iter()
+        .map(|b| json!({"op": b.op, "scope": b.scope}))
+        .collect();
+    assert!(
+        declared.contains(&json!({"op": "append", "scope": "/hist/"})),
+        "a run crossing midnight appends to the next day's segment: {declared:?}"
+    );
+}
