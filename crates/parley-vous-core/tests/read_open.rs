@@ -77,6 +77,7 @@ fn opened_with(w: &mut World, request: &OpenRequest, opts: &QueryOptions) -> Ope
     match open_with(w, request, opts) {
         OpenOutcome::Answered(answer) => *answer,
         OpenOutcome::Refused(r) => panic!("refused: {r:?}"),
+        OpenOutcome::Declined(d) => panic!("declined: {:?}", d.decline),
     }
 }
 
@@ -103,7 +104,9 @@ fn refusal_codes(w: &mut World, request: &OpenRequest) -> Vec<&'static str> {
             codes.sort_unstable();
             codes
         }
-        OpenOutcome::Answered(_) => panic!("accepted; it should have been refused"),
+        OpenOutcome::Answered(_) | OpenOutcome::Declined(_) => {
+            panic!("accepted; it should have been refused")
+        }
     }
 }
 

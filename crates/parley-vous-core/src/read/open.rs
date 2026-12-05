@@ -44,6 +44,7 @@ use alloc::vec::Vec;
 use serde_json::{Map, Value, json};
 
 use super::answer::{Pinned, QueryError, QueryId, QueryOptions};
+use super::budget::BudgetDecline;
 use super::bundle::{LoadedRecord, SidecarResolution, SidecarState};
 use super::defect::Defect;
 use super::load::{Load, LoadOptions, load_receipts};
@@ -713,6 +714,27 @@ pub struct OpenAnswer {
     pub recorded: bool,
 }
 
+/// A drill-down that was recorded and declined on its deadline: it opened nothing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenDeclined {
+    /// The drill-down's own run.
+    pub run: String,
+    /// The receipt it wrote, where its query and its decline are.
+    pub receipt: String,
+    /// The recorded `parley-vous.query`, by `(run, seq)`.
+    pub query: QueryId,
+    /// What was asked, as recorded.
+    pub accepted: AcceptedOpen,
+    /// Why it declined, as its `parley-vous.error` states it.
+    pub decline: BudgetDecline,
+    /// The load it made before it declined: whole, never part of one.
+    pub load: Load,
+    /// Its exit status: 2, or 4 when a sink failed (§3.4).
+    pub status: u8,
+    /// Whether the receipt confirmed the query record ([`OpenAnswer::recorded`]).
+    pub recorded: bool,
+}
+
 /// What a drill-down came to.
 #[derive(Debug, Clone, PartialEq)]
 pub enum OpenOutcome {
@@ -720,6 +742,8 @@ pub enum OpenOutcome {
     Refused(Vec<OpenRefusal>),
     /// Recorded and answered.
     Answered(Box<OpenAnswer>),
+    /// Recorded, and declined because it passed its `budget.ms`: no id was opened.
+    Declined(Box<OpenDeclined>),
 }
 
 /// Opens records by identity: refuses the drill-down, or records it and answers it with one outcome

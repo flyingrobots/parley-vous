@@ -36,6 +36,8 @@ pub enum BudgetPhase {
     Rank,
     /// Before the digest is written: the last check.
     Digest,
+    /// After a drill-down opened its ids: its last check.
+    Open,
 }
 
 impl BudgetPhase {
@@ -45,6 +47,7 @@ impl BudgetPhase {
             Self::Load => "load",
             Self::Rank => "rank",
             Self::Digest => "digest",
+            Self::Open => "open",
         }
     }
 
@@ -54,6 +57,7 @@ impl BudgetPhase {
             Self::Load => "the load",
             Self::Rank => "the ranking",
             Self::Digest => "the ranking, before the digest was written",
+            Self::Open => "opening the ids, before the answer was written",
         }
     }
 }

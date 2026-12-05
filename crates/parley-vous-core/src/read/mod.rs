@@ -103,9 +103,9 @@ pub use locate::{
 };
 pub use number::values_agree;
 pub use open::{
-    AcceptedOpen, OpenAnswer, OpenBudgetRequest, OpenCounts, OpenOutcome, OpenOutcomeKind,
-    OpenRefusal, OpenRefusalCode, OpenRefusalField, OpenRequest, Opened, RecordKey, RecordRequest,
-    open_in_order, open_one, open_records, plan_open, record_bytes,
+    AcceptedOpen, OpenAnswer, OpenBudgetRequest, OpenCounts, OpenDeclined, OpenOutcome,
+    OpenOutcomeKind, OpenRefusal, OpenRefusalCode, OpenRefusalField, OpenRequest, Opened,
+    RecordKey, RecordRequest, open_in_order, open_one, open_records, plan_open, record_bytes,
 };
 pub use path::{PathError, normalise};
 pub use query::{
