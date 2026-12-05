@@ -262,6 +262,9 @@ enum Pending {
         name: String,
         sha256: String,
     },
+    /// The `secret.short` warning (spec §5.3): a supplied secret is short. Its text is fixed and
+    /// says nothing of which secret or what value.
+    ShortSecret,
     /// A record to write as it is, for the unit test of the branch that drops one that cannot be
     /// built.
     #[cfg(test)]
@@ -274,6 +277,7 @@ impl core::fmt::Debug for Pending {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::RendererFailed => f.write_str("RendererFailed"),
+            Self::ShortSecret => f.write_str("ShortSecret"),
             Self::Diagnostic(sink) => f.debug_tuple("Diagnostic").field(sink).finish(),
             Self::Redaction { seq, .. } => f
                 .debug_struct("Redaction")
@@ -672,6 +676,11 @@ impl Run {
                 name: String::from(identity.name()),
                 sha256: String::from(identity.sha256()),
             });
+        }
+        // A short secret is said once, after the head, and only when the warning's fixed text
+        // would be written as it is (flyingrobots/parley-vous#387).
+        if super::short_secret::warns_of_short_secret(self.started.writer.secrets()) {
+            self.pending.push_back(Pending::ShortSecret);
         }
         if self.started.stdout_failure.take().is_some() {
             failures.extend(self.kill(Sink::Stdout));
@@ -1629,6 +1638,7 @@ impl Run {
             Pending::History(warning) => warning.to_record(),
             Pending::Unvalidated(warning) => warning.to_record(&self.started.writer),
             Pending::Projection { seq, name, sha256 } => projection_step(*seq, name, sha256),
+            Pending::ShortSecret => super::short_secret::short_secret_record(),
             #[cfg(test)]
             Pending::Raw(record) => Ok(record.clone()),
             Pending::Redaction { seq, at, .. } => redaction_record(*seq, at),
@@ -1690,6 +1700,7 @@ impl Run {
             };
             let sinks_left = match item {
                 Pending::RendererFailed
+                | Pending::ShortSecret
                 | Pending::Diagnostic(_)
                 | Pending::Withheld { .. }
                 | Pending::Schema(_)
@@ -1724,6 +1735,7 @@ impl Run {
             self.pending.pop_front();
             let found = match item {
                 Pending::RendererFailed
+                | Pending::ShortSecret
                 | Pending::Diagnostic(_)
                 | Pending::Withheld { .. }
                 | Pending::Schema(_)

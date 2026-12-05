@@ -209,6 +209,7 @@ mod scrub;
 mod secrets;
 mod shape;
 mod shape_table;
+mod short_secret;
 mod start;
 mod unvalidated;
 mod withhold;

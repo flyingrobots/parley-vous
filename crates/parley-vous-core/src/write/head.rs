@@ -277,7 +277,11 @@ const BOOKKEEPING_FIELDS: [&str; 2] = ["op", "scope"];
 /// place. The protocol's own members (the scopes, the two flags, and a bookkeeping entry's `op` and
 /// `scope`, whose `op` token stays) are scrubbed as the writer scrubs what it built; every other
 /// member, an extension of a bookkeeping entry included, is the tool's and is scrubbed in full,
-/// names, numbers and booleans included, as `resolved` is. The head's `redacted` has no place for
+/// names, numbers and booleans included, as `resolved` is. So the two flags stay booleans at
+/// exactly `/effects/network` and `/effects/idempotent` even when a secret is `true` or `false`,
+/// and the same spelling anywhere the tool chose it is replaced (spec §5.3,
+/// flyingrobots/parley-vous#387): the line check would refuse a marker in a flag, withholding the
+/// head. The head's `redacted` has no place for
 /// these pointers, so they are the line's [`Line::redacted_at`]: spec §5.3 has the writer follow
 /// the head with a `redaction` event naming `in: 1` for each.
 fn scrub_effects(
