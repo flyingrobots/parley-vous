@@ -583,7 +583,11 @@ fn failure_run(result: Result<Reserved, StartError>) -> String {
     };
     let envelope: serde_json::Value =
         serde_json::from_str(failed.line.as_ref().unwrap().text()).unwrap();
-    envelope["run"].as_str().unwrap().to_owned()
+    envelope
+        .get("run")
+        .and_then(|run| run.as_str())
+        .unwrap()
+        .to_owned()
 }
 
 #[test]
@@ -595,8 +599,9 @@ fn the_failure_line_never_names_an_id_evidence_holds_even_the_drawn_ids_successo
         reserved.writer().run().as_str().to_owned()
     };
     // Stuck fills 9s: the random part ends in `9`, whose successor ends in `A`, then `B`.
-    let next = format!("{}A", &run[..25]);
-    let after = format!("{}B", &run[..25]);
+    let stem = run.strip_suffix('9').unwrap();
+    let next = format!("{stem}A");
+    let after = format!("{stem}B");
     let (mut fs, env) = world();
     plant(&mut fs, REPO, &format!("{run}.jsonl"), false);
     plant(&mut fs, REPO, &format!("{next}.jsonl"), false);
@@ -652,7 +657,7 @@ fn an_abandoned_or_refused_start_keeps_what_earlier_attempts_left() {
     };
     let (mut fs, env) = world_with_leftover();
     let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
-    assert_eq!(reserved.place().left_behind, [left.clone()]);
+    assert_eq!(reserved.place().left_behind, [left.as_str()]);
     let failed = reserved.abandon(
         &mut fs,
         &mut clock(),
@@ -660,7 +665,7 @@ fn an_abandoned_or_refused_start_keeps_what_earlier_attempts_left() {
         &config(),
         failure(),
     );
-    assert_eq!(failed.receipt_left, [left.clone()], "abandon");
+    assert_eq!(failed.receipt_left, [left.as_str()], "abandon");
 
     let (mut fs, env) = world_with_leftover();
     let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();

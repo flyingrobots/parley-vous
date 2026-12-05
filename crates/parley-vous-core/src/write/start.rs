@@ -32,8 +32,11 @@ use crate::port::{
 };
 use crate::write::discovery::Bookkeeping;
 use crate::write::history::{FIELD as HISTORY_FIELD, History, HistoryUnavailable};
+use crate::write::line::PLACEHOLDER_RUN_ID;
 use crate::write::line::{Line, LineWriter, RunId, line_time};
-use crate::write::place::{NotPlaced, Place, StartupCode, StartupFailure, held_failure, place_new};
+use crate::write::place::{
+    NotPlaced, Place, StartupCode, StartupFailure, held_failure, names_hold, place_new,
+};
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 use crate::write::scrub::Scrub;
@@ -83,10 +86,12 @@ pub struct StartFailed {
     /// Why no line was written, when the clock's reading was one a line cannot hold: with `line`
     /// `None` and this `None`, nothing was attempted.
     pub refusal: Option<Refusal>,
-    /// The paths of what this start made and could not show gone: a reserved receipt that could
-    /// not be removed when the run was abandoned, or one placement could not take back while it
-    /// tried run ids (and a temporary ignore file it could not remove). The caller is told, since
-    /// "no receipt" is then not true. Empty when nothing is left.
+    /// Paths that may remain after this start, and whose owner may not be known: the reserved
+    /// receipt when the run was abandoned and its removal is uncertain, a name placement could
+    /// not show gone while it tried run ids (which may be another writer's receipt, published at
+    /// the same name while this writer's create failed), a temporary ignore file. They are for a
+    /// person to look at: "no receipt" is then not known to be true. A caller **must not** delete
+    /// anything on this list. Empty when nothing is known to remain.
     pub receipt_left: Vec<String>,
 }
 
@@ -101,8 +106,9 @@ pub enum StartError {
     Refused {
         /// What the clock gave.
         refusal: Refusal,
-        /// The paths of empty receipts that were reserved and could not be shown removed; empty
-        /// when none was reserved or every one is gone.
+        /// Paths that may remain, whose owner may not be known, as
+        /// [`StartFailed::receipt_left`]: never to be deleted by the caller. Empty when nothing
+        /// is known to remain.
         receipt_left: Vec<String>,
     },
 }
@@ -256,10 +262,13 @@ where
     let mut ignore_created = None;
     let mut held_dir = String::new();
     let mut tried: Vec<RunId> = Vec::new();
+    let mut held_dirs: Vec<String> = Vec::new();
     for attempt in 0..=RUN_ID_RETRIES {
         if attempt > 0 {
             let candidate = RunId::generate(clock, randomness);
-            if secrets.occurs_in(candidate.as_str()) {
+            // A repeated draw is not placed again: an earlier attempt may have left a receipt of
+            // it, and a location that fails before its exclusive create would then take a second.
+            if secrets.occurs_in(candidate.as_str()) || tried.contains(&candidate) {
                 continue;
             }
             *writer = LineWriter::new(candidate, secrets.clone());
@@ -283,6 +292,9 @@ where
             }) => {
                 left_behind.append(&mut left);
                 ignore_created = ignore_created.or(created);
+                if !held_dirs.contains(&dir) {
+                    held_dirs.push(dir.clone());
+                }
                 held_dir = dir;
             }
         }
@@ -298,34 +310,54 @@ where
         failure.problem,
         RUN_ID_RETRIES + 1
     );
-    *writer = LineWriter::new(
-        failure_id(clock, randomness, &tried, secrets),
-        secrets.clone(),
-    );
+    let named = failure_id(&*fs, clock, randomness, &tried, &held_dirs, secrets);
+    *writer = LineWriter::new(named, secrets.clone());
     Err((failure, left_behind))
 }
 
-/// The id of the failure line of a run whose every candidate was used up: one fresh draw, and
-/// while that is a candidate or carries a declared secret, its successor (a ULID's monotonic
-/// step: the random part plus one), so randomness and a clock that are stuck still give an id no
-/// candidate had. A draw that steps past every candidate and still finds only ids carrying a secret
-/// is the one case §3.2 already covers, and the line names the placeholder.
-fn failure_id<C: Clock, R: Randomness>(
+/// The id of the failure line of a run whose every candidate was used up, so its `(run, 0)` is
+/// no other run's bootstrap event (spec §1.3): one fresh draw, then its successor (a ULID's
+/// monotonic step: the random part plus one) while the id is a candidate, is the placeholder,
+/// carries a declared secret, or is held by evidence in a directory placement found held, as a
+/// listing of it now shows (a receipt `<id>.jsonl`, a sidecar directory, a quarantine name).
+/// Stuck randomness and a stuck clock still reach a free id: the steps are bounded by the
+/// candidates and the names listed, and each step is a new id.
+///
+/// When a directory cannot be listed no id is shown free, and the first step that is none of
+/// the ids known to be taken is used unproven. When every step carries a declared secret, the
+/// line names the placeholder, §3.2's one case for it.
+fn failure_id<F: Filesystem, C: Clock, R: Randomness>(
+    fs: &F,
     clock: &mut C,
     randomness: &mut R,
     tried: &[RunId],
+    dirs: &[String],
     secrets: &SecretSet,
 ) -> RunId {
+    let mut names = Vec::new();
+    let mut listed = true;
+    for dir in dirs {
+        match fs.list_dir(dir) {
+            Ok(mut found) => names.append(&mut found),
+            Err(_) => listed = false,
+        }
+    }
     let mut id = RunId::generate(clock, randomness);
-    // `tried` has at most RUN_ID_RETRIES + 1 ids, so as many steps and one more reach one that is
-    // not among them.
-    for _ in 0..=tried.len() + RUN_ID_RETRIES {
-        if !tried.contains(&id) && !secrets.occurs_in(id.as_str()) {
-            return id;
+    let mut unproven = None;
+    for _ in 0..tried.len() + names.len() + 2 {
+        let taken = tried.contains(&id)
+            || id.as_str() == PLACEHOLDER_RUN_ID
+            || secrets.occurs_in(id.as_str())
+            || names_hold(&names, id.as_str());
+        if !taken {
+            if listed {
+                return id;
+            }
+            unproven.get_or_insert(id.clone());
         }
         id = id.successor();
     }
-    RunId::placeholder()
+    unproven.unwrap_or_else(RunId::placeholder)
 }
 
 /// Writes the one `startup.failed` line to stderr: `seq` 0, the run's identity, `tool` and `v`, the
@@ -443,7 +475,7 @@ impl Reserved {
         let line = match written {
             Ok(line) => line,
             Err(refusal) => {
-                let receipt_left = remove_receipt(fs, &self.place);
+                let receipt_left = given_back(fs, &self.place);
                 self.history.close(fs);
                 return Err(StartError::Refused {
                     refusal,
@@ -474,7 +506,7 @@ impl Reserved {
         config: &StartConfig<'_>,
         failure: StartupFailure,
     ) -> StartFailed {
-        let receipt_left = remove_receipt(fs, &self.place);
+        let receipt_left = given_back(fs, &self.place);
         self.history.close(fs);
         match say(&mut self.writer, clock, streams, config, failure.clone()) {
             Ok(mut failed) => {
@@ -516,6 +548,15 @@ pub(crate) fn remove_receipt_file<F: Filesystem>(fs: &mut F, place: &Place) -> b
                 .is_err_and(|e| e.kind() == FsErrorKind::NotFound),
         },
     }
+}
+
+/// What may remain of a start that is given up before its bootstrap line: what placement could not
+/// show gone in earlier attempts ([`Place::left_behind`]), and the reserved receipt when its
+/// removal is uncertain.
+fn given_back<F: Filesystem>(fs: &mut F, place: &Place) -> Vec<String> {
+    let mut left = place.left_behind.clone();
+    left.append(&mut remove_receipt(fs, place));
+    left
 }
 
 /// Removes the receipt this run reserved; the path comes back when it could not be removed (and is

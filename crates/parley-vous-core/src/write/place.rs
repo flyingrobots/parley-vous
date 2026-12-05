@@ -32,9 +32,11 @@
 //!
 //! What this part leaves behind: the ignore file, once made, is the writer's persistent state
 //! (§5.2) and stays even when the receipt then goes elsewhere, and so does an empty `receipts/`
-//! directory. A receipt this run created and could not finish (a create that reports an error after
-//! the file exists) is removed; a file the run did not create is never removed. A temporary file
-//! that cannot be removed is named in [`Place::left_behind`].
+//! directory. Nothing is removed that is not shown to be this run's: a create that reports an
+//! error on a host that creates by path leaves the name alone (another writer may have published
+//! it), and the run id is given up. A temporary file that cannot be removed, a receipt that cannot
+//! be shown gone, and such a name are named in [`Place::left_behind`] as paths that may remain,
+//! whose owner may not be known.
 //!
 //! The ignore file is created by linking a whole temporary file into place, so no process reads it
 //! empty. A filesystem without hard links cannot do that, so on one every run fails to establish
@@ -249,8 +251,12 @@ pub struct Place {
     /// Why the repository location was not used: `Some` for every receipt in the state location,
     /// whatever the cause.
     pub relocated: Option<Relocation>,
-    /// Files this run created and could not remove: the temporary ignore file, when its removal
-    /// failed. Empty when nothing is left.
+    /// Paths that may remain after placement, and whose owner may not be known: the temporary
+    /// ignore file when its removal failed, a receipt of a run id placement gave up that could not
+    /// be shown gone, or a name a create failed at on a host that creates by path, which may be
+    /// another writer's receipt published at the same time. They are reported for a person to
+    /// look at; a caller **must not** delete anything on this list. Empty when nothing is known
+    /// to remain.
     pub left_behind: Vec<String>,
     /// The ignore file (`.parley-vous/.gitignore`, §5.2) this placement created, whatever
     /// location the receipt then took: it is linked into place before the repository's receipt is
@@ -310,7 +316,8 @@ fn join(dir: &str, name: &str) -> String {
 const FIX_IGNORE: &str =
     "make .parley-vous/.gitignore a line consisting of * with no negation that can match receipts";
 
-/// What a run has made and not been able to unmake while placing the receipt.
+/// What may remain after placing the receipt, whatever its owner, and the ignore file placement
+/// made.
 #[derive(Default)]
 struct Leftovers {
     files: Vec<String>,
@@ -380,6 +387,14 @@ fn take_back<F: Filesystem>(
         left.files.push(String::from(path));
     }
     gone
+}
+
+/// Whether a listing of a receipt directory shows `run` held: a receipt `<run>.jsonl`, its
+/// sidecar directory, or a quarantine name of it.
+pub(crate) fn names_hold(names: &[String], run: &str) -> bool {
+    names
+        .iter()
+        .any(|n| n.strip_suffix(".jsonl") == Some(run) || holds(n, run))
 }
 
 /// Creates the receipt, empty and exclusively, then lists its directory for evidence that already
@@ -742,14 +757,14 @@ pub(crate) enum NotPlaced {
     Held {
         /// The directory, normalised.
         dir: String,
-        /// What this attempt made and could not take back, as [`Place::left_behind`]: the run
-        /// that places a fresh id reports it with its own.
+        /// Paths that may remain after this attempt, whose owner may not be known, as
+        /// [`Place::left_behind`]: the run that places a fresh id reports them with its own.
         left_behind: Vec<String>,
         /// The ignore file this attempt created, as [`Place::ignore_created`]: the run that
         /// places a fresh id finds it there and declares it all the same.
         ignore_created: Option<String>,
     },
-    /// No location can be used. The paths are what this placement made and could not show gone.
+    /// No location can be used. The paths may remain, and their owner may not be known.
     Failed(StartupFailure, Vec<String>),
 }
 
@@ -777,8 +792,8 @@ pub(crate) fn held_failure(run: &str, dir: &str, remedy: &str) -> StartupFailure
 /// [`StartupFailure`] with `startup.secret_in_path` when the state location's path carries a
 /// declared secret, and with `startup.receipt_unwritable` when it cannot be created, or has no
 /// base (no usable `XDG_STATE_HOME` and no home directory), or the working directory is unknown.
-/// The failure names the repository cause and the state cause. A receipt this call created is not
-/// left behind by a failure. A run id that evidence in the directory the receipt would go to
+/// The failure names the repository cause and the state cause, and any path that may remain after
+/// it (whose owner may not be known: a caller must not delete it). A run id that evidence in the directory the receipt would go to
 /// already holds (a receipt, a sidecar directory, a receipt retention set aside) is refused with
 /// `startup.receipt_unwritable`, and no other location is tried with it: a run started with
 /// [`reserve_run`](crate::write::reserve_run) picks a fresh id instead.
@@ -802,11 +817,11 @@ pub fn place_receipt<F: Filesystem, E: Environment>(
             ),
             NotPlaced::Failed(failure, left) => (failure, left),
         };
-        // This call returns no place to report them in, so what it made and could not show gone
-        // is named in what the failure says.
+        // This call returns no place to report them in, so the paths that may remain are named in
+        // what the failure says. Their owner may not be known.
         if !left.is_empty() {
             failure.problem = format!(
-                "{}; this placement left what it could not take back: {}",
+                "{}; these may remain, and may not be this writer's: {}",
                 failure.problem,
                 left.join(", ")
             );
