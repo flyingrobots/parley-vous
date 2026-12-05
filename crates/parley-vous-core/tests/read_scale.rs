@@ -3,7 +3,7 @@
 //! histories in the in-memory filesystem.
 //!
 //! The receipts are written as protocol lines by the query tests' builders (head, step, a
-//! warning or an error, a result, end), five records each, not through the writer: generating
+//! warning, a result or an error, end), exactly five records each, not through the writer: generating
 //! 100,000 records through the writer is much slower and measures the writer, not the reader.
 //!
 //! `measures_one_thousand_records` runs in every `cargo test` (the smallest size, as a smoke
@@ -29,11 +29,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use parley_vous_core::read::{
-    LoadOptions, OpenRequest, QueryOptions, RecordRequest, load_receipts, open_records,
-    query_receipts,
+    LoadOptions, OpenOutcome, OpenOutcomeKind, OpenRequest, QueryOptions, RecordRequest,
+    load_receipts, open_records, query_receipts,
 };
 use read_query_common::{
-    DAY, Kind, T0, WIDE, World, end, head, request, result, rich, run_id, step,
+    DAY, T0, WIDE, World, end, error, head, request, result, run_id, step, warning,
 };
 use serde_json::json;
 
@@ -87,18 +87,54 @@ fn measure<T>(f: impl FnOnce() -> T) -> (T, Duration, usize) {
     (out, took, PEAK.load(Ordering::Relaxed) - base)
 }
 
-/// `records` records in receipts of five, a fifth of them failed and a fifth warned.
+/// `records` records in receipts of exactly five (head, step, a warning, a result or an error,
+/// end): a fifth of the runs failed.
 fn spread(records: u32) -> World {
     let mut w = World::new();
     for i in 0..records / 5 {
-        let kind = match i % 5 {
-            0 => Kind::Failed,
-            1 => Kind::Warned,
-            _ => Kind::Ok,
+        let run = run_id(i);
+        let at = T0 - DAY + u64::from(i) * 10;
+        let failed = i % 5 == 0;
+        let fourth = if failed {
+            error(&run, 4, at + 3)
+        } else {
+            result(&run, 4, at + 3)
         };
-        rich(&mut w, &run_id(i), T0 - DAY + u64::from(i), kind);
+        w.receipt(
+            &run,
+            &[
+                head(&run, 1, at),
+                step(&run, 2, at + 1),
+                warning(&run, 3, at + 2),
+                fourth,
+                end(&run, 5, at + 4, if failed { 2 } else { 0 }),
+            ],
+        );
     }
     w
+}
+
+/// Twenty ids that exist in `w`: seq 1 of twenty runs, or twenty seqs of one run.
+fn ids(shape: Shape) -> Vec<RecordRequest> {
+    (0..20)
+        .map(|i| match shape {
+            Shape::OneReceipt => RecordRequest {
+                run: Some(run_id(0)),
+                seq: Some(json!(i + 1)),
+            },
+            Shape::Spread | Shape::Tiny => RecordRequest {
+                run: Some(run_id(i)),
+                seq: Some(json!(1)),
+            },
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy)]
+enum Shape {
+    Spread,
+    OneReceipt,
+    Tiny,
 }
 
 /// One receipt of `records` records: a head, results, an end.
@@ -130,12 +166,12 @@ fn tiny(records: u32) -> World {
 }
 
 /// One row of the table: the shape, the records, and each phase's time and peak memory.
-fn row(shape: &str, records: u32, w: &mut World) {
+fn row(label: &str, shape: Shape, records: u32, w: &mut World) {
     let opts = QueryOptions::default();
     let (load, load_time, load_peak) =
         measure(|| load_receipts(&w.fs, &w.env, &LoadOptions::default()).unwrap());
     let loaded: usize = load.bundles.iter().map(|b| b.records.len()).sum();
-    assert!(loaded >= usize::try_from(records).unwrap() / 2, "{loaded}");
+    assert_eq!(loaded, usize::try_from(records).unwrap(), "{label}");
     drop(load);
     let ask = request("everything", WIDE);
     let (answer, query_time, query_peak) = measure(|| {
@@ -152,14 +188,7 @@ fn row(shape: &str, records: u32, w: &mut World) {
     });
     drop(answer);
     let open = OpenRequest {
-        records: Some(
-            (0..20)
-                .map(|i| RecordRequest {
-                    run: Some(run_id(i)),
-                    seq: Some(json!(1)),
-                })
-                .collect(),
-        ),
+        records: Some(ids(shape)),
         asker: ask.asker.clone(),
         view: ask.view.clone(),
         window: ask.window.clone(),
@@ -177,9 +206,19 @@ fn row(shape: &str, records: u32, w: &mut World) {
         )
         .unwrap()
     });
-    drop(opened);
+    let OpenOutcome::Answered(answer) = opened else {
+        panic!("{label}: the drill-down did not answer");
+    };
+    assert_eq!(answer.opened.len(), 20, "{label}");
+    assert!(
+        answer
+            .opened
+            .iter()
+            .all(|o| o.outcome == OpenOutcomeKind::Opened),
+        "{label}: every id opens"
+    );
     println!(
-        "| {shape} | {records} | {} | {} | {} | {} | {} | {} |",
+        "| {label} | {records} | {} | {} | {} | {} | {} | {} |",
         load_time.as_millis(),
         load_peak / 1024 / 1024,
         query_time.as_millis(),
@@ -191,7 +230,7 @@ fn row(shape: &str, records: u32, w: &mut World) {
 
 #[test]
 fn measures_one_thousand_records() {
-    row("receipts of five", 1_000, &mut spread(1_000));
+    row("receipts of five", Shape::Spread, 1_000, &mut spread(1_000));
 }
 
 #[test]
@@ -201,9 +240,29 @@ fn measures_large_histories() {
         "| shape | records | load ms | load peak MiB | query ms | query peak MiB | drill-down ms | drill-down peak MiB |"
     );
     println!("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+    // Each shape at more than one size, so its growth is measured against itself.
     for records in [1_000, 10_000, 100_000] {
-        row("receipts of five", records, &mut spread(records));
+        row(
+            "receipts of five",
+            Shape::Spread,
+            records,
+            &mut spread(records),
+        );
     }
-    row("one receipt", 100_000, &mut one_receipt(100_000));
-    row("one record per receipt", 100_000, &mut tiny(100_000));
+    for records in [10_000, 100_000] {
+        row(
+            "one receipt",
+            Shape::OneReceipt,
+            records,
+            &mut one_receipt(records),
+        );
+    }
+    for records in [10_000, 100_000] {
+        row(
+            "one record per receipt",
+            Shape::Tiny,
+            records,
+            &mut tiny(records),
+        );
+    }
 }
