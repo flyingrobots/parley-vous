@@ -50,6 +50,7 @@ where
             status = ERROR_STATUS;
         }
     }
+    let left = run.started().place.left_behind.clone();
     let (outcome, status) = match run.end(host.fs, host.clock, host.streams, status) {
         Ok(ended) => (outcome::code(outcome::RUN_DISCOVERED), ended.status),
         Err(refusal) => {
@@ -62,7 +63,7 @@ where
         status,
         line,
         stderr_refused: false,
-        left: None,
+        left: Some(left),
     }
 }
 
