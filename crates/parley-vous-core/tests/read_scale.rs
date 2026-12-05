@@ -7,7 +7,10 @@
 //! 100,000 records through the writer is much slower and measures the writer, not the reader.
 //!
 //! `measures_one_thousand_records` runs in every `cargo test` (the smallest size, as a smoke
-//! test). The larger sizes are opt-in, and their numbers are only meaningful in a release build:
+//! test). The larger sizes are opt-in, and their numbers are only meaningful in a release build.
+//! `measures_the_direct_drill_down` sets the drill-down's direct path (`load_runs`, which reads
+//! only the receipts the ids name) beside the full load it replaced, counting the files and bytes
+//! each reads (flyingrobots/parley-vous#432):
 //!
 //! ```sh
 //! cargo test --release -p parley-vous-core --test read_scale -- --ignored --nocapture
@@ -22,16 +25,19 @@
     reason = "a measurement harness: it fails loudly and prints what it measured"
 )]
 
+mod read_direct_common;
 mod read_query_common;
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use parley_vous_core::read::{
     LoadOptions, OpenOutcome, OpenOutcomeKind, OpenRequest, QueryOptions, RecordRequest,
-    load_receipts, open_records, query_receipts,
+    Resolution, load_receipts, load_runs, open_records, query_receipts,
 };
+use read_direct_common::Counted;
 use read_query_common::{
     DAY, T0, WIDE, World, end, error, head, request, result, run_id, step, warning,
 };
@@ -246,6 +252,114 @@ fn row(label: &str, shape: Shape, records: u32, w: &mut World) {
 fn measures_one_thousand_records() {
     let _alone = alone();
     row("receipts of five", Shape::Spread, 1_000, &mut spread(1_000));
+    direct_row("receipts of five", Shape::Spread, 1_000, &mut spread(1_000));
+}
+
+/// The full load and the direct path for the runs `ids(shape)` names, side by side: time, peak
+/// memory above what was live, and the files and bytes each read; then the drill-down itself,
+/// which takes the direct path.
+fn direct_row(label: &str, shape: Shape, records: u32, w: &mut World) {
+    let opts = LoadOptions::default();
+    let asked = ids(shape);
+    let runs: BTreeSet<String> = asked.iter().filter_map(|id| id.run.clone()).collect();
+    let full_fs = Counted::new(&w.fs);
+    let (full, full_time, full_peak) = measure(|| load_receipts(&full_fs, &w.env, &opts).unwrap());
+    let full_read = full_fs.tally();
+    let loaded: usize = full.bundles.iter().map(|b| b.records.len()).sum();
+    assert_eq!(loaded, usize::try_from(records).unwrap(), "{label}");
+    drop(full);
+    let direct_fs = Counted::new(&w.fs);
+    let (direct, direct_time, direct_peak) =
+        measure(|| load_runs(&direct_fs, &w.env, &opts, &runs).unwrap());
+    let direct_read = direct_fs.tally();
+    assert_eq!(direct.resolution, Resolution::Direct, "{label}");
+    assert_eq!(direct.load.bundles.len(), runs.len(), "{label}");
+    assert_eq!(
+        direct_read.files.len(),
+        runs.len(),
+        "{label}: one receipt read per run named"
+    );
+    drop(direct);
+    let ask = request("everything", WIDE);
+    let open = OpenRequest {
+        records: Some(asked),
+        asker: ask.asker.clone(),
+        view: ask.view.clone(),
+        window: ask.window.clone(),
+        ..OpenRequest::default()
+    };
+    let (opened, open_time, open_peak) = measure(|| {
+        open_records(
+            &mut w.fs,
+            &w.env,
+            &mut w.clock,
+            &mut w.random,
+            &mut w.streams,
+            &open,
+            &QueryOptions::default(),
+        )
+        .unwrap()
+    });
+    let OpenOutcome::Answered(answer) = opened else {
+        panic!("{label}: the drill-down did not answer");
+    };
+    assert_eq!(answer.resolution, Resolution::Direct, "{label}");
+    assert!(
+        answer
+            .opened
+            .iter()
+            .all(|o| o.outcome == OpenOutcomeKind::Opened),
+        "{label}: every id opens"
+    );
+    println!(
+        "| {label} | {records} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+        full_time.as_millis(),
+        full_peak / 1024,
+        full_read.files.len(),
+        full_read.bytes / 1024,
+        direct_time.as_micros(),
+        direct_peak / 1024,
+        direct_read.files.len(),
+        direct_read.bytes / 1024,
+        open_time.as_micros(),
+        open_peak / 1024,
+    );
+}
+
+#[test]
+#[ignore = "a measurement: run with --release --ignored --nocapture"]
+fn measures_the_direct_drill_down() {
+    let _alone = alone();
+    println!(
+        "| shape | records | full load ms | full load peak KiB | full load files read | full load KiB read | direct µs | direct peak KiB | direct files read | direct KiB read | drill-down µs | drill-down peak KiB |"
+    );
+    println!(
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
+    );
+    for records in [1_000, 10_000, 100_000] {
+        direct_row(
+            "receipts of five",
+            Shape::Spread,
+            records,
+            &mut spread(records),
+        );
+    }
+    for records in [10_000, 100_000] {
+        direct_row(
+            "one receipt",
+            Shape::OneReceipt,
+            records,
+            &mut one_receipt(records),
+        );
+    }
+    for records in [10_000, 100_000] {
+        direct_row(
+            "one record per receipt",
+            Shape::Tiny,
+            records,
+            &mut tiny(records),
+        );
+    }
 }
 
 #[test]
