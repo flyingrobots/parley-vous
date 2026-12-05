@@ -28,6 +28,30 @@
           },
           "minItems": 1,
           "description": "The JSON Pointers (RFC 6901) the outcome names, such as the members of a payload that do not match; never a value."
+        },
+        "expected": {
+          "type": "string",
+          "minLength": 1,
+          "description": "On bridge.unknown_schema only (ADR 0001, Table 7): what the operation takes where the pair was given: the payload type's name (StartConfiguration) for a payload's own _schema, or the id@version of the protocol message it expects (parley-vous.query@1.0.0) for an embedded one."
+        },
+        "given": {
+          "type": "object",
+          "required": [
+            "id",
+            "version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The schema's id, as given."
+            },
+            "version": {
+              "type": "string",
+              "description": "The schema's version, as given."
+            }
+          },
+          "description": "On bridge.unknown_schema only (ADR 0001, Table 7): the complete _schema pair given, as written. It is a pair of strings, never any other value of the payload."
         }
       },
       "description": "What happened: the run ended, or why it could not."

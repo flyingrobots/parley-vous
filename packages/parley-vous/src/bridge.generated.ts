@@ -83,6 +83,10 @@ export interface Outcome {
     code: string;
     /** The JSON Pointers (RFC 6901) the outcome names, such as the members of a payload that do not match; never a value. */
     pointers?: string[];
+    /** On bridge.unknown_schema only (ADR 0001, Table 7): what the operation takes where the pair was given: the payload type's name (StartConfiguration) for a payload's own _schema, or the id@version of the protocol message it expects (parley-vous.query@1.0.0) for an embedded one. */
+    expected?: string;
+    /** On bridge.unknown_schema only (ADR 0001, Table 7): the complete _schema pair given, as written. It is a pair of strings, never any other value of the payload. */
+    given?: SchemaPair;
 }
 /** The reader's answer. */
 export interface ReadAnswer {
@@ -95,6 +99,12 @@ export interface ReadAnswer {
 export interface ReadRequest {
     /** The parley-vous.query record the read writes, built as an emitted record is: event query, its _schema pair, and no t, seq or run, which the read's own run gives it. Carried as it is; the core holds it to its schema. */
     query: Record<string, unknown>;
+}
+export interface SchemaPair {
+    /** The schema's id, as given. */
+    id: string;
+    /** The schema's version, as given. */
+    version: string;
 }
 /** How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them. */
 export interface StartConfiguration {

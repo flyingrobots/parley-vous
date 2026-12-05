@@ -130,6 +130,10 @@ fn every_result_reads_as_the_payload_its_operation_returns() {
         }
         .unwrap_or_else(|e| panic!("{op}: {e}: {result}"));
         assert!(format::code(&outcome.code), "{op}: {}", outcome.code);
+        // Only bridge.unknown_schema names the type expected and the pair given, and it always does.
+        let unknown = outcome.code == "bridge.unknown_schema";
+        assert_eq!(outcome.expected.is_some(), unknown, "{op}: {result}");
+        assert_eq!(outcome.given.is_some(), unknown, "{op}: {result}");
         for pointer in outcome.pointers.iter().flatten() {
             assert!(format::json_pointer(pointer), "{op}: {pointer}");
         }
@@ -297,6 +301,23 @@ fn a_complete_schema_pair_on_a_payload_is_unknown_schema_and_an_incomplete_one_i
     assert_eq!(
         (code(&unknown), pointers(&unknown)),
         ("bridge.unknown_schema", vec!["/_schema"])
+    );
+    // Table 7: the refusal names the type the operation takes and the pair given.
+    assert_eq!(unknown["outcome"]["expected"], "StartConfiguration");
+    assert_eq!(
+        unknown["outcome"]["given"],
+        json!({"id": "x.config", "version": "1.0.0"})
+    );
+    let declared = start(
+        &mut bridge,
+        &mut world,
+        &COUNT.replacen('{', r#"{"_schema":{"id":"x.tool","version":"2"},"#, 1),
+        r#"{"argv":[]}"#,
+    );
+    assert_eq!(declared["outcome"]["expected"], "ToolDeclaration");
+    assert_eq!(
+        declared["outcome"]["given"],
+        json!({"id": "x.tool", "version": "2"})
     );
     let half = r#"{"argv":[],"_schema":{"id":"x.config"}}"#;
     let invalid = start(&mut bridge, &mut world, COUNT, half);
@@ -551,6 +572,11 @@ fn a_query_of_another_schema_pair_is_unknown_schema() {
     assert_eq!(
         (code(&answer), pointers(&answer)),
         ("bridge.unknown_schema", vec!["/query/_schema"])
+    );
+    assert_eq!(answer["outcome"]["expected"], "parley-vous.query@1.0.0");
+    assert_eq!(
+        answer["outcome"]["given"],
+        json!({"id": "parley-vous.query", "version": "9.9.9"})
     );
 }
 

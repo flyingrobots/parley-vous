@@ -105,6 +105,15 @@ class OutcomesAndTraps(unittest.TestCase):
         core = Probe(ENGINE, MODULE, MemoryHost())
         self.assertEqual(core.bridge_close(0xFFFF_FFFF), b'{"outcome":{"code":"bridge.unknown_handle"}}')
 
+    def test_a_complete_schema_pair_names_the_type_expected_and_the_pair_given(self) -> None:
+        # Oracle: ADR 0001 Table 7, schema identity.
+        core = Probe(ENGINE, MODULE, MemoryHost())
+        configuration = b'{"argv":[],"_schema":{"id":"x.config","version":"1.0.0"}}'
+        self.assertEqual(
+            core.bridge_start(payload(CALLS[1]["declaration"]), configuration),
+            b'{"outcome":{"code":"bridge.unknown_schema","pointers":["/_schema"],"expected":"StartConfiguration","given":{"id":"x.config","version":"1.0.0"}}}',
+        )
+
     def test_a_clock_that_throws_during_start_traps_the_call(self) -> None:
         class BrokenClock(MemoryHost):
             def wall(self) -> int:

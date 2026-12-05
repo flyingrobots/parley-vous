@@ -97,6 +97,14 @@ if (modulePath === undefined) {
       const bridge = instantiate(module, new MemoryHost().ports()).bridge;
       expect(strict.decode(bridge.close(0xffff_ffff))).toBe('{"outcome":{"code":"bridge.unknown_handle"}}');
     });
+    test("a complete _schema pair on a payload names the type expected and the pair given", () => {
+      // Oracle: ADR 0001 Table 7, schema identity.
+      const bridge = instantiate(module, new MemoryHost().ports()).bridge;
+      const configuration = utf8.encode('{"argv":[],"_schema":{"id":"x.config","version":"1.0.0"}}');
+      expect(strict.decode(bridge.start(declaration, configuration))).toBe(
+        '{"outcome":{"code":"bridge.unknown_schema","pointers":["/_schema"],"expected":"StartConfiguration","given":{"id":"x.config","version":"1.0.0"}}}',
+      );
+    });
     test("a clock that throws during start traps the call, and the error reaches the adapter", () => {
       const host = new MemoryHost();
       const ports = { ...host.ports(), wall: (): bigint => { throw new Error("the clock failed"); } };

@@ -167,6 +167,20 @@ pub struct Outcome {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub pointers: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    /// On bridge.unknown_schema only (ADR 0001, Table 7): what the operation takes where the pair was given: the payload type's name (StartConfiguration) for a payload's own \_schema, or the id@version of the protocol message it expects (parley-vous.query@1.0.0) for an embedded one.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_outcome_expected",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub expected: ::core::option::Option<::alloc::string::String>,
+    /// On bridge.unknown_schema only (ADR 0001, Table 7): the complete \_schema pair given, as written. It is a pair of strings, never any other value of the payload.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_outcome_given",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub given: ::core::option::Option<SchemaPair>,
 }
 /// The reader's answer.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -190,6 +204,14 @@ pub struct ReadAnswer {
 pub struct ReadRequest {
     /// The parley-vous.query record the read writes, built as an emitted record is: event query, its \_schema pair, and no t, seq or run, which the read's own run gives it. Carried as it is; the core holds it to its schema.
     pub query: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SchemaPair {
+    /// The schema's id, as given.
+    pub id: ::alloc::string::String,
+    /// The schema's version, as given.
+    pub version: ::alloc::string::String,
 }
 /// How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -339,6 +361,16 @@ fn deserialize_end_outcome_status<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
     refuse_null_field(deserializer, "status")
+}
+fn deserialize_outcome_expected<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "expected")
+}
+fn deserialize_outcome_given<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<SchemaPair>, D::Error> {
+    refuse_null_field(deserializer, "given")
 }
 fn deserialize_outcome_pointers<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

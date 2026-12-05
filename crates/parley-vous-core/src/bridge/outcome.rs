@@ -55,6 +55,8 @@ pub(super) fn code(code: &str) -> Outcome {
     Outcome {
         code: code.to_owned(),
         pointers: None,
+        expected: None,
+        given: None,
     }
 }
 
@@ -65,6 +67,8 @@ pub(super) fn pointing(code: &str, mut pointers: Vec<String>) -> Outcome {
     Outcome {
         code: code.to_owned(),
         pointers: (!pointers.is_empty()).then_some(pointers),
+        expected: None,
+        given: None,
     }
 }
 

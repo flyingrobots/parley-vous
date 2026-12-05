@@ -81,11 +81,13 @@ class Identity(_IdentityRequired):
     bridgeSetDigest: The bridgeSetDigest of the bridge's payload schemas the core was built with, from generated/manifest.json.
     """
 _OutcomeRequired = TypedDict('_OutcomeRequired', {'code': str})
-_OutcomeOptional = TypedDict('_OutcomeOptional', {'pointers': List[str]}, total=False)
+_OutcomeOptional = TypedDict('_OutcomeOptional', {'pointers': List[str], 'expected': str, 'given': 'SchemaPair'}, total=False)
 
 class Outcome(_OutcomeRequired, _OutcomeOptional):
     """code: The outcome's stable code (ADR 0001, Decision 3 and Table 7): the operation's code for what happened, a refusal's included. An adapter passes a code it does not know through under that code, and never maps it to success.
     pointers: The JSON Pointers (RFC 6901) the outcome names, such as the members of a payload that do not match; never a value.
+    expected: On bridge.unknown_schema only (ADR 0001, Table 7): what the operation takes where the pair was given: the payload type's name (StartConfiguration) for a payload's own _schema, or the id@version of the protocol message it expects (parley-vous.query@1.0.0) for an embedded one.
+    given: On bridge.unknown_schema only (ADR 0001, Table 7): the complete _schema pair given, as written. It is a pair of strings, never any other value of the payload.
     """
 _ReadAnswerRequired = TypedDict('_ReadAnswerRequired', {'outcome': Outcome})
 _ReadAnswerOptional = TypedDict('_ReadAnswerOptional', {'answer': Dict[str, Any]}, total=False)
@@ -102,6 +104,12 @@ class ReadRequest(_ReadRequestRequired):
     """A question for the reader.
 
     query: The parley-vous.query record the read writes, built as an emitted record is: event query, its _schema pair, and no t, seq or run, which the read's own run gives it. Carried as it is; the core holds it to its schema.
+    """
+_SchemaPairRequired = TypedDict('_SchemaPairRequired', {'id': str, 'version': str})
+
+class SchemaPair(_SchemaPairRequired):
+    """id: The schema's id, as given.
+    version: The schema's version, as given.
     """
 _StartConfigurationRequired = TypedDict('_StartConfigurationRequired', {'argv': List[str]})
 _StartConfigurationOptional = TypedDict('_StartConfigurationOptional', {'session': str, 'inv': str}, total=False)
