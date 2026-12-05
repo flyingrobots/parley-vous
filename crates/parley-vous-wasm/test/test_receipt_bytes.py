@@ -23,7 +23,10 @@ class ReceiptBytes(unittest.TestCase):
                 host = MemoryHost()
                 host.create_dir_all(DIRECTORY, "default")
                 host.create_new(PATH, bytes(source), "default")
-                answer = json.loads(Probe(ENGINE, MODULE, host).bridge_read(QUERY))
+                response = Probe(ENGINE, MODULE, host).bridge_read(QUERY)
+                expected = "read-malformed.json" if malformed else "read-valid.json"
+                self.assertEqual(response, (FIXTURES / expected).read_bytes())
+                answer = json.loads(response)
                 self.assertEqual((answer["outcome"]["code"], answer["status"], answer["recorded"]),
                                  ("read.recorded", 0, True))
                 events = [r["event"] for r in answer["answer"]["records"] if r["run"] == RUN]
@@ -39,6 +42,8 @@ class ReceiptBytes(unittest.TestCase):
                     return Err(FsError("other", "fixture append failure"))
                 return super().append(path, data, if_absent)
 
-        answer = json.loads(Probe(ENGINE, MODULE, FailQueryAppend()).bridge_read(QUERY))
+        response = Probe(ENGINE, MODULE, FailQueryAppend()).bridge_read(QUERY)
+        self.assertEqual(response, (FIXTURES / "read-append-fault.json").read_bytes())
+        answer = json.loads(response)
         self.assertEqual((answer["outcome"]["code"], answer["status"], answer["recorded"]),
                          ("read.unrecorded", 4, False))

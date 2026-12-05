@@ -684,10 +684,17 @@ fn read_classifies_the_original_receipt_bytes() {
         let path = format!("{dir}/{RUN}.jsonl");
         world.fs.create_dir_all(dir, Access::Default).unwrap();
         world.fs.create_new(&path, &bytes, Access::Default).unwrap();
-        let answer = value(Bridge::read(
+        let bytes_out = Bridge::read(
             &mut world.host(),
             include_bytes!("fixtures/bridge/boundary-query.json"),
-        ));
+        );
+        let fixture = if malformed {
+            "read-malformed.json"
+        } else {
+            "read-valid.json"
+        };
+        bridge_world::assert_read_response(fixture, &bytes_out);
+        let answer = value(bytes_out);
         assert_eq!(code(&answer), "read.recorded");
         assert_eq!(answer["status"], json!(0));
         assert_eq!(answer["recorded"], json!(true));
@@ -717,6 +724,12 @@ fn transcript_keeps_omission_distinct_from_explicit_null() {
     let started: Value = serde_json::from_str(started).unwrap();
     assert_eq!(code(&started), "run.started");
     assert!(started["line"].get("session").is_none());
+    let path = started["line"]["paths"]["receipt"].as_str().unwrap();
+    let receipt = transcript.world.fs.read(path).unwrap();
+    let head =
+        serde_json::from_slice::<Value>(receipt.split(|b| *b == b'\n').next().unwrap()).unwrap();
+    assert_eq!(head["argv"], json!(["count", "count", "--", "café🚀"]));
+
     let omitted: Value = serde_json::from_str(omitted).unwrap();
     let explicit: Value = serde_json::from_str(explicit).unwrap();
     assert_eq!(code(&omitted), "write.written");

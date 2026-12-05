@@ -39,6 +39,15 @@ pub const WALL: i64 = 1_796_181_228_333;
 /// The fixtures directory of the bridge.
 pub const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/bridge");
 
+/// Pins every byte of a reader response before any host-side JSON decoding.
+pub fn assert_read_response(name: &str, bytes: &[u8]) {
+    let path = std::path::Path::new(FIXTURES).join(name);
+    if std::env::var("PARLEY_VOUS_BLESS").as_deref() == Ok("1") {
+        std::fs::write(&path, bytes).unwrap();
+    }
+    assert_eq!(bytes, std::fs::read(&path).expect(name), "{name}");
+}
+
 /// A filesystem that cannot hold a directory open: the core creates and appends by path.
 pub struct PathOnly(pub MemoryFilesystem);
 

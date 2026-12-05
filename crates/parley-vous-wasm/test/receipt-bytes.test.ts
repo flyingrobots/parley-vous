@@ -27,7 +27,10 @@ if (modulePath === undefined) {
       const ports = new MemoryHost().ports();
       ports.createDirAll(dir, "default");
       ports.createNew(path, bytes, "default");
-      const answer = JSON.parse(new TextDecoder().decode(instantiate(wasm, ports).bridge.read(query)));
+      const response = instantiate(wasm, ports).bridge.read(query);
+      const expected = malformed ? "read-malformed.json" : "read-valid.json";
+      expect(Buffer.from(response)).toEqual(readFileSync(new URL(expected, fixture)));
+      const answer = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(response));
       expect([answer.outcome.code, answer.status, answer.recorded]).toEqual(["read.recorded", 0, true]);
       const events = answer.answer.records.filter((r: {run: string}) => r.run === run).map((r: {event: string}) => r.event);
       expect(events).toContain("receipt.head");
@@ -42,7 +45,9 @@ if (modulePath === undefined) {
     ports.append = (path, bytes, flags) => new TextDecoder().decode(bytes).includes('"event":"query"')
       ? {err: {kind: {tag: "other"}, message: "fixture append failure"}}
       : append(path, bytes, flags);
-    const answer = JSON.parse(new TextDecoder().decode(instantiate(wasm, ports).bridge.read(query)));
+    const response = instantiate(wasm, ports).bridge.read(query);
+    expect(Buffer.from(response)).toEqual(readFileSync(new URL("read-append-fault.json", fixture)));
+    const answer = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(response));
     expect([answer.outcome.code, answer.status, answer.recorded]).toEqual(["read.unrecorded", 4, false]);
   });
 }
