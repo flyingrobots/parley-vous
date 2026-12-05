@@ -17,7 +17,7 @@ The Rust core answers a read with a digest: one `parley-vous.lens` record naming
 | --- | --- |
 | Entry (`read::lens_entry`) | `run`, `seq`; `event` as the loader read it, a tool's own token verbatim; `t` when the record has a usable one; `code` on the protocol's own `error` or `warning` (`LoadedRecord::is_protocol`) when it is the `parley-vous-code` format. Each is absent rather than filled in |
 | Section (`read::run_section`) | One per run the entries name, in the order they first name it, read off the window's records for the run: the first protocol `receipt.head` by `seq` gives `tool`, `v`, `argv` (strings only), `resolved` (an object only) and `inv`, or the first protocol `receipt.inputs` that carries an `inv` gives it; the window's `outcome`; for an `undetermined` run, `reason` `end_status_unusable` when the window holds a protocol `end` for it, else `no_end_in_window`; `head: "not_in_window"` when it holds no head; `folded: {others, records, stands_for}` on a representative |
-| Section bound (`RUN_SECTION_BYTES`, 512) | Measured on the section's text without `stands_for`: the writer's rendering, or the JSON tokens where the writer cannot render it. Whole fields are dropped in the order `resolved`, `argv`, `inv`, `v`, `tool` and named in `dropped`, which is about size alone; a string or object is never cut. A section the writer cannot write once bounded (nested past the writer's depth three levels down, or holding a number the loader keeps exactly but the writer cannot write, such as `0.1000000000000000055`) is refused: `run_section` and `digest_for` return the writer's refusal, and the read fails with `QueryError::Write` |
+| Section bound (`RUN_SECTION_BYTES`, 512) | Measured on the section's text without `stands_for`: the writer's rendering, or the JSON tokens where the writer cannot render it. Whole fields are dropped in the order `resolved`, `argv`, `inv`, `v`, `tool` and named in `dropped`, which is about size alone; a string or object is never cut. A section the writer cannot write once bounded (nested past the writer's depth three levels down, or holding a number the loader keeps exactly but the writer cannot write, such as `0.1000000000000000055`) is refused: `run_section` returns the writer's refusal, and `digest_for` returns it when the prefix it selects names the run (a candidate holding it is measured by its JSON text), so a run past the bound or a digest too small for any record does not fail for it |
 
 _Table 1. What a lens says of each record and each run._
 
@@ -45,12 +45,12 @@ The deadline is inclusive: elapsed time equal to `ms` is within it. Elapsed time
 | `bound` | `bound` | `ms` when the deadline passed, else `bytes` |
 | `phase` | `phase` | `load`, `rank` or `digest` |
 | `given` | `given` | the budget as recorded |
-| `measured` | `measured` | `ms`: the elapsed time; `bytes`: the smallest digest's size |
-| `sufficient` | `sufficient` | `ms` when the failed check was the last (only writing was left); `bytes` always, since it is exact |
+| `measured` | `measured` | `ms`: the elapsed time; `bytes`: the smallest digest's size under the stated budget, when the stated `bytes` cannot hold it |
+| `sufficient` | `sufficient` | `ms` when the failed check was the last (only writing was left); `bytes` as below, exact |
 | `at_least` | `at_least` | `ms` when phases were still to run |
 | `problem`, `remedy` | | every bound that could not be met, joined by "; and " |
 
-When both bounds fail at the last check, `sufficient.bytes` is measured with `sufficient.ms` stated in the line, so a retry with both meets both, even when `ms` gains digits.
+`measured.bytes` is the empty digest's size under the budget as the read stated it. `sufficient.bytes` is measured with `sufficient.ms` stated in the line, so a retry with both meets both even when `ms` gains digits. It is present whenever the stated `bytes` cannot hold an empty digest, and also on a decline for the deadline alone when a `bytes` is stated and the `ms` named would put the empty digest over it; the remedy then names that `bytes` too.
 
 _Table 2. A decline._ The error's `measured` and `limit` are those of `bound`; it is `retryable`.
 
@@ -65,7 +65,7 @@ _Table 2. A decline._ The error's `measured` and `limit` are those of `bound`; i
 | The runs the digest never folds | `heldBack`: runs a line was held back from | Every run whose bundle is not foldable (`Bundle::foldable`: a line quarantined, torn, held back or unreadable, or a sidecar that cannot be used) and every run with no bundle | The read applies `fold_bundles`' rule: a run with a line missing from its sequence is not shown to be the same as another |
 | The warnings for lines a read could not hold | `read.beyond_reader_limit` naming the defects' runs, and `read.number_unrepresentable` | `read.beyond_reader_limit` naming the held-back bundles' runs and the defects' (#198) | The core holds every number exactly, so it has no `number_unrepresentable` |
 | When `budget.ms` starts | Before the question is planned | Once it is accepted | A refused read touches no port, the clock included |
-| A section that cannot be written inside the line | Not bounded by depth | A field is dropped, as for size | The writer refuses a line nested past its depth |
+| A section the writer cannot write (a number the loader keeps exactly but the writer cannot write, such as `0.1000000000000000055`, or a value nested past the writer's depth in the line) | No such case: its writer writes what its loader holds, and nests without a limit | Nothing is dropped for it. When the prefix the bound selects names the run, the digest is refused and the read fails with `QueryError::Write` (wrapped in `QueryError::Unfinished`); a run past the bound, or a digest too small for any record, does not fail for it | `dropped` is about size alone, and the core does not write a line it cannot write |
 | `digest_for` | Cannot fail | Returns the writer's refusal when the line cannot be written | The line is rendered by the writer's rules |
 
 _Table 3. Differences from the TypeScript reader._
@@ -93,6 +93,7 @@ The test plan's numbers come from the TypeScript reader's fixtures. The core's t
 | RD-110d and RD-110h (the lens), RD-110g, RD-110j | `read_digest_fold.rs`, `rd_110d_…`, `rd_110g_…`, `rd_110h_…`, `rd_110j_…`. RD-110g's fold of forty names 39 others; RD-110j's 40 folded runs of four records make `loss.folded` 160 |
 | RD-40a, RD-19b (the digest's share) | `read_rank.rs`: RD-40a's digest names 20 results and excludes 80; RD-19b names 8 of 12 with 4 folded |
 | The held-back warning (#198) | `read_budget.rs`, `a_read_warns_of_lines_beyond_its_limit_…`, `the_held_back_warning_keeps_an_escaped_run_apart_…`, `the_held_back_warning_names_the_limits_…` |
+| Codex round 2 of #367 | `read_sections.rs`, `an_unwritable_section_refuses_only_a_digest_that_names_its_run`; `read_budget.rs`, `a_decline_over_both_bounds_names_a_pair_…` (`measured.bytes`) and `a_deadline_decline_names_the_bytes_its_recommended_ms_needs` |
 | Codex round 1 of #367 | `read_budget.rs`, `a_decline_over_both_bounds_names_a_pair_a_retry_meets_…`; `read_sections.rs`, `a_resolved_the_writer_cannot_write_is_refused_…`; `read_digest.rs`, `a_digest_measured_at_an_envelope_the_writer_refuses_…` and `rd_20c_the_line_is_written_at_the_wall_reading_…` (a ticking wall clock crossing a digit between the measure and the write, under an exact cap; it fails without the held wall reading) |
 
 _Table 4. Evidence, row by row._

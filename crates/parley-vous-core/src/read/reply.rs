@@ -141,7 +141,7 @@ fn past<F: Filesystem, C: Clock, S: Streams>(
     let reading = asked.deadline.check(ports.clock);
     reading.passed.then_some(Over {
         elapsed: Some(reading.elapsed),
-        bytes: None,
+        ..Over::default()
     })
 }
 
@@ -211,24 +211,32 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams>(
     // empty digest is over declines here too, beside the deadline when both fail.
     let reading = asked.deadline.check(ports.clock);
     if reading.passed || !digested.fits {
-        let bytes = if digested.fits {
+        let total = ranked.len();
+        let smallest = |query: &AcceptedQuery| {
+            let spec = DigestSpec { query, ..spec };
+            sufficient_bytes(&spec, total, digested.folded).map_err(QueryError::Write)
+        };
+        // As the read stated its budget, when the stated `bytes` cannot hold an empty digest.
+        let measured_bytes = if digested.fits {
             None
         } else {
-            // When the deadline passed too, the decline names an `ms` as well, and the line states
-            // the budget: the `bytes` that suffices is measured with the `ms` it names beside it.
-            let retry = reading
-                .passed
-                .then(|| asked.accepted.with_ms(reading.elapsed));
-            let spec = DigestSpec {
-                query: retry.as_ref().unwrap_or(&asked.accepted),
-                ..spec
-            };
-            let total = ranked.len();
-            Some(sufficient_bytes(&spec, total, digested.folded).map_err(QueryError::Write)?)
+            Some(smallest(&asked.accepted)?)
+        };
+        // The decline names an `ms` when the deadline passed, and the line states the budget, so
+        // what a retry needs is measured with that `ms` in it: against a stated `bytes` it may be
+        // more than this read's empty digest, or more than the `bytes` that held it.
+        let sufficient_bytes = match (reading.passed, asked.accepted.budget().bytes) {
+            (true, Some(stated)) => {
+                let needed = smallest(&asked.accepted.with_ms(reading.elapsed))?;
+                let over = u64::try_from(stated).map_or(true, |stated| needed > stated);
+                (measured_bytes.is_some() || over).then_some(needed)
+            }
+            _ => measured_bytes,
         };
         let over = Over {
             elapsed: reading.passed.then_some(reading.elapsed),
-            bytes,
+            measured_bytes,
+            sufficient_bytes,
         };
         return declined(ports, run, asked, (BudgetPhase::Digest, over), load);
     }

@@ -113,11 +113,12 @@ pub struct BudgetDecline {
     /// The budget the read was given, as recorded.
     pub given: QueryBudget,
     /// What was measured against each bound that could not be met: the elapsed milliseconds,
-    /// rounded up, and the size of the smallest digest.
+    /// rounded up, and the size of the smallest digest under the budget as the read stated it.
     pub measured: BudgetFigures,
     /// A budget that would have been enough for this read over this history: the elapsed time when
-    /// the check that failed was the last (only writing was left), and the smallest digest's size,
-    /// which is exact.
+    /// the check that failed was the last (only writing was left), and the smallest digest's size
+    /// with that budget stated in its line, which is exact. `bytes` is present when the stated
+    /// `bytes` cannot hold an empty digest, or when the `ms` named here would put it over them.
     pub sufficient: BudgetFigures,
     /// A budget known to be needed but not known to be enough: the elapsed time when the read
     /// stopped with phases still to run.
@@ -192,12 +193,18 @@ impl Deadline {
     }
 }
 
-/// What could not be met: the time spent when the deadline passed, and the smallest sufficient
-/// `bytes` when a digest naming no records is over the stated bound.
+/// What could not be met, and what a retry needs.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Over {
+    /// The time spent, when the deadline passed.
     pub(super) elapsed: Option<u64>,
-    pub(super) bytes: Option<u64>,
+    /// The size of a digest naming no records, under the budget as the read stated it, when that
+    /// is over the stated `bytes`.
+    pub(super) measured_bytes: Option<u64>,
+    /// The smallest `bytes` a retry needs, under the budget the decline names: its `ms` stated in
+    /// the line. Present when the stated `bytes` cannot hold a digest naming no records, or when
+    /// the `ms` the decline names would put it over the stated `bytes`.
+    pub(super) sufficient_bytes: Option<u64>,
 }
 
 /// The decline for what could not be met at `phase`; `last` is whether that was the read's last
@@ -231,14 +238,22 @@ pub(super) fn decline(
             )
         });
     }
-    if let Some(bytes) = over.bytes {
-        let stated = given.bytes.unwrap_or_default();
+    let stated = given.bytes.unwrap_or_default();
+    if let Some(bytes) = over.measured_bytes {
         problems.push(format!(
             "budget.bytes of {stated} cannot hold even a digest naming no records, whose line is {bytes} bytes"
         ));
-        remedies.push(format!(
-            "state budget.bytes of {bytes} or more for a digest naming no records; each record it names adds its entry, and its run's section the first time that run is named"
-        ));
+    }
+    if let Some(bytes) = over.sufficient_bytes {
+        remedies.push(if over.measured_bytes.is_some() {
+            format!(
+                "state budget.bytes of {bytes} or more for a digest naming no records; each record it names adds its entry, and its run's section the first time that run is named"
+            )
+        } else {
+            format!(
+                "state budget.bytes of {bytes} or more as well: the digest states its budget, and with that ms its line naming no records is {bytes} bytes, over the {stated} stated"
+            )
+        });
     }
     BudgetDecline {
         bound,
@@ -248,11 +263,11 @@ pub(super) fn decline(
         given: given.clone(),
         measured: BudgetFigures {
             ms: over.elapsed,
-            bytes: over.bytes,
+            bytes: over.measured_bytes,
         },
         sufficient: BudgetFigures {
             ms: over.elapsed.filter(|_| last),
-            bytes: over.bytes,
+            bytes: over.sufficient_bytes,
         },
         at_least: BudgetFigures {
             ms: over.elapsed.filter(|_| !last),

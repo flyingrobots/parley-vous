@@ -151,6 +151,18 @@ pub fn run_section(
     outcome: Option<Outcome>,
     fold: Option<&RunFold>,
 ) -> Result<RunSection, Refusal> {
+    let section = bound_section(section_of(run, own, outcome, fold));
+    writable(&section)?;
+    Ok(section)
+}
+
+/// What a lens says about `run`, unbounded: [`run_section`]'s fields read off `own`.
+fn section_of(
+    run: &str,
+    own: &[&LoadedRecord],
+    outcome: Option<Outcome>,
+    fold: Option<&RunFold>,
+) -> RunSection {
     let mut in_seq = own.to_vec();
     in_seq.sort_by_key(|r| r.seq);
     let head = in_seq.iter().find(|r| r.is_protocol("receipt.head"));
@@ -173,7 +185,7 @@ pub fn run_section(
             RunReason::NoEndInWindow
         }
     });
-    let whole = RunSection {
+    RunSection {
         run: run.to_owned(),
         tool: non_empty(field("tool")).map(ToOwned::to_owned),
         v: non_empty(field("v")).map(ToOwned::to_owned),
@@ -191,8 +203,7 @@ pub fn run_section(
         }),
         dropped: None,
         extra: Map::new(),
-    };
-    bound_section(whole)
+    }
 }
 
 fn run_outcome(outcome: Outcome) -> RunOutcome {
@@ -204,8 +215,8 @@ fn run_outcome(outcome: Outcome) -> RunOutcome {
 }
 
 /// Drops whole fields, in [`DROPPABLE`]'s order, until the section's text is at most
-/// [`RUN_SECTION_BYTES`], then holds what is left to what the writer can write in the line.
-fn bound_section(mut section: RunSection) -> Result<RunSection, Refusal> {
+/// [`RUN_SECTION_BYTES`]. Whether the writer can write what is left is [`writable`]'s question.
+fn bound_section(mut section: RunSection) -> RunSection {
     let mut dropped = Vec::new();
     for field in DROPPABLE {
         if section_bytes(&section) <= RUN_SECTION_BYTES {
@@ -223,8 +234,7 @@ fn bound_section(mut section: RunSection) -> Result<RunSection, Refusal> {
             section.dropped = Some(dropped.clone());
         }
     }
-    writable(&section)?;
-    Ok(section)
+    section
 }
 
 /// The size of a section's text without the ids its fold names: the writer's text where the
@@ -382,8 +392,18 @@ fn line_bytes(lens: &Lens) -> Result<usize, Refusal> {
 /// The size of a candidate line in the byte search, its newline included. The search's candidates
 /// differ from one another and from the line [`digest_for`] returns, which [`line_bytes`] checks,
 /// only in how many entries and sections they hold, so the size is the same and the check once.
+///
+/// A candidate holding a section the writer cannot write is measured by its JSON text, every number
+/// as its token: the bound then decides whether the prefix reaches that section, and a prefix that
+/// does is refused for it.
 fn candidate_bytes(lens: &Lens) -> Result<usize, Refusal> {
-    render_lens(lens, crate::write::render_record_unchecked).map(|line| line.len())
+    match render_lens(lens, crate::write::render_record_unchecked) {
+        Ok(line) => Ok(line.len()),
+        Err(Refusal::Unrepresentable { .. } | Refusal::TooDeep) => serde_json::to_string(lens)
+            .map(|text| text.len() + 1)
+            .map_err(|_| Refusal::Unreadable(String::from("the lens does not serialise"))),
+        Err(other) => Err(other),
+    }
 }
 
 /// The smallest `budget.bytes` under which this query's digest, over a window `total` records
@@ -466,8 +486,11 @@ pub fn digest_for<'a>(
     for record in ranked {
         by_run.entry(record.run.as_str()).or_default().push(record);
     }
-    // Each run the capped entries name, with the length of the shortest prefix that names it.
-    let mut sections: Vec<(usize, RunSection)> = Vec::new();
+    // Each run the capped entries name, with the length of the shortest prefix that names it and,
+    // when the writer cannot write its section, why. A refusal is the digest's only once the
+    // prefix it returns names the run: a run past the byte bound, or a digest too small for any
+    // record, does not fail for it.
+    let mut sections: Vec<(usize, RunSection, Option<Refusal>)> = Vec::new();
     let mut seen: BTreeSet<&str> = BTreeSet::new();
     for (at, entry) in entries.iter().enumerate() {
         if seen.insert(entry.run.as_str()) {
@@ -475,8 +498,10 @@ pub fn digest_for<'a>(
                 .get(entry.run.as_str())
                 .map_or(&[][..], Vec::as_slice);
             let outcome = outcomes.and_then(|o| o.get(&entry.run)).copied();
-            let section = run_section(&entry.run, own, outcome, folding.folds.get(&entry.run))?;
-            sections.push((at + 1, section));
+            let fold = folding.folds.get(&entry.run);
+            let section = bound_section(section_of(&entry.run, own, outcome, fold));
+            let refusal = writable(&section).err();
+            sections.push((at + 1, section, refusal));
         }
     }
     let counts = (ranked.len(), folding.folded);
@@ -485,8 +510,8 @@ pub fn digest_for<'a>(
         let kept = entries.iter().take(keep).cloned().collect();
         let runs = sections
             .iter()
-            .filter(|(from, _)| *from <= keep)
-            .map(|(_, s)| s.clone())
+            .filter(|(from, _, _)| *from <= keep)
+            .map(|(_, s, _)| s.clone())
             .collect();
         build_lens(spec, lens_budget(query, stated), kept, runs, counts)
     };
@@ -508,6 +533,13 @@ pub fn digest_for<'a>(
         }
         keep = lo;
         lens = build(keep);
+    }
+    if let Some(refusal) = sections
+        .iter()
+        .filter(|(from, _, _)| *from <= keep)
+        .find_map(|(_, _, refusal)| refusal.clone())
+    {
+        return Err(refusal);
     }
     // The line returned is held to the writer's final check: one the writer would refuse is
     // refused here, not measured as fitting.
