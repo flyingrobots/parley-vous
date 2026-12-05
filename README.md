@@ -202,10 +202,10 @@ The reader rebuilds runs from receipts and answers a query shaped by who is aski
 | Folding runs with one `inv` and one result; runs that diverge stay apart | Rust core |
 | A query that names its asker and purpose, is refused with structured reasons or recorded as evidence, and ranks records by one of five views | Rust core ([#289](https://github.com/flyingrobots/parley-vous/issues/289)) |
 | A digest bounded by a budget, which accounts for what it left out or declines | Legacy TypeScript package (migrating); core in progress ([#290](https://github.com/flyingrobots/parley-vous/issues/290)) |
-| Drill-down: opening the records a digest names | Legacy TypeScript package (migrating); core [#292](https://github.com/flyingrobots/parley-vous/issues/292) |
+| Drill-down: opening records by `(run, seq)` in full, with a byte bound, recorded as a query | Rust core ([#292](https://github.com/flyingrobots/parley-vous/issues/292)); the deadline on it waits for the core's digest and decline |
 | An index for large histories, if measurement shows one is needed | Planned ([#140](https://github.com/flyingrobots/parley-vous/issues/140)) |
 
-_Table 10. Reader and context recovery. The core answers queries; the bounded digest and drill-down still live in the TypeScript package._
+_Table 10. Reader and context recovery. The core answers queries and drill-downs; the bounded digest still lives in the TypeScript package._
 
 The five views are `what-ran`, `what-failed`, `what-changed`, `how-it-decided` and `everything`. They are ranking presets, not reasoning engines: each orders the records a query selects.
 

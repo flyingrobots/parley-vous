@@ -82,7 +82,7 @@ _Table 4. Differences from the TypeScript reader._
 
 ## What is not in this slice
 
-The digest (`parley-vous.lens`), the budget's cut and its loss, `budget.bytes` and `budget.ms`, the decline (`query.over_budget`), and the fold the digest applies (it reads `AcceptedQuery::fold`) are slice 7a (flyingrobots/parley-vous#290); the drill-down is slice 8 (#292). No adapter calls `query_receipts` yet.
+The digest (`parley-vous.lens`), the budget's cut and its loss, `budget.bytes` and `budget.ms`, the decline (`query.over_budget`), and the fold the digest applies (it reads `AcceptedQuery::fold`) are slice 7a (flyingrobots/parley-vous#290). The drill-down is `open_records` (`core-drilldown.md`). No adapter calls `query_receipts` yet.
 
 ## Rows
 
