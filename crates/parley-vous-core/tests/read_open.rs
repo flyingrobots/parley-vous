@@ -1099,3 +1099,47 @@ fn a_copy_that_adds_a_field_without_disagreeing_is_not_called_a_disagreement() {
     assert!(!remedy.contains("copies.disagree"), "{remedy}");
     assert!(remedy.contains("seq 2"), "{remedy}");
 }
+
+// ---- Codex round 3 on #390 ---------------------------------------------------------------------
+
+#[test]
+fn a_sidecar_that_agrees_on_every_member_it_stores_is_not_said_to_disagree_when_another_does() {
+    let mut w = World::new();
+    let a = run_id(1);
+    let inline = tool_result(&a, 2, &json!({"report": "A", "extra": 1}));
+    let agrees = tool_result(&a, 2, &json!({"report": "A"})).to_string();
+    let differs = tool_result(&a, 2, &json!({"report": "B"})).to_string();
+    let first = sidecar_file(&mut w, &a, 3, 2, "a.json", &agrees);
+    let second = sidecar_file(&mut w, &a, 4, 2, "b.json", &differs);
+    w.receipt(
+        &a,
+        &[
+            head(&a, 1, T0),
+            inline,
+            first,
+            second,
+            end(&a, 5, T0 + 100, 0),
+        ],
+    );
+    let answer = opened(&mut w, &ask(vec![id(&a, 3), id(&a, 4)], None));
+    let (agreeing, disagreeing) = (&answer.opened[0], &answer.opened[1]);
+    assert!(agreeing.held.is_none() && disagreeing.held.is_none());
+    let (problem, remedy) = (
+        agreeing.problem.as_deref().unwrap(),
+        agreeing.remedy.as_deref().unwrap(),
+    );
+    assert!(!problem.contains("disagree"), "{problem}");
+    assert!(!remedy.contains("copies.disagree"), "{remedy}");
+    assert!(
+        disagreeing.problem.as_deref().unwrap().contains("disagree"),
+        "{:?}",
+        disagreeing.problem
+    );
+    assert!(
+        disagreeing
+            .remedy
+            .as_deref()
+            .unwrap()
+            .contains("copies.disagree")
+    );
+}
