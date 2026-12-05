@@ -471,8 +471,10 @@ impl InputWarning {
     }
 }
 
-/// The warning for the declared file whose path, as the receipt carries it, is `path`.
-fn digested_at_end(path: &str, console: bool) -> Result<InputWarning, Refusal> {
+/// The warning for the declared file whose path, as the receipt carries it, is `path`. When
+/// `redacted`, the path had a declared secret replaced, and the warning's `/problem` is marked so
+/// the line that carries it records that replacement (§5.3).
+fn digested_at_end(path: &str, console: bool, redacted: bool) -> Result<InputWarning, Refusal> {
     let mut members = Map::new();
     members.insert(
         String::from("event"),
@@ -504,10 +506,13 @@ fn digested_at_end(path: &str, console: bool) -> Result<InputWarning, Refusal> {
         Value::String(String::from(WarningMessage::SCHEMA_VERSION)),
     );
     members.insert(String::from("_schema"), Value::Object(stamp));
-    Ok(InputWarning {
-        record: Record::from_map(members)?,
-        console,
-    })
+    let record = Record::from_map(members)?;
+    let record = if redacted {
+        record.with_redacted_places(alloc::vec![String::from("/problem")])
+    } else {
+        record
+    };
+    Ok(InputWarning { record, console })
 }
 
 impl Settled {
@@ -774,7 +779,8 @@ impl Inputs {
             // bytes, so there is nothing to warn about.
             if file && left && digested.sha256.is_some() && !declared.digest_at_end {
                 let console = !self.at_end.contains(&declared.path);
-                warnings.push(digested_at_end(&shown.path, console)?);
+                let redacted = shown.path != digested.path;
+                warnings.push(digested_at_end(&shown.path, console, redacted)?);
             }
         }
         Ok(Some(Settled {
