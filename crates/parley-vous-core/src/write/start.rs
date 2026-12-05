@@ -393,7 +393,7 @@ where
                 // repository retired it, which is not evidence holding it.
                 retired = Some(StartupFailure {
                     code: StartupCode::ReceiptUnwritable,
-                    problem: alloc::format!("No receipt: {}", relocation.why()),
+                    problem: alloc::format!("Run could not start: {}", relocation.why()),
                     remedy: String::from(relocation.fix()),
                 });
                 skip_repo = Some(relocation);
