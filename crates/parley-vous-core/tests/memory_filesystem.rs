@@ -1137,7 +1137,10 @@ fn move_dir_refuses_a_file_a_destination_inside_the_source_and_the_root() {
         FsErrorKind::Other,
         "a file is not a directory"
     );
-    assert!(fs.read("/work/f").is_ok(), "the refused source is untouched");
+    assert!(
+        fs.read("/work/f").is_ok(),
+        "the refused source is untouched"
+    );
     assert_eq!(
         fs.move_dir("/work/d", "/work/d/inner").unwrap_err().kind(),
         FsErrorKind::InvalidPath,
@@ -1186,6 +1189,9 @@ fn create_new_in_refuses_a_nul_before_it_makes_any_directory() {
             FsErrorKind::InvalidPath,
             "{relative:?}"
         );
-        assert!(fs.metadata("/work/a").is_err(), "nothing was made: {relative:?}");
+        assert!(
+            fs.metadata("/work/a").is_err(),
+            "nothing was made: {relative:?}"
+        );
     }
 }

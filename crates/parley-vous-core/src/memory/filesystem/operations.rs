@@ -197,13 +197,15 @@ impl Filesystem for MemoryFilesystem {
 
     fn open_dir(&mut self, path: &str) -> Result<DirHandle, FsError> {
         let key = resolve(&self.nodes, path, Last::Follow)?;
-        let Some(Node::Directory { id: directory, .. }) = self.nodes.get(&key) else {
-            return Err(error(FsErrorKind::Other, "not a directory: ", path));
+        let directory = match self.nodes.get(&key) {
+            Some(Node::Directory { id, .. }) => *id,
+            Some(_) => return Err(error(FsErrorKind::Other, "not a directory: ", path)),
+            None => return Err(error(FsErrorKind::NotFound, "no such directory: ", path)),
         };
         self.require_secure_chain(path)?;
         let id = self.next_handle;
         self.next_handle += 1;
-        self.handles.insert(id, *directory);
+        self.handles.insert(id, directory);
         Ok(DirHandle::new(id))
     }
 
@@ -475,7 +477,7 @@ impl MemoryFilesystem {
         let names: Vec<&str> = relative.split('/').collect();
         if names
             .iter()
-            .any(|name| name.is_empty() || *name == "." || *name == "..")
+            .any(|name| name.is_empty() || *name == "." || *name == ".." || name.contains('\0'))
         {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
         }
@@ -528,7 +530,7 @@ impl MemoryFilesystem {
         let names: Vec<&str> = relative.split('/').collect();
         if names
             .iter()
-            .any(|name| name.is_empty() || *name == "." || *name == "..")
+            .any(|name| name.is_empty() || *name == "." || *name == ".." || name.contains('\0'))
         {
             return Err(error(FsErrorKind::InvalidPath, "not names: ", relative));
         }

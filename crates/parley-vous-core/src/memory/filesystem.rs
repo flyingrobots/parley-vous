@@ -240,11 +240,28 @@ impl MemoryFilesystem {
     ///
     /// # Errors
     ///
-    /// [`FsErrorKind::NotFound`] when `from` does not exist; [`FsErrorKind::AlreadyExists`] when
-    /// `to` does.
+    /// [`FsErrorKind::NotFound`] when `from` does not exist; [`FsErrorKind::Other`] when it is
+    /// not a directory; [`FsErrorKind::InvalidPath`] when either is the root or `to` is inside
+    /// `from`; [`FsErrorKind::AlreadyExists`] when `to` exists. A refused move changes nothing.
     pub fn move_dir(&mut self, from: &str, to: &str) -> Result<(), FsError> {
-        if !self.nodes.contains_key(from) {
-            return Err(error(FsErrorKind::NotFound, "no such directory: ", from));
+        if from == "/" || to == "/" {
+            return Err(error(
+                FsErrorKind::InvalidPath,
+                "the root does not move: ",
+                from,
+            ));
+        }
+        match self.nodes.get(from) {
+            Some(Node::Directory { .. }) => {}
+            Some(_) => return Err(error(FsErrorKind::Other, "not a directory: ", from)),
+            None => return Err(error(FsErrorKind::NotFound, "no such directory: ", from)),
+        }
+        if to == from || to.strip_prefix(from).is_some_and(|r| r.starts_with('/')) {
+            return Err(error(
+                FsErrorKind::InvalidPath,
+                "a directory cannot move inside itself: ",
+                to,
+            ));
         }
         if self.nodes.contains_key(to) {
             return Err(error(FsErrorKind::AlreadyExists, "exists: ", to));
@@ -257,6 +274,17 @@ impl MemoryFilesystem {
             if let Some(node) = self.nodes.remove(&key) {
                 self.nodes.insert(moved(&key), node);
             }
+        }
+        // A name that is not UTF-8 goes with its directory.
+        let odd: Vec<String> = self
+            .not_unicode
+            .iter()
+            .filter(|k| under(k))
+            .cloned()
+            .collect();
+        for key in odd {
+            self.not_unicode.remove(&key);
+            self.not_unicode.insert(moved(&key));
         }
         Ok(())
     }
