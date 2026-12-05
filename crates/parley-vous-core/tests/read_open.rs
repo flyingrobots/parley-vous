@@ -17,9 +17,9 @@ use parley_vous_core::digest::sha256_hex;
 use parley_vous_core::port::{Access, Filesystem, StreamName};
 use parley_vous_core::read::{
     AskerRequest, LoadOptions, LoadedRecord, LocateOptions, OpenAnswer, OpenBudgetRequest,
-    OpenOutcome, OpenOutcomeKind, OpenRequest, Opened, QueryOptions, RecordRequest, ReplayReason,
-    SidecarState, Validation, Validator, WindowRequest, load_receipts, open_records, plan_open,
-    record_bytes,
+    OpenOutcome, OpenOutcomeKind, OpenRequest, Opened, QueryOptions, READER_DEPTH_LIMIT,
+    RecordRequest, ReplayReason, SidecarState, Validation, Validator, WindowRequest, load_receipts,
+    open_records, plan_open, record_bytes,
 };
 use read_query_common::{RECEIPTS, T0, WIDE, World, end, head, receipt_path, run_id, step};
 use serde_json::{Value, json};
@@ -816,4 +816,54 @@ fn rd_60h_a_malformed_byte_bound_is_refused_and_writes_nothing() {
     assert!(w.exists(&receipt_path(&a)));
     assert!(!w.exists("/state"));
     assert_eq!(w.streams.written(StreamName::Stdout), b"");
+}
+
+// ---- the core's own cases (core-drilldown.md, Table 3) --------------------------------------------
+
+/// A line of `run` at `seq` nested past the reader's depth limit: held back, never a record.
+fn held_back_line(run: &str, seq: u64) -> String {
+    let levels = READER_DEPTH_LIMIT + 1;
+    format!(
+        "{{\"event\":\"x\",\"t\":{T0},\"seq\":{seq},\"run\":\"{run}\",\"x\":{}{}}}",
+        "[".repeat(levels),
+        "]".repeat(levels)
+    )
+}
+
+#[test]
+fn a_seq_this_reader_held_back_is_not_found_and_names_the_line_with_or_without_a_bundle() {
+    let mut w = World::new();
+    let (a, d) = (run_id(1), run_id(4));
+    let text = format!(
+        "{}\n{}\n{}\n",
+        head(&a, 1, T0),
+        held_back_line(&a, 2),
+        held_back_line(&d, 1)
+    );
+    w.fs.create_dir_all(RECEIPTS, Access::Default).unwrap();
+    w.fs.create_new(&receipt_path(&a), text.as_bytes(), Access::Default)
+        .unwrap();
+    let answer = opened(&mut w, &ask(vec![id(&a, 2), id(&d, 1), id(&a, 1)], None));
+    assert_eq!(kinds(&answer), [NO_SEQ, NO_SEQ, OPEN]);
+    for o in &answer.opened[..2] {
+        let problem = o.problem.as_deref().unwrap();
+        assert!(problem.contains("cannot read"), "{problem}");
+        assert!(o.bundle.as_ref().unwrap().replay.unavailable);
+    }
+    // A run known only by its held-back line has no bundle; its ruling is still unavailable.
+    assert!(answer.load.bundles.iter().all(|b| b.run != d));
+}
+
+#[test]
+fn an_id_naming_the_drill_downs_own_run_is_not_one_it_answers_with() {
+    // The in-memory world is deterministic, so a second world gives its drill-down the run id the
+    // first world's drill-down had.
+    let mut first = World::new();
+    let own = opened(&mut first, &ask(vec![id(&run_id(1), 1)], None)).run;
+    let mut w = World::new();
+    let answer = opened(&mut w, &ask(vec![id(&own, 1)], None));
+    assert_eq!(answer.run, own);
+    assert_eq!(kinds(&answer), [NO_RUN]);
+    assert!(answer.opened[0].problem.as_deref().unwrap().contains("own"));
+    assert!(answer.opened[0].record.is_none());
 }

@@ -427,7 +427,7 @@ fn seq_not_found(id: &RecordKey, held_back: Option<&Defect>) -> Opened {
                 "run {} has a line at seq {} that this reader cannot read (line {} of {}), so it is not a record and is not opened",
                 id.run, id.seq, line.line, line.file
             ),
-            "read the line verbatim: the load keeps its bytes in the defect that holds it back, under read.beyond_reader_limit",
+            "read the line verbatim: the load keeps its bytes in the defect that holds it back, under line.beyond_reader_limit",
         ),
         None => Opened::failed(
             id,
