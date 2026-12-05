@@ -1,0 +1,44 @@
+{
+  "section": "§1.5",
+  "why": "A seq below 0 cannot place a line in its run (§1.3), and the core reader quarantines such a line as invalid in its text (§1.5; docs/topics/parley-read/core-lines.md). Neither line is a protocol line, so the receipt has no head and no end; the TypeScript doctor read both lines as records.",
+  "expected": {
+    "findings": [
+      {
+        "line": 1,
+        "rule": "R1.invalid_line",
+        "section": "§1.5",
+        "stream": "receipt"
+      },
+      {
+        "line": 2,
+        "rule": "R1.invalid_line",
+        "section": "§1.5",
+        "stream": "receipt"
+      },
+      {
+        "line": 0,
+        "rule": "R5.head_first",
+        "section": "§5",
+        "stream": "receipt"
+      },
+      {
+        "line": 2,
+        "rule": "R7.receipt_no_end",
+        "section": "§3.3",
+        "stream": "receipt"
+      }
+    ],
+    "summary": {
+      "lines": {
+        "receipt": 2,
+        "stderr": 0,
+        "stdout": 0
+      },
+      "partial": 0,
+      "passed": false,
+      "run": null,
+      "status": null,
+      "violations": 4
+    }
+  }
+}

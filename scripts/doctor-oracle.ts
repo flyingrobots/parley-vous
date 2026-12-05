@@ -112,6 +112,11 @@ export function cases(): Case[] {
   const out: Case[] = [];
   for (const [name, change] of STREAMS) out.push({ name, ...conforming(), ...change(conforming()) });
   out.push({ name: "startup-failed", stdout: read("startup-failed", "stdout"), stderr: read("startup-failed", "stderr") });
+  // A `parley-vous open --help` run of the crate's command, its working directory renamed /work/site.
+  const help = { stdout: read("discovery", "stdout"), stderr: read("discovery", "stderr"), receipt: read("discovery", "receipt") };
+  const withoutStartupSchema = (s: string) => lines(s).filter((l) => { const o = JSON.parse(l); return !(o.event === "schema" && o.id === "parley-vous.startup.failed"); }).join("\n") + "\n";
+  out.push({ name: "discovery", ...help });
+  out.push({ name: "discovery-no-startup-schema", ...help, stdout: withoutStartupSchema(help.stdout), receipt: withoutStartupSchema(help.receipt) });
   for (const [name, change] of ALONE) out.push({ name, receipt: change(read("conforming", "receipt")) });
   out.push({ name: "alone-absent", receiptAbsent: true });
   return out;

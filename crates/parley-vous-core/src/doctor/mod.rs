@@ -7,10 +7,19 @@
 //! `docs/topics/parley-read/core-doctor.md` lists each such divergence with its section. It
 //! performs no I/O: the caller hands it the bytes it captured.
 
+mod alone;
+mod copies;
+mod envelope;
+mod lines;
+mod start;
+mod terminal;
+
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use serde_json::Number;
+
+use lines::{Findings, Line, Stream, read_stream};
 
 /// Where a line the doctor judges came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,18 +118,115 @@ pub struct Report {
     pub summary: Summary,
 }
 
+/// The protocol lines of each stream, read.
+#[derive(Debug, Default)]
+struct Captured {
+    stdout: Vec<Line>,
+    stderr: Vec<Line>,
+    receipt: Vec<Line>,
+    counts: LineCounts,
+    /// The receipt's bytes were given.
+    receipt_present: bool,
+    /// A receipt was named and does not exist.
+    receipt_absent: bool,
+    /// Lines beyond this reader's limits, on any stream.
+    held: usize,
+}
+
+impl Captured {
+    fn read(capture: &Capture<'_>, out: &mut Findings) -> Self {
+        let mut read = |source, bytes: Option<&[u8]>| {
+            bytes.map_or_else(Stream::default, |b| read_stream(source, b, out))
+        };
+        let stdout = read(Source::Stdout, capture.stdout);
+        let stderr = read(Source::Stderr, capture.stderr);
+        let receipt = read(
+            Source::Receipt,
+            match capture.receipt {
+                Receipt::Present(bytes) => Some(bytes),
+                Receipt::NotNamed | Receipt::Absent => None,
+            },
+        );
+        Self {
+            counts: LineCounts {
+                stdout: stdout.count,
+                stderr: stderr.count,
+                receipt: receipt.count,
+            },
+            held: stdout.held + stderr.held + receipt.held,
+            stdout: stdout.lines,
+            stderr: stderr.lines,
+            receipt: receipt.lines,
+            receipt_present: matches!(capture.receipt, Receipt::Present(_)),
+            receipt_absent: capture.receipt == Receipt::Absent,
+        }
+    }
+
+    /// Whether the receipt's bytes were given.
+    fn receipt_given(&self) -> bool {
+        self.receipt_present
+    }
+
+    /// Every protocol line: stdout's, then stderr's, then the receipt's.
+    fn all(&self) -> impl Iterator<Item = &Line> {
+        self.stdout.iter().chain(&self.stderr).chain(&self.receipt)
+    }
+}
+
 /// Checks a captured run against the specification.
 pub fn check(capture: &Capture<'_>) -> Report {
-    let _ = capture;
+    let mut out = Findings::default();
+    let c = Captured::read(capture, &mut out);
+    let all: Vec<&Line> = c.all().collect();
+    envelope::envelope(&all, &mut out);
+    let partial = envelope::exact_pairs(&all, &mut out) + c.held;
+    let receipt_only = capture.stdout.is_none()
+        && capture.stderr.is_none()
+        && capture.receipt != Receipt::NotNamed;
+    let (run, status) = if receipt_only {
+        if c.receipt_absent {
+            out.add(
+                ("R5.receipt_missing", "§3.1"),
+                Source::Receipt,
+                0,
+                "the receipt to check does not exist",
+            );
+            (None, None)
+        } else {
+            alone::receipt_alone(&c.receipt, c.counts.receipt, &mut out)
+        }
+    } else {
+        streams(&c, &all, &mut out)
+    };
+    let findings = out.0;
     Report {
-        findings: Vec::new(),
         summary: Summary {
-            passed: true,
-            violations: 0,
-            lines: LineCounts::default(),
-            run: None,
-            status: None,
-            partial: 0,
+            passed: findings.is_empty(),
+            violations: findings.len(),
+            lines: c.counts,
+            run,
+            status,
+            partial,
         },
+        findings,
     }
+}
+
+/// R4 to R10 over the streams and the receipt beside them.
+fn streams(c: &Captured, all: &[&Line], out: &mut Findings) -> (Option<String>, Option<Number>) {
+    let named = start::begin(c, out);
+    start::head(c, &named, out);
+    copies::one_run(all, &named, out);
+    let mut status = None;
+    if named.boot.is_some() {
+        status = terminal::bootstrapped(c, &named, out);
+    }
+    if named.unbootstrapped {
+        status = terminal::unbootstrapped(c, &named, out);
+    }
+    if c.receipt_given() {
+        terminal::redacted(c, &named, out);
+    }
+    terminal::discovery(c, status.as_ref(), out);
+    (named.run, status)
 }
