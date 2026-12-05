@@ -21,8 +21,9 @@
 //!    `.retention.lock` beneath the receipt directory, by an exclusive create. If it is there,
 //!    the pass does nothing, recovery included, and says so ([`NotRetained::Locked`]); a lock is
 //!    never broken or aged out, so one left by a pass that stopped (a crash) disables retention
-//!    there until a person removes it. The pass removes its lock when it is done, on every path;
-//!    one it cannot remove is reported ([`Retained::lock_left`]).
+//!    there until a person removes it, once no retention pass is running ("Removing an
+//!    abandoned lock", below). The pass removes its lock when it is done, on every path; one it
+//!    cannot remove is reported ([`Retained::lock_left`]).
 //! 5. **Only this tool's receipts.** Only a name of the shape this writer gives a receipt is a
 //!    candidate: a run id ([`RunId::parse`](crate::write::RunId::parse)) and `.jsonl`; the lock,
 //!    a quarantine name and any other name never are. Such a file counts when its first line is
@@ -63,7 +64,9 @@
 //!    back; a part whose name was taken meanwhile is left under its quarantine name, never
 //!    deleted, and reported with both names ([`Stranded`]). A host without an atomic rename
 //!    beneath a handle deletes nothing. The details are in the `delete` module.
-//! 9. **The bundle as one.** Only a directory at the stem, not a link and not a file, is the
+//! 9. **Receipt, then sidecars.** A bundle is deleted in steps, not atomically: a stop between
+//!    them leaves what rule 10 recovers or reports. Only a directory at the stem, not a link and
+//!    not a file, is the
 //!    bundle's sidecar directory: anything else there spares the whole bundle, untouched, and it
 //!    is reported (`spared`); what was moved aside is looked at again, and anything but that
 //!    directory goes back. The receipt is deleted first, then its sidecar directory. A receipt
@@ -100,6 +103,48 @@
 //!
 //! The lock is between retention passes only. No lock between a running program and retention
 //! is defined, and the window it leaves is accepted (spec §5.1).
+//!
+//! # Threat model
+//!
+//! The owner's ruling of 2026-12-04: retention is built for **cooperating writers**.
+//!
+//! It **does** defend against concurrent cooperating writers (runs of this tool and of others
+//! appending to and creating receipts beside it) and concurrent retention passes, crashes at any
+//! step, partial operations, ambiguous filesystem outcomes and ordinary host errors. Against
+//! them it preserves foreign receipts and sidecars, never overwrites anything during recovery,
+//! spares evidence on any ownership conflict or uncertainty it detects, mutates nothing on the
+//! host in a dry run, and keeps the secure-path precondition on the receipt directory
+//! ([`Filesystem::creates_anchored`]).
+//!
+//! It does **not** defend against deliberate interference by the same user or by root, such as
+//! an actor that swaps a receipt file between two system calls in the receipt directory. The
+//! secure-path rule already limits that directory to this user and root, and such an actor
+//! could delete the receipts outright. This is a stated boundary, not a weakened guarantee:
+//! races between cooperating programs stay in scope.
+//!
+//! It also does not rest on, or claim, more than the following:
+//!
+//! - **Run ids are unique with high probability, not by enforcement.** A run id is a ULID, a
+//!   millisecond time and 80 random bits, so two runs sharing one is improbable but possible.
+//!   Retention identifies a run's receipt by its head's `run` and `tool` together, and is not an
+//!   enforced ownership invariant.
+//! - **A bundle is not deleted atomically.** It goes in steps: the sidecars aside, the receipt
+//!   aside, the receipt deleted, the sidecars deleted. A stop between steps leaves parts under
+//!   quarantine names, which the next pass recovers or reports, and never deletes.
+//! - **No durability is claimed across a crash.** No step is synced to disk (the port promises
+//!   no `fsync`, spec §5.4). A crash can lose a rename or a removal the host had not yet made
+//!   durable; recovery handles what it finds on disk afterwards.
+//!
+//! # Removing an abandoned lock
+//!
+//! A `.retention.lock` left by a pass that stopped disables retention in its directory until a
+//! person removes it, and removing it is safe only when **no retention pass is running** there.
+//! The lock holds the receipt file name of the run whose pass took it (`<run>.jsonl`), so an
+//! operator confirms that run is over before removing it: its receipt ends with an `end` line,
+//! or no process of the program that wrote it is running. Any program whose receipts are in the
+//! directory may take the lock, so confirm too that no such program is running a pass (none of
+//! its runs started in the directory is still live). Then remove the file; the next pass
+//! recovers whatever the stopped one left under quarantine names.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -161,7 +206,8 @@ pub enum NotRetained {
     HeadNotInReceipt,
     /// Another retention pass holds the lock (`.retention.lock` beneath the receipt directory).
     /// A lock is never broken or aged out: one a crashed pass left disables retention there until
-    /// a person removes it.
+    /// a person removes it, once no retention pass is running (the module's "Removing an
+    /// abandoned lock").
     Locked,
     /// The lock could not be taken for another reason: the pass does nothing.
     LockFailed,
@@ -267,7 +313,7 @@ pub struct Retained {
     /// there was nothing to recover.
     pub recovery_step: Option<Result<StepWritten, Refusal>>,
     /// The absolute path of the lock this pass took and could not remove: retention stays
-    /// disabled there until a person removes it.
+    /// disabled there until a person removes it, once no retention pass is running.
     pub lock_left: Option<String>,
 }
 

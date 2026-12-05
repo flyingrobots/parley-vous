@@ -132,8 +132,9 @@ pub(super) fn head_tool<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Op
     head.get("tool").and_then(Value::as_str).map(String::from)
 }
 
-/// Whether the first line of `name` is a `receipt.head` of `tool` written by the run `run`: a
-/// run id is unique, so this identifies the receipt, where a tool name alone does not.
+/// Whether the first line of `name` is a `receipt.head` of `tool` written by the run `run`. A
+/// run id is unique with high probability (a ULID: 80 random bits per millisecond), so this
+/// identifies the receipt where a tool name alone does not; it is not an enforced invariant.
 pub(super) fn head_is_of_run<F: Filesystem>(
     fs: &F,
     dir: DirHandle,

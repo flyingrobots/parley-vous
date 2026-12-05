@@ -210,7 +210,7 @@ fn not_performed(why: NotRetained) -> (String, String) {
         }
         NotRetained::Unlisted => "the receipt directory could not be listed (§5.1)",
         NotRetained::Locked => {
-            "another retention pass holds the lock (.retention.lock in the receipt directory); a lock is never broken or aged out, so one left by a pass that stopped disables retention here until a person removes it (§5.1)"
+            "another retention pass holds the lock (.retention.lock in the receipt directory); a lock is never broken or aged out, so one left by a pass that stopped disables retention here until a person removes it, which is safe only once no retention pass is running: the lock names the receipt of the run that took it, so confirm that run is over (its receipt ends with an end line, or its program is no longer running) and that no other program with receipts here is running, then remove the file (§5.1)"
         }
         NotRetained::Unsupported => {
             "the host does not support an atomic rename, or a removal of a directory, beneath the receipt directory, which retention needs to delete only what it checked (§5.1)"

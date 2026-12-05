@@ -60,7 +60,9 @@
 //! case: the receipt's first line is the protocol's `receipt.head` (by the reader's identity
 //! rule, so not a tool's record under that event), its `run` is the stem and its `tool` this
 //! tool's. A tool name alone does not identify it, since another run of the tool may hold the
-//! name, and a receipt given back from `.held` may have been replaced before it was moved aside. Whatever cannot go back stays
+//! name, and a receipt given back from `.held` may have been replaced before it was moved aside.
+//! (A run id is unique with high probability, not by enforcement: the parent module's "Threat
+//! model".) Whatever cannot go back stays
 //! under its quarantine name and is reported as stranded. Entries are grouped by token and
 //! stem, so each bundle has its own decision. A dry run runs this same recovery on an overlay
 //! (the parent module's rule 11), so it moves nothing on the host.
@@ -478,8 +480,8 @@ fn recover_bundle<F: Filesystem>(
         return;
     };
     // One rule for every branch: sidecars go back only behind the receipt of their own run (its
-    // head's `run` is the stem, its `tool` this tool's), since a run id is unique and a tool name
-    // is not. A receipt replaced before it was moved aside is given its name back, alone.
+    // head's `run` is the stem, its `tool` this tool's), since a run id is unique with high
+    // probability and a tool name is not. A receipt replaced before it was moved aside is given its name back, alone.
     let theirs = owner.is_some_and(|at| head_is_of_run(fs, dir, &at, tool, part.stem));
     if theirs {
         move_back(fs, part, recovery);
