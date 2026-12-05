@@ -91,6 +91,8 @@ struct Start<'a> {
     delete: Option<&'a str>,
     /// The values of the run's declared secrets, each supplied in a variable of its own.
     secrets: &'a [&'a str],
+    /// The head's `resolved` holds one value this many bytes long.
+    resolved_bytes: usize,
 }
 
 fn tool(name: &str, seed: u64) -> Start<'_> {
@@ -100,6 +102,7 @@ fn tool(name: &str, seed: u64) -> Start<'_> {
         dry_run: false,
         delete: Some("/work/.parley-vous/receipts/"),
         secrets: &[],
+        resolved_bytes: 0,
     }
 }
 
@@ -152,6 +155,10 @@ fn start<F: Filesystem>(w: &mut World<F>, how: Start<'_>) -> Run {
     }
     let declared = DeclaredSecrets::classify(vars.iter().map(String::as_str));
     let supplied = collect_secret_values(&argv, &declared, &w.env).unwrap();
+    let mut resolved = Map::new();
+    if how.resolved_bytes > 0 {
+        resolved.insert("big".into(), Value::String("y".repeat(how.resolved_bytes)));
+    }
     let head = build_head(
         &HeadInput {
             tool: how.tool,
@@ -159,7 +166,7 @@ fn start<F: Filesystem>(w: &mut World<F>, how: Start<'_>) -> Run {
             inv: None,
             session: None,
             argv: &argv,
-            resolved: &Map::new(),
+            resolved: &resolved,
             inputs: &[],
             effects: effects(how.delete),
             dry_run: how.dry_run,
@@ -253,10 +260,12 @@ fn rid(label: &str) -> String {
     format!("01JD{hash:020}00")
 }
 
-/// The owner a sidecar quarantine name records: the first 16 hexadecimal digits of the SHA-256
-/// of the tool's name, as the head publishes it.
-fn owner(tool: &str) -> String {
-    parley_vous_core::digest::sha256_hex(tool.as_bytes())
+/// The owner a sidecar quarantine name records for the receipt `plant(label, "count", ..)`
+/// writes: the first 16 hexadecimal digits of the SHA-256 of its first line.
+fn owner(label: &str) -> String {
+    let head = head_line_for("count", &rid(label));
+    let line = head.strip_suffix('\n').unwrap();
+    parley_vous_core::digest::sha256_hex(line.as_bytes())
         .get(..16)
         .unwrap()
         .to_owned()
@@ -1101,7 +1110,7 @@ fn a_bundle_whose_sidecar_removal_fails_partway_is_reported_with_what_remains() 
     let aside = quarantined(&w.fs);
     assert_eq!(aside.len(), 1, "{:?}", retained.outcome);
     assert!(
-        aside[0].ends_with(&format!("-{}-{}.sidecars", rid("PART"), owner("count"))),
+        aside[0].ends_with(&format!("-{}-{}.sidecars", rid("PART"), owner("PART"))),
         "{aside:?}"
     );
     assert_eq!(
@@ -1629,7 +1638,7 @@ fn a_file_whose_name_was_taken_meanwhile_is_left_under_its_quarantine_name_and_r
     // newcomer's.
     let sidecars_aside = quarantined(&fs)
         .into_iter()
-        .find(|n| n.ends_with(&format!("-{}-{}.sidecars", rid("SWAP"), owner("count"))))
+        .find(|n| n.ends_with(&format!("-{}-{}.sidecars", rid("SWAP"), owner("SWAP"))))
         .expect("the sidecars are aside");
     assert!(
         exists(&fs, &format!("{DIR}/{sidecars_aside}/1.json")),
@@ -2640,7 +2649,7 @@ fn sidecars_aside_behind_another_runs_receipt_stay_stranded() {
     let aside = format!(
         ".retention-{TOKEN}-{}-{}.sidecars",
         rid("SWAP"),
-        owner("count")
+        owner("SWAP")
     );
     w.fs.create_dir_all(&format!("{DIR}/{aside}"), Access::OwnerOnly)
         .unwrap();
@@ -2756,10 +2765,7 @@ fn plant_aside(fs: &mut MemoryFilesystem, label: &str, held: &[u8], sidecars_dir
         held,
         -2 * DAY_MS,
     );
-    let aside = format!(
-        "{DIR}/.retention-{TOKEN}-{stem}-{}.sidecars",
-        owner("count")
-    );
+    let aside = format!("{DIR}/.retention-{TOKEN}-{stem}-{}.sidecars", owner(label));
     if sidecars_dir {
         fs.create_dir_all(&aside, Access::OwnerOnly).unwrap();
         fs.create_new(&format!("{aside}/1.json"), b"{}", Access::OwnerOnly)
@@ -2796,7 +2802,7 @@ fn sidecars_do_not_follow_a_restored_receipt_of_another_run() {
             quarantined_as: format!(
                 ".retention-{TOKEN}-{}-{}.sidecars",
                 rid("SWAP"),
-                owner("count")
+                owner("SWAP")
             ),
             cause: StrandCause::OwnershipUnconfirmed,
         }]
@@ -2843,7 +2849,7 @@ fn a_head_under_a_foreign_schema_owns_no_stranded_sidecars() {
     let aside = format!(
         ".retention-{TOKEN}-{}-{}.sidecars",
         rid("ALIEN"),
-        owner("count")
+        owner("ALIEN")
     );
     w.fs.create_dir_all(&format!("{DIR}/{aside}"), Access::OwnerOnly)
         .unwrap();
@@ -2965,7 +2971,7 @@ fn decision_over_split_tokens(dry_run: bool) -> (&'static str, String) {
     let later = "f".repeat(32);
     plant_bytes(
         &mut w.fs,
-        &format!(".retention-{later}-{stem}-{}.sidecars", owner("count")),
+        &format!(".retention-{later}-{stem}-{}.sidecars", owner("SPLIT")),
         b"a file",
         -2 * DAY_MS,
     );
@@ -3306,7 +3312,7 @@ fn a_host_error_in_recovery_stops_the_pass_before_the_scan() {
     let later = "f".repeat(32);
     plant_bytes(
         &mut w.fs,
-        &format!(".retention-{later}-{stem}-{}.sidecars", owner("count")),
+        &format!(".retention-{later}-{stem}-{}.sidecars", owner("SPLIT")),
         b"a file",
         -2 * DAY_MS,
     );
@@ -3338,7 +3344,7 @@ fn a_host_error_in_recovery_stops_the_pass_before_the_scan() {
         retained.recovery.stranded,
         vec![Stranded {
             receipt: stem.clone(),
-            quarantined_as: format!(".retention-{later}-{stem}-{}.sidecars", owner("count")),
+            quarantined_as: format!(".retention-{later}-{stem}-{}.sidecars", owner("SPLIT")),
             cause: StrandCause::HostError,
         }]
     );
@@ -3452,7 +3458,7 @@ fn a_stem_recovery_could_not_resolve_is_never_deleted_as_sidecars() {
     );
     let aside = format!(
         "{DIR}/.retention-{TOKEN}-{stem}-{}.sidecars",
-        owner("count")
+        owner("CLASH")
     );
     w.fs.create_dir_all(&aside, Access::OwnerOnly).unwrap();
     w.fs.create_new(&format!("{aside}/1.json"), b"{}", Access::OwnerOnly)
@@ -3784,4 +3790,89 @@ fn the_step_says_why_each_deleted_bundle_could_be() {
             {"receipt": file("DONE"), "eligible_by": "completed"}
         ])
     );
+}
+
+// Round 13, finding 7: the core writer's own heads keep the line contract retention reads them
+// by (identity first, `_schema` last), however large `resolved` is: a run's receipt with a
+// 200 KiB `resolved` is counted by a later pass.
+#[test]
+fn this_writers_own_large_heads_are_counted() {
+    let mut w = world();
+    let mut first = start(
+        &mut w,
+        Start {
+            resolved_bytes: 200 * 1024,
+            ..tool("count", 1)
+        },
+    );
+    let path = first.started().place.path.clone();
+    assert_eq!(end(&mut w, &mut first), 0);
+    let head = String::from_utf8(w.fs.read(&path).unwrap()).unwrap();
+    let head = head.lines().next().unwrap().to_owned();
+    assert!(
+        head.starts_with(r#"{"event":"receipt.head","#),
+        "{}",
+        head.get(..80).unwrap()
+    );
+    assert!(head.ends_with(r#""_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}}"#));
+    w.fs.set_time(at(1000));
+    w.clock.set_wall(UnixMillis::new(NOW_MS + 1000));
+    let mut later = start(&mut w, tool("count", 2));
+    let retained = retain(&mut w, &mut later, 1);
+    assert!(!exists(&w.fs, &path), "{:?}", retained.outcome);
+}
+
+/// A head line of `tool`'s shape with a 3 MiB `resolved`, whose `_schema` names `schema`, with
+/// `tool` placed before (`tool_first`) or after `resolved`.
+fn huge_head(label: &str, schema: &str, tool_first: bool) -> String {
+    let big = "x".repeat(3 * 1024 * 1024);
+    let run = rid(label);
+    let (before, after) = if tool_first {
+        (r#""tool":"count","#, "")
+    } else {
+        ("", r#","tool":"count""#)
+    };
+    format!(
+        r#"{{"event":"receipt.head","t":1,"seq":1,"run":"{run}",{before}"v":"1.0.0","resolved":{{"big":"{big}"}}{after},"_schema":{{"id":"{schema}","version":"1.0.0"}}}}"#
+    ) + "\n"
+}
+
+// Round 13, finding 7: a long head under a foreign schema is not this writer's.
+#[test]
+fn a_huge_head_under_a_foreign_schema_is_not_counted() {
+    let mut w = world();
+    let head = huge_head("FOREIGN", "count.receipt.head", true);
+    plant_bytes(
+        &mut w.fs,
+        &file("FOREIGN"),
+        (head + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WithinCount { counted: 1 }
+    );
+}
+
+// Round 13, finding 7: a long head out of the line contract (its `tool` after `resolved`) does
+// not fit, so it is not counted and never deleted.
+#[test]
+fn a_huge_head_out_of_the_line_contract_is_not_counted() {
+    let mut w = world();
+    let head = huge_head("ODDORDER", "parley-vous.receipt.head", false);
+    plant_bytes(
+        &mut w.fs,
+        &file("ODDORDER"),
+        (head + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WithinCount { counted: 1 }
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("ODDORDER"))));
 }

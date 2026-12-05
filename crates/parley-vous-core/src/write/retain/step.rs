@@ -8,7 +8,8 @@ use serde_json::{Map, Value};
 use alloc::vec::Vec;
 
 use super::{
-    NotRetained, Recovery, Retention, RetentionOutcome, Stop, StopAt, StrandCause, Stranded,
+    EligibleBy, NotRetained, Recovery, Retention, RetentionOutcome, Stop, StopAt, StrandCause,
+    Stranded,
 };
 use crate::messages::{ReceiptStep, SchemaRef};
 use crate::port::FsErrorKind;
@@ -215,15 +216,14 @@ impl RetentionOutcome {
             Self::WouldDelete {
                 counted,
                 receipts,
+                routes,
                 spared,
                 conflicted,
                 stopped,
-                ..
             } => would_delete(
                 &mut detail,
-                *counted,
-                count,
-                receipts,
+                (*counted, count),
+                (receipts, routes),
                 spared,
                 conflicted,
                 *stopped,
@@ -231,26 +231,28 @@ impl RetentionOutcome {
             Self::Deleted {
                 counted,
                 receipts,
+                routes,
                 unfinished,
+                left,
                 spared,
                 conflicted,
                 stopped,
                 stranded,
-                ..
             } => {
                 counts(&mut detail, *counted, count);
                 detail.insert(String::from("receipts"), strings(receipts));
                 let mut because = alloc::format!(
-                    "{}; the oldest completed bundles are deleted with their sidecars (§5.1)",
+                    "{}; the oldest eligible bundles are deleted with their sidecars (§5.1)",
                     exceeded(*counted, count)
                 );
+                note_routes(&mut detail, &mut because, receipts, routes);
                 note_conflicted(&mut detail, &mut because, conflicted);
                 note_unfinished_parts(
                     &mut detail,
                     &mut because,
                     spared,
                     *stopped,
-                    unfinished,
+                    (unfinished, left),
                     stranded,
                 );
                 (
@@ -266,9 +268,8 @@ impl RetentionOutcome {
 /// A dry run's decision: what it would delete and spare, and where a host error stopped it.
 fn would_delete(
     detail: &mut Map<String, Value>,
-    counted: u64,
-    count: u64,
-    receipts: &[String],
+    (counted, count): (u64, u64),
+    (receipts, routes): (&[String], &[EligibleBy]),
     spared: &[String],
     conflicted: &[String],
     stopped: Option<Stop>,
@@ -279,6 +280,7 @@ fn would_delete(
         "{}; a dry run performs no retention deletion (§4.3)",
         exceeded(counted, count)
     );
+    note_routes(detail, &mut because, receipts, routes);
     if !spared.is_empty() {
         detail.insert(String::from("spared"), strings(spared));
         because.push_str(SPARED_BECAUSE);
@@ -295,6 +297,61 @@ fn would_delete(
             receipts.len()
         ),
         because,
+    )
+}
+
+/// Adds to a step both routes by which a bundle may be deleted, and which applied to each.
+fn note_routes(
+    detail: &mut Map<String, Value>,
+    because: &mut String,
+    receipts: &[String],
+    routes: &[EligibleBy],
+) {
+    because.push_str(
+        "; a bundle may be deleted when its receipt is completed (its last line is end), or incomplete and unmodified for more than 24 hours by the filesystem's clock; routes says which, for each",
+    );
+    let each = receipts
+        .iter()
+        .zip(routes)
+        .map(|(receipt, route)| {
+            let mut entry = Map::new();
+            entry.insert(String::from("receipt"), Value::String(receipt.clone()));
+            let name = match route {
+                EligibleBy::Completed => "completed",
+                EligibleBy::Idle => "idle",
+            };
+            entry.insert(
+                String::from("eligible_by"),
+                Value::String(String::from(name)),
+            );
+            Value::Object(entry)
+        })
+        .collect();
+    detail.insert(String::from("routes"), Value::Array(each));
+}
+
+/// Each unfinished bundle, with the paths of what remains of it: each path names its stem.
+fn unfinished_value(unfinished: &[String], left: &[String]) -> Value {
+    Value::Array(
+        unfinished
+            .iter()
+            .map(|receipt| {
+                let stem = receipt.strip_suffix(".jsonl").unwrap_or(receipt);
+                let paths: Vec<String> = left
+                    .iter()
+                    .filter(|path| {
+                        path.rsplit('/')
+                            .next()
+                            .is_some_and(|last| last.contains(stem))
+                    })
+                    .cloned()
+                    .collect();
+                let mut entry = Map::new();
+                entry.insert(String::from("receipt"), Value::String(receipt.clone()));
+                entry.insert(String::from("left"), strings(&paths));
+                Value::Object(entry)
+            })
+            .collect(),
     )
 }
 
@@ -315,7 +372,7 @@ fn note_unfinished_parts(
     because: &mut String,
     spared: &[String],
     stopped: Option<Stop>,
-    unfinished: &[String],
+    (unfinished, left): (&[String], &[String]),
     stranded: &[Stranded],
 ) {
     if !spared.is_empty() {
@@ -328,7 +385,10 @@ fn note_unfinished_parts(
         because.push_str(&stop_text(stop));
     }
     if !unfinished.is_empty() {
-        detail.insert(String::from("unfinished"), strings(unfinished));
+        detail.insert(
+            String::from("unfinished"),
+            unfinished_value(unfinished, left),
+        );
         because.push_str(
             "; the bundles in unfinished could not be wholly removed, and what remains of each is left in place",
         );

@@ -7,14 +7,11 @@ use alloc::vec::Vec;
 
 use serde_json::{Map, Value};
 
-use super::INCOMPLETE_GRACE_NANOS;
+use super::head::read_identity;
+use super::{EligibleBy, INCOMPLETE_GRACE_NANOS};
 use crate::port::{ByteWindow, DirHandle, EntryKind, Filesystem, FsError, FsErrorKind, UnixNanos};
 use crate::read::identity::is_protocol_record;
 use crate::write::line::RunId;
-
-/// The longest first line retention reads to learn whose a receipt is: a longer one is not a
-/// head it can read, and the file is left alone.
-const HEAD_READ_LIMIT: u64 = 1024 * 1024;
 
 /// How much of a file retention reads at a time, for the head and for the last line.
 const CHUNK: u32 = 8192;
@@ -66,8 +63,8 @@ fn is_receipt_name(name: &str) -> bool {
 /// What a candidate is at its decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Judgement {
-    /// It may be deleted.
-    Eligible,
+    /// It may be deleted, and why.
+    Eligible(EligibleBy),
     /// It is still in flight.
     InFlight,
     /// It is still this tool's receipt, but changed since the scan: it is skipped, never
@@ -99,23 +96,25 @@ pub(super) fn judge<F: Filesystem>(
     if now.len != candidate.len || now.modified != candidate.modified {
         return Ok(Judgement::Changed);
     }
-    Ok(if eligible(fs, dir, candidate, reference)? {
-        Judgement::Eligible
-    } else {
-        Judgement::InFlight
-    })
+    Ok(eligible(fs, dir, candidate, reference)?.map_or(Judgement::InFlight, Judgement::Eligible))
 }
 
-/// Whether the receipt `seen` may be deleted: it has gone unmodified for more than the grace
-/// period by the filesystem's clock (`reference`, the run's own receipt's time), or its last
-/// line is `end`.
+/// Why the receipt `seen` may be deleted, or `None` when it may not: its last line is `end`
+/// (completed), or it is incomplete and has gone unmodified for more than the grace period by
+/// the filesystem's clock (`reference`, the run's own receipt's time).
 pub(super) fn eligible<F: Filesystem>(
     fs: &F,
     dir: DirHandle,
     seen: &Seen,
     reference: Option<UnixNanos>,
-) -> Checked<bool> {
-    Ok(stale(seen, reference) || has_ended(fs, dir, seen)?)
+) -> Checked<Option<EligibleBy>> {
+    if has_ended(fs, dir, seen)? {
+        Ok(Some(EligibleBy::Completed))
+    } else if stale(seen, reference) {
+        Ok(Some(EligibleBy::Idle))
+    } else {
+        Ok(None)
+    }
 }
 
 /// Whether `seen` has gone unmodified for more than the grace period by the filesystem's clock.
@@ -141,82 +140,26 @@ pub(super) fn observe<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Chec
     }
 }
 
-/// The `tool` the first line of `name` names, when that line is a `receipt.head` with a string
-/// `tool` no longer than [`HEAD_READ_LIMIT`]; `None` is confirmed "not this tool's": nothing
-/// there, an empty file, a first line that is not a protocol head, or one too long.
+/// The `tool` the first line of `name` names, when that line is a protocol `receipt.head` of
+/// this writer's shape (the `head` module); `None` is confirmed "not this tool's". A host error
+/// is returned.
 pub(super) fn head_tool<F: Filesystem>(
     fs: &F,
     dir: DirHandle,
     name: &str,
 ) -> Checked<Option<String>> {
-    Ok(read_head(fs, dir, name)?
-        .and_then(|head| head.get("tool").and_then(Value::as_str).map(String::from)))
+    Ok(read_identity(fs, dir, name)?.map(|identity| identity.tool))
 }
 
-/// Whether the first line of `name` is a `receipt.head` of `tool` written by the run `run`. A
-/// run id is unique with high probability (a ULID: 80 random bits per millisecond), so this
-/// identifies the receipt where a tool name alone does not; it is not an enforced invariant.
-pub(super) fn head_is_of_run<F: Filesystem>(
+/// The digest of the first line of `name` when it is a protocol `receipt.head`
+/// ([`HeadIdentity::digest`](super::head::HeadIdentity)); `None` when it is confirmed not one.
+/// The ownership rule compares it with the digest a sidecar quarantine name records.
+pub(super) fn head_digest<F: Filesystem>(
     fs: &F,
     dir: DirHandle,
     name: &str,
-    tool: &str,
-    run: &str,
-) -> Checked<bool> {
-    Ok(read_head(fs, dir, name)?.is_some_and(|head| {
-        head.get("tool").and_then(Value::as_str) == Some(tool)
-            && head.get("run").and_then(Value::as_str) == Some(run)
-    }))
-}
-
-/// The `tool` and `run` the first line of `name` names, when it is a protocol `receipt.head`
-/// with both as strings; `None` when it is confirmed not one. A host error is returned.
-pub(super) fn head_identity<F: Filesystem>(
-    fs: &F,
-    dir: DirHandle,
-    name: &str,
-) -> Checked<Option<(String, String)>> {
-    Ok(read_head(fs, dir, name)?.and_then(|head| {
-        let field = |key: &str| head.get(key).and_then(Value::as_str).map(String::from);
-        Some((field("tool")?, field("run")?))
-    }))
-}
-
-/// The first line of `name` when it is a `receipt.head` no longer than [`HEAD_READ_LIMIT`];
-/// `None` when it is confirmed not one (nothing there, empty, not JSON, not a protocol head, too
-/// long). A read error other than `NotFound` is returned.
-fn read_head<F: Filesystem>(
-    fs: &F,
-    dir: DirHandle,
-    name: &str,
-) -> Checked<Option<Map<String, Value>>> {
-    let mut first: Vec<u8> = Vec::new();
-    loop {
-        let offset = u64::try_from(first.len()).unwrap_or(u64::MAX);
-        let chunk = match fs.read_at_in(dir, name, ByteWindow::new(offset, CHUNK)) {
-            Ok(chunk) => chunk,
-            Err(e) if e.kind() == FsErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(unexpected(&e)),
-        };
-        if chunk.is_empty() {
-            return Ok(None);
-        }
-        let end = chunk.iter().position(|byte| *byte == b'\n');
-        let take = chunk.get(..end.unwrap_or(chunk.len())).unwrap_or_default();
-        first.extend_from_slice(take);
-        if u64::try_from(first.len()).unwrap_or(u64::MAX) > HEAD_READ_LIMIT {
-            return Ok(None);
-        }
-        if end.is_some() {
-            break;
-        }
-    }
-    let Ok(head) = serde_json::from_slice::<Map<String, Value>>(&first) else {
-        return Ok(None);
-    };
-    // The protocol's head by the reader's rule (spec §4.6): event `receipt.head` and a string
-    // `_schema.id` that is exactly the shipped one, or no string `_schema.id`.
-    Ok(is_protocol_record(&head, "receipt.head").then_some(head))
+) -> Checked<Option<String>> {
+    Ok(read_identity(fs, dir, name)?.map(|identity| identity.digest))
 }
 
 /// What is at a bundle's sidecar name.

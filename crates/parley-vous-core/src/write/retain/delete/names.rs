@@ -3,8 +3,8 @@
 
 use alloc::string::String;
 
+use super::super::head::DIGEST_DIGITS;
 use super::super::{StrandCause, Stranded};
-use crate::digest::sha256_hex;
 use crate::port::Randomness;
 use crate::write::line::RunId;
 
@@ -29,33 +29,28 @@ pub(super) struct Bundle {
     pub(super) stem: String,
     pub(super) held: String,
     pub(super) sidecars: String,
+    /// The digest of the receipt's first line, which the sidecars' name records.
+    pub(super) owner: String,
 }
 
 impl Bundle {
-    /// The bundle of `receipt`, written by `tool`, under `token`.
-    pub(super) fn new(receipt: &str, token: &str, tool: &str) -> Self {
+    /// The bundle of `receipt` under `token`, its sidecars' name recording `owner`, the digest
+    /// of the receipt's first line.
+    pub(super) fn new(receipt: &str, token: &str, owner: &str) -> Self {
         let stem = receipt.strip_suffix(".jsonl").unwrap_or(receipt);
-        let owner = owner_of(tool);
         Self {
             receipt: String::from(receipt),
             stem: String::from(stem),
             held: alloc::format!("{QUARANTINE_PREFIX}{token}-{stem}{HELD}"),
             sidecars: alloc::format!("{QUARANTINE_PREFIX}{token}-{stem}-{owner}{SIDECARS}"),
+            owner: String::from(owner),
         }
     }
 }
 
-/// How many hexadecimal digits of the owning tool's digest a sidecar quarantine name carries.
-const OWNER_DIGITS: usize = 16;
-
-/// The owner a sidecar quarantine name records: the first [`OWNER_DIGITS`] lowercase
-/// hexadecimal digits of the SHA-256 of `tool`, the tool's name as its head publishes it. Run
-/// ids are unique only with high probability, so sidecars go back only behind a receipt whose
-/// head's tool has this digest and whose run is the stem.
-pub(super) fn owner_of(tool: &str) -> String {
-    let digest = sha256_hex(tool.as_bytes());
-    String::from(digest.get(..OWNER_DIGITS).unwrap_or(&digest))
-}
+/// How many hexadecimal digits of the owning receipt's first-line digest a sidecar quarantine
+/// name carries.
+const OWNER_DIGITS: usize = DIGEST_DIGITS;
 
 /// One part of a bundle under its quarantine name.
 pub(super) struct Part<'a> {
@@ -64,7 +59,7 @@ pub(super) struct Part<'a> {
     pub(super) stem: &'a str,
     /// The receipt (`.held`), or its sidecar directory (`.sidecars`).
     pub(super) held: bool,
-    /// For sidecars, the owning tool's digest ([`owner_of`]) the name records.
+    /// For sidecars, the digest of their receipt's first line, which the name records.
     pub(super) owner: Option<&'a str>,
 }
 

@@ -4,10 +4,9 @@
 use alloc::collections::BTreeMap;
 use alloc::format;
 
-use super::super::candidates::head_identity;
+use super::super::candidates::head_digest;
 use super::super::{Recovery, Stop, StopAt, StrandCause};
-use super::names::owner_of;
-use super::{Part, give_name_back, parse, stop};
+use super::{Part, give_name_back, give_name_back_or, parse, stop};
 use crate::port::{DirHandle, Filesystem, FsErrorKind};
 
 /// Gives back, without replacing anything, what earlier passes left under quarantine names
@@ -88,22 +87,29 @@ fn recover_bundle<F: Filesystem>(
     let Some(part) = &bundle.sidecars else {
         return Ok(());
     };
-    // One rule for every branch: sidecars go back only behind the receipt of their own run: its
-    // head's `run` is the stem and its `tool` has the digest the sidecars' name records (the
-    // tool that moved them aside, not the one recovering). A run id is unique only with high
-    // probability, so the run alone does not identify it; a receipt replaced before it was
-    // moved aside is given its name back, alone.
+    // One rule for every branch: sidecars go back only behind the very receipt they were moved
+    // aside with: its first line has the digest their quarantine name records. A run of the same
+    // tool with the same run id has another head, so another digest; a receipt replaced before
+    // it was moved aside is given its name back, alone.
     let theirs = match owner {
         None => Ok(false),
-        Some(at) => head_identity(fs, dir, &at).map(|identity| {
-            identity.is_some_and(|(owner_tool, run)| {
-                run == part.stem && part.owner == Some(owner_of(&owner_tool).as_str())
-            })
-        }),
+        Some(at) => head_digest(fs, dir, &at)
+            .map(|digest| digest.is_some() && digest.as_deref() == part.owner),
     };
     match theirs {
         Ok(true) => {
-            move_back(fs, part)?;
+            // Their receipt is back; a stem taken now is its resumed writer's new sidecars.
+            let original = part.original();
+            if give_name_back_or(
+                fs,
+                dir,
+                part.name,
+                &original,
+                &mut recovery.stranded,
+                StrandCause::WriterResumed,
+            )? {
+                recovery.restored.push(original);
+            }
         }
         Ok(false) => recovery
             .stranded

@@ -32,9 +32,11 @@
 //!    with no string `_schema.id` (absent, `null` or not a string) the event alone decides. Its
 //!    `tool` must be this run's, exactly as its head publishes it (`/tool` is never scrubbed, so
 //!    a secret that overlaps the name does not change whose a receipt is). The same rule decides
-//!    an `end`. An
-//!    empty file, a first line that is not JSON or not a head, or a first line longer than
-//!    1 MiB, is not this tool's and is left alone.
+//!    an `end`. The first line is read in bounded memory, whatever its length: whole when it is
+//!    at most 64 KiB, and otherwise by the writer's line contract (identity in its first 64 KiB,
+//!    `_schema` last; the `head` module and `write::build_head`). An empty file, a first line
+//!    that is not JSON or not a head, a long one out of the contract, or one over 64 MiB, is not
+//!    this tool's and is left alone.
 //! 6. **Never this run's own receipt, and never one in flight.** The run's own receipt counts
 //!    toward the policy and is never a candidate. A receipt whose last line is not a
 //!    newline-terminated `end` is spared until it has gone unmodified for more than 24 hours, by
@@ -49,7 +51,12 @@
 //!    removed or the candidates run out: one spared, stranded or not confirmed does not use up
 //!    the quota, and the next eligible one goes in its place. With none eligible, the outcome is
 //!    `InFlight` only when every candidate was in flight; when some changed, went or were no
-//!    longer this tool's after the scan it is `NoneConfirmed`, with both counts.
+//!    longer this tool's after the scan it is `NoneConfirmed`, with both counts. **The floor is
+//!    the scan's**: the count is taken once, from the scan, and only what the pass confirms
+//!    changes it. A cooperating writer that removes its own receipt after the scan (its run
+//!    abandoned, `Run::abort`) can leave fewer than the count once the pass is done; retention
+//!    never deletes a receipt it has not confirmed eligible, and does not coordinate with
+//!    writers beyond the lock between passes. This is within the cooperating-writers model.
 //! 8. **Re-read at the decision, and bound to the files checked at the deletion.** The age, the
 //!    `end` and the owner are read at the decision, not at the scan, and a receipt whose length
 //!    or modification time moved since the scan is skipped, never re-placed in the order, so
@@ -164,6 +171,7 @@ use core::num::NonZeroU64;
 
 mod candidates;
 mod delete;
+mod head;
 mod overlay;
 mod step;
 
@@ -422,6 +430,18 @@ pub(crate) struct Declared {
     delete_scopes: Vec<String>,
 }
 
+/// Whether the head's record of its effects' replacements names the bookkeeping entry at
+/// `index` or anything in it.
+fn redacted_entry(redacted: &[String], index: usize) -> bool {
+    let entry = alloc::format!("/effects/bookkeeping/{index}");
+    redacted.iter().any(|pointer| {
+        pointer == &entry
+            || pointer
+                .strip_prefix(entry.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
 impl Declared {
     /// What `head` declares, once the receipt took it whole. Its `tool` is the identity the head
     /// publishes: the writer writes `/tool` as declared, never scrubbed, and so does every other
@@ -440,6 +460,12 @@ impl Declared {
             .map_or_else(Vec::new, |entries| {
                 entries
                     .iter()
+                    .enumerate()
+                    // A scope the head redacted authorizes nothing: its text is no longer the
+                    // declaration. The head's own record of the replacements decides, never the
+                    // marker's text, so a scope that literally holds it still counts.
+                    .filter(|(index, _)| !redacted_entry(head.effects_redacted(), *index))
+                    .map(|(_, entry)| entry)
                     .filter(|entry| entry.get("op").and_then(Value::as_str) == Some("delete"))
                     .filter_map(|entry| entry.get("scope").and_then(Value::as_str))
                     .map(String::from)

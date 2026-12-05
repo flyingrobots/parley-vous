@@ -10,9 +10,10 @@
 //! and `.retention-<token>-<stem>-<owner>.sidecars` for its sidecar directory `<stem>`, where
 //! `<token>` is 128 bits from the randomness port as 32 lowercase hexadecimal digits, shared by
 //! the two parts of one bundle, and `<owner>` is the first 16 lowercase hexadecimal digits of
-//! the SHA-256 of the name of the tool that moved them aside, as its head publishes it. Once
-//! the receipt is deleted nothing else records whose the sidecars were, and run ids are unique
-//! only with high probability, so the name carries it. A quarantine name never ends in
+//! the SHA-256 of the exact bytes of the receipt's first line, taken when it is moved aside.
+//! Once the receipt is deleted nothing else records whose the sidecars were, and run ids are
+//! unique only with high probability, so the name carries a digest of that very receipt's head:
+//! another receipt, of another tool or of the same tool and run id, has another head. A quarantine name never ends in
 //! `.jsonl`, so no retention and no reader takes it for a receipt, and it names the original,
 //! so the original name can always be given back. Recovery admits only a name of exactly this
 //! shape whose stem is a run id ([`RunId::parse`](crate::write::RunId::parse)): any other
@@ -42,10 +43,17 @@
 //!    What cannot be deleted of it stays under that name and is reported.
 //!
 //! **The ownership rule.** Sidecars ever return to the stem, in a rollback here or in recovery
-//! below, only behind the receipt of their own run: its first line is the protocol's
-//! `receipt.head`, its `run` is the stem, and its `tool` is the tool that owned them (here, the
-//! tool deleting; in recovery, the tool whose digest their quarantine name records, whatever
-//! tool is recovering).
+//! below, only behind the very receipt they were moved aside with: the receipt at the name has
+//! a protocol `receipt.head` whose first line's digest is the one their quarantine name
+//! records, whatever tool is running the pass. Any pass may therefore restore an interrupted
+//! bundle when that digest matches.
+//!
+//! **A writer that resumes.** A run idle past the grace period may resume while its bundle is
+//! aside: it appends to its receipt and, for a large record, makes a new sidecar directory at
+//! the stem. The quarantine check sees the receipt change and gives it back, but the old
+//! sidecars cannot go back to a stem their own run has reoccupied. They stay under their
+//! quarantine name, stranded as `WriterResumed`, reported in the step, and never deleted: both
+//! directories are the run's evidence, and merging them is an operator's task, a known case.
 //!
 //! # Recovery
 //!
@@ -55,18 +63,18 @@
 //!
 //! | Left | Means | Recovery |
 //! | --- | --- | --- |
-//! | `.sidecars` only, `<stem>.jsonl` the receipt of the run `<stem>` (its head's `run` is the stem, its `tool` this tool's) | stopped between the two moves | sidecars to `<stem>` if it is free |
-//! | `.sidecars` and `.held` | stopped after both moves, before the receipt was deleted | the receipt to `<stem>.jsonl` if free, then the sidecars to `<stem>` if free and the restored receipt is the run `<stem>`'s; else they stay stranded |
+//! | `.sidecars` only, `<stem>.jsonl` the receipt whose first line has the digest their name records | stopped between the two moves | sidecars to `<stem>` if it is free |
+//! | `.sidecars` and `.held` | stopped after both moves, before the receipt was deleted | the receipt to `<stem>.jsonl` if free, then the sidecars to `<stem>` if free and the restored receipt's first line has their digest; else they stay stranded |
 //! | `.held` only | the bundle had no sidecars | the receipt to `<stem>.jsonl` if free |
 //! | `.sidecars` only, and no such receipt at `<stem>.jsonl` | the receipt was deleted, and the name may be another run's | nothing: stranded |
 //!
 //! The receipt goes back before its sidecars, so its name is held while they return to the
 //! stem, and sidecars go back only behind the receipt of their own run, by one rule for every
 //! case: the receipt's first line is the protocol's `receipt.head` (by the reader's identity
-//! rule, so not a tool's record under that event), its `run` is the stem and its `tool` has the
-//! digest their quarantine name records. Neither alone identifies it: another run of the tool
-//! may hold the name, a run of another tool may share the run id, and a receipt given back from
-//! `.held` may have been replaced before it was moved aside. A stem where recovery leaves
+//! rule, so not a tool's record under that event) and its exact bytes have the digest their
+//! quarantine name records. No name or field alone identifies it: another run of the tool may
+//! hold the name, a run of another tool, or of the same tool, may share the run id, and a
+//! receipt given back from `.held` may have been replaced before it was moved aside. A stem where recovery leaves
 //! anything stranded is a conflict: the decision spares every bundle there (`conflicted`),
 //! since what is at the stem may not be its sidecars.
 //! (A run id is unique with high probability, not by enforcement: the parent module's "Threat
@@ -79,8 +87,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::candidates::{
-    Judgement, Seen, SidecarName, eligible, head_is_of_run, head_tool, judge, observe, sidecar_name,
+    Judgement, Seen, SidecarName, eligible, head_digest, head_tool, judge, observe, sidecar_name,
 };
+use super::head::read_identity;
 use super::{EligibleBy, RetentionOutcome, Stop, StopAt, StrandCause, Stranded};
 use crate::port::{DirHandle, EntryKind, Filesystem, FsErrorKind, Randomness, UnixNanos};
 
@@ -111,6 +120,8 @@ struct Tally {
     spared: Vec<String>,
     conflicted: Vec<String>,
     stranded: Vec<Stranded>,
+    /// Why each in `receipts` could be deleted.
+    routes: Vec<EligibleBy>,
 }
 
 /// What a rollback gave back: whether the receipt went back under its name, whether its
@@ -177,7 +188,7 @@ impl Deleting<'_> {
                 }
             };
             match judgement {
-                Judgement::Eligible => {
+                Judgement::Eligible(route) => {
                     eligible = eligible.saturating_add(1);
                     let stem = candidate
                         .name
@@ -189,7 +200,10 @@ impl Deleting<'_> {
                         continue;
                     }
                     match self.delete_one(fs, randomness, candidate, &mut tally) {
-                        Fate::Removed => removed = removed.saturating_add(1),
+                        Fate::Removed => {
+                            removed = removed.saturating_add(1);
+                            tally.routes.push(route);
+                        }
                         Fate::Kept => {}
                         Fate::Lost => excess = excess.saturating_sub(1),
                         Fate::Stopped(at) => {
@@ -219,11 +233,7 @@ impl Deleting<'_> {
         }
         RetentionOutcome::Deleted {
             counted,
-            routes: tally
-                .receipts
-                .iter()
-                .map(|_| EligibleBy::Completed)
-                .collect(),
+            routes: tally.routes,
             receipts: tally.receipts,
             unfinished: tally.unfinished,
             left: tally.left,
@@ -250,12 +260,13 @@ impl Deleting<'_> {
             Ok(Some(now)) if now != *decided => return Fate::Kept,
             Ok(Some(_)) => {}
         }
-        match head_tool(fs, self.dir, &decided.name) {
+        // Its first line's digest, taken here, ties its sidecars to this very receipt.
+        let digest = match read_identity(fs, self.dir, &decided.name) {
             Err(kind) => return quarantine(kind),
-            Ok(owner) if owner.as_deref() != Some(self.tool) => return Fate::Lost,
-            Ok(_) => {}
-        }
-        let bundle = Bundle::new(&decided.name, &token(randomness), self.tool);
+            Ok(Some(identity)) if identity.tool == self.tool => identity.digest,
+            Ok(_) => return Fate::Lost,
+        };
+        let bundle = Bundle::new(&decided.name, &token(randomness), &digest);
         // Only a directory at the stem is the bundle's sidecar directory. A file, a link or
         // anything else there spares the whole bundle, and neither name is touched.
         let has_sidecars = match sidecar_name(fs, self.dir, &bundle.stem) {
@@ -373,10 +384,15 @@ impl Deleting<'_> {
             tally
                 .left
                 .push(alloc::format!("{}/{receipt_at}", self.dir_path));
-            if has_sidecars && !back.sidecars {
+            if has_sidecars {
+                let sidecars_at = if back.sidecars {
+                    &bundle.stem
+                } else {
+                    &bundle.sidecars
+                };
                 tally
                     .left
-                    .push(alloc::format!("{}/{}", self.dir_path, bundle.sidecars));
+                    .push(alloc::format!("{}/{sidecars_at}", self.dir_path));
             }
             tally.unfinished.push(bundle.receipt.clone());
             return Fate::Stopped(stop(StopAt::Deletion, e.kind()));
@@ -431,10 +447,10 @@ impl Deleting<'_> {
     }
 
     /// Puts the bundle's sidecars back at its stem behind the receipt now at `receipt_at`, by
-    /// the one ownership rule recovery uses ([`head_is_of_run`]): only when that receipt is
-    /// confirmed the run's own. Otherwise they stay under their quarantine name, reported with
-    /// the cause: ownership unconfirmed, the receipt could not be inspected (a host error,
-    /// returned), or the stem was taken.
+    /// the one ownership rule recovery uses: only when that receipt's first line has the digest
+    /// taken when the bundle was moved aside. Otherwise they stay under their quarantine name,
+    /// reported with the cause: ownership unconfirmed, the receipt could not be inspected (a host
+    /// error, returned), or the stem was reoccupied by its resumed writer.
     fn return_sidecars<F: Filesystem>(
         &self,
         fs: &mut F,
@@ -447,9 +463,16 @@ impl Deleting<'_> {
             quarantined_as: bundle.sidecars.clone(),
             cause,
         };
-        match head_is_of_run(fs, self.dir, receipt_at, self.tool, &bundle.stem) {
-            Ok(true) => give_name_back(fs, self.dir, &bundle.sidecars, &bundle.stem, stranded),
-            Ok(false) => {
+        match head_digest(fs, self.dir, receipt_at) {
+            Ok(Some(digest)) if digest == bundle.owner => give_name_back_or(
+                fs,
+                self.dir,
+                &bundle.sidecars,
+                &bundle.stem,
+                stranded,
+                StrandCause::WriterResumed,
+            ),
+            Ok(_) => {
                 stranded.push(strand(StrandCause::OwnershipUnconfirmed));
                 Ok(false)
             }
@@ -478,7 +501,7 @@ impl Deleting<'_> {
             return Ok(Some(false));
         }
         let same = now.len == decided.len && now.modified == decided.modified;
-        if same && eligible(fs, self.dir, &now, self.reference)? {
+        if same && eligible(fs, self.dir, &now, self.reference)?.is_some() {
             Ok(None)
         } else {
             Ok(Some(true))
@@ -496,6 +519,18 @@ fn give_name_back<F: Filesystem>(
     name: &str,
     stranded: &mut Vec<Stranded>,
 ) -> Result<bool, FsErrorKind> {
+    give_name_back_or(fs, dir, quarantine, name, stranded, StrandCause::NameTaken)
+}
+
+/// [`give_name_back`], with `taken` the cause recorded when the name is taken.
+fn give_name_back_or<F: Filesystem>(
+    fs: &mut F,
+    dir: DirHandle,
+    quarantine: &str,
+    name: &str,
+    stranded: &mut Vec<Stranded>,
+    taken: StrandCause,
+) -> Result<bool, FsErrorKind> {
     let strand = |cause| Stranded {
         receipt: String::from(name),
         quarantined_as: String::from(quarantine),
@@ -504,7 +539,7 @@ fn give_name_back<F: Filesystem>(
     match fs.rename_in(dir, quarantine, name) {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == FsErrorKind::AlreadyExists => {
-            stranded.push(strand(StrandCause::NameTaken));
+            stranded.push(strand(taken));
             Ok(false)
         }
         Err(e) if e.kind() == FsErrorKind::NotFound => Ok(false),
