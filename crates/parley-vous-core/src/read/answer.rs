@@ -7,28 +7,27 @@
 //! next read finds it, and the answer names it by `(run, seq)`. The read's own records are never
 //! in its answer: a read does not answer itself.
 //!
-//! The answer is every record of the window in rank order ([`rank_records`](super::rank_records)).
-//! Nothing here bounds it: the digest, the budget's cut, `budget.ms` and the decline are slice 7a.
+//! The answer is a digest ([`digest_for`](super::digest_for)): the head of the window in rank order
+//! ([`rank_records`](super::rank_records)) after the fold, bounded by the budget, written as the
+//! read's `parley-vous.lens` record on stdout and in its receipt. A read past its `budget.ms` at a
+//! check between phases, or whose `budget.bytes` cannot hold a digest naming no records, declines
+//! instead ([`QueryDeclined`], `budget.rs`): it is still a recorded run, and ends with status 2.
 
 use alloc::boxed::Box;
-use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use serde_json::json;
-
-use super::bundle::LoadedRecord;
+use super::budget::{BudgetDecline, Deadline};
 use super::fold::View;
-use super::load::{Load, LoadOptions, load_receipts};
-use super::locate::{LocateError, LocateOptions, resolve_cwd};
+use super::load::{Load, LoadOptions};
+use super::locate::{LocateError, resolve_cwd};
 use super::query::{AcceptedQuery, QueryRefusal, QueryRequest, plan_query};
-use super::rank::{Ranking, rank_records};
-use super::recorded::{Ports, detail, load_failed, query_message, start_run};
-use crate::messages::QueryWindow;
+use super::rank::Ranking;
+use super::recorded::{Ports, start_run};
+use super::reply::answer;
+use crate::messages::Lens;
 use crate::port::{Clock, EnvError, Environment, Filesystem, Randomness, Streams};
-use crate::write::{
-    Record, Refusal, Route, Run, SINK_FAILED_STATUS, StartError, UnreadableVariable,
-};
+use crate::write::{Refusal, SINK_FAILED_STATUS, StartError, UnreadableVariable};
 
 /// The program a read records itself as (§2.1): not the asker, who the read is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,8 +93,15 @@ pub struct QueryId {
 pub struct AnswerCounts {
     /// Records the load returned, the read's own included.
     pub scanned: usize,
-    /// Records in the window: the answer's.
+    /// Records in the window, the digest's bound disregarded: what the digest was drawn from.
     pub in_window: usize,
+    /// Records the digest names.
+    pub answered: usize,
+    /// Records of the window the digest does not name, the folded ones included. Zero is a count,
+    /// not an absence (§9).
+    pub excluded: usize,
+    /// How many of `excluded` the fold left out, rather than the bound.
+    pub folded: usize,
     /// Records of other runs with no usable `t`, which no window holds.
     pub undated: usize,
     /// The read's own records, which it does not answer with.
@@ -114,8 +120,23 @@ pub struct QueryAnswer {
     pub query: QueryId,
     /// What was asked, as recorded: the asker, the view, the budget, the window echoed verbatim.
     pub accepted: AcceptedQuery,
-    /// Every record of the window, its own excluded, in rank order.
+    /// The ranking the digest was cut from: `ranked` holds the records the digest names, in rank
+    /// order and with their places in the whole window's order, while `outcomes` and `counts`
+    /// describe the whole window. A run's outcome is the window's, so one whose `end` the bound cut
+    /// is still succeeded. What the bound cut and the fold left out is in none of it.
     pub ranking: Ranking,
+    /// The digest, exactly as the read's `parley-vous.lens` record carries it.
+    pub digest: Lens,
+    /// The digest's line in UTF-8 bytes, its newline included: the length of the line the writer
+    /// rendered for stdout, which is the line the byte bound was measured on. It is not a count of
+    /// bytes delivered: when a sink failed (status 4), stdout may hold less of it, or none.
+    pub digest_bytes: usize,
+    /// The digest's line as the writer rendered it for stdout, without its trailing newline: the
+    /// exact text, its members in the order rendered and every number as written, which a caller
+    /// that passes the lens on carries rather than re-serialises [`QueryAnswer::digest`]. Like
+    /// [`QueryAnswer::digest_bytes`], it is not a record of delivery: when a sink failed (status
+    /// 4), stdout may hold less of it, or none.
+    pub digest_line: String,
     /// What the answer was drawn from.
     pub counts: AnswerCounts,
     /// The whole load behind the answer, with its defects and quarantines.
@@ -139,6 +160,27 @@ impl QueryAnswer {
     }
 }
 
+/// A read that was recorded and declined on its budget: it wrote no digest.
+#[derive(Debug, Clone, PartialEq)]
+pub struct QueryDeclined {
+    /// The read's own run.
+    pub run: String,
+    /// The receipt the read wrote, where its query and its decline are.
+    pub receipt: String,
+    /// The query record, by `(run, seq)`.
+    pub query: QueryId,
+    /// What was asked, as recorded.
+    pub accepted: AcceptedQuery,
+    /// Why it declined, as its `parley-vous.error` states it.
+    pub decline: BudgetDecline,
+    /// The load the read made before it declined: whole, never part of one.
+    pub load: Load,
+    /// The read's exit status: 2, or 4 when a sink failed (§3.4).
+    pub status: u8,
+    /// Whether the receipt confirmed the query record ([`QueryAnswer::recorded`]).
+    pub recorded: bool,
+}
+
 /// What a read came to.
 #[derive(Debug, Clone, PartialEq)]
 pub enum QueryOutcome {
@@ -146,6 +188,8 @@ pub enum QueryOutcome {
     Refused(Vec<QueryRefusal>),
     /// Recorded and answered.
     Answered(Box<QueryAnswer>),
+    /// Recorded, and declined because it could not answer within its budget.
+    Declined(Box<QueryDeclined>),
 }
 
 /// Why a read that was accepted could not be answered.
@@ -211,12 +255,15 @@ impl QueryError {
 
 /// Makes a read: refuses it, or records it and answers it.
 ///
-/// A refused read touches no port. An accepted one is a run (`tool` and `v` from
-/// [`QueryOptions::reader`], command `read`): its bootstrap line and its `parley-vous.query` record
-/// go to stdout, and its receipt holds the head, the query, a step saying it was recorded, a step
-/// saying how the window ranked, and `end`. `asker.cwd` is the working directory when the request
-/// states none; `asker.task` is never inferred. `inv` is over the question: the view, the window,
-/// the budget, the asker's tool and task, and `fold` when stated, never the directory (§2.2).
+/// A refused read touches no port. An accepted one reads the monotonic clock once, which its
+/// `budget.ms` runs from, and is a run (`tool` and `v` from [`QueryOptions::reader`], command
+/// `read`): its bootstrap line, its `parley-vous.query` record and its `parley-vous.lens` digest go
+/// to stdout, and its receipt holds the head, the query, a step saying it was recorded, a step
+/// saying how the window ranked, the digest, a step saying what the digest named, and `end`. A
+/// read that declines holds a step and a `query.over_budget` error in place of the digest and its
+/// step. `asker.cwd` is the working directory when the request states none; `asker.task` is never
+/// inferred. `inv` is over the question: the view, the window, the budget, the asker's tool and
+/// task, and `fold` when stated, never the directory (§2.2).
 ///
 /// # Errors
 ///
@@ -242,6 +289,8 @@ where
         Ok(accepted) => accepted,
         Err(refusals) => return Ok(QueryOutcome::Refused(refusals)),
     };
+    // The deadline is the whole read's, so its clock starts before anything else is read.
+    let deadline = Deadline::start(accepted.budget().ms, clock);
     let cwd = resolve_cwd(env, None).map_err(QueryError::Cwd)?;
     accepted.infer_cwd(&cwd);
     // Placement, the load and the head all work from this one reading of the working directory,
@@ -249,8 +298,8 @@ where
     let env = &Pinned { env, cwd: &cwd };
     let mut ports = Ports { fs, clock, streams };
     let mut run = start_run(&mut ports, env, randomness, &accepted, &cwd, opts)?;
-    match answer(&mut ports, env, &mut run, accepted, &cwd, opts) {
-        Ok(answer) => Ok(QueryOutcome::Answered(Box::new(answer))),
+    match answer(&mut ports, env, &mut run, accepted, (&cwd, opts, &deadline)) {
+        Ok(outcome) => Ok(outcome),
         Err(mut error) => {
             if matches!(error.cause(), QueryError::Write(_)) && !run.has_ended() {
                 // A refused line: status 4 where the writer recorded the failure. Otherwise the
@@ -279,147 +328,6 @@ where
             Err(error)
         }
     }
-}
-
-/// Records the query, loads, ranks and ends the run.
-fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
-    ports: &mut Ports<'_, F, C, S>,
-    env: &E,
-    run: &mut Run,
-    accepted: AcceptedQuery,
-    cwd: &str,
-    opts: &QueryOptions,
-) -> Result<QueryAnswer, QueryError> {
-    let record = Record::from_message(&query_message(&accepted, opts.session.as_deref()))
-        .map_err(QueryError::Write)?;
-    let (seq, recorded) = ports
-        .emit_recorded(run, Route::Stdout, &record)
-        .map_err(|error| QueryError::Unfinished {
-            recorded: None,
-            status: None,
-            error: Box::new(error),
-        })?;
-    // From here the query is written: a later failure still says whether the receipt took it.
-    finish(ports, env, run, accepted, cwd, opts, (seq, recorded)).map_err(|error| {
-        QueryError::Unfinished {
-            recorded: Some(recorded),
-            status: None,
-            error: Box::new(error),
-        }
-    })
-}
-
-/// The rest of a read once its query record is written: the step that says so, the load, the
-/// ranking and `end`.
-fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
-    ports: &mut Ports<'_, F, C, S>,
-    env: &E,
-    run: &mut Run,
-    accepted: AcceptedQuery,
-    cwd: &str,
-    opts: &QueryOptions,
-    (seq, recorded): (u64, bool),
-) -> Result<QueryAnswer, QueryError> {
-    ports.step(
-        run,
-        String::from("recorded the read before answering it"),
-        "spec §9: a query is itself an event, so the store learns what was asked and a result can name the query it answers",
-        detail(json!({
-            "view": accepted.view().as_str(),
-            "window": accepted.window(),
-            "budget": accepted.budget(),
-            "budget_defaulted": accepted.budget_defaulted(),
-        }), accepted.fold()),
-    )?;
-    let load_options = LoadOptions {
-        locate: LocateOptions {
-            cwd: Some(String::from(cwd)),
-            history: opts.history.clone(),
-        },
-        sidecars: opts.sidecars,
-        validate: opts.validate,
-    };
-    let load = match load_receipts(ports.fs, env, &load_options) {
-        Ok(load) => load,
-        Err(error) => return Err(load_failed(ports, run, error)),
-    };
-    let own_run = String::from(run.started().writer.run().as_str());
-    let (inside, counts) = window_of(&load, &own_run, accepted.window());
-    let ranking = rank_records(accepted.view(), &inside);
-    ports.step(
-        run,
-        format!(
-            "ranked {} record(s) of the window by the {} view",
-            counts.in_window,
-            accepted.view().as_str()
-        ),
-        "spec §9's purpose is the ranking function, not a filter: every record in the window is ranked, so a bound cuts the tail of one total order and can say how long that tail was (flyingrobots/parley#49)",
-        detail(json!({
-            "scanned": counts.scanned,
-            "in_window": counts.in_window,
-            "undated": counts.undated,
-            "own": counts.own,
-            "view": accepted.view().as_str(),
-            "implies_change": ranking.implies_change,
-            "tiers": {
-                "failure": ranking.counts.failure,
-                "surface": ranking.counts.surface,
-                "other": ranking.counts.other,
-                "failed_runs": ranking.counts.failed_runs,
-                "undetermined_runs": ranking.counts.undetermined_runs,
-                "succeeded_runs": ranking.counts.succeeded_runs,
-            },
-        }), None),
-    )?;
-    let ended = run
-        .end(ports.fs, ports.clock, ports.streams, 0)
-        .map_err(QueryError::Write)?;
-    Ok(QueryAnswer {
-        run: own_run.clone(),
-        receipt: run.started().place.path.clone(),
-        query: QueryId { run: own_run, seq },
-        accepted,
-        ranking,
-        counts,
-        load,
-        status: ended.status,
-        recorded,
-    })
-}
-
-/// The records of other runs the window holds, and the counts of what it was drawn from: a read
-/// does not answer itself, and a record with no usable `t` is in no window.
-fn window_of<'l>(
-    load: &'l Load,
-    own_run: &str,
-    window: &QueryWindow,
-) -> (Vec<&'l LoadedRecord>, AnswerCounts) {
-    let (from, to) = bounds(window);
-    let mut counts = AnswerCounts::default();
-    let mut inside: Vec<&LoadedRecord> = Vec::new();
-    for record in load.bundles.iter().flat_map(|b| b.records.iter()) {
-        counts.scanned += 1;
-        if record.run == own_run {
-            counts.own += 1;
-        } else if let Some(t) = record.t {
-            if (from..=to).contains(&t) {
-                inside.push(record);
-            }
-        } else {
-            counts.undated += 1;
-        }
-    }
-    counts.in_window = inside.len();
-    (inside, counts)
-}
-
-/// The window's bounds as the `t` they are compared with. A planned window is 0 to 2^53-1, so
-/// neither conversion fails.
-fn bounds(window: &QueryWindow) -> (u64, u64) {
-    (
-        u64::try_from(window.from).unwrap_or(0),
-        u64::try_from(window.to).unwrap_or(0),
-    )
 }
 
 /// The environment with its working directory fixed at the one reading the read was made against,
