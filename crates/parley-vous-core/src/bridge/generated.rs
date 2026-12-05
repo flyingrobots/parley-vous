@@ -152,6 +152,16 @@ pub struct EmitOutcome {
     pub line: ::core::option::Option<
         ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
     >,
+    /// The receipt copy the core constructed, when its contents differ from the stream copy. It has the same run, seq and t. Confirmation of receipt delivery is reported by the outcome.
+    #[serde(rename = "receiptCopy")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_emit_outcome_receipt_copy",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub receipt_copy: ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
     /// The sidecar line that stands for the record in the receipt, when the record was stored beside it.
     #[serde(
         default,
@@ -168,6 +178,16 @@ pub struct EmitOutcome {
 pub struct EmitRequest {
     /// The record as the tool built it: a JSON object naming its event and its \_schema pair, with no t, seq or run, which the run gives it. Carried as it is; the core holds it to the rules and the schema its pair names.
     pub record: ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    /// Additional members for the receipt copy (spec §1.3), always scrubbed as caller data. Shared members must agree. An empty object is equivalent to omission.
+    #[serde(rename = "receiptExtra")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_emit_request_receipt_extra",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub receipt_extra: ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
     /// Where it goes besides the receipt: stdout for a result, stderr for an error or a warning, receipt for the receipt alone (a reasoning step, progress).
     pub route: Route,
 }
@@ -609,6 +629,16 @@ fn deserialize_emit_outcome_line<'de, D: ::serde::Deserializer<'de>>(
 > {
     refuse_null_field(deserializer, "line")
 }
+fn deserialize_emit_outcome_receipt_copy<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "receiptCopy")
+}
 fn deserialize_emit_outcome_sidecar<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<
@@ -618,6 +648,16 @@ fn deserialize_emit_outcome_sidecar<'de, D: ::serde::Deserializer<'de>>(
     D::Error,
 > {
     refuse_null_field(deserializer, "sidecar")
+}
+fn deserialize_emit_request_receipt_extra<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "receiptExtra")
 }
 fn deserialize_end_outcome_line<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

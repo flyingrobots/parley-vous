@@ -52,6 +52,8 @@ export interface EmitOutcome {
     outcome: Outcome;
     /** The line as the run wrote it, with its t, seq and run, after redaction; absent when nothing was written. */
     line?: Record<string, unknown>;
+    /** The receipt copy the core constructed, when its contents differ from the stream copy. It has the same run, seq and t. Confirmation of receipt delivery is reported by the outcome. */
+    receiptCopy?: Record<string, unknown>;
     /** The sidecar line that stands for the record in the receipt, when the record was stored beside it. */
     sidecar?: Record<string, unknown>;
 }
@@ -59,6 +61,8 @@ export interface EmitOutcome {
 export interface EmitRequest {
     /** The record as the tool built it: a JSON object naming its event and its _schema pair, with no t, seq or run, which the run gives it. Carried as it is; the core holds it to the rules and the schema its pair names. */
     record: Record<string, unknown>;
+    /** Additional members for the receipt copy (spec §1.3), always scrubbed as caller data. Shared members must agree. An empty object is equivalent to omission. */
+    receiptExtra?: Record<string, unknown>;
     /** Where it goes besides the receipt: stdout for a result, stderr for an error or a warning, receipt for the receipt alone (a reasoning step, progress). */
     route: Route;
 }
