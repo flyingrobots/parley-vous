@@ -11,6 +11,28 @@
     ::serde::Serialize,
     ::serde::Deserialize
 )]
+pub enum InputAction {
+    #[serde(rename = "read")]
+    Read,
+    #[serde(rename = "supply")]
+    Supply,
+    #[serde(rename = "unreadable")]
+    Unreadable,
+    #[serde(rename = "digest_at_end")]
+    DigestAtEnd,
+    #[serde(rename = "finalise")]
+    Finalise,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
 pub enum OpenedKind {
     #[serde(rename = "opened")]
     Opened,
@@ -254,6 +276,67 @@ pub struct Identity {
     /// The bridgeSetDigest of the bridge's payload schemas the core was built with, from generated/manifest.json.
     #[serde(rename = "bridgeSetDigest")]
     pub bridge_set_digest: ::alloc::string::String,
+}
+/// The outcome of observing or settling a declared input.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InputOutcome {
+    /// The stable success or refusal code.
+    pub outcome: Outcome,
+    /// Only for a successful read. Two lowercase hexadecimal digits per byte, in order.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_input_outcome_hex",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub hex: ::core::option::Option<::alloc::string::String>,
+    /// Only when the host could not read a declared file. The filesystem port's error kind.
+    #[serde(rename = "readError")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_input_outcome_read_error",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub read_error: ::core::option::Option<::alloc::string::String>,
+    /// Only for successful finalise. Scrubbed descriptors in declaration order on first settlement, otherwise empty.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_input_outcome_inputs",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub inputs: ::core::option::Option<
+        ::alloc::vec::Vec<
+            ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+        >,
+    >,
+}
+/// A handler observation or an explicit request to settle the declared inputs (§2.2).
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InputRequest {
+    /// The operation to perform.
+    pub action: InputAction,
+    /// The declared path for every action except finalise.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_input_request_path",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub path: ::core::option::Option<::alloc::string::String>,
+    /// Only for supply. Two lowercase hexadecimal digits per byte, in order. Empty means zero bytes.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_input_request_hex",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub hex: ::core::option::Option<::alloc::string::String>,
+    /// Only for unreadable. An omitted code records input.unreadable.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_input_request_code",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub code: ::core::option::Option<::alloc::string::String>,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -735,6 +818,43 @@ fn deserialize_end_outcome_status<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
     refuse_null_field(deserializer, "status")
+}
+fn deserialize_input_outcome_hex<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "hex")
+}
+fn deserialize_input_outcome_inputs<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<
+        ::alloc::vec::Vec<
+            ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+        >,
+    >,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "inputs")
+}
+fn deserialize_input_outcome_read_error<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "readError")
+}
+fn deserialize_input_request_code<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "code")
+}
+fn deserialize_input_request_hex<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "hex")
+}
+fn deserialize_input_request_path<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "path")
 }
 fn deserialize_opened_bundle_status<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

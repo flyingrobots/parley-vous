@@ -39,6 +39,7 @@ function make(bridge: Bridge, call: Call): string {
     switch (call.op) {
       case "identity": return bridge.identity();
       case "start": return bridge.start(payload(call.declaration), payload(call.configuration));
+      case "input": return bridge.input(handle(call), payload(call.request));
       case "emit": return bridge.emit(handle(call), payload(call.request));
       case "end": return bridge.end(handle(call), call.status ?? -1);
       case "abort": return bridge.abort(handle(call));
@@ -64,7 +65,7 @@ if (modulePath === undefined) {
     const results = calls.map((call) => make(core.bridge, call));
 
     test("each result, byte for byte", () => {
-      expect(results.length).toBe(44);
+      expect(results.length).toBe(55);
       expect(results.map((r) => `${r}\n`).join("")).toBe(fixture("results.jsonl"));
     });
     test("stdout and stderr", () => {

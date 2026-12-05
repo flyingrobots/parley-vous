@@ -15,6 +15,7 @@ use crate::write::{Ended, Inputs, Question, Record, Refusal, Route, Run, Scrub, 
 pub(in crate::bridge) struct OpenRun {
     pub(in crate::bridge) run: Run,
     inputs: Option<Box<RunInputs>>,
+    finalised: bool,
 }
 
 impl OpenRun {
@@ -32,7 +33,50 @@ impl OpenRun {
                     delivery: None,
                 })
             });
-        Self { run, inputs }
+        Self {
+            run,
+            inputs,
+            finalised: false,
+        }
+    }
+
+    pub(super) fn ledger(&mut self) -> Result<&mut Inputs, crate::write::InputError> {
+        use crate::write::InputError;
+        if self.finalised {
+            return Err(InputError::Settled);
+        }
+        self.inputs
+            .as_mut()
+            .map(|i| &mut i.ledger)
+            .ok_or(InputError::NotDeclared)
+    }
+
+    pub(super) fn finalise<F: Filesystem, E, C: Clock, R, S: Streams>(
+        &mut self,
+        host: &mut Host<'_, F, E, C, R, S>,
+    ) -> Result<alloc::vec::Vec<Map<String, Value>>, Refusal> {
+        let mut descriptors = alloc::vec::Vec::new();
+        if let Some(inputs) = &mut self.inputs
+            && let Some(settled) = inputs.finish(&mut self.run, host)?
+        {
+            for descriptor in settled.inputs() {
+                let mut fields = descriptor.extra.clone();
+                fields.insert("path".into(), Value::String(descriptor.path.clone()));
+                for (key, value) in [
+                    ("role", &descriptor.role),
+                    ("error", &descriptor.error),
+                    ("sha256", &descriptor.sha256),
+                ] {
+                    if let Some(value) = value {
+                        fields.insert(key.into(), Value::String(value.clone()));
+                    }
+                }
+                descriptors.push(fields);
+            }
+        }
+        self.inputs = None;
+        self.finalised = true;
+        Ok(descriptors)
     }
 
     pub(super) fn end<F: Filesystem, E, C: Clock, R, S: Streams>(
@@ -43,6 +87,7 @@ impl OpenRun {
         if let Some(inputs) = &mut self.inputs {
             self.run.check_end_status(status)?;
             inputs.finish(&mut self.run, host)?;
+            self.finalised = true;
             self.inputs = None;
         }
         self.run.end(host.fs, host.clock, host.streams, status)
@@ -77,7 +122,7 @@ impl RunInputs {
         &mut self,
         run: &mut Run,
         host: &mut Host<'_, F, E, C, R, S>,
-    ) -> Result<(), Refusal> {
+    ) -> Result<Option<&Settled>, Refusal> {
         let delivery = self.delivery.get_or_insert_with(|| {
             let question = Question {
                 tool: &self.tool,
@@ -91,9 +136,10 @@ impl RunInputs {
                 .transpose()
         });
         let Some(delivery) = delivery.as_mut().map_err(|error| error.clone())? else {
-            return Ok(());
+            return Ok(None);
         };
-        delivery.write(run, host)
+        delivery.write(run, host)?;
+        Ok(Some(&delivery.settled))
     }
 }
 

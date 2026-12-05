@@ -37,8 +37,19 @@
 {"op":"read","request":"{\"query\":{\"event\":\"query\",\"asker\":{\"tool\":\"agent\"},\"view\":\"what-ran\",\"window\":{\"from\":0,\"to\":9007199254740991},\"_schema\":{\"id\":\"parley-vous.query\",\"version\":\"1.0.0\"},\"records\":[{\"run\":\"01M8TBWYSDTBC6F3THCHXHRYWJ\",\"seq\":2},{\"run\":\"absent\",\"seq\":0},{\"run\":\"01M8TBWYSDTBC6F3THCHXHRYWJ\",\"seq\":2}]},\"reader\":{\"name\":\"open-fixture\",\"version\":\"1.0.0\"}}"}
 {"op":"start","declaration":"{\"tool\":\"count\",\"version\":\"0.1.0\",\"commands\":[{\"name\":\"count\",\"intent\":\"count what it is given\",\"effects\":{\"reads\":[\"<cwd>/**\"],\"writes\":[],\"network\":false,\"idempotent\":true},\"secrets\":[\"--token\"],\"emits\":[{\"id\":\"count.result\",\"version\":\"1.0.0\",\"schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"note\":{\"type\":[\"string\",\"null\"]}}}}]}]}","configuration":"{\"argv\":[\"count\"],\"resolved\":{\"n\":123456789012345678901234567890},\"inputs\":[{\"path\":\".parley-vous/.gitignore\",\"role\":\"file\"}]}"}
 {"op":"end","run":4,"status":0}
+{"op":"start","declaration":"{\"tool\":\"count\",\"version\":\"0.1.0\",\"commands\":[{\"name\":\"count\",\"intent\":\"count what it is given\",\"effects\":{\"reads\":[\"<cwd>/**\"],\"writes\":[],\"network\":false,\"idempotent\":true},\"secrets\":[\"--token\"],\"emits\":[{\"id\":\"count.result\",\"version\":\"1.0.0\",\"schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"note\":{\"type\":[\"string\",\"null\"]}}}}]}]}","configuration":"{\"argv\":[\"count\"],\"inputs\":[{\"path\":\".parley-vous/.gitignore\"},{\"path\":\"-\",\"role\":\"stdin\"},{\"path\":\"missing\"},{\"path\":\".gitignore\"}]}"}
+{"op":"input","run":5,"request":"{\"action\":\"read\",\"path\":\".parley-vous/.gitignore\"}"}
+{"op":"input","run":5,"request":"{\"action\":\"supply\",\"path\":\"-\",\"hex\":\"ff0080\"}"}
+{"op":"input","run":5,"request":"{\"action\":\"read\",\"path\":\"missing\"}"}
+{"op":"input","run":5,"request":"{\"action\":\"unreadable\",\"path\":\"missing\",\"code\":\"input.gone\"}"}
+{"op":"input","run":5,"request":"{\"action\":\"digest_at_end\",\"path\":\".gitignore\"}"}
+{"op":"input","run":5,"request":"{\"action\":\"supply\",\"path\":\"-\",\"hex\":\"0\"}"}
+{"op":"input","run":5,"request":"{\"action\":\"finalise\"}"}
+{"op":"input","run":5,"request":"{\"action\":\"finalise\"}"}
+{"op":"input","run":5,"request":"{\"action\":\"supply\",\"path\":\"-\",\"hex\":\"\"}"}
+{"op":"end","run":5,"status":0}
 {"op":"start","declaration":"{\"tool\":\"count\",\"version\":\"0.1.0\",\"commands\":[{\"name\":\"count\",\"intent\":\"count what it is given\",\"effects\":{\"reads\":[\"<cwd>/**\"],\"writes\":[],\"network\":false,\"idempotent\":true},\"secrets\":[\"--token\"],\"emits\":[{\"id\":\"count.result\",\"version\":\"1.0.0\",\"schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"note\":{\"type\":[\"string\",\"null\"]}}}}]}]}","configuration":"{\"argv\":[\"count\",\"--\",\"café🚀\"],\"session\":null}"}
 {"op":"start","declaration":"{\"tool\":\"count\",\"version\":\"0.1.0\",\"commands\":[{\"name\":\"count\",\"intent\":\"count what it is given\",\"effects\":{\"reads\":[\"<cwd>/**\"],\"writes\":[],\"network\":false,\"idempotent\":true},\"secrets\":[\"--token\"],\"emits\":[{\"id\":\"count.result\",\"version\":\"1.0.0\",\"schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"note\":{\"type\":[\"string\",\"null\"]}}}}]}]}","configuration":"{\"argv\":[\"count\",\"--\",\"café🚀\"]}"}
-{"op":"emit","run":5,"request":"{\"record\":{\"event\":\"result\",\"_schema\":{\"id\":\"count.result\",\"version\":\"1.0.0\"}},\"route\":\"stdout\"}"}
-{"op":"emit","run":5,"request":"{\"record\":{\"event\":\"result\",\"note\":null,\"_schema\":{\"id\":\"count.result\",\"version\":\"1.0.0\"}},\"route\":\"stdout\"}"}
-{"op":"end","run":5,"status":0}
+{"op":"emit","run":6,"request":"{\"record\":{\"event\":\"result\",\"_schema\":{\"id\":\"count.result\",\"version\":\"1.0.0\"}},\"route\":\"stdout\"}"}
+{"op":"emit","run":6,"request":"{\"record\":{\"event\":\"result\",\"note\":null,\"_schema\":{\"id\":\"count.result\",\"version\":\"1.0.0\"}},\"route\":\"stdout\"}"}
+{"op":"end","run":6,"status":0}
