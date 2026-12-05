@@ -3,15 +3,21 @@
 //! answers every operation with a payload, a refusal included. Starting a run is `start`, reading
 //! is `read` and the core's identity is `identity`, each in a module of its own.
 
+mod acquire;
+mod emit;
+mod inputs;
+
+pub(super) use inputs::OpenRun;
+
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-use super::generated::{AbortOutcome, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, Route};
+use super::callbacks::Dispatcher;
+use super::generated::{AbortOutcome, CloseOutcome, EndOutcome};
 use super::outcome::{self, Outcome};
-use super::payload::{self, EMIT_REQUEST};
-use crate::number::unrepresentable_in;
+use super::payload;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
-use crate::write::{self, Record, Refusal, Run, Scrub};
+use crate::write::Line;
 
 /// The five ports an operation reaches the host through, as the core's rules take them.
 pub struct Host<'p, F, E, C, R, S> {
@@ -39,8 +45,9 @@ const LAST_HANDLE: u32 = 0x7fff_ffff;
 /// instance, and every run it held with it.
 #[derive(Debug)]
 pub struct Bridge {
-    runs: BTreeMap<u32, Run>,
+    runs: BTreeMap<u32, OpenRun>,
     next: u32,
+    pub(super) callbacks: Option<Dispatcher>,
 }
 
 impl Default for Bridge {
@@ -55,11 +62,23 @@ impl Bridge {
         Self {
             runs: BTreeMap::new(),
             next: 1,
+            callbacks: None,
+        }
+    }
+
+    /// A bridge whose slots invoke the adapter's synchronous callback dispatcher. The request
+    /// and reply are versioned bridge JSON. A callback may not re-enter this bridge.
+    pub fn with_callbacks(
+        dispatch: impl Fn(u32, &[u8]) -> Vec<u8> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            callbacks: Some(Dispatcher::new(dispatch)),
+            ..Self::new()
         }
     }
 
     /// Takes a handle for `run`, or `None` once every handle has been issued.
-    pub(super) fn issue(&mut self, run: Run) -> Option<u32> {
+    pub(super) fn issue(&mut self, run: OpenRun) -> Option<u32> {
         let handle = self.next;
         if handle > LAST_HANDLE {
             return None;
@@ -75,99 +94,12 @@ impl Bridge {
         self.next <= LAST_HANDLE
     }
 
-    /// Writes one record of the run `run`: the payload is an [`EmitRequest`], the result an
-    /// [`EmitOutcome`].
-    ///
-    /// The record is a protocol message carried as it is. It must state a complete `_schema` pair
-    /// (`bridge.payload_invalid` naming `/record/_schema`, `/record/_schema/id` or
-    /// `/record/_schema/version` otherwise); any pair is taken, the core's own and a tool's alike,
-    /// and the writer holds it to the rules and to the document the run holds for it
-    /// ([`Run::emit`]). A refusal of the writer is its `write.` code (or the withheld record's
-    /// `redaction.` code, or `port.clock_refused`) with the pointers it names under `/record`;
-    /// what the run does about it is [`Run::emit`]'s. Written, it is `write.written` with the
-    /// stream's line as written and, when the record was stored beside the receipt, the `sidecar`
-    /// line that stands for it; `write.unconfirmed` when the receipt did not confirm its copy, with
-    /// the line the run constructed, which says nothing of whether a stream took it.
-    pub fn emit<F, E, C, R, S>(
-        &mut self,
-        host: &mut Host<'_, F, E, C, R, S>,
-        run: u32,
-        request_bytes: &[u8],
-    ) -> Vec<u8>
-    where
-        F: Filesystem,
-        E: Environment,
-        C: Clock,
-        R: Randomness,
-        S: Streams,
-    {
-        let Some(open) = self.runs.get_mut(&run) else {
-            return emit_outcome(outcome::code(outcome::UNKNOWN_HANDLE), None);
-        };
-        let request: EmitRequest = match payload::read(request_bytes, &EMIT_REQUEST) {
-            Ok(request) => request,
-            Err(refused) => return emit_outcome(refused, None),
-        };
-        let Some(member) = request.record.get("_schema") else {
-            return emit_outcome(
-                outcome::pointing(
-                    outcome::PAYLOAD_INVALID,
-                    alloc::vec!["/record/_schema".into()],
-                ),
-                None,
-            );
-        };
-        if let Err(pointers) = payload::pair(member, "/record/_schema") {
-            return emit_outcome(outcome::pointing(outcome::PAYLOAD_INVALID, pointers), None);
-        }
-        let route = match request.route {
-            Route::Stdout => write::Route::Stdout,
-            Route::Stderr => write::Route::Stderr,
-            Route::Receipt => write::Route::Receipt,
-        };
-        // The record from its own text, so the writer names a number as the tool wrote it.
-        let text = core::str::from_utf8(request_bytes)
-            .ok()
-            .and_then(|request| payload::member_text(request, "record"));
-        let record = match text {
-            Some(text) => Record::parse(text),
-            None => Record::from_map(request.record),
-        };
-        let emitted = record.and_then(|record| {
-            open.emit(
-                host.fs,
-                host.clock,
-                host.streams,
-                route,
-                &record,
-                &Scrub::Tool,
-            )
-        });
-        match emitted {
-            Ok(emitted) => emit_outcome(
-                outcome::code(if emitted.receipt {
-                    outcome::RECORD_WRITTEN
-                } else {
-                    outcome::RECORD_UNCONFIRMED
-                }),
-                Some((
-                    emitted.line.text(),
-                    emitted.sidecar.as_ref().map(write::Line::text),
-                )),
-            ),
-            Err(refusal) => {
-                let refusal = in_document_order(refusal, text);
-                emit_outcome(outcome::refusal(&refusal, "/record"), None)
-            }
-        }
-    }
-
     /// Ends the run `run` with the tool's `status`: the result is an [`EndOutcome`].
     ///
     /// Ended, it is `run.ended` with the exit status the process exits with (4 when a sink failed,
     /// whatever `status` said) and the `end` line as written; the handle stays open until `close`.
     /// Refused, it is the writer's code (`write.reserved_status`, `write.status_contradicts_error`,
-    /// `write.after_end`, `port.clock_refused`) with no status, and the run is as [`Run::end`]
+    /// `write.after_end`, `port.clock_refused`) with no status, and the run is as [`Run::end`](crate::write::Run::end)
     /// leaves it: open, to be ended again or given up with `abort`.
     pub fn end<F, E, C, R, S>(
         &mut self,
@@ -185,11 +117,11 @@ impl Bridge {
         let Some(open) = self.runs.get_mut(&run) else {
             return end_outcome(outcome::code(outcome::UNKNOWN_HANDLE), None, None);
         };
-        match open.end(host.fs, host.clock, host.streams, status) {
+        match open.end(host, status) {
             Ok(ended) => end_outcome(
                 outcome::code(outcome::RUN_ENDED),
                 Some(ended.status),
-                ended.line.as_ref().map(write::Line::text),
+                ended.line.as_ref().map(Line::text),
             ),
             Err(refusal) => end_outcome(outcome::refusal(&refusal, ""), None, None),
         }
@@ -197,13 +129,13 @@ impl Bridge {
 
     /// Gives the run `run` up and closes its handle: the result is an [`AbortOutcome`].
     ///
-    /// A run that has not ended is taken back as [`Run::abort`] says, its receipt first, and
+    /// A run that has not ended is taken back as [`Run::abort`](crate::write::Run::abort) says, its receipt first, and
     /// `left` names every part of it that remains or may remain; one that has ended is complete
     /// and is only closed, with nothing left. A handle the bridge does not hold is
     /// `bridge.unknown_handle`, with nothing left.
     pub fn abort<F: Filesystem>(&mut self, fs: &mut F, run: u32) -> Vec<u8> {
         let (outcome, left) = match self.runs.remove(&run) {
-            Some(open) => (outcome::code(outcome::RUN_ABORTED), open.abort(fs)),
+            Some(open) => (outcome::code(outcome::RUN_ABORTED), open.run.abort(fs)),
             None => (outcome::code(outcome::UNKNOWN_HANDLE), Vec::new()),
         };
         payload::write(&AbortOutcome { outcome, left }, &[])
@@ -217,7 +149,7 @@ impl Bridge {
     pub fn close(&mut self, run: u32) -> Vec<u8> {
         let outcome = match self.runs.get(&run) {
             None => outcome::code(outcome::UNKNOWN_HANDLE),
-            Some(open) if !open.has_ended() => outcome::code(outcome::RUN_OPEN),
+            Some(open) if !open.run.has_ended() => outcome::code(outcome::RUN_OPEN),
             Some(_) => {
                 self.runs.remove(&run);
                 outcome::code(outcome::RUN_CLOSED)
@@ -225,42 +157,6 @@ impl Bridge {
         };
         payload::write(&CloseOutcome { outcome }, &[])
     }
-}
-
-/// A refusal of numbers the record cannot hold, its tokens in the order the record's text holds
-/// them: the writer names them as written, in the order it renders the record.
-fn in_document_order(refusal: Refusal, text: Option<&str>) -> Refusal {
-    let (Refusal::Unrepresentable { tokens, withheld }, Some(text)) = (&refusal, text) else {
-        return refusal;
-    };
-    let mut named = tokens.clone();
-    let mut ordered = Vec::with_capacity(named.len());
-    for token in unrepresentable_in(text) {
-        if let Some(at) = named.iter().position(|t| *t == token) {
-            ordered.push(named.remove(at));
-        }
-    }
-    ordered.extend(named);
-    Refusal::Unrepresentable {
-        tokens: ordered,
-        withheld: *withheld,
-    }
-}
-
-fn emit_outcome(outcome: Outcome, written: Option<(&str, Option<&str>)>) -> Vec<u8> {
-    let payload = EmitOutcome {
-        outcome,
-        line: None,
-        sidecar: None,
-    };
-    let mut messages = Vec::new();
-    if let Some((line, sidecar)) = written {
-        messages.push(("line", line));
-        if let Some(sidecar) = sidecar {
-            messages.push(("sidecar", sidecar));
-        }
-    }
-    payload::write(&payload, &messages)
 }
 
 fn end_outcome(outcome: Outcome, status: Option<u8>, line: Option<&str>) -> Vec<u8> {

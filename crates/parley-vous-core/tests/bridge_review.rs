@@ -198,7 +198,12 @@ fn a_read_whose_query_append_failed_is_not_read_recorded() {
         randomness: &mut world.randomness,
         streams: &mut world.streams,
     };
-    let answer = value(&Bridge::read(&mut host, QUERY.as_bytes()));
+    let bytes = Bridge::read(
+        &mut host,
+        include_bytes!("fixtures/bridge/boundary-query.json"),
+    );
+    bridge_world::assert_read_response("read-append-fault.json", &bytes);
+    let answer = value(&bytes);
     assert_eq!(answer["outcome"]["code"], "read.unrecorded");
     assert_eq!(
         (&answer["recorded"], &answer["status"]),

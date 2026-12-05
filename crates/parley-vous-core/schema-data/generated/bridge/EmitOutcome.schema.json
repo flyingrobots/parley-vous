@@ -73,6 +73,10 @@
       "type": "object",
       "description": "The line as the run wrote it, with its t, seq and run, after redaction; absent when nothing was written."
     },
+    "receiptCopy": {
+      "type": "object",
+      "description": "The receipt copy the core constructed, when its contents differ from the stream copy. It has the same run, seq and t. Confirmation of receipt delivery is reported by the outcome."
+    },
     "sidecar": {
       "type": "object",
       "description": "The sidecar line that stands for the record in the receipt, when the record was stored beside it."

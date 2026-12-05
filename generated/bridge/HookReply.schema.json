@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HookReply",
+  "description": "The package's response to a callback. The core checks the action and members against the request contract.",
+  "type": "object",
+  "required": [
+    "contract",
+    "action"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "enum": [
+        "human_v1",
+        "history_v1"
+      ],
+      "description": "The contract of the request this reply answers."
+    },
+    "action": {
+      "enum": [
+        "render",
+        "default_prose",
+        "project",
+        "withhold",
+        "refuse",
+        "failed"
+      ],
+      "description": "Human rendering returns render or default_prose. History projection returns project, withhold or refuse. A tool callback exception returns failed."
+    },
+    "text": {
+      "type": "string",
+      "description": "Required for render. The writer scrubs this text before it reaches a stream."
+    },
+    "record": {
+      "type": "object",
+      "description": "Required for project. The core restores the envelope and validates the projected copy."
+    },
+    "diagnostic": {
+      "type": "object",
+      "required": [
+        "code",
+        "problem"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "The projection's refusal code."
+        },
+        "problem": {
+          "type": "string",
+          "description": "The refusal explanation, scrubbed by the core before publication."
+        },
+        "remedy": {
+          "type": "string",
+          "description": "Optional remediation, scrubbed by the core."
+        }
+      },
+      "description": "Required for refuse. A malformed diagnostic has the core's generic transform-failure semantics."
+    }
+  }
+}

@@ -15,6 +15,9 @@ crate-type = ["cdylib"]
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 parley-vous-core = { path = "../parley-vous-core" }
+# The probe's `retain` builds a head's effects, whose free members are serde_json's values; the
+# same version and features as the core's, so nothing new is built.
+serde_json = { version = "1", default-features = false, features = ["alloc", "arbitrary_precision"] }
 wit-bindgen = { version = "=0.63.0", default-features = false, features = ["macros", "realloc"] }
 dlmalloc = { version = "=0.2.14", default-features = false, features = ["global"] }
 

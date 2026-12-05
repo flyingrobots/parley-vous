@@ -20,7 +20,8 @@ mod bridge_world;
 
 use bridge_world::{FIXTURES, World, run_transcript};
 use parley_vous_core::bridge::{
-    AbortOutcome, Bridge, CloseOutcome, EmitOutcome, EndOutcome, Identity, ReadAnswer, StartOutcome,
+    AbortOutcome, Bridge, CloseOutcome, EmitOutcome, EndOutcome, Identity, InputOutcome,
+    ReadAnswer, StartOutcome,
 };
 use parley_vous_core::format;
 use parley_vous_core::messages::from_line;
@@ -121,6 +122,8 @@ fn every_result_reads_as_the_payload_its_operation_returns() {
                 continue;
             }
             "start" => from_line::<StartOutcome>(result).map(|r| r.outcome),
+            "input" => from_line::<InputOutcome>(result).map(|r| r.outcome),
+            "capture" | "uncaught" => from_line::<EmitOutcome>(result).map(|r| r.outcome),
             "emit" => from_line::<EmitOutcome>(result).map(|r| r.outcome),
             "end" => from_line::<EndOutcome>(result).map(|r| r.outcome),
             "abort" => from_line::<AbortOutcome>(result).map(|r| r.outcome),
@@ -139,7 +142,7 @@ fn every_result_reads_as_the_payload_its_operation_returns() {
         }
         seen += 1;
     }
-    assert_eq!(seen, 35, "every call of calls.jsonl is checked");
+    assert_eq!(seen, 62, "every call of calls.jsonl is checked");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -618,7 +621,7 @@ fn every_payload_schema_is_inside_the_evaluators_subset() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 11, "the eleven payload schemas");
+    assert_eq!(seen, 17, "all seventeen bridge payload schemas");
 }
 
 #[test]
@@ -666,6 +669,85 @@ fn a_read_over_its_byte_budget_declines_through_the_bridge() {
     assert_eq!(answer["status"], json!(2));
     assert_eq!(answer["recorded"], json!(true));
     assert_eq!(answer.get("answer"), None);
+}
+
+#[test]
+fn read_classifies_the_original_receipt_bytes() {
+    use parley_vous_core::port::Access;
+    const SOURCE: &[u8] = include_bytes!("fixtures/bridge/boundary-receipt.jsonl");
+    const RUN: &str = "01M8TBWYSD0000000000000000";
+    for malformed in [false, true] {
+        let mut world = World::new();
+        let mut bytes = SOURCE.to_vec();
+        if malformed {
+            let at = bytes.windows(2).position(|w| w == "é".as_bytes()).unwrap();
+            bytes[at] = 0xff;
+        }
+        let dir = "/work/.parley-vous/receipts";
+        let path = format!("{dir}/{RUN}.jsonl");
+        world.fs.create_dir_all(dir, Access::Default).unwrap();
+        world.fs.create_new(&path, &bytes, Access::Default).unwrap();
+        let bytes_out = Bridge::read(
+            &mut world.host(),
+            include_bytes!("fixtures/bridge/boundary-query.json"),
+        );
+        let fixture = if malformed {
+            "read-malformed.json"
+        } else {
+            "read-valid.json"
+        };
+        bridge_world::assert_read_response(fixture, &bytes_out);
+        let answer = value(bytes_out);
+        assert_eq!(code(&answer), "read.recorded");
+        assert_eq!(answer["status"], json!(0));
+        assert_eq!(answer["recorded"], json!(true));
+        let sample_run = answer["answer"]["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["run"] == RUN)
+            .unwrap();
+        assert_eq!(sample_run["argv"], json!(["sample", "東京🚀"]));
+        let events: Vec<_> = answer["answer"]["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["run"] == RUN)
+            .map(|r| r["event"].as_str().unwrap())
+            .collect();
+        assert!(events.contains(&"receipt.head"), "{answer}");
+        assert!(events.contains(&"end"));
+        assert_eq!(events.contains(&"result"), !malformed);
+        assert_eq!(world.fs.read(&path).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn transcript_keeps_omission_distinct_from_explicit_null() {
+    let transcript = run_transcript();
+    let [invalid, started, omitted, explicit, ended] =
+        transcript.results.last_chunk::<5>().unwrap();
+    assert_eq!(
+        invalid,
+        r#"{"outcome":{"code":"bridge.payload_invalid","pointers":["/session"]}}"#
+    );
+    let started: Value = serde_json::from_str(started).unwrap();
+    assert_eq!(code(&started), "run.started");
+    assert!(started["line"].get("session").is_none());
+    let path = started["line"]["paths"]["receipt"].as_str().unwrap();
+    let receipt = transcript.world.fs.read(path).unwrap();
+    let head =
+        serde_json::from_slice::<Value>(receipt.split(|b| *b == b'\n').next().unwrap()).unwrap();
+    assert_eq!(head["argv"], json!(["count", "count", "--", "café🚀"]));
+
+    let omitted: Value = serde_json::from_str(omitted).unwrap();
+    let explicit: Value = serde_json::from_str(explicit).unwrap();
+    assert_eq!(code(&omitted), "write.written");
+    assert_eq!(code(&explicit), "write.written");
+    assert!(omitted["line"].get("note").is_none());
+    assert_eq!(explicit["line"].get("note"), Some(&Value::Null));
+    let ended: Value = serde_json::from_str(ended).unwrap();
+    assert_eq!(ended["status"], 0);
 }
 
 #[test]
@@ -756,3 +838,40 @@ fn a_refused_json_bootstrap_is_absent_from_both_start_outcomes() {
         assert_eq!(response.get("line"), None);
     }
 }
+
+#[test]
+fn a_read_records_the_embedding_package_separately_from_the_asker() {
+    let mut world = World::new();
+    let mut request: Value = serde_json::from_str(QUERY).unwrap();
+    request["reader"] = json!({"name": "parley-vous", "version": "0.1.0"});
+    let result = value(Bridge::read(
+        &mut world.host(),
+        &serde_json::to_vec(&request).unwrap(),
+    ));
+    assert_eq!(code(&result), "read.recorded", "{result}");
+    let stdout = world.stdout();
+    let bootstrap: Value = serde_json::from_str(stdout.lines().next().unwrap()).unwrap();
+    assert_eq!(bootstrap["tool"], "parley-vous");
+    assert_eq!(bootstrap["v"], "0.1.0");
+    let query = stdout
+        .lines()
+        .map(|s| serde_json::from_str::<Value>(s).unwrap())
+        .find(|line| line["event"] == "query")
+        .unwrap();
+    assert_eq!(query["asker"]["tool"], "agent");
+}
+
+#[path = "bridge_api/drilldown.rs"]
+mod drilldown;
+
+#[path = "bridge_api/receipt_extra.rs"]
+mod receipt_extra;
+
+#[path = "bridge_api/start_inputs.rs"]
+mod start_inputs;
+
+#[path = "bridge_api/history.rs"]
+mod history;
+
+#[path = "bridge_api/callbacks.rs"]
+mod callbacks;

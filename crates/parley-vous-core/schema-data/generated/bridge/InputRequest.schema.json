@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InputRequest",
+  "description": "A handler observation or an explicit request to settle the declared inputs (§2.2).",
+  "type": "object",
+  "required": [
+    "action"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "action": {
+      "enum": [
+        "read",
+        "supply",
+        "unreadable",
+        "digest_at_end",
+        "finalise"
+      ],
+      "description": "The operation to perform."
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The declared path for every action except finalise."
+    },
+    "hex": {
+      "type": "string",
+      "description": "Only for supply. Two lowercase hexadecimal digits per byte, in order. Empty means zero bytes."
+    },
+    "code": {
+      "type": "string",
+      "description": "Only for unreadable. An omitted code records input.unreadable."
+    }
+  }
+}

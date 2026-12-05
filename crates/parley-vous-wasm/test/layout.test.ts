@@ -25,6 +25,7 @@ import {
   liftOptionString,
   liftStreamResult,
   liftStringList,
+  liftStringResult,
   lowerEntryMetadata,
   lowerEnvResult,
   lowerFsResult,
@@ -178,6 +179,20 @@ describe("Table 1f: result<placed, string>, 16 bytes, align 4", () => {
     put(1025, "6e 6f");
     put(0, "01 00 00 00 01 04 00 00 02 00 00 00");
     expect(liftPlacedResult(mem, 0)).toEqual({ err: "no" });
+  });
+});
+
+describe("Table 1f: result<string, string>, 12 bytes, align 4", () => {
+  test("ok is the string at 4", () => {
+    put(1025, "6f 6b");
+    put(0, "00 00 00 00 01 04 00 00 02 00 00 00");
+    expect(liftStringResult(mem, 0)).toEqual({ ok: "ok" });
+  });
+
+  test("err is the string at 4 too", () => {
+    put(1025, "6e 6f");
+    put(0, "01 00 00 00 01 04 00 00 02 00 00 00");
+    expect(liftStringResult(mem, 0)).toEqual({ err: "no" });
   });
 });
 

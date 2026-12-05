@@ -4,8 +4,9 @@ The same host ``crates/parley-vous-core/tests/bridge_world`` gives the core nati
 takes the same paths and writes the same bytes through both:
 
 - The filesystem is held in memory and path-based: ``creates_anchored`` is false and every
-  directory-handle operation is refused with ``other``, as the trait's defaults do. It starts with
-  ``/`` and ``/work``; every file and directory is modified at 0.
+  directory-handle operation is refused with ``other``, as the trait's defaults do; it answers
+  false to ``supports_rename_in`` and ``supports_remove_dir_all_in``, so it has no retention. It
+  starts with ``/`` and ``/work``; every file and directory is modified at 0.
 - The clock reads ``WALL`` and monotonic 0, always.
 - Randomness is xorshift32 (shifts 13, 17, 5) from the state 0x2545F491, one step per byte, each
   byte the state's low eight bits after its step.
@@ -181,6 +182,21 @@ class MemoryHost:
 
     def append_in(self, dir_: int, relative: str, data: bytes) -> Any:
         return NO_HANDLE
+
+    def read_at_in(self, dir_: int, relative: str, window: Any) -> Any:
+        return NO_HANDLE
+
+    def rename_in(self, dir_: int, from_: str, to: str) -> Any:
+        return NO_HANDLE
+
+    def remove_dir_all_in(self, dir_: int, relative: str) -> Any:
+        return NO_HANDLE
+
+    def supports_rename_in(self) -> bool:
+        return False
+
+    def supports_remove_dir_all_in(self) -> bool:
+        return False
 
     # The streams, clock, environment and randomness ports.
 
