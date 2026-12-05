@@ -66,6 +66,13 @@ jobs:
           export PARLEY_INTERACTIVE_REGISTRY=1
           test -s "$PARLEY_INTERACTIVE_ARTIFACT"
           bun test packages/parley-vous/test/write/interactive.test.ts --test-name-pattern "Node 22 runs the packed public export"
+      - name: Retain the compiled module for package failure diagnosis
+        if: failure() && hashFiles('target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: packed-writer-wasm-${{ runner.os }}
+          path: target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
+          retention-days: 2
   # The schemas are generated from the SDL (flyingrobots/parley-vous#119) in the hermetic image
   # spec/generate/Dockerfile: `bun test` above runs only the cheap digest check against
   # generated/manifest.json; this job runs the image, with Docker, and compares what it writes
