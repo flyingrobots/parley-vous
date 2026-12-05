@@ -28,6 +28,7 @@ use history_common::{
 };
 use parley_vous_core::digest::sha256_hex;
 use parley_vous_core::memory::MemoryRandomness;
+use parley_vous_core::port::UnixMillis;
 use parley_vous_core::port::{Filesystem as _, StreamName};
 use parley_vous_core::read::{LoadOptions, LocateOptions, Validation, Validator, load_receipts};
 use parley_vous_core::schema::subset_gap;
@@ -1386,4 +1387,34 @@ fn a_transform_that_withholds_end_is_reported_in_the_ended_run() {
     let mut run = projected_run(&mut h, &mut p, "identity", tf(|r| Ok(Some(r))));
     let ended = run.end(&mut h.fs, &mut h.clock, &mut p.streams, 0).unwrap();
     assert_eq!(ended.history_withheld, None);
+}
+
+#[test]
+fn differing_secrets_are_refused_before_the_clock_is_read() {
+    // CodeRabbit on PR #391: staging the opening line must not read the clock before the head's
+    // secret state is checked. With differing secrets and a clock out of range, the refusal is
+    // still `SecretsDiffer`, and a corrected retry on a good clock ends with status 0.
+    let mut h = host();
+    let mut p = proc();
+    let (mut run, head, supplied) = prepare(
+        &mut h,
+        &mut p,
+        how("count"),
+        configured("narrow", tf(|r| Ok(Some(r)))),
+    );
+    let argv = vec!["count".to_owned()];
+    let mut env = p.env.clone();
+    env.set_var("OTHER", "s3cret");
+    let other = collect_secret_values(&argv, &DeclaredSecrets::classify(["OTHER"]), &env).unwrap();
+    h.clock.set_wall(UnixMillis::new(-1));
+    assert_eq!(
+        run.write_head(&mut h.fs, &mut h.clock, &mut p.streams, &head, &other),
+        Err(Refusal::SecretsDiffer)
+    );
+    assert!(h.fs.metadata(SEGMENT).is_err(), "nothing on the stream");
+    assert_eq!(run.started().writer.next_seq(), 1, "no seq taken");
+    h.clock.set_wall(UnixMillis::new(history_common::NOW_MS));
+    run.write_head(&mut h.fs, &mut h.clock, &mut p.streams, &head, &supplied)
+        .unwrap();
+    assert_eq!(short_run(&mut h, &mut p, &mut run), 0);
 }
