@@ -21,10 +21,20 @@ def package(name: str, target: Path, *args: str) -> Path:
     return archives[0]
 
 
+def check_distribution(archive: Path, *config: str) -> None:
+    extracted = archive.with_suffix("")
+    for name in ("LICENSE", "NOTICE"):
+        if (extracted / name).read_bytes() != (ROOT / name).read_bytes():
+            raise RuntimeError(f"{archive.name} ships different {name} bytes")
+    subprocess.run(["cargo", "test", "--offline", "--locked", "--no-run", *config],
+                   cwd=extracted, check=True)
+
+
 def check() -> None:
     with tempfile.TemporaryDirectory(prefix="parley-native-packages-") as temp:
         target = Path(temp) / "target"
         core = package("parley-vous-core", target)
+        check_distribution(core)
         packaged = core.with_suffix("")
         assets = packaged / "schema-data"
         canonical = [ROOT / "generated/manifest.json", *(ROOT / "schemas").glob("*.schema.json"),
@@ -48,6 +58,7 @@ def check() -> None:
         config = ["--config", 'source.crates-io.replace-with="vendor"',
                   "--config", f"source.vendor.directory={json.dumps(str(vendor))}"]
         adapter = package("parley-vous", target, "--offline", *config)
+        check_distribution(adapter, *config)
         # Inspect Cargo's normalized dependency as an installed consumer sees it.
         metadata = subprocess.check_output(
             ["cargo", "metadata", "--offline", "--locked", "--format-version", "1", "--no-deps", *config],
