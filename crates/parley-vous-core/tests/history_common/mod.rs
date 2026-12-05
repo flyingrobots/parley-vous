@@ -85,6 +85,10 @@ pub fn proc() -> Proc {
 
 /// How a run is started.
 #[derive(Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one independent choice a test overrides by name"
+)]
 pub struct How<'a> {
     pub tool: &'a str,
     pub session: Option<&'a str>,
@@ -95,6 +99,8 @@ pub struct How<'a> {
     pub declare: bool,
     /// Whether that bookkeeping includes its `delete`.
     pub delete: bool,
+    /// Whether that bookkeeping includes its `create`.
+    pub create: bool,
     /// The head's `resolved` holds one value this many bytes long.
     pub resolved_bytes: usize,
 }
@@ -108,6 +114,7 @@ pub fn how(tool: &str) -> How<'_> {
         dry_run: false,
         declare: true,
         delete: true,
+        create: true,
         resolved_bytes: 0,
     }
 }
@@ -154,7 +161,12 @@ pub fn start(h: &mut Host, p: &mut Proc, how: How<'_>) -> Run {
     let mut bookkeeping = vec![json!({"op": "create", "scope": receipts})];
     if how.declare {
         for entry in run.started().history_bookkeeping() {
-            if entry.op != "delete" || how.delete {
+            let kept = match entry.op.as_str() {
+                "delete" => how.delete,
+                "create" => how.create,
+                _ => true,
+            };
+            if kept {
                 bookkeeping.push(json!({"op": entry.op, "scope": entry.scope}));
             }
         }

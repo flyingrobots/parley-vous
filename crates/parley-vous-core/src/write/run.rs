@@ -264,9 +264,10 @@ pub struct Ended {
     /// The `end` line, when one was built.
     pub line: Option<Line>,
     /// An append to the shared history stream failed while `end` was written, with this kind:
-    /// the stream lacks the run's last line. Nothing may follow `end` (spec §3.3), so the run
-    /// cannot say it in a line, and the status is unchanged, as for any stream failure (spec
-    /// §8); the caller is told here.
+    /// the append is unconfirmed, so the stream may lack the run's last line, or may hold it when
+    /// the host failed after the bytes landed (a close error). Nothing may follow `end` (spec
+    /// §3.3), so the run cannot say it in a line, and the status is unchanged, as for any stream
+    /// failure (spec §8); the caller is told here.
     pub history_failed: Option<FsErrorKind>,
 }
 
@@ -455,9 +456,10 @@ impl Run {
             .line(&mut self.started.writer, clock, supplied)
             .map_err(|e| self.clock_refusal(e))?;
         self.phase = Phase::HeadWritten;
-        // The stream is a write: one the head does not declare is not made (spec §4.3, §8).
+        // The stream is a write: one the head does not declare, its creation and its appends,
+        // is not made (spec §4.3, §8).
         if let Some(path) = self.started.history.path()
-            && !Declared::of(head).covers_append(path)
+            && !Declared::of(head).covers_append_and_create(path)
         {
             self.started.history.decline(fs, NoStream::Undeclared);
         }

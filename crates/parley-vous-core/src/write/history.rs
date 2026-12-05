@@ -62,6 +62,19 @@
 //! As retention's (the owner's ruling of 2026-12-04): the stream is built for cooperating
 //! writers, crashes and host errors. A process of the same user that means harm can already write
 //! the stream, and is out of scope.
+//!
+//! Two limits are accepted, as spec §5.1 accepts them for receipts:
+//!
+//! - **No lock between a writer and retention.** Retention deletes a segment only after it has
+//!   gone unmodified for more than 24 hours, moved aside and found unchanged; a writer whose
+//!   append has opened the old segment and not yet written when it is unlinked loses that line.
+//!   Only a run that started on that old day and wrote nothing for 24 hours can be that writer,
+//!   which is the window §5.1 accepts for an incomplete receipt. Closing it needs a lock between
+//!   writers and retention, which the specification does not define.
+//! - **The directory is created before the head declares it**, as the receipt's is at
+//!   placement: the bootstrap line names the segment, so the directory must exist before it is
+//!   written. The stream is then written only when the head declares both `create` and `append`
+//!   scopes covering the segment; otherwise a directory the run made stays, empty of this run.
 
 mod day;
 mod quarantine;

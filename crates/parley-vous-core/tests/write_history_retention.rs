@@ -22,10 +22,11 @@ use history_common::{
     DAY_MS, HIST, HOUR_MS, Hooked, Host, NOW_MS, OTHER_LINE, Proc, TODAY, end, host, how, names,
     parsed, plant, proc, receipt_text, start, warnings,
 };
-use parley_vous_core::port::{Access, Filesystem, UnixMillis};
+use parley_vous_core::memory::{Fault, Op, Paths};
+use parley_vous_core::port::{Access, Filesystem, FsErrorKind, UnixMillis};
 use parley_vous_core::write::{
     HISTORY_DEFAULT_DAYS, HISTORY_MAX_DAYS, HistoryNotRetained, HistoryRetained, HistoryRetention,
-    NoStream, Run, history_days,
+    HistoryStop, NoStream, Run, history_days,
 };
 use serde_json::{Value, json};
 
@@ -425,4 +426,48 @@ fn a_changed_segment_whose_name_was_taken_is_left_under_its_quarantine_name() {
         detail["detail"]["stranded"][0]["segment"],
         "2026-11-27.jsonl"
     );
+}
+
+// Codex round 2: a host error looking at a segment moved aside stops the pass, and the segment
+// goes back.
+
+#[test]
+fn a_host_error_after_the_move_gives_the_segment_back_and_stops_the_pass() {
+    let mut h = host();
+    planted(&mut h);
+    let mut p = proc();
+    p.env.set_var("PARLEY_VOUS_HISTORY_DAYS", "2");
+    let mut run = start(&mut h, &mut p, how("count"));
+    // The pass looks at its own segment, then at 2026-11-27.jsonl, then at it under its
+    // quarantine name: that third look fails.
+    h.fs.inject(
+        Op::Metadata,
+        Paths::Under(HIST),
+        Fault::Refuse(FsErrorKind::Other, "i/o error".into()),
+        2,
+        Some(1),
+    )
+    .unwrap();
+    let retained = retain(&mut h, &mut p, &mut run);
+    assert_eq!(
+        retained.outcome,
+        HistoryRetention::Deleted {
+            days: 2,
+            deleted: vec![],
+            spared: vec![],
+            stopped: Some(HistoryStop {
+                at: Some("2026-11-27.jsonl".to_owned()),
+                kind: FsErrorKind::Other,
+            }),
+            stranded: vec![],
+        }
+    );
+    let left = names(&h, HIST);
+    assert!(
+        left.contains(&"2026-11-27.jsonl".to_owned())
+            && left.contains(&"2026-11-30.jsonl".to_owned()),
+        "{left:?}"
+    );
+    let step = steps(&h, &run);
+    assert_eq!(step[0]["detail"]["stopped"]["at"], "2026-11-27.jsonl");
 }

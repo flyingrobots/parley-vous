@@ -814,3 +814,54 @@ fn a_run_whose_stream_took_every_line_reports_no_failure_at_end() {
     let ended = run.end(&mut h.fs, &mut h.clock, &mut p.streams, 0).unwrap();
     assert_eq!(ended.history_failed, None);
 }
+
+// Codex round 2: an `append` declaration alone does not authorize creating the segment.
+
+#[test]
+fn a_head_that_declares_append_but_not_create_gets_no_stream() {
+    let mut h = host();
+    let mut p = proc();
+    let mut run = start(
+        &mut h,
+        &mut p,
+        history_common::How {
+            create: false,
+            ..how("count")
+        },
+    );
+    assert_eq!(short_run(&mut h, &mut p, &mut run), 0);
+    assert_eq!(
+        h.fs.metadata(SEGMENT).map_err(|e| e.kind()),
+        Err(FsErrorKind::NotFound),
+        "the segment is not created"
+    );
+    assert_eq!(
+        run.started().history_unavailable().map(|u| u.cause),
+        Some(NoStream::Undeclared)
+    );
+}
+
+// Codex round 2: an end line the host failed after it landed is reported as unconfirmed, and is
+// in the stream.
+
+#[test]
+fn an_end_line_that_landed_before_the_host_failed_is_reported_and_present() {
+    let mut h = host();
+    let mut p = proc();
+    let mut run = start(&mut h, &mut p, how("count"));
+    h.fs.inject(
+        Op::Append,
+        Paths::Exactly(SEGMENT),
+        Fault::FailAfterEffect("close failed".into()),
+        0,
+        Some(1),
+    )
+    .unwrap();
+    let ended = run.end(&mut h.fs, &mut h.clock, &mut p.streams, 0).unwrap();
+    assert_eq!(ended.history_failed, Some(FsErrorKind::Other));
+    assert_eq!(
+        text(&h, SEGMENT),
+        receipt_text(&h, &run),
+        "the end line is there"
+    );
+}

@@ -29,8 +29,7 @@ pub(super) enum Removed {
     Deleted,
     /// It was gone already: another pass deleted it first.
     Gone,
-    /// It changed after it was judged, or could not be looked at again: it is back under its
-    /// name, untouched.
+    /// It changed after it was judged: it is back under its name, untouched.
     Changed,
     /// It changed, or could not be deleted, and its name was taken meanwhile: it is left under
     /// `held`. With `stop`, a host error refused to give it back.
@@ -38,7 +37,8 @@ pub(super) enum Removed {
         held: String,
         stop: Option<FsErrorKind>,
     },
-    /// A host error: the segment is under its name, untouched.
+    /// A host error, before the move or while it was looked at or deleted under the quarantine
+    /// name: the segment is under its name, untouched.
     Stopped(FsErrorKind),
 }
 
@@ -73,12 +73,16 @@ pub(super) fn remove_judged<F: Filesystem, R: Randomness>(
         // Nothing moved.
         Err(e) => return Removed::Stopped(e.kind()),
     }
-    let same = fs.metadata_in(dir, &held).is_ok_and(|now| {
-        !now.is_link()
-            && now.kind() == EntryKind::File
-            && now.byte_len() == seen.byte_len()
-            && now.modified() == seen.modified()
-    });
+    let same = match fs.metadata_in(dir, &held) {
+        Ok(now) => {
+            !now.is_link()
+                && now.kind() == EntryKind::File
+                && now.byte_len() == seen.byte_len()
+                && now.modified() == seen.modified()
+        }
+        // A host error is never "unchanged": the segment goes back, and the pass stops.
+        Err(e) => return put_back(fs, dir, name, held, Some(e.kind())),
+    };
     if !same {
         return put_back(fs, dir, name, held, None);
     }

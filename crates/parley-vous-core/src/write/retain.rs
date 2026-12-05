@@ -470,8 +470,9 @@ pub(crate) struct Declared {
     tool: String,
     dry_run: bool,
     delete_scopes: Vec<String>,
-    /// The `append` scopes: the history stream is written only under one (spec §8).
+    /// The `append` and `create` scopes: the history stream is written only under both (spec §8).
     append_scopes: Vec<String>,
+    create_scopes: Vec<String>,
 }
 
 /// Whether the head's record of its effects' replacements touched the declaration of the
@@ -509,6 +510,7 @@ impl Declared {
             dry_run,
             delete_scopes: scopes_of(head, "delete"),
             append_scopes: scopes_of(head, "append"),
+            create_scopes: scopes_of(head, "create"),
         }
     }
 
@@ -535,11 +537,12 @@ impl Declared {
             .any(|scope| scope_covers(scope, dir))
     }
 
-    /// Whether a declared `append` scope covers `path`, as [`Declared::covers`] compares.
-    pub(crate) fn covers_append(&self, path: &str) -> bool {
-        self.append_scopes
-            .iter()
-            .any(|scope| scope_covers(scope, path))
+    /// Whether a declared `append` scope and a declared `create` scope both cover `path`, as
+    /// [`Declared::covers`] compares: the history stream appends to its segment and creates it
+    /// when it is missing.
+    pub(crate) fn covers_append_and_create(&self, path: &str) -> bool {
+        let covered = |scopes: &[String]| scopes.iter().any(|scope| scope_covers(scope, path));
+        covered(&self.append_scopes) && covered(&self.create_scopes)
     }
 }
 

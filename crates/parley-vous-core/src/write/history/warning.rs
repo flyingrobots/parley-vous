@@ -35,8 +35,9 @@ pub enum NoStream {
     CannotCreate,
     /// The directory could not be held open: it fails the secure-path rule, or the host refused.
     CannotOpen,
-    /// The head declares no `append` bookkeeping whose scope covers the segment (spec §4.3): the
-    /// stream is a write the run did not declare, so nothing is appended to it.
+    /// The head declares no `append` bookkeeping, or no `create` bookkeeping, whose scope covers
+    /// the segment (spec §4.3): the stream is a write the run did not declare, so nothing is
+    /// appended to it or created in it.
     Undeclared,
 }
 
@@ -86,7 +87,7 @@ impl HistoryUnavailable {
                 "make the directory's parent writable, point PARLEY_VOUS_HISTORY somewhere writable, or set PARLEY_VOUS_HISTORY=off",
             ),
             NoStream::Undeclared => (
-                "the receipt head declares no append bookkeeping whose scope covers the shared history stream's segment, and a write is a declared effect (§4.3)",
+                "the receipt head does not declare both append and create bookkeeping whose scopes cover the shared history stream's segment, and a write is a declared effect (§4.3)",
                 "declare the stream's bookkeeping in the head's effects, or set PARLEY_VOUS_HISTORY=off",
             ),
             NoStream::CannotOpen => (
