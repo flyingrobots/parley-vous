@@ -589,6 +589,12 @@ type ReaderValidationRequest @parley_vous_payload @parley_vous_closed {
   source: String @parley_vous_optional
   "For integer_places_v1, the non-envelope fraction, exponent and negative-zero paths, in source order."
   places: [ReaderPath!] @parley_vous_optional
+  "For validate_v1, the file and one-based line that supplied the merged record's base member order."
+  file: String @parley_vous_optional
+  "One-based line in file."
+  line: Int @parley_vous_optional @parley_vous_minimum(value: 1)
+  "For a base restored from a verified sidecar, the digest identifying that source's member order."
+  sidecarSha256: String @parley_vous_optional
   "For validate_v1, the merged record, including exact integer values."
   record: ProtocolMessage @parley_vous_optional
 }
@@ -600,6 +606,8 @@ type ReaderValidationReply @parley_vous_payload @parley_vous_closed {
   places: [ReaderPath!] @parley_vous_optional
   "For validate_v1, the validator's state, schema and applicable errors, missing fields or reason."
   validation: ProtocolMessage @parley_vous_optional
+  "Console output captured while invoking this callback. The read records it on its own run."
+  captured: [CaptureRequest!] @parley_vous_optional
   "A callback exception. The read reports the error and settles its own receipt."
   problem: String @parley_vous_optional
   "Optional receipt-only stack for a callback exception."
