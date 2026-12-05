@@ -3474,8 +3474,8 @@ describe("PE-34 a record the writer raises on its own account is writer-built, a
     expect(r.violations).toEqual([]);
   });
 
-  test("main never rejects: when no error line can be written at all, the run still ends, with status 4", async () => {
-    // The writer's own error path is made to fail, so neither report can be written; `end` still is.
+  test("the core-owned reporter writes the handler failure independently of the directly constructed Run", async () => {
+    // The legacy constructor remains available. Its private method is separate from the core-owned run.
     const { dir, env } = scratchAnywhere();
     const proto = RunClass.prototype as unknown as { writerError: unknown };
     const saved = proto.writerError;
@@ -3485,26 +3485,26 @@ describe("PE-34 a record the writer raises on its own account is writer-built, a
       r = await runCount(dir, env, ["count"], () => { throw new Error("boom"); });
     } finally { proto.writerError = saved; }
     expect(saved).toBeInstanceOf(Function);
-    expect(r.status).toBe(4);
-    expect(r.stderr.objs).toEqual([]);
-    expect(r.stdout.objs.at(-1)).toMatchObject({ event: "end", status: 4 });
-    expect(r.receiptLines.at(-1)).toMatchObject({ event: "end", status: 4 });
+    expect(r.status).toBe(2);
+    expect(r.stderr.objs).toMatchObject([{code: "uncaught.exception"}]);
+    expect(r.stdout.objs.at(-1)).toMatchObject({ event: "end", status: 2 });
+    expect(r.receiptLines.at(-1)).toMatchObject({ event: "end", status: 2 });
     expect(everyLine(r).map(invalid).filter((x) => x !== null)).toEqual([]);
     expect(r.violations).toEqual([]);
   });
 
-  test("main never rejects: a failure outside the handler after the head is uncaught.writer_failure and a complete failed receipt, status 2", async () => {
-    // A history sink whose `dir` throws once the head has been built from it: the stream's
-    // retention reads it next, outside the handler and outside any report of the tool's failure.
+  test("the writer snapshots caller-owned history metadata without reading it again for retention", async () => {
+    // This sink rejects repeated reads. An external sink owns retention of its own directory.
     const { dir, env } = scratchAnywhere();
     const hist = mkdtempSync(join(tmpdir(), "parley-hist-"));
     let reads = 0;
     const sink = { path: join(hist, "2026-01-01.jsonl"), get dir(): string { reads += 1; if (reads > 2) throw new Error("the sink broke"); return hist; }, append() {}, close() {} };
     const r = await runCount(dir, env, ["count"], () => {}, {}, [], { history: sink });
-    expect(r.status).toBe(2);
-    expect(r.stdout.objs.at(-1)).toMatchObject({ event: "end", status: 2 });
-    expect(r.receiptLines.at(-1)).toMatchObject({ event: "end", status: 2 });
-    expect(r.stderr.objs.map((o) => [o.code, o.problem])).toEqual([["uncaught.writer_failure", "the writer itself failed: Error: the sink broke"]]);
+    expect(reads).toBe(1);
+    expect(r.status).toBe(0);
+    expect(r.stdout.objs.at(-1)).toMatchObject({ event: "end", status: 0 });
+    expect(r.receiptLines.at(-1)).toMatchObject({ event: "end", status: 0 });
+    expect(r.stderr.objs).toEqual([]);
     expect(everyLine(r).map(invalid).filter((x) => x !== null)).toEqual([]);
     expect(r.violations).toEqual([]);
   });

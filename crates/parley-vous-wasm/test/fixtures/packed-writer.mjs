@@ -377,7 +377,8 @@ for (const operation of ["identify-start", "reserve-start", "complete-start", "e
   assert.ok(writerCalls.includes(operation), "public main missed " + operation + ": " + writerCalls.join(", "));
 }
 
-// The first two report attempts (or the first end) can fail after the real core wrote the head.
+// Send the first two reports (or the first end) to an unknown handle. The core returns a
+// structured refusal and keeps the real session alive for the writer to report and close.
 for (const fault of ["describe", "uncaught", "end"]) {
   const diagnostics = [];
   let failures = 0, receiptPath;
@@ -391,7 +392,7 @@ for (const fault of ["describe", "uncaught", "end"]) {
         exports[name] = (...args) => {
           if (failures < (fault === "end" ? 1 : 2)) {
             failures++;
-            throw new Error("injected failure in " + fault);
+            return real(0, ...args.slice(1));
           }
           return real(...args);
         };

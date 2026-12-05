@@ -1,4 +1,4 @@
-import { describeException } from "./callback-error.ts";
+import { describeException, describeHandlerException } from "./callback-error.ts";
 // The package-side lifetime of one prepared invocation. The core owns every output sink.
 import type { HookReply, HookRequest, InvocationSelection, StartConfiguration, StartOutcome, StartupResolution } from "../bridge.generated.ts";
 import { declareTool, loadWriterBridge, planInvocation } from "./writer-plan.ts";
@@ -49,6 +49,19 @@ export function invokeWriterHook(slot: number, bytes: Uint8Array, hooks: Hooks):
   }
 }
 
+
+/** Report a failed writer operation, including failure to describe or report the handler's throw. */
+function reportWriterFailure(run: Run, failure: unknown, lostDiagnostic: boolean): void {
+  const {problem, stack} = describeException(failure, "the writer itself failed: ");
+  const remedy = `this is a defect in parley-vous; report it with the receipt at ${run.receiptPath}`;
+  try {
+    run.report({contract: lostDiagnostic ? "reporting_failure_v1" : "writer_failure_v1",
+      problem, remedy,
+      ...(stack === undefined ? {} : {stack})});
+  } catch {
+    run.report({contract: "unreported_v1"});
+  }
+}
 
 type Resolvers = Pick<MainOptions, "resolved" | "inputs">;
 
@@ -198,14 +211,19 @@ export async function conductCoreWriter(
       if (opened.ended) return 4;
       if (!(error instanceof ParleyRedactionConflict)) {
         const remedy = `this is a defect in the tool; report it with the receipt at ${opened.receiptPath}`;
-        try { opened.report({ contract: "uncaught_v1", ...describeException(error), remedy }); }
-        catch (reporting) {
-          try { opened.report({ contract: "reporting_failure_v1", ...describeException(reporting) }); }
-          catch { opened.report({ contract: "unreported_v1" }); }
-        }
+        try { opened.report({ contract: "uncaught_v1", ...describeHandlerException(error), remedy }); }
+        catch (reporting) { reportWriterFailure(opened, reporting, true); }
       }
     }
     return opened.end();
+  } catch (failure) {
+    // Once the head exists a failed writer operation still owes the receipt its terminal line.
+    if (!run) throw failure;
+    if (run.ended) return 4;
+    try { reportWriterFailure(run, failure, false); }
+    catch { return 4; }
+    try { return run.end(); }
+    catch { return 4; }
   } finally {
     try {
       if (run?.ended) run.close();
