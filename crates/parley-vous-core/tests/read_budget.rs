@@ -348,3 +348,112 @@ fn a_read_warns_of_lines_beyond_its_limit_and_names_the_runs_they_hold_back() {
     ));
     assert_eq!(answer.status, 0);
 }
+
+/// A deadline of 9 ms passed at 100 ms beside a `bytes` too small: the pair the decline names is
+/// one a retry meets, though `ms` gains a digit in the line (Codex round 1 of #367).
+#[test]
+fn a_decline_over_both_bounds_names_a_pair_a_retry_meets_across_a_digit() {
+    let mut w = seeded();
+    let mut clock = Scripted::new(&[0, 1, 2, 100]);
+    let out = declined(w.ask_on(
+        &mut clock,
+        &budgeted("everything", PAST, 20, Some(1), Some(9)),
+    ));
+    let (ms, bytes) = (
+        out.decline.sufficient.ms.unwrap(),
+        out.decline.sufficient.bytes.unwrap(),
+    );
+    assert_eq!(ms, 100);
+    let mut clock = Scripted::new(&[0, 1, 2, 100]);
+    let retry = answered(w.ask_on(
+        &mut clock,
+        &budgeted("everything", PAST, 20, Some(bytes), Some(ms)),
+    ));
+    assert!(u64::try_from(retry.digest_bytes).unwrap() <= bytes);
+}
+
+fn warnings(w: &World) -> Vec<Value> {
+    w.stream_lines(StreamName::Stderr)
+        .iter()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .filter(|v| v["event"] == json!("warning"))
+        .collect()
+}
+
+/// A run spelt with an unpaired surrogate escape (`A\ud800B`, kept as spelt) and a run whose id
+/// is that spelling's text are two runs, both held back and both counted.
+#[test]
+fn the_held_back_warning_keeps_an_escaped_run_apart_from_one_that_spells_the_same() {
+    let mut w = World::new();
+    let holder = run_id(1);
+    let escaped = format!(
+        r#"{{"event":"result","t":{},"seq":2,"run":"A\ud800B","x":1}}"#,
+        T0 + 1
+    );
+    let literal = format!(
+        r#"{{"event":"result","t":{},"seq":3,"run":"A\\ud800B","x":{}{}}}"#,
+        T0 + 2,
+        "[".repeat(200),
+        "]".repeat(200)
+    );
+    let text = format!(
+        "{}\n{escaped}\n{literal}\n",
+        read_query_common::head(&holder, 1, T0)
+    );
+    dated(&mut w, &run_id(2), T0 - DAY);
+    w.fs.create_new(
+        &read_query_common::receipt_path(&holder),
+        text.as_bytes(),
+        Access::Default,
+    )
+    .unwrap();
+    let held: Vec<(Option<String>, bool)> = w
+        .load()
+        .quarantined
+        .iter()
+        .map(|d| (d.run.clone(), d.run_is_escaped))
+        .collect();
+    assert_eq!(
+        held,
+        [
+            (Some(r"A\ud800B".to_owned()), true),
+            (Some(r"A\ud800B".to_owned()), false)
+        ]
+    );
+    w.answer(&request("everything", PAST));
+    let warning = &warnings(&w)[0];
+    assert_eq!(warning["detail"]["lines"], json!(2));
+    assert_eq!(warning["detail"]["runs_total"], json!(2));
+    assert_eq!(warning["detail"]["runs"], json!([r"A\ud800B"]));
+    assert_eq!(warning["detail"]["runs_escaped"], json!([r"A\ud800B"]));
+    assert!(matches!(
+        Validator::shipped().validate(warning),
+        Validation::Validated { .. }
+    ));
+}
+
+/// A shallow line held back for a surrogate escape with no partner: the warning does not blame
+/// nesting, it names every limit a line can be beyond.
+#[test]
+fn the_held_back_warning_names_the_limits_not_only_nesting() {
+    let mut w = World::new();
+    let run = run_id(1);
+    let shallow = format!(
+        r#"{{"event":"result","t":{},"seq":2,"run":"{run}","x":"\ud800"}}"#,
+        T0 + 1
+    );
+    let text = format!("{}\n{shallow}\n", read_query_common::head(&run, 1, T0));
+    dated(&mut w, &run_id(2), T0 - DAY);
+    w.fs.create_new(
+        &read_query_common::receipt_path(&run),
+        text.as_bytes(),
+        Access::Default,
+    )
+    .unwrap();
+    w.answer(&request("everything", PAST));
+    let problem = warnings(&w)[0]["problem"].as_str().unwrap().to_owned();
+    assert!(!problem.contains("how deeply"), "{problem}");
+    for cause in ["nest", "surrogate", "reserves"] {
+        assert!(problem.contains(cause), "{cause}: {problem}");
+    }
+}

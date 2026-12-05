@@ -525,3 +525,22 @@ impl Clock for RealClock {
         MonotonicNanos::new(u64::try_from(self.origin.elapsed().as_nanos()).unwrap())
     }
 }
+
+/// A clock whose wall reading moves on by one millisecond at every reading, from `base`, and whose
+/// monotonic clock stands still. `taken` counts the wall readings.
+pub struct Ticking {
+    pub base: i64,
+    pub taken: i64,
+}
+
+impl Clock for Ticking {
+    fn wall(&mut self) -> UnixMillis {
+        let at = self.base + self.taken;
+        self.taken += 1;
+        UnixMillis::new(at)
+    }
+
+    fn monotonic(&mut self) -> MonotonicNanos {
+        MonotonicNanos::new(0)
+    }
+}

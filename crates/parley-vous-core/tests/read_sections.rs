@@ -17,10 +17,11 @@ use std::collections::BTreeSet;
 use parley_vous_core::messages::{DroppedField, RunOutcome, RunReason, RunSection};
 use parley_vous_core::port::UnixMillis;
 use parley_vous_core::read::{
-    DigestSpec, LineEnvelope, LoadedRecord, Outcome, QueryAnswer, QueryId, RUN_SECTION_BYTES,
-    Validation, Validator, digest_for, lens_line, plan_query, rank_records, run_section,
+    DigestSpec, LineEnvelope, LoadedRecord, Outcome, QueryAnswer, QueryError, QueryId,
+    QueryOptions, RUN_SECTION_BYTES, Validation, Validator, digest_for, lens_line, plan_query,
+    query_receipts, rank_records, run_section,
 };
-use parley_vous_core::write::render_value;
+use parley_vous_core::write::{Refusal, render_value};
 use read_query_common::{
     DAY, Kind, T0, World, budgeted, dated, end, error, head, millis, request, result, rich, run_id,
     silent, step, warning, writer_run,
@@ -282,10 +283,10 @@ fn rd_80e_a_large_argv_is_dropped_whole_and_the_section_says_so() {
             .iter()
             .collect()
     };
-    let first = run_section(&long, &own(&long), Some(Outcome::Succeeded), None);
+    let first = run_section(&long, &own(&long), Some(Outcome::Succeeded), None).unwrap();
     assert_eq!(first.dropped, Some(vec![DroppedField::Argv]));
     assert_eq!(first.inv.as_deref(), Some("i".repeat(20).as_str()));
-    let second = run_section(&both, &own(&both), Some(Outcome::Undetermined), None);
+    let second = run_section(&both, &own(&both), Some(Outcome::Undetermined), None).unwrap();
     assert_eq!(
         second.dropped,
         Some(vec![DroppedField::Argv, DroppedField::Inv])
@@ -458,4 +459,42 @@ fn rd_80h_ten_thousand_run_sections_are_built_in_one_bounded_pass() {
     assert!(runs.iter().all(|s| s.tool.as_deref() == Some("count")));
     // The wall-clock bound is not asserted, as for RD-19c and RD-90g: a debug build on a shared
     // host varies too much. `core-digest.md` records the release build's time.
+}
+
+#[test]
+fn a_resolved_the_writer_cannot_write_is_refused_not_listed_as_dropped() {
+    let mut w = World::new();
+    let run = run_id(1);
+    let resolved: Value = serde_json::from_str(r#"{"x": 0.1000000000000000055}"#).unwrap();
+    let mut first = head(&run, 1, T0);
+    first["resolved"] = resolved;
+    w.receipt(&run, &[first, end(&run, 2, T0 + 1, 0)]);
+    let load = w.load();
+    let own: Vec<&LoadedRecord> = load.bundles[0].records.iter().collect();
+    // The loader keeps the number exactly; the writer cannot write it.
+    assert_eq!(
+        own[0].value["resolved"].to_string(),
+        r#"{"x":0.1000000000000000055}"#
+    );
+    let section = run_section(&run, &own, Some(Outcome::Succeeded), None);
+    assert!(
+        matches!(&section, Err(Refusal::Unrepresentable { tokens, .. }) if tokens == &["0.1000000000000000055"]),
+        "{section:?}"
+    );
+    let read = query_receipts(
+        &mut w.fs,
+        &w.env,
+        &mut w.clock,
+        &mut w.random,
+        &mut w.streams,
+        &budgeted("everything", PAST, 20, None, None),
+        &QueryOptions::default(),
+    );
+    assert!(
+        matches!(
+            read,
+            Err(QueryError::Write(Refusal::Unrepresentable { .. }))
+        ),
+        "{read:?}"
+    );
 }

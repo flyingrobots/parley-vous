@@ -19,9 +19,10 @@ use parley_vous_core::read::{
     DigestSpec, LineEnvelope, LoadedRecord, Outcome, QueryAnswer, QueryId, Validation, Validator,
     digest_for, lens_entry, lens_line, plan_query, rank_records,
 };
+use parley_vous_core::write::{Refusal, Violation};
 use read_query_common::{
-    DAY, Kind, T0, WIDE, World, budgeted, dated, end, head, millis, request, rich, run_id, silent,
-    step, writer_run,
+    DAY, Kind, T0, Ticking, WIDE, World, budgeted, dated, end, head, millis, request, rich, run_id,
+    silent, step, writer_run,
 };
 use serde_json::{Value, json};
 
@@ -118,6 +119,37 @@ fn rd_20b_the_digest_loads_as_validated_against_parley_vous_lens_1_0_0_in_its_ow
         .find(|r| r.event.as_deref() == Some("lens"))
         .unwrap();
     assert!(validated_as_lens(&lens.validation), "{:?}", lens.validation);
+}
+
+/// Three reads on a ticking wall clock: the first finds which reading the digest's line was
+/// measured at, the second (based so that reading is the last 13-digit time) its size, the third
+/// reads under exactly that size. A line written at a second reading would be 14 digits wide.
+#[test]
+fn rd_20c_the_line_is_written_at_the_wall_reading_it_was_measured_at() {
+    let read = |base: i64, bytes: Option<u64>| {
+        let mut w = World::new();
+        seed_days(&mut w, 2);
+        let mut clock = Ticking { base, taken: 0 };
+        let answer = read_query_common::answered(w.ask_on(
+            &mut clock,
+            &budgeted("how-it-decided", PAST, 20, bytes, None),
+        ));
+        let out = w.stream_lines(StreamName::Stdout);
+        let written = out[out.len() - 2].clone();
+        (answer, written)
+    };
+    let (probe, _) = read(1_000_000_000_000, None);
+    let at = probe.digest.t - 1_000_000_000_000;
+    let base = 9_999_999_999_999 - at;
+    let (sized, _) = read(base, None);
+    assert_eq!(sized.digest.t, 9_999_999_999_999);
+    let cap = u64::try_from(sized.digest_bytes).unwrap();
+    let (capped, written) = read(base, Some(cap));
+    assert!(
+        u64::try_from(capped.digest_bytes).unwrap() <= cap,
+        "{written}"
+    );
+    assert_eq!(lens_line(&capped.digest).unwrap(), format!("{written}\n"));
 }
 
 #[test]
@@ -497,4 +529,40 @@ fn rd_50e_a_lens_entrys_outcome_is_the_windows_not_the_digests_prefixs() {
     let of = |run: &str| sections.iter().find(|s| s.run == run).unwrap();
     assert_eq!(of(&ended).outcome, Some(RunOutcome::Succeeded));
     assert_eq!(of(&cut).outcome, Some(RunOutcome::Undetermined));
+}
+
+#[test]
+fn a_digest_measured_at_an_envelope_the_writer_refuses_is_refused_too() {
+    let mut w = World::new();
+    seed_days(&mut w, 1);
+    let load = w.load();
+    let records: Vec<&LoadedRecord> = load.bundles[0].records.iter().collect();
+    let accepted = plan_query(&budgeted("everything", WIDE, 100, Some(100_000), None)).unwrap();
+    let ranking = rank_records(accepted.view(), &records);
+    let ranked = ranking.records();
+    let answers = QueryId {
+        run: run_id(9),
+        seq: 2,
+    };
+    let envelope = LineEnvelope {
+        run: run_id(9),
+        seq: 9_007_199_254_740_992,
+        t: T0,
+    };
+    let spec = DigestSpec {
+        query: &accepted,
+        answers: &answers,
+        session: None,
+        envelope: &envelope,
+    };
+    let refused = digest_for(
+        &spec,
+        &ranked,
+        Some(&ranking.outcomes),
+        &std::collections::BTreeSet::new(),
+    );
+    assert!(
+        matches!(&refused, Err(Refusal::Invalid(Violation::Integer { at, .. })) if at == "/seq"),
+        "{refused:?}"
+    );
 }

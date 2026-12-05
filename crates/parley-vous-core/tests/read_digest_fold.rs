@@ -306,13 +306,15 @@ fn rd_100c_a_resolved_larger_than_the_section_is_dropped_first_and_whole() {
         &one.iter().collect::<Vec<_>>(),
         Some(Outcome::Succeeded),
         None,
-    );
+    )
+    .unwrap();
     let second = run_section(
         &run_id(2),
         &two.iter().collect::<Vec<_>>(),
         Some(Outcome::Succeeded),
         None,
-    );
+    )
+    .unwrap();
     assert_eq!(first.dropped, Some(vec![DroppedField::Resolved]));
     assert_eq!(first.argv, Some(vec!["count".to_owned()]));
     assert_eq!(
