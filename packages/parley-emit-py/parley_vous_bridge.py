@@ -137,7 +137,7 @@ class StartOutcome(_StartOutcomeRequired, _StartOutcomeOptional):
     status: The exit status the process exits with (spec §3.4) when the run is already over: 0 or 4 after a discovery run, 3 when it could not start, 4 when it was given up; absent when the run is open.
     line: The first line the run wrote, as written: the bootstrap line on stdout, or the startup.failed line once stderr took it; absent when none was written.
     stderrRefused: True when the run could not start, its startup.failed line was built, and stderr refused it: the line is then absent, and nothing said why the run did not start.
-    left: Paths that remain or may remain, whose owner may not be known: a caller must never delete one. For a run given up after its bootstrap line (run.abandoned), every part of it that remains or may remain, its receipt first, empty when none does. For a run that could not start, any path its start met before its bootstrap line and could not show gone, which may be another writer's receipt, present only when there is one. Absent otherwise.
+    left: Paths that remain or may remain, whose owner may not be known: a caller must never delete one. For a run given up after its bootstrap line (run.abandoned), every part of it that remains or may remain, its receipt first, empty when none does. For a run that could not start, the paths its placement or cleanup may have left before its bootstrap line, including an ambiguous create whose path may be another writer's receipt, present only when there is one; names the collision checks found already held by other evidence are not listed. Absent otherwise.
     """
 _ToolDeclarationRequired = TypedDict('_ToolDeclarationRequired', {'tool': str, 'version': str, 'commands': List[DeclaredCommand]})
 
