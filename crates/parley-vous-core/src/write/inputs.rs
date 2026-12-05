@@ -219,27 +219,33 @@ pub fn digest_input(
     if is_stdin {
         return with_error(declared, INPUT_UNREAD);
     }
-    match digest_path(fs, cwd, declared, secrets) {
+    match digest_path(fs, cwd, declared, secrets).0 {
         Some(digest) => with_digest(declared, digest),
         None => with_error(declared, INPUT_UNREADABLE),
     }
 }
 
+/// The digest of a declared path, and the kind of entry it was when looked at.
 fn digest_path(
     fs: &mut impl Filesystem,
     cwd: &str,
     declared: &DeclaredInput,
     secrets: &SecretSet,
-) -> Option<String> {
-    let path = normalise(cwd, &declared.path).ok()?;
-    let kind = fs.metadata(&path).ok()?.kind();
+) -> (Option<String>, Option<EntryKind>) {
+    let Ok(path) = normalise(cwd, &declared.path) else {
+        return (None, None);
+    };
+    let Ok(kind) = fs.metadata(&path).map(|m| m.kind()) else {
+        return (None, None);
+    };
     let tree = declared.role.as_deref() == Some("tree");
-    match kind {
+    let digest = match kind {
         EntryKind::Directory => digest_tree(fs, &path, &declared.exclude, secrets).ok(),
         // A `tree` that is a file is not a tree.
         EntryKind::File if !tree => fs.read(&path).ok().map(|bytes| sha256_hex(&bytes)),
         EntryKind::File | EntryKind::Other => None,
-    }
+    };
+    (digest, Some(kind))
 }
 
 /// Whether `relative` is one of `exclude`, or under one.
@@ -474,7 +480,27 @@ impl InputWarning {
 /// The warning for the declared file whose path, as the receipt carries it, is `path`. When
 /// `redacted`, the path had a declared secret replaced, and the warning's `/problem` is marked so
 /// the line that carries it records that replacement (§5.3).
-fn digested_at_end(path: &str, console: bool, redacted: bool) -> Result<InputWarning, Refusal> {
+fn digested_at_end(
+    path: &str,
+    console: bool,
+    redacted: bool,
+    secrets: &SecretSet,
+) -> Result<InputWarning, Refusal> {
+    // The fixed words are scrubbed here with settlement's secrets, as the path was, so the whole
+    // problem holds no secret outside a marker and a writer keeps it as it is (a secret `red` in
+    // "declared" is replaced here, once).
+    let mut changed = redacted;
+    let mut scrub = |text: &str| match secrets.replace(text) {
+        Some(replaced) => {
+            changed = true;
+            replaced
+        }
+        None => String::from(text),
+    };
+    let before = scrub("the declared input ");
+    let after = scrub(
+        " was not read through the writer, supplied or marked unreadable, so the writer digested it at settlement: the digest and inv describe its bytes at that moment, not necessarily the bytes the program read",
+    );
     let mut members = Map::new();
     members.insert(
         String::from("event"),
@@ -486,9 +512,7 @@ fn digested_at_end(path: &str, console: bool, redacted: bool) -> Result<InputWar
     );
     members.insert(
         String::from("problem"),
-        Value::String(alloc::format!(
-            "the declared input {path} was not read through the writer, supplied or marked unreadable, so the writer digested it at settlement: the digest and inv describe its bytes at that moment, not necessarily the bytes the program read"
-        )),
+        Value::String(alloc::format!("{before}{path}{after}")),
     );
     members.insert(
         String::from("remedy"),
@@ -506,8 +530,13 @@ fn digested_at_end(path: &str, console: bool, redacted: bool) -> Result<InputWar
         Value::String(String::from(WarningMessage::SCHEMA_VERSION)),
     );
     members.insert(String::from("_schema"), Value::Object(stamp));
-    let record = Record::from_map(members)?;
-    let record = if redacted {
+    // The path was scrubbed once, at settlement, as the descriptor's was: the problem is a
+    // verbatim place, so a writer does not scrub it again and damage a marker (a secret `red`
+    // would turn `[redacted]` into `[[redacted]acted]`); a writer holding a secret settlement did
+    // not still scrubs it.
+    let record =
+        Record::from_map(members)?.with_verbatim_places(alloc::vec![String::from("/problem")]);
+    let record = if changed {
         record.with_redacted_places(alloc::vec![String::from("/problem")])
     } else {
         record
@@ -747,40 +776,55 @@ impl Inputs {
             return Ok(None);
         }
         self.settled = true;
-        let raw: Vec<InputDescriptor> = self
+        // Each descriptor, and whether the writer digested a file itself at settlement: the case
+        // the warning is for (a directory is digested as a tree whatever its role).
+        let (raw, digested_a_file): (Vec<InputDescriptor>, Vec<bool>) = self
             .declared
             .iter()
             .map(|declared| {
+                let is_stdin = declared.role.as_deref() == Some("stdin");
                 if let Some(code) = self.unread.get(&declared.path) {
-                    with_error(declared, code)
+                    (with_error(declared, code), false)
                 } else if let Some(digest) = self.read.get(&declared.path) {
-                    with_digest(declared, digest.clone())
-                } else {
-                    digest_input(
-                        fs,
-                        &self.cwd,
-                        declared,
-                        self.supplied.get(&declared.path).map(Vec::as_slice),
-                        &self.secrets,
+                    (with_digest(declared, digest.clone()), false)
+                } else if self.supplied.contains_key(&declared.path) || is_stdin {
+                    let supplied = self.supplied.get(&declared.path).map(Vec::as_slice);
+                    (
+                        digest_input(fs, &self.cwd, declared, supplied, &self.secrets),
+                        false,
                     )
+                } else {
+                    match digest_path(fs, &self.cwd, declared, &self.secrets) {
+                        (Some(digest), kind) => {
+                            (with_digest(declared, digest), kind == Some(EntryKind::File))
+                        }
+                        (None, _) => (with_error(declared, INPUT_UNREADABLE), false),
+                    }
                 }
             })
-            .collect();
+            .unzip();
         // The scrub's pointers are into `{"inputs": [...]}`, so they are the record's own places.
         let (inputs, redacted) = scrub_descriptors(&raw, &self.secrets)?;
         let inv = question.inv(&self.secrets, &raw)?;
         let mut warnings = Vec::new();
-        for ((declared, digested), shown) in self.declared.iter().zip(&raw).zip(&inputs) {
-            let file = !matches!(declared.role.as_deref(), Some("stdin" | "tree"));
-            let left = !self.unread.contains_key(&declared.path)
-                && !self.read.contains_key(&declared.path)
-                && !self.supplied.contains_key(&declared.path);
-            // A fallback read that failed has its error and no digest: nothing stands for unread
-            // bytes, so there is nothing to warn about.
-            if file && left && digested.sha256.is_some() && !declared.digest_at_end {
+        for (((declared, digested), shown), file) in self
+            .declared
+            .iter()
+            .zip(&raw)
+            .zip(&inputs)
+            .zip(&digested_a_file)
+        {
+            // Only a file the writer digested itself: a fallback read that failed has its error
+            // and no digest, since nothing stands for unread bytes.
+            if *file && !declared.digest_at_end {
                 let console = !self.at_end.contains(&declared.path);
                 let redacted = shown.path != digested.path;
-                warnings.push(digested_at_end(&shown.path, console, redacted)?);
+                warnings.push(digested_at_end(
+                    &shown.path,
+                    console,
+                    redacted,
+                    &self.secrets,
+                )?);
             }
         }
         Ok(Some(Settled {
