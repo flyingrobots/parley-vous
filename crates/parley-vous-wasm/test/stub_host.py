@@ -1,6 +1,6 @@
 """A wasmtime host for the core module built from wit/parley-vous.wit, for tests.
 
-It provides the 28 port imports from a ``Ports`` object, calls the probe and conformance
+It provides the 33 port imports from a ``Ports`` object, calls the probe and conformance
 exports, and lifts and lowers the canonical ABI by hand, as an adapter does
 (flyingrobots/parley-vous#249). Its layouts and codes are Table 1f's and Table 1g's in
 docs/ARCHITECTURE.md. Three checks hold them: test_layout.py compares each lowering and lifting
@@ -273,6 +273,12 @@ def _lift_placed_result(mem: GuestMemory, ret: int) -> Any:
     return Err(mem.string_at(ret + 4))
 
 
+# result<string, string>: discriminant at 0; ok's string and err's at 4.
+def _lift_string_result(mem: GuestMemory, ret: int) -> Any:
+    text = mem.string_at(ret + 4)
+    return Ok(text) if mem.u8(ret) == 0 else Err(text)
+
+
 # result<_, string>: discriminant at 0, the message at 4.
 def _lower_string_error_result(mem: GuestMemory, ret: int, result: Any) -> None:
     if isinstance(result, Ok):
@@ -400,6 +406,17 @@ def _define_directory_imports(define: Callable[..., None], mem: GuestMemory, por
         mem, _u32(ret), ports.read_in(_u32(dir_), text(p, n)), lambda at, ok: mem.set_pair(at, mem.put_bytes(ok))))
     define(fs, "append-in", [i32] * 6, [], lambda dir_, p, n, bp, bn, ret: fs_done(
         ret, ports.append_in(_u32(dir_), text(p, n), raw(bp, bn))))
+    define(fs, "read-at-in", [i32, i32, i32, ValType.i64(), i32, i32], [],
+           lambda dir_, p, n, offset, max_len, ret: _lower_fs(
+               mem, _u32(ret), ports.read_at_in(_u32(dir_), text(p, n),
+                                                ByteWindow(offset & ((1 << 64) - 1), _u32(max_len))),
+               lambda at, ok: mem.set_pair(at, mem.put_bytes(ok))))
+    define(fs, "rename-in", [i32] * 6, [], lambda dir_, fp, fn, tp, tn, ret: fs_done(
+        ret, ports.rename_in(_u32(dir_), text(fp, fn), text(tp, tn))))
+    define(fs, "remove-dir-all-in", [i32] * 4, [], lambda dir_, p, n, ret: fs_done(
+        ret, ports.remove_dir_all_in(_u32(dir_), text(p, n))))
+    define(fs, "supports-rename-in", [], [i32], lambda: 1 if ports.supports_rename_in() else 0)
+    define(fs, "supports-remove-dir-all-in", [], [i32], lambda: 1 if ports.supports_remove_dir_all_in() else 0)
 
 
 class Probe:
@@ -537,12 +554,44 @@ class Probe:
     def append_in(self, dir_: int, relative: str, data: bytes) -> Any:
         return self._done("append-in", [_handle_bits(dir_), *self.mem.put_string(relative), *self.mem.put_bytes(data)])
 
+    def read_at_in(self, dir_: int, relative: str, window: ByteWindow) -> Any:
+        p, n = self.mem.put_string(relative)
+        name = f"{PREFIX}probe#read-at-in"
+        ret = _u32(self.exports[name](self.store, _i32(_handle_bits(dir_)), _i32(p), _i32(n),
+                                      _i64(window.offset), _i32(window.max_len)))
+        value = _lift_fs(self.mem, ret, self.mem.bytes_at)
+        self.exports[f"cabi_post_{name}"](self.store, ret)
+        return value
+
+    def rename_in(self, dir_: int, from_: str, to: str) -> Any:
+        return self._done("rename-in", [_handle_bits(dir_), *self.mem.put_string(from_), *self.mem.put_string(to)])
+
+    def remove_dir_all_in(self, dir_: int, relative: str) -> Any:
+        return self._done("remove-dir-all-in", [_handle_bits(dir_), *self.mem.put_string(relative)])
+
+    def supports_rename_in(self) -> bool:
+        return self.exports[f"{PREFIX}probe#supports-rename-in"](self.store) != 0
+
+    def supports_remove_dir_all_in(self) -> bool:
+        return self.exports[f"{PREFIX}probe#supports-remove-dir-all-in"](self.store) != 0
+
     def digest_tree(self, root: str) -> Any:
         return self._fs("digest-tree", [*self.mem.put_string(root)], self.mem.string_at)
 
     def place_receipt(self, run: str) -> Any:
         return self._via_return_area("place-receipt", [*self.mem.put_string(run)],
                                      lambda ret: _lift_placed_result(self.mem, ret))
+
+    def retain(self, tool: str, keep: int, dry_run: bool) -> Any:
+        """One run of ``tool`` that retains the ``keep`` newest of its receipts: the core's
+        outcome as its ``Debug`` prints it, or which step failed."""
+        p, n = self.mem.put_string(tool)
+        name = f"{PREFIX}probe#retain"
+        ret = _u32(self.exports[name](self.store, _i32(p), _i32(n), _i64(_unsigned(keep, 64, "count")),
+                                      1 if dry_run else 0))
+        value = _lift_string_result(self.mem, ret)
+        self.exports[f"cabi_post_{name}"](self.store, ret)
+        return value
 
     # The conformance exports (docs/ARCHITECTURE.md Tables 1h to 1j).
 

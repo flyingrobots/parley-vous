@@ -1,4 +1,4 @@
-// A host for the core module built from wit/parley-vous.wit, for tests: it provides the 28
+// A host for the core module built from wit/parley-vous.wit, for tests: it provides the 33
 // port imports from a `Ports` object, calls the probe, conformance and bridge exports, and lifts and
 // lowers the canonical ABI by hand, as an adapter does (flyingrobots/parley-vous#249). Its
 // layouts and codes are Table 1f's and Table 1g's in docs/ARCHITECTURE.md. Three checks hold
@@ -65,6 +65,11 @@ export interface Ports {
   listDirIn(dir: DirHandle, relative: string): Result<string[], FsError>;
   readIn(dir: DirHandle, relative: string): Result<Uint8Array, FsError>;
   appendIn(dir: DirHandle, relative: string, bytes: Uint8Array): Done;
+  readAtIn(dir: DirHandle, relative: string, window: ByteWindow): Result<Uint8Array, FsError>;
+  renameIn(dir: DirHandle, from: string, to: string): Done;
+  removeDirAllIn(dir: DirHandle, relative: string): Done;
+  supportsRenameIn(): boolean;
+  supportsRemoveDirAllIn(): boolean;
 }
 
 /** The probe exports, lifted: each returns what the core's port trait returned. */
@@ -97,8 +102,15 @@ export interface Probe {
   listDirIn(dir: DirHandle, relative: string): Result<string[], FsError>;
   readIn(dir: DirHandle, relative: string): Result<Uint8Array, FsError>;
   appendIn(dir: DirHandle, relative: string, bytes: Uint8Array): Done;
+  readAtIn(dir: DirHandle, relative: string, window: ByteWindow): Result<Uint8Array, FsError>;
+  renameIn(dir: DirHandle, from: string, to: string): Done;
+  removeDirAllIn(dir: DirHandle, relative: string): Done;
+  supportsRenameIn(): boolean;
+  supportsRemoveDirAllIn(): boolean;
   digestTree(root: string): Result<string, FsError>;
   placeReceipt(run: string): Result<Placed, string>;
+  /** One run of `tool` that retains the `keep` newest of its receipts: the core's outcome, as its `Debug` prints it. */
+  retain(tool: string, keep: bigint, dryRun: boolean): Result<string, string>;
 }
 
 /** The conformance exports, lifted. */
@@ -362,6 +374,12 @@ export function liftPlacedResult(mem: GuestMemory, ret: number): Result<Placed, 
   return { err: mem.stringAt(ret + 4) };
 }
 
+// result<string, string>: discriminant at 0; ok's string and err's at 4.
+export function liftStringResult(mem: GuestMemory, ret: number): Result<string, string> {
+  const text = mem.stringAt(ret + 4);
+  return mem.view().getUint8(ret) === 0 ? { ok: text } : { err: text };
+}
+
 export function liftStringList(mem: GuestMemory, at: number): string[] {
   const v = mem.view();
   const ptr = v.getUint32(at, true);
@@ -437,6 +455,13 @@ function hostImports(mem: GuestMemory, ports: Ports): WebAssembly.Imports {
       "read-in": (dir: number, p: number, n: number, ret: number) => fsBytes(ret, ports.readIn(dir >>> 0, str(p, n))),
       "append-in": (dir: number, p: number, n: number, bp: number, bn: number, ret: number) =>
         fsDone(ret, ports.appendIn(dir >>> 0, str(p, n), mem.bytes(bp, bn))),
+      "read-at-in": (dir: number, p: number, n: number, offset: bigint, maxLen: number, ret: number) =>
+        fsBytes(ret, ports.readAtIn(dir >>> 0, str(p, n), { offset: BigInt.asUintN(64, offset), maxLen: maxLen >>> 0 })),
+      "rename-in": (dir: number, fp: number, fn: number, tp: number, tn: number, ret: number) =>
+        fsDone(ret, ports.renameIn(dir >>> 0, str(fp, fn), str(tp, tn))),
+      "remove-dir-all-in": (dir: number, p: number, n: number, ret: number) => fsDone(ret, ports.removeDirAllIn(dir >>> 0, str(p, n))),
+      "supports-rename-in": () => (ports.supportsRenameIn() ? 1 : 0),
+      "supports-remove-dir-all-in": () => (ports.supportsRemoveDirAllIn() ? 1 : 0),
     },
     [`${PREFIX}streams`]: {
       // result<_, string>: discriminant at 0, the message at 4.
@@ -544,8 +569,18 @@ export function instantiate(module: WebAssembly.Module, ports: Ports): Core {
     readIn: (dir, relative) => viaReturnArea("read-in", [handleBits(dir), ...mem.putString(relative)], fsBytes),
     appendIn: (dir, relative, bytes) =>
       viaReturnArea("append-in", [handleBits(dir), ...mem.putString(relative), ...mem.putBytes(bytes)], fsDone),
+    readAtIn: (dir, relative, window) =>
+      viaReturnArea("read-at-in", [handleBits(dir), ...mem.putString(relative), BigInt.asIntN(64, window.offset), window.maxLen | 0], fsBytes),
+    renameIn: (dir, from, to) => viaReturnArea("rename-in", [handleBits(dir), ...mem.putString(from), ...mem.putString(to)], fsDone),
+    removeDirAllIn: (dir, relative) => viaReturnArea("remove-dir-all-in", [handleBits(dir), ...mem.putString(relative)], fsDone),
+    supportsRenameIn: () => i32(fn("supports-rename-in")(), "supports-rename-in") !== 0,
+    supportsRemoveDirAllIn: () => i32(fn("supports-remove-dir-all-in")(), "supports-remove-dir-all-in") !== 0,
     digestTree: (root) => viaReturnArea("digest-tree", mem.putString(root), (ret) => liftFsResult(mem, ret, (at) => mem.stringAt(at))),
     placeReceipt: (run) => viaReturnArea("place-receipt", mem.putString(run), (ret) => liftPlacedResult(mem, ret)),
+    retain: (tool, keep, dryRun) => {
+      if (keep < 0n || keep > 0xffff_ffff_ffff_ffffn) throw new Error(`${keep} is not a u64 count`);
+      return viaReturnArea("retain", [...mem.putString(tool), BigInt.asIntN(64, keep), dryRun ? 1 : 0], (ret) => liftStringResult(mem, ret));
+    },
   };
   const conformance: Conformance = {
     sendKnown: () => {
