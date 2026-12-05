@@ -168,6 +168,13 @@ impl Filesystem for NativeFilesystem {
         let src = relative(src, false)?;
         let dest = relative(dest, false)?;
         let held = self.held(handle, true)?;
+        if dest == src
+            || dest
+                .strip_prefix(src)
+                .is_some_and(|tail| tail.starts_with('/'))
+        {
+            return Err(other("a directory cannot be renamed to or beneath itself"));
+        }
         let (from, a) = parent(held, src, false)?;
         let (to, b) = parent(held, dest, false)?;
         held::rename(&from, a, &to, b)

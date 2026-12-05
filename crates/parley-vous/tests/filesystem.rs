@@ -140,3 +140,76 @@ fn read_handles_never_write_and_retention_never_overwrites() -> Result<(), Box<d
     host.close_dir(reader);
     Ok(())
 }
+
+#[test]
+fn a_directory_cannot_be_renamed_to_itself_or_beneath_itself() -> Result<(), Box<dyn Error>> {
+    let root = tempfile::tempdir()?;
+    let base = fs::canonicalize(root.path())?;
+    fs::create_dir(base.join("bundle"))?;
+    let mut host = NativeFilesystem::default();
+    let dir = host.open_dir(base.to_str().ok_or("non-UTF-8 path")?)?;
+    for destination in ["bundle", "bundle/child"] {
+        assert_eq!(
+            host.rename_in(dir, "bundle", destination)
+                .err()
+                .map(|e| e.kind()),
+            Some(FsErrorKind::Other),
+            "{destination}"
+        );
+        assert!(base.join("bundle").is_dir());
+    }
+    Ok(())
+}
+
+#[test]
+fn concurrent_exclusive_publication_preserves_whole_bytes_and_path_append_follows_only_existing_files()
+-> Result<(), Box<dyn Error>> {
+    use parley_vous_core::port::IfAbsent;
+    let temp = tempfile::tempdir()?;
+    let base = fs::canonicalize(temp.path())?;
+    let root = base.to_str().ok_or("non-UTF-8 path")?;
+    let contenders = std::sync::Barrier::new(2);
+    let results = std::thread::scope(|scope| {
+        let mut workers = Vec::new();
+        for ch in *b"ab" {
+            let barrier = &contenders;
+            workers.push(scope.spawn(move || {
+                let mut host = NativeFilesystem::default();
+                let handle = host.open_dir(root)?;
+                barrier.wait();
+                host.create_new_in(handle, "published", &vec![ch; 32768], Access::OwnerOnly)
+            }));
+        }
+        workers
+            .into_iter()
+            .map(|w| w.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+    assert_eq!(
+        results
+            .iter()
+            .filter_map(|r| r.as_ref().err())
+            .map(parley_vous_core::port::FsError::kind)
+            .collect::<Vec<_>>(),
+        [FsErrorKind::AlreadyExists]
+    );
+    let data = fs::read(base.join("published"))?;
+    assert!(data == vec![b'a'; 32768] || data == vec![b'b'; 32768]);
+    assert_eq!(fs::read_dir(&base)?.count(), 1);
+    let mut host = NativeFilesystem::default();
+    let path = base.join("link");
+    let path = path.to_str().ok_or("non-UTF-8 path")?;
+    symlink("missing", path)?;
+    assert_eq!(
+        host.append(path, b"new", IfAbsent::Create(Access::OwnerOnly))
+            .err()
+            .map(|e| e.kind()),
+        Some(FsErrorKind::AlreadyExists)
+    );
+    assert!(!base.join("missing").exists());
+    fs::write(base.join("missing"), b"first")?;
+    host.append(path, b"second", IfAbsent::Create(Access::OwnerOnly))?;
+    assert_eq!(fs::read(base.join("missing"))?, b"firstsecond");
+    Ok(())
+}
