@@ -489,6 +489,22 @@ describe("parley doctor", () => {
       expect(vs.at(-1)).toEqual({ event: "doctor.segment", passed: false, lines: 2, runs: 1, projected: 1, gaps: 0, torn: 0, incomplete: 0 });
     });
   }
+  // Codex round 1 on #364: the finding names a non-string name or sha256 by its kind alone, never
+  // by its value, scalars included.
+  const kinds: [string, string, string][] = [
+    ['"name":987654321', "name", "a number"], ['"sha256":true', "sha256", "a boolean"], ['"name":null', "name", "null"],
+    ['"sha256":{"a":1}', "sha256", "an object"], ['"name":[1]', "name", "an array"], ["", "sha256", "missing"],
+  ];
+  for (const [value, field, kind] of kinds) {
+    test(`a segment whose transform ${field} is ${kind} reports the field by its kind alone`, () => {
+      const run = "01JD3KN8A3B6C1D4E9F2G7H5J8";
+      const fields = { name: '"name":"drop-detail"', sha256: field === "sha256" && !value ? "" : `"sha256":"${"a".repeat(64)}"`, [field]: value };
+      const seg = `{"event":"history.transform","t":1,"seq":1,"run":"${run}",${[fields.name, fields.sha256].filter(Boolean).join(",")},"_schema":{"id":"parley-vous.history.transform","version":"1.0.0"}}\n`;
+      const vs = inspectSegment(seg);
+      expect(vs.filter((v) => v.event === "doctor.violation").map((v) => v.problem)).toEqual([`history.transform ${field} is not a string (${kind})`]);
+      expect(vs.filter((v) => v.event === "doctor.projection")).toEqual([]);
+    });
+  }
   test("in a receipt alone whose seqs are all negative, the end at the greatest of them is final", () => {
     // Codex round 1 on #352: the final seq is the greatest integer seq present (-2 here), not a floor
     // of -1. Each negative seq is R2.seq's finding (§1.3), and R3's for the head and end schemas.
