@@ -428,7 +428,7 @@ fn a_resolved_member_named_network_is_replaced_when_a_secret_is_true() {
 // --- the secret-safe warning ---
 
 /// What the core writer says, word for word: no name, no value, no length, no `true` or `false`.
-const SHORT_PROBLEM: &str = "a declared secret supplied to this run is shorter than 8 characters, so it can coincide with protocol text";
+const SHORT_PROBLEM: &str = "a declared secret supplied to this run is shorter than 6 characters, so it can coincide with protocol text";
 const SHORT_REMEDY: &str = "supply a longer secret";
 
 #[test]
@@ -471,9 +471,9 @@ fn the_short_secret_warning_never_names_the_secret_or_carries_its_value() {
 }
 
 #[test]
-fn a_secret_of_eight_characters_gets_no_short_secret_warning() {
+fn a_secret_of_six_characters_gets_no_short_secret_warning() {
     let mut w = world();
-    let mut run = started(&mut w, &["hunter22"], &Map::new(), effects_both_true());
+    let mut run = started(&mut w, &["hunter"], &Map::new(), effects_both_true());
     assert_eq!(end(&mut w, &mut run), 0);
     let r = receipt(&w, &run);
     assert_eq!(warnings(&r, "secret.short").len(), 0, "{r:?}");
@@ -481,10 +481,10 @@ fn a_secret_of_eight_characters_gets_no_short_secret_warning() {
 
 #[test]
 fn a_short_secret_that_occurs_in_the_warnings_text_gets_no_warning_at_all() {
-    // `secret` is in the problem's text: written, it would be replaced there, and the known text
+    // `text` is in the problem's text: written, it would be replaced there, and the known text
     // around the marker would spell the secret. Nothing is written instead.
     let mut w = world();
-    let mut run = started(&mut w, &["secret"], &Map::new(), effects_both_true());
+    let mut run = started(&mut w, &["text"], &Map::new(), effects_both_true());
     assert_eq!(end(&mut w, &mut run), 0);
     let r = receipt(&w, &run);
     assert_eq!(events(&r), ["receipt.head", "end"], "{r:?}");
