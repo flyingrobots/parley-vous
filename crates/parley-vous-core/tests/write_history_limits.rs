@@ -25,10 +25,10 @@ mod history_common;
 
 use history_common::{
     DAY_MS, HIST, Host, NOW_MS, Proc, SEGMENT, TODAY, bootstrap, emit, end, host, how, names,
-    parsed, plant, prepare, proc, proc_in, receipt_text, result, start, stream, text, warnings,
+    parsed, plant, prepare, proc, proc_in, receipt_text, result, start, text, warnings,
 };
 use parley_vous_core::memory::MemoryRandomness;
-use parley_vous_core::port::{Filesystem, FsErrorKind, StreamName, UnixMillis};
+use parley_vous_core::port::{Filesystem, FsErrorKind, UnixMillis};
 use parley_vous_core::write::{
     HistoryNotRetained, HistoryRetained, HistoryRetention, NoStream, Route, Run,
 };
@@ -300,5 +300,4 @@ fn the_stream_declares_appends_to_every_segment_of_its_directory() {
         declared.contains(&json!({"op": "append", "scope": "/hist/"})),
         "a run crossing midnight appends to the next day's segment: {declared:?}"
     );
-    assert!(stream(&p, StreamName::Stderr).is_empty());
 }

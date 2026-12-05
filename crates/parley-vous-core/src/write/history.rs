@@ -14,18 +14,24 @@
 //! the stream off. With the variable unset, the known state path
 //! `$XDG_STATE_HOME/parley-vous/history` (or `~/.local/state/parley-vous/history`) is used when it
 //! is already a directory, so the stream is opted into by creating that directory once and never
-//! by surprise. The run's segment is `<dir>/YYYY-MM-DD.jsonl`, the UTC date of the clock's reading
-//! when the run starts (the `day` module), and the bootstrap line names it in `paths.history`.
+//! by surprise. A segment is `<dir>/YYYY-MM-DD.jsonl`, named for a UTC day (the `day` module), and
+//! each line goes to the segment of the UTC day of its own `t`, reassessed at every append (the
+//! `placement` module). The bootstrap line names the segment the run means to start in, of the
+//! clock's reading when the run starts, in `paths.history`: an intended placement, not a confirmed
+//! delivery.
 //!
 //! A run has no stream, and says why once its head is written (a `history.unavailable`
 //! warning, [`HistoryUnavailable`]), when its head declares no `append` bookkeeping covering the
 //! segment (the stream is a write, spec §4.3), when the stream's path or the field name `history` would
 //! carry a declared secret (the bootstrap line could not print it, §5.3), when the variable is
-//! not an absolute path, when the reading's day has no segment name (after 9999-12-31,
-//! flyingrobots/parley-vous#207), when the host cannot hold a directory open, or when the
+//! not an absolute path, when the reading's day is past the supported calendar (after 9999-12-31,
+//! flyingrobots/parley-vous#369), when the host cannot hold a directory open, or when the
 //! directory cannot be created or held open. A missing directory is created only beneath an
-//! existing one the host can hold open under the secure-path rule. Nothing is appended for a run
-//! that has no stream.
+//! existing one the host can hold open under the secure-path rule, and only once the receipt has
+//! taken the head that declares it (spec §4.3): its failure is then said after the head, with
+//! `paths.history` already on the bootstrap line. Nothing is appended for a run that has no
+//! stream, and a line that cannot be placed later (its day past 9999-12-31, or not covered by the
+//! head's scopes) ends the stream with the same warning.
 //!
 //! # Appends
 //!
@@ -61,9 +67,10 @@
 //! # Retention by day
 //!
 //! [`Run::retain_history`](crate::write::Run::retain_history) keeps
-//! [`history_days`] daily segments, the run's own day included, and deletes the older ones whole,
-//! since an append-only file with concurrent writers cannot be rewritten to expire a record. The
-//! rules are those of the `retain` module.
+//! [`history_days`] daily segments, counted back from the UTC day the clock reads when it runs,
+//! and deletes the older ones whole, since an append-only file with concurrent writers cannot be
+//! rewritten to expire a record; the clock's day and the day before are never deleted
+//! ([`HISTORY_MARGIN_DAYS`]). The rules are those of the `retain` module.
 //!
 //! # Threat model
 //!
@@ -71,28 +78,21 @@
 //! writers, crashes and host errors. A process of the same user that means harm can already write
 //! the stream, and is out of scope.
 //!
-//! Two limits remain:
-//!
-//! - **No lock between a writer and retention.** Retention deletes a segment only once it has
-//!   gone unmodified for more than 24 hours, after moving it aside and finding it unchanged. The
-//!   last look at it under its quarantine name is the cutoff: a line written before that look is
-//!   seen and the segment goes back, but an append that opened the segment before the move and
-//!   writes after that look loses its line, whether it finishes before the unlink or after it.
-//!   That can be the append of any run whose segment is that old day's, a run whose clock reads
-//!   that day as it starts included, whatever it wrote before. Closing it needs a lock between writers and retention, which the specification does
-//!   not define; spec §5.1 accepts the like window for receipts, and the stream, informative
-//!   (§8), takes the same position until a lock is specified.
-//! - **The directory is created before the head declares it.** A missing directory
-//!   [`HISTORY_ENV`] names is created at reservation, so that an unusable one means no
-//!   `paths.history` on the bootstrap line (PE-22f), before the head can declare its `create`.
-//!   This is a limitation of this implementation against spec §4.3, not an exception the
-//!   specification grants. The stream is then written only when the head declares both `create`
-//!   and `append` scopes covering the segment; otherwise a directory the run made stays, and
-//!   nothing of the run is in it.
+//! One limit remains, and is stated rather than closed (the owner's ruling of 2026-12-05 on
+//! flyingrobots/parley-vous#369): **no lock between a writer and retention.** Retention deletes a
+//! segment only outside its safety margin, once it has gone unmodified for more than 24 hours,
+//! after moving it aside and finding it unchanged. The last look at it under its quarantine name
+//! is the cutoff: an append that opened the segment before the move and writes after that look
+//! loses its line. With every writer placing a line by its own `t`, that takes a writer suspended
+//! for longer than the margin and the grace together, or a clock wrong by more than a day. History
+//! retention is not lossless under concurrency and is not claimed to be: the stream is a secondary
+//! copy and the receipt the record. A guarantee would need a lock the specification does not
+//! define (spec §8).
 
 mod context;
 mod day;
 mod declared;
+mod placement;
 mod shapes;
 mod suspected;
 pub use declared::DeclaredProjection;
@@ -107,7 +107,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 pub use context::ProjectionContext;
-pub use day::{HISTORY_DEFAULT_DAYS, HISTORY_MAX_DAYS, history_days};
+pub use day::{HISTORY_DEFAULT_DAYS, HISTORY_MARGIN_DAYS, HISTORY_MAX_DAYS, history_days};
 pub(crate) use project::WithheldLine;
 pub use project::{
     ContextualTransform, HistoryRefusal, HistoryTransform, NUMBER_UNREPRESENTABLE_CODE,
@@ -126,6 +126,7 @@ use crate::port::{
     Access, Clock, DirHandle, EntryKind, Environment, Filesystem, FsError, FsErrorKind,
 };
 use crate::write::discovery::Bookkeeping;
+use crate::write::retain::Declared;
 use crate::write::secrets::SecretSet;
 use day::Day;
 use project::{Projected, Projection};
@@ -147,20 +148,33 @@ pub(crate) const FIELD: &str = "history";
 pub(crate) struct Stream {
     /// The directory, normalised.
     pub(crate) dir: String,
-    /// The segment's absolute path: what `paths.history` says.
+    /// The absolute path of the segment the run starts in: what `paths.history` says, the
+    /// intended placement and not a confirmed delivery.
     pub(crate) path: String,
-    /// The segment's name beneath `dir`.
+    /// The name beneath `dir` of the segment the run appends to now: the one of the UTC day of
+    /// the last line placed, reassessed at every append (the `placement` module).
     pub(crate) name: String,
-    /// The day the segment is named for.
+    /// The day `name` is named for.
     pub(crate) day: Day,
     /// How many daily segments are kept.
     pub(crate) days: u32,
-    /// The directory, held open since the run started; `None` once let go.
+    /// The directory, held open; `None` before it is created after the head, and once let go.
     pub(crate) handle: Option<DirHandle>,
-    /// An append failed: nothing more is appended.
+    /// The directory is missing and is created once the head that declares it is in the receipt
+    /// (spec §4.3), not before.
+    create_after_head: bool,
+    /// The lines mirrored while the head is being written, each with its `t`, waiting for the
+    /// stream to be established after it (`None` when no head is being written).
+    held: Option<Vec<(u64, Vec<u8>)>>,
+    /// What the head that reached the receipt declares: a new day's segment is written only under
+    /// its `append` and `create` scopes.
+    authorized: Option<Box<Declared>>,
+    /// An append failed, or a line could not be placed: nothing more is appended.
     failed: bool,
     /// The failure not yet told to the run.
     unreported: Option<FsErrorKind>,
+    /// Why a line could not be placed, not yet told to the run: the stream ended there.
+    ended: Option<NoStream>,
     /// The transform that projects the stream's copy, when one is configured (the `project`
     /// module).
     projection: Option<Box<Projection>>,
@@ -309,24 +323,25 @@ impl History {
         if !fs.creates_anchored() {
             return unavailable(NoStream::NoHeldDirectory);
         }
-        if create
+        let missing = create
             && !fs
                 .metadata(&dir)
-                .is_ok_and(|m| m.kind() == EntryKind::Directory)
-        {
+                .is_ok_and(|m| m.kind() == EntryKind::Directory);
+        let handle = if missing {
             // Nothing is created beneath a directory the secure-path rule refuses: the nearest
-            // that exists is held open, and so checked, first.
+            // that exists is held open, and so checked, first. The directory itself is created
+            // only once the head declares it (the `placement` module).
             if !trusted_ancestor(fs, &dir) {
                 return unavailable(NoStream::CannotOpen);
             }
-            if fs.create_dir_all(&dir, Access::OwnerOnly).is_err() {
-                return unavailable(NoStream::CannotCreate);
-            }
-        }
-        // Held from here to the end of the run: no append or deletion resolves the directory by
-        // path again, and the host applies the secure-path rule to it and everything above.
-        let Ok(handle) = fs.open_dir(&dir) else {
-            return unavailable(NoStream::CannotOpen);
+            None
+        } else {
+            // Held from here to the end of the run: no append or deletion resolves the directory
+            // by path again, and the host applies the secure-path rule to it and everything above.
+            let Ok(handle) = fs.open_dir(&dir) else {
+                return unavailable(NoStream::CannotOpen);
+            };
+            Some(handle)
         };
         Self::Open(Box::new(Stream {
             dir,
@@ -334,9 +349,13 @@ impl History {
             name,
             day,
             days,
-            handle: Some(handle),
+            handle,
+            create_after_head: missing,
+            held: None,
+            authorized: None,
             failed: false,
             unreported: None,
+            ended: None,
             projection: None,
             withheld: 0,
             withheld_unreported: Vec::new(),
@@ -368,23 +387,26 @@ impl History {
         }
     }
 
-    /// Appends one line the receipt took whole, or its projection when a transform is configured
-    /// (`secrets` are the run's, which a projection must not restore). A failure ends the stream
-    /// for the run and is held until [`History::take_failure`]; a line the transform withheld is
-    /// counted, and its warning held until [`History::take_withheld`].
+    /// Appends one line the receipt took whole, written at `t`, or its projection when a
+    /// transform is configured (`secrets` are the run's, which a projection must not restore), to
+    /// the segment of `t`'s UTC day. A failure ends the stream for the run and is held until
+    /// [`History::take_failure`] or [`History::take_ended`]; a line the transform withheld is
+    /// counted, and its warning held until [`History::take_withheld`]. While the head is being
+    /// written the line is held, and placed once the stream is established after it.
     pub(crate) fn mirror<F: Filesystem>(
         &mut self,
         fs: &mut F,
-        bytes: &[u8],
+        line: (u64, &[u8]),
         secrets: &SecretSet,
         context: ProjectionContext,
     ) {
+        let (t, bytes) = line;
         let Self::Open(stream) = self else {
             return;
         };
-        let Some(dir) = stream.handle.filter(|_| !stream.failed) else {
+        if stream.failed || (stream.handle.is_none() && stream.held.is_none()) {
             return;
-        };
+        }
         let projected;
         let bytes = match stream.projection.as_mut() {
             None => bytes,
@@ -404,10 +426,11 @@ impl History {
                 }
             },
         };
-        if let Err(e) = append_line(fs, dir, &stream.name, bytes) {
-            stream.failed = true;
-            stream.unreported = Some(e.kind());
+        if let Some(held) = stream.held.as_mut() {
+            held.push((t, bytes.to_vec()));
+            return;
         }
+        stream.append(fs, t, bytes);
     }
 
     /// Configures the transform that projects the stream's copy. A run with no stream has nothing
@@ -437,7 +460,7 @@ impl History {
         let Self::Open(stream) = self else {
             return None;
         };
-        if stream.failed || stream.handle.is_none() {
+        if stream.failed || (stream.handle.is_none() && !stream.create_after_head) {
             return None;
         }
         stream
@@ -445,25 +468,6 @@ impl History {
             .as_ref()
             .filter(|p| p.opened.is_none())
             .map(|p| &p.identity)
-    }
-
-    /// Appends the opening line of the projected copy, which took `seq` and reaches no other
-    /// sink. The `seq` is kept whatever the append did: the receipt has no line there either way.
-    pub(crate) fn announce<F: Filesystem>(&mut self, fs: &mut F, bytes: &[u8], seq: u64) {
-        let Self::Open(stream) = self else {
-            return;
-        };
-        let Some(projection) = stream.projection.as_mut() else {
-            return;
-        };
-        projection.opened = Some(seq);
-        let Some(dir) = stream.handle.filter(|_| !stream.failed) else {
-            return;
-        };
-        if let Err(e) = append_line(fs, dir, &stream.name, bytes) {
-            stream.failed = true;
-            stream.unreported = Some(e.kind());
-        }
     }
 
     /// The opening line's `seq` and the transform's identity, once the line has taken its `seq`.
@@ -500,6 +504,14 @@ impl History {
         }
     }
 
+    /// Why a line could not be placed and the stream ended, once, for the run to report.
+    pub(crate) fn take_ended(&mut self) -> Option<NoStream> {
+        match self {
+            Self::Open(stream) => stream.ended.take(),
+            _ => None,
+        }
+    }
+
     /// Gives the stream up before anything is appended to it, for `cause`: the run then has none,
     /// and says why after its head.
     pub(crate) fn decline<F: Filesystem>(&mut self, fs: &mut F, cause: NoStream) {
@@ -511,15 +523,19 @@ impl History {
 
     /// Lets go of the directory held open. Calling it again does nothing.
     pub(crate) fn close<F: Filesystem>(&mut self, fs: &mut F) {
-        if let Self::Open(stream) = self
-            && let Some(dir) = stream.handle.take()
-        {
-            fs.close_dir(dir);
+        if let Self::Open(stream) = self {
+            // A directory not yet created never is, and a held line is never placed.
+            stream.create_after_head = false;
+            stream.held = None;
+            if let Some(dir) = stream.handle.take() {
+                fs.close_dir(dir);
+            }
         }
     }
 
     /// The bookkeeping a run with a stream declares beside the receipt's (spec §4.3): it may
-    /// create the directory, append to the segment and delete old segments. Empty with no stream.
+    /// create the directory and its segments, append to a segment of any day the run's lines fall
+    /// on, and delete old segments, all beneath the directory. Empty with no stream.
     pub(crate) fn bookkeeping(&self) -> Vec<Bookkeeping> {
         let Some(stream) = self.stream() else {
             return Vec::new();
@@ -529,11 +545,7 @@ impl History {
             .into_iter()
             .map(|op| Bookkeeping {
                 op: String::from(op),
-                scope: if op == "append" {
-                    stream.path.clone()
-                } else {
-                    dir.clone()
-                },
+                scope: dir.clone(),
             })
             .collect()
     }
