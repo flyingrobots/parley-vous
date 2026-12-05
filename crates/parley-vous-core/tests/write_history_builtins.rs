@@ -485,3 +485,79 @@ fn custom_refusal_prose_is_scrubbed_and_a_non_string_remedy_is_omitted() {
     assert!(warning.get("remedy").is_none());
     assert_eq!(line(&c.segment, "warning"), warning);
 }
+
+#[test]
+fn receipt_only_free_members_never_inherit_writer_identity() {
+    use parley_vous_core::write::Scrub;
+    let (mut h, mut p) = (host(), proc());
+    let mut run = start_with(&mut h, &mut p, how("tool"), |run| {
+        let (identity, transform) = declared(&["private-site"]).unwrap();
+        run.project_history(identity, transform).unwrap();
+    });
+    let mut extra = serde_json::Map::new();
+    extra.insert("name".into(), json!("private-site"));
+    extra.insert("code".into(), json!("private-site"));
+    run.emit_with_receipt_extra(
+        &mut h.fs,
+        &mut h.clock,
+        &mut p.streams,
+        Route::Receipt,
+        &step("writer step"),
+        &extra,
+        &Scrub::Writer { verbatim: &[] },
+    )
+    .unwrap();
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+    for key in ["name", "code"] {
+        let value = |lines: &str| {
+            parsed(lines)
+                .into_iter()
+                .find(|v| v["because"] == "writer step")
+                .unwrap()[key]
+                .clone()
+        };
+        assert_eq!(value(&receipt_text(&h, &run)), "private-site");
+        assert_eq!(value(&text(&h, SEGMENT)), "[redacted]");
+    }
+}
+
+#[test]
+fn a_tool_diagnostic_uses_a_protocol_schema_and_keeps_no_writer_identity_exemption() {
+    use parley_vous_core::write::Scrub;
+    let (mut h, mut p) = (host(), proc());
+    let mut run = start_with(&mut h, &mut p, how("tool"), |run| {
+        let (identity, transform) = declared(&["private"]).unwrap();
+        run.project_history(identity, transform).unwrap();
+    });
+    let message = record(
+        r#"{"event":"warning","code":"private.issue","problem":"tool's warning","_schema":{"id":"parley-vous.warning","version":"1.0.0"}}"#,
+    );
+    run.emit(
+        &mut h.fs,
+        &mut h.clock,
+        &mut p.streams,
+        Route::Stderr,
+        &message,
+        &Scrub::Tool,
+    )
+    .unwrap();
+    assert_eq!(end(&mut h, &mut p, &mut run), 0);
+    let history = text(&h, SEGMENT);
+    assert!(receipt_text(&h, &run).contains("private.issue"));
+    // The replacement isn't a protocol code. Revalidation withholds the copy.
+    assert!(!history.contains("private.issue"));
+    assert_eq!(
+        warnings(&stream(&p, StreamName::Stderr), "history.transform_invalid"),
+        1
+    );
+}
+
+#[test]
+fn a_tool_claiming_a_head_pair_cannot_claim_a_writer_identity() {
+    let msg = json!({"event":"receipt.head","tool":"private-tool","_schema":{"id":"parley-vous.receipt.head","version":"1.0.0"}});
+    let mut transform = DeclaredProjection::new(&["private-tool"]).unwrap();
+    assert_eq!(
+        transform.project(msg).unwrap().unwrap()["tool"],
+        "[redacted]"
+    );
+}
