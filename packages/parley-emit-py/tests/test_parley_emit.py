@@ -8,7 +8,6 @@ bounded checker (PY-17c); the doctor is the independent check.
 """
 
 import ast
-import atexit
 import hashlib
 import io
 import json
@@ -83,8 +82,8 @@ def tool(**over):
 
 def _remove_tree(path):
     """Removes a temporary directory a test made, after making any directory under it writable and
-    searchable again (some tests lock one). Every temporary directory here is removed when the
-    process ends, whether its tests passed or failed (#245)."""
+    searchable again (some tests lock one). Every temporary directory here is removed after the
+    module's tests, whether they passed or failed (#245)."""
     for at, dirs, _ in os.walk(path):
         for name in dirs:
             full = os.path.join(at, name)
@@ -93,15 +92,34 @@ def _remove_tree(path):
                     os.chmod(full, 0o700)
                 except OSError:
                     pass
-    # Not ignored: a directory that cannot be removed is reported when the process ends.
+    # Not ignored: a directory that cannot be removed is an error the runner reports.
     shutil.rmtree(path)
 
 
+_TEMP_DIRS = []
+
+
 def temp_dir(prefix):
-    """`tempfile.mkdtemp`, with the directory removed when the process ends."""
+    """`tempfile.mkdtemp`, with the directory removed by `tearDownModule` once this module's tests
+    have run."""
     d = tempfile.mkdtemp(prefix=prefix)
-    atexit.register(_remove_tree, d)
+    _TEMP_DIRS.append(d)
     return d
+
+
+def tearDownModule():
+    """Removes every temporary directory this module made. A directory that cannot be removed is
+    raised here, which unittest records as an error, so the run exits nonzero (#245). (A cleanup
+    registered with `unittest.addModuleCleanup` from inside a test does not run on Python 3.9.)"""
+    failed = []
+    while _TEMP_DIRS:
+        d = _TEMP_DIRS.pop()
+        try:
+            _remove_tree(d)
+        except OSError as e:
+            failed.append(f"{d}: {e}")
+    if failed:
+        raise OSError("temporary directories could not be removed: " + "; ".join(failed))
 
 
 def scratch():
