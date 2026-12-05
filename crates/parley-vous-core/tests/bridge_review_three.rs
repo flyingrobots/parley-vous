@@ -32,10 +32,14 @@ fn value(bytes: &[u8]) -> Value {
 // 1. `$serde_json::private::RawValue` is a member name like any other
 // ---------------------------------------------------------------------------------------------
 
+/// A record whose member is named with `serde_json`'s private raw-value key, spelt plainly.
+const RAW_MEMBER: &str = r#"{"event":"result","x":{"$serde_json::private::RawValue":"[1,2]"},"_schema":{"id":"count.result","version":"1.0.0"}}"#;
+
 #[test]
-fn a_member_named_like_serde_jsons_raw_value_token_passes_through_the_writer_and_the_reader() {
-    // Oracle: spec §1.5: a member name is text. `serde_json`'s `raw_value` feature reads an object
-    // whose first key is this token as the JSON its string holds; the core never does.
+fn the_raw_value_key_is_refused_by_the_bridge_and_writes_nothing() {
+    // Oracle: the core's reserved-key rule (`messages::from_line`), which covers the private
+    // number key and the private raw-value key alike: a payload carrying either, at any depth, is
+    // not one the core reads (`bridge.payload_unreadable`), whatever features `serde_json` has.
     let mut world = World::new();
     let mut bridge = Bridge::new();
     let started = value(&bridge.start(
@@ -44,21 +48,48 @@ fn a_member_named_like_serde_jsons_raw_value_token_passes_through_the_writer_and
         br#"{"argv":["count"]}"#,
     ));
     let run = u32::try_from(started["run"].as_u64().unwrap()).unwrap();
-    let request = br#"{"record":{"event":"result","x":{"$serde_json::private::RawValue":"[1,2]"},"_schema":{"id":"count.result","version":"1.0.0"}},"route":"stdout"}"#;
-    let emitted = value(&bridge.emit(&mut world.host(), run, request));
-    assert_eq!(emitted["outcome"]["code"], "write.written", "{emitted}");
-    let stdout = world.stdout();
-    let line = stdout.lines().nth(1).unwrap();
-    assert!(
-        line.contains(r#""x":{"$serde_json::private::RawValue":"[1,2]"}"#),
-        "the writer: {line}"
-    );
-    let read: Value = from_line(line).unwrap();
+    let before = world.stdout();
+    let request = format!(r#"{{"record":{RAW_MEMBER},"route":"stdout"}}"#);
+    let emitted = value(&bridge.emit(&mut world.host(), run, request.as_bytes()));
     assert_eq!(
-        read["x"],
-        json!({"$serde_json::private::RawValue": "[1,2]"}),
-        "the reader"
+        emitted["outcome"]["code"], "bridge.payload_unreadable",
+        "{emitted}"
     );
+    assert_eq!(world.stdout(), before, "nothing of the record is written");
+}
+
+#[test]
+fn the_raw_value_key_is_refused_by_the_writer_and_the_line_check() {
+    // Oracle: the same rule, where the writer reads a record's text and checks a line.
+    use parley_vous_core::write::{Record, Refusal, check_line};
+    assert!(matches!(
+        Record::parse(RAW_MEMBER),
+        Err(Refusal::Unreadable(_))
+    ));
+    let line = RAW_MEMBER.replace(
+        r#""event":"result","#,
+        r#""event":"result","t":1,"seq":2,"run":"r","#,
+    );
+    assert!(
+        matches!(check_line(&line), Err(Refusal::Unreadable(_))),
+        "{line}"
+    );
+    assert!(from_line::<Value>(&line).is_err(), "from_line refuses it");
+}
+
+#[test]
+fn the_raw_value_key_is_beyond_the_readers_limits_as_the_number_key_is() {
+    // Oracle: read_quarantine's case for the private number key: kept verbatim, not a record.
+    use parley_vous_core::read::{DefectCode, LineOutcome, scan_line};
+    for line in [
+        r#"{"event":"result","t":1,"seq":2,"run":"r","x":{"$serde_json::private::RawValue":"[1,2]"},"_schema":{"id":"count.result","version":"1.0.0"}}"#,
+        r#"{"event":"result","t":1,"seq":2,"run":"r","a":[{"\u0024serde_json::private::RawValue":"1"}],"_schema":{"id":"count.result","version":"1.0.0"}}"#,
+    ] {
+        let LineOutcome::Defect(defect) = scan_line("r.jsonl", 1, line.as_bytes()) else {
+            panic!("a record: {line}");
+        };
+        assert_eq!(defect.code, DefectCode::BeyondReaderLimit, "{line}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -114,12 +145,20 @@ fn a_declared_secret_variable_is_read_once_for_the_whole_start_placement_include
     };
     let result = Bridge::new().start(&mut host, declaration.as_bytes(), br#"{"argv":["count"]}"#);
     let result = String::from_utf8(result).unwrap();
+    // The one value read is a declared secret, so no receipt path may carry it: the run cannot
+    // start (spec §3.2), and neither the value read nor a second one appears anywhere.
+    assert_eq!(
+        value(result.as_bytes())["outcome"]["code"],
+        "startup.secret_in_path",
+        "{result}"
+    );
     for (what, text) in [
         ("result", &result),
         ("stdout", &world.stdout()),
         ("stderr", &world.stderr()),
     ] {
         assert!(!text.contains("state-second"), "{what}: {text}");
+        assert!(!text.contains("state-first"), "{what}: {text}");
     }
     assert_eq!(env.reads.get(), 1, "XDG_STATE_HOME is read once");
 }
@@ -182,5 +221,46 @@ fn a_read_that_failed_after_its_query_and_ended_says_its_status() {
     assert_eq!(
         (&answer["recorded"], &answer["status"]),
         (&json!(true), &json!(4))
+    );
+}
+
+#[test]
+fn a_read_whose_query_the_clock_refused_and_that_ended_says_its_status() {
+    // Oracle: write::Run::end, as above: the clock refuses the query record itself (its fifth
+    // reading), then recovers, so the cleanup `end` is written with status 4; the query was not
+    // written, so `recorded` is absent.
+    let mut fs = World::new().fs;
+    let mut clock = Hiccup {
+        readings: 0,
+        refuse: 5,
+    };
+    let (mut randomness, mut streams) = (PatternRandomness::default(), MemoryStreams::new());
+    let env = World::new().env;
+    let mut host = Host {
+        fs: &mut fs,
+        env: &env,
+        clock: &mut clock,
+        randomness: &mut randomness,
+        streams: &mut streams,
+    };
+    let answer = value(&Bridge::read(&mut host, QUERY.as_bytes()));
+    let stdout = String::from_utf8(
+        streams
+            .written(parley_vous_core::port::StreamName::Stdout)
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(
+        !stdout.contains(r#""event":"query""#),
+        "the query was refused: {stdout}"
+    );
+    assert!(
+        stdout.contains(r#""event":"end""#),
+        "the read ended: {stdout}"
+    );
+    assert_eq!(answer["outcome"]["code"], "port.clock_refused", "{answer}");
+    assert_eq!(
+        (answer.get("recorded"), &answer["status"]),
+        (None, &json!(4))
     );
 }

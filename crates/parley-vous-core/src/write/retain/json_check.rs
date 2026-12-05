@@ -735,14 +735,17 @@ mod tests {
         }
     }
 
-    /// The key `serde_json` reserves for a number it holds as text is beyond the reader's limits at
-    /// any depth, spelt plainly or with escapes; as a value it is an ordinary string.
+    /// The keys `serde_json` reserves (for a number it holds as text, and for raw JSON) are beyond
+    /// the reader's limits at any depth, spelt plainly or with escapes; as a value each is an
+    /// ordinary string.
     #[test]
     fn the_reserved_number_key_fails() {
         for text in [
             &br#"{"$serde_json::private::Number":"1"}"#[..],
             br#"{"a":[{"b":{"$serde_json::private::Number":"1"}}]}"#,
             br#"{"BSu0024serde_json::private::Number":"1"}"#,
+            br#"{"$serde_json::private::RawValue":"[1]"}"#,
+            br#"{"a":[{"b":{"BSu0024serde_json::private::RawValue":"1"}}]}"#,
         ] {
             let text = text_of(text);
             assert!(
@@ -753,6 +756,7 @@ mod tests {
         }
         assert!(valid(br#"{"a":"$serde_json::private::Number"}"#));
         assert!(valid(br#"{"$serde_json::private::Numbers":"1"}"#));
+        assert!(valid(br#"{"a":"$serde_json::private::RawValue"}"#));
     }
 
     /// `BS` stands for a backslash, so the cases read without doubled escapes.
