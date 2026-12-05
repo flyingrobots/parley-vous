@@ -168,6 +168,8 @@ enum HookAction {
   accepted
   default_prose
   project
+  nonfinite_number
+  oversized_integer
   withhold
   refuse
   failed
@@ -252,7 +254,7 @@ type HookRequest @parley_vous_payload @parley_vous_closed {
 type HookReply @parley_vous_payload @parley_vous_closed {
   "The contract of the request this reply answers."
   contract: HookContract!
-  "Human rendering returns render or default_prose. History projection returns project, withhold or refuse. A tool callback exception returns failed."
+  "Human rendering returns render or default_prose. History projection returns project, withhold or refuse. A host unable to encode a nonfinite number or an oversized integer returns nonfinite_number or oversized_integer respectively, without any record. A tool callback exception returns failed."
   action: HookAction!
   "Required for render. The writer scrubs this text before it reaches a stream."
   text: String @parley_vous_optional
