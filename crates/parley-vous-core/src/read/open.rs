@@ -32,9 +32,6 @@
 //! `budget.ms` is accepted and recorded; the deadline it states is checked when the read's deadline
 //! exists in the core (flyingrobots/parley-vous#290), as a plain read's is.
 
-/// Red: the drill-down is not built yet; every entry point answers as a stub.
-const STUB: bool = true;
-
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
@@ -190,9 +187,6 @@ impl AcceptedOpen {
 ///
 /// Every [`OpenRefusal`] the request earns.
 pub fn plan_open(request: &OpenRequest) -> Result<AcceptedOpen, Vec<OpenRefusal>> {
-    if STUB {
-        return Err(Vec::new());
-    }
     let ids = request.records.as_deref().unwrap_or_default();
     let asked = u64::try_from(ids.len()).unwrap_or(u64::MAX).max(1);
     let budget = request.budget.clone().unwrap_or_default();
@@ -335,9 +329,6 @@ impl Opened {
 /// A record's size as the drill-down returns it: the UTF-8 bytes of its JSON text, compact, every
 /// number spelt as it was read.
 pub fn record_bytes(record: &LoadedRecord) -> u64 {
-    if STUB {
-        return 0;
-    }
     serde_json::to_string(&record.value)
         .map_or(0, |text| u64::try_from(text.len()).unwrap_or(u64::MAX))
 }
