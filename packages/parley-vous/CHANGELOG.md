@@ -20,6 +20,8 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ### Changed
 
+- A tool that catches a refusal for an event name containing a declared secret can continue writing other records. The public writer reports `output.record_withheld` and ends with status 4. Earlier versions could return 0. If a resolved field would expose a secret in the receipt head's redaction pointer, the writer abandons the run after bootstrap with status 4, before the head reaches the receipt or history.
+
 - The public writer prints integer-valued payload numbers as plain decimal digits under the shared numeric corpus. For example, a JavaScript `Number.MAX_VALUE` previously appeared as `1.7976931348623157e+308` and now appears as `17976931348623157` followed by 292 zeros. Both spellings carry the same JSON decimal value. Noninteger values such as `5e-324` retain their exact shortest representation.
 
 - Schema refusal pointers are available in the error line's `detail.at` or `detail.redacted` and the matching public exception. Earlier versions repeated pointers in the `problem` string. The writer now scrubs each pointer once and keeps it in those fields. For an unchecked record, the exception's `construct` carries a safe classification or `null` when the keyword would disclose caller-supplied schema text.

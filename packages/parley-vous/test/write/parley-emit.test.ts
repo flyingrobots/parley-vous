@@ -3144,14 +3144,14 @@ describe("PE-32 the protocol's own tokens and field names in a writer-built reco
     throw new Error(`no temporary directory free of ${secret} could be made`);
   };
   const MODES: Record<string, string[]> = { "--help": ["--help"], "--schema": ["--schema"], "an ordinary command": [] };
-  const coincide = async (secret: string, mode: string[]) => {
+  const coincide = async (secret: string, mode: string[], opts: Partial<MainOptions> = {}) => {
     const { dir, env } = scratch(secret);
     writeFileSync(join(dir, "a.txt"), "a");
     const r = await runCount(dir, env, ["count", ...mode, "--token", secret], (run) => {
       run.input("-", "x");
       try { run.readInput("missing.txt"); } catch { /* recorded as input.unreadable */ }
       run.result({ event: "result", value: 1 }, { id: "t.count", version: "1.0.0" });
-    }, {}, [{ path: "a.txt" }, { path: "-", role: "stdin" }, { path: ".", role: "tree" }, { path: "missing.txt" }], { resolved: (args, command) => ({ command, zq: args.at(-1) }) });
+    }, {}, [{ path: "a.txt" }, { path: "-", role: "stdin" }, { path: ".", role: "tree" }, { path: "missing.txt" }], { ...opts, resolved: (args, command) => ({ command, zq: args.at(-1) }) });
     return r;
   };
   const everyLine = (r: Awaited<ReturnType<typeof coincide>>) => [...r.stdout.objs, ...r.stderr.objs, ...r.receiptLines];
@@ -3164,12 +3164,32 @@ describe("PE-32 the protocol's own tokens and field names in a writer-built reco
     for (const [label, mode] of Object.entries(MODES)) {
       test(`the secret ${secret}, ${label}: every line validates against its released snapshot`, async () => {
         const r = await coincide(secret, mode);
+        if (secret === "/zq" && mode.length === 0) {
+          // Publishing the head would put the declared secret in its redacted.resolved pointer.
+          expect(r.status).toBe(4);
+          expect(r.stdout.objs.map(o => o.event)).toEqual(["run"]);
+          expect(r.receiptLines).toEqual([]);
+          expect(r.stdout.text + r.stderr.text + r.receipt).not.toContain(secret);
+          expect(everyLine(r).map(invalid).filter(x => x !== null)).toEqual([]);
+          return;
+        }
         expect(r.status).toBe(0);
         expect(everyLine(r).map(invalid).filter((x) => x !== null)).toEqual([]);
         expect(r.violations).toEqual([]);
       });
     }
   }
+
+  test("a head refused for its redaction pointer reaches no caller-owned history sink", async () => {
+    const lines: string[] = [];
+    const r = await coincide("/zq", [], {history: {
+      dir: "/outside", path: "/outside/history", append(line) { lines.push(line); }, close() {}
+    }});
+    expect(r.status).toBe(4);
+    expect(lines).toEqual([]);
+    expect(r.receipt).toBe("");
+    expect(r.stdout.text + r.stderr.text).not.toContain("/zq");
+  });
 
   test("the bookkeeping op keeps its token under the secrets create, delete and append, on the command line and in the head", async () => {
     for (const secret of ["create", "delete", "append", "reat"]) {
@@ -3185,7 +3205,13 @@ describe("PE-32 the protocol's own tokens and field names in a writer-built reco
     const secret = "zq7kx9control";
     const { dir, env } = scratch(secret);
     const over = { commands: { count: { intent: `Count ${secret}`, effects: { reads: [`/data/${secret}`], writes: [], network: false, idempotent: true }, secrets: ["--token"], emits: [{ id: "t.count", version: "1.0.0" }] } } };
-    const r = await runCount(dir, env, ["count", "--help", "--token", secret], () => {}, over);
+    const refused = await runCount(dir, env, ["count", "--help", "--token", secret], () => {}, over);
+    expect(refused.status).toBe(3);
+    expect(refused.stderr.objs).toMatchObject([{code: "startup.declaration_invalid"}]);
+    expect(refused.stdout.text + refused.stderr.text + refused.receipt).not.toContain(secret);
+    const count = over.commands.count;
+    const documented = {commands: {count: {...count, emits: [{...count.emits[0]!, schema: RESULT}]}}};
+    const r = await runCount(dir, env, ["count", "--help", "--token", secret], () => {}, documented);
     expect(r.status).toBe(0);
     expect(r.stdout.text + r.stderr.text + r.receipt).not.toContain(secret);
     const command = r.stdout.objs.find((o) => o.event === "command")!;
