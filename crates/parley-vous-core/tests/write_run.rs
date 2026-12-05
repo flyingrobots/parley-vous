@@ -3298,3 +3298,71 @@ fn a_writer_warning_never_raises_a_validation_warning() {
         .count();
     assert_eq!(warning_lines, 1, "no warning about the warning");
 }
+
+#[test]
+fn a_secret_in_the_schema_pair_is_scrubbed_in_the_warning_and_its_redaction_recorded() {
+    // Codex on #400: the pair is scrubbed by the line writer, so the replacement in the warning's
+    // `problem` is recorded in a `redaction` event (§5.3).
+    let mut w = world();
+    let mut run = started(&mut w, &["hunter2"], &Map::new());
+    run.hold_schema("x.hunter2", "1.0.0", count_schema());
+    let r =
+        record(r#"{"event":"result","n":"many","_schema":{"id":"x.hunter2","version":"1.0.0"}}"#);
+    emit(&mut w, &mut run, Route::Stdout, &r);
+    assert_eq!(end(&mut w, &mut run, 0), 0);
+    let lines_ = receipt(&w, &run);
+    let warning = lines_
+        .iter()
+        .find(|l| l["code"] == "output.record_invalid")
+        .unwrap();
+    let seq = warning["seq"].clone();
+    assert!(!warning["problem"].as_str().unwrap().contains("hunter2"));
+    assert!(
+        lines_.iter().any(|l| l["event"] == "redaction"
+            && l["seq"] != seq
+            && l.to_string().contains("/problem")),
+        "the replacement in the warning's problem is recorded"
+    );
+}
+
+#[test]
+fn a_copy_no_sink_took_is_not_evaluated() {
+    // Codex on #400: with standard output refused, only the receipt's copy is published; a
+    // receipt-only member the schema requires makes that copy valid, so there is no warning.
+    let schema = json!({"type": "object", "required": ["event", "n", "extra"]});
+    let extra: Map<String, Value> = json!({"extra": 1}).as_object().unwrap().clone();
+    let r = count("1");
+    // Both sinks alive: the stream copy lacks `extra`, so it is invalid and warned about.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    run.hold_schema("x.count", "1.0.0", schema.clone());
+    run.emit_with_receipt_extra(
+        &mut w.fs,
+        &mut w.clock,
+        &mut w.streams,
+        Route::Stdout,
+        &r,
+        &extra,
+        &Scrub::Tool,
+    )
+    .unwrap();
+    end(&mut w, &mut run, 0);
+    assert_eq!(warnings(&w, &run, "output.record_invalid").0, 1);
+    // Standard output refused: the only copy published is the receipt's, which is valid.
+    let mut w = world();
+    let mut run = started(&mut w, &[], &Map::new());
+    run.hold_schema("x.count", "1.0.0", schema);
+    w.streams.refuse(StreamName::Stdout);
+    run.emit_with_receipt_extra(
+        &mut w.fs,
+        &mut w.clock,
+        &mut w.streams,
+        Route::Stdout,
+        &r,
+        &extra,
+        &Scrub::Tool,
+    )
+    .unwrap();
+    end(&mut w, &mut run, 0);
+    assert_eq!(warnings(&w, &run, "output.record_invalid").0, 0);
+}
