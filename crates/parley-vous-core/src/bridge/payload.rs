@@ -51,6 +51,10 @@ pub(super) const START_CONFIGURATION: Shape = Shape {
     name: "StartConfiguration",
     schema: include_str!("../../schema-data/generated/bridge/StartConfiguration.schema.json"),
 };
+pub(super) const INPUT_REQUEST: Shape = Shape {
+    name: "InputRequest",
+    schema: include_str!("../../../../generated/bridge/InputRequest.schema.json"),
+};
 pub(super) const EMIT_REQUEST: Shape = Shape {
     name: "EmitRequest",
     schema: include_str!("../../schema-data/generated/bridge/EmitRequest.schema.json"),

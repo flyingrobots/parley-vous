@@ -106,3 +106,12 @@ fn reader_refusals_and_original_payload_bytes_reach_the_core() -> Result<(), Box
     );
     Ok(())
 }
+
+#[test]
+fn input_operation_reports_a_typed_core_outcome() -> Result<(), Box<dyn Error>> {
+    let mut adapter = Adapter::new()?;
+    let request = parley_vous::messages::from_line(r#"{"action":"finalise"}"#)?;
+    let outcome = adapter.input(0, &request)?;
+    assert_eq!(outcome.outcome.code, "bridge.unknown_handle");
+    Ok(())
+}

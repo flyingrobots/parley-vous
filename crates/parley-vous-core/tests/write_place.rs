@@ -345,16 +345,14 @@ fn a_dangling_link_where_the_receipt_directory_or_the_receipt_goes_is_not_create
 }
 
 #[test]
-fn a_link_to_a_directory_is_followed_and_the_path_stays_the_one_under_the_working_directory() {
+fn a_link_to_a_directory_is_followed_and_the_path_announced_is_the_canonical_one() {
+    // flyingrobots/parley-vous#302: the announced path names the directory placement opened.
     let (mut fs, env) = world();
     fs.create_dir_all("/real/pv", Access::Default).unwrap();
     fs.symlink("/work/.parley-vous", "/real/pv").unwrap();
     let placed = place(&mut fs, &env, &[]).unwrap();
     assert_eq!(placed.kind, Where::Repo);
-    assert_eq!(
-        placed.path,
-        format!("/work/.parley-vous/receipts/{RUN}.jsonl")
-    );
+    assert_eq!(placed.path, format!("/real/pv/receipts/{RUN}.jsonl"));
     assert!(exists(&fs, &format!("/real/pv/receipts/{RUN}.jsonl")));
 }
 
@@ -817,4 +815,41 @@ fn a_failed_create_never_relocates_its_id() {
     assert_eq!(failure.code, StartupCode::ReceiptUnwritable);
     assert!(failure.problem.contains(RUN), "{}", failure.problem);
     assert_eq!(names(&fs, &state_dir(&fs, &env)), Vec::<String>::new());
+}
+
+#[test]
+fn a_receipts_folder_reached_through_a_link_is_announced_by_its_canonical_path() {
+    // flyingrobots/parley-vous#302: the announced path is the directory placement opened and
+    // created the receipt in, not the alias it was given.
+    let (mut fs, env) = world();
+    fs.create_dir_all("/work/.parley-vous", Access::Default)
+        .unwrap();
+    fs.create_dir_all("/real/receipts", Access::Default)
+        .unwrap();
+    fs.symlink("/work/.parley-vous/receipts", "/real/receipts")
+        .unwrap();
+    let placed = place(&mut fs, &env, &[]).unwrap();
+    assert_eq!(placed.path, format!("/real/receipts/{RUN}.jsonl"));
+    assert_eq!(placed.dir, "/real/receipts");
+    assert!(
+        fs.metadata(&placed.path).is_ok(),
+        "the receipt is where it is announced"
+    );
+}
+
+#[test]
+fn a_canonical_receipts_folder_whose_path_holds_a_secret_is_not_announced() {
+    // flyingrobots/parley-vous#302: announcing the canonical path must not print a declared
+    // secret that only the link's target carries.
+    let (mut fs, env) = world();
+    fs.create_dir_all("/work/.parley-vous", Access::Default)
+        .unwrap();
+    fs.create_dir_all("/hunter2/receipts", Access::Default)
+        .unwrap();
+    fs.symlink("/work/.parley-vous/receipts", "/hunter2/receipts")
+        .unwrap();
+    let placed = place(&mut fs, &env, &["hunter2"]);
+    if let Ok(placed) = placed {
+        assert!(!placed.path.contains("hunter2"), "{}", placed.path);
+    }
 }
