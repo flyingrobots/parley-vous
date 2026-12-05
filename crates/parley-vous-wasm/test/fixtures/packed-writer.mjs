@@ -236,6 +236,29 @@ assert.equal(failedRun.sinkFailed, true);
 assert.equal(failedRun.redactionRefused, false);
 assert.equal(failedRun.withheldFromHistory, 0);
 
+// Observe calls into the actual extracted module. Every wrapped export delegates to Wasm.
+const writerCalls = [];
+const originalInstance = WebAssembly.Instance;
+class ObservedInstance extends originalInstance {
+  get exports() {
+    const delegated = { ...super.exports };
+    const prefix = "parley-vous:core/bridge#";
+    for (const [name, fn] of Object.entries(delegated)) {
+      if (name.startsWith(prefix) && typeof fn === "function") {
+        delegated[name] = (...values) => { writerCalls.push(name.slice(prefix.length)); return fn(...values); };
+      }
+    }
+    return delegated;
+  }
+}
+try {
+  WebAssembly.Instance = ObservedInstance;
+  assert.equal(await main(declaration, ["demo", "go"], run => run.step("observed", "the handler ran"), options), 0);
+} finally { WebAssembly.Instance = originalInstance; }
+for (const operation of ["identify-start", "reserve-start", "complete-start", "emit", "end", "close"]) {
+  assert.ok(writerCalls.includes(operation), "public main missed " + operation + ": " + writerCalls.join(", "));
+}
+
 let entered = false;
 assert.equal(await conductCoreWriter(declaration, { argv: ["--help"] }, options, () => { entered = true; }), 0);
 assert.equal(entered, false);
