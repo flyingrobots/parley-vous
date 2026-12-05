@@ -81,6 +81,16 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
+/// Held by every test in this binary: the allocator's counters are process-wide, so the tests run
+/// one at a time whatever the harness's thread count.
+static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    ALONE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Peak bytes allocated above what was live when `f` started, and how long it took.
 fn measure<T>(f: impl FnOnce() -> T) -> (T, Duration, usize) {
     let base = LIVE.load(Ordering::Relaxed);
@@ -234,12 +244,14 @@ fn row(label: &str, shape: Shape, records: u32, w: &mut World) {
 
 #[test]
 fn measures_one_thousand_records() {
+    let _alone = alone();
     row("receipts of five", Shape::Spread, 1_000, &mut spread(1_000));
 }
 
 #[test]
 #[ignore = "a measurement: run with --release --ignored --nocapture"]
 fn measures_large_histories() {
+    let _alone = alone();
     println!(
         "| shape | records | load ms | load peak MiB | query ms | query peak MiB | drill-down ms | drill-down peak MiB |"
     );
@@ -281,10 +293,12 @@ fn calls_per_receipt(w: &World, receipts: usize) -> usize {
 }
 
 #[test]
-fn a_loads_work_per_receipt_does_not_grow_with_the_number_of_receipts() {
+fn a_loads_allocations_per_receipt_do_not_grow_with_the_number_of_receipts() {
     // flyingrobots/parley-vous#409: the allocator calls a load makes, per receipt, at 1,000 and
-    // 10,000 receipts of each shape. Linear work keeps the ratio near one; a step that rescans the
-    // receipts per receipt would multiply it by about ten.
+    // 10,000 receipts of each shape. A step that allocates per receipt for every receipt would
+    // multiply the ratio by about ten. It does not see work that allocates nothing, such as the
+    // comparisons of the `BTreeMap` that groups records by run (n log n by design).
+    let _alone = alone();
     for (shape, small, large) in [
         ("receipts of five", spread(5_000), spread(50_000)),
         ("one record per receipt", tiny(1_000), tiny(10_000)),
