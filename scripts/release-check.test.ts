@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { RETIRED_SNAPSHOTS, checkRelease, human, stamp, type Line, type PackageLine, type Phase, type Refusal } from "./release-check.ts";
+import { RETIRED_SNAPSHOTS, checkRelease, human, stamp, type Code, type Line, type PackageLine, type Phase, type Refusal } from "./release-check.ts";
 import { VOUS, PY, READ, REPO, SLOW, FOLD, acceptOnMain, addDrafts, buildReleased, commit, edit, get, git, put, releaseDrafts, run, schemaDoc, snap, sync, text, top } from "./release-fixtures.ts";
 
 liftDefaultTimeout();
@@ -717,11 +717,12 @@ describe("release eligibility: what a TypeScript bundle can carry (flyingrobots/
 // of that set: a tool-owned `parley-vous.tooling.*` schema, a bridge payload (no id, no version), or
 // a protocol-shaped document that is not under schemas/ and so is neither generated, embedded nor
 // bundled. A draft in the set is inside every distribution, whatever a wrapper's inventory lists.
+const sha = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+/** `schemaSetDigest` as scripts/generate.ts defines it: each `schemas/<file>` with its SHA-256, sorted, one per line, hashed. */
+const setDigestOf = (dir: string) => sha(readdirSync(join(dir, "schemas")).filter((f) => f.endsWith(".schema.json")).sort()
+  .map((f) => `schemas/${f} ${sha(readFileSync(join(dir, "schemas", f)))}\n`).join(""));
+
 describe("release eligibility: one coherent schema set (flyingrobots/parley-vous#149)", () => {
-  const sha = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-  /** `schemaSetDigest` as scripts/generate.ts defines it: each `schemas/<file>` with its SHA-256, sorted, one per line, hashed. */
-  const setDigestOf = (dir: string) => sha(readdirSync(join(dir, "schemas")).filter((f) => f.endsWith(".schema.json")).sort()
-    .map((f) => `schemas/${f} ${sha(readFileSync(join(dir, "schemas", f)))}\n`).join(""));
   const TYPES = "packages/parley-vous/src/messages.generated.ts";
   /** generated/manifest.json, reduced to what the release check reads: the set's digest and the generated module a package ships. */
   const writeManifest = (dir: string) => put(dir, "generated/manifest.json", text({
@@ -888,6 +889,273 @@ describe("release eligibility: one coherent schema set (flyingrobots/parley-vous
     const tarball = pack(dir, "parley-vous", (staged) => rmSync(join(staged, "src/messages.generated.ts")));
     const lines = check({ phase: "publication", repo: dir, artifacts: [tarball] });
     expect(refusals(lines).filter((r) => r.code === "inventory.types_differ").map((r) => `${r.package} ${r.path}`)).toEqual([`${VOUS} ${TYPES}`]);
+  }, SLOW);
+});
+
+// A Rust crate and a Python wheel (flyingrobots/parley-vous#423). Neither carries a bundle written by
+// a sync script. The core crate (`parley-vous-core`) embeds the schema set itself, as files under
+// `schema-data/schemas/` with the generation manifest that names it, and its generated Rust types.
+// The adapter crate (`parley-vous`) links that core by exact version and states the set it embeds in
+// `core-identity.json`. A wheel bundles the core module under `parley_vous/core/` with its
+// `identity.json`, beside the generated Python types. So the set a crate or a wheel embeds and emits
+// is the core's: read from its files in the core crate, and identified by its digest elsewhere,
+// which names exactly the files of the working tree's `schemas/` when it is theirs.
+describe("release eligibility: a Rust crate and a Python wheel (flyingrobots/parley-vous#423)", () => {
+  const RS = "crates/parley-vous-core/src/messages/generated.rs", PYT = "packages/parley-emit-py/parley_vous_messages.py";
+  const CORE = "parley-vous-core", ADAPTER = "parley-vous", WHEEL = "parley-vous-py", CORE_VERSION = "0.1.0";
+  const RELEASED: [string, string][] = [["parley-vous.error", "2.0.0"], ["parley-vous.query", "1.0.0"], ["parley-vous.lens", "1.0.0"]];
+  /**
+   * Generated Rust types as crates/parley-vous-core/src/messages/generated.rs spells a pair: a doc
+   * comment and the two associated constants. `constsOnly` leaves the comment out, so the constants
+   * alone advertise the pair.
+   */
+  const rustTypes = (pairs: [string, string][], constsOnly = false) => pairs.map(([id, version], i) => [
+    `pub struct Message${i} {`,
+    ...(constsOnly ? [] : [`    /// Always \`{"id": "${id}", "version": "${version}"}\`.`]),
+    "    pub schema: SchemaRef,", "}",
+    `impl Message${i} {`,
+    "    /// The message id this type carries in `_schema.id`.",
+    `    pub const SCHEMA_ID: &'static str = "${id}";`,
+    "    /// The schema version this type carries in `_schema.version`.",
+    `    pub const SCHEMA_VERSION: &'static str = "${version}";`, "}", "",
+  ].join("\n")).join("");
+  /** Generated Python types as packages/parley-emit-py/parley_vous_messages.py spells a pair. */
+  const pyTypes = (pairs: [string, string][]) => pairs.map(([id, version], i) =>
+    `_Message${i}SchemaRefRequired = TypedDict('_Message${i}SchemaRefRequired', {'id': Literal['${id}'], 'version': Literal['${version}']})\n`).join("");
+  /**
+   * The released tree with the two crates' manifests, generated Rust and Python types, and a
+   * generation manifest that pins them and the set. `draft` moves `parley-vous.lens` to a draft
+   * 1.1.0 in the set; `types` are the pairs the generated types advertise.
+   */
+  function nativeTree(o: { draft?: boolean; types?: [string, string][] } = {}): string {
+    const dir = fixture("released");
+    if (o.draft) {
+      put(dir, top("parley-vous.lens"), text(schemaDoc("parley-vous.lens", "1.1.0", FOLD)));
+      edit(dir, "CHANGELOG.md", "## [Unreleased]\n", "## [Unreleased]\n\n### Added\n\n- `parley-vous.lens` 1.1.0, a draft.\n");
+    }
+    put(dir, `crates/${CORE}/Cargo.toml`, `[package]\nname = "${CORE}"\nversion = "${CORE_VERSION}"\n`);
+    put(dir, `crates/${ADAPTER}/Cargo.toml`, `[package]\nname = "${ADAPTER}"\nversion = "0.1.0"\n\n[dependencies]\n${CORE} = { path = "../${CORE}", version = "=${CORE_VERSION}" }\n`);
+    put(dir, RS, rustTypes(o.types ?? RELEASED));
+    put(dir, PYT, pyTypes(o.types ?? RELEASED));
+    put(dir, "generated/manifest.json", text({
+      bundle: { path: "generated/parley-vous.schema.json", schemaSetDigest: setDigestOf(dir) },
+      messages: { path: RS, sha256: sha(get(dir, RS)) },
+      python: { path: PYT, sha256: sha(get(dir, PYT)) },
+    }));
+    commit(dir, "crates, generated Rust and Python types, and their manifest");
+    acceptOnMain(dir);
+    return dir;
+  }
+  /** A `.crate` as `cargo package` lays one out: every file under `<name>-<version>/`, gzipped tar. */
+  function crate(name: string, files: Record<string, string>, mutate?: (root: string) => void): string {
+    const stage = join(scratch, `stage-${++made}`), base = `${name}-${CORE_VERSION}`;
+    for (const [path, body] of Object.entries(files)) put(join(stage, base), path, body);
+    mutate?.(join(stage, base));
+    const out = join(scratch, `${name}-${made}.crate`);
+    run("tar", ["-czf", out, "-C", stage, base], scratch);
+    return out;
+  }
+  /** The core crate: the set's files and the manifest under `schema-data/`, as scripts/check-rust-packages.py requires, and its generated types. */
+  function coreCrate(dir: string, mutate?: (root: string) => void): string {
+    const files: Record<string, string> = {
+      "Cargo.toml": `[package]\nname = "${CORE}"\nversion = "${CORE_VERSION}"\n`,
+      "Cargo.toml.orig": get(dir, `crates/${CORE}/Cargo.toml`),
+      "schema-data/generated/manifest.json": get(dir, "generated/manifest.json"),
+      "src/lib.rs": "pub mod messages;\n",
+      "src/messages/generated.rs": get(dir, RS),
+    };
+    for (const f of readdirSync(join(dir, "schemas")).filter((x) => x.endsWith(".schema.json"))) files[`schema-data/schemas/${f}`] = get(dir, `schemas/${f}`);
+    return crate(CORE, files, mutate);
+  }
+  /** The adapter crate: an exact registry dependency on the core, the identity it links, and an example that emits a released pair. */
+  function adapterCrate(dir: string, o: { digest?: string; core?: string } = {}, mutate?: (root: string) => void): string {
+    const core = o.core ?? CORE_VERSION;
+    return crate(ADAPTER, {
+      "Cargo.toml": `[package]\nname = "${ADAPTER}"\nversion = "0.1.0"\n\n[dependencies.${CORE}]\nversion = "=${core}"\n`,
+      "core-identity.json": text({ core, schemaSetDigest: o.digest ?? setDigestOf(dir), bridgeSetDigest: "b".repeat(64) }),
+      "src/lib.rs": `pub use parley_vous_core as core;\n`,
+      "examples/native_tool.rs": 'fn main() { println!("{}", r#"{"record":{"event":"query","_schema":{"id":"parley-vous.query","version":"1.0.0"}}}"#); }\n',
+    }, mutate);
+  }
+  /** A wheel: the generated Python types at its root, the core module and its identity under `parley_vous/core/`, as scripts/core-artifact.ts reads them. */
+  function wheel(dir: string, mutate?: (root: string) => void): string {
+    const root = join(scratch, `stage-${++made}`);
+    put(root, "parley_vous_py-0.3.0.dist-info/METADATA", `Metadata-Version: 2.1\nName: ${WHEEL}\nVersion: 0.3.0\n`);
+    put(root, "parley_vous_py-0.3.0.dist-info/RECORD", "");
+    put(root, "parley_vous/__init__.py", "");
+    put(root, "parley_vous/core/identity.json", text({ core: CORE_VERSION, coreSha256: "c".repeat(64), schemaSetDigest: setDigestOf(dir), bridgeSetDigest: "b".repeat(64) }));
+    put(root, "parley_vous/core/parley-vous.wasm", "\0asm\x01\0\0\0");
+    put(root, "parley_vous_messages.py", get(dir, PYT));
+    mutate?.(root);
+    const out = join(scratch, `parley_vous_py-0.3.0-${made}-py3-none-any.whl`);
+    run("python3", ["-I", "-c", [
+      "import os, sys, zipfile",
+      "with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:",
+      "    for d, _, fs in sorted(os.walk(sys.argv[2])):",
+      "        for f in sorted(fs):",
+      "            p = os.path.join(d, f); z.write(p, os.path.relpath(p, sys.argv[2]))",
+    ].join("\n"), out, root], scratch);
+    return out;
+  }
+  const line = (lines: Line[], path: string) => { const p = packages(lines).find((x) => x.path === path); if (!p) throw new Error(`no release.package line for ${path}`); return p; };
+  const codesOf = (lines: Line[], name: string) => [...new Set(refusals(lines).filter((r) => r.package === name).map((r) => r.code))].sort();
+  const DRAFT_TYPE: [string, string] = ["parley-vous.lens", "1.2.0"];
+
+  test("RLC-47: a core crate, an adapter crate and a wheel that carry only released identities pass publication", () => {
+    const dir = nativeTree();
+    const vendored = wheel(dir, (root) => put(root, "parley_emit.py", get(dir, "packages/parley-emit-py/parley_emit.py")));
+    const artifacts = [coreCrate(dir), adapterCrate(dir), wheel(dir), vendored];
+    const lines = check({ phase: "publication", repo: dir, artifacts });
+    expect(refusals(lines)).toEqual([]);
+    expect(summary(lines)).toMatchObject({ passed: true, packages: 4, not_eligible: [] });
+    // The core crate's set is its files; the others' is the one their core's identity names. The
+    // types advertise the three pairs; the adapter's example emits one; the vendored file stamps one more of them.
+    expect(packages(lines).map((p) => [p.package, p.version, p.bundled, p.declared, p.eligible, p.blockers])).toEqual([
+      [CORE, CORE_VERSION, 3, 3, true, []], [ADAPTER, "0.1.0", 3, 1, true, []], [WHEEL, "0.3.0", 3, 3, true, []], [WHEEL, "0.3.0", 3, 3, true, []],
+    ]);
+    expect(line(lines, vendored).pin).toMatch(/^[0-9a-f]{40}$/);
+  }, SLOW);
+
+  test("RLC-48: a draft only in the generated types is refused: a core crate's Rust constants, a wheel's Python types, an adapter's example", () => {
+    const dir = nativeTree();
+    const artifacts = [
+      coreCrate(dir, (root) => put(root, "src/messages/generated.rs", rustTypes([...RELEASED, DRAFT_TYPE], true))),
+      wheel(dir, (root) => put(root, "parley_vous_messages.py", pyTypes([...RELEASED, DRAFT_TYPE]))),
+      adapterCrate(dir, {}, (root) => put(root, "examples/draft.rs", 'const LINE: &str = r#"{"_schema":{"id":"parley-vous.lens","version":"1.2.0"}}"#;\n')),
+    ];
+    for (const artifact of artifacts) {
+      const lines = check({ phase: "publication", repo: dir, artifacts: [artifact] });
+      const p = line(lines, artifact);
+      expect(p.eligible, artifact).toBe(false);
+      expect(p.blocking, artifact).toContainEqual({ id: "parley-vous.lens", version: "1.2.0", code: "schema.unreleased" });
+      expect(refusals(lines).filter((r) => r.code === "inventory.declared_not_bundled").map((r) => `${r.id}@${r.version}`), artifact).toEqual(["parley-vous.lens@1.2.0"]);
+    }
+  }, SLOW);
+
+  test("RLC-49: a draft only in the core is refused: the set a crate embeds or links, and a wheel's core embeds, holds it", () => {
+    // The generated types advertise no lens pair, so only the core's set carries the draft.
+    const dir = nativeTree({ draft: true, types: RELEASED.filter(([id]) => id !== "parley-vous.lens") });
+    for (const artifact of [coreCrate(dir), adapterCrate(dir), wheel(dir)]) {
+      const lines = check({ phase: "publication", repo: dir, artifacts: [artifact] });
+      expect(codes(lines), artifact).toEqual(["schema.unreleased"]);
+      expect(line(lines, artifact), artifact).toMatchObject({ eligible: false, bundled: 3, blocking: [{ id: "parley-vous.lens", version: "1.1.0", code: "schema.unreleased" }], blockers: [] });
+    }
+  }, SLOW);
+
+  test("RLC-50: a set digest that is not the one generation made is refused: a core identity naming another set, a core crate's manifest unlike its files, a core crate that drops a schema", () => {
+    const dir = nativeTree();
+    const lensFile = "parley-vous.lens.schema.json";
+    const subset = sha(readdirSync(join(dir, "schemas")).filter((f) => f.endsWith(".schema.json") && f !== lensFile).sort()
+      .map((f) => `schemas/${f} ${sha(readFileSync(join(dir, "schemas", f)))}\n`).join(""));
+    const cases: [string, string][] = [
+      ["adapter identity", adapterCrate(dir, { digest: "d".repeat(64) })],
+      ["wheel identity", wheel(dir, (root) => put(root, "parley_vous/core/identity.json", text({ core: CORE_VERSION, coreSha256: "c".repeat(64), schemaSetDigest: "d".repeat(64), bridgeSetDigest: "b".repeat(64) })))],
+      ["core manifest", coreCrate(dir, (root) => put(root, "schema-data/generated/manifest.json", text({ bundle: { schemaSetDigest: "d".repeat(64) } })))],
+      ["core subset", coreCrate(dir, (root) => {
+        rmSync(join(root, "schema-data/schemas", lensFile));
+        put(root, "schema-data/generated/manifest.json", text({ bundle: { schemaSetDigest: subset } }));
+      })],
+    ];
+    for (const [what, artifact] of cases) {
+      const lines = check({ phase: "publication", repo: dir, artifacts: [artifact] });
+      expect(refusals(lines).filter((r) => r.code === "inventory.set_differs").length, what).toBeGreaterThan(0);
+      expect(line(lines, artifact).eligible, what).toBe(false);
+    }
+  }, SLOW);
+
+  test("RLC-51: an archive that cannot be read, or that carries no set the checker can identify, is a refusal, never a pass", () => {
+    const dir = nativeTree();
+    const garbage = (name: string) => { const f = join(scratch, `${++made}-${name}`); writeFileSync(f, "not an archive\n"); return f; };
+    const cases: [string, string, Code][] = [
+      ["garbage crate", garbage("parley-vous-0.1.0.crate"), "artifact.unreadable"],
+      ["garbage wheel", garbage("parley_vous_py-0.3.0-py3-none-any.whl"), "artifact.unreadable"],
+      ["a wheel with no metadata", wheel(dir, (root) => rmSync(join(root, "parley_vous_py-0.3.0.dist-info/METADATA"))), "artifact.unreadable"],
+      ["a crate with neither schema-data nor a core identity", crate(ADAPTER, { "Cargo.toml": `[package]\nname = "${ADAPTER}"\nversion = "0.1.0"\n`, "src/lib.rs": "\n" }), "inventory.unreadable"],
+      ["an adapter linking a core this tree does not build", adapterCrate(dir, { core: "0.2.0" }), "inventory.unreadable"],
+      ["an adapter whose dependency is not its identity's core", adapterCrate(dir, {}, (root) => put(root, "Cargo.toml", `[package]\nname = "${ADAPTER}"\nversion = "0.1.0"\n\n[dependencies.${CORE}]\nversion = "^${CORE_VERSION}"\n`)), "inventory.unreadable"],
+      ["an adapter identity with no set", adapterCrate(dir, {}, (root) => put(root, "core-identity.json", text({ core: CORE_VERSION }))), "inventory.unreadable"],
+      ["a core crate with no manifest", coreCrate(dir, (root) => rmSync(join(root, "schema-data/generated/manifest.json"))), "inventory.unreadable"],
+      ["a wheel with neither a core nor a bundle", wheel(dir, (root) => rmSync(join(root, "parley_vous/core"), { recursive: true })), "inventory.unreadable"],
+      ["a wheel core identity with no set", wheel(dir, (root) => put(root, "parley_vous/core/identity.json", "{}\n")), "inventory.unreadable"],
+    ];
+    for (const [what, artifact, code] of cases) {
+      const lines = check({ phase: "publication", repo: dir, artifacts: [artifact] });
+      expect(codes(lines), what).toEqual([code]);
+      expect(summary(lines).passed, what).toBe(false);
+      expect(line(lines, artifact).eligible, what).toBe(false);
+    }
+  }, SLOW);
+
+  test("RLC-52: a crate or a wheel that leaves out, or alters, a generated module the manifest records is refused", () => {
+    const dir = nativeTree();
+    const cases: [string, string, string][] = [
+      ["core crate without its Rust types", coreCrate(dir, (root) => rmSync(join(root, "src/messages/generated.rs"))), RS],
+      ["core crate with edited Rust types", coreCrate(dir, (root) => put(root, "src/messages/generated.rs", get(dir, RS) + "// edited after generation\n")), RS],
+      ["wheel without its Python types", wheel(dir, (root) => rmSync(join(root, "parley_vous_messages.py"))), PYT],
+    ];
+    for (const [what, artifact, path] of cases) {
+      const lines = check({ phase: "publication", repo: dir, artifacts: [artifact] });
+      expect(refusals(lines).filter((r) => r.code === "inventory.types_differ").map((r) => r.path), what).toEqual([path]);
+      expect(codesOf(lines, line(lines, artifact).package), what).toEqual(["inventory.types_differ"]);
+    }
+  }, SLOW);
+
+  test("RLC-53: a tree schema whose identity cannot be read is a refusal, never left out of the set a crate or a wheel links", () => {
+    // CodeRabbit on #424: the file's bytes were in the set's digest and it was not in the inventory,
+    // so an identity the generation manifest and the core both name went unjudged.
+    const dir = nativeTree();
+    put(dir, top("parley-vous.future"), "{}\n");
+    const manifest = JSON.parse(get(dir, "generated/manifest.json")) as { bundle: { schemaSetDigest: string } };
+    manifest.bundle.schemaSetDigest = setDigestOf(dir);
+    put(dir, "generated/manifest.json", text(manifest));
+    commit(dir, "a top-level schema that pins no identity, inside the set");
+    acceptOnMain(dir);
+    for (const artifact of [adapterCrate(dir), wheel(dir)]) {
+      const lines = check({ phase: "publication", repo: dir, artifacts: [artifact] });
+      expect(codes(lines), artifact).toEqual(["inventory.unreadable"]);
+      expect(refusals(lines)[0]?.problem, artifact).toContain("schemas/parley-vous.future.schema.json");
+      expect(line(lines, artifact).eligible, artifact).toBe(false);
+    }
+  }, SLOW);
+
+  test("RLC-54: only the core crate is judged by the schema files it carries: another crate with schema-data/ still needs its exact core", () => {
+    // CodeRabbit on #424: an adapter that carried schema copies skipped core-identity.json and the exact dependency.
+    const dir = nativeTree();
+    const withCopies = (root: string) => {
+      for (const f of readdirSync(join(dir, "schemas")).filter((x) => x.endsWith(".schema.json"))) put(root, `schema-data/schemas/${f}`, get(dir, `schemas/${f}`));
+      put(root, "schema-data/generated/manifest.json", get(dir, "generated/manifest.json"));
+    };
+    const cases: [string, string][] = [
+      ["an adapter linking a core this tree does not build", adapterCrate(dir, { core: "0.2.0" }, withCopies)],
+      ["an adapter with no core identity", adapterCrate(dir, {}, (root) => { withCopies(root); rmSync(join(root, "core-identity.json")); })],
+    ];
+    for (const [what, artifact] of cases) {
+      const lines = check({ phase: "publication", repo: dir, artifacts: [artifact] });
+      expect(codes(lines), what).toEqual(["inventory.unreadable"]);
+      expect(line(lines, artifact).eligible, what).toBe(false);
+    }
+    // The core crate without its schema files is not read through a core identity either.
+    const bare = coreCrate(dir, (root) => { rmSync(join(root, "schema-data"), { recursive: true }); put(root, "core-identity.json", text({ core: CORE_VERSION, schemaSetDigest: setDigestOf(dir), bridgeSetDigest: "b".repeat(64) })); });
+    expect(codes(check({ phase: "publication", repo: dir, artifacts: [bare] }))).toEqual(["inventory.unreadable"]);
+  }, SLOW);
+
+  test("RLC-55: a directory where an archive member should be a file is a refusal for that artifact, and the batch goes on", () => {
+    // CodeRabbit on #424: a directory at a wheel's METADATA path threw and aborted every artifact's check.
+    const dir = nativeTree();
+    const asDir = (path: string) => (root: string) => { rmSync(join(root, path), { force: true }); mkdirSync(join(root, path), { recursive: true }); writeFileSync(join(root, path, "x"), ""); };
+    const cases: [string, string, Code][] = [
+      ["wheel METADATA", wheel(dir, asDir("parley_vous_py-0.3.0.dist-info/METADATA")), "artifact.unreadable"],
+      ["wheel core identity", wheel(dir, asDir("parley_vous/core/identity.json")), "inventory.unreadable"],
+      ["adapter core identity", adapterCrate(dir, {}, asDir("core-identity.json")), "inventory.unreadable"],
+      ["core crate manifest", coreCrate(dir, asDir("schema-data/generated/manifest.json")), "inventory.unreadable"],
+    ];
+    const clean = coreCrate(dir);
+    for (const [what, artifact, code] of cases) {
+      const lines = check({ phase: "publication", repo: dir, artifacts: [artifact, clean] });
+      expect(codesOf(lines, line(lines, artifact).package), what).toEqual([code]);
+      expect(line(lines, artifact).eligible, what).toBe(false);
+      expect(line(lines, clean).eligible, what).toBe(true);
+    }
   }, SLOW);
 });
 

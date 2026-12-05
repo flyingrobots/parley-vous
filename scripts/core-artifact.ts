@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Identity } from "../packages/parley-vous/src/bridge.generated.ts";
 import { corePins, loadVerifiedCore, readCoreRecord, type CorePins } from "../packages/parley-vous/src/core-loader.ts";
+import { WHEEL_CORE, WHEEL_HOME } from "./release-check.ts";
 
 const identityExport = "parley-vous:core/bridge#identity";
 
@@ -99,7 +100,7 @@ export function checkCoreArchive(repo: string, archive: string, npmPackage = joi
   }
   const wheel = archive.endsWith(".whl");
   if (!wheel && !archive.endsWith(".tgz") && !archive.endsWith(".tar.gz")) throw new Error("expected an npm tarball, PyPI wheel or Rust .crate");
-  const prefix = wheel ? "parley_vous/core" : "package/core";
-  const pinPath = wheel ? join(repo, "packages/parley-emit-py/parley_vous/core/identity.json") : join(npmPackage, "core/identity.json");
+  const prefix = wheel ? WHEEL_CORE : "package/core";
+  const pinPath = wheel ? join(repo, WHEEL_HOME, WHEEL_CORE, "identity.json") : join(npmPackage, "core/identity.json");
   checkCoreMembers(repo, pinPath, member(`${prefix}/identity.json`), member(`${prefix}/parley-vous.wasm`));
 }
