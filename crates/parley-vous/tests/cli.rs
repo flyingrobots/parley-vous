@@ -1,0 +1,582 @@
+//! The `parley-vous` command, run as a built binary in a fresh directory whose receipts the
+//! crate's own writer made. The oracle for every line is its published schema (spec §1.3, §4.5);
+//! for the lines themselves, the core's documented read (`docs/topics/parley-read/core-query.md`,
+//! `core-drilldown.md`) and discovery (spec §4.1, §4.2); for refusals and statuses, spec §3.2 and
+//! §3.4.
+#![cfg(unix)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    reason = "test code fails loudly"
+)]
+
+use parley_vous::bridge::{EmitRequest, StartConfiguration, ToolDeclaration};
+use parley_vous::messages::from_line;
+use parley_vous::read::{Validation, Validator};
+use parley_vous::{Adapter, AdapterError};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Set by a parent test to make `the_seed_child_writes_one_sample_run` write its run.
+const SEED: &str = "PARLEY_VOUS_CLI_TEST_SEED";
+
+/// What one invocation printed and how it exited.
+#[derive(Debug)]
+struct Printed {
+    status: Option<i32>,
+    stdout: Vec<Value>,
+    stderr: Vec<Value>,
+}
+
+impl Printed {
+    fn events(&self) -> Vec<&str> {
+        self.stdout
+            .iter()
+            .map(|line| line["event"].as_str().unwrap())
+            .collect()
+    }
+
+    fn all(&self) -> impl Iterator<Item = &Value> {
+        self.stdout.iter().chain(&self.stderr)
+    }
+}
+
+/// A fresh working directory with its own home and state directory.
+struct Scene {
+    root: tempfile::TempDir,
+}
+
+impl Scene {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        for dir in ["work", "home", "state"] {
+            std::fs::create_dir(root.path().join(dir)).unwrap();
+        }
+        Self { root }
+    }
+
+    fn dir(&self, name: &str) -> PathBuf {
+        std::fs::canonicalize(self.root.path().join(name)).unwrap()
+    }
+
+    fn command(&self, program: &Path) -> Command {
+        let mut command = Command::new(program);
+        command
+            .current_dir(self.dir("work"))
+            .env_clear()
+            .env("HOME", self.dir("home"))
+            .env("XDG_STATE_HOME", self.dir("state"));
+        command
+    }
+
+    /// Runs the built `parley-vous` with `args`.
+    fn cli(&self, args: &[&str]) -> Printed {
+        let output = self
+            .command(Path::new(env!("CARGO_BIN_EXE_parley-vous")))
+            .args(args)
+            .output()
+            .unwrap();
+        Printed {
+            status: output.status.code(),
+            stdout: lines(&output.stdout),
+            stderr: lines(&output.stderr),
+        }
+    }
+
+    /// Has the crate's writer record one run of a sample tool here, and returns its run id.
+    fn seed(&self) -> String {
+        let output = self
+            .command(&std::env::current_exe().unwrap())
+            .args(["--exact", "the_seed_child_writes_one_sample_run"])
+            .env(SEED, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let heads: Vec<Value> = self
+            .receipts()
+            .iter()
+            .map(|receipt| receipt[0].clone())
+            .filter(|head| head["tool"] == "sample")
+            .collect();
+        assert_eq!(heads.len(), 1, "{heads:?}");
+        heads[0]["run"].as_str().unwrap().to_owned()
+    }
+
+    /// Every receipt in the working directory's receipt directory, each as its lines.
+    fn receipts(&self) -> Vec<Vec<Value>> {
+        let dir = self.dir("work").join(".parley-vous/receipts");
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Vec::new();
+        };
+        entries
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|e| e == "jsonl"))
+            .map(|path| lines(&std::fs::read(path).unwrap()))
+            .collect()
+    }
+}
+
+fn lines(bytes: &[u8]) -> Vec<Value> {
+    std::str::from_utf8(bytes)
+        .unwrap()
+        .lines()
+        .map(|line| from_line::<Value>(line).unwrap_or_else(|e| panic!("{e}: {line:?}")))
+        .collect()
+}
+
+fn pair(line: &Value) -> (String, String) {
+    let schema = &line["_schema"];
+    (
+        schema["id"].as_str().unwrap().to_owned(),
+        schema["version"].as_str().unwrap().to_owned(),
+    )
+}
+
+/// Every line validates, in full, against the published schema for its exact pair.
+fn assert_every_line_validates<'a>(lines: impl IntoIterator<Item = &'a Value>) -> usize {
+    let validator = Validator::shipped();
+    let mut count = 0;
+    for line in lines {
+        let verdict = validator.validate(line);
+        assert!(
+            matches!(verdict, Validation::Validated { .. }),
+            "{verdict:?}: {line}"
+        );
+        count += 1;
+    }
+    count
+}
+
+#[test]
+fn the_seed_child_writes_one_sample_run() -> Result<(), Box<dyn std::error::Error>> {
+    // A child of `Scene::seed`, in the scene's directory; nothing to do in an ordinary run.
+    if std::env::var_os(SEED).is_none() {
+        return Ok(());
+    }
+    let tool: ToolDeclaration = from_line(
+        r#"{"tool":"sample","version":"1.0.0","commands":[{"name":"count","intent":"count one value","effects":{"reads":[],"writes":[],"network":false,"idempotent":true},"secrets":[],"emits":[{"id":"sample.result","version":"1.0.0","schema":{"type":"object"}}]}]}"#,
+    )?;
+    let config: StartConfiguration = from_line(r#"{"argv":["count"]}"#)?;
+    let result: EmitRequest = from_line(
+        r#"{"record":{"event":"result","value":7,"_schema":{"id":"sample.result","version":"1.0.0"}},"route":"stdout"}"#,
+    )?;
+    let mut adapter = Adapter::new()?;
+    let handled = adapter.run(&tool, &config, |api, run| -> Result<u8, AdapterError> {
+        api.emit(run, &result)?;
+        Ok(0)
+    })?;
+    assert_eq!(handled.end.and_then(|end| end.status), Some(0));
+    Ok(())
+}
+
+#[test]
+fn query_prints_the_reads_lines_under_its_own_name_and_exits_with_the_reads_status() {
+    let scene = Scene::new();
+    let sample = scene.seed();
+    let printed = scene.cli(&["query", "--asker", "cli-test", "--view", "everything"]);
+    assert_eq!(printed.status, Some(0), "{printed:?}");
+    // core-query.md step 3 and core-digest.md step 8: what a read writes to stdout.
+    assert_eq!(
+        printed.events(),
+        ["run", "query", "lens", "end"],
+        "{printed:?}"
+    );
+    assert!(printed.stderr.is_empty(), "{printed:?}");
+    let bootstrap = &printed.stdout[0];
+    assert_eq!(bootstrap["tool"], "parley-vous");
+    assert_eq!(bootstrap["v"], env!("CARGO_PKG_VERSION"));
+    let query = &printed.stdout[1];
+    assert_eq!(query["asker"]["tool"], "cli-test");
+    assert_eq!(query["view"], "everything");
+    // The default window is the whole history: every time a line can carry (spec §1.5).
+    assert_eq!(
+        query["window"],
+        json!({"from": 0, "to": 9_007_199_254_740_991_u64})
+    );
+    let lens = &printed.stdout[2];
+    let named: BTreeSet<&str> = lens["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["run"].as_str().unwrap())
+        .collect();
+    assert_eq!(named, BTreeSet::from([sample.as_str()]), "{lens}");
+    assert_eq!(printed.stdout[3]["status"], 0);
+}
+
+#[test]
+fn query_passes_the_window_budget_fold_note_and_task_to_the_read() {
+    let scene = Scene::new();
+    scene.seed();
+    let printed = scene.cli(&[
+        "query",
+        "--asker",
+        "cli-test",
+        "--task",
+        "t-1",
+        "--view",
+        "what-ran",
+        "--from",
+        "5",
+        "--to",
+        "9",
+        "--records",
+        "3",
+        "--bytes",
+        "4096",
+        "--ms",
+        "60000",
+        "--fold",
+        "false",
+        "--note",
+        "why it ran",
+    ]);
+    assert_eq!(printed.status, Some(0), "{printed:?}");
+    let query = &printed.stdout[1];
+    assert_eq!(query["event"], "query");
+    assert_eq!(query["asker"]["task"], "t-1");
+    assert_eq!(query["view"], "what-ran");
+    assert_eq!(query["window"], json!({"from": 5, "to": 9}));
+    assert_eq!(
+        query["budget"],
+        json!({"records": 3, "bytes": 4096, "ms": 60000})
+    );
+    assert_eq!(query["fold"], false);
+    assert_eq!(query["note"], "why it ran");
+}
+
+#[test]
+fn open_opens_the_named_ids_through_the_drill_down() {
+    let scene = Scene::new();
+    let sample = scene.seed();
+    let first = format!("{sample}:1");
+    let second = format!("{sample}:2");
+    let printed = scene.cli(&[
+        "open",
+        &first,
+        &second,
+        "--asker",
+        "cli-test",
+        "--view",
+        "everything",
+    ]);
+    assert_eq!(printed.status, Some(0), "{printed:?}");
+    // core-drilldown.md step 3: what a drill-down writes to stdout.
+    assert_eq!(printed.events(), ["run", "query", "end"], "{printed:?}");
+    assert_eq!(printed.stdout[0]["tool"], "parley-vous");
+    assert_eq!(
+        printed.stdout[1]["records"],
+        json!([{"run": sample, "seq": 1}, {"run": sample, "seq": 2}])
+    );
+    // The outcome of each id is recorded in the drill-down's receipt, in its counts step.
+    let own = printed.stdout[0]["run"].as_str().unwrap();
+    let receipt = scene
+        .receipts()
+        .into_iter()
+        .find(|receipt| receipt[0]["run"] == own)
+        .unwrap();
+    let counts = receipt
+        .iter()
+        .find(|line| line["event"] == "receipt.step" && line["detail"].get("opened").is_some())
+        .unwrap();
+    assert_eq!(counts["detail"]["asked"], 2, "{counts}");
+    assert_eq!(counts["detail"]["opened"], 2, "{counts}");
+}
+
+#[test]
+fn schema_declares_every_line_query_and_open_print() {
+    let scene = Scene::new();
+    let sample = scene.seed();
+    let id = format!("{sample}:1");
+    let query = scene.cli(&["query", "--asker", "cli-test", "--view", "everything"]);
+    let open = scene.cli(&["open", &id, "--asker", "cli-test", "--view", "everything"]);
+    let schema = scene.cli(&["--schema"]);
+    assert_eq!(schema.status, Some(0), "{schema:?}");
+    let commands: Vec<&Value> = schema
+        .stdout
+        .iter()
+        .filter(|line| line["event"] == "command")
+        .collect();
+    let names: Vec<&str> = commands
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["query", "open"]);
+    let described: BTreeSet<(String, String)> = schema
+        .stdout
+        .iter()
+        .filter(|line| line["event"] == "schema")
+        .map(|line| {
+            (
+                line["id"].as_str().unwrap().to_owned(),
+                line["version"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    for (command, printed) in [(commands[0], &query), (commands[1], &open)] {
+        assert_eq!(printed.status, Some(0), "{printed:?}");
+        let emits: BTreeSet<(String, String)> = command["emits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                (
+                    p["id"].as_str().unwrap().to_owned(),
+                    p["version"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        for line in printed.all() {
+            assert!(
+                emits.contains(&pair(line)),
+                "{} emits {emits:?}, printed {line}",
+                command["name"]
+            );
+        }
+        // Spec §4.2: a schema line for every type a command can emit.
+        assert!(
+            emits.is_subset(&described),
+            "{emits:?} beside {described:?}"
+        );
+    }
+}
+
+#[test]
+fn help_describes_each_command_through_the_cores_discovery() {
+    let scene = Scene::new();
+    let all = scene.cli(&["--help"]);
+    assert_eq!(all.status, Some(0), "{all:?}");
+    let names: Vec<&str> = all
+        .stdout
+        .iter()
+        .filter(|line| line["event"] == "command")
+        .map(|line| line["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["query", "open"]);
+    let one = scene.cli(&["open", "--help"]);
+    assert_eq!(one.status, Some(0), "{one:?}");
+    let names: Vec<&str> = one
+        .stdout
+        .iter()
+        .filter(|line| line["event"] == "command")
+        .map(|line| line["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["open"]);
+    assert_eq!(one.stdout[0]["tool"], "parley-vous");
+}
+
+#[test]
+fn every_line_the_command_prints_validates_against_its_published_schema() {
+    let scene = Scene::new();
+    let sample = scene.seed();
+    let id = format!("{sample}:1");
+    let invocations: [&[&str]; 7] = [
+        &["query", "--asker", "cli-test", "--view", "what-failed"],
+        &["open", &id, "--asker", "cli-test", "--view", "everything"],
+        &["--schema"],
+        &["--help"],
+        &["query", "--help"],
+        &["query", "--asker", "cli-test", "--view", "no-such-view"],
+        &["query", "--no-such-flag"],
+    ];
+    let mut count = 0;
+    for args in invocations {
+        let printed = scene.cli(args);
+        assert!(printed.all().next().is_some(), "{args:?} printed nothing");
+        count += assert_every_line_validates(printed.all());
+    }
+    assert!(count > 20, "validated {count} lines");
+}
+
+/// A refusal before the bootstrap line: one core-built `startup.failed` on stderr, nothing on
+/// stdout, no receipt, and status 3 (spec §3.2, §3.4).
+fn assert_startup_failure(scene: &Scene, printed: &Printed, code: &str) {
+    assert_eq!(printed.status, Some(3), "{printed:?}");
+    assert!(printed.stdout.is_empty(), "{printed:?}");
+    assert_eq!(printed.stderr.len(), 1, "{printed:?}");
+    let line = &printed.stderr[0];
+    assert_eq!(line["event"], "startup.failed");
+    assert_eq!(line["tool"], "parley-vous");
+    assert_eq!(line["code"], code, "{line}");
+    assert!(scene.receipts().is_empty(), "a refusal left a receipt");
+}
+
+#[test]
+fn an_unknown_flag_is_the_cores_arguments_invalid_startup_failure() {
+    let scene = Scene::new();
+    let printed = scene.cli(&[
+        "query",
+        "--asker",
+        "cli-test",
+        "--view",
+        "everything",
+        "--bogus",
+    ]);
+    assert_startup_failure(&scene, &printed, "startup.arguments_invalid");
+    assert!(
+        printed.stderr[0]["problem"]
+            .as_str()
+            .unwrap()
+            .contains("--bogus"),
+        "{printed:?}"
+    );
+}
+
+#[test]
+fn a_flag_without_its_value_is_the_cores_arguments_invalid_startup_failure() {
+    let scene = Scene::new();
+    let printed = scene.cli(&["query", "--asker", "cli-test", "--view"]);
+    assert_startup_failure(&scene, &printed, "startup.arguments_invalid");
+}
+
+#[test]
+fn a_query_the_core_refuses_is_a_startup_failure_naming_the_refusal_and_its_flag() {
+    let scene = Scene::new();
+    let printed = scene.cli(&["query", "--asker", "cli-test", "--view", "no-such-view"]);
+    assert_startup_failure(&scene, &printed, "startup.arguments_invalid");
+    let problem = printed.stderr[0]["problem"].as_str().unwrap();
+    assert!(problem.contains("query.view_unknown"), "{problem}");
+    assert!(problem.contains("--view"), "{problem}");
+}
+
+#[test]
+fn a_budget_that_is_not_a_number_is_refused_by_the_core_not_the_parser() {
+    let scene = Scene::new();
+    let printed = scene.cli(&[
+        "query",
+        "--asker",
+        "cli-test",
+        "--view",
+        "everything",
+        "--records",
+        "many",
+    ]);
+    assert_startup_failure(&scene, &printed, "startup.arguments_invalid");
+    let problem = printed.stderr[0]["problem"].as_str().unwrap();
+    assert!(problem.contains("query.budget_invalid"), "{problem}");
+}
+
+#[test]
+fn an_id_without_a_seq_is_refused_before_the_bootstrap_line() {
+    let scene = Scene::new();
+    let printed = scene.cli(&[
+        "open",
+        "01JD3KQ8Z6V9X2M4N7P1R3T5W8",
+        "--asker",
+        "cli-test",
+        "--view",
+        "everything",
+    ]);
+    assert_startup_failure(&scene, &printed, "startup.arguments_invalid");
+}
+
+#[test]
+fn open_with_no_ids_is_the_drill_downs_refusal() {
+    let scene = Scene::new();
+    let printed = scene.cli(&["open", "--asker", "cli-test", "--view", "everything"]);
+    assert_startup_failure(&scene, &printed, "startup.arguments_invalid");
+    let problem = printed.stderr[0]["problem"].as_str().unwrap();
+    assert!(problem.contains("open.records_missing"), "{problem}");
+}
+
+#[test]
+fn no_command_is_the_cores_unknown_command_startup_failure() {
+    let scene = Scene::new();
+    let printed = scene.cli(&[]);
+    assert_startup_failure(&scene, &printed, "startup.unknown_command");
+}
+
+#[test]
+fn a_read_declined_on_its_budget_exits_with_the_reads_status() {
+    let scene = Scene::new();
+    scene.seed();
+    // A digest cannot fit in one byte (core-digest.md, the decline): the read runs, is
+    // recorded, and ends 2 with one `query.over_budget` error.
+    let printed = scene.cli(&[
+        "query",
+        "--asker",
+        "cli-test",
+        "--view",
+        "everything",
+        "--bytes",
+        "1",
+    ]);
+    assert_eq!(printed.status, Some(2), "{printed:?}");
+    assert_eq!(printed.events(), ["run", "query", "end"], "{printed:?}");
+    assert_eq!(printed.stdout[2]["status"], 2);
+    let codes: Vec<&str> = printed
+        .stderr
+        .iter()
+        .map(|line| line["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(codes, ["query.over_budget"]);
+}
+
+#[test]
+fn a_refusal_that_cannot_reach_stderr_exits_with_the_sink_failure_status() {
+    // Codex on #425: spec §3.4, a protocol stream that fails (4) outranks the startup failure it
+    // would have reported (3). stderr is a pipe whose reading end is closed, for an argument the
+    // command refuses, a question the core refuses, and no command at all (the core's discovery
+    // start, whose outcome says `stderrRefused` apart from its status).
+    let scene = Scene::new();
+    let cases: [&[&str]; 3] = [
+        &[
+            "query",
+            "--asker",
+            "cli-test",
+            "--view",
+            "everything",
+            "--bogus",
+        ],
+        &["query", "--asker", "cli-test", "--view", "nope"],
+        &[],
+    ];
+    for args in cases {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let status = scene
+            .command(Path::new(env!("CARGO_BIN_EXE_parley-vous")))
+            .args(args)
+            .stderr(writer)
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(4), "{args:?}");
+    }
+}
+
+#[test]
+fn a_read_that_cannot_start_exits_3_with_its_line_or_4_when_stderr_refused_it() {
+    // Codex and CodeRabbit on #425: the read's own startup failure (spec §3.2), and §3.4's
+    // precedence of a failed stderr over it. Neither receipt location is writable.
+    use std::os::unix::fs::PermissionsExt;
+    let scene = Scene::new();
+    for dir in ["work", "state"] {
+        std::fs::set_permissions(scene.dir(dir), std::fs::Permissions::from_mode(0o500)).unwrap();
+    }
+    let args = ["query", "--asker", "cli-test", "--view", "everything"];
+    let printed = scene.cli(&args);
+    assert_eq!(printed.status, Some(3), "{printed:?}");
+    assert_eq!(printed.stderr.len(), 1, "{printed:?}");
+    assert_eq!(printed.stderr[0]["event"], "startup.failed", "{printed:?}");
+    assert!(printed.stdout.is_empty(), "{printed:?}");
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = scene
+        .command(Path::new(env!("CARGO_BIN_EXE_parley-vous")))
+        .args(args)
+        .stderr(writer)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(4));
+    for dir in ["work", "state"] {
+        std::fs::set_permissions(scene.dir(dir), std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+}

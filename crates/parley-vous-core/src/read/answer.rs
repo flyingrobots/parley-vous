@@ -23,7 +23,7 @@ use super::load::{Load, LoadOptions};
 use super::locate::{LocateError, resolve_cwd};
 use super::query::{AcceptedQuery, QueryRefusal, QueryRequest, plan_query};
 use super::rank::Ranking;
-use super::recorded::{Ports, settle, start_run};
+use super::recorded::{Ports, settle, start_run, unplaceable};
 use super::reply::answer;
 use crate::messages::Lens;
 use crate::port::{Clock, EnvError, Environment, Filesystem, Randomness, Streams};
@@ -195,9 +195,8 @@ pub enum QueryOutcome {
 /// Why a read that was accepted could not be answered.
 #[derive(Debug)]
 pub enum QueryError {
-    /// The working directory could not be had: nothing was written.
-    Cwd(LocateError),
-    /// The read's run could not start (§3.2): it said so, and nothing was read.
+    /// The read's run could not start (§3.2), a working directory that could not be read included
+    /// (flyingrobots/parley-vous#427): it said so, and nothing was read.
     Start(StartError),
     /// The environment could not be read for the run's secrets.
     Secrets(UnreadableVariable),
@@ -291,7 +290,11 @@ where
     };
     // The deadline is the whole read's, so its clock starts before anything else is read.
     let deadline = Deadline::start(accepted.budget().ms, clock);
-    let cwd = resolve_cwd(env, None).map_err(QueryError::Cwd)?;
+    let Ok(cwd) = resolve_cwd(env, None) else {
+        // Spec §3.2: the read's run cannot be placed, and says so (flyingrobots/parley-vous#427).
+        let mut ports = Ports { fs, clock, streams };
+        return Err(unplaceable(&mut ports, env, randomness, opts));
+    };
     accepted.infer_cwd(&cwd);
     // Placement, the load and the head all work from this one reading of the working directory,
     // which is what the query records: a host's directory can move between two readings.

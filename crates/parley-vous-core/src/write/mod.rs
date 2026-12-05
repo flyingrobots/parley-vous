@@ -210,6 +210,7 @@ mod secrets;
 mod shape;
 mod shape_table;
 mod start;
+mod unvalidated;
 mod withhold;
 
 pub use check::check_line;
@@ -249,6 +250,7 @@ pub use retain::{
     EligibleBy, HEAD_MEMBER_BUDGET, INCOMPLETE_GRACE_NANOS, NotRetained, Recovery, Retained,
     Retention, RetentionOutcome, StepWritten, Stop, StopAt, StrandCause, Stranded,
 };
+pub(crate) use run::CapturedFailure;
 pub use run::{ERROR_STATUS, Emitted, Ended, Route, Run, SIDECAR_THRESHOLD, SINK_FAILED_STATUS};
 pub use scrub::Scrub;
 pub use secrets::{REDACTED, SecretSet};
@@ -256,6 +258,7 @@ pub use start::{
     RelocationWritten, Reserved, STARTUP_FAILED_STATUS, StartConfig, StartError, StartFailed,
     Started, reserve_run, reserve_run_with_output,
 };
+pub use unvalidated::{RECORD_INVALID_CODE, RECORD_UNCHECKED_CODE};
 pub use withhold::{
     Check, REDACTION_CONFLICT_CODE, REDACTION_UNCHECKED_CODE, ScrubbedPointer, WITHHELD_STATUS,
     Withheld,

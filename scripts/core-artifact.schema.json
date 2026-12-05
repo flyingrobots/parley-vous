@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/parley-vous/tooling/parley-vous.tooling.core_artifact/1.0.0",
+  "title": "Packaged core identity check",
+  "type": "object",
+  "required": ["_schema", "event"],
+  "properties": {
+    "_schema": { "const": { "id": "parley-vous.tooling.core_artifact", "version": "1.0.0" } },
+    "event": { "enum": ["core.checked", "error"] },
+    "file": { "type": "string", "minLength": 1 },
+    "code": { "enum": ["release_gate.usage", "gate.artifact_mismatch", "core.pack_failed"] },
+    "problem": { "type": "string", "minLength": 1 }
+  },
+  "oneOf": [
+    { "properties": { "event": { "const": "core.checked" } }, "required": ["file"] },
+    { "properties": { "event": { "const": "error" } }, "required": ["code", "problem"] }
+  ],
+  "additionalProperties": false
+}

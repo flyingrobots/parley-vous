@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CaptureRequest",
+  "description": "A host captured stray process output before it reached the protocol streams.",
+  "type": "object",
+  "required": [
+    "contract",
+    "text"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "enum": [
+        "console_v1",
+        "stdout_v1",
+        "stderr_v1"
+      ],
+      "description": "The capture source selects the fixed receipt.step wording and detail keys."
+    },
+    "method": {
+      "type": "string",
+      "description": "The captured JavaScript console method. Required only for console_v1."
+    },
+    "text": {
+      "type": "string",
+      "description": "The captured text, scrubbed with the run’s declared secrets."
+    }
+  }
+}

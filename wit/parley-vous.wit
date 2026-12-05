@@ -81,8 +81,29 @@ interface types {
 ///   directory open to read refuses `open-dir-to-read` with `other`, and the tree has no digest. A
 ///   handle `open-dir-to-read` issued refuses `create-new-in`, `append-in` and `remove-in`.
 ///
-/// A host that can do neither answers false and refuses every operation here with `other`, as the
-/// trait's defaults do. A handle the host did not issue, or has closed, is refused with `other`;
+/// - Retention beneath the receipt's held directory (spec §5.1). `read-at-in` reads a window of a
+///   file beneath a handle, as `read-at` does, found as `read-in` finds it: no component, the file
+///   included, followed if it is a link. `rename-in` gives the entry at `from` the name `to`, both
+///   beneath the same handle and resolved with containment on every component and no link
+///   followed, in one atomic step that never replaces anything at `to`: the entry itself moves, a
+///   link included, never what it points to (`renameat2` with `RENAME_NOREPLACE` on Linux,
+///   `renameatx_np` with `RENAME_EXCL` on macOS; never plain `renameat`, which replaces, and never
+///   `link` then `unlink`). It answers `already-exists` when anything is at `to`, a dangling link
+///   included, `not-found` when nothing is at `from`, `invalid-path` for a name that is not names,
+///   and `other` when a component on the way is a link or `to` is at or beneath `from`; on any
+///   error nothing moved. `remove-dir-all-in` removes the directory at `relative` and everything
+///   under it, walking it through descriptors (`openat` with `O_NOFOLLOW | O_DIRECTORY` on each
+///   subdirectory, `unlinkat` on each entry), so a link at `relative` or inside is removed and what
+///   it points to is never touched; it answers `not-found` when nothing is there and `other` when
+///   it is a file, a component on the way is a link, or an entry could not be removed (some may
+///   already be gone: the removal is not atomic). `supports-rename-in` and
+///   `supports-remove-dir-all-in` say whether the host keeps those two obligations. They are
+///   capability queries, answered without touching the filesystem and never learned by trying an
+///   operation and reading its error. A host that answers false to either has no retention, live
+///   or dry. A handle `open-dir-to-read` issued refuses `rename-in` and `remove-dir-all-in`.
+///
+/// A host that can do none of these answers false and refuses every operation here with `other`, as
+/// the trait's defaults do. A handle the host did not issue, or has closed, is refused with `other`;
 /// `close-dir` ignores one.
 interface filesystem {
   use types.{access, if-absent, file-metadata, entry-metadata, dir-handle, byte-window, fs-error};
@@ -108,6 +129,11 @@ interface filesystem {
   list-dir-in: func(dir: dir-handle, relative: string) -> result<list<string>, fs-error>;
   read-in: func(dir: dir-handle, relative: string) -> result<list<u8>, fs-error>;
   append-in: func(dir: dir-handle, relative: string, bytes: list<u8>) -> result<_, fs-error>;
+  read-at-in: func(dir: dir-handle, relative: string, window: byte-window) -> result<list<u8>, fs-error>;
+  rename-in: func(dir: dir-handle, %from: string, to: string) -> result<_, fs-error>;
+  remove-dir-all-in: func(dir: dir-handle, relative: string) -> result<_, fs-error>;
+  supports-rename-in: func() -> bool;
+  supports-remove-dir-all-in: func() -> bool;
 }
 
 /// The streams port: `Streams`. The error is the host's description; the core knows which
@@ -141,13 +167,20 @@ interface randomness {
   fill: func(len: u32) -> list<u8>;
 }
 
+/// Synchronous dispatch to a slot that the package owns. The core calls this import only when
+/// start selected that slot. Tool callback exceptions return a failed HookReply; a host trap
+/// invalidates the instance. The callback must not re-enter this module.
+interface callbacks {
+  /// The versioned HookRequest and HookReply are exact UTF-8 bridge JSON.
+  invoke: func(slot: u32, request: list<u8>) -> list<u8>;
+}
+
 /// The boundary's own check, beside `conformance`; a package calls `bridge`. Each probe function
-/// up to `fill` calls the port
-/// operation of the same name through the core's port trait, over the imports, and returns what
-/// the trait returned. An echo proves transport and ownership, not codes or field order: a host
-/// that lowers and lifts with the same wrong table gets its own value back. `conformance` checks
-/// those. The last two call a rule of the core over the ports, so a host can see which of the
-/// core's paths its answers take.
+/// up to `supports-remove-dir-all-in` calls the port operation of the same name through the core's
+/// port trait, over the imports, and returns what the trait returned. An echo proves transport and
+/// ownership, not codes or field order: a host that lowers and lifts with the same wrong table gets
+/// its own value back. `conformance` checks those. The last three call a rule of the core over the
+/// ports, so a host can see which of the core's paths its answers take.
 interface probe {
   use types.{stream-name, access, if-absent, file-metadata, entry-metadata, dir-handle, byte-window, fs-error, env-error, stream-error, placed};
 
@@ -179,6 +212,11 @@ interface probe {
   list-dir-in: func(dir: dir-handle, relative: string) -> result<list<string>, fs-error>;
   read-in: func(dir: dir-handle, relative: string) -> result<list<u8>, fs-error>;
   append-in: func(dir: dir-handle, relative: string, bytes: list<u8>) -> result<_, fs-error>;
+  read-at-in: func(dir: dir-handle, relative: string, window: byte-window) -> result<list<u8>, fs-error>;
+  rename-in: func(dir: dir-handle, %from: string, to: string) -> result<_, fs-error>;
+  remove-dir-all-in: func(dir: dir-handle, relative: string) -> result<_, fs-error>;
+  supports-rename-in: func() -> bool;
+  supports-remove-dir-all-in: func() -> bool;
   /// The core's `write::digest_tree` of the directory at `root`, with nothing excluded and no
   /// secret declared: the tree's digest, or the error that left it without one.
   digest-tree: func(root: string) -> result<string, fs-error>;
@@ -186,6 +224,14 @@ interface probe {
   /// receipt was created, empty, or the startup failure's problem. The directory it held open is
   /// let go before this returns.
   place-receipt: func(run: string) -> result<placed, string>;
+  /// The core's `Run::retain` (spec §5.1) for one run of the tool `tool` in the host's working
+  /// directory, with no secret declared: the run is reserved and bootstrapped, writes a head that
+  /// declares `create`, `append` and `delete` bookkeeping over its receipt directory (a dry run
+  /// when `dry-run`), retains the `keep` newest of the tool's receipts, and ends with status 0.
+  /// The ok string is the retention outcome as the core's `Debug` prints it, for a test to read,
+  /// never a program; the error says which step failed. A `keep` of 0 is refused with no call to
+  /// the host.
+  retain: func(tool: string, keep: u64, dry-run: bool) -> result<string, string>;
 }
 
 /// Known answers, fixed in the core by Rust variant and field name rather than by code, so a host
@@ -239,15 +285,34 @@ interface bridge {
   /// bytes it pins, before any other call, and touches no port to do it.
   identity: func() -> list<u8>;
   /// Starts a run of the tool a `ToolDeclaration` describes, with a `StartConfiguration` (its
-  /// `argv` after the program's name, its session and `inv`): a `StartOutcome`. `run.started` holds
+  /// `argv` after the program's name, its session, resolved arguments and declared inputs): a
+  /// `StartOutcome`. With inputs, the content-derived `inv` is deferred to `receipt.inputs` at
+  /// settlement. With none, startup accepts an explicit `inv` or computes it. `run.started` holds
   /// the open run's handle and the bootstrap line; `run.discovered` (`--schema`, `--help`), a
   /// `startup.` code (status 3) and `run.abandoned` (status 4) are runs already over, with no handle.
+  /// After the receipt head, apply any declared retention.count and the active history stream’s
+  /// retention before discovery or handler entry. The core enforces host capabilities and dry runs.
+  /// Optional presentSources carries only the selected command’s resolved source names.
+  /// Buffered captured output is written after the head and before retention or discovery.
   start: func(declaration: list<u8>, configuration: list<u8>) -> list<u8>;
   /// Writes one record of the open run `run`, an `EmitRequest` (the record, with its `_schema` pair
-  /// and no `t`, `seq` or `run`, and the route): an `EmitOutcome`. `write.written` holds the line as
-  /// written, and the `sidecar` line when the record was stored beside the receipt; a refusal is the
-  /// writer's code, with the run as the writer leaves it.
+  /// and no `t`, `seq` or `run`, the route and optional `receiptExtra` members). The `EmitOutcome`
+  /// holds the line, its distinct `receiptCopy` when present, and the `sidecar` reference when
+  /// stored beside the receipt. Both inputs are caller data subject to the run's redaction rules.
+  /// A refusal is the writer's code, with the run as the writer leaves it.
   emit: func(run: run-handle, request: list<u8>) -> list<u8>;
+  /// Records captured output in the receipt alone. CaptureRequest selects a console method or
+  /// Python stream and supplies its text. EmitOutcome carries the scrubbed receipt.step.
+  capture: func(run: run-handle, request: list<u8>) -> list<u8>;
+  /// Reports a package diagnostic from UncaughtRequest, returning an EmitOutcome.
+  /// The versioned contract selects the writer's fixed handler, writer-failure or exit code.
+  /// Optional JavaScript stack or Python traceback text is scrubbed and kept in the receipt.
+  /// Failure to deliver a required diagnostic fixes exit status at four. unreported_v1 records
+  /// that loss without emitting a line; reporting_failure_v1 also writes the outer error.
+  uncaught: func(run: run-handle, request: list<u8>) -> list<u8>;
+  /// Observes or settles a run's declared inputs (§2.2). InputRequest and InputOutcome carry
+  /// the action, exact bytes as hexadecimal for read/supply, and scrubbed descriptors at finalise.
+  input: func(run: run-handle, request: list<u8>) -> list<u8>;
   /// Ends the run `run` with the tool's exit `status`: an `EndOutcome`. `run.ended` holds the status
   /// the process exits with and the `end` line; a reserved status the run has not earned is
   /// `write.reserved_status` and the run stays open. The handle stays open until `close`.
@@ -260,18 +325,21 @@ interface bridge {
   /// `bridge.run_open` and stays open.
   close: func(run: run-handle) -> list<u8>;
   /// Makes a read, a `ReadRequest` holding a `parley-vous.query@1.0.0` record: a `ReadAnswer`. The
-  /// read is a run of its own, recorded, ranked and ended within the call (`read.recorded`); a
-  /// refused question is its `query.` code, naming the fields under `/query`, and writes nothing.
+  /// optional `reader` names the package recording the read. Without it the core records the run
+  /// under its own name and version. A ranked read returns the emitted lens in `answer`. A
+  /// query with `records` returns one outcome per ID in `opened`, in order including duplicates.
+  /// The IDs supply the record bound. A refused question names its fields under `/query`.
   read: func(request: list<u8>) -> list<u8>;
 }
 
-/// The core module: the five ports imported, the core's API exported.
+/// The five ports and the package callback dispatcher are imports; the core API is exported.
 world core {
   import filesystem;
   import streams;
   import clock;
   import environment;
   import randomness;
+  import callbacks;
 
   export probe;
   export conformance;

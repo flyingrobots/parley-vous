@@ -185,6 +185,13 @@ jobs:
       # suites skip, and a renamed variable or an unset expression would leave this job green with
       # nothing run. CI=true is not the switch: the checks job's root `bun test` runs these files
       # with no module and skips them.
+      - run: bun install --frozen-lockfile
+      - name: Verify the packaged native crates outside the checkout
+        run: python3 scripts/check-rust-packages.py
+      - name: Check an installed native Rust tool with the doctor
+        run: python3 scripts/check-rust-adapter.py
+      - name: Refuse incompatible linked Rust cores
+        run: python3 scripts/check-native-identity.py
       - run: bun test crates/parley-vous-wasm/test
         env:
           PARLEY_VOUS_REQUIRE_WASM: "1"

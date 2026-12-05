@@ -45,19 +45,35 @@ pub(super) struct Shape {
 /// The generated schema of each payload an operation takes.
 pub(super) const TOOL_DECLARATION: Shape = Shape {
     name: "ToolDeclaration",
-    schema: include_str!("../../../../generated/bridge/ToolDeclaration.schema.json"),
+    schema: include_str!("../../schema-data/generated/bridge/ToolDeclaration.schema.json"),
 };
 pub(super) const START_CONFIGURATION: Shape = Shape {
     name: "StartConfiguration",
-    schema: include_str!("../../../../generated/bridge/StartConfiguration.schema.json"),
+    schema: include_str!("../../schema-data/generated/bridge/StartConfiguration.schema.json"),
+};
+pub(super) const HOOK_REPLY: Shape = Shape {
+    name: "HookReply",
+    schema: include_str!("../../schema-data/generated/bridge/HookReply.schema.json"),
+};
+pub(super) const CAPTURE_REQUEST: Shape = Shape {
+    name: "CaptureRequest",
+    schema: include_str!("../../schema-data/generated/bridge/CaptureRequest.schema.json"),
+};
+pub(super) const UNCAUGHT_REQUEST: Shape = Shape {
+    name: "UncaughtRequest",
+    schema: include_str!("../../schema-data/generated/bridge/UncaughtRequest.schema.json"),
+};
+pub(super) const INPUT_REQUEST: Shape = Shape {
+    name: "InputRequest",
+    schema: include_str!("../../schema-data/generated/bridge/InputRequest.schema.json"),
 };
 pub(super) const EMIT_REQUEST: Shape = Shape {
     name: "EmitRequest",
-    schema: include_str!("../../../../generated/bridge/EmitRequest.schema.json"),
+    schema: include_str!("../../schema-data/generated/bridge/EmitRequest.schema.json"),
 };
 pub(super) const READ_REQUEST: Shape = Shape {
     name: "ReadRequest",
-    schema: include_str!("../../../../generated/bridge/ReadRequest.schema.json"),
+    schema: include_str!("../../schema-data/generated/bridge/ReadRequest.schema.json"),
 };
 
 /// Reads `bytes` as the payload `shape` describes, into its generated type.
@@ -143,30 +159,31 @@ pub(super) fn pair<'v>(member: &'v Value, at: &str) -> Result<(&'v str, &'v str)
 /// reads a payload with `serde_json`'s `raw_value`, which would read an object whose first key is
 /// its private token as other JSON.
 pub(super) fn member_text<'t>(text: &'t str, name: &str) -> Option<&'t str> {
+    object_members(text).find_map(|(key, value)| (key == name).then_some(value))
+}
+
+/// The top-level members of an already validated object, in source order, with each value's
+/// original spelling. Strings, nested objects and escaped member names are scanned once.
+pub(super) fn object_members(text: &str) -> impl Iterator<Item = (String, &str)> {
     let bytes = text.as_bytes();
-    let mut at = skip_space(bytes, 0);
-    if bytes.get(at) != Some(&b'{') {
-        return None;
-    }
-    at = skip_space(bytes, at + 1);
-    loop {
-        let key_end = string_end(bytes, at)?;
-        let key: String = serde_json::from_str(text.get(at..key_end)?).ok()?;
-        at = skip_space(bytes, key_end);
-        if bytes.get(at) != Some(&b':') {
+    let start = skip_space(bytes, 0);
+    let mut at = (bytes.get(start) == Some(&b'{')).then(|| skip_space(bytes, start + 1));
+    core::iter::from_fn(move || {
+        let from = at.take()?;
+        let key_end = string_end(bytes, from)?;
+        let key = serde_json::from_str(text.get(from..key_end)?).ok()?;
+        let colon = skip_space(bytes, key_end);
+        if bytes.get(colon) != Some(&b':') {
             return None;
         }
-        at = skip_space(bytes, at + 1);
-        let end = value_end(bytes, at)?;
-        if key == name {
-            return text.get(at..end);
+        let start = skip_space(bytes, colon + 1);
+        let end = value_end(bytes, start)?;
+        let next = skip_space(bytes, end);
+        if bytes.get(next) == Some(&b',') {
+            at = Some(skip_space(bytes, next + 1));
         }
-        at = skip_space(bytes, end);
-        if bytes.get(at) != Some(&b',') {
-            return None;
-        }
-        at = skip_space(bytes, at + 1);
-    }
+        Some((key, text.get(start..end)?))
+    })
 }
 
 fn skip_space(bytes: &[u8], mut at: usize) -> usize {

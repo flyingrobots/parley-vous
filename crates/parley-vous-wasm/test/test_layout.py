@@ -127,6 +127,14 @@ class LayoutTest(unittest.TestCase):
         self.fake.put(0, "01 00 00 00 01 04 00 00 02 00 00 00")
         self.assertEqual(h._lift_placed_result(self.mem, 0), h.Err("/r"))
 
+    def test_string_result_lift(self) -> None:
+        # result<string, string>, 12 bytes, align 4: the ok string and the err string both at 4.
+        self.fake.put(1025, "6f 6b")
+        self.fake.put(0, "00 00 00 00 01 04 00 00 02 00 00 00")
+        self.assertEqual(h._lift_string_result(self.mem, 0), h.Ok("ok"))
+        self.fake.put(0, "01")
+        self.assertEqual(h._lift_string_result(self.mem, 0), h.Err("ok"))
+
     def test_string_list_image(self) -> None:
         h._lower_fs(self.mem, 0, h.Ok(["a", "é"]), lambda at, ok: self.mem.set_pair(at, self.mem.put_string_list(ok)))
         self.assertEqual(self.fake.hex(0, 16), f"{Z8} 04 04 00 00 02 00 00 00")
