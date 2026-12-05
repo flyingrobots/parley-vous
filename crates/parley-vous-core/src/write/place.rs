@@ -436,15 +436,24 @@ fn create_receipt<F: Filesystem>(
     dir: &str,
     path: &str,
     left: &mut Leftovers,
-) -> Result<Option<DirHandle>, Unmade> {
+    secrets: &SecretSet,
+) -> Result<(Option<DirHandle>, String), Unmade> {
     let name = path.rsplit('/').next().unwrap_or(path);
     let run = name.strip_suffix(".jsonl").unwrap_or(name);
-    let held = if fs.creates_anchored() {
+    // The directory the receipt is named in: the canonical one placement opened, on a host that
+    // holds directories open, so the announced path is where the receipt is, not the alias it was
+    // given (flyingrobots/parley-vous#302).
+    let (held, announced) = if fs.creates_anchored() {
         // The directory is held open FIRST, at its canonical path (which resolves a link placement
         // accepted), and the receipt is created through that handle, as is everything after it. A
         // host that holds directories open and cannot hold this one has failed this location:
         // there is no silent switch to creating by path.
         let canonical = fs.canonicalize(dir).map_err(|_| Unmade::Failed)?;
+        // The canonical path is the one announced: one that carries a declared secret (a link's
+        // target the alias did not show) cannot be printed, so this location is not used.
+        if secrets.occurs_in(&join(&canonical, name)) {
+            return Err(Unmade::Failed);
+        }
         let held = fs.open_dir(&canonical).map_err(|_| Unmade::Failed)?;
         // The host leaves nothing it created when a create fails, and what is at the name now may
         // be another's: nothing is removed here. A create can fail before its exclusive
@@ -460,7 +469,7 @@ fn create_receipt<F: Filesystem>(
             fs.close_dir(held);
             return Err(unmade);
         }
-        Some(held)
+        (Some(held), canonical)
     } else {
         if let Err(e) = fs.create_new(path, b"", Access::Default) {
             if e.kind() == FsErrorKind::AlreadyExists {
@@ -477,7 +486,7 @@ fn create_receipt<F: Filesystem>(
             }
             return Err(Unmade::Retired);
         }
-        None
+        (None, String::from(dir))
     };
     let listed = match held {
         Some(dir) => fs.list_dir_in(dir, ""),
@@ -485,7 +494,7 @@ fn create_receipt<F: Filesystem>(
     };
     let verdict = match listed {
         Ok(names) if names.iter().any(|n| holds(n, run)) => Unmade::Held,
-        Ok(_) => return Ok(held),
+        Ok(_) => return Ok((held, announced)),
         Err(_) => Unmade::Unlisted,
     };
     let gone = take_back(fs, held, name, path, left);
@@ -716,8 +725,8 @@ fn try_repo<F: Filesystem>(
         )
         .into());
     }
-    let handle = match create_receipt(fs, &repo_dir, &repo_path, left) {
-        Ok(handle) => handle,
+    let (handle, repo_dir) = match create_receipt(fs, &repo_dir, &repo_path, left, secrets) {
+        Ok(placed) => placed,
         Err(Unmade::Held) => return Err(RepoMiss::Held(repo_dir)),
         Err(Unmade::Retired) => {
             let why = Relocation::new(
@@ -768,8 +777,8 @@ fn try_repo<F: Filesystem>(
     };
     Ok(Place {
         kind: Where::Repo,
+        path: join(&repo_dir, &format!("{run}.jsonl")),
         dir: repo_dir,
-        path: repo_path,
         relocated: None,
         left_behind: Vec::new(),
         ignore_created: None,
@@ -783,10 +792,11 @@ fn reserve<F: Filesystem>(
     dir: &str,
     path: &str,
     left: &mut Leftovers,
-) -> Result<Option<DirHandle>, Unmade> {
+    secrets: &SecretSet,
+) -> Result<(Option<DirHandle>, String), Unmade> {
     fs.create_dir_all(dir, Access::Default)
         .map_err(|_| Unmade::Failed)?;
-    create_receipt(fs, dir, path, left)
+    create_receipt(fs, dir, path, left, secrets)
 }
 
 /// The outcome of an id retired in the state directory `dir`: why, for the run's failure if no id
@@ -1033,8 +1043,8 @@ pub(crate) fn place_new<F: Filesystem, E: Environment>(
             left.files,
         ));
     }
-    let handle = match reserve(fs, &state_dir, &state_path, &mut left) {
-        Ok(handle) => handle,
+    let (handle, state_dir) = match reserve(fs, &state_dir, &state_path, &mut left, secrets) {
+        Ok(placed) => placed,
         Err(Unmade::Held) => return Err(left.held(state_dir)),
         // An id retired here is redrawn, and the reason is kept for the run's failure.
         Err(unmade @ (Unmade::Retired | Unmade::UnlistedLeft)) => {
@@ -1070,8 +1080,8 @@ pub(crate) fn place_new<F: Filesystem, E: Environment>(
     };
     Ok(Place {
         kind: Where::State,
+        path: join(&state_dir, &format!("{run}.jsonl")),
         dir: state_dir,
-        path: state_path,
         relocated: Some(*relocation),
         left_behind: left.files,
         ignore_created: left.ignore_created,
