@@ -34,6 +34,50 @@ fn run_with_count(b: &mut Bridge, w: &mut World, args: &Value, count: u64) -> Va
 }
 
 #[test]
+fn receipt_bookkeeping_covers_both_locations_and_the_actual_append() {
+    for fallback in [false, true] {
+        let mut w = World::new();
+        let mut b = Bridge::new();
+        let state = parley_vous_core::location::state_receipt_dir(&w.fs.0, &w.env, None)
+            .unwrap()
+            .unwrap();
+        let repo = "/work/.parley-vous/receipts";
+        let ignore = "/work/.parley-vous/.gitignore";
+        if fallback {
+            w.fs.0
+                .create_dir_all("/work/.parley-vous", Access::OwnerOnly)
+                .unwrap();
+            w.fs.0
+                .create_new(ignore, b"!receipts/\n", Access::OwnerOnly)
+                .unwrap();
+        }
+        let begun = run_with_count(&mut b, &mut w, &json!(["count", "--help"]), 2);
+        let file = begun["line"]["paths"]["receipt"].as_str().unwrap();
+        let actual = if fallback { state.as_str() } else { repo };
+        assert_eq!(file.rsplit_once('/').unwrap().0, actual);
+        let bytes = w.fs.0.read(file).unwrap();
+        let head: Value =
+            serde_json::from_slice(bytes.split(|&v| v == b'\n').next().unwrap()).unwrap();
+        let expected = json!([
+            {"op":"create","scope":format!("{repo}/")},
+            {"op":"create","scope":ignore},
+            {"op":"delete","scope":format!("{repo}/")},
+            {"op":"create","scope":format!("{state}/")},
+            {"op":"delete","scope":format!("{state}/")},
+            {"op":"append","scope":format!("{actual}/")}
+        ]);
+        assert_eq!(head["effects"]["bookkeeping"], expected);
+        let command = w
+            .stdout()
+            .lines()
+            .map(|s| serde_json::from_str::<Value>(s).unwrap())
+            .find(|line| line["event"] == "command")
+            .unwrap();
+        assert_eq!(command["effects"]["bookkeeping"], expected);
+    }
+}
+
+#[test]
 fn receipt_retention_runs_after_head_before_handler_and_respects_dry_run() {
     let mut w = World::new();
     let mut b = Bridge::new();
