@@ -2,7 +2,7 @@
 import type { InvocationPlan, ToolDeclaration } from "../bridge.generated.ts";
 import { loadBundledCore } from "../core-loader.ts";
 import { exactJson } from "../write/exact.ts";
-import type { ToolSpec } from "../write/tool.ts";
+import type { EmittedType, ToolSpec } from "../write/tool.ts";
 import { instantiateBridge, type Bridge, type Ports } from "./bridge.ts";
 import { nodePorts } from "./node-host.ts";
 import { response } from "./opened-run.ts";
@@ -13,12 +13,17 @@ export function loadWriterBridge(ports: Ports): Bridge {
   return loadBundledCore(new URL(path, import.meta.url), module => instantiateBridge(module, ports));
 }
 
-export function declareTool(spec: ToolSpec): Uint8Array {
+export function declareTool(spec: ToolSpec, purpose: "start" | "selection" = "start"): Uint8Array {
+  // Selection uses names. A tool's schema document is read during startup/discovery, where
+  // its serialization error can still be reported in the run and receipt.
+  const types = (declared: readonly EmittedType[]) => purpose === "selection"
+    ? declared.map(({ id, version }) => ({ id, version }))
+    : [...declared];
   const declaration: ToolDeclaration = {
-    tool: spec.name, version: spec.version, retention: spec.retention,
+    tool: spec.name, version: spec.version, ...(purpose === "start" ? { retention: spec.retention } : {}),
     commands: Object.entries(spec.commands).map(([name, command]) => ({
       name, intent: command.intent, effects: command.effects, secrets: [...(command.secrets ?? [])],
-      emits: [...command.emits], ...(command.errors === undefined ? {} : { errors: [...command.errors] }),
+      emits: types(command.emits), ...(command.errors === undefined ? {} : { errors: types(command.errors) }),
     })),
   };
   return Buffer.from(exactJson(declaration));
@@ -33,5 +38,5 @@ export function planInvocation(bridge: Bridge, declaration: Uint8Array, argv: re
 
 /** The public writer uses the same selection that the core-backed session asks for before start. */
 export function planPublicInvocation(spec: ToolSpec, argv: readonly string[], cwd: string): InvocationPlan {
-  return planInvocation(loadWriterBridge(nodePorts({ cwd })), declareTool(spec), argv);
+  return planInvocation(loadWriterBridge(nodePorts({ cwd })), declareTool(spec, "selection"), argv);
 }
