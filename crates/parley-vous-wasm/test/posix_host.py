@@ -11,6 +11,16 @@ other write beneath it, a create that publishes whole or not at all, and no writ
 clock, randomness and streams are what the test gives it, so a run's placement reads no real
 variable.
 
+Retention's operations (flyingrobots/parley-vous#358) keep the same obligations. ``rename_in`` is
+one call of the platform's no-replace rename relative to the two parents' descriptors, reached
+through ``ctypes``: ``renameat2`` with ``RENAME_NOREPLACE`` on Linux, ``renameatx_np`` with
+``RENAME_EXCL`` on macOS. Where neither is found the host answers ``supports-rename-in`` with
+false and refuses ``rename-in``; it never falls back to ``renameat``, which replaces.
+``remove_dir_all_in`` walks the directory through descriptors, each subdirectory opened with
+``O_NOFOLLOW | O_DIRECTORY`` and held to the trust rule, each entry removed with ``unlinkat``, so
+a link is removed and what it points to is never touched. Both capability queries are answered
+from what the platform offers, never by trying an operation.
+
 Handles are numbered from 1 and never reused. One divergence from the trait is deliberate and
 stricter: ``open_dir`` follows no symbolic link in its path, where the trait would check a link in
 the directory that holds it. The core passes the canonical path, so a link there means the path
@@ -19,12 +29,14 @@ changed since, and refusing it fails the location, which the core falls back fro
 
 from __future__ import annotations
 
+import ctypes
 import errno
 import fcntl
 import os
 import secrets
 import shutil
 import stat
+import sys
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
@@ -35,6 +47,46 @@ CLOEXEC = getattr(os, "O_CLOEXEC", 0)
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | CLOEXEC
 MODES = {"default": (0o666, 0o777), "owner-only": (0o600, 0o700)}
 LAST_HANDLE = 0xFFFF_FFFF
+
+# A rename beneath two directory descriptors that fails, and moves nothing, when anything is at the
+# new name: (from_parent, from_name, to_parent, to_name).
+NoReplaceRename = Callable[[int, str, int, str], None]
+
+# The flag each platform's call takes: Linux's RENAME_NOREPLACE, macOS's RENAME_EXCL.
+_NO_REPLACE = {"linux": ("renameat2", 1), "darwin": ("renameatx_np", 4)}
+
+
+def _find_no_replace_rename() -> Optional[NoReplaceRename]:
+    """This platform's atomic no-replace rename relative to directory descriptors, or None when
+    the C library has none (another platform, or a Linux C library older than ``renameat2``)."""
+    platform = "linux" if sys.platform.startswith("linux") else sys.platform
+    found = _NO_REPLACE.get(platform)
+    if found is None:
+        return None
+    name, flag = found
+    try:
+        call = getattr(ctypes.CDLL(None, use_errno=True), name)
+    except (AttributeError, OSError):
+        return None
+    call.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    call.restype = ctypes.c_int
+
+    def rename(from_parent: int, from_name: str, to_parent: int, to_name: str) -> None:
+        if call(from_parent, os.fsencode(from_name), to_parent, os.fsencode(to_name), flag) != 0:
+            code = ctypes.get_errno()
+            raise OSError(code, f"{name}: {os.strerror(code)}")
+
+    return rename
+
+
+NO_REPLACE_RENAME = _find_no_replace_rename()
+
+# What ``remove_dir_all_in`` walks with: every call relative to a descriptor, none following a link.
+CONTAINED_REMOVAL = (
+    {os.open, os.stat, os.unlink, os.rmdir} <= os.supports_dir_fd
+    and os.listdir in os.supports_fd
+    and os.stat in os.supports_follow_symlinks
+)
 
 
 class Refused(Exception):
@@ -158,8 +210,14 @@ class SecurePath:
 class PosixPorts:
     """The ports over a real POSIX filesystem, holding directories open."""
 
-    def __init__(self, cwd: str, env: Optional[Dict[str, str]] = None, home: Optional[str] = None) -> None:
+    def __init__(self, cwd: str, env: Optional[Dict[str, str]] = None, home: Optional[str] = None,
+                 rename: Optional[NoReplaceRename] = NO_REPLACE_RENAME,
+                 contained_removal: bool = CONTAINED_REMOVAL) -> None:
         self._cwd = cwd
+        # What the platform offers for retention; a test passes None or False to see a host that
+        # lacks one.
+        self._rename = rename
+        self._contained_removal = contained_removal
         self._env = dict(env or {})
         self._home = home
         self._held: Dict[int, Held] = {}
@@ -486,6 +544,124 @@ class PosixPorts:
             with os.fdopen(fd, "rb") as file:
                 return Ok(file.read())
         return self._beneath(dir_, relative, act, write=False)
+
+    def read_at_in(self, dir_: int, relative: str, window: Any) -> Any:
+        def act(held: Held, names: List[str]) -> Any:
+            parent = self._descend(held, names[:-1])
+            try:
+                fd = _open_regular(names[-1], os.O_RDONLY, parent, relative)
+            finally:
+                os.close(parent)
+            try:
+                return Ok(_read_window(fd, window.offset, window.max_len))
+            finally:
+                os.close(fd)
+        return self._beneath(dir_, relative, act, write=False)
+
+    # ---- retention's operations and its capability queries ----
+
+    def supports_rename_in(self) -> bool:
+        return self._rename is not None
+
+    def supports_remove_dir_all_in(self) -> bool:
+        return self._contained_removal
+
+    def rename_in(self, dir_: int, from_: str, to: str) -> Any:
+        rename = self._rename
+        to_names = _names(to)
+        if to_names is None:
+            return Err(FsError("invalid-path", to))
+
+        def act(held: Held, names: List[str]) -> Any:
+            if rename is None:
+                raise _other("this host cannot rename beneath an open directory without replacing")
+            if to_names[:len(names)] == names:
+                raise _other(f"{to} is at or beneath {from_}")
+            from_parent = self._descend(held, names[:-1])
+            try:
+                to_parent = self._descend(held, to_names[:-1])
+                try:
+                    rename(from_parent, names[-1], to_parent, to_names[-1])
+                finally:
+                    os.close(to_parent)
+            finally:
+                os.close(from_parent)
+            return Ok(None)
+        return self._beneath(dir_, from_, act, write=True)
+
+    def remove_dir_all_in(self, dir_: int, relative: str) -> Any:
+        def act(held: Held, names: List[str]) -> Any:
+            if not self._contained_removal:
+                raise _other("this host cannot remove a directory beneath an open directory")
+            parent = self._descend(held, names[:-1])
+            try:
+                mode = os.stat(names[-1], dir_fd=parent, follow_symlinks=False).st_mode
+                if stat.S_ISLNK(mode):
+                    os.unlink(names[-1], dir_fd=parent)
+                    return Ok(None)
+                if not stat.S_ISDIR(mode):
+                    raise _other(f"{relative} is not a directory")
+                try:
+                    fd = os.open(names[-1], DIRECTORY, dir_fd=parent)
+                except OSError as error:
+                    raise _other(f"{relative} is a link or not a directory: {error}") from error
+                try:
+                    self._empty(fd, relative)
+                finally:
+                    os.close(fd)
+                os.rmdir(names[-1], dir_fd=parent)
+            except OSError as error:
+                if error.errno == errno.ENOENT:
+                    raise
+                raise _other(f"{relative} could not be wholly removed (some entries may be gone): {error}") from error
+            finally:
+                os.close(parent)
+            return Ok(None)
+        return self._beneath(dir_, relative, act, write=True)
+
+    def _empty(self, fd: int, at: str) -> None:
+        """Removes everything in the directory ``fd`` holds, through descriptors: a link or a file
+        is unlinked, never followed, and a subdirectory is opened with no link followed, held to
+        the trust rule, emptied and removed. An entry already gone is not an error."""
+        if not self._rule.owned(fd):
+            raise _other(f"{at} is not this user's alone")
+        for name in os.listdir(fd):
+            try:
+                mode = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode
+                if not stat.S_ISDIR(mode):
+                    os.unlink(name, dir_fd=fd)
+                    continue
+                try:
+                    child = os.open(name, DIRECTORY, dir_fd=fd)
+                except OSError as error:
+                    if error.errno == errno.ENOENT:
+                        raise
+                    raise _other(f"{at}/{name} is a link or not a directory: {error}") from error
+                try:
+                    self._empty(child, f"{at}/{name}")
+                finally:
+                    os.close(child)
+                os.rmdir(name, dir_fd=fd)
+            except FileNotFoundError:
+                continue
+
+
+def _read_window(fd: int, offset: int, max_len: int) -> bytes:
+    """Up to ``max_len`` bytes of the file ``fd`` holds from ``offset``: what is there, never a
+    buffer of ``max_len`` made before the file's length is known."""
+    size = os.fstat(fd).st_size
+    if offset >= size:
+        return b""
+    want = min(max_len, size - offset)
+    chunks: List[bytes] = []
+    while want > 0:
+        chunk = os.pread(fd, want, offset)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        offset += len(chunk)
+        want -= len(chunk)
+    return b"".join(chunks)
 
 
 def _publish(parent: int, name: str, data: bytes, mode: int, rule: SecurePath) -> Any:
