@@ -74,7 +74,7 @@ use alloc::vec::Vec;
 use super::candidates::{
     Judgement, Seen, SidecarName, eligible, head_is_of_run, head_tool, judge, observe, sidecar_name,
 };
-use super::{Recovery, RetentionOutcome, Stranded};
+use super::{Recovery, RetentionOutcome, Stop, StopAt, StrandCause, Stranded};
 use crate::port::{DirHandle, EntryKind, Filesystem, FsErrorKind, Randomness, UnixNanos};
 use crate::write::line::RunId;
 
@@ -215,7 +215,10 @@ impl Deleting<'_> {
             unfinished: tally.unfinished,
             left: tally.left,
             spared: tally.spared,
-            stopped,
+            stopped: stopped.then_some(Stop {
+                at: StopAt::Deletion,
+                kind: FsErrorKind::Other,
+            }),
             stranded: tally.stranded,
         }
     }
@@ -280,6 +283,7 @@ impl Deleting<'_> {
                     tally.stranded.push(Stranded {
                         receipt: bundle.stem.clone(),
                         quarantined_as: bundle.sidecars.clone(),
+                        cause: StrandCause::NameTaken,
                     });
                     return Fate::Stopped;
                 }
@@ -354,6 +358,7 @@ impl Deleting<'_> {
                 stranded.push(Stranded {
                     receipt: bundle.stem.clone(),
                     quarantined_as: bundle.sidecars.clone(),
+                    cause: StrandCause::NameTaken,
                 });
             }
         }
@@ -377,6 +382,7 @@ impl Deleting<'_> {
             stranded.push(Stranded {
                 receipt: bundle.stem.clone(),
                 quarantined_as: bundle.sidecars.clone(),
+                cause: StrandCause::NameTaken,
             });
         }
     }
@@ -408,6 +414,7 @@ fn give_name_back<F: Filesystem>(
         stranded.push(Stranded {
             receipt: String::from(name),
             quarantined_as: String::from(quarantine),
+            cause: StrandCause::NameTaken,
         });
     }
     back
@@ -535,6 +542,7 @@ impl Part<'_> {
         Stranded {
             receipt: self.original(),
             quarantined_as: String::from(self.name),
+            cause: StrandCause::NameTaken,
         }
     }
 }

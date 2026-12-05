@@ -5,8 +5,13 @@ use alloc::string::String;
 
 use serde_json::{Map, Value};
 
-use super::{NotRetained, Recovery, Retention, RetentionOutcome, Stranded};
+use alloc::vec::Vec;
+
+use super::{
+    NotRetained, Recovery, Retention, RetentionOutcome, Stop, StopAt, StrandCause, Stranded,
+};
 use crate::messages::{ReceiptStep, SchemaRef};
+use crate::port::FsErrorKind;
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 
@@ -15,14 +20,101 @@ const SPARED_BECAUSE: &str = "; the bundles in spared have something other than 
 
 impl Stranded {
     fn to_value(&self) -> Value {
-        let mut both = Map::new();
-        both.insert(String::from("receipt"), Value::String(self.receipt.clone()));
-        both.insert(
+        let mut entry = Map::new();
+        entry.insert(String::from("receipt"), Value::String(self.receipt.clone()));
+        entry.insert(
             String::from("quarantined_as"),
             Value::String(self.quarantined_as.clone()),
         );
-        Value::Object(both)
+        entry.insert(
+            String::from("cause"),
+            Value::String(String::from(cause_name(self.cause))),
+        );
+        Value::Object(entry)
     }
+}
+
+/// A stranded entry's cause, as the step names it.
+fn cause_name(cause: StrandCause) -> &'static str {
+    match cause {
+        StrandCause::NameTaken => "name_taken",
+        StrandCause::OwnershipUnconfirmed => "ownership_unconfirmed",
+        StrandCause::InspectionFailed => "inspection_failed",
+        StrandCause::HostError => "host_error",
+    }
+}
+
+/// What a stranded entry's cause says in the step's `because`.
+fn cause_text(cause: StrandCause) -> &'static str {
+    match cause {
+        StrandCause::NameTaken => "its name was taken meanwhile",
+        StrandCause::OwnershipUnconfirmed => {
+            "the receipt it would go back behind is not confirmed as its run's"
+        }
+        StrandCause::InspectionFailed => {
+            "it, or the receipt it would go back behind, could not be inspected"
+        }
+        StrandCause::HostError => "a host error refused to give it its name back",
+    }
+}
+
+/// The stranded entries' causes, each once, in the order first met, for `because`.
+fn stranded_because(stranded: &[Stranded]) -> String {
+    let mut causes: Vec<StrandCause> = Vec::new();
+    for entry in stranded {
+        if !causes.contains(&entry.cause) {
+            causes.push(entry.cause);
+        }
+    }
+    let texts: Vec<&str> = causes.into_iter().map(cause_text).collect();
+    alloc::format!(
+        "; the entries in stranded are left under their quarantine names and not deleted, because {}",
+        texts.join(", or ")
+    )
+}
+
+/// A stop, as the step's `detail.stopped` records it.
+fn stop_value(stop: Stop) -> Value {
+    let mut entry = Map::new();
+    entry.insert(
+        String::from("at"),
+        Value::String(String::from(at_name(stop.at))),
+    );
+    entry.insert(
+        String::from("kind"),
+        Value::String(String::from(kind_name(stop.kind))),
+    );
+    Value::Object(entry)
+}
+
+fn at_name(at: StopAt) -> &'static str {
+    match at {
+        StopAt::Recovery => "recovery",
+        StopAt::Scan => "scan",
+        StopAt::Judgment => "judgment",
+        StopAt::Quarantine => "quarantine",
+        StopAt::Deletion => "deletion",
+    }
+}
+
+fn kind_name(kind: FsErrorKind) -> &'static str {
+    match kind {
+        FsErrorKind::NotFound => "not_found",
+        FsErrorKind::AlreadyExists => "already_exists",
+        FsErrorKind::ShortWrite { .. } => "short_write",
+        FsErrorKind::NotUnicode => "not_unicode",
+        FsErrorKind::InvalidPath => "invalid_path",
+        FsErrorKind::Other => "other",
+    }
+}
+
+/// What a stop says in the step's `because`.
+fn stop_text(stop: Stop) -> String {
+    alloc::format!(
+        "a host error ({}) at {} stopped the pass: no later scan, judgment or deletion was made",
+        kind_name(stop.kind),
+        at_name(stop.at)
+    )
 }
 
 impl Recovery {
@@ -83,6 +175,13 @@ impl RetentionOutcome {
         let (decision, because) = match self {
             Self::WithinCount { .. } => return None,
             Self::NotPerformed(why) => not_performed(*why),
+            Self::Stopped(stop) => {
+                detail.insert(String::from("stopped"), stop_value(*stop));
+                (
+                    String::from("retention: stopped"),
+                    alloc::format!("{}; nothing was deleted (§5.1)", stop_text(*stop)),
+                )
+            }
             Self::InFlight { counted } => {
                 counts(&mut detail, *counted, count);
                 (
@@ -171,7 +270,7 @@ fn note_unfinished_parts(
     detail: &mut Map<String, Value>,
     because: &mut String,
     spared: &[String],
-    stopped: bool,
+    stopped: Option<Stop>,
     unfinished: &[String],
     stranded: &[Stranded],
 ) {
@@ -179,9 +278,10 @@ fn note_unfinished_parts(
         detail.insert(String::from("spared"), strings(spared));
         because.push_str(SPARED_BECAUSE);
     }
-    if stopped {
-        detail.insert(String::from("stopped"), Value::Bool(true));
-        because.push_str("; a host error stopped the pass, and no later bundle was touched");
+    if let Some(stop) = stopped {
+        detail.insert(String::from("stopped"), stop_value(stop));
+        because.push_str("; ");
+        because.push_str(&stop_text(stop));
     }
     if !unfinished.is_empty() {
         detail.insert(String::from("unfinished"), strings(unfinished));
@@ -194,9 +294,7 @@ fn note_unfinished_parts(
             String::from("stranded"),
             Value::Array(stranded.iter().map(Stranded::to_value).collect()),
         );
-        because.push_str(
-            "; the entries in stranded were moved aside and could not be deleted or given their names back, which were taken meanwhile, so each is left under its quarantine name and not deleted",
-        );
+        because.push_str(&stranded_because(stranded));
     }
 }
 

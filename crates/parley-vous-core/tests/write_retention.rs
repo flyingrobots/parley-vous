@@ -31,8 +31,8 @@ use parley_vous_core::port::{
 };
 use parley_vous_core::write::{
     DeclaredSecrets, HeadInput, NotRetained, Recovery, Refusal, Retained, Retention,
-    RetentionOutcome, Run, SecretSet, StartConfig, Stranded, build_head, collect_secret_values,
-    reserve_run,
+    RetentionOutcome, Run, SecretSet, StartConfig, Stop, StopAt, StrandCause, Stranded, build_head,
+    collect_secret_values, reserve_run,
 };
 use serde_json::{Map, Value, json};
 
@@ -413,7 +413,7 @@ fn retention_deletes_a_bundles_sidecar_directory_with_its_receipt() {
             unfinished: vec![],
             left: vec![],
             spared: vec![],
-            stopped: false,
+            stopped: None,
             stranded: vec![],
         }
     );
@@ -454,6 +454,8 @@ struct Racing {
     vanish: bool,
     /// Looking at a sidecar directory under its quarantine name fails.
     fail_sidecars_look: bool,
+    /// The first look at a receipt under its quarantine name (`.held`) fails.
+    fail_held_look_once: Cell<bool>,
     /// The receipt's `n`th read (counted from 1) fails.
     fail_read_nth: Option<u32>,
     reads: Cell<u32>,
@@ -497,6 +499,7 @@ impl Racing {
             refuse_receipt_rename: false,
             vanish: false,
             fail_sidecars_look: false,
+            fail_held_look_once: Cell::new(false),
             fail_read_nth: None,
             reads: Cell::new(0),
             crash_at_check: false,
@@ -681,6 +684,12 @@ impl Filesystem for Racing {
                 fs.set_time(at(0));
             }
         }
+        if relative.starts_with(".retention-")
+            && relative.strip_suffix(".held").is_some()
+            && self.fail_held_look_once.replace(false)
+        {
+            return Err(FsError::new(FsErrorKind::Other, "eio".into()));
+        }
         if self.fail_sidecars_look
             && relative.starts_with(".retention-")
             && relative.strip_suffix(".sidecars").is_some()
@@ -793,7 +802,7 @@ fn retention_spares_a_receipt_that_moved_since_the_decision() {
             unfinished: vec![],
             left: vec![],
             spared: vec![],
-            stopped: false,
+            stopped: None,
             stranded: vec![],
         }
     );
@@ -894,7 +903,7 @@ fn retention_counts_the_runs_own_receipt_and_never_deletes_it() {
             unfinished: vec![],
             left: vec![],
             spared: vec![],
-            stopped: false,
+            stopped: None,
             stranded: vec![],
         }
     );
@@ -953,7 +962,7 @@ fn the_tools_own_excess_is_still_expired_oldest_first_and_a_neighbours_receipts_
             unfinished: vec![],
             left: vec![],
             spared: vec![],
-            stopped: false,
+            stopped: None,
             stranded: vec![],
         }
     );
@@ -1054,7 +1063,10 @@ fn a_bundle_whose_sidecar_removal_fails_partway_is_reported_with_what_remains() 
             left: vec![format!("{DIR}/{}", aside[0])],
             spared: vec![],
             // Round 10, finding 5: a host error stops the pass.
-            stopped: true,
+            stopped: Some(Stop {
+                at: StopAt::Deletion,
+                kind: FsErrorKind::Other,
+            }),
             stranded: vec![],
         }
     );
@@ -1102,7 +1114,10 @@ fn a_receipt_that_cannot_be_removed_keeps_its_sidecars() {
             left: vec![format!("{DIR}/{}", file("STUCK"))],
             spared: vec![],
             // Round 10, finding 5: a host error stops the pass.
-            stopped: true,
+            stopped: Some(Stop {
+                at: StopAt::Deletion,
+                kind: FsErrorKind::Other,
+            }),
             stranded: vec![],
         }
     );
@@ -1163,7 +1178,7 @@ fn a_sidecar_name_that_is_a_link_spares_the_bundle_and_its_target() {
             unfinished: vec![],
             left: vec![],
             spared: vec![file("OLD")],
-            stopped: false,
+            stopped: None,
             stranded: vec![],
         }
     );
@@ -1397,7 +1412,7 @@ fn another_tools_receipt_swapped_in_before_the_deletion_is_not_deleted() {
             unfinished: vec![],
             left: vec![],
             spared: vec![],
-            stopped: false,
+            stopped: None,
             stranded: vec![],
         }
     );
@@ -1487,10 +1502,11 @@ fn another_tools_receipt_swapped_in_after_the_final_owner_read_is_not_deleted() 
             unfinished: vec![],
             left: vec![],
             spared: vec![],
-            stopped: false,
+            stopped: None,
             stranded: vec![Stranded {
                 receipt: rid("SWAP"),
                 quarantined_as: aside[0].clone(),
+                cause: StrandCause::OwnershipUnconfirmed,
             }],
         }
     );
@@ -1554,15 +1570,17 @@ fn a_file_whose_name_was_taken_meanwhile_is_left_under_its_quarantine_name_and_r
             unfinished: vec![],
             left: vec![],
             spared: vec![],
-            stopped: false,
+            stopped: None,
             stranded: vec![
                 Stranded {
                     receipt: file("SWAP"),
                     quarantined_as: held_aside.clone(),
+                    cause: StrandCause::NameTaken,
                 },
                 Stranded {
                     receipt: rid("SWAP"),
                     quarantined_as: sidecars_aside.clone(),
+                    cause: StrandCause::OwnershipUnconfirmed,
                 },
             ],
         }
@@ -1570,8 +1588,8 @@ fn a_file_whose_name_was_taken_meanwhile_is_left_under_its_quarantine_name_and_r
     assert_eq!(
         step_of(&retained)["detail"]["stranded"],
         json!([
-            {"receipt": file("SWAP"), "quarantined_as": held_aside},
-            {"receipt": rid("SWAP"), "quarantined_as": sidecars_aside}
+            {"receipt": file("SWAP"), "quarantined_as": held_aside, "cause": "name_taken"},
+            {"receipt": rid("SWAP"), "quarantined_as": sidecars_aside, "cause": "ownership_unconfirmed"}
         ])
     );
 }
@@ -2012,6 +2030,7 @@ fn a_crash_after_the_receipt_was_deleted_keeps_its_sidecars_stranded() {
         vec![Stranded {
             receipt: rid("SWAP"),
             quarantined_as: aside[0].clone(),
+            cause: StrandCause::OwnershipUnconfirmed,
         }]
     );
 }
@@ -2199,7 +2218,7 @@ fn a_file_at_the_sidecar_name_spares_the_bundle() {
             unfinished: vec![],
             left: vec![],
             spared: vec![file("OLD")],
-            stopped: false,
+            stopped: None,
             stranded: vec![],
         }
     );
@@ -2540,6 +2559,7 @@ fn sidecars_aside_behind_another_runs_receipt_stay_stranded() {
         vec![Stranded {
             receipt: rid("SWAP"),
             quarantined_as: aside,
+            cause: StrandCause::OwnershipUnconfirmed,
         }]
     );
 }
@@ -2671,6 +2691,7 @@ fn sidecars_do_not_follow_a_restored_receipt_of_another_run() {
         vec![Stranded {
             receipt: rid("SWAP"),
             quarantined_as: format!(".retention-{TOKEN}-{}.sidecars", rid("SWAP")),
+            cause: StrandCause::OwnershipUnconfirmed,
         }]
     );
 }
@@ -3023,12 +3044,22 @@ fn a_moved_sidecar_entry_that_cannot_be_looked_at_stays_quarantined() {
             unfinished: vec![],
             left: vec![],
             spared: vec![],
-            stopped: true,
+            stopped: Some(Stop {
+                at: StopAt::Quarantine,
+                kind: FsErrorKind::Other,
+            }),
             stranded: vec![Stranded {
                 receipt: rid("OLD"),
                 quarantined_as: aside[0].clone(),
+                cause: StrandCause::InspectionFailed,
             }],
         }
+    );
+    // Round 11, finding 4: the step says why, truthfully: not that the name was taken.
+    let because = step_of(&retained)["because"].as_str().unwrap().to_owned();
+    assert!(
+        because.contains("could not be inspected") && !because.contains("name was taken"),
+        "{because}"
     );
 }
 
@@ -3063,7 +3094,10 @@ fn a_host_error_quarantining_the_oldest_stops_the_pass() {
             unfinished: vec![],
             left: vec![],
             spared: vec![],
-            stopped: true,
+            stopped: Some(Stop {
+                at: StopAt::Quarantine,
+                kind: FsErrorKind::Other,
+            }),
             stranded: vec![],
         }
     );
@@ -3086,6 +3120,134 @@ fn a_tail_that_cannot_be_read_is_unconfirmed_not_in_flight() {
             counted: 2,
             in_flight: 0,
             unconfirmed: 1,
+        }
+    );
+}
+
+// Round 11, finding 1: a host error looking at the receipt under its quarantine name is not a
+// confirmed state: the receipt goes back, the pass stops, and the newer receipt is not deleted.
+#[test]
+fn a_host_error_checking_the_quarantined_receipt_stops_the_pass() {
+    let mut fs = memory();
+    plant(&mut fs, "OLDEST", "count", -3 * DAY_MS, true);
+    plant(&mut fs, "NEXT", "count", -2 * DAY_MS, true);
+    let racing = Racing::new(fs, "", 0);
+    racing.fail_held_look_once.set(true);
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 2);
+    let fs = w.fs.inner.into_inner();
+    assert!(
+        exists(&fs, &format!("{DIR}/{}", file("OLDEST"))),
+        "{:?}",
+        retained.outcome
+    );
+    assert!(exists(&fs, &format!("{DIR}/{}", file("NEXT"))));
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Deleted {
+            counted: 3,
+            receipts: vec![],
+            unfinished: vec![],
+            left: vec![],
+            spared: vec![],
+            stopped: Some(Stop {
+                at: StopAt::Quarantine,
+                kind: FsErrorKind::Other,
+            }),
+            stranded: vec![],
+        }
+    );
+}
+
+// Round 11, finding 2: a host error in recovery stops the pass before the scan: the receipt
+// recovery gave back is not deleted.
+#[test]
+fn a_host_error_in_recovery_stops_the_pass_before_the_scan() {
+    let mut w = world();
+    let stem = rid("SPLIT");
+    plant_bytes(
+        &mut w.fs,
+        &format!(".retention-{TOKEN}-{stem}.held"),
+        (planted("SPLIT", "count") + END_LINE).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let later = "f".repeat(32);
+    plant_bytes(
+        &mut w.fs,
+        &format!(".retention-{later}-{stem}.sidecars"),
+        b"a file",
+        -2 * DAY_MS,
+    );
+    // The first restore meets the fault at its source and its target and passes; the second
+    // restore's source fails, once.
+    w.fs.inject(
+        Op::Rename,
+        Paths::Under(DIR),
+        Fault::Refuse(FsErrorKind::Other, "eio".into()),
+        2,
+        Some(1),
+    )
+    .unwrap();
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert!(
+        exists(&w.fs, &format!("{DIR}/{}", file("SPLIT"))),
+        "{:?}",
+        retained.outcome
+    );
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Stopped(Stop {
+            at: StopAt::Recovery,
+            kind: FsErrorKind::Other,
+        })
+    );
+    assert_eq!(
+        retained.recovery.stranded,
+        vec![Stranded {
+            receipt: stem.clone(),
+            quarantined_as: format!(".retention-{later}-{stem}.sidecars"),
+            cause: StrandCause::HostError,
+        }]
+    );
+    let recorded = step_of(&retained);
+    assert_eq!(recorded["decision"], "retention: stopped");
+    assert_eq!(
+        recorded["detail"]["stopped"],
+        json!({"at": "recovery", "kind": "other"})
+    );
+}
+
+// Round 11, finding 3: a transient error reading a candidate's head is not "no longer this
+// tool's": it does not shrink the excess; it stops the pass, and every receipt remains.
+#[test]
+fn a_transient_head_read_error_stops_the_pass_and_deletes_nothing() {
+    let mut fs = memory();
+    plant(&mut fs, "OLDEST", "count", -3 * DAY_MS, true);
+    plant(&mut fs, "NEXT", "count", -2 * DAY_MS, true);
+    // Its reads: the head at the scan, then the head at the decision, which fails.
+    let mut racing = Racing::new(fs, &file("OLDEST"), 0);
+    racing.fail_read_nth = Some(2);
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 2);
+    let fs = w.fs.inner.into_inner();
+    assert!(exists(&fs, &format!("{DIR}/{}", file("OLDEST"))));
+    assert!(exists(&fs, &format!("{DIR}/{}", file("NEXT"))));
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::Deleted {
+            counted: 3,
+            receipts: vec![],
+            unfinished: vec![],
+            left: vec![],
+            spared: vec![],
+            stopped: Some(Stop {
+                at: StopAt::Judgment,
+                kind: FsErrorKind::Other,
+            }),
+            stranded: vec![],
         }
     );
 }

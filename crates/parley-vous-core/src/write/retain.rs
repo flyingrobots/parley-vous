@@ -253,6 +253,8 @@ pub enum RetentionOutcome {
         /// at their sidecar name.
         spared: Vec<String>,
     },
+    /// A host error stopped the pass before it deleted anything: in recovery or the scan.
+    Stopped(Stop),
     /// Bundles were deleted.
     Deleted {
         /// This tool's receipts in the directory.
@@ -269,9 +271,8 @@ pub enum RetentionOutcome {
         /// The receipt file names whose sidecar name holds something other than a directory (a
         /// file, a link): the whole bundle is spared, and nothing at either name is touched.
         spared: Vec<String>,
-        /// A host error while quarantining or deleting a bundle stopped the pass: no later
-        /// bundle was touched.
-        stopped: bool,
+        /// The host error that stopped the pass, if one did: no later bundle was touched.
+        stopped: Option<Stop>,
         /// Files retention moved aside to check and found were not this tool's eligible receipt,
         /// and could not move back because their name was taken meanwhile: each is left, never
         /// deleted, under its quarantine name.
@@ -282,10 +283,53 @@ pub enum RetentionOutcome {
 /// A file retention moved aside, found it must not delete, and could not give its name back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stranded {
-    /// The name it had, beneath the receipt directory, now held by another file.
+    /// The name it had, beneath the receipt directory.
     pub receipt: String,
     /// The name it is left under, beneath the receipt directory.
     pub quarantined_as: String,
+    /// Why it was not given its name back.
+    pub cause: StrandCause,
+}
+
+/// Why a quarantined entry stays under its quarantine name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StrandCause {
+    /// Its name was taken meanwhile: the rename back refused to replace what is there.
+    NameTaken,
+    /// Sidecars whose receipt is not confirmed as their run's: none is at the name, or the one
+    /// there is another run's or another tool's.
+    OwnershipUnconfirmed,
+    /// It, or the receipt it would go back behind, could not be looked at: a host error.
+    InspectionFailed,
+    /// The rename back failed with a host error.
+    HostError,
+}
+
+/// Where a host error stopped a pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StopAt {
+    /// Giving back what an interrupted pass left aside.
+    Recovery,
+    /// Listing and reading this tool's receipts.
+    Scan,
+    /// Looking at a candidate again at its decision.
+    Judgment,
+    /// Moving a bundle aside, or checking it under its quarantine name.
+    Quarantine,
+    /// Deleting a bundle under its quarantine names.
+    Deletion,
+}
+
+/// A host error that stopped a pass (rule 13): where, and its kind. No later scan, judgment or
+/// deletion was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stop {
+    /// The step it stopped at.
+    pub at: StopAt,
+    /// The error's kind, as the host reported it.
+    pub kind: FsErrorKind,
 }
 
 /// A `receipt.step` the run built, and whether the receipt took it.
