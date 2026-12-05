@@ -1,3 +1,4 @@
+import { describeException } from "./callback-error.ts";
 // The package-side lifetime of one prepared invocation. The core owns every output sink.
 import type { HookReply, HookRequest, InvocationSelection, StartConfiguration, StartOutcome, StartupResolution } from "../bridge.generated.ts";
 import { declareTool, loadWriterBridge, planInvocation } from "./writer-plan.ts";
@@ -48,16 +49,6 @@ export function invokeWriterHook(slot: number, bytes: Uint8Array, hooks: Hooks):
   }
 }
 
-function describe(thrown: unknown): { problem: string; stack?: string } {
-  try {
-    const error = thrown instanceof Error ? thrown : new Error(String(thrown));
-    let stack: string | undefined;
-    try { if (typeof error.stack === "string") stack = error.stack; } catch { /* optional host evidence */ }
-    return { problem: `uncaught ${error.name}: ${error.message || "(no message)"}`, ...(stack === undefined ? {} : { stack }) };
-  } catch {
-    return { problem: "uncaught value that could not be described" };
-  }
-}
 
 type Resolvers = Pick<MainOptions, "resolved" | "inputs">;
 
@@ -206,9 +197,9 @@ export async function conductCoreWriter(
       if (opened.ended) return 4;
       if (!(error instanceof ParleyRedactionConflict)) {
         const remedy = `this is a defect in the tool; report it with the receipt at ${opened.receiptPath}`;
-        try { opened.report({ contract: "uncaught_v1", ...describe(error), remedy }); }
+        try { opened.report({ contract: "uncaught_v1", ...describeException(error), remedy }); }
         catch (reporting) {
-          try { opened.report({ contract: "reporting_failure_v1", ...describe(reporting) }); }
+          try { opened.report({ contract: "reporting_failure_v1", ...describeException(reporting) }); }
           catch { opened.report({ contract: "unreported_v1" }); }
         }
       }

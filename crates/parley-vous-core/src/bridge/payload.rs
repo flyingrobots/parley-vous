@@ -79,6 +79,10 @@ pub(super) const EMIT_REQUEST: Shape = Shape {
     name: "EmitRequest",
     schema: include_str!("../../schema-data/generated/bridge/EmitRequest.schema.json"),
 };
+pub(super) const READER_VALIDATION_REPLY: Shape = Shape {
+    name: "ReaderValidationReply",
+    schema: include_str!("../../schema-data/generated/bridge/ReaderValidationReply.schema.json"),
+};
 pub(super) const READ_REQUEST: Shape = Shape {
     name: "ReadRequest",
     schema: include_str!("../../schema-data/generated/bridge/ReadRequest.schema.json"),

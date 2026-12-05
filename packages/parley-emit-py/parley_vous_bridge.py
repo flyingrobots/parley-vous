@@ -11,6 +11,7 @@ InteractiveStartupFailure = Literal['capture_directory', 'terminal', 'notificati
 InvocationDiscovery = Literal['help', 'schema']
 OpenedKind = Literal['opened', 'over_budget', 'sidecar_unavailable', 'run_not_found', 'seq_not_found']
 OpenedSidecarState = Literal['intact', 'missing', 'unreadable', 'digest_mismatch', 'bytes_mismatch', 'escapes_bundle', 'unparseable', 'number_unrepresentable', 'wrong_record', 'unchecked']
+ReaderValidationContract = Literal['integer_places_v1', 'validate_v1']
 Route = Literal['stdout', 'stderr', 'receipt']
 _AbortOutcomeRequired = TypedDict('_AbortOutcomeRequired', {'outcome': 'Outcome', 'left': List[str]})
 
@@ -335,10 +336,11 @@ class ReadAnswer(_ReadAnswerRequired, _ReadAnswerOptional):
     recorded: Whether the read's receipt confirmed its query record (spec §9): false means the next read may not find it. Present when the read was recorded or tried to be.
     left: Every part of a read's run that was given up and remains or may remain, its receipt first; present only on run.abandoned.
     """
-_ReadLoadOptionsOptional = TypedDict('_ReadLoadOptionsOptional', {'javascriptNumbers': bool, 'history': List[str], 'sidecars': bool, 'validate': bool}, total=False)
+_ReadLoadOptionsOptional = TypedDict('_ReadLoadOptionsOptional', {'validatorSlot': int, 'javascriptNumbers': bool, 'history': List[str], 'sidecars': bool, 'validate': bool}, total=False)
 
 class ReadLoadOptions(_ReadLoadOptionsOptional):
-    """javascriptNumbers: For drill-downs, hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation.
+    """validatorSlot: For drill-downs, the synchronous validator to consult before merging and once per merged record.
+    javascriptNumbers: For drill-downs, hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation.
     history: Additional history segments in caller order; paths may be relative to the read's working directory.
     sidecars: Whether to resolve and verify stored sidecars. Defaults to true.
     validate: Whether to run the core reader's shipped schema validator. Defaults to true.
@@ -368,6 +370,43 @@ _ReaderPackageRequired = TypedDict('_ReaderPackageRequired', {'name': str, 'vers
 class ReaderPackage(_ReaderPackageRequired):
     """name: The program name recorded in the read's bootstrap and receipt head.
     version: The version of the program recording the read.
+    """
+_ReaderPathRequired = TypedDict('_ReaderPathRequired', {'steps': List['ReaderPathStep']})
+
+class ReaderPath(_ReaderPathRequired):
+    """steps: Steps from the outer record, retaining the distinction between member names and array indices."""
+_ReaderPathStepOptional = TypedDict('_ReaderPathStepOptional', {'member': str, 'index': int}, total=False)
+
+class ReaderPathStep(_ReaderPathStepOptional):
+    """member: Object member name, including a numeric-looking name. Exactly one of member and index is set.
+    index: Array index.
+    """
+_ReaderValidationReplyRequired = TypedDict('_ReaderValidationReplyRequired', {'contract': ReaderValidationContract})
+_ReaderValidationReplyOptional = TypedDict('_ReaderValidationReplyOptional', {'places': List[ReaderPath], 'validation': Dict[str, Any], 'captured': List[CaptureRequest], 'problem': str, 'stack': str}, total=False)
+
+class ReaderValidationReply(_ReaderValidationReplyRequired, _ReaderValidationReplyOptional):
+    """The registered reader validator's synchronous reply to one core invocation.
+
+    contract: The versioned operation being answered.
+    places: For integer_places_v1, paths the caller identified as integer fields, in caller order.
+    validation: For validate_v1, the validator's state, schema and applicable errors, missing fields or reason.
+    captured: Console output captured while invoking this callback. The read records it on its own run.
+    problem: A callback exception. The read reports the error and settles its own receipt.
+    stack: Optional receipt-only stack for a callback exception.
+    """
+_ReaderValidationRequestRequired = TypedDict('_ReaderValidationRequestRequired', {'contract': ReaderValidationContract})
+_ReaderValidationRequestOptional = TypedDict('_ReaderValidationRequestOptional', {'source': str, 'places': List[ReaderPath], 'file': str, 'line': int, 'sidecarSha256': str, 'record': Dict[str, Any]}, total=False)
+
+class ReaderValidationRequest(_ReaderValidationRequestRequired, _ReaderValidationRequestOptional):
+    """The core asks the registered reader validator about numeric spellings before merging, or about one merged record.
+
+    contract: The versioned operation.
+    source: For integer_places_v1, the original JSON line so the caller sees the exact or partially representable value.
+    places: For integer_places_v1, the non-envelope fraction, exponent and negative-zero paths, in source order.
+    file: For validate_v1, the file and one-based line that supplied the merged record's base member order.
+    line: One-based line in file.
+    sidecarSha256: For a base restored from a verified sidecar, the digest identifying that source's member order.
+    record: For validate_v1, the merged record, including exact integer values.
     """
 _RunStateRequired = TypedDict('_RunStateRequired', {'outcome': Outcome})
 _RunStateOptional = TypedDict('_RunStateOptional', {'sinkFailed': bool, 'redactionRefused': bool, 'withheldFromHistory': int}, total=False)

@@ -65,7 +65,7 @@ pub(super) struct Inspection {
     /// The first member names repeated in one object, at any depth.
     pub(super) repeated: Vec<String>,
     pub(super) repeated_total: usize,
-    /// The numbers that are an integer field of some shipped pair, or the envelope's.
+    /// Shipped integer fields and, with a custom validator, every non-integer spelling.
     pub(super) hits: Vec<Hit>,
     /// The top-level `run`, when it is a string: decoded, or, when it holds a surrogate escape
     /// with no partner, as the line spelt it (`run_is_escaped`).
@@ -290,8 +290,8 @@ fn flush(units: &mut Vec<u32>, pending: &mut Vec<u8>, want: bool) {
     pending.clear();
 }
 
-fn step_for(key: String, tracked: usize) -> Seg {
-    if tracked < TRACKED_DEPTH {
+fn step_for(key: String, tracked: usize, limit: usize) -> Seg {
+    if tracked < limit {
         Seg::Key(key)
     } else {
         Seg::Deep
@@ -304,6 +304,8 @@ struct Walk<'a> {
     s: Scanner<'a>,
     text: &'a str,
     frames: Vec<Frame>,
+    custom: bool,
+    path_limit: usize,
     path: Vec<Seg>,
     out: Inspection,
 }
@@ -326,7 +328,7 @@ impl Walk<'_> {
                 self.out.repeated.push(name.text.clone());
             }
         }
-        Ok(step_for(name.text, tracked))
+        Ok(step_for(name.text, tracked, self.path_limit))
     }
 
     /// Past an opening `{` or `[`: an empty container is a complete value; otherwise a frame is
@@ -350,7 +352,7 @@ impl Walk<'_> {
         } else {
             self.frames.push(Frame::Array);
             self.out.depth = self.out.depth.max(self.frames.len());
-            let seg = if self.path.len() < TRACKED_DEPTH {
+            let seg = if self.path.len() < self.path_limit {
                 Seg::Item(0)
             } else {
                 Seg::Deep
@@ -378,8 +380,9 @@ impl Walk<'_> {
 
     fn number_value(&mut self) -> Result<(), NotJson> {
         let start = self.s.number()?;
-        if bounds::is_place_anywhere(&self.path)
-            && let Some(token) = self.text.get(start..self.s.at)
+        if let Some(token) = self.text.get(start..self.s.at)
+            && (bounds::is_place_anywhere(&self.path)
+                || (self.custom && !bounds::is_plain_integer(token)))
         {
             let order = self.out.hits.len();
             self.out.hits.push(Hit {
@@ -463,7 +466,7 @@ impl Walk<'_> {
 /// # Errors
 ///
 /// [`NotJson`] when it is not one JSON value.
-pub(super) fn inspect(text: &str) -> Result<Inspection, NotJson> {
+pub(super) fn inspect(text: &str, custom: bool) -> Result<Inspection, NotJson> {
     let mut walk = Walk {
         s: Scanner {
             text,
@@ -472,6 +475,10 @@ pub(super) fn inspect(text: &str) -> Result<Inspection, NotJson> {
             lone_surrogate: false,
         },
         text,
+        custom,
+        // The shipped schemas bind only shallow paths. A caller's integer-place callback
+        // can name any depth, even on a line the reader will subsequently hold back.
+        path_limit: if custom { usize::MAX } else { TRACKED_DEPTH },
         frames: Vec::new(),
         path: Vec::new(),
         out: Inspection {

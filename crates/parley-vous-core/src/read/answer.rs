@@ -220,6 +220,11 @@ pub enum QueryError {
         /// gone.
         left: Vec<String>,
     },
+    /// A reader validator failed. Its error was reported by the read and its receipt settled.
+    Validator {
+        /// Exit status after reporting.
+        status: u8,
+    },
     /// The receipts could not be located; the run reported it and ended with `status`.
     Load {
         /// Why.

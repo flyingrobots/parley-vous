@@ -34,6 +34,10 @@ impl Dispatcher {
         Self(Arc::new(dispatch))
     }
 
+    pub(super) fn invoke(&self, slot: u32, request: &[u8]) -> Vec<u8> {
+        (self.0)(slot, request)
+    }
+
     fn call(&self, slot: u32, contract: HookContract, record: &Value) -> Option<HookReply> {
         let ask = HookRequest {
             contract,

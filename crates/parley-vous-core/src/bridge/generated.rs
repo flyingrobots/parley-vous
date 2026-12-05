@@ -241,6 +241,22 @@ pub enum OpenedSidecarState {
     ::serde::Serialize,
     ::serde::Deserialize
 )]
+pub enum ReaderValidationContract {
+    #[serde(rename = "integer_places_v1")]
+    IntegerPlacesV1,
+    #[serde(rename = "validate_v1")]
+    ValidateV1,
+}
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    ::serde::Serialize,
+    ::serde::Deserialize
+)]
 pub enum Route {
     #[serde(rename = "stdout")]
     Stdout,
@@ -1081,6 +1097,14 @@ pub struct ReadAnswer {
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReadLoadOptions {
+    /// For drill-downs, the synchronous validator to consult before merging and once per merged record.
+    #[serde(rename = "validatorSlot")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_read_load_options_validator_slot",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub validator_slot: ::core::option::Option<i64>,
     /// For drill-downs, hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation.
     #[serde(rename = "javascriptNumbers")]
     #[serde(
@@ -1160,6 +1184,126 @@ pub struct ReaderPackage {
     pub name: ::alloc::string::String,
     /// The version of the program recording the read.
     pub version: ::alloc::string::String,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReaderPath {
+    /// Steps from the outer record, retaining the distinction between member names and array indices.
+    pub steps: ::alloc::vec::Vec<ReaderPathStep>,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReaderPathStep {
+    /// Object member name, including a numeric-looking name. Exactly one of member and index is set.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reader_path_step_member",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub member: ::core::option::Option<::alloc::string::String>,
+    /// Array index.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reader_path_step_index",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub index: ::core::option::Option<i64>,
+}
+/// The registered reader validator's synchronous reply to one core invocation.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReaderValidationReply {
+    /// The versioned operation being answered.
+    pub contract: ReaderValidationContract,
+    /// For integer_places_v1, paths the caller identified as integer fields, in caller order.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reader_validation_reply_places",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub places: ::core::option::Option<::alloc::vec::Vec<ReaderPath>>,
+    /// For validate_v1, the validator's state, schema and applicable errors, missing fields or reason.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reader_validation_reply_validation",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub validation: ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    /// Console output captured while invoking this callback. The read records it on its own run.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reader_validation_reply_captured",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub captured: ::core::option::Option<::alloc::vec::Vec<CaptureRequest>>,
+    /// A callback exception. The read reports the error and settles its own receipt.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reader_validation_reply_problem",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub problem: ::core::option::Option<::alloc::string::String>,
+    /// Optional receipt-only stack for a callback exception.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reader_validation_reply_stack",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub stack: ::core::option::Option<::alloc::string::String>,
+}
+/// The core asks the registered reader validator about numeric spellings before merging, or about one merged record.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReaderValidationRequest {
+    /// The versioned operation.
+    pub contract: ReaderValidationContract,
+    /// For integer_places_v1, the original JSON line so the caller sees the exact or partially representable value.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reader_validation_request_source",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub source: ::core::option::Option<::alloc::string::String>,
+    /// For integer_places_v1, the non-envelope fraction, exponent and negative-zero paths, in source order.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reader_validation_request_places",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub places: ::core::option::Option<::alloc::vec::Vec<ReaderPath>>,
+    /// For validate_v1, the file and one-based line that supplied the merged record's base member order.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reader_validation_request_file",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub file: ::core::option::Option<::alloc::string::String>,
+    /// One-based line in file.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reader_validation_request_line",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub line: ::core::option::Option<i64>,
+    /// For a base restored from a verified sidecar, the digest identifying that source's member order.
+    #[serde(rename = "sidecarSha256")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reader_validation_request_sidecar_sha256",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub sidecar_sha256: ::core::option::Option<::alloc::string::String>,
+    /// For validate_v1, the merged record, including exact integer values.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_reader_validation_request_record",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub record: ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
 }
 /// An observation of a run's stream failures and history projection. Reading it changes no state.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
@@ -1976,6 +2120,11 @@ fn deserialize_read_load_options_validate<'de, D: ::serde::Deserializer<'de>>(
 ) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
     refuse_null_field(deserializer, "validate")
 }
+fn deserialize_read_load_options_validator_slot<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "validatorSlot")
+}
 fn deserialize_read_request_complete<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
@@ -1990,6 +2139,93 @@ fn deserialize_read_request_reader<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<ReaderPackage>, D::Error> {
     refuse_null_field(deserializer, "reader")
+}
+fn deserialize_reader_path_step_index<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "index")
+}
+fn deserialize_reader_path_step_member<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "member")
+}
+fn deserialize_reader_validation_reply_captured<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<CaptureRequest>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "captured")
+}
+fn deserialize_reader_validation_reply_places<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<ReaderPath>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "places")
+}
+fn deserialize_reader_validation_reply_problem<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "problem")
+}
+fn deserialize_reader_validation_reply_stack<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "stack")
+}
+fn deserialize_reader_validation_reply_validation<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "validation")
+}
+fn deserialize_reader_validation_request_file<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "file")
+}
+fn deserialize_reader_validation_request_line<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
+    refuse_null_field(deserializer, "line")
+}
+fn deserialize_reader_validation_request_places<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<ReaderPath>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "places")
+}
+fn deserialize_reader_validation_request_record<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "record")
+}
+fn deserialize_reader_validation_request_sidecar_sha256<
+    'de,
+    D: ::serde::Deserializer<'de>,
+>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "sidecarSha256")
+}
+fn deserialize_reader_validation_request_source<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "source")
 }
 fn deserialize_run_state_redaction_refused<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

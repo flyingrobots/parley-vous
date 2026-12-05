@@ -591,7 +591,7 @@ fn within(dir: &str, path: &str) -> Option<String> {
 
 fn parse_stored(bytes: &[u8]) -> Option<Map<String, Value>> {
     let text = core::str::from_utf8(bytes).ok()?;
-    let ins = inspect(text).ok()?;
+    let ins = inspect(text, false).ok()?;
     if ins.top != Top::Object
         || ins.repeated_total > 0
         || ins.depth > READER_DEPTH_LIMIT
@@ -655,7 +655,7 @@ fn resolve_sidecar(
     fs: &impl Filesystem,
     run: &str,
     event: &SidecarEvent,
-    (read, numbers): (bool, super::NumberProfile),
+    (read, numbers): (bool, super::NumberProfile<'_>),
 ) -> (SidecarResolution, Option<Map<String, Value>>) {
     let (seq, obj) = (event.seq, &event.base);
     let source = plain_u64(obj.get("source"));
@@ -721,7 +721,7 @@ fn resolve_sidecar(
     }
     match parse_stored(&stored) {
         Some(_)
-            if numbers == super::NumberProfile::JavaScript
+            if numbers.javascript()
                 && core::str::from_utf8(&stored)
                     .is_ok_and(|s| crate::number::unrepresentable_tokens(s).next().is_some()) =>
         {
@@ -918,7 +918,7 @@ fn restore_sidecars(
     run: &str,
     held: &mut BTreeMap<u64, Held>,
     defects: &mut Vec<Defect>,
-    read: (bool, super::NumberProfile),
+    read: (bool, super::NumberProfile<'_>),
 ) -> (Vec<SidecarResolution>, Vec<Verified>) {
     let events: Vec<SidecarEvent> = held
         .iter()
@@ -1026,13 +1026,16 @@ fn mark_withheld(notes: &mut [Projection], raws: &[Raw<'_>], held: &BTreeMap<u64
 /// partly checked, is still a record and its run is still foldable: that is a verdict on the
 /// record's contract, not a line missing from the run.
 fn validate_records(
-    validator: &Validator,
+    validate: impl Fn(&LoadedRecord) -> Option<Validation>,
     run: &str,
     records: &mut [LoadedRecord],
     defects: &mut Vec<Defect>,
 ) {
     for r in records {
-        r.validation = validator.validate(&r.value);
+        let Some(validation) = validate(r) else {
+            return;
+        };
+        r.validation = validation;
         let found = match &r.validation {
             Validation::Invalid { schema, errors } => Some((
                 DefectCode::RecordInvalid,
@@ -1066,6 +1069,45 @@ fn validate_records(
     }
 }
 
+fn validate_bundle(
+    custom: Option<&dyn super::ReadValidator>,
+    validator: Option<&Validator>,
+    sidecars: &[SidecarResolution],
+    run: &str,
+    records: &mut [LoadedRecord],
+    defects: &mut Vec<Defect>,
+) {
+    if let Some(custom) = custom {
+        let digests: BTreeMap<_, _> = sidecars
+            .iter()
+            .filter_map(|s| Some((s.seq, s.actual.as_ref()?.1.as_str())))
+            .collect();
+        validate_records(
+            |record| {
+                custom.validate(
+                    record,
+                    record
+                        .restored_by
+                        .first()
+                        .filter(|_| record.from_sidecar)
+                        .and_then(|seq| digests.get(seq))
+                        .copied(),
+                )
+            },
+            run,
+            records,
+            defects,
+        );
+    } else if let Some(validator) = validator {
+        validate_records(
+            |record| Some(validator.validate(&record.value)),
+            run,
+            records,
+            defects,
+        );
+    }
+}
+
 /// What is missing from a run's sequence: every quarantined line, the unterminated fragment and
 /// every held-back line (except a blank line, which holds no event), a receipt that could not be
 /// read, and a sidecar that could not be used.
@@ -1092,7 +1134,7 @@ pub(super) fn build_bundle(
     run: &str,
     sources: &[Source<'_>],
     attributed: Vec<Defect>,
-    read_sidecars: (bool, super::NumberProfile),
+    read_sidecars: (bool, super::NumberProfile<'_>),
     validator: Option<&Validator>,
 ) -> Bundle {
     let mut defects = attributed;
@@ -1152,9 +1194,14 @@ pub(super) fn build_bundle(
         })
         .collect();
     let mut records = records;
-    if let Some(validator) = validator {
-        validate_records(validator, run, &mut records, &mut defects);
-    }
+    validate_bundle(
+        read_sidecars.1.validator(),
+        validator,
+        &sidecars,
+        run,
+        &mut records,
+        &mut defects,
+    );
     let fold_refusals = fold_refusals_of(&defects);
     let terminated = records.iter().any(|r| r.is_protocol("end"));
     let duplicates = (raws.len() + restored).saturating_sub(records.len());

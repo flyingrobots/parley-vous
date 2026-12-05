@@ -111,7 +111,7 @@ pub(super) fn load_for(
     fs: &impl Filesystem,
     env: &impl Environment,
     opts: &LoadOptions,
-    numbers: super::NumberProfile,
+    numbers: super::NumberProfile<'_>,
 ) -> Result<Load, LocateError> {
     let loaded = super::locate::read_located_for(fs, env, &opts.locate, numbers)?;
     let mut load = Load {
@@ -178,8 +178,14 @@ pub(super) fn load_for(
             index
         })
         .collect();
-    let validator = opts.validate.then(Validator::shipped);
+    let validator = (opts.validate && numbers.validator().is_none()).then(Validator::shipped);
     for (run, indexes) in sources_by_run {
+        if numbers
+            .validator()
+            .is_some_and(super::ReadValidator::failed)
+        {
+            break;
+        }
         let sources: Vec<Source<'_>> = indexes
             .iter()
             .filter_map(|i| Some((loaded.reads.get(*i)?, by_run.get(*i)?)))

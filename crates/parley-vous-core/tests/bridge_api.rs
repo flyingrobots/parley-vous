@@ -679,6 +679,37 @@ fn a_query_of_another_schema_pair_is_unknown_schema() {
 }
 
 #[test]
+fn a_reader_validator_needs_a_registered_dispatcher_and_a_drill_down() {
+    let mut world = World::new();
+    let mut request: Value = serde_json::from_str(QUERY).unwrap();
+    request["load"] = json!({"validatorSlot":1});
+    let ranked = value(Bridge::read(
+        &mut world.host(),
+        request.to_string().as_bytes(),
+    ));
+    assert_eq!(
+        (code(&ranked), pointers(&ranked)),
+        ("bridge.payload_invalid", vec!["/load/validatorSlot"])
+    );
+    request["query"]["records"] = json!([{"run":"other","seq":0}]);
+    let missing = value(Bridge::read(
+        &mut world.host(),
+        request.to_string().as_bytes(),
+    ));
+    assert_eq!(
+        (code(&missing), pointers(&missing)),
+        ("bridge.callback_unavailable", vec!["/load/validatorSlot"])
+    );
+    assert_eq!(world.stdout(), "");
+    let bridge = Bridge::with_callbacks(|_, _| b"{}".to_vec());
+    let malformed =
+        value(bridge.read_with_callbacks(&mut world.host(), request.to_string().as_bytes()));
+    assert_eq!(code(&malformed), "read.validator_failed");
+    assert_eq!(malformed["status"], 2);
+    assert_eq!(malformed["recorded"], true);
+}
+
+#[test]
 fn every_payload_schema_is_inside_the_evaluators_subset() {
     // The core holds a payload to its generated schema with its own evaluator, which leaves a
     // construct outside its subset undecided; a payload schema with one would refuse every payload.
@@ -695,7 +726,7 @@ fn every_payload_schema_is_inside_the_evaluators_subset() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 22, "all bridge payload schemas");
+    assert_eq!(seen, 24, "all bridge payload schemas");
 }
 
 #[test]

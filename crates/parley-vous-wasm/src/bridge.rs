@@ -99,6 +99,6 @@ impl Guest for Exports {
     }
 
     fn read(request: Vec<u8>) -> Vec<u8> {
-        hosted(|_, host| Bridge::read(host, &request))
+        hosted(|bridge, host| bridge.read_with_callbacks(host, &request))
     }
 }

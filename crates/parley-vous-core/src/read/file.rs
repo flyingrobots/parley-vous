@@ -364,6 +364,7 @@ fn text_of_object<'a>(
     file: &str,
     n: usize,
     bytes: &'a [u8],
+    custom: bool,
 ) -> Result<(&'a str, Inspection), Box<Defect>> {
     let quarantine = |code, section, problem: &str| {
         Box::new(defect(code, section, file, n, problem.to_owned(), bytes))
@@ -382,7 +383,7 @@ fn text_of_object<'a>(
             "not valid UTF-8; quarantined and kept as written, never decoded with a replacement character",
         ));
     };
-    let Ok(ins) = inspect(text) else {
+    let Ok(ins) = inspect(text, custom) else {
         // Not JSON, but a torn line may still show the run it was writing.
         let mut d = quarantine(
             DefectCode::Quarantined,
@@ -447,8 +448,8 @@ pub fn scan_line(file: &str, n: usize, bytes: &[u8]) -> LineOutcome {
     scan_for(file, n, bytes, super::NumberProfile::Exact)
 }
 
-fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile) -> LineOutcome {
-    let (text, ins) = match text_of_object(file, n, bytes) {
+fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile<'_>) -> LineOutcome {
+    let (text, ins) = match text_of_object(file, n, bytes, numbers.validator().is_some()) {
         Ok(found) => found,
         Err(d) => return LineOutcome::Defect(*d),
     };
@@ -463,7 +464,30 @@ fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile) -
         ));
     }
     let (status, pair) = pair_of(&ins);
-    let integers = integer_rules(&ins, pair, &mut why);
+    let custom = numbers.validator();
+    let integers = integer_rules(&ins, pair.filter(|_| custom.is_none()), &mut why);
+    if let Some(validator) = custom {
+        let candidates: Vec<_> = ins
+            .hits
+            .iter()
+            .filter(|hit| {
+                hit.token != "null"
+                    && !is_plain_integer(&hit.token)
+                    && !is_top_level(hit, "t")
+                    && !is_top_level(hit, "seq")
+            })
+            .map(|hit| hit.path.as_slice())
+            .collect();
+        if !candidates.is_empty() {
+            let selected = validator.integer_places(text, &candidates);
+            if !selected.is_empty() {
+                why.push(format!(
+                    "{} is an integer field written with a fraction, an exponent or -0",
+                    selected.join(", ")
+                ));
+            }
+        }
+    }
     if !why.is_empty() {
         let problem = format!(
             "invalid line: {}; quarantined and kept, never a record and never read as one value",
@@ -476,9 +500,7 @@ fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile) -
     if let Some(problem) = is_beyond_limit(&ins) {
         return LineOutcome::Defect(held_back(file, n, bytes, &ins, problem));
     }
-    if numbers == super::NumberProfile::JavaScript
-        && crate::number::unrepresentable_tokens(text).next().is_some()
-    {
+    if numbers.javascript() && crate::number::unrepresentable_tokens(text).next().is_some() {
         let mut d = naming_its_run(
             defect(
                 DefectCode::NumberUnrepresentable,
@@ -601,7 +623,7 @@ pub(super) fn read_file_for(
     env: &impl Environment,
     path: &str,
     opts: &ReadOptions,
-    numbers: super::NumberProfile,
+    numbers: super::NumberProfile<'_>,
 ) -> Result<FileRead, ReadError> {
     // An absolute path needs no base, so a stated cwd it ignores is not even resolved.
     let base = match opts.cwd.as_deref() {
@@ -620,33 +642,43 @@ pub(super) fn read_file_for(
         run: file_run.clone(),
         ..FileRead::default()
     };
-    let split = match read_lines(fs, &path) {
-        Ok(split) => split,
-        Err(e) => {
-            let (code, section) = match opts.source {
-                Source::Receipt => (DefectCode::ReceiptUnreadable, "§5"),
-                Source::History => (DefectCode::HistoryUnreadable, "§8"),
-            };
-            let mut d = defect(
-                code,
-                section,
-                &path,
-                0,
-                format!("the file could not be read ({:?})", e.kind()),
-                &[],
-            );
-            d.run = file_run;
-            return Err(ReadError::Unreadable {
-                defect: Box::new(d),
-                source: e,
-            });
+    let unreadable = |error: FsError, problem: String| {
+        let (code, section) = match opts.source {
+            Source::Receipt => (DefectCode::ReceiptUnreadable, "§5"),
+            Source::History => (DefectCode::HistoryUnreadable, "§8"),
+        };
+        let mut d = defect(code, section, &path, 0, problem, &[]);
+        d.run.clone_from(&file_run);
+        ReadError::Unreadable {
+            defect: Box::new(d),
+            source: error,
         }
     };
+    let split = read_lines(fs, &path).map_err(|e| {
+        let problem = format!("the file could not be read ({:?})", e.kind());
+        unreadable(e, problem)
+    })?;
     read.lines = split.lines.len();
     for line in &split.lines {
         match scan_for(&path, line.n, &line.bytes, numbers) {
             LineOutcome::Record(record) => read.records.push(*record),
             LineOutcome::Defect(d) => read.defects.push(d),
+        }
+        // The public loader treats a scanner callback's exception as failure to read this
+        // entire file. Later sources can still supply records and the read can answer.
+        if let Some((message, _)) = numbers
+            .validator()
+            .and_then(super::ReadValidator::take_failure)
+        {
+            let source = match opts.source {
+                Source::Receipt => "the receipt",
+                Source::History => "the history segment",
+            };
+            let problem = format!("{source} could not be read: {message}");
+            return Err(unreadable(
+                FsError::new(crate::port::FsErrorKind::Other, message),
+                problem,
+            ));
         }
     }
     if let Some(rest) = &split.unterminated {

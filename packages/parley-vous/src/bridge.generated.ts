@@ -10,6 +10,7 @@ export type InteractiveStartupFailure = "capture_directory" | "terminal" | "noti
 export type InvocationDiscovery = "help" | "schema";
 export type OpenedKind = "opened" | "over_budget" | "sidecar_unavailable" | "run_not_found" | "seq_not_found";
 export type OpenedSidecarState = "intact" | "missing" | "unreadable" | "digest_mismatch" | "bytes_mismatch" | "escapes_bundle" | "unparseable" | "number_unrepresentable" | "wrong_record" | "unchecked";
+export type ReaderValidationContract = "integer_places_v1" | "validate_v1";
 export type Route = "stdout" | "stderr" | "receipt";
 /** What giving a run up came to: the run is taken back without an end, and its handle is closed. */
 export interface AbortOutcome {
@@ -370,6 +371,8 @@ export interface ReadAnswer {
     left?: string[];
 }
 export interface ReadLoadOptions {
+    /** For drill-downs, the synchronous validator to consult before merging and once per merged record. */
+    validatorSlot?: number;
     /** For drill-downs, hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation. */
     javascriptNumbers?: boolean;
     /** Additional history segments in caller order; paths may be relative to the read's working directory. */
@@ -407,6 +410,48 @@ export interface ReaderPackage {
     name: string;
     /** The version of the program recording the read. */
     version: string;
+}
+export interface ReaderPath {
+    /** Steps from the outer record, retaining the distinction between member names and array indices. */
+    steps: ReaderPathStep[];
+}
+export interface ReaderPathStep {
+    /** Object member name, including a numeric-looking name. Exactly one of member and index is set. */
+    member?: string;
+    /** Array index. */
+    index?: number | bigint;
+}
+/** The registered reader validator's synchronous reply to one core invocation. */
+export interface ReaderValidationReply {
+    /** The versioned operation being answered. */
+    contract: ReaderValidationContract;
+    /** For integer_places_v1, paths the caller identified as integer fields, in caller order. */
+    places?: ReaderPath[];
+    /** For validate_v1, the validator's state, schema and applicable errors, missing fields or reason. */
+    validation?: Record<string, unknown>;
+    /** Console output captured while invoking this callback. The read records it on its own run. */
+    captured?: CaptureRequest[];
+    /** A callback exception. The read reports the error and settles its own receipt. */
+    problem?: string;
+    /** Optional receipt-only stack for a callback exception. */
+    stack?: string;
+}
+/** The core asks the registered reader validator about numeric spellings before merging, or about one merged record. */
+export interface ReaderValidationRequest {
+    /** The versioned operation. */
+    contract: ReaderValidationContract;
+    /** For integer_places_v1, the original JSON line so the caller sees the exact or partially representable value. */
+    source?: string;
+    /** For integer_places_v1, the non-envelope fraction, exponent and negative-zero paths, in source order. */
+    places?: ReaderPath[];
+    /** For validate_v1, the file and one-based line that supplied the merged record's base member order. */
+    file?: string;
+    /** One-based line in file. */
+    line?: number | bigint;
+    /** For a base restored from a verified sidecar, the digest identifying that source's member order. */
+    sidecarSha256?: string;
+    /** For validate_v1, the merged record, including exact integer values. */
+    record?: Record<string, unknown>;
 }
 /** An observation of a run's stream failures and history projection. Reading it changes no state. */
 export interface RunState {

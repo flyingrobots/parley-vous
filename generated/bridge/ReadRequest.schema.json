@@ -37,6 +37,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "validatorSlot": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "For drill-downs, the synchronous validator to consult before merging and once per merged record."
+        },
         "javascriptNumbers": {
           "type": "boolean",
           "description": "For drill-downs, hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation."

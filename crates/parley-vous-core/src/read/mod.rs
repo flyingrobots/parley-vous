@@ -106,10 +106,46 @@ pub use locate::{
 pub use number::values_agree;
 
 /// Number values the consuming reader can hand to its caller.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NumberProfile {
+#[derive(Clone, Copy)]
+pub(crate) enum NumberProfile<'a> {
     Exact,
     JavaScript,
+    Custom {
+        javascript: bool,
+        validator: &'a dyn ReadValidator,
+    },
+}
+
+impl<'a> NumberProfile<'a> {
+    pub(crate) fn javascript(self) -> bool {
+        matches!(
+            self,
+            Self::JavaScript
+                | Self::Custom {
+                    javascript: true,
+                    ..
+                }
+        )
+    }
+
+    fn validator(self) -> Option<&'a dyn ReadValidator> {
+        match self {
+            Self::Custom { validator, .. } => Some(validator),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) trait ReadValidator {
+    fn failed(&self) -> bool;
+    fn integer_places(
+        &self,
+        source: &str,
+        paths: &[&[Seg]],
+    ) -> alloc::vec::Vec<alloc::string::String>;
+    fn take_captures(&self) -> alloc::vec::Vec<crate::write::Record>;
+    fn validate(&self, record: &LoadedRecord, sidecar_sha: Option<&str>) -> Option<Validation>;
+    fn take_failure(&self) -> Option<(alloc::string::String, Option<alloc::string::String>)>;
 }
 
 pub(crate) use open::open_records_with_profile;

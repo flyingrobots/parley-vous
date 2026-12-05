@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReaderValidationRequest",
+  "description": "The core asks the registered reader validator about numeric spellings before merging, or about one merged record.",
+  "type": "object",
+  "required": [
+    "contract"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "enum": [
+        "integer_places_v1",
+        "validate_v1"
+      ],
+      "description": "The versioned operation."
+    },
+    "source": {
+      "type": "string",
+      "description": "For integer_places_v1, the original JSON line so the caller sees the exact or partially representable value."
+    },
+    "places": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "steps"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "member": {
+                  "type": "string",
+                  "description": "Object member name, including a numeric-looking name. Exactly one of member and index is set."
+                },
+                "index": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Array index."
+                }
+              }
+            },
+            "description": "Steps from the outer record, retaining the distinction between member names and array indices."
+          }
+        }
+      },
+      "description": "For integer_places_v1, the non-envelope fraction, exponent and negative-zero paths, in source order."
+    },
+    "file": {
+      "type": "string",
+      "description": "For validate_v1, the file and one-based line that supplied the merged record's base member order."
+    },
+    "line": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "One-based line in file."
+    },
+    "sidecarSha256": {
+      "type": "string",
+      "description": "For a base restored from a verified sidecar, the digest identifying that source's member order."
+    },
+    "record": {
+      "type": "object",
+      "description": "For validate_v1, the merged record, including exact integer values."
+    }
+  }
+}
