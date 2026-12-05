@@ -118,6 +118,8 @@ export interface DeclaredType {
     version: string;
     /** The JSON Schema document, for a type of the tool's own; absent for a repository message, whose document is the core's. */
     schema?: Record<string, unknown>;
+    /** The host was given a schema document but could not serialize it as JSON. Mutually exclusive with schema. */
+    schemaUnreadable?: boolean;
 }
 /** What an emit came to. */
 export interface EmitOutcome {

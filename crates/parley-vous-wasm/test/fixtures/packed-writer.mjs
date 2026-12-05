@@ -299,6 +299,11 @@ assert.equal(failedRun.withheldFromHistory, 0);
   assert.equal(await main(bad, ["demo", "go"], notCalled, opts), 3);
   assert.equal(reads, 2);
   assert.equal(diagnostics.at(-1).code, "startup.declaration_invalid");
+  const invalid = {...bad, commands: {go: {...bad.commands.go, emits: [
+    ...bad.commands.go.emits, {id: "tool.missing", version: "1.0.0"},
+  ]}}};
+  assert.equal(await main(invalid, ["demo", "--schema"], notCalled, opts), 3);
+  assert.equal(diagnostics.at(-1).code, "startup.declaration_invalid");
 }
 
 // Observe calls into the actual extracted module. Every wrapped export delegates to Wasm.

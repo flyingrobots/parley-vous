@@ -333,6 +333,7 @@ fn opened<F: Filesystem, E: Environment, C: Clock, R: Randomness, S: Streams>(
     match invocation.discovery {
         Some(discovery) => {
             let described = Described {
+                unreadable_document: asked.unreadable_discovery,
                 spec,
                 discovery,
                 command: invocation.command.as_deref(),

@@ -218,6 +218,7 @@ pub use copies::Copies;
 pub use declared::{
     DeclaredSecrets, Supplied, UnreadableVariable, collect_secret_values, redact_argv,
 };
+pub(crate) use discovery::discovery_preflight;
 pub(crate) use discovery::human_requested;
 pub use discovery::{
     Bookkeeping, CommandSpec, Discovery, DiscoveryError, DiscoveryLine, Effects, EmittedType,

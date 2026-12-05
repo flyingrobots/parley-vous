@@ -99,12 +99,13 @@ class DeclaredRunInput(_DeclaredRunInputRequired, _DeclaredRunInputOptional):
     digestAtEnd: The tool intends to digest this file at settlement. Suppresses the fallback acquisition warning.
     """
 _DeclaredTypeRequired = TypedDict('_DeclaredTypeRequired', {'id': str, 'version': str})
-_DeclaredTypeOptional = TypedDict('_DeclaredTypeOptional', {'schema': Dict[str, Any]}, total=False)
+_DeclaredTypeOptional = TypedDict('_DeclaredTypeOptional', {'schema': Dict[str, Any], 'schemaUnreadable': bool}, total=False)
 
 class DeclaredType(_DeclaredTypeRequired, _DeclaredTypeOptional):
     """id: The schema's id.
     version: The schema's version.
     schema: The JSON Schema document, for a type of the tool's own; absent for a repository message, whose document is the core's.
+    schemaUnreadable: The host was given a schema document but could not serialize it as JSON. Mutually exclusive with schema.
     """
 _EmitOutcomeRequired = TypedDict('_EmitOutcomeRequired', {'outcome': 'Outcome'})
 _EmitOutcomeOptional = TypedDict('_EmitOutcomeOptional', {'withheld': 'WithheldDiagnostic', 'line': Dict[str, Any], 'receiptCopy': Dict[str, Any], 'sidecar': Dict[str, Any]}, total=False)

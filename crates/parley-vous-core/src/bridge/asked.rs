@@ -20,7 +20,7 @@ use crate::schema::values_equal;
 use crate::write::{
     CommandSpec, DeclaredInput, DeclaredSecrets, Discovery, DiscoveryError, Effects, EmittedType,
     Inputs, Invocation, Question, SecretSet, StartConfig, StartupFailure, Supplied, ToolSpec,
-    collect_secret_values, discovery_records,
+    collect_secret_values, discovery_preflight,
 };
 
 fn interactive_failure(kind: super::generated::InteractiveStartupFailure) -> StartupFailure {
@@ -54,11 +54,21 @@ fn interactive_failure(kind: super::generated::InteractiveStartupFailure) -> Sta
 /// before it.
 pub(super) fn tool_spec(declaration: &ToolDeclaration) -> Result<ToolSpec, Vec<String>> {
     let mut commands: Vec<(String, CommandSpec)> = Vec::new();
-    let mut repeated = Vec::new();
+    let mut invalid = Vec::new();
     for (i, command) in declaration.commands.iter().enumerate() {
         if commands.iter().any(|(name, _)| *name == command.name) {
-            repeated.push(format!("/commands/{i}/name"));
+            invalid.push(format!("/commands/{i}/name"));
             continue;
+        }
+        for (field, types) in [
+            ("emits", command.emits.as_slice()),
+            ("errors", command.errors.as_deref().unwrap_or_default()),
+        ] {
+            for (j, declared) in types.iter().enumerate() {
+                if declared.schema_unreadable == Some(true) && declared.schema.is_some() {
+                    invalid.push(format!("/commands/{i}/{field}/{j}/schemaUnreadable"));
+                }
+            }
         }
         let spec = CommandSpec {
             intent: command.intent.clone(),
@@ -77,10 +87,10 @@ pub(super) fn tool_spec(declaration: &ToolDeclaration) -> Result<ToolSpec, Vec<S
         };
         commands.push((command.name.clone(), spec));
     }
-    if repeated.is_empty() {
+    if invalid.is_empty() {
         Ok(ToolSpec { commands })
     } else {
-        Err(repeated)
+        Err(invalid)
     }
 }
 
@@ -113,6 +123,8 @@ pub(super) struct Asked {
     pub(super) inputs: Option<Inputs>,
     /// The first failure found before any receipt exists.
     pub(super) early: Option<StartupFailure>,
+    /// A discovery must end with a diagnostic when the host could not serialize a selected schema.
+    pub(super) unreadable_discovery: bool,
 }
 
 impl Asked {
@@ -166,9 +178,10 @@ impl Asked {
             known: known.values().clone(),
             inv: configuration.inv.clone(),
             early,
+            unreadable_discovery: false,
         };
         asked.check_documents(spec);
-        asked.check_discovery(spec);
+        asked.check_discovery(spec, declaration);
         if let Some(problem) = &configuration.argument_failure
             && asked
                 .invocation
@@ -305,16 +318,45 @@ impl Asked {
 
     /// A discovery run's lines, built once before any receipt exists, so a declaration they cannot
     /// describe is `startup.declaration_invalid` and no run.
-    fn check_discovery(&mut self, spec: &ToolSpec) {
-        let Some(Invocation {
-            discovery: Some(discovery),
-            command,
-            ..
-        }) = &self.invocation
-        else {
+    fn check_discovery(&mut self, spec: &ToolSpec, declaration: &ToolDeclaration) {
+        let Some(invocation) = &self.invocation else {
             return;
         };
-        if let Err(error) = discovery_records(spec, *discovery, command.as_deref(), &[]) {
+        let selected = |name: &str| {
+            invocation.discovery != Some(Discovery::Help)
+                || invocation
+                    .command
+                    .as_deref()
+                    .is_none_or(|command| command == name)
+        };
+        let unreadable = declaration
+            .commands
+            .iter()
+            .filter(|c| selected(&c.name))
+            .flat_map(|c| c.emits.iter().chain(c.errors.iter().flatten()))
+            .filter(|d| d.schema_unreadable == Some(true) && !d.id.starts_with(REPOSITORY_PREFIX))
+            .map(|d| (d.id.as_str(), d.version.as_str()))
+            .collect::<Vec<_>>();
+        let Some(discovery) = invocation.discovery else {
+            if !unreadable.is_empty() {
+                self.early.get_or_insert_with(|| StartupFailure {
+                    code: crate::write::StartupCode::DeclarationInvalid,
+                    problem: String::from(
+                        "a tool-owned schema document could not be serialized as JSON",
+                    ),
+                    remedy: String::from("supply a JSON document for each declared schema"),
+                });
+            }
+            return;
+        };
+        self.unreadable_discovery = !unreadable.is_empty();
+        if let Err(error) = discovery_preflight(
+            spec,
+            discovery,
+            invocation.command.as_deref(),
+            &[],
+            &unreadable,
+        ) {
             self.early.get_or_insert(error.startup_failure());
         }
     }
