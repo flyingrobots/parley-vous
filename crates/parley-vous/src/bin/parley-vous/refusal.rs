@@ -6,7 +6,8 @@ use parley_vous::Adapter;
 use parley_vous::bridge::{Outcome, PAYLOAD_INVALID, ReadAnswer};
 use parley_vous::read::OVER_BUDGET;
 use parley_vous_core::write::{
-    STARTUP_FAILED_STATUS, SecretSet, StartConfig, StartError, StartupFailure, reserve_run,
+    STARTUP_FAILED_STATUS, SecretSet, StartConfig, StartError, StartFailed, StartupFailure,
+    reserve_run,
 };
 
 /// Protocol output could not be written, or the protocol has nothing to say (spec §3.4).
@@ -34,16 +35,24 @@ pub(crate) fn refuse(adapter: &mut Adapter, failure: StartupFailure) -> u8 {
         host.streams,
         &config,
     ) {
-        Err(StartError::Failed(failed)) => failed.status,
+        Err(StartError::Failed(failed)) => said(&failed),
         // The clock gave a time no line can hold: nothing could be written.
         Err(StartError::Refused { .. }) => SINK_FAILED,
         // An early failure is always reported before a receipt exists; were one reserved, it is
         // given back by the same rule.
         Ok(reserved) => {
-            reserved
-                .abandon(host.fs, host.clock, host.streams, &config, failure)
-                .status
+            said(&reserved.abandon(host.fs, host.clock, host.streams, &config, failure))
         }
+    }
+}
+
+/// A startup failure's status, unless its line could not reach stderr: protocol output that
+/// failed outranks the failure it would have reported (spec §3.4).
+fn said(failed: &StartFailed) -> u8 {
+    if failed.stderr_failure.is_some() {
+        SINK_FAILED
+    } else {
+        failed.status
     }
 }
 

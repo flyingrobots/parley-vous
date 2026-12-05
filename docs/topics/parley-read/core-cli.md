@@ -65,10 +65,10 @@ Table 3 gives every status.
 | The read answered | The read's own | `0`, or `4` when a sink failed |
 | The read declined on its budget, or could not locate the receipts | The read's own, with its `error` | `2`, or `4` when a sink failed |
 | `--schema` or `--help` | The core's discovery | `0`, or `4` when a sink failed |
-| No command named | The core's `startup.unknown_command` | `3` |
-| An argument the command cannot take, `--human`, `--dry-run`, or a question the core refuses | The core's `startup.arguments_invalid` | `3` |
-| The read's own run could not start | The core's `startup.failed` | `3` |
-| The working directory or the environment could not be read, or the clock gave a time no line can hold | None: the core writes nothing | `4` |
+| No command named | The core's `startup.unknown_command` || `3`, or `4` when stderr refused the line (spec §3.4) |
+| An argument the command cannot take, `--human`, `--dry-run`, or a question the core refuses | The core's `startup.arguments_invalid` || `3`, or `4` when stderr refused the line (spec §3.4) |
+| The read's own run could not start | The core's `startup.failed` || `3`, or `4` when stderr refused the line (spec §3.4) |
+| The working directory or the environment could not be read, or the clock gave a time no line can hold | None: the core writes nothing (an unreadable working directory gets its `startup.failed` line once flyingrobots/parley-vous#427 lands) | `4` |
 
 _Table 3. Exit statuses._ The status of a read that ran is the read's own, as the core's answer gives it.
 

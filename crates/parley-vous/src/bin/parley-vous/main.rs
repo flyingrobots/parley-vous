@@ -111,6 +111,11 @@ fn discover(adapter: &mut Adapter, argv: Vec<String>) -> u8 {
     if let Some(handle) = started.run.and_then(|run| u32::try_from(run).ok()) {
         let _ = adapter.abort(handle);
     }
+    // The bridge keeps a startup failure's status and says apart when stderr refused its line:
+    // protocol output that failed outranks it (spec §3.4).
+    if started.stderr_refused == Some(true) {
+        return SINK_FAILED;
+    }
     started
         .status
         .and_then(|status| u8::try_from(status).ok())

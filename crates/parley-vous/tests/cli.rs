@@ -519,3 +519,35 @@ fn a_read_declined_on_its_budget_exits_with_the_reads_status() {
         .collect();
     assert_eq!(codes, ["query.over_budget"]);
 }
+
+#[test]
+fn a_refusal_that_cannot_reach_stderr_exits_with_the_sink_failure_status() {
+    // Codex on #425: spec §3.4, a protocol stream that fails (4) outranks the startup failure it
+    // would have reported (3). stderr is a pipe whose reading end is closed, for an argument the
+    // command refuses, a question the core refuses, and no command at all (the core's discovery
+    // start, whose outcome says `stderrRefused` apart from its status).
+    let scene = Scene::new();
+    let cases: [&[&str]; 3] = [
+        &[
+            "query",
+            "--asker",
+            "cli-test",
+            "--view",
+            "everything",
+            "--bogus",
+        ],
+        &["query", "--asker", "cli-test", "--view", "nope"],
+        &[],
+    ];
+    for args in cases {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let status = scene
+            .command(Path::new(env!("CARGO_BIN_EXE_parley-vous")))
+            .args(args)
+            .stderr(writer)
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(4), "{args:?}");
+    }
+}
