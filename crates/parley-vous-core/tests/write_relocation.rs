@@ -216,7 +216,9 @@ fn whatever_happens_to_the_repository_location_a_state_placement_is_always_expla
         (Op::HardLink, format!("{pv}/.gitignore")),
         (Op::Metadata, format!("{pv}/.gitignore")),
         (Op::CreateDirAll, format!("{pv}/receipts")),
-        (Op::CreateNew, format!("{pv}/receipts/{RUN}.jsonl")),
+        // A receipt that cannot be created retires its id instead of relocating it
+        // (flyingrobots/parley-vous#362, Codex round 6): `write_place.rs`,
+        // `a_failed_create_never_relocates_its_id`.
     ];
     for (op, scope) in scopes {
         let (mut fs, env) = world();

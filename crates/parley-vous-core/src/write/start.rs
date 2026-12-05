@@ -34,7 +34,7 @@ use crate::write::discovery::Bookkeeping;
 use crate::write::history::{FIELD as HISTORY_FIELD, History, HistoryUnavailable};
 use crate::write::line::{Line, LineWriter, RunId, line_time};
 use crate::write::place::{
-    NotPlaced, Place, StartupCode, StartupFailure, held_failure, names_hold, place_new,
+    NotPlaced, Place, Relocation, StartupCode, StartupFailure, held_failure, names_hold, place_new,
 };
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
@@ -269,6 +269,9 @@ where
     let mut unusable = 0_usize;
     let mut tried: Vec<RunId> = Vec::new();
     let mut held_dirs: Vec<String> = Vec::new();
+    // Set once a receipt could not be created in the repository location: that id is retired,
+    // and every later id goes straight to the state location, for this reason.
+    let mut skip_repo: Option<Box<Relocation>> = None;
     let Some(first) = writer.run().cloned() else {
         // Only the writer of a placeholder line has no run, and it is never placed.
         return Err((
@@ -294,7 +297,7 @@ where
             *writer = LineWriter::new(candidate.clone(), secrets.clone());
         }
         tried.push(candidate.clone());
-        match place_new(fs, env, &candidate, secrets) {
+        match place_new(fs, env, &candidate, secrets, skip_repo.as_deref()) {
             Ok(mut place) => {
                 left_behind.append(&mut place.left_behind);
                 place.left_behind = left_behind;
@@ -316,6 +319,15 @@ where
                     held_dirs.push(dir.clone());
                 }
                 collision = Some((candidate.clone(), dir));
+            }
+            Err(NotPlaced::NotCreated {
+                relocation,
+                left_behind: mut left,
+                ignore_created: created,
+            }) => {
+                left_behind.append(&mut left);
+                ignore_created = ignore_created.or(created);
+                skip_repo = Some(relocation);
             }
         }
     }

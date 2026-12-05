@@ -340,7 +340,9 @@ enum Unmade {
     /// receipt this call made is gone.
     Unlisted,
     /// The receipt could not be created, and nothing was published at its name: no permission, a
-    /// link that does not resolve, a host error.
+    /// link that does not resolve, a host error. The id is retired all the same: a create that
+    /// fails shows nothing about evidence that already holds the id, so it is never placed in
+    /// another location.
     Failed,
 }
 
@@ -431,19 +433,14 @@ fn create_receipt<F: Filesystem>(
         let held = fs.open_dir(&canonical).map_err(|_| Unmade::Failed)?;
         // The host leaves nothing it created when a create fails, and what is at the name now may
         // be another's: nothing is removed here. A create can fail before its exclusive
-        // publication (while staging the file), so it never says the name is taken: the name is
-        // looked at through the handle still open before the id may go anywhere else. Only
-        // `NotFound` shows it free; anything there holds the id, and a look that fails retires
-        // it.
+        // publication (while staging the file), so a failure other than `AlreadyExists` shows
+        // nothing about the id: a receipt of it may be set aside, or another writer may take the
+        // name next. The id is retired, never placed anywhere else ([`Unmade::Failed`]).
         if let Err(e) = fs.create_new_in(held, name, b"", Access::Default) {
             let unmade = if e.kind() == FsErrorKind::AlreadyExists {
                 Unmade::Held
             } else {
-                match fs.metadata_in(held, name) {
-                    Err(look) if look.kind() == FsErrorKind::NotFound => Unmade::Failed,
-                    Ok(_) => Unmade::Held,
-                    Err(_) => Unmade::Retired,
-                }
+                Unmade::Failed
             };
             fs.close_dir(held);
             return Err(unmade);
@@ -654,6 +651,9 @@ enum RepoMiss {
     Relocate(Box<Relocation>),
     /// Evidence in it holds the run id: no location is tried with that id.
     Held(String),
+    /// The receipt could not be created there: the id is retired, and a fresh id goes to the
+    /// state location, for this reason.
+    NotCreated(Box<Relocation>),
 }
 
 impl From<Box<Relocation>> for RepoMiss {
@@ -705,7 +705,17 @@ fn try_repo<F: Filesystem>(
     }
     let handle = match create_receipt(fs, &repo_dir, &repo_path, left) {
         Ok(handle) => handle,
-        Err(Unmade::Held | Unmade::Retired) => return Err(RepoMiss::Held(repo_dir)),
+        Err(Unmade::Held) => return Err(RepoMiss::Held(repo_dir)),
+        Err(Unmade::Retired | Unmade::Failed) => {
+            return Err(RepoMiss::NotCreated(Relocation::new(
+                Why::ReceiptNotCreated,
+                format!(
+                    "{repo_path} could not be created (no permission, or a host error), so run id {run} was retired and a fresh one placed here"
+                ),
+                "make .parley-vous/receipts writable",
+                Some(&repo_dir),
+            )));
+        }
         Err(Unmade::Unlisted) => {
             return Err(Relocation::new(
                 Why::ReceiptDirUnlisted,
@@ -714,15 +724,6 @@ fn try_repo<F: Filesystem>(
                 ),
                 "make .parley-vous/receipts readable",
                 Some(&repo_dir),
-            )
-            .into());
-        }
-        Err(Unmade::Failed) => {
-            return Err(Relocation::new(
-                Why::ReceiptNotCreated,
-                format!("{repo_path} could not be created (no permission, or a host error)"),
-                "make .parley-vous/receipts writable",
-                Some(&repo_path),
             )
             .into());
         }
@@ -774,6 +775,17 @@ pub(crate) enum NotPlaced {
         /// places a fresh id finds it there and declares it all the same.
         ignore_created: Option<String>,
     },
+    /// The receipt could not be created in the repository location: the id is retired, and a
+    /// fresh id goes straight to the state location, explained by `relocation`
+    /// ([`place_new`]'s `skip_repo`).
+    NotCreated {
+        /// Why the repository location took no receipt.
+        relocation: Box<Relocation>,
+        /// Paths that may remain, as in [`NotPlaced::Held`].
+        left_behind: Vec<String>,
+        /// The ignore file this attempt created, as in [`NotPlaced::Held`].
+        ignore_created: Option<String>,
+    },
     /// No location can be used. The paths may remain, and their owner may not be known.
     Failed(StartupFailure, Vec<String>),
 }
@@ -817,12 +829,28 @@ pub fn place_receipt<F: Filesystem, E: Environment>(
     run: &RunId,
     secrets: &SecretSet,
 ) -> Result<Place, StartupFailure> {
-    place_new(fs, env, run, secrets).map_err(|not| {
+    place_new(fs, env, run, secrets, None).map_err(|not| {
         let (mut failure, left) = match not {
             NotPlaced::Held {
                 dir, left_behind, ..
             } => (
                 held_failure(run.as_str(), &dir, "choose another run id"),
+                left_behind,
+            ),
+            NotPlaced::NotCreated {
+                relocation,
+                left_behind,
+                ..
+            } => (
+                StartupFailure {
+                    code: StartupCode::ReceiptUnwritable,
+                    problem: format!(
+                        "No receipt for run id {run}: the receipt could not be created in the repository location, so the id is retired and placed nowhere else ({})",
+                        relocation.why,
+                        run = run.as_str()
+                    ),
+                    remedy: format!("{}, or choose another run id", relocation.fix),
+                },
                 left_behind,
             ),
             NotPlaced::Failed(failure, left) => (failure, left),
@@ -847,6 +875,7 @@ pub(crate) fn place_new<F: Filesystem, E: Environment>(
     env: &E,
     run: &RunId,
     secrets: &SecretSet,
+    skip_repo: Option<&Relocation>,
 ) -> Result<Place, NotPlaced> {
     // A `RunId` is never the placeholder, which is no run's id (spec §3.2), and always a safe
     // file name: this is the one boundary every receipt passes.
@@ -864,14 +893,26 @@ pub(crate) fn place_new<F: Filesystem, E: Environment>(
         )
     })?;
     let mut left = Leftovers::default();
-    let relocation = match try_repo(fs, &cwd, run, secrets, &mut left) {
-        Ok(mut place) => {
-            place.left_behind = left.files;
-            place.ignore_created = left.ignore_created;
-            return Ok(place);
-        }
-        Err(RepoMiss::Relocate(relocation)) => relocation,
-        Err(RepoMiss::Held(dir)) => return Err(left.held(dir)),
+    // A repository location where a create already failed is not tried again in this start: a
+    // fresh id goes straight to the state location, for the same reason.
+    let relocation = match skip_repo {
+        Some(relocation) => Box::new(relocation.clone()),
+        None => match try_repo(fs, &cwd, run, secrets, &mut left) {
+            Ok(mut place) => {
+                place.left_behind = left.files;
+                place.ignore_created = left.ignore_created;
+                return Ok(place);
+            }
+            Err(RepoMiss::Relocate(relocation)) => relocation,
+            Err(RepoMiss::Held(dir)) => return Err(left.held(dir)),
+            Err(RepoMiss::NotCreated(relocation)) => {
+                return Err(NotPlaced::NotCreated {
+                    relocation,
+                    left_behind: left.files,
+                    ignore_created: left.ignore_created,
+                });
+            }
+        },
     };
     let Ok(Some(state_dir)) = state_receipt_dir(&*fs, env, Some(&cwd)) else {
         return Err(NotPlaced::Failed(
