@@ -27,9 +27,9 @@ use history_common::{
     receipt_text, record, result, start, start_with, stream, text, warnings,
 };
 use parley_vous_core::digest::sha256_hex;
-use parley_vous_core::memory::MemoryRandomness;
+use parley_vous_core::memory::{Fault, MemoryRandomness, Op, Paths};
 use parley_vous_core::port::UnixMillis;
-use parley_vous_core::port::{Filesystem as _, StreamName};
+use parley_vous_core::port::{Filesystem as _, FsErrorKind, StreamName};
 use parley_vous_core::read::{LoadOptions, LocateOptions, Validation, Validator, load_receipts};
 use parley_vous_core::schema::subset_gap;
 use parley_vous_core::write::{
@@ -1417,4 +1417,53 @@ fn differing_secrets_are_refused_before_the_clock_is_read() {
     run.write_head(&mut h.fs, &mut h.clock, &mut p.streams, &head, &supplied)
         .unwrap();
     assert_eq!(short_run(&mut h, &mut p, &mut run), 0);
+}
+
+#[test]
+fn an_opening_line_that_failed_to_append_is_described_as_reserved_not_delivered() {
+    // Codex round 6 on PR #391: when the opening line's append fails, the segment does not hold
+    // it, and the receipt step says only that its `seq` was reserved.
+    let mut h = host();
+    let mut p = proc();
+    let (mut run, head, supplied) = prepare(
+        &mut h,
+        &mut p,
+        how("count"),
+        configured("narrow", tf(|r| Ok(Some(r)))),
+    );
+    for op in [Op::Append, Op::CreateNew] {
+        h.fs.inject(
+            op,
+            Paths::Exactly(SEGMENT),
+            Fault::Refuse(FsErrorKind::Other, "no space".into()),
+            0,
+            Some(1),
+        )
+        .unwrap();
+    }
+    run.write_head(&mut h.fs, &mut h.clock, &mut p.streams, &head, &supplied)
+        .unwrap();
+    h.fs.clear_faults();
+    assert_eq!(short_run(&mut h, &mut p, &mut run), 0);
+    assert!(
+        h.fs.metadata(SEGMENT).is_err()
+            || segment(&h)
+                .iter()
+                .all(|l| l["event"] != "history.transform"),
+        "the opening line is not on the stream"
+    );
+    let receipt = parsed(&receipt_text(&h, &run));
+    let step = receipt
+        .iter()
+        .find(|l| {
+            is_step(l)
+                && l["decision"]
+                    .as_str()
+                    .unwrap()
+                    .contains("a projection by narrow")
+        })
+        .expect("the projection step");
+    let because = step["because"].as_str().unwrap();
+    assert!(because.contains("seq 1 is reserved for"), "{because}");
+    assert!(!because.contains("reaches the stream"), "{because}");
 }
