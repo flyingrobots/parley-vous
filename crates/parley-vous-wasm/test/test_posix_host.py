@@ -13,6 +13,7 @@ PARLEY_VOUS_WASM_MODULE (see test_boundary.py).
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import stat
@@ -71,6 +72,27 @@ class HostCase(unittest.TestCase):
 
 
 class AnchoredPlacementTest(HostCase):
+    def test_bridge_head_and_history_segment_record_the_same_declared_append(self) -> None:
+        history = self.path("history")
+        probe, ports = self.probe(env={"PARLEY_VOUS_HISTORY": history})
+        declaration = {
+            "tool": "count", "version": "1", "retention": {"count": 2},
+            "commands": [{"name": "count", "intent": "count",
+                          "effects": {"reads": [], "writes": [], "network": False, "idempotent": True},
+                          "emits": [], "secrets": []}],
+        }
+        start = json.loads(probe.bridge_start(json.dumps(declaration).encode(), b'{"argv":["count"]}'))
+        self.assertEqual(start["outcome"]["code"], "run.started", start)
+        receipt, segment = (start["line"]["paths"][key] for key in ("receipt", "history"))
+        end = json.loads(probe.bridge_end(start["run"], 0))
+        self.assertEqual(end["status"], 0)
+        lines = [json.loads(line) for line in content(receipt).splitlines()]
+        effects = lines[0]["effects"]["bookkeeping"]
+        self.assertIn({"op": "append", "scope": segment}, effects)
+        self.assertIn({"op": "delete", "scope": history + "/"}, effects)
+        self.assertEqual(content(segment), content(receipt))
+        self.assertEqual(ports.open_handles(), 0)
+
     def test_it_answers_creates_anchored_with_true(self) -> None:
         probe, _ = self.probe()
         self.assertTrue(probe.creates_anchored())

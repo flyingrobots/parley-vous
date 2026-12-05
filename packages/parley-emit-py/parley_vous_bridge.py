@@ -38,6 +38,10 @@ class DeclaredEffects(_DeclaredEffectsRequired):
     network: Whether it uses the network.
     idempotent: Whether running it twice changes nothing more.
     """
+_DeclaredRetentionRequired = TypedDict('_DeclaredRetentionRequired', {'count': int})
+
+class DeclaredRetention(_DeclaredRetentionRequired):
+    """count: How many receipts of this tool to keep in its receipt directory, the active run included."""
 _DeclaredRunInputRequired = TypedDict('_DeclaredRunInputRequired', {'path': str})
 _DeclaredRunInputOptional = TypedDict('_DeclaredRunInputOptional', {'role': str, 'exclude': List[str], 'digestAtEnd': bool}, total=False)
 
@@ -239,11 +243,13 @@ class StartOutcome(_StartOutcomeRequired, _StartOutcomeOptional):
     left: Paths that placement or cleanup left or may have left. Their owner may not be known: the caller must never delete one. A started run, including a discovery run, reports every path retained from placement before its bootstrap line, or an empty list. If the run is abandoned during start, its remaining bundle paths (receipt first) precede the placement paths. A run that could not start reports a list only when a path may remain. Names found already occupied by collision checks are excluded. An explicit abort later reports its own bundle cleanup; keep this start outcome for the placement paths.
     """
 _ToolDeclarationRequired = TypedDict('_ToolDeclarationRequired', {'tool': str, 'version': str, 'commands': List[DeclaredCommand]})
+_ToolDeclarationOptional = TypedDict('_ToolDeclarationOptional', {'retention': DeclaredRetention}, total=False)
 
-class ToolDeclaration(_ToolDeclarationRequired):
+class ToolDeclaration(_ToolDeclarationRequired, _ToolDeclarationOptional):
     """A tool as it declares itself to the core before a run starts: its name, its version and its commands, in the order it declares them (spec §4.1 to §4.3).
 
     tool: The program's name, the bootstrap line's tool.
     version: The program's own version, the bootstrap line's v.
     commands: The commands, in the order the tool declares them.
+    retention: An explicit count authorises receipt retention before discovery or handler entry. Omit to leave receipts in place.
     """

@@ -65,7 +65,7 @@ if (modulePath === undefined) {
     const results = calls.map((call) => make(core.bridge, call));
 
     test("each result, byte for byte", () => {
-      expect(results.length).toBe(50);
+      expect(results.length).toBe(52);
       expect(results.map((r) => `${r}\n`).join("")).toBe(fixture("results.jsonl"));
     });
     test("stdout and stderr", () => {
