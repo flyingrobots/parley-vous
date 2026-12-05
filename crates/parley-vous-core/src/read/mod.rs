@@ -12,8 +12,9 @@
 //! result. [`plan_query`] accepts or refuses a read's question, [`query_receipts`] records an
 //! accepted read as a run of its own through the core's writer and answers it, and
 //! [`rank_records`] orders a window by the read's view (spec §9; reference
-//! `docs/topics/parley-read/core-query.md`). Not built: the digest and drill-down
-//! (flyingrobots/parley-vous#290 and #292). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
+//! `docs/topics/parley-read/core-query.md`); the read answers with a digest ([`digest_for`]) or
+//! declines on its budget (reference `docs/topics/parley-read/core-digest.md`). Not built: the
+//! drill-down (flyingrobots/parley-vous#292). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
 //! capability to the package code that still decides it.
 //!
 //! # What a line becomes

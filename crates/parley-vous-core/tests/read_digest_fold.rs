@@ -259,7 +259,7 @@ fn rd_100a_a_run_section_carries_the_resolved_interpretation_off_its_head() {
     writer_run(&mut w, T0 + 1000, true);
     w.clock.set_wall(UnixMillis::new(millis(T0 + 10_000)));
     let answer = w.answer(&request("what-ran", (0, T0 + 5000)));
-    assert!(!sections(&answer).is_empty());
+    assert_eq!(sections(&answer).len(), 2);
     for s in sections(&answer) {
         let head = w
             .records_of(&s.run)

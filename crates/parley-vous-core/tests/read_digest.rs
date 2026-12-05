@@ -154,10 +154,12 @@ fn rd_20c_the_lens_line_the_read_put_on_its_stream_validates_on_its_own() {
 fn rd_20d_the_digest_names_the_records_the_answer_holds_in_rank_order() {
     let mut w = World::new();
     seed_days(&mut w, 3);
-    let answer = w.answer(&request("what-changed", WIDE));
+    // A budget that cuts, so the answer's records must stop where the digest does.
+    let answer = w.answer(&budgeted("what-changed", PAST, 5, None, None));
+    assert_eq!(answer.counts.in_window, 9);
     assert_eq!(ids(&answer.digest), answer_ids(&answer));
     assert_eq!(answer.digest.records.len(), answer.counts.answered);
-    assert_eq!(answer.counts.answered, 9);
+    assert_eq!(answer.counts.answered, 5);
 }
 
 // ---- RD-21 the digest is bounded by the budget ----------------------------------------------------
