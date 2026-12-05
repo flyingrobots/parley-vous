@@ -455,11 +455,22 @@ describe("PE-28 -- ends the writer's flags (flyingrobots/parley#103)", () => {
     return { status, resolved: resolvedSaw, handler: handlerSaw, dryRun, out, codes: s.stderr.objs.map((o) => o.code) };
   }
 
-  test("a writer flag before -- is the writer's, even as a tool flag's value", async () => {
+  test("a writer flag before -- selects discovery and refuses an undocumented tool-owned output", async () => {
     const r = await run(["edit", "--note", "-h"], twoCommands);
+    expect(r.status).toBe(3);
+    expect(r.codes).toEqual(["startup.declaration_invalid"]);
+    expect(r.handler).toBeUndefined();
+    expect(r.resolved).toBeUndefined();
+    expect(r.out).toEqual([]);
+  });
+
+  test("a writer flag before -- discovers the selected command with its declared schema", async () => {
+    const edit = { ...twoCommands.edit!, emits: [{ id: "t.count", version: "1.0.0", schema: RESULT }] };
+    const r = await run(["edit", "--note", "-h"], { ...twoCommands, edit });
     expect(r.status).toBe(0);
     expect(r.handler).toBeUndefined();
     expect(r.out.filter((o) => o.event === "command").map((o) => o.name)).toEqual(["edit"]);
+    expect(r.out.find((o) => o.event === "schema" && o.id === "t.count")?.schema).toEqual(RESULT);
   });
 
   test("after --, a writer flag's text reaches the tool", async () => {
