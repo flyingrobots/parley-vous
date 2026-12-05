@@ -25,6 +25,7 @@ use super::query::{AcceptedQuery, QueryRefusal, QueryRequest, plan_query};
 use super::rank::Ranking;
 use super::recorded::{Ports, settle, start_run, unplaceable};
 use super::reply::answer;
+use super::retention::ReaderRetention;
 use crate::messages::Lens;
 use crate::port::{Clock, EnvError, Environment, Filesystem, Randomness, Streams};
 use crate::write::{Refusal, StartError, UnreadableVariable};
@@ -64,6 +65,9 @@ pub struct QueryOptions {
     pub reader: ReaderIdentity,
     /// The session the read's lines carry; never invented (§2.1).
     pub session: Option<String>,
+    /// How many receipts of this reader's own reads to keep
+    /// ([`ReaderRetention`](super::ReaderRetention)).
+    pub retention: ReaderRetention,
 }
 
 impl Default for QueryOptions {
@@ -75,6 +79,7 @@ impl Default for QueryOptions {
             validate: load.validate,
             reader: ReaderIdentity::core(),
             session: None,
+            retention: ReaderRetention::default(),
         }
     }
 }
