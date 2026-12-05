@@ -146,12 +146,24 @@ not exist on npm yet, so until the owner does this the `publish` job of its firs
 404 from the registry, and that failure is expected: the GitHub release exists and carries the
 tarball. Publishing is flyingrobots/parley-vous#224.
 
-From a clean checkout of the tag:
+For the approved first publication, download the gated tarball and its report into a fresh
+directory. Run these commands from a checkout that has fetched the release tag. The checks
+bind the tarball to the tag commit and the digest recorded by the gate. npm prompts the owner
+to authenticate when required.
 
 ```bash
-git checkout parley-vous-v0.1.0
-cd packages/parley-vous
-npm publish --access public --otp <code from the authenticator>
+(
+  set -eu
+  tag=parley-vous-v0.1.0
+  commit=$(git rev-parse "$tag^{commit}")
+  cd "$(mktemp -d)"
+  gh release download "$tag" --repo flyingrobots/parley-vous \
+    --pattern 'parley-vous-0.1.0.tgz' --pattern 'release-report.json'
+  jq -e --arg commit "$commit" \
+    '.source.commit == $commit and .artifact.file == "parley-vous-0.1.0.tgz"' release-report.json
+  jq -r '.artifact | "\(.sha256)  \(.file)"' release-report.json | shasum -a 256 -c -
+  npm publish ./parley-vous-0.1.0.tgz --access public
+)
 ```
 
 Then, on npmjs.com, in the settings of `parley-vous`, add a trusted publisher with:
