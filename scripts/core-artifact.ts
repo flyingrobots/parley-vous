@@ -87,12 +87,12 @@ export function checkCoreArchive(repo: string, archive: string, npmPackage = joi
     }
     const manifest = Bun.TOML.parse(member("Cargo.toml").toString("utf8")) as {
       package?: { name?: unknown };
-      dependencies?: Record<string, { version?: unknown; package?: unknown; path?: unknown; git?: unknown; registry?: unknown; optional?: unknown }>;
+      dependencies?: Record<string, { version?: unknown; package?: unknown; path?: unknown; git?: unknown; "registry-index"?: unknown; registry?: unknown; optional?: unknown }>;
     };
     const dependency = manifest.dependencies?.["parley-vous-core"];
     if (manifest.package?.name !== "parley-vous" || dependency?.version !== `=${expected.core}` ||
         dependency.package !== undefined || dependency.path !== undefined || dependency.git !== undefined ||
-        dependency.registry !== undefined || dependency.optional === true) {
+        dependency.registry !== undefined || dependency["registry-index"] !== undefined || dependency.optional === true) {
       throw new Error(`the native artifact must require exactly core dependency parley-vous-core =${expected.core} from the default registry`);
     }
     return;
