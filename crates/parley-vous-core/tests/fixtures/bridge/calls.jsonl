@@ -1,6 +1,7 @@
 {"op":"identity"}
 {"op":"start","declaration":"{\"tool\":\"count\",\"version\":\"0.1.0\",\"commands\":[{\"name\":\"count\",\"intent\":\"count what it is given\",\"effects\":{\"reads\":[\"<cwd>/**\"],\"writes\":[],\"network\":false,\"idempotent\":true},\"secrets\":[\"--token\"],\"emits\":[{\"id\":\"count.result\",\"version\":\"1.0.0\",\"schema\":{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"},\"note\":{\"type\":[\"string\",\"null\"]}}}}]}]}","configuration":"{\"argv\":[\"count\",\"--token\",\"hunter2\",\"--\",\"items\"],\"session\":\"s-1\"}"}
-{"op":"emit","run":1,"request":"{\"record\":{\"event\":\"result\",\"n\":123456789012345678901234567890,\"ratio\":0.1000000000000000000000000000000000000001,\"note\":null,\"_schema\":{\"id\":\"count.result\",\"version\":\"1.0.0\"}},\"route\":\"stdout\"}"}
+{"op":"emit","run":1,"request":"{\"record\":{\"event\":\"result\",\"n\":123456789012345678901234567890,\"ratio\":0.1,\"huge\":-98765432109876543210,\"note\":null,\"_schema\":{\"id\":\"count.result\",\"version\":\"1.0.0\"}},\"route\":\"stdout\"}"}
+{"op":"emit","run":1,"request":"{\"record\":{\"event\":\"result\",\"ratio\":0.1000000000000000000000000000000000000001,\"_schema\":{\"id\":\"count.result\",\"version\":\"1.0.0\"}},\"route\":\"stdout\"}"}
 {"op":"emit","run":1,"request":"{\"record\":{\"event\":\"result\",\"n\":2,\"note\":\"token hunter2\",\"_schema\":{\"id\":\"count.result\",\"version\":\"1.0.0\"}},\"route\":\"stdout\"}"}
 {"op":"emit","run":1,"request":"{\"record\":{\"event\":\"progress\",\"done\":1},\"route\":\"receipt\"}"}
 {"op":"emit","run":1,"request":"{\"record\":{\"event\":\"progress\",\"done\":1,\"_schema\":{\"id\":\"count.progress\"}},\"route\":\"receipt\"}"}

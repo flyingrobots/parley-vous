@@ -6,8 +6,10 @@
 //!   directory open (`creates_anchored` false, every directory-handle operation refused with
 //!   `other`, as the trait's defaults do): the stub hosts are path-based too.
 //! - The clock reads [`WALL`] and monotonic 0, always.
-//! - Randomness is [`PatternRandomness`]: byte `n` of everything it has ever given is
-//!   `(n * 37 + 11) mod 256`, a rule each stub host states in its own language.
+//! - Randomness is [`PatternRandomness`]: xorshift32 (shifts 13, 17, 5) from the state
+//!   `0x2545F491`, one step per byte, each byte the state's low eight bits after its step: a rule
+//!   each stub host states in its own language, and one whose low bits do not repeat within a
+//!   transcript, so no two of its runs share a run id.
 //! - The environment has the working directory `/work`, `XDG_STATE_HOME` `/state` and no home.
 //!
 //! [`run_transcript`] reads `fixtures/bridge/calls.jsonl` and makes each call, returning the exact
@@ -78,17 +80,24 @@ impl Filesystem for PathOnly {
     }
 }
 
-/// Byte `n` of the stream is `(n * 37 + 11) mod 256`, counted across every call.
-#[derive(Default)]
+/// xorshift32 from `0x2545F491`: each byte is the low eight bits of the state after one step.
 pub struct PatternRandomness {
-    next: u64,
+    state: u32,
+}
+
+impl Default for PatternRandomness {
+    fn default() -> Self {
+        Self { state: 0x2545_f491 }
+    }
 }
 
 impl Randomness for PatternRandomness {
     fn fill(&mut self, bytes: &mut [u8]) {
         for byte in bytes {
-            *byte = u8::try_from((self.next * 37 + 11) % 256).unwrap();
-            self.next += 1;
+            self.state ^= self.state << 13;
+            self.state ^= self.state >> 17;
+            self.state ^= self.state << 5;
+            *byte = self.state.to_le_bytes()[0];
         }
     }
 }
@@ -120,8 +129,7 @@ impl World {
 
     pub fn host(
         &mut self,
-    ) -> Host<'_, PathOnly, MemoryEnvironment, MemoryClock, PatternRandomness, MemoryStreams>
-    {
+    ) -> Host<'_, PathOnly, MemoryEnvironment, MemoryClock, PatternRandomness, MemoryStreams> {
         Host {
             fs: &mut self.fs,
             env: &self.env,
@@ -178,10 +186,9 @@ pub fn payload(value: &Value) -> Vec<u8> {
     match value {
         Value::String(text) => text.as_bytes().to_vec(),
         Value::Object(map) => {
-            let hex = map["hex"].as_str().unwrap();
-            (0..hex.len())
-                .step_by(2)
-                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            let hex = map["hex"].as_str().unwrap().as_bytes();
+            hex.chunks(2)
+                .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
                 .collect()
         }
         other => panic!("{other} is not a payload"),

@@ -4,7 +4,7 @@
 //!
 //! The transcript test holds the core to `fixtures/bridge/`: the exact bytes of each result, the
 //! streams and the files, which the stub hosts of `crates/parley-vous-wasm/test` get through the
-//! module too. Those fixtures are change detection (TESTING_STANDARDS, oracle 5): written by this
+//! module too. Those fixtures are change detection (`TESTING_STANDARDS.md`, oracle 5): written by this
 //! test under `PARLEY_VOUS_BLESS=1` and read by people. The other tests state each promise from
 //! ADR 0001 and the WIT, with their oracle.
 
@@ -20,8 +20,7 @@ mod bridge_world;
 
 use bridge_world::{FIXTURES, World, run_transcript};
 use parley_vous_core::bridge::{
-    AbortOutcome, Bridge, CloseOutcome, EmitOutcome, EndOutcome, Identity, ReadAnswer,
-    StartOutcome,
+    AbortOutcome, Bridge, CloseOutcome, EmitOutcome, EndOutcome, Identity, ReadAnswer, StartOutcome,
 };
 use parley_vous_core::format;
 use parley_vous_core::messages::from_line;
@@ -47,8 +46,9 @@ fn code(result: &Value) -> &str {
 fn pointers(result: &Value) -> Vec<&str> {
     result["outcome"]["pointers"]
         .as_array()
-        .map(|p| p.iter().map(|v| v.as_str().unwrap()).collect())
-        .unwrap_or_default()
+        .map_or_else(Vec::new, |p| {
+            p.iter().map(|v| v.as_str().unwrap()).collect()
+        })
 }
 
 fn start(bridge: &mut Bridge, world: &mut World, declaration: &str, configuration: &str) -> Value {
@@ -86,7 +86,11 @@ fn fixture(name: &str) -> String {
 #[test]
 fn the_transcript_gives_the_fixture_bytes() {
     let transcript = run_transcript();
-    let results: String = transcript.results.iter().map(|r| format!("{r}\n")).collect();
+    let results: String = transcript
+        .results
+        .iter()
+        .flat_map(|r| [r.as_str(), "\n"])
+        .collect();
     let actual = [
         ("results.jsonl", results),
         ("stdout.jsonl", transcript.world.stdout()),
@@ -131,7 +135,7 @@ fn every_result_reads_as_the_payload_its_operation_returns() {
         }
         seen += 1;
     }
-    assert_eq!(seen, 29, "every call of calls.jsonl is checked");
+    assert_eq!(seen, 30, "every call of calls.jsonl is checked");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -168,7 +172,10 @@ fn start_returns_the_open_runs_handle_and_the_bootstrap_line_it_wrote() {
     // Oracle: the stream the core wrote through the host: the payload's line is its first line.
     let stdout = world.stdout();
     let bootstrap = stdout.lines().next().unwrap();
-    assert_eq!(outcome["line"], serde_json::from_str::<Value>(bootstrap).unwrap());
+    assert_eq!(
+        outcome["line"],
+        serde_json::from_str::<Value>(bootstrap).unwrap()
+    );
     assert_eq!(outcome["line"]["event"], "run");
 }
 
@@ -177,7 +184,10 @@ fn handles_are_never_issued_twice_in_one_bridge() {
     // Oracle: ADR 0001 Decision 3: a u32 the core never reuses, so a stale one cannot name a newer run.
     let (mut bridge, mut world) = (Bridge::new(), World::new());
     let first = started(&mut bridge, &mut world);
-    assert_eq!(code(&value(bridge.abort(&mut world.fs, first))), "run.aborted");
+    assert_eq!(
+        code(&value(bridge.abort(&mut world.fs, first))),
+        "run.aborted"
+    );
     let second = started(&mut bridge, &mut world);
     assert_eq!((first, second), (1, 2));
     let stale = emit(&mut bridge, &mut world, first, &result_record(""));
@@ -194,7 +204,12 @@ fn a_discovery_run_is_written_and_ended_within_start_and_has_no_handle() {
     let events: Vec<String> = world
         .stdout()
         .lines()
-        .map(|l| serde_json::from_str::<Value>(l).unwrap()["event"].as_str().unwrap().to_owned())
+        .map(|l| {
+            serde_json::from_str::<Value>(l).unwrap()["event"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
         .collect();
     assert_eq!(events.first().map(String::as_str), Some("run"));
     assert_eq!(events.get(1).map(String::as_str), Some("command"));
@@ -235,20 +250,39 @@ fn a_payload_that_is_not_bridge_json_is_unreadable_and_starts_nothing() {
         let (mut bridge, mut world) = (Bridge::new(), World::new());
         let outcome = value(bridge.start(&mut world.host(), COUNT.as_bytes(), case));
         assert_eq!(code(&outcome), "bridge.payload_unreadable", "{case:?}");
-        assert_eq!((world.stdout(), world.stderr()), (String::new(), String::new()));
-        assert!(world.fs.metadata("/work/.parley-vous").is_err(), "no receipt");
+        assert_eq!(
+            (world.stdout(), world.stderr()),
+            (String::new(), String::new())
+        );
+        assert!(
+            world.fs.metadata("/work/.parley-vous").is_err(),
+            "no receipt"
+        );
     }
 }
 
 #[test]
 fn a_payload_of_the_wrong_shape_names_the_members_that_do_not_match() {
     let (mut bridge, mut world) = (Bridge::new(), World::new());
-    let shape = start(&mut bridge, &mut world, COUNT, r#"{"argv":"count","extra":1}"#);
+    let shape = start(
+        &mut bridge,
+        &mut world,
+        COUNT,
+        r#"{"argv":"count","extra":1}"#,
+    );
     assert_eq!(code(&shape), "bridge.payload_invalid");
     assert_eq!(pointers(&shape), ["/argv", "/extra"]);
     let root = start(&mut bridge, &mut world, COUNT, "[]");
-    assert_eq!((code(&root), pointers(&root)), ("bridge.payload_invalid", vec![""]));
-    let declaration = start(&mut bridge, &mut world, r#"{"tool":"count"}"#, r#"{"argv":[]}"#);
+    assert_eq!(
+        (code(&root), pointers(&root)),
+        ("bridge.payload_invalid", vec![""])
+    );
+    let declaration = start(
+        &mut bridge,
+        &mut world,
+        r#"{"tool":"count"}"#,
+        r#"{"argv":[]}"#,
+    );
     assert_eq!(code(&declaration), "bridge.payload_invalid");
     // Pointers are sorted, each once.
     assert_eq!(pointers(&declaration), ["/commands", "/version"]);
@@ -260,15 +294,26 @@ fn a_complete_schema_pair_on_a_payload_is_unknown_schema_and_an_incomplete_one_i
     let (mut bridge, mut world) = (Bridge::new(), World::new());
     let pair = r#"{"argv":[],"_schema":{"id":"x.config","version":"1.0.0"}}"#;
     let unknown = start(&mut bridge, &mut world, COUNT, pair);
-    assert_eq!((code(&unknown), pointers(&unknown)), ("bridge.unknown_schema", vec!["/_schema"]));
+    assert_eq!(
+        (code(&unknown), pointers(&unknown)),
+        ("bridge.unknown_schema", vec!["/_schema"])
+    );
     let half = r#"{"argv":[],"_schema":{"id":"x.config"}}"#;
     let invalid = start(&mut bridge, &mut world, COUNT, half);
     assert_eq!(
         (code(&invalid), pointers(&invalid)),
         ("bridge.payload_invalid", vec!["/_schema/version"])
     );
-    let null = start(&mut bridge, &mut world, COUNT, r#"{"argv":[],"_schema":null}"#);
-    assert_eq!((code(&null), pointers(&null)), ("bridge.payload_invalid", vec!["/_schema"]));
+    let null = start(
+        &mut bridge,
+        &mut world,
+        COUNT,
+        r#"{"argv":[],"_schema":null}"#,
+    );
+    assert_eq!(
+        (code(&null), pointers(&null)),
+        ("bridge.payload_invalid", vec!["/_schema"])
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -277,30 +322,62 @@ fn a_complete_schema_pair_on_a_payload_is_unknown_schema_and_an_incomplete_one_i
 
 #[test]
 fn an_emitted_line_keeps_wide_numbers_a_null_and_the_schema_pair_exactly() {
-    // Oracle: ADR 0001 Table 7: an integer beyond 2^53-1 and a decimal no double states cross as
-    // their digits; null stays null; the _schema pair is kept as written.
+    // Oracle: ADR 0001 Table 7: an integer beyond 2^53-1 crosses as its digits, a non-integral
+    // number as its exact decimal; null stays null; the _schema pair is kept as written.
     let (mut bridge, mut world) = (Bridge::new(), World::new());
     let run = started(&mut bridge, &mut world);
-    let body = r#""n":123456789012345678901234567890,"ratio":0.1000000000000000000000000000000000000001,"note":null,"#;
+    let body = r#""n":123456789012345678901234567890,"ratio":0.1,"note":null,"#;
     let bytes = bridge.emit(&mut world.host(), run, result_record(body).as_bytes());
     let outcome = text(bytes);
-    assert_eq!(code(&serde_json::from_str(&outcome).unwrap()), "write.written");
+    assert_eq!(
+        code(&serde_json::from_str(&outcome).unwrap()),
+        "write.written"
+    );
     let stdout = world.stdout();
     let written = stdout.lines().nth(1).unwrap();
-    assert!(written.contains(r#""n":123456789012345678901234567890"#), "{written}");
-    assert!(written.contains(r#""ratio":0.1000000000000000000000000000000000000001"#));
+    assert!(
+        written.contains(r#""n":123456789012345678901234567890"#),
+        "{written}"
+    );
+    assert!(written.contains(r#""ratio":0.1"#));
     assert!(written.contains(r#""note":null"#));
     assert!(written.contains(r#""_schema":{"id":"count.result","version":"1.0.0"}"#));
     // The payload carries the line's own text, not a re-rendering of it.
-    assert!(outcome.contains(&format!(r#""line":{written}"#)), "{outcome}");
+    assert!(
+        outcome.contains(&format!(r#""line":{written}"#)),
+        "{outcome}"
+    );
+}
+
+#[test]
+fn a_decimal_no_double_states_reaches_the_writer_exactly_and_is_its_refusal() {
+    // Oracle: ADR 0001 Decision 2: the bridge refuses no decimal; the writer refuses a number no
+    // double states when it renders a line, as `Refusal::Unrepresentable` (write.unrepresentable).
+    let (mut bridge, mut world) = (Bridge::new(), World::new());
+    let run = started(&mut bridge, &mut world);
+    let before = world.stdout();
+    let body = r#""ratio":0.1000000000000000000000000000000000000001,"#;
+    let refused = emit(&mut bridge, &mut world, run, &result_record(body));
+    assert_eq!(code(&refused), "write.unrepresentable");
+    assert_eq!(world.stdout(), before, "nothing of the record is written");
 }
 
 #[test]
 fn a_declared_secret_is_redacted_in_the_line_an_emit_returns() {
     let (mut bridge, mut world) = (Bridge::new(), World::new());
-    let outcome = start(&mut bridge, &mut world, COUNT, r#"{"argv":["count","--token","hunter2"]}"#);
+    let outcome = start(
+        &mut bridge,
+        &mut world,
+        COUNT,
+        r#"{"argv":["count","--token","hunter2"]}"#,
+    );
     let run = u32::try_from(outcome["run"].as_u64().unwrap()).unwrap();
-    let emitted = emit(&mut bridge, &mut world, run, &result_record(r#""note":"token hunter2","#));
+    let emitted = emit(
+        &mut bridge,
+        &mut world,
+        run,
+        &result_record(r#""note":"token hunter2","#),
+    );
     assert_eq!(code(&emitted), "write.written");
     assert_eq!(emitted["line"]["note"], "token [redacted]");
     assert!(!world.stdout().contains("hunter2"));
@@ -311,7 +388,12 @@ fn a_record_without_a_complete_schema_pair_is_invalid_at_its_schema() {
     // Oracle: ADR 0001 Table 7: an operation that expects a protocol message names /_schema.
     let (mut bridge, mut world) = (Bridge::new(), World::new());
     let run = started(&mut bridge, &mut world);
-    let missing = emit(&mut bridge, &mut world, run, r#"{"record":{"event":"progress"},"route":"receipt"}"#);
+    let missing = emit(
+        &mut bridge,
+        &mut world,
+        run,
+        r#"{"record":{"event":"progress"},"route":"receipt"}"#,
+    );
     assert_eq!(
         (code(&missing), pointers(&missing)),
         ("bridge.payload_invalid", vec!["/record/_schema"])
@@ -327,10 +409,16 @@ fn a_record_the_writer_refuses_is_the_refusals_code_and_writes_nothing() {
     let run = started(&mut bridge, &mut world);
     let before = world.stdout();
     let reserved = r#"{"record":{"event":"end","_schema":{"id":"count.result","version":"1.0.0"}},"route":"stdout"}"#;
-    assert_eq!(code(&emit(&mut bridge, &mut world, run, reserved)), "write.reserved_event");
+    assert_eq!(
+        code(&emit(&mut bridge, &mut world, run, reserved)),
+        "write.reserved_event"
+    );
     let owned = r#"{"record":{"event":"result","seq":4,"_schema":{"id":"count.result","version":"1.0.0"}},"route":"stdout"}"#;
     let refused = emit(&mut bridge, &mut world, run, owned);
-    assert_eq!((code(&refused), pointers(&refused)), ("write.owned_member", vec!["/record/seq"]));
+    assert_eq!(
+        (code(&refused), pointers(&refused)),
+        ("write.owned_member", vec!["/record/seq"])
+    );
     assert_eq!(world.stdout(), before);
 }
 
@@ -360,7 +448,10 @@ fn a_reserved_status_is_refused_and_the_run_stays_open() {
     let refused = value(bridge.end(&mut world.host(), run, 3));
     assert_eq!(code(&refused), "write.reserved_status");
     assert_eq!(refused.get("status"), None);
-    assert_eq!(code(&value(bridge.end(&mut world.host(), run, 0))), "run.ended");
+    assert_eq!(
+        code(&value(bridge.end(&mut world.host(), run, 0))),
+        "run.ended"
+    );
 }
 
 #[test]
@@ -381,10 +472,16 @@ fn abort_takes_the_receipt_back_and_closes_the_handle() {
     let (mut bridge, mut world) = (Bridge::new(), World::new());
     let outcome = start(&mut bridge, &mut world, COUNT, r#"{"argv":["count"]}"#);
     let run = u32::try_from(outcome["run"].as_u64().unwrap()).unwrap();
-    let receipt = outcome["line"]["paths"]["receipt"].as_str().unwrap().to_owned();
+    let receipt = outcome["line"]["paths"]["receipt"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     assert!(world.fs.metadata(&receipt).is_ok());
     let aborted = value(bridge.abort(&mut world.fs, run));
-    assert_eq!((code(&aborted), &aborted["left"]), ("run.aborted", &json!([])));
+    assert_eq!(
+        (code(&aborted), &aborted["left"]),
+        ("run.aborted", &json!([]))
+    );
     assert!(world.fs.metadata(&receipt).is_err(), "the receipt is gone");
     assert_eq!(code(&value(bridge.close(run))), "bridge.unknown_handle");
 }
@@ -393,10 +490,19 @@ fn abort_takes_the_receipt_back_and_closes_the_handle() {
 fn a_handle_the_bridge_does_not_hold_is_an_outcome_for_every_operation() {
     let (mut bridge, mut world) = (Bridge::new(), World::new());
     for run in [0, 1, u32::MAX] {
-        assert_eq!(code(&emit(&mut bridge, &mut world, run, &result_record(""))), "bridge.unknown_handle");
-        assert_eq!(code(&value(bridge.end(&mut world.host(), run, 0))), "bridge.unknown_handle");
+        assert_eq!(
+            code(&emit(&mut bridge, &mut world, run, &result_record(""))),
+            "bridge.unknown_handle"
+        );
+        assert_eq!(
+            code(&value(bridge.end(&mut world.host(), run, 0))),
+            "bridge.unknown_handle"
+        );
         let aborted = value(bridge.abort(&mut world.fs, run));
-        assert_eq!((code(&aborted), &aborted["left"]), ("bridge.unknown_handle", &json!([])));
+        assert_eq!(
+            (code(&aborted), &aborted["left"]),
+            ("bridge.unknown_handle", &json!([]))
+        );
         assert_eq!(code(&value(bridge.close(run))), "bridge.unknown_handle");
     }
 }
@@ -411,7 +517,11 @@ fn a_read_records_its_query_and_ends_its_run() {
     let mut world = World::new();
     let answer = value(Bridge::read(&mut world.host(), QUERY.as_bytes()));
     assert_eq!(code(&answer), "read.recorded");
-    assert_eq!(answer.get("answer"), None, "the core builds no lens or page line yet");
+    assert_eq!(
+        answer.get("answer"),
+        None,
+        "the core builds no lens or page line yet"
+    );
     let events: Vec<Value> = world
         .stdout()
         .lines()
@@ -442,4 +552,24 @@ fn a_query_of_another_schema_pair_is_unknown_schema() {
         (code(&answer), pointers(&answer)),
         ("bridge.unknown_schema", vec!["/query/_schema"])
     );
+}
+
+#[test]
+fn every_payload_schema_is_inside_the_evaluators_subset() {
+    // The core holds a payload to its generated schema with its own evaluator, which leaves a
+    // construct outside its subset undecided; a payload schema with one would refuse every payload.
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../generated/bridge");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let schema: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            parley_vous_core::schema::subset_gap(&schema),
+            None,
+            "{}",
+            path.display()
+        );
+        seen += 1;
+    }
+    assert_eq!(seen, 11, "the eleven payload schemas");
 }
