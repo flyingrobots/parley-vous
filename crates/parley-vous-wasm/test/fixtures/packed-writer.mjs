@@ -121,6 +121,25 @@ for (const engine of ["public", "core"]) {
   assert.equal(existsSync(history), false);
 }
 
+// A diagnostic trace has writer-owned field names but contains untrusted text.
+for (const secret of ["detail", "stack", "trace-private-token"]) {
+  const command = {...declaration.commands.go, secrets: ["--token"]};
+  const tool = {...declaration, commands: {go: command}};
+  const diagnostics = [];
+  let path;
+  const fail = run => {
+    path = run.receiptPath;
+    const failure = new Error("handler failed");
+    failure.stack = "trace " + secret;
+    throw failure;
+  };
+  assert.equal(await main(tool, ["demo", "go", "--token", secret], fail,
+    {...options, history: null, stderr: {write: s => diagnostics.push(JSON.parse(s))}}), 2);
+  const records = readFileSync(path, "utf8").trimEnd().split("\n").map(s => JSON.parse(s));
+  assert.deepEqual(records.find(r => r.event === "error").detail, {stack: "trace [redacted]"});
+  assert.equal(diagnostics.find(r => r.event === "error").detail, undefined);
+}
+
 // The original spelling of a large bound can be lost when JavaScript loads a schema.
 for (const [maximum, projected, warning] of [
   [18446744073709551615, 18446744073709551616n, "history.transform_uncheckable"],
