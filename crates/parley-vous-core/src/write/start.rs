@@ -238,10 +238,22 @@ pub(crate) fn identify_run<C: Clock, R: Randomness, S: Streams>(
     }
     let unchosen = config.secrets.occurs_in(run.as_str());
     let mut writer = LineWriter::new(run, config.secrets.clone());
-    let failure = if unchosen {
+    if unchosen {
         // The line must not name a candidate, which carries a secret: it names the placeholder,
         // the one line that may (spec §3.2).
         writer = LineWriter::for_secret_placeholder(config.secrets.clone());
+    }
+    let routing = config.early_failure.as_ref().filter(|f| {
+        matches!(
+            f.code,
+            StartupCode::InteractiveSink
+                | StartupCode::InteractiveTerminal
+                | StartupCode::InteractiveCaptureCallback
+        )
+    });
+    let failure = if let Some(failure) = routing {
+        failure.clone()
+    } else if unchosen {
         StartupFailure {
             code: StartupCode::SecretInPath,
             problem: String::from("no run id free of a declared secret value could be chosen"),

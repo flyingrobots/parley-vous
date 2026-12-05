@@ -115,7 +115,7 @@ export function main(spec: ToolSpec, argv: readonly string[], handler: Handler, 
   return mainWithRouting(spec, argv, handler, opts);
 }
 
-interface OutputRouting {
+export interface OutputRouting {
   bookkeeping?: Bookkeeping[];
   stdout?: Sink;
   stderr?: Sink;
