@@ -880,6 +880,15 @@ describe("release eligibility: one coherent schema set (flyingrobots/parley-vous
     const lines = check({ phase: "publication", repo: dir, artifacts: [tarball] });
     expect(refusals(lines).filter((r) => r.code === "inventory.types_differ").map((r) => `${r.package} ${r.path}`)).toEqual([`${VOUS} ${TYPES}`]);
   }, SLOW);
+
+  test("RLC-46: an artifact that leaves out a generated module the manifest records is refused, not skipped", () => {
+    // CodeRabbit on #421: with no digest held for the module, the comparison was skipped and the
+    // package passed, while src/index.ts re-exports the missing types.
+    const dir = coherent();
+    const tarball = pack(dir, "parley-vous", (staged) => rmSync(join(staged, "src/messages.generated.ts")));
+    const lines = check({ phase: "publication", repo: dir, artifacts: [tarball] });
+    expect(refusals(lines).filter((r) => r.code === "inventory.types_differ").map((r) => `${r.package} ${r.path}`)).toEqual([`${VOUS} ${TYPES}`]);
+  }, SLOW);
 });
 
 describe("release eligibility: output and the real tree (flyingrobots/parley#145)", () => {

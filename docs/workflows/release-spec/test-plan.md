@@ -72,6 +72,7 @@ the repository's own sync scripts.
 | RLC-43 | The same with a core identity naming another set; then one naming none | `inventory.set_differs`; then `inventory.unreadable` alone | `RLC-43: a core identity that names another schema set is refused, and one that names none is unreadable` | implemented |
 | RLC-44 | The same with the tarball's `src/messages.generated.ts` edited | `inventory.types_differ` naming the manifest's path for it | `RLC-44: generated types in the artifact that are not the ones generated with the set are refused` | implemented |
 | RLC-45 | `generated/manifest.json` that states no `schemaSetDigest` | `inventory.unreadable` at repository level naming the manifest, in every phase | `RLC-45: a generation manifest that states no schemaSetDigest is refused in every phase, never passed over` | implemented |
+| RLC-46 | An artifact that leaves out a generated module the manifest records under its home | `inventory.types_differ` naming the module; Python inventories, which record no modules, are exempt | `RLC-46: an artifact that leaves out a generated module the manifest records is refused, not skipped` | implemented |
 
 Not covered: fuzzing and load, which the issue rules out because the inputs are a small fixed set
 of files. The release gate that calls the checker, its report, the clean consumer and the release

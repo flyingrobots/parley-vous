@@ -628,8 +628,14 @@ function packageFindings(w: World, rules: "tree" | "base", inv: Inventory): Find
     out.push({ code: "inventory.set_differs", path: MANIFEST, problem: `the package's inventory is the schema set with digest ${inv.setDigest ?? "none"}, and generation made the set ${w.generated.setDigest} (${MANIFEST}): a wrapper selects no subset of it (ADR 0001); re-sync the package` });
   const home = inv.source === "tree" ? inv.path : w.homes.get(inv.name);
   for (const m of w.generated?.modules ?? []) {
-    const held = home && m.path.startsWith(`${home}/`) ? inv.modules?.[inPackage(m.path)] : undefined;
-    if (held !== undefined && held !== m.sha256)
+    const ours = Boolean(home && m.path.startsWith(`${home}/`));
+    const held = ours ? inv.modules?.[inPackage(m.path)] : undefined;
+    // An inventory that reads module digests (inv.modules) and holds none for a module the manifest
+    // records under its home has left it out: refused, never a skipped comparison. Python
+    // inventories record no modules and stay exempt.
+    if (ours && inv.modules !== undefined && held === undefined)
+      out.push({ code: "inventory.types_differ", path: m.path, problem: `the package carries no ${inPackage(m.path)}, which generation wrote (${MANIFEST}) with the schema set it pins: the package's generated types are missing` });
+    else if (held !== undefined && held !== m.sha256)
       out.push({ code: "inventory.types_differ", path: m.path, problem: `the package's ${inPackage(m.path)} has digest ${held}, and generation wrote ${m.sha256} (${MANIFEST}) with the schema set it pins: the package's generated types are not those of the set it carries` });
   }
   const bundled = new Map(inv.bundled.map((b) => [key(b), b]));

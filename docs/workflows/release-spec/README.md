@@ -31,7 +31,7 @@ not a protocol identity of that set:
 - a protocol-shaped document that is not under `schemas/`, so is neither generated, embedded nor
   bundled.
 
-`scripts/release-check.test.ts` cases RLC-37 to RLC-45 hold each side of that line.
+`scripts/release-check.test.ts` cases RLC-37 to RLC-46 hold each side of that line.
 
 The checks that existed before this rule establish that the package copies agree with the working
 tree, and `scripts/schemas.test.ts` deliberately admits a top-level schema that is a draft named
