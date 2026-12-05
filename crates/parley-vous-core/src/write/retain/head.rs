@@ -8,18 +8,19 @@
 //! schema"). A receipt head's own members begin with `tool` (`write::build_head`), so `event`,
 //! `run` and `tool` come before `argv`, `resolved` and the rest, which may be any size.
 //!
-//! Every first line is checked whole as one well-formed JSON object that repeats no member name
-//! at any depth (spec §1.5 rule 2, names compared as the reader compares them), streamed through
-//! a check that holds no value (the `json_check` module), and only a valid line has an identity:
-//! a line that repeats a name states no single value, so it is no head, whichever of its values
-//! a parse would keep.
-//! A line no longer than [`WINDOW`] bytes is then parsed whole. A longer one is read in chunks of
+//! A head is evidence of ownership only when the reader would read it as a record with nothing
+//! wrong in it (spec §1.5). Every first line is checked whole, streamed through a check that
+//! holds no value and applies the reader's line rules (the `json_check` module: one object, no
+//! repeated member name, the integer rules, nothing beyond the reader's limits), and only a line
+//! that passes has an identity. A line no longer than [`WINDOW`] bytes is then judged by the
+//! reader itself (`read::scan_line`): it must be a record with no violation. A longer one is read in chunks of
 //! [`CHUNK`] bytes, keeping only its first [`WINDOW`] bytes, its last [`TAIL`] bytes and a running
 //! SHA-256: the identity comes from the leading scalar members of the first window, and the
 //! `_schema` from the last member of the tail. A long line that does not follow the contract
-//! (its identity not among the leading scalars, its `_schema` not last) is not this writer's,
-//! and is never counted or deleted. A line longer than [`LINE_LIMIT`] (64 MiB) is not read to
-//! its end, and is never counted or deleted either.
+//! (its identity or `seq` not among the leading scalars, its `_schema` not last) is not this
+//! writer's, and is never counted or deleted. A line longer than [`LINE_LIMIT`] (64 MiB), or one
+//! that needs more names tracked at once than the check's budget, is not judged
+//! ([`HeadRead::Unjudged`]): never counted or deleted, and reported.
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -31,6 +32,7 @@ use sha2::{Digest, Sha256};
 use super::candidates::Checked;
 use super::json_check::JsonCheck;
 use crate::port::{ByteWindow, DirHandle, Filesystem, FsErrorKind};
+use crate::read::LineOutcome;
 use crate::read::identity::is_protocol_record;
 
 /// How much of a file is read at a time.
@@ -42,7 +44,7 @@ const WINDOW: usize = 64 * 1024;
 /// The last bytes of a long head line kept, for its `_schema`: 4 KiB.
 const TAIL: usize = 4 * 1024;
 
-/// The longest first line read to its end: 64 MiB. A longer one is not counted.
+/// The longest first line read to its end: 64 MiB. A longer one is not judged.
 const LINE_LIMIT: u64 = 64 * 1024 * 1024;
 
 /// How many hexadecimal digits of the first line's SHA-256 a sidecar quarantine name carries.
@@ -60,40 +62,71 @@ pub(super) struct HeadIdentity {
     pub(super) digest: String,
 }
 
-/// The identity of the receipt `name`, or `None` when its first line is confirmed not a
-/// protocol head of this writer's shape (nothing there, empty, no newline, not JSON, a repeated
-/// member name, nested deeper than the reader reads, another event or schema, a long line out of
-/// contract, too long). A host error is returned.
+/// What retention can say of a receipt's first line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum HeadRead {
+    /// A protocol head the reader reads as a record with nothing wrong in it: whose it is.
+    Head(HeadIdentity),
+    /// Confirmed no such head: nothing there, empty, no newline, a line the reader would
+    /// quarantine or hold back (not JSON, a repeated member name, an integer that breaks its
+    /// rules, beyond its limits), another event or schema, no string `run` or no `seq`, or a long
+    /// line out of the writer's contract.
+    NotHead,
+    /// Not judged: longer than [`LINE_LIMIT`], or needing more names tracked at once than the
+    /// check's budget. It may be anyone's, this tool's included.
+    Unjudged,
+}
+
+/// The identity of the receipt `name`, or `None` when its first line is not a head retention can
+/// take as evidence of ownership, or was not judged. A host error is returned.
 pub(super) fn read_identity<F: Filesystem>(
     fs: &F,
     dir: DirHandle,
     name: &str,
 ) -> Checked<Option<HeadIdentity>> {
-    let Some(line) = scan_line(fs, dir, name)? else {
-        return Ok(None);
+    Ok(match read_head(fs, dir, name)? {
+        HeadRead::Head(identity) => Some(identity),
+        HeadRead::NotHead | HeadRead::Unjudged => None,
+    })
+}
+
+/// What the first line of the receipt `name` is ([`HeadRead`]). A host error is returned.
+pub(super) fn read_head<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Checked<HeadRead> {
+    let line = match scan_line(fs, dir, name)? {
+        Scanned::Line(line) => line,
+        Scanned::NotHead => return Ok(HeadRead::NotHead),
+        Scanned::Unjudged => return Ok(HeadRead::Unjudged),
     };
     let fields = if line.whole {
-        let Ok(head) = serde_json::from_slice::<Map<String, Value>>(&line.window) else {
-            return Ok(None);
-        };
-        head
+        // The reader's own judgement of the line (spec §1.5): a record, with no violation.
+        match crate::read::scan_line("", 1, &line.window) {
+            LineOutcome::Record(record) if record.violations.is_empty() => match record.value {
+                Value::Object(fields) => fields,
+                _ => return Ok(HeadRead::NotHead),
+            },
+            _ => return Ok(HeadRead::NotHead),
+        }
     } else {
-        let Some(fields) = long_line_fields(&line.window, &line.tail) else {
-            return Ok(None);
-        };
-        fields
+        // The check applied the reader's rules to the whole line; the envelope's `seq` must be
+        // there, as the reader needs it to place the line.
+        match long_line_fields(&line.window, &line.tail) {
+            Some(fields) if fields.get("seq").is_some_and(Value::is_number) => fields,
+            _ => return Ok(HeadRead::NotHead),
+        }
     };
     // The protocol's head by the reader's rule (spec §4.6).
     if !is_protocol_record(&fields, "receipt.head") {
-        return Ok(None);
+        return Ok(HeadRead::NotHead);
     }
     let field = |key: &str| fields.get(key).and_then(Value::as_str).map(String::from);
     Ok(field("tool")
-        .zip(field("run"))
-        .map(|(tool, run)| HeadIdentity {
-            tool,
-            run,
-            digest: line.digest,
+        .zip(field("run").filter(|run| !run.is_empty()))
+        .map_or(HeadRead::NotHead, |(tool, run)| {
+            HeadRead::Head(HeadIdentity {
+                tool,
+                run,
+                digest: line.digest,
+            })
         }))
 }
 
@@ -106,8 +139,15 @@ struct ScannedLine {
     digest: String,
 }
 
-/// Reads the first line of `name` in chunks, in bounded memory.
-fn scan_line<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Checked<Option<ScannedLine>> {
+/// A first line as the scan found it.
+enum Scanned {
+    Line(ScannedLine),
+    NotHead,
+    Unjudged,
+}
+
+/// Reads the first line of `name` in chunks, in bounded memory, checking it as it goes.
+fn scan_line<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Checked<Scanned> {
     let mut window: Vec<u8> = Vec::new();
     let mut tail: Vec<u8> = Vec::new();
     let mut hasher = Sha256::new();
@@ -116,17 +156,25 @@ fn scan_line<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Checked<Optio
     loop {
         let chunk = match fs.read_at_in(dir, name, ByteWindow::new(offset, CHUNK)) {
             Ok(chunk) => chunk,
-            Err(e) if e.kind() == FsErrorKind::NotFound => return Ok(None),
+            Err(e) if e.kind() == FsErrorKind::NotFound => return Ok(Scanned::NotHead),
             Err(e) => return Err(e.kind()),
         };
         if chunk.is_empty() {
             // No newline: not a whole line, so no head.
-            return Ok(None);
+            return Ok(Scanned::NotHead);
         }
         let end = chunk.iter().position(|byte| *byte == b'\n');
         let part = chunk.get(..end.unwrap_or(chunk.len())).unwrap_or_default();
         hasher.update(part);
         check.feed(part);
+        if !check.holds() {
+            // No need to read on: the line is no head, or was not judged.
+            return Ok(if check.over_budget() {
+                Scanned::Unjudged
+            } else {
+                Scanned::NotHead
+            });
+        }
         let room = WINDOW.saturating_sub(window.len());
         window.extend_from_slice(part.get(..room.min(part.len())).unwrap_or_default());
         tail.extend_from_slice(part);
@@ -135,7 +183,7 @@ fn scan_line<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Checked<Optio
         }
         offset = offset.saturating_add(u64::try_from(part.len()).unwrap_or(u64::MAX));
         if offset > LINE_LIMIT {
-            return Ok(None);
+            return Ok(Scanned::Unjudged);
         }
         if end.is_some() {
             break;
@@ -143,11 +191,11 @@ fn scan_line<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Checked<Optio
     }
     // Only a line that is one well-formed JSON object, checked whole, is a head.
     if !check.finish() {
-        return Ok(None);
+        return Ok(Scanned::NotHead);
     }
     let whole = u64::try_from(window.len()).unwrap_or(u64::MAX) == offset;
     let digest = hex_prefix(&hasher.finalize());
-    Ok(Some(ScannedLine {
+    Ok(Scanned::Line(ScannedLine {
         window,
         tail,
         whole,

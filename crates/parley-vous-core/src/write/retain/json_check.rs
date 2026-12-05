@@ -1,39 +1,61 @@
-//! This module owns a streaming check that a line is one well-formed JSON object, in bounded
-//! memory whatever its length: retention validates a long receipt head whole without holding it
-//! (the `head` module).
+//! This module owns a streaming check that a receipt head's line is one the reader would read as
+//! a record with nothing wrong in it, in bounded memory whatever its length: retention validates
+//! a long head whole without holding it (the `head` module).
 //!
-//! It holds no value, only a stack of the containers open, capped at [`MAX_DEPTH`] (the reader's
-//! nesting limit, spec §1.5), and the state of the token it is in. It checks every string (its
-//! escapes, its UTF-8, no control character), every number and literal, the commas and colons,
-//! that the line is one object, and that nothing but whitespace follows it.
+//! It holds no value, only the containers open, capped at [`MAX_DEPTH`] (the reader's nesting
+//! limit, spec §1.5), and the state of the token it is in. It checks every string (its escapes,
+//! its UTF-8, no control character), every number and literal, the commas and colons, that the
+//! line is one object, and that nothing but whitespace follows it. And it applies the reader's
+//! rules (spec §1.5, `read::scan_line`), so retention never takes as evidence of ownership a line
+//! the reader would quarantine or hold back:
 //!
-//! It also refuses a line in which an object repeats a member name, at any depth (spec §1.5
-//! rule 2): such a line states no single value, so it is no head. And it refuses a line the
-//! reader holds back as beyond its limits (spec §1.5, `read::scan_line`), so retention never
-//! takes for this tool's a line the reader would not read: nesting deeper than [`MAX_DEPTH`], a
-//! lone surrogate escape in any string (a high one, `\uD800` to `\uDBFF`, not immediately
-//! followed by a low one's escape, `\uDC00` to `\uDFFF`, or a low one on its own), and an
-//! object with the key `serde_json` reserves for a number it holds as text
-//! (`read::RESERVED_KEY`), compared after its escapes are read. A pending high surrogate is one
-//! flag and the escape's value one integer, so that costs constant memory. Names are compared as the
-//! reader compares them, by their code points once their escapes are read
-//! (`read::name_units`), so `"a"` and `"\u0061"` are one name. For that it keeps, for each
-//! object open, the set of names it has seen, and the bytes of the name being read: its memory
-//! is proportional to the member names of the open objects, which the line holds, so it is
-//! bounded by the line's own length, and retention reads no line longer than 64 MiB (the `head`
-//! module). A line of ordinary members holds a few names; it is a line made of names that costs
-//! memory, and then no more than its length.
+//! - **Repeated names** (rule 2): no object repeats a member name, at any depth, compared once
+//!   its escapes are read, so `"a"` and `"a"` are one name.
+//! - **Integers** (rule 1 and the schema's bounds, rule 3): `t` and `seq` written as plain
+//!   integers in range, and each integer field of the shipped `receipt.head` schema at its path
+//!   in its bounds and never `null` (`read::keeps_integer_rules`, from the reader's table). The
+//!   pair is that of the head, which a line's `_schema` names only at its end, so the head's
+//!   fields are checked whatever the line names: a line of another pair is no head anyway, and a
+//!   line with no `_schema` is checked more strictly than the reader would, which only spares it.
+//! - **Beyond the reader's limits**: nesting deeper than [`MAX_DEPTH`]; a lone surrogate escape
+//!   in any string (a high one, `\uD800` to `\uDBFF`, not immediately followed by a low one's
+//!   escape, `\uDC00` to `\uDFFF`, or a low one on its own); and an object with the key
+//!   `serde_json` reserves for a number it holds as text (`read::RESERVED_KEY`).
+//!
+//! **Memory.** A name is never held: it is hashed as it is decoded, and each open object keeps
+//! the 128-bit hashes of its names (the first 128 bits of their SHA-256). Two different names
+//! with one hash would read as a repeat, and the line as no head: a collision can only spare a
+//! receipt, never delete one. Of the name being read only its first [`NAME_KEPT`] bytes are kept,
+//! to know the path and the reserved key; of a number only its first [`NUMBER_KEPT`] bytes, and
+//! only at an integer field. A pending high surrogate is one integer. So the check holds a few
+//! kilobytes and 16 bytes for each name of the objects open, and it tracks at most
+//! [`MAX_MEMBERS`] names at once: a line that needs more is not judged ([`JsonCheck::over_budget`])
+//! and its receipt is spared and reported.
 
 use alloc::collections::BTreeSet;
+use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::read::{RESERVED_KEY, name_units};
+use sha2::{Digest, Sha256};
 
-/// The most member names tracked at once across the open objects.
+use crate::messages::ReceiptHead;
+use crate::read::{RESERVED_KEY, Seg, binds, keeps_integer_rules};
+
+/// The most member names tracked at once across the open objects (a few megabytes).
 pub(super) const MAX_MEMBERS: usize = 1 << 18;
 
 /// The deepest nesting accepted, as the reader accepts it (spec §1.5).
 const MAX_DEPTH: usize = 127;
+
+/// How many bytes of a member name are kept: more than any name of a path the rules look at.
+const NAME_KEPT: usize = 64;
+
+/// How many bytes of a number at an integer field are kept: a plain integer in range has at most
+/// 16 digits and a sign, so a longer one breaks the rules whatever follows.
+const NUMBER_KEPT: usize = 24;
+
+/// How deep a path is followed: deeper than any integer field of a shipped schema.
+const PATH_KEPT: usize = 6;
 
 /// Where a number is in its grammar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,33 +103,73 @@ enum State {
     Done,
 }
 
-/// A streaming check of one JSON object.
+/// A container open.
+#[derive(Debug, Clone)]
+enum Frame {
+    /// An object: the hashes of its names so far, and the step to its current member's value.
+    Object { names: BTreeSet<u128>, key: Seg },
+    /// An array: the index of its current item.
+    Array { index: usize },
+}
+
+/// The member name being read, decoded as it comes.
+#[derive(Debug, Clone)]
+struct Name {
+    hash: Sha256,
+    kept: Vec<u8>,
+    long: bool,
+}
+
+impl Name {
+    fn new() -> Self {
+        Self {
+            hash: Sha256::new(),
+            kept: Vec::new(),
+            long: false,
+        }
+    }
+
+    fn push(&mut self, bytes: &[u8]) {
+        self.hash.update(bytes);
+        let room = NAME_KEPT.saturating_sub(self.kept.len());
+        if bytes.len() > room {
+            self.long = true;
+        }
+        self.kept
+            .extend_from_slice(bytes.get(..room.min(bytes.len())).unwrap_or_default());
+    }
+}
+
+/// A streaming check of one receipt head's line.
 #[derive(Debug, Clone)]
 pub(super) struct JsonCheck {
     state: State,
-    stack: Vec<u8>,
-    /// For each object open, innermost last, the names of its members so far.
-    names: Vec<BTreeSet<Vec<u32>>>,
-    /// The bytes of the member name being read, with its quotes.
-    key: Vec<u8>,
+    frames: Vec<Frame>,
+    /// How many names the open objects hold.
+    members: usize,
+    name: Name,
     /// The value of the `\u` escape being read.
     unit: u32,
-    /// The last thing read in the string is a high surrogate escape: only a low one's escape may
-    /// come next.
-    high: bool,
+    /// The high surrogate escape just read, which only a low one's escape may follow.
+    high: Option<u32>,
+    /// The number being read at an integer field, as written so far, and where it is.
+    number: Option<(Vec<u8>, Vec<Seg>)>,
     valid: bool,
+    over_budget: bool,
 }
 
 impl JsonCheck {
     pub(super) fn new() -> Self {
         Self {
             state: State::Start,
-            stack: Vec::new(),
-            names: Vec::new(),
-            key: Vec::new(),
+            frames: Vec::new(),
+            members: 0,
+            name: Name::new(),
             unit: 0,
-            high: false,
+            high: None,
+            number: None,
             valid: true,
+            over_budget: false,
         }
     }
 
@@ -117,58 +179,48 @@ impl JsonCheck {
             if !self.valid {
                 return;
             }
-            let was_key = self.in_key();
             self.valid = self.step(*byte);
-            if was_key || self.in_key() {
-                self.key.push(*byte);
-                if was_key && !self.in_key() {
-                    self.valid = self.valid && self.name_ends();
-                }
-            }
         }
     }
 
-    /// Whether the check is inside a member name, its quotes included.
-    fn in_key(&self) -> bool {
-        matches!(
-            self.state,
-            State::Str { key: true }
-                | State::Escape { key: true }
-                | State::Unicode { key: true, .. }
-                | State::Utf8 { key: true, .. }
-        )
+    /// Whether the line so far could still be a head.
+    pub(super) fn holds(&self) -> bool {
+        self.valid
     }
 
-    /// A member name has been read whole: records it in its object, and fails when the object
-    /// already has it.
-    fn name_ends(&mut self) -> bool {
-        let units = core::str::from_utf8(&self.key).ok().and_then(name_units);
-        self.key.clear();
-        if units
-            .as_ref()
-            .is_some_and(|u| u.iter().copied().eq(RESERVED_KEY.chars().map(u32::from)))
-        {
-            return false;
-        }
-        match (units, self.names.last_mut()) {
-            (Some(units), Some(names)) => names.insert(units),
-            _ => false,
-        }
+    /// Whether the line needed more than [`MAX_MEMBERS`] names tracked at once, so it was not
+    /// judged.
+    pub(super) fn over_budget(&self) -> bool {
+        self.over_budget
     }
 
     /// Roughly how many bytes the check holds now, for its memory bound.
     #[cfg(test)]
     fn held_bytes(&self) -> usize {
-        self.key.capacity()
+        let frames: usize = self
+            .frames
+            .iter()
+            .map(|frame| match frame {
+                Frame::Object { names, key } => {
+                    names.len() * 16
+                        + match key {
+                            Seg::Key(k) => k.capacity(),
+                            _ => 0,
+                        }
+                }
+                Frame::Array { .. } => 0,
+            })
+            .sum();
+        frames
+            + self.frames.capacity() * core::mem::size_of::<Frame>()
+            + self.name.kept.capacity()
             + self
-                .names
-                .iter()
-                .flat_map(|names| names.iter())
-                .map(|name| name.capacity() * 4 + 24)
-                .sum::<usize>()
+                .number
+                .as_ref()
+                .map_or(0, |(n, p)| n.capacity() + p.len() * 32)
     }
 
-    /// Whether the whole line, ended here, is one well-formed JSON object.
+    /// Whether the whole line, ended here, is one well-formed JSON object that keeps the rules.
     pub(super) fn finish(&self) -> bool {
         self.valid && self.state == State::Done
     }
@@ -193,6 +245,9 @@ impl JsonCheck {
             State::Utf8 { key, left, lo, hi } => {
                 if !(lo..=hi).contains(&byte) {
                     return false;
+                }
+                if key {
+                    self.name.push(&[byte]);
                 }
                 self.state = if left <= 1 {
                     State::Str { key }
@@ -221,11 +276,11 @@ impl JsonCheck {
             _ if is_space(byte) => true,
             State::Start => byte == b'{' && self.open(byte),
             State::ObjectStart => match byte {
-                b'"' => self.enter(State::Str { key: true }),
+                b'"' => self.name_starts(),
                 b'}' => self.close(byte),
                 _ => false,
             },
-            State::Key => byte == b'"' && self.enter(State::Str { key: true }),
+            State::Key => byte == b'"' && self.name_starts(),
             State::Colon => byte == b':' && self.enter(State::Value),
             State::Value => self.value(byte),
             State::ArrayStart => {
@@ -236,9 +291,12 @@ impl JsonCheck {
                 }
             }
             State::AfterValue => match byte {
-                b',' => match self.stack.last() {
-                    Some(b'{') => self.enter(State::Key),
-                    Some(_) => self.enter(State::Value),
+                b',' => match self.frames.last_mut() {
+                    Some(Frame::Object { .. }) => self.enter(State::Key),
+                    Some(Frame::Array { index }) => {
+                        *index = index.saturating_add(1);
+                        self.enter(State::Value)
+                    }
                     None => false,
                 },
                 b'}' | b']' => self.close(byte),
@@ -255,31 +313,32 @@ impl JsonCheck {
 
     /// Opens a container.
     fn open(&mut self, byte: u8) -> bool {
-        if self.stack.len() >= MAX_DEPTH {
+        if self.frames.len() >= MAX_DEPTH {
             return false;
         }
-        self.stack.push(byte);
         if byte == b'{' {
-            self.names.push(BTreeSet::new());
-        }
-        self.state = if byte == b'{' {
-            State::ObjectStart
+            self.frames.push(Frame::Object {
+                names: BTreeSet::new(),
+                key: Seg::Deep,
+            });
+            self.state = State::ObjectStart;
         } else {
-            State::ArrayStart
-        };
+            self.frames.push(Frame::Array { index: 0 });
+            self.state = State::ArrayStart;
+        }
         true
     }
 
     /// Closes the innermost container with `byte`, which must match it.
     fn close(&mut self, byte: u8) -> bool {
-        let opener = if byte == b'}' { b'{' } else { b'[' };
-        if self.stack.pop() != Some(opener) {
-            return false;
+        match (self.frames.pop(), byte) {
+            (Some(Frame::Object { names, .. }), b'}') => {
+                self.members = self.members.saturating_sub(names.len());
+            }
+            (Some(Frame::Array { .. }), b']') => {}
+            _ => return false,
         }
-        if opener == b'{' {
-            self.names.pop();
-        }
-        self.state = if self.stack.is_empty() {
+        self.state = if self.frames.is_empty() {
             State::Done
         } else {
             State::AfterValue
@@ -287,47 +346,150 @@ impl JsonCheck {
         true
     }
 
+    /// The path from the line's object to the value about to be read, when it is short enough to
+    /// be an integer field.
+    fn path(&self) -> Option<Vec<Seg>> {
+        if self.frames.len() > PATH_KEPT {
+            return None;
+        }
+        Some(
+            self.frames
+                .iter()
+                .map(|frame| match frame {
+                    Frame::Object { key, .. } => key.clone(),
+                    Frame::Array { index } => Seg::Item(*index),
+                })
+                .collect(),
+        )
+    }
+
+    /// Whether an integer rule of a head binds the value at `path`.
+    fn binds(path: &[Seg]) -> bool {
+        binds(ReceiptHead::SCHEMA_ID, ReceiptHead::SCHEMA_VERSION, path)
+    }
+
+    /// Whether `token` at `path` keeps the reader's integer rules for a head.
+    fn keeps(path: &[Seg], token: &str) -> bool {
+        keeps_integer_rules(
+            ReceiptHead::SCHEMA_ID,
+            ReceiptHead::SCHEMA_VERSION,
+            path,
+            token,
+        )
+    }
+
     /// The first byte of a value.
     fn value(&mut self, byte: u8) -> bool {
         match byte {
             b'{' | b'[' => self.open(byte),
             b'"' => self.enter(State::Str { key: false }),
-            b'-' => self.enter(State::Number(Num::Minus)),
-            b'0' => self.enter(State::Number(Num::Zero)),
-            b'1'..=b'9' => self.enter(State::Number(Num::Int)),
+            b'-' | b'0'..=b'9' => {
+                // A number is kept only where a rule may bind it.
+                self.number = self
+                    .path()
+                    .filter(|path| Self::binds(path))
+                    .map(|path| (alloc::vec![byte], path));
+                self.enter(State::Number(match byte {
+                    b'-' => Num::Minus,
+                    b'0' => Num::Zero,
+                    _ => Num::Int,
+                }))
+            }
             b't' => self.enter(State::Literal { rest: b"rue" }),
             b'f' => self.enter(State::Literal { rest: b"alse" }),
-            b'n' => self.enter(State::Literal { rest: b"ull" }),
+            b'n' => {
+                self.path().is_none_or(|path| Self::keeps(&path, "null"))
+                    && self.enter(State::Literal { rest: b"ull" })
+            }
             _ => false,
         }
     }
 
-    /// A `\u` escape has been read whole: a surrogate must pair, high then low at once
-    /// (`read::scan`'s rule); a lone one is beyond the reader's limits.
+    /// A member name begins: it is decoded and hashed as it comes.
+    fn name_starts(&mut self) -> bool {
+        self.name = Name::new();
+        self.enter(State::Str { key: true })
+    }
+
+    /// A member name has been read whole: it is recorded in its object, and fails when the
+    /// object already has it, when it is the reserved key, or when the names open exceed the
+    /// budget.
+    fn name_ends(&mut self) -> bool {
+        let name = core::mem::replace(&mut self.name, Name::new());
+        if !name.long && name.kept == RESERVED_KEY.as_bytes() {
+            return false;
+        }
+        let digest = name.hash.finalize();
+        let mut first = [0_u8; 16];
+        first.copy_from_slice(digest.get(..16).unwrap_or(&[0; 16]));
+        let hash = u128::from_be_bytes(first);
+        let depth = self.frames.len();
+        let Some(Frame::Object { names, key }) = self.frames.last_mut() else {
+            return false;
+        };
+        if !names.insert(hash) {
+            return false;
+        }
+        self.members = self.members.saturating_add(1);
+        if self.members > MAX_MEMBERS {
+            self.over_budget = true;
+            return false;
+        }
+        *key = if name.long || depth > PATH_KEPT {
+            Seg::Deep
+        } else {
+            String::from_utf8(name.kept).map_or(Seg::Deep, Seg::Key)
+        };
+        true
+    }
+
+    /// A `\u` escape has been read whole: a surrogate must pair, high then low at once, as the
+    /// reader joins them; a lone one is beyond the reader's limits.
     fn unit_ends(&mut self, key: bool) -> bool {
         let unit = core::mem::take(&mut self.unit);
         let low = (0xDC00..0xE000).contains(&unit);
-        let paired = if self.high { low } else { !low };
-        self.high = !self.high && (0xD800..0xDC00).contains(&unit);
-        self.state = State::Str { key };
-        paired
+        let point = match self.high.take() {
+            Some(high) if low => 0x10000 + ((high - 0xD800) << 10) + (unit - 0xDC00),
+            Some(_) => return false,
+            None if low => return false,
+            None if (0xD800..0xDC00).contains(&unit) => {
+                self.high = Some(unit);
+                return self.enter(State::Str { key });
+            }
+            None => unit,
+        };
+        if key {
+            let Some(c) = char::from_u32(point) else {
+                return false;
+            };
+            self.name.push(c.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+        self.enter(State::Str { key })
     }
 
     fn in_string(&mut self, byte: u8, key: bool) -> bool {
         // After a high surrogate's escape only a low one's may come.
-        if self.high && byte != b'\\' {
+        if self.high.is_some() && byte != b'\\' {
             return false;
         }
         // The second byte's range rules out overlong forms, surrogates and code points past
         // U+10FFFF (RFC 3629).
         let (left, lo, hi) = match byte {
             b'"' => {
-                self.state = if key { State::Colon } else { State::AfterValue };
-                return true;
+                if key {
+                    self.state = State::Colon;
+                    return self.name_ends();
+                }
+                return self.enter(State::AfterValue);
             }
             b'\\' => return self.enter(State::Escape { key }),
             0x00..=0x1F | 0x80..=0xC1 | 0xF5..=0xFF => return false,
-            0x20..=0x7F => return true,
+            0x20..=0x7F => {
+                if key {
+                    self.name.push(&[byte]);
+                }
+                return true;
+            }
             0xC2..=0xDF => (1, 0x80, 0xBF),
             0xE0 => (2, 0xA0, 0xBF),
             0xED => (2, 0x80, 0x9F),
@@ -336,20 +498,30 @@ impl JsonCheck {
             0xF4 => (3, 0x80, 0x8F),
             0xF1..=0xF3 => (3, 0x80, 0xBF),
         };
+        if key {
+            self.name.push(&[byte]);
+        }
         self.enter(State::Utf8 { key, left, lo, hi })
     }
 
     fn escape(&mut self, byte: u8, key: bool) -> bool {
-        if self.high && byte != b'u' {
+        if self.high.is_some() && byte != b'u' {
             return false;
         }
-        match byte {
-            b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => {
-                self.enter(State::Str { key })
-            }
-            b'u' => self.enter(State::Unicode { key, left: 4 }),
-            _ => false,
+        let plain = match byte {
+            b'"' | b'\\' | b'/' => byte,
+            b'b' => 0x08,
+            b'f' => 0x0C,
+            b'n' => b'\n',
+            b'r' => b'\r',
+            b't' => b'\t',
+            b'u' => return self.enter(State::Unicode { key, left: 4 }),
+            _ => return false,
+        };
+        if key {
+            self.name.push(&[plain]);
         }
+        self.enter(State::Str { key })
     }
 
     fn number(&mut self, byte: u8, num: Num) -> bool {
@@ -364,10 +536,22 @@ impl JsonCheck {
             _ => None,
         };
         if let Some(next) = next {
+            if let Some((token, _)) = self.number.as_mut() {
+                // Longer than any plain integer in range: it breaks the rules where it is.
+                if token.len() >= NUMBER_KEPT {
+                    return false;
+                }
+                token.push(byte);
+            }
             return self.enter(State::Number(next));
         }
         // The number ends here, if it may: the byte is then the next token's.
         if !matches!(num, Num::Zero | Num::Int | Num::Frac | Num::ExpDigit) {
+            return false;
+        }
+        if let Some((token, path)) = self.number.take()
+            && !core::str::from_utf8(&token).is_ok_and(|token| Self::keeps(&path, token))
+        {
             return false;
         }
         self.state = State::AfterValue;

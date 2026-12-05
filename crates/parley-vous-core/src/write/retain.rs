@@ -35,10 +35,14 @@
 //!    an `end`. The first line is read in bounded memory, whatever its length: whole when it is
 //!    at most 64 KiB, and otherwise by the writer's line contract (identity in its first 64 KiB,
 //!    `_schema` last; the `head` module and `write::build_head`), and the whole line is
-//!    validated as one JSON object in bounded memory, with no member name repeated in an object
-//!    at any depth (spec §1.5 rule 2). An empty file, a first line that is not one well-formed
-//!    JSON object, repeats a member name or is not a head, a long one out of the contract, or one
-//!    over 64 MiB, is not this tool's and is never counted or deleted. A scope redacted in its `op` or
+//!    validated in bounded memory by the reader's line rules (spec §1.5: a repeated member name,
+//!    an integer that breaks its rules, a line beyond the reader's limits). Only a head the
+//!    reader would read as a record with no violation, with a string `run` and a `seq`, is
+//!    evidence of ownership: an empty file, a first line that is not one, is not a head, or is a
+//!    long one out of the contract, is not this tool's and is never counted or deleted. A head
+//!    longer than 64 MiB, or with more member names open at once than [`HEAD_MEMBER_BUDGET`], is
+//!    not judged: it may be this tool's, so it is never counted or deleted, and it is reported
+//!    ([`Retained::unjudged`], a step of its own). A scope redacted in its `op` or
 //!    `scope` authorizes nothing; a secret in another member of the entry changes nothing.
 //! 6. **Never this run's own receipt, and never one in flight.** The run's own receipt counts
 //!    toward the policy and is never a candidate. A receipt whose last line is not a
@@ -180,8 +184,9 @@ mod head;
 mod json_check;
 mod overlay;
 mod step;
+pub(crate) use step::unjudged_step;
 
-use candidates::{Seen, observe, scan};
+use candidates::{Scan, Seen, observe, scan};
 use delete::Deleting;
 use overlay::Overlay;
 
@@ -546,6 +551,7 @@ pub(crate) struct Pass {
     pub(crate) recovery: Recovery,
     pub(crate) outcome: RetentionOutcome,
     pub(crate) lock_left: Option<String>,
+    pub(crate) unjudged: Vec<String>,
 }
 
 impl Pass {
@@ -554,6 +560,7 @@ impl Pass {
             recovery: Recovery::default(),
             outcome: RetentionOutcome::NotPerformed(why),
             lock_left: None,
+            unjudged: Vec::new(),
         }
     }
 }
@@ -619,7 +626,7 @@ fn live_pass<F: Filesystem, R: Randomness>(
     }
     // A recovery that meets a host error, its listing's included, stops the pass: nothing is
     // scanned or deleted.
-    let (recovery, outcome) = match delete::recover(fs, dir) {
+    let (recovery, (outcome, unjudged)) = match delete::recover(fs, dir) {
         Ok(recovery) => {
             // A stem where recovery left something stranded is not settled: no bundle there is
             // deleted, since what is at the stem may not be its sidecars.
@@ -637,7 +644,7 @@ fn live_pass<F: Filesystem, R: Randomness>(
             let outcome = decide(fs, randomness, place, declared, policy, dir, &conflicts);
             (recovery, outcome)
         }
-        Err((recovery, stop)) => (recovery, RetentionOutcome::Stopped(stop)),
+        Err((recovery, stop)) => (recovery, (RetentionOutcome::Stopped(stop), Vec::new())),
     };
     // On every path from here: nothing above returns early.
     let lock_left = match fs.remove_in(dir, LOCK_NAME) {
@@ -649,6 +656,7 @@ fn live_pass<F: Filesystem, R: Randomness>(
         recovery,
         outcome,
         lock_left,
+        unjudged,
     }
 }
 
@@ -682,11 +690,13 @@ impl Pass {
             },
             outcome,
             lock_left: None,
+            unjudged: self.unjudged,
         }
     }
 }
 
-/// Counts, chooses and deletes, once the pass may act beneath `dir`.
+/// Counts, chooses and deletes, once the pass may act beneath `dir`, and says which receipts'
+/// heads it could not judge.
 fn decide<F: Filesystem, R: Randomness>(
     fs: &mut F,
     randomness: &mut R,
@@ -695,7 +705,7 @@ fn decide<F: Filesystem, R: Randomness>(
     policy: Retention,
     dir: DirHandle,
     conflicts: &[String],
-) -> RetentionOutcome {
+) -> (RetentionOutcome, Vec<String>) {
     let own = place.path.rsplit('/').next().unwrap_or_default();
     let scan_stop = |kind| {
         RetentionOutcome::Stopped(Stop {
@@ -703,19 +713,19 @@ fn decide<F: Filesystem, R: Randomness>(
             kind,
         })
     };
-    let found = match scan(fs, dir, &declared.tool) {
-        Ok(found) => found,
-        Err(kind) => return scan_stop(kind),
+    let Scan { found, unjudged } = match scan(fs, dir, &declared.tool) {
+        Ok(scan) => scan,
+        Err(kind) => return (scan_stop(kind), Vec::new()),
     };
     let counted = u64::try_from(found.len()).unwrap_or(u64::MAX);
     let Some(excess) = counted.checked_sub(policy.count().get()).filter(|n| *n > 0) else {
-        return RetentionOutcome::WithinCount { counted };
+        return (RetentionOutcome::WithinCount { counted }, unjudged);
     };
     // The filesystem's clock, from the run's own receipt: a host error looking at it stops the
     // pass, rather than passing for "no reference".
     let reference = match observe(fs, dir, own) {
         Ok(seen) => seen.map(|seen| seen.modified),
-        Err(kind) => return scan_stop(kind),
+        Err(kind) => return (scan_stop(kind), unjudged),
     };
     let mut candidates: Vec<Seen> = found.into_iter().filter(|seen| seen.name != own).collect();
     candidates.sort_by(|a, b| {
@@ -730,5 +740,8 @@ fn decide<F: Filesystem, R: Randomness>(
         reference,
         conflicts,
     };
-    deleting.delete(fs, randomness, &candidates, excess, counted)
+    (
+        deleting.delete(fs, randomness, &candidates, excess, counted),
+        unjudged,
+    )
 }

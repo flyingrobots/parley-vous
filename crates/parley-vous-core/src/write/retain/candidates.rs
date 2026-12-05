@@ -5,7 +5,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::head::read_identity;
+use super::head::{HeadRead, read_head, read_identity};
 use super::{EligibleBy, INCOMPLETE_GRACE_NANOS};
 use crate::port::{ByteWindow, DirHandle, EntryKind, Filesystem, FsError, FsErrorKind, UnixNanos};
 use crate::read::identity::is_protocol_record;
@@ -32,23 +32,39 @@ fn unexpected(e: &FsError) -> FsErrorKind {
     e.kind()
 }
 
-/// This tool's receipts in the held directory, each as first seen. The listing's order is the
-/// host's and is not used.
+/// What the scan found.
+pub(super) struct Scan {
+    /// This tool's receipts, each as first seen.
+    pub(super) found: Vec<Seen>,
+    /// The receipts whose head could not be judged ([`HeadRead::Unjudged`]): never counted or
+    /// deleted, and reported.
+    pub(super) unjudged: Vec<String>,
+}
+
+/// This tool's receipts in the held directory, each as first seen, and those whose head could
+/// not be judged. The listing's order is the host's and is not used.
 ///
 /// Only a name of the shape this writer gives a receipt counts, a run id and `.jsonl`
 /// ([`RunId::parse`]): the lock, a quarantine name, and any other name are never candidates.
-pub(super) fn scan<F: Filesystem>(fs: &F, dir: DirHandle, tool: &str) -> Checked<Vec<Seen>> {
+pub(super) fn scan<F: Filesystem>(fs: &F, dir: DirHandle, tool: &str) -> Checked<Scan> {
     let names = fs.list_dir_in(dir, "").map_err(|e| unexpected(&e))?;
-    let mut found = Vec::new();
+    let mut scan = Scan {
+        found: Vec::new(),
+        unjudged: Vec::new(),
+    };
     for name in names.into_iter().filter(|name| is_receipt_name(name)) {
         let Some(seen) = observe(fs, dir, &name)? else {
             continue;
         };
-        if head_tool(fs, dir, &seen.name)?.as_deref() == Some(tool) {
-            found.push(seen);
+        match read_head(fs, dir, &seen.name)? {
+            HeadRead::Head(head) if head.tool == tool => scan.found.push(seen),
+            HeadRead::Unjudged => scan.unjudged.push(seen.name),
+            HeadRead::Head(_) | HeadRead::NotHead => {}
         }
     }
-    Ok(found)
+    scan.unjudged
+        .sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    Ok(scan)
 }
 
 /// Whether `name` is a receipt's name as this writer gives one: a run id and `.jsonl`.
@@ -236,8 +252,12 @@ fn last_line<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> Checked<Last
     // (nesting, a lone surrogate) is neither an `end` nor not one; and only the protocol's `end`
     // closes a run, never a tool's record of that name.
     Ok(match scan_line("", 0, last) {
+        // An `end` the reader reports a violation of (a `status` out of its bounds, say) is
+        // invalid against its schema, so it completes nothing.
         LineOutcome::Record(record) => match record.value.as_object() {
-            Some(line) if is_protocol_record(line, "end") => LastLine::End,
+            Some(line) if is_protocol_record(line, "end") && record.violations.is_empty() => {
+                LastLine::End
+            }
             _ => LastLine::NotEnd,
         },
         LineOutcome::Defect(defect) if defect.code == DefectCode::BeyondReaderLimit => {

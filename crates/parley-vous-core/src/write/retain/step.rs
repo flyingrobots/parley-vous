@@ -176,6 +176,27 @@ fn step(decision: String, because: String, detail: Map<String, Value>) -> Result
     Record::from_message(&message)
 }
 
+/// The `receipt.step` that records the receipts whose head retention could not judge, or `None`
+/// when it judged them all.
+pub(crate) fn unjudged_step(unjudged: &[String]) -> Option<Result<Record, Refusal>> {
+    if unjudged.is_empty() {
+        return None;
+    }
+    let mut detail = Map::new();
+    detail.insert(String::from("unjudged"), strings(unjudged));
+    Some(step(
+        alloc::format!(
+            "retention: {} receipt(s) not judged, and spared",
+            unjudged.len()
+        ),
+        alloc::format!(
+            "the first line of each, in unjudged, is beyond what retention reads to decide whose a receipt is (longer than 64 MiB, or more than {} member names open at once); it may be this tool's, so it is spared, never counted or deleted, and may be removed by hand (§5.1)",
+            super::HEAD_MEMBER_BUDGET
+        ),
+        detail,
+    ))
+}
+
 impl RetentionOutcome {
     /// The `receipt.step` that records this decision, or `None` when there is none to record.
     pub(crate) fn step_record(&self, policy: Retention) -> Option<Result<Record, Refusal>> {

@@ -68,7 +68,9 @@ use crate::write::head::Head;
 use crate::write::line::{Line, Wanted};
 use crate::write::record::Record;
 use crate::write::refusal::{Refusal, Violation};
-use crate::write::retain::{Declared, Retained, Retention, StepWritten, retain_bundles};
+use crate::write::retain::{
+    Declared, Retained, Retention, StepWritten, retain_bundles, unjudged_step,
+};
 use crate::write::scrub::Scrub;
 use crate::write::start::{Started, remove_receipt_file};
 use crate::write::withhold::{Check, Rendered, ScrubbedPointer, Withheld};
@@ -737,6 +739,7 @@ impl Run {
             })
         };
         let recovery_step = pass.recovery.step_record().map(&mut record_step);
+        let unjudged_step = unjudged_step(&pass.unjudged).map(&mut record_step);
         let step = pass.outcome.step_record(policy).map(&mut record_step);
         Ok(Retained {
             outcome: pass.outcome,
@@ -744,8 +747,8 @@ impl Run {
             recovery: pass.recovery,
             recovery_step,
             lock_left: pass.lock_left,
-            unjudged: Vec::new(),
-            unjudged_step: None,
+            unjudged: pass.unjudged,
+            unjudged_step,
         })
     }
 

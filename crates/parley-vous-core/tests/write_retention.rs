@@ -4372,3 +4372,21 @@ fn a_head_with_a_32_mib_member_name_is_judged() {
     assert_eq!(receipts, &vec![file("LONGNAME")]);
     assert_eq!(retained.unjudged, Vec::<String>::new());
 }
+
+// Round 16, finding 1: a head the reader cannot place (spec §1.3: no usable `run` and `seq`) is
+// no evidence of ownership, on either side of 64 KiB: `seq` as a string, or an empty `run`.
+#[test]
+fn a_head_without_a_usable_envelope_is_not_counted() {
+    short_head_variant_survives("SEQSTR", "\"seq\":1,", "\"seq\":\"1\",");
+    huge_head_variant_survives("SEQSTRL", "\"seq\":1,", "\"seq\":\"1\",");
+    let empty = |label: &str| {
+        (
+            format!("\"run\":\"{}\"", rid(label)),
+            String::from("\"run\":\"\""),
+        )
+    };
+    let (from, to) = empty("RUNEMPTY");
+    short_head_variant_survives("RUNEMPTY", &from, &to);
+    let (from, to) = empty("RUNEMPTYL");
+    huge_head_variant_survives("RUNEMPTYL", &from, &to);
+}

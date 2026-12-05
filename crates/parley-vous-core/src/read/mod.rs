@@ -70,6 +70,7 @@ pub use answer::{
     query_receipts,
 };
 pub use bounds::{MAX_INTEGER, integer_places};
+pub(crate) use bounds::{binds, keeps_integer_rules};
 pub use bundle::{
     Bundle, BundleSource, FoldRefusal, LoadedRecord, Projection, SidecarResolution, SidecarState,
 };
@@ -100,5 +101,5 @@ pub use rank::{
 };
 pub use replay::{Lookup, Replay, ReplayReason, Ruling};
 pub use scan::READER_DEPTH_LIMIT;
-pub(crate) use scan::{RESERVED_KEY, name_units};
+pub(crate) use scan::{RESERVED_KEY, Seg};
 pub use validate::{SchemaRef, UnvalidatedWhy, Validation, Validator};
