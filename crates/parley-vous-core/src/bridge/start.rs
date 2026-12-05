@@ -8,8 +8,8 @@
 //!    every command and their values from `argv` and the environment, for a discovery run the
 //!    discovery lines once, to refuse a declaration they cannot describe before any receipt exists
 //!    (`startup.declaration_invalid`), `resolved` and `inv`. A failure here is reported by
-//!    [`reserve_run`] as the startup failure it is, after its own checks.
-//! 2. The run id, the receipt and the bootstrap line ([`reserve_run`], `Reserved::bootstrap`).
+//!    [`reserve_run_with_output`] as the startup failure it is, after its own checks.
+//! 2. The run id, the receipt and the bootstrap line ([`reserve_run_with_output`], `Reserved::bootstrap`).
 //! 3. The head ([`build_head`], [`Run::write_head`]): `argv` is the tool's name and then the
 //!    arguments; `resolved` is `{"command", "args"}`, or `{"discovery", "command"}` for a
 //!    discovery run; no input is declared; the effects are the command's (a discovery run reads
@@ -39,8 +39,9 @@ use super::session::{Bridge, Host};
 use crate::messages::HeadEffects;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{
-    Bookkeeping, Effects, HeadInput, Invocation, Place, Refusal, Run, SINK_FAILED_STATUS,
-    StartError, Supplied, ToolSpec, build_head, reserve_run,
+    Bookkeeping, Effects, HeadInput, Invocation, OutputMode, Place, Refusal, Run,
+    SINK_FAILED_STATUS, StartError, Supplied, ToolSpec, build_head, human_requested,
+    reserve_run_with_output,
 };
 
 /// What a start came to when the run is already over, before it is written as a [`StartOutcome`].
@@ -65,14 +66,15 @@ impl Bridge {
     ///
     /// | Outcome | When | `run` | `status` | `line` |
     /// | --- | --- | --- | --- | --- |
-    /// | `run.started` | the run bootstrapped and its head is written | the new handle | absent | the bootstrap line |
-    /// | `run.discovered` | `--schema` or `--help`: the discovery lines are written and the run ended | absent | 0, or 4 when a sink failed | the bootstrap line |
-    /// | a `startup.` code | the run could not start (spec §3.2): nothing on stdout, no receipt; a startup failure is also how a declaration with two documents for one pair, or a declared variable that is not text, is refused | absent | 3 | the `startup.failed` line, when stderr took it; when stderr refused it, none, and `stderrRefused` is true |
-    /// | `run.abandoned` | the head could not be built or written: the run is taken back, `left` naming what remains | absent | 4 | the bootstrap line |
+    /// | `run.started` | the run bootstrapped and its head is written | the new handle | absent | the bootstrap line when stdout took its JSON |
+    /// | `run.discovered` | `--schema` or `--help`: the discovery lines are written and the run ended | absent | 0, or 4 when a sink failed | the bootstrap line when stdout took its JSON |
+    /// | a `startup.` code | the run could not start (spec §3.2): nothing on stdout, no receipt; a startup failure is also how a declaration with two documents for one pair, or a declared variable that is not text, is refused | absent | 3 | the `startup.failed` object when stderr took its JSON; when stderr refused it, none, and `stderrRefused` is true |
+    /// | `run.abandoned` | the head could not be built or written: the run is taken back, `left` naming what remains | absent | 4 | the bootstrap line when stdout took its JSON |
     /// | `port.clock_refused` | the clock read a time no line can hold, so no line could be written | absent | 4 | absent |
     /// | `bridge.payload_unreadable`, `bridge.payload_invalid`, `bridge.unknown_schema` | a payload is not one (pointers under the payload that is not) | absent | absent | absent |
     /// | `bridge.handles_exhausted` | every handle has been issued; nothing is started | absent | absent | absent |
     ///
+    /// Human stream output carries prose or is silent, so the optional JSON object `line` is absent.
     /// A declaration with two commands of one name is `bridge.payload_invalid` naming the second.
     #[allow(
         clippy::result_large_err,
@@ -108,7 +110,10 @@ impl Bridge {
         }
         match begin(host, &declaration, &configuration, &spec) {
             Begun::Open(run) => {
-                let bootstrap = run.started().bootstrap.text().to_owned();
+                let bootstrap = run
+                    .started()
+                    .delivered_bootstrap()
+                    .map(|line| line.text().to_owned());
                 let payload = StartOutcome {
                     outcome: outcome::code(outcome::RUN_STARTED),
                     run: self.issue(*run).map(i64::from),
@@ -117,7 +122,8 @@ impl Bridge {
                     stderr_refused: None,
                     left: None,
                 };
-                payload::write(&payload, &[("line", &bootstrap)])
+                let line = bootstrap.as_deref().map(|text| ("line", text));
+                payload::write(&payload, line.as_slice())
             }
             Begun::Over(over) => {
                 let over = *over;
@@ -166,18 +172,28 @@ where
     let env = ReadOnce::new(host.env);
     let asked = Asked::new(&env, declaration, configuration, spec);
     let config = asked.config();
-    let started = reserve_run(
+    let human = asked.invocation.as_ref().map_or_else(
+        || human_requested(&configuration.argv),
+        |invocation| invocation.human,
+    );
+    let output = if human {
+        OutputMode::prose()
+    } else {
+        OutputMode::default()
+    };
+    let started = reserve_run_with_output(
         host.fs,
         &env,
         host.clock,
         host.randomness,
         host.streams,
         &config,
+        output,
     )
     .and_then(|reserved| reserved.bootstrap(host.fs, host.clock, host.streams, &config));
     let mut run = match started {
         Ok(started) => Run::new(started),
-        Err(error) => return Begun::Over(Box::new(not_started(error))),
+        Err(error) => return Begun::Over(Box::new(not_started(error, human))),
     };
     // `reserve_run` reports an early failure, so a run that bootstrapped had both.
     let (Some(invocation), Some(supplied)) = (&asked.invocation, &asked.supplied) else {
@@ -263,7 +279,7 @@ where
 }
 
 /// A run that never reached its bootstrap line, or whose bootstrap line could not be written.
-fn not_started(error: StartError) -> Over {
+fn not_started(error: StartError, human: bool) -> Over {
     match error {
         StartError::Failed(failed) => {
             // The line is returned only when stderr took it; when it refused, the result says so.
@@ -274,7 +290,7 @@ fn not_started(error: StartError) -> Over {
                 status: failed.status,
                 line: failed
                     .line
-                    .filter(|_| !refused)
+                    .filter(|_| !refused && !human)
                     .map(|line| line.text().to_owned()),
                 stderr_refused: refused && built,
                 left: failed.receipt_left.map(|path| vec![path]),
@@ -292,11 +308,14 @@ fn not_started(error: StartError) -> Over {
 
 /// A run taken back after its bootstrap line: its head could not be built or written.
 fn given_up<F: Filesystem>(fs: &mut F, run: Run) -> Over {
-    let line = run.started().bootstrap.text().to_owned();
+    let line = run
+        .started()
+        .delivered_bootstrap()
+        .map(|line| line.text().to_owned());
     Over {
         outcome: outcome::code(outcome::RUN_ABANDONED),
         status: SINK_FAILED_STATUS,
-        line: Some(line),
+        line,
         stderr_refused: false,
         left: Some(run.abort(fs)),
     }

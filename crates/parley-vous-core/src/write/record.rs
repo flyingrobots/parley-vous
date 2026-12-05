@@ -11,12 +11,43 @@ use alloc::string::ToString as _;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::messages::LineError;
 use crate::messages::from_line;
+use crate::messages::{LineError, SchemaRef, Warning};
 use crate::write::check::unreadable;
 use crate::write::number::unrepresentable_in;
 use crate::write::refusal::Refusal;
 use crate::write::render::MAX_DEPTH;
+
+/// A `parley-vous.warning` the writer raises.
+pub(crate) fn warning(code: &str, problem: &str, remedy: &str) -> Result<Record, Refusal> {
+    warning_with_remedy(code, problem, Some(remedy))
+}
+
+/// Build a warning whose remedy can be absent.
+pub(crate) fn warning_with_remedy(
+    code: &str,
+    problem: &str,
+    remedy: Option<&str>,
+) -> Result<Record, Refusal> {
+    let message = Warning {
+        event: String::from("warning"),
+        t: 0,
+        seq: 0,
+        run: String::new(),
+        code: String::from(code),
+        problem: String::from(problem),
+        measured: None,
+        limit: None,
+        remedy: remedy.map(String::from),
+        remedy_target: None,
+        schema: SchemaRef {
+            id: String::from(Warning::SCHEMA_ID),
+            version: String::from(Warning::SCHEMA_VERSION),
+        },
+        extra: serde_json::Map::new(),
+    };
+    Record::from_message(&message)
+}
 
 /// What to write: an event, its schema pair and its body.
 #[derive(Clone, PartialEq)]

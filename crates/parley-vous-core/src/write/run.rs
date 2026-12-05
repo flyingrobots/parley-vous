@@ -204,6 +204,7 @@ impl core::fmt::Debug for Documents {
 /// line; none is a sink failure.
 #[derive(Clone)]
 enum Pending {
+    RendererFailed,
     Diagnostic(Sink),
     Redaction {
         seq: u64,
@@ -244,6 +245,7 @@ impl core::fmt::Debug for Pending {
     /// schema pair, pointers into its record), and none of them is printed.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            Self::RendererFailed => f.write_str("RendererFailed"),
             Self::Diagnostic(sink) => f.debug_tuple("Diagnostic").field(sink).finish(),
             Self::Redaction { seq, .. } => f
                 .debug_struct("Redaction")
@@ -1096,41 +1098,43 @@ impl Run {
         // contents: with a clock that still refuses, so does `end`, and the run stays open.
         self.drain(fs, clock, streams)
             .map_err(|e| self.port_refusal(e))?;
-        let status = if self.failed {
-            SINK_FAILED_STATUS
-        } else {
-            status
+        // A failure first seen while preparing end gets its warning before end. No sink has
+        // received the provisional line, and the renderer has been disabled for the retry.
+        let (status, line, bytes) = loop {
+            let effective = if self.failed {
+                SINK_FAILED_STATUS
+            } else {
+                status
+            };
+            let line = self.end_line(clock, effective)?;
+            let bytes = self.alive(Sink::Stdout).then(|| {
+                self.started
+                    .output
+                    .bytes(&line, self.started.writer.secrets())
+            });
+            if !self.started.output.take_warning() {
+                break (effective, line, bytes);
+            }
+            self.started.writer.rewind_to(line.seq());
+            self.pending.push_back(Pending::RendererFailed);
+            self.drain(fs, clock, streams)
+                .map_err(|e| self.port_refusal(e))?;
         };
-        let message = End {
-            event: String::from("end"),
-            t: 0,
-            seq: 0,
-            run: String::new(),
-            status: i64::from(status),
-            receipt: self.started.place.path.clone(),
-            redacted: self.redacted,
-            schema: SchemaRef {
-                id: String::from(End::SCHEMA_ID),
-                version: String::from(End::SCHEMA_VERSION),
-            },
-            extra: Map::new(),
-        };
-        let record = Record::from_message(&message)?;
-        let line = self
-            .started
-            .writer
-            .line(clock, &record, &Scrub::Writer { verbatim: &[] })
-            .map_err(|e| self.clock_refusal(e))?;
-        // From here its contents are fixed and nothing follows it (spec §3.3).
         self.phase = Phase::Ended;
-        let failures = self.deliver(fs, streams, &line, Route::Stdout);
+        let stdout_failed = bytes.is_some_and(|bytes| {
+            super::human::write_bytes(streams, StreamName::Stdout, &bytes).is_err()
+        });
+        if stdout_failed {
+            self.kill(Sink::Stdout);
+        }
+        let receipt_failed = self.deliver_receipt(fs, &line).err().flatten().is_some();
         // The directory held open since placement is let go with the last line, and so is the
         // stream's.
         if let Some(dir) = self.started.place.handle.take() {
             fs.close_dir(dir);
         }
         self.started.history.close(fs);
-        let exit = if failures.is_empty() {
+        let exit = if !stdout_failed && !receipt_failed {
             status
         } else {
             SINK_FAILED_STATUS
@@ -1151,6 +1155,28 @@ impl Run {
             history_failed,
             history_withheld,
         })
+    }
+
+    fn end_line<C: Clock>(&mut self, clock: &mut C, status: u8) -> Result<Line, Refusal> {
+        let message = End {
+            event: String::from("end"),
+            t: 0,
+            seq: 0,
+            run: String::new(),
+            status: i64::from(status),
+            receipt: self.started.place.path.clone(),
+            redacted: self.redacted,
+            schema: SchemaRef {
+                id: String::from(End::SCHEMA_ID),
+                version: String::from(End::SCHEMA_VERSION),
+            },
+            extra: Map::new(),
+        };
+        let record = Record::from_message(&message)?;
+        self.started
+            .writer
+            .line(clock, &record, &Scrub::Writer { verbatim: &[] })
+            .map_err(|e| self.clock_refusal(e))
     }
 
     /// A clock that cannot give a time a line can hold is a failed port (spec §5.4): the run ends
@@ -1280,7 +1306,13 @@ impl Run {
             Route::Stderr => (StreamName::Stderr, Sink::Stderr, self.alive(Sink::Stderr)),
             Route::Receipt => return None,
         };
-        if !alive || streams.write(name, &line.to_bytes()).is_ok() {
+        if !alive
+            || self
+                .started
+                .output
+                .write(streams, name, line, self.started.writer.secrets())
+                .is_ok()
+        {
             return None;
         }
         self.kill(sink)
@@ -1450,9 +1482,16 @@ impl Run {
         clock: &mut C,
         streams: &mut S,
     ) -> Result<(), Refusal> {
-        while let Some(item) = self.pending.front().cloned() {
+        loop {
+            if self.started.output.take_warning() {
+                self.pending.push_back(Pending::RendererFailed);
+            }
+            let Some(item) = self.pending.front().cloned() else {
+                break;
+            };
             let sinks_left = match item {
-                Pending::Diagnostic(_)
+                Pending::RendererFailed
+                | Pending::Diagnostic(_)
                 | Pending::Withheld { .. }
                 | Pending::Schema(_)
                 | Pending::History(_) => self.alive(Sink::Stderr) || self.alive(Sink::Receipt),
@@ -1462,6 +1501,11 @@ impl Run {
                 Pending::Redaction { .. } => self.alive(Sink::Receipt),
             };
             let built = match &item {
+                Pending::RendererFailed => super::record::warning(
+                    "human.renderer_failed",
+                    "the tool's human renderer failed; the run now uses default prose",
+                    "fix the renderer; the receipt is complete regardless",
+                ),
                 Pending::Diagnostic(sink) => error_record(sink.code(), sink.problem()),
                 Pending::Withheld {
                     fields,
@@ -1502,7 +1546,8 @@ impl Run {
             };
             self.pending.pop_front();
             let found = match item {
-                Pending::Diagnostic(_)
+                Pending::RendererFailed
+                | Pending::Diagnostic(_)
                 | Pending::Withheld { .. }
                 | Pending::Schema(_)
                 | Pending::History(_) => {

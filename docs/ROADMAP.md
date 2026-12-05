@@ -35,11 +35,11 @@ This milestone moves the rest of the writer's and reader's rules into the core, 
 | [#283](https://github.com/flyingrobots/parley-vous/issues/283) | The shared history stream: daily segments, appends, retention by segment | Closed (merged in [PR #368](https://github.com/flyingrobots/parley-vous/pull/368)) |
 | [#284](https://github.com/flyingrobots/parley-vous/issues/284) | Transforms of the history stream copy, with provenance and revalidation | Implemented in the core and the legacy TypeScript package |
 | [#285](https://github.com/flyingrobots/parley-vous/issues/285) | `declaredProjection` and refusing a line that looks like it carries a credential | Implemented in the core and the legacy TypeScript package |
-| [#287](https://github.com/flyingrobots/parley-vous/issues/287) | The `--human` rendering decision | Open; the packages only |
+| [#287](https://github.com/flyingrobots/parley-vous/issues/287) | The `--human` rendering decision | Implemented in the core ([PR #393](https://github.com/flyingrobots/parley-vous/pull/393)); the packages still use their local engines |
 | [#290](https://github.com/flyingrobots/parley-vous/issues/290) | The bounded digest, its budget and decline | Closed (merged in [PR #367](https://github.com/flyingrobots/parley-vous/pull/367)) |
 | [#292](https://github.com/flyingrobots/parley-vous/issues/292) | Drill-down: opening the records a digest names | Open; in review ([PR #390](https://github.com/flyingrobots/parley-vous/pull/390)) |
 
-_Table 2. Milestone 2. The history stream and the digest are in the core; the drill-down is in review; the transforms and the human rendering decision are next._
+_Table 2. Milestone 2. The core implements the history stream, the digest and human rendering, including the built-in transforms for the history stream. The drill-down is in review._
 
 Three open writer issues sit beside this milestone: refusing a run id existing evidence reserves ([#362](https://github.com/flyingrobots/parley-vous/issues/362)), warning on a declared input not read through the writer ([#333](https://github.com/flyingrobots/parley-vous/issues/333)), and validating a tool's unchanged records ([#328](https://github.com/flyingrobots/parley-vous/issues/328)). When this milestone is done, the core decides every rule the TypeScript package decides today.
 

@@ -7,10 +7,9 @@ use alloc::string::String;
 #[cfg(test)]
 use alloc::vec::Vec;
 
-use crate::messages::{SchemaRef, Warning};
 use crate::port::FsErrorKind;
 use crate::write::history::project::WithheldLine;
-use crate::write::record::Record;
+use crate::write::record::{Record, warning, warning_with_remedy};
 use crate::write::refusal::Refusal;
 
 /// Why a run has no stream although one was asked for.
@@ -120,32 +119,6 @@ impl HistoryUnavailable {
     pub fn to_record(&self) -> Result<Record, Refusal> {
         warning("history.unavailable", &self.problem, &self.remedy)
     }
-}
-
-/// A `parley-vous.warning` the writer raises about the stream.
-fn warning(code: &str, problem: &str, remedy: &str) -> Result<Record, Refusal> {
-    warning_with_remedy(code, problem, Some(remedy))
-}
-
-fn warning_with_remedy(code: &str, problem: &str, remedy: Option<&str>) -> Result<Record, Refusal> {
-    let message = Warning {
-        event: String::from("warning"),
-        t: 0,
-        seq: 0,
-        run: String::new(),
-        code: String::from(code),
-        problem: String::from(problem),
-        measured: None,
-        limit: None,
-        remedy: remedy.map(String::from),
-        remedy_target: None,
-        schema: SchemaRef {
-            id: String::from(Warning::SCHEMA_ID),
-            version: String::from(Warning::SCHEMA_VERSION),
-        },
-        extra: serde_json::Map::new(),
-    };
-    Record::from_message(&message)
 }
 
 /// A warning about the shared history stream, waiting for the run to write it.
