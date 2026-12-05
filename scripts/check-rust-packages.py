@@ -26,7 +26,9 @@ def check_distribution(archive: Path, *config: str) -> None:
     for name in ("LICENSE", "NOTICE"):
         if (extracted / name).read_bytes() != (ROOT / name).read_bytes():
             raise RuntimeError(f"{archive.name} ships different {name} bytes")
-    subprocess.run(["cargo", "test", "--offline", "--locked", "--no-run", *config],
+    build = archive.parent.parent / "distribution-tests" / archive.stem
+    subprocess.run(["cargo", "test", "--offline", "--locked", "--no-run",
+                    "--target-dir", str(build), *config],
                    cwd=extracted, check=True)
 
 
