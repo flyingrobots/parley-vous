@@ -134,8 +134,9 @@ fn measured(w: &mut World, request: &OpenRequest) -> (OpenAnswer, usize) {
     (*answer, grown)
 }
 
-/// Copying the record once per id or per event would hold REPEATS * RECORD (200 MiB) at once. The
-/// load, the receipt's text and a rendering of the record are a few copies of it.
+/// Copying the record once per id would hold REPEATS * RECORD (200 MiB) at once, and keeping it
+/// once per sidecar event EVENTS * RECORD (50 MiB). The load, the receipt's text and a rendering of
+/// the record are a few copies of it.
 const BOUND: usize = 32 * RECORD;
 
 fn a_large_record_named_many_times_under_a_tiny_bound_is_never_copied_per_id() {

@@ -45,7 +45,7 @@ use serde_json::{Map, Value, json};
 
 use super::answer::{Pinned, QueryError, QueryId, QueryOptions};
 use super::bundle::{LoadedRecord, SidecarResolution, SidecarState};
-use super::defect::{Defect, DefectCode};
+use super::defect::Defect;
 use super::load::{Load, LoadOptions, load_receipts};
 use super::locate::{LocateOptions, resolve_cwd};
 use super::query::{
@@ -448,19 +448,7 @@ fn resolve<'l>(load: &'l Load, own_run: &str, id: &RecordKey) -> Found<'l> {
     let record_at = |seq: u64| bundle.records.iter().find(|r| r.seq == seq);
     // The id is a `sidecar` event: the pointer's own outcome, whatever other events name its source.
     if let Some(pointer) = bundle.sidecars.iter().find(|s| s.seq == id.seq) {
-        let disagreed = |seq: u64| {
-            bundle
-                .defects
-                .iter()
-                .any(|d| d.code == DefectCode::CopiesDisagree && d.seq == Some(seq))
-        };
-        return open_pointer(
-            pointer,
-            record_at(pointer.seq),
-            record_at,
-            disagreed,
-            ruling,
-        );
+        return open_pointer(pointer, record_at(pointer.seq), record_at, ruling);
     }
     let record = record_at(id.seq);
     // The record a sidecar restored opens with a sidecar that restored it and whose payload it is
@@ -514,7 +502,6 @@ fn open_pointer<'l>(
     pointer: &'l SidecarResolution,
     record: Option<&'l LoadedRecord>,
     record_at: impl Fn(u64) -> Option<&'l LoadedRecord>,
-    disagreed: impl Fn(u64) -> bool,
     ruling: Ruling,
 ) -> Found<'l> {
     if pointer.state != SidecarState::Intact {
@@ -547,7 +534,7 @@ fn open_pointer<'l>(
     let source = pointer.source.unwrap_or_default();
     if !pointer.matches_record {
         let file = pointer.resolved.as_deref().unwrap_or(&pointer.path);
-        let (why, remedy) = if disagreed(source) {
+        let (why, remedy) = if pointer.disagrees {
             (
                 "another copy of that seq disagrees with it and stands",
                 format!(

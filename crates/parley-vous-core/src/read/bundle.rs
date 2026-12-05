@@ -120,6 +120,10 @@ pub struct SidecarResolution {
     /// (another copy stood, or contributed), so a caller must not present it as what the sidecar
     /// holds.
     pub matches_record: bool,
+    /// This sidecar's stored record disagreed on a member it shares with a copy that stood
+    /// (a `copies.disagree` defect, §1.3). False unless the sidecar is intact; a sidecar that
+    /// only lacks members another copy carries does not disagree.
+    pub disagrees: bool,
 }
 
 /// One event of a run: copies folded.
@@ -666,6 +670,7 @@ fn resolve_sidecar(
             declared_sha256: declared_sha256.clone(),
             actual,
             matches_record: false,
+            disagrees: false,
         }
     };
     let (Some(source), Some(path), Some(sha), Some(bytes)) = (
@@ -930,7 +935,14 @@ fn restore_sidecars(
                 violations: &[],
                 pair: pair_of_value(&stored),
             };
+            let before = defects.len();
             fold(held, source, run, defects, &copy);
+            let disagrees = defects
+                .get(before..)
+                .is_some_and(|new| new.iter().any(|d| d.code == DefectCode::CopiesDisagree));
+            if let Some(resolution) = sidecars.last_mut() {
+                resolution.disagrees = disagrees;
+            }
             let (members, same) = held.get(&source).map_or((0, false), |e| {
                 (e.base.len(), objects_equal(&e.base, &stored))
             });
