@@ -62,12 +62,14 @@ doctor answers those instead of the rules above:
 
 | Line | What it says |
 | --- | --- |
-| `doctor.projection` | This run's copy is a projection, by the named transform, whose source digests to `sha256`. Read off the run's `parley-vous.history.transform` line |
+| `doctor.projection` | This run's copy is a projection, by the named transform, whose source digests to `sha256`. Read off the run's `parley-vous.history.transform` line. A transform line whose `name` or `sha256` is missing or not a string has no projection line: it is reported as `R3.invalid`, by the field and the value's kind (`a number`, `an array`, `missing`, ...), never by the value |
 | `doctor.gap` | This run's copy does not carry this `seq`. A line withheld by a transform, or a record the writer stored beside the receipt — a `sidecar` event's `source` is accounted for and is not reported |
 | `doctor.segment` | The totals: lines, runs, projected runs, gaps, copies with no `end`, and lines that could not be parsed |
 
 A gap is not a violation: withholding a line is what a transform is for, and `passed` is false
-only when a line could not be parsed or could not be attributed to a run (§1.4, §1.3). Exit
+only when a line could not be parsed, could not be attributed to a run, is a transform line
+whose `name` or `sha256` is not a string, or the segment's final line has no newline
+(`R1.unterminated`) (§1.4, §1.3, §4.5, §5.4). Exit
 status is `0` when it passed and `1` when it did not. The receipt copy is the record; a projection
 is a view of it, which is why §8 tells a reader with both to prefer the least-projected one.
 
