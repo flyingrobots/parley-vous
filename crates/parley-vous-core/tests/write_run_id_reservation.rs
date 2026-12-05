@@ -461,6 +461,10 @@ fn a_repository_receipt_that_cannot_be_taken_back_is_never_followed_by_one_in_th
     );
     assert_eq!(reserved.place().path, format!("{state}/{got}.jsonl"));
     assert!(fs.metadata(&format!("{state}/{run}.jsonl")).is_err());
+    // Codex round 7: the receipt WAS created; the listing failed and it could not be taken back,
+    // so the explanation is the listing's, never that creating it failed.
+    let why = reserved.place().relocated.as_ref().unwrap();
+    assert_eq!(why.cause, RelocationCause::ReceiptDirUnlisted);
 
     // A given id: refused, the possible leftover named, nothing in the state directory.
     let (mut fs, env) = world();
@@ -1011,4 +1015,77 @@ fn a_staging_error_with_a_quarantined_receipt_and_no_live_name_retires_the_id() 
         "the retired id in the state directory"
     );
     assert_eq!(reserved.place().path, format!("{state}/{got}.jsonl"));
+}
+
+#[test]
+fn a_staging_error_in_the_state_directory_retires_the_id_and_never_names_it() {
+    // Codex round 7, finding 1: the repository cannot be used, so placement goes to the state
+    // directory, where `<run>.jsonl` is another run's and staging fails before the create could
+    // say so. The id is retired and redrawn; with every draw the same, the failure line never
+    // names it.
+    let run = {
+        let (mut fs, env) = world();
+        start(&mut fs, &env, &mut Stuck { calls: 0 })
+            .unwrap()
+            .writer()
+            .id()
+            .to_owned()
+    };
+    let name = format!("{run}.jsonl");
+    let (mut inner, env) = world();
+    let state = state_receipt_dir(&inner, &env, None).unwrap().unwrap();
+    plant(&mut inner, &state, &name, false);
+    inner.make_read_only("/work").unwrap();
+    let mut fs = StagingFails { inner, stage: name };
+    let named = failure_run(start(&mut fs, &env, &mut Stuck { calls: 0 }));
+    assert_ne!(
+        named, run,
+        "the failure line names an id another run's receipt holds"
+    );
+}
+
+#[test]
+fn a_repository_staging_error_keeps_that_directory_for_the_failure_id_check() {
+    // Codex round 7, finding 2: staging fails at the drawn id in the repository, every later draw
+    // repeats it, and the successor's receipt is in the repository: the failure line skips both.
+    let run = {
+        let (mut fs, env) = world();
+        start(&mut fs, &env, &mut Stuck { calls: 0 })
+            .unwrap()
+            .writer()
+            .id()
+            .to_owned()
+    };
+    let stem = run.strip_suffix('9').unwrap();
+    let next = format!("{stem}A");
+    let after = format!("{stem}B");
+    let (mut inner, env) = world();
+    plant(&mut inner, REPO, &format!("{run}.jsonl"), false);
+    plant(&mut inner, REPO, &format!("{next}.jsonl"), false);
+    let mut fs = StagingFails {
+        inner,
+        stage: format!("{run}.jsonl"),
+    };
+    let named = failure_run(start(&mut fs, &env, &mut Stuck { calls: 0 }));
+    assert_ne!(named, run);
+    assert_ne!(named, next, "the successor's receipt is in the repository");
+    assert_eq!(named, after);
+}
+
+#[test]
+fn a_refused_given_id_never_claims_a_replacement_was_placed() {
+    // Codex round 7, finding 4: `place_receipt` draws no replacement, so its refusal says only
+    // that the create failed and the id is retired.
+    let receipt = format!("{REPO}/{}.jsonl", first_id());
+    let (mut fs, env) = world();
+    refuse(&mut fs, Op::CreateNew, &receipt);
+    let failure = place_receipt(
+        &mut fs,
+        &env,
+        &RunId::parse(&first_id()).unwrap(),
+        &SecretSet::none(),
+    )
+    .unwrap_err();
+    assert!(!failure.problem.contains("fresh"), "{}", failure.problem);
+    assert!(failure.problem.contains("retired"), "{}", failure.problem);
 }
