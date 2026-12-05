@@ -175,3 +175,40 @@ fn both_builtins_can_be_selected_without_a_host_slot() {
         assert!(segment.contains(expected), "{segment}");
     }
 }
+
+#[test]
+fn outer_writer_failure_and_system_exit_use_closed_identities_and_native_trace_shapes() {
+    for (contract, code_expected, label) in [
+        ("writer_failure_v1", "uncaught.writer_failure", "traceback"),
+        ("writer_failure_v1", "uncaught.writer_failure", "stack"),
+        ("uncaught_v1", "uncaught.exception", "traceback"),
+        ("exit_v1", "uncaught.exit", ""),
+    ] {
+        let mut b = Bridge::new();
+        let mut w = World::new();
+        start(
+            &mut b,
+            &mut w,
+            COUNT,
+            r#"{"argv":["count","--token","code"]}"#,
+        );
+        let mut request = json!({"contract":contract,"problem":"failed code","remedy":"fix code"});
+        if !label.is_empty() {
+            request[label] = json!("at code");
+        }
+        let fault = value(b.uncaught(&mut w.host(), 1, request.to_string().as_bytes()));
+        assert_eq!(code(&fault), "write.written", "{fault}");
+        assert_eq!(fault["line"]["code"], code_expected);
+        assert_eq!(fault["line"]["problem"], "failed [redacted]");
+        assert!(fault["line"].get("detail").is_none());
+        if label.is_empty() {
+            assert!(fault.get("receiptCopy").is_none());
+        } else {
+            assert_eq!(
+                fault["receiptCopy"]["detail"],
+                json!({(label):"at [redacted]"})
+            );
+        }
+        assert_eq!(value(b.end(&mut w.host(), 1, 2))["status"], 2);
+    }
+}
