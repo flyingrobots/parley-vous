@@ -589,7 +589,10 @@ class RetentionTest(HostCase):
 
     def first_run(self, ports: Recording) -> Tuple[Probe, str]:
         probe, _ = self.probe(ports=ports)
-        self.assertEqual(probe.retain("tool", 100, False), Ok("WithinCount { counted: 1 }"))
+        # The core checks both capabilities before it counts, so a host without one says so here.
+        capable = ports.supports_rename_in() and ports.supports_remove_dir_all_in()
+        seeded = "WithinCount { counted: 1 }" if capable else "NotPerformed(Unsupported)"
+        self.assertEqual(probe.retain("tool", 100, False), Ok(seeded))
         [first] = self.receipts()
         ports.asked.clear()
         return probe, first

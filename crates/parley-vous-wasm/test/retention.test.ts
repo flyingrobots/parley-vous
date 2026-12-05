@@ -117,12 +117,14 @@ if (modulePath === undefined) {
 } else {
   const module = new WebAssembly.Module(readFileSync(modulePath));
 
-  /** A host holding one ended receipt of `tool`, from a first run that kept everything. */
+  /** A host holding one ended receipt of `tool`, from a first run that kept everything. The
+   * core checks both capabilities before it counts, so a host without one says so even here. */
   const withOneReceipt = (supports: { rename: boolean; removeDirAll: boolean }) => {
     const memory = new MemoryHost();
     const host = anchored(memory, supports);
     const probe = instantiate(module, host.ports).probe;
-    expect(probe.retain("tool", 100n, false)).toEqual({ ok: "WithinCount { counted: 1 }" });
+    const seeded = supports.rename && supports.removeDirAll ? "WithinCount { counted: 1 }" : "NotPerformed(Unsupported)";
+    expect(probe.retain("tool", 100n, false)).toEqual({ ok: seeded });
     const [first, ...rest] = receipts(memory);
     if (first === undefined || rest.length > 0) throw new Error("the first run left other than one receipt");
     host.names.splice(0);

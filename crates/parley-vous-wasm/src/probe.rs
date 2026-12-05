@@ -289,11 +289,14 @@ fn retain_one_run(tool: &str, policy: Retention, dry_run: bool) -> Result<String
         .map_err(|e| format!("bootstrap: {e:?}"))?;
     let mut run = Run::new(started);
     match head_then_retain(&mut run, tool, policy, dry_run) {
-        Ok(outcome) => {
-            run.end(&mut fs, &mut clock, &mut streams, 0)
-                .map_err(|e| format!("end: {e:?}"))?;
-            Ok(outcome)
-        }
+        Ok(outcome) => match run.end(&mut fs, &mut clock, &mut streams, 0) {
+            Ok(_) => Ok(outcome),
+            Err(e) => {
+                // An end that fails leaves the run open: abort it, so its directory is let go.
+                let _ = run.abort(&mut fs);
+                Err(format!("end: {e:?}"))
+            }
+        },
         Err(problem) => {
             // The run goes no further: its receipt is taken back and its directory let go.
             let _ = run.abort(&mut fs);
