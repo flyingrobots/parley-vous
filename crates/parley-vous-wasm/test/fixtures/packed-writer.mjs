@@ -197,6 +197,7 @@ assert.equal(hook(r => r), '{"contract":"history_v1","action":"project","record"
 assert.deepEqual(JSON.parse(hook(() => refuse("tool.private", "keep private"))).diagnostic,
   { code: "tool.private", problem: "keep private" });
 assert.equal(JSON.parse(hook(() => null)).action, "withhold");
+assert.deepEqual(JSON.parse(hook(() => ({event:Infinity, t:NaN, seq:10n**4096n, value:1}))).record, {value:1});
 assert.equal(JSON.parse(hook(() => { throw new Error("callback"); })).action, "failed");
 
 // Host callbacks use the core's one selection for credentials, argument resolution and entry.

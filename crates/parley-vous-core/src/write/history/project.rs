@@ -141,6 +141,10 @@ pub struct TransformFailed;
 pub enum ProjectionError {
     /// A callback failed without supplying a diagnostic.
     Failed,
+    /// The callback returned a nonfinite numeric value the host cannot carry in JSON.
+    NonfiniteNumber,
+    /// The callback returned an integer larger than the exact JSON writer can read back.
+    OversizedInteger,
     /// A structured refusal the writer checks before reporting.
     Refused(HistoryRefusal),
 }
@@ -452,6 +456,28 @@ impl Projection {
         }))
     }
 
+    fn callback_failure(
+        &self,
+        error: ProjectionError,
+        secrets: &SecretSet,
+        seq: Option<u64>,
+    ) -> Projected {
+        match error {
+            ProjectionError::Refused(refusal) => self.refused(refusal, secrets, seq),
+            ProjectionError::Failed => self.withheld(WithholdCause::Failed, "failed", seq),
+            ProjectionError::NonfiniteNumber => self.withheld(
+                WithholdCause::Invalid,
+                "returned a number that is not finite",
+                seq,
+            ),
+            ProjectionError::OversizedInteger => self.withheld(
+                WithholdCause::Invalid,
+                "returned an integer of more than 4096 digits",
+                seq,
+            ),
+        }
+    }
+
     /// Projects one receipt line, `bytes` with its newline, under the run's declared `secrets`:
     /// the bytes to append, or the line withheld.
     pub(crate) fn project(
@@ -481,10 +507,7 @@ impl Projection {
             .transform
             .project_with_context(Value::Object(line.clone()), context)
         {
-            Err(ProjectionError::Refused(refusal)) => return self.refused(refusal, secrets, seq),
-            Err(ProjectionError::Failed) => {
-                return self.withheld(WithholdCause::Failed, "failed", seq);
-            }
+            Err(error) => return self.callback_failure(error, secrets, seq),
             Ok(None) => return Projected::Withheld(None),
             // Measured and, when too deep, taken apart without recursion, before anything else
             // walks or drops it: `serde_json` drops a value by recursing.
@@ -1021,8 +1044,8 @@ mod tests {
             Box::new(transform),
         );
         let text = concat!(
-            r#"{"event":"result","t":1796181228333,"seq":5,"run":"01KBG0000000000000000000000","#,
-            r#""value":0.10000000000000001,"_schema":{"id":"x.result","version":"1.0.0"}}"#,
+            r#"{"event":"result","t":1,"seq":77,"run":"01KBG0000000000000000000000","#,
+            r#""value":0.10000000000000001,"_schema":{"id":"t.any","version":"1.0.0"}}"#,
             "\n"
         );
         let Projected::Withheld(Some(withheld)) = projection.project(
@@ -1037,7 +1060,10 @@ mod tests {
             "the transform is never handed the record"
         );
         assert_eq!(withheld.cause(), WithholdCause::NumberUnrepresentable);
-        assert_eq!(withheld.seq, Some(5));
+        assert_eq!(withheld.seq, Some(77));
+        assert_eq!(withheld.code(), "history.number_unrepresentable");
+        assert!(withheld.problem().contains("seq 77"));
+        assert!(withheld.problem().contains("0.10000000000000001"));
         assert_eq!(withheld.numbers, ["0.10000000000000001"]);
     }
 }

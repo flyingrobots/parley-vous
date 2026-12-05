@@ -3,7 +3,7 @@ export type CaptureContract = "console_v1" | "stdout_v1" | "stderr_v1";
 export type DiagnosticContract = "uncaught_v1" | "writer_failure_v1" | "reporting_failure_v1" | "unreported_v1" | "exit_v1";
 export type HistoryProjectionKind = "host" | "declared" | "suspected";
 export type HistorySinkKind = "off" | "host";
-export type HookAction = "render" | "accepted" | "default_prose" | "project" | "withhold" | "refuse" | "failed";
+export type HookAction = "render" | "accepted" | "default_prose" | "project" | "nonfinite_number" | "oversized_integer" | "withhold" | "refuse" | "failed";
 export type HookContract = "human_v1" | "history_v1" | "history_append_v1" | "history_close_v1";
 export type InputAction = "read" | "supply" | "unreadable" | "digest_at_end" | "finalise";
 export type InteractiveStartupFailure = "capture_directory" | "terminal" | "notification";
@@ -187,7 +187,7 @@ export interface HookDiagnostic {
 export interface HookReply {
     /** The contract of the request this reply answers. */
     contract: HookContract;
-    /** Human rendering returns render or default_prose. History projection returns project, withhold or refuse. A tool callback exception returns failed. */
+    /** Human rendering returns render or default_prose. History projection returns project, withhold or refuse. A host unable to encode a nonfinite number or an oversized integer returns nonfinite_number or oversized_integer respectively, without any record. A tool callback exception returns failed. */
     action: HookAction;
     /** Required for render. The writer scrubs this text before it reaches a stream. */
     text?: string;

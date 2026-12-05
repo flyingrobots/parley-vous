@@ -72,6 +72,8 @@ impl Dispatcher {
         match (reply.action, reply.record, reply.diagnostic) {
             (HookAction::Project, Some(record), None) => Ok(Some(Value::Object(record))),
             (HookAction::Withhold, None, None) => Ok(None),
+            (HookAction::NonfiniteNumber, None, None) => Err(ProjectionError::NonfiniteNumber),
+            (HookAction::OversizedInteger, None, None) => Err(ProjectionError::OversizedInteger),
             (HookAction::Refuse, None, Some(diag)) => Err(ProjectionError::refuse(
                 &diag.code,
                 &diag.problem,

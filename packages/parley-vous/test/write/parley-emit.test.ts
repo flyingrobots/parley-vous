@@ -3124,7 +3124,7 @@ describe("PE-31 a schema the checker cannot evaluate never escapes as an excepti
     const r = await projected((rec) => rec, (run) => { run.result({ event: "result", name: "Zed" }, PAIR); }, { over: over(CASES["pattern ^Z(, which no engine compiles"]!.schema) });
     expect(r.status).toBe(0);
     const warnings = r.stderr.objs.filter((o) => o.event === "warning");
-    expect(warnings.map((o) => o.code)).toEqual(["history.transform_uncheckable"]);
+    expect(warnings.map((o) => o.code)).toEqual(["history.transform_uncheckable", "output.record_unchecked"]);
     expect(JSON.stringify(warnings)).not.toContain("Invalid");
     expect(JSON.stringify(warnings)).not.toContain("^Z(");
     expect(r.objs.map((o) => o.event)).not.toContain("result");

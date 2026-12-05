@@ -3,7 +3,7 @@ import { describeException, describeHandlerException } from "./callback-error.ts
 import type { HookReply, HookRequest, InvocationSelection, StartConfiguration, StartOutcome, StartupResolution } from "../bridge.generated.ts";
 import { declareTool, loadWriterBridge, planInvocation } from "./writer-plan.ts";
 import { captureConsole } from "../write/console-capture.ts";
-import { exactJson, parseExact, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
+import { exactJson, exactText, parseExact, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
 import { isHistorySink, type HistorySink, type HistoryTransform } from "../write/history.ts";
 import type { MainOptions, ToolSpec } from "../write/tool.ts";
 import { isHistoryRefusal } from "../write/refusal.ts";
@@ -41,7 +41,20 @@ export function invokeWriterHook(slot: number, bytes: Uint8Array, hooks: Hooks):
       else if (isHistoryRefusal(value)) {
         const { code, problem, remedy } = value;
         reply = { contract, action: "refuse", diagnostic: { code, problem, ...(remedy === undefined ? {} : { remedy }) } };
-      } else reply = { contract, action: "project", record: value };
+      } else {
+        // Snapshot hooks once before JSON can turn NaN or infinity into a valid null.
+        const snapshot = plain(value);
+        if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+          return encode({ contract, action: "failed" } satisfies HookReply);
+        }
+        // The receipt owns the envelope. A transform can return arbitrary values in these
+        // positions: omit them before transport, and the core reattaches its original values.
+        const {event: _event, t: _time, seq: _seq, run: _run, _schema: _stamp, ...body} = snapshot as Record<string, unknown>;
+        const why = unwritablePlain(body);
+        if (why) reply = { contract, action: why === "integer" ? "oversized_integer" : "nonfinite_number" };
+        else reply = { contract, action: "project", record: body };
+        return Buffer.from(exactText(reply));
+      }
     } else throw new TypeError("Unregistered callback slot or contract");
     return encode(reply);
   } catch {
