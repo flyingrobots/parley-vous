@@ -22,7 +22,7 @@ use super::session::{Bridge, Host};
 use crate::messages::ReadQuery;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::read::{
-    AskerRequest, BudgetRequest, QueryError, QueryOptions, QueryOutcome, QueryRequest,
+    AskerRequest, BudgetRequest, OVER_BUDGET, QueryError, QueryOptions, QueryOutcome, QueryRequest,
     RefusalField, WindowRequest, query_receipts,
 };
 use crate::write::StartError;
@@ -38,9 +38,10 @@ impl Bridge {
     ///
     /// | Outcome | When |
     /// | --- | --- |
-    /// | `read.recorded` | the read ran as a run of its own, ranked and ended, and its receipt confirmed the query record (`read::QueryAnswer::recorded`): `status` is its exit status and `recorded` true. It says nothing of stdout. The core builds no `lens` or `page` line yet, so `answer` is absent |
-    /// | `read.unrecorded` | as `read.recorded`, but the receipt did not confirm the query record: `recorded` is false and `status` 4. A read that fails after its query record was written answers with its failure's code and `recorded` as well |
+    /// | `read.recorded` | the read ran as a run of its own, ranked and ended, and its receipt confirmed the query record (`read::QueryAnswer::recorded`): `status` is its exit status and `recorded` true. `answer` is the `parley-vous.lens` line the read wrote, spliced in as its exact text (`read::QueryAnswer::digest_line`). It says nothing of stdout |
+    /// | `read.unrecorded` | as `read.recorded`, `answer` included, but the receipt did not confirm the query record: `recorded` is false and `status` 4. A read that fails after its query record was written answers with its failure's code and `recorded` as well |
     /// | a `query.` code | `plan_query` refused the question; the pointers name each field it refused, under `/query`. Nothing is written |
+    /// | `query.over_budget` | the read ran and was recorded, and declined on its budget (`read::QueryOutcome::Declined`): `status` is its exit status, 2 or 4, and `recorded` whether the receipt confirmed the query record. It wrote no digest |
     /// | `read.receipts_unlocatable` | the receipts could not be located: the read's run reported it and ended with `status` |
     /// | `read.cwd_unavailable`, `read.environment_unreadable` | the working directory, or a declared secret's variable, could not be read; nothing is written |
     /// | a `startup.` code, `port.clock_refused` | the read's own run could not start |
@@ -60,13 +61,15 @@ impl Bridge {
         R: Randomness,
         S: Streams,
     {
-        let answer = match payload::read::<ReadRequest>(request, &READ_REQUEST)
+        let (answer, lens) = match payload::read::<ReadRequest>(request, &READ_REQUEST)
             .and_then(|request| question(&request.query))
         {
             Ok((question, session)) => ask(host, &question, session),
-            Err(refused) => answer(refused),
+            Err(refused) => (answer(refused), None),
         };
-        payload::write(&answer, &[])
+        // The lens is spliced in as the exact text the read wrote (ADR 0001, "Writing a result").
+        let messages: Vec<(&str, &str)> = lens.iter().map(|l| ("answer", l.as_str())).collect();
+        payload::write(&answer, &messages)
     }
 }
 
@@ -85,7 +88,7 @@ fn ask<F, E, C, R, S>(
     host: &mut Host<'_, F, E, C, R, S>,
     question: &QueryRequest,
     session: Option<String>,
-) -> ReadAnswer
+) -> (ReadAnswer, Option<String>)
 where
     F: Filesystem,
     E: Environment,
@@ -106,15 +109,28 @@ where
         question,
         &options,
     ) {
-        Ok(QueryOutcome::Answered(answered)) => ReadAnswer {
-            status: Some(i64::from(answered.status)),
-            recorded: Some(answered.recorded),
-            ..answer(outcome::code(if answered.recorded {
-                outcome::READ_RECORDED
-            } else {
-                outcome::READ_UNRECORDED
-            }))
-        },
+        // The lens the read wrote goes out beside the answer, to be spliced in as written.
+        Ok(QueryOutcome::Answered(answered)) => (
+            ReadAnswer {
+                status: Some(i64::from(answered.status)),
+                recorded: Some(answered.recorded),
+                ..answer(outcome::code(if answered.recorded {
+                    outcome::READ_RECORDED
+                } else {
+                    outcome::READ_UNRECORDED
+                }))
+            },
+            Some(answered.digest_line),
+        ),
+        // A read past its budget ran and was recorded, and wrote no digest (spec §9).
+        Ok(QueryOutcome::Declined(declined)) => (
+            ReadAnswer {
+                status: Some(i64::from(declined.status)),
+                recorded: Some(declined.recorded),
+                ..answer(outcome::code(OVER_BUDGET))
+            },
+            None,
+        ),
         Ok(QueryOutcome::Refused(refusals)) => {
             let code = refusals
                 .first()
@@ -123,9 +139,9 @@ where
                 .iter()
                 .map(|refusal| format!("/query/{}", field(refusal.field)))
                 .collect();
-            answer(outcome::pointing(code, pointers))
+            (answer(outcome::pointing(code, pointers)), None)
         }
-        Err(error) => failure(error),
+        Err(error) => (failure(error), None),
     }
 }
 
