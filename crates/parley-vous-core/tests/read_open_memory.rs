@@ -69,6 +69,9 @@ static ALLOCATOR: Counting = Counting;
 
 const RECORD: usize = 512 * 1024;
 const REPEATS: usize = 400;
+/// Each sidecar event's file is read and checked, so fewer of them, which still hold 50 MiB if
+/// one copy of the record is kept per event.
+const EVENTS: usize = 100;
 
 /// One test, so that nothing else in this binary allocates while either case measures.
 #[test]
@@ -167,7 +170,7 @@ fn a_large_record_behind_many_sidecar_events_is_not_held_once_per_event() {
     let sha = sha256_hex(stored.as_bytes());
     let mut lines = vec![head(&a, 1, T0)];
     let mut seq = 3;
-    for _ in 0..REPEATS {
+    for _ in 0..EVENTS {
         lines.push(
             json!({"event": "sidecar", "t": T0 + 60, "seq": seq, "run": a, "source": 2,
             "path": format!("{a}/2.json"), "bytes": stored.len(), "sha256": sha,

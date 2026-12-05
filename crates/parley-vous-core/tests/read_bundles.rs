@@ -1659,3 +1659,30 @@ fn an_intact_sidecar_says_whether_the_record_at_its_source_is_exactly_what_it_st
     fs.remove_file(&format!("{RECEIPTS}/r/2.json")).unwrap();
     assert!(!bundle(&load(&fs, &env), RUN).sidecars[0].matches_record);
 }
+
+#[test]
+fn a_sidecar_whose_record_a_later_sidecar_added_to_no_longer_matches_it() {
+    let (mut fs, env) = world_with_home();
+    let plain = b"{\"event\":\"x\",\"t\":2,\"seq\":2,\"run\":\"01M81NYC9E28S33150VJB00001\"}\n";
+    let more = b"{\"event\":\"x\",\"t\":2,\"seq\":2,\"run\":\"01M81NYC9E28S33150VJB00001\",\"big\":\"payload\"}\n";
+    put(
+        &mut fs,
+        &format!("{RECEIPTS}/{RUN}.jsonl"),
+        &lines(&[
+            rec(RUN, 1, 1, ""),
+            sidecar_event(RUN, 3, 2, "r/a.json", plain),
+            sidecar_event(RUN, 4, 2, "r/b.json", more),
+        ]),
+    );
+    put(&mut fs, &format!("{RECEIPTS}/r/a.json"), plain);
+    put(&mut fs, &format!("{RECEIPTS}/r/b.json"), more);
+    let l = load(&fs, &env);
+    let b = bundle(&l, RUN);
+    assert_eq!(b.records[1].value["big"], "payload");
+    let matches: Vec<_> = b
+        .sidecars
+        .iter()
+        .map(|s| (s.seq, s.matches_record))
+        .collect();
+    assert_eq!(matches, [(3, false), (4, true)]);
+}

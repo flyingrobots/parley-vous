@@ -379,21 +379,25 @@ fn fold(
                 seen.base.insert(key.clone(), value.clone());
             }
             Some(have) if values_equal(have, value) => {}
-            Some(have) => defects.push(defect(
-                DefectCode::CopiesDisagree,
-                "§1.3",
-                copy.file,
-                copy.line,
-                run,
-                format!(
-                    "seq {seq}: copies of one event disagree on {key}: the copy at line {} of {} stands and states {}; the copy at line {} states {}, which is not used",
-                    seen.line,
-                    seen.file,
-                    quote(have),
+            Some(have) => {
+                let mut d = defect(
+                    DefectCode::CopiesDisagree,
+                    "§1.3",
+                    copy.file,
                     copy.line,
-                    quote(value)
-                ),
-            )),
+                    run,
+                    format!(
+                        "seq {seq}: copies of one event disagree on {key}: the copy at line {} of {} stands and states {}; the copy at line {} states {}, which is not used",
+                        seen.line,
+                        seen.file,
+                        quote(have),
+                        copy.line,
+                        quote(value)
+                    ),
+                );
+                d.seq = Some(seq);
+                defects.push(d);
+            }
         }
     }
 }
@@ -868,13 +872,16 @@ struct SidecarEvent {
     base: Map<String, Value>,
 }
 
+/// What a verified sidecar's comparison left to settle once every copy is folded: its index among
+/// the resolutions, its source `seq`, how many members the record at `source` had right after
+/// this sidecar's copy was folded, and whether the record then was the stored one (§1.3). No
+/// stored record is kept: a copy folded later can only add a member, never change one, so the
+/// record is still the stored one exactly when it still has that many members.
+type Verified = (usize, u64, usize, bool);
+
 /// Resolves every `sidecar` event held, folds each record restored back in at the `seq` it
 /// names (§5), and says how many were restored. Run before the projections are folded: a restored
 /// record is the receipt's own, and a projection of it never beats it.
-/// A sidecar's verified stored record: its index among the resolutions, its source `seq` and the
-/// record, kept until every copy is folded so [`mark_matches`] can compare.
-type Verified = (usize, u64, Map<String, Value>);
-
 fn restore_sidecars(
     fs: &impl Filesystem,
     run: &str,
@@ -924,7 +931,10 @@ fn restore_sidecars(
                 pair: pair_of_value(&stored),
             };
             fold(held, source, run, defects, &copy);
-            verified.push((sidecars.len() - 1, source, stored));
+            let (members, same) = held.get(&source).map_or((0, false), |e| {
+                (e.base.len(), objects_equal(&e.base, &stored))
+            });
+            verified.push((sidecars.len() - 1, source, members, same));
         }
     }
     (sidecars, verified)
@@ -937,8 +947,8 @@ fn mark_matches(
     verified: Vec<Verified>,
     held: &BTreeMap<u64, Held>,
 ) {
-    for (index, source, stored) in verified {
-        let matches = held.get(&source).is_some_and(|e| e.base == stored);
+    for (index, source, members, same) in verified {
+        let matches = same && held.get(&source).is_some_and(|e| e.base.len() == members);
         if let Some(resolution) = sidecars.get_mut(index) {
             resolution.matches_record = matches;
         }
