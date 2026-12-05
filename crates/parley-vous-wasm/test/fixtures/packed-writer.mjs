@@ -279,6 +279,28 @@ assert.equal(failedRun.withheldFromHistory, 0);
   assert.ok(![caught.message, JSON.stringify(caught), diagnostics.join("")].join("").includes(secretKey));
 }
 
+// JavaScript may hand the package a document without a JSON representation.
+{
+  let reads = 0;
+  const cycle = {}; cycle.self = cycle;
+  const bad = {...declaration, commands: {go: {...declaration.commands.go, emits: [{
+    id: "tool.cycle", version: "1.0.0", get schema() { reads++; return cycle; },
+  }]}}};
+  const emitted = [], diagnostics = [];
+  const opts = {...options, history: null,
+    stdout: {write: text => emitted.push(JSON.parse(text))},
+    stderr: {write: text => diagnostics.push(JSON.parse(text))}};
+  const notCalled = () => assert.fail("an unreadable document reached the handler");
+  assert.equal(await main(bad, ["demo", "--schema"], notCalled, opts), 2);
+  assert.equal(reads, 1);
+  assert.equal(emitted[0].event, "run");
+  assert.equal(emitted.at(-1).status, 2);
+  assert.ok(diagnostics.some(line => line.code === "uncaught.exception"));
+  assert.equal(await main(bad, ["demo", "go"], notCalled, opts), 3);
+  assert.equal(reads, 2);
+  assert.equal(diagnostics.at(-1).code, "startup.declaration_invalid");
+}
+
 // Observe calls into the actual extracted module. Every wrapped export delegates to Wasm.
 const writerCalls = [];
 const originalInstance = WebAssembly.Instance;
