@@ -7,6 +7,12 @@ the entry under it names each schema version it releases, and those are separate
 
 ## [Unreleased]
 
+### Added to the Rust adapter
+
+- Native programs construct the adapter with `Adapter::new()?`. It checks the linked core version and both schema-set digests against the identities shipped with the crate and returns `bridge.schema_set_mismatch` before startup on a difference. [#315](https://github.com/flyingrobots/parley-vous/issues/315)
+
+- The Unix crate `parley-vous` links the core directly. Rust tools can start a handler, emit records, open receipts and query a digest. The adapter supplies filesystem access, process streams, clocks, environment and OS randomness. The crate is available in the workspace pending the coordinated release. [#242](https://github.com/flyingrobots/parley-vous/issues/242)
+
 ### Changed in the spec
 
 - **A run id that evidence already holds is not used again** (spec §2.1, draft under Unreleased; flyingrobots/parley-vous#362, the retention threat model's SHOULD, owner's ruling of 2026-12-04). §2.1 now says a program SHOULD NOT start a run under a `run` that evidence in its receipt directory already holds (a receipt `<run>.jsonl`, a sidecar directory `<run>`, or what its own retention set aside under that id) and chooses another, since a random id is unique only with high probability and retention takes it to name one run's evidence. When no id can be shown free, the `startup.failed` line's id is unproven (the retention threat model: run-id uniqueness is probable, not an invariant), and the §3.2 placeholder stays reserved for the secret case. No new startup code: a program that cannot choose a free id fails with `startup.receipt_unwritable`, as one whose receipt cannot be created does (§3.2). The legacy TypeScript and Python writers do not check, until they become thin over the core (#243, #218). No schema moves.
