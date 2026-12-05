@@ -93,7 +93,8 @@ def _remove_tree(path):
                     os.chmod(full, 0o700)
                 except OSError:
                     pass
-    shutil.rmtree(path, ignore_errors=True)
+    # Not ignored: a directory that cannot be removed is reported when the process ends.
+    shutil.rmtree(path)
 
 
 def temp_dir(prefix):

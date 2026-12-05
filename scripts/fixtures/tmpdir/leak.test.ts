@@ -12,6 +12,8 @@ test.skipIf(!ON)("leaves a directory behind, in this process and in a child, the
   const mine = mkdtempSync(join(tmpdir(), "parley-leak-"));
   writeFileSync(join(mine, "f"), "x");
   const child = spawnSync("python3", ["-c", "import tempfile; print(tempfile.mkdtemp(prefix='parley-leak-py-'))"], { encoding: "utf8" });
-  expect(child.status).toBe(0);
-  expect(true).toBe(false);
+  expect(child.status, child.stderr).toBe(0);
+  // Both directories exist: report them for the test that runs this one to check.
+  console.log(`LEAKED ${JSON.stringify([mine, child.stdout.trim()])}`);
+  expect("the deliberate failure").toBe("reached");
 });

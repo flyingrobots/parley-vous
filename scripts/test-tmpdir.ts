@@ -11,13 +11,32 @@
 // A process started with `Bun.spawn` and no `env` gets the environment Bun started with, not this
 // one; such a process must be given `env: { ...process.env, ... }` if it makes temporary files.
 import { afterAll } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { randomInt } from "node:crypto";
+import { mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
-const PREFIX = "parley-test-run-";
+// The name holds no digit and no word a test declares as a secret: the writer refuses a receipt
+// path that carries a declared secret value (`run`, `42` and the like), and every scratch
+// directory of the run sits under this one. So it is a fixed prefix and ten letters from a small
+// alphabet, made exclusively (`mkdir` fails on a name already there, and another is drawn).
+const PREFIX = "pvx-";
+const LETTERS = "jqvwx";
 const given = resolve(tmpdir());
-const run = resolve(mkdtempSync(join(given, PREFIX)));
+const run = ((): string => {
+  for (let tries = 0; tries < 100; tries++) {
+    let name = PREFIX;
+    for (let i = 0; i < 10; i++) name += LETTERS[randomInt(LETTERS.length)];
+    const path = join(given, name);
+    try {
+      mkdirSync(path, { mode: 0o700 });
+      return resolve(path);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+  }
+  throw new Error(`no free ${PREFIX} directory under ${given}`);
+})();
 
 for (const name of ["TMPDIR", "TMP", "TEMP"]) process.env[name] = run;
 

@@ -41,8 +41,9 @@ class World:
                 os.chmod(p, 0o755)
             except OSError:
                 pass
-        # The world is this test's alone: removed once its locks are undone (#245).
-        shutil.rmtree(self.base, ignore_errors=True)
+        # The world is this test's alone: removed once its locks are undone (#245). A failure to
+        # remove it is reported by unittest, not hidden.
+        shutil.rmtree(self.base)
 
     def lock(self, p):
         os.chmod(p, 0o555)
