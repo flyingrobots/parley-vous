@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StartConfiguration",
+  "description": "How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them.",
+  "type": "object",
+  "required": [
+    "argv"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "argv": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The arguments the program was given after its own name, in order, as received."
+    },
+    "session": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The session, when the caller supplied one or one was inherited (spec §2.1). Never invented."
+    },
+    "inv": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The identity of the question, when known before the run starts (spec §2.2)."
+    }
+  }
+}

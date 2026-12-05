@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ToolDeclaration",
+  "description": "A tool as it declares itself to the core before a run starts: its name, its version and its commands, in the order it declares them (spec §4.1 to §4.3).",
+  "type": "object",
+  "required": [
+    "tool",
+    "version",
+    "commands"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "tool": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The program's name, the bootstrap line's tool."
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The program's own version, the bootstrap line's v."
+    },
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "intent",
+          "effects",
+          "secrets",
+          "emits"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The command's name, as the first argument names it."
+          },
+          "intent": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A one-line intent."
+          },
+          "effects": {
+            "type": "object",
+            "required": [
+              "reads",
+              "writes",
+              "network",
+              "idempotent"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "reads": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "What the command reads."
+              },
+              "writes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The subject-matter writes."
+              },
+              "network": {
+                "type": "boolean",
+                "description": "Whether it uses the network."
+              },
+              "idempotent": {
+                "type": "boolean",
+                "description": "Whether running it twice changes nothing more."
+              }
+            },
+            "description": "What the command declares it may do (spec §4.3)."
+          },
+          "secrets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the secrets it declares (spec §5.3); never their values."
+          },
+          "emits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "version"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The schema's id."
+                },
+                "version": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The schema's version."
+                },
+                "schema": {
+                  "type": "object",
+                  "description": "The JSON Schema document, for a type of the tool's own; absent for a repository message, whose document is the core's."
+                }
+              }
+            },
+            "description": "The result types it can emit."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "version"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The schema's id."
+                },
+                "version": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The schema's version."
+                },
+                "schema": {
+                  "type": "object",
+                  "description": "The JSON Schema document, for a type of the tool's own; absent for a repository message, whose document is the core's."
+                }
+              }
+            },
+            "description": "The error types it can produce; absent for the writer's own two."
+          }
+        }
+      },
+      "minItems": 1,
+      "description": "The commands, in the order the tool declares them."
+    }
+  }
+}
