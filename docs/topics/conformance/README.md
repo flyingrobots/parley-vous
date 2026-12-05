@@ -62,7 +62,7 @@ doctor answers those instead of the rules above:
 
 | Line | What it says |
 | --- | --- |
-| `doctor.projection` | This run's copy is a projection, by the named transform, whose source digests to `sha256`. Read off the run's `parley-vous.history.transform` line. A `name` or `sha256` that is not a string is left out and reported as `R3.invalid`, by the field and the value's kind, never by the value |
+| `doctor.projection` | This run's copy is a projection, by the named transform, whose source digests to `sha256`. Read off the run's `parley-vous.history.transform` line. A transform line whose `name` or `sha256` is missing or not a string has no projection line: it is reported as `R3.invalid`, by the field and the value's kind, never by the value |
 | `doctor.gap` | This run's copy does not carry this `seq`. A line withheld by a transform, or a record the writer stored beside the receipt — a `sidecar` event's `source` is accounted for and is not reported |
 | `doctor.segment` | The totals: lines, runs, projected runs, gaps, copies with no `end`, and lines that could not be parsed |
 

@@ -100,7 +100,7 @@ describe("parley doctor", () => {
     const seg =
       JSON.stringify({ event: "history.transform", t: 1, seq: 1, run, name: "n", sha256: "c".repeat(64), _schema: { id: "parley-vous.history.transform", version: "1.0.0" } }) + "\n" +
       JSON.stringify({ event: "end", t: 2, seq: 3, run, status: 0, receipt: "/w/r.jsonl", redacted: false, _schema: { id: "parley-vous.end", version: "1.0.0" } }) + "\n" +
-      // A transform whose name is not a string and whose sha256 is missing: a finding, and a projection without them.
+      // A transform whose name is not a string and whose sha256 is missing: two findings and no projection line.
       JSON.stringify({ event: "history.transform", t: 1, seq: 1, run: "01JD3KS9T4U8V1W5X2Y7Z3A6B9", name: [[1]], _schema: { id: "parley-vous.history.transform", version: "1.0.0" } }) + "\n" +
       "{}\n" + '{"event":"x","t":1,"seq":9}\n' + '{"broken"';
     const vs: SegmentVerdict[] = inspectSegment(seg);
@@ -477,7 +477,7 @@ describe("parley doctor", () => {
   // flyingrobots/parley-vous#355: a segment's projection names its transform and digest only when
   // they are strings; any other value is a finding named by its kind, never put through String().
   for (const field of ["name", "sha256"] as const) {
-    test(`a segment whose transform ${field} is a deeply nested array reports the field and leaves it out of the projection`, () => {
+    test(`a segment whose transform ${field} is a deeply nested array reports the field and has no projection line`, () => {
       const run = "01JD3KN8A3B6C1D4E9F2G7H5J8";
       const fields = { name: '"drop-detail"', sha256: `"${"a".repeat(64)}"`, [field]: deepArray };
       const seg =
@@ -485,8 +485,7 @@ describe("parley doctor", () => {
         JSON.stringify({ event: "end", t: 2, seq: 2, run, status: 0, receipt: "/w/r.jsonl", redacted: false, _schema: { id: "parley-vous.end", version: "1.0.0" } }) + "\n";
       const vs = inspectSegment(seg);
       expect(vs.filter((v) => v.event === "doctor.violation")).toEqual([{ event: "doctor.violation", rule: "R3.invalid", section: "§4.5", stream: "history", line: 1, problem: `history.transform ${field} is not a string (an array)` }]);
-      const kept = field === "name" ? { sha256: "a".repeat(64) } : { name: "drop-detail" };
-      expect(vs.filter((v) => v.event === "doctor.projection")).toEqual([{ event: "doctor.projection", run, ...kept, line: 1 }]);
+      expect(vs.filter((v) => v.event === "doctor.projection")).toEqual([]);
       expect(vs.at(-1)).toEqual({ event: "doctor.segment", passed: false, lines: 2, runs: 1, projected: 1, gaps: 0, torn: 0, incomplete: 0 });
     });
   }

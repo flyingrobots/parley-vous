@@ -12,17 +12,14 @@ import { readFileSync, existsSync } from "node:fs";
 import { loadSchemas } from "./check-examples.ts";
 import { PARLEY_VOUS_FORMATS } from "../packages/parley-vous/src/write/check.ts";
 
-export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.doctor", version: "1.2.0" } as const;
+export const OUTPUT_SCHEMA = { id: "parley-vous.tooling.doctor", version: "1.1.0" } as const;
 export type Stream = "stdout" | "stderr" | "receipt";
 /** A segment of the shared history stream (spec §8) is a fourth thing a line can come from. */
 export type Source = Stream | "history";
 export interface Violation { event: "doctor.violation"; rule: string; section: string; stream: Source; line: number; problem: string }
 export interface Summary { event: "doctor.summary"; passed: boolean; violations: number; lines: Record<Stream, number>; run: string | null; status: number | null; partial: number }
-/**
- * A run whose copy in a segment is a projection, and what projected it (spec §8, informative).
- * `name` and `sha256` are present only when the transform line carries them as strings.
- */
-export interface Projection { event: "doctor.projection"; run: string; name?: string; sha256?: string; line: number }
+/** A run whose copy in a segment is a projection, and what projected it (spec §8, informative). */
+export interface Projection { event: "doctor.projection"; run: string; name: string; sha256: string; line: number }
 /** A seq a run's copy in a segment does not carry: a withheld line, or one stored as a sidecar. */
 export interface Gap { event: "doctor.gap"; run: string; seq: number }
 export interface SegmentSummary { event: "doctor.segment"; passed: boolean; lines: number; runs: number; projected: number; gaps: number; torn: number; incomplete: number }
@@ -423,15 +420,13 @@ export function inspectSegment(text: string): SegmentVerdict[] {
       if (o.event !== "history.transform") continue;
       projected++;
       // A name or digest that is not a string is the transform line's defect (§4.5), reported by
-      // its kind and left out of the projection: never put through String(), which walks a
-      // nested array by recursion.
-      const p: Projection = { event: "doctor.projection", run, line: l.n };
-      for (const field of ["name", "sha256"] as const) {
-        const v = o[field];
-        if (typeof v === "string") p[field] = v;
-        else out.push({ event: "doctor.violation", rule: "R3.invalid", section: "§4.5", stream: "history", line: l.n, problem: `history.transform ${field} is not a string (${describe(v)})` });
+      // its kind, never put through String(), which walks a nested array by recursion. A
+      // projection always names its transform and digest, so such a line has none.
+      const { name, sha256 } = o;
+      for (const [field, v] of [["name", name], ["sha256", sha256]] as const) {
+        if (typeof v !== "string") out.push({ event: "doctor.violation", rule: "R3.invalid", section: "§4.5", stream: "history", line: l.n, problem: `history.transform ${field} is not a string (${describe(v)})` });
       }
-      out.push(p);
+      if (typeof name === "string" && typeof sha256 === "string") out.push({ event: "doctor.projection", run, name, sha256, line: l.n });
     }
     const seqs = new Set(ls.map((l) => l.obj!.seq).filter((v): v is number => Number.isInteger(v)));
     // A record stored beside the receipt reaches the stream as its `sidecar` event, so the seq it
@@ -455,7 +450,7 @@ export function inspectSegment(text: string): SegmentVerdict[] {
 export function stamp(v: Verdict | SegmentVerdict) { return { ...v, _schema: OUTPUT_SCHEMA }; }
 function human(v: Verdict | SegmentVerdict): string {
   if (v.event === "doctor.violation") return `${v.rule.padEnd(24)} ${v.section.padEnd(6)} ${v.stream}:${v.line}  ${v.problem}`;
-  if (v.event === "doctor.projection") return `PROJECTION  ${v.run}  ${v.name ?? "-"}  ${v.sha256 === undefined ? "-" : `${v.sha256.slice(0, 12)}…`}  (history:${v.line})`;
+  if (v.event === "doctor.projection") return `PROJECTION  ${v.run}  ${v.name}  ${v.sha256.slice(0, 12)}…  (history:${v.line})`;
   if (v.event === "doctor.gap") return `GAP         ${v.run}  seq ${v.seq} is not in this copy`;
   if (v.event === "doctor.segment") return `${v.passed ? "SEGMENT" : "TORN"}     ${v.lines} line(s); ${v.runs} run(s), ${v.projected} projected, ${v.gaps} gap(s), ${v.incomplete} without end, ${v.torn} unparseable`;
   return `${v.passed ? "CONFORMS" : "VIOLATIONS"}  ${v.violations} violation(s); stdout ${v.lines.stdout}, stderr ${v.lines.stderr}, receipt ${v.lines.receipt} lines; run ${v.run ?? "-"}; status ${v.status ?? "-"}; ${v.partial} line(s) tool-owned or unvalidated`;
