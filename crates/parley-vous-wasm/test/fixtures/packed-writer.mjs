@@ -256,6 +256,29 @@ assert.equal(failedRun.withheldFromHistory, 0);
   assert.equal(caught.message, diagnostic.problem + "; reported as " + diagnostic.code);
 }
 
+// A keyword supplied as a credential may appear in neither the exception nor its diagnostic.
+{
+  const pair = {id: "demo.unknown", version: "1.0.0"};
+  const secretKey = "undisclosed/keyword~here";
+  const command = {...declaration.commands.go, secrets: ["--token"],
+    emits: [{...pair, schema: {type: "object", [secretKey]: true}}]};
+  let caught;
+  const diagnostics = [];
+  assert.equal(await conductCoreWriter({...declaration, commands: {go: command}},
+    {argv: ["go", "--token", secretKey]},
+    {...options, history: null, stderr: {write: text => diagnostics.push(text)}},
+    run => {try { run.result({event: "result", [secretKey]: 1}, pair); } catch (error) {caught = error;} }), 4);
+  const diagnostic = diagnostics.join("").trim().split("\n").map(s => JSON.parse(s))
+    .find(line => line.code === "redaction.schema_unchecked");
+  assert.ok(diagnostic);
+  assert.deepEqual(caught.schema, diagnostic.detail.schema);
+  assert.deepEqual(caught.redacted, diagnostic.detail.redacted);
+  assert.deepEqual(caught.pointers, []);
+  assert.equal(caught.construct, null);
+  assert.equal(caught.message, diagnostic.problem + "; reported as " + diagnostic.code);
+  assert.ok(![caught.message, JSON.stringify(caught), diagnostics.join("")].join("").includes(secretKey));
+}
+
 // Observe calls into the actual extracted module. Every wrapped export delegates to Wasm.
 const writerCalls = [];
 const originalInstance = WebAssembly.Instance;

@@ -487,6 +487,13 @@ pub struct DeclaredType {
 pub struct EmitOutcome {
     /// What happened: the record was written, or why it was not.
     pub outcome: Outcome,
+    /// The scrubbed diagnostic for an emit withheld by schema checking.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_emit_outcome_withheld",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub withheld: ::core::option::Option<WithheldDiagnostic>,
     /// The line as the run wrote it, with its t, seq and run, after redaction; absent when nothing was written.
     #[serde(
         default,
@@ -1608,6 +1615,25 @@ pub struct UncaughtRequest {
     )]
     pub traceback: ::core::option::Option<::alloc::string::String>,
 }
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithheldDiagnostic {
+    /// The withheld record's schema identity with declared secrets replaced.
+    pub schema: SchemaPair,
+    /// The explanation written on the error line.
+    pub problem: ::alloc::string::String,
+    /// The invalid fields, in the same form as the emitted diagnostic.
+    pub at: ::alloc::vec::Vec<::alloc::string::String>,
+    /// The fields the writer scrubbed.
+    pub redacted: ::alloc::vec::Vec<::alloc::string::String>,
+    /// The schema construct the writer could not evaluate, when safe to disclose.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_withheld_diagnostic_construct",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub construct: ::core::option::Option<::alloc::string::String>,
+}
 /// Reads an optional field that the schema does not allow to be `null`: an absent field
 /// stays `None` through `#[serde(default)]`, and a present `null` is an error naming `field`.
 fn refuse_null_field<'de, T, D>(
@@ -1768,6 +1794,11 @@ fn deserialize_emit_outcome_sidecar<'de, D: ::serde::Deserializer<'de>>(
     D::Error,
 > {
     refuse_null_field(deserializer, "sidecar")
+}
+fn deserialize_emit_outcome_withheld<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<WithheldDiagnostic>, D::Error> {
+    refuse_null_field(deserializer, "withheld")
 }
 fn deserialize_emit_request_receipt_extra<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
@@ -2437,4 +2468,9 @@ fn deserialize_uncaught_request_traceback<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
     refuse_null_field(deserializer, "traceback")
+}
+fn deserialize_withheld_diagnostic_construct<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "construct")
 }

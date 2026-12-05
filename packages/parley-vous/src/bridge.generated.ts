@@ -123,6 +123,8 @@ export interface DeclaredType {
 export interface EmitOutcome {
     /** What happened: the record was written, or why it was not. */
     outcome: Outcome;
+    /** The scrubbed diagnostic for an emit withheld by schema checking. */
+    withheld?: WithheldDiagnostic;
     /** The line as the run wrote it, with its t, seq and run, after redaction; absent when nothing was written. */
     line?: Record<string, unknown>;
     /** The receipt copy the core constructed, when its contents differ from the stream copy. It has the same run, seq and t. Confirmation of receipt delivery is reported by the outcome. */
@@ -554,4 +556,16 @@ export interface UncaughtRequest {
     stack?: string;
     /** Optional receipt-only detail.traceback. Mutually exclusive with stack. */
     traceback?: string;
+}
+export interface WithheldDiagnostic {
+    /** The withheld record's schema identity with declared secrets replaced. */
+    schema: SchemaPair;
+    /** The explanation written on the error line. */
+    problem: string;
+    /** The invalid fields, in the same form as the emitted diagnostic. */
+    at: string[];
+    /** The fields the writer scrubbed. */
+    redacted: string[];
+    /** The schema construct the writer could not evaluate, when safe to disclose. */
+    construct?: string;
 }

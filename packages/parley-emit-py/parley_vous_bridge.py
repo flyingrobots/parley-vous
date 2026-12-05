@@ -107,12 +107,13 @@ class DeclaredType(_DeclaredTypeRequired, _DeclaredTypeOptional):
     schema: The JSON Schema document, for a type of the tool's own; absent for a repository message, whose document is the core's.
     """
 _EmitOutcomeRequired = TypedDict('_EmitOutcomeRequired', {'outcome': 'Outcome'})
-_EmitOutcomeOptional = TypedDict('_EmitOutcomeOptional', {'line': Dict[str, Any], 'receiptCopy': Dict[str, Any], 'sidecar': Dict[str, Any]}, total=False)
+_EmitOutcomeOptional = TypedDict('_EmitOutcomeOptional', {'withheld': 'WithheldDiagnostic', 'line': Dict[str, Any], 'receiptCopy': Dict[str, Any], 'sidecar': Dict[str, Any]}, total=False)
 
 class EmitOutcome(_EmitOutcomeRequired, _EmitOutcomeOptional):
     """What an emit came to.
 
     outcome: What happened: the record was written, or why it was not.
+    withheld: The scrubbed diagnostic for an emit withheld by schema checking.
     line: The line as the run wrote it, with its t, seq and run, after redaction; absent when nothing was written.
     receiptCopy: The receipt copy the core constructed, when its contents differ from the stream copy. It has the same run, seq and t. Confirmation of receipt delivery is reported by the outcome.
     sidecar: The sidecar line that stands for the record in the receipt, when the record was stored beside it.
@@ -493,4 +494,14 @@ class UncaughtRequest(_UncaughtRequestRequired, _UncaughtRequestOptional):
     remedy: Optional remediation, scrubbed as diagnostic text.
     stack: Optional receipt-only detail.stack. Mutually exclusive with traceback.
     traceback: Optional receipt-only detail.traceback. Mutually exclusive with stack.
+    """
+_WithheldDiagnosticRequired = TypedDict('_WithheldDiagnosticRequired', {'schema': SchemaPair, 'problem': str, 'at': List[str], 'redacted': List[str]})
+_WithheldDiagnosticOptional = TypedDict('_WithheldDiagnosticOptional', {'construct': str}, total=False)
+
+class WithheldDiagnostic(_WithheldDiagnosticRequired, _WithheldDiagnosticOptional):
+    """schema: The withheld record's schema identity with declared secrets replaced.
+    problem: The explanation written on the error line.
+    at: The invalid fields, in the same form as the emitted diagnostic.
+    redacted: The fields the writer scrubbed.
+    construct: The schema construct the writer could not evaluate, when safe to disclose.
     """

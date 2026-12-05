@@ -133,15 +133,17 @@ export class OpenedRun {
       record: { ...record, _schema: pair },
       ...(extra === undefined ? {} : { receiptExtra: extra }),
     };
-    const { outcome, line } = response<EmitOutcome>(this.bridge.emit(this.handle, utf8.encode(exactText(request))));
+    const { outcome, line, withheld } = response<EmitOutcome>(this.bridge.emit(this.handle, utf8.encode(exactText(request))));
     this.delivery = this.observeDelivery();
     this.flushCapture?.();
-    if (outcome.code === REDACTION_CONFLICT_CODE) {
-      const pointers = (outcome.pointers ?? []).map((p) => p.replace(/^\/(?:record|receiptExtra)(?=\/|$)/, ""));
-      throw new ParleyRedactionConflict(pair, pointers, [outcome.code, ...pointers].join(" "));
-    }
-    if (outcome.code === REDACTION_UNCHECKED_CODE) {
-      throw new ParleyRedactionUnchecked(pair, [], null, outcome.code);
+    if (outcome.code === REDACTION_CONFLICT_CODE || outcome.code === REDACTION_UNCHECKED_CODE) {
+      if (!withheld) throw new TypeError("the core omitted the withheld record diagnostic");
+      if (outcome.code === REDACTION_CONFLICT_CODE) {
+        throw new ParleyRedactionConflict(withheld.schema, withheld.at, `${withheld.problem}; reported as ${outcome.code}`);
+      }
+      const construct = withheld.construct ?? null;
+      const reason = construct === null ? withheld.problem : `${withheld.problem}: the schema uses ${construct}`;
+      throw new ParleyRedactionUnchecked(withheld.schema, withheld.redacted, construct, `${reason}; reported as ${outcome.code}`);
     }
     if (outcome.code !== "write.written" && outcome.code !== "write.unconfirmed") throw refusal(outcome);
     if (typeof line?.seq !== "number" || !Number.isSafeInteger(line.seq)) throw new TypeError("core emit returned no sequence");
