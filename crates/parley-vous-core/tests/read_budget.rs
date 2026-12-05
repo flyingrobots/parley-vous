@@ -364,16 +364,66 @@ fn a_decline_over_both_bounds_names_a_pair_a_retry_meets_across_a_digit() {
         out.decline.sufficient.bytes.unwrap(),
     );
     assert_eq!(ms, 100);
-    // `measured` is the empty digest as this read stated its budget (`"ms":9`); `sufficient` the
-    // one a retry states (`"ms":100`), two digits wider (Codex round 2 of #367).
+    // `measured` is the empty digest's line as this read stated its budget (`"bytes":1`,
+    // `"ms":9`); `sufficient` the one a retry states, with its own `bytes` and `"ms":100`.
     assert_eq!(out.decline.measured.ms, Some(100));
-    assert_eq!(out.decline.measured.bytes, Some(bytes - 2));
+    assert_eq!(out.decline.measured.bytes, Some(rendered_empty(&w, &out)));
+    assert_eq!(out.decline.measured.bytes, Some(bytes - 4));
     let mut clock = Scripted::new(&[0, 1, 2, 100]);
     let retry = answered(w.ask_on(
         &mut clock,
         &budgeted("everything", PAST, 20, Some(bytes), Some(ms)),
     ));
     assert!(u64::try_from(retry.digest_bytes).unwrap() <= bytes);
+}
+
+/// The line of the empty digest a declined read measured, rendered again under the budget it
+/// stated: its envelope is the `seq` the decline's step took (nothing came between) and the wall
+/// reading of the world's fixed clock.
+fn rendered_empty(w: &World, out: &QueryDeclined) -> u64 {
+    let own = w.records_of(&out.run);
+    let step = own
+        .iter()
+        .find(|r| {
+            r.value["decision"]
+                .as_str()
+                .is_some_and(|d| d.starts_with("declined"))
+        })
+        .unwrap();
+    let load = w.load();
+    let window: Vec<&LoadedRecord> = load
+        .bundles
+        .iter()
+        .flat_map(|b| b.records.iter())
+        .filter(|r| r.run != out.run && r.t.is_some_and(|t| t <= PAST.1))
+        .collect();
+    let ranking = rank_records(out.accepted.view(), &window);
+    let ranked = ranking.records();
+    let envelope = LineEnvelope {
+        run: out.run.clone(),
+        seq: step.seq,
+        t: step.t.unwrap(),
+    };
+    let spec = DigestSpec {
+        query: &out.accepted,
+        answers: &out.query,
+        session: None,
+        envelope: &envelope,
+    };
+    let d = digest_for(&spec, &ranked, Some(&ranking.outcomes), &BTreeSet::new()).unwrap();
+    assert!(!d.fits);
+    assert_eq!(d.records.len(), 0);
+    u64::try_from(d.bytes).unwrap()
+}
+
+#[test]
+fn a_bytes_decline_measures_the_line_its_stated_budget_renders() {
+    let mut w = seeded();
+    let out = declined(w.ask(&budgeted("everything", PAST, 20, Some(1), None)));
+    let measured = out.decline.measured.bytes.unwrap();
+    assert_eq!(measured, rendered_empty(&w, &out));
+    // The smallest bound that holds it states its own size, more digits than `1`.
+    assert!(out.decline.sufficient.bytes.unwrap() > measured);
 }
 
 fn warnings(w: &World) -> Vec<Value> {

@@ -538,16 +538,20 @@ fn a_read_records_its_query_and_ends_its_run() {
     let mut world = World::new();
     let answer = value(Bridge::read(&mut world.host(), QUERY.as_bytes()));
     assert_eq!(code(&answer), "read.recorded");
-    assert_eq!(
-        answer.get("answer"),
-        None,
-        "the bridge does not carry the read's lens yet"
-    );
-    let events: Vec<Value> = world
+    let lines: Vec<Value> = world
         .stdout()
         .lines()
-        .map(|l| serde_json::from_str::<Value>(l).unwrap()["event"].clone())
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
         .collect();
+    let events: Vec<Value> = lines.iter().map(|l| l["event"].clone()).collect();
+    // The answer is the lens the read wrote, whole: its envelope and `_schema` included (the
+    // bridge SDL's `ReadAnswer.answer`, ADR 0001).
+    let lens = lines.iter().find(|l| l["event"] == json!("lens")).unwrap();
+    assert_eq!(answer.get("answer"), Some(lens));
+    assert_eq!(
+        lens["_schema"],
+        json!({"id": "parley-vous.lens", "version": "1.0.0"})
+    );
     // The read answers with its digest, the last line before `end` (spec §9, RD-20c).
     assert_eq!(
         events,
@@ -633,4 +637,20 @@ fn every_code_the_transcript_returns_is_in_the_architectures_table_of_codes() {
         );
     }
     assert!(codes.len() >= 18, "{codes:?}");
+}
+
+#[test]
+fn a_read_over_its_byte_budget_declines_through_the_bridge() {
+    // Oracle: spec §9 and flyingrobots/parley#71: a read whose `budget.bytes` cannot hold a digest
+    // naming no records is a recorded run that declines with `query.over_budget` and status 2.
+    let mut world = World::new();
+    let query = QUERY.replace(
+        r#""view":"what-ran","#,
+        r#""view":"what-ran","budget":{"records":20,"bytes":1},"#,
+    );
+    let answer = value(Bridge::read(&mut world.host(), query.as_bytes()));
+    assert_eq!(code(&answer), "query.over_budget", "{answer}");
+    assert_eq!(answer["status"], json!(2));
+    assert_eq!(answer["recorded"], json!(true));
+    assert_eq!(answer.get("answer"), None);
 }
