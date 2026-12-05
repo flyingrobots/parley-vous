@@ -231,3 +231,35 @@ fn concurrent_exclusive_publication_preserves_whole_bytes_and_path_append_follow
     assert_eq!(fs::read(base.join("missing"))?, b"firstsecond");
     Ok(())
 }
+
+#[test]
+fn rename_reports_a_missing_source_and_preserves_existing_non_directory_names()
+-> Result<(), Box<dyn Error>> {
+    let temp = tempfile::tempdir()?;
+    let base = fs::canonicalize(temp.path())?;
+    let mut host = NativeFilesystem::default();
+    let dir = host.open_dir(base.to_str().ok_or("non-UTF-8 path")?)?;
+    if !host.supports_rename_in() {
+        return Ok(());
+    }
+    for dest in ["absent", "absent/child"] {
+        assert_eq!(
+            host.rename_in(dir, "absent", dest).err().map(|e| e.kind()),
+            Some(FsErrorKind::NotFound)
+        );
+    }
+    fs::write(base.join("file"), b"original")?;
+    fs::hard_link(base.join("file"), base.join("another-name"))?;
+    symlink("missing-target", base.join("link"))?;
+    for (from, to) in [("file", "file"), ("file", "another-name"), ("link", "link")] {
+        assert_eq!(
+            host.rename_in(dir, from, to).err().map(|e| e.kind()),
+            Some(FsErrorKind::AlreadyExists),
+            "{from} to {to}"
+        );
+    }
+    assert_eq!(fs::read(base.join("file"))?, b"original");
+    assert_eq!(fs::read(base.join("another-name"))?, b"original");
+    assert!(fs::symlink_metadata(base.join("link"))?.is_symlink());
+    Ok(())
+}

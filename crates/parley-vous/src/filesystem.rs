@@ -168,14 +168,20 @@ impl Filesystem for NativeFilesystem {
         let src = relative(src, false)?;
         let dest = relative(dest, false)?;
         let held = self.held(handle, true)?;
+        let (from, a) = parent(held, src, false)?;
         if dest == src
             || dest
                 .strip_prefix(src)
                 .is_some_and(|tail| tail.starts_with('/'))
         {
-            return Err(other("a directory cannot be renamed to or beneath itself"));
+            let source = sys::statat(&from, a, AtFlags::SYMLINK_NOFOLLOW).map_err(err)?;
+            if dest == src
+                && sys::FileType::from_raw_mode(source.st_mode) != sys::FileType::Directory
+            {
+                return Err(err(rustix::io::Errno::EXIST));
+            }
+            return Err(other("cannot rename onto or beneath the source"));
         }
-        let (from, a) = parent(held, src, false)?;
         let (to, b) = parent(held, dest, false)?;
         held::rename(&from, a, &to, b)
     }
