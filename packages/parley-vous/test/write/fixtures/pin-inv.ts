@@ -10,8 +10,8 @@
 // whole run through `main`), its input, and what the writer at that source made of it. The
 // committed file was printed from origin/main at 5a3bfeb, before a `bigint` was accepted
 // (flyingrobots/parley#171); `test/exact.test.ts` recomputes every line with the source beside it
-// and requires the same text. No input here holds a `bigint`: these are the values the writer
-// supported before, whose identities must not move.
+// and checks each historical result, including the separately pinned canonical numeric migration.
+// No input here holds a `bigint`.
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";

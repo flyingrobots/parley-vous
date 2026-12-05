@@ -382,7 +382,7 @@ describe("PE-26 retention is per tool", () => {
     for (let i = 0; i < 3; i++) await runCount(dir, env, ["count"], body, { retention: { count: 2 } });
     const step = readFileSync((await runCount(dir, env, ["count"], body, { retention: { count: 2 } })).path!, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { event: string; decision?: string }).find((o) => o.event === "receipt.step" && /retention/.test(o.decision ?? ""));
     expect(step?.decision).toBe("retention: deleted 1 receipt bundle(s)");
-    expect(JSON.stringify(step)).toContain("3 of this tool's receipts exceeded the retention count of 2");
+    expect(JSON.stringify(step)).toContain("this tool has 3 receipts here, 1 over the retention count of 2");
   }, 60_000);
 });
 
@@ -1608,6 +1608,12 @@ process.exit(await main(tool, ["t", "count"], (run) => { console.log("touch cons
 const DAY_MS = 86_400_000;
 const segmentFor = (t: number) => `${new Date(t).toISOString().slice(0, 10)}.jsonl`;
 
+/** Give a dated segment the filesystem timestamp of the day it represents. */
+function ageSegment(dir: string, name: string): void {
+  const modified = new Date(name.slice(0, 10) + "T00:00:00Z");
+  utimesSync(join(dir, name), modified, modified);
+}
+
 function historyScratch() {
   const s = scratch();
   return { ...s, hist: mkdtempSync(join(tmpdir(), "parley-history-")) };
@@ -1777,8 +1783,10 @@ describe("PE-22 the shared history stream", () => {
   test("stream retention keeps the configured number of daily segments and never the live one", async () => {
     const { dir, env, hist } = historyScratch();
     const stale = [segmentFor(Date.now() - 2 * DAY_MS), segmentFor(Date.now() - 400 * DAY_MS)];
-    const keep = [segmentFor(Date.now() - DAY_MS)];
+    // An expired segment touched today may still have a writer.
+    const keep = [segmentFor(Date.now() - DAY_MS), segmentFor(Date.now() - 401 * DAY_MS)];
     for (const name of [...stale, ...keep]) writeFileSync(join(hist, name), "{}\n");
+    for (const name of stale) ageSegment(hist, name);
     writeFileSync(join(hist, "notes.txt"), "not a segment");
     const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist, PARLEY_VOUS_HISTORY_DAYS: "2" }, ["count"], () => {});
     expect(r.violations).toEqual([]);
@@ -1787,7 +1795,10 @@ describe("PE-22 the shared history stream", () => {
     expect(step.detail.segments.sort()).toEqual(stale.sort());
 
     const dry = historyScratch();
-    for (const name of stale) writeFileSync(join(dry.hist, name), "{}\n");
+    for (const name of stale) {
+      writeFileSync(join(dry.hist, name), "{}\n");
+      ageSegment(dry.hist, name);
+    }
     const d = await runCount(dry.dir, { ...dry.env, PARLEY_VOUS_HISTORY: dry.hist, PARLEY_VOUS_HISTORY_DAYS: "2" }, ["count", "--dry-run"], () => {});
     expect(d.violations).toEqual([]);
     expect(readdirSync(dry.hist).filter((f) => stale.includes(f)).sort()).toEqual(stale.sort());
@@ -1915,6 +1926,7 @@ describe("PE-22 the retention window", () => {
     const ancient = segmentFor(Date.now() - 400 * DAY_MS);
     writeFileSync(join(hist, recent), "{}\n");
     writeFileSync(join(hist, ancient), "{}\n");
+    ageSegment(hist, ancient);
     const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist, PARLEY_VOUS_HISTORY_DAYS: String(Number.MAX_SAFE_INTEGER) }, ["count"], () => {});
     expect(r.status).toBe(0);
     expect(r.violations).toEqual([]);
@@ -3439,6 +3451,7 @@ describe("PE-34 a record the writer raises on its own account is writer-built, a
       const day = (ms: number) => new Date(ms).toISOString().slice(0, 10) + ".jsonl";
       const stale = day(Date.now() - 400 * 86_400_000);
       writeFileSync(join(hist, stale), "{}\n");
+      ageSegment(hist, stale);
       const r = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: hist, PARLEY_VOUS_HISTORY_DAYS: "2" }, ["count", "--token", secret], () => {}, {}, [], { history: { transform: (rec) => rec, name: "identity" } });
       settled(r, secret, 0);
       // The stream copy is the same: an identity transform returns every member of the line

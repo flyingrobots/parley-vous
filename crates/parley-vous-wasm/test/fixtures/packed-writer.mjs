@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync } from "node:fs";
-import { defineTool, main, ParleyRedactionConflict, refuse, Run } from "./package/dist/write.js";
+import { canonical, computeInv, defineTool, main, ParleyRedactionConflict, refuse, Run } from "./package/dist/write.js";
 import { conductCoreWriter, invokeWriterHook } from "./package/src/core/writer-session.ts";
 const declaration = defineTool({
   name: "demo", version: "1", retention: { count: 10 },
@@ -119,6 +119,38 @@ for (const engine of ["public", "core"]) {
     {...options, env: {PARLEY_VOUS_HISTORY: history}, history: null}, () => {}), 0);
   assert(!stderr.slice(beforeStderr).some(line => line.includes("history.unavailable")));
   assert.equal(existsSync(history), false);
+}
+
+// A diagnostic trace has writer-owned field names but contains untrusted text.
+for (const secret of ["detail", "stack", "trace-private-token"]) {
+  const command = {...declaration.commands.go, secrets: ["--token"]};
+  const tool = {...declaration, commands: {go: command}};
+  const diagnostics = [];
+  let path;
+  const fail = run => {
+    path = run.receiptPath;
+    const failure = new Error("handler failed");
+    failure.stack = "trace " + secret;
+    throw failure;
+  };
+  assert.equal(await main(tool, ["demo", "go", "--token", secret], fail,
+    {...options, history: null, stderr: {write: s => diagnostics.push(JSON.parse(s))}}), 2);
+  const records = readFileSync(path, "utf8").trimEnd().split("\n").map(s => JSON.parse(s));
+  assert.deepEqual(records.find(r => r.event === "error").detail, {stack: "trace [redacted]"});
+  assert.equal(diagnostics.find(r => r.event === "error").detail, undefined);
+}
+
+{
+  const resolved = {number: 1e21, fraction: 1e-7};
+  const preimage = {tool: "demo", v: "1", command: "go", inputs: [], resolved};
+  const bytes = '{"command":"go","inputs":[],"resolved":{"fraction":1e-7,"number":1000000000000000000000},"tool":"demo","v":"1"}';
+  assert.equal(canonical(preimage), bytes);
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  assert.equal(computeInv(preimage), digest);
+  let path;
+  assert.equal(await main(declaration, ["demo","go"], run => { path = run.receiptPath; },
+    {...options, history:null, resolved: () => resolved}), 0);
+  assert.equal(JSON.parse(readFileSync(path,"utf8").split("\n")[0]).inv, digest);
 }
 
 // The original spelling of a large bound can be lost when JavaScript loads a schema.

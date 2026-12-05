@@ -363,7 +363,10 @@ describe("PE-35 a history transform is handed exact values and writes exact valu
     const seen: unknown[] = [];
     const r = await go((run) => { run.result({ event: "result", value: 2 ** 53 }, P.count); run.result({ event: "result", value: 1e21 }, P.count); }, { transform: (rec) => { if (rec.event === "result") seen.push(rec.value); return rec; } });
     expect(r.err).toEqual([]);
-    expect(of(r.receipt, "result").map(valueText)).toEqual(["9007199254740992", "1e+21"]);
+    const digits = "1000000000000000000000";
+    expect(JSON.stringify(1e21)).toBe("1e+21");
+    expect(normal(digits)).toBe(normal("1e+21"));
+    expect(of(r.receipt, "result").map(valueText)).toEqual(["9007199254740992", digits]);
     expect(seen).toEqual([9007199254740992n, 10n ** 21n]);
     // The stream copy states the same values; the second is spelt as digits.
     expect(of(r.stream, "result").map(valueText)).toEqual(["9007199254740992", "1000000000000000000000"]);
@@ -693,16 +696,37 @@ describe("PE-35 inv and the canonical form", () => {
     expect(r.receipt[0]).toContain(`"inv":"${inv}"`);
   });
 
-  test("every identity pinned on origin/main is unchanged: canonical text, computeInv and the inv of whole runs", async () => {
+  test("the public helpers and whole runs agree on canonical identity under the shared numeric corpus", async () => {
     const before = readFileSync(join(import.meta.dir, "fixtures/inv-pinned.jsonl"), "utf8").trimEnd().split("\n");
     const now = await pinned(resolve(import.meta.dir, "../../src/write"));
     expect(before.length).toBe(25);
-    // One identity is withdrawn, not moved (flyingrobots/parley#177): a number that is not finite
-    // was canonical as `null`, the text of a real `null`, and is now refused. The other 24 stand.
-    const notFinite = (l: string) => (JSON.parse(l) as { name: string }).name === "not finite";
-    expect(before.filter(notFinite)).toEqual([`{"name":"not finite","how":"canonical","input":["(NaN)","(Infinity)","(-Infinity)"],"text":"[null,null,null]"}`]);
-    expect(now.filter(notFinite)).toEqual([`{"name":"not finite","how":"canonical","input":["(NaN)","(Infinity)","(-Infinity)"],"refused":"TypeError"}`]);
-    expect(now.filter((l) => !notFinite(l))).toEqual(before.filter((l) => !notFinite(l)));
+    expect(now.length).toBe(before.length);
+    const records = (lines: string[]) => new Map(lines.map(line => {
+      const item = JSON.parse(line);
+      return [item.name, item] as const;
+    }));
+    const old = records(before), current = records(now);
+    const nonfinite = "not finite";
+    expect(old.get(nonfinite).text).toBe("[null,null,null]");
+    expect(current.get(nonfinite).refused).toBe("TypeError");
+    const integers = "integers a double holds beyond the safe range";
+    const oldIntegers = old.get(integers).text.slice(1, -1).split(",") as string[];
+    const newIntegers = current.get(integers).text.slice(1, -1).split(",") as string[];
+    expect(newIntegers.map(normal)).toEqual(oldIntegers.map(normal));
+    expect(newIntegers.every(token => /^-?\d+$/.test(token))).toBe(true);
+    const file = "a run with one file input", args = "numbers in resolved";
+    const fileDigest = createHash("sha256").update("hello").digest("hex");
+    const wire = '{"command":"count","inputs":[{"path":"a.txt","sha256":"' + fileDigest + '"}],"resolved":{"args":["a.txt"],"big":1e+21,"command":"count"},"tool":"t","v":"0.0.1"}';
+    const numbers = '{"command":"count","inputs":[],"resolved":{"big":1e+21,"command":"count","n":9007199254740992,"neg":0,"small":1e-7},"tool":"t","v":"0.0.1"}';
+    const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+    const digits = "1000000000000000000000";
+    expect(old.get(file).inv).toEqual([digest(wire)]);
+    expect(old.get(args).inv).toBe(digest(numbers));
+    expect(current.get(file).inv).toEqual([digest(wire.replace("1e+21", digits))]);
+    expect(current.get(args).inv).toBe(digest(numbers.replace("1e+21", digits)));
+    expect(computeInv({tool:"t", v:"0.0.1", command:"count", inputs:[{path:"a.txt", sha256:fileDigest}], resolved:{command:"count",args:["a.txt"],big:1e21}})).toBe(current.get(file).inv[0]);
+    const migrated = new Set([nonfinite, integers, file, args]);
+    expect(now.filter(line => !migrated.has(JSON.parse(line).name))).toEqual(before.filter(line => !migrated.has(JSON.parse(line).name)));
   });
 });
 
@@ -1157,7 +1181,11 @@ async function clockRun(now: () => number, o: { stream?: boolean; fail?: boolean
   writeFileSync(seedPath, readFileSync(seedPath, "utf8").split("\n")[0] + "\n");
   const aged = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
   utimesSync(seedPath, aged, aged);
-  if (stream) writeFileSync(join(hist, "2000-01-01.jsonl"), "");
+  if (stream) {
+    const expired = join(hist, "2000-01-01.jsonl");
+    writeFileSync(expired, "");
+    utimesSync(expired, aged, aged);
+  }
   const receiptDir = dirname(seedPath);
 
   const con = console as unknown as Record<string, unknown>;
