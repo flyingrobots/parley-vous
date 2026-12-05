@@ -30,7 +30,7 @@ fn typed_operations_return_core_refusals() -> Result<(), Box<dyn Error>> {
     let identity = Adapter::identity()?;
     assert_eq!(identity.core, env!("CARGO_PKG_VERSION"));
     let request = EmitRequest {
-        record: Default::default(),
+        record: serde_json::Map::new(),
         route: Route::Receipt,
     };
     assert_eq!(
@@ -41,4 +41,25 @@ fn typed_operations_return_core_refusals() -> Result<(), Box<dyn Error>> {
     assert_eq!(adapter.abort(0)?.outcome.code, "bridge.unknown_handle");
     assert_eq!(adapter.close(0)?.outcome.code, "bridge.unknown_handle");
     Ok(())
+}
+
+#[test]
+fn reader_refusals_and_original_payload_bytes_reach_the_core() {
+    use parley_vous::read::{OpenOutcome, OpenRequest, QueryOptions, QueryOutcome, QueryRequest};
+    let mut adapter = Adapter::default();
+    let options = QueryOptions::default();
+    assert!(matches!(
+        adapter.open(&OpenRequest::default(), &options),
+        Ok(OpenOutcome::Refused(_))
+    ));
+    assert!(matches!(
+        adapter.query(&QueryRequest::default(), &options),
+        Ok(QueryOutcome::Refused(_))
+    ));
+    let (bridge, mut host) = adapter.wire();
+    let reply = bridge.start(&mut host, br#"{"tool":"a","tool":"b"}"#, b"{}");
+    assert_eq!(
+        reply,
+        br#"{"outcome":{"code":"bridge.payload_unreadable"}}"#
+    );
 }

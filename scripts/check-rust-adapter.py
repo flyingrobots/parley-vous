@@ -34,7 +34,8 @@ class NativeAdapter(unittest.TestCase):
                         self.assertEqual(json.loads(process.stderr)["code"], "sample.notice")
                         tool_run = records[0]["run"]
                     else:
-                        self.assertTrue(any(r["run"] == tool_run for r in records[1]["runs"]))
+                        lens = next(r for r in records if r["event"] == "lens")
+                        self.assertIn(tool_run, [r["run"] for r in lens["runs"]])
                     doctor = subprocess.run(["bun", "run", "scripts/doctor.ts", "--stdout", stdout,
                                              "--stderr", stderr, "--receipt", receipt],
                                             cwd=ROOT, capture_output=True)

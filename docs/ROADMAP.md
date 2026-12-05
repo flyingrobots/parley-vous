@@ -64,7 +64,7 @@ This milestone replaces each language's own engine with a thin, idiomatic API ov
 
 | Issue | Package | State |
 | --- | --- | --- |
-| [#242](https://github.com/flyingrobots/parley-vous/issues/242) | Rust: the crate `parley-vous`, over the core directly | Open |
+| [#242](https://github.com/flyingrobots/parley-vous/issues/242) | Rust: the crate `parley-vous`, over the core directly | Implemented for Unix in the workspace |
 | [#243](https://github.com/flyingrobots/parley-vous/issues/243) | TypeScript: `parley-vous` on npm, its public API unchanged, running on the core | Open |
 | [#218](https://github.com/flyingrobots/parley-vous/issues/218) | Python writer: `parley-vous` on PyPI | Open |
 | [#220](https://github.com/flyingrobots/parley-vous/issues/220) | Python reader | Open |

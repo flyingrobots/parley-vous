@@ -46,9 +46,9 @@ The repository is one protocol and four things built on it. Table 3 names each a
 | --- | --- | --- |
 | Protocol | A contract for the output of agent-facing programs | Spec `0.3.0` and 17 draft schemas, unreleased |
 | Writer | Instrument a tool so it produces structured execution evidence | Most writer rules are in the Rust core; the TypeScript package and the Python file still run their own |
-| Reader | Interpret, validate, fold and query that evidence | The core reads, validates, folds, queries, ranks, digests under a budget or declines, and drills down; no package calls it yet |
+| Reader | Interpret, validate, fold and query that evidence | The core reads, validates, folds, queries, ranks, digests under a budget or declines, and drills down; the native Rust adapter calls it |
 | History | Shared operational memory across tools, agents, repositories and sessions | The shared stream and its transform are in the core; the built-in transforms are in the TypeScript package only |
-| Developer SDK and tooling | Make the protocol easy to adopt, generate types and check conformance | SDL generation, release gates and the doctor work; the Rust crate and CLI are planned |
+| Developer SDK and tooling | Make the protocol easy to adopt, generate types and check conformance | SDL generation, release gates and the doctor work; the Rust crate runs on Unix and the CLI is planned |
 
 _Table 3. The five products. The protocol is the product; the other four implement or support it._
 
@@ -63,9 +63,9 @@ flowchart TB
     callers["Humans, agents, applications and CLI tools"]
     ts["TypeScript package parley-vous<br/>(legacy: its own engine)"]
     py["Python writer parley_emit.py<br/>(legacy: its own engine)"]
-    rs["Rust crate parley-vous<br/>(planned)"]
+    rs["Rust crate parley-vous<br/>(native Unix adapter)"]
     others["C# and Go packages<br/>(planned)"]
-    wasm["WebAssembly module<br/>(exports probe and conformance only)"]
+    wasm["WebAssembly module<br/>(exports bridge, probe and conformance)"]
     subgraph core["Rust core: every protocol rule"]
         areas["Writer and lifecycle, reader and validation,<br/>identity and digests, privacy and redaction,<br/>history stream, queries and folding"]
     end
@@ -74,16 +74,18 @@ flowchart TB
     callers --> py
     ts --> out
     py --> out
-    ts -.->|"missing: #243, #311"| wasm
-    py -.->|"missing: #218, #311"| wasm
+    ts -.->|"missing: #243"| wasm
+    py -.->|"missing: #218"| wasm
     others -.->|"missing: #316, #317"| wasm
-    wasm -.->|"no write or read API exported yet: #311"| core
-    rs -.->|"missing: #242"| core
+    wasm -->|"bridge calls"| core
+    callers --> rs
+    rs -->|"native ports and bridge calls"| core
+    core --> out
 ```
 
-_Figure 1. The target architecture and what is connected. A solid arrow exists on `main`; a dashed arrow is missing and names the issue that adds it. Today callers reach only the two legacy packages, which produce streams, receipts and history with their own engines; the core's rules are tested but no package calls them._
+_Figure 1. The target architecture and what is connected. A solid arrow exists on `main`; a dashed arrow is missing and names the issue that adds it. The Rust crate links the core. The TypeScript and Python packages produce streams, receipts and history with their own engines._
 
-The core performs no I/O of its own. It reaches files, streams, the clock, the environment and randomness through five ports, which each package implements for its runtime; languages other than Rust reach the core through one WebAssembly module. The first slice of the shared bridge API, which exports the core's write and read operations from that module, is in review ([#366](https://github.com/flyingrobots/parley-vous/pull/366), part of [#311](https://github.com/flyingrobots/parley-vous/issues/311)). The [architecture page](docs/ARCHITECTURE.md) has the design, the ports, the boundary and a call-path map of every capability.
+The core performs no I/O of its own. It reaches files, streams, the clock, the environment and randomness through five ports, which each package implements for its runtime; languages other than Rust reach the core through one WebAssembly module. The [native Rust example](crates/parley-vous/examples/native_tool.rs) runs a handler and reads its receipts through the linked core. The [architecture page](docs/ARCHITECTURE.md) has the design, the ports, the boundary and a call-path map of every capability.
 
 The result is that a rule fixed in the core will reach every language at once, once each package calls it.
 
@@ -205,7 +207,7 @@ The reader rebuilds runs from receipts and answers a query shaped by who is aski
 | Drill-down: opening records by `(run, seq)` in full, with a byte bound and a deadline, recorded as a query | Rust core ([#292](https://github.com/flyingrobots/parley-vous/issues/292)) |
 | An index for large histories, if measurement shows one is needed | Planned ([#140](https://github.com/flyingrobots/parley-vous/issues/140)) |
 
-_Table 10. Reader and context recovery. The core answers queries with a bounded digest and opens records by drill-down; no package calls it yet._
+_Table 10. Reader and context recovery. The core answers queries with a bounded digest and opens records by drill-down; the native Rust adapter calls it._
 
 The five views are `what-ran`, `what-failed`, `what-changed`, `how-it-decided` and `everything`. They are ranking presets, not reasoning engines: each orders the records a query selects.
 

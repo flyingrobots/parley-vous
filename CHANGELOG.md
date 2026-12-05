@@ -7,6 +7,10 @@ the entry under it names each schema version it releases, and those are separate
 
 ## [Unreleased]
 
+### Added to the Rust adapter
+
+- The Unix crate `parley-vous` links the core directly. Rust tools can start a handler, emit records, open receipts and query a digest. The adapter supplies filesystem access, process streams, clocks, environment and OS randomness. The crate is available in the workspace pending the coordinated release. [#242](https://github.com/flyingrobots/parley-vous/issues/242)
+
 ### Changed in the spec
 
 - **§2.2 links the core's `inv` derivation** (flyingrobots/parley-vous#339). §2.2 keeps `inv` tool-defined and a program free to supply any derivation it documents; it now links the derivation the Parley-vous core supplies and says its member order, RFC 8785 property ordering (UTF-16 code units), and its vectors. No schema moves.

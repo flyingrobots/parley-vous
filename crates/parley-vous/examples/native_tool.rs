@@ -32,8 +32,11 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         r#"{"record":{"event":"warning","code":"sample.notice","problem":"example diagnostic","_schema":{"id":"parley-vous.warning","version":"1.0.0"}},"route":"stderr"}"#,
     )?;
     let handled = adapter.run(&tool, &config, |api, run| -> Result<u8, AdapterError> {
-        api.emit(run, &result)?;
-        api.emit(run, &warning)?;
+        for message in [&result, &warning] {
+            if api.emit(run, message)?.outcome.code != parley_vous::bridge::RECORD_WRITTEN {
+                return Ok(1);
+            }
+        }
         Ok(0)
     })?;
     let status = handled
