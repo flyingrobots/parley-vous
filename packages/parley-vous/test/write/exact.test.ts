@@ -828,7 +828,13 @@ describe("PE-37 a number that is not finite is refused, never written as null (f
     });
     expect(r.err).toEqual([]);
     expect(r.status).toBe(0);
-    expect(of(r.out, "result").map(valueText)).toEqual(["[1.7976931348623157e+308,5e-324,0,null]"]);
+    const previous = "1.7976931348623157e+308";
+    expect(JSON.stringify(Number.MAX_VALUE)).toBe(previous);
+    const integer = "17976931348623157" + "0".repeat(292);
+    expect(normal(integer)).toBe(normal(previous));
+    for (const lines of [r.out, r.receipt]) {
+      expect(of(lines, "result").map(valueText)).toEqual([`[${integer},5e-324,0,null]`]);
+    }
     const seqs = r.receipt.map((l) => Number(/"seq":(\d+)/.exec(l)![1]));
     expect(seqs).toEqual(seqs.map((_, i) => seqs[0]! + i));
   });
