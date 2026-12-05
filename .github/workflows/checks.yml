@@ -5,6 +5,7 @@ on:
   pull_request:
 jobs:
   checks:
+    needs: cargo
     runs-on: ubuntu-latest
     steps:
       # Full history: the release-eligibility check (scripts/release-check.ts, run by bun test)
@@ -25,6 +26,14 @@ jobs:
           dirname "$(uv python find 3.9)" >> "$GITHUB_PATH"
       - run: python3 --version && python3 -c "import sys; assert sys.version_info[:2] == (3, 9), sys.version"
       - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: parley-vous-core-wasm
+          path: ${{ runner.temp }}/parley-core
+      - name: Stage the verified core for source writer tests
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: bun scripts/pack-core.ts --npm
       # The full run leaves $TMPDIR as it found it (flyingrobots/parley-vous#245): count the
       # parley-* entries and the run's own pvx-* directory (scripts/test-tmpdir.ts) before and
       # after.
@@ -55,13 +64,17 @@ jobs:
         with:
           bun-version: latest
       - run: bun install --frozen-lockfile
-      - name: Test the interactive writer on current Bun
-        if: runner.os == 'macOS'
-        run: bun test packages/parley-vous/test/write/interactive.test.ts
       - uses: actions/download-artifact@v4
         with:
           name: parley-vous-core-wasm
           path: ${{ runner.temp }}/parley-core
+      - name: Stage the verified core for source writer tests
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: bun scripts/pack-core.ts --npm
+      - name: Test the interactive writer on current Bun
+        if: runner.os == 'macOS'
+        run: bun test packages/parley-vous/test/write/interactive.test.ts
       - name: Pack and run the interactive writer in a clean Node 22 consumer
         env:
           PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
@@ -106,6 +119,7 @@ jobs:
   # on the oldest version it promises. The repository's tooling under scripts/ is not part of
   # that promise and needs a newer Bun (its tests use Bun.YAML), so it is not run here.
   oldest-bun:
+    needs: cargo
     name: oldest-bun${{ matrix.os == 'macos-latest' && ' (macOS)' || '' }}
     strategy:
       matrix:
@@ -119,6 +133,14 @@ jobs:
         with:
           bun-version: latest
       - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: parley-vous-core-wasm
+          path: ${{ runner.temp }}/parley-core
+      - name: Stage the verified core for source writer tests
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: bun scripts/pack-core.ts --npm
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.2.0

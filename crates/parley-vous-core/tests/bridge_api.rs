@@ -44,6 +44,32 @@ fn code(result: &Value) -> &str {
     result["outcome"]["code"].as_str().unwrap()
 }
 
+#[test]
+fn planning_selects_only_user_arguments_and_sources_without_a_host() {
+    let declaration = COUNT.replace(
+        r#"["--token"]"#,
+        r#"["--token","wallet","TOKEN","keychain","wallet"]"#,
+    );
+    let plan = value(Bridge::plan_invocation(
+        declaration.as_bytes(),
+        br#"{"argv":["--dry-run","count","value","--","--help"]}"#,
+    ));
+    assert_eq!(code(&plan), "invocation.planned");
+    assert_eq!(
+        plan["selection"],
+        json!({"command":"count","args":["value","--help"],"sources":["wallet","keychain"],"dryRun":true,"human":false})
+    );
+    let unknown = value(Bridge::plan_invocation(
+        PAIR.as_bytes(),
+        br#"{"argv":["--human","unknown"]}"#,
+    ));
+    assert_eq!(code(&unknown), "startup.unknown_command");
+    assert_eq!(unknown["humanOnFailure"], true);
+    assert!(unknown.get("selection").is_none());
+    let malformed = value(Bridge::plan_invocation(PAIR.as_bytes(), b"{}"));
+    assert_eq!(code(&malformed), "bridge.payload_invalid");
+}
+
 fn pointers(result: &Value) -> Vec<&str> {
     result["outcome"]["pointers"]
         .as_array()
@@ -621,7 +647,7 @@ fn every_payload_schema_is_inside_the_evaluators_subset() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 17, "all seventeen bridge payload schemas");
+    assert_eq!(seen, 18, "all eighteen bridge payload schemas");
 }
 
 #[test]

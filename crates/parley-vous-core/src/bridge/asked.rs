@@ -20,7 +20,7 @@ use crate::schema::values_equal;
 use crate::write::{
     CommandSpec, DeclaredInput, DeclaredSecrets, Discovery, DiscoveryError, Effects, EmittedType,
     Inputs, Invocation, Question, SecretSet, StartConfig, StartupFailure, Supplied, ToolSpec,
-    collect_secret_values, discovery_records, parse_invocation,
+    collect_secret_values, discovery_records,
 };
 
 /// The declaration as discovery describes it; the pointers of each command whose name repeats one
@@ -98,14 +98,13 @@ impl Asked {
     ) -> Self {
         let mut argv = vec![declaration.tool.clone()];
         argv.extend(configuration.argv.iter().cloned());
-        let names: Vec<&str> = spec.commands.iter().map(|(n, _)| n.as_str()).collect();
         let declared = DeclaredSecrets::classify(
             spec.commands
                 .iter()
                 .flat_map(|(_, c)| c.secrets.iter().map(String::as_str)),
         );
         let mut early = None;
-        let invocation = parse_invocation(&configuration.argv, &names)
+        let invocation = super::invocation::parse(&configuration.argv, spec)
             .map_err(|failure| early = Some(failure))
             .ok();
         let (known, unreadable) = known_secrets(&argv, spec, env);
@@ -141,6 +140,16 @@ impl Asked {
         };
         asked.check_documents(spec);
         asked.check_discovery(spec);
+        if let Some(problem) = &configuration.argument_failure
+            && asked
+                .invocation
+                .as_ref()
+                .is_some_and(|i| i.discovery.is_none())
+        {
+            asked
+                .early
+                .get_or_insert_with(|| StartupFailure::arguments_invalid(problem));
+        }
         asked.configure_inputs(env, configuration);
         asked.derive_inv();
         asked
@@ -157,12 +166,7 @@ impl Asked {
             return Vec::new();
         };
         let selected = self.invocation.as_ref().and_then(|i| i.command.as_ref());
-        let declared = DeclaredSecrets::classify(
-            spec.commands
-                .iter()
-                .filter(|(name, _)| Some(name) == selected)
-                .flat_map(|(_, command)| command.secrets.iter().map(String::as_str)),
-        );
+        let declared = super::invocation::selected_secrets(selected, spec);
         let allowed: BTreeSet<_> = declared.sources().iter().collect();
         let invalid: Vec<_> = names
             .iter()

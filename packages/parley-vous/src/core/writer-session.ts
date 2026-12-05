@@ -1,13 +1,12 @@
 // The package-side lifetime of one prepared invocation. The core owns every output sink.
-import type { HookReply, HookRequest, StartConfiguration, StartOutcome, ToolDeclaration } from "../bridge.generated.ts";
-import { loadBundledCore } from "../core-loader.ts";
+import type { HookReply, HookRequest, InvocationSelection, StartConfiguration, StartOutcome } from "../bridge.generated.ts";
+import { declareTool, loadWriterBridge, planInvocation } from "./writer-plan.ts";
 import { captureConsole } from "../write/console-capture.ts";
-import { exactJson, parseExact } from "../write/exact.ts";
+import { exactJson, parseExact, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
 import type { HistoryTransform } from "../write/history.ts";
-import type { ToolSpec } from "../write/tool.ts";
+import type { MainOptions, ToolSpec } from "../write/tool.ts";
 import { isHistoryRefusal } from "../write/refusal.ts";
 import { ParleyRedactionConflict } from "../write/run-contract.ts";
-import { instantiateBridge } from "./bridge.ts";
 import { nodePorts } from "./node-host.ts";
 import { OpenedRun, response } from "./opened-run.ts";
 
@@ -53,22 +52,64 @@ function describe(thrown: unknown): { problem: string; stack?: string } {
   }
 }
 
+type Resolvers = Pick<MainOptions, "resolved" | "inputs">;
+
+function argumentProblem(error: unknown): string {
+  try { return String(error instanceof Error ? error.message || error.name : error); }
+  catch { return "the thrown value could not be described"; }
+}
+
+/** Run only the language-owned callbacks selected by the core, in declaration order. */
+async function resolveInvocation(
+  selection: InvocationSelection, spec: ToolSpec, options: Resolvers, config: StartConfiguration,
+): Promise<void> {
+  const { args, command } = selection;
+  if (spec.sources) {
+    const presentSources: string[] = [];
+    for (const source of selection.sources) {
+      try { if (await spec.sources[source]?.()) presentSources.push(source); }
+      catch { /* A failed credential probe is absent. */ }
+    }
+    config.presentSources = presentSources;
+  }
+  if (selection.discovery !== undefined || command === undefined) return;
+  try {
+    // Resolvers share the working argument array, as in main(). The handler receives a copy.
+    const resolveArgs = options.resolved;
+    const resolved = resolveArgs ? await resolveArgs(args, command) : undefined;
+    const declareInputs = options.inputs;
+    if (declareInputs) {
+      const inputs = await declareInputs(args, command);
+      config.inputs = inputs.map(({ path, role, exclude, digestAtEnd }) => ({
+        path, ...(role === undefined ? {} : { role }), ...(exclude === undefined ? {} : { exclude: [...exclude] }),
+        ...(digestAtEnd === undefined ? {} : { digestAtEnd }),
+      }));
+    }
+    if (resolveArgs) {
+      const snapshot = plain(resolved, "resolved");
+      if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+        throw new TypeError("resolved is not an object once written as JSON");
+      }
+      const why = unwritablePlain(snapshot, false);
+      if (why) throw new TypeError(`resolved carries ${unwritableClause(why)}`);
+      config.resolved = snapshot as Record<string, unknown>;
+    }
+  } catch (error) {
+    delete config.resolved;
+    delete config.inputs;
+    config.argumentFailure = argumentProblem(error);
+  }
+}
+
 /** Run a prepared declaration against the module shipped beside these sources. A discovery or
  * startup failure is already terminal. Only an open handle is delivered to the handler. */
 export async function conductCoreWriter(
   spec: ToolSpec,
   configuration: Omit<StartConfiguration, "humanRenderer" | "historyProjection">,
-  options: Parameters<typeof nodePorts>[0],
-  handler: (run: OpenedRun) => void | Promise<void>,
+  options: Parameters<typeof nodePorts>[0] & Resolvers,
+  handler: (run: OpenedRun, args: string[]) => void | Promise<void>,
   history?: Hooks["history"],
 ): Promise<number> {
-  const declaration: ToolDeclaration = {
-    tool: spec.name, version: spec.version, retention: spec.retention,
-    commands: Object.entries(spec.commands).map(([name, command]) => ({
-      name, intent: command.intent, effects: command.effects, secrets: [...(command.secrets ?? [])],
-      emits: [...command.emits], ...(command.errors === undefined ? {} : { errors: [...command.errors] }),
-    })),
-  };
   const hooks: Hooks = {
     ...(spec.human ? { human: spec.human } : {}),
     ...(spec.humanVerbatim === undefined ? {} : { verbatim: spec.humanVerbatim }),
@@ -77,15 +118,17 @@ export async function conductCoreWriter(
   // A callback executes inside the guest call. Its console output must wait until that call returns.
   let inCallback = false;
   const pending: { method: string; text: string }[] = [];
-  const bridge = loadBundledCore(new URL("../../core/", import.meta.url), module => instantiateBridge(module, {
+  const bridge = loadWriterBridge({
     ...nodePorts(options),
     invokeCallback(slot, bytes) {
       inCallback = true;
       try { return invokeWriterHook(slot, bytes, hooks); }
       finally { inCallback = false; }
     },
-  }));
-  const config: StartConfiguration = { ...configuration };
+  });
+  // Keep start tied to the exact declaration and argv used by the plan across async callbacks.
+  const declarationBytes = declareTool(spec);
+  const config: StartConfiguration = { ...configuration, argv: [...configuration.argv] };
   if (hooks.human) config.humanRenderer = { slot: 1, ...(hooks.verbatim === undefined ? {} : { verbatim: hooks.verbatim }) };
   if (hooks.history) {
     const { transform, name } = hooks.history;
@@ -94,7 +137,13 @@ export async function conductCoreWriter(
   const capture = captureConsole();
   let run: OpenedRun | undefined;
   try {
-    const start = response<StartOutcome>(bridge.start(encode(declaration), encode(config)));
+    const plan = planInvocation(bridge, declarationBytes, config.argv);
+    if (plan.selection) await resolveInvocation(plan.selection, spec, options, config);
+    const captured = capture.drain();
+    if (captured.length) config.captured = [...(config.captured ?? []), ...captured.map(item => ({
+      contract: "console_v1" as const, ...item,
+    }))];
+    const start = response<StartOutcome>(bridge.start(declarationBytes, encode(config)));
     if (start.outcome.code !== "run.started") {
       if (typeof start.status === "number") return start.status;
       throw Object.assign(new TypeError(start.outcome.code), { outcome: start.outcome });
@@ -103,6 +152,10 @@ export async function conductCoreWriter(
       for (const item of pending.splice(0)) opened.capture({ contract: "console_v1", ...item });
     });
     run = opened;
+    if (!plan.selection || plan.selection.command === undefined || plan.selection.discovery !== undefined) {
+      throw new TypeError("Core started a run without a matching command selection");
+    }
+
     capture.attach({
       get ended() { return opened.ended; },
       write(method, text) {
@@ -111,7 +164,7 @@ export async function conductCoreWriter(
       },
     });
     try {
-      await handler(opened);
+      await handler(opened, [...plan.selection.args]);
     } catch (error) {
       if (opened.ended) return 4;
       if (!(error instanceof ParleyRedactionConflict)) {

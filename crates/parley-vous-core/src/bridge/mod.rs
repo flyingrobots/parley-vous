@@ -62,6 +62,7 @@ mod callbacks;
 mod capture;
 mod discover;
 mod identity;
+mod invocation;
 mod once;
 mod outcome;
 mod payload;

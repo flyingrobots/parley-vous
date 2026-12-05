@@ -10,6 +10,7 @@ export type { Ports } from "./ports.ts";
  */
 export interface Bridge {
   identity(): Uint8Array;
+  planInvocation(declaration: Uint8Array, configuration: Uint8Array): Uint8Array;
   start(declaration: Uint8Array, configuration: Uint8Array): Uint8Array;
   capture(run: number, request: Uint8Array): Uint8Array;
   uncaught(run: number, request: Uint8Array): Uint8Array;
@@ -81,6 +82,7 @@ export function bindBridge({ mem, call }: ReturnType<typeof instantiateRuntime>)
   const run = (handle: number): number => unsignedBits(handle, 32, "run handle");
   return {
     identity: () => invoke("identity", () => []),
+    planInvocation: (declaration, configuration) => invoke("plan-invocation", () => [...mem.putBytes(declaration), ...mem.putBytes(configuration)]),
     start: (declaration, configuration) => invoke("start", () => [...mem.putBytes(declaration), ...mem.putBytes(configuration)]),
     capture(handle, request) {
       const id = run(handle);

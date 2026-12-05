@@ -1719,7 +1719,12 @@ the scan, are in the [living reference](../../docs/topics/parley-read/README.md#
 
 ### Checks
 
+From the repository root, stage the identity-checked core before running writer tests. Set
+`PARLEY_VOUS_WASM_MODULE` to the `parley_vous_wasm.wasm` from the matching CI cargo job,
+or use the pinned Rust toolchain to build it locally.
+
 ```bash
+bun scripts/pack-core.ts --npm
 bun test                 # root: this package's suite runs with the repository's
 bun run typecheck        # strict TypeScript over src, scripts and test
 bun run check            # every JSON example, this README included

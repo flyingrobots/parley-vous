@@ -2,6 +2,7 @@
 // into a conforming run (spec §3, §4, §6).
 import { closeSync, openSync, readSync, readdirSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { fdSink } from "../core/fd-sink.ts";
+import { planPublicInvocation } from "../core/writer-plan.ts";
 export { fdSink } from "../core/fd-sink.ts";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -98,7 +99,6 @@ export interface MainOptions {
   history?: HistorySink | null | HistoryConfig;
 }
 
-const OWN_FLAGS = new Set(["--human", "--humanize", "--dry-run", "--schema", "--help", "-h"]);
 const WRITER_SCHEMAS: SchemaRef[] = Object.values(SCHEMA_IDS);
 /** A command's error types when it declares none: what the writer itself can put on stderr for it (§4.2). */
 const DEFAULT_ERRORS: readonly EmittedType[] = [SCHEMA_IDS.error, SCHEMA_IDS.startupFailed];
@@ -135,31 +135,19 @@ export async function mainWithRouting(
   // stream's day file and both retentions.
   const clock = opts.now ?? Date.now;
   const now = (): number => readClock(clock);
-  const rawArgs = argv.slice(1);
-  // `--` ends the writer's flags (flyingrobots/parley#103): the writer's own flags are recognised
-  // anywhere before the first `--`, that `--` is removed, and every argument after it is the
-  // tool's, untouched, a writer flag's text or a second `--` included.
-  const dash = rawArgs.indexOf("--");
-  const own = dash === -1 ? rawArgs : rawArgs.slice(0, dash);
-  const after = dash === -1 ? [] : rawArgs.slice(dash + 1);
-  const human = own.some((a) => a === "--human" || a === "--humanize");
-  const dryRun = own.includes("--dry-run");
-  const discovery = own.includes("--schema") ? "schema" : own.includes("--help") || own.includes("-h") ? "help" : null;
-  const args = own.filter((a) => !OWN_FLAGS.has(a));
+  const plan = planPublicInvocation(spec, argv.slice(1), cwd);
+  const selection = plan.selection;
+  const human = selection?.human ?? plan.humanOnFailure;
+  const dryRun = selection?.dryRun ?? false;
+  const discovery = selection?.discovery ?? null;
+  const commandName = selection?.command;
+  const rest = selection?.args ?? [];
   const names = Object.keys(spec.commands);
-  // The command is chosen by position (flyingrobots/parley#101): once the writer's flags are set
-  // aside, the first remaining argument before any `--` is the command, and only that one argument
-  // is removed. A tool with one command may omit it. A later argument with a command's text is the
-  // tool's, and nothing after `--` is ever the command.
-  const named = args.length > 0 && Object.hasOwn(spec.commands, args[0]!);
-  const commandName = named ? args[0]! : names.length === 1 ? names[0]! : undefined;
-  const rest = [...(named ? args.slice(1) : args), ...after];
   const command = commandName ? spec.commands[commandName]! : undefined;
 
   // Declared secrets of every command: a value passed to the wrong command is still a secret (§5.3).
   const allNames = classifySecrets(names.flatMap((n) => spec.commands[n]!.secrets ?? []));
   const secretValues = collectSecretValues(argv, allNames, env);
-  const ownNames = classifySecrets(command?.secrets ?? []);
 
   let id = ulid(now());
   for (let i = 0; i < 16 && carriesSecret(id, secretValues); i++) id = ulid(now());
@@ -194,7 +182,7 @@ export async function mainWithRouting(
 
   // Declared credential sources, resolved before the head (§5.3); a throwing resolver means "not present".
   const presentSources: string[] = [];
-  for (const s of ownNames.sources) { try { if (await spec.sources?.[s]?.()) presentSources.push(s); } catch { /* not present */ } }
+  for (const s of selection?.sources ?? []) { try { if (await spec.sources?.[s]?.()) presentSources.push(s); } catch { /* not present */ } }
   const presentEnv = allNames.env.filter((n) => env[n] !== undefined);
 
   const location = chooseLocation({ cwd, run: id, env, home: opts.home ?? homedir(), secrets: secretValues });
