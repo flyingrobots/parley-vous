@@ -1,23 +1,15 @@
 // A tool: its commands, their declarations, and the entry point that turns argv and a handler
 // into a conforming run (spec §3, §4, §6).
-import { closeSync, openSync, readSync, readdirSync, rmSync, statSync, unlinkSync } from "node:fs";
-import type { Run as HandlerRun } from "./public-run.ts";
-import { mainWithCoreRouting } from "./core-main.ts";
-import { fdSink } from "../core/fd-sink.ts";
-import { planPublicInvocation } from "../core/writer-plan.ts";
-export { fdSink } from "../core/fd-sink.ts";
-import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
-import { historyBookkeeping, historyDays, historyProjection, isHistoryFailure, isHistorySink, openHistory, resolveHistory, retainHistory, type HistoryConfig, type HistoryPlan, type HistoryProjection, type HistorySink } from "./history.ts";
-import { captureConsole } from "./console-capture.ts";
-import { plain, unwritableClause, unwritablePlain } from "./exact.ts";
-import { computeInvPlain, type InputDecl } from "./inv.ts";
-import { bookkeepingFor, chooseLocation, isLocationFailure, type Bookkeeping } from "./location.ts";
-import { carriesSecret, classifySecrets, collectSecretValues, redactArgv, scrub, scrubPlain } from "./redact.ts";
-import { ParleyRedactionConflict, Run, SCHEMA_IDS, type Record_, type SchemaRef, type Sink } from "./run.ts";
-import { SCHEMAS } from "../schemas.ts";
+import { closeSync, openSync, readSync, readdirSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
 import type { CommandEffects, EmittedType as Emitted } from "../messages.generated.ts";
-import { PLACEHOLDER_RUN_ID, readClock, ulid } from "./ulid.ts";
+import { mainWithCoreRouting } from "./core-main.ts";
+import type { HistoryConfig, HistorySink } from "./history.ts";
+import type { InputDecl } from "./inv.ts";
+import type { Bookkeeping } from "./location.ts";
+import type { Run as HandlerRun } from "./public-run.ts";
+import type { Run, Record_, Sink } from "./run.ts";
+export { fdSink } from "../core/fd-sink.ts";
 
 /** A command's declared effects (spec §4.3): `parley-vous.command`'s `effects` without the bookkeeping the writer adds. */
 export type Effects = Omit<CommandEffects, "bookkeeping">;
@@ -101,9 +93,6 @@ export interface MainOptions {
   history?: HistorySink | null | HistoryConfig;
 }
 
-const WRITER_SCHEMAS: SchemaRef[] = Object.values(SCHEMA_IDS);
-/** A command's error types when it declares none: what the writer itself can put on stderr for it (§4.2). */
-const DEFAULT_ERRORS: readonly EmittedType[] = [SCHEMA_IDS.error, SCHEMA_IDS.startupFailed];
 /** Incomplete receipts (no end line) older than this are deletable by retention; younger ones may still be in flight. */
 const INCOMPLETE_GRACE_MS = 24 * 60 * 60 * 1000;
 
@@ -123,276 +112,6 @@ export interface OutputRouting {
   stderr?: Sink;
   failure?: { code: string; problem: string; remedy: string };
 }
-
-/** Internal entry point for routing that must be ready before any writer output. */
-export async function mainWithRouting(
-  spec: ToolSpec, argv: readonly string[], handler: Handler, opts: MainOptions,
-  route?: (cwd: string, secrets: ReadonlySet<string>) => OutputRouting,
-): Promise<number> {
-  const env = opts.env ?? process.env;
-  const cwd = resolve(opts.cwd ?? process.cwd());
-  // Every reading of the clock goes through `readClock` (ulid.ts): one that is not a time a run id
-  // can hold (an integer of milliseconds from 0 to 2^48-1), or a throw, is not believed and the
-  // system's reading is used, reading by reading. That decides the run id, every `t`, the history
-  // stream's day file and both retentions.
-  const clock = opts.now ?? Date.now;
-  const now = (): number => readClock(clock);
-  const plan = planPublicInvocation(spec, argv.slice(1), cwd);
-  const selection = plan.selection;
-  const human = selection?.human ?? plan.humanOnFailure;
-  const dryRun = selection?.dryRun ?? false;
-  const discovery = selection?.discovery ?? null;
-  const commandName = selection?.command;
-  const rest = selection?.args ?? [];
-  const names = Object.keys(spec.commands);
-  const command = commandName ? spec.commands[commandName]! : undefined;
-
-  // Declared secrets of every command: a value passed to the wrong command is still a secret (§5.3).
-  const allNames = classifySecrets(names.flatMap((n) => spec.commands[n]!.secrets ?? []));
-  const secretValues = collectSecretValues(argv, allNames, env);
-
-  let id = ulid(now());
-  for (let i = 0; i < 16 && carriesSecret(id, secretValues); i++) id = ulid(now());
-
-  // When no run id free of a declared secret could be chosen, the one startup line names the public
-  // placeholder, never a candidate that would print the secret (spec §3.2, flyingrobots/parley-vous#222).
-  const unfree = carriesSecret(id, secretValues);
-  // Routing may notify the application before the writer has a receipt.
-  const capture = captureConsole();
-  const release = capture.release;
-  let routing: OutputRouting | undefined;
-  try { routing = route?.(cwd, secretValues); }
-  catch (error) { release(); throw error; }
-  const stdout = (routing ? routing.stdout : opts.stdout) ?? fdSink(1);
-  const stderr = (routing ? routing.stderr : opts.stderr) ?? fdSink(2);
-  const fail = (code: string, problem: string, remedy: string): number => {
-    release();
-    const line = { event: "startup.failed", t: now(), seq: 0, run: unfree ? PLACEHOLDER_RUN_ID : id, tool: spec.name, v: spec.version, code, problem: scrubText(problem, secretValues), remedy, _schema: SCHEMA_IDS.startupFailed };
-    try { stderr.write(human ? `startup failed ${code}: ${line.problem} (${remedy})\n` : JSON.stringify(line) + "\n"); } catch { /* nothing else can be said */ }
-    return 3;
-  };
-
-  if (routing?.failure) return fail(routing.failure.code, routing.failure.problem, routing.failure.remedy);
-  if (unfree) return fail("startup.secret_in_path", "no run id free of a declared secret value could be chosen", "do not pass a value this short as a declared secret");
-  // The bootstrap line's identity fields are never scrubbed. The tool's name and version are public
-  // and printed on every startup line regardless, so a secret inside them is not protectable and
-  // the run proceeds; a session is caller-supplied and can be withheld, so one carrying a secret
-  // is a startup failure (the startup line omits it).
-  const sessionEarly = opts.session ?? env.PARLEY_VOUS_SESSION;
-  if (sessionEarly && carriesSecret(sessionEarly, secretValues)) return fail("startup.secret_in_identity", "the session id contains a declared secret value and cannot be printed", "supply a session id that does not contain the secret");
-  if (!commandName && discovery === null) return fail("startup.unknown_command", `no command named; commands are ${names.join(", ")}`, `name one of: ${names.join(", ")}`);
-
-  // Declared credential sources, resolved before the head (§5.3); a throwing resolver means "not present".
-  const presentSources: string[] = [];
-  for (const s of selection?.sources ?? []) { try { if (await spec.sources?.[s]?.()) presentSources.push(s); } catch { /* not present */ } }
-  const presentEnv = allNames.env.filter((n) => env[n] !== undefined);
-
-  const location = chooseLocation({ cwd, run: id, env, home: opts.home ?? homedir(), secrets: secretValues });
-  if (isLocationFailure(location)) return fail(location.code, location.problem, location.remedy);
-
-  // The shared history stream (§8): opt-in, and unable to fail the run. With none configured
-  // nothing below it happens, so the run is the run that existed before the stream did.
-  let history: HistorySink | undefined;
-  let historyPlan: HistoryPlan | null = null;
-  let historyWarning: { code: string; problem: string; remedy: string } | undefined;
-  const historyConfig: HistoryConfig = opts.history === undefined ? {} : opts.history === null ? { sink: null } : isHistorySink(opts.history) ? { sink: opts.history } : opts.history;
-  if (historyConfig.sink !== undefined) history = historyConfig.sink ?? undefined;
-  else {
-    historyPlan = resolveHistory(env, opts.home ?? homedir(), now());
-    if (historyPlan) {
-      const opened = openHistory(historyPlan, secretValues);
-      if (isHistoryFailure(opened)) { historyWarning = opened; historyPlan = null; }
-      else history = opened;
-    }
-  }
-
-  // Everything the tool supplies before the bootstrap line can throw; a throw here is a startup failure (§3.2), not a stack trace.
-  let resolvedRaw: Record<string, unknown>, inputs: InputDecl[];
-  try {
-    resolvedRaw = discovery ? { discovery, command: commandName } : await (opts.resolved ?? ((a, c) => ({ command: c, args: a })))(rest, commandName!);
-    inputs = discovery || !command ? [] : await (opts.inputs ?? (() => []))(rest, commandName!);
-    // `resolved` goes into the head and into `inv`. It is taken once as the serialiser would
-    // write it, so the head, the scrub and the identity are of one form: a hook is applied here
-    // and nowhere later. A `bigint` in it is written as exact digits; one the writer could not
-    // read back, or a number that is not finite, is refused here, where it is still a startup
-    // failure.
-    resolvedRaw = plain(resolvedRaw, "resolved") as Record<string, unknown>;
-    if (resolvedRaw === null || typeof resolvedRaw !== "object" || Array.isArray(resolvedRaw)) throw new TypeError("resolved is not an object once written as JSON");
-    const why = unwritablePlain(resolvedRaw);
-    if (why) throw new TypeError(`resolved carries ${unwritableClause(why)}`);
-  } catch (e) {
-    try { closeSync(location.fd); unlinkSync(location.receiptPath); } catch { /* the reservation is gone either way */ }
-    try { history?.close(); } catch { /* the stream was already gone */ }
-    const err = e instanceof Error ? e : new Error(String(e));
-    return fail("startup.arguments_invalid", `the arguments could not be interpreted: ${err.message || err.name}`, "fix the arguments; see the command's --help");
-  }
-
-  const sessionRaw = opts.session ?? env.PARLEY_VOUS_SESSION;
-  const session = sessionRaw ? sessionRaw : undefined;
-  const resolvedPointers: string[] = [];
-  const resolved = scrubPlain(resolvedRaw, secretValues, "", resolvedPointers);
-  const { argv: argvRedacted, indexes: argvIndexes } = redactArgv(argv, secretValues, allNames.flags);
-  const inputPointers: string[] = [];
-  // `path` and `role` are the writer's field names here and are never renamed; their values are the tool's and are scrubbed.
-  const inputDescriptors = scrub(inputs.map((i) => ({ path: i.path, ...(i.role ? { role: i.role } : {}) })), secretValues, "", inputPointers, { keys: false }) as { path: string; role?: string }[];
-  const inputIndexes = inputPointers.map((p) => Number(p.split("/")[1]));
-  const redacted: Record<string, unknown> = {};
-  if (argvIndexes.length) redacted.argv = argvIndexes;
-  if (resolvedPointers.length) redacted.resolved = resolvedPointers;
-  if (inputIndexes.length) redacted.inputs = [...new Set(inputIndexes)];
-  // The head writes `redacted` as built here (Run.head), so the two lists of names are scrubbed
-  // here, as the head's scrub used to scrub them; the indexes and pointers above need none.
-  if (presentEnv.length) redacted.env = scrub(presentEnv, secretValues);
-  if (presentSources.length) redacted.sources = scrub(presentSources, secretValues);
-  const headRedacted = Object.keys(redacted).length > 0;
-  const inv = inputs.length === 0 && command ? computeInvPlain({ tool: spec.name, v: spec.version, command: commandName!, resolved, inputs: [] }) : undefined;
-
-  // The projection of §8 exists only when there is both a stream to narrow and a transform to
-  // narrow it with: a transform with no stream configured changes nothing, as the stream itself
-  // changes nothing when it is not configured.
-  const schemas = declaredSchemas(spec);
-  const projection: HistoryProjection | undefined = history !== undefined && historyConfig.transform !== undefined
-    ? scrubbedName(historyProjection({ transform: historyConfig.transform, name: historyConfig.name }, schemas), secretValues)
-    : undefined;
-
-  const run = new Run({
-    tool: spec.name, v: spec.version, id, session, dryRun, stdout, stderr, receiptFd: location.fd, receiptPath: location.receiptPath, receiptDir: location.receiptDir,
-    secretValues, now, cwd, command: commandName ?? discovery!, resolved, inputs, headRedacted, human: human ? spec.human ?? (() => null) : undefined, humanVerbatim: spec.humanVerbatim === true, history, projection, schemas,
-  });
-
-  // From here the run has a receipt and, once the next call returns, a bootstrap line, so it
-  // closes with `end` whatever happens (spec §3.3): nothing below may escape `main`, and `main`
-  // returns a status instead of rejecting. `conduct` is everything the run does; what it throws
-  // is the writer's own failure, or the failure of its report of the tool's.
-  const progress = { reporting: false };
-  let writerFailed = false, unreported = false, threwAfterEnd = false;
-
-  /**
-   * The tool's throw as the writer's own `uncaught.exception` (spec §6): writer-built, so no
-   * declared secret can rename its fields or have it withheld, while the exception's name, message
-   * and stack are scrubbed like any other text of the tool's (flyingrobots/parley#161).
-   */
-  const reportUncaught = (e: unknown, where: string, whose: string): void => {
-    progress.reporting = true;
-    const err = e instanceof Error ? e : new Error(String(e));
-    run.writerError({ code: "uncaught.exception", problem: `uncaught ${err.name}${where}: ${err.message || "(no message)"}`, remedy: `${whose}; report it with the receipt at ${run.receiptPath}` }, { detail: { stack: stackOf(err) } });
-    progress.reporting = false;
-  };
-
-  const conduct = async (): Promise<void> => {
-    run.bootstrap(inv);
-    run.declareProjection();
-    const bookkeeping = [...bookkeepingFor(cwd, env, opts.home), ...(routing?.bookkeeping ?? []), ...(history ? historyBookkeeping(history) : [])];
-    run.head({
-      tool: spec.name, v: spec.version, ...(inv ? { inv } : {}), ...(session ? { session } : {}),
-      argv: argvRedacted, resolved, ...(headRedacted ? { redacted } : {}), inputs: inputDescriptors,
-      effects: command ? { ...command.effects, bookkeeping } : { reads: [], writes: [], network: false, idempotent: true, bookkeeping },
-      ...(dryRun ? { dry_run: true } : {}),
-    });
-    run.flushDeferredFailures();
-    capture.attach({
-      get ended() { return run.ended; },
-      write(method, text) { run.writerStep("captured console output", `a library called console.${method}; stdout and stderr carry only protocol lines (§1.2), so the text is kept here`, { method, text }); },
-    });
-    if (run.sinkFailed) return;
-    if (location.warning) run.writerWarning(location.warning);
-    if (historyWarning) run.writerWarning(historyWarning);
-    run.noteProjection();
-
-    retain(run, location.receiptDir, spec.retention.count, dryRun, now(), undefined, run.writerStep.bind(run));
-    if (history) retainStream(run, history.dir, historyPlan?.days ?? historyDays(env), dryRun, now(), basename(history.path));
-
-    if (discovery) {
-      try { discover(run, spec, discovery, commandName, bookkeeping); } catch (e) {
-        if (!run.ended && !(e instanceof ParleyRedactionConflict)) reportUncaught(e, " during discovery", "this is a defect in the tool's declaration");
-      }
-      return;
-    }
-
-    try {
-      await handler(run, [...rest]);
-    } catch (e) {
-      if (run.ended) { threwAfterEnd = true; return; }
-      // A record redaction made invalid was already reported by the writer, under its own code and
-      // without the value (§5.3, flyingrobots/parley#131); an uncaught.exception beside it would
-      // say the same thing twice. The run closes with 4.
-      if (!(e instanceof ParleyRedactionConflict)) reportUncaught(e, "", "this is a defect in the tool");
-    }
-  };
-
-  try {
-    await conduct();
-  } catch (e) {
-    writerFailed = true;
-    // The tool failed and the line that says so could not be built or written.
-    unreported = progress.reporting;
-    try {
-      if (!run.ended) run.writerError({ code: "uncaught.writer_failure", problem: `the writer itself failed: ${describeThrown(e)}`, remedy: `this is a defect in parley-vous; report it with the receipt at ${run.receiptPath}` }, { detail: { stack: stackOf(e) } });
-    } catch { unreported = true; /* nothing more can be said; the status says it */ }
-  } finally {
-    release();
-  }
-  // A handler that threw after ending the run failed after the last line that could say so.
-  if (run.ended) return threwAfterEnd ? 4 : run.status ?? 4;
-  // A failure that could not be reported is protocol output that could not be written: 4, not
-  // the 2 of a failure that was reported (spec §3.4).
-  try { return run.end(writerFailed && unreported ? 4 : undefined); } catch { return 4; }
-}
-
-/** A thrown value in a few words, for the writer's own failure line. Never throws: a value that cannot be described is said to be that. */
-function describeThrown(e: unknown): string {
-  try {
-    if (e instanceof Error) return `${e.name}: ${e.message || "(no message)"}`;
-    return String(e);
-  } catch { return "a thrown value that could not be described"; }
-}
-
-function stackOf(e: unknown): string | undefined {
-  try { return e instanceof Error && typeof e.stack === "string" ? e.stack : undefined; } catch { return undefined; }
-}
-
-/**
- * Every schema document this writer can validate a line against, by `id@version`, whether a
- * projected line (§8) or a record redaction changed (§5.3):
- * the drafts the package ships (spec §4.5) and the schemas the tool declared on its own emitted
- * and error types (§4.2). A pair outside this map cannot be re-validated, and the stream is not
- * where an unchecked projection goes.
- */
-function declaredSchemas(spec: ToolSpec): Map<string, Record<string, unknown>> {
-  const out = new Map<string, Record<string, unknown>>();
-  for (const s of SCHEMAS) out.set(`${s.id}@${s.version}`, s.schema);
-  for (const c of Object.values(spec.commands)) {
-    for (const t of [...c.emits, ...(c.errors ?? [])]) if (t.schema) out.set(`${t.id}@${t.version}`, t.schema);
-  }
-  return out;
-}
-
-function discover(run: Run, spec: ToolSpec, discovery: "schema" | "help", commandName: string | undefined, bookkeeping: Bookkeeping[]): void {
-  const names = Object.keys(spec.commands);
-  {
-    const which = discovery === "help" && commandName ? [commandName] : names;
-    for (const name of which) {
-      const c = spec.commands[name]!;
-      run.describe({ event: "command", name, intent: c.intent, effects: { ...c.effects, bookkeeping }, secrets: [...(c.secrets ?? [])], emits: [...c.emits, ...(c.errors ?? DEFAULT_ERRORS)].map(({ id, version }) => ({ id, version })) }, SCHEMA_IDS.command);
-    }
-    const types = new Map<string, EmittedType>();
-    const add = (t: EmittedType) => { const k = `${t.id}@${t.version}`; if (!types.has(k)) types.set(k, t); };
-    for (const name of which) { const c = spec.commands[name]!; c.emits.forEach(add); (c.errors ?? DEFAULT_ERRORS).forEach(add); }
-    if (discovery === "schema") WRITER_SCHEMAS.forEach(add);
-    for (const t of types.values()) {
-      const doc = t.schema ?? SCHEMAS.find((s) => s.id === t.id && s.version === t.version)?.schema;
-      // The writer's own warning, so writer-built: its code and field names are not scrubbed.
-      if (!doc) { run.writerWarning({ code: "schema.unavailable", problem: `no schema document for ${t.id}@${t.version}`, remedy: "declare the schema on the emitted type" }); continue; }
-      run.describe({ event: "schema", id: t.id, version: t.version, schema: doc }, SCHEMA_IDS.schema, "schema");
-    }
-    run.end(0);
-  }
-}
-
-/** A projection whose name is scrubbed, as any other text of the tool's is: it is written on the stream's opening line and in every warning that names the transform. */
-function scrubbedName(p: HistoryProjection, values: ReadonlySet<string>): HistoryProjection { return { ...p, name: scrubText(p.name, values) }; }
-
-function scrubText(s: string, values: ReadonlySet<string>): string { return scrub(s, values) as string; }
 
 /** A receipt's size and mtime, as a comparable key and the mtime in milliseconds, or null when it is gone. */
 function observe(path: string): { key: string; mtime: number } | null {
@@ -488,26 +207,5 @@ export function retain(run: Pick<Run, "id" | "tool" | "step">, receiptDir: strin
   }
   step(`retention: deleted ${deleted.length} receipt bundle(s)`, `${files.length} of this tool's receipts exceeded the retention count of ${count}; the oldest completed bundles are deleted with their sidecars (§5.1)`, { receipts: deleted });
 }
-
-/**
- * §5.1 for the shared history stream (§8): keep `days` daily segments, today's included, and
- * delete the rest whole, because an append-only file with concurrent writers can be expired by
- * unlinking a segment nobody is writing to and cannot be expired by rewriting. Recorded as a
- * decision, like the receipt's retention, and skipped on a dry run.
- */
-function retainStream(run: Run, dir: string, days: number, dryRun: boolean, at: number, open: string): void {
-  // The open segment is never retention's to delete: it was chosen from an earlier reading than `at`.
-  const segments = retainHistory(dir, days, at, dryRun, open);
-  if (!segments.length) return;
-  if (dryRun) { run.writerStep(`history retention: would delete ${segments.length} segment(s)`, `the shared history stream keeps ${days} daily segment(s), today's included; a dry run performs no retention deletion (§4.3)`, { segments }); return; }
-  run.writerStep(`history retention: deleted ${segments.length} segment(s)`, `the shared history stream keeps ${days} daily segment(s), today's included; older segments are deleted whole, since an append-only file with concurrent writers cannot be rewritten safely (§5.1, §8)`, { segments });
-}
-
-// ---- console capture (§1.2) --------------------------------------------------------------
-// One saved copy of the real console, taken when the first capture starts; a stack of captures,
-// each bound to a run once that run's receipt exists and buffering until then. Every function
-// on console is routed into the receipt of the most recent capture that is still open. The real
-// console returns when the last capture releases. Direct writes to a file descriptor and timers
-// that fire after end are outside this net; the README names them as exceptions.
 
 export type { Bookkeeping };
