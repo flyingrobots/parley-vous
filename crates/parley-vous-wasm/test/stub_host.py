@@ -588,6 +588,9 @@ class Probe:
     def bridge_start(self, declaration: bytes, configuration: bytes) -> bytes:
         return self._bridge("start", [*self.mem.put_bytes(declaration), *self.mem.put_bytes(configuration)])
 
+    def bridge_capture(self, run: int, request: bytes) -> bytes:
+        return self._bridge("capture", [_unsigned(run, 32, "run handle"), *self.mem.put_bytes(request)])
+
     def bridge_uncaught(self, run: int, request: bytes) -> bytes:
         return self._bridge("uncaught", [_unsigned(run, 32, "run handle"), *self.mem.put_bytes(request)])
 

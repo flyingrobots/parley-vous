@@ -280,3 +280,28 @@ fn captured_output_is_a_receipt_only_writer_step_even_when_a_secret_names_a_fiel
         assert_eq!(value(b.end(&mut w.host(), 1, 0))["status"], 0);
     }
 }
+
+#[test]
+fn live_capture_checks_its_source_and_writes_only_to_an_open_run() {
+    let mut b = Bridge::new();
+    let mut w = World::new();
+    super::started(&mut b, &mut w);
+    let saved = w.files();
+    let bad = value(b.capture(
+        &mut w.host(),
+        1,
+        br#"{"contract":"stdout_v1","method":"log","text":"private"}"#,
+    ));
+    assert_eq!(super::pointers(&bad), ["/method"]);
+    assert_eq!(w.files(), saved);
+    assert_eq!(value(b.end(&mut w.host(), 1, 0))["status"], 0);
+    let request = br#"{"contract":"stdout_v1","text":"private"}"#;
+    assert_eq!(
+        code(&value(b.capture(&mut w.host(), 1, request))),
+        "write.after_end"
+    );
+    assert_eq!(
+        code(&value(b.capture(&mut w.host(), 17, request))),
+        "bridge.unknown_handle"
+    );
+}

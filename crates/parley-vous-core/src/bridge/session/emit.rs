@@ -14,6 +14,43 @@ use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{self, CapturedFailure, Emitted, Record, Refusal, Scrub};
 
 impl Bridge {
+    /// Records text captured by the package in a receipt-only writer step. Callers cannot
+    /// choose the event's fields or its route.
+    pub fn capture<F: Filesystem, E, C: Clock, R, S: Streams>(
+        &mut self,
+        host: &mut Host<'_, F, E, C, R, S>,
+        run: u32,
+        bytes: &[u8],
+    ) -> Vec<u8> {
+        let Some(open) = self.runs.get_mut(&run) else {
+            return emit_outcome(outcome::code(outcome::UNKNOWN_HANDLE), None);
+        };
+        let request = match payload::read(bytes, &payload::CAPTURE_REQUEST) {
+            Ok(request) => request,
+            Err(refused) => return emit_outcome(refused, None),
+        };
+        if !crate::bridge::capture::method_valid(&request) {
+            return emit_outcome(
+                outcome::pointing(
+                    outcome::PAYLOAD_INVALID,
+                    alloc::vec![String::from("/method")],
+                ),
+                None,
+            );
+        }
+        match crate::bridge::capture::write(&mut open.run, host, &request) {
+            Ok(written) => emit_outcome(
+                outcome::code(if written.receipt {
+                    outcome::RECORD_WRITTEN
+                } else {
+                    outcome::RECORD_UNCONFIRMED
+                }),
+                Some(&written),
+            ),
+            Err(refused) => emit_outcome(outcome::refusal(&refused, ""), None),
+        }
+    }
+
     /// Reports one of the closed writer diagnostics. The package supplies its explanation,
     /// remedy and receipt-only trace. The writer owns the schema, event identity and stderr route.
     pub fn uncaught<F: Filesystem, E, C: Clock, R, S: Streams>(

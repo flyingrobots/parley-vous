@@ -47,6 +47,8 @@ def make(core: Probe, call: Dict[str, Any]) -> str:
         result = core.bridge_identity()
     elif op == "start":
         result = core.bridge_start(payload(call["declaration"]), payload(call["configuration"]))
+    elif op == "capture":
+        result = core.bridge_capture(call["run"], payload(call["request"]))
     elif op == "uncaught":
         result = core.bridge_uncaught(call["run"], payload(call["request"]))
     elif op == "input":
@@ -91,7 +93,7 @@ class TheCallScript(unittest.TestCase):
         cls.results = [make(core, call) for call in CALLS]
 
     def test_each_result_byte_for_byte(self) -> None:
-        self.assertEqual(len(self.results), 56)
+        self.assertEqual(len(self.results), 57)
         self.assertEqual("".join(r + "\n" for r in self.results), fixture("results.jsonl"))
 
     def test_stdout_and_stderr(self) -> None:

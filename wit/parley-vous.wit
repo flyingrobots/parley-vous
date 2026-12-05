@@ -246,6 +246,8 @@ interface bridge {
   /// `startup.` code (status 3) and `run.abandoned` (status 4) are runs already over, with no handle.
   /// After the receipt head, apply any declared retention.count and the active history stream’s
   /// retention before discovery or handler entry. The core enforces host capabilities and dry runs.
+  /// Optional presentSources carries only the selected command’s resolved source names.
+  /// Buffered captured output is written after the head and before retention or discovery.
   start: func(declaration: list<u8>, configuration: list<u8>) -> list<u8>;
   /// Writes one record of the open run `run`, an `EmitRequest` (the record, with its `_schema` pair
   /// and no `t`, `seq` or `run`, the route and optional `receiptExtra` members). The `EmitOutcome`
@@ -253,6 +255,9 @@ interface bridge {
   /// stored beside the receipt. Both inputs are caller data subject to the run's redaction rules.
   /// A refusal is the writer's code, with the run as the writer leaves it.
   emit: func(run: run-handle, request: list<u8>) -> list<u8>;
+  /// Records captured output in the receipt alone. CaptureRequest selects a console method or
+  /// Python stream and supplies its text. EmitOutcome carries the scrubbed receipt.step.
+  capture: func(run: run-handle, request: list<u8>) -> list<u8>;
   /// Reports a package diagnostic from UncaughtRequest, returning an EmitOutcome.
   /// The versioned contract selects the writer's fixed handler, writer-failure or exit code.
   /// Optional JavaScript stack or Python traceback text is scrubbed and kept in the receipt.

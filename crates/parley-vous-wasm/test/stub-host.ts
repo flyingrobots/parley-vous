@@ -120,6 +120,7 @@ export interface Conformance {
 export interface Bridge {
   identity(): Uint8Array;
   start(declaration: Uint8Array, configuration: Uint8Array): Uint8Array;
+  capture(run: number, request: Uint8Array): Uint8Array;
   uncaught(run: number, request: Uint8Array): Uint8Array;
   input(run: number, request: Uint8Array): Uint8Array;
   emit(run: number, request: Uint8Array): Uint8Array;
@@ -564,6 +565,7 @@ export function instantiate(module: WebAssembly.Module, ports: Ports): Core {
   const bridge: Bridge = {
     identity: () => viaBridge("identity", []),
     start: (declaration, configuration) => viaBridge("start", [...mem.putBytes(declaration), ...mem.putBytes(configuration)]),
+    capture: (handle, request) => viaBridge("capture", [run(handle), ...mem.putBytes(request)]),
     uncaught: (handle, request) => viaBridge("uncaught", [run(handle), ...mem.putBytes(request)]),
     input: (handle, request) => viaBridge("input", [run(handle), ...mem.putBytes(request)]),
     emit: (handle, request) => viaBridge("emit", [run(handle), ...mem.putBytes(request)]),
