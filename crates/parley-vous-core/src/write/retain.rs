@@ -340,6 +340,11 @@ pub enum StrandCause {
     /// a new sidecar directory at the stem: the old sidecars stay aside, both are evidence, and
     /// merging them is an operator's task.
     WriterResumed,
+    /// Sidecars whose receipt was not quarantined with them (no `.held` under their token):
+    /// whose they are cannot be proven, since two invocations can write byte-identical heads
+    /// with the same run id, so they are never restored automatically and are left for an
+    /// operator.
+    ReceiptNotQuarantined,
 }
 
 /// Why a receipt could be deleted (spec §5.1).
@@ -347,9 +352,13 @@ pub enum StrandCause {
 pub enum EligibleBy {
     /// It is complete: its last line is a newline-terminated `end`.
     Completed,
-    /// It is incomplete and has gone unmodified for more than 24 hours by the filesystem's
-    /// clock: its run is treated as crashed.
+    /// It is incomplete (its last line is whole and not `end`) and has gone unmodified for more
+    /// than 24 hours by the filesystem's clock: its run is treated as crashed.
     Idle,
+    /// Its last line is longer than retention reads to verify an `end`, so whether it is
+    /// complete is not known; it has gone unmodified for more than 24 hours by its modification
+    /// time, which alone makes it eligible.
+    IdleCompletionUnverified,
 }
 
 /// Where a host error stopped a pass.

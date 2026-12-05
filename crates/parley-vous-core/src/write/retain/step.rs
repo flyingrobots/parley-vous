@@ -43,6 +43,7 @@ fn cause_name(cause: StrandCause) -> &'static str {
         StrandCause::InspectionFailed => "inspection_failed",
         StrandCause::HostError => "host_error",
         StrandCause::WriterResumed => "writer_resumed",
+        StrandCause::ReceiptNotQuarantined => "receipt_not_quarantined",
     }
 }
 
@@ -57,6 +58,9 @@ fn cause_text(cause: StrandCause) -> &'static str {
             "it, or the receipt it would go back behind, could not be inspected"
         }
         StrandCause::HostError => "a host error refused to give it its name back",
+        StrandCause::ReceiptNotQuarantined => {
+            "their receipt was not quarantined with them, so whose they are cannot be proven, and an operator must decide"
+        }
         StrandCause::WriterResumed => {
             "its writer resumed (the stem was reoccupied by a new sidecar directory of the same run), so an operator must merge the two"
         }
@@ -319,6 +323,7 @@ fn note_routes(
             let name = match route {
                 EligibleBy::Completed => "completed",
                 EligibleBy::Idle => "idle",
+                EligibleBy::IdleCompletionUnverified => "idle_completion_unverified",
             };
             entry.insert(
                 String::from("eligible_by"),

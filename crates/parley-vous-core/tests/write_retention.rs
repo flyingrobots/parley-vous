@@ -93,6 +93,8 @@ struct Start<'a> {
     secrets: &'a [&'a str],
     /// The head's `resolved` holds one value this many bytes long.
     resolved_bytes: usize,
+    /// A `note` member on the `delete` bookkeeping entry, beside its `op` and `scope`.
+    delete_note: Option<&'a str>,
 }
 
 fn tool(name: &str, seed: u64) -> Start<'_> {
@@ -103,13 +105,26 @@ fn tool(name: &str, seed: u64) -> Start<'_> {
         delete: Some("/work/.parley-vous/receipts/"),
         secrets: &[],
         resolved_bytes: 0,
+        delete_note: None,
     }
 }
 
 fn effects(delete: Option<&str>) -> HeadEffects {
+    effects_noted(delete, None)
+}
+
+/// [`effects`], with `note` as a member of the `delete` entry.
+fn effects_noted(delete: Option<&str>, note: Option<&str>) -> HeadEffects {
     let mut bookkeeping = vec![json!({"op": "create", "scope": "/work/.parley-vous/receipts/"})];
     if let Some(scope) = delete {
-        bookkeeping.push(json!({"op": "delete", "scope": scope}));
+        let mut entry = json!({"op": "delete", "scope": scope});
+        if let Some(note) = note {
+            entry
+                .as_object_mut()
+                .unwrap()
+                .insert("note".into(), json!(note));
+        }
+        bookkeeping.push(entry);
     }
     let mut extra = Map::new();
     extra.insert("bookkeeping".into(), Value::Array(bookkeeping));
@@ -168,7 +183,7 @@ fn start<F: Filesystem>(w: &mut World<F>, how: Start<'_>) -> Run {
             argv: &argv,
             resolved: &resolved,
             inputs: &[],
-            effects: effects(how.delete),
+            effects: effects_noted(how.delete, how.delete_note),
             dry_run: how.dry_run,
         },
         &declared,
@@ -504,6 +519,9 @@ struct Racing {
     /// At the first look at a receipt under its quarantine name, its writer resumes: it appends
     /// to the receipt, and makes a new sidecar directory at the stem.
     resume_at_check: Cell<bool>,
+    /// At the first look at a receipt under its quarantine name, its writer resumes in the real
+    /// order: it makes a new sidecar at the stem, and has not appended yet.
+    stem_reoccupied_at_check: Cell<bool>,
     /// What the receipt's run appends at the `nth` look, when `replace` is `None`: a step line
     /// unless this says otherwise.
     append_bytes: Option<Vec<u8>>,
@@ -540,6 +558,7 @@ impl Racing {
             newcomer_between_renames: false,
             file_at_stem_before_move: false,
             resume_at_check: Cell::new(false),
+            stem_reoccupied_at_check: Cell::new(false),
             append_bytes: None,
             crash_after_rename: None,
             renames: Cell::new(0),
@@ -716,6 +735,17 @@ impl Filesystem for Racing {
                 }
                 fs.set_time(at(0));
             }
+        }
+        if relative.starts_with(".retention-")
+            && relative.strip_suffix(".held").is_some()
+            && self.stem_reoccupied_at_check.replace(false)
+        {
+            let mut fs = self.inner.borrow_mut();
+            let stem = self.name.strip_suffix(".jsonl").unwrap();
+            fs.create_dir_all(&format!("{DIR}/{stem}"), Access::OwnerOnly)
+                .unwrap();
+            fs.create_new(&format!("{DIR}/{stem}/2.json"), b"new", Access::OwnerOnly)
+                .unwrap();
         }
         if relative.starts_with(".retention-")
             && relative.strip_suffix(".held").is_some()
@@ -2079,7 +2109,9 @@ fn crash_and_recover(crash: Crash) -> (Retained, MemoryFilesystem) {
     (retained, fs)
 }
 
-// Contract: a crash after the sidecars moved aside, before the receipt: both are whole again.
+// Contract: a crash after the sidecars moved aside, before the receipt: nothing is lost. Round 14,
+// finding 2: the receipt was never quarantined with them, so whose they are cannot be proven:
+// they stay aside, stranded for an operator, and the receipt is untouched.
 #[test]
 fn a_crash_after_the_sidecars_moved_aside_loses_nothing() {
     let (retained, fs) = crash_and_recover(Crash::Rename(1));
@@ -2088,8 +2120,17 @@ fn a_crash_after_the_sidecars_moved_aside_loses_nothing() {
         "{:?}",
         retained.recovery
     );
-    assert!(exists(&fs, &format!("{DIR}/{}/1.json", rid("SWAP"))));
-    assert_eq!(quarantined(&fs), Vec::<String>::new());
+    let aside = quarantined(&fs);
+    assert_eq!(aside.len(), 1, "{aside:?}");
+    assert!(exists(&fs, &format!("{DIR}/{}/1.json", aside[0])));
+    assert_eq!(
+        retained.recovery.stranded,
+        vec![Stranded {
+            receipt: rid("SWAP"),
+            quarantined_as: aside[0].clone(),
+            cause: StrandCause::ReceiptNotQuarantined,
+        }]
+    );
 }
 
 // Contract: a crash after the receipt moved aside too: both are whole again.
@@ -2119,13 +2160,14 @@ fn a_crash_after_the_receipt_was_deleted_keeps_its_sidecars_stranded() {
         vec![Stranded {
             receipt: rid("SWAP"),
             quarantined_as: aside[0].clone(),
-            cause: StrandCause::OwnershipUnconfirmed,
+            cause: StrandCause::ReceiptNotQuarantined,
         }]
     );
 }
 
 // Contract clause C: a crash during recovery, after the receipt went back and before its
-// sidecars: a later pass gives the sidecars back too.
+// sidecars: nothing is lost. Round 14, finding 2: the sidecars are then alone under their token,
+// so a later pass leaves them stranded for an operator, never restoring them on a digest alone.
 #[test]
 fn a_crash_during_recovery_loses_nothing() {
     let mut fs = memory();
@@ -2164,12 +2206,17 @@ fn a_crash_during_recovery_loses_nothing() {
         "{:?}",
         retained.recovery
     );
-    assert!(
-        exists(&fs, &format!("{DIR}/{}/1.json", rid("SWAP"))),
-        "{:?}",
-        retained.recovery
+    let aside = quarantined(&fs);
+    assert_eq!(aside.len(), 1, "{aside:?} {:?}", retained.recovery);
+    assert!(exists(&fs, &format!("{DIR}/{}/1.json", aside[0])));
+    assert_eq!(
+        retained.recovery.stranded,
+        vec![Stranded {
+            receipt: rid("SWAP"),
+            quarantined_as: aside[0].clone(),
+            cause: StrandCause::ReceiptNotQuarantined,
+        }]
     );
-    assert_eq!(quarantined(&fs), Vec::<String>::new());
 }
 
 /// Every entry beneath the receipt directory, with a file's bytes, except the receipts of `skip`.
@@ -2668,7 +2715,7 @@ fn sidecars_aside_behind_another_runs_receipt_stay_stranded() {
         vec![Stranded {
             receipt: rid("SWAP"),
             quarantined_as: aside,
-            cause: StrandCause::OwnershipUnconfirmed,
+            cause: StrandCause::ReceiptNotQuarantined,
         }]
     );
 }
@@ -2999,7 +3046,9 @@ fn decision_over_split_tokens(dry_run: bool) -> (&'static str, String) {
 // does where recovery spans two tokens for one stem.
 #[test]
 fn a_dry_run_decides_as_a_live_pass_where_a_bundle_is_split_across_tokens() {
-    let expected = format!("2 [] spared [{:?}]", file("SPLIT"));
+    // Round 14, finding 2: the sidecars under the later token are alone, so they are stranded
+    // and the stem is a conflict: the receipt is spared as conflicted, not as a stranger.
+    let expected = String::from("2 [] spared []");
     assert_eq!(
         decision_over_split_tokens(false),
         ("Deleted", expected.clone())
@@ -3309,7 +3358,7 @@ fn a_host_error_in_recovery_stops_the_pass_before_the_scan() {
         (planted("SPLIT", "count") + END_LINE).as_bytes(),
         -2 * DAY_MS,
     );
-    let later = "f".repeat(32);
+    let later = TOKEN;
     plant_bytes(
         &mut w.fs,
         &format!(".retention-{later}-{stem}-{}.sidecars", owner("SPLIT")),
@@ -3439,7 +3488,7 @@ fn sidecars_aside_do_not_go_back_behind_another_tools_receipt_with_the_same_run_
         vec![Stranded {
             receipt: rid("SAME"),
             quarantined_as: aside[0].clone(),
-            cause: StrandCause::OwnershipUnconfirmed,
+            cause: StrandCause::ReceiptNotQuarantined,
         }]
     );
 }
@@ -3633,7 +3682,7 @@ fn sidecars_aside_do_not_go_back_behind_another_head_of_the_same_tool_and_run() 
         vec![Stranded {
             receipt: rid("SAME"),
             quarantined_as: aside[0].clone(),
-            cause: StrandCause::OwnershipUnconfirmed,
+            cause: StrandCause::ReceiptNotQuarantined,
         }]
     );
 }
@@ -3875,4 +3924,138 @@ fn a_huge_head_out_of_the_line_contract_is_not_counted() {
         RetentionOutcome::WithinCount { counted: 1 }
     );
     assert!(exists(&w.fs, &format!("{DIR}/{}", file("ODDORDER"))));
+}
+
+// Round 14, finding 1: a long head is validated whole, in bounded memory: one invalid byte
+// between the two windows read for identity makes it no head.
+#[test]
+fn a_huge_head_with_an_invalid_middle_is_not_counted() {
+    let mut w = world();
+    let head = huge_head("CORRUPT", "parley-vous.receipt.head", true);
+    let middle = head.len() / 2;
+    let mut bytes = head.into_bytes();
+    // An escape JSON does not have, in the middle of the long string.
+    bytes[middle] = b'\\';
+    bytes[middle + 1] = b'q';
+    bytes.extend_from_slice(END_LINE.as_bytes());
+    plant_bytes(&mut w.fs, &file("CORRUPT"), &bytes, -2 * DAY_MS);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    assert_eq!(
+        retained.outcome,
+        RetentionOutcome::WithinCount { counted: 1 }
+    );
+    assert!(exists(&w.fs, &format!("{DIR}/{}", file("CORRUPT"))));
+}
+
+// Round 14, finding 3: the final check compares the quarantined receipt's first-line digest with
+// the one taken before the move: another head swapped in under the name (same tool, length and
+// time) is put back, not deleted.
+#[test]
+fn another_head_swapped_in_before_the_move_is_not_deleted() {
+    let mut fs = memory();
+    plant(&mut fs, "SWAP", "count", -2 * DAY_MS, true);
+    let mut racing = Racing::new(fs, &file("SWAP"), 0);
+    let other = head_line_for("count", &rid("SWAP")).replace("\"t\":1", "\"t\":7");
+    racing.before_removal = Some((other.clone() + STEP_LINE + END_LINE).into_bytes());
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let fs = w.fs.inner.into_inner();
+    assert!(
+        fs.read(&format!("{DIR}/{}", file("SWAP")))
+            .is_ok_and(|b| b.starts_with(other.as_bytes())),
+        "{:?}",
+        retained.outcome
+    );
+    assert_eq!(quarantined(&fs), Vec::<String>::new());
+}
+
+// Round 14, finding 4: a writer that resumes in the real order (a new sidecar at the stem first,
+// its receipt not yet appended): the receipt goes back and nothing is deleted; the old sidecars
+// stay aside, stranded as such.
+#[test]
+fn a_writer_that_resumes_in_the_real_order_loses_nothing() {
+    let mut fs = memory();
+    plant(&mut fs, "IDLE", "count", -2 * DAY_MS, false);
+    sidecars(&mut fs, "IDLE", &["1.json"]);
+    let racing = Racing::new(fs, &file("IDLE"), 0);
+    racing.stem_reoccupied_at_check.set(true);
+    let mut w = world_on(racing);
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let fs = w.fs.inner.into_inner();
+    assert!(
+        exists(&fs, &format!("{DIR}/{}", file("IDLE"))),
+        "{:?}",
+        retained.outcome
+    );
+    assert_eq!(
+        fs.read(&format!("{DIR}/{}/2.json", rid("IDLE"))).unwrap(),
+        b"new"
+    );
+    let aside = quarantined(&fs);
+    assert_eq!(aside.len(), 1, "{aside:?}");
+    assert!(exists(&fs, &format!("{DIR}/{}/1.json", aside[0])));
+    let RetentionOutcome::Deleted {
+        receipts, stranded, ..
+    } = &retained.outcome
+    else {
+        panic!("{:?}", retained.outcome);
+    };
+    assert_eq!(receipts, &Vec::<String>::new());
+    assert_eq!(
+        stranded,
+        &vec![Stranded {
+            receipt: rid("IDLE"),
+            quarantined_as: aside[0].clone(),
+            cause: StrandCause::WriterResumed,
+        }]
+    );
+}
+
+// Round 14, finding 5: a secret in a member of the delete entry other than its `op` and `scope`
+// does not disable the declaration.
+#[test]
+fn a_secret_beside_the_delete_scope_does_not_disable_it() {
+    let mut w = world();
+    plant(&mut w.fs, "OLD", "count", -2 * DAY_MS, true);
+    let mut run = start(
+        &mut w,
+        Start {
+            secrets: &["hush"],
+            delete_note: Some("hush"),
+            ..tool("count", 1)
+        },
+    );
+    retain(&mut w, &mut run, 1);
+    assert!(!exists(&w.fs, &format!("{DIR}/{}", file("OLD"))));
+}
+
+// Round 14, finding 6: a last line longer than retention reads cannot be verified as `end`, so a
+// receipt deleted by its age is not called incomplete: its route says completion was not
+// verified.
+#[test]
+fn an_unverifiable_last_line_is_deleted_by_age_with_completion_unverified() {
+    let mut w = world();
+    let long_end = format!(
+        r#"{{"event":"end","t":3,"seq":3,"run":"R","status":0,"receipt":"/r","redacted":false,"pad":"{}","_schema":{{"id":"parley-vous.end","version":"1.0.0"}}}}"#,
+        "x".repeat(10_000)
+    ) + "\n";
+    plant_bytes(
+        &mut w.fs,
+        &file("LONGEND"),
+        (planted("LONGEND", "count") + &long_end).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let RetentionOutcome::Deleted {
+        receipts, routes, ..
+    } = &retained.outcome
+    else {
+        panic!("{:?}", retained.outcome);
+    };
+    assert_eq!(receipts, &vec![file("LONGEND")]);
+    assert_eq!(routes, &vec![EligibleBy::IdleCompletionUnverified]);
 }
