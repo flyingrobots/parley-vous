@@ -792,3 +792,6 @@ mod start_inputs;
 
 #[path = "bridge_api/history.rs"]
 mod history;
+
+#[path = "bridge_api/callbacks.rs"]
+mod callbacks;
