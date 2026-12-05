@@ -173,6 +173,8 @@ enum HistoryProjectionKind {
 enum DiagnosticContract {
   uncaught_v1
   writer_failure_v1
+  reporting_failure_v1
+  unreported_v1
   exit_v1
 }
 
@@ -224,10 +226,10 @@ type HookReply @parley_vous_payload @parley_vous_closed {
 }
 "A captured handler exception, writer failure or intercepted exit, reported by its adapter through the core-owned error builder."
 type UncaughtRequest @parley_vous_payload @parley_vous_closed {
-  "The versioned diagnostic kind. The writer selects uncaught.exception, uncaught.writer_failure or uncaught.exit from this closed set."
+  "The versioned failure kind. reporting_failure_v1 reports a writer failure after a required diagnostic was lost. unreported_v1 marks failed protocol delivery without writing a diagnostic. Both fix the terminal status at four."
   contract: DiagnosticContract!
-  "The exception explanation. The core owns the diagnostic code."
-  problem: String!
+  "The scrubbed explanation, required for every diagnostic. unreported_v1 accepts only contract."
+  problem: String @parley_vous_optional
   "Optional remediation, scrubbed as diagnostic text."
   remedy: String @parley_vous_optional
   "Optional receipt-only detail.stack. Mutually exclusive with traceback."
