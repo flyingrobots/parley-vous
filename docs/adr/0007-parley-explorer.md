@@ -1,6 +1,6 @@
 # ADR 0007: Should there be a Parley Explorer, an interactive history browser built on Bijou?
 
-Status: **proposed**, awaiting the owner's build or don't-build decision (flyingrobots/parley-vous#384). Nothing here is implemented. Written 2026-12-05 against `main` at `c576e9c6`.
+Status: **accepted** by the owner on 2026-12-05: build later, high priority, in a separate Bijou repository. Implementation: flyingrobots/parley-vous#441. This record is research; merging it does not build the capability.
 
 ## Contents
 
@@ -14,6 +14,7 @@ Status: **proposed**, awaiting the owner's build or don't-build decision (flying
 - [Options and cost](#options-and-cost)
 - [Limits of this record](#limits-of-this-record)
 - [The decision asked of the owner](#the-decision-asked-of-the-owner)
+- [The owner's decision](#the-owners-decision)
 
 ## Recommendation
 
@@ -146,3 +147,12 @@ The owner has three decisions to make:
 3. **Whether divergence is a core function.** Recommended: yes, as a core task beside the fold, whether or not the browser is built, since the CLI (#138) can use it too.
 
 If the answer to 1 is don't build, close #384. Decisions 2 and 3 still stand as questions for the CLI.
+
+## The owner's decision
+
+Ruled 2026-12-05: **build later, high priority, in a separate Bijou repository**. The capability is built in flyingrobots/parley-vous#441, under these constraints:
+
+- More than a log viewer: invocations, divergence, incomplete runs, query lenses, evidence loss and the underlying records.
+- One browsing session identity; record semantic queries and drill-downs, never keystrokes, mouse movement or incidental UI events.
+- No protocol changes solely for Explorer.
+- Direct drill-down (#432) and reader receipt retention (#435) come first.
