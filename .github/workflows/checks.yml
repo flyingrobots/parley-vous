@@ -59,7 +59,7 @@ jobs:
         run: bun test packages/parley-vous/test/write/interactive.test.ts
       - name: Pack and run the interactive writer in a clean Node 22 consumer
         run: |
-          bun run --cwd packages/parley-vous build:writer
+          bun run --cwd packages/parley-vous build:package
           npm pack --ignore-scripts --workspace parley-vous --pack-destination "$RUNNER_TEMP"
           version=$(node -p "require('./packages/parley-vous/package.json').version")
           export PARLEY_INTERACTIVE_ARTIFACT="$RUNNER_TEMP/parley-vous-$version.tgz"

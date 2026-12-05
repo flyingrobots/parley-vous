@@ -110,7 +110,7 @@ if (modulePath !== undefined) {
     const dir = mkdtempSync(join(tmpdir(), "pv-real-npm-package-"));
     try {
       const pkg = join(dir, "packages/parley-vous");
-      for (const path of ["packages/parley-vous/src", "packages/parley-vous/package.json", "scripts",
+      for (const path of ["packages/parley-vous/src", "packages/parley-vous/package.json", "packages/parley-vous/core/identity.json", "scripts",
         "generated/manifest.json", "crates/parley-vous-core/Cargo.toml"]) {
         mkdirSync(join(dir, path, ".."), { recursive: true });
         cpSync(join(repo, path), join(dir, path), { recursive: true });
@@ -128,6 +128,14 @@ if (modulePath !== undefined) {
       expect(metadata.parleyVousCore).toBe("core");
       const listing = spawnSync("tar", ["-tzf", archive], { encoding: "utf8" });
       expect(listing.stdout.split("\n")).toContain("package/dist/write.js");
+      const pinsPath = join(pkg, "core/identity.json");
+      const wrong = { ...JSON.parse(readFileSync(pinsPath, "utf8")), coreSha256: "0".repeat(64) };
+      writeFileSync(pinsPath, JSON.stringify(wrong));
+      const mismatch = spawnSync(process.execPath, [join(dir, "scripts/pack-core.ts"), "--npm"], {
+        cwd: pkg, encoding: "utf8", env: { ...process.env, PARLEY_VOUS_WASM_MODULE: modulePath },
+      });
+      expect(mismatch.status).toBe(1);
+      expect(JSON.parse(readFileSync(pinsPath, "utf8"))).toEqual(wrong);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

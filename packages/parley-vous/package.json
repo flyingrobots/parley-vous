@@ -16,7 +16,10 @@
     },
     "./read": "./src/read/index.ts"
   },
+  "parleyVousCore": "core",
   "files": [
+    "core/identity.json",
+    "core/parley-vous.wasm",
     "src",
     "dist/write.js",
     "README.md",
@@ -28,7 +31,8 @@
     "test": "bun test",
     "sync-schemas": "bun run scripts/sync-schemas.ts",
     "build:writer": "bun build ./src/write/index.ts --target=node --format=esm --outfile=dist/write.js",
-    "prepack": "bun run build:writer"
+    "build:package": "bun ../../scripts/pack-core.ts --npm && bun run build:writer",
+    "prepack": "bun run build:package"
   },
   "dependencies": {
     "@flyingrobots/secret-shapes": "0.1.0",
