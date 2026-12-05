@@ -551,7 +551,13 @@ fn a_possible_leftover_is_reported_when_the_run_fails_too() {
         &SecretSet::none(),
     )
     .unwrap_err();
+    assert!(fs.metadata(&left).is_ok(), "the receipt survived cleanup");
     assert!(failure.problem.contains(&left), "{}", failure.problem);
+    assert!(
+        !failure.problem.starts_with("No receipt"),
+        "{}",
+        failure.problem
+    );
 }
 
 /// Randomness whose first two draws are the same: a repeated draw.

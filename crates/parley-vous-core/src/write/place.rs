@@ -894,7 +894,7 @@ pub(crate) fn held_failure(run: &str, dir: &str, remedy: &str) -> StartupFailure
     StartupFailure {
         code: StartupCode::ReceiptUnwritable,
         problem: format!(
-            "No receipt for run id {run}: {dir} already holds evidence of a run with that id (a receipt, a sidecar directory or a receipt retention set aside), or a receipt of it this writer made there could not be shown gone"
+            "Run id {run} could not be placed: {dir} already holds evidence of a run with that id (a receipt, a sidecar directory or a receipt retention set aside), or a receipt of it this writer made there could not be shown gone"
         ),
         remedy: String::from(remedy),
     }

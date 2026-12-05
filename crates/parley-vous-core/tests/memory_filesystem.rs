@@ -1123,3 +1123,188 @@ fn rename_in_moves_a_name_that_is_not_unicode_with_its_directory() {
     fs.create_dir_all("/work/a", Access::Default).unwrap();
     assert_eq!(fs.list_dir("/work/a").unwrap(), Vec::<String>::new());
 }
+
+// flyingrobots/parley-vous#301: the test double's own helpers and handle operations, against the
+// port's contract.
+
+#[test]
+fn move_dir_refuses_a_file_a_destination_inside_the_source_and_the_root() {
+    let mut fs = with_work_dir();
+    fs.create_new("/work/f", b"x", Access::Default).unwrap();
+    fs.create_dir_all("/work/d", Access::Default).unwrap();
+    assert_eq!(
+        fs.move_dir("/work/f", "/work/g").unwrap_err().kind(),
+        FsErrorKind::Other,
+        "a file is not a directory"
+    );
+    assert!(
+        fs.read("/work/f").is_ok(),
+        "the refused source is untouched"
+    );
+    assert_eq!(
+        fs.move_dir("/work/d", "/work/d/inner").unwrap_err().kind(),
+        FsErrorKind::InvalidPath,
+        "a directory cannot move inside itself"
+    );
+    assert_eq!(fs.list_dir("/work/d").unwrap(), Vec::<String>::new());
+    assert_eq!(
+        fs.move_dir("/", "/elsewhere").unwrap_err().kind(),
+        FsErrorKind::InvalidPath,
+        "the root does not move"
+    );
+}
+
+#[test]
+fn move_dir_takes_a_name_that_is_not_unicode_with_the_directory() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/d", Access::Default).unwrap();
+    fs.add_name_not_unicode("/work/d").unwrap();
+    fs.move_dir("/work/d", "/work/e").unwrap();
+    assert_eq!(
+        fs.list_dir("/work/e").unwrap_err().kind(),
+        FsErrorKind::NotUnicode
+    );
+    fs.create_dir_all("/work/d", Access::Default).unwrap();
+    assert_eq!(fs.list_dir("/work/d").unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn open_dir_of_an_absent_path_is_not_found() {
+    let mut fs = with_work_dir();
+    assert_eq!(
+        fs.open_dir("/work/absent").unwrap_err().kind(),
+        FsErrorKind::NotFound
+    );
+}
+
+#[test]
+fn create_new_in_refuses_a_nul_before_it_makes_any_directory() {
+    let mut fs = with_work_dir();
+    let dir = fs.open_dir("/work").unwrap();
+    for relative in ["a/b\0c/f", "a/b/f\0"] {
+        assert_eq!(
+            fs.create_new_in(dir, relative, b"x", Access::Default)
+                .unwrap_err()
+                .kind(),
+            FsErrorKind::InvalidPath,
+            "{relative:?}"
+        );
+        assert!(
+            fs.metadata("/work/a").is_err(),
+            "nothing was made: {relative:?}"
+        );
+    }
+}
+
+// flyingrobots/parley-vous#301: the secure-path trust rule as the double implements it (the port
+// doc on `creates_anchored`). `/work/evil` is a directory another user owns and can write: a link
+// it holds could be repointed by that user.
+
+/// `/work/real` (a directory, with `file` in it) and `/work/evil`, which another user owns and
+/// can write.
+fn with_evil_dir() -> MemoryFilesystem {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/real", Access::Default).unwrap();
+    fs.create_new("/work/real/file", b"x", Access::Default)
+        .unwrap();
+    fs.create_dir_all("/work/evil", Access::Default).unwrap();
+    fs.set_owner("/work/evil", Owner::Other).unwrap();
+    fs.set_mode("/work/evil", 0o777).unwrap();
+    fs
+}
+
+#[test]
+fn a_link_reached_through_another_links_target_is_checked_where_it_is_held() {
+    let mut fs = with_evil_dir();
+    fs.symlink("/work/evil/l2", "/work/real").unwrap();
+    fs.symlink("/work/l1", "/work/evil/l2").unwrap();
+    assert!(
+        fs.create_new("/work/l1/new", b"x", Access::Default)
+            .is_err(),
+        "created through a link another user can repoint"
+    );
+    assert!(fs.metadata("/work/real/new").is_err());
+}
+
+#[test]
+fn a_final_link_an_append_follows_is_checked_where_it_is_held() {
+    let mut fs = with_evil_dir();
+    fs.symlink("/work/evil/link", "/work/real/file").unwrap();
+    assert!(
+        fs.append("/work/evil/link", b"y", IfAbsent::Fail).is_err(),
+        "appended through a link another user can repoint"
+    );
+    assert_eq!(fs.read("/work/real/file").unwrap(), b"x");
+}
+
+#[test]
+fn open_dir_checks_the_directory_holding_every_link_it_traverses() {
+    let mut fs = with_evil_dir();
+    fs.symlink("/work/evil/d", "/work/real").unwrap();
+    assert!(
+        fs.open_dir("/work/evil/d").is_err(),
+        "opened through a link another user can repoint"
+    );
+}
+
+#[test]
+fn a_writable_sticky_directory_that_ends_the_chain_is_refused() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/shared", Access::Default).unwrap();
+    fs.set_owner("/shared", Owner::Root).unwrap();
+    fs.set_mode("/shared", 0o777 | STICKY).unwrap();
+    assert!(
+        fs.open_dir("/shared").is_err(),
+        "no user-owned directory below it"
+    );
+    fs.create_dir_all("/shared/mine", Access::Default).unwrap();
+    fs.set_mode("/shared/mine", 0o700).unwrap();
+    assert!(fs.open_dir("/shared/mine").is_ok());
+}
+
+#[test]
+fn a_held_root_owned_directory_is_refused_for_create_new_in_as_the_port_requires() {
+    // The port's `create_new_in` obligation: every directory the walk passes through, the held
+    // root included, is this process's user's, with no group or other write. The anchor rule
+    // (this user or root) is for the directories above the held one, not the held one itself
+    // (flyingrobots/parley-vous#301, Codex round 1 on #397).
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/anchor", Access::Default).unwrap();
+    fs.set_owner("/anchor", Owner::Root).unwrap();
+    fs.set_mode("/anchor", 0o755).unwrap();
+    let held = fs.open_dir("/anchor").unwrap();
+    assert!(
+        fs.create_new_in(held, "f", b"x", Access::Default).is_err(),
+        "a held directory root owns is not this user's"
+    );
+    assert!(fs.metadata("/anchor/f").is_err());
+}
+
+#[test]
+fn move_dir_refuses_a_destination_inside_the_source_through_a_link() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/d", Access::Default).unwrap();
+    fs.create_new("/work/d/f", b"x", Access::Default).unwrap();
+    fs.symlink("/work/alias", "/work/d").unwrap();
+    assert_eq!(
+        fs.move_dir("/work/d", "/work/alias/child")
+            .unwrap_err()
+            .kind(),
+        FsErrorKind::InvalidPath
+    );
+    assert_eq!(
+        fs.read("/work/d/f").unwrap(),
+        b"x",
+        "the source is untouched"
+    );
+}
+
+#[test]
+fn move_dir_to_its_own_name_is_already_exists() {
+    let mut fs = with_work_dir();
+    fs.create_dir_all("/work/d", Access::Default).unwrap();
+    assert_eq!(
+        fs.move_dir("/work/d", "/work/d").unwrap_err().kind(),
+        FsErrorKind::AlreadyExists
+    );
+}
