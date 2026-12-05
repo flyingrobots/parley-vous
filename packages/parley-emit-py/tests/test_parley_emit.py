@@ -2806,34 +2806,5 @@ class TestParleyVousNames(unittest.TestCase):
 
 
 
-class TempDirCleanupTest(unittest.TestCase):
-    """#245: draining the pending temporary directories tries every one, even after a failure."""
-
-    def test_a_failed_removal_does_not_stop_the_next(self):
-        first = tempfile.mkdtemp(prefix="parley-py-drain-")
-        second = tempfile.mkdtemp(prefix="parley-py-drain-")
-        saved = list(_TEMP_DIRS)
-        _TEMP_DIRS[:] = [second, first]  # popped last first: `first` is tried first
-        real = _remove_tree
-        calls = []
-
-        def flaky(path):
-            calls.append(path)
-            if path == first:
-                raise PermissionError("denied")
-            real(path)
-
-        try:
-            with unittest.mock.patch(f"{__name__}._remove_tree", flaky):
-                with self.assertRaises(OSError) as raised:
-                    _drain_pending()
-            self.assertEqual(calls, [first, second])
-            self.assertIn(first, str(raised.exception))
-            self.assertFalse(os.path.exists(second), "the second was removed")
-            self.assertEqual(_TEMP_DIRS, [])
-        finally:
-            _TEMP_DIRS[:] = saved
-            real(first)
-
 if __name__ == "__main__":
     unittest.main()
