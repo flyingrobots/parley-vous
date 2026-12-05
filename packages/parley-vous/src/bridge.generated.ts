@@ -397,6 +397,17 @@ export interface ReaderPackage {
     /** The version of the program recording the read. */
     version: string;
 }
+/** An observation of a run's stream failures and history projection. Reading it changes no state. */
+export interface RunState {
+    /** run.state for a known run, or bridge.unknown_handle. */
+    outcome: Outcome;
+    /** Whether a public stream, receipt, or sidecar sink has failed. */
+    sinkFailed?: boolean;
+    /** Whether redaction prevented the writer from publishing a record under its schema. */
+    redactionRefused?: boolean;
+    /** Number of history copies the projection withheld. */
+    withheldFromHistory?: number | bigint;
+}
 export interface SchemaPair {
     /** The schema's id, as given. */
     id: string;

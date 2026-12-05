@@ -359,6 +359,17 @@ class ReaderPackage(_ReaderPackageRequired):
     """name: The program name recorded in the read's bootstrap and receipt head.
     version: The version of the program recording the read.
     """
+_RunStateRequired = TypedDict('_RunStateRequired', {'outcome': Outcome})
+_RunStateOptional = TypedDict('_RunStateOptional', {'sinkFailed': bool, 'redactionRefused': bool, 'withheldFromHistory': int}, total=False)
+
+class RunState(_RunStateRequired, _RunStateOptional):
+    """An observation of a run's stream failures and history projection. Reading it changes no state.
+
+    outcome: run.state for a known run, or bridge.unknown_handle.
+    sinkFailed: Whether a public stream, receipt, or sidecar sink has failed.
+    redactionRefused: Whether redaction prevented the writer from publishing a record under its schema.
+    withheldFromHistory: Number of history copies the projection withheld.
+    """
 _SchemaPairRequired = TypedDict('_SchemaPairRequired', {'id': str, 'version': str})
 
 class SchemaPair(_SchemaPairRequired):

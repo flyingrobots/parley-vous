@@ -294,6 +294,8 @@ interface bridge {
   reserve-start: func(run: u32) -> list<u8>;
   /// Uses the reservation and callback answers to bootstrap or abandon the run.
   complete-start: func(run: u32, resolution: list<u8>) -> list<u8>;
+  /// Observes delivery and history projection without reading a port.
+  run-state: func(run: u32) -> list<u8>;
   /// Starts a run of the tool a `ToolDeclaration` describes, with a `StartConfiguration` (its
   /// `argv` after the program's name, its session, resolved arguments and declared inputs): a
   /// `StartOutcome`. With inputs, the content-derived `inv` is deferred to `receipt.inputs` at

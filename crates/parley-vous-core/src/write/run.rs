@@ -182,6 +182,7 @@ pub struct Run {
     unchecked: Unchecked,
     /// A sink failed: the run ends with status 4.
     failed: bool,
+    redaction_refused: bool,
     /// An `error` line was written: the run ends with status 2 unless a sink failed.
     reported_error: bool,
     /// A head that carries `redacted`, or a `redaction` event, may have reached the receipt
@@ -371,6 +372,7 @@ impl Run {
             pending: VecDeque::new(),
             unchecked: Unchecked::default(),
             failed: false,
+            redaction_refused: false,
             reported_error: false,
             redacted: false,
             declared: Declared::default(),
@@ -441,6 +443,16 @@ impl Run {
     /// returning nothing and the warnings about withheld lines included; 0 with no transform.
     pub fn withheld_from_history(&self) -> u64 {
         self.started.history.withheld()
+    }
+
+    /// Whether stdout, stderr, receipt or sidecar delivery has failed.
+    pub fn sink_failed(&self) -> bool {
+        !self.dead.is_empty()
+    }
+
+    /// Whether a requested record has been withheld because redaction prevented publication.
+    pub fn redaction_refused(&self) -> bool {
+        self.redaction_refused
     }
 
     /// Gives the run up without ending it: takes back the receipt this run reserved and the
@@ -1324,6 +1336,7 @@ impl Run {
         // A record redaction made invalid under its declared schema: the structured error that
         // stands in for it names the fields and the schema pair, from what the check found.
         if let Refusal::Withheld(withheld) = &refusal {
+            self.redaction_refused = true;
             self.failed = true;
             // The queued copy is the writer's own to scrub as it writes the error, and so to
             // record the replacements; the copy that leaves the run holds no secret in its identity.

@@ -1,7 +1,7 @@
 import { dirname } from "node:path";
 import type { InputDescriptor } from "../messages.generated.ts";
 // JavaScript tool calls on a handle issued by the core's start operation.
-import type { AbortOutcome, CaptureRequest, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, InputOutcome, InputRequest, Outcome, Route, StartOutcome, UncaughtRequest } from "../bridge.generated.ts";
+import type { AbortOutcome, CaptureRequest, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, InputOutcome, InputRequest, Outcome, Route, RunState, StartOutcome, UncaughtRequest } from "../bridge.generated.ts";
 import { exactText, parseExact, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
 import {
   ParleyClosed, ParleyRedactionConflict, ParleyRedactionUnchecked,
@@ -29,10 +29,17 @@ function requireObject(value: unknown): Record_ {
   return value as Record_;
 }
 
+interface DeliveryState {
+  sinkFailed: boolean;
+  redactionRefused: boolean;
+  withheldFromHistory: number;
+}
+
 export class OpenedRun {
   private readonly bridge: Bridge;
   private readonly handle: number;
   private released = false;
+  private delivery: DeliveryState;
   private finalStatus: number | null = null;
 
   readonly id: string;
@@ -48,7 +55,21 @@ export class OpenedRun {
     this.receiptDir = dirname(start.receiptPath);
     this.bridge = bridge;
     this.handle = start.run;
+    this.delivery = this.observeDelivery();
   }
+
+  private observeDelivery(): DeliveryState {
+    const state = response<RunState>(this.bridge.runState(this.handle));
+    if (state.outcome.code !== "run.state" || typeof state.sinkFailed !== "boolean" ||
+        typeof state.redactionRefused !== "boolean" || typeof state.withheldFromHistory !== "number") {
+      throw refusal(state.outcome);
+    }
+    return { sinkFailed: state.sinkFailed, redactionRefused: state.redactionRefused, withheldFromHistory: state.withheldFromHistory };
+  }
+
+  get sinkFailed(): boolean { return this.delivery.sinkFailed; }
+  get redactionRefused(): boolean { return this.delivery.redactionRefused; }
+  get withheldFromHistory(): number { return this.delivery.withheldFromHistory; }
 
   get ended(): boolean { return this.finalStatus !== null; }
   get status(): number | null { return this.finalStatus; }
@@ -60,6 +81,7 @@ export class OpenedRun {
   private observe(request: InputRequest, success: string): InputOutcome {
     this.requireOpen();
     const result = response<InputOutcome>(this.bridge.input(this.handle, utf8.encode(exactText(request))));
+    this.delivery = this.observeDelivery();
     this.flushCapture?.();
     if (result.outcome.code === "input.read_failed") {
       const codes: Record<string, string> = { "not-found": "ENOENT", "invalid-path": "EINVAL", "already-exists": "EEXIST" };
@@ -112,6 +134,7 @@ export class OpenedRun {
       ...(extra === undefined ? {} : { receiptExtra: extra }),
     };
     const { outcome, line } = response<EmitOutcome>(this.bridge.emit(this.handle, utf8.encode(exactText(request))));
+    this.delivery = this.observeDelivery();
     this.flushCapture?.();
     if (outcome.code === REDACTION_CONFLICT_CODE) {
       const pointers = (outcome.pointers ?? []).map((p) => p.replace(/^\/(?:record|receiptExtra)(?=\/|$)/, ""));
@@ -164,12 +187,14 @@ export class OpenedRun {
   capture(request: CaptureRequest): void {
     this.requireOpen();
     const { outcome } = response<EmitOutcome>(this.bridge.capture(this.handle, utf8.encode(exactText(request))));
+    this.delivery = this.observeDelivery();
     if (outcome.code !== "write.written" && outcome.code !== "write.unconfirmed") throw refusal(outcome);
   }
 
   report(request: UncaughtRequest): void {
     this.requireOpen();
     const { outcome } = response<EmitOutcome>(this.bridge.uncaught(this.handle, utf8.encode(exactText(request))));
+    this.delivery = this.observeDelivery();
     this.flushCapture?.();
     if (!["write.written", "write.unconfirmed", "write.failure_recorded"].includes(outcome.code)) throw refusal(outcome);
   }
@@ -183,6 +208,7 @@ export class OpenedRun {
     }
     if (result.outcome.code !== "run.ended") throw refusal(result.outcome);
     if (typeof result.status !== "number") throw new TypeError("core end returned no status");
+    this.delivery = this.observeDelivery();
     this.finalStatus = result.status;
     return result.status;
   }
@@ -200,5 +226,26 @@ export class OpenedRun {
     if (outcome.code !== "run.aborted" && outcome.code !== "bridge.unknown_handle") throw refusal(outcome);
     this.released = true;
     return left;
+  }
+}
+
+
+/** The public handler's run. The caller provides its invocation metadata at startup. */
+export class Run extends OpenedRun {
+  readonly tool: string;
+  readonly v: string;
+  readonly session?: string;
+  readonly cwd: string;
+  readonly dryRun: boolean;
+
+  constructor(bridge: Bridge, start: StartOutcome, metadata: {
+    tool: string; version: string; session?: string; cwd: string; dryRun: boolean;
+  }, flushCapture?: () => void) {
+    super(bridge, start, flushCapture);
+    this.tool = metadata.tool;
+    this.v = metadata.version;
+    if (metadata.session !== undefined) this.session = metadata.session;
+    this.cwd = metadata.cwd;
+    this.dryRun = metadata.dryRun;
   }
 }

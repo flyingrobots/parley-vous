@@ -38,7 +38,7 @@ describe("the bridge SDL is apart from the protocol", () => {
   test("it declares the payloads of ADR 0001 and the bridge's exports, and no message", () => {
     // Oracle: ADR 0001 Decision 1's seven, and what the exports of wit/parley-vous.wit's `bridge`
     // interface return besides them: the start, abort and close outcomes and `identity`.
-    expect(payloads).toEqual(["AbortOutcome", "CaptureRequest", "CloseOutcome", "EmitOutcome", "EmitRequest", "EndOutcome", "HookReply", "HookRequest", "Identity", "InputOutcome", "InputRequest", "InvocationPlan", "OpenPlanOutcome", "OpenPlanRequest", "ReadAnswer", "ReadRequest", "StartConfiguration", "StartOutcome", "StartupResolution", "ToolDeclaration", "UncaughtRequest"]);
+    expect(payloads).toEqual(["AbortOutcome", "CaptureRequest", "CloseOutcome", "EmitOutcome", "EmitRequest", "EndOutcome", "HookReply", "HookRequest", "Identity", "InputOutcome", "InputRequest", "InvocationPlan", "OpenPlanOutcome", "OpenPlanRequest", "ReadAnswer", "ReadRequest", "RunState", "StartConfiguration", "StartOutcome", "StartupResolution", "ToolDeclaration", "UncaughtRequest"]);
     expect(schemaOf("InputOutcome").properties.inputs.items).toEqual({ type: "object" });
     expect(sdl).not.toContain("@parley_vous_message(");
     expect(sdl).not.toContain("@parley_vous_message_ref");

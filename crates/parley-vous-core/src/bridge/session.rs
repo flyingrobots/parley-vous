@@ -134,6 +134,23 @@ impl Bridge {
         }
     }
 
+    /// Observes the run's delivery and projection state, including after end and before close.
+    pub fn run_state(&self, handle: u32) -> Vec<u8> {
+        let open = self.runs.get(&handle);
+        let state = super::generated::RunState {
+            outcome: outcome::code(if open.is_some() {
+                "run.state"
+            } else {
+                outcome::UNKNOWN_HANDLE
+            }),
+            sink_failed: open.map(|o| o.run.sink_failed()),
+            redaction_refused: open.map(|o| o.run.redaction_refused()),
+            withheld_from_history: open
+                .map(|o| i64::try_from(o.run.withheld_from_history()).unwrap_or(i64::MAX)),
+        };
+        payload::write(&state, &[])
+    }
+
     /// Gives the run `run` up and closes its handle: the result is an [`AbortOutcome`].
     ///
     /// A run that has not ended is taken back as [`Run::abort`](crate::write::Run::abort) says, its receipt first, and
