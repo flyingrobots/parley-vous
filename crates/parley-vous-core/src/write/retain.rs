@@ -42,7 +42,9 @@
 //!    long one out of the contract, is not this tool's and is never counted or deleted. A head
 //!    longer than 64 MiB, or with more member names open at once than [`HEAD_MEMBER_BUDGET`], is
 //!    not judged: it may be this tool's, so it is never counted or deleted, and it is reported
-//!    ([`Retained::unjudged`], a step of its own). A scope redacted in its `op` or
+//!    ([`Retained::unjudged`], a step of its own). A head counted at the scan that can no longer
+//!    be judged at the decision or the final check is kept, never deleted, and still counts; it
+//!    is reported apart ([`Retained::unjudged_counted`]). A scope redacted in its `op` or
 //!    `scope` authorizes nothing; a secret in another member of the entry changes nothing.
 //! 6. **Never this run's own receipt, and never one in flight.** The run's own receipt counts
 //!    toward the policy and is never a candidate. A receipt whose last line is not a
@@ -427,11 +429,13 @@ pub struct Retained {
     /// The absolute path of the lock this pass took and could not remove: retention stays
     /// disabled there until a person removes it, once no retention pass is running.
     pub lock_left: Option<String>,
-    /// The receipts whose first line retention could not judge within its working-memory budget
-    /// ([`HEAD_MEMBER_BUDGET`]): each is spared, never counted or deleted.
+    /// The receipts whose first line the scan could not judge (longer than 64 MiB, or more
+    /// member names open at once than [`HEAD_MEMBER_BUDGET`]): each is spared, never counted
+    /// or deleted.
     pub unjudged: Vec<String>,
-    /// The receipts counted at the scan whose head could no longer be judged at the decision
-    /// or the check: each is kept and still counts toward the policy.
+    /// The receipts this tool's at the scan, so counted, whose first line could no longer be
+    /// judged at the decision or the final check: each is kept, put back under its name if it
+    /// was moved, never deleted, and still counts toward the policy.
     pub unjudged_counted: Vec<String>,
     /// The `receipt.step` that records the receipts not judged, or why it could not be written;
     /// `None` when every receipt was judged.
@@ -550,12 +554,19 @@ impl Declared {
 /// does not end in `.jsonl`, so nothing takes it for a receipt.
 pub(crate) const LOCK_NAME: &str = ".retention.lock";
 
+/// The receipts a pass could not judge: at the scan (never counted), and later (still counted).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Unjudged {
+    pub(crate) at_scan: Vec<String>,
+    pub(crate) counted: Vec<String>,
+}
+
 /// What one pass came to: what it recovered, what it decided, and a lock it could not remove.
 pub(crate) struct Pass {
     pub(crate) recovery: Recovery,
     pub(crate) outcome: RetentionOutcome,
     pub(crate) lock_left: Option<String>,
-    pub(crate) unjudged: Vec<String>,
+    pub(crate) unjudged: Unjudged,
 }
 
 impl Pass {
@@ -564,7 +575,7 @@ impl Pass {
             recovery: Recovery::default(),
             outcome: RetentionOutcome::NotPerformed(why),
             lock_left: None,
-            unjudged: Vec::new(),
+            unjudged: Unjudged::default(),
         }
     }
 }
@@ -648,7 +659,10 @@ fn live_pass<F: Filesystem, R: Randomness>(
             let outcome = decide(fs, randomness, place, declared, policy, dir, &conflicts);
             (recovery, outcome)
         }
-        Err((recovery, stop)) => (recovery, (RetentionOutcome::Stopped(stop), Vec::new())),
+        Err((recovery, stop)) => (
+            recovery,
+            (RetentionOutcome::Stopped(stop), Unjudged::default()),
+        ),
     };
     // On every path from here: nothing above returns early.
     let lock_left = match fs.remove_in(dir, LOCK_NAME) {
@@ -700,7 +714,7 @@ impl Pass {
 }
 
 /// Counts, chooses and deletes, once the pass may act beneath `dir`, and says which receipts'
-/// heads it could not judge.
+/// heads it could not judge, at the scan and later.
 fn decide<F: Filesystem, R: Randomness>(
     fs: &mut F,
     randomness: &mut R,
@@ -709,7 +723,7 @@ fn decide<F: Filesystem, R: Randomness>(
     policy: Retention,
     dir: DirHandle,
     conflicts: &[String],
-) -> (RetentionOutcome, Vec<String>) {
+) -> (RetentionOutcome, Unjudged) {
     let own = place.path.rsplit('/').next().unwrap_or_default();
     let scan_stop = |kind| {
         RetentionOutcome::Stopped(Stop {
@@ -717,20 +731,24 @@ fn decide<F: Filesystem, R: Randomness>(
             kind,
         })
     };
+    let at_scan = |at_scan: Vec<String>| Unjudged {
+        at_scan,
+        counted: Vec::new(),
+    };
     let Scan { found, unjudged } = match scan(fs, dir, &declared.tool) {
         Ok(scan) => scan,
         // The heads not judged before the stop are still reported.
-        Err((kind, unjudged)) => return (scan_stop(kind), unjudged),
+        Err((kind, unjudged)) => return (scan_stop(kind), at_scan(unjudged)),
     };
     let counted = u64::try_from(found.len()).unwrap_or(u64::MAX);
     let Some(excess) = counted.checked_sub(policy.count().get()).filter(|n| *n > 0) else {
-        return (RetentionOutcome::WithinCount { counted }, unjudged);
+        return (RetentionOutcome::WithinCount { counted }, at_scan(unjudged));
     };
     // The filesystem's clock, from the run's own receipt: a host error looking at it stops the
     // pass, rather than passing for "no reference".
     let reference = match observe(fs, dir, own) {
         Ok(seen) => seen.map(|seen| seen.modified),
-        Err(kind) => return (scan_stop(kind), unjudged),
+        Err(kind) => return (scan_stop(kind), at_scan(unjudged)),
     };
     let mut candidates: Vec<Seen> = found.into_iter().filter(|seen| seen.name != own).collect();
     candidates.sort_by(|a, b| {
@@ -745,11 +763,16 @@ fn decide<F: Filesystem, R: Randomness>(
         reference,
         conflicts,
     };
+    // Those the decision or the check could no longer judge still count: they are kept apart
+    // from those the scan could not judge, which never did.
     let (outcome, mut later) = deleting.delete(fs, randomness, &candidates, excess, counted);
-    // Those the decision or the check could no longer judge, beside those the scan could not.
-    let mut unjudged = unjudged;
-    unjudged.append(&mut later);
-    unjudged.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-    unjudged.dedup();
-    (outcome, unjudged)
+    later.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    later.dedup();
+    (
+        outcome,
+        Unjudged {
+            at_scan: unjudged,
+            counted: later,
+        },
+    )
 }

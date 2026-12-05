@@ -747,8 +747,8 @@ impl Run {
             recovery: pass.recovery,
             recovery_step,
             lock_left: pass.lock_left,
-            unjudged: pass.unjudged,
-            unjudged_counted: Vec::new(),
+            unjudged: pass.unjudged.at_scan,
+            unjudged_counted: pass.unjudged.counted,
             unjudged_step,
         })
     }

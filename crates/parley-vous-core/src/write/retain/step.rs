@@ -177,22 +177,37 @@ fn step(decision: String, because: String, detail: Map<String, Value>) -> Result
 }
 
 /// The `receipt.step` that records the receipts whose head retention could not judge, or `None`
-/// when it judged them all.
-pub(crate) fn unjudged_step(unjudged: &[String]) -> Option<Result<Record, Refusal>> {
-    if unjudged.is_empty() {
+/// when it judged them all: those the scan could not judge, never counted, and those it counted
+/// and could no longer judge later, which still count.
+pub(crate) fn unjudged_step(unjudged: &super::Unjudged) -> Option<Result<Record, Refusal>> {
+    let (at_scan, counted) = (&unjudged.at_scan, &unjudged.counted);
+    if at_scan.is_empty() && counted.is_empty() {
         return None;
     }
     let mut detail = Map::new();
-    detail.insert(String::from("unjudged"), strings(unjudged));
+    detail.insert(String::from("unjudged"), strings(at_scan));
+    detail.insert(String::from("unjudged_counted"), strings(counted));
+    let beyond = alloc::format!(
+        "beyond what retention reads to decide whose a receipt is (longer than 64 MiB, or more than {} member names open at once)",
+        super::HEAD_MEMBER_BUDGET
+    );
+    let mut because = Vec::new();
+    if !at_scan.is_empty() {
+        because.push(alloc::format!(
+            "the first line of each in unjudged was {beyond} at the scan; it may be this tool's, so it is spared, never counted or deleted, and may be removed by hand"
+        ));
+    }
+    if !counted.is_empty() {
+        because.push(alloc::format!(
+            "each in unjudged_counted was this tool's at the scan, and its first line was {beyond} at the decision or the final check; it is kept, never deleted, and still counted toward the policy"
+        ));
+    }
     Some(step(
         alloc::format!(
-            "retention: {} receipt(s) not judged, and spared",
-            unjudged.len()
+            "retention: {} receipt(s) not judged, and kept",
+            at_scan.len().saturating_add(counted.len())
         ),
-        alloc::format!(
-            "the first line of each, in unjudged, is beyond what retention reads to decide whose a receipt is (longer than 64 MiB, or more than {} member names open at once); it may be this tool's, so it is spared, never counted or deleted, and may be removed by hand (§5.1)",
-            super::HEAD_MEMBER_BUDGET
-        ),
+        alloc::format!("{} (§5.1)", because.join("; ")),
         detail,
     ))
 }

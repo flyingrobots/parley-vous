@@ -290,17 +290,21 @@ fn leading_scalars(bytes: &[u8]) -> Option<BTreeMap<String, Value>> {
         }
         at = skip_space(bytes, at.saturating_add(1));
         let value_end = match bytes.get(at) {
+            // A string closed within the window is whole, even by its last byte.
             Some(b'"') => match string_end(bytes, at) {
                 Some(end) => end,
                 None => return Some(found),
             },
             Some(b'{' | b'[') | None => return Some(found),
-            Some(_) => scalar_end(bytes, at),
+            Some(_) => {
+                // A number or literal that runs to the window's end may go on past it.
+                let end = scalar_end(bytes, at);
+                if end >= bytes.len() {
+                    return Some(found);
+                }
+                end
+            }
         };
-        // A number or literal that runs to the window's end may go on past it.
-        if value_end >= bytes.len() {
-            return Some(found);
-        }
         let Ok(value) = serde_json::from_slice::<Value>(bytes.get(at..value_end)?) else {
             return Some(found);
         };
