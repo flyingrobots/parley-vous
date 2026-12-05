@@ -127,7 +127,9 @@ pub struct QueryAnswer {
     pub ranking: Ranking,
     /// The digest, exactly as the read's `parley-vous.lens` record carries it.
     pub digest: Lens,
-    /// The digest's line in UTF-8 bytes, its newline included, as the read wrote it to stdout.
+    /// The digest's line in UTF-8 bytes, its newline included: the length of the line the writer
+    /// rendered for stdout, which is the line the byte bound was measured on. It is not a count of
+    /// bytes delivered: when a sink failed (status 4), stdout may hold less of it, or none.
     pub digest_bytes: usize,
     /// What the answer was drawn from.
     pub counts: AnswerCounts,

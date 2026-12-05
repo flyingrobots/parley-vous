@@ -16,6 +16,7 @@ use super::defect::DefectCode;
 use super::lens::LineEnvelope;
 use super::load::Load;
 use super::recorded::Ports;
+use super::scan::READER_DEPTH_LIMIT;
 use crate::messages::Lens;
 use crate::port::{Clock, Filesystem, MonotonicNanos, Streams, UnixMillis};
 use crate::write::{ERROR_STATUS, Emitted, Record, Route, Run, Scrub};
@@ -29,12 +30,15 @@ const NAMED_RUNS: usize = 20;
 
 /// The lines the load held back as beyond this reader's limits, and the runs they hold back: every
 /// bundle with such a line, and every run such a line names, whether or not a bundle holds it.
-pub(super) fn held_back(load: &Load) -> (usize, BTreeSet<String>) {
-    let mut runs: BTreeSet<String> = load
+/// A run is its name and whether that name is a spelling kept escaped (`Defect::run_is_escaped`:
+/// it holds a surrogate escape with no partner), so an escaped run is never one with the run
+/// whose id is that spelling's text.
+pub(super) fn held_back(load: &Load) -> (usize, BTreeSet<(String, bool)>) {
+    let mut runs: BTreeSet<(String, bool)> = load
         .bundles
         .iter()
         .filter(|b| b.held_back().next().is_some())
-        .map(|b| b.run.clone())
+        .map(|b| (b.run.clone(), false))
         .collect();
     let mut lines = 0;
     for defect in load
@@ -44,7 +48,7 @@ pub(super) fn held_back(load: &Load) -> (usize, BTreeSet<String>) {
     {
         lines += 1;
         if let Some(run) = &defect.run {
-            runs.insert(run.clone());
+            runs.insert((run.clone(), defect.run_is_escaped));
         }
     }
     (lines, runs)
@@ -76,7 +80,8 @@ fn object(value: Value) -> Map<String, Value> {
 }
 
 /// Warns of the lines the load held back, when there are any: how many, and which runs they hold
-/// back, the first [`NAMED_RUNS`] of them by id.
+/// back, the first [`NAMED_RUNS`] of them by id in `runs`, and, when there are any, the first of
+/// those named by an escaped spelling in `runs_escaped`; `runs_total` counts both.
 pub(super) fn warn_held_back<F: Filesystem, C: Clock, S: Streams>(
     ports: &mut Ports<'_, F, C, S>,
     run: &mut Run,
@@ -86,13 +91,25 @@ pub(super) fn warn_held_back<F: Filesystem, C: Clock, S: Streams>(
     if lines == 0 {
         return Ok(());
     }
-    let named: Vec<&String> = runs.iter().take(NAMED_RUNS).collect();
+    let spelt = |escaped: bool| -> Vec<&String> {
+        runs.iter()
+            .filter(|(_, e)| *e == escaped)
+            .map(|(run, _)| run)
+            .take(NAMED_RUNS)
+            .collect()
+    };
+    let mut detail =
+        object(json!({"lines": lines, "runs": spelt(false), "runs_total": runs.len()}));
+    let escaped = spelt(true);
+    if !escaped.is_empty() {
+        detail.insert(String::from("runs_escaped"), json!(escaped));
+    }
     let record = Record::from_map(object(json!({
         "event": "warning",
         "code": BEYOND_LIMIT_WARNING,
-        "problem": format!("{lines} line(s) are beyond a limit of this reader (how deeply a line nests); they are not invalid, only unreadable here, each is kept verbatim, is not among the records of this answer, and its run is never folded"),
-        "remedy": format!("read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number as a {} defect", DefectCode::BeyondReaderLimit.as_str()),
-        "detail": {"lines": lines, "runs": named, "runs_total": runs.len()},
+        "problem": format!("{lines} line(s) are beyond a limit of this reader (nesting deeper than {READER_DEPTH_LIMIT} levels, a surrogate escape with no partner, or an object key serde_json reserves for its numbers); they are not invalid, only unreadable here, each is kept verbatim, is not among the records of this answer, and its run is never folded"),
+        "remedy": format!("read the lines verbatim from the receipts: a load keeps each one's bytes, file and line number, and its cause, as a {} defect", DefectCode::BeyondReaderLimit.as_str()),
+        "detail": Value::Object(detail),
         "_schema": {"id": "parley-vous.warning", "version": "1.0.0"},
     })))
     .map_err(QueryError::Write)?;

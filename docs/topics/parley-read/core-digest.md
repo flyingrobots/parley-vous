@@ -9,7 +9,7 @@ The Rust core answers a read with a digest: one `parley-vous.lens` record naming
 1. Unless the query states `fold: false`, the runs of one invocation with one result are folded first (`fold_runs`, under the query's view, with the ranking's `outcomes`; a run in `held_back` never folds).
 2. The digest names the prefix of what the fold leaves, in the ranking's order: at most `budget.records`, and, when `budget.bytes` is stated, the largest prefix whose line is at most that many bytes, its newline included. The search is a binary search over the prefix length.
 3. `loss.excluded` is every record of the window it does not name, the fold's included; `loss.folded` is the fold's share, written at 0 too; `loss.bound` is `none` exactly when `excluded` is 0, and `count-only` otherwise.
-4. `fits` is false only when a stated `bytes` cannot hold a digest naming no records. `read::sufficient_bytes(&DigestSpec, total, folded)` names the smallest `bytes` that holds one: the least fixed point of the empty digest's size with that size stated as its own bound. It is exact: under it the digest fits and names nothing, and one byte less does not fit.
+4. `fits` is false only when a stated `bytes` cannot hold a digest naming no records. A line the writer would refuse (an envelope `seq` or `t` out of range) is refused in measuring too: `lens_line` holds its text to the writer's final check. `read::sufficient_bytes(&DigestSpec, total, folded)` names the smallest `bytes` that holds one: the least fixed point of the empty digest's size with that size stated as its own bound. It is exact: under it the digest fits and names nothing, and one byte less does not fit.
 
 `read::lens_line(&Lens)` is the line the writer writes for a lens, byte for byte, its newline included: the record (`write::Record::from_message`) rendered by the writer's own renderer at the lens's `t`, `seq` and `run`. A read declares no secret, so the writer's scrub changes nothing, and the size the bound is measured on is the size written.
 
@@ -17,7 +17,7 @@ The Rust core answers a read with a digest: one `parley-vous.lens` record naming
 | --- | --- |
 | Entry (`read::lens_entry`) | `run`, `seq`; `event` as the loader read it, a tool's own token verbatim; `t` when the record has a usable one; `code` on the protocol's own `error` or `warning` (`LoadedRecord::is_protocol`) when it is the `parley-vous-code` format. Each is absent rather than filled in |
 | Section (`read::run_section`) | One per run the entries name, in the order they first name it, read off the window's records for the run: the first protocol `receipt.head` by `seq` gives `tool`, `v`, `argv` (strings only), `resolved` (an object only) and `inv`, or the first protocol `receipt.inputs` that carries an `inv` gives it; the window's `outcome`; for an `undetermined` run, `reason` `end_status_unusable` when the window holds a protocol `end` for it, else `no_end_in_window`; `head: "not_in_window"` when it holds no head; `folded: {others, records, stands_for}` on a representative |
-| Section bound (`RUN_SECTION_BYTES`, 512) | Measured on the section's text without `stands_for`. Whole fields are dropped in the order `resolved`, `argv`, `inv`, `v`, `tool` and named in `dropped`; a string or object is never cut. A field is dropped too when the section could not be written inside the line (nested past the writer's depth three levels down, or holding a number it cannot write exactly) |
+| Section bound (`RUN_SECTION_BYTES`, 512) | Measured on the section's text without `stands_for`: the writer's rendering, or the JSON tokens where the writer cannot render it. Whole fields are dropped in the order `resolved`, `argv`, `inv`, `v`, `tool` and named in `dropped`, which is about size alone; a string or object is never cut. A section the writer cannot write once bounded (nested past the writer's depth three levels down, or holding a number the loader keeps exactly but the writer cannot write, such as `0.1000000000000000055`) is refused: `run_section` and `digest_for` return the writer's refusal, and the read fails with `QueryError::Write` |
 
 _Table 1. What a lens says of each record and each run._
 
@@ -28,13 +28,13 @@ _Table 1. What a lens says of each record and each run._
 1. Once the query is accepted, the read takes one monotonic reading (`Clock::monotonic`), which `budget.ms` runs from. A refused read touches no port, the clock included.
 2. As before: the run starts, the `query` record and the step that says it was recorded are written, and the receipts are loaded.
 3. **Check after the load.**
-4. When the load held lines back as beyond this reader's limits (`line.beyond_reader_limit`), a `warning`, code `read.beyond_reader_limit` (`read::BEYOND_LIMIT_WARNING`), says how many lines and names the runs they hold back: every bundle with such a line and every run such a line names (flyingrobots/parley-vous#198), the first 20 by id, with `runs_total`.
+4. When the load held lines back as beyond this reader's limits (`line.beyond_reader_limit`: nesting, a surrogate escape with no partner, or the key `serde_json` reserves), a `warning`, code `read.beyond_reader_limit` (`read::BEYOND_LIMIT_WARNING`), names those limits, says how many lines, and names the runs they hold back: every bundle with such a line and every run such a line names (flyingrobots/parley-vous#198). A run is its name and whether it is kept as an escaped spelling (`Defect::run_is_escaped`), so an escaped run and a run whose id is that spelling's text are two: `runs` names the first 20 of the one kind by id, `runs_escaped` (present only when there are any) the first 20 of the other, and `runs_total` counts both.
 5. The window is ranked and the ranking step is written. **Check after the ranking.**
 6. The run's waiting lines are written (`write::Run::settle`, crate-internal), so the writer's next `seq` is the digest's; the wall clock is read once; the digest is built at that envelope, every run whose bundle is not foldable held back from the fold.
 7. **Check before the digest is written**: the deadline, and whether the digest `fits`.
-8. The `lens` goes to stdout and the receipt, written through a clock whose wall reading is held at the one the line was measured with; then a step says what it named and what it excluded (`named`, `excluded`, `folded`, `loss_bound`, `digest_bytes`, `records_bound`, and `bytes_bound` when stated); then `end` with status 0.
+8. The `lens` goes to stdout and the receipt, written through a clock whose wall reading is held at the one the line was measured with; then a step says what it named and what it excluded (`named`, `excluded`, `folded`, `loss_bound`, `digest_bytes`, `records_bound`, and `bytes_bound` when stated); then `end`, with status 0, or 4 when a sink failed (§5.4).
 
-`QueryAnswer` gains `digest` (the `Lens` as written) and `digest_bytes` (the stream line's bytes, its newline included), and `AnswerCounts` gains `answered`, `excluded` and `folded`. `QueryAnswer::ranking` stops where the digest does: `ranked` holds only the records the digest names, with their places in the whole window's order, while `outcomes` and `counts` stay the window's, so a run whose `end` the bound cut is still `succeeded`.
+`QueryAnswer` gains `digest` (the `Lens` as written) and `digest_bytes` (the length of the line rendered for stdout, its newline included: the line the bound was measured on, not a count of bytes delivered, which a failed sink makes smaller), and `AnswerCounts` gains `answered`, `excluded` and `folded`. `QueryAnswer::ranking` stops where the digest does: `ranked` holds only the records the digest names, with their places in the whole window's order, while `outcomes` and `counts` stay the window's, so a run whose `end` the bound cut is still `succeeded`.
 
 ### The deadline and the decline
 
@@ -49,6 +49,8 @@ The deadline is inclusive: elapsed time equal to `ms` is within it. Elapsed time
 | `sufficient` | `sufficient` | `ms` when the failed check was the last (only writing was left); `bytes` always, since it is exact |
 | `at_least` | `at_least` | `ms` when phases were still to run |
 | `problem`, `remedy` | | every bound that could not be met, joined by "; and " |
+
+When both bounds fail at the last check, `sufficient.bytes` is measured with `sufficient.ms` stated in the line, so a retry with both meets both, even when `ms` gains digits.
 
 _Table 2. A decline._ The error's `measured` and `limit` are those of `bound`; it is `retryable`.
 
@@ -90,7 +92,8 @@ The test plan's numbers come from the TypeScript reader's fixtures. The core's t
 | RD-100b | `read_sections.rs`, `rd_80b_…`, which compares every section's `resolved` with its loaded head's |
 | RD-110d and RD-110h (the lens), RD-110g, RD-110j | `read_digest_fold.rs`, `rd_110d_…`, `rd_110g_…`, `rd_110h_…`, `rd_110j_…`. RD-110g's fold of forty names 39 others; RD-110j's 40 folded runs of four records make `loss.folded` 160 |
 | RD-40a, RD-19b (the digest's share) | `read_rank.rs`: RD-40a's digest names 20 results and excludes 80; RD-19b names 8 of 12 with 4 folded |
-| The held-back warning (#198) | `read_budget.rs`, `a_read_warns_of_lines_beyond_its_limit_…` |
+| The held-back warning (#198) | `read_budget.rs`, `a_read_warns_of_lines_beyond_its_limit_…`, `the_held_back_warning_keeps_an_escaped_run_apart_…`, `the_held_back_warning_names_the_limits_…` |
+| Codex round 1 of #367 | `read_budget.rs`, `a_decline_over_both_bounds_names_a_pair_a_retry_meets_…`; `read_sections.rs`, `a_resolved_the_writer_cannot_write_is_refused_…`; `read_digest.rs`, `a_digest_measured_at_an_envelope_the_writer_refuses_…` and `rd_20c_the_line_is_written_at_the_wall_reading_…` (a ticking wall clock crossing a digit between the measure and the write, under an exact cap; it fails without the held wall reading) |
 
 _Table 4. Evidence, row by row._
 

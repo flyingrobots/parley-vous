@@ -514,11 +514,32 @@ impl LineWriter {
 /// reader measures a line it is about to write by this, before the writer takes a `seq` (a
 /// digest's byte bound, spec §9), so the size measured is the size written.
 ///
+/// The text is held to spec §1.5 as the writer holds every line it writes ([`check_line`]), so a
+/// line the writer would refuse (a `seq` or `t` out of range among them) is refused here too.
+///
 /// # Errors
 ///
-/// [`Refusal::Unrepresentable`] for a number that cannot be written exactly, and
-/// [`Refusal::TooDeep`] for a record nested beyond [`MAX_DEPTH`](super::MAX_DEPTH).
+/// [`Refusal::Unrepresentable`] for a number that cannot be written exactly,
+/// [`Refusal::TooDeep`] for a record nested beyond [`MAX_DEPTH`](super::MAX_DEPTH), and every
+/// refusal of [`check_line`].
 pub(crate) fn render_record(
+    record: &Record,
+    t: u64,
+    seq: u64,
+    run: &str,
+) -> Result<String, Refusal> {
+    let text = render_record_unchecked(record, t, seq, run)?;
+    check_line(&text)?;
+    Ok(text)
+}
+
+/// [`render_record`] without the final check of spec §1.5: the same text, for measuring the
+/// length of candidate lines that differ from a checked one only in how many records they name.
+///
+/// # Errors
+///
+/// [`Refusal::Unrepresentable`] and [`Refusal::TooDeep`], as [`render_record`].
+pub(crate) fn render_record_unchecked(
     record: &Record,
     t: u64,
     seq: u64,

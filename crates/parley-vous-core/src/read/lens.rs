@@ -136,15 +136,21 @@ fn non_empty(value: Option<&Value>) -> Option<&str> {
 /// that carries one, and an undetermined run's `reason` is `end_status_unusable` when the window
 /// holds a protocol `end` for it and `no_end_in_window` otherwise. The section is bounded by
 /// [`RUN_SECTION_BYTES`], `folded.stands_for` left out of the measure: fields are dropped whole,
-/// in the order `resolved`, `argv`, `inv`, `v`, `tool`, and named in `dropped`. A field is dropped
-/// too when the section could not be written inside the lens line at all (a `resolved` nested
-/// beyond what the writer writes, or holding a number it cannot write exactly).
+/// in the order `resolved`, `argv`, `inv`, `v`, `tool`, and named in `dropped`, which is about size
+/// and nothing else.
+///
+/// # Errors
+///
+/// The writer's refusal when the bounded section could not be written inside the lens line: a
+/// value nested beyond what the writer writes three levels down ([`Refusal::TooDeep`]), or a
+/// number the loader keeps exactly but the writer cannot write ([`Refusal::Unrepresentable`]).
+/// Such a value is not dropped for size, since size is not why it cannot be carried.
 pub fn run_section(
     run: &str,
     own: &[&LoadedRecord],
     outcome: Option<Outcome>,
     fold: Option<&RunFold>,
-) -> RunSection {
+) -> Result<RunSection, Refusal> {
     let mut in_seq = own.to_vec();
     in_seq.sort_by_key(|r| r.seq);
     let head = in_seq.iter().find(|r| r.is_protocol("receipt.head"));
@@ -197,11 +203,12 @@ fn run_outcome(outcome: Outcome) -> RunOutcome {
     }
 }
 
-/// Drops whole fields, in [`DROPPABLE`]'s order, until the section fits.
-fn bound_section(mut section: RunSection) -> RunSection {
+/// Drops whole fields, in [`DROPPABLE`]'s order, until the section's text is at most
+/// [`RUN_SECTION_BYTES`], then holds what is left to what the writer can write in the line.
+fn bound_section(mut section: RunSection) -> Result<RunSection, Refusal> {
     let mut dropped = Vec::new();
     for field in DROPPABLE {
-        if section_fits(&section) {
+        if section_bytes(&section) <= RUN_SECTION_BYTES {
             break;
         }
         let present = match field {
@@ -216,23 +223,36 @@ fn bound_section(mut section: RunSection) -> RunSection {
             section.dropped = Some(dropped.clone());
         }
     }
-    section
+    writable(&section)?;
+    Ok(section)
 }
 
-/// Whether a section, without the ids its fold names, is at most [`RUN_SECTION_BYTES`] and can be
-/// written inside the lens line: there it is three levels down (the line, `runs`, the section).
-fn section_fits(section: &RunSection) -> bool {
+/// The size of a section's text without the ids its fold names: the writer's text where the
+/// writer can write it, and otherwise the JSON the value holds, every number as its token. Whether
+/// the section can be written is [`writable`]'s question, not this one's.
+fn section_bytes(section: &RunSection) -> usize {
     let mut measured = section.clone();
     if let Some(folded) = &mut measured.folded {
         folded.stands_for = None;
     }
-    if !crate::write::within(&measured, MAX_DEPTH.saturating_sub(2)) {
-        return false;
+    let Ok(value) = serde_json::to_value(&measured) else {
+        return usize::MAX;
+    };
+    match render_value(&value) {
+        Ok(text) => text.len(),
+        Err(_) => serde_json::to_string(&value).map_or(usize::MAX, |text| text.len()),
     }
-    serde_json::to_value(&measured)
-        .ok()
-        .and_then(|value| render_value(&value).ok())
-        .is_some_and(|text| text.len() <= RUN_SECTION_BYTES)
+}
+
+/// Whether the writer can write `section` inside the lens line, three levels down (the line,
+/// `runs`, the section).
+fn writable(section: &RunSection) -> Result<(), Refusal> {
+    if !crate::write::within(section, MAX_DEPTH.saturating_sub(2)) {
+        return Err(Refusal::TooDeep);
+    }
+    let value = serde_json::to_value(section)
+        .map_err(|_| Refusal::Unreadable(String::from("the section does not serialise")))?;
+    render_value(&value).map(|_| ())
 }
 
 /// The line the writer writes for `lens`, byte for byte, its newline included: the record the
@@ -245,6 +265,14 @@ fn section_fits(section: &RunSection) -> bool {
 /// [`Record::from_message`] and of the writer's rendering (a number it cannot write exactly, a
 /// nesting beyond what it writes).
 pub fn lens_line(lens: &Lens) -> Result<String, Refusal> {
+    render_lens(lens, crate::write::render_record)
+}
+
+/// The text of a lens's line, rendered by `render` at the lens's own envelope.
+fn render_lens(
+    lens: &Lens,
+    render: fn(&Record, u64, u64, &str) -> Result<String, Refusal>,
+) -> Result<String, Refusal> {
     let unsigned = |n: i64, at: &str| {
         u64::try_from(n).map_err(|_| {
             Refusal::Invalid(Violation::Integer {
@@ -256,7 +284,7 @@ pub fn lens_line(lens: &Lens) -> Result<String, Refusal> {
     let t = unsigned(lens.t, "/t")?;
     let seq = unsigned(lens.seq, "/seq")?;
     let record = Record::from_message(lens)?;
-    let mut text = crate::write::render_record(&record, t, seq, &lens.run)?;
+    let mut text = render(&record, t, seq, &lens.run)?;
     text.push('\n');
     Ok(text)
 }
@@ -346,9 +374,16 @@ fn lens_budget(query: &AcceptedQuery, bytes: Option<i64>) -> LensBudget {
     }
 }
 
-/// The line's size in bytes, its newline included.
+/// The line's size in bytes, its newline included, held to the writer's final check.
 fn line_bytes(lens: &Lens) -> Result<usize, Refusal> {
     lens_line(lens).map(|line| line.len())
+}
+
+/// The size of a candidate line in the byte search, its newline included. The search's candidates
+/// differ from one another and from the line [`digest_for`] returns, which [`line_bytes`] checks,
+/// only in how many entries and sections they hold, so the size is the same and the check once.
+fn candidate_bytes(lens: &Lens) -> Result<usize, Refusal> {
+    render_lens(lens, crate::write::render_record_unchecked).map(|line| line.len())
 }
 
 /// The smallest `budget.bytes` under which this query's digest, over a window `total` records
@@ -408,7 +443,7 @@ pub fn sufficient_bytes(
 ///
 /// # Errors
 ///
-/// Those of [`lens_line`]: the line cannot be written.
+/// Those of [`run_section`] and [`lens_line`]: a section or the line cannot be written.
 pub fn digest_for<'a>(
     spec: &DigestSpec<'_>,
     ranked: &[&'a LoadedRecord],
@@ -440,7 +475,7 @@ pub fn digest_for<'a>(
                 .get(entry.run.as_str())
                 .map_or(&[][..], Vec::as_slice);
             let outcome = outcomes.and_then(|o| o.get(&entry.run)).copied();
-            let section = run_section(&entry.run, own, outcome, folding.folds.get(&entry.run));
+            let section = run_section(&entry.run, own, outcome, folding.folds.get(&entry.run))?;
             sections.push((at + 1, section));
         }
     }
@@ -458,14 +493,14 @@ pub fn digest_for<'a>(
     let limit = stated.and_then(|b| usize::try_from(b).ok());
     let mut keep = cap;
     let mut lens = build(keep);
-    let mut size = line_bytes(&lens)?;
+    let size = candidate_bytes(&lens)?;
     if let Some(limit) = limit.filter(|limit| size > *limit) {
         // The largest prefix whose line fits. `lo` is kept rather than known to fit: a bound too
         // small even for an empty digest leaves 0, and `fits` says it could not be met.
         let (mut lo, mut hi) = (0, keep);
         while lo < hi {
             let mid = lo + (hi - lo).div_ceil(2);
-            if line_bytes(&build(mid))? <= limit {
+            if candidate_bytes(&build(mid))? <= limit {
                 lo = mid;
             } else {
                 hi = mid - 1;
@@ -473,8 +508,10 @@ pub fn digest_for<'a>(
         }
         keep = lo;
         lens = build(keep);
-        size = line_bytes(&lens)?;
     }
+    // The line returned is held to the writer's final check: one the writer would refuse is
+    // refused here, not measured as fitting.
+    let size = line_bytes(&lens)?;
     Ok(Digested {
         lens,
         records: named.into_iter().take(keep).collect(),

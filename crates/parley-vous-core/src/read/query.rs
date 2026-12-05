@@ -200,6 +200,14 @@ impl AcceptedQuery {
         self.budget_defaulted
     }
 
+    /// The query with `budget.ms` replaced by `ms`: the question a retry under the `ms` a decline
+    /// names would ask, which a digest's size is measured against (its line states the budget).
+    pub(super) fn with_ms(&self, ms: u64) -> Self {
+        let mut retry = self.clone();
+        retry.budget.ms = Some(i64::try_from(ms).unwrap_or(i64::MAX));
+        retry
+    }
+
     /// Records `cwd` as `asker.cwd` when the request stated none (§9's inference,
     /// flyingrobots/parley#46): the directory the read was made against. A directory the query
     /// message cannot carry (`/`, shorter than its two characters) is not recorded: the field is

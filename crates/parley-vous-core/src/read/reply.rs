@@ -190,6 +190,15 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams>(
         let bytes = if digested.fits {
             None
         } else {
+            // When the deadline passed too, the decline names an `ms` as well, and the line states
+            // the budget: the `bytes` that suffices is measured with the `ms` it names beside it.
+            let retry = reading
+                .passed
+                .then(|| asked.accepted.with_ms(reading.elapsed));
+            let spec = DigestSpec {
+                query: retry.as_ref().unwrap_or(&asked.accepted),
+                ..spec
+            };
             let total = ranked.len();
             Some(sufficient_bytes(&spec, total, digested.folded).map_err(QueryError::Write)?)
         };
