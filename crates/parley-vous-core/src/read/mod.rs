@@ -15,7 +15,8 @@
 //! `docs/topics/parley-read/core-query.md`); the read answers with a digest ([`digest_for`]) or
 //! declines on its budget (reference `docs/topics/parley-read/core-digest.md`). [`open_records`]
 //! is the drill-down: it records a read that names records by `(run, seq)` and answers with each in
-//! full (reference `docs/topics/parley-read/core-drilldown.md`). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
+//! full, loading only the runs it names when their receipts' names locate them ([`load_runs`];
+//! reference `docs/topics/parley-read/core-drilldown.md`). No package calls these rules yet: `docs/ARCHITECTURE.md` (Table 6) maps each
 //! capability to the package code that still decides it.
 //!
 //! # What a line becomes
