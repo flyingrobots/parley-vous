@@ -41,6 +41,10 @@ impl Guest for Exports {
         Bridge::identity()
     }
 
+    fn plan_invocation(declaration: Vec<u8>, configuration: Vec<u8>) -> Vec<u8> {
+        Bridge::plan_invocation(&declaration, &configuration)
+    }
+
     fn start(declaration: Vec<u8>, configuration: Vec<u8>) -> Vec<u8> {
         hosted(|bridge, host| bridge.start(host, &declaration, &configuration))
     }

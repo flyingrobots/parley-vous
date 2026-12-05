@@ -1,0 +1,37 @@
+// Both the installed Node bundle and the Bun source export use this identity-checked bridge.
+import type { InvocationPlan, ToolDeclaration } from "../bridge.generated.ts";
+import { loadBundledCore } from "../core-loader.ts";
+import { exactJson } from "../write/exact.ts";
+import type { ToolSpec } from "../write/tool.ts";
+import { instantiateBridge, type Bridge, type Ports } from "./bridge.ts";
+import { nodePorts } from "./node-host.ts";
+import { response } from "./opened-run.ts";
+
+export function loadWriterBridge(ports: Ports): Bridge {
+  // The package exports dist/write.js for Node and src/write/index.ts for Bun.
+  const path = import.meta.url.endsWith("/dist/write.js") ? "../core/" : "../../core/";
+  return loadBundledCore(new URL(path, import.meta.url), module => instantiateBridge(module, ports));
+}
+
+export function declareTool(spec: ToolSpec): Uint8Array {
+  const declaration: ToolDeclaration = {
+    tool: spec.name, version: spec.version, retention: spec.retention,
+    commands: Object.entries(spec.commands).map(([name, command]) => ({
+      name, intent: command.intent, effects: command.effects, secrets: [...(command.secrets ?? [])],
+      emits: [...command.emits], ...(command.errors === undefined ? {} : { errors: [...command.errors] }),
+    })),
+  };
+  return Buffer.from(exactJson(declaration));
+}
+
+export function planInvocation(bridge: Bridge, declaration: Uint8Array, argv: readonly string[]): InvocationPlan {
+  const plan = response<InvocationPlan>(bridge.planInvocation(declaration, Buffer.from(exactJson({ argv }))));
+  if (plan.outcome.code === "invocation.planned" && plan.selection) return plan;
+  if (plan.outcome.code === "startup.unknown_command" && plan.humanOnFailure !== undefined) return plan;
+  throw Object.assign(new TypeError(plan.outcome.code), { outcome: plan.outcome });
+}
+
+/** The public writer uses the same selection that the core-backed session asks for before start. */
+export function planPublicInvocation(spec: ToolSpec, argv: readonly string[], cwd: string): InvocationPlan {
+  return planInvocation(loadWriterBridge(nodePorts({ cwd })), declareTool(spec), argv);
+}

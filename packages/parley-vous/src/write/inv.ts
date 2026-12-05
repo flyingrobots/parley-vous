@@ -45,7 +45,14 @@ export function canonicalPlain(v: unknown): string {
 
 export function sha256(bytes: Uint8Array | string): string { return createHash("sha256").update(bytes).digest("hex"); }
 
-export interface InputDecl { path: string; role?: string; /** Relative paths under a `tree` input to leave out of its digest, such as a credential file. */ exclude?: readonly string[] }
+export interface InputDecl {
+  path: string;
+  role?: string;
+  /** Ask the core to digest this input at settlement without a fallback acquisition warning. */
+  digestAtEnd?: boolean;
+  /** Relative paths under a `tree` input to leave out of its digest, such as a credential file. */
+  exclude?: readonly string[];
+}
 /** One declared input as the head and `receipt.inputs` carry it: the generated message part. */
 export type { InputDescriptor };
 

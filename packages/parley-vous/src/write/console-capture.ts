@@ -12,7 +12,7 @@ function record(c: Capture, method: string, text: string): void {
   try { c.run.write(method, text); } catch { /* the run ended between the check and the write */ }
 }
 
-export function captureConsole(): { attach: (run: Target) => void; release: () => void } {
+export function captureConsole(): { drain: () => { method: string; text: string }[]; attach: (run: Target) => void; release: () => void } {
   const c: Capture = { run: null, pending: [], released: false };
   active.push(c);
   if (saved === null) {
@@ -30,6 +30,7 @@ export function captureConsole(): { attach: (run: Target) => void; release: () =
     }
   }
   return {
+    drain() { return c.pending.splice(0); },
     attach(run) { c.run = run; for (const p of c.pending) record(c, p.method, p.text); c.pending = []; },
     release() {
       if (c.released) return; c.released = true;

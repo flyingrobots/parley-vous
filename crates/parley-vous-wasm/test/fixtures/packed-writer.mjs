@@ -1,8 +1,9 @@
 // Runs from the extracted npm artifact, with no workspace module imports.
 import assert from "node:assert/strict";
 import { dirname } from "node:path";
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { defineTool, refuse } from "./package/dist/write.js";
+import { defineTool, main, refuse } from "./package/dist/write.js";
 import { conductCoreWriter, invokeWriterHook } from "./package/src/core/writer-session.ts";
 const declaration = defineTool({
   name: "demo", version: "1", retention: { count: 10 },
@@ -86,6 +87,9 @@ const declared = {
   },
 };
 const received = ["operand", "--token", secret, "--help", "--", "go"];
+const inputText = "bytes captured at settlement";
+writeFileSync("declared-input.txt", inputText);
+writeFileSync("fallback-input.txt", inputText);
 const resolvedOptions = {
   ...options,
   async resolved(args, command) {
@@ -97,7 +101,7 @@ const resolvedOptions = {
   async inputs(args, command) {
     activity.push("inputs");
     assert.equal(command, "go"); assert.deepEqual(args, received);
-    return [{ path: "-", role: "stdin", digestAtEnd: true }];
+    return [{ path: "declared-input.txt", digestAtEnd: true }, { path: "fallback-input.txt" }];
   },
 };
 let resolverReceipt;
@@ -111,6 +115,14 @@ assert.ok(savedText.includes('"huge":9007199254740993'));
 assert.ok(!savedText.includes(secret));
 const saved = savedText.trim().split("\n").map(JSON.parse);
 assert.deepEqual(saved[0].redacted.sources, ["first_source"]);
+const settled = saved.find(line => line.event === "receipt.inputs");
+const digest = createHash("sha256").update(inputText).digest("hex");
+for (const path of ["declared-input.txt", "fallback-input.txt"]) {
+  assert.equal(settled.inputs.find(input => input.path === path).sha256, digest);
+}
+const warnings = saved.filter(line => line.code === "input.digested_at_end");
+assert.equal(warnings.length, 1);
+assert.match(warnings[0].problem, /fallback-input\.txt/);
 assert.deepEqual(saved.filter(line => line.phase === "console" || line.detail?.method === "log")
   .map(line => line.detail?.text), ["source capture", "resolved capture"]);
 activity.length = 0;
@@ -142,6 +154,13 @@ assert.equal(entered, false);
 const before = [stdout.length, stderr.length];
 writeFileSync("./package/core/parley-vous.wasm", Buffer.from("changed"));
 await assert.rejects(conductCoreWriter(declaration, { argv: ["go"] }, options, () => { entered = true; }),
+  { code: "bridge.core_digest_mismatch" });
+assert.equal(entered, false);
+assert.deepEqual([stdout.length, stderr.length], before);
+
+// The public Node bundle also has to use the verified planner. Tampering must fail before
+// any resolver, handler or output, even after another invocation has succeeded.
+await assert.rejects(main(declaration, ["demo", "go"], () => { entered = true; }, options),
   { code: "bridge.core_digest_mismatch" });
 assert.equal(entered, false);
 assert.deepEqual([stdout.length, stderr.length], before);
