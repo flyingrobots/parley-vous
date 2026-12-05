@@ -128,6 +128,43 @@ if (modulePath !== undefined) {
       expect(metadata.parleyVousCore).toBe("core");
       const listing = spawnSync("tar", ["-tzf", archive], { encoding: "utf8" });
       expect(listing.stdout.split("\n")).toContain("package/dist/write.js");
+      expect(spawnSync("tar", ["-xzf", archive, "-C", dir]).status).toBe(0);
+      const installed = join(dir, "package/src/core/writer-session.ts");
+      const consumer = join(dir, "consumer.ts");
+      writeFileSync(consumer, `
+        import assert from "node:assert/strict";
+        import { readFileSync } from "node:fs";
+        import { conductCoreWriter } from "./package/src/core/writer-session.ts";
+        const declaration = { tool: "demo", version: "1", commands: [{ name: "go", intent: "run",
+          effects: { reads: [], writes: [], network: false, idempotent: true }, secrets: [], emits: [] }] };
+        const stdout = [], stderr = [], rendered = [];
+        const options = { cwd: process.cwd(), env: {}, stdout: { write: s => stdout.push(s) }, stderr: { write: s => stderr.push(s) } };
+        const status = await conductCoreWriter(declaration, { argv: ["go"], inputs: [{path:"-",role:"stdin"}] }, options, async run => {
+          console.log("captured", { bad: Infinity });
+          run.input("-", "late bytes");
+          await Promise.resolve();
+          throw new Error("handler broke");
+        });
+        assert.equal(status, 2);
+        const out = stdout.join("").trim().split("\\n").map(s => JSON.parse(s));
+        assert.equal(out.filter(line => line.event === "bootstrap").length, 1);
+        assert.equal(out.filter(line => line.event === "end").length, 1);
+        const receipt = readFileSync(out[0].receipt, "utf8").trim().split("\\n").map(s => JSON.parse(s));
+        assert(receipt.some(r => r.detail?.text === 'captured {"bad":null}'));
+        assert(receipt.some(r => r.detail?.stack?.includes("handler broke")));
+        assert(receipt.some(r => r.inputs?.some(i => i.sha256)));
+        assert.equal(stderr.join("").includes("uncaught.exception"), true);
+        assert.equal(stderr.join("").includes('"stack"'), false);
+        const human = await conductCoreWriter(declaration, { argv:["go", "--human"] }, options,
+          run => { run.warning({code:"tool.warning",problem:"visible"}); },
+          { human: line => { rendered.push(line.event); return "rendered"; } });
+        assert.equal(human, 0);
+        assert(rendered.includes("warning"));
+        assert(stdout.join("").includes("rendered") || stderr.join("").includes("rendered"));
+      `);
+      expect(existsSync(installed)).toBe(true);
+      const session = spawnSync(process.execPath, [consumer], { cwd: dir, encoding: "utf8" });
+      expect(session.status, session.stderr).toBe(0);
       const pinsPath = join(pkg, "core/identity.json");
       const wrong = { ...JSON.parse(readFileSync(pinsPath, "utf8")), coreSha256: "0".repeat(64) };
       writeFileSync(pinsPath, JSON.stringify(wrong));
