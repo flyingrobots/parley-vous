@@ -1,0 +1,819 @@
+//! This module owns the drill-down (spec §9, informative; flyingrobots/parley#51): opening records
+//! in full by `(run, seq)`, the identity a `parley-vous.lens` names them by.
+//!
+//! A digest names records and holds none of them, because §9 keeps an answer small and "projecting
+//! down is cheap, expanding back up may be impossible within a budget". The drill-down is the way
+//! back up. Its rules:
+//!
+//! 1. **A drill-down is a recorded read.** It states an asker, a view and a window, as any read
+//!    does, and at least one well-formed id; [`plan_open`] refuses it otherwise, touching no port.
+//!    Accepted, [`open_records`] records it through the core's writer as a run of its own whose
+//!    `parley-vous.query` record names the ids in `records`, so the store learns which records
+//!    were opened as well as which questions were asked. The view and the window are recorded and
+//!    select nothing: an id opens by identity whatever its `t`.
+//! 2. **One outcome per id asked, in the order asked, never a failure of the whole read.** An id is
+//!    [`OpenOutcomeKind::Opened`], or [`OpenOutcomeKind::SidecarUnavailable`] when it is a `sidecar`
+//!    event or the record one stores and the stored bytes were not established intact, or
+//!    [`OpenOutcomeKind::RunNotFound`] / [`OpenOutcomeKind::SeqNotFound`] when half of it does not
+//!    resolve, or [`OpenOutcomeKind::OverBudget`] past `budget.bytes`. One broken id does not lose
+//!    the others, and an id asked twice is answered twice.
+//! 3. **The loader's rulings travel with the record.** Every id whose run resolved carries its
+//!    bundle's [`Ruling`], so a record whose bundle is unavailable for replay still opens, and says
+//!    so (§2.3, §5.4): the failed run's `error` is usually the record a reader most needs.
+//! 4. **A byte bound cuts whole records.** `budget.bytes`, when stated, is spent in the order asked
+//!    on what each opened outcome returns ([`Opened::cost`]); an id that does not fit in what
+//!    remains is `over_budget`, with its size and no part of its contents, and a later id that fits
+//!    still opens. The bound is inclusive, and an outcome that returns no contents costs nothing.
+//!
+//! A sidecar's contents are checked by the loader, which compares the stored bytes with the
+//! declared `bytes` and `sha256` before it restores the record (§5); the drill-down reports the
+//! loader's [`SidecarResolution`] and reads nothing a second time.
+//!
+//! `budget.ms` is accepted and recorded; the deadline it states is checked when the read's deadline
+//! exists in the core (flyingrobots/parley-vous#290), as a plain read's is.
+
+/// Red: the drill-down is not built yet; every entry point answers as a stub.
+const STUB: bool = true;
+
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use serde_json::{Map, Value, json};
+
+use super::answer::{Pinned, QueryError, QueryId, QueryOptions};
+use super::bundle::{LoadedRecord, SidecarResolution, SidecarState};
+use super::defect::Defect;
+use super::load::{Load, LoadOptions, load_receipts};
+use super::locate::{LocateOptions, resolve_cwd};
+use super::query::{
+    AcceptedQuery, AskerRequest, BudgetRequest, QueryRefusal, QueryRequest, RefusalCode,
+    RefusalField, WindowRequest, bounded_integer, plan_query,
+};
+use super::recorded::{Ports, detail, load_failed, query_message, start_run_as};
+use super::replay::{Lookup, Ruling};
+use crate::messages::RecordId;
+use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
+use crate::write::{Record, Route, Run, SINK_FAILED_STATUS};
+
+/// One id as the caller states it: a `run` and a `seq`, either possibly absent, and `seq` a JSON
+/// value so that a fraction or a negative number is refused rather than rejected by a type.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RecordRequest {
+    /// The run the record belongs to: non-empty.
+    pub run: Option<String>,
+    /// The record's `seq`: an integer from 0 to 2^53-1.
+    pub seq: Option<Value>,
+}
+
+/// The bounds a drill-down may state. Its record bound is the ids themselves, so there is none to
+/// state here.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct OpenBudgetRequest {
+    /// The most bytes the opened records may occupy together ([`Opened::cost`]).
+    pub bytes: Option<Value>,
+    /// The most milliseconds the drill-down may spend.
+    pub ms: Option<Value>,
+}
+
+/// What a caller asks.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct OpenRequest {
+    /// Who the drill-down is for.
+    pub asker: Option<AskerRequest>,
+    /// One of the five view tokens: recorded, and selects nothing.
+    pub view: Option<String>,
+    /// The stretch of history the caller was reading: recorded, and selects nothing.
+    pub window: Option<WindowRequest>,
+    /// Free text, recorded and never parsed.
+    pub note: Option<String>,
+    /// The records to open, in the order asked, as a `parley-vous.lens` names them.
+    pub records: Option<Vec<RecordRequest>>,
+    /// Optional bounds.
+    pub budget: Option<OpenBudgetRequest>,
+}
+
+/// A record named by its identity.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RecordKey {
+    /// The run.
+    pub run: String,
+    /// The `seq` within it.
+    pub seq: u64,
+}
+
+/// Why a drill-down was refused: a read's own code, or one of the drill-down's two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenRefusalCode {
+    /// A refusal the read's own rules give ([`plan_query`]).
+    Query(RefusalCode),
+    /// `open.records_missing`: no ids, or an empty list.
+    RecordsMissing,
+    /// `open.records_invalid`: an id without a non-empty `run` and a `seq` from 0 to 2^53-1.
+    RecordsInvalid,
+}
+
+impl OpenRefusalCode {
+    /// The code as text.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Query(code) => code.as_str(),
+            Self::RecordsMissing => "open.records_missing",
+            Self::RecordsInvalid => "open.records_invalid",
+        }
+    }
+}
+
+/// The field of the request a refusal is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenRefusalField {
+    /// A field a read has too.
+    Query(RefusalField),
+    /// `records`.
+    Records,
+}
+
+/// Why a drill-down was refused, with §6's fields.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenRefusal {
+    /// The stable code.
+    pub code: OpenRefusalCode,
+    /// The field it is about.
+    pub field: OpenRefusalField,
+    /// What is wrong.
+    pub problem: String,
+    /// What to do instead.
+    pub remedy: String,
+    /// What it is measured against.
+    pub section: &'static str,
+}
+
+impl From<QueryRefusal> for OpenRefusal {
+    fn from(r: QueryRefusal) -> Self {
+        Self {
+            code: OpenRefusalCode::Query(r.code),
+            field: OpenRefusalField::Query(r.field),
+            problem: r.problem,
+            remedy: r.remedy,
+            section: r.section,
+        }
+    }
+}
+
+/// A drill-down that stated everything it had to. Made only by [`plan_open`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct AcceptedOpen {
+    query: AcceptedQuery,
+    records: Vec<RecordKey>,
+}
+
+impl AcceptedOpen {
+    /// The read it is recorded as: the asker, the view, the window, the note, and the budget, whose
+    /// `records` is the number of ids asked.
+    pub fn query(&self) -> &AcceptedQuery {
+        &self.query
+    }
+    /// The ids, in the order asked, exactly as recorded.
+    pub fn records(&self) -> &[RecordKey] {
+        &self.records
+    }
+}
+
+/// Accepts a drill-down or refuses it, naming every refusal at once: the read's own, in its order,
+/// then the drill-down's for the ids. Pure: it reads, writes and records nothing.
+///
+/// The record bound is the ids: `budget.records` is the number asked. `budget.bytes` and
+/// `budget.ms` are held to a read's rule for a bound (an integer from 1 to 2^53-1).
+///
+/// # Errors
+///
+/// Every [`OpenRefusal`] the request earns.
+pub fn plan_open(request: &OpenRequest) -> Result<AcceptedOpen, Vec<OpenRefusal>> {
+    if STUB {
+        return Err(Vec::new());
+    }
+    let ids = request.records.as_deref().unwrap_or_default();
+    let asked = u64::try_from(ids.len()).unwrap_or(u64::MAX).max(1);
+    let budget = request.budget.clone().unwrap_or_default();
+    let planned = plan_query(&QueryRequest {
+        asker: request.asker.clone(),
+        view: request.view.clone(),
+        window: request.window.clone(),
+        note: request.note.clone(),
+        budget: Some(BudgetRequest {
+            records: Some(json!(asked)),
+            bytes: budget.bytes,
+            ms: budget.ms,
+        }),
+        fold: None,
+    });
+    let (query, mut refusals) = match planned {
+        Ok(query) => (Some(query), Vec::new()),
+        Err(refusals) => (None, refusals.into_iter().map(OpenRefusal::from).collect()),
+    };
+    let keys: Option<Vec<RecordKey>> = ids.iter().map(key).collect();
+    if ids.is_empty() {
+        refusals.push(OpenRefusal {
+            code: OpenRefusalCode::RecordsMissing,
+            field: OpenRefusalField::Records,
+            problem: String::from("the drill-down names no records to open"),
+            remedy: String::from(
+                "name at least one record by (run, seq), as a parley-vous.lens names them in its records",
+            ),
+            section: "§9",
+        });
+    } else if keys.is_none() {
+        refusals.push(OpenRefusal {
+            code: OpenRefusalCode::RecordsInvalid,
+            field: OpenRefusalField::Records,
+            problem: String::from(
+                "a record is not named by a non-empty run and an integer seq from 0 to 2^53-1",
+            ),
+            remedy: String::from(
+                "name each record as {run, seq}, exactly as a parley-vous.lens carries it",
+            ),
+            section: "§1.3",
+        });
+    }
+    match (query, keys) {
+        (Some(query), Some(records)) if refusals.is_empty() => Ok(AcceptedOpen { query, records }),
+        _ => Err(refusals),
+    }
+}
+
+fn key(id: &RecordRequest) -> Option<RecordKey> {
+    let run = id.run.clone().filter(|r| !r.is_empty())?;
+    let seq = u64::try_from(bounded_integer(id.seq.as_ref()?, 0)?).ok()?;
+    Some(RecordKey { run, seq })
+}
+
+/// What became of one id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenOutcomeKind {
+    /// `opened`: the record, in full.
+    Opened,
+    /// `over_budget`: it did not fit in what remained of `budget.bytes`.
+    OverBudget,
+    /// `sidecar_unavailable`: a sidecar involved was not established intact.
+    SidecarUnavailable,
+    /// `run_not_found`.
+    RunNotFound,
+    /// `seq_not_found`.
+    SeqNotFound,
+}
+
+impl OpenOutcomeKind {
+    /// The outcome as text.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Opened => "opened",
+            Self::OverBudget => "over_budget",
+            Self::SidecarUnavailable => "sidecar_unavailable",
+            Self::RunNotFound => "run_not_found",
+            Self::SeqNotFound => "seq_not_found",
+        }
+    }
+}
+
+/// One id's outcome.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Opened {
+    /// The id, as asked.
+    pub id: RecordKey,
+    /// What became of it.
+    pub outcome: OpenOutcomeKind,
+    /// The record at that `(run, seq)`, in full, when the outcome returns one. For
+    /// `sidecar_unavailable` it is the `sidecar` event and nothing more: the contents it stands
+    /// for are not claimed.
+    pub record: Option<LoadedRecord>,
+    /// When the id names a `sidecar` event whose stored bytes are intact: the record it holds.
+    pub held: Option<LoadedRecord>,
+    /// The sidecar involved, when the id is one or is the record one stores.
+    pub sidecar: Option<SidecarResolution>,
+    /// For `over_budget`: what the record would have cost ([`Opened::cost`]).
+    pub bytes: Option<u64>,
+    /// The rulings of the id's bundle, whenever its run resolved.
+    pub bundle: Option<Ruling>,
+    /// For any outcome but `opened`: what went wrong.
+    pub problem: Option<String>,
+    /// For any outcome but `opened`: what a caller can do about it.
+    pub remedy: Option<String>,
+}
+
+impl Opened {
+    /// What this outcome occupies against `budget.bytes`: for `opened`, [`record_bytes`] of the
+    /// record and of the record it holds, so a record stored in a sidecar is sized by its contents
+    /// and opening the `sidecar` event is no way past the bound; nothing for an outcome that returns
+    /// no contents.
+    pub fn cost(&self) -> u64 {
+        if self.outcome != OpenOutcomeKind::Opened {
+            return 0;
+        }
+        self.record
+            .iter()
+            .chain(self.held.iter())
+            .map(record_bytes)
+            .fold(0, u64::saturating_add)
+    }
+
+    fn failed(id: &RecordKey, outcome: OpenOutcomeKind, problem: String, remedy: &str) -> Self {
+        Self {
+            id: id.clone(),
+            outcome,
+            record: None,
+            held: None,
+            sidecar: None,
+            bytes: None,
+            bundle: None,
+            problem: Some(problem),
+            remedy: Some(String::from(remedy)),
+        }
+    }
+}
+
+/// A record's size as the drill-down returns it: the UTF-8 bytes of its JSON text, compact, every
+/// number spelt as it was read.
+pub fn record_bytes(record: &LoadedRecord) -> u64 {
+    if STUB {
+        return 0;
+    }
+    serde_json::to_string(&record.value)
+        .map_or(0, |text| u64::try_from(text.len()).unwrap_or(u64::MAX))
+}
+
+/// Resolves one id against a load. Pure over the load: it reads nothing further. `own_run` is the
+/// drill-down's own run, which it does not answer with.
+pub fn open_one(load: &Load, own_run: &str, id: &RecordKey) -> Opened {
+    if id.run == own_run {
+        return Opened::failed(
+            id,
+            OpenOutcomeKind::RunNotFound,
+            format!(
+                "run {} is this drill-down's own, which a read does not answer with",
+                id.run
+            ),
+            "open it from the next read, once this one has ended",
+        );
+    }
+    let Some(bundle) = load.bundles.iter().find(|b| b.run == id.run) else {
+        // A run known only by a line this reader held back has no bundle; the load still finds
+        // its line by its place, and rules the run out of replay.
+        if let Lookup::SeqNotFound { held_back } = load.lookup(&id.run, id.seq) {
+            let mut out = seq_not_found(id, held_back);
+            out.bundle = load.replay_of(&id.run).map(|replay| Ruling {
+                replay,
+                ..Ruling::default()
+            });
+            return out;
+        }
+        return Opened::failed(
+            id,
+            OpenOutcomeKind::RunNotFound,
+            format!(
+                "no receipt in either location, nor any history segment read, holds run {}",
+                id.run
+            ),
+            "check the working directory the read was made against, and the history segments named: receipts are found under the initial working directory of the run that wrote them (§5)",
+        );
+    };
+    let ruling = bundle.ruling();
+    let record_at = |seq: u64| bundle.records.iter().find(|r| r.seq == seq);
+    // A sidecar involved in this id: the id is the `sidecar` event, or the record it stores.
+    let sidecar = bundle
+        .sidecars
+        .iter()
+        .find(|s| s.seq == id.seq)
+        .or_else(|| bundle.sidecars.iter().find(|s| s.source == Some(id.seq)));
+    if let Some(sidecar) = sidecar.filter(|s| s.state != SidecarState::Intact) {
+        // The pointer is what there is, and the contents are not claimed: when the id was the
+        // record the sidecar stores, the pointer is its stand-in (§5), so it is what is returned.
+        return Opened {
+            record: record_at(sidecar.seq).cloned(),
+            sidecar: Some(sidecar.clone()),
+            bundle: Some(ruling),
+            ..Opened::failed(
+                id,
+                OpenOutcomeKind::SidecarUnavailable,
+                sidecar_problem(sidecar),
+                sidecar_remedy(sidecar.state),
+            )
+        };
+    }
+    let Some(record) = record_at(id.seq) else {
+        let held_back = bundle
+            .defects
+            .iter()
+            .find(|d| d.code.is_held_back() && d.seq == Some(id.seq));
+        let mut out = seq_not_found(id, held_back);
+        out.bundle = Some(ruling);
+        return out;
+    };
+    let held = sidecar
+        .filter(|s| s.seq == id.seq)
+        .and_then(|s| s.source)
+        .and_then(record_at)
+        .cloned();
+    Opened {
+        id: id.clone(),
+        outcome: OpenOutcomeKind::Opened,
+        record: Some(record.clone()),
+        held,
+        sidecar: sidecar.cloned(),
+        bytes: None,
+        bundle: Some(ruling),
+        problem: None,
+        remedy: None,
+    }
+}
+
+fn seq_not_found(id: &RecordKey, held_back: Option<&Defect>) -> Opened {
+    match held_back {
+        Some(line) => Opened::failed(
+            id,
+            OpenOutcomeKind::SeqNotFound,
+            format!(
+                "run {} has a line at seq {} that this reader cannot read (line {} of {}), so it is not a record and is not opened",
+                id.run, id.seq, line.line, line.file
+            ),
+            "read the line verbatim: the load keeps its bytes in the defect that holds it back, under read.beyond_reader_limit",
+        ),
+        None => Opened::failed(
+            id,
+            OpenOutcomeKind::SeqNotFound,
+            format!("run {} holds no record at seq {}", id.run, id.seq),
+            "name a seq the run's receipt holds; a quarantined line has no seq and cannot be opened (§1.4)",
+        ),
+    }
+}
+
+fn sidecar_problem(s: &SidecarResolution) -> String {
+    let holding = s
+        .source
+        .map_or_else(String::new, |source| format!(" holding seq {source}"));
+    if s.state == SidecarState::Unchecked {
+        return format!(
+            "the sidecar at {}{holding} was not resolved, so its contents are not established either way",
+            s.path
+        );
+    }
+    format!(
+        "the sidecar at {}{holding} is {}, so the record it stands for cannot be opened",
+        s.path,
+        s.state.reason()
+    )
+}
+
+const fn sidecar_remedy(state: SidecarState) -> &'static str {
+    match state {
+        SidecarState::Unchecked => "open it again with sidecar resolution on",
+        _ => {
+            "the receipt and its sidecars are one bundle (§5): restore the bundle from wherever it was copied whole"
+        }
+    }
+}
+
+/// Applies a byte bound to outcomes in the order asked. Each id is judged against what remains, so
+/// a small record after an over-budget one may still fit and nothing is skipped silently; the
+/// bound is inclusive. An over-budget id keeps its bundle's ruling, names its cost and holds no
+/// contents.
+pub fn apply_byte_budget(outcomes: Vec<Opened>, bytes: Option<u64>) -> Vec<Opened> {
+    let Some(bound) = bytes else {
+        return outcomes;
+    };
+    let mut used: u64 = 0;
+    outcomes
+        .into_iter()
+        .map(|o| {
+            let cost = o.cost();
+            if cost == 0 || used.saturating_add(cost) <= bound {
+                used = used.saturating_add(cost);
+                return o;
+            }
+            Opened {
+                bytes: Some(cost),
+                bundle: o.bundle,
+                ..Opened::failed(
+                    &o.id,
+                    OpenOutcomeKind::OverBudget,
+                    format!(
+                        "the record occupies {cost} bytes and {} of the {bound}-byte budget remain, so it is not returned: a record is whole or absent",
+                        bound.saturating_sub(used)
+                    ),
+                    "ask for it again alone or under a larger budget.bytes; an id past the bound is not lost, and later ids that fit were still opened",
+                )
+            }
+        })
+        .collect()
+}
+
+/// How the outcomes came out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct OpenCounts {
+    /// Ids asked.
+    pub asked: usize,
+    /// `opened`.
+    pub opened: usize,
+    /// `over_budget`.
+    pub over_budget: usize,
+    /// `sidecar_unavailable`.
+    pub sidecar_unavailable: usize,
+    /// `run_not_found`.
+    pub run_not_found: usize,
+    /// `seq_not_found`.
+    pub seq_not_found: usize,
+    /// Outcomes whose bundle is unavailable for replay.
+    pub replay_unavailable: usize,
+}
+
+impl OpenCounts {
+    fn of(opened: &[Opened]) -> Self {
+        let count = |kind: OpenOutcomeKind| opened.iter().filter(|o| o.outcome == kind).count();
+        Self {
+            asked: opened.len(),
+            opened: count(OpenOutcomeKind::Opened),
+            over_budget: count(OpenOutcomeKind::OverBudget),
+            sidecar_unavailable: count(OpenOutcomeKind::SidecarUnavailable),
+            run_not_found: count(OpenOutcomeKind::RunNotFound),
+            seq_not_found: count(OpenOutcomeKind::SeqNotFound),
+            replay_unavailable: opened
+                .iter()
+                .filter(|o| o.bundle.as_ref().is_some_and(|b| b.replay.unavailable))
+                .count(),
+        }
+    }
+}
+
+/// A drill-down that was recorded and answered.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenAnswer {
+    /// The drill-down's own run, never a run being read.
+    pub run: String,
+    /// The receipt it wrote, where its query is.
+    pub receipt: String,
+    /// The recorded `parley-vous.query`, by `(run, seq)`.
+    pub query: QueryId,
+    /// What was asked, as recorded: the budget applied is `accepted.query().budget()`.
+    pub accepted: AcceptedOpen,
+    /// One outcome per id asked, in the order asked.
+    pub opened: Vec<Opened>,
+    /// How they came out.
+    pub counts: OpenCounts,
+    /// The whole load the ids were resolved against.
+    pub load: Load,
+    /// The drill-down's exit status (§3.4).
+    pub status: u8,
+    /// Whether the receipt confirmed the query record ([`QueryAnswer::recorded`]).
+    ///
+    /// [`QueryAnswer::recorded`]: super::QueryAnswer::recorded
+    pub recorded: bool,
+}
+
+/// What a drill-down came to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OpenOutcome {
+    /// Refused before anything was read or written.
+    Refused(Vec<OpenRefusal>),
+    /// Recorded and answered.
+    Answered(Box<OpenAnswer>),
+}
+
+/// Opens records by identity: refuses the drill-down, or records it and answers it with one outcome
+/// per id.
+///
+/// A refused drill-down touches no port. An accepted one is a run like a read's (`tool` and `v`
+/// from [`QueryOptions::reader`]), under the command `open`: its bootstrap line and its
+/// `parley-vous.query` record, `records` naming the ids, go to stdout, and its receipt holds the
+/// head, the query, a step saying it was recorded, a step stating the outcome counts, and `end`.
+/// `inv` is over the question: the ids, the view, the window, `budget.bytes` and `budget.ms` when
+/// stated, the asker's tool and task, never the directory (§2.2). The load is the read's: both
+/// receipt locations and [`QueryOptions::history`], with [`QueryOptions::sidecars`] and
+/// [`QueryOptions::validate`].
+///
+/// # Errors
+///
+/// [`QueryError`], as [`query_receipts`](super::query_receipts) gives it.
+pub fn open_records<F, E, C, R, S>(
+    fs: &mut F,
+    env: &E,
+    clock: &mut C,
+    randomness: &mut R,
+    streams: &mut S,
+    request: &OpenRequest,
+    opts: &QueryOptions,
+) -> Result<OpenOutcome, QueryError>
+where
+    F: Filesystem,
+    E: Environment,
+    C: Clock,
+    R: Randomness,
+    S: Streams,
+{
+    let mut accepted = match plan_open(request) {
+        Ok(accepted) => accepted,
+        Err(refusals) => return Ok(OpenOutcome::Refused(refusals)),
+    };
+    let cwd = resolve_cwd(env, None).map_err(QueryError::Cwd)?;
+    accepted.query.infer_cwd(&cwd);
+    let env = &Pinned { env, cwd: &cwd };
+    let mut ports = Ports { fs, clock, streams };
+    let mut run = start_run_as(
+        &mut ports,
+        env,
+        randomness,
+        "open",
+        &question(&accepted),
+        &cwd,
+        opts,
+    )?;
+    match answer(&mut ports, env, &mut run, accepted, &cwd, opts) {
+        Ok(answer) => Ok(OpenOutcome::Answered(Box::new(answer))),
+        Err(mut error) => {
+            // As a read: a refused line ends the run with status 4 where the writer allows it, and
+            // a run that cannot end still lets go of its directory.
+            if matches!(error.cause(), QueryError::Write(_))
+                && !run.has_ended()
+                && let Ok(ended) = run.end(ports.fs, ports.clock, ports.streams, SINK_FAILED_STATUS)
+            {
+                error = match error {
+                    QueryError::Unfinished {
+                        recorded, error, ..
+                    } => QueryError::Unfinished {
+                        recorded,
+                        status: Some(ended.status),
+                        error,
+                    },
+                    other => QueryError::Unfinished {
+                        recorded: None,
+                        status: Some(ended.status),
+                        error: Box::new(other),
+                    },
+                };
+            }
+            run.release(ports.fs);
+            Err(error)
+        }
+    }
+}
+
+/// Records the drill-down, then the rest of it.
+fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    env: &E,
+    run: &mut Run,
+    accepted: AcceptedOpen,
+    cwd: &str,
+    opts: &QueryOptions,
+) -> Result<OpenAnswer, QueryError> {
+    let mut message = query_message(&accepted.query, opts.session.as_deref());
+    message.records = Some(
+        accepted
+            .records
+            .iter()
+            .map(|k| RecordId {
+                run: k.run.clone(),
+                seq: i64::try_from(k.seq).unwrap_or(i64::MAX),
+                extra: Map::new(),
+            })
+            .collect(),
+    );
+    let record = Record::from_message(&message).map_err(QueryError::Write)?;
+    let (seq, recorded) = ports
+        .emit_recorded(run, Route::Stdout, &record)
+        .map_err(|error| QueryError::Unfinished {
+            recorded: None,
+            status: None,
+            error: Box::new(error),
+        })?;
+    finish(ports, env, run, accepted, cwd, opts, (seq, recorded)).map_err(|error| {
+        QueryError::Unfinished {
+            recorded: Some(recorded),
+            status: None,
+            error: Box::new(error),
+        }
+    })
+}
+
+/// The rest of a drill-down once its query record is written: the step that says so, the load,
+/// the outcomes, the step that counts them, and `end`.
+fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    env: &E,
+    run: &mut Run,
+    accepted: AcceptedOpen,
+    cwd: &str,
+    opts: &QueryOptions,
+    (seq, recorded): (u64, bool),
+) -> Result<OpenAnswer, QueryError> {
+    let query = &accepted.query;
+    ports.step(
+        run,
+        format!(
+            "recorded the drill-down into {} record(s) before opening them",
+            accepted.records.len()
+        ),
+        "spec §9: reading history is an act, so opening records is recorded like any other read, and the next reader can see which records were opened (flyingrobots/parley#51)",
+        detail(
+            json!({
+                "view": query.view().as_str(),
+                "window": query.window(),
+                "budget": query.budget(),
+                "asked": accepted.records.len(),
+            }),
+            None,
+        ),
+    )?;
+    let load_options = LoadOptions {
+        locate: LocateOptions {
+            cwd: Some(String::from(cwd)),
+            history: opts.history.clone(),
+        },
+        sidecars: opts.sidecars,
+        validate: opts.validate,
+    };
+    let load = match load_receipts(ports.fs, env, &load_options) {
+        Ok(load) => load,
+        Err(error) => return Err(load_failed(ports, run, error)),
+    };
+    let own_run = String::from(run.started().writer.run().as_str());
+    let bytes = query.budget().bytes.and_then(|b| u64::try_from(b).ok());
+    let opened = apply_byte_budget(
+        accepted
+            .records
+            .iter()
+            .map(|id| open_one(&load, &own_run, id))
+            .collect(),
+        bytes,
+    );
+    let counts = OpenCounts::of(&opened);
+    ports.step(
+        run,
+        format!("opened {} of {} record(s)", counts.opened, counts.asked),
+        "an id that does not resolve, whose sidecar cannot be established, or that does not fit in the byte budget is that id's outcome rather than a failure of the read: one broken id must not lose the others",
+        detail(
+            json!({
+                "asked": counts.asked,
+                "opened": counts.opened,
+                "over_budget": counts.over_budget,
+                "sidecar_unavailable": counts.sidecar_unavailable,
+                "run_not_found": counts.run_not_found,
+                "seq_not_found": counts.seq_not_found,
+                "replay_unavailable": counts.replay_unavailable,
+            }),
+            None,
+        ),
+    )?;
+    let ended = run
+        .end(ports.fs, ports.clock, ports.streams, 0)
+        .map_err(QueryError::Write)?;
+    Ok(OpenAnswer {
+        run: own_run.clone(),
+        receipt: run.started().place.path.clone(),
+        query: QueryId { run: own_run, seq },
+        accepted,
+        opened,
+        counts,
+        load,
+        status: ended.status,
+        recorded,
+    })
+}
+
+/// The head's `resolved`, and what enters `inv`: the ids, the view, the window, the bounds the
+/// caller stated (the record bound is the ids), and the asker's tool and task. `asker.cwd` is left
+/// out, as a read leaves it out: it moves with the process.
+fn question(accepted: &AcceptedOpen) -> Map<String, Value> {
+    let query = &accepted.query;
+    let asker = query.asker();
+    let mut who = Map::new();
+    who.insert(String::from("tool"), Value::String(asker.tool.clone()));
+    if let Some(task) = &asker.task {
+        who.insert(String::from("task"), Value::String(task.clone()));
+    }
+    let records: Vec<Value> = accepted
+        .records
+        .iter()
+        .map(|k| json!({"run": k.run, "seq": k.seq}))
+        .collect();
+    let mut map = Map::new();
+    map.insert(String::from("command"), json!("open"));
+    map.insert(String::from("records"), Value::Array(records));
+    map.insert(String::from("view"), json!(query.view().as_str()));
+    map.insert(
+        String::from("window"),
+        serde_json::to_value(query.window()).unwrap_or(Value::Null),
+    );
+    let budget = query.budget();
+    let mut bounds = Map::new();
+    if let Some(bytes) = budget.bytes {
+        bounds.insert(String::from("bytes"), json!(bytes));
+    }
+    if let Some(ms) = budget.ms {
+        bounds.insert(String::from("ms"), json!(ms));
+    }
+    if !bounds.is_empty() {
+        map.insert(String::from("budget"), Value::Object(bounds));
+    }
+    map.insert(String::from("asker"), Value::Object(who));
+    map
+}

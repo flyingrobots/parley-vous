@@ -425,9 +425,9 @@ fn bounds(window: &QueryWindow) -> (u64, u64) {
 /// The environment with its working directory fixed at the one reading the read was made against,
 /// so the writer's placement (`reserve_run`, which reads it again) puts the receipt where the
 /// query says the read was made and where the load looks.
-struct Pinned<'e, E> {
-    env: &'e E,
-    cwd: &'e str,
+pub(super) struct Pinned<'e, E> {
+    pub(super) env: &'e E,
+    pub(super) cwd: &'e str,
 }
 
 impl<E: Environment> Environment for Pinned<'_, E> {

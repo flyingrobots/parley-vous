@@ -350,7 +350,7 @@ fn plan_view(view: Option<&str>, refusals: &mut Vec<QueryRefusal>) -> Option<Vie
 
 /// A JSON number that is an integer from `least` to 2^53-1, by its exact value whatever its
 /// spelling (`1.0` is 1); `None` for anything else.
-fn bounded_integer(value: &Value, least: i64) -> Option<i64> {
+pub(super) fn bounded_integer(value: &Value, least: i64) -> Option<i64> {
     use core::cmp::Ordering::{Equal, Greater, Less};
     let Value::Number(n) = value else { return None };
     let text = n.to_string();

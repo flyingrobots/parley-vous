@@ -114,18 +114,46 @@ where
     R: Randomness,
     S: Streams,
 {
-    let resolved = question(accepted);
+    start_run_as(
+        ports,
+        env,
+        randomness,
+        "read",
+        &question(accepted),
+        cwd,
+        opts,
+    )
+}
+
+/// Starts the run a read is recorded as, under `command`, with `resolved` as the head's `resolved`
+/// and the preimage of its `inv`: [`start_run`] for any recorded read, a drill-down included.
+pub(super) fn start_run_as<F, E, C, R, S>(
+    ports: &mut Ports<'_, F, C, S>,
+    env: &E,
+    randomness: &mut R,
+    command: &str,
+    resolved: &Map<String, Value>,
+    cwd: &str,
+    opts: &QueryOptions,
+) -> Result<Run, QueryError>
+where
+    F: Filesystem,
+    E: Environment,
+    C: Clock,
+    R: Randomness,
+    S: Streams,
+{
     let secrets = SecretSet::new(core::iter::empty::<&str>());
     let reader = &opts.reader;
     let inv = Question {
         tool: &reader.name,
         version: &reader.version,
-        command: "read",
-        resolved: &resolved,
+        command,
+        resolved,
     }
     .inv(&secrets, &[])
     .map_err(QueryError::Write)?;
-    let argv = [reader.name.clone(), String::from("read")];
+    let argv = [reader.name.clone(), String::from(command)];
     let declared = DeclaredSecrets::classify(core::iter::empty::<&str>());
     let supplied = collect_secret_values(&argv, &declared, env).map_err(QueryError::Secrets)?;
     let config = StartConfig {
@@ -158,7 +186,7 @@ where
             inv: inv.as_deref(),
             session: opts.session.as_deref(),
             argv: &argv,
-            resolved: &resolved,
+            resolved,
             inputs: &[],
             effects: effects(ports.fs, env, cwd, &opts.history, &run.started().place),
             dry_run: false,
