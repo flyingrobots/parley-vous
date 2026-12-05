@@ -236,6 +236,26 @@ assert.equal(failedRun.sinkFailed, true);
 assert.equal(failedRun.redactionRefused, false);
 assert.equal(failedRun.withheldFromHistory, 0);
 
+// A catch handler sees the same scrubbed pointers and explanation as the emitted diagnostic.
+{
+  const pair = {id: "demo.count", version: "1.0.0"};
+  const secretKey = "fixture/private~name";
+  const command = {...declaration.commands.go, secrets: ["--token"],
+    emits: [{...pair, schema: {type: "object", required: [secretKey]}}]};
+  let caught;
+  const diagnostics = [];
+  assert.equal(await conductCoreWriter({...declaration, commands: {go: command}},
+    {argv: ["go", "--token", secretKey]},
+    {...options, history: null, stderr: {write: text => diagnostics.push(text)}},
+    run => {try { run.result({event: "result", [secretKey]: 1}, pair); } catch (error) {caught = error;} }), 4);
+  const diagnostic = diagnostics.join("").trim().split("\n").map(s => JSON.parse(s))
+    .find(line => line.code === "redaction.schema_conflict");
+  assert.ok(diagnostic);
+  assert.deepEqual(caught.schema, diagnostic.detail.schema);
+  assert.deepEqual(caught.pointers, diagnostic.detail.at);
+  assert.equal(caught.message, diagnostic.problem + "; reported as " + diagnostic.code);
+}
+
 // Observe calls into the actual extracted module. Every wrapped export delegates to Wasm.
 const writerCalls = [];
 const originalInstance = WebAssembly.Instance;
