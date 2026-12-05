@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { appendFileSync, symlinkSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, utimesSync, writeFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { doctor } from "../../../../scripts/doctor.ts";
@@ -1634,7 +1634,8 @@ describe("PE-22 the shared history stream", () => {
     expect(r.status).toBe(0);
     expect(pathsOf(r.stdout.objs[0]!)).toEqual({ receipt: r.path! });
     expect(bookkeepingOf(r.receiptLines[0]!).some((b) => b.scope.includes("history"))).toBe(false);
-    expect(bookkeepingOf(r.receiptLines[0]!).length).toBe(5);
+    expect(bookkeepingOf(r.receiptLines[0]!)).toHaveLength(6);
+    expect(bookkeepingOf(r.receiptLines[0]!)).toContainEqual({op: "append", scope: dirname(r.path!) + "/"});
     expect(r.stderr.lines).toEqual([]);
     expect(existsSync(join(env.XDG_STATE_HOME!, "parley-vous", "history"))).toBe(false);
   });
@@ -1679,7 +1680,8 @@ describe("PE-22 the shared history stream", () => {
     expect(r.violations).toEqual([]);
     expect(readdirSync(hist)).toEqual([]);
     expect(pathsOf(r.stdout.objs[0]!).history).toBeUndefined();
-    expect(bookkeepingOf(r.receiptLines[0]!).length).toBe(5);
+    expect(bookkeepingOf(r.receiptLines[0]!)).toHaveLength(6);
+    expect(bookkeepingOf(r.receiptLines[0]!)).toContainEqual({op: "append", scope: dirname(r.path!) + "/"});
   });
 
   test("two tools in two repositories share one timeline ordered by t", async () => {
@@ -1732,7 +1734,8 @@ describe("PE-22 the shared history stream", () => {
       expect(r.violations).toEqual([]);
       expect(r.stderr.objs.filter((o) => o.event === "warning" && o.code === "history.unavailable").length).toBe(1);
       expect(pathsOf(r.stdout.objs[0]!).history).toBeUndefined();
-      expect(bookkeepingOf(r.receiptLines[0]!).length).toBe(5);
+      expect(bookkeepingOf(r.receiptLines[0]!)).toHaveLength(6);
+      expect(bookkeepingOf(r.receiptLines[0]!)).toContainEqual({op: "append", scope: dirname(r.path!) + "/"});
     } finally { chmodSync(blocked, 0o700); }
 
     const rel = await runCount(dir, { ...env, PARLEY_VOUS_HISTORY: "history" }, ["count"], () => {});
@@ -3195,7 +3198,7 @@ describe("PE-32 the protocol's own tokens and field names in a writer-built reco
     for (const secret of ["create", "delete", "append", "reat"]) {
       const r = await coincide(secret, ["--help"]);
       const ops = (o: Record<string, unknown>) => (o.effects as { bookkeeping: { op: string }[] }).bookkeeping.map((b) => b.op);
-      const expected = ["create", "create", "delete", "create", "delete"];
+      const expected = ["create", "create", "delete", "create", "delete", "append"];
       expect([secret, ops(r.stdout.objs.find((o) => o.event === "command")!)]).toEqual([secret, expected]);
       expect([secret, ops(r.receiptLines[0]!)]).toEqual([secret, expected]);
     }

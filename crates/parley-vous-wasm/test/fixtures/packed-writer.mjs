@@ -1,8 +1,8 @@
 // Runs from the extracted npm artifact, with no workspace module imports.
 import assert from "node:assert/strict";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { defineTool, main, ParleyRedactionConflict, refuse, Run } from "./package/dist/write.js";
 import { conductCoreWriter, invokeWriterHook } from "./package/src/core/writer-session.ts";
 const declaration = defineTool({
@@ -322,6 +322,33 @@ assert.equal(failedRun.withheldFromHistory, 0);
   assert.deepEqual(thrown.schema, errors[0].detail.schema);
   assert.deepEqual(thrown.pointers, errors[0].detail.at);
   assert.deepEqual(errors[0].detail.redacted, ["/retryable"]);
+}
+
+// Discovery and the receipt name the same possible effects in either placement.
+for (const fallback of [false, true]) {
+  const cwd = mkdtempSync(join(process.cwd(), "scope-"));
+  const repo = join(cwd, ".parley-vous/receipts");
+  const ignore = join(cwd, ".parley-vous/.gitignore");
+  if (fallback) {
+    mkdirSync(dirname(ignore));
+    writeFileSync(ignore, "!receipts/\n");
+  }
+  const state = join(cwd, "state");
+  const lines = [];
+  assert.equal(await main(declaration, ["demo", "--help"], () => assert.fail("discovery entered handler"),
+    {...options, cwd, history: null, env: {XDG_STATE_HOME: state}, stdout: {write: text => lines.push(JSON.parse(text))}}), 0);
+  const receipt = lines.find(l => l.event === "run").paths.receipt;
+  const actual = dirname(receipt);
+  assert.equal(actual.startsWith(state + "/"), fallback);
+  const head = JSON.parse(readFileSync(receipt, "utf8").split("\n")[0]);
+  const scopes = head.effects.bookkeeping;
+  assert.deepEqual(lines.find(l => l.event === "command").effects.bookkeeping, scopes);
+  const stateScope = scopes.find(entry => entry.op === "create" && entry.scope.startsWith(state + "/")).scope;
+  assert.deepEqual(scopes, [
+    {op:"create", scope:repo + "/"}, {op:"create", scope:ignore}, {op:"delete", scope:repo + "/"},
+    {op:"create", scope:stateScope}, {op:"delete", scope:stateScope}, {op:"append", scope:actual + "/"},
+  ]);
+  assert.equal(existsSync(state), fallback);
 }
 
 // A caller can read a receipt as exact text. Nested objects keep their JavaScript order.
