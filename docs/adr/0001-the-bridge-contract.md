@@ -142,6 +142,10 @@ A package must not run against a core it was not built with, and the existing de
 1. The package pins the SHA-256 of the module it bundles, computed at build time, and verifies the bytes it is about to instantiate. A mismatch is the package's own error, `bridge.core_digest_mismatch`, before instantiation.
 2. The module exports `identity`, which returns bridge JSON holding the core's package version, its `schemaSetDigest` and its `bridgeSetDigest` (both read from the generated manifests when the module is built), and the package compares them with the digests pinned in the generated types it was built with. A difference is `bridge.schema_set_mismatch`, and the package refuses to start.
 
+The Unix Rust adapter links its core as a Cargo dependency. `Adapter::new` reads the version and both schema-set digests from the linked core and compares them with the adapter package’s `core-identity.json`. A difference returns `bridge.schema_set_mismatch` before the adapter creates its host. The Rust consumer builds the executable containing the core. The module-byte check above applies to packages that ship a WebAssembly file.
+
+After changing a schema set or the core version, run `python3 scripts/sync-native-identity.py` to update the Rust package pins. The installed Rust consumer check exercises a matching build, and CI also links against cores built with differing generated manifests.
+
 The first check proves the artifact; the second proves that the generated types and the core agree even if a build mixes them. Neither adds a version to the WIT package. If a distribution of the module separate from the packages is ever proposed, the 2026-12-01 decision already says that a WIT version is required first.
 
 ## Decision 4: exact values

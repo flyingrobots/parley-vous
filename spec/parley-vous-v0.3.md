@@ -78,6 +78,13 @@ schema, or any plain text on any stream, is a **bug** — not a cosmetic one.
 should not have to pay context to re-read the program's own reasoning in order to use its answer,
 and should always be able to go find that reasoning later.
 
+**A receipt-only warning.** A warning goes to stderr and the receipt, with one exception: a writer
+**MAY** write a warning to the receipt alone when the tool has opted out of its console copy and
+the receipt must still say so. The one such warning this version defines is
+`input.digested_at_end` for a declared input the tool opted out at run time (§2.2): the opt-out is
+not in the tool's declaration, so the receipt keeps the warning that the console does not show.
+A reader looking for a run's warnings reads the receipt, which has every one.
+
 ### 1.2a What a record establishes
 
 A receipt is written by the program it describes. It is a record, not a proof. Each kind of
@@ -1054,6 +1061,18 @@ pair and cannot evaluate it is not exempt: it cannot show that the redacted reco
 it **MUST** withhold the record in the same way, with no copy on any stream or in the receipt, no
 `seq`, a structured error under the same limits that names the schema by its `id` and `version`,
 and status `4`.
+
+**A record that does not validate.** A program that holds a schema document for a record's pair
+**SHOULD** report a tool's record it writes that is invalid under that document: one `warning` (§6)
+naming the schema by its `id` and `version` and each affected field by JSON Pointer, under the same
+limits as the error above (no value, no validator's text, no part of the schema, and no pointer
+token that is a declared secret). This applies to every tool record it writes, redacted or not, once
+the rule above has let it through. A program that holds the document and cannot evaluate it
+**SHOULD** say so once per `(id, version)` pair per run, with one `warning`. The warning reports;
+it does not relax anything: the record is still written as it was, the run's status does not
+change because of the warning, and an invalid record remains a violation of the producer's
+contract (§4.5). A record the writer builds itself (its own warnings, errors and bookkeeping
+lines) is not evaluated this way.
 
 A schema checks the shape of `redacted`, not its truth. Whether an indexed element contains
 `[redacted]`, whether a pointer resolves, and whether a `[redacted]` marker in the head has a

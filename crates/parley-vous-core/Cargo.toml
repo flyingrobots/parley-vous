@@ -3,6 +3,8 @@ name = "parley-vous-core"
 version = "0.0.0"
 description = "The Parley-vous core: every protocol rule, written once; it reaches the outside world only through its ports."
 publish = false
+# Integration tests exercise the full workspace documentation and conformance corpora.
+exclude = ["/tests/"]
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

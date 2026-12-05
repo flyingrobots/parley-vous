@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import unittest
+import traceback
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -46,6 +47,12 @@ def make(core: Probe, call: Dict[str, Any]) -> str:
         result = core.bridge_identity()
     elif op == "start":
         result = core.bridge_start(payload(call["declaration"]), payload(call["configuration"]))
+    elif op == "capture":
+        result = core.bridge_capture(call["run"], payload(call["request"]))
+    elif op == "uncaught":
+        result = core.bridge_uncaught(call["run"], payload(call["request"]))
+    elif op == "input":
+        result = core.bridge_input(call["run"], payload(call["request"]))
     elif op == "emit":
         result = core.bridge_emit(call["run"], payload(call["request"]))
     elif op == "end":
@@ -72,11 +79,21 @@ class TheCallScript(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.host = MemoryHost()
+        def render(slot: int, request: bytes) -> bytes:
+            if slot != 17:
+                raise AssertionError(slot)
+            if b'"event":"count.result"' in request:
+                if b'"n":9007199254740993123' not in request:
+                    raise AssertionError("the callback changed the exact integer")
+                return b'{"contract":"human_v1","action":"render","text":"answer hunter2"}'
+            return b'{"contract":"human_v1","action":"default_prose"}'
+
+        cls.host.invoke_callback = render
         core = Probe(ENGINE, MODULE, cls.host)
         cls.results = [make(core, call) for call in CALLS]
 
     def test_each_result_byte_for_byte(self) -> None:
-        self.assertEqual(len(self.results), 35)
+        self.assertEqual(len(self.results), 62)
         self.assertEqual("".join(r + "\n" for r in self.results), fixture("results.jsonl"))
 
     def test_stdout_and_stderr(self) -> None:
@@ -86,6 +103,66 @@ class TheCallScript(unittest.TestCase):
     def test_every_file_the_host_holds(self) -> None:
         expected = [(o["path"], o["text"]) for o in map(json.loads, fixture("files.jsonl").splitlines())]
         self.assertEqual(self.host.files(), expected)
+
+
+class NumericCorpus(unittest.TestCase):
+    def test_exact_encodings_and_refused_tokens(self) -> None:
+        # The corpus stores input, expected output, and refused tokens as strings. Neither
+        # the wire value nor its expected rendering passes through Python's numeric types.
+        def rows(name: str) -> List[Dict[str, Any]]:
+            texts = (ROOT / "conformance" / "numbers" / (name + ".jsonl")).read_text(encoding="utf-8")
+            return [json.loads(row) for row in texts.splitlines()]
+
+        cases, ties = rows("cases"), rows("ties")
+        self.assertEqual((len(cases), len(ties)), (50, 14))
+        request, written, refused = fixture("number-templates.jsonl").splitlines()
+        started = fixture("results.jsonl").splitlines()[1]
+        for case in cases + ties:
+            with self.subTest(case=case["id"]):
+                host = MemoryHost()
+                core = Probe(ENGINE, MODULE, host)
+                self.assertEqual(make(core, CALLS[1]), started)  # run handle 1
+                before = bytes(host.streams["stdout"])
+                actual = core.bridge_emit(1, request.replace('"<value>"', case["text"]).encode("utf-8"))
+                if case["outcome"] == "exact":
+                    line = written.replace('"<value>"', case["emit"])
+                    expected = '{"outcome":{"code":"write.written"},"line":' + line + '}'
+                    self.assertEqual(actual, expected.encode("utf-8"))
+                    self.assertEqual(bytes(host.streams["stdout"]), before + (line + "\n").encode("utf-8"))
+                else:
+                    self.assertEqual(case["outcome"], "unrepresentable")
+                    tokens = json.dumps(case["tokens"], separators=(",", ":"))
+                    self.assertEqual(actual, refused.replace('"<tokens>"', tokens).encode("utf-8"))
+                    self.assertEqual(bytes(host.streams["stdout"]), before)
+
+
+
+class AdapterDiagnostics(unittest.TestCase):
+    def test_outer_failure_keeps_python_traceback_in_the_receipt_and_scrubs_it(self) -> None:
+        host = MemoryHost()
+        core = Probe(ENGINE, MODULE, host)
+        start = json.loads(core.bridge_start(payload(CALLS[1]["declaration"]), b'{"argv":["count","--token","hunter2"]}'))
+        self.assertEqual(start["outcome"]["code"], "run.started")
+        # An exception escaping the package's attempt to describe the original tool failure.
+        class Undescribable(Exception):
+            def __str__(self) -> str:
+                raise ValueError("while formatting hunter2")
+
+        try:
+            str(Undescribable())
+        except ValueError as failure:
+            request = {"contract": "reporting_failure_v1", "problem": str(failure),
+                       "traceback": traceback.format_exc()}
+            result = json.loads(core.bridge_uncaught(start["run"], json.dumps(request).encode()))
+
+        self.assertEqual(result["line"]["code"], "uncaught.writer_failure")
+        self.assertEqual(result["line"]["problem"], "while formatting [redacted]")
+        self.assertNotIn("detail", result["line"])
+        trace = result["receiptCopy"]["detail"]
+        self.assertEqual(list(trace), ["traceback"])
+        self.assertIn("ValueError: while formatting [redacted]", trace["traceback"])
+        self.assertNotIn("hunter2", json.dumps(result))
+        self.assertEqual(json.loads(core.bridge_end(start["run"], 4))["status"], 4)
 
 
 class Identity(unittest.TestCase):

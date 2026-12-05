@@ -37,7 +37,8 @@ WRITTEN = 0x1122334455667788
 ERR = "/known/err/"
 FS_ERROR_NAMES = ("not-found", "already-exists", "short-write", "not-unicode", "invalid-path", "other")
 HELD = 0x80000008
-DIRECTORY_OPERATIONS = ("create_new_in", "remove_in", "metadata_in", "list_dir_in", "read_in", "append_in")
+DIRECTORY_OPERATIONS = ("create_new_in", "remove_in", "metadata_in", "list_dir_in", "read_in", "append_in",
+                        "read_at_in", "rename_in", "remove_dir_all_in")
 
 
 class KnownHost:
@@ -208,6 +209,28 @@ class KnownHost:
         self._record("read_in", dir_, relative)
         return self._failing_in(relative) or Ok(b"\x00\x01\x02\xff")
 
+    def read_at_in(self, dir_: int, relative: str, window: ByteWindow) -> Any:
+        self._record("read_at_in", dir_, relative, window)
+        return self._failing_in(relative) or Ok(b"\x00\x01\x02\xff")
+
+    def rename_in(self, dir_: int, from_: str, to: str) -> Any:
+        # Table 1i: answered by its from.
+        self._record("rename_in", dir_, from_, to)
+        return self._failing_in(from_) or Ok(None)
+
+    def remove_dir_all_in(self, dir_: int, relative: str) -> Any:
+        self._record("remove_dir_all_in", dir_, relative)
+        return self._failing_in(relative) or Ok(None)
+
+    # Table 1i: opposite answers, so one bound to the other, or a bool lowered inverted, fails.
+    def supports_rename_in(self) -> bool:
+        self._record("supports_rename_in")
+        return True
+
+    def supports_remove_dir_all_in(self) -> bool:
+        self._record("supports_remove_dir_all_in")
+        return False
+
 
 def asked(call: tuple) -> tuple:
     """The part of a recorded call the expected list names: two elements, three for a -in one."""
@@ -249,6 +272,9 @@ class SendKnownTest(unittest.TestCase):
             ("metadata_in", 0x80000005, "metadata-in"),
             ("list_dir_in", 0x80000006, "list-dir-in"),
             ("read_in", 0x80000007, "read-in"),
+            ("read_at_in", 0x80000009, "read-at-in", ByteWindow(0x0102030405060708, 0x80000001)),
+            ("rename_in", 0x8000000A, "rename-in/from", "rename-in/to"),
+            ("remove_dir_all_in", 0x8000000B, "remove-dir-all-in"),
         ])
 
 
@@ -272,13 +298,16 @@ class ExpectKnownTest(unittest.TestCase):
                 "hard_link", "remove_dir_all")]
             + [("remove_file", ERR + n) for n in FS_ERROR_NAMES]
             + [("creates_anchored",)] * 2
+            + [("supports_rename_in",), ("supports_remove_dir_all_in",)]
             + [("open_dir", "/known/handle"), ("open_dir_to_read", "/known/handle")]
             + [("metadata_in", HELD, "file"), ("metadata_in", HELD, "link")]
-            + [("list_dir_in", HELD, "names"), ("read_in", HELD, "bytes")]
-            + [(op, HELD, "ok") for op in ("create_new_in", "append_in", "remove_in")]
+            + [("list_dir_in", HELD, "names"), ("read_in", HELD, "bytes"), ("read_at_in", HELD, "bytes")]
+            + [(op, HELD, "ok") for op in ("create_new_in", "append_in", "remove_in", "remove_dir_all_in")]
+            + [("rename_in", HELD, "ok")]
             + [("open_dir", ERR + "short-write"), ("open_dir_to_read", ERR + "short-write")]
             + [(op, HELD, "err/short-write") for op in
-               ("metadata_in", "list_dir_in", "read_in", "create_new_in", "append_in", "remove_in")]
+               ("metadata_in", "list_dir_in", "read_in", "create_new_in", "append_in", "remove_in",
+                "read_at_in", "remove_dir_all_in", "rename_in")]
             + [("var", n) for n in ("UNSET", "SET", "NOT-UNICODE", "UNAVAILABLE")]
             + [("current_dir",)] * 3 + [("home_dir",)] * 4
             + [("write", "stdout"), ("write", "stderr"), ("wall",), ("monotonic",), ("fill", 4)]

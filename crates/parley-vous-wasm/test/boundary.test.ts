@@ -65,7 +65,8 @@ function stubHost(overrides: Partial<Ports>): { ports: Ports; calls: unknown[][]
     "read", "readAt", "metadata", "listDir", "canonicalize", "createDirAll", "createNew", "append",
     "hardLink", "removeFile", "removeDirAll", "write", "wall", "monotonic", "var", "currentDir",
     "homeDir", "fill", "createsAnchored", "openDir", "closeDir", "createNewIn", "removeIn",
-    "metadataIn", "openDirToRead", "listDirIn", "readIn", "appendIn",
+    "metadataIn", "openDirToRead", "listDirIn", "readIn", "appendIn", "readAtIn", "renameIn",
+    "removeDirAllIn", "supportsRenameIn", "supportsRemoveDirAllIn",
   ];
   const ports = Object.fromEntries(
     names.map((name) => [
@@ -112,6 +113,9 @@ const FS_OPERATIONS: { op: keyof Ports; call: (probe: Probe) => Result<unknown, 
   { op: "listDirIn", call: (p) => p.listDirIn(1, "a") },
   { op: "readIn", call: (p) => p.readIn(1, "a") },
   { op: "appendIn", call: (p) => p.appendIn(1, "a", new Uint8Array([1])) },
+  { op: "readAtIn", call: (p) => p.readAtIn(1, "a", { offset: 1n, maxLen: 2 }) },
+  { op: "renameIn", call: (p) => p.renameIn(1, "a", "b") },
+  { op: "removeDirAllIn", call: (p) => p.removeDirAllIn(1, "a") },
 ];
 
 /** Handles at the edges of a `u32`: the least, the first a signed read gets wrong, the greatest. */
@@ -133,14 +137,14 @@ if (modulePath === undefined) {
   };
 
   describe("the module's imports and exports", () => {
-    test("it imports exactly the 28 port operations docs/ARCHITECTURE.md lists, each a function", () => {
+    test("it imports exactly the 34 host operations docs/ARCHITECTURE.md lists, each a function", () => {
       const documented = tableRows(readFileSync(architecture, "utf8"), "| Import module |")
         .map(([mod, name]) => `${mod}#${name}`)
         .sort();
       const actual = WebAssembly.Module.imports(module)
         .map((i) => `${i.module}#${i.name}${i.kind === "function" ? "" : ` (${i.kind})`}`)
         .sort();
-      expect(documented).toHaveLength(28);
+      expect(documented).toHaveLength(34);
       expect(actual).toEqual(documented);
     });
 
@@ -344,6 +348,47 @@ if (modulePath === undefined) {
       expect("ok" in result && sameBytes(result.ok, bytes)).toBe(true);
     });
 
+    test.each([
+      { offset: 0n, maxLen: 0 },
+      { offset: U64_MAX, maxLen: 0xffff_ffff },
+      { offset: 4096n, maxLen: 512 },
+    ])("read_at_in passes the handle, the name and the window $offset +$maxLen unchanged", (window) => {
+      const bytes = utf8.encode("ü");
+      const { probe, calls } = probeOf({ readAtIn: () => ({ ok: bytes }) });
+      const result = probe.readAtIn(0x8000_0000, RELATIVE, window);
+      expect(calls).toEqual([["readAtIn", 0x8000_0000, RELATIVE, window]]);
+      expect("ok" in result && sameBytes(result.ok, bytes)).toBe(true);
+    });
+
+    test.each([["an empty file", new Uint8Array()], ["16 MiB", pattern(LARGE)]])("read_at_in returns %s as the host gave it", (_, bytes) => {
+      const { probe } = probeOf({ readAtIn: () => ({ ok: bytes }) });
+      const result = probe.readAtIn(1, RELATIVE, { offset: 0n, maxLen: 0xffff_ffff });
+      expect("ok" in result && sameBytes(result.ok, bytes)).toBe(true);
+    });
+
+    test.each(HANDLES)("rename_in passes the handle %p, then from, then to", (dir) => {
+      const { probe, calls } = probeOf({ renameIn: () => ({ ok: null }) });
+      expect(probe.renameIn(dir, RELATIVE, ".retention-é")).toEqual({ ok: null });
+      expect(calls).toEqual([["renameIn", dir, RELATIVE, ".retention-é"]]);
+    });
+
+    test.each(HANDLES)("remove_dir_all_in passes the handle %p and the name", (dir) => {
+      const { probe, calls } = probeOf({ removeDirAllIn: () => ({ ok: null }) });
+      expect(probe.removeDirAllIn(dir, RELATIVE)).toEqual({ ok: null });
+      expect(calls).toEqual([["removeDirAllIn", dir, RELATIVE]]);
+    });
+
+    test.each([
+      ["supportsRenameIn" as const, true],
+      ["supportsRenameIn" as const, false],
+      ["supportsRemoveDirAllIn" as const, true],
+      ["supportsRemoveDirAllIn" as const, false],
+    ])("%s returns the host's %p", (op, answer) => {
+      const { probe, calls } = probeOf({ [op]: () => answer });
+      expect(probe[op]()).toBe(answer);
+      expect(calls).toEqual([[op]]);
+    });
+
     test("a name that starts with U+FEFF crosses with it", () => {
       const { probe } = probeOf({ listDir: () => ({ ok: ["\uFEFFa"] }), canonicalize: () => ({ ok: "/\uFEFFb" }) });
       expect([probe.listDir("/d"), probe.canonicalize("/c")]).toEqual([{ ok: ["\uFEFFa"] }, { ok: "/\uFEFFb" }]);
@@ -374,6 +419,14 @@ if (modulePath === undefined) {
       const { probe, calls } = probeOf({});
       const placed = probe.placeReceipt(run);
       expect("err" in placed && placed.err).toContain("not a run id");
+      expect(calls).toEqual([]);
+    });
+  });
+
+  describe("retain", () => {
+    test("a keep of 0 is refused with no call to the host", () => {
+      const { probe, calls } = probeOf({});
+      expect(probe.retain("tool", 0n, false)).toEqual({ err: "keep is at least 1" });
       expect(calls).toEqual([]);
     });
   });
