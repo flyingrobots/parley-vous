@@ -297,9 +297,11 @@ pub trait Filesystem {
 
     /// Whether this host holds directories open. A host that returns `true` **must implement
     /// every one** of [`Filesystem::open_dir`], [`Filesystem::close_dir`],
-    /// [`Filesystem::create_new_in`], [`Filesystem::append_in`], [`Filesystem::remove_in`] and [`Filesystem::metadata_in`], each
-    /// under the containment obligation stated there: the core creates, appends to and removes the
-    /// receipt only through them, and stores a sidecar through them. A host that returns `false`
+    /// [`Filesystem::create_new_in`], [`Filesystem::append_in`], [`Filesystem::remove_in`], [`Filesystem::metadata_in`] and
+    /// [`Filesystem::list_dir_in`], each under the containment obligation stated there: the core
+    /// creates, appends to and removes the receipt only through them, stores a sidecar through
+    /// them, and lists the held directory once the receipt is created to see that no evidence
+    /// already holds the run id (a host that cannot list it has that location refused). A host that returns `false`
     /// (the default) is never asked for any of them for a receipt; its receipt is created and
     /// appended to by path and its large records stay inline, because a write that followed a
     /// swapped link has already disclosed the record and cannot be undone. (Reading a declared
@@ -557,7 +559,9 @@ pub trait Filesystem {
     }
 
     /// The names of the entries of the directory at `relative` beneath the directory `dir` holds
-    /// open, as [`Filesystem::list_dir`] gives them (in no particular order). An empty `relative`
+    /// open, as [`Filesystem::list_dir`] gives them (in no particular order). Placement lists the
+    /// receipt's directory with it (empty `relative`) right after creating the receipt, so a host
+    /// that holds directories open must implement it ([`Filesystem::creates_anchored`]). An empty `relative`
     /// names the held directory itself. Found as [`Filesystem::metadata_in`] finds a name: no
     /// component, the last included, is followed if it is a link.
     ///

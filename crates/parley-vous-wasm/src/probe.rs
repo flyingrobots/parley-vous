@@ -204,7 +204,7 @@ impl Guest for Exports {
             ));
         };
         let mut fs = ImportedPorts;
-        match place_receipt(&mut fs, &ImportedPorts, run.as_str(), &SecretSet::none()) {
+        match place_receipt(&mut fs, &ImportedPorts, &run, &SecretSet::none()) {
             Ok(mut place) => {
                 let anchored = place.handle.is_some();
                 place.release(&mut fs);

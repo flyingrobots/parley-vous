@@ -92,6 +92,14 @@ pub(super) fn parse(name: &str) -> Option<Part<'_>> {
     })
 }
 
+/// The run id a quarantine name stands for, or `None` for any other name: the stem of a
+/// `.held` receipt or of a `.sidecars` directory, exactly as [`parse`] admits it. Placement asks
+/// it of every name in the receipt directory, so a run id a set-aside bundle still holds is never
+/// given to a new run.
+pub(crate) fn quarantined_stem(name: &str) -> Option<&str> {
+    parse(name).map(|part| part.stem)
+}
+
 impl Part<'_> {
     /// The name it stands for: `<stem>.jsonl` for a receipt, `<stem>` for its sidecars.
     pub(super) fn original(&self) -> String {

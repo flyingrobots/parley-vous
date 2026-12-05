@@ -559,7 +559,7 @@ fn pe_15c_arguments_the_tool_does_not_take_are_a_startup_failure_before_the_boot
         StartupFailure::arguments_invalid("unexpected argument: extra"),
     );
     assert_eq!(failed.status, 3);
-    assert_eq!(failed.receipt_left, None);
+    assert_eq!(failed.receipt_left, Vec::<String>::new());
     assert!(w.fs.metadata(&path).is_err(), "no receipt left");
     assert_eq!(w.streams.written(StreamName::Stdout), b"");
     let lines = stderr_lines(&w);

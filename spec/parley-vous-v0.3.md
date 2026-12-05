@@ -236,7 +236,14 @@ and a reader or writer that cannot yet give a case its verdict says so by naming
 | `session` | A working period spanning runs | Supplied by the caller or inherited from the environment |
 
 Two runs of the same question are still two events whose receipts must not collide, so `run` is
-required. Knowing they *were* the same question is what buys replay and change detection, so a
+required. A random `run` is unique only with high probability, and retention (§5.1) takes it to
+name one run's evidence, so a program **SHOULD NOT** start a run under a `run` that evidence in
+the directory its receipt would go to already holds (a receipt `<run>.jsonl`, a sidecar directory
+`<run>`, or anything its own retention set aside under that id) and chooses another instead. This
+guards against a collision and a cooperating writer, not a process of the same user that means
+harm. When no id can be shown free, the `startup.failed` line's id is unproven: uniqueness of a
+random `run` is probable, not an enforced invariant (the retention threat model, owner's ruling
+of 2026-12-04), and §3.2's placeholder stays reserved for an id that would carry a secret. Knowing they *were* the same question is what buys replay and change detection, so a
 program **SHOULD** supply `inv`. v0.3 does not fix its derivation; a program that supplies it
 **MUST** document how (§2.2). Collapsing the two identifiers loses one or the other.
 

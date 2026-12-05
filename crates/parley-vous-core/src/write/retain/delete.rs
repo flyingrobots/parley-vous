@@ -105,6 +105,7 @@ mod recover;
 
 use names::{Bundle, Part, parse, token};
 
+pub(crate) use names::quarantined_stem;
 pub(super) use recover::recover;
 
 /// What deleting needs to know of the run: where, whose receipts, and the filesystem's time to

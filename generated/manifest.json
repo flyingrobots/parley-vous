@@ -52,7 +52,7 @@
   "bridge": {
     "sdl": {
       "path": "spec/parley-vous-bridge.graphql",
-      "sha256": "b6186a9477b44e66d914e63ca243f266b871716376c75024ae846e7acb13edcd"
+      "sha256": "565d2a4e2a0a090f1d1cbfd1a69f06c7921f8b36f9f63e739a63472f79484ebf"
     },
     "schemas": {
       "generated/bridge/AbortOutcome.schema.json": "291ffae5bbd0c0a9d80399cf68037e76955a408a3c5167152f2bc650a0f90fa2",
@@ -64,21 +64,21 @@
       "generated/bridge/ReadAnswer.schema.json": "2fda4b4e17baf9b4e1468abbd5e44e662f61b12807bfef370849dfaa35d9d4f1",
       "generated/bridge/ReadRequest.schema.json": "ed81506d692213352a68eb79e22b45a52eae78b06e55055f2f78d990cf7f7909",
       "generated/bridge/StartConfiguration.schema.json": "0cb96a9ee9d888c13686f15a3c284a8493a57af06d71a73302ae51378a1a72c0",
-      "generated/bridge/StartOutcome.schema.json": "7ef5c5d921dee64a35a20efbcff93e5fa8740dea024e9555dfb424d4fcd4108b",
+      "generated/bridge/StartOutcome.schema.json": "3c4017106a02e269f14583dd08dfaa6dde64b9b862e773284315820c1ab441a6",
       "generated/bridge/ToolDeclaration.schema.json": "da4a2c6ef93c0362acd193037848270d21a90e48819e344c0ce6d7967e1df5b8"
     },
-    "bridgeSetDigest": "df274a103f1618be05706b76d292bccb32016d27dcdbebcdcbe438c29b8a131b",
+    "bridgeSetDigest": "269b9a1fdd7ea2bafdaa120e686d00af2e2e5bad251b4aaf79096fe0d1741f70",
     "rust": {
       "path": "crates/parley-vous-core/src/bridge/generated.rs",
-      "sha256": "ed7901e624ca8329a275c8c96c58049f360bff3c0286a7c422d9e36a42828b2f"
+      "sha256": "12a08eb87ab044722d9ff37643577ab11ad836f1cff6249b0716cac48cb15844"
     },
     "typescript": {
       "path": "packages/parley-vous/src/bridge.generated.ts",
-      "sha256": "a55080f0352cac10675a2793f384c45eda36785689af78209a566e074dfc0dce"
+      "sha256": "2e90f0e6a5a9b11b27dde5b11f60c6c2f42e2e5aaed8ab991a0387dd3ae13c04"
     },
     "python": {
       "path": "packages/parley-emit-py/parley_vous_bridge.py",
-      "sha256": "b4970c1383a0217b974cdd9a0ed26588b630cd1c36b38045e0f0ff81730c3e93"
+      "sha256": "81676b022eb2501e9519ced3e0376283c53f065159ab32370be9cf0ed90a88dc"
     }
   }
 }

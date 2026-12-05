@@ -2044,6 +2044,9 @@ fn a_pass_holds_the_lock_while_it_works_and_removes_it_when_done() {
 #[test]
 fn a_pass_that_cannot_list_still_removes_its_lock() {
     let mut w = world();
+    // The run starts first: placement lists the directory too, and one it cannot list is not
+    // used for the receipt (flyingrobots/parley-vous#362).
+    let mut run = start(&mut w, tool("count", 1));
     w.fs.inject(
         Op::ListDir,
         Paths::Exactly(DIR),
@@ -2052,7 +2055,6 @@ fn a_pass_that_cannot_list_still_removes_its_lock() {
         None,
     )
     .unwrap();
-    let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
     assert_eq!(
         retained.outcome,
