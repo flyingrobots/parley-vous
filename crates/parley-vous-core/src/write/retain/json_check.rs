@@ -8,7 +8,14 @@
 //! that the line is one object, and that nothing but whitespace follows it.
 //!
 //! It also refuses a line in which an object repeats a member name, at any depth (spec §1.5
-//! rule 2): such a line states no single value, so it is no head. Names are compared as the
+//! rule 2): such a line states no single value, so it is no head. And it refuses a line the
+//! reader holds back as beyond its limits (spec §1.5, `read::scan_line`), so retention never
+//! takes for this tool's a line the reader would not read: nesting deeper than [`MAX_DEPTH`], a
+//! lone surrogate escape in any string (a high one, `\uD800` to `\uDBFF`, not immediately
+//! followed by a low one's escape, `\uDC00` to `\uDFFF`, or a low one on its own), and an
+//! object with the key `serde_json` reserves for a number it holds as text
+//! (`read::RESERVED_KEY`), compared after its escapes are read. A pending high surrogate is one
+//! flag and the escape's value one integer, so that costs constant memory. Names are compared as the
 //! reader compares them, by their code points once their escapes are read
 //! (`read::name_units`), so `"a"` and `"\u0061"` are one name. For that it keeps, for each
 //! object open, the set of names it has seen, and the bytes of the name being read: its memory
@@ -20,7 +27,7 @@
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
-use crate::read::name_units;
+use crate::read::{RESERVED_KEY, name_units};
 
 /// The deepest nesting accepted, as the reader accepts it (spec §1.5).
 const MAX_DEPTH: usize = 127;
@@ -80,6 +87,11 @@ pub(super) struct JsonCheck {
     names: Vec<BTreeSet<Vec<u32>>>,
     /// The bytes of the member name being read, with its quotes.
     key: Vec<u8>,
+    /// The value of the `\u` escape being read.
+    unit: u32,
+    /// The last thing read in the string is a high surrogate escape: only a low one's escape may
+    /// come next.
+    high: bool,
     valid: bool,
 }
 
@@ -90,6 +102,8 @@ impl JsonCheck {
             stack: Vec::new(),
             names: Vec::new(),
             key: Vec::new(),
+            unit: 0,
+            high: false,
             valid: true,
         }
     }
@@ -127,6 +141,12 @@ impl JsonCheck {
     fn name_ends(&mut self) -> bool {
         let units = core::str::from_utf8(&self.key).ok().and_then(name_units);
         self.key.clear();
+        if units
+            .as_ref()
+            .is_some_and(|u| u.iter().copied().eq(RESERVED_KEY.chars().map(u32::from)))
+        {
+            return false;
+        }
         match (units, self.names.last_mut()) {
             (Some(units), Some(names)) => names.insert(units),
             _ => false,
@@ -143,18 +163,17 @@ impl JsonCheck {
             State::Str { key } => self.in_string(byte, key),
             State::Escape { key } => self.escape(byte, key),
             State::Unicode { key, left } => {
-                if !byte.is_ascii_hexdigit() {
+                let Some(digit) = char::from(byte).to_digit(16) else {
                     return false;
-                }
-                self.state = if left <= 1 {
-                    State::Str { key }
-                } else {
-                    State::Unicode {
-                        key,
-                        left: left.saturating_sub(1),
-                    }
                 };
-                true
+                self.unit = self.unit * 16 + digit;
+                if left <= 1 {
+                    return self.unit_ends(key);
+                }
+                self.enter(State::Unicode {
+                    key,
+                    left: left.saturating_sub(1),
+                })
             }
             State::Utf8 { key, left, lo, hi } => {
                 if !(lo..=hi).contains(&byte) {
@@ -268,7 +287,22 @@ impl JsonCheck {
         }
     }
 
+    /// A `\u` escape has been read whole: a surrogate must pair, high then low at once
+    /// (`read::scan`'s rule); a lone one is beyond the reader's limits.
+    fn unit_ends(&mut self, key: bool) -> bool {
+        let unit = core::mem::take(&mut self.unit);
+        let low = (0xDC00..0xE000).contains(&unit);
+        let paired = if self.high { low } else { !low };
+        self.high = !self.high && (0xD800..0xDC00).contains(&unit);
+        self.state = State::Str { key };
+        paired
+    }
+
     fn in_string(&mut self, byte: u8, key: bool) -> bool {
+        // After a high surrogate's escape only a low one's may come.
+        if self.high && byte != b'\\' {
+            return false;
+        }
         // The second byte's range rules out overlong forms, surrogates and code points past
         // U+10FFFF (RFC 3629).
         let (left, lo, hi) = match byte {
@@ -291,6 +325,9 @@ impl JsonCheck {
     }
 
     fn escape(&mut self, byte: u8, key: bool) -> bool {
+        if self.high && byte != b'u' {
+            return false;
+        }
         match byte {
             b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => {
                 self.enter(State::Str { key })
@@ -395,8 +432,9 @@ mod tests {
     }
 
     /// Spec §1.5 rule 2: a member name repeated in one object, once its escapes are read and at
-    /// any depth, makes the line state no single value. Names in different objects may match,
-    /// and a lone surrogate escape is its own unit, never the replacement character.
+    /// any depth, makes the line state no single value. Names in different objects may match. (A
+    /// name with a lone surrogate escape is beyond the reader's limits whatever it repeats:
+    /// `surrogate_escapes_pair_or_fail`.)
     #[test]
     fn repeated_member_names_fail() {
         for text in [
@@ -415,8 +453,6 @@ mod tests {
         }
         for text in [
             &br#"{"a":{"a":1},"b":[{"a":1},{"a":2}]}"#[..],
-            br#"{"\ud800":1,"\ufffd":2}"#,
-            br#"{"\ud800":1,"\udc00":2}"#,
             br#"{"ab":1,"a":2,"b":3}"#,
         ] {
             assert!(

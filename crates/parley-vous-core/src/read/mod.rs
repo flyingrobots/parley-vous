@@ -100,5 +100,5 @@ pub use rank::{
 };
 pub use replay::{Lookup, Replay, ReplayReason, Ruling};
 pub use scan::READER_DEPTH_LIMIT;
-pub(crate) use scan::name_units;
+pub(crate) use scan::{RESERVED_KEY, name_units};
 pub use validate::{SchemaRef, UnvalidatedWhy, Validation, Validator};
