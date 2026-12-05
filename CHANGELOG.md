@@ -7,6 +7,10 @@ the entry under it names each schema version it releases, and those are separate
 
 ## [Unreleased]
 
+### Added to the Rust adapter
+
+- The Unix crate `parley-vous` links the core directly. Rust tools can start a handler, emit records, open receipts and query a digest. The adapter supplies filesystem access, process streams, clocks, environment and OS randomness. The crate is available in the workspace pending the coordinated release. [#242](https://github.com/flyingrobots/parley-vous/issues/242)
+
 ### Changed in the spec
 
 - **A receipt-only warning** (spec §1.2, draft under Unreleased; flyingrobots/parley-vous#333, owner's decision of 2026-12-05). A writer MAY write a warning to the receipt alone when the tool has opted out of its console copy; the one such warning defined is `input.digested_at_end` for a declared input the tool opted out at run time.
@@ -21,6 +25,7 @@ the entry under it names each schema version it releases, and those are separate
 
 ### Changed in the core
 
+- **Placement announces the canonical receipt path** (flyingrobots/parley-vous#302). On a host that holds directories open, the receipt path placement announces (the bootstrap line's `paths.receipt`) is built from the canonical directory it opened and created the receipt in, not from the alias it was given, so it names where the receipt is. A canonical path that carries a declared secret (a link's target the alias did not show) is not used for that location. A path-only host is unchanged.
 - **A declared file the writer digested at settlement is warned about** (flyingrobots/parley-vous#333; the owner's decision on #141). `Inputs::settle` gives one `input.digested_at_end` warning (`Settled::warnings`) for each declared file the program neither read through `read_input`, supplied, nor marked unreadable; a failed fallback read keeps its `input.unreadable` error and no warning. A tool opts a file out by declaring it (`DeclaredInput::digest_at_end`, no warning) or at run time (`Inputs::digest_at_end`: the warning stays in the receipt and off the console, written with the new `Run::emit_receipt_warning`). `DeclaredInput` gains the `digest_at_end` field. What a digest proves is unchanged and stated in the module's reference: an end-of-handler digest describes the bytes at that moment, `read_input` establishes which bytes the helper returned, and the absence of a warning is not proof of consumption.
 - **Bridge start reports placement leftovers** (flyingrobots/parley-vous#392). A started or discovered run returns `left` with the paths its placement may have left, including an empty list when it left none. A run abandoned during start returns its remaining bundle paths followed by the placement paths. An ambiguous create may name another writer's receipt. Callers must preserve every reported path.
 

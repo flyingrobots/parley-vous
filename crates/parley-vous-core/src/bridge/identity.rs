@@ -16,7 +16,7 @@ use super::session::Bridge;
 use crate::messages::from_line;
 
 /// The generated manifest, as the build read it.
-const MANIFEST: &str = include_str!("../../../../generated/manifest.json");
+const MANIFEST: &str = include_str!("../../schema-data/generated/manifest.json");
 
 impl Bridge {
     /// The core's [`Identity`]: its package version, the `schemaSetDigest` of the protocol's
