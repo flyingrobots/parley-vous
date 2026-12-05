@@ -39,6 +39,10 @@ export interface DeclaredEffects {
     /** Whether running it twice changes nothing more. */
     idempotent: boolean;
 }
+export interface DeclaredRetention {
+    /** How many receipts of this tool to keep in its receipt directory, the active run included. */
+    count: number;
+}
 export interface DeclaredRunInput {
     /** The declared path, relative to the initial working directory or absolute. Use - with role stdin for standard input. */
     path: string;
@@ -267,4 +271,6 @@ export interface ToolDeclaration {
     version: string;
     /** The commands, in the order the tool declares them. */
     commands: DeclaredCommand[];
+    /** An explicit count authorises receipt retention before discovery or handler entry. Omit to leave receipts in place. */
+    retention?: DeclaredRetention;
 }
