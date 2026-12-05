@@ -781,3 +781,6 @@ fn a_read_records_the_embedding_package_separately_from_the_asker() {
 
 #[path = "bridge_api/drilldown.rs"]
 mod drilldown;
+
+#[path = "bridge_api/receipt_extra.rs"]
+mod receipt_extra;
