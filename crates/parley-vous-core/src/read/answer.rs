@@ -131,9 +131,11 @@ pub struct QueryAnswer {
     /// rendered for stdout, which is the line the byte bound was measured on. It is not a count of
     /// bytes delivered: when a sink failed (status 4), stdout may hold less of it, or none.
     pub digest_bytes: usize,
-    /// The digest's line as the writer wrote it to stdout, without its newline: the exact text, its
-    /// members in the order written and every number as written, which a caller that passes the
-    /// lens on carries rather than re-serialises [`QueryAnswer::digest`].
+    /// The digest's line as the writer rendered it for stdout, without its trailing newline: the
+    /// exact text, its members in the order rendered and every number as written, which a caller
+    /// that passes the lens on carries rather than re-serialises [`QueryAnswer::digest`]. Like
+    /// [`QueryAnswer::digest_bytes`], it is not a record of delivery: when a sink failed (status
+    /// 4), stdout may hold less of it, or none.
     pub digest_line: String,
     /// What the answer was drawn from.
     pub counts: AnswerCounts,
