@@ -21,8 +21,16 @@ impl DeclaredProjection {
 
 impl HistoryTransform for DeclaredProjection {
     fn project(&mut self, record: Value) -> Result<Option<Value>, TransformFailed> {
+        self.project_with_context(record, super::ProjectionContext::default())
+            .map_err(|_| TransformFailed)
+    }
+    fn project_with_context(
+        &mut self,
+        record: Value,
+        context: super::ProjectionContext,
+    ) -> Result<Option<Value>, super::ProjectionError> {
         let Value::Object(mut body) = record else {
-            return Err(TransformFailed);
+            return Err(super::ProjectionError::Failed);
         };
         let mut envelope = Map::new();
         for name in ENVELOPE {
@@ -30,12 +38,8 @@ impl HistoryTransform for DeclaredProjection {
                 envelope.insert(name.into(), v);
             }
         }
-        let protocol = envelope
-            .get("_schema")
-            .and_then(|s| s.get("id"))
-            .and_then(Value::as_str)
-            .is_some_and(|id| id.starts_with("parley-vous."));
-        let scrubbed = projection_body(&body, &self.0, protocol).map_err(|_| TransformFailed)?;
+        let scrubbed =
+            projection_body(&body, &self.0, context).map_err(|_| super::ProjectionError::Failed)?;
         envelope.extend(scrubbed);
         Ok(Some(Value::Object(envelope)))
     }

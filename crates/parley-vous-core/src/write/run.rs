@@ -317,6 +317,19 @@ pub struct Emitted {
 }
 
 impl Run {
+    /// The checked callback diagnostic if the shared stream withheld the terminal
+    /// line under an explicit refusal. The receipt has already ended, so no warning
+    /// can be appended. The category is also returned in [`Ended::history_withheld`].
+    pub fn history_refusal(&self) -> Option<&crate::write::HistoryRefusal> {
+        if self.phase != Phase::Ended {
+            return None;
+        }
+        self.pending.iter().find_map(|pending| match pending {
+            Pending::History(HistoryWarning::Withheld(line)) => line.refusal(),
+            _ => None,
+        })
+    }
+
     /// A run that has announced its receipt.
     pub fn new(started: Started) -> Self {
         Self {
@@ -1129,7 +1142,7 @@ impl Run {
         });
         // So did the transform's withholding of `end`, whose warning nothing may follow.
         let history_withheld = self.pending.iter().find_map(|item| match item {
-            Pending::History(HistoryWarning::Withheld(line)) => Some(line.cause.clone()),
+            Pending::History(HistoryWarning::Withheld(line)) => Some(line.cause()),
             _ => None,
         });
         Ok(Ended {
@@ -1296,7 +1309,7 @@ impl Run {
             return (Err(None), false);
         }
         // `Fail`: a receipt that was removed while the run was writing is not created again.
-        let appended = self.started.append_receipt(fs, &line.to_bytes());
+        let appended = self.started.append_receipt(fs, line);
         self.note_history();
         match appended {
             Ok(()) => (Ok(()), true),

@@ -129,6 +129,14 @@ impl SuspectedSecrets {
 
 impl HistoryTransform for SuspectedSecrets {
     fn project(&mut self, record: Value) -> Result<Option<Value>, TransformFailed> {
+        self.project_with_context(record, super::ProjectionContext::default())
+            .map_err(|_| TransformFailed)
+    }
+    fn project_with_context(
+        &mut self,
+        record: Value,
+        _context: super::ProjectionContext,
+    ) -> Result<Option<Value>, super::ProjectionError> {
         if !matches!(&self.0,Rules::Custom(rules) if rules.is_empty())
             && let Some((shape, location)) = self.scan(&record, &mut Vec::new())
         {
@@ -139,7 +147,7 @@ impl HistoryTransform for SuspectedSecrets {
             let problem = format!(
                 "the body of seq {seq} matches the {shape} shape {location}, so that line is not on the shared stream; the receipt is unaffected and still carries the value"
             );
-            return Err(TransformFailed::refuse(
+            return Err(super::ProjectionError::refuse(
                 "history.suspected_secret",
                 &problem,
                 Some(

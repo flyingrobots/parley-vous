@@ -167,7 +167,7 @@ impl HistoryWarning {
             Self::Unavailable(why) => why.to_record(),
             Self::WriteFailed(kind) => write_failed_record(*kind),
             Self::Withheld(line) => {
-                warning_with_remedy(line.cause.code(), &line.problem(), line.remedy())
+                warning_with_remedy(line.code(), &line.problem(), line.remedy())
             }
         }
     }

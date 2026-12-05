@@ -115,7 +115,7 @@ pub(crate) fn scrub_body_pointers_at(
         places,
         renamed: Vec::new(),
         full: matches!(how, Scrub::Tool),
-        protect_identity: false,
+        projection: crate::write::ProjectionContext::default(),
         path: Vec::new(),
         names: Vec::new(),
         found: Vec::new(),
@@ -154,7 +154,7 @@ pub(crate) fn scrub_value(
         places: &[],
         renamed: Vec::new(),
         full: matches!(how, Scrub::Tool),
-        protect_identity: false,
+        projection: crate::write::ProjectionContext::default(),
         path: Vec::new(),
         names: Vec::new(),
         found: Vec::new(),
@@ -175,14 +175,14 @@ pub(crate) fn scrub_value(
 pub(crate) fn projection_body(
     body: &Map<String, Value>,
     secrets: &SecretSet,
-    protocol: bool,
+    projection: crate::write::ProjectionContext,
 ) -> Result<Map<String, Value>, Refusal> {
     let mut walker = Walker {
         secrets,
         places: &[],
         renamed: Vec::new(),
         full: true,
-        protect_identity: protocol,
+        projection,
         path: Vec::new(),
         names: Vec::new(),
         found: Vec::new(),
@@ -279,7 +279,7 @@ struct Walker<'a> {
     /// Tool mode: scalars and member names are scrubbed too.
     full: bool,
     /// A history projection also scrubs names and scalars but preserves writer identity positions.
-    protect_identity: bool,
+    projection: crate::write::ProjectionContext,
     path: Vec<String>,
     /// Whether each segment of `path` is a member name (not an array index).
     names: Vec<bool>,
@@ -289,7 +289,7 @@ struct Walker<'a> {
 impl Walker<'_> {
     /// Whether the string at the current place is the writer's own and is written as it is.
     fn own(&self) -> bool {
-        ((!self.full || self.protect_identity) && exempt(&self.path))
+        ((!self.full || self.projection.owns_root(&self.path)) && exempt(&self.path))
             || (!self.places.is_empty() && self.places.contains(&pointer(&self.path)))
     }
 
@@ -330,12 +330,14 @@ impl Walker<'_> {
     ) -> Result<Map<String, Value>, Refusal> {
         let mut out = Map::new();
         for (name, member) in members {
-            let keep = self.protect_identity && member.is_string() && {
-                self.path.push(name.clone());
-                let exempt = exempt(&self.path);
-                self.path.pop();
-                exempt
-            };
+            let keep = self.projection != crate::write::ProjectionContext::default()
+                && member.is_string()
+                && {
+                    self.path.push(name.clone());
+                    let exempt = self.projection.owns_root(&self.path) && exempt(&self.path);
+                    self.path.pop();
+                    exempt
+                };
             let renamed = if keep { name.clone() } else { self.name(name) };
             self.path.push(renamed.clone());
             self.names.push(true);

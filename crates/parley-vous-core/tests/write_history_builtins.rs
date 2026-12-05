@@ -7,9 +7,10 @@
 mod history_common;
 use history_common::*;
 use parley_vous_core::port::StreamName;
+use parley_vous_core::read::{LoadOptions, LocateOptions, Validation, Validator, load_receipts};
 use parley_vous_core::write::{
-    DeclaredProjection, HistoryTransform, Route, SuspectedSecrets, TransformFailed,
-    TransformIdentity,
+    ContextualTransform, DeclaredProjection, HistoryTransform, ProjectionError, Route,
+    SuspectedSecrets, TransformIdentity,
 };
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -60,6 +61,17 @@ fn copies(config: Option<Config>, how: How<'_>, details: &[Value]) -> Copies {
         segment: text(&h, SEGMENT),
         stderr: stream(&p, StreamName::Stderr),
     }
+}
+
+fn valid_protocol_lines(text: &str) -> usize {
+    let validator = Validator::shipped();
+    for line in parsed(text) {
+        assert!(
+            matches!(validator.validate(&line), Validation::Validated { .. }),
+            "{line}"
+        );
+    }
+    all_valid(text)
 }
 
 fn line(text: &str, event: &str) -> Value {
@@ -155,7 +167,7 @@ fn pe25adfj_refusal_preserves_receipt_and_explains_the_gap() {
     for destination in [&c.segment, &c.receipt, &c.stderr] {
         assert_eq!(warnings(destination, "history.suspected_secret"), 1);
         assert_eq!(line(destination, "warning"), warning);
-        assert!(all_valid(destination) > 0);
+        assert!(valid_protocol_lines(destination) > 0);
     }
     assert!(!parsed(&c.segment).iter().any(|v| v["seq"] == step["seq"]));
     let events = |text: &str| {
@@ -218,6 +230,33 @@ fn pe25m_argv_withholds_only_the_stream_head() {
             .iter()
             .any(|v| v["event"] == "receipt.head")
     );
+    let mut h = host();
+    let p = proc();
+    plant(&mut h, SEGMENT, c.segment.as_bytes(), 0);
+    let id = line(&c.receipt, "receipt.head")["run"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    plant(
+        &mut h,
+        &format!("/work/.parley-vous/receipts/{id}.jsonl"),
+        c.receipt.as_bytes(),
+        0,
+    );
+    let opts = LoadOptions {
+        locate: LocateOptions {
+            cwd: Some("/work".into()),
+            history: vec![SEGMENT.into()],
+        },
+        ..LoadOptions::default()
+    };
+    let loaded = load_receipts(&h.fs, &p.env, &opts).unwrap();
+    let head_seq = line(&c.receipt, "receipt.head")["seq"].as_u64().unwrap();
+    assert!(
+        loaded.bundles[0].projections[0]
+            .withheld
+            .contains(&head_seq)
+    );
     assert!(!c.segment.contains(&token));
     assert_eq!(warnings(&c.stderr, "history.suspected_secret"), 1);
 }
@@ -226,10 +265,13 @@ fn pe25m_argv_withholds_only_the_stream_head() {
 fn pe25n_composition_scrubs_then_refuses() {
     let mut declared = DeclaredProjection::new(&["local-host"]).unwrap();
     let mut guard = SuspectedSecrets::default();
-    let both = move |v| match declared.project(v)? {
-        Some(projected) => guard.project(projected),
-        None => Ok(None),
-    };
+    let both =
+        ContextualTransform(
+            move |v, context| match declared.project_with_context(v, context)? {
+                Some(projected) => guard.project_with_context(projected, context),
+                None => Ok(None),
+            },
+        );
     let c = copies(
         Some((
             TransformIdentity::new("combined", "combined"),
@@ -245,7 +287,7 @@ fn pe25n_composition_scrubs_then_refuses() {
         "[redacted]"
     );
     assert_eq!(warnings(&c.stderr, "history.suspected_secret"), 1);
-    assert!(all_valid(&c.segment) > 0);
+    assert!(valid_protocol_lines(&c.segment) > 0);
 }
 
 #[test]
@@ -300,9 +342,9 @@ fn pe25i_custom_refusal_must_be_valid_and_secret_free() {
         ),
     ] {
         let raw = json!({"code":code,"problem":problem,"remedy":remedy});
-        let callback = move |v: Value| {
+        let callback = move |v: Value, _context| {
             if v["event"] == "receipt.step" && v["decision"] == "checked" {
-                Err(TransformFailed::from_refusal(&raw))
+                Err(ProjectionError::from_refusal(&raw))
             } else {
                 Ok(Some(v))
             }
@@ -310,7 +352,7 @@ fn pe25i_custom_refusal_must_be_valid_and_secret_free() {
         let c = copies(
             Some((
                 TransformIdentity::new("callback", "callback"),
-                Box::new(callback),
+                Box::new(ContextualTransform(callback)),
             )),
             How {
                 secrets: &["private"],
@@ -462,9 +504,9 @@ fn a_suspected_value_used_as_a_custom_pattern_name_cannot_leave_in_the_warning()
 
 #[test]
 fn custom_refusal_prose_is_scrubbed_and_a_non_string_remedy_is_omitted() {
-    let tf = |record: Value| {
+    let tf = |record: Value, _context| {
         if record["decision"] == "checked" {
-            Err(TransformFailed::from_refusal(
+            Err(ProjectionError::from_refusal(
                 &json!({"code":"local.stop","problem":"private location","remedy":17}),
             ))
         } else {
@@ -472,7 +514,10 @@ fn custom_refusal_prose_is_scrubbed_and_a_non_string_remedy_is_omitted() {
         }
     };
     let c = copies(
-        Some((TransformIdentity::new("checked", "checked"), Box::new(tf))),
+        Some((
+            TransformIdentity::new("checked", "checked"),
+            Box::new(ContextualTransform(tf)),
+        )),
         How {
             secrets: &["private"],
             ..how("tool")
@@ -560,4 +605,38 @@ fn a_tool_claiming_a_head_pair_cannot_claim_a_writer_identity() {
         transform.project(msg).unwrap().unwrap()["tool"],
         "[redacted]"
     );
+}
+
+#[test]
+fn terminal_refusal_keeps_legacy_copy_types_and_the_callback_diagnostic() {
+    use parley_vous_core::write::{TransformFailed, WithholdCause};
+    fn copy_type<T: Copy>() {}
+    copy_type::<WithholdCause>();
+    copy_type::<TransformFailed>();
+    let (mut h, mut p) = (host(), proc());
+    let mut run = start_with(&mut h, &mut p, how("tool"), |r| {
+        let callback = ContextualTransform(|v: Value, _| {
+            if v["event"] == "end" {
+                Err(ProjectionError::refuse(
+                    "tool.refused",
+                    "test refused end",
+                    None,
+                ))
+            } else {
+                Ok(Some(v))
+            }
+        });
+        r.project_history(TransformIdentity::new("test", "test"), Box::new(callback))
+            .unwrap();
+    });
+    assert!(run.history_refusal().is_none());
+    let ended = run.end(&mut h.fs, &mut h.clock, &mut p.streams, 0).unwrap();
+    assert_eq!(ended.history_withheld, Some(WithholdCause::Refused));
+    let refusal = run.history_refusal().unwrap();
+    assert_eq!(
+        (refusal.code(), refusal.problem(), refusal.remedy()),
+        ("tool.refused", "test refused end", None)
+    );
+    assert_eq!(line(&receipt_text(&h, &run), "end")["status"], 0);
+    assert!(!text(&h, SEGMENT).contains("tool.refused"));
 }
