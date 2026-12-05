@@ -19,8 +19,8 @@
 //! 5. The warning carries no value, no validator wording and no part of the schema. Every pointer
 //!    is scrubbed token by token ([`ScrubbedPointer`]), and the pair is the tool's text, scrubbed
 //!    as any other: a declared secret that is a field name or part of the pair is never named.
-//!    The `warning` message has no member for them, so they are in its `problem`, which the
-//!    writer scrubs again as it writes the line.
+//!    The `warning` message has no member for them, so they are in its `problem`: the pair is
+//!    scrubbed by the line writer as it writes the line, which records each replacement.
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -130,8 +130,9 @@ impl Unvalidated {
     ///
     /// A [`Refusal`] only if the warning could not be built, which it always can.
     pub(crate) fn to_record(&self, writer: &LineWriter) -> Result<Record, Refusal> {
+        // The pair is left to the line writer's scrub, which records each replacement it makes
+        // in this warning's `problem` (§5.3); the pointers are scrubbed already.
         let secrets = writer.secrets();
-        let scrub = |text: &str| secrets.replace(text).unwrap_or_else(|| String::from(text));
         let (code, problem, remedy) = match self {
             Self::Invalid { id, version, at } => {
                 let rendered = Rendered::of(at, secrets);
@@ -147,9 +148,7 @@ impl Unvalidated {
                 (
                     RECORD_INVALID_CODE,
                     format!(
-                        "a record written as {}@{} does not validate against the schema document this run holds for it, at: {fields}",
-                        scrub(id),
-                        scrub(version)
+                        "a record written as {id}@{version} does not validate against the schema document this run holds for it, at: {fields}"
                     ),
                     "make the program's record match the schema it declares, or correct the schema; the record was written as it was, and this warning does not change the exit status",
                 )
@@ -157,9 +156,7 @@ impl Unvalidated {
             Self::Unchecked { id, version } => (
                 RECORD_UNCHECKED_CODE,
                 format!(
-                    "records written as {}@{} are not checked: this writer cannot evaluate the schema document the run holds for that pair",
-                    scrub(id),
-                    scrub(version)
+                    "records written as {id}@{version} are not checked: this writer cannot evaluate the schema document the run holds for that pair"
                 ),
                 "keep the type's schema within the keywords this writer evaluates to have its records checked; the records were written as they were, and this warning does not change the exit status",
             ),

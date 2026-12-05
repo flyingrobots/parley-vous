@@ -783,13 +783,6 @@ impl Run {
             Ok(copies) => copies,
             Err(refusal) => return Err(self.output_refusal(refusal, record)),
         };
-        // A tool's record whose pair has a document is held to it as written (ADR 0002).
-        let verdict = written_verdict(
-            scrub,
-            check.document,
-            &copies,
-            self.started.writer.secrets(),
-        );
         if record.event() == "error" {
             self.reported_error = true;
         }
@@ -798,7 +791,10 @@ impl Run {
             stream,
         } = copies;
         let mut failures: Vec<Sink> = Vec::new();
-        failures.extend(self.deliver_stream(streams, stream.as_ref().unwrap_or(&line), route));
+        let stream_alive = self.stream_alive(route);
+        let stream_failure = self.deliver_stream(streams, stream.as_ref().unwrap_or(&line), route);
+        let stream_took = stream_alive && stream_failure.is_none();
+        failures.extend(stream_failure);
         let mut sidecar = None;
         let took;
         if line.text().len() > SIDECAR_THRESHOLD
@@ -842,7 +838,14 @@ impl Run {
         }
         // The receipt's copy holds every replacement of the event, each at its place there.
         self.queue_redactions(&line);
-        self.queue_unvalidated(verdict, record);
+        // A tool's record whose pair has a document is held to it as published (ADR 0002): only
+        // the copies a sink took.
+        let stream_copy = stream.as_ref().unwrap_or(&line);
+        let published: Vec<&str> = [(took, line.text()), (stream_took, stream_copy.text())]
+            .into_iter()
+            .filter_map(|(sent, text)| sent.then_some(text))
+            .collect();
+        self.queue_published(scrub, record, &published);
         self.report(fs, clock, streams, &failures);
         Ok(match stream {
             Some(stream) => Emitted {
@@ -1429,6 +1432,25 @@ impl Run {
     /// Queues a `redaction` event for each place `line` had a secret replaced. They are written
     /// after the line, in order, as soon as the clock allows: a clock that refuses is not a sink
     /// failure, and `end` is not written while one still waits.
+    /// Whether the stream `route` names is still alive (the receipt route has none).
+    fn stream_alive(&self, route: Route) -> bool {
+        match route {
+            Route::Stdout => self.alive(Sink::Stdout),
+            Route::Stderr => self.alive(Sink::Stderr),
+            Route::Receipt => false,
+        }
+    }
+
+    /// Evaluates the copies of `record` a sink took (`published`) against its pair's document and
+    /// queues the warning that calls for (ADR 0002).
+    fn queue_published(&mut self, scrub: &Scrub<'_>, record: &Record, published: &[&str]) {
+        let document = self
+            .documents
+            .find(record.schema_id(), record.schema_version());
+        let verdict = written_verdict(scrub, document, published, self.started.writer.secrets());
+        self.queue_unvalidated(verdict, record);
+    }
+
     /// Queues the warning a written tool record's verdict calls for (ADR 0002): one per invalid
     /// record, one per pair whose document cannot be evaluated.
     fn queue_unvalidated(&mut self, verdict: Option<Verdict>, record: &Record) {
@@ -1665,17 +1687,16 @@ fn check_route(record: &Record, route: Route) -> Result<(), Refusal> {
 fn written_verdict(
     scrub: &Scrub<'_>,
     document: Option<&serde_json::Value>,
-    copies: &Copies,
+    published: &[&str],
     secrets: &crate::write::secrets::SecretSet,
 ) -> Option<Verdict> {
     let (Scrub::Tool, Some(document)) = (scrub, document) else {
         return None;
     };
-    let mut texts = alloc::vec![copies.receipt.text()];
-    if let Some(stream) = &copies.stream {
-        texts.push(stream.text());
+    if published.is_empty() {
+        return None;
     }
-    Some(evaluate_written(document, &texts, secrets))
+    Some(evaluate_written(document, published, secrets))
 }
 
 /// The `receipt.step` that records the `seq` the projected stream copy's opening line took.
