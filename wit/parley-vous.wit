@@ -244,6 +244,8 @@ interface bridge {
   /// settlement. With none, startup accepts an explicit `inv` or computes it. `run.started` holds
   /// the open run's handle and the bootstrap line; `run.discovered` (`--schema`, `--help`), a
   /// `startup.` code (status 3) and `run.abandoned` (status 4) are runs already over, with no handle.
+  /// After the receipt head, apply any declared retention.count and the active history stream’s
+  /// retention before discovery or handler entry. The core enforces host capabilities and dry runs.
   start: func(declaration: list<u8>, configuration: list<u8>) -> list<u8>;
   /// Writes one record of the open run `run`, an `EmitRequest` (the record, with its `_schema` pair
   /// and no `t`, `seq` or `run`, the route and optional `receiptExtra` members). The `EmitOutcome`

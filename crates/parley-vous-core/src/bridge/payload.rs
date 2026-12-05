@@ -45,23 +45,23 @@ pub(super) struct Shape {
 /// The generated schema of each payload an operation takes.
 pub(super) const TOOL_DECLARATION: Shape = Shape {
     name: "ToolDeclaration",
-    schema: include_str!("../../../../generated/bridge/ToolDeclaration.schema.json"),
+    schema: include_str!("../../schema-data/generated/bridge/ToolDeclaration.schema.json"),
 };
 pub(super) const START_CONFIGURATION: Shape = Shape {
     name: "StartConfiguration",
-    schema: include_str!("../../../../generated/bridge/StartConfiguration.schema.json"),
+    schema: include_str!("../../schema-data/generated/bridge/StartConfiguration.schema.json"),
 };
 pub(super) const INPUT_REQUEST: Shape = Shape {
     name: "InputRequest",
-    schema: include_str!("../../../../generated/bridge/InputRequest.schema.json"),
+    schema: include_str!("../../schema-data/generated/bridge/InputRequest.schema.json"),
 };
 pub(super) const EMIT_REQUEST: Shape = Shape {
     name: "EmitRequest",
-    schema: include_str!("../../../../generated/bridge/EmitRequest.schema.json"),
+    schema: include_str!("../../schema-data/generated/bridge/EmitRequest.schema.json"),
 };
 pub(super) const READ_REQUEST: Shape = Shape {
     name: "ReadRequest",
-    schema: include_str!("../../../../generated/bridge/ReadRequest.schema.json"),
+    schema: include_str!("../../schema-data/generated/bridge/ReadRequest.schema.json"),
 };
 
 /// Reads `bytes` as the payload `shape` describes, into its generated type.

@@ -144,6 +144,12 @@ pub struct DeclaredEffects {
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct DeclaredRetention {
+    /// How many receipts of this tool to keep in its receipt directory, the active run included.
+    pub count: i64,
+}
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeclaredRunInput {
     /// The declared path, relative to the initial working directory or absolute. Use - with role stdin for standard input.
     pub path: ::alloc::string::String,
@@ -700,6 +706,13 @@ pub struct ToolDeclaration {
     pub version: ::alloc::string::String,
     /// The commands, in the order the tool declares them.
     pub commands: ::alloc::vec::Vec<DeclaredCommand>,
+    /// An explicit count authorises receipt retention before discovery or handler entry. Omit to leave receipts in place.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_tool_declaration_retention",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub retention: ::core::option::Option<DeclaredRetention>,
 }
 /// Reads an optional field that the schema does not allow to be `null`: an absent field
 /// stays `None` through `#[serde(default)]`, and a present `null` is an error naming `field`.
@@ -1068,4 +1081,9 @@ fn deserialize_start_outcome_stderr_refused<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
     refuse_null_field(deserializer, "stderrRefused")
+}
+fn deserialize_tool_declaration_retention<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<DeclaredRetention>, D::Error> {
+    refuse_null_field(deserializer, "retention")
 }

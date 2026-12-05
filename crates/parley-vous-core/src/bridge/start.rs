@@ -40,8 +40,8 @@ use super::session::{Bridge, Host, OpenRun};
 use crate::messages::HeadEffects;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{
-    Bookkeeping, Effects, HeadInput, InputDecl, Invocation, OutputMode, Place, Refusal, Run,
-    SINK_FAILED_STATUS, StartError, Supplied, ToolSpec, build_head, human_requested,
+    Bookkeeping, Effects, HeadInput, InputDecl, Invocation, OutputMode, Place, Refusal, Retention,
+    Run, SINK_FAILED_STATUS, StartError, Supplied, ToolSpec, build_head, human_requested,
     reserve_run_with_output,
 };
 
@@ -202,7 +202,15 @@ where
     let (Some(invocation), Some(supplied)) = (&asked.invocation, &asked.supplied) else {
         return Begun::Over(Box::new(given_up(host.fs, run)));
     };
-    let bookkeeping = bookkeeping(&run.started().place);
+    // The generated schema admits only a positive count representable by the tool packages.
+    let retention = declaration
+        .retention
+        .as_ref()
+        .and_then(|policy| u64::try_from(policy.count).ok())
+        .and_then(core::num::NonZeroU64::new)
+        .map(Retention::by_count);
+    let mut bookkeeping = bookkeeping(&run.started().place, retention.is_some());
+    bookkeeping.extend(run.started().history_bookkeeping());
     if write_head(
         host,
         &mut run,
@@ -223,6 +231,16 @@ where
                 run.hold_schema(&declared.id, &declared.version, document.clone());
             }
         }
+    }
+    // Only the head may authorise retention, and a failed sink cannot record the pass.
+    // Native retention records the outcome and keeps a step's port failure on the run for end.
+    if let Some(policy) = retention
+        && run.status_now() != SINK_FAILED_STATUS
+    {
+        let _ = run.retain(host.fs, host.clock, host.streams, host.randomness, policy);
+    }
+    if run.started().history_path().is_some() && run.status_now() != SINK_FAILED_STATUS {
+        let _ = run.retain_history(host.fs, host.clock, host.streams, host.randomness);
     }
     match invocation.discovery {
         Some(discovery) => {
@@ -339,8 +357,8 @@ fn given_up<F: Filesystem>(fs: &mut F, run: Run) -> Over {
 
 /// What the run writes of its own (spec §4.3): it creates its receipt in the directory placement
 /// chose and appends to it, and creates `.parley-vous/.gitignore` exactly when placement made it.
-/// It deletes nothing: no retention is declared through the bridge.
-fn bookkeeping(place: &Place) -> Vec<Bookkeeping> {
+/// A declared retention policy additionally covers deletion in the receipt directory.
+fn bookkeeping(place: &Place, retention: bool) -> Vec<Bookkeeping> {
     let dir = format!("{}/", place.dir);
     let mut entries = vec![
         Bookkeeping {
@@ -349,9 +367,15 @@ fn bookkeeping(place: &Place) -> Vec<Bookkeeping> {
         },
         Bookkeeping {
             op: "append".to_owned(),
-            scope: dir,
+            scope: dir.clone(),
         },
     ];
+    if retention {
+        entries.push(Bookkeeping {
+            op: "delete".to_owned(),
+            scope: dir,
+        });
+    }
     if let Some(ignore) = &place.ignore_created {
         entries.push(Bookkeeping {
             op: "create".to_owned(),
