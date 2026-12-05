@@ -420,6 +420,22 @@ export interface ReadLoadOptions {
     /** Whether to run the core reader's shipped schema validator. Defaults to true. */
     validate?: boolean;
 }
+/** The standalone loader's result, with no reader run, receipt or stream output. */
+export interface ReadLoadOutcome {
+    /** read.loaded on success, or the reason the load could not complete. */
+    outcome: Outcome;
+    /** Locations, files, bundles, quarantined records, defects and counts, with a single file when explicitly requested. */
+    load?: Record<string, unknown>;
+}
+/** Discover and merge receipts, or read one named file, without recording a reader run. */
+export interface ReadLoadRequest {
+    /** One file to read on its own. When omitted, discover and merge receipts for the host working directory. */
+    file?: string;
+    /** Source of the named file: repo, state, history or other (the default). */
+    where?: string;
+    /** Sidecar resolution, history paths, exact-number profile and validator for this load. */
+    load?: ReadLoadOptions;
+}
 export interface ReadPlanRefusal {
     /** The stable reason code. */
     code: string;

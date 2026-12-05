@@ -859,13 +859,17 @@ fn rank(kind: Where) -> u8 {
 /// that hold any. The sources are taken in a fixed order, kind then path, never the order they
 /// were read or named in, so which copy is the record is not an accident of reading. Only a
 /// history file can be a projection.
-fn gather<'a>(run: &str, sources: &'a [Source<'a>]) -> (Vec<Raw<'a>>, Vec<BundleSource>) {
+fn gather<'a>(
+    run: &str,
+    sources: &'a [Source<'a>],
+    detect_from_content: bool,
+) -> (Vec<Raw<'a>>, Vec<BundleSource>) {
     let mut ordered: Vec<&Source<'a>> = sources.iter().collect();
     ordered.sort_by(|a, b| (rank(a.kind), &a.read.path).cmp(&(rank(b.kind), &b.read.path)));
     let mut raws = Vec::new();
     let mut found = Vec::new();
     for source in ordered {
-        let transform = if source.kind == Where::History {
+        let transform = if detect_from_content || source.kind == Where::History {
             transform_of(source, run)
         } else {
             None
@@ -1146,7 +1150,7 @@ pub(super) fn build_bundle(
     validator: Option<&Validator>,
 ) -> Bundle {
     let mut defects = attributed;
-    let (raws, bundle_sources) = gather(run, sources);
+    let (raws, bundle_sources) = gather(run, sources, read_sidecars.1.javascript());
     let mut held: BTreeMap<u64, Held> = BTreeMap::new();
     // The receipt copy is the record and a projection is a view of it: copies from sources that
     // say nothing about a transform are folded first and alone, and a projected copy never adds

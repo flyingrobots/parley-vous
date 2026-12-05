@@ -23,6 +23,7 @@ export interface Bridge {
   end(run: number, status: number): Uint8Array;
   abort(run: number): Uint8Array;
   close(run: number): Uint8Array;
+  loadReceipts(request: Uint8Array): Uint8Array;
   planQuery(request: Uint8Array): Uint8Array;
   planOpen(request: Uint8Array): Uint8Array;
   read(request: Uint8Array): Uint8Array;
@@ -125,6 +126,7 @@ export function bindBridge({ mem, call }: ReturnType<typeof instantiateRuntime>)
       const id = run(handle);
       return invoke("close", () => [id]);
     },
+    loadReceipts: (request) => invoke("load-receipts", () => mem.putBytes(request)),
     planQuery: (request) => invoke("plan-query", () => mem.putBytes(request)),
     planOpen: (request) => invoke("plan-open", () => [...mem.putBytes(request)]),
     read: (request) => invoke("read", () => mem.putBytes(request)),

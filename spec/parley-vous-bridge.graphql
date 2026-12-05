@@ -773,6 +773,24 @@ type CompleteOpenRead @parley_vous_closed {
   decline: ProtocolMessage @parley_vous_optional
 }
 
+"Discover and merge receipts, or read one named file, without recording a reader run."
+type ReadLoadRequest @parley_vous_payload @parley_vous_closed {
+  "One file to read on its own. When omitted, discover and merge receipts for the host working directory."
+  file: String @parley_vous_optional
+  "Source of the named file: repo, state, history or other (the default)."
+  where: String @parley_vous_optional
+  "Sidecar resolution, history paths, exact-number profile and validator for this load."
+  load: ReadLoadOptions @parley_vous_optional
+}
+
+"The standalone loader's result, with no reader run, receipt or stream output."
+type ReadLoadOutcome @parley_vous_payload @parley_vous_closed {
+  "read.loaded on success, or the reason the load could not complete."
+  outcome: Outcome!
+  "Locations, files, bundles, quarantined records, defects and counts, with a single file when explicitly requested."
+  load: ProtocolMessage @parley_vous_optional
+}
+
 "A question for the reader."
 type ReadRequest @parley_vous_payload @parley_vous_closed {
   "The calling package that records this read. When omitted, the read uses the core's own name and version. The asker in the query is independent."

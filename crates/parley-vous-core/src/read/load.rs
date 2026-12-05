@@ -107,13 +107,51 @@ pub fn load_receipts(
     load_for(fs, env, opts, super::NumberProfile::Exact)
 }
 
-pub(super) fn load_for(
+pub(crate) fn load_for(
     fs: &impl Filesystem,
     env: &impl Environment,
     opts: &LoadOptions,
     numbers: super::NumberProfile<'_>,
 ) -> Result<Load, LocateError> {
     let loaded = super::locate::read_located_for(fs, env, &opts.locate, numbers)?;
+    Ok(merge(fs, &loaded, opts, numbers))
+}
+
+pub(crate) fn load_one_for(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    path: &str,
+    kind: Where,
+    opts: &LoadOptions,
+    numbers: super::NumberProfile<'_>,
+) -> Result<Load, ReadError> {
+    let read = super::file::read_file_for(
+        fs,
+        env,
+        path,
+        &super::file::ReadOptions {
+            cwd: opts.locate.cwd.clone(),
+            source: if kind == Where::History {
+                super::file::Source::History
+            } else {
+                super::file::Source::Receipt
+            },
+        },
+        numbers,
+    )?;
+    let loaded = super::locate::Loaded {
+        reads: alloc::vec![(kind, read)],
+        ..Default::default()
+    };
+    Ok(merge(fs, &loaded, opts, numbers))
+}
+
+fn merge(
+    fs: &impl Filesystem,
+    loaded: &super::locate::Loaded,
+    opts: &LoadOptions,
+    numbers: super::NumberProfile<'_>,
+) -> Load {
     let mut load = Load {
         located: loaded.located.clone(),
         ..Load::default()
@@ -206,7 +244,7 @@ pub(super) fn load_for(
         ));
     }
     load.counts = count(&load);
-    Ok(load)
+    load
 }
 
 fn count(load: &Load) -> Counts {

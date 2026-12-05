@@ -14,13 +14,13 @@ function pathOf(path: ReaderPath): (number | string)[] {
 
 type RecordOrder = (record: Record<string, unknown>, file: string, line: number, digest?: string) => Record<string, unknown>;
 
-export function validatorCallback(validator: Validator, recordOrder: RecordOrder): (slot: number, request: Uint8Array) => Uint8Array {
+export function validatorCallback(validator: Validator, recordOrder: RecordOrder, standalone?: (error: unknown) => void): (slot: number, request: Uint8Array) => Uint8Array {
   return (slot, request) => {
     const parsed = parseExact(decoder.decode(request));
     if (!parsed.ok || slot !== 1) return new Uint8Array();
     const { contract, source, places, record, file, line, sidecarSha256 } = parsed.value as ReaderValidationRequest;
     let reply: ReaderValidationReply;
-    const capture = captureConsole();
+    const capture = standalone ? undefined : captureConsole();
     try {
       if (contract === "validate_v1" && record && file && line !== undefined) {
         reply = { contract, validation: validator.validate(recordOrder(record, file, Number(line), sidecarSha256)) };
@@ -34,6 +34,7 @@ export function validatorCallback(validator: Validator, recordOrder: RecordOrder
         })) };
       } else return new Uint8Array();
     } catch (error) {
+      standalone?.(error);
       if (contract === "integer_places_v1") {
         let problem: string;
         try { problem = error instanceof Error ? error.message : String(error); }
@@ -41,9 +42,9 @@ export function validatorCallback(validator: Validator, recordOrder: RecordOrder
         reply = { contract, problem };
       } else reply = { contract, ...describeException(error) };
     } finally {
-      capture.release();
+      capture?.release();
     }
-    const captured = capture.drain().map(item => ({ contract: "console_v1" as const, ...item }));
+    const captured = (capture?.drain() ?? []).map(item => ({ contract: "console_v1" as const, ...item }));
     try {
       return utf8.encode(exactText(captured.length ? { ...reply, captured } : reply));
     } catch (error) {

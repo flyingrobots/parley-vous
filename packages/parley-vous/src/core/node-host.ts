@@ -67,11 +67,12 @@ function normalised(path: string): boolean {
   return path.slice(1).split("/").every((name) => name !== "" && name !== "." && name !== "..");
 }
 
-function byPath<T>(path: string, act: () => Result<T, FsError>): Result<T, FsError> {
+function byPath<T>(path: string, act: () => Result<T, FsError>, onError?: (path: string, error: unknown) => void): Result<T, FsError> {
   if (!normalised(path)) return { err: { kind: { tag: "invalid-path" }, message: path } };
   try {
     return act();
   } catch (error) {
+    onError?.(path, error);
     return { err: fsError(error) };
   }
 }
@@ -232,6 +233,7 @@ export function nodePorts(options: {
   home?: string | null;
   now?: () => number;
   beforeCreate?: (path: string) => void;
+  onReadError?: (path: string, error: unknown) => void;
   beforeReopen?: (path: string) => void;
 }): Ports {
   const env = options.env ?? process.env;
@@ -253,7 +255,7 @@ export function nodePorts(options: {
         } finally {
           closeSync(fd);
         }
-      }),
+      }, options.onReadError),
     metadata: (path) => byPath(path, () => ({ ok: metadataOf(statSync(path, { bigint: true })) })),
     listDir: (path) =>
       byPath<string[]>(path, () => {

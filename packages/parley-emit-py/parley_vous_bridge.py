@@ -378,6 +378,24 @@ class ReadLoadOptions(_ReadLoadOptionsOptional):
     sidecars: Whether to resolve and verify stored sidecars. Defaults to true.
     validate: Whether to run the core reader's shipped schema validator. Defaults to true.
     """
+_ReadLoadOutcomeRequired = TypedDict('_ReadLoadOutcomeRequired', {'outcome': Outcome})
+_ReadLoadOutcomeOptional = TypedDict('_ReadLoadOutcomeOptional', {'load': Dict[str, Any]}, total=False)
+
+class ReadLoadOutcome(_ReadLoadOutcomeRequired, _ReadLoadOutcomeOptional):
+    """The standalone loader's result, with no reader run, receipt or stream output.
+
+    outcome: read.loaded on success, or the reason the load could not complete.
+    load: Locations, files, bundles, quarantined records, defects and counts, with a single file when explicitly requested.
+    """
+_ReadLoadRequestOptional = TypedDict('_ReadLoadRequestOptional', {'file': str, 'where': str, 'load': ReadLoadOptions}, total=False)
+
+class ReadLoadRequest(_ReadLoadRequestOptional):
+    """Discover and merge receipts, or read one named file, without recording a reader run.
+
+    file: One file to read on its own. When omitted, discover and merge receipts for the host working directory.
+    where: Source of the named file: repo, state, history or other (the default).
+    load: Sidecar resolution, history paths, exact-number profile and validator for this load.
+    """
 _ReadPlanRefusalRequired = TypedDict('_ReadPlanRefusalRequired', {'code': str, 'field': str, 'problem': str, 'remedy': str, 'section': str})
 
 class ReadPlanRefusal(_ReadPlanRefusalRequired):

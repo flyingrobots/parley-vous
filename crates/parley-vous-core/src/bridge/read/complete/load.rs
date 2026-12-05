@@ -8,8 +8,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use serde_json::{Map, Value, json};
 
-fn place(kind: Where) -> &'static str {
+fn place(kind: Where, named_other: bool) -> &'static str {
     match kind {
+        Where::Repo if named_other => "other",
         Where::Repo => "repo",
         Where::State => "state",
         Where::History => "history",
@@ -49,18 +50,18 @@ fn defect(d: &Defect) -> Value {
     Value::Object(v)
 }
 
-fn bundle(b: Bundle) -> Value {
+fn bundle(b: Bundle, named_other: bool) -> Value {
     let sources: Vec<_> = b
         .sources
         .iter()
-        .map(|source| json!({ "where": place(source.kind), "receipt": source.receipt }))
+        .map(|source| json!({ "where": place(source.kind,named_other), "receipt": source.receipt }))
         .collect();
     let projections: Vec<_> = b
         .projections
         .iter()
         .map(|p| {
             json!({
-                "where": place(p.kind), "file": p.file, "seq": p.seq,
+                "where": place(p.kind,named_other), "file": p.file, "seq": p.seq,
                 "name": p.name, "sha256": p.sha256, "sole": p.sole,
                 "superseded": p.superseded, "withheld": p.withheld
             })
@@ -93,21 +94,59 @@ fn bundle(b: Bundle) -> Value {
 }
 
 pub(in crate::bridge::read) fn encode(l: Load) -> Map<String, Value> {
+    encode_origin(l, false)
+}
+
+pub(in crate::bridge::read) fn encode_origin(l: Load, named_other: bool) -> Map<String, Value> {
     let c = l.counts;
     let mut per_file = BTreeMap::<&str, Vec<Value>>::new();
     for d in &l.quarantined {
         per_file.entry(&d.file).or_default().push(defect(d));
     }
-    let files = l
+    let mut files: Vec<_> = l
         .files
         .iter()
         .map(|f| {
             json!({
-                "where": place(f.kind), "file": f.file, "lines": f.lines, "run": f.run, "runs": f.runs,
+                "where": place(f.kind,named_other), "file": f.file, "lines": f.lines, "run": f.run, "runs": f.runs,
                 "quarantined": per_file.get(f.file.as_str()).map_or_default(Vec::as_slice)
             })
         })
         .collect();
+    if l.defects.iter().any(|d| {
+        matches!(
+            d.code,
+            crate::read::DefectCode::ReceiptUnreadable | crate::read::DefectCode::HistoryUnreadable
+        )
+    }) {
+        // The package reports a zero-line summary for each explicit file it could not open.
+        let positions: BTreeMap<_, _> = l
+            .located
+            .files
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (f.path.as_str(), i))
+            .collect();
+        for d in &l.defects {
+            let kind = match d.code {
+                crate::read::DefectCode::ReceiptUnreadable
+                | crate::read::DefectCode::HistoryUnreadable => positions
+                    .get(d.file.as_str())
+                    .and_then(|i| l.located.files.get(*i))
+                    .map(|f| f.kind),
+                _ => None,
+            };
+            if let Some(kind) = kind {
+                files.push(json!({"where": place(kind,false),"file":d.file,"lines":0,"run":d.run,"runs":[],"quarantined":[]}));
+            }
+        }
+        files.sort_by_key(|f| {
+            f.get("file")
+                .and_then(Value::as_str)
+                .and_then(|p| positions.get(p))
+                .copied()
+        });
+    }
     Map::from_iter([
         (
             "locations".to_owned(),
@@ -116,7 +155,7 @@ pub(in crate::bridge::read) fn encode(l: Load) -> Map<String, Value> {
                     .locations
                     .iter()
                     .map(|l| {
-                        json!({ "where": place(l.kind), "dir": l.dir, "present": matches!(l.presence, Presence::Present) })
+                        json!({ "where": place(l.kind,false), "dir": l.dir, "present": matches!(l.presence, Presence::Present) })
                     })
                     .collect(),
             ),
@@ -132,7 +171,7 @@ pub(in crate::bridge::read) fn encode(l: Load) -> Map<String, Value> {
         ),
         (
             "bundles".to_owned(),
-            Value::Array(l.bundles.into_iter().map(bundle).collect()),
+            Value::Array(l.bundles.into_iter().map(|b| bundle(b, named_other)).collect()),
         ),
         (
             "counts".to_owned(),

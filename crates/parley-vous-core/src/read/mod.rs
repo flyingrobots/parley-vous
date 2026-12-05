@@ -100,6 +100,7 @@ pub use lines::{
     CHUNK_BYTES, LineBuffer, RawLine, Split, read_lines, read_lines_chunked, split_lines,
 };
 pub use load::{Counts, FileSummary, Load, LoadOptions, load_receipts};
+pub(crate) use load::{load_for, load_one_for};
 pub use locate::{
     Loaded, LocateError, LocateOptions, Located, LocatedFile, Presence, ReceiptLocation, Where,
     locate_receipt_files, read_located, receipt_locations, repo_receipt_dir, resolve_cwd,

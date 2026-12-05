@@ -12,6 +12,7 @@ mod complete;
 mod open;
 mod plan;
 mod ranked;
+mod standalone;
 mod validator;
 
 use alloc::borrow::ToOwned;
@@ -111,20 +112,9 @@ impl Bridge {
                 let mut custom = None;
                 if let Some(load) = request.load {
                     javascript = load.javascript_numbers == Some(true);
-                    if let Some(slot) = load.validator_slot {
-                        let at = vec![String::from("/load/validatorSlot")];
-                        if load.validate == Some(false) {
-                            return Err(outcome::pointing(outcome::PAYLOAD_INVALID, at));
-                        }
-                        let dispatch = self
-                            .callbacks
-                            .as_ref()
-                            .ok_or_else(|| outcome::pointing("bridge.callback_unavailable", at))?;
-                        custom = Some(validator::Callback::new(
-                            dispatch,
-                            u32::try_from(slot).unwrap_or_default(),
-                        ));
-                    }
+                    custom = self
+                        .read_callback(load.validator_slot, load.validate != Some(false))
+                        .map_err(|e| *e)?;
                     options.history = load.history.unwrap_or_default();
                     options.sidecars = load.sidecars.unwrap_or(options.sidecars);
                     options.validate = load.validate.unwrap_or(options.validate);
@@ -137,14 +127,7 @@ impl Bridge {
                 ))
             }) {
                 Ok((question, options, complete, (javascript, custom))) => {
-                    let numbers = match custom.as_ref() {
-                        Some(validator) => crate::read::NumberProfile::Custom {
-                            javascript,
-                            validator,
-                        },
-                        None if javascript => crate::read::NumberProfile::JavaScript,
-                        None => crate::read::NumberProfile::Exact,
-                    };
+                    let numbers = validator::profile(javascript, custom.as_ref());
                     match question {
                         Question::Open(request) => {
                             (open::run(host, &request, &options, complete, numbers), None)
