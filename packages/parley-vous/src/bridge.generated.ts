@@ -4,7 +4,7 @@ export type Route = "stdout" | "stderr" | "receipt";
 export interface AbortOutcome {
     /** What happened: the run was given up (run.aborted), or why not. */
     outcome: Outcome;
-    /** Every part of the run's bundle that remains or may remain, its receipt first: empty only when nothing does. A listed path may or may not still exist; an unlisted one is known gone. */
+    /** First, the paths the run's placement may have left on its way to this run, whose owner may not be known (possibly another writer's receipt): a caller must never delete one. Then every part of the run's bundle that remains or may remain, its receipt first. Empty only when nothing does. A listed path may or may not still exist; an unlisted one is known gone. */
     left: string[];
 }
 /** What closing a handle came to. */
@@ -137,7 +137,7 @@ export interface StartOutcome {
     line?: Record<string, unknown>;
     /** True when the run could not start, its startup.failed line was built, and stderr refused it: the line is then absent, and nothing said why the run did not start. */
     stderrRefused?: boolean;
-    /** Paths that remain or may remain, whose owner may not be known: a caller must never delete one. For a run given up after its bootstrap line (run.abandoned), every part of it that remains or may remain, its receipt first, empty when none does. For a run that could not start, the paths its placement or cleanup may have left before its bootstrap line, including an ambiguous create whose path may be another writer's receipt, present only when there is one; names the collision checks found already held by other evidence are not listed. Absent otherwise. */
+    /** Paths that remain or may remain, whose owner may not be known: a caller must never delete one. For a run that started (run.started), the paths its placement may have left on the way, possibly another writer's receipt, present only when there is one. For a run given up after its bootstrap line (run.abandoned), every part of it that remains or may remain, its receipt first, empty when none does, after any placement left. For a run that could not start, the paths its placement or cleanup may have left before its bootstrap line, including an ambiguous create whose path may be another writer's receipt, present only when there is one; names the collision checks found already held by other evidence are not listed. Absent otherwise. */
     left?: string[];
 }
 /** A tool as it declares itself to the core before a run starts: its name, its version and its commands, in the order it declares them (spec §4.1 to §4.3). */
