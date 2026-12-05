@@ -1866,11 +1866,24 @@ fn a_receipt_that_takes_the_name_during_the_check_keeps_its_own_sidecars() {
         retained.outcome
     );
     assert!(exists(&fs, &format!("{DIR}/{}", file("SWAP"))));
-    assert!(
-        !exists(&fs, &format!("{DIR}/{}/1.json", rid("SWAP"))),
-        "the old bundle's sidecar went"
+    // Round 14, finding 4: something at the stem at the final check means the run may be
+    // alive, so nothing is deleted. The old bundle cannot take its names back from the newcomer,
+    // so it stays aside, stranded, evidence for an operator.
+    assert!(!exists(&fs, &format!("{DIR}/{}/1.json", rid("SWAP"))));
+    let aside = quarantined(&fs);
+    assert_eq!(aside.len(), 2, "{aside:?}");
+    let RetentionOutcome::Deleted {
+        receipts, stranded, ..
+    } = &retained.outcome
+    else {
+        panic!("{:?}", retained.outcome);
+    };
+    assert_eq!(receipts, &Vec::<String>::new());
+    let causes: Vec<StrandCause> = stranded.iter().map(|entry| entry.cause).collect();
+    assert_eq!(
+        causes,
+        [StrandCause::NameTaken, StrandCause::OwnershipUnconfirmed]
     );
-    assert_eq!(quarantined(&fs), Vec::<String>::new());
 }
 
 // Codex round 3, finding 2: when the sidecar directory cannot be moved aside, the receipt goes

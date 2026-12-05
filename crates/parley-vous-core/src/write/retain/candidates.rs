@@ -99,22 +99,34 @@ pub(super) fn judge<F: Filesystem>(
     Ok(eligible(fs, dir, candidate, reference)?.map_or(Judgement::InFlight, Judgement::Eligible))
 }
 
-/// Why the receipt `seen` may be deleted, or `None` when it may not: its last line is `end`
-/// (completed), or it is incomplete and has gone unmodified for more than the grace period by
-/// the filesystem's clock (`reference`, the run's own receipt's time).
+/// Why the receipt `seen` may be deleted, or `None` when it may not: its last line is a
+/// verified `end` (completed), or it has gone unmodified for more than the grace period by the
+/// filesystem's clock (`reference`, the run's own receipt's time), its last line verified as not
+/// `end` (idle) or too long to verify (idle, completion unverified).
 pub(super) fn eligible<F: Filesystem>(
     fs: &F,
     dir: DirHandle,
     seen: &Seen,
     reference: Option<UnixNanos>,
 ) -> Checked<Option<EligibleBy>> {
-    if has_ended(fs, dir, seen)? {
-        Ok(Some(EligibleBy::Completed))
-    } else if stale(seen, reference) {
-        Ok(Some(EligibleBy::Idle))
-    } else {
-        Ok(None)
-    }
+    let last = last_line(fs, dir, seen)?;
+    Ok(match last {
+        LastLine::End => Some(EligibleBy::Completed),
+        _ if !stale(seen, reference) => None,
+        LastLine::NotEnd => Some(EligibleBy::Idle),
+        LastLine::Unverifiable => Some(EligibleBy::IdleCompletionUnverified),
+    })
+}
+
+/// What a receipt's last line is, as far as retention can tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LastLine {
+    /// A newline-terminated protocol `end`.
+    End,
+    /// Something else, read whole: not `end` (or no newline-terminated last line at all).
+    NotEnd,
+    /// Longer than the window retention reads, so it cannot be verified either way.
+    Unverifiable,
 }
 
 /// Whether `seen` has gone unmodified for more than the grace period by the filesystem's clock.
@@ -190,22 +202,21 @@ pub(super) fn sidecar_name<F: Filesystem>(
     }
 }
 
-/// Whether the receipt's last line is a newline-terminated `end` (spec §3.3, §5.4), read from its
-/// last [`CHUNK`] bytes as `seen` measured it. A last line longer than that is not read as `end`,
-/// which spares the receipt: fail safe. A read error is returned (`NotFound`: it went, and is
-/// not ended).
-fn has_ended<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> Checked<bool> {
+/// What the receipt's last line is (spec §3.3, §5.4), read from its last [`CHUNK`] bytes as
+/// `seen` measured it. A last line longer than that is unverifiable, never read as `end`. A read
+/// error is returned (`NotFound`: it went, and is not ended).
+fn last_line<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> Checked<LastLine> {
     if seen.len == 0 {
-        return Ok(false);
+        return Ok(LastLine::NotEnd);
     }
     let offset = seen.len.saturating_sub(u64::from(CHUNK));
     let tail = match fs.read_at_in(dir, &seen.name, ByteWindow::new(offset, CHUNK)) {
         Ok(tail) => tail,
-        Err(e) if e.kind() == FsErrorKind::NotFound => return Ok(false),
+        Err(e) if e.kind() == FsErrorKind::NotFound => return Ok(LastLine::NotEnd),
         Err(e) => return Err(unexpected(&e)),
     };
     let Some(body) = tail.strip_suffix(b"\n") else {
-        return Ok(false);
+        return Ok(LastLine::NotEnd);
     };
     // The last line is whole only when a newline inside the window precedes it, or the window
     // starts at the file's first byte; otherwise it began before the window, and its suffix,
@@ -216,9 +227,14 @@ fn has_ended<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> Checked<bool
         None => None,
     };
     let Some(last) = last else {
-        return Ok(false);
+        return Ok(LastLine::Unverifiable);
     };
     // The protocol's `end` by the reader's rule: a tool's record named `end` closes nothing.
-    Ok(serde_json::from_slice::<Map<String, Value>>(last)
-        .is_ok_and(|line| is_protocol_record(&line, "end")))
+    let ended = serde_json::from_slice::<Map<String, Value>>(last)
+        .is_ok_and(|line| is_protocol_record(&line, "end"));
+    Ok(if ended {
+        LastLine::End
+    } else {
+        LastLine::NotEnd
+    })
 }

@@ -1,0 +1,342 @@
+//! This module owns a streaming check that a line is one well-formed JSON object, in bounded
+//! memory whatever its length: retention validates a long receipt head whole without holding it
+//! (the `head` module).
+//!
+//! It holds no value, only a stack of the containers open, capped at [`MAX_DEPTH`] (the reader's
+//! nesting limit, spec §1.5), and the state of the token it is in. It checks every string (its
+//! escapes, its UTF-8, no control character), every number and literal, the commas and colons,
+//! that the line is one object, and that nothing but whitespace follows it.
+
+use alloc::vec::Vec;
+
+/// The deepest nesting accepted, as the reader accepts it (spec §1.5).
+const MAX_DEPTH: usize = 127;
+
+/// Where a number is in its grammar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Num {
+    Minus,
+    Zero,
+    Int,
+    Dot,
+    Frac,
+    Exp,
+    ExpSign,
+    ExpDigit,
+}
+
+/// Where the check is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    /// Before the object opens.
+    Start,
+    /// Just after `{`: a key or `}`.
+    ObjectStart,
+    /// Just after `,` in an object: a key.
+    Key,
+    /// After a key: `:`.
+    Colon,
+    /// After `:` or `,` in an array: a value.
+    Value,
+    /// Just after `[`: a value or `]`.
+    ArrayStart,
+    /// After a value: `,` or the close of the innermost container.
+    AfterValue,
+    /// In a string (a key's when `key`).
+    Str { key: bool },
+    /// After a backslash in a string.
+    Escape { key: bool },
+    /// In a `\u` escape, with `left` hexadecimal digits to come.
+    Unicode { key: bool, left: u8 },
+    /// In a UTF-8 sequence, with `left` continuation bytes to come, the next in `lo..=hi`.
+    Utf8 { key: bool, left: u8, lo: u8, hi: u8 },
+    /// In a number.
+    Number(Num),
+    /// In a literal, with `rest` still to come.
+    Literal { rest: &'static [u8] },
+    /// The object has closed: only whitespace may follow.
+    Done,
+}
+
+/// A streaming check of one JSON object.
+#[derive(Debug, Clone)]
+pub(super) struct JsonCheck {
+    state: State,
+    stack: Vec<u8>,
+    valid: bool,
+}
+
+impl JsonCheck {
+    pub(super) fn new() -> Self {
+        Self {
+            state: State::Start,
+            stack: Vec::new(),
+            valid: true,
+        }
+    }
+
+    /// Takes the next bytes of the line.
+    pub(super) fn feed(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            if !self.valid {
+                return;
+            }
+            self.valid = self.step(*byte);
+        }
+    }
+
+    /// Whether the whole line, ended here, is one well-formed JSON object.
+    pub(super) fn finish(&self) -> bool {
+        self.valid && self.state == State::Done
+    }
+
+    fn step(&mut self, byte: u8) -> bool {
+        match self.state {
+            State::Str { key } => self.in_string(byte, key),
+            State::Escape { key } => self.escape(byte, key),
+            State::Unicode { key, left } => {
+                if !byte.is_ascii_hexdigit() {
+                    return false;
+                }
+                self.state = if left <= 1 {
+                    State::Str { key }
+                } else {
+                    State::Unicode {
+                        key,
+                        left: left.saturating_sub(1),
+                    }
+                };
+                true
+            }
+            State::Utf8 { key, left, lo, hi } => {
+                if !(lo..=hi).contains(&byte) {
+                    return false;
+                }
+                self.state = if left <= 1 {
+                    State::Str { key }
+                } else {
+                    State::Utf8 {
+                        key,
+                        left: left.saturating_sub(1),
+                        lo: 0x80,
+                        hi: 0xBF,
+                    }
+                };
+                true
+            }
+            State::Number(num) => self.number(byte, num),
+            State::Literal { rest } => match rest.split_first() {
+                Some((first, more)) if *first == byte => {
+                    self.state = if more.is_empty() {
+                        State::AfterValue
+                    } else {
+                        State::Literal { rest: more }
+                    };
+                    true
+                }
+                _ => false,
+            },
+            _ if is_space(byte) => true,
+            State::Start => byte == b'{' && self.open(byte),
+            State::ObjectStart => match byte {
+                b'"' => self.enter(State::Str { key: true }),
+                b'}' => self.close(byte),
+                _ => false,
+            },
+            State::Key => byte == b'"' && self.enter(State::Str { key: true }),
+            State::Colon => byte == b':' && self.enter(State::Value),
+            State::Value => self.value(byte),
+            State::ArrayStart => {
+                if byte == b']' {
+                    self.close(byte)
+                } else {
+                    self.value(byte)
+                }
+            }
+            State::AfterValue => match byte {
+                b',' => match self.stack.last() {
+                    Some(b'{') => self.enter(State::Key),
+                    Some(_) => self.enter(State::Value),
+                    None => false,
+                },
+                b'}' | b']' => self.close(byte),
+                _ => false,
+            },
+            State::Done => false,
+        }
+    }
+
+    fn enter(&mut self, state: State) -> bool {
+        self.state = state;
+        true
+    }
+
+    /// Opens a container.
+    fn open(&mut self, byte: u8) -> bool {
+        if self.stack.len() >= MAX_DEPTH {
+            return false;
+        }
+        self.stack.push(byte);
+        self.state = if byte == b'{' {
+            State::ObjectStart
+        } else {
+            State::ArrayStart
+        };
+        true
+    }
+
+    /// Closes the innermost container with `byte`, which must match it.
+    fn close(&mut self, byte: u8) -> bool {
+        let opener = if byte == b'}' { b'{' } else { b'[' };
+        if self.stack.pop() != Some(opener) {
+            return false;
+        }
+        self.state = if self.stack.is_empty() {
+            State::Done
+        } else {
+            State::AfterValue
+        };
+        true
+    }
+
+    /// The first byte of a value.
+    fn value(&mut self, byte: u8) -> bool {
+        match byte {
+            b'{' | b'[' => self.open(byte),
+            b'"' => self.enter(State::Str { key: false }),
+            b'-' => self.enter(State::Number(Num::Minus)),
+            b'0' => self.enter(State::Number(Num::Zero)),
+            b'1'..=b'9' => self.enter(State::Number(Num::Int)),
+            b't' => self.enter(State::Literal { rest: b"rue" }),
+            b'f' => self.enter(State::Literal { rest: b"alse" }),
+            b'n' => self.enter(State::Literal { rest: b"ull" }),
+            _ => false,
+        }
+    }
+
+    fn in_string(&mut self, byte: u8, key: bool) -> bool {
+        // The second byte's range rules out overlong forms, surrogates and code points past
+        // U+10FFFF (RFC 3629).
+        let (left, lo, hi) = match byte {
+            b'"' => {
+                self.state = if key { State::Colon } else { State::AfterValue };
+                return true;
+            }
+            b'\\' => return self.enter(State::Escape { key }),
+            0x00..=0x1F | 0x80..=0xC1 | 0xF5..=0xFF => return false,
+            0x20..=0x7F => return true,
+            0xC2..=0xDF => (1, 0x80, 0xBF),
+            0xE0 => (2, 0xA0, 0xBF),
+            0xED => (2, 0x80, 0x9F),
+            0xE1..=0xEF => (2, 0x80, 0xBF),
+            0xF0 => (3, 0x90, 0xBF),
+            0xF4 => (3, 0x80, 0x8F),
+            0xF1..=0xF3 => (3, 0x80, 0xBF),
+        };
+        self.enter(State::Utf8 { key, left, lo, hi })
+    }
+
+    fn escape(&mut self, byte: u8, key: bool) -> bool {
+        match byte {
+            b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => {
+                self.enter(State::Str { key })
+            }
+            b'u' => self.enter(State::Unicode { key, left: 4 }),
+            _ => false,
+        }
+    }
+
+    fn number(&mut self, byte: u8, num: Num) -> bool {
+        let next = match (num, byte) {
+            (Num::Minus, b'0') => Some(Num::Zero),
+            (Num::Minus, b'1'..=b'9') | (Num::Int, b'0'..=b'9') => Some(Num::Int),
+            (Num::Zero | Num::Int, b'.') => Some(Num::Dot),
+            (Num::Dot | Num::Frac, b'0'..=b'9') => Some(Num::Frac),
+            (Num::Zero | Num::Int | Num::Frac, b'e' | b'E') => Some(Num::Exp),
+            (Num::Exp, b'+' | b'-') => Some(Num::ExpSign),
+            (Num::Exp | Num::ExpSign | Num::ExpDigit, b'0'..=b'9') => Some(Num::ExpDigit),
+            _ => None,
+        };
+        if let Some(next) = next {
+            return self.enter(State::Number(next));
+        }
+        // The number ends here, if it may: the byte is then the next token's.
+        if !matches!(num, Num::Zero | Num::Int | Num::Frac | Num::ExpDigit) {
+            return false;
+        }
+        self.state = State::AfterValue;
+        self.step(byte)
+    }
+}
+
+fn is_space(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\n' | b'\r')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::JsonCheck;
+
+    fn valid(text: &[u8]) -> bool {
+        let mut check = JsonCheck::new();
+        // In pieces, as a long line is read.
+        for piece in text.chunks(3) {
+            check.feed(piece);
+        }
+        check.finish()
+    }
+
+    #[test]
+    fn well_formed_objects_pass() {
+        for text in [
+            &b"{}"[..],
+            br#"{"a":1,"b":[true,false,null,-0.5e+3,"x\u00e9\n"],"c":{"d":[]}} "#,
+            "{\"k\":\"caf\u{e9} \u{1F600}\"}".as_bytes(),
+        ] {
+            assert!(
+                valid(text),
+                "{}",
+                alloc::string::String::from_utf8_lossy(text)
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_lines_fail() {
+        for text in [
+            &b"[]"[..],
+            br#"{"a":1,}"#,
+            br#"{"a" 1}"#,
+            br#"{"a":01}"#,
+            br#"{"a":1.}"#,
+            br#"{"a":"\q"}"#,
+            br#"{"a":tru}"#,
+            br#"{"a":1} x"#,
+            br#"{"a":[1}"#,
+            b"{\"a\":\"\x01\"}",
+            b"{\"a\":\"\xC0\x80\"}",
+            b"{\"a\":\"\xED\xA0\x80\"}",
+            br#"{"a":1"#,
+        ] {
+            assert!(
+                !valid(text),
+                "{}",
+                alloc::string::String::from_utf8_lossy(text)
+            );
+        }
+    }
+
+    #[test]
+    fn nesting_past_the_limit_fails() {
+        let deep = |n: usize| {
+            let mut text = alloc::vec::Vec::new();
+            text.extend_from_slice(b"{\"a\":");
+            text.extend(core::iter::repeat_n(b'[', n.saturating_sub(1)));
+            text.extend(core::iter::repeat_n(b']', n.saturating_sub(1)));
+            text.push(b'}');
+            text
+        };
+        assert!(valid(&deep(127)));
+        assert!(!valid(&deep(128)));
+    }
+}

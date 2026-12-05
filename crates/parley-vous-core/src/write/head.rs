@@ -24,8 +24,9 @@
 //! `argv`, `resolved` and anything else that may be large, and ends with `_schema`, as every
 //! line does. Retention (`write::retain`'s `head` module) reads a head longer than 64 KiB from
 //! its first 64 KiB, for `event`, `run` and `tool`, and its last 4 KiB, for `_schema`, so a
-//! receipt with a `resolved` of any size is still counted; a head that does not keep this order
-//! is not counted as the tool's. Keep `tool` first in `ORDER`.
+//! receipt with a `resolved` of any size up to 64 MiB is still counted, the whole line validated
+//! as one JSON object in bounded memory. A head that does not keep this order, or is longer than
+//! 64 MiB, is never counted or deleted as the tool's. Keep `tool` first in `ORDER`.
 
 use alloc::string::String;
 use alloc::vec::Vec;

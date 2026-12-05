@@ -8,13 +8,15 @@
 //! schema"). A receipt head's own members begin with `tool` (`write::build_head`), so `event`,
 //! `run` and `tool` come before `argv`, `resolved` and the rest, which may be any size.
 //!
-//! So a head line no longer than [`WINDOW`] bytes is parsed whole. A longer one is read in
-//! chunks of [`CHUNK`] bytes, keeping only its first [`WINDOW`] bytes, its last [`TAIL`] bytes
-//! and a running SHA-256: the identity comes from the leading scalar members of the first
-//! window, and the `_schema` from the last member of the tail. A long line that does not
-//! follow the contract (its identity not among the leading scalars, its `_schema` not last) is
-//! not this writer's, and is never counted or deleted. A line longer than [`LINE_LIMIT`] is not
-//! read to its end, and is not counted either.
+//! Every first line is checked whole as one well-formed JSON object, streamed through a syntax
+//! check that holds no value (the `json_check` module), and only a valid line has an identity.
+//! A line no longer than [`WINDOW`] bytes is then parsed whole. A longer one is read in chunks of
+//! [`CHUNK`] bytes, keeping only its first [`WINDOW`] bytes, its last [`TAIL`] bytes and a running
+//! SHA-256: the identity comes from the leading scalar members of the first window, and the
+//! `_schema` from the last member of the tail. A long line that does not follow the contract
+//! (its identity not among the leading scalars, its `_schema` not last) is not this writer's,
+//! and is never counted or deleted. A line longer than [`LINE_LIMIT`] (64 MiB) is not read to
+//! its end, and is never counted or deleted either.
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -24,6 +26,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::candidates::Checked;
+use super::json_check::JsonCheck;
 use crate::port::{ByteWindow, DirHandle, Filesystem, FsErrorKind};
 use crate::read::identity::is_protocol_record;
 
@@ -104,6 +107,7 @@ fn scan_line<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Checked<Optio
     let mut window: Vec<u8> = Vec::new();
     let mut tail: Vec<u8> = Vec::new();
     let mut hasher = Sha256::new();
+    let mut check = JsonCheck::new();
     let mut offset: u64 = 0;
     loop {
         let chunk = match fs.read_at_in(dir, name, ByteWindow::new(offset, CHUNK)) {
@@ -118,6 +122,7 @@ fn scan_line<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Checked<Optio
         let end = chunk.iter().position(|byte| *byte == b'\n');
         let part = chunk.get(..end.unwrap_or(chunk.len())).unwrap_or_default();
         hasher.update(part);
+        check.feed(part);
         let room = WINDOW.saturating_sub(window.len());
         window.extend_from_slice(part.get(..room.min(part.len())).unwrap_or_default());
         tail.extend_from_slice(part);
@@ -131,6 +136,10 @@ fn scan_line<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Checked<Optio
         if end.is_some() {
             break;
         }
+    }
+    // Only a line that is one well-formed JSON object, checked whole, is a head.
+    if !check.finish() {
+        return Ok(None);
     }
     let whole = u64::try_from(window.len()).unwrap_or(u64::MAX) == offset;
     let digest = hex_prefix(&hasher.finalize());

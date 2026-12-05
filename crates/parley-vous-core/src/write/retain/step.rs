@@ -312,7 +312,7 @@ fn note_routes(
     routes: &[EligibleBy],
 ) {
     because.push_str(
-        "; a bundle may be deleted when its receipt is completed (its last line is end), or incomplete and unmodified for more than 24 hours by the filesystem's clock; routes says which, for each",
+        "; a bundle may be deleted when its receipt is completed (its last line is a verified end), or unmodified for more than 24 hours by the filesystem's clock, by its modification time (idle: its last line is not end; idle_completion_unverified: its last line is too long to verify); routes says which, for each",
     );
     let each = receipts
         .iter()

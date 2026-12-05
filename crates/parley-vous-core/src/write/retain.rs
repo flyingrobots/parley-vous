@@ -34,9 +34,11 @@
 //!    a secret that overlaps the name does not change whose a receipt is). The same rule decides
 //!    an `end`. The first line is read in bounded memory, whatever its length: whole when it is
 //!    at most 64 KiB, and otherwise by the writer's line contract (identity in its first 64 KiB,
-//!    `_schema` last; the `head` module and `write::build_head`). An empty file, a first line
-//!    that is not JSON or not a head, a long one out of the contract, or one over 64 MiB, is not
-//!    this tool's and is left alone.
+//!    `_schema` last; the `head` module and `write::build_head`), and the whole line is
+//!    validated as one JSON object in bounded memory. An empty file, a first line that is not
+//!    one well-formed JSON object or not a head, a long one out of the contract, or one over
+//!    64 MiB, is not this tool's and is never counted or deleted. A scope redacted in its `op` or
+//!    `scope` authorizes nothing; a secret in another member of the entry changes nothing.
 //! 6. **Never this run's own receipt, and never one in flight.** The run's own receipt counts
 //!    toward the policy and is never a candidate. A receipt whose last line is not a
 //!    newline-terminated `end` is spared until it has gone unmodified for more than 24 hours, by
@@ -172,6 +174,7 @@ use core::num::NonZeroU64;
 mod candidates;
 mod delete;
 mod head;
+mod json_check;
 mod overlay;
 mod step;
 
@@ -439,15 +442,21 @@ pub(crate) struct Declared {
     delete_scopes: Vec<String>,
 }
 
-/// Whether the head's record of its effects' replacements names the bookkeeping entry at
-/// `index` or anything in it.
+/// Whether the head's record of its effects' replacements touched the declaration of the
+/// bookkeeping entry at `index`: the entry itself, its `op` or its `scope`. A replacement in
+/// another member of the entry leaves the declaration as it was.
 fn redacted_entry(redacted: &[String], index: usize) -> bool {
     let entry = alloc::format!("/effects/bookkeeping/{index}");
     redacted.iter().any(|pointer| {
         pointer == &entry
-            || pointer
-                .strip_prefix(entry.as_str())
-                .is_some_and(|rest| rest.starts_with('/'))
+            || pointer.strip_prefix(entry.as_str()).is_some_and(|rest| {
+                ["/op", "/scope"].iter().any(|member| {
+                    rest == *member
+                        || rest
+                            .strip_prefix(member)
+                            .is_some_and(|deeper| deeper.starts_with('/'))
+                })
+            })
     })
 }
 

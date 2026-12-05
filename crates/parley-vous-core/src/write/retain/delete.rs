@@ -42,18 +42,22 @@
 //!    its `.sidecars` name, **never by the original stem**, which a new receipt may own by then.
 //!    What cannot be deleted of it stays under that name and is reported.
 //!
-//! **The ownership rule.** Sidecars ever return to the stem, in a rollback here or in recovery
-//! below, only behind the very receipt they were moved aside with: the receipt at the name has
-//! a protocol `receipt.head` whose first line's digest is the one their quarantine name
-//! records, whatever tool is running the pass. Any pass may therefore restore an interrupted
-//! bundle when that digest matches.
+//! **The ownership rule.** Sidecars ever return to the stem only alongside the very receipt
+//! they were moved aside with: in a rollback here, behind the receipt this pass moved; in
+//! recovery below, only behind the `.held` receipt quarantined with them under the same token,
+//! given back first. In both cases the receipt's first line must have the digest their
+//! quarantine name records, whatever tool runs the pass. Sidecars whose receipt is not
+//! quarantined with them are never restored automatically (recovery below).
 //!
-//! **A writer that resumes.** A run idle past the grace period may resume while its bundle is
-//! aside: it appends to its receipt and, for a large record, makes a new sidecar directory at
-//! the stem. The quarantine check sees the receipt change and gives it back, but the old
-//! sidecars cannot go back to a stem their own run has reoccupied. They stay under their
-//! quarantine name, stranded as `WriterResumed`, reported in the step, and never deleted: both
-//! directories are the run's evidence, and merging them is an operator's task, a known case.
+//! **The final check.** Just before the deletion, under the quarantine names, the receipt must
+//! be the one decided on (its first line's digest the one taken before the move, its length and
+//! time those of the decision, still eligible) and nothing may be back at its stem. Its writer
+//! may have resumed: a writer makes a new sidecar at the stem first and appends to its receipt
+//! after, so the stem reoccupied is the first sign. On any disagreement the receipt goes back,
+//! nothing is deleted, and the old sidecars, which cannot return to a stem their own run has
+//! reoccupied, stay under their quarantine name, stranded as `WriterResumed`, reported in the
+//! step, and never deleted: both directories are the run's evidence, and merging them is an
+//! operator's task, a known case.
 //!
 //! # Recovery
 //!
@@ -63,18 +67,21 @@
 //!
 //! | Left | Means | Recovery |
 //! | --- | --- | --- |
-//! | `.sidecars` only, `<stem>.jsonl` the receipt whose first line has the digest their name records | stopped between the two moves | sidecars to `<stem>` if it is free |
+//! | `.sidecars` only, the receipt still at `<stem>.jsonl` | stopped between the two moves | nothing: stranded as `ReceiptNotQuarantined`, for an operator |
 //! | `.sidecars` and `.held` | stopped after both moves, before the receipt was deleted | the receipt to `<stem>.jsonl` if free, then the sidecars to `<stem>` if free and the restored receipt's first line has their digest; else they stay stranded |
 //! | `.held` only | the bundle had no sidecars | the receipt to `<stem>.jsonl` if free |
-//! | `.sidecars` only, and no such receipt at `<stem>.jsonl` | the receipt was deleted, and the name may be another run's | nothing: stranded |
+//! | `.sidecars` only, and no receipt at `<stem>.jsonl` | the receipt was deleted, or the name is another's | nothing: stranded as `ReceiptNotQuarantined` |
 //!
 //! The receipt goes back before its sidecars, so its name is held while they return to the
-//! stem, and sidecars go back only behind the receipt of their own run, by one rule for every
-//! case: the receipt's first line is the protocol's `receipt.head` (by the reader's identity
-//! rule, so not a tool's record under that event) and its exact bytes have the digest their
-//! quarantine name records. No name or field alone identifies it: another run of the tool may
-//! hold the name, a run of another tool, or of the same tool, may share the run id, and a
-//! receipt given back from `.held` may have been replaced before it was moved aside. A stem where recovery leaves
+//! stem, and sidecars go back only alongside their own `.held` receipt, by one rule: the
+//! restored receipt's first line is the protocol's `receipt.head` and its exact bytes have the
+//! digest their quarantine name records. Sidecars alone under their token are never restored:
+//! once their receipt is not quarantined with them, no receipt at the name can prove they are
+//! its own, since two invocations can write byte-identical heads with the same run id (run ids
+//! are unique only with high probability). They are stranded as `ReceiptNotQuarantined`, kept,
+//! and left for an operator to merge. flyingrobots/parley-vous#362, refusing run-id reuse,
+//! would let this case be resolved automatically.
+//! A stem where recovery leaves
 //! anything stranded is a conflict: the decision spares every bundle there (`conflicted`),
 //! since what is at the stem may not be its sidecars.
 //! (A run id is unique with high probability, not by enforcement: the parent module's "Threat
@@ -87,7 +94,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::candidates::{
-    Judgement, Seen, SidecarName, eligible, head_digest, head_tool, judge, observe, sidecar_name,
+    Judgement, Seen, SidecarName, eligible, head_digest, judge, observe, sidecar_name,
 };
 use super::head::read_identity;
 use super::{EligibleBy, RetentionOutcome, Stop, StopAt, StrandCause, Stranded};
@@ -484,9 +491,9 @@ impl Deleting<'_> {
     }
 
     /// Checks the file under `.held` against the decision: `None` when it is the receipt
-    /// decided on (this tool's head, the same length and time, still eligible), `Some(ours)`
-    /// when it is confirmed not (with whether it is still this tool's receipt), or a host
-    /// error's kind.
+    /// decided on (its first line's digest the one taken before the move, the same length and
+    /// time, still eligible, and nothing back at its stem), `Some(ours)` when it is confirmed not
+    /// (with whether it is still this tool's receipt), or a host error's kind.
     fn check_held<F: Filesystem>(
         &self,
         fs: &F,
@@ -496,16 +503,24 @@ impl Deleting<'_> {
         let Some(now) = observe(fs, self.dir, &bundle.held)? else {
             return Ok(Some(false));
         };
-        let ours = head_tool(fs, self.dir, &bundle.held)?.as_deref() == Some(self.tool);
-        if !ours {
+        let Some(identity) = read_identity(fs, self.dir, &bundle.held)? else {
             return Ok(Some(false));
+        };
+        // The very receipt decided on: its first line's digest is the one taken before the
+        // move. Another head under the name, of this tool or another, is not it.
+        if identity.digest != bundle.owner {
+            return Ok(Some(identity.tool == self.tool));
         }
         let same = now.len == decided.len && now.modified == decided.modified;
-        if same && eligible(fs, self.dir, &now, self.reference)?.is_some() {
-            Ok(None)
-        } else {
-            Ok(Some(true))
+        if !same || eligible(fs, self.dir, &now, self.reference)?.is_none() {
+            return Ok(Some(true));
         }
+        // Its writer may have resumed: it makes a new sidecar at the stem before it appends, so
+        // anything now at the stem means the run is alive, and nothing is deleted.
+        if sidecar_name(fs, self.dir, &bundle.stem)? != SidecarName::Absent {
+            return Ok(Some(true));
+        }
+        Ok(None)
     }
 }
 

@@ -2,7 +2,6 @@
 //! pass left under quarantine names, without replacing anything and deleting none of it.
 
 use alloc::collections::BTreeMap;
-use alloc::format;
 
 use super::super::candidates::head_digest;
 use super::super::{Recovery, Stop, StopAt, StrandCause};
@@ -74,27 +73,31 @@ fn recover_bundle<F: Filesystem>(
         }
         Ok(back)
     };
-    // The receipt the sidecars would follow: the one just given back from `.held`, or, with
-    // none aside, the one at its name. The receipt goes back first, whatever it is: its name is
-    // its own.
-    let owner = match &bundle.held {
-        Some(part) => move_back(fs, part)?.then(|| part.original()),
-        None => bundle
-            .sidecars
-            .as_ref()
-            .map(|part| format!("{}.jsonl", part.stem)),
-    };
     let Some(part) = &bundle.sidecars else {
+        // A receipt alone: it goes back, whatever it is, since its name is its own.
+        if let Some(held) = &bundle.held {
+            move_back(fs, held)?;
+        }
         return Ok(());
     };
-    // One rule for every branch: sidecars go back only behind the very receipt they were moved
-    // aside with: its first line has the digest their quarantine name records. A run of the same
-    // tool with the same run id has another head, so another digest; a receipt replaced before
-    // it was moved aside is given its name back, alone.
-    let theirs = match owner {
-        None => Ok(false),
-        Some(at) => head_digest(fs, dir, &at)
-            .map(|digest| digest.is_some() && digest.as_deref() == part.owner),
+    // Sidecars go back only alongside their own receipt, quarantined with them under the same
+    // token: given back first, and then confirmed by its first line's digest. Sidecars whose
+    // receipt is not quarantined with them (a stop between the two moves, or after the receipt
+    // was deleted) are never restored: two invocations can write byte-identical heads with the
+    // same run id, so a receipt at the name cannot prove they are its own, and an operator
+    // decides. (flyingrobots/parley-vous#362, refusing run-id reuse, would let this case be
+    // resolved automatically.)
+    let Some(held) = &bundle.held else {
+        recovery
+            .stranded
+            .push(part.stranded(StrandCause::ReceiptNotQuarantined));
+        return Ok(());
+    };
+    let theirs = if move_back(fs, held)? {
+        head_digest(fs, dir, &held.original())
+            .map(|digest| digest.is_some() && digest.as_deref() == part.owner)
+    } else {
+        Ok(false)
     };
     match theirs {
         Ok(true) => {
