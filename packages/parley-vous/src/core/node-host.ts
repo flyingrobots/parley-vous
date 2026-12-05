@@ -24,6 +24,7 @@ import {
   writeSync,
 } from "node:fs";
 import { homedir } from "node:os";
+import { readClock } from "../write/ulid.ts";
 import { fdSink } from "./fd-sink.ts";
 import type { Sink } from "../write/run.ts";
 import { randomFillSync } from "node:crypto";
@@ -229,6 +230,7 @@ export function nodePorts(options: {
   stdout?: Sink;
   stderr?: Sink;
   home?: string | null;
+  now?: () => number;
   beforeCreate?: (path: string) => void;
   beforeReopen?: (path: string) => void;
 }): Ports {
@@ -368,7 +370,7 @@ export function nodePorts(options: {
         return { err: error instanceof Error ? error.message : String(error) };
       }
     },
-    wall: () => BigInt(Date.now()),
+    wall: () => BigInt(readClock(options.now ?? Date.now)),
     monotonic: () => process.hrtime.bigint(),
     var: (name) => ({ ok: env[name] ?? null }),
     currentDir: () => ({ ok: options.cwd }),
