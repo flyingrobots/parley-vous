@@ -329,6 +329,19 @@ function describe(v: unknown): string {
   return Array.isArray(v) ? "an array" : "an object";
 }
 
+/** A value's kind alone, never the value itself: for a finding that must not echo what it found. */
+function kindOf(v: unknown): string {
+  if (v === undefined) return "missing";
+  if (v === null) return "null";
+  if (Array.isArray(v)) return "an array";
+  switch (typeof v) {
+    case "string": return "a string";
+    case "number": return "a number";
+    case "boolean": return "a boolean";
+    default: return "an object";
+  }
+}
+
 /**
  * R8: whether `end.redacted` agrees with the redactions the receipt records. A recorded one always
  * needs `true`. `true` with none recorded is the fail-closed case of spec §3.3: an append of the
@@ -420,11 +433,12 @@ export function inspectSegment(text: string): SegmentVerdict[] {
       if (o.event !== "history.transform") continue;
       projected++;
       // A name or digest that is not a string is the transform line's defect (§4.5), reported by
-      // its kind, never put through String(), which walks a nested array by recursion. A
-      // projection always names its transform and digest, so such a line has none.
+      // its kind alone (kindOf, not describe, which prints a scalar) and never put through
+      // String(), which walks a nested array by recursion. A projection always names its
+      // transform and digest, so such a line has none.
       const { name, sha256 } = o;
       for (const [field, v] of [["name", name], ["sha256", sha256]] as const) {
-        if (typeof v !== "string") out.push({ event: "doctor.violation", rule: "R3.invalid", section: "§4.5", stream: "history", line: l.n, problem: `history.transform ${field} is not a string (${describe(v)})` });
+        if (typeof v !== "string") out.push({ event: "doctor.violation", rule: "R3.invalid", section: "§4.5", stream: "history", line: l.n, problem: `history.transform ${field} is not a string (${kindOf(v)})` });
       }
       if (typeof name === "string" && typeof sha256 === "string") out.push({ event: "doctor.projection", run, name, sha256, line: l.n });
     }
