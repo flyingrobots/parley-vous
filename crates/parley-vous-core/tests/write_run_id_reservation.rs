@@ -1145,4 +1145,22 @@ fn a_state_create_that_always_fails_is_reported_as_that_not_as_held_evidence() {
     assert!(problem.contains("could not be created"), "{problem}");
     assert!(!problem.contains("already holds"), "{problem}");
     assert!(!remedy.contains("randomness"), "{remedy}");
+    // Codex round 9: the repository's cause survives beside the state directory's.
+    assert!(problem.contains("/work/.parley-vous"), "{problem}");
+}
+
+#[test]
+fn a_repository_retirement_whose_draws_repeat_is_reported_as_that() {
+    // Codex round 9, finding 1: the repository cannot be resolved on the first attempt and every
+    // later draw repeats that id, so placement never reaches the state directory. The failure
+    // says why the repository retired it, never that evidence holds it.
+    let (mut fs, env) = world();
+    fs.create_dir_all(REPO, Access::Default).unwrap();
+    refuse(&mut fs, Op::Canonicalize, REPO);
+    let Err(StartError::Failed(failed)) = start(&mut fs, &env, &mut Stuck { calls: 0 }) else {
+        panic!("a run whose every draw repeats a retired id must not start");
+    };
+    let problem = &failed.failure.problem;
+    assert!(problem.contains("could not be held open"), "{problem}");
+    assert!(!problem.contains("already holds"), "{problem}");
 }
