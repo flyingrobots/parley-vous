@@ -17,12 +17,13 @@ use parley_vous_core::memory::{
     Paths,
 };
 use parley_vous_core::port::{
-    Access, Filesystem, FsErrorKind, MonotonicNanos, Randomness, UnixMillis, UnixNanos,
+    Access, ByteWindow, Filesystem, FsError, FsErrorKind, IfAbsent, Metadata, MonotonicNanos,
+    Randomness, StreamName, UnixMillis, UnixNanos,
 };
 use parley_vous_core::read::{Where, state_receipt_dir};
 use parley_vous_core::write::{
-    RelocationCause, Reserved, SecretSet, StartConfig, StartError, StartupCode, place_receipt,
-    reserve_run,
+    PLACEHOLDER_RUN_ID, RelocationCause, Reserved, RunId, SecretSet, StartConfig, StartError,
+    StartupCode, place_receipt, reserve_run,
 };
 
 const REPO: &str = "/work/.parley-vous/receipts";
@@ -53,19 +54,21 @@ fn config<'a>() -> StartConfig<'a> {
     }
 }
 
-fn start<R: Randomness>(
-    fs: &mut MemoryFilesystem,
+fn start<F: Filesystem, R: Randomness>(
+    fs: &mut F,
     env: &MemoryEnvironment,
     rng: &mut R,
 ) -> Result<Reserved, StartError> {
-    reserve_run(
-        fs,
-        env,
-        &mut clock(),
-        rng,
-        &mut MemoryStreams::new(),
-        &config(),
-    )
+    start_on(fs, env, rng, &mut MemoryStreams::new())
+}
+
+fn start_on<F: Filesystem, R: Randomness>(
+    fs: &mut F,
+    env: &MemoryEnvironment,
+    rng: &mut R,
+    streams: &mut MemoryStreams,
+) -> Result<Reserved, StartError> {
+    reserve_run(fs, env, &mut clock(), rng, streams, &config())
 }
 
 /// The run id a fresh world's first start takes: the id every planted case below holds.
@@ -223,11 +226,28 @@ fn seventeen_candidates_are_tried_before_a_run_whose_id_is_always_held_is_given_
     let (mut fs, env) = world();
     plant(&mut fs, REPO, &run, true);
     let mut rng = Stuck { calls: 0 };
-    let Err(StartError::Failed(failed)) = start(&mut fs, &env, &mut rng) else {
+    let mut streams = MemoryStreams::new();
+    let Err(StartError::Failed(failed)) = start_on(&mut fs, &env, &mut rng, &mut streams) else {
         panic!("a run whose every candidate is held must not start");
     };
     assert_eq!(failed.failure.code, StartupCode::ReceiptUnwritable);
-    assert_eq!(rng.calls, 17, "the first candidate and sixteen more");
+    assert_eq!(
+        rng.calls, 18,
+        "the first candidate and sixteen more, then one draw for the failure line's id"
+    );
+    // The one line on stderr is the line the result names, and its envelope is not the held
+    // id's: `(run, 0)` would otherwise be the held run's bootstrap event (spec §1.3).
+    let line = failed.line.as_ref().unwrap();
+    let stderr = String::from_utf8(streams.written(StreamName::Stderr).to_vec()).unwrap();
+    assert_eq!(stderr, format!("{}\n", line.text()));
+    let envelope: serde_json::Value = serde_json::from_str(line.text()).unwrap();
+    assert_eq!(envelope["event"], "startup.failed");
+    assert_eq!(envelope["seq"], 0);
+    assert_eq!(envelope["code"], "startup.receipt_unwritable");
+    let named = envelope["run"].as_str().unwrap();
+    assert_ne!(named, run, "the failure line names the held id");
+    assert_ne!(named, PLACEHOLDER_RUN_ID, "the placeholder is for a secret alone");
+    assert!(RunId::parse(named).is_some(), "{named} is a run id");
     // Nothing is left behind: the held evidence alone, and no receipt anywhere.
     assert_eq!(names(&fs, REPO), [run.as_str()]);
     untouched(&fs, REPO, &run, true, "a sidecar directory");
@@ -304,4 +324,186 @@ fn a_receipt_directory_that_cannot_be_listed_is_not_trusted_to_be_free() {
     fs.clear_faults();
     assert_eq!(names(&fs, REPO), Vec::<String>::new());
     assert_eq!(names(&fs, &state), Vec::<String>::new());
+}
+
+/// A host that does not hold directories open, over the in-memory filesystem. When `race` names a
+/// path, a create there is beaten by another writer: that writer's receipt appears at the name,
+/// and this create reports an ordinary error, as a create whose close failed does.
+struct PathOnly {
+    inner: MemoryFilesystem,
+    race: Option<String>,
+}
+
+impl Filesystem for PathOnly {
+    fn read(&self, path: &str) -> Result<Vec<u8>, FsError> {
+        self.inner.read(path)
+    }
+    fn read_at(&self, path: &str, window: ByteWindow) -> Result<Vec<u8>, FsError> {
+        self.inner.read_at(path, window)
+    }
+    fn metadata(&self, path: &str) -> Result<Metadata, FsError> {
+        self.inner.metadata(path)
+    }
+    fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
+        self.inner.list_dir(path)
+    }
+    fn canonicalize(&self, path: &str) -> Result<String, FsError> {
+        self.inner.canonicalize(path)
+    }
+    fn create_dir_all(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        self.inner.create_dir_all(path, access)
+    }
+    fn create_new(&mut self, path: &str, bytes: &[u8], access: Access) -> Result<(), FsError> {
+        if self.race.as_deref() == Some(path) {
+            self.race = None;
+            self.inner.create_new(path, b"B\n", access).unwrap();
+            return Err(FsError::new(FsErrorKind::Other, String::from("close failed")));
+        }
+        self.inner.create_new(path, bytes, access)
+    }
+    fn append(&mut self, path: &str, bytes: &[u8], if_absent: IfAbsent) -> Result<(), FsError> {
+        self.inner.append(path, bytes, if_absent)
+    }
+    fn hard_link(&mut self, existing: &str, new: &str) -> Result<(), FsError> {
+        self.inner.hard_link(existing, new)
+    }
+    fn remove_file(&mut self, path: &str) -> Result<(), FsError> {
+        self.inner.remove_file(path)
+    }
+    fn remove_dir_all(&mut self, path: &str) -> Result<(), FsError> {
+        self.inner.remove_dir_all(path)
+    }
+}
+
+fn refuse(fs: &mut MemoryFilesystem, op: Op, path: &str) {
+    fs.inject(
+        op,
+        Paths::Exactly(path),
+        Fault::Refuse(FsErrorKind::Other, "denied".into()),
+        0,
+        None,
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_path_host_never_removes_a_receipt_another_writer_published_while_its_create_failed() {
+    // Codex round 1, finding 1: A sees the name free, B creates it, A's create reports an error.
+    // What is at the name may be B's, so A removes nothing, and does not use that id again.
+    let run = first_id();
+    let raced = format!("{REPO}/{run}.jsonl");
+    let (inner, env) = world();
+    let mut fs = PathOnly {
+        inner,
+        race: Some(raced.clone()),
+    };
+    let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
+    assert_eq!(fs.inner.read(&raced).unwrap(), b"B\n", "B's receipt is kept");
+    let got = reserved.writer().run().as_str();
+    assert_ne!(got, run, "the id whose publication is uncertain is retired");
+    assert_eq!(reserved.place().path, format!("{REPO}/{got}.jsonl"));
+    assert!(
+        reserved.place().left_behind.contains(&raced),
+        "what may be this run's is reported: {:?}",
+        reserved.place().left_behind
+    );
+    let state = state_receipt_dir(&fs.inner, &env, None).unwrap().unwrap();
+    assert_eq!(names(&fs.inner, &state), Vec::<String>::new());
+}
+
+#[test]
+fn a_repository_receipt_that_cannot_be_taken_back_is_never_followed_by_one_in_the_state_directory()
+{
+    // Codex round 1, finding 2: the listing fails and so does the removal of the empty receipt.
+    let run = first_id();
+    let stuck = format!("{REPO}/{run}.jsonl");
+    let (mut fs, env) = world();
+    fs.create_dir_all(REPO, Access::Default).unwrap();
+    refuse(&mut fs, Op::ListDir, REPO);
+    refuse(&mut fs, Op::RemoveFile, &stuck);
+    let state = state_receipt_dir(&fs, &env, None).unwrap().unwrap();
+    let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
+    let got = reserved.writer().run().as_str().to_owned();
+    assert_ne!(got, run, "the id whose receipt may remain is not used elsewhere");
+    assert!(
+        reserved.place().left_behind.contains(&stuck),
+        "{:?}",
+        reserved.place().left_behind
+    );
+    assert_eq!(reserved.place().path, format!("{state}/{got}.jsonl"));
+    assert!(fs.metadata(&format!("{state}/{run}.jsonl")).is_err());
+
+    // A given id: refused, the possible leftover named, nothing in the state directory.
+    let (mut fs, env) = world();
+    fs.create_dir_all(REPO, Access::Default).unwrap();
+    refuse(&mut fs, Op::ListDir, REPO);
+    refuse(&mut fs, Op::RemoveFile, &stuck);
+    let failure = place_receipt(&mut fs, &env, &run, &SecretSet::none()).unwrap_err();
+    assert_eq!(failure.code, StartupCode::ReceiptUnwritable);
+    assert!(failure.problem.contains(&stuck), "{}", failure.problem);
+    fs.clear_faults();
+    assert_eq!(names(&fs, &state), Vec::<String>::new());
+}
+
+#[test]
+fn a_receipt_whose_removal_and_look_both_fail_is_reported_as_possibly_left() {
+    // Codex round 1, finding 4: only a removal that succeeds, or `NotFound`, proves absence.
+    let run = first_id();
+    let left = format!("{REPO}/{run}.jsonl");
+    // Through the held directory.
+    let (mut fs, env) = world();
+    plant(&mut fs, REPO, &run, true);
+    refuse(&mut fs, Op::RemoveFile, &left);
+    refuse(&mut fs, Op::Metadata, &left);
+    let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
+    assert_ne!(reserved.writer().run().as_str(), run);
+    assert!(
+        reserved.place().left_behind.contains(&left),
+        "anchored: {:?}",
+        reserved.place().left_behind
+    );
+    // By path.
+    let (mut inner, env) = world();
+    plant(&mut inner, REPO, &run, true);
+    refuse(&mut inner, Op::RemoveFile, &left);
+    refuse(&mut inner, Op::Metadata, &left);
+    let mut fs = PathOnly { inner, race: None };
+    let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
+    assert_ne!(reserved.writer().run().as_str(), run);
+    assert!(
+        reserved.place().left_behind.contains(&left),
+        "by path: {:?}",
+        reserved.place().left_behind
+    );
+}
+
+#[test]
+fn a_possible_leftover_is_reported_when_the_run_fails_too() {
+    // Codex round 1, finding 4: on a terminal failure, through `receipt_left`; for a given id, in
+    // what the failure says.
+    let run = {
+        let (mut fs, env) = world();
+        let reserved = start(&mut fs, &env, &mut Stuck { calls: 0 }).unwrap();
+        reserved.writer().run().as_str().to_owned()
+    };
+    let left = format!("{REPO}/{run}.jsonl");
+    let (mut fs, env) = world();
+    plant(&mut fs, REPO, &run, true);
+    refuse(&mut fs, Op::RemoveFile, &left);
+    let Err(StartError::Failed(failed)) = start(&mut fs, &env, &mut Stuck { calls: 0 }) else {
+        panic!("a run whose every candidate is held must not start");
+    };
+    assert!(
+        format!("{:?}", failed.receipt_left).contains(&left),
+        "{:?}",
+        failed.receipt_left
+    );
+
+    let run = first_id();
+    let left = format!("{REPO}/{run}.jsonl");
+    let (mut fs, env) = world();
+    plant(&mut fs, REPO, &run, true);
+    refuse(&mut fs, Op::RemoveFile, &left);
+    let failure = place_receipt(&mut fs, &env, &run, &SecretSet::none()).unwrap_err();
+    assert!(failure.problem.contains(&left), "{}", failure.problem);
 }
