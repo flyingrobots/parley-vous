@@ -95,7 +95,18 @@ fn recover_bundle<F: Filesystem>(
             .push(part.stranded(StrandCause::ReceiptNotQuarantined));
         return Ok(());
     };
-    let theirs = if move_back(fs, held)? {
+    let given = match move_back(fs, held) {
+        Ok(given) => given,
+        Err(kind) => {
+            // The receipt is stranded by the error; its sidecars, which go back only behind
+            // it, stay aside too, and are reported.
+            recovery
+                .stranded
+                .push(part.stranded(StrandCause::HostError));
+            return Err(kind);
+        }
+    };
+    let theirs = if given {
         head_digest(fs, dir, &held.original())
             .map(|digest| digest.is_some() && digest.as_deref() == part.owner)
     } else {

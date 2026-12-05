@@ -4767,8 +4767,17 @@ fn a_head_of_exactly_64_mib_is_judged() {
 #[test]
 fn a_head_invalid_only_past_64_mib_is_unjudged() {
     let mut w = world();
-    // The string's last 64 MiB byte is an `x`; the line goes on with `\q`.
-    let head = head_of_length("PAST", 64 * 1024 * 1024 + 2, "\\q");
+    // The line's first 64 MiB are a valid prefix, inside a string; its next bytes are `\q`, an
+    // escape JSON does not have.
+    let limit = 64 * 1024 * 1024;
+    let short = head_line_for("count", &rid("PAST")).replacen(
+        "\"resolved\":{}",
+        "\"resolved\":{\"big\":\"\\q\"}",
+        1,
+    );
+    let at = short.find("\\q").unwrap();
+    let head = short.replacen("\\q", &format!("{}\\q", "x".repeat(limit - at)), 1);
+    assert_eq!(head.find("\\q"), Some(limit));
     plant_bytes(
         &mut w.fs,
         &file("PAST"),

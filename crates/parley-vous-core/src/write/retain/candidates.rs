@@ -106,6 +106,9 @@ pub(super) enum Judgement {
     /// It went (confirmed `NotFound`), or is confirmed no longer this tool's: it is skipped,
     /// and no longer counts.
     Gone,
+    /// Its head can no longer be judged ([`HeadRead::Unjudged`]): it may still be this tool's,
+    /// so it is skipped, still counts, and is reported.
+    Unjudged,
 }
 
 /// Judges `candidate` at its decision, re-observing it: another run may have appended since the
@@ -123,26 +126,30 @@ pub(super) fn judge<F: Filesystem>(
     let Some(now) = observe(fs, dir, &candidate.name)? else {
         return Ok(Judgement::Gone);
     };
-    if head_tool(fs, dir, &candidate.name)?.as_deref() != Some(tool) {
-        return Ok(Judgement::Gone);
-    }
+    let run = match read_head(fs, dir, &candidate.name)? {
+        HeadRead::Head(head) if head.tool == tool => head.run,
+        HeadRead::Unjudged => return Ok(Judgement::Unjudged),
+        HeadRead::Head(_) | HeadRead::NotHead => return Ok(Judgement::Gone),
+    };
     if now.len != candidate.len || now.modified != candidate.modified {
         return Ok(Judgement::Changed);
     }
-    Ok(eligible(fs, dir, candidate, reference)?.map_or(Judgement::InFlight, Judgement::Eligible))
+    Ok(eligible(fs, dir, candidate, &run, reference)?
+        .map_or(Judgement::InFlight, Judgement::Eligible))
 }
 
-/// Why the receipt `seen` may be deleted, or `None` when it may not: its last line is a
-/// verified `end` (completed), or it has gone unmodified for more than the grace period by the
+/// Why the receipt `seen` of the run `run` may be deleted, or `None` when it may not: its last
+/// line is a verified `end` of that run (completed), or it has gone unmodified for more than the grace period by the
 /// filesystem's clock (`reference`, the run's own receipt's time), its last line verified as not
 /// `end` (idle) or not verifiable either way (idle, completion unverified).
 pub(super) fn eligible<F: Filesystem>(
     fs: &F,
     dir: DirHandle,
     seen: &Seen,
+    run: &str,
     reference: Option<UnixNanos>,
 ) -> Checked<Option<EligibleBy>> {
-    let last = last_line(fs, dir, seen)?;
+    let last = last_line(fs, dir, seen, run)?;
     Ok(match last {
         LastLine::End => Some(EligibleBy::Completed),
         _ if !stale(seen, reference) => None,
@@ -154,10 +161,11 @@ pub(super) fn eligible<F: Filesystem>(
 /// What a receipt's last line is, as far as retention can tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LastLine {
-    /// A newline-terminated protocol `end`, valid by the reader's rules.
+    /// A newline-terminated protocol `end` of the receipt's own run, valid by the reader's
+    /// rules.
     End,
-    /// Something else, read whole: not `end`, a line that repeats a member name or is otherwise
-    /// invalid, or no newline-terminated last line at all.
+    /// Something else, read whole: not `end`, the `end` of another run, a line that repeats a
+    /// member name or is otherwise invalid, or no newline-terminated last line at all.
     NotEnd,
     /// Longer than the window retention reads, or beyond the reader's limits (nested deeper than
     /// it reads, a lone surrogate escape), so it cannot be verified either way.
@@ -185,17 +193,6 @@ pub(super) fn observe<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Chec
         Err(e) if e.kind() == FsErrorKind::NotFound => Ok(None),
         Err(e) => Err(unexpected(&e)),
     }
-}
-
-/// The `tool` the first line of `name` names, when that line is a protocol `receipt.head` of
-/// this writer's shape (the `head` module); `None` is confirmed "not this tool's". A host error
-/// is returned.
-pub(super) fn head_tool<F: Filesystem>(
-    fs: &F,
-    dir: DirHandle,
-    name: &str,
-) -> Checked<Option<String>> {
-    Ok(read_identity(fs, dir, name)?.map(|identity| identity.tool))
 }
 
 /// The digest of the first line of `name` when it is a protocol `receipt.head`
@@ -241,12 +238,15 @@ pub(super) fn sidecar_name<F: Filesystem>(
 /// `seen` measured it, and judged by the reader's line rules (`read::scan_line`). A last line
 /// longer than that, or beyond the reader's limits, is unverifiable, never read as `end`. A read
 /// error is returned (`NotFound`: it went, and is not ended).
-fn last_line<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> Checked<LastLine> {
+fn last_line<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen, run: &str) -> Checked<LastLine> {
     if seen.len == 0 {
         return Ok(LastLine::NotEnd);
     }
-    let offset = seen.len.saturating_sub(u64::from(CHUNK));
-    let tail = match fs.read_at_in(dir, &seen.name, ByteWindow::new(offset, CHUNK)) {
+    // One byte of lookbehind: a last line of exactly CHUNK bytes, its newline included, is whole
+    // when the byte before it is a newline.
+    let window = CHUNK.saturating_add(1);
+    let offset = seen.len.saturating_sub(u64::from(window));
+    let tail = match fs.read_at_in(dir, &seen.name, ByteWindow::new(offset, window)) {
         Ok(tail) => tail,
         Err(e) if e.kind() == FsErrorKind::NotFound => return Ok(LastLine::NotEnd),
         Err(e) => return Err(unexpected(&e)),
@@ -262,7 +262,10 @@ fn last_line<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> Checked<Last
         None if offset == 0 => Some(body),
         None => None,
     };
-    let Some(last) = last else {
+    // No longer than CHUNK bytes, its newline included: the lookbehind byte never makes a
+    // longer line verifiable.
+    let Some(last) = last.filter(|last| last.len() < usize::try_from(CHUNK).unwrap_or(usize::MAX))
+    else {
         return Ok(LastLine::Unverifiable);
     };
     // The line is judged as the reader judges it (spec §1.5): one that repeats a member name,
@@ -273,7 +276,12 @@ fn last_line<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> Checked<Last
         // An `end` the reader reports a violation of (a `status` out of its bounds, say) is
         // invalid against its schema, so it completes nothing.
         LineOutcome::Record(record) => match record.value.as_object() {
-            Some(line) if is_protocol_record(line, "end") && record.violations.is_empty() => {
+            // And it closes only its own run.
+            Some(line)
+                if is_protocol_record(line, "end")
+                    && record.violations.is_empty()
+                    && record.run == run =>
+            {
                 LastLine::End
             }
             _ => LastLine::NotEnd,

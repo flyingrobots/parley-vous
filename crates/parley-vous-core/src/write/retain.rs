@@ -46,8 +46,9 @@
 //!    `scope` authorizes nothing; a secret in another member of the entry changes nothing.
 //! 6. **Never this run's own receipt, and never one in flight.** The run's own receipt counts
 //!    toward the policy and is never a candidate. A receipt whose last line is not a
-//!    newline-terminated `end`, valid by the reader's line rules (`read::scan_line`: a line that
-//!    repeats a member name is no `end`), is spared until it has gone unmodified for more than 24 hours, by
+//!    newline-terminated `end` of its own run (its `run` is the head's), valid by the reader's
+//!    line rules (`read::scan_line`: a line that repeats a member name is no `end`), is spared
+//!    until it has gone unmodified for more than 24 hours, by
 //!    **the filesystem's clock**: the age is the run's own receipt's modification time less the
 //!    candidate's, both stamped by the host that holds them, so a clock port that believes it is
 //!    years ahead cannot expire a receipt another run is still writing
@@ -741,8 +742,11 @@ fn decide<F: Filesystem, R: Randomness>(
         reference,
         conflicts,
     };
-    (
-        deleting.delete(fs, randomness, &candidates, excess, counted),
-        unjudged,
-    )
+    let (outcome, mut later) = deleting.delete(fs, randomness, &candidates, excess, counted);
+    // Those the decision or the check could no longer judge, beside those the scan could not.
+    let mut unjudged = unjudged;
+    unjudged.append(&mut later);
+    unjudged.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    unjudged.dedup();
+    (outcome, unjudged)
 }

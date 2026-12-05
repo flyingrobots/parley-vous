@@ -188,6 +188,13 @@ fn scan_line<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Checked<Scann
         }
         let end = chunk.iter().position(|byte| *byte == b'\n');
         let part = chunk.get(..end.unwrap_or(chunk.len())).unwrap_or_default();
+        // Only the line's first LINE_LIMIT bytes are ever checked: a byte past them, whatever
+        // it is, makes the line too long to judge. A newline right at the limit is the next
+        // chunk's first byte, so a line of exactly LINE_LIMIT bytes is judged whole.
+        let room = usize::try_from(LINE_LIMIT.saturating_sub(offset)).unwrap_or(usize::MAX);
+        if part.len() > room {
+            return Ok(Scanned::Unjudged);
+        }
         hasher.update(part);
         check.feed(part);
         if !check.holds() {
@@ -205,9 +212,6 @@ fn scan_line<F: Filesystem>(fs: &F, dir: DirHandle, name: &str) -> Checked<Scann
             tail.drain(..tail.len().saturating_sub(TAIL));
         }
         offset = offset.saturating_add(u64::try_from(part.len()).unwrap_or(u64::MAX));
-        if offset > LINE_LIMIT {
-            return Ok(Scanned::Unjudged);
-        }
         if end.is_some() {
             break;
         }
@@ -252,9 +256,13 @@ fn long_line_fields(window: &[u8], tail: &[u8]) -> Option<Map<String, Value>> {
     Some(fields)
 }
 
+/// The members a long head's identity needs: once they are read, nothing after them is.
+const IDENTITY: [&str; 4] = ["event", "run", "seq", "tool"];
+
 /// The members at the start of a JSON object whose values are strings, numbers, booleans or
-/// `null`, up to the first other value or the end of `bytes`. `None` when `bytes` does not
-/// open an object.
+/// `null`, up to the first other value, the first member that does not end within `bytes` (a
+/// member cut by the window is never taken in part), or the point where every member of
+/// [`IDENTITY`] is read. `None` when `bytes` does not open an object.
 fn leading_scalars(bytes: &[u8]) -> Option<BTreeMap<String, Value>> {
     let mut at = skip_space(bytes, 0);
     if bytes.get(at) != Some(&b'{') {
@@ -263,22 +271,36 @@ fn leading_scalars(bytes: &[u8]) -> Option<BTreeMap<String, Value>> {
     at = at.saturating_add(1);
     let mut found = BTreeMap::new();
     loop {
+        if IDENTITY.iter().all(|key| found.contains_key(*key)) {
+            return Some(found);
+        }
         at = skip_space(bytes, at);
         if bytes.get(at) != Some(&b'"') {
             return Some(found);
         }
-        let key_end = string_end(bytes, at)?;
-        let key: String = serde_json::from_slice(bytes.get(at..key_end)?).ok()?;
+        let Some(key_end) = string_end(bytes, at) else {
+            return Some(found);
+        };
+        let Ok(key) = serde_json::from_slice::<String>(bytes.get(at..key_end)?) else {
+            return Some(found);
+        };
         at = skip_space(bytes, key_end);
         if bytes.get(at) != Some(&b':') {
             return Some(found);
         }
         at = skip_space(bytes, at.saturating_add(1));
         let value_end = match bytes.get(at) {
-            Some(b'"') => string_end(bytes, at)?,
+            Some(b'"') => match string_end(bytes, at) {
+                Some(end) => end,
+                None => return Some(found),
+            },
             Some(b'{' | b'[') | None => return Some(found),
             Some(_) => scalar_end(bytes, at),
         };
+        // A number or literal that runs to the window's end may go on past it.
+        if value_end >= bytes.len() {
+            return Some(found);
+        }
         let Ok(value) = serde_json::from_slice::<Value>(bytes.get(at..value_end)?) else {
             return Some(found);
         };

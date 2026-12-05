@@ -233,7 +233,7 @@ impl RetentionOutcome {
                 (
                     String::from("retention: nothing deleted"),
                     alloc::format!(
-                        "{} but no receipt past the count was confirmed at the decision: {in_flight} still in flight, and {unconfirmed} changed, went or were no longer this tool's after the scan, which retention never deletes (§5.1)",
+                        "{} but no receipt past the count was confirmed at the decision: {in_flight} still in flight, and {unconfirmed} changed, went, were no longer this tool's or could no longer be judged after the scan, which retention never deletes (§5.1)",
                         exceeded(*counted, count)
                     ),
                 )

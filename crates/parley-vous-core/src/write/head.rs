@@ -23,10 +23,14 @@
 //! `t`, `seq`, `run`) and then `tool`, the first of its own members (`ORDER` below), before
 //! `argv`, `resolved` and anything else that may be large, and ends with `_schema`, as every
 //! line does. Retention (`write::retain`'s `head` module) reads a head longer than 64 KiB from
-//! its first 64 KiB, for `event`, `run` and `tool`, and its last 4 KiB, for `_schema`, so a
-//! receipt with a `resolved` of any size up to 64 MiB is still counted, the whole line validated
-//! as one JSON object in bounded memory. A head that does not keep this order, or is longer than
-//! 64 MiB, is never counted or deleted as the tool's. Keep `tool` first in `ORDER`.
+//! its first 64 KiB, for `event`, `seq`, `run` and `tool`, and its last 4 KiB, for `_schema`, so
+//! a receipt with a large `resolved` is still counted, the whole line validated in bounded
+//! memory. Two separate limits apply, and a head must fit both to be judged: 64 MiB is the
+//! length of the whole serialised head line, every member included; and, apart from that, at
+//! most `HEAD_MEMBER_BUDGET` member names may be open at once across its objects, so a
+//! `resolved` well under 64 MiB with more names than that is not judged either. A head over
+//! either limit is never counted or deleted, and is reported as not judged. A head that does not
+//! keep this order is never counted or deleted as the tool's. Keep `tool` first in `ORDER`.
 
 use alloc::string::String;
 use alloc::vec::Vec;

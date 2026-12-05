@@ -96,7 +96,7 @@ use alloc::vec::Vec;
 use super::candidates::{
     Judgement, Seen, SidecarName, eligible, head_digest, judge, observe, sidecar_name,
 };
-use super::head::read_identity;
+use super::head::{HeadRead, read_head, read_identity};
 use super::{EligibleBy, RetentionOutcome, Stop, StopAt, StrandCause, Stranded};
 use crate::port::{DirHandle, EntryKind, Filesystem, FsErrorKind, Randomness, UnixNanos};
 
@@ -129,6 +129,20 @@ struct Tally {
     stranded: Vec<Stranded>,
     /// Why each in `receipts` could be deleted.
     routes: Vec<EligibleBy>,
+    /// The receipts whose head could no longer be judged at the decision or the check: kept,
+    /// still counted, and reported.
+    unjudged: Vec<String>,
+}
+
+/// What the check under the quarantine name found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Held {
+    /// The receipt decided on, still eligible: it may be deleted.
+    Decided,
+    /// Not it, or no longer eligible; `ours` when it is still this tool's receipt.
+    Other { ours: bool },
+    /// Its head can no longer be judged: it may still be this tool's.
+    Unjudged,
 }
 
 /// What a rollback gave back: whether the receipt went back under its name, whether its
@@ -177,7 +191,7 @@ impl Deleting<'_> {
         candidates: &[Seen],
         excess: u64,
         counted: u64,
-    ) -> RetentionOutcome {
+    ) -> (RetentionOutcome, Vec<String>) {
         let mut tally = Tally::default();
         let mut excess = excess;
         let (mut removed, mut eligible, mut in_flight, mut unconfirmed) =
@@ -225,10 +239,17 @@ impl Deleting<'_> {
                     unconfirmed = unconfirmed.saturating_add(1);
                     excess = excess.saturating_sub(1);
                 }
+                // It may still be this tool's: it still counts, and the next one takes its
+                // place.
+                Judgement::Unjudged => {
+                    unconfirmed = unconfirmed.saturating_add(1);
+                    tally.unjudged.push(candidate.name.clone());
+                }
             }
         }
+        let unjudged = core::mem::take(&mut tally.unjudged);
         if eligible == 0 && stopped.is_none() {
-            return if unconfirmed == 0 {
+            let outcome = if unconfirmed == 0 {
                 RetentionOutcome::InFlight { counted }
             } else {
                 RetentionOutcome::NoneConfirmed {
@@ -237,8 +258,9 @@ impl Deleting<'_> {
                     unconfirmed,
                 }
             };
+            return (outcome, unjudged);
         }
-        RetentionOutcome::Deleted {
+        let outcome = RetentionOutcome::Deleted {
             counted,
             routes: tally.routes,
             receipts: tally.receipts,
@@ -248,7 +270,8 @@ impl Deleting<'_> {
             conflicted: tally.conflicted,
             stopped,
             stranded: tally.stranded,
-        }
+        };
+        (outcome, unjudged)
     }
 
     fn delete_one<F: Filesystem, R: Randomness>(
@@ -315,7 +338,7 @@ impl Deleting<'_> {
                 let _ = self.give_back(fs, &bundle, has_sidecars, &mut tally.stranded);
                 return quarantine(kind);
             }
-            Ok(Some(ours)) => {
+            Ok(Held::Other { ours }) => {
                 let back = self.give_back(fs, &bundle, has_sidecars, &mut tally.stranded);
                 return match back.error {
                     Some(kind) => quarantine(kind),
@@ -323,7 +346,16 @@ impl Deleting<'_> {
                     None => Fate::Lost,
                 };
             }
-            Ok(None) => {}
+            Ok(Held::Unjudged) => {
+                // It may still be this tool's: put back, still counted, and reported.
+                let back = self.give_back(fs, &bundle, has_sidecars, &mut tally.stranded);
+                tally.unjudged.push(decided.name.clone());
+                return match back.error {
+                    Some(kind) => quarantine(kind),
+                    None => Fate::Kept,
+                };
+            }
+            Ok(Held::Decided) => {}
         }
         self.remove_bundle(fs, &bundle, has_sidecars, tally)
     }
@@ -490,37 +522,41 @@ impl Deleting<'_> {
         }
     }
 
-    /// Checks the file under `.held` against the decision: `None` when it is the receipt
-    /// decided on (its first line's digest the one taken before the move, the same length and
-    /// time, still eligible, and nothing back at its stem), `Some(ours)` when it is confirmed not
-    /// (with whether it is still this tool's receipt), or a host error's kind.
+    /// Checks the file under `.held` against the decision ([`Held`]): it is the receipt decided
+    /// on when its first line's digest is the one taken before the move, its length and time are
+    /// the same, it is still eligible (an `end` of its own run, or idle), and nothing is back at
+    /// its stem. A host error's kind is returned.
     fn check_held<F: Filesystem>(
         &self,
         fs: &F,
         decided: &Seen,
         bundle: &Bundle,
-    ) -> Result<Option<bool>, FsErrorKind> {
+    ) -> Result<Held, FsErrorKind> {
         let Some(now) = observe(fs, self.dir, &bundle.held)? else {
-            return Ok(Some(false));
+            return Ok(Held::Other { ours: false });
         };
-        let Some(identity) = read_identity(fs, self.dir, &bundle.held)? else {
-            return Ok(Some(false));
+        let identity = match read_head(fs, self.dir, &bundle.held)? {
+            HeadRead::Head(identity) => identity,
+            HeadRead::NotHead => return Ok(Held::Other { ours: false }),
+            HeadRead::Unjudged => return Ok(Held::Unjudged),
         };
         // The very receipt decided on: its first line's digest is the one taken before the
         // move. Another head under the name, of this tool or another, is not it.
         if identity.digest != bundle.owner {
-            return Ok(Some(identity.tool == self.tool));
+            return Ok(Held::Other {
+                ours: identity.tool == self.tool,
+            });
         }
         let same = now.len == decided.len && now.modified == decided.modified;
-        if !same || eligible(fs, self.dir, &now, self.reference)?.is_none() {
-            return Ok(Some(true));
+        if !same || eligible(fs, self.dir, &now, &identity.run, self.reference)?.is_none() {
+            return Ok(Held::Other { ours: true });
         }
         // Its writer may have resumed: it makes a new sidecar at the stem before it appends, so
         // anything now at the stem means the run is alive, and nothing is deleted.
         if sidecar_name(fs, self.dir, &bundle.stem)? != SidecarName::Absent {
-            return Ok(Some(true));
+            return Ok(Held::Other { ours: true });
         }
-        Ok(None)
+        Ok(Held::Decided)
     }
 }
 
