@@ -114,13 +114,14 @@ impl Bridge {
                     .started()
                     .delivered_bootstrap()
                     .map(|line| line.text().to_owned());
+                let left = run.started().place.left_behind.clone();
                 let payload = StartOutcome {
                     outcome: outcome::code(outcome::RUN_STARTED),
                     run: self.issue(*run).map(i64::from),
                     status: None,
                     line: None,
                     stderr_refused: None,
-                    left: None,
+                    left: Some(left),
                 };
                 let line = bootstrap.as_deref().map(|text| ("line", text));
                 payload::write(&payload, line.as_slice())
@@ -312,12 +313,15 @@ fn given_up<F: Filesystem>(fs: &mut F, run: Run) -> Over {
         .started()
         .delivered_bootstrap()
         .map(|line| line.text().to_owned());
+    let placement = run.started().place.left_behind.clone();
+    let mut left = run.abort(fs);
+    left.extend(placement);
     Over {
         outcome: outcome::code(outcome::RUN_ABANDONED),
         status: SINK_FAILED_STATUS,
         line,
         stderr_refused: false,
-        left: Some(run.abort(fs)),
+        left: Some(left),
     }
 }
 
