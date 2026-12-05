@@ -426,14 +426,15 @@ fn a_path_host_never_removes_a_receipt_another_writer_published_while_its_create
     );
     let got = reserved.writer().id();
     assert_ne!(got, run, "the id whose publication is uncertain is retired");
-    assert_eq!(reserved.place().path, format!("{REPO}/{got}.jsonl"));
+    // Round 6: the repository, where a create just failed, is not tried again.
+    let state = state_receipt_dir(&fs.inner, &env, None).unwrap().unwrap();
+    assert_eq!(reserved.place().path, format!("{state}/{got}.jsonl"));
     assert!(
         reserved.place().left_behind.contains(&raced),
         "what may be this run's is reported: {:?}",
         reserved.place().left_behind
     );
-    let state = state_receipt_dir(&fs.inner, &env, None).unwrap().unwrap();
-    assert_eq!(names(&fs.inner, &state), Vec::<String>::new());
+    assert_eq!(names(&fs.inner, &state), [format!("{got}.jsonl")]);
 }
 
 #[test]
@@ -975,4 +976,39 @@ fn a_staging_error_at_a_taken_name_never_relocates_that_id() {
         "a second receipt of the id in the state directory"
     );
     untouched(&fs.inner, REPO, &name, false, "the other run's receipt");
+    // Codex round 6: any failed create retires the id, and the repository, where creating just
+    // failed, is not tried again: the fresh id goes to the state directory, and says why.
+    assert_eq!(reserved.place().path, format!("{state}/{got}.jsonl"));
+    let why = reserved.place().relocated.as_ref().unwrap();
+    assert_eq!(why.cause, RelocationCause::ReceiptNotCreated);
+    assert_eq!(why.remedy_target.as_deref(), Some(REPO));
+}
+
+#[test]
+fn a_staging_error_with_a_quarantined_receipt_and_no_live_name_retires_the_id() {
+    // Codex round 6, finding 1: the name is free, but a retention pass set a receipt of this id
+    // aside, and a create that fails cannot show the id free. It is retired, and never placed in
+    // another location.
+    let run = first_id();
+    let name = format!("{run}.jsonl");
+    let (mut inner, env) = world();
+    plant(
+        &mut inner,
+        REPO,
+        &format!(".retention-{TOKEN}-{run}.held"),
+        false,
+    );
+    let state = state_receipt_dir(&inner, &env, None).unwrap().unwrap();
+    let mut fs = StagingFails {
+        inner,
+        stage: name.clone(),
+    };
+    let reserved = start(&mut fs, &env, &mut MemoryRandomness::from_seed(11)).unwrap();
+    let got = reserved.writer().id().to_owned();
+    assert_ne!(got, run, "an id whose create failed was used");
+    assert!(
+        fs.inner.metadata(&format!("{state}/{name}")).is_err(),
+        "the retired id in the state directory"
+    );
+    assert_eq!(reserved.place().path, format!("{state}/{got}.jsonl"));
 }

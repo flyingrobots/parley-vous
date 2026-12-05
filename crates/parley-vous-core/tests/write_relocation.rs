@@ -163,21 +163,9 @@ fn a_directory_that_is_not_one_or_cannot_be_made_is_explained() {
     // refuses that id instead of relocating (flyingrobots/parley-vous#362,
     // `write_run_id_reservation.rs`). A receipt that cannot be created for another reason is
     // still explained.
-    let receipt = format!("{dir}/{RUN}.jsonl");
-    let (mut fs, env) = world();
-    fs.inject(
-        Op::CreateNew,
-        Paths::Exactly(&receipt),
-        deny(Op::CreateNew, &receipt),
-        0,
-        None,
-    )
-    .unwrap();
-    explained(
-        &relocated(&mut fs, &env, &[]),
-        RelocationCause::ReceiptNotCreated,
-        Some(&receipt),
-    );
+    // A receipt that cannot be created retires its id (Codex round 6): the run places a fresh
+    // id in the state directory and explains it with `ReceiptNotCreated`, naming the receipt
+    // directory (`write_run_id_reservation.rs`).
 }
 
 #[test]

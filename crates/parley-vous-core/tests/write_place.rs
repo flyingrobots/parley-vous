@@ -400,12 +400,10 @@ fn the_ignore_file_is_never_visible_part_written() {
 
 #[test]
 fn a_link_the_port_refuses_or_a_receipt_it_cannot_create_falls_back_and_cleans_up() {
+    // A receipt that cannot be created retires its id instead (flyingrobots/parley-vous#362,
+    // Codex round 6): see `a_failed_create_never_relocates_its_id`.
     for (op, path) in [
         (Op::HardLink, "/work/.parley-vous/.gitignore".to_owned()),
-        (
-            Op::CreateNew,
-            format!("/work/.parley-vous/receipts/{RUN}.jsonl"),
-        ),
         (Op::CreateDirAll, "/work/.parley-vous/receipts".to_owned()),
     ] {
         let (mut fs, env) = world();
@@ -579,13 +577,16 @@ fn a_receipt_the_host_reports_an_error_for_after_creating_it_is_not_left_behind(
         let (mut fs, env) = world();
         fs.inject(Op::CreateNew, Paths::Exactly(&repo), fault.clone(), 0, None)
             .unwrap();
-        let placed = place(&mut fs, &env, &[]).unwrap();
-        assert_eq!(placed.kind, Where::State);
+        // A failed create retires the id: it is refused, never relocated (Codex round 6).
+        assert_eq!(
+            place(&mut fs, &env, &[]).unwrap_err().code,
+            StartupCode::ReceiptUnwritable
+        );
         assert!(
             !exists(&fs, &repo),
             "the stray repository receipt is removed: {fault:?}"
         );
-        assert_eq!(names(&fs, &state_dir(&fs, &env)), [format!("{RUN}.jsonl")]);
+        assert_eq!(names(&fs, &state_dir(&fs, &env)), Vec::<String>::new());
         // And a state receipt that fails the same way is a startup failure that leaves nothing.
         let (mut fs, env) = world();
         fs.make_read_only("/work").unwrap();
@@ -795,4 +796,25 @@ fn a_file_that_appears_at_the_temporary_name_after_the_look_is_never_removed() {
         b"theirs\n",
         "not this run's, so not removed"
     );
+}
+
+#[test]
+fn a_failed_create_never_relocates_its_id() {
+    // flyingrobots/parley-vous#362, Codex round 6: any create that does not succeed retires the
+    // id. A given id is refused, and nothing of it is made in the state directory; a run started
+    // with `reserve_run` places a fresh id (`write_run_id_reservation.rs`).
+    let receipt = format!("/work/.parley-vous/receipts/{RUN}.jsonl");
+    let (mut fs, env) = world();
+    fs.inject(
+        Op::CreateNew,
+        Paths::Exactly(&receipt),
+        Fault::Refuse(FsErrorKind::Other, "denied".into()),
+        0,
+        None,
+    )
+    .unwrap();
+    let failure = place(&mut fs, &env, &[]).unwrap_err();
+    assert_eq!(failure.code, StartupCode::ReceiptUnwritable);
+    assert!(failure.problem.contains(RUN), "{}", failure.problem);
+    assert_eq!(names(&fs, &state_dir(&fs, &env)), Vec::<String>::new());
 }
