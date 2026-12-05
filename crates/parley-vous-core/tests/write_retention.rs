@@ -4606,7 +4606,24 @@ fn a_head_unjudged_at_the_decision_still_counts() {
         panic!("{:?}", retained.outcome);
     };
     assert_eq!(receipts, &vec![file("UNJB")]);
-    assert_eq!(retained.unjudged, vec![file("UNJA")]);
+    // Round 19, finding 2: it counted at the scan and still counts, so it is reported apart
+    // from the heads the scan could not judge, and the step says so.
+    assert_eq!(retained.unjudged, Vec::<String>::new());
+    assert_eq!(retained.unjudged_counted, vec![file("UNJA")]);
+    let step = retained
+        .unjudged_step
+        .as_ref()
+        .expect("a step")
+        .as_ref()
+        .expect("written");
+    let step: Value = serde_json::from_str(step.line.text()).unwrap();
+    assert_eq!(step["detail"]["unjudged_counted"], json!([file("UNJA")]));
+    assert_eq!(step["detail"]["unjudged"], json!([]));
+    let because = step["because"].as_str().unwrap();
+    assert!(
+        because.contains("still counted") && !because.contains("never counted"),
+        "{because}"
+    );
     assert!(exists(
         &w.fs.inner.borrow(),
         &format!("{DIR}/{}", file("UNJA"))
@@ -4624,7 +4641,8 @@ fn a_head_unjudged_at_the_check_is_put_back_and_reported() {
     let mut w = world_on(racing);
     let mut run = start(&mut w, tool("count", 1));
     let retained = retain(&mut w, &mut run, 1);
-    assert_eq!(retained.unjudged, vec![file("UNJC")]);
+    assert_eq!(retained.unjudged, Vec::<String>::new());
+    assert_eq!(retained.unjudged_counted, vec![file("UNJC")]);
     assert!(exists(
         &w.fs.inner.borrow(),
         &format!("{DIR}/{}", file("UNJC"))
@@ -4817,12 +4835,49 @@ fn a_long_value_after_the_identity_keeps_the_head_counted() {
     assert_eq!(receipts, &vec![file("LONGV")]);
 }
 
-// Round 18, CodeRabbit 6: a `tool` that crosses the first 64 KiB is not taken in part: the
-// head has no identity, and its receipt is never counted or deleted.
+/// The head of `tool` for `label`'s run with as many spaces before `"tool"` as put the byte
+/// at `last` of the line's first 64 KiB window at index 65535, and a `resolved` that carries the
+/// line past 64 KiB.
+fn head_with_tool_at(label: &str, tool: &str, last: &str) -> String {
+    let head = head_line_for(tool, &rid(label)).replacen(
+        "\"resolved\":{}",
+        &format!("\"resolved\":{{\"big\":\"{}\"}}", "x".repeat(70 * 1024)),
+        1,
+    );
+    let at = head.find(last).unwrap() + last.len() - 1;
+    let spaces = 64 * 1024 - 1 - at;
+    let head = head.replacen(",\"tool\"", &format!(",{}\"tool\"", " ".repeat(spaces)), 1);
+    assert_eq!(head.find(last).unwrap() + last.len() - 1, 64 * 1024 - 1);
+    head
+}
+
+// Round 19, finding 1: a `tool` whose closing quote is the window's last byte is whole: the
+// head is this tool's, and is counted.
+#[test]
+fn a_tool_closed_at_the_window_edge_is_taken() {
+    let mut w = world();
+    let head = head_with_tool_at("EDGE", "count", "\"tool\":\"count\"");
+    plant_bytes(
+        &mut w.fs,
+        &file("EDGE"),
+        with_end(&head).as_bytes(),
+        -2 * DAY_MS,
+    );
+    let mut run = start(&mut w, tool("count", 1));
+    let retained = retain(&mut w, &mut run, 1);
+    let RetentionOutcome::Deleted { receipts, .. } = &retained.outcome else {
+        panic!("{:?}", retained.outcome);
+    };
+    assert_eq!(receipts, &vec![file("EDGE")]);
+}
+
+// Round 18, CodeRabbit 6, made sharp by round 19, finding 3: a `tool` that crosses the first
+// 64 KiB is not taken in part. The window ends right after `count`, so a reader that took the
+// visible part would count another tool's receipt as this tool's.
 #[test]
 fn a_tool_that_crosses_the_window_is_not_taken() {
     let mut w = world();
-    let head = head_line_for(&"c".repeat(70 * 1024), &rid("LONGTOOL"));
+    let head = head_with_tool_at("LONGTOOL", "countdown", "\"tool\":\"count");
     plant_bytes(
         &mut w.fs,
         &file("LONGTOOL"),

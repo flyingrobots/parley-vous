@@ -430,6 +430,9 @@ pub struct Retained {
     /// The receipts whose first line retention could not judge within its working-memory budget
     /// ([`HEAD_MEMBER_BUDGET`]): each is spared, never counted or deleted.
     pub unjudged: Vec<String>,
+    /// The receipts counted at the scan whose head could no longer be judged at the decision
+    /// or the check: each is kept and still counts toward the policy.
+    pub unjudged_counted: Vec<String>,
     /// The `receipt.step` that records the receipts not judged, or why it could not be written;
     /// `None` when every receipt was judged.
     pub unjudged_step: Option<Result<StepWritten, Refusal>>,
