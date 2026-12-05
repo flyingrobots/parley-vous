@@ -41,6 +41,26 @@ impl Guest for Exports {
         Bridge::identity()
     }
 
+    fn plan_invocation(declaration: Vec<u8>, configuration: Vec<u8>) -> Vec<u8> {
+        Bridge::plan_invocation(&declaration, &configuration)
+    }
+
+    fn identify_start(declaration: Vec<u8>, configuration: Vec<u8>) -> Vec<u8> {
+        hosted(|bridge, host| bridge.identify_start(host, &declaration, &configuration))
+    }
+
+    fn reserve_start(run: u32) -> Vec<u8> {
+        hosted(|bridge, host| bridge.reserve_start(host, run))
+    }
+
+    fn complete_start(run: u32, resolution: Vec<u8>) -> Vec<u8> {
+        hosted(|bridge, host| bridge.complete_start(host, run, &resolution))
+    }
+
+    fn run_state(run: u32) -> Vec<u8> {
+        with_bridge(|bridge| bridge.run_state(run))
+    }
+
     fn start(declaration: Vec<u8>, configuration: Vec<u8>) -> Vec<u8> {
         hosted(|bridge, host| bridge.start(host, &declaration, &configuration))
     }
@@ -74,7 +94,19 @@ impl Guest for Exports {
         with_bridge(|bridge| bridge.close(run))
     }
 
+    fn load_receipts(request: Vec<u8>) -> Vec<u8> {
+        hosted(|bridge, host| bridge.load_receipts(host.fs, host.env, &request))
+    }
+
+    fn plan_query(request: Vec<u8>) -> Vec<u8> {
+        Bridge::plan_query(&request)
+    }
+
+    fn plan_open(request: Vec<u8>) -> Vec<u8> {
+        Bridge::plan_open(&request)
+    }
+
     fn read(request: Vec<u8>) -> Vec<u8> {
-        hosted(|_, host| Bridge::read(host, &request))
+        hosted(|bridge, host| bridge.read_with_callbacks(host, &request))
     }
 }

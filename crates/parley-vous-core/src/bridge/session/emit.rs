@@ -6,7 +6,8 @@ use serde_json::{Map, Value};
 
 use super::{Bridge, Host};
 use crate::bridge::generated::{
-    DiagnosticContract, EmitOutcome, EmitRequest, Route, UncaughtRequest,
+    DiagnosticContract, EmitOutcome, EmitRequest, Route, SchemaPair, UncaughtRequest,
+    WithheldDiagnostic,
 };
 use crate::bridge::outcome::{self, Outcome};
 use crate::bridge::payload::{self, EMIT_REQUEST};
@@ -178,8 +179,8 @@ impl Bridge {
         let source = core::str::from_utf8(request_bytes).ok();
         let text = source.and_then(|s| payload::member_text(s, "record"));
         let record = match text {
-            Some(text) => Record::parse(text),
-            None => Record::from_map(request.record),
+            Some(text) => Record::parse_with_order(text, open.source_member_order),
+            None => Record::from_map_with_order(request.record, open.source_member_order),
         };
         let mut record = match record {
             Ok(record) => record,
@@ -195,6 +196,7 @@ impl Bridge {
                 }
             }
         }
+        open.run.hold_shipped_for_tool(&record);
         match open.run.emit_with_receipt_extra(
             host.fs,
             host.clock,
@@ -212,7 +214,42 @@ impl Bridge {
                 }),
                 Some(&emitted),
             ),
-            Err(refusal) => emit_outcome(refused(refusal, &record, &extra), None),
+            Err(refusal) => {
+                let withheld = if matches!(refusal, Refusal::Withheld(_)) {
+                    open.run.queued_schema_refusal().map(|raw| {
+                        let writer = &open.run.started().writer;
+                        let (at, redacted) = raw.rendered(writer.secrets());
+                        let (id, version, construct) = match raw {
+                            write::Withheld::Conflict { id, version, .. } => (id, version, None),
+                            write::Withheld::Unchecked {
+                                id,
+                                version,
+                                construct,
+                                ..
+                            } => {
+                                let safe = !construct.is_empty()
+                                    && !writer.secrets().occurs_in(construct)
+                                    && !construct.contains("[redacted]")
+                                    && construct != "a keyword outside the subset";
+                                (id, version, safe.then(|| construct.clone()))
+                            }
+                        };
+                        WithheldDiagnostic {
+                            schema: SchemaPair {
+                                id: writer.scrubbed(id),
+                                version: writer.scrubbed(version),
+                            },
+                            problem: writer.scrubbed(&raw.problem()),
+                            at: at.texts,
+                            redacted: redacted.texts,
+                            construct,
+                        }
+                    })
+                } else {
+                    None
+                };
+                encode_emit(refused(refusal, &record, &extra), None, withheld)
+            }
         }
     }
 }
@@ -258,8 +295,17 @@ fn refused(mut refusal: Refusal, record: &Record, extra: &Map<String, Value>) ->
 }
 
 fn emit_outcome(outcome: Outcome, written: Option<&Emitted>) -> Vec<u8> {
+    encode_emit(outcome, written, None)
+}
+
+fn encode_emit(
+    outcome: Outcome,
+    written: Option<&Emitted>,
+    withheld: Option<WithheldDiagnostic>,
+) -> Vec<u8> {
     let payload = EmitOutcome {
         outcome,
+        withheld,
         line: None,
         receipt_copy: None,
         sidecar: None,

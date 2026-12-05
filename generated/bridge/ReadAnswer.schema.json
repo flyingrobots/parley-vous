@@ -161,6 +161,7 @@
                   "bytes_mismatch",
                   "escapes_bundle",
                   "unparseable",
+                  "number_unrepresentable",
                   "wrong_record",
                   "unchecked"
                 ],
@@ -259,6 +260,347 @@
         }
       },
       "description": "One outcome for each id in query.records, in request order including repeats. Present when a drill-down answered."
+    },
+    "complete": {
+      "type": "object",
+      "required": [
+        "run",
+        "receipt",
+        "query",
+        "question",
+        "records",
+        "load"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "run": {
+          "type": "string",
+          "description": "The drill-down's own run id."
+        },
+        "receipt": {
+          "type": "string",
+          "description": "The path of its receipt."
+        },
+        "query": {
+          "type": "object",
+          "required": [
+            "run",
+            "seq"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "run": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The requested run."
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "The requested sequence number, including zero for bootstrap."
+            }
+          },
+          "description": "The event recording the question."
+        },
+        "question": {
+          "type": "object",
+          "description": "Accepted asker, view, window, budget and optional note as recorded."
+        },
+        "records": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "run",
+              "seq"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "run": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The requested run."
+              },
+              "seq": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "The requested sequence number, including zero for bootstrap."
+              }
+            }
+          },
+          "description": "Requested identities in order, retaining repetitions."
+        },
+        "load": {
+          "type": "object",
+          "description": "Receipt locations, files, merged bundles and their full records, quarantines, defects and counts, with integer-valued record members carried exactly."
+        },
+        "opened": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "outcome"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "object",
+                "required": [
+                  "run",
+                  "seq"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "run": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The requested run."
+                  },
+                  "seq": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "The requested sequence number, including zero for bootstrap."
+                  }
+                },
+                "description": "The identity requested."
+              },
+              "outcome": {
+                "enum": [
+                  "opened",
+                  "over_budget",
+                  "sidecar_unavailable",
+                  "run_not_found",
+                  "seq_not_found"
+                ],
+                "description": "The outcome for this exact occurrence of the id."
+              },
+              "recordSeq": {
+                "type": "integer",
+                "description": "Sequence of the returned record in the load's bundle for id.run; a sidecar pointer may differ from the requested sequence."
+              },
+              "heldSeq": {
+                "type": "integer",
+                "description": "Sequence of the record held by an intact sidecar pointer, in the same bundle."
+              },
+              "sidecar": {
+                "type": "object",
+                "required": [
+                  "seq",
+                  "path",
+                  "state",
+                  "matchesRecord",
+                  "disagrees"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "source": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The sequence number the sidecar holds, when declared."
+                  },
+                  "seq": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The sequence number of the sidecar event."
+                  },
+                  "path": {
+                    "type": "string",
+                    "description": "The path the event declared."
+                  },
+                  "resolved": {
+                    "type": "string",
+                    "description": "The resolved path, when within the bundle."
+                  },
+                  "state": {
+                    "enum": [
+                      "intact",
+                      "missing",
+                      "unreadable",
+                      "digest_mismatch",
+                      "bytes_mismatch",
+                      "escapes_bundle",
+                      "unparseable",
+                      "number_unrepresentable",
+                      "wrong_record",
+                      "unchecked"
+                    ],
+                    "description": "What the reader established about the sidecar."
+                  },
+                  "declaredBytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Stored byte count the event declares."
+                  },
+                  "declaredSha256": {
+                    "type": "string",
+                    "description": "Stored digest the event declares."
+                  },
+                  "actualBytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Length of the bytes actually read."
+                  },
+                  "actualSha256": {
+                    "type": "string",
+                    "description": "SHA-256 of the bytes actually read."
+                  },
+                  "matchesRecord": {
+                    "type": "boolean",
+                    "description": "The merged record exactly matches the intact stored record."
+                  },
+                  "disagrees": {
+                    "type": "boolean",
+                    "description": "A member shared by the intact stored record and another copy disagrees."
+                  }
+                },
+                "description": "Evidence about the sidecar whenever one was involved."
+              },
+              "bytes": {
+                "type": "integer",
+                "description": "The size the record would have occupied, when over budget."
+              },
+              "bundle": {
+                "type": "object",
+                "required": [
+                  "terminated",
+                  "redacted",
+                  "replay"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "terminated": {
+                    "type": "boolean",
+                    "description": "A newline-terminated end was read."
+                  },
+                  "status": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "The end status, when an integer in range."
+                  },
+                  "redacted": {
+                    "type": "boolean",
+                    "description": "The receipt is partial through redaction."
+                  },
+                  "replay": {
+                    "type": "object",
+                    "required": [
+                      "unavailable",
+                      "reasons"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "unavailable": {
+                        "type": "boolean",
+                        "description": "Whether a finding prevents replay."
+                      },
+                      "reasons": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "The reasons preventing replay, once each in encounter order."
+                      }
+                    },
+                    "description": "Whether the bundle permits replay and the reasons for its ruling."
+                  }
+                },
+                "description": "The replay and termination ruling for this result, including a run known only through a held-back line."
+              },
+              "problem": {
+                "type": "string",
+                "description": "Why the record could not be opened."
+              },
+              "remedy": {
+                "type": "string",
+                "description": "What the caller can do about that outcome."
+              }
+            }
+          },
+          "description": "One result per requested record on success. A declined read has none."
+        },
+        "counts": {
+          "type": "object",
+          "description": "The six drill-down outcome counts on success."
+        },
+        "decline": {
+          "type": "object",
+          "description": "What passed its deadline and the recommended retry, only on a declined read."
+        }
+      },
+      "description": "Opt-in drill-down answer or deadline decline. Opened record bodies are shared through this result's load."
+    },
+    "ranked": {
+      "type": "object",
+      "required": [
+        "run",
+        "receipt",
+        "query",
+        "question",
+        "load"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "run": {
+          "type": "string",
+          "description": "The read's own run id."
+        },
+        "receipt": {
+          "type": "string",
+          "description": "The path of its receipt."
+        },
+        "query": {
+          "type": "object",
+          "required": [
+            "run",
+            "seq"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "run": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The requested run."
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "description": "The requested sequence number, including zero for bootstrap."
+            }
+          },
+          "description": "The recorded question's identity."
+        },
+        "question": {
+          "type": "object",
+          "description": "The accepted query, including its budget and whether it was defaulted."
+        },
+        "load": {
+          "type": "object",
+          "description": "Receipt locations, files, bundles, records and defects."
+        },
+        "ranking": {
+          "type": "object",
+          "description": "On success, selected record identities, ranks, reasons, full-window outcomes and tier counts."
+        },
+        "counts": {
+          "type": "object",
+          "description": "On success, the window's population, exclusions and held-back numbers."
+        },
+        "digestBytes": {
+          "type": "integer",
+          "description": "On success, the rendered digest line's UTF-8 byte length, including its newline."
+        },
+        "decline": {
+          "type": "object",
+          "description": "On a budget decline, its bounds, phase, problem and remediation."
+        }
+      },
+      "description": "The complete ranked answer or decline when requested with complete."
     },
     "status": {
       "type": "integer",

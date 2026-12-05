@@ -50,7 +50,7 @@ use super::answer::{Pinned, QueryError, QueryId, QueryOptions};
 use super::budget::{BudgetDecline, BudgetPhase, Deadline, Over, decline};
 use super::bundle::{LoadedRecord, SidecarResolution, SidecarState, plain_u64};
 use super::defect::Defect;
-use super::load::{Load, LoadOptions, load_receipts};
+use super::load::{Load, LoadOptions};
 use super::locate::{LocateOptions, resolve_cwd};
 use super::query::{
     AcceptedQuery, AskerRequest, BudgetRequest, QueryRefusal, QueryRequest, RefusalCode,
@@ -386,7 +386,11 @@ impl<'l> Found<'l> {
     }
 
     /// [`Opened::cost`], each record rendered once however often it is asked for.
-    fn cost(&self, rendered: &mut BTreeMap<(&'l str, u64), u64>) -> u64 {
+    fn cost(
+        &self,
+        rendered: &mut BTreeMap<(&'l str, u64), u64>,
+        numbers: super::NumberProfile<'_>,
+    ) -> u64 {
         if self.outcome != OpenOutcomeKind::Opened {
             return 0;
         }
@@ -394,9 +398,13 @@ impl<'l> Found<'l> {
             .iter()
             .chain(self.held.iter())
             .map(|r| {
-                *rendered
-                    .entry((r.run.as_str(), r.seq))
-                    .or_insert_with(|| record_bytes(r))
+                *rendered.entry((r.run.as_str(), r.seq)).or_insert_with(|| {
+                    if numbers.javascript() {
+                        super::javascript::record_bytes(r)
+                    } else {
+                        record_bytes(r)
+                    }
+                })
             })
             .fold(0, u64::saturating_add)
     }
@@ -703,6 +711,14 @@ fn unresolved_pointer(pointer: &LoadedRecord, ruling: Ruling) -> Found<'_> {
 
 fn seq_not_found<'l>(id: &RecordKey, held_back: Option<&Defect>) -> Found<'l> {
     match held_back {
+        Some(line) if line.code == super::DefectCode::NumberUnrepresentable => Found::failed(
+            OpenOutcomeKind::SeqNotFound,
+            format!(
+                "run {} has a line at seq {} that this reader cannot represent exactly",
+                id.run, id.seq
+            ),
+            "read the line verbatim from the load's line.number_unrepresentable defect",
+        ),
         Some(line) => Found::failed(
             OpenOutcomeKind::SeqNotFound,
             format!(
@@ -723,6 +739,12 @@ fn sidecar_problem(s: &SidecarResolution) -> String {
     let holding = s
         .source
         .map_or_else(String::new, |source| format!(" holding seq {source}"));
+    if s.state == SidecarState::NumberUnrepresentable {
+        return format!(
+            "the sidecar at {}{holding} contains a number this reader cannot represent exactly",
+            s.path
+        );
+    }
     if s.state == SidecarState::Unchecked {
         return format!(
             "the sidecar at {}{holding} was not resolved, so its contents are not established either way",
@@ -739,6 +761,9 @@ fn sidecar_problem(s: &SidecarResolution) -> String {
 const fn sidecar_remedy(state: SidecarState) -> &'static str {
     match state {
         SidecarState::Unchecked => "open it again with sidecar resolution on",
+        SidecarState::NumberUnrepresentable => {
+            "read the verified stored bytes with a reader that can represent their numbers exactly"
+        }
         _ => {
             "the receipt and its sidecars are one bundle (§5): restore the bundle from wherever it was copied whole"
         }
@@ -756,6 +781,16 @@ pub fn open_in_order(
     ids: &[RecordKey],
     bytes: Option<u64>,
 ) -> Vec<Opened> {
+    open_in_order_for(load, own_run, ids, bytes, super::NumberProfile::Exact)
+}
+
+fn open_in_order_for(
+    load: &Load,
+    own_run: &str,
+    ids: &[RecordKey],
+    bytes: Option<u64>,
+    numbers: super::NumberProfile<'_>,
+) -> Vec<Opened> {
     let mut rendered = BTreeMap::new();
     // Each bundle's unresolved sidecar events, indexed the first time an id names its run.
     let mut index = BTreeMap::new();
@@ -766,7 +801,7 @@ pub fn open_in_order(
             let Some(bound) = bytes else {
                 return found.into_opened(id);
             };
-            let cost = found.cost(&mut rendered);
+            let cost = found.cost(&mut rendered,numbers);
             if cost == 0 || used.saturating_add(cost) <= bound {
                 used = used.saturating_add(cost);
                 return found.into_opened(id);
@@ -918,6 +953,33 @@ where
     R: Randomness,
     S: Streams,
 {
+    open_records_with_profile(
+        fs,
+        env,
+        clock,
+        randomness,
+        streams,
+        request,
+        (opts, super::NumberProfile::Exact),
+    )
+}
+
+pub(crate) fn open_records_with_profile<F, E, C, R, S>(
+    fs: &mut F,
+    env: &E,
+    clock: &mut C,
+    randomness: &mut R,
+    streams: &mut S,
+    request: &OpenRequest,
+    (opts, numbers): (&QueryOptions, super::NumberProfile<'_>),
+) -> Result<OpenOutcome, QueryError>
+where
+    F: Filesystem,
+    E: Environment,
+    C: Clock,
+    R: Randomness,
+    S: Streams,
+{
     let mut accepted = match plan_open(request) {
         Ok(accepted) => accepted,
         Err(refusals) => return Ok(OpenOutcome::Refused(refusals)),
@@ -937,8 +999,14 @@ where
         &cwd,
         opts,
     )?;
-    answer(&mut ports, env, &mut run, accepted, (&cwd, opts, &deadline))
-        .map_err(|error| settle(&mut ports, run, error))
+    answer(
+        &mut ports,
+        env,
+        &mut run,
+        accepted,
+        (&cwd, opts, &deadline, numbers),
+    )
+    .map_err(|error| settle(&mut ports, run, error))
 }
 
 /// Records the drill-down, then the rest of it.
@@ -947,7 +1015,7 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     env: &E,
     run: &mut Run,
     accepted: AcceptedOpen,
-    read: (&str, &QueryOptions, &Deadline),
+    read: (&str, &QueryOptions, &Deadline, super::NumberProfile<'_>),
 ) -> Result<OpenOutcome, QueryError> {
     let opts = read.1;
     let mut message = query_message(&accepted.query, opts.session.as_deref());
@@ -979,6 +1047,50 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     })
 }
 
+/// Flush the callback's captured output before reporting any exception, on the same recorded run.
+pub(super) fn finish_validation<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    run: &mut Run,
+    validator: &dyn super::ReadValidator,
+) -> Result<(), QueryError> {
+    for capture in validator.take_captures() {
+        run.emit(
+            ports.fs,
+            ports.clock,
+            ports.streams,
+            Route::Receipt,
+            &capture,
+            &crate::write::Scrub::Writer { verbatim: &[] },
+        )
+        .map_err(QueryError::Write)?;
+    }
+    if let Some((problem, stack)) = validator.take_failure() {
+        let remedy = format!(
+            "this is a defect in the tool; report it with the receipt at {}",
+            run.started().place.path
+        );
+        let emitted = run.uncaught_with_context(
+            ports.fs,
+            ports.clock,
+            ports.streams,
+            &problem,
+            Some(&remedy),
+            stack.as_deref(),
+        );
+        let status = run
+            .end(
+                ports.fs,
+                ports.clock,
+                ports.streams,
+                if emitted.is_ok() { 2 } else { 4 },
+            )
+            .map_err(QueryError::Write)?
+            .status;
+        return Err(QueryError::Validator { status });
+    }
+    Ok(())
+}
+
 /// The rest of a drill-down once its query record is written: the step that says so, the load,
 /// the outcomes, the step that counts them, and `end`.
 fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
@@ -986,7 +1098,7 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     env: &E,
     run: &mut Run,
     accepted: AcceptedOpen,
-    (cwd, opts, deadline): (&str, &QueryOptions, &Deadline),
+    (cwd, opts, deadline, numbers): (&str, &QueryOptions, &Deadline, super::NumberProfile<'_>),
     (seq, recorded): (u64, bool),
 ) -> Result<OpenOutcome, QueryError> {
     let query = &accepted.query;
@@ -1015,10 +1127,13 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
         sidecars: opts.sidecars,
         validate: opts.validate,
     };
-    let load = match load_receipts(ports.fs, env, &load_options) {
+    let load = match super::load::load_for(ports.fs, env, &load_options, numbers) {
         Ok(load) => load,
         Err(error) => return Err(load_failed(ports, run, error)),
     };
+    if let Some(validator) = numbers.validator() {
+        finish_validation(ports, run, validator)?;
+    }
     let own_run = String::from(run.started().writer.id());
     let query_id = QueryId {
         run: own_run.clone(),
@@ -1037,7 +1152,7 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
         );
     }
     let bytes = query.budget().bytes.and_then(|b| u64::try_from(b).ok());
-    let opened = open_in_order(&load, &own_run, &accepted.records, bytes);
+    let opened = open_in_order_for(&load, &own_run, &accepted.records, bytes, numbers);
     let reading = deadline.check(ports.clock);
     if reading.passed {
         drop(opened);

@@ -2,7 +2,7 @@
 // against the release tree, then load the extracted tarball with the real Bun host.
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -114,4 +114,67 @@ with ZipFile(argv[1], "w") as wheel:
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
+}
+
+if (modulePath !== undefined) {
+  test("the npm package prepack stages the verified module and exposes the packed writer", () => {
+    const repo = resolve(import.meta.dir, "../../..");
+    const dir = mkdtempSync(join(tmpdir(), "pv-real-npm-package-"));
+    try {
+      const pkg = join(dir, "packages/parley-vous");
+      for (const path of ["packages/parley-vous/src", "packages/parley-vous/package.json", "packages/parley-vous/core/identity.json", "scripts",
+        "generated/manifest.json", "crates/parley-vous-core/Cargo.toml"]) {
+        mkdirSync(join(dir, path, ".."), { recursive: true });
+        cpSync(join(repo, path), join(dir, path), { recursive: true });
+      }
+      symlinkSync(join(repo, "node_modules"), join(dir, "node_modules"), "dir");
+      if (existsSync(join(repo, "packages/parley-vous/node_modules")))
+        symlinkSync(join(repo, "packages/parley-vous/node_modules"), join(pkg, "node_modules"), "dir");
+      const result = spawnSync("npm", ["pack", "--pack-destination", dir], {
+        cwd: pkg, encoding: "utf8", env: { ...process.env, PARLEY_VOUS_WASM_MODULE: modulePath },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      const metadata = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8"));
+      const archive = join(dir, `parley-vous-${metadata.version}.tgz`);
+      checkCoreArchive(dir, archive);
+      expect(metadata.parleyVousCore).toBe("core");
+      const listing = spawnSync("tar", ["-tzf", archive], { encoding: "utf8" });
+      expect(listing.stdout.split("\n")).toContain("package/dist/write.js");
+      expect(spawnSync("tar", ["-xzf", archive, "-C", dir]).status).toBe(0);
+      const installed = join(dir, "package/src/core/writer-session.ts");
+      const consumer = join(dir, "consumer.mjs");
+      cpSync(join(import.meta.dir, "fixtures/packed-writer.mjs"), consumer);
+      expect(existsSync(installed)).toBe(true);
+      // Give the extracted package its declared dependencies just as its workspace installation does.
+      if (existsSync(join(pkg, "node_modules")))
+        symlinkSync(join(pkg, "node_modules"), join(dir, "package/node_modules"), "dir");
+      const loadConsumer = join(dir, "package/packed-load.mjs");
+      cpSync(join(import.meta.dir, "fixtures/packed-load.mjs"), loadConsumer);
+      const loaded = spawnSync(process.execPath, [loadConsumer], {cwd:dir,encoding:"utf8"});
+      expect(loaded.status, loaded.stderr).toBe(0);
+      const rankedConsumer = join(dir, "package/packed-ranked.mjs");
+      cpSync(join(import.meta.dir, "fixtures/packed-ranked.mjs"), rankedConsumer);
+      const ranking = spawnSync(process.execPath, [rankedConsumer], {cwd:dir,encoding:"utf8"});
+      expect(ranking.status,ranking.stderr).toBe(0);
+      const readerConsumer = join(dir, "package/packed-reader.mjs");
+      cpSync(join(import.meta.dir, "fixtures/packed-reader.mjs"), readerConsumer);
+      const plan = spawnSync(process.execPath, [readerConsumer], { cwd: dir, encoding: "utf8" });
+      expect(plan.status, plan.stderr).toBe(0);
+      const session = spawnSync(process.execPath, [consumer], { cwd: dir, encoding: "utf8" });
+      expect(session.status, session.stderr).toBe(0);
+      const pinsPath = join(pkg, "core/identity.json");
+      const wrong = { ...JSON.parse(readFileSync(pinsPath, "utf8")), coreSha256: "0".repeat(64) };
+      writeFileSync(pinsPath, JSON.stringify(wrong));
+      const mismatch = spawnSync(process.execPath, [join(dir, "scripts/pack-core.ts"), "--npm"], {
+        cwd: pkg, encoding: "utf8", env: { ...process.env, PARLEY_VOUS_WASM_MODULE: modulePath },
+      });
+      expect(mismatch.status).toBe(1);
+      expect(JSON.parse(readFileSync(pinsPath, "utf8"))).toEqual(wrong);
+      writeFileSync(join(dir, "package/core/identity.json"), JSON.stringify(wrong));
+      const broken = spawnSync(process.execPath, [readerConsumer, "--mismatch"], { cwd: dir, encoding: "utf8" });
+      expect(broken.status, broken.stderr).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 45_000);
 }

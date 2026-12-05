@@ -17,7 +17,7 @@ use super::answer::{
 use super::budget::{BudgetDecline, BudgetPhase, Deadline, Over, decline};
 use super::bundle::LoadedRecord;
 use super::lens::{DigestSpec, digest_for, sufficient_bytes};
-use super::load::{Load, LoadOptions, load_receipts};
+use super::load::{Load, LoadOptions, load_for};
 use super::locate::LocateOptions;
 use super::query::AcceptedQuery;
 use super::rank::{Ranking, rank_records};
@@ -36,6 +36,9 @@ struct Asked<'r> {
     receipt: String,
     query: QueryId,
     recorded: bool,
+    /// The complete npm API emits the decision before the lens and measures a spare sequence digit.
+    package_layout: bool,
+    source_order: Option<super::lens_order::Sources>,
 }
 
 /// Records the query, loads, ranks, answers with the digest or declines, and ends the run. A failure
@@ -45,7 +48,13 @@ pub(super) fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     env: &E,
     run: &mut Run,
     accepted: AcceptedQuery,
-    read: (&str, &QueryOptions, &Deadline),
+    read: (
+        &str,
+        &QueryOptions,
+        &Deadline,
+        super::NumberProfile<'_>,
+        bool,
+    ),
 ) -> Result<QueryOutcome, QueryError> {
     let record = Record::from_message(&query_message(&accepted, read.1.session.as_deref()))
         .map_err(QueryError::Write)?;
@@ -73,7 +82,13 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     env: &E,
     run: &mut Run,
     accepted: AcceptedQuery,
-    (cwd, opts, deadline): (&str, &QueryOptions, &Deadline),
+    (cwd, opts, deadline, numbers, package_layout): (
+        &str,
+        &QueryOptions,
+        &Deadline,
+        super::NumberProfile<'_>,
+        bool,
+    ),
     (seq, recorded): (u64, bool),
 ) -> Result<QueryOutcome, QueryError> {
     recorded_step(ports, run, &accepted)?;
@@ -85,10 +100,22 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
         sidecars: opts.sidecars,
         validate: opts.validate,
     };
-    let load = match load_receipts(ports.fs, env, &load_options) {
+    let javascript = numbers.javascript();
+    let source_order = package_layout.then(super::lens_order::Sources::default);
+    let numbers = source_order
+        .as_ref()
+        .map_or(numbers, |order| super::NumberProfile::Ordered {
+            javascript: numbers.javascript(),
+            validator: numbers.validator(),
+            order,
+        });
+    let load = match load_for(ports.fs, env, &load_options, numbers) {
         Ok(load) => load,
         Err(error) => return Err(load_failed(ports, run, error)),
     };
+    if let Some(v) = numbers.validator() {
+        super::open::finish_validation(ports, run, v)?;
+    }
     let own = String::from(run.started().writer.id());
     let asked = Asked {
         accepted,
@@ -98,12 +125,17 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
         receipt: run.started().place.path.clone(),
         query: QueryId { run: own, seq },
         recorded,
+        package_layout,
+        source_order,
     };
     if let Some(over) = past(ports, &asked) {
         return declined(ports, run, asked, (BudgetPhase::Load, over), load);
     }
     // A line the reader could not hold is said, not passed over (flyingrobots/parley-vous#198).
     warn_held_back(ports, run, &load)?;
+    if javascript {
+        super::respond::warn_numbers(ports, run, &load)?;
+    }
     let (inside, counts) = window_of(&load, &asked.run, asked.accepted.window());
     let ranking = rank_records(asked.accepted.view(), &inside);
     ranking_step(ports, run, &asked.accepted, &ranking, &counts)?;
@@ -187,6 +219,65 @@ struct Tally {
     folded: usize,
 }
 
+fn tally_for(digested: &super::lens::Digested<'_>) -> (BTreeSet<(String, u64)>, Tally) {
+    let named: BTreeSet<(String, u64)> = digested
+        .records
+        .iter()
+        .map(|r| (r.run.clone(), r.seq))
+        .collect();
+    let tally = Tally {
+        answered: named.len(),
+        excluded: digested.excluded,
+        folded: digested.folded,
+    };
+    (named, tally)
+}
+
+fn record_tally<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    run: &mut Run,
+    query: &AcceptedQuery,
+    tally: &Tally,
+    in_window: usize,
+    bound: LensLossBound,
+    digest_bytes: usize,
+) -> Result<u64, QueryError> {
+    let mut said = detail(
+        json!({
+            "records_bound": query.budget().records,
+            "named": tally.answered,
+            "excluded": tally.excluded,
+            "folded": tally.folded,
+            "loss_bound": if bound == LensLossBound::None { "none" } else { "count-only" },
+            "digest_bytes": digest_bytes,
+        }),
+        None,
+    );
+    if let Some(bytes) = query.budget().bytes {
+        said.insert(String::from("bytes_bound"), json!(bytes));
+    }
+    ports.step(
+        run,
+        answered_with(tally, in_window),
+        "spec §9: a result is bounded and reports what it excluded, at least as a count, so a later reader cannot mistake a digest for the whole (flyingrobots/parley#50)",
+        said,
+    )
+}
+
+fn measured_envelope<F: Filesystem, C: Clock, S: Streams>(
+    ports: &mut Ports<'_, F, C, S>,
+    run: &mut Run,
+    package_layout: bool,
+) -> Result<(super::lens::LineEnvelope, crate::port::UnixMillis), QueryError> {
+    let (mut envelope, wall) = envelope_now(ports, run)?;
+    if package_layout {
+        // The npm reader writes its decision before the lens and reserves one sequence digit
+        // for a warning the writer may raise between them.
+        envelope.seq = envelope.seq.saturating_add(1).saturating_mul(10);
+    }
+    Ok((envelope, wall))
+}
+
 /// Builds the digest at the envelope its line will take, checks the deadline and the byte bound a
 /// last time, then writes the digest and the step that says what it named and ends the run, or
 /// declines.
@@ -197,7 +288,7 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams>(
     (ranking, counts, never): (Ranking, AnswerCounts, &BTreeSet<String>),
     load: Load,
 ) -> Result<QueryOutcome, QueryError> {
-    let (envelope, wall) = envelope_now(ports, run)?;
+    let (envelope, wall) = measured_envelope(ports, run, asked.package_layout)?;
     let spec = DigestSpec {
         query: &asked.accepted,
         answers: &asked.query,
@@ -236,44 +327,45 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams>(
         };
         let over = Over {
             elapsed: reading.passed.then_some(reading.elapsed),
-            measured_bytes,
+            measured_bytes: if asked.package_layout && measured_bytes.is_some() {
+                sufficient_bytes
+            } else {
+                measured_bytes
+            },
             sufficient_bytes,
         };
         return declined(ports, run, asked, (BudgetPhase::Digest, over), load);
     }
-    let named: BTreeSet<(String, u64)> = digested
-        .records
-        .iter()
-        .map(|r| (r.run.clone(), r.seq))
-        .collect();
-    let tally = Tally {
-        answered: named.len(),
-        excluded: digested.excluded,
-        folded: digested.folded,
-    };
+    let (named, tally) = tally_for(&digested);
     let lens = digested.lens;
-    let (emitted, digest_bytes) = emit_lens(ports, run, &lens, wall)?;
-    let digest_line = String::from(emitted.line.text());
-    let mut said = detail(
-        json!({
-            "records_bound": asked.accepted.budget().records,
-            "named": tally.answered,
-            "excluded": tally.excluded,
-            "folded": tally.folded,
-            "loss_bound": if lens.loss.bound == LensLossBound::None { "none" } else { "count-only" },
-            "digest_bytes": digest_bytes,
-        }),
-        None,
-    );
-    if let Some(bytes) = asked.accepted.budget().bytes {
-        said.insert(String::from("bytes_bound"), json!(bytes));
+    let decision = |ports: &mut Ports<'_, F, C, S>, run: &mut Run, bytes| {
+        record_tally(
+            ports,
+            run,
+            &asked.accepted,
+            &tally,
+            counts.in_window,
+            lens.loss.bound,
+            bytes,
+        )
+    };
+    if asked.package_layout {
+        decision(ports, run, digested.bytes)?;
     }
-    ports.step(
+    let (emitted, digest_bytes) = emit_lens(
+        ports,
         run,
-        answered_with(&tally, counts.in_window),
-        "spec §9: a result is bounded and reports what it excluded, at least as a count, so a later reader cannot mistake a digest for the whole (flyingrobots/parley#50)",
-        said,
+        &lens,
+        wall,
+        asked
+            .source_order
+            .as_ref()
+            .map(|s| s.lens(&lens, &load, asked.accepted.window())),
     )?;
+    let digest_line = String::from(emitted.line.text());
+    if !asked.package_layout {
+        decision(ports, run, digest_bytes)?;
+    }
     let ended = run
         .end(ports.fs, ports.clock, ports.streams, 0)
         .map_err(QueryError::Write)?;

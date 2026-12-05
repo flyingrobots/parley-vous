@@ -284,6 +284,18 @@ interface bridge {
   /// `bridgeSetDigest` it was built with. A package checks them, and the SHA-256 of the module's
   /// bytes it pins, before any other call, and touches no port to do it.
   identity: func() -> list<u8>;
+  /// Returns an InvocationPlan for the declaration and argv without touching ports or issuing a
+  /// handle. The host can resolve its callbacks before it calls start with the same arguments.
+  plan-invocation: func(declaration: list<u8>, configuration: list<u8>) -> list<u8>;
+
+  /// Checks the run identity before host credential callbacks.
+  identify-start: func(declaration: list<u8>, configuration: list<u8>) -> list<u8>;
+  /// Reserves the receipt before asynchronous argument and input callbacks.
+  reserve-start: func(run: u32) -> list<u8>;
+  /// Uses the reservation and callback answers to bootstrap or abandon the run.
+  complete-start: func(run: u32, resolution: list<u8>) -> list<u8>;
+  /// Observes delivery and history projection without reading a port.
+  run-state: func(run: u32) -> list<u8>;
   /// Starts a run of the tool a `ToolDeclaration` describes, with a `StartConfiguration` (its
   /// `argv` after the program's name, its session, resolved arguments and declared inputs): a
   /// `StartOutcome`. With inputs, the content-derived `inv` is deferred to `receipt.inputs` at
@@ -330,6 +342,15 @@ interface bridge {
   /// query with `records` returns one outcome per ID in `opened`, in order including duplicates.
   /// The IDs supply the record bound. A refused question names its fields under `/query`.
   read: func(request: list<u8>) -> list<u8>;
+  /// Loads one named file or discovers and merges receipts, using only filesystem, environment
+  /// and the optional validator. It starts no run and writes no receipt or stream.
+  load-receipts: func(request: list<u8>) -> list<u8>;
+  /// Plans a drill-down without accessing a host port, starting a run or recording a read.
+  /// An OpenPlanRequest yields an OpenPlanOutcome with either its accepted query and ids
+  /// or all the reader's refusals (field, problem, remedy and section) in their reporting order.
+  plan-open: func(request: list<u8>) -> list<u8>;
+  /// Plans a ranked query without host I/O. Accepts QueryPlanRequest and returns QueryPlanOutcome.
+  plan-query: func(request: list<u8>) -> list<u8>;
 }
 
 /// The five ports and the package callback dispatcher are imports; the core API is exported.

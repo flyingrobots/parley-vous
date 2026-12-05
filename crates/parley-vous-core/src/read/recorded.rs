@@ -270,7 +270,7 @@ pub(super) fn load_failed<F: Filesystem, C: Clock, S: Streams>(
     QueryError::Load { error, status }
 }
 
-fn object(value: Value) -> Map<String, Value> {
+pub(crate) fn object(value: Value) -> Map<String, Value> {
     match value {
         Value::Object(map) => map,
         _ => Map::new(),

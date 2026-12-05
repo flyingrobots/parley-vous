@@ -118,9 +118,7 @@ pub struct Head {
     supplied: Supplied,
 }
 
-/// The head's top-level members, in the order the TypeScript and Python writers write them. Only
-/// the top level matches: nested members (`resolved`, `effects`) are in key order, since the core's
-/// maps are sorted.
+/// The head's top-level members, in the order the TypeScript and Python writers write them. The adapter may retain caller order for nested members.
 const ORDER: [&str; 10] = [
     "tool", "v", "inv", "session", "argv", "resolved", "redacted", "inputs", "effects", "dry_run",
 ];
@@ -142,6 +140,15 @@ pub fn build_head(
     input: &HeadInput<'_>,
     declared: &DeclaredSecrets,
     supplied: &Supplied,
+) -> Result<Head, Refusal> {
+    build_head_with_order(input, declared, supplied, false)
+}
+
+pub(crate) fn build_head_with_order(
+    input: &HeadInput<'_>,
+    declared: &DeclaredSecrets,
+    supplied: &Supplied,
+    source_member_order: bool,
 ) -> Result<Head, Refusal> {
     // Before anything clones or walks the caller's JSON: `serde_json` recurses to clone, scrub and
     // drop a value, so one nested far enough would overflow the stack. `resolved` and the
@@ -243,7 +250,7 @@ pub fn build_head(
         extra: Map::new(),
     };
     Ok(Head {
-        record: Record::from_message(&message)?.ordered(&ORDER),
+        record: Record::from_message_with_order(&message, source_member_order)?.ordered(&ORDER),
         redacted,
         effects_redacted: effects_pointers,
         supplied: supplied.clone(),

@@ -218,11 +218,13 @@ pub use copies::Copies;
 pub use declared::{
     DeclaredSecrets, Supplied, UnreadableVariable, collect_secret_values, redact_argv,
 };
+pub(crate) use discovery::discovery_preflight;
 pub(crate) use discovery::human_requested;
 pub use discovery::{
     Bookkeeping, CommandSpec, Discovery, DiscoveryError, DiscoveryLine, Effects, EmittedType,
     Invocation, ToolSpec, discovery_records, parse_invocation,
 };
+pub(crate) use head::build_head_with_order;
 pub use head::{Head, HeadInput, InputDecl, build_head};
 pub use history::{
     ContextualTransform, DeclaredProjection, HISTORY_DAYS_ENV, HISTORY_DEFAULT_DAYS, HISTORY_ENV,
@@ -232,6 +234,7 @@ pub use history::{
     TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE,
     TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity, WithholdCause, history_days,
 };
+pub(crate) use history::{ExternalHistory, HistorySelection};
 pub use human::{OutputMode, RenderFailed};
 pub use ignore::{IgnoreVerdict, ignore_verdict, negation_reaches_receipts};
 pub use inputs::{
@@ -243,6 +246,7 @@ pub use line::{Line, LineWriter, MAX_RUN_ID_MILLIS, PLACEHOLDER_RUN_ID, RunId};
 pub(crate) use line::{render_record, render_record_unchecked};
 pub(crate) use measure::within;
 pub use place::{Place, Relocation, RelocationCause, StartupCode, StartupFailure, place_receipt};
+pub(crate) use record::MemberOrder;
 pub use record::Record;
 pub use refusal::{IntegerFault, Refusal, Violation};
 pub use render::{MAX_DEPTH, render_value};
@@ -254,6 +258,7 @@ pub(crate) use run::CapturedFailure;
 pub use run::{ERROR_STATUS, Emitted, Ended, Route, Run, SIDECAR_THRESHOLD, SINK_FAILED_STATUS};
 pub use scrub::Scrub;
 pub use secrets::{REDACTED, SecretSet};
+pub(crate) use start::{Identified, identify_run};
 pub use start::{
     RelocationWritten, Reserved, STARTUP_FAILED_STATUS, StartConfig, StartError, StartFailed,
     Started, reserve_run, reserve_run_with_output,

@@ -6,7 +6,7 @@
 // is judged in the directory that holds it and then followed.
 
 import { describe, expect, test } from "bun:test";
-import { secureWalk, type PathEntry, type PathView } from "./node-host.ts";
+import { secureWalk, type PathEntry, type PathView } from "../../../packages/parley-vous/src/core/node-host.ts";
 
 const ME = 501;
 const THEM = 502;

@@ -57,7 +57,7 @@ export function buildCorePins(repo: string, bytes: Uint8Array): CorePins {
 /** Check a packaged module against the build's recorded byte digest and the release tree's
  * version and schema identities. A coordinated edit to the archive's module and hash cannot
  * supply its own expected digest to this check. */
-function checkCoreMembers(repo: string, sourcePins: string, metadata: Uint8Array, bytes: Uint8Array): void {
+export function checkCoreMembers(repo: string, sourcePins: string, metadata: Uint8Array, bytes: Uint8Array): void {
   const recorded = corePins(readCoreRecord(readFileSync(sourcePins), "bridge.core_digest_mismatch"));
   const packed = corePins(readCoreRecord(metadata, "bridge.core_digest_mismatch"));
   const expected = releaseIdentity(repo);

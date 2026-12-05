@@ -10,7 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { MemoryHost } from "./memory-host.ts";
 import { envPath, missingInput } from "./required.ts";
-import { instantiate, type Bridge } from "./stub-host.ts";
+import { instantiateBridge, type Bridge } from "../../../packages/parley-vous/src/core/bridge.ts";
 
 const modulePath = envPath("PARLEY_VOUS_WASM_MODULE");
 const fixtures = new URL("../../parley-vous-core/tests/fixtures/bridge/", import.meta.url);
@@ -73,8 +73,8 @@ if (modulePath === undefined) {
       }
       return new TextEncoder().encode('{"contract":"human_v1","action":"default_prose"}');
     };
-    const core = instantiate(module, ports);
-    const results = calls.map((call) => make(core.bridge, call));
+    const bridge = instantiateBridge(module, ports);
+    const results = calls.map((call) => make(bridge, call));
 
     test("each result, byte for byte", () => {
       expect(results.length).toBe(62);
@@ -111,7 +111,7 @@ if (modulePath === undefined) {
     if (!started) throw new Error("missing start outcome");
     for (const item of [...cases, ...ties]) {
       const host = new MemoryHost();
-      const bridge = instantiate(module, host.ports()).bridge;
+      const bridge = instantiateBridge(module, host.ports());
       expect(make(bridge, calls[1]), item.id).toBe(started); // run handle 1
       const before = strict.decode(host.written("stdout"));
       const input = request.replace('"<value>"', () => item.text);
@@ -127,11 +127,69 @@ if (modulePath === undefined) {
     }
   });
 
+  test("planning a drill-down returns its full plan and ordered refusals without touching a host", () => {
+    const ports = new Proxy(new MemoryHost().ports(), {
+      get(_target, key) { return () => { throw new Error(`planning invoked ${String(key)}`); }; },
+    });
+    const bridge = instantiateBridge(module, ports);
+    const question = { asker: { tool: "fixture" }, view: "what-failed", window: { from: 0, to: 5 }, records: [{ run: "r", seq: 0 }] };
+    const plan = (request: object) => JSON.parse(strict.decode(bridge.planOpen(utf8.encode(JSON.stringify({ request })))));
+    expect(plan(question)).toEqual({
+      outcome: { code: "open.planned" },
+      query: { asker: question.asker, view: "what-failed", window: question.window, budget: { records: 1 }, budgetDefaulted: false },
+      records: question.records,
+    });
+    const invalid = plan({});
+    expect(invalid.refusals.map((r: { code: string }) => r.code)).toEqual([
+      "query.asker_unnamed", "query.view_missing", "query.window_missing", "open.records_missing",
+    ]);
+    expect(invalid.refusals.every((r: Record<string, string>) => r.field && r.problem && r.remedy && r.section)).toBe(true);
+  });
+
+  test("a complete drill-down returns the recorded identity, load and ordered references", () => {
+    const host = new MemoryHost();
+    const bridge = instantiateBridge(module, host.ports());
+    const id = { run: "missing", seq: 0 };
+    const query = { event: "query", _schema: { id: "parley-vous.query", version: "1.0.0" },
+      asker: { tool: "fixture" }, view: "what-failed", window: { from: 0, to: 5 }, records: [id, id] };
+    const result = JSON.parse(strict.decode(bridge.read(utf8.encode(JSON.stringify({
+      query, load: { history: ["absent.jsonl"], sidecars: false }, complete: true,
+    })))));
+    expect(result.outcome.code).toBe("read.recorded");
+    const detail = result.complete;
+    expect(detail.records).toEqual([id, id]);
+    expect(detail.query.run).toBe(detail.run);
+    expect(detail.opened.map((r: { outcome: string }) => r.outcome)).toEqual(["run_not_found", "run_not_found"]);
+    expect(detail.load.defects.some((d: { code: string }) => d.code === "history.unreadable")).toBe(true);
+    expect(detail.counts.runNotFound).toBe(2);
+    expect(host.files().some(([path]) => path === detail.receipt)).toBe(true);
+  });
+
+  test("the JavaScript reader profile keeps an inexact line as raw evidence and preserves a bigint exactly once", () => {
+    const host = new MemoryHost();
+    const raw = '{"event":"thing","seq":0,"run":"seen","x":1e-400}';
+    const exact = '{"event":"thing","seq":1,"run":"seen","x":9007199254740993123,"nullable":null}';
+    host.nodes.set("/work/profile.jsonl", { kind: "file", bytes: utf8.encode(raw + "\n" + exact + "\n") });
+    const bridge = instantiateBridge(module, host.ports());
+    const query = { event: "query", _schema: { id: "parley-vous.query", version: "1.0.0" },
+      asker: { tool: "fixture" }, view: "what-failed", window: { from: 0, to: 5 },
+      records: [{ run: "seen", seq: 0 }, { run: "seen", seq: 1 }, { run: "seen", seq: 1 }] };
+    const text = strict.decode(bridge.read(utf8.encode(JSON.stringify({
+      query, load: { history: ["profile.jsonl"], javascriptNumbers: true }, complete: true,
+    }))));
+    const result = JSON.parse(text);
+    expect(result.outcome.code).toBe("read.recorded");
+    expect(result.complete.load.quarantined).toContainEqual(expect.objectContaining({ code: "line.number_unrepresentable", raw, seq: 0 }));
+    expect(result.complete.opened.map((r: { outcome: string }) => r.outcome)).toEqual(["seq_not_found", "opened", "opened"]);
+    expect(text.match(/"x":9007199254740993123/g)?.length).toBe(1);
+    expect(text).toContain('"nullable":null');
+  });
+
   describe("identity", () => {
     test("is the core's version and the two digests of generated/manifest.json", () => {
       // Oracle: the manifest the generation pipeline wrote, read here.
       const manifest = JSON.parse(readFileSync(new URL("../../../generated/manifest.json", import.meta.url), "utf8"));
-      const identity = strict.decode(instantiate(module, new MemoryHost().ports()).bridge.identity());
+      const identity = strict.decode(instantiateBridge(module, new MemoryHost().ports()).identity());
       expect(identity).toBe(
         `{"core":"0.0.0","schemaSetDigest":"${manifest.bundle.schemaSetDigest}","bridgeSetDigest":"${manifest.bridge.bridgeSetDigest}"}`,
       );
@@ -141,12 +199,12 @@ if (modulePath === undefined) {
   describe("outcomes are values, and a host failure is a trap", () => {
     const declaration = payload(calls[1]?.declaration); // the script's first start
     test("a handle the module does not hold is an outcome", () => {
-      const bridge = instantiate(module, new MemoryHost().ports()).bridge;
+      const bridge = instantiateBridge(module, new MemoryHost().ports());
       expect(strict.decode(bridge.close(0xffff_ffff))).toBe('{"outcome":{"code":"bridge.unknown_handle"}}');
     });
     test("a complete _schema pair on a payload names the type expected and the pair given", () => {
       // Oracle: ADR 0001 Table 7, schema identity.
-      const bridge = instantiate(module, new MemoryHost().ports()).bridge;
+      const bridge = instantiateBridge(module, new MemoryHost().ports());
       const configuration = utf8.encode('{"argv":[],"_schema":{"id":"x.config","version":"1.0.0"}}');
       expect(strict.decode(bridge.start(declaration, configuration))).toBe(
         '{"outcome":{"code":"bridge.unknown_schema","pointers":["/_schema"],"expected":"StartConfiguration","given":{"id":"x.config","version":"1.0.0"}}}',
@@ -160,10 +218,10 @@ if (modulePath === undefined) {
       test(`renderer failure disables the slot once for ${reply}`, () => {
         const host = new MemoryHost();
         let invoked = 0;
-        const bridge = instantiate(module, { ...host.ports(), invokeCallback: () => {
+        const bridge = instantiateBridge(module, { ...host.ports(), invokeCallback: () => {
           invoked++;
           return utf8.encode(reply);
-        } }).bridge;
+        } });
         const start = strict.decode(bridge.start(declaration, utf8.encode('{"argv":["count","--human"],"humanRenderer":{"slot":1}}')));
         expect(start).toContain('"code":"run.started"');
         for (let i = 0; i < 2; i++) {
@@ -178,7 +236,7 @@ if (modulePath === undefined) {
       });
     }
     test("an outer package failure is a writer diagnostic with a receipt-only JS stack", () => {
-      const bridge = instantiate(module, new MemoryHost().ports()).bridge;
+      const bridge = instantiateBridge(module, new MemoryHost().ports());
       bridge.start(declaration, utf8.encode('{"argv":["count","--token","hunter2"]}'));
       const describe = () => { throw new Error("while formatting hunter2"); };
       let reply: string;
@@ -204,20 +262,24 @@ if (modulePath === undefined) {
       const ports = { ...new MemoryHost().ports(), invokeCallback: (): Uint8Array => {
         throw new Error("host dispatch unavailable");
       } };
-      const bridge = instantiate(module, ports).bridge;
+      const bridge = instantiateBridge(module, ports);
       const config = utf8.encode('{"argv":["count","--human"],"humanRenderer":{"slot":1}}');
       expect(() => bridge.start(declaration, config)).toThrow("host dispatch unavailable");
     });
     test("a clock that throws during start traps the call, and the error reaches the adapter", () => {
       const host = new MemoryHost();
       const ports = { ...host.ports(), wall: (): bigint => { throw new Error("the clock failed"); } };
-      const bridge = instantiate(module, ports).bridge;
+      const bridge = instantiateBridge(module, ports);
       expect(() => bridge.start(declaration, utf8.encode('{"argv":["count"]}'))).toThrow("the clock failed");
+      expect(() => bridge.identity()).toThrow(/discarded/i);
+      const fresh = instantiateBridge(module, host.ports());
+      expect(fresh.identity().length).toBeGreaterThan(0);
     });
     test("a handle or a status that does not fit its type is refused before it is lowered", () => {
-      const bridge = instantiate(module, new MemoryHost().ports()).bridge;
+      const bridge = instantiateBridge(module, new MemoryHost().ports());
       expect(() => bridge.close(-1)).toThrow("not a u32 run handle");
       expect(() => bridge.end(1, 256)).toThrow("not a u8 exit status");
+      expect(bridge.identity().length).toBeGreaterThan(0);
     });
   });
 }

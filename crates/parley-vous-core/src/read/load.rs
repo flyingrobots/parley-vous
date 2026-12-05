@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use super::bundle::{Bundle, Source, build_bundle};
 use super::defect::{Defect, DefectCode};
 use super::file::ReadError;
-use super::locate::{LocateError, LocateOptions, Located, Where, read_located};
+use super::locate::{LocateError, LocateOptions, Located, Where};
 use super::validate::{Validation, Validator};
 use crate::port::{Environment, Filesystem};
 
@@ -90,7 +90,7 @@ pub struct Counts {
 /// Every run in both receipt locations of a working directory, and in the history segments
 /// named.
 ///
-/// The files are located and read as [`read_located`] does, then the lines are grouped by run into
+/// The files are located and read as [`super::read_located`] does, then the lines are grouped by run into
 /// bundles: a run found in more than one place is one bundle naming each, its copies folded by
 /// `(run, seq)` (§1.3, §8), its sidecars resolved (§5). A line this reader kept that is not a
 /// record is the defect of the run it names, or, when it is held back and names none, of every run
@@ -104,7 +104,54 @@ pub fn load_receipts(
     env: &impl Environment,
     opts: &LoadOptions,
 ) -> Result<Load, LocateError> {
-    let loaded = read_located(fs, env, &opts.locate)?;
+    load_for(fs, env, opts, super::NumberProfile::Exact)
+}
+
+pub(crate) fn load_for(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    opts: &LoadOptions,
+    numbers: super::NumberProfile<'_>,
+) -> Result<Load, LocateError> {
+    let loaded = super::locate::read_located_for(fs, env, &opts.locate, numbers)?;
+    Ok(merge(fs, &loaded, opts, numbers))
+}
+
+pub(crate) fn load_one_for(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    path: &str,
+    kind: Where,
+    opts: &LoadOptions,
+    numbers: super::NumberProfile<'_>,
+) -> Result<Load, ReadError> {
+    let read = super::file::read_file_for(
+        fs,
+        env,
+        path,
+        &super::file::ReadOptions {
+            cwd: opts.locate.cwd.clone(),
+            source: if kind == Where::History {
+                super::file::Source::History
+            } else {
+                super::file::Source::Receipt
+            },
+        },
+        numbers,
+    )?;
+    let loaded = super::locate::Loaded {
+        reads: alloc::vec![(kind, read)],
+        ..Default::default()
+    };
+    Ok(merge(fs, &loaded, opts, numbers))
+}
+
+fn merge(
+    fs: &impl Filesystem,
+    loaded: &super::locate::Loaded,
+    opts: &LoadOptions,
+    numbers: super::NumberProfile<'_>,
+) -> Load {
     let mut load = Load {
         located: loaded.located.clone(),
         ..Load::default()
@@ -169,8 +216,14 @@ pub fn load_receipts(
             index
         })
         .collect();
-    let validator = opts.validate.then(Validator::shipped);
+    let validator = (opts.validate && numbers.validator().is_none()).then(Validator::shipped);
     for (run, indexes) in sources_by_run {
+        if numbers
+            .validator()
+            .is_some_and(super::ReadValidator::failed)
+        {
+            break;
+        }
         let sources: Vec<Source<'_>> = indexes
             .iter()
             .filter_map(|i| Some((loaded.reads.get(*i)?, by_run.get(*i)?)))
@@ -186,12 +239,12 @@ pub fn load_receipts(
             &run,
             &sources,
             attributed,
-            opts.sidecars,
+            (opts.sidecars, numbers),
             validator.as_ref(),
         ));
     }
     load.counts = count(&load);
-    Ok(load)
+    load
 }
 
 fn count(load: &Load) -> Counts {

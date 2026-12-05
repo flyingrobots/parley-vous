@@ -1,5 +1,5 @@
 //! This module owns `read`: a `parley-vous.query` record, to a read the core makes, records and
-//! answers through its reader ([`query_receipts`] or [`open_records`](crate::read::open_records),
+//! answers through its reader ([`query_receipts`](crate::read::query_receipts) or [`open_records`](crate::read::open_records),
 //! spec §9). The core loads the receipt and sidecar bytes itself.
 //!
 //! The query record is built as an emitted record is: `event` `query`, the `_schema` pair
@@ -8,7 +8,12 @@
 //! [`plan_open`](crate::read::plan_open) accepts or refuses and the `session` the read's lines
 //! carry. Presence of `records` selects a drill-down, including an empty list, which is refused.
 
+mod complete;
 mod open;
+mod plan;
+mod ranked;
+mod standalone;
+mod validator;
 
 use alloc::borrow::ToOwned;
 use alloc::format;
@@ -26,7 +31,7 @@ use crate::messages::ReadQuery;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::read::{
     AskerRequest, BudgetRequest, OVER_BUDGET, OpenRequest, QueryError, QueryOptions, QueryOutcome,
-    QueryRequest, ReaderIdentity, RefusalField, WindowRequest, query_receipts,
+    QueryRequest, ReaderIdentity, RefusalField, WindowRequest, query_with_profile,
 };
 use crate::write::StartError;
 
@@ -52,6 +57,8 @@ impl Bridge {
     /// | `read.unrecorded` | as `read.recorded`, including the lens or drill-down results, but the receipt did not confirm the query record: `recorded` is false and `status` 4. A read that fails after its query record was written answers with its failure's code and `recorded` as well |
     /// | a `query.` code | `plan_query` refused the question; the pointers name each field it refused, under `/query`. Nothing is written |
     /// | `query.over_budget` | the read ran and was recorded, and declined on its budget (`read::QueryOutcome::Declined`): `status` is its exit status, 2 or 4, and `recorded` whether the receipt confirmed the query record. It wrote no digest |
+    /// | `bridge.callback_unavailable` | a validator slot was requested without a dispatcher. No run has started |
+    /// | `read.validator_failed` | validation of a merged record threw or returned an invalid reply. The read reported the diagnostic and settled its run |
     /// | `read.receipts_unlocatable` | the receipts could not be located: the read's run reported it and ended with `status` |
     /// | `read.cwd_unavailable`, `read.environment_unreadable` | the working directory, or a declared secret's variable, could not be read; nothing is written |
     /// | a `startup.` code, `port.clock_refused` | the read's own run could not start |
@@ -59,10 +66,6 @@ impl Bridge {
     /// | a `write.` code | a line of the read's run was refused |
     /// | `bridge.payload_invalid` | the query record names a member it may not carry (`t`, `seq`, `run`, any other), is not a `query`, has no complete `_schema` pair, or holds a question member of the wrong JSON type |
     /// | `bridge.unknown_schema` | its `_schema` is a complete pair other than `parley-vous.query@1.0.0`, which `expected` names beside the pair `given` |
-    #[allow(
-        clippy::result_large_err,
-        reason = "the payload is read in one chain whose error is the call's answer, written once; allowed, not expected: on wasm32 the outcome is small enough not to trigger it"
-    )]
     pub fn read<F, E, C, R, S>(host: &mut Host<'_, F, E, C, R, S>, request: &[u8]) -> Vec<u8>
     where
         F: Filesystem,
@@ -71,6 +74,25 @@ impl Bridge {
         R: Randomness,
         S: Streams,
     {
+        Self::new().read_with_callbacks(host, request)
+    }
+
+    /// Makes a recorded read using this instance's synchronous validator registry.
+    #[allow(
+        clippy::result_large_err,
+        reason = "the payload is read in one chain whose error is the call's answer, written once; allowed, not expected: on wasm32 the outcome is small enough not to trigger it"
+    )]
+    pub fn read_with_callbacks<
+        F: Filesystem,
+        E: Environment,
+        C: Clock,
+        R: Randomness,
+        S: Streams,
+    >(
+        &self,
+        host: &mut Host<'_, F, E, C, R, S>,
+        request: &[u8],
+    ) -> Vec<u8> {
         let (answer, lens) =
             match payload::read::<ReadRequest>(request, &READ_REQUEST).and_then(|request| {
                 let (question, session) = question(&request.query)?;
@@ -81,18 +103,37 @@ impl Bridge {
                             name: package.name,
                             version: package.version,
                         });
+                let mut options = QueryOptions {
+                    reader,
+                    session,
+                    ..QueryOptions::default()
+                };
+                let mut javascript = false;
+                let mut custom = None;
+                if let Some(load) = request.load {
+                    javascript = load.javascript_numbers == Some(true);
+                    custom = self
+                        .read_callback(load.validator_slot, load.validate != Some(false))
+                        .map_err(|e| *e)?;
+                    options.history = load.history.unwrap_or_default();
+                    options.sidecars = load.sidecars.unwrap_or(options.sidecars);
+                    options.validate = load.validate.unwrap_or(options.validate);
+                }
                 Ok((
                     question,
-                    QueryOptions {
-                        reader,
-                        session,
-                        ..QueryOptions::default()
-                    },
+                    options,
+                    request.complete.unwrap_or(false),
+                    (javascript, custom),
                 ))
             }) {
-                Ok((Question::Query(query), options)) => ask(host, &query, &options),
-                Ok((Question::Open(request), options)) => {
-                    (open::run(host, &request, &options), None)
+                Ok((question, options, complete, (javascript, custom))) => {
+                    let numbers = validator::profile(javascript, custom.as_ref());
+                    match question {
+                        Question::Open(request) => {
+                            (open::run(host, &request, &options, complete, numbers), None)
+                        }
+                        Question::Query(query) => ask(host, &query, &options, complete, numbers),
+                    }
                 }
                 Err(refused) => (answer(refused), None),
             };
@@ -108,6 +149,8 @@ fn answer(outcome: Outcome) -> ReadAnswer {
         outcome,
         answer: None,
         opened: None,
+        complete: None,
+        ranked: None,
         status: None,
         recorded: None,
         left: None,
@@ -118,6 +161,8 @@ fn ask<F, E, C, R, S>(
     host: &mut Host<'_, F, E, C, R, S>,
     question: &QueryRequest,
     options: &QueryOptions,
+    complete: bool,
+    numbers: crate::read::NumberProfile<'_>,
 ) -> (ReadAnswer, Option<String>)
 where
     F: Filesystem,
@@ -126,16 +171,17 @@ where
     R: Randomness,
     S: Streams,
 {
-    match query_receipts(
+    match query_with_profile(
         host.fs,
         host.env,
         host.clock,
         host.randomness,
         host.streams,
         question,
-        options,
+        (options, numbers, complete),
     ) {
         // The lens the read wrote goes out beside the answer, to be spliced in as written.
+        Ok(QueryOutcome::Answered(answered)) if complete => ranked::answered(*answered),
         Ok(QueryOutcome::Answered(answered)) => (
             ReadAnswer {
                 status: Some(i64::from(answered.status)),
@@ -149,6 +195,7 @@ where
             Some(answered.digest_line),
         ),
         // A read past its budget ran and was recorded, and wrote no digest (spec §9).
+        Ok(QueryOutcome::Declined(declined)) if complete => (ranked::declined(*declined), None),
         Ok(QueryOutcome::Declined(declined)) => (
             ReadAnswer {
                 status: Some(i64::from(declined.status)),
@@ -192,6 +239,10 @@ fn failure(error: QueryError) -> ReadAnswer {
             left: Some(left),
             ..answer(outcome::code(outcome::RUN_ABANDONED))
         },
+        QueryError::Validator { status } => ReadAnswer {
+            status: Some(i64::from(status)),
+            ..answer(outcome::code("read.validator_failed"))
+        },
         QueryError::Load { status, .. } => ReadAnswer {
             status: Some(i64::from(status)),
             ..answer(outcome::code("read.receipts_unlocatable"))
@@ -221,6 +272,7 @@ fn failed(error: &QueryError) -> Outcome {
         QueryError::Start(StartError::Refused { .. }) => outcome::code(outcome::CLOCK_REFUSED),
         QueryError::Write(refusal) => outcome::refusal(refusal, ""),
         QueryError::Abandoned { .. } => outcome::code(outcome::RUN_ABANDONED),
+        QueryError::Validator { .. } => outcome::code("read.validator_failed"),
         QueryError::Load { .. } => outcome::code("read.receipts_unlocatable"),
         QueryError::Unfinished { error, .. } => failed(error),
     }
@@ -260,18 +312,7 @@ fn question(query: &Map<String, Value>) -> Result<(Question, Option<String>), Ou
         wrong.push("/query/event".to_owned());
     }
     let session = optional_string(query, "session", "/query", &mut wrong);
-    let request = QueryRequest {
-        asker: query.get("asker").map(|asker| asker_of(asker, &mut wrong)),
-        view: optional_string(query, "view", "/query", &mut wrong),
-        budget: query
-            .get("budget")
-            .map(|budget| budget_of(budget, &mut wrong)),
-        window: query
-            .get("window")
-            .map(|window| window_of(window, &mut wrong)),
-        note: optional_string(query, "note", "/query", &mut wrong),
-        fold: query.get("fold").cloned(),
-    };
+    let request = query_fields(query, &mut wrong);
     let question = match records {
         Some(ids) => Question::Open(open::request(request, ids, &mut wrong)),
         None => Question::Query(request),
@@ -280,6 +321,17 @@ fn question(query: &Map<String, Value>) -> Result<(Question, Option<String>), Ou
         Ok((question, session))
     } else {
         Err(invalid(wrong))
+    }
+}
+
+fn query_fields(query: &Map<String, Value>, wrong: &mut Vec<String>) -> QueryRequest {
+    QueryRequest {
+        asker: query.get("asker").map(|asker| asker_of(asker, wrong)),
+        view: optional_string(query, "view", "/query", wrong),
+        budget: query.get("budget").map(|budget| budget_of(budget, wrong)),
+        window: query.get("window").map(|window| window_of(window, wrong)),
+        note: optional_string(query, "note", "/query", wrong),
+        fold: query.get("fold").cloned(),
     }
 }
 

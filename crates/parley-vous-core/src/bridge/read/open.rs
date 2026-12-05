@@ -16,9 +16,9 @@ use crate::bridge::outcome;
 use crate::bridge::session::Host;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::read::{
-    LoadedRecord, OVER_BUDGET, OpenBudgetRequest, OpenOutcome, OpenOutcomeKind, OpenRefusalField,
-    OpenRequest, Opened, QueryOptions, QueryRequest, RecordRequest, Ruling, SidecarResolution,
-    SidecarState, open_records,
+    LoadedRecord, NumberProfile, OVER_BUDGET, OpenBudgetRequest, OpenOutcome, OpenOutcomeKind,
+    OpenRefusalField, OpenRequest, Opened, QueryOptions, QueryRequest, RecordRequest, Ruling,
+    SidecarResolution, SidecarState, open_records_with_profile,
 };
 
 pub(super) fn request(
@@ -69,6 +69,8 @@ pub(super) fn run<F, E, C, R, S>(
     host: &mut Host<'_, F, E, C, R, S>,
     request: &OpenRequest,
     options: &QueryOptions,
+    complete: bool,
+    numbers: NumberProfile<'_>,
 ) -> ReadAnswer
 where
     F: Filesystem,
@@ -77,15 +79,17 @@ where
     R: Randomness,
     S: Streams,
 {
-    match open_records(
+    match open_records_with_profile(
         host.fs,
         host.env,
         host.clock,
         host.randomness,
         host.streams,
         request,
-        options,
+        (options, numbers),
     ) {
+        Ok(OpenOutcome::Answered(open)) if complete => super::complete::answered(*open),
+        Ok(OpenOutcome::Declined(open)) if complete => super::complete::declined(*open),
         Ok(OpenOutcome::Answered(open)) => ReadAnswer {
             opened: Some(open.opened.into_iter().map(opened).collect()),
             status: Some(i64::from(open.status)),
@@ -128,7 +132,7 @@ fn body(record: LoadedRecord) -> Option<Map<String, Value>> {
     }
 }
 
-fn opened(entry: Opened) -> OpenedRecord {
+pub(super) fn opened(entry: Opened) -> OpenedRecord {
     let outcome = match entry.outcome {
         OpenOutcomeKind::Opened => OpenedKind::Opened,
         OpenOutcomeKind::OverBudget => OpenedKind::OverBudget,
@@ -154,7 +158,7 @@ fn opened(entry: Opened) -> OpenedRecord {
 
 // Record identifiers and declared counts are bounded by 2^53−1. Actual byte lengths are
 // bounded by the host's maximum allocation (isize::MAX).
-fn integer(value: u64) -> i64 {
+pub(super) fn integer(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
@@ -166,6 +170,7 @@ fn sidecar(found: SidecarResolution) -> OpenedSidecar {
         SidecarState::DigestMismatch => OpenedSidecarState::DigestMismatch,
         SidecarState::BytesMismatch => OpenedSidecarState::BytesMismatch,
         SidecarState::EscapesBundle => OpenedSidecarState::EscapesBundle,
+        SidecarState::NumberUnrepresentable => OpenedSidecarState::NumberUnrepresentable,
         SidecarState::Unparseable => OpenedSidecarState::Unparseable,
         SidecarState::WrongRecord => OpenedSidecarState::WrongRecord,
         SidecarState::Unchecked => OpenedSidecarState::Unchecked,

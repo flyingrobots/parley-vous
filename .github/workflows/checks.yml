@@ -5,6 +5,7 @@ on:
   pull_request:
 jobs:
   checks:
+    needs: cargo
     runs-on: ubuntu-latest
     steps:
       # Full history: the release-eligibility check (scripts/release-check.ts, run by bun test)
@@ -25,6 +26,14 @@ jobs:
           dirname "$(uv python find 3.9)" >> "$GITHUB_PATH"
       - run: python3 --version && python3 -c "import sys; assert sys.version_info[:2] == (3, 9), sys.version"
       - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: parley-vous-core-wasm
+          path: ${{ runner.temp }}/parley-core
+      - name: Stage the verified core for source writer tests
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: bun scripts/pack-core.ts --npm
       # The full run leaves $TMPDIR as it found it (flyingrobots/parley-vous#245): count the
       # parley-* entries and the run's own pvx-* directory (scripts/test-tmpdir.ts) before and
       # after.
@@ -40,6 +49,7 @@ jobs:
       - run: bun run check
       - run: bun run typecheck
   packed-node-writer:
+    needs: cargo
     name: packed-node-writer${{ matrix.os == 'macos-latest' && ' (macOS)' || '' }}
     strategy:
       matrix:
@@ -54,12 +64,22 @@ jobs:
         with:
           bun-version: latest
       - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: parley-vous-core-wasm
+          path: ${{ runner.temp }}/parley-core
+      - name: Stage the verified core for source writer tests
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: bun scripts/pack-core.ts --npm
       - name: Test the interactive writer on current Bun
         if: runner.os == 'macOS'
         run: bun test packages/parley-vous/test/write/interactive.test.ts
       - name: Pack and run the interactive writer in a clean Node 22 consumer
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
         run: |
-          bun run --cwd packages/parley-vous build:writer
+          bun run --cwd packages/parley-vous build:package
           npm pack --ignore-scripts --workspace parley-vous --pack-destination "$RUNNER_TEMP"
           version=$(node -p "require('./packages/parley-vous/package.json').version")
           export PARLEY_INTERACTIVE_ARTIFACT="$RUNNER_TEMP/parley-vous-$version.tgz"
@@ -81,13 +101,25 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - run: bun run generate:check
+      - name: Check generated schemas
+        id: generated
+        run: |
+          mkdir -p "$RUNNER_TEMP/schema-image"
+          TMPDIR="$RUNNER_TEMP/schema-image" bun run generate:check
+      - name: Retain the generated files when the checked-in schemas differ
+        if: failure() && steps.generated.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bridge-generator-output
+          path: ${{ runner.temp }}/schema-image/parley-generate-image-*/
+          retention-days: 1
       # The version check's failure cases, planted in a temporary tree and run through the image.
       - run: bun run generate:versions-cases
   # parley-vous promises Bun 1.2 or later (`engines` and its README), so its own suite runs
   # on the oldest version it promises. The repository's tooling under scripts/ is not part of
   # that promise and needs a newer Bun (its tests use Bun.YAML), so it is not run here.
   oldest-bun:
+    needs: cargo
     name: oldest-bun${{ matrix.os == 'macos-latest' && ' (macOS)' || '' }}
     strategy:
       matrix:
@@ -101,6 +133,14 @@ jobs:
         with:
           bun-version: latest
       - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: parley-vous-core-wasm
+          path: ${{ runner.temp }}/parley-core
+      - name: Stage the verified core for source writer tests
+        env:
+          PARLEY_VOUS_WASM_MODULE: ${{ runner.temp }}/parley-core/parley_vous_wasm.wasm
+        run: bun scripts/pack-core.ts --npm
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.2.0
@@ -152,6 +192,12 @@ jobs:
       # linted there too.
       - run: cargo clippy -p parley-vous-wasm --target wasm32-unknown-unknown --locked -- -D warnings
       - run: cargo build -p parley-vous-wasm --target wasm32-unknown-unknown --profile wasm --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parley-vous-core-wasm
+          path: target/wasm32-unknown-unknown/wasm/parley_vous_wasm.wasm
+          if-no-files-found: error
+          retention-days: 7
       # wasm-tools checks the module against the WIT. `component new` refuses an import the
       # module's embedded world does not declare, a missing export and a wrong core signature,
       # but not an extra export (the export tests refuse that); `component targets` refuses

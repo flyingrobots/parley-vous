@@ -11,9 +11,27 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { nodePorts } from "./node-host.ts";
+import { nodePorts } from "../../../packages/parley-vous/src/core/node-host.ts";
 import { envPath, missingInput } from "./required.ts";
 import { instantiate, type Ports } from "./stub-host.ts";
+
+test("the writer host reads the supplied clock afresh and falls back on invalid readings", () => {
+  const readings = [42, -1, NaN, 0.5, 2 ** 48, 43];
+  const ports = nodePorts({ cwd: ".", now: () => {
+    const value = readings.shift();
+    if (value === undefined) throw new Error("clock unavailable");
+    return value;
+  } });
+  expect(ports.wall()).toBe(42n);
+  const start = BigInt(Date.now());
+  for (let i = 0; i < 4; i++) {
+    const fallback = ports.wall();
+    expect(fallback >= start && fallback <= BigInt(Date.now())).toBe(true);
+  }
+  expect(ports.wall()).toBe(43n);
+  const fallback = ports.wall();
+  expect(fallback >= start && fallback <= BigInt(Date.now())).toBe(true);
+});
 
 const modulePath = envPath("PARLEY_VOUS_WASM_MODULE");
 const utf8 = new TextEncoder();

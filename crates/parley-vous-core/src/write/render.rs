@@ -3,8 +3,8 @@
 //! The text is compact (no whitespace), keeps each member's name and value as the value holds
 //! them, writes strings as `JSON.stringify` does (`"` and `\` escaped, control characters as
 //! `\b`, `\f`, `\n`, `\r`, `\t` or `\u00xx`, everything else as itself), and writes every number as
-//! `number` decides. Objects keep the order the value holds them in, which is sorted by UTF-8
-//! bytes, except in the `inv` preimage ([`render_preimage`]), whose members are in UTF-16 order.
+//! `number` decides. Objects default to UTF-8 key order. An ordered host record keeps caller
+//! order. The `inv` preimage ([`render_preimage`]) always uses UTF-16 order.
 
 use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
@@ -42,7 +42,7 @@ pub fn render_value(value: &Value) -> Result<String, Refusal> {
 /// As [`render_value`].
 pub(crate) fn render_preimage(value: &Value) -> Result<String, Refusal> {
     let mut renderer = Renderer::new(None);
-    renderer.utf16_members = true;
+    renderer.order = MemberOrder::Utf16;
     renderer.value(value, 1)?;
     renderer.finish()
 }
@@ -56,6 +56,8 @@ pub(crate) struct LineParts<'a> {
     pub(crate) run: &'a str,
     /// Body members to write first, in this order; the others follow in the map's order.
     pub(crate) order: &'a [&'static str],
+    pub(crate) nested_order: &'a super::MemberOrder,
+    pub(crate) source_member_order: bool,
 }
 
 /// Writes a line: the envelope members first (`event`, `t`, `seq`, `run`), then the body in its
@@ -75,16 +77,26 @@ pub(crate) fn render_line(
         seq,
         run,
         order,
+        nested_order,
+        source_member_order,
     } = *parts;
     let mut renderer = Renderer::new(Some(shape));
+    if !nested_order.is_empty() {
+        renderer.nested_order = Some(nested_order);
+    }
+    if source_member_order {
+        renderer.order = MemberOrder::Source;
+    }
     renderer.out.push_str("{\"event\":");
     renderer.string(event);
     let _ = write!(renderer.out, ",\"t\":{t},\"seq\":{seq},\"run\":");
     renderer.string(run);
     // The members a record asked to have first, in that order, then the rest as the map holds them.
     let first = order.iter().filter_map(|name| body.get_key_value(*name));
-    let rest = body
-        .iter()
+    let rest = renderer
+        .order
+        .members(body)
+        .into_iter()
         .filter(|(name, _)| !order.contains(&name.as_str()));
     for (name, member) in first.chain(rest) {
         renderer.out.push(',');
@@ -100,14 +112,35 @@ pub(crate) fn render_line(
     renderer.finish()
 }
 
+#[derive(Clone, Copy)]
+enum MemberOrder {
+    Utf8,
+    Utf16,
+    Source,
+}
+
+impl MemberOrder {
+    fn members(self, object: &Map<String, Value>) -> Vec<(&String, &Value)> {
+        let mut members: Vec<_> = object.iter().collect();
+        match self {
+            Self::Utf8 => members.sort_unstable_by_key(|(name, _)| *name),
+            Self::Utf16 => members.sort_unstable_by(|(left, _), (right, _)| {
+                left.encode_utf16().cmp(right.encode_utf16())
+            }),
+            Self::Source => {}
+        }
+        members
+    }
+}
+
 struct Renderer<'a> {
     out: String,
     /// Numbers that cannot be written, as written.
     bad: Vec<String>,
     shape: Option<&'a Shape>,
     path: Vec<String>,
-    /// Write each object's members in UTF-16 code-unit order of their names, not the map's order.
-    utf16_members: bool,
+    order: MemberOrder,
+    nested_order: Option<&'a super::MemberOrder>,
 }
 
 impl<'a> Renderer<'a> {
@@ -117,7 +150,8 @@ impl<'a> Renderer<'a> {
             bad: Vec::new(),
             shape,
             path: Vec::new(),
-            utf16_members: false,
+            order: MemberOrder::Utf8,
+            nested_order: None,
         }
     }
 
@@ -163,19 +197,20 @@ impl<'a> Renderer<'a> {
                     return Err(Refusal::TooDeep);
                 }
                 self.out.push('{');
-                if self.utf16_members {
-                    // The map holds its members in UTF-8 byte order, which differs from UTF-16
-                    // order where a name has a character from U+E000 to U+FFFF at the place
-                    // another has one beyond U+FFFF. The members are written in the sorted order
-                    // here, since a map would put them back in its own. A name that is a proper
-                    // prefix of a longer one sorts first, as `Iterator::cmp` orders it.
-                    let mut sorted: Vec<(&String, &Value)> = members.iter().collect();
-                    sorted.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
-                    for (index, (name, member)) in sorted.into_iter().enumerate() {
-                        self.member(index, name, member, depth)?;
+                if let Some(keys) = self.nested_order.and_then(|layout| layout.get(&self.path)) {
+                    let requested = keys.iter().filter_map(|key| members.get_key_value(key));
+                    let remaining = self
+                        .order
+                        .members(members)
+                        .into_iter()
+                        .filter(|(key, _)| !keys.contains(key));
+                    for (index, (key, value)) in requested.chain(remaining).enumerate() {
+                        self.member(index, key, value, depth)?;
                     }
                 } else {
-                    for (index, (name, member)) in members.iter().enumerate() {
+                    for (index, (name, member)) in
+                        self.order.members(members).into_iter().enumerate()
+                    {
                         self.member(index, name, member, depth)?;
                     }
                 }

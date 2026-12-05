@@ -141,6 +141,10 @@ pub struct TransformFailed;
 pub enum ProjectionError {
     /// A callback failed without supplying a diagnostic.
     Failed,
+    /// The callback returned a nonfinite numeric value the host cannot carry in JSON.
+    NonfiniteNumber,
+    /// The callback returned an integer larger than the exact JSON writer can read back.
+    OversizedInteger,
     /// A structured refusal the writer checks before reporting.
     Refused(HistoryRefusal),
 }
@@ -359,7 +363,7 @@ pub(crate) struct Projection {
     /// The schemas the core ships: a `parley-vous.*` pair is held to these alone.
     shipped: Validator,
     /// The documents the run holds for a tool's own pairs.
-    documents: Vec<(String, String, Value)>,
+    documents: Vec<(String, String, crate::schema::HeldSchema)>,
     /// The `seq` the opening line took, once it has.
     pub(crate) opened: Option<u64>,
 }
@@ -394,7 +398,12 @@ impl Projection {
     }
 
     /// Holds `document` for the tool's pair `(id, version)`, in place of any held before.
-    pub(crate) fn hold_schema(&mut self, id: &str, version: &str, document: Value) {
+    pub(crate) fn hold_schema(
+        &mut self,
+        id: &str,
+        version: &str,
+        document: crate::schema::HeldSchema,
+    ) {
         self.documents
             .retain(|(i, v, _)| !(i == id && v == version));
         self.documents
@@ -403,14 +412,17 @@ impl Projection {
 
     /// The document a projected line of `(id, version)` is held to: the shipped one for a
     /// protocol pair, the run's for a tool's own.
-    fn document(&self, id: &str, version: &str) -> Option<&Value> {
+    fn evaluate(&self, id: &str, version: &str, value: &Value) -> Option<Declared> {
         if id.starts_with("parley-vous.") {
-            return self.shipped.document(id, version);
+            return self
+                .shipped
+                .document(id, version)
+                .map(|doc| evaluate_declared(doc, value));
         }
         self.documents
             .iter()
             .find(|(i, v, _)| i == id && v == version)
-            .map(|(_, _, document)| document)
+            .map(|(_, _, document)| document.evaluate(value))
     }
 
     /// A withheld line with its warning.
@@ -444,6 +456,28 @@ impl Projection {
         }))
     }
 
+    fn callback_failure(
+        &self,
+        error: ProjectionError,
+        secrets: &SecretSet,
+        seq: Option<u64>,
+    ) -> Projected {
+        match error {
+            ProjectionError::Refused(refusal) => self.refused(refusal, secrets, seq),
+            ProjectionError::Failed => self.withheld(WithholdCause::Failed, "failed", seq),
+            ProjectionError::NonfiniteNumber => self.withheld(
+                WithholdCause::Invalid,
+                "returned a number that is not finite",
+                seq,
+            ),
+            ProjectionError::OversizedInteger => self.withheld(
+                WithholdCause::Invalid,
+                "returned an integer of more than 4096 digits",
+                seq,
+            ),
+        }
+    }
+
     /// Projects one receipt line, `bytes` with its newline, under the run's declared `secrets`:
     /// the bytes to append, or the line withheld.
     pub(crate) fn project(
@@ -473,10 +507,7 @@ impl Projection {
             .transform
             .project_with_context(Value::Object(line.clone()), context)
         {
-            Err(ProjectionError::Refused(refusal)) => return self.refused(refusal, secrets, seq),
-            Err(ProjectionError::Failed) => {
-                return self.withheld(WithholdCause::Failed, "failed", seq);
-            }
+            Err(error) => return self.callback_failure(error, secrets, seq),
             Ok(None) => return Projected::Withheld(None),
             // Measured and, when too deep, taken apart without recursion, before anything else
             // walks or drops it: `serde_json` drops a value by recursing.
@@ -516,30 +547,28 @@ impl Projection {
                 );
             }
         };
-        let unchanged = out == line;
+        // JSON equality ignores member order. A reordered copy can introduce a secret
+        // spanning adjacent members even when every value is unchanged.
+        let unchanged = marked.text == text;
         // Rule 3. A record returned unchanged is the receipt's line, which the stream would carry
         // with no transform at all.
         if !unchanged && marked.discloses(secrets) {
             return self.withheld(
                 WithholdCause::Unredacted,
-                "returned a body that carries a declared secret value outside what it left as the receipt line had it",
+                "returned a body that carries a declared secret value outside the leaves and member names it left as the receipt line had them",
                 seq,
             );
         }
         // Rule 4.
         let (id, version) = pair_of(&envelope);
-        let Some(document) = self.document(&id, &version) else {
+        let out = Value::Object(out);
+        let Some(verdict) = self.evaluate(&id, &version, &out) else {
             return self.uncheckable(seq, id, version);
         };
-        let out = Value::Object(out);
-        match evaluate_declared(document, &out) {
+        match verdict {
             Declared::Valid => {}
             Declared::Invalid { .. } => {
-                return self.withheld(
-                    WithholdCause::Invalid,
-                    "returned a body that no longer validates against the schema for its pair",
-                    seq,
-                );
+                return self.invalid_projection(seq, id, version);
             }
             Declared::Undecided { .. } => return self.uncheckable(seq, id, version),
         }
@@ -565,6 +594,17 @@ impl Projection {
             seq,
             pair: None,
             numbers,
+            name: self.identity.name.clone(),
+        }))
+    }
+
+    fn invalid_projection(&self, seq: Option<u64>, id: String, version: String) -> Projected {
+        Projected::Withheld(Some(WithheldLine {
+            diagnostic: Diagnostic::Writer(WithholdCause::Invalid),
+            why: "returned a body that no longer validates against the schema for its pair",
+            seq,
+            pair: Some((id, version)),
+            numbers: Vec::new(),
             name: self.identity.name.clone(),
         }))
     }
@@ -626,6 +666,11 @@ impl WithheldLine {
             .map_or_else(|| String::from("?"), |seq| alloc::format!("{seq}"));
         let name = &self.name;
         let why = self.why;
+        let pair = || {
+            self.pair
+                .as_ref()
+                .map_or_else(String::new, |(i, v)| alloc::format!(" ({i}@{v})"))
+        };
         match &self.diagnostic {
             Diagnostic::Callback(refusal) => refusal.problem.clone(),
             Diagnostic::Writer(WithholdCause::NumberUnrepresentable) => {
@@ -648,10 +693,7 @@ impl WithheldLine {
                 )
             }
             Diagnostic::Writer(WithholdCause::Uncheckable) => {
-                let pair = self
-                    .pair
-                    .as_ref()
-                    .map_or_else(String::new, |(i, v)| alloc::format!(" ({i}@{v})"));
+                let pair = pair();
                 alloc::format!(
                     "seq {seq} {why}{pair}, so the projection by {name} could not be re-validated and that line is not on the shared stream; the receipt is unaffected"
                 )
@@ -660,8 +702,9 @@ impl WithheldLine {
                 "the history transform {name} {why} on seq {seq}; that line is not on the shared stream and the receipt is unaffected"
             ),
             Diagnostic::Writer(WithholdCause::Invalid | WithholdCause::Unredacted) => {
+                let pair = pair();
                 alloc::format!(
-                    "the history transform {name} {why} for seq {seq}; that line is not on the shared stream and the receipt is unaffected"
+                    "the history transform {name} {why}{pair} for seq {seq}; that line is not on the shared stream and the receipt is unaffected"
                 )
             }
         }
@@ -1013,8 +1056,8 @@ mod tests {
             Box::new(transform),
         );
         let text = concat!(
-            r#"{"event":"result","t":1796181228333,"seq":5,"run":"01KBG0000000000000000000000","#,
-            r#""value":0.10000000000000001,"_schema":{"id":"x.result","version":"1.0.0"}}"#,
+            r#"{"event":"result","t":1,"seq":77,"run":"01KBG0000000000000000000000","#,
+            r#""value":0.10000000000000001,"_schema":{"id":"t.any","version":"1.0.0"}}"#,
             "\n"
         );
         let Projected::Withheld(Some(withheld)) = projection.project(
@@ -1029,7 +1072,10 @@ mod tests {
             "the transform is never handed the record"
         );
         assert_eq!(withheld.cause(), WithholdCause::NumberUnrepresentable);
-        assert_eq!(withheld.seq, Some(5));
+        assert_eq!(withheld.seq, Some(77));
+        assert_eq!(withheld.code(), "history.number_unrepresentable");
+        assert!(withheld.problem().contains("seq 77"));
+        assert!(withheld.problem().contains("0.10000000000000001"));
         assert_eq!(withheld.numbers, ["0.10000000000000001"]);
     }
 }

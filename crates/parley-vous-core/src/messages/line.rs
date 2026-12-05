@@ -82,6 +82,19 @@ impl core::error::Error for LineError {
 /// member name, which no type reads; [`LineError::Json`] when the line is not JSON or does not
 /// fit `T`.
 pub fn from_line<T: DeserializeOwned>(line: &str) -> Result<T, LineError> {
+    let sorted = serde_json::to_string(&sorted_value(line)?).map_err(LineError::Json)?;
+    serde_json::from_str(&sorted).map_err(LineError::Json)
+}
+
+/// Reads a free JSON value with the lexical ordering used by native messages.
+pub(crate) fn sorted_value(line: &str) -> Result<serde_json::Value, LineError> {
+    let mut value: serde_json::Value = from_ordered_line(line)?;
+    value.sort_all_objects();
+    Ok(value)
+}
+
+/// Reads an object whose caller exposes source member order, with the same key checks.
+pub(crate) fn from_ordered_line<T: DeserializeOwned>(line: &str) -> Result<T, LineError> {
     match first_fault(line) {
         Some(Fault::Reserved) => return Err(LineError::ReservedKey),
         Some(Fault::Duplicate(key)) => return Err(LineError::DuplicateKey(key)),

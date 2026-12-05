@@ -44,6 +44,32 @@ fn code(result: &Value) -> &str {
     result["outcome"]["code"].as_str().unwrap()
 }
 
+#[test]
+fn planning_selects_only_user_arguments_and_sources_without_a_host() {
+    let declaration = COUNT.replace(
+        r#"["--token"]"#,
+        r#"["--token","wallet","TOKEN","keychain","wallet"]"#,
+    );
+    let plan = value(Bridge::plan_invocation(
+        declaration.as_bytes(),
+        br#"{"argv":["--dry-run","count","value","--","--help"]}"#,
+    ));
+    assert_eq!(code(&plan), "invocation.planned");
+    assert_eq!(
+        plan["selection"],
+        json!({"command":"count","args":["value","--help"],"sources":["wallet","keychain"],"dryRun":true,"human":false})
+    );
+    let unknown = value(Bridge::plan_invocation(
+        PAIR.as_bytes(),
+        br#"{"argv":["--human","unknown"]}"#,
+    ));
+    assert_eq!(code(&unknown), "startup.unknown_command");
+    assert_eq!(unknown["humanOnFailure"], true);
+    assert!(unknown.get("selection").is_none());
+    let malformed = value(Bridge::plan_invocation(PAIR.as_bytes(), b"{}"));
+    assert_eq!(code(&malformed), "bridge.payload_invalid");
+}
+
 fn pointers(result: &Value) -> Vec<&str> {
     result["outcome"]["pointers"]
         .as_array()
@@ -168,6 +194,54 @@ fn identity_reports_the_core_version_and_the_manifests_two_digests() {
 // ---------------------------------------------------------------------------------------------
 // start
 // ---------------------------------------------------------------------------------------------
+
+#[test]
+fn pending_start_owns_one_reservation_and_rejects_out_of_order_calls() {
+    let (mut bridge, mut world) = (Bridge::new(), World::new());
+    let ident = value(bridge.identify_start(
+        &mut world.host(),
+        COUNT.as_bytes(),
+        br#"{"argv":["count"]}"#,
+    ));
+    assert_eq!(code(&ident), "run.identified");
+    let handle = u32::try_from(ident["run"].as_u64().unwrap()).unwrap();
+    assert_eq!(
+        code(&value(bridge.complete_start(
+            &mut world.host(),
+            handle,
+            b"{}"
+        ))),
+        "bridge.start_phase"
+    );
+    assert_eq!(
+        code(&value(bridge.reserve_start(&mut world.host(), handle))),
+        "run.reserved"
+    );
+    assert_eq!(
+        code(&value(bridge.reserve_start(&mut world.host(), handle))),
+        "bridge.start_phase"
+    );
+    assert_eq!(world.stdout(), "");
+    assert_eq!(
+        code(&value(bridge.complete_start(
+            &mut world.host(),
+            handle,
+            br#"{"presentSources":["unknown"]}"#
+        ))),
+        "bridge.payload_invalid"
+    );
+    let opened = value(bridge.complete_start(&mut world.host(), handle, b"{}"));
+    assert_eq!(code(&opened), "run.started");
+    assert_eq!(opened["run"], ident["run"]);
+    assert_eq!(
+        code(&value(bridge.abort(&mut world.fs, handle))),
+        "run.aborted"
+    );
+    assert_eq!(
+        code(&value(bridge.reserve_start(&mut world.host(), handle))),
+        "bridge.unknown_handle"
+    );
+}
 
 #[test]
 fn start_returns_the_open_runs_handle_and_the_bootstrap_line_it_wrote() {
@@ -605,6 +679,37 @@ fn a_query_of_another_schema_pair_is_unknown_schema() {
 }
 
 #[test]
+fn ranked_and_open_reads_need_a_dispatcher_for_a_validator_slot() {
+    let mut world = World::new();
+    let mut request: Value = serde_json::from_str(QUERY).unwrap();
+    request["load"] = json!({"validatorSlot":1});
+    let ranked = value(Bridge::read(
+        &mut world.host(),
+        request.to_string().as_bytes(),
+    ));
+    assert_eq!(
+        (code(&ranked), pointers(&ranked)),
+        ("bridge.callback_unavailable", vec!["/load/validatorSlot"])
+    );
+    request["query"]["records"] = json!([{"run":"other","seq":0}]);
+    let missing = value(Bridge::read(
+        &mut world.host(),
+        request.to_string().as_bytes(),
+    ));
+    assert_eq!(
+        (code(&missing), pointers(&missing)),
+        ("bridge.callback_unavailable", vec!["/load/validatorSlot"])
+    );
+    assert_eq!(world.stdout(), "");
+    let bridge = Bridge::with_callbacks(|_, _| b"{}".to_vec());
+    let malformed =
+        value(bridge.read_with_callbacks(&mut world.host(), request.to_string().as_bytes()));
+    assert_eq!(code(&malformed), "read.validator_failed");
+    assert_eq!(malformed["status"], 2);
+    assert_eq!(malformed["recorded"], true);
+}
+
+#[test]
 fn every_payload_schema_is_inside_the_evaluators_subset() {
     // The core holds a payload to its generated schema with its own evaluator, which leaves a
     // construct outside its subset undecided; a payload schema with one would refuse every payload.
@@ -621,7 +726,7 @@ fn every_payload_schema_is_inside_the_evaluators_subset() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 17, "all seventeen bridge payload schemas");
+    assert_eq!(seen, 28, "all bridge payload schemas");
 }
 
 #[test]

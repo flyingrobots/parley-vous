@@ -7,9 +7,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use super::defect::{Defect, DefectCode};
-use super::file::{
-    FileRead, ReadError, ReadOptions, Source, defect, read_receipt_file, run_of_file_name,
-};
+use super::file::{FileRead, ReadError, ReadOptions, Source, defect, run_of_file_name};
 pub use crate::location::{LocateError, Where, repo_receipt_dir, resolve_cwd, state_receipt_dir};
 use crate::location::{join, normalise};
 use crate::port::{EntryKind, Environment, Filesystem, FsError, FsErrorKind};
@@ -314,7 +312,7 @@ pub fn locate_receipt_files(
     })
 }
 
-/// [`locate_receipt_files`], then every file read through [`read_receipt_file`]. One file that
+/// [`locate_receipt_files`], then every file read through [`super::read_receipt_file`]. One file that
 /// cannot be read does not lose the others: it is in `unreadable`.
 ///
 /// # Errors
@@ -325,6 +323,15 @@ pub fn read_located(
     env: &impl Environment,
     opts: &LocateOptions,
 ) -> Result<Loaded, LocateError> {
+    read_located_for(fs, env, opts, super::NumberProfile::Exact)
+}
+
+pub(super) fn read_located_for(
+    fs: &impl Filesystem,
+    env: &impl Environment,
+    opts: &LocateOptions,
+    numbers: super::NumberProfile<'_>,
+) -> Result<Loaded, LocateError> {
     let located = locate_receipt_files(fs, env, opts)?;
     let mut reads = Vec::new();
     let mut unreadable = Vec::new();
@@ -334,9 +341,25 @@ pub fn read_located(
             Where::Repo | Where::State => Source::Receipt,
         };
         let read_opts = ReadOptions { cwd: None, source };
-        match read_receipt_file(fs, env, &file.path, &read_opts) {
+        match super::file::read_file_for(fs, env, &file.path, &read_opts, numbers) {
             Ok(read) => reads.push((file.kind, read)),
-            Err(e) => unreadable.push((file.kind, e)),
+            Err(e) => {
+                // A complete custom-validator read lists a failed source at its original
+                // position, with zero lines. Its diagnostic is carried in unreadable.
+                if numbers.validator().is_some()
+                    && let ReadError::Unreadable { defect, .. } = &e
+                {
+                    reads.push((
+                        file.kind,
+                        FileRead {
+                            path: file.path.clone(),
+                            run: defect.run.clone(),
+                            ..FileRead::default()
+                        },
+                    ));
+                }
+                unreadable.push((file.kind, e));
+            }
         }
     }
     Ok(Loaded {

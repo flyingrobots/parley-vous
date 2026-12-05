@@ -69,6 +69,60 @@
       },
       "description": "What happened: the record was written, or why it was not."
     },
+    "withheld": {
+      "type": "object",
+      "required": [
+        "schema",
+        "problem",
+        "at",
+        "redacted"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "type": "object",
+          "required": [
+            "id",
+            "version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The schema's id, as given."
+            },
+            "version": {
+              "type": "string",
+              "description": "The schema's version, as given."
+            }
+          },
+          "description": "The withheld record's schema identity with declared secrets replaced."
+        },
+        "problem": {
+          "type": "string",
+          "description": "The explanation written on the error line."
+        },
+        "at": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The invalid fields, in the same form as the emitted diagnostic."
+        },
+        "redacted": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The fields the writer scrubbed."
+        },
+        "construct": {
+          "type": "string",
+          "description": "The schema construct the writer could not evaluate, when safe to disclose."
+        }
+      },
+      "description": "The scrubbed diagnostic for an emit withheld by schema checking."
+    },
     "line": {
       "type": "object",
       "description": "The line as the run wrote it, with its t, seq and run, after redaction; absent when nothing was written."

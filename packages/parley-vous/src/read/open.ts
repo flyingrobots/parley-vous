@@ -31,12 +31,13 @@
 // compared with the stored bytes before the record is restored (§5), and this module reports the
 // loader's resolution rather than reading the file a second time.
 import { resolve } from "node:path";
-import { defineTool, exactText, main, parseExact } from "../write/index.ts";
+import { openWithCore } from "../core/reader-open.ts";
+import { planWithCore } from "../core/reader-plan.ts";
+import { exactText } from "../write/index.ts";
 import type { RecordRef } from "./digest.ts";
-import { BEYOND_READER_LIMIT, NUMBER_UNREPRESENTABLE, loadReceipts, type Bundle, type Load, type LoadedRecord, type Replay, type SidecarResolution } from "./load.ts";
-import { repoReceiptDir, stateReceiptDir } from "./locate.ts";
+import { BEYOND_READER_LIMIT, NUMBER_UNREPRESENTABLE, type Bundle, type Load, type LoadedRecord, type Replay, type SidecarResolution } from "./load.ts";
 import {
-  Deadline, MONOTONIC, NO_RETENTION, QUERY_SCHEMA, READER, Tee, declineOnRun, planQuery, queryRecord, shipped,
+  MONOTONIC,
   type AcceptedQuery, type Asker, type BudgetDecline, type QueryOptions, type QueryRefusal, type QueryRequest, type QueryWindow, type View,
 } from "./query.ts";
 
@@ -163,10 +164,6 @@ export type OpenOutcome = OpenAnswer | OpenDeclined | OpenRefused;
 export type OpenOptions = QueryOptions;
 
 
-const isRef = (r: { readonly run?: unknown; readonly seq?: unknown }): boolean =>
-  r !== null && typeof r === "object" && typeof r.run === "string" && r.run.length > 0
-  && typeof r.seq === "number" && Number.isInteger(r.seq) && r.seq >= 0;
-
 export type OpenPlan = { readonly refused: false; readonly query: AcceptedQuery; readonly records: readonly RecordRef[] } | OpenRefused;
 
 /**
@@ -174,37 +171,7 @@ export type OpenPlan = { readonly refused: false; readonly query: AcceptedQuery;
  * the window and the note, and two of its own for the ids.
  */
 export function planOpen(request: OpenRequest): OpenPlan {
-  const ids = request.records;
-  // The record bound is the ids: one record per id asked, stated rather than defaulted. A byte
-  // bound is the caller's, and is validated by the query's own rule for a budget.
-  const n = Array.isArray(ids) && ids.length > 0 ? ids.length : 1;
-  const bytes = request.budget?.bytes;
-  const ms = request.budget?.ms;
-  const plan = planQuery({
-    ...(request.asker === undefined ? {} : { asker: request.asker }),
-    ...(request.view === undefined ? {} : { view: request.view }),
-    ...(request.window === undefined ? {} : { window: request.window }),
-    ...(request.note === undefined ? {} : { note: request.note }),
-    budget: { records: n, ...(bytes === undefined ? {} : { bytes }), ...(ms === undefined ? {} : { ms }) },
-  });
-  const refusals: OpenRefusal[] = plan.refused ? [...plan.refusals] : [];
-  if (!Array.isArray(ids) || ids.length === 0) {
-    refusals.push({
-      code: "open.records_missing", field: "records",
-      problem: "the drill-down names no records to open",
-      remedy: "name at least one record by (run, seq), as a parley-vous.lens names them in its records",
-      section: "§9",
-    });
-  } else if (!ids.every(isRef)) {
-    refusals.push({
-      code: "open.records_invalid", field: "records",
-      problem: "a record is not named by a non-empty run and a non-negative integer seq",
-      remedy: "name each record as {run, seq}, exactly as a parley-vous.lens carries it",
-      section: "§1.3",
-    });
-  }
-  if (refusals.length > 0 || plan.refused || !Array.isArray(ids)) return { refused: true, refusals };
-  return { refused: false, query: plan.query, records: ids.map((r) => ({ run: r.run as string, seq: r.seq as number })) };
+  return planWithCore(request);
 }
 
 /**
@@ -324,130 +291,5 @@ export async function openRecords(request: OpenRequest, opts: OpenOptions = {}):
   const cwd = resolve(opts.cwd ?? process.cwd());
   const plan = planOpen({ ...request, asker: { ...request.asker, cwd: request.asker?.cwd ?? cwd } });
   if (plan.refused) return plan;
-  const { query, records: ids } = plan;
-  const deadline = new Deadline(query.budget.ms, clock, started);
-  const budget = { records: ids.length, ...(query.budget.bytes === undefined ? {} : { bytes: query.budget.bytes }), ...(query.budget.ms === undefined ? {} : { ms: query.budget.ms }) };
-
-  const env = opts.env ?? process.env;
-  const stdout = new Tee(opts.stdout);
-  const stderr = new Tee(opts.stderr);
-  const identity = opts.tool ?? READER;
-
-  const spec = defineTool({
-    name: identity.name,
-    version: identity.version,
-    commands: {
-      open: {
-        intent: "Open records by (run, seq) from this working directory's receipt bundles, and record the drill-down",
-        effects: {
-          reads: [`${repoReceiptDir(cwd)}/*`, `${stateReceiptDir({ ...opts, cwd })}/*`],
-          writes: [],
-          network: false,
-          idempotent: true,
-        },
-        secrets: [],
-        emits: [shipped(QUERY_SCHEMA)],
-      },
-    },
-    retention: { count: NO_RETENTION },
-  });
-
-  let answer: Omit<OpenAnswer, "status" | "lines"> | Omit<OpenDeclined, "status" | "lines"> | undefined;
-  const status = await main(spec, [spec.name, "open"], (run) => {
-    const seq = run.result({ ...queryRecord(query), records: ids }, QUERY_SCHEMA);
-    run.step(
-      `recorded the drill-down into ${ids.length} record(s) before opening them`,
-      "spec §9: reading history is an act, so opening records is recorded like any other read, and the next reader can see which records were opened (flyingrobots/parley#51)",
-      { view: query.view, window: query.window, asked: ids.length },
-    );
-
-    const load = loadReceipts({ cwd, env, ...(opts.home === undefined ? {} : { home: opts.home }), ...(opts.sidecars === undefined ? {} : { sidecars: opts.sidecars }), ...(opts.validate === undefined ? {} : { validate: opts.validate }), ...(opts.history === undefined ? {} : { history: opts.history }) });
-    // A read does not answer itself: its own bundle is not among those an id can resolve to.
-    const recorded = {
-      refused: false as const, declined: true as const,
-      run: run.id, receipt: run.receiptPath, query: { run: run.id, seq },
-      asker: query.asker, view: query.view, window: query.window,
-      ...(query.note === undefined ? {} : { note: query.note }),
-      budget, records: ids, load,
-    };
-    const afterLoad = deadline.check();
-    if (afterLoad.passed) {
-      answer = { ...recorded, decline: declineOnRun(run, budget, "load", false, { elapsed: afterLoad.elapsed }) };
-      return;
-    }
-    const bundles = new Map(load.bundles.filter((b) => b.run !== run.id).map((b) => [b.run, b]));
-    const opened = applyBudget(ids.map((id) => openOne(id, bundles)), query.budget.bytes);
-    const afterOpen = deadline.check();
-    if (afterOpen.passed) {
-      answer = { ...recorded, decline: declineOnRun(run, budget, "open", true, { elapsed: afterOpen.elapsed }) };
-      return;
-    }
-    const count = (k: OpenOutcomeKind) => opened.filter((o) => o.outcome === k).length;
-    const counts = {
-      asked: ids.length,
-      opened: count("opened"),
-      overBudget: count("over_budget"),
-      sidecarUnavailable: count("sidecar_unavailable"),
-      runNotFound: count("run_not_found"),
-      seqNotFound: count("seq_not_found"),
-    };
-
-    run.step(
-      `opened ${counts.opened} of ${counts.asked} record(s)`,
-      "an id that does not resolve, or whose sidecar cannot be established, is that id's outcome rather than a failure of the read: one broken id must not lose the others",
-      {
-        asked: counts.asked, opened: counts.opened, over_budget: counts.overBudget, sidecar_unavailable: counts.sidecarUnavailable,
-        run_not_found: counts.runNotFound, seq_not_found: counts.seqNotFound,
-        replay_unavailable: opened.filter((o) => o.bundle?.replay.unavailable === true).length,
-      },
-    );
-
-    answer = {
-      refused: false,
-      declined: false,
-      run: run.id,
-      receipt: run.receiptPath,
-      query: { run: run.id, seq },
-      asker: query.asker,
-      view: query.view,
-      window: query.window,
-      ...(query.note === undefined ? {} : { note: query.note }),
-      budget,
-      records: ids,
-      opened,
-      counts,
-      load,
-    };
-  }, {
-    cwd,
-    env,
-    ...(opts.home === undefined ? {} : { home: opts.home }),
-    ...(opts.session === undefined ? {} : { session: opts.session }),
-    ...(opts.now === undefined ? {} : { now: opts.now }),
-    stdout,
-    stderr,
-    // What enters `inv` is the question (§2.2): the ids, the view and the window, with the asker's
-    // tool and task. `asker.cwd` moves with the process, so it is left out, as a query leaves it.
-    resolved: () => ({
-      command: "open",
-      records: ids,
-      view: query.view,
-      window: query.window,
-      ...(query.budget.bytes === undefined && query.budget.ms === undefined ? {} : {
-        budget: {
-          ...(query.budget.bytes === undefined ? {} : { bytes: query.budget.bytes }),
-          ...(query.budget.ms === undefined ? {} : { ms: query.budget.ms }),
-        },
-      }),
-      asker: { tool: query.asker.tool, ...(query.asker.task === undefined ? {} : { task: query.asker.task }) },
-    }),
-  });
-
-  const lines = stdout.lines
-    // Parsed as the loader parses a receipt line, so a `bigint` the read wrote comes back as one.
-    .map((l) => { try { const parsed = parseExact(l); return parsed.ok ? parsed.value as Record<string, unknown> : null; } catch { return null; } })
-    .filter((l): l is Record<string, unknown> => l !== null);
-
-  if (!answer) throw new Error(`the drill-down did not complete: status ${status}; see the receipt it recorded`);
-  return { ...answer, lines, status };
+  return openWithCore(plan, cwd, started, opts);
 }

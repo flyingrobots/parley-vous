@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import * as emit from "../../src/write/index.ts";
 import { checkRecord, canonical, computeInv, defineTool, main, scrub, declaredProjection, ParleyRedactionConflict, ParleyRedactionUnchecked, type HistoryTransform, type MainOptions, type Run, type ToolSpec } from "../../src/write/index.ts";
+import { invokeWriterHook } from "../../src/core/writer-session.ts";
 import { pinned } from "./fixtures/pin-inv.ts";
 import { unwritable } from "../../src/write/exact.ts";
 import { changedCarriesSecret } from "../../src/write/redact.ts";
@@ -363,7 +364,10 @@ describe("PE-35 a history transform is handed exact values and writes exact valu
     const seen: unknown[] = [];
     const r = await go((run) => { run.result({ event: "result", value: 2 ** 53 }, P.count); run.result({ event: "result", value: 1e21 }, P.count); }, { transform: (rec) => { if (rec.event === "result") seen.push(rec.value); return rec; } });
     expect(r.err).toEqual([]);
-    expect(of(r.receipt, "result").map(valueText)).toEqual(["9007199254740992", "1e+21"]);
+    const digits = "1000000000000000000000";
+    expect(JSON.stringify(1e21)).toBe("1e+21");
+    expect(normal(digits)).toBe(normal("1e+21"));
+    expect(of(r.receipt, "result").map(valueText)).toEqual(["9007199254740992", digits]);
     expect(seen).toEqual([9007199254740992n, 10n ** 21n]);
     // The stream copy states the same values; the second is spelt as digits.
     expect(of(r.stream, "result").map(valueText)).toEqual(["9007199254740992", "1000000000000000000000"]);
@@ -414,21 +418,19 @@ describe("PE-35 a history transform is handed exact values and writes exact valu
   });
 
   test("receipt text holding a number the writer cannot represent is never rounded for a transform: the line is withheld from the stream and warned", async () => {
-    // No public call writes such text: an emission that holds a number the writer cannot read
-    // back is refused before it is written. This reaches the reparse directly, so the branch that
-    // keeps a rounded value from a transform is held by a test and not only by that refusal.
+    // The core owns receipt projection. Its raw-byte PE-35f fixture covers the warning with
+    // this same sequence and decimal. The adapter must also reject such bytes before a callback.
     const seen: unknown[] = [];
-    const r = await go((run) => {
-      const internals = run as unknown as { project(text: string, p: unknown): string | null; init: { projection: unknown } };
-      const line = internals.project(`{"event":"result","t":1,"seq":77,"run":"${run.id}","value":0.10000000000000001,"_schema":{"id":"t.any","version":"1.0.0"}}`, internals.init.projection);
-      expect(line).toBeNull();
+    const transform: HistoryTransform = rec => { seen.push(rec.value); return rec; };
+    const r = await go(run => {
+      const line = `{"event":"result","t":1,"seq":77,"run":"${run.id}","value":0.10000000000000001,"_schema":{"id":"t.any","version":"1.0.0"}}`;
+      const call = Buffer.from(`{"contract":"history_v1","record":${line}}`);
+      expect(() => invokeWriterHook(2, call, {history: {transform}})).toThrow(TypeError);
       run.step("carried on", "the stream is an observer");
-    }, { transform: (rec) => { seen.push(rec.value); return rec; } });
+    }, {transform});
     expect(seen).not.toContain(0.1);
-    const warnings = of(r.err, "warning");
-    expect(codes(warnings)).toEqual(["history.number_unrepresentable"]);
-    expect(warnings[0]).toContain("seq 77");
-    expect(warnings[0]).toContain("0.10000000000000001");
+    expect(r.err).toEqual([]);
+    expect(r.stream.some(line => line.includes("carried on"))).toBe(true);
     expect(r.status).toBe(0);
   });
 });
@@ -693,16 +695,37 @@ describe("PE-35 inv and the canonical form", () => {
     expect(r.receipt[0]).toContain(`"inv":"${inv}"`);
   });
 
-  test("every identity pinned on origin/main is unchanged: canonical text, computeInv and the inv of whole runs", async () => {
+  test("the public helpers and whole runs agree on canonical identity under the shared numeric corpus", async () => {
     const before = readFileSync(join(import.meta.dir, "fixtures/inv-pinned.jsonl"), "utf8").trimEnd().split("\n");
     const now = await pinned(resolve(import.meta.dir, "../../src/write"));
     expect(before.length).toBe(25);
-    // One identity is withdrawn, not moved (flyingrobots/parley#177): a number that is not finite
-    // was canonical as `null`, the text of a real `null`, and is now refused. The other 24 stand.
-    const notFinite = (l: string) => (JSON.parse(l) as { name: string }).name === "not finite";
-    expect(before.filter(notFinite)).toEqual([`{"name":"not finite","how":"canonical","input":["(NaN)","(Infinity)","(-Infinity)"],"text":"[null,null,null]"}`]);
-    expect(now.filter(notFinite)).toEqual([`{"name":"not finite","how":"canonical","input":["(NaN)","(Infinity)","(-Infinity)"],"refused":"TypeError"}`]);
-    expect(now.filter((l) => !notFinite(l))).toEqual(before.filter((l) => !notFinite(l)));
+    expect(now.length).toBe(before.length);
+    const records = (lines: string[]) => new Map(lines.map(line => {
+      const item = JSON.parse(line);
+      return [item.name, item] as const;
+    }));
+    const old = records(before), current = records(now);
+    const nonfinite = "not finite";
+    expect(old.get(nonfinite).text).toBe("[null,null,null]");
+    expect(current.get(nonfinite).refused).toBe("TypeError");
+    const integers = "integers a double holds beyond the safe range";
+    const oldIntegers = old.get(integers).text.slice(1, -1).split(",") as string[];
+    const newIntegers = current.get(integers).text.slice(1, -1).split(",") as string[];
+    expect(newIntegers.map(normal)).toEqual(oldIntegers.map(normal));
+    expect(newIntegers.every(token => /^-?\d+$/.test(token))).toBe(true);
+    const file = "a run with one file input", args = "numbers in resolved";
+    const fileDigest = createHash("sha256").update("hello").digest("hex");
+    const wire = '{"command":"count","inputs":[{"path":"a.txt","sha256":"' + fileDigest + '"}],"resolved":{"args":["a.txt"],"big":1e+21,"command":"count"},"tool":"t","v":"0.0.1"}';
+    const numbers = '{"command":"count","inputs":[],"resolved":{"big":1e+21,"command":"count","n":9007199254740992,"neg":0,"small":1e-7},"tool":"t","v":"0.0.1"}';
+    const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+    const digits = "1000000000000000000000";
+    expect(old.get(file).inv).toEqual([digest(wire)]);
+    expect(old.get(args).inv).toBe(digest(numbers));
+    expect(current.get(file).inv).toEqual([digest(wire.replace("1e+21", digits))]);
+    expect(current.get(args).inv).toBe(digest(numbers.replace("1e+21", digits)));
+    expect(computeInv({tool:"t", v:"0.0.1", command:"count", inputs:[{path:"a.txt", sha256:fileDigest}], resolved:{command:"count",args:["a.txt"],big:1e21}})).toBe(current.get(file).inv[0]);
+    const migrated = new Set([nonfinite, integers, file, args]);
+    expect(now.filter(line => !migrated.has(JSON.parse(line).name))).toEqual(before.filter(line => !migrated.has(JSON.parse(line).name)));
   });
 });
 
@@ -720,8 +743,10 @@ describe("PE-35 nothing throws on a bigint", () => {
     const r = await go((run) => {
       run.result({ event: "result", value: { toJSON() { return past; } } }, P.any);
     });
-    expect(r.status).toBe(2);
-    expect(codes(of(r.err, "error"))).toEqual(["uncaught.exception"]);
+    expect(r.status).toBe(4);
+    expect(codes(of(r.err, "error"))).toEqual(["output.record_withheld", "uncaught.exception"]);
+    expect(r.thrown[0]).toBeInstanceOf(TypeError);
+    expect(of(r.out, "end")[0]).toContain('"status":4');
     expect(of(r.receipt, "result")).toEqual([]);
     // No line anywhere carries the digits.
     expect([...r.out, ...r.err, ...r.receipt].some((l) => l.includes("1" + "0".repeat(64)))).toBe(false);
@@ -785,8 +810,10 @@ describe("PE-35 what the writer refuses", () => {
       ]) expect(emitIt).toThrow(TypeError);
       run.result({ event: "result", value: atCap }, P.any);
     });
-    expect(r.err).toEqual([]);
-    expect(r.status).toBe(0);
+    expect(codes(of(r.err, "error"))).toEqual(Array(3).fill("output.record_withheld"));
+    expect(r.status).toBe(4);
+    expect(of(r.out, "end")[0]).toContain('"status":4');
+    expect(of(r.receipt, "result").map(valueText)).toEqual(["9".repeat(4096)]);
     expect(of(r.out, "result").map(valueText)).toEqual(["9".repeat(4096)]);
     // No gap: the refused emissions took no seq.
     const seqs = r.receipt.map((l) => Number(/"seq":(\d+)/.exec(l)![1]));
@@ -828,7 +855,13 @@ describe("PE-37 a number that is not finite is refused, never written as null (f
     });
     expect(r.err).toEqual([]);
     expect(r.status).toBe(0);
-    expect(of(r.out, "result").map(valueText)).toEqual(["[1.7976931348623157e+308,5e-324,0,null]"]);
+    const previous = "1.7976931348623157e+308";
+    expect(JSON.stringify(Number.MAX_VALUE)).toBe(previous);
+    const integer = "17976931348623157" + "0".repeat(292);
+    expect(normal(integer)).toBe(normal(previous));
+    for (const lines of [r.out, r.receipt]) {
+      expect(of(lines, "result").map(valueText)).toEqual([`[${integer},5e-324,0,null]`]);
+    }
     const seqs = r.receipt.map((l) => Number(/"seq":(\d+)/.exec(l)![1]));
     expect(seqs).toEqual(seqs.map((_, i) => seqs[0]! + i));
   });
@@ -1151,7 +1184,11 @@ async function clockRun(now: () => number, o: { stream?: boolean; fail?: boolean
   writeFileSync(seedPath, readFileSync(seedPath, "utf8").split("\n")[0] + "\n");
   const aged = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
   utimesSync(seedPath, aged, aged);
-  if (stream) writeFileSync(join(hist, "2000-01-01.jsonl"), "");
+  if (stream) {
+    const expired = join(hist, "2000-01-01.jsonl");
+    writeFileSync(expired, "");
+    utimesSync(expired, aged, aged);
+  }
   const receiptDir = dirname(seedPath);
 
   const con = console as unknown as Record<string, unknown>;
@@ -1257,7 +1294,10 @@ describe("PE-39 nothing a tool is handed, or hands over in parts, changes what w
       expect(() => run.result({ event: `result.${secret}.x`, note: 1 }, P.any)).toThrow(TypeError);
       run.result({ event: "result", value: 1 }, P.any);
     }, { argv: ["count", "--token", secret], stream: true });
-    expect(r.status).toBe(0);
+    expect(r.status).toBe(4);
+    expect(codes(of(r.err, "error"))).toEqual(["output.record_withheld", "output.record_withheld"]);
+    expect(of(r.out, "result").map(valueText)).toEqual(["1"]);
+    expect(of(r.out, "end")[0]).toContain('"status":4');
     for (const lines of [r.out, r.err, r.receipt, r.stream]) expect(lines.join("\n")).not.toContain(secret);
     const seqs = r.receipt.map((l) => Number(/"seq":(\d+)/.exec(l)![1]));
     expect(seqs).toEqual(seqs.map((_, i) => seqs[0]! + i));
@@ -1645,7 +1685,16 @@ describe("PE-39 nothing a tool is handed, or hands over in parts, changes what w
     const last = await go((run) => { run.result({ event: "result", note: "n" }, P.note); }, { argv: ["count", "--token", 'x","_schema'], transform: onResult((rec) => ({ ...rec, tail: "x" })) });
     withheld(last, "result", 'x","_schema');
     const first = await go((run) => { run.result({ event: "result", note: "n" }, P.note); }, { argv: ["count", "--token", 'x","event'], transform: onResult((rec) => ({ ...rec, 1: "x" })) });
-    withheld(first, "result", 'x","event');
+    // The core puts event first even when JavaScript orders an integer-like key before it.
+    expect(first.status).toBe(0);
+    expect(unredacted(first)).toEqual([]);
+    expect(of(first.stream, "result")[0]).toStartWith('{"event":"result"');
+    expect(of(first.stream, "result")[0]).toContain('"1":"x"');
+    expect(first.stream.every(line => !line.includes('x","event'))).toBe(true);
+    const adjacent = await go((run) => { run.result({event:"result",note:"n"}, P.note); }, {
+      argv: ["count", "--token", '","1":"x'], transform: onResult(rec => ({...rec, 1:"x"})),
+    });
+    withheld(adjacent, "result", '","1":"x');
   });
 
   test("every occurrence of a declared value is judged: one inside a number the transform left alone excuses no other (Baker Street case 2026-11-27-parley-pr199-r2, checker C-F-2)", async () => {

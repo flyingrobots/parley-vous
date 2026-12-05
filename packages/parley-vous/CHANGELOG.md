@@ -12,11 +12,34 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ### Added
 
+- The internal npm adapter can start a prepared invocation with its bundled WebAssembly core, run a JavaScript handler, capture console calls and exceptions, and settle late inputs. The public writer uses the same core session for ordinary and interactive invocations. The Node filesystem host also lacks the held directory handles required for shared history (flyingrobots/parley-vous#243).
+
 - `mainInteractive` routes terminal-bound protocol streams to private files while an application uses its controlling terminal for display, keys, and resize. The packed `parley-vous/write` export includes a Node 22 JavaScript entry (flyingrobots/parley-vous#360).
 
 - **The generated message types, as `Messages`** (flyingrobots/parley-vous#120). `parley-vous`, `parley-vous/write` and `parley-vous/read` export `Messages`, the protocol's message types generated from the SDL (`src/messages.generated.ts`): one type per message and `Messages.Line`, their union. Leaving out a required field, naming the wrong `event` or `_schema`, or putting `null` where a schema forbids it is a compile error (`test/messages.types.test.ts`, run by `bun run typecheck`). Types only: nothing is checked at run time that was not before.
 
 ### Changed
+
+- `loadReceipts`, `readReceiptFile` and `readHistorySegment` now use the shared core. If a receipt contains malformed JSON followed by a valid zero-status `end`, the run reports termination and `replay.unavailable` is true with the reason `line.quarantined`. Earlier package versions reported replay available in this case.
+
+- Receipt heads and command discovery declare the repository and state-fallback bookkeeping scopes, plus an explicit `append` for the selected receipt directory. Both outputs use the same scopes when a run relocates.
+
+- A tool that catches a refusal for an event name containing a declared secret can continue writing other records. The public writer reports `output.record_withheld` and ends with status 4. Earlier versions could return 0. If a resolved field would expose a secret in the receipt head's redaction pointer, the writer abandons the run after bootstrap with status 4, before the head reaches the receipt or history.
+
+- History projections preserve the returned order of body members and scan the actual stream bytes for declared secrets. The shared writer always places `event`, `t`, `seq` and `run` before the body, including integer-like member names. Earlier npm versions could write these names ahead of `event` under JavaScript property ordering.
+- When a history transform throws, `history.transform_failed` names the sequence and transform. The exception message is private to the callback. A transform can explicitly return a structured refusal to supply a diagnostic.
+
+- An integer exceeding the 4096-digit limit in an emitted record or its receipt-only fields now follows the shared writer’s delivery rule. The writer reports `output.record_withheld` and ends with status 4 even if the handler catches the exception. Previously a caught TypeError allowed status 0, and an uncaught one ended with status 2. A nonfinite JavaScript number is refused at serialization, before delivery.
+
+- History retention preserves an expired daily segment when its filesystem modification time is within 24 hours of the live segment. This lets a run continue writing after midnight. Earlier npm versions removed these files by their date alone.
+
+- The public writer prints integer-valued payload numbers as plain decimal digits under the shared numeric corpus. For example, a JavaScript `Number.MAX_VALUE` previously appeared as `1.7976931348623157e+308` and now appears as `17976931348623157` followed by 292 zeros. Both spellings carry the same JSON decimal value. Noninteger values such as `5e-324` retain their exact shortest representation. The public `canonical` and `computeInv` helpers follow the same rule as the receipt. A historical `inv` computed with an integer in exponential notation differs from the current digest for that question, and existing receipts retain their original digest.
+
+- Schema refusal pointers are available in the error line's `detail.at` or `detail.redacted` and the matching public exception. Earlier versions repeated pointers in the `problem` string. The writer now scrubs each pointer once and keeps it in those fields. For an unchecked record, the exception's `construct` carries a safe classification or `null` when the keyword would disclose caller-supplied schema text.
+
+- Ordinary and interactive writers now report `output.record_unchecked` once per schema pair when they publish an unchanged record whose schema the core cannot evaluate. Redaction under such a schema withholds the record with `redaction.schema_unchecked`. This includes `pattern` schemas, even when JavaScript can evaluate the expression. The standalone `checkRecord` helper retains its ECMAScript pattern support (ADR 0002, flyingrobots/parley-vous#328).
+
+- Discovery now refuses an undocumented tool-owned output with `startup.declaration_invalid` and status 3 (spec §4.2, flyingrobots/parley-vous#305). Previously, `edit --note -h` could emit a command description, warn that its success schema was unavailable, and exit 0. Supply the document on that emitted type. To pass a literal `-h` to the handler, use `edit -- --note -h`.
 
 - **The package's message-shaped types are built from the generated ones** (flyingrobots/parley-vous#120). `InputDescriptor`, `SchemaRef` (both), the writer's `Effects` and `EmittedType`, the bookkeeping entry, and the reader's `Asker`, `Budget`, `QueryWindow`, `View`, `Outcome`, `UndeterminedReason`, `Droppable`, `LossBound`, `RecordRef`, `LensEntry`, `Loss`, `RunFold`, `RunSection` and `Digest` are now aliases of, or derived from, the generated types instead of declared by hand. The names and shapes are unchanged, with the reader's `readonly` kept; where the package's type is deliberately narrower than the message (a digest's `loss.folded`, `runs` and a fold's `stands_for` are always present), it says so. No behaviour changes.
 

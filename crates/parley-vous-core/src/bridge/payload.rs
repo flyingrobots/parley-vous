@@ -33,7 +33,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use super::outcome::{self, Outcome};
-use crate::messages::from_line;
+use crate::messages::from_ordered_line;
 use crate::schema::{Declared, evaluate_declared};
 
 /// A payload type: its name and the text of its generated schema.
@@ -43,9 +43,21 @@ pub(super) struct Shape {
 }
 
 /// The generated schema of each payload an operation takes.
+pub(super) const QUERY_PLAN_REQUEST: Shape = Shape {
+    name: "QueryPlanRequest",
+    schema: include_str!("../../schema-data/generated/bridge/QueryPlanRequest.schema.json"),
+};
+pub(super) const OPEN_PLAN_REQUEST: Shape = Shape {
+    name: "OpenPlanRequest",
+    schema: include_str!("../../schema-data/generated/bridge/OpenPlanRequest.schema.json"),
+};
 pub(super) const TOOL_DECLARATION: Shape = Shape {
     name: "ToolDeclaration",
     schema: include_str!("../../schema-data/generated/bridge/ToolDeclaration.schema.json"),
+};
+pub(super) const STARTUP_RESOLUTION: Shape = Shape {
+    name: "StartupResolution",
+    schema: include_str!("../../schema-data/generated/bridge/StartupResolution.schema.json"),
 };
 pub(super) const START_CONFIGURATION: Shape = Shape {
     name: "StartConfiguration",
@@ -70,6 +82,14 @@ pub(super) const INPUT_REQUEST: Shape = Shape {
 pub(super) const EMIT_REQUEST: Shape = Shape {
     name: "EmitRequest",
     schema: include_str!("../../schema-data/generated/bridge/EmitRequest.schema.json"),
+};
+pub(super) const READER_VALIDATION_REPLY: Shape = Shape {
+    name: "ReaderValidationReply",
+    schema: include_str!("../../schema-data/generated/bridge/ReaderValidationReply.schema.json"),
+};
+pub(super) const READ_LOAD_REQUEST: Shape = Shape {
+    name: "ReadLoadRequest",
+    schema: include_str!("../../schema-data/generated/bridge/ReadLoadRequest.schema.json"),
 };
 pub(super) const READ_REQUEST: Shape = Shape {
     name: "ReadRequest",
@@ -121,7 +141,7 @@ fn read_object(bytes: &[u8]) -> Result<Map<String, Value>, Outcome> {
     if text.starts_with('\u{feff}') {
         return Err(unreadable());
     }
-    match from_line::<Value>(text).map_err(|_| unreadable())? {
+    match from_ordered_line::<Value>(text).map_err(|_| unreadable())? {
         Value::Object(object) => Ok(object),
         _ => Err(outcome::pointing(
             outcome::PAYLOAD_INVALID,

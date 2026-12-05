@@ -494,38 +494,44 @@ fn shortest(double: f64) -> String {
 /// must name a number as the tool wrote it takes it from the text: strings are skipped by their
 /// closing quote, and every other run of `-`, digits, `.`, `e`, `E` and `+` is a number.
 pub fn unrepresentable_in(text: &str) -> Vec<String> {
+    unrepresentable_tokens(text).map(String::from).collect()
+}
+
+/// Yields borrowed tokens so a reader that only needs a yes/no verdict can stop at the first
+/// unrepresentable one without retaining copies of every token in the line.
+pub(crate) fn unrepresentable_tokens(text: &str) -> impl Iterator<Item = &str> {
     let bytes = text.as_bytes();
-    let mut found = Vec::new();
     let mut i = 0;
-    while let Some(&b) = bytes.get(i) {
-        match b {
-            b'"' => {
-                i += 1;
-                while let Some(&c) = bytes.get(i) {
+    core::iter::from_fn(move || {
+        while let Some(&b) = bytes.get(i) {
+            match b {
+                b'"' => {
                     i += 1;
-                    match c {
-                        b'\\' => i += 1,
-                        b'"' => break,
-                        _ => {}
+                    while let Some(&c) = bytes.get(i) {
+                        i += 1;
+                        match c {
+                            b'\\' => i += 1,
+                            b'"' => break,
+                            _ => {}
+                        }
                     }
                 }
-            }
-            b'-' | b'0'..=b'9' => {
-                let start = i;
-                while bytes
-                    .get(i)
-                    .is_some_and(|c| matches!(c, b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9'))
-                {
-                    i += 1;
+                b'-' | b'0'..=b'9' => {
+                    let start = i;
+                    while bytes.get(i).is_some_and(|c| {
+                        matches!(c, b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9')
+                    }) {
+                        i += 1;
+                    }
+                    if let Some(token) = text.get(start..i)
+                        && render(token).is_err()
+                    {
+                        return Some(token);
+                    }
                 }
-                if let Some(token) = text.get(start..i)
-                    && render(token).is_err()
-                {
-                    found.push(String::from(token));
-                }
+                _ => i += 1,
             }
-            _ => i += 1,
         }
-    }
-    found
+        None
+    })
 }

@@ -13,6 +13,7 @@ use crate::write::{Ended, Inputs, Question, Record, Refusal, Route, Run, Scrub, 
 
 #[derive(Debug)]
 pub(in crate::bridge) struct OpenRun {
+    pub(super) source_member_order: bool,
     pub(in crate::bridge) run: Run,
     inputs: Option<Box<RunInputs>>,
     finalised: bool,
@@ -37,6 +38,7 @@ impl OpenRun {
             run,
             inputs,
             finalised: false,
+            source_member_order: asked.source_member_order,
         }
     }
 
@@ -70,6 +72,9 @@ impl OpenRun {
                     if let Some(value) = value {
                         fields.insert(key.into(), Value::String(value.clone()));
                     }
+                }
+                if !self.source_member_order {
+                    fields.sort_keys();
                 }
                 descriptors.push(fields);
             }

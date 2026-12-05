@@ -6,7 +6,7 @@
 //
 // A `bigint` in `resolved` is canonical as its exact digits, the JSON number it is written as
 // (flyingrobots/parley#171), so two questions that differ in an integer beyond the safe range
-// have two identities. Every other value has the canonical form it always had.
+// have two identities. Integer-valued numbers use their shortest JSON decimal expanded to digits.
 //
 // `resolved` is the interpretation after defaults, with every declared secret already replaced by
 // `[redacted]`, so the fact of supply enters by name and the value never does; the input
@@ -16,7 +16,7 @@
 // working directory, the run id, the receipt path, the session and the clock are not in the
 // preimage. If any declared input could not be read, there is no `inv`.
 import { createHash } from "node:crypto";
-import { plain } from "./exact.ts";
+import { canonicalNumber, plain } from "./exact.ts";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { InputDescriptor } from "../messages.generated.ts";
@@ -37,15 +37,20 @@ export function canonicalPlain(v: unknown): string {
     return "{" + Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => JSON.stringify(k) + ":" + canonicalPlain(o[k])).join(",") + "}";
   }
   if (typeof v === "bigint") return String(v); // `String` asks no method of `BigInt.prototype`
-  // `JSON.stringify` writes `null` for these, which would give `NaN` the identity of a real
-  // `null` (flyingrobots/parley#177).
-  if (typeof v === "number" && !Number.isFinite(v)) throw new TypeError("a number that is not finite (NaN or an infinity) has no canonical form");
+  if (typeof v === "number") return canonicalNumber(v);
   return JSON.stringify(v) ?? "null";
 }
 
 export function sha256(bytes: Uint8Array | string): string { return createHash("sha256").update(bytes).digest("hex"); }
 
-export interface InputDecl { path: string; role?: string; /** Relative paths under a `tree` input to leave out of its digest, such as a credential file. */ exclude?: readonly string[] }
+export interface InputDecl {
+  path: string;
+  role?: string;
+  /** Ask the core to digest this input at settlement without a fallback acquisition warning. */
+  digestAtEnd?: boolean;
+  /** Relative paths under a `tree` input to leave out of its digest, such as a credential file. */
+  exclude?: readonly string[];
+}
 /** One declared input as the head and `receipt.inputs` carry it: the generated message part. */
 export type { InputDescriptor };
 

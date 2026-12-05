@@ -9,3 +9,5 @@ dist/
 __pycache__/
 *.pyc
 /target/
+
+/packages/parley-vous/core/parley-vous.wasm

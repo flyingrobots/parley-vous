@@ -1,11 +1,10 @@
-// The port implementation a stub host gives the module to act on a real filesystem through Bun's
+// Node and Bun implement the core filesystem port through
 // `node:fs` (flyingrobots/parley-vous#309). `node:fs` has no `openat`: it can open a directory but
 // cannot resolve a name beneath the descriptor, so it cannot keep the containment obligation of
 // the trait's directory-handle operations. So this host reports only what it can do: it answers
 // `creates-anchored`, `supports-rename-in` and `supports-remove-dir-all-in` with false, refuses
 // `open-dir`, `open-dir-to-read` and every `-in` operation with `other`, as the trait's defaults
-// do, and applies the secure-path rule in `create-new` and `append`, as `Filesystem::creates_anchored` requires of a host that creates by path. Its
-// environment is what the test gives it, so a run's placement reads no real variable.
+// do, and applies the secure-path rule in `create-new` and `append`, as `Filesystem::creates_anchored` requires of a host that creates by path.
 
 import {
   closeSync,
@@ -24,8 +23,12 @@ import {
   unlinkSync,
   writeSync,
 } from "node:fs";
+import { homedir } from "node:os";
+import { readClock } from "../write/ulid.ts";
+import { fdSink } from "./fd-sink.ts";
+import type { Sink } from "../write/run.ts";
 import { randomFillSync } from "node:crypto";
-import type { Access, ByteWindow, DirHandle, Done, EntryMetadata, FileMetadata, FsError, IfAbsent, Ports, Result } from "./stub-host.ts";
+import type { Access, ByteWindow, DirHandle, Done, EntryMetadata, FileMetadata, FsError, IfAbsent, Ports, Result } from "./ports.ts";
 
 // A name or a link target is decoded keeping a leading U+FEFF, which is part of the name the
 // system follows, where the default decoder would drop it as a byte-order mark.
@@ -64,11 +67,12 @@ function normalised(path: string): boolean {
   return path.slice(1).split("/").every((name) => name !== "" && name !== "." && name !== "..");
 }
 
-function byPath<T>(path: string, act: () => Result<T, FsError>): Result<T, FsError> {
+function byPath<T>(path: string, act: () => Result<T, FsError>, onError?: (path: string, error: unknown) => void): Result<T, FsError> {
   if (!normalised(path)) return { err: { kind: { tag: "invalid-path" }, message: path } };
   try {
     return act();
   } catch (error) {
+    onError?.(path, error);
     return { err: fsError(error) };
   }
 }
@@ -223,12 +227,17 @@ const cannot = (what: string): { err: FsError } => ({ err: { kind: { tag: "other
  */
 export function nodePorts(options: {
   cwd: string;
-  env?: Record<string, string>;
+  env?: Record<string, string | undefined>;
+  stdout?: Sink;
+  stderr?: Sink;
   home?: string | null;
+  now?: () => number;
   beforeCreate?: (path: string) => void;
+  onReadError?: (path: string, error: unknown) => void;
   beforeReopen?: (path: string) => void;
 }): Ports {
-  const env = options.env ?? {};
+  const env = options.env ?? process.env;
+  const sinks = { stdout: options.stdout ?? fdSink(1), stderr: options.stderr ?? fdSink(2) };
   return {
     read: (path) => byPath(path, () => ({ ok: new Uint8Array(readFileSync(path)) })),
     readAt: (path, window: ByteWindow) =>
@@ -246,7 +255,7 @@ export function nodePorts(options: {
         } finally {
           closeSync(fd);
         }
-      }),
+      }, options.onReadError),
     metadata: (path) => byPath(path, () => ({ ok: metadataOf(statSync(path, { bigint: true })) })),
     listDir: (path) =>
       byPath<string[]>(path, () => {
@@ -355,12 +364,19 @@ export function nodePorts(options: {
         else throw other(`${path} is not a directory`);
         return { ok: null };
       }),
-    write: () => ({ ok: null }),
-    wall: () => BigInt(Date.now()),
+    write(stream, bytes) {
+      try {
+        sinks[stream].write(strictUtf8.decode(bytes));
+        return { ok: null };
+      } catch (error) {
+        return { err: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    wall: () => BigInt(readClock(options.now ?? Date.now)),
     monotonic: () => process.hrtime.bigint(),
     var: (name) => ({ ok: env[name] ?? null }),
     currentDir: () => ({ ok: options.cwd }),
-    homeDir: () => ({ ok: options.home ?? null }),
+    homeDir: () => ({ ok: options.home === undefined ? homedir() : options.home }),
     fill: (len) => randomFillSync(new Uint8Array(len)),
     createsAnchored: () => false,
     openDir: () => cannot("hold a directory open"),
