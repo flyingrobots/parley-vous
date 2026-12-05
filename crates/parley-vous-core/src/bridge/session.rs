@@ -3,6 +3,7 @@
 //! answers every operation with a payload, a refusal included. Starting a run is `start`, reading
 //! is `read` and the core's identity is `identity`, each in a module of its own.
 
+mod acquire;
 mod emit;
 mod inputs;
 

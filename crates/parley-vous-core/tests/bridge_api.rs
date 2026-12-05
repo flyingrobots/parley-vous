@@ -20,7 +20,8 @@ mod bridge_world;
 
 use bridge_world::{FIXTURES, World, run_transcript};
 use parley_vous_core::bridge::{
-    AbortOutcome, Bridge, CloseOutcome, EmitOutcome, EndOutcome, Identity, ReadAnswer, StartOutcome,
+    AbortOutcome, Bridge, CloseOutcome, EmitOutcome, EndOutcome, Identity, InputOutcome,
+    ReadAnswer, StartOutcome,
 };
 use parley_vous_core::format;
 use parley_vous_core::messages::from_line;
@@ -121,6 +122,7 @@ fn every_result_reads_as_the_payload_its_operation_returns() {
                 continue;
             }
             "start" => from_line::<StartOutcome>(result).map(|r| r.outcome),
+            "input" => from_line::<InputOutcome>(result).map(|r| r.outcome),
             "emit" => from_line::<EmitOutcome>(result).map(|r| r.outcome),
             "end" => from_line::<EndOutcome>(result).map(|r| r.outcome),
             "abort" => from_line::<AbortOutcome>(result).map(|r| r.outcome),
@@ -139,7 +141,7 @@ fn every_result_reads_as_the_payload_its_operation_returns() {
         }
         seen += 1;
     }
-    assert_eq!(seen, 39, "every call of calls.jsonl is checked");
+    assert_eq!(seen, 50, "every call of calls.jsonl is checked");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -618,7 +620,7 @@ fn every_payload_schema_is_inside_the_evaluators_subset() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 11, "the eleven payload schemas");
+    assert_eq!(seen, 13, "all thirteen bridge payload schemas");
 }
 
 #[test]

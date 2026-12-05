@@ -226,7 +226,7 @@ fn end_retry_resumes_delivery_without_digesting_a_changed_file_again() {
     );
 }
 
-fn input(b: &mut Bridge, w: &mut World, request: Value) -> Value {
+fn input(b: &mut Bridge, w: &mut World, request: &Value) -> Value {
     value(b.input(&mut w.host(), 1, request.to_string().as_bytes()))
 }
 
@@ -241,30 +241,27 @@ fn explicit_acquisition_returns_exact_bytes_and_finalises_the_last_observation_o
         .unwrap();
     let begun = start(&mut b, &mut w, COUNT, &config.to_string());
     assert_eq!(
-        input(&mut b, &mut w, json!({"action":"read","path":"file"}))["hex"],
+        input(&mut b, &mut w, &json!({"action":"read","path":"file"}))["hex"],
         "00ff80"
     );
+    w.fs.remove_file("/work/file").unwrap();
     assert_eq!(
         code(&input(
             &mut b,
             &mut w,
-            json!({"action":"supply","path":"-","hex":"ff00"})
+            &json!({"action":"supply","path":"-","hex":"ff00"})
         )),
         "input.supplied"
     );
+    let unread = input(&mut b, &mut w, &json!({"action":"read","path":"absent"}));
+    assert_eq!(code(&unread), "input.read_failed");
+    assert_eq!(unread["readError"], "not-found");
+    assert!(unread.get("hex").is_none());
     assert_eq!(
         code(&input(
             &mut b,
             &mut w,
-            json!({"action":"read","path":"absent"})
-        )),
-        "input.read_failed"
-    );
-    assert_eq!(
-        code(&input(
-            &mut b,
-            &mut w,
-            json!({"action":"unreadable","path":"absent","code":"input.hunter2"})
+            &json!({"action":"unreadable","path":"absent","code":"input.hunter2"})
         )),
         "input.marked_unreadable"
     );
@@ -272,25 +269,25 @@ fn explicit_acquisition_returns_exact_bytes_and_finalises_the_last_observation_o
         code(&input(
             &mut b,
             &mut w,
-            json!({"action":"digest_at_end","path":"fallback"})
+            &json!({"action":"digest_at_end","path":"fallback"})
         )),
         "input.marked_at_end"
     );
-    let finalised = input(&mut b, &mut w, json!({"action":"finalise"}));
+    let finalised = input(&mut b, &mut w, &json!({"action":"finalise"}));
     assert_eq!(code(&finalised), "input.finalised");
     assert_eq!(
         finalised["inputs"],
         json!([{"path":"file","sha256":sha256_hex(&[0,255,128])},{"path":"-","role":"stdin","sha256":sha256_hex(&[255,0])},{"path":"absent","error":"input.unreadable"},{"path":"fallback","sha256":sha256_hex(b"x")}])
     );
     assert_eq!(
-        input(&mut b, &mut w, json!({"action":"finalise"}))["inputs"],
+        input(&mut b, &mut w, &json!({"action":"finalise"}))["inputs"],
         json!([])
     );
     assert_eq!(
         code(&input(
             &mut b,
             &mut w,
-            json!({"action":"supply","path":"-","hex":""})
+            &json!({"action":"supply","path":"-","hex":""})
         )),
         "input.settled"
     );
@@ -310,7 +307,16 @@ fn explicit_acquisition_returns_exact_bytes_and_finalises_the_last_observation_o
             .count(),
         1
     );
+    assert!(!w.stderr().contains("input.digested_at_end"));
     assert!(!w.files().contains("hunter2"));
+    assert_eq!(
+        code(&input(
+            &mut b,
+            &mut w,
+            &json!({"action":"read","path":"file"})
+        )),
+        "write.after_end"
+    );
 }
 
 #[test]
@@ -318,7 +324,7 @@ fn malformed_acquisition_is_refused_before_changing_the_ledger() {
     let mut w = World::new();
     let mut b = Bridge::new();
     assert_eq!(
-        code(&input(&mut b, &mut w, json!({}))),
+        code(&input(&mut b, &mut w, &json!({}))),
         "bridge.unknown_handle"
     );
     start(
@@ -332,24 +338,67 @@ fn malformed_acquisition_is_refused_before_changing_the_ledger() {
         (json!({"action":"read"}), "/path"),
         (json!({"action":"finalise","path":"-"}), "/path"),
     ] {
-        let refused = input(&mut b, &mut w, request);
+        let refused = input(&mut b, &mut w, &request);
         assert_eq!(code(&refused), "bridge.payload_invalid");
         assert_eq!(refused["outcome"]["pointers"], json!([pointer]));
     }
     assert_eq!(
-        code(&input(&mut b, &mut w, json!({"action":"read","path":"-"}))),
+        code(&input(&mut b, &mut w, &json!({"action":"read","path":"-"}))),
         "input.is_stdin"
     );
     assert_eq!(
         code(&input(
             &mut b,
             &mut w,
-            json!({"action":"supply","path":"other","hex":""})
+            &json!({"action":"supply","path":"other","hex":""})
         )),
         "input.not_declared"
     );
     assert_eq!(
-        input(&mut b, &mut w, json!({"action":"finalise"}))["inputs"][0]["error"],
+        input(&mut b, &mut w, &json!({"action":"finalise"}))["inputs"][0]["error"],
         "input.unread"
+    );
+}
+
+#[test]
+fn acquisition_uses_the_last_observed_bytes_and_allows_finalise_after_end() {
+    let mut w = World::new();
+    let mut b = Bridge::new();
+    start(
+        &mut b,
+        &mut w,
+        COUNT,
+        r#"{"argv":["count"],"inputs":[{"path":"file"},{"path":"next"}]}"#,
+    );
+    w.fs.create_new("/work/file", b"first", Access::Default)
+        .unwrap();
+    let read = input(&mut b, &mut w, &json!({"action":"read","path":"file"}));
+    assert_eq!(read["hex"], "6669727374");
+    w.fs.remove_file("/work/file").unwrap();
+    assert_eq!(
+        code(&input(
+            &mut b,
+            &mut w,
+            &json!({"action":"unreadable","path":"next"})
+        )),
+        "input.marked_unreadable"
+    );
+    assert_eq!(
+        code(&input(
+            &mut b,
+            &mut w,
+            &json!({"action":"supply","path":"next","hex":""})
+        )),
+        "input.supplied"
+    );
+    let descriptors = input(&mut b, &mut w, &json!({"action":"finalise"}));
+    assert_eq!(
+        descriptors["inputs"],
+        json!([{"path":"file","sha256":sha256_hex(b"first")},{"path":"next","sha256":sha256_hex(b"")}])
+    );
+    assert_eq!(code(&value(b.end(&mut w.host(), 1, 0))), "run.ended");
+    assert_eq!(
+        input(&mut b, &mut w, &json!({"action":"finalise"}))["inputs"],
+        json!([])
     );
 }

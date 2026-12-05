@@ -223,6 +223,7 @@ pub fn run_transcript() -> Transcript {
                 &payload(&call["declaration"]),
                 &payload(&call["configuration"]),
             ),
+            "input" => bridge.input(&mut world.host(), handle(), &payload(&call["request"])),
             "emit" => bridge.emit(&mut world.host(), handle(), &payload(&call["request"])),
             "end" => bridge.end(
                 &mut world.host(),

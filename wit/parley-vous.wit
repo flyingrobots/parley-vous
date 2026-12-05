@@ -251,6 +251,9 @@ interface bridge {
   /// stored beside the receipt. Both inputs are caller data subject to the run's redaction rules.
   /// A refusal is the writer's code, with the run as the writer leaves it.
   emit: func(run: run-handle, request: list<u8>) -> list<u8>;
+  /// Observes or settles a run's declared inputs (§2.2). InputRequest and InputOutcome carry
+  /// the action, exact bytes as hexadecimal for read/supply, and scrubbed descriptors at finalise.
+  input: func(run: run-handle, request: list<u8>) -> list<u8>;
   /// Ends the run `run` with the tool's exit `status`: an `EndOutcome`. `run.ended` holds the status
   /// the process exits with and the `end` line; a reserved status the run has not earned is
   /// `write.reserved_status` and the run stays open. The handle stays open until `close`.
