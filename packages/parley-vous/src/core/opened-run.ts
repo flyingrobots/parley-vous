@@ -1,6 +1,6 @@
 import type { InputDescriptor } from "../messages.generated.ts";
 // JavaScript tool calls on a handle issued by the core's start operation.
-import type { AbortOutcome, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, InputOutcome, InputRequest, Outcome, Route } from "../bridge.generated.ts";
+import type { AbortOutcome, CaptureRequest, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, InputOutcome, InputRequest, Outcome, Route, UncaughtRequest } from "../bridge.generated.ts";
 import { exactText, parseExact, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
 import {
   ParleyClosed, ParleyRedactionConflict, ParleyRedactionUnchecked,
@@ -12,7 +12,7 @@ import type { Bridge } from "./bridge.ts";
 const utf8 = new TextEncoder();
 const reader = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-function response<T extends { outcome: Outcome }>(bytes: Uint8Array): T {
+export function response<T extends { outcome: Outcome }>(bytes: Uint8Array): T {
   const parsed = parseExact(reader.decode(bytes));
   if (!parsed.ok) throw new TypeError("unrepresentable number in the core response");
   // The generated payload type belongs to this operation of the identity-checked core.
@@ -34,7 +34,7 @@ export class OpenedRun {
   private released = false;
   private finalStatus: number | null = null;
 
-  constructor(bridge: Bridge, handle: number) {
+  constructor(bridge: Bridge, handle: number, private readonly flushCapture?: () => void) {
     this.bridge = bridge;
     this.handle = handle;
   }
@@ -49,6 +49,7 @@ export class OpenedRun {
   private observe(request: InputRequest, success: string): InputOutcome {
     this.requireOpen();
     const result = response<InputOutcome>(this.bridge.input(this.handle, utf8.encode(exactText(request))));
+    this.flushCapture?.();
     if (result.outcome.code === "input.read_failed") {
       const codes: Record<string, string> = { "not-found": "ENOENT", "invalid-path": "EINVAL", "already-exists": "EEXIST" };
       throw Object.assign(new Error(`Cannot read declared input ${JSON.stringify(request.path)}: ${result.readError}`), {
@@ -100,6 +101,7 @@ export class OpenedRun {
       ...(extra === undefined ? {} : { receiptExtra: extra }),
     };
     const { outcome, line } = response<EmitOutcome>(this.bridge.emit(this.handle, utf8.encode(exactText(request))));
+    this.flushCapture?.();
     if (outcome.code === REDACTION_CONFLICT_CODE) {
       const pointers = (outcome.pointers ?? []).map((p) => p.replace(/^\/(?:record|receiptExtra)(?=\/|$)/, ""));
       throw new ParleyRedactionConflict(pair, pointers, [outcome.code, ...pointers].join(" "));
@@ -146,6 +148,19 @@ export class OpenedRun {
   error(diagnostic: Diagnostic, receiptExtra?: Record_): number {
     this.requireOpen();
     return this.diagnostic("error", diagnostic, receiptExtra);
+  }
+
+  capture(request: CaptureRequest): void {
+    this.requireOpen();
+    const { outcome } = response<EmitOutcome>(this.bridge.capture(this.handle, utf8.encode(exactText(request))));
+    if (outcome.code !== "write.written" && outcome.code !== "write.unconfirmed") throw refusal(outcome);
+  }
+
+  report(request: UncaughtRequest): void {
+    this.requireOpen();
+    const { outcome } = response<EmitOutcome>(this.bridge.uncaught(this.handle, utf8.encode(exactText(request))));
+    this.flushCapture?.();
+    if (!["write.written", "write.unconfirmed", "write.failure_recorded"].includes(outcome.code)) throw refusal(outcome);
   }
 
   end(status?: number): number {
