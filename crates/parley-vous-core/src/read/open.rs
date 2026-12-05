@@ -471,7 +471,7 @@ fn resolve<'l>(
     let unresolved = index.entry(bundle.run.as_str()).or_insert_with(|| {
         unresolved_pointers(bundle.records.iter(), bundle.sidecars.iter().map(|s| s.seq))
     });
-    if let Some(pointer) = unresolved.by_seq.get(&id.seq) {
+    if let Some(pointer) = unresolved.by_seq.get(&Seq(id.seq)) {
         return unresolved_pointer(pointer, ruling);
     }
     let record = record_at(id.seq);
@@ -509,7 +509,7 @@ fn resolve<'l>(
     }
     let Some(record) = record else {
         // Absent from every whole copy: a projected sidecar event that names it stands in for it.
-        if let Some(pointer) = unresolved.by_source.get(&id.seq) {
+        if let Some(pointer) = unresolved.by_source.get(&Seq(id.seq)) {
             return unresolved_pointer(pointer, ruling);
         }
         let held_back = bundle
@@ -600,8 +600,47 @@ fn open_pointer<'l>(
 /// The `sidecar` events of a bundle the loader resolved no file for, by their own `seq` and by the
 /// source each declares (the first for a source).
 struct Unresolved<'l> {
-    by_seq: BTreeMap<u64, &'l LoadedRecord>,
-    by_source: BTreeMap<u64, &'l LoadedRecord>,
+    by_seq: BTreeMap<Seq, &'l LoadedRecord>,
+    by_source: BTreeMap<Seq, &'l LoadedRecord>,
+}
+
+/// A `seq` as the index of unresolved sidecar events keys it. Every comparison of two is counted
+/// in the unit tests (the `tally` module), so a test can bound the work an index does however it is
+/// written: a lookup in a set, or a scan of one.
+#[derive(Debug, Clone, Copy)]
+struct Seq(u64);
+
+impl PartialEq for Seq {
+    fn eq(&self, other: &Self) -> bool {
+        #[cfg(test)]
+        tally::COMPARISONS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        self.0 == other.0
+    }
+}
+
+impl Eq for Seq {}
+
+impl PartialOrd for Seq {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Seq {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        #[cfg(test)]
+        tally::COMPARISONS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        self.0.cmp(&other.0)
+    }
+}
+
+/// What the unit tests count: comparisons of `Seq`s and builds of `Unresolved`.
+#[cfg(test)]
+mod tally {
+    use core::sync::atomic::AtomicUsize;
+
+    pub(super) static COMPARISONS: AtomicUsize = AtomicUsize::new(0);
+    pub(super) static BUILDS: AtomicUsize = AtomicUsize::new(0);
 }
 
 /// Builds [`Unresolved`] in one pass over each: the resolved `seq`s are collected once, and only a
@@ -610,16 +649,18 @@ fn unresolved_pointers<'l>(
     records: impl Iterator<Item = &'l LoadedRecord>,
     resolved: impl Iterator<Item = u64>,
 ) -> Unresolved<'l> {
-    let resolved: BTreeSet<u64> = resolved.collect();
+    #[cfg(test)]
+    tally::BUILDS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    let resolved: BTreeSet<Seq> = resolved.map(Seq).collect();
     let mut out = Unresolved {
         by_seq: BTreeMap::new(),
         by_source: BTreeMap::new(),
     };
     for r in records {
-        if r.projected && r.is_protocol("sidecar") && !resolved.contains(&r.seq) {
-            out.by_seq.insert(r.seq, r);
+        if r.projected && r.is_protocol("sidecar") && !resolved.contains(&Seq(r.seq)) {
+            out.by_seq.insert(Seq(r.seq), r);
             if let Some(source) = plain_u64(r.value.get("source")) {
-                out.by_source.entry(source).or_insert(r);
+                out.by_source.entry(Seq(source)).or_insert(r);
             }
         }
     }
@@ -1116,70 +1157,102 @@ fn question(accepted: &AcceptedOpen) -> Map<String, Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::unresolved_pointers;
-    use crate::read::bundle::LoadedRecord;
-    use crate::read::file::PairStatus;
-    use crate::read::validate::{UnvalidatedWhy, Validation};
+    use super::{RecordKey, open_in_order, tally};
+    use crate::memory::{MemoryEnvironment, MemoryFilesystem};
+    use crate::port::{Access, Filesystem, UnixNanos};
+    use crate::read::load::{LoadOptions, load_receipts};
+    use crate::read::locate::LocateOptions;
     use alloc::borrow::ToOwned;
+    use alloc::format;
+    use alloc::string::{String, ToString};
+    use alloc::vec;
     use alloc::vec::Vec;
-    use core::cell::Cell;
-    use serde_json::json;
+    use core::sync::atomic::Ordering::Relaxed;
+    use serde_json::{Value, json};
 
-    fn pointer(seq: u64, projected: bool) -> LoadedRecord {
-        LoadedRecord {
-            run: "r".to_owned(),
-            seq,
-            event: Some("sidecar".to_owned()),
-            t: Some(1),
-            file: "f".to_owned(),
-            line: 1,
-            copies: 1,
-            from_sidecar: false,
-            restored_by: Vec::new(),
-            projected,
-            projected_by: Vec::new(),
-            value: json!({"event": "sidecar", "seq": seq, "source": seq + 10_000,
-                "_schema": {"id": "parley-vous.sidecar", "version": "1.0.0"}}),
-            violations: Vec::new(),
-            pair: PairStatus::Shipped,
-            run_held_back: false,
-            opener_only: false,
-            validation: Validation::Unvalidated {
-                schema: None,
-                why: UnvalidatedWhy::NoSchemaRef,
-            },
-        }
+    const RUN: &str = "01M81NYC9E28S33150VJB00001";
+
+    fn sidecar(seq: u64, source: u64) -> Value {
+        json!({"event": "sidecar", "t": 1, "seq": seq, "run": RUN, "source": source,
+            "path": format!("r/{seq}.json"), "bytes": 1, "sha256": "a".repeat(64),
+            "_schema": {"id": "parley-vous.sidecar", "version": "1.0.0"}})
     }
 
-    /// Indexing a bundle's unresolved `sidecar` events visits each record and each resolution a
-    /// bounded number of times: not once per pair (review of flyingrobots/parley-vous#390).
+    fn text(lines: &[Value]) -> String {
+        lines.iter().map(|l| l.to_string() + "\n").collect()
+    }
+
+    /// One run whose receipt holds `n` sidecar events (resolved, as missing) and whose projection
+    /// holds `n` more the loader leaves unresolved, opened by `n` ids that name the projected
+    /// events and their sources: the index is built once, and its comparisons grow as n log n,
+    /// not n squared (Codex rounds 7 and 8 on flyingrobots/parley-vous#390).
     #[test]
-    fn indexing_unresolved_pointers_is_linear_in_the_records_and_resolutions() {
-        const N: u64 = 300;
-        // N resolved sidecar events from the receipt, and one projected one the loader did not
-        // resolve.
-        let mut records: Vec<LoadedRecord> = (1..=N).map(|s| pointer(s, false)).collect();
-        records.push(pointer(N + 1, true));
-        let resolved: Vec<u64> = (1..=N).collect();
-        let visits = Cell::new(0_u64);
-        let index = unresolved_pointers(
-            records.iter().inspect(|_| visits.set(visits.get() + 1)),
-            resolved
-                .iter()
-                .copied()
-                .inspect(|_| visits.set(visits.get() + 1)),
+    fn a_drill_down_indexes_a_runs_unresolved_sidecar_events_once_and_looks_them_up() {
+        const N: u64 = 256;
+        let mut fs = MemoryFilesystem::new(UnixNanos::new(0));
+        fs.create_dir_all("/work/.parley-vous/receipts", Access::Default)
+            .unwrap();
+        fs.create_dir_all("/work/h", Access::Default).unwrap();
+        let receipt: Vec<Value> = (0..N).map(|i| sidecar(10 + i, 100_000 + i)).collect();
+        fs.create_new(
+            &format!("/work/.parley-vous/receipts/{RUN}.jsonl"),
+            text(&receipt).as_bytes(),
+            Access::Default,
+        )
+        .unwrap();
+        let mut projection = vec![json!({"event": "history.transform", "t": 1, "seq": 5,
+            "run": RUN, "name": "narrow", "sha256": "a".repeat(64),
+            "_schema": {"id": "parley-vous.history.transform", "version": "1.0.0"}})];
+        projection.extend((0..N).map(|i| sidecar(10_000 + i, 200_000 + i)));
+        fs.create_new(
+            "/work/h/seg.jsonl",
+            text(&projection).as_bytes(),
+            Access::Default,
+        )
+        .unwrap();
+        let env = MemoryEnvironment::new("/work");
+        let load = load_receipts(
+            &fs,
+            &env,
+            &LoadOptions {
+                locate: LocateOptions {
+                    history: vec!["h/seg.jsonl".to_owned()],
+                    ..LocateOptions::default()
+                },
+                ..LoadOptions::default()
+            },
+        )
+        .unwrap();
+        let ids: Vec<RecordKey> = (0..N)
+            .flat_map(|i| [10_000 + i, 200_000 + i])
+            .map(|seq| RecordKey {
+                run: RUN.to_owned(),
+                seq,
+            })
+            .collect();
+        tally::COMPARISONS.store(0, Relaxed);
+        tally::BUILDS.store(0, Relaxed);
+        let opened = open_in_order(&load, "another-run", &ids, None);
+        let (comparisons, builds) = (
+            tally::COMPARISONS.load(Relaxed),
+            tally::BUILDS.load(Relaxed),
         );
-        assert_eq!(index.by_seq.keys().copied().collect::<Vec<_>>(), [N + 1]);
-        assert_eq!(
-            index.by_source.keys().copied().collect::<Vec<_>>(),
-            [N + 10_001]
-        );
-        let linear = 2 * (N + 1) + 2 * N;
         assert!(
-            visits.get() <= linear,
-            "{} visits for {} records and {N} resolutions; at most {linear} expected",
-            visits.get(),
-            N + 1
+            opened
+                .iter()
+                .all(|o| o.outcome == super::OpenOutcomeKind::SidecarUnavailable),
+            "{:?}",
+            opened.iter().map(|o| o.outcome).collect::<Vec<_>>()
+        );
+        assert_eq!(builds, 1, "the index is built once per run per drill-down");
+        // n log n: 2n records and 2n ids looked up in B-trees of n keys, each lookup a few nodes
+        // deep and a few keys scanned in each; about 23,000 here. A scan of the resolved set per
+        // projected record alone would be n * n = 65,536, and a rebuild per id far more.
+        let bound = 40_000;
+        assert!(
+            comparisons <= bound,
+            "{comparisons} comparisons for {N} resolved and {N} unresolved sidecar events and {} ids; at most {bound} expected",
+            ids.len()
         );
     }
 }
