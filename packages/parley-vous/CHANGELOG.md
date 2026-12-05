@@ -12,13 +12,15 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ### Added
 
-- The internal npm adapter can start a prepared invocation with its bundled WebAssembly core, run a JavaScript handler, capture console calls and exceptions, and settle late inputs. The public writer still uses the TypeScript engine while the bridge lacks handler metadata, pre-start failure reporting and interactive routing. The Node filesystem host also lacks the held directory handles required for shared history (flyingrobots/parley-vous#243).
+- The internal npm adapter can start a prepared invocation with its bundled WebAssembly core, run a JavaScript handler, capture console calls and exceptions, and settle late inputs. The public writer uses the same core session for ordinary and interactive invocations. The Node filesystem host also lacks the held directory handles required for shared history (flyingrobots/parley-vous#243).
 
 - `mainInteractive` routes terminal-bound protocol streams to private files while an application uses its controlling terminal for display, keys, and resize. The packed `parley-vous/write` export includes a Node 22 JavaScript entry (flyingrobots/parley-vous#360).
 
 - **The generated message types, as `Messages`** (flyingrobots/parley-vous#120). `parley-vous`, `parley-vous/write` and `parley-vous/read` export `Messages`, the protocol's message types generated from the SDL (`src/messages.generated.ts`): one type per message and `Messages.Line`, their union. Leaving out a required field, naming the wrong `event` or `_schema`, or putting `null` where a schema forbids it is a compile error (`test/messages.types.test.ts`, run by `bun run typecheck`). Types only: nothing is checked at run time that was not before.
 
 ### Changed
+
+- Discovery now refuses an undocumented tool-owned output with `startup.declaration_invalid` and status 3 (spec §4.2, flyingrobots/parley-vous#305). Previously, `edit --note -h` could emit a command description, warn that its success schema was unavailable, and exit 0. Supply the document on that emitted type. To pass a literal `-h` to the handler, use `edit -- --note -h`.
 
 - **The package's message-shaped types are built from the generated ones** (flyingrobots/parley-vous#120). `InputDescriptor`, `SchemaRef` (both), the writer's `Effects` and `EmittedType`, the bookkeeping entry, and the reader's `Asker`, `Budget`, `QueryWindow`, `View`, `Outcome`, `UndeterminedReason`, `Droppable`, `LossBound`, `RecordRef`, `LensEntry`, `Loss`, `RunFold`, `RunSection` and `Digest` are now aliases of, or derived from, the generated types instead of declared by hand. The names and shapes are unchanged, with the reader's `readonly` kept; where the package's type is deliberately narrower than the message (a digest's `loss.folded`, `runs` and a fold's `stands_for` are always present), it says so. No behaviour changes.
 

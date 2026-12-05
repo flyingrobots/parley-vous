@@ -1,6 +1,8 @@
 // A tool: its commands, their declarations, and the entry point that turns argv and a handler
 // into a conforming run (spec §3, §4, §6).
 import { closeSync, openSync, readSync, readdirSync, rmSync, statSync, unlinkSync } from "node:fs";
+import type { Run as HandlerRun } from "./public-run.ts";
+import { mainWithCoreRouting } from "./core-main.ts";
 import { fdSink } from "../core/fd-sink.ts";
 import { planPublicInvocation } from "../core/writer-plan.ts";
 export { fdSink } from "../core/fd-sink.ts";
@@ -105,14 +107,14 @@ const DEFAULT_ERRORS: readonly EmittedType[] = [SCHEMA_IDS.error, SCHEMA_IDS.sta
 /** Incomplete receipts (no end line) older than this are deletable by retention; younger ones may still be in flight. */
 const INCOMPLETE_GRACE_MS = 24 * 60 * 60 * 1000;
 
-export type Handler = (run: Run, args: string[]) => void | Promise<void>;
+export type Handler = (run: HandlerRun, args: string[]) => void | Promise<void>;
 
 /**
  * Run a tool: parse the writer-owned flags, bootstrap, write the receipt, run the handler under
  * the top-level handler of §6, and close with `end`. Returns the exit status (§3.4).
  */
 export function main(spec: ToolSpec, argv: readonly string[], handler: Handler, opts: MainOptions = {}): Promise<number> {
-  return mainWithRouting(spec, argv, handler, opts);
+  return mainWithCoreRouting(spec, argv, handler, opts);
 }
 
 export interface OutputRouting {
@@ -297,7 +299,7 @@ export async function mainWithRouting(
     if (historyWarning) run.writerWarning(historyWarning);
     run.noteProjection();
 
-    retain(run, location.receiptDir, spec.retention.count, dryRun, now());
+    retain(run, location.receiptDir, spec.retention.count, dryRun, now(), undefined, run.writerStep.bind(run));
     if (history) retainStream(run, history.dir, historyPlan?.days ?? historyDays(env), dryRun, now(), basename(history.path));
 
     if (discovery) {
@@ -452,7 +454,7 @@ function headTool(path: string): string | null {
  * run; recorded as a decision. Exported for the package's own tests, not from the index:
  * `afterScan` runs between the listing and the decisions, where another run can append.
  */
-export function retain(run: Run, receiptDir: string, count: number, dryRun: boolean, at: number, afterScan?: () => void): void {
+export function retain(run: Pick<Run, "id" | "tool" | "step">, receiptDir: string, count: number, dryRun: boolean, at: number, afterScan?: () => void, step = run.step.bind(run)): void {
   let files: { name: string; mtime: number }[];
   try {
     files = readdirSync(receiptDir).filter((f) => f.endsWith(".jsonl") && headTool(join(receiptDir, f)) === run.tool).map((name) => ({ name, mtime: statSync(join(receiptDir, name)).mtimeMs }));
@@ -473,8 +475,8 @@ export function retain(run: Run, receiptDir: string, count: number, dryRun: bool
     if (hasEnded(p) || at - seen.mtime > INCOMPLETE_GRACE_MS) chosen.push({ name: f.name, seen: seen.key });
   }
   const victims = chosen.map((c) => c.name);
-  if (!victims.length) { run.writerStep("retention: nothing to delete", `${files.length} of this tool's receipts exceed the retention count of ${count}, but every excess receipt is still in flight (no end line yet); only completed bundles, or incomplete ones older than a day, are deleted (§5.1)`); return; }
-  if (dryRun) { run.writerStep(`retention: would delete ${victims.length} receipt bundle(s)`, `${files.length} of this tool's receipts exceed the retention count of ${count}; a dry run performs no retention deletion (§4.3)`, { receipts: victims }); return; }
+  if (!victims.length) { step("retention: nothing to delete", `${files.length} of this tool's receipts exceed the retention count of ${count}, but every excess receipt is still in flight (no end line yet); only completed bundles, or incomplete ones older than a day, are deleted (§5.1)`); return; }
+  if (dryRun) { step(`retention: would delete ${victims.length} receipt bundle(s)`, `${files.length} of this tool's receipts exceed the retention count of ${count}; a dry run performs no retention deletion (§4.3)`, { receipts: victims }); return; }
   const deleted: string[] = [];
   for (const { name, seen } of chosen) {
     const p = join(receiptDir, name);
@@ -484,7 +486,7 @@ export function retain(run: Run, receiptDir: string, count: number, dryRun: bool
     // unlinked throws here and keeps its sidecars.
     try { rmSync(p, { force: true }); rmSync(join(receiptDir, base), { recursive: true, force: true }); deleted.push(name); } catch { /* a bundle another run is deleting */ }
   }
-  run.writerStep(`retention: deleted ${deleted.length} receipt bundle(s)`, `${files.length} of this tool's receipts exceeded the retention count of ${count}; the oldest completed bundles are deleted with their sidecars (§5.1)`, { receipts: deleted });
+  step(`retention: deleted ${deleted.length} receipt bundle(s)`, `${files.length} of this tool's receipts exceeded the retention count of ${count}; the oldest completed bundles are deleted with their sidecars (§5.1)`, { receipts: deleted });
 }
 
 /**

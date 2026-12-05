@@ -734,10 +734,18 @@ fn resolve_sidecar(
                 None,
             )
         }
-        Some(map) if is_the_record(&map, run, source) => (
-            at(SidecarState::Intact, Some(canonical), Some(actual)),
-            Some(map),
-        ),
+        Some(map) if is_the_record(&map, run, source) => {
+            numbers.capture_order(
+                &event.file,
+                event.line,
+                core::str::from_utf8(&stored).unwrap_or_default(),
+                &map,
+            );
+            (
+                at(SidecarState::Intact, Some(canonical), Some(actual)),
+                Some(map),
+            )
+        }
         Some(_) => (
             at(SidecarState::WrongRecord, Some(canonical), Some(actual)),
             None,

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { defineTool, main, refuse } from "./package/dist/write.js";
+import { defineTool, main, refuse, Run } from "./package/dist/write.js";
 import { conductCoreWriter, invokeWriterHook } from "./package/src/core/writer-session.ts";
 const declaration = defineTool({
   name: "demo", version: "1", retention: { count: 10 },
@@ -235,6 +235,78 @@ assert.deepEqual(metadata, [declaration.name, declaration.version, "writer-sessi
 assert.equal(failedRun.sinkFailed, true);
 assert.equal(failedRun.redactionRefused, false);
 assert.equal(failedRun.withheldFromHistory, 0);
+
+// A catch handler sees the same scrubbed pointers and explanation as the emitted diagnostic.
+{
+  const pair = {id: "demo.count", version: "1.0.0"};
+  const secretKey = "fixture/private~name";
+  const command = {...declaration.commands.go, secrets: ["--token"],
+    emits: [{...pair, schema: {type: "object", required: [secretKey]}}]};
+  let caught;
+  const diagnostics = [];
+  assert.equal(await conductCoreWriter({...declaration, commands: {go: command}},
+    {argv: ["go", "--token", secretKey]},
+    {...options, history: null, stderr: {write: text => diagnostics.push(text)}},
+    run => {try { run.result({event: "result", [secretKey]: 1}, pair); } catch (error) {caught = error;} }), 4);
+  const diagnostic = diagnostics.join("").trim().split("\n").map(s => JSON.parse(s))
+    .find(line => line.code === "redaction.schema_conflict");
+  assert.ok(diagnostic);
+  assert.deepEqual(caught.schema, diagnostic.detail.schema);
+  assert.deepEqual(caught.pointers, diagnostic.detail.at);
+  assert.equal(caught.message, diagnostic.problem + "; reported as " + diagnostic.code);
+}
+
+// A keyword supplied as a credential may appear in neither the exception nor its diagnostic.
+{
+  const pair = {id: "demo.unknown", version: "1.0.0"};
+  const secretKey = "undisclosed/keyword~here";
+  const command = {...declaration.commands.go, secrets: ["--token"],
+    emits: [{...pair, schema: {type: "object", [secretKey]: true}}]};
+  let caught;
+  const diagnostics = [];
+  assert.equal(await conductCoreWriter({...declaration, commands: {go: command}},
+    {argv: ["go", "--token", secretKey]},
+    {...options, history: null, stderr: {write: text => diagnostics.push(text)}},
+    run => {try { run.result({event: "result", [secretKey]: 1}, pair); } catch (error) {caught = error;} }), 4);
+  const diagnostic = diagnostics.join("").trim().split("\n").map(s => JSON.parse(s))
+    .find(line => line.code === "redaction.schema_unchecked");
+  assert.ok(diagnostic);
+  assert.deepEqual(caught.schema, diagnostic.detail.schema);
+  assert.deepEqual(caught.redacted, diagnostic.detail.redacted);
+  assert.deepEqual(caught.pointers, []);
+  assert.equal(caught.construct, null);
+  assert.equal(caught.message, diagnostic.problem + "; reported as " + diagnostic.code);
+  assert.ok(![caught.message, JSON.stringify(caught), diagnostics.join("")].join("").includes(secretKey));
+}
+
+// Observe calls into the actual extracted module. Every wrapped export delegates to Wasm.
+const writerCalls = [];
+const originalInstance = WebAssembly.Instance;
+class ObservedInstance extends originalInstance {
+  get exports() {
+    const delegated = { ...super.exports };
+    const prefix = "parley-vous:core/bridge#";
+    for (const [name, fn] of Object.entries(delegated)) {
+      if (name.startsWith(prefix) && typeof fn === "function") {
+        delegated[name] = (...values) => { writerCalls.push(name.slice(prefix.length)); return fn(...values); };
+      }
+    }
+    return delegated;
+  }
+}
+try {
+  WebAssembly.Instance = ObservedInstance;
+  let publicRun;
+  assert.equal(await main(declaration, ["demo", "go"], run => {
+    publicRun = run;
+    run.step("observed", "the handler ran");
+  }, options), 0);
+  assert.ok(publicRun instanceof Run);
+  assert.equal(publicRun.status, 0);
+} finally { WebAssembly.Instance = originalInstance; }
+for (const operation of ["identify-start", "reserve-start", "complete-start", "emit", "end", "close"]) {
+  assert.ok(writerCalls.includes(operation), "public main missed " + operation + ": " + writerCalls.join(", "));
+}
 
 let entered = false;
 assert.equal(await conductCoreWriter(declaration, { argv: ["--help"] }, options, () => { entered = true; }), 0);

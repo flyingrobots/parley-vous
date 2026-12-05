@@ -66,6 +66,20 @@ class CompleteOpenedRecord(_CompleteOpenedRecordRequired, _CompleteOpenedRecordO
     problem: Why the record could not be opened.
     remedy: What the caller can do about that outcome.
     """
+_CompleteRankedReadRequired = TypedDict('_CompleteRankedReadRequired', {'run': str, 'receipt': str, 'query': 'OpenedId', 'question': Dict[str, Any], 'load': Dict[str, Any]})
+_CompleteRankedReadOptional = TypedDict('_CompleteRankedReadOptional', {'ranking': Dict[str, Any], 'counts': Dict[str, Any], 'digestBytes': int, 'decline': Dict[str, Any]}, total=False)
+
+class CompleteRankedRead(_CompleteRankedReadRequired, _CompleteRankedReadOptional):
+    """run: The read's own run id.
+    receipt: The path of its receipt.
+    query: The recorded question's identity.
+    question: The accepted query, including its budget and whether it was defaulted.
+    load: Receipt locations, files, bundles, records and defects.
+    ranking: On success, selected record identities, ranks, reasons, full-window outcomes and tier counts.
+    counts: On success, the window's population, exclusions and held-back numbers.
+    digestBytes: On success, the rendered digest line's UTF-8 byte length, including its newline.
+    decline: On a budget decline, its bounds, phase, problem and remediation.
+    """
 _DeclaredCommandRequired = TypedDict('_DeclaredCommandRequired', {'name': str, 'intent': str, 'effects': 'DeclaredEffects', 'secrets': List[str], 'emits': List['DeclaredType']})
 _DeclaredCommandOptional = TypedDict('_DeclaredCommandOptional', {'errors': List['DeclaredType']}, total=False)
 
@@ -107,12 +121,13 @@ class DeclaredType(_DeclaredTypeRequired, _DeclaredTypeOptional):
     schema: The JSON Schema document, for a type of the tool's own; absent for a repository message, whose document is the core's.
     """
 _EmitOutcomeRequired = TypedDict('_EmitOutcomeRequired', {'outcome': 'Outcome'})
-_EmitOutcomeOptional = TypedDict('_EmitOutcomeOptional', {'line': Dict[str, Any], 'receiptCopy': Dict[str, Any], 'sidecar': Dict[str, Any]}, total=False)
+_EmitOutcomeOptional = TypedDict('_EmitOutcomeOptional', {'withheld': 'WithheldDiagnostic', 'line': Dict[str, Any], 'receiptCopy': Dict[str, Any], 'sidecar': Dict[str, Any]}, total=False)
 
 class EmitOutcome(_EmitOutcomeRequired, _EmitOutcomeOptional):
     """What an emit came to.
 
     outcome: What happened: the record was written, or why it was not.
+    withheld: The scrubbed diagnostic for an emit withheld by schema checking.
     line: The line as the run wrote it, with its t, seq and run, after redaction; absent when nothing was written.
     receiptCopy: The receipt copy the core constructed, when its contents differ from the stream copy. It has the same run, seq and t. Confirmation of receipt delivery is reported by the outcome.
     sidecar: The sidecar line that stands for the record in the receipt, when the record was stored beside it.
@@ -322,8 +337,25 @@ class Outcome(_OutcomeRequired, _OutcomeOptional):
     tokens: On write.unrepresentable only (ADR 0001, Decision 2): each number the record holds that no double states, as written, in document order, except one that is a declared secret or holds one.
     withheld: On write.unrepresentable only: how many such numbers were left out of tokens because each is a declared secret or holds one.
     """
+_QueryPlanOutcomeRequired = TypedDict('_QueryPlanOutcomeRequired', {'outcome': Outcome})
+_QueryPlanOutcomeOptional = TypedDict('_QueryPlanOutcomeOptional', {'query': Dict[str, Any], 'refusals': List['ReadPlanRefusal']}, total=False)
+
+class QueryPlanOutcome(_QueryPlanOutcomeRequired, _QueryPlanOutcomeOptional):
+    """The complete result of planning a ranked read, before any host I/O.
+
+    outcome: query.planned, query.refused or a bridge payload refusal.
+    query: The accepted question and whether its record budget was defaulted.
+    refusals: All semantic refusals in the reader's evaluation order.
+    """
+_QueryPlanRequestRequired = TypedDict('_QueryPlanRequestRequired', {'request': Dict[str, Any]})
+
+class QueryPlanRequest(_QueryPlanRequestRequired):
+    """A ranked read's unvalidated public question. Planning does not open a run.
+
+    request: The caller's asker, view, window, optional budget, fold and note before validation.
+    """
 _ReadAnswerRequired = TypedDict('_ReadAnswerRequired', {'outcome': Outcome})
-_ReadAnswerOptional = TypedDict('_ReadAnswerOptional', {'answer': Dict[str, Any], 'opened': List[OpenedRecord], 'complete': CompleteOpenRead, 'status': int, 'recorded': bool, 'left': List[str]}, total=False)
+_ReadAnswerOptional = TypedDict('_ReadAnswerOptional', {'answer': Dict[str, Any], 'opened': List[OpenedRecord], 'complete': CompleteOpenRead, 'ranked': CompleteRankedRead, 'status': int, 'recorded': bool, 'left': List[str]}, total=False)
 
 class ReadAnswer(_ReadAnswerRequired, _ReadAnswerOptional):
     """The reader's answer.
@@ -332,6 +364,7 @@ class ReadAnswer(_ReadAnswerRequired, _ReadAnswerOptional):
     answer: The answer, a parley-vous.lens or a parley-vous.page line as the reader wrote it; absent when the read did not answer.
     opened: One outcome for each id in query.records, in request order including repeats. Present when a drill-down answered.
     complete: Opt-in drill-down answer or deadline decline. Opened record bodies are shared through this result's load.
+    ranked: The complete ranked answer or decline when requested with complete.
     status: The read's own exit status (spec §3.4), when its run ended: 4 when a sink of the read failed.
     recorded: Whether the read's receipt confirmed its query record (spec §9): false means the next read may not find it. Present when the read was recorded or tried to be.
     left: Every part of a read's run that was given up and remains or may remain, its receipt first; present only on run.abandoned.
@@ -339,8 +372,8 @@ class ReadAnswer(_ReadAnswerRequired, _ReadAnswerOptional):
 _ReadLoadOptionsOptional = TypedDict('_ReadLoadOptionsOptional', {'validatorSlot': int, 'javascriptNumbers': bool, 'history': List[str], 'sidecars': bool, 'validate': bool}, total=False)
 
 class ReadLoadOptions(_ReadLoadOptionsOptional):
-    """validatorSlot: For drill-downs, the synchronous validator to consult before merging and once per merged record.
-    javascriptNumbers: For drill-downs, hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation.
+    """validatorSlot: The synchronous validator to consult before merging and once per merged record.
+    javascriptNumbers: Hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation.
     history: Additional history segments in caller order; paths may be relative to the read's working directory.
     sidecars: Whether to resolve and verify stored sidecars. Defaults to true.
     validate: Whether to run the core reader's shipped schema validator. Defaults to true.
@@ -363,7 +396,7 @@ class ReadRequest(_ReadRequestRequired, _ReadRequestOptional):
     reader: The calling package that records this read. When omitted, the read uses the core's own name and version. The asker in the query is independent.
     query: The parley-vous.query record the read writes, built as an emitted record is: event query, its _schema pair, and no t, seq or run, which the read's own run gives it. Carried as it is; the core holds it to its schema.
     load: Additional history and the loader's sidecar and validation options.
-    complete: For a drill-down, return complete instead of opened, including the whole load and record references into it. Omitted or false keeps the ordinary answer.
+    complete: Return the complete load with references for a drill-down or a ranked read. Omitted or false keeps the ordinary answer.
     """
 _ReaderPackageRequired = TypedDict('_ReaderPackageRequired', {'name': str, 'version': str})
 
@@ -493,4 +526,14 @@ class UncaughtRequest(_UncaughtRequestRequired, _UncaughtRequestOptional):
     remedy: Optional remediation, scrubbed as diagnostic text.
     stack: Optional receipt-only detail.stack. Mutually exclusive with traceback.
     traceback: Optional receipt-only detail.traceback. Mutually exclusive with stack.
+    """
+_WithheldDiagnosticRequired = TypedDict('_WithheldDiagnosticRequired', {'schema': SchemaPair, 'problem': str, 'at': List[str], 'redacted': List[str]})
+_WithheldDiagnosticOptional = TypedDict('_WithheldDiagnosticOptional', {'construct': str}, total=False)
+
+class WithheldDiagnostic(_WithheldDiagnosticRequired, _WithheldDiagnosticOptional):
+    """schema: The withheld record's schema identity with declared secrets replaced.
+    problem: The explanation written on the error line.
+    at: The invalid fields, in the same form as the emitted diagnostic.
+    redacted: The fields the writer scrubbed.
+    construct: The schema construct the writer could not evaluate, when safe to disclose.
     """

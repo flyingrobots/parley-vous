@@ -1,6 +1,6 @@
 //! The opt-in drill-down response. The load carries each merged record once and outcomes refer
 //! to that load by identity, including when many requested ids name the same large record.
-mod load;
+pub(super) mod load;
 
 use super::{answer, open, plan};
 use crate::bridge::{
@@ -102,18 +102,22 @@ pub(super) fn declined(opened: OpenDeclined) -> ReadAnswer {
         &opened.accepted,
         opened.load,
     );
-    let mut decline = opened.decline.detail();
-    if let Some(at_least) = decline.remove("at_least") {
-        decline.insert("atLeast".to_owned(), at_least);
-    }
-    decline.insert("code".to_owned(), json!(OVER_BUDGET));
-    decline.insert("problem".to_owned(), Value::String(opened.decline.problem));
-    decline.insert("remedy".to_owned(), Value::String(opened.decline.remedy));
-    d.decline = Some(decline);
+    d.decline = Some(decline_details(opened.decline));
     ReadAnswer {
         status: Some(i64::from(opened.status)),
         recorded: Some(opened.recorded),
         complete: Some(d),
         ..answer(outcome::code(OVER_BUDGET))
     }
+}
+
+pub(super) fn decline_details(reason: crate::read::BudgetDecline) -> Map<String, Value> {
+    let mut decline = reason.detail();
+    if let Some(at_least) = decline.remove("at_least") {
+        decline.insert("atLeast".to_owned(), at_least);
+    }
+    decline.insert("code".to_owned(), json!(OVER_BUDGET));
+    decline.insert("problem".to_owned(), Value::String(reason.problem));
+    decline.insert("remedy".to_owned(), Value::String(reason.remedy));
+    decline
 }

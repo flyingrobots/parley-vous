@@ -9,7 +9,7 @@
 
 use alloc::borrow::ToOwned;
 use alloc::collections::BTreeSet;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use super::bounds;
@@ -60,6 +60,7 @@ pub(super) struct Hit {
 #[derive(Debug)]
 pub(super) struct Inspection {
     pub(super) top: Top,
+    order: crate::write::MemberOrder,
     /// How many levels it nests, counting its own object as the first.
     pub(super) depth: usize,
     /// The first member names repeated in one object, at any depth.
@@ -305,6 +306,8 @@ struct Walk<'a> {
     text: &'a str,
     frames: Vec<Frame>,
     custom: bool,
+    keep_order: bool,
+    order_bytes: usize,
     path_limit: usize,
     path: Vec<Seg>,
     out: Inspection,
@@ -326,6 +329,35 @@ impl Walk<'_> {
             self.out.repeated_total += 1;
             if self.out.repeated.len() < REPEATS_KEPT {
                 self.out.repeated.push(name.text.clone());
+            }
+        }
+        if self.keep_order
+            && matches!(self.path.first(),Some(Seg::Key(k)) if k=="resolved")
+            && tracked > 0
+        {
+            // Every written key needs two quotes and a colon. Once these alone exceed
+            // the section budget, the whole resolved field will be dropped.
+            self.order_bytes = self.order_bytes.saturating_add(name.text.len() + 3);
+            if self.order_bytes > super::RUN_SECTION_BYTES {
+                self.keep_order = false;
+                self.out.order.clear();
+            } else {
+                let parent = self
+                    .path
+                    .iter()
+                    .take(tracked)
+                    .skip(1)
+                    .map(|s| match s {
+                        Seg::Key(k) => k.clone(),
+                        Seg::Item(i) => alloc::format!("{i}"),
+                        Seg::Deep => String::new(),
+                    })
+                    .collect();
+                self.out
+                    .order
+                    .entry(parent)
+                    .or_default()
+                    .push(name.text.clone());
             }
         }
         Ok(step_for(name.text, tracked, self.path_limit))
@@ -467,6 +499,28 @@ impl Walk<'_> {
 ///
 /// [`NotJson`] when it is not one JSON value.
 pub(super) fn inspect(text: &str, custom: bool) -> Result<Inspection, NotJson> {
+    inspect_with_order(text, custom, false)
+}
+
+pub(super) fn resolved_order(text: &str) -> crate::write::MemberOrder {
+    inspect_with_order(text, false, true).map_or_else(
+        |_| crate::write::MemberOrder::new(),
+        |mut ins| {
+            for keys in ins.order.values_mut() {
+                // ECMAScript enumerates array-index property names first in ascending order.
+                keys.sort_by_key(|key| {
+                    key.parse::<u32>()
+                        .ok()
+                        .filter(|n| n.to_string() == *key)
+                        .unwrap_or(u32::MAX)
+                });
+            }
+            ins.order
+        },
+    )
+}
+
+fn inspect_with_order(text: &str, custom: bool, keep_order: bool) -> Result<Inspection, NotJson> {
     let mut walk = Walk {
         s: Scanner {
             text,
@@ -476,13 +530,20 @@ pub(super) fn inspect(text: &str, custom: bool) -> Result<Inspection, NotJson> {
         },
         text,
         custom,
+        keep_order,
+        order_bytes: 0,
         // The shipped schemas bind only shallow paths. A caller's integer-place callback
         // can name any depth, even on a line the reader will subsequently hold back.
-        path_limit: if custom { usize::MAX } else { TRACKED_DEPTH },
+        path_limit: if custom || keep_order {
+            usize::MAX
+        } else {
+            TRACKED_DEPTH
+        },
         frames: Vec::new(),
         path: Vec::new(),
         out: Inspection {
             top: Top::Other,
+            order: crate::write::MemberOrder::new(),
             depth: 0,
             repeated: Vec::new(),
             repeated_total: 0,

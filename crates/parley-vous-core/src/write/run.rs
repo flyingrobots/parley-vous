@@ -1331,6 +1331,15 @@ impl Run {
         refusal
     }
 
+    /// The schema diagnostic queued by the latest refused emit. The bridge renders it with
+    /// the same line writer that will publish it when the pending diagnostics drain.
+    pub(crate) fn queued_schema_refusal(&self) -> Option<&Withheld> {
+        match self.pending.back() {
+            Some(Pending::Schema(withheld)) => Some(withheld),
+            _ => None,
+        }
+    }
+
     /// What a refusal of a record means for the run. A clock that cannot give a time is a failed
     /// port, told of once it recovers; a record the writer could not write (a number it cannot
     /// hold, a line that breaks §1.5, a secret as the event or in a pointer) is output that was

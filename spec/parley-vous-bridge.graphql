@@ -414,10 +414,25 @@ type EmitRequest @parley_vous_payload @parley_vous_closed {
   route: Route!
 }
 
+type WithheldDiagnostic @parley_vous_closed {
+  "The withheld record's schema identity with declared secrets replaced."
+  schema: SchemaPair!
+  "The explanation written on the error line."
+  problem: String!
+  "The invalid fields, in the same form as the emitted diagnostic."
+  at: [String!]!
+  "The fields the writer scrubbed."
+  redacted: [String!]!
+  "The schema construct the writer could not evaluate, when safe to disclose."
+  construct: String @parley_vous_optional
+}
+
 "What an emit came to."
 type EmitOutcome @parley_vous_payload @parley_vous_closed {
   "What happened: the record was written, or why it was not."
   outcome: Outcome!
+  "The scrubbed diagnostic for an emit withheld by schema checking."
+  withheld: WithheldDiagnostic @parley_vous_optional
   "The line as the run wrote it, with its t, seq and run, after redaction; absent when nothing was written."
   line: ProtocolMessage @parley_vous_optional
   "The receipt copy the core constructed, when its contents differ from the stream copy. It has the same run, seq and t. Confirmation of receipt delivery is reported by the outcome."
@@ -668,10 +683,45 @@ type ReaderValidationReply @parley_vous_payload @parley_vous_closed {
   "Optional receipt-only stack for a callback exception."
   stack: String @parley_vous_optional
 }
+"A ranked read's unvalidated public question. Planning does not open a run."
+type QueryPlanRequest @parley_vous_payload @parley_vous_closed {
+  "The caller's asker, view, window, optional budget, fold and note before validation."
+  request: ProtocolMessage!
+}
+"The complete result of planning a ranked read, before any host I/O."
+type QueryPlanOutcome @parley_vous_payload @parley_vous_closed {
+  "query.planned, query.refused or a bridge payload refusal."
+  outcome: Outcome!
+  "The accepted question and whether its record budget was defaulted."
+  query: ProtocolMessage @parley_vous_optional
+  "All semantic refusals in the reader's evaluation order."
+  refusals: [ReadPlanRefusal!] @parley_vous_optional
+}
+type CompleteRankedRead @parley_vous_closed {
+  "The read's own run id."
+  run: String!
+  "The path of its receipt."
+  receipt: String!
+  "The recorded question's identity."
+  query: OpenedId!
+  "The accepted query, including its budget and whether it was defaulted."
+  question: ProtocolMessage!
+  "Receipt locations, files, bundles, records and defects."
+  load: ProtocolMessage!
+  "On success, selected record identities, ranks, reasons, full-window outcomes and tier counts."
+  ranking: ProtocolMessage @parley_vous_optional
+  "On success, the window's population, exclusions and held-back numbers."
+  counts: ProtocolMessage @parley_vous_optional
+  "On success, the rendered digest line's UTF-8 byte length, including its newline."
+  digestBytes: Int @parley_vous_optional
+  "On a budget decline, its bounds, phase, problem and remediation."
+  decline: ProtocolMessage @parley_vous_optional
+}
+
 type ReadLoadOptions @parley_vous_closed {
-  "For drill-downs, the synchronous validator to consult before merging and once per merged record."
+  "The synchronous validator to consult before merging and once per merged record."
   validatorSlot: Int @parley_vous_optional @parley_vous_minimum(value: 1) @parley_vous_maximum(value: 2147483647)
-  "For drill-downs, hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation."
+  "Hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation."
   javascriptNumbers: Boolean @parley_vous_optional
   "Additional history segments in caller order; paths may be relative to the read's working directory."
   history: [String!] @parley_vous_optional
@@ -731,7 +781,7 @@ type ReadRequest @parley_vous_payload @parley_vous_closed {
   query: ProtocolMessage!
   "Additional history and the loader's sidecar and validation options."
   load: ReadLoadOptions @parley_vous_optional
-  "For a drill-down, return complete instead of opened, including the whole load and record references into it. Omitted or false keeps the ordinary answer."
+  "Return the complete load with references for a drill-down or a ranked read. Omitted or false keeps the ordinary answer."
   complete: Boolean @parley_vous_optional
 }
 
@@ -745,6 +795,8 @@ type ReadAnswer @parley_vous_payload @parley_vous_closed {
   opened: [OpenedRecord!] @parley_vous_optional
   "Opt-in drill-down answer or deadline decline. Opened record bodies are shared through this result's load."
   complete: CompleteOpenRead @parley_vous_optional
+  "The complete ranked answer or decline when requested with complete."
+  ranked: CompleteRankedRead @parley_vous_optional
   "The read's own exit status (spec §3.4), when its run ended: 4 when a sink of the read failed."
   status: Int @parley_vous_optional @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 255)
   "Whether the read's receipt confirmed its query record (spec §9): false means the next read may not find it. Present when the read was recorded or tried to be."

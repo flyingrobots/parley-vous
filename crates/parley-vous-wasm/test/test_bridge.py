@@ -109,6 +109,9 @@ class OpenPlanning(unittest.TestCase):
     def test_planning_reports_each_missing_field_without_a_recorded_run(self) -> None:
         host = MemoryHost()
         core = Probe(ENGINE, MODULE, host)
+        ranked = json.loads(core.bridge_plan_query(b'{"request":{}}'))
+        self.assertEqual(ranked["outcome"]["code"], "query.refused")
+        self.assertEqual([entry["field"] for entry in ranked["refusals"]], ["asker", "view", "window"])
         answer = json.loads(core.bridge_plan_open(b'{"request":{}}'))
         self.assertEqual(answer["outcome"]["code"], "open.refused")
         self.assertEqual([item["field"] for item in answer["refusals"]], ["asker", "view", "window", "records"])

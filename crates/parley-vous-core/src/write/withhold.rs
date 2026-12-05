@@ -181,7 +181,7 @@ impl Withheld {
     }
 
     /// Both pointer lists as `secrets`' writer would write them.
-    fn rendered(&self, secrets: &SecretSet) -> (Rendered, Rendered) {
+    pub(crate) fn rendered(&self, secrets: &SecretSet) -> (Rendered, Rendered) {
         let at = match self {
             Self::Conflict { at, .. } => Rendered::of(at, secrets),
             Self::Unchecked { .. } => Rendered::of(&[], secrets),
@@ -193,7 +193,7 @@ impl Withheld {
     /// scrubbed once, as the line is written. The pointers are in `detail`, where they are written
     /// as they are (already scrubbed): none is embedded in prose, which the line would scrub a
     /// second time.
-    fn problem(&self) -> String {
+    pub(crate) fn problem(&self) -> String {
         let (id, version, _) = self.parts();
         let (Self::Conflict { event, .. } | Self::Unchecked { event, .. }) = self;
         match self {
