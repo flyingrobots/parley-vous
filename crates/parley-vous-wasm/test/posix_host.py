@@ -579,7 +579,12 @@ class PosixPorts:
                 raise _other(f"{to} is at or beneath {from_}")
             from_parent = self._descend(held, names[:-1])
             try:
-                to_parent = self._descend(held, to_names[:-1])
+                try:
+                    to_parent = self._descend(held, to_names[:-1])
+                except FileNotFoundError as error:
+                    # not-found means nothing at `from` (retention reads it as the receipt gone),
+                    # so a missing directory at `to` is other, with nothing moved.
+                    raise _other(f"the directory {to} would go in does not exist: {error}") from error
                 try:
                     rename(from_parent, names[-1], to_parent, to_names[-1])
                 finally:

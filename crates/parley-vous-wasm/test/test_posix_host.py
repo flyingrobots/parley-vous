@@ -487,6 +487,15 @@ class RenameInTest(HostCase):
         self.assertEqual(probe.rename_in(dir_, "../a", "b").error.tag, "invalid-path")
         self.assertEqual(probe.rename_in(dir_, "a", "b/../c").error.tag, "invalid-path")
 
+    def test_a_missing_parent_at_to_is_other_never_not_found(self) -> None:
+        # Retention reads not-found from rename_in as "nothing at from", the receipt lost, so a
+        # missing directory at `to` must not answer it: the receipt is still there.
+        open(self.path("a"), "wb").close()
+        probe, _ = self.probe()
+        dir_ = self.held(probe)
+        self.assertTrue(other(probe.rename_in(dir_, "a", "missing/b")))
+        self.assertEqual(os.listdir(self.root), ["a"])
+
     def test_a_handle_opened_to_read_refuses_it(self) -> None:
         open(self.path("a"), "wb").close()
         probe, _ = self.probe()
