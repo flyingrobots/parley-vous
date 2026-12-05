@@ -23,7 +23,7 @@ flowchart TB
     rs -->|implements ports, calls core| core
 ```
 
-_Figure 1. The target architecture. Each package implements the same ports and calls the one core, so the rules are decided in one place. This is the agreed design, not what is built: no package calls the core yet, as Figure 2 shows._
+_Figure 1. The target architecture. Each package implements the same ports and calls the one core, so the rules are decided in one place. Figure 2 shows the implemented Rust connection and the two language packages still using their own engines._
 
 The message types are part of the core, not of an adapter: the core holds every rule and the types the rules use, so the generated Rust types live in `crates/parley-vous-core/src/messages` (flyingrobots/parley-vous#123), and the Rust adapter re-exports them. This is where the architecture departs from the wording of #123, which put them in the adapter crate `parley-vous`.
 
@@ -377,7 +377,7 @@ The core holds part of the protocol's rules, and the TypeScript and Python packa
 | Architecture: one core, thin packages, WebAssembly for the languages other than Rust | Adopted (owner decisions of 2026-11-29, 2026-12-01 and 2026-12-04) | This page | flyingrobots/parley-vous#240, flyingrobots/parley-vous#249, flyingrobots/parley-vous#318 |
 | Specification v0.3 | Working | [`spec/parley-vous-v0.3.md`](../spec/parley-vous-v0.3.md) | |
 | Message schemas | Working, as 17 drafts at `1.0.0`; none released, so `schemas/released/` does not exist | [`schemas/`](../schemas/README.md) | [Releasing the spec](workflows/release-spec/README.md) |
-| Message SDL and generation | Working: the SDL is the source of every message shape (spec §4.4). `bun run generate` writes the schemas, the bundle and the Rust, TypeScript and Python message types from it in a hermetic Docker image, and a freshness check fails when a generated file is stale. `parley-vous` uses the TypeScript types, and no package uses the Python ones yet. The bridge's payloads have an SDL of their own and are generated the same way, with their own digest (`bridgeSetDigest`); the core's bridge reads and writes them, and no package uses them yet (Figure 3) | [`spec/parley-vous.graphql`](../spec/parley-vous.graphql), [`spec/parley-vous-bridge.graphql`](../spec/parley-vous-bridge.graphql), [Message SDL](topics/message-sdl/README.md) | flyingrobots/parley-vous#116, flyingrobots/parley-vous#310, flyingrobots/parley-vous#330 |
+| Message SDL and generation | Working: the SDL is the source of every message shape (spec §4.4). `bun run generate` writes the schemas, the bundle and the Rust, TypeScript and Python message types from it in a hermetic Docker image, and a freshness check fails when a generated file is stale. `parley-vous` uses the TypeScript types, and no package uses the Python ones yet. The bridge's payloads have an SDL of their own and are generated the same way, with their own digest (`bridgeSetDigest`); the core's bridge reads and writes them, and the native Rust adapter uses them (Figure 3) | [`spec/parley-vous.graphql`](../spec/parley-vous.graphql), [`spec/parley-vous-bridge.graphql`](../spec/parley-vous-bridge.graphql), [Message SDL](topics/message-sdl/README.md) | flyingrobots/parley-vous#116, flyingrobots/parley-vous#310, flyingrobots/parley-vous#330 |
 | Generated message types | Working in Rust: one type per message, generated from the SDL and held by the core (`no_std`, `alloc`, serde), and `messages::from_line` is the one way a line is read into one. Round-trip tests run over the writer's lines, the doctor's fixtures and the spec's examples; the integer fields are `i64` and free JSON values keep numbers a double cannot hold. Generated for TypeScript (`packages/parley-vous/src/messages.generated.ts`) and Python (`packages/parley-emit-py/parley_vous_messages.py`) and checked for staleness; `parley-vous` uses the TypeScript module (exported as `Messages`, and the source of its message-shaped types), and no package uses the Python one yet | [`crates/parley-vous-core/src/messages`](../crates/parley-vous-core/src/messages/mod.rs) | flyingrobots/parley-vous#120, flyingrobots/parley-vous#121, flyingrobots/parley-vous#310 |
 | Core: ports | Working: five ports as Rust traits, each with an in-memory implementation, a test of each operation, and failure injection for every documented error | [`crates/parley-vous-core/src/port`](../crates/parley-vous-core/src/port/mod.rs), [The ports](#the-ports) | flyingrobots/parley-vous#241 |
 | Core: the reader's rules | Working in part: lines and quarantine, locating receipts, bundles (copies folded by `(run, seq)`, history projections, sidecars), validation of each record (a recognised protocol pair against its exact schema, an unknown protocol pair only in part, and a tool's own record or one with no schema reference skips schema validation but still has `t` and `seq` held to the envelope's bounds), the replay ruling and the opening of one record with it, the folding of runs, and a read's query (refused, or recorded through the core's writer), ranking, digest, `budget.ms` and decline, and the drill-down (records opened by `(run, seq)` under an optional byte bound and the read's deadline, recorded as a query) | [`crates/parley-vous-core/src/read`](../crates/parley-vous-core/src/read/mod.rs), [reader reference](topics/parley-read/README.md) | flyingrobots/parley-vous#223, flyingrobots/parley-vous#289, flyingrobots/parley-vous#290, flyingrobots/parley-vous#292 |
@@ -388,7 +388,8 @@ The core holds part of the protocol's rules, and the TypeScript and Python packa
 | Python writer | Legacy: a package with its own protocol engine in one standard-library file, not on PyPI (Table 4) | [`packages/parley-emit-py`](../packages/parley-emit-py/README.md) | flyingrobots/parley-vous#218 |
 | Python reader | Planned | | flyingrobots/parley-vous#220 |
 | TypeScript and Python adapters over the core | Planned | | flyingrobots/parley-vous#243, flyingrobots/parley-vous#218 |
-| Rust public crate and CLI | Planned | | flyingrobots/parley-vous#242, flyingrobots/parley-vous#138 |
+| Rust public crate | Working on Unix, including an installed example checked by the doctor | [Native adapter](../crates/parley-vous/src/lib.rs) | flyingrobots/parley-vous#242 |
+| Rust CLI | Planned | | flyingrobots/parley-vous#138 |
 | C# and Go packages | Planned: no code, no claim of support | | flyingrobots/parley-vous#316, flyingrobots/parley-vous#317 |
 | Doctor | Working; repository tooling, not a conforming program | [`scripts/doctor.ts`](../scripts/doctor.ts), [Conformance checking](topics/conformance/README.md) | |
 | Numeric corpus | Working: 50 cases; the TypeScript and Python writers, the TypeScript reader and the core's writer run it | [`conformance/numbers`](../conformance/numbers/README.md) | |
@@ -413,13 +414,14 @@ The specification is what the core must conform to, not the rewrites. Their test
 
 ## The packages
 
-The repository holds one Rust core, one WebAssembly module and two language packages that each run their own engine; a Rust public crate, C# and Go do not exist yet. This section is the inventory (Table 4), what each package's relation to the core is (Table 5), and the call paths from each public capability to the core (Table 6). Each row was checked against the code at commit `5767fd7`, and a package that does not reach the core is marked so.
+The repository holds one Rust core, one WebAssembly module and two language packages that each run their own engine; the native Rust adapter links the core directly. C# and Go remain planned. This section is the inventory (Table 4), what each package's relation to the core is (Table 5), and the call paths from each public capability to the core (Table 6). Each row was checked against the code at commit `5767fd7`, and a package that does not reach the core is marked so.
 
 | Package | Source directory | Artifact | Runtimes | State | Task |
 | --- | --- | --- | --- | --- | --- |
 | Rust core | `crates/parley-vous-core` | Crate `parley-vous-core` 0.0.0, `publish = false`: not published | Native Rust (edition 2024, Rust 1.100); CI builds it for `wasm32v1-none` and `wasm32-unknown-unknown` | Working in part | flyingrobots/parley-vous#222, flyingrobots/parley-vous#223 |
-| Rust WebAssembly module | `crates/parley-vous-wasm` | Crate `parley-vous-wasm` 0.0.0, `publish = false`; a `cdylib` CI builds and checks, not shipped | `wasm32-unknown-unknown` | Working; exports `probe` and `conformance` only | flyingrobots/parley-vous#249 |
-| Rust public crate and CLI | None | Crate `parley-vous` (proposed) | Native Rust | Planned | flyingrobots/parley-vous#242, flyingrobots/parley-vous#138 |
+| Rust WebAssembly module | `crates/parley-vous-wasm` | Crate `parley-vous-wasm` 0.0.0, `publish = false`; a `cdylib` CI builds and checks, not shipped | `wasm32-unknown-unknown` | Working; exports `bridge`, `probe` and `conformance` | flyingrobots/parley-vous#249 |
+| Rust public crate | `crates/parley-vous` | Crate `parley-vous`, publication disabled pending #224 | Native Rust on Unix | Workspace library | flyingrobots/parley-vous#242 |
+| Rust CLI | Planned | Standalone executable | Native Rust | Planned | flyingrobots/parley-vous#138 |
 | TypeScript | `packages/parley-vous` | npm `parley-vous` 0.1.0 in its `package.json`, not published (the registry has no such package on 2026-12-04); its predecessors `@flyingrobots/parley-emit` 0.4.0 and `@flyingrobots/parley-read` 0.2.0 are on npm | Bun 1.2 or later (`engines.bun`); it ships its TypeScript source (`main` is `./src/index.ts`) | Legacy | flyingrobots/parley-vous#243, flyingrobots/parley-vous#224, flyingrobots/parley-vous#225 |
 | Python | `packages/parley-emit-py` | Proposed PyPI `parley-vous-py` (the rename of `parley-emit-py`); today one vendored file, `parley_emit.py`, not on PyPI, and its latest GitHub release, 0.3.0, predates the rename to Parley-vous | Python 3.9 or later, standard library only | Legacy | flyingrobots/parley-vous#218, flyingrobots/parley-vous#220 |
 | C# | None | Proposed; no name yet | Not decided | Planned | flyingrobots/parley-vous#316 |
@@ -430,6 +432,7 @@ _Table 4. The inventory. The repository's own checks (`scripts/`) are tooling, n
 | Package | Reaches the core by | Generated files it consumes | Handwritten files, and why | Capabilities that work through the core |
 | --- | --- | --- | --- | --- |
 | Rust core | It is the core | `src/messages/generated.rs` (Rust types); the schemas, embedded as they are with `include_str!` for validation | Every rule and the ports: the core is where the rules are written | All of Table 2's core rows |
+| Rust adapter | Links `parley-vous-core` | Re-exports the core’s generated message and bridge payload types | `filesystem` and `ports` implement the five host traits. `adapter` calls the bridge and native reader APIs. | Start, emit, end, abort, close, identity, read, query and open. The `digest` re-export calls the core’s digest builder. |
 | Rust WebAssembly module | It is the module a host loads | `src/bindings.rs` expands `wit-bindgen`'s bindings of `wit/parley-vous.wit` at build time | The ports over the imports, the probe and the conformance exports: they connect the host to the core and hold no rule | The five ports' operations, as `probe`; the known-answer checks, as `conformance` |
 | TypeScript | Nothing: no file in the package loads WebAssembly or calls the core | `src/schemas.ts`, written by `scripts/sync-schemas.ts`: `SCHEMAS`, one entry per message with its id, version and the parsed schema object, and `SCHEMA_SOURCE`, the commit and each file's digest; a test fails when the copy is stale. No generated TypeScript types | All of `src/write` and `src/read`, about 7,400 lines besides `schemas.ts`: the package was written before the core, and each rule in it is its own | None |
 | Python | Nothing: the file loads no WebAssembly and calls no core | The schemas embedded as text in `parley_emit.py` between marker lines by `scripts/sync_schemas.py`, with `SCHEMA_SOURCE` (the commit and each file's digest); the module parses them at import into `SCHEMAS`, one entry per message with its parsed schema; a test fails when the copy is stale. No generated types | `parley_emit.py`, 2,693 lines: the whole writer, with the schema subset checker and the redaction rules | None |
@@ -441,7 +444,7 @@ In short, the inventory has one place where rules are decided (the core) and two
 
 ### Call paths
 
-The call-path map lists, for each public capability, the package symbols that expose it, the core entry point that has its rule, and what joins the two. Today nothing joins them: the WebAssembly module exports no rule (it exports `probe` and `conformance`, [`wit/parley-vous.wit`](../wit/parley-vous.wit)), so every package capability runs in the package's own engine. Figure 2 shows the layers and which links exist.
+The call-path map lists, for each public capability, the package symbols that expose it, the core entry point that has its rule, and what joins the two. The Rust adapter binds the bridge to native ports. TypeScript and Python still use their own writer and reader engines. Figure 2 shows the layers and which links exist.
 
 ```mermaid
 flowchart LR
@@ -450,14 +453,14 @@ flowchart LR
     rsapi["Rust public crate parley-vous"]
     tseng["TypeScript local engine<br/>(packages/parley-vous/src)"]
     pyeng["Python local engine<br/>(parley_emit.py)"]
-    bridge["WebAssembly module exports<br/>probe, conformance"]
+    bridge["WebAssembly module exports<br/>bridge, probe, conformance"]
     core["Core entry points<br/>(crates/parley-vous-core)"]
     tsapi --> tseng
     pyapi --> pyeng
-    tsapi -.->|"missing: #243, #311"| bridge
-    pyapi -.->|"missing: #218, #311"| bridge
-    bridge -.->|"no rule exported: #311"| core
-    rsapi -.->|"missing: #242"| core
+    tsapi -.->|"missing: #243"| bridge
+    pyapi -.->|"missing: #218"| bridge
+    bridge -->|"bridge operations"| core
+    rsapi -->|"native ports and typed calls"| core
 ```
 
 _Figure 2. The call paths on `main`. A solid arrow exists; a dashed arrow is missing and names the task that adds it. The TypeScript and Python packages reach their own engines only._
@@ -480,18 +483,18 @@ _Figure 2. The call paths on `main`. A solid arrow exists; a dashed arrow is mis
 | The `--human` rendering decision | `main` with `ToolSpec.human` | `main` | `write::OutputMode`, `reserve_run_with_output` | Local engines today. The bridge selects the core's default prose for `--human` and `--humanize`. Native callers can supply a renderer (flyingrobots/parley-vous#287). |
 | Read receipts: lines and quarantine, locating, bundles, validation, replay ruling, folding | `readReceiptFile`, `splitLines`, `receiptLocations`, `loadReceipts`, `validator`, `foldRuns` | None: the Python reader is not built | `read::scan_line`, `read::locate_receipt_files`, `read::load_receipts`, `read::Validator`, `read::fold_runs` | Local engine (TypeScript); **missing for Python**; the core rule exists, no bridge export |
 | Read receipts: query and ranking | `planQuery`, `queryReceipts`, `rankRecords` | None | `read::plan_query`, `read::query_receipts`, `read::rank_records` | Local engine (TypeScript); **missing for Python**; the core rule exists (flyingrobots/parley-vous#289), no bridge export |
-| Read receipts: digest, decline | `digestFor`, `queryReceipts` | None | `read::digest_for`, `read::query_receipts` | Local engine (TypeScript); the core rule exists (flyingrobots/parley-vous#290), which no package calls yet |
+| Read receipts: digest, decline | `digestFor`, `queryReceipts` | None | `read::digest_for`, `read::query_receipts` | Local engine (TypeScript); the core rule exists (flyingrobots/parley-vous#290), which the Rust adapter calls |
 | Read receipts: drill-down | `planOpen`, `openRecords` | None | `read::plan_open`, `read::open_records`, `read::open_one` | Local engine (TypeScript); **missing for Python**; the core rule exists (flyingrobots/parley-vous#292), no bridge export |
 | Message types | `Messages` (generated, `messages.generated.ts`): the package's message-shaped types are imported from it, and the parsed schemas (`SCHEMAS`) validate | None: only the parsed schemas (`SCHEMAS`); generated types exist (`parley_vous_messages.py`) and are not used | `messages` (generated), `messages::from_line` | Generated for both; types only in TypeScript, so nothing is checked at run time by them; **unused** by Python until flyingrobots/parley-vous#121 |
 | Ports: filesystem, streams, clock, environment, randomness | The runtime's own (`node:fs`, `process`, `Date`) | The standard library's | `port::Filesystem`, `port::Streams`, `port::Clock`, `port::Environment`, `port::Randomness` | The WebAssembly module imports all five and a test host provides them; no package supplies them to the core |
 
 _Table 6. The call-path map. "Local engine" means the capability is decided by code in the package, not by the core; "missing" means the path does not exist yet, and the task that adds it is named. Where the core rule exists, only the bridge export and the package's use of it are absent._
 
-So the core holds the rule for the capabilities marked "the core rule exists", no package calls it, and for the rest the core has no rule yet.
+The Rust package calls the core directly. The local-engine column in Table 6 describes the TypeScript and Python packages.
 
 ### Generation
 
-Generation writes the JSON Schemas, a bundle of them, a manifest of digests, and the Rust, TypeScript and Python message types, all from the protocol SDL; and, from the bridge SDL, one JSON Schema per bridge payload and the payload types in the same three languages (ADR 0001, Decision 1; flyingrobots/parley-vous#330). The TypeScript and Python packages copy the JSON Schemas, `parley-vous` uses the generated TypeScript message types, no package uses the Python ones yet, and the core's bridge uses the Rust payload types and schemas, which no package does yet. Figure 3 shows the links that exist and the ones that do not.
+Generation writes the JSON Schemas, a bundle of them, a manifest of digests, and the Rust, TypeScript and Python message types, all from the protocol SDL; and, from the bridge SDL, one JSON Schema per bridge payload and the payload types in the same three languages (ADR 0001, Decision 1; flyingrobots/parley-vous#330). The TypeScript and Python packages copy the JSON Schemas, `parley-vous` uses the generated TypeScript message types, no package uses the Python ones yet, and the native Rust adapter uses the payload types of the linked core. Figure 3 shows the links that exist and the ones that do not.
 
 ```mermaid
 flowchart TB

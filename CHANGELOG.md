@@ -7,6 +7,10 @@ the entry under it names each schema version it releases, and those are separate
 
 ## [Unreleased]
 
+### Added to the Rust adapter
+
+- The Unix crate `parley-vous` links the core directly. Rust tools can start a handler, emit records, open receipts and query a digest. The adapter supplies filesystem access, process streams, clocks, environment and OS randomness. The crate is available in the workspace pending the coordinated release. [#242](https://github.com/flyingrobots/parley-vous/issues/242)
+
 ### Changed in the spec
 
 - **A receipt-only warning** (spec §1.2, draft under Unreleased; flyingrobots/parley-vous#333, owner's decision of 2026-12-05). A writer MAY write a warning to the receipt alone when the tool has opted out of its console copy; the one such warning defined is `input.digested_at_end` for a declared input the tool opted out at run time.
