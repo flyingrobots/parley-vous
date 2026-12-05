@@ -1,6 +1,6 @@
 # ADR 0006: Should a run name the record that caused it?
 
-Status: **proposed**, awaiting the owner's build or don't-build decision (flyingrobots/parley-vous#382). Nothing here is implemented. Written 2026-12-05 against `main` at `c576e9c6`. Agent-written and not yet reviewed by a person.
+Status: **accepted** by the owner on 2026-12-05: build later. Implementation: flyingrobots/parley-vous#440. This record is research; merging it does not build the capability.
 
 ## Contents
 
@@ -15,6 +15,7 @@ Status: **proposed**, awaiting the owner's build or don't-build decision (flying
 - [Options and cost](#options-and-cost)
 - [Limits of this record](#limits-of-this-record)
 - [The decision asked of the owner](#the-decision-asked-of-the-owner)
+- [The owner's decision](#the-owners-decision)
 
 ## Recommendation
 
@@ -177,3 +178,12 @@ Choose one:
 - **Build C now:** file a core task for Table 5's change before the first release, with the stale-variable rule and the fold decision as part of its acceptance.
 - **Build D:** file C, then a reader task for the walk and its view. This is not recommended; see Table 6.
 - **Don't build (A):** close #382.
+
+## The owner's decision
+
+Ruled 2026-12-05: **build later**. The capability is built in flyingrobots/parley-vous#440, under these constraints:
+
+- Do not confuse temporal adjacency, a shared session, inherited environment variables or a matching `inv` with causation.
+- For now, tools record explicit, tool-owned causal claims.
+- When standardizing, distinguish caused by (a claimed causal predecessor), triggered by (an explicit initiating request), derived from (evidence used to compute a result) and correlated with (association without a causal claim); do not collapse them into one `cause` field.
+- Relevant to the eventual Echo and Git-WARP integrations.
