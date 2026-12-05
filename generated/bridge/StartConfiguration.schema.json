@@ -22,6 +22,10 @@
       },
       "description": "Names of declared logical sources the running command’s resolvers found present, never their credential values."
     },
+    "argumentFailure": {
+      "type": "string",
+      "description": "An argument or input resolver failed before start. The core scrubs this caller-supplied explanation and reports startup.arguments_invalid."
+    },
     "captured": {
       "type": "array",
       "items": {

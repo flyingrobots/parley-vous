@@ -5,8 +5,9 @@ export type HistoryProjectionKind = "host" | "declared" | "suspected";
 export type HookAction = "render" | "default_prose" | "project" | "withhold" | "refuse" | "failed";
 export type HookContract = "human_v1" | "history_v1";
 export type InputAction = "read" | "supply" | "unreadable" | "digest_at_end" | "finalise";
+export type InvocationDiscovery = "help" | "schema";
 export type OpenedKind = "opened" | "over_budget" | "sidecar_unavailable" | "run_not_found" | "seq_not_found";
-export type OpenedSidecarState = "intact" | "missing" | "unreadable" | "digest_mismatch" | "bytes_mismatch" | "escapes_bundle" | "unparseable" | "wrong_record" | "unchecked";
+export type OpenedSidecarState = "intact" | "missing" | "unreadable" | "digest_mismatch" | "bytes_mismatch" | "escapes_bundle" | "unparseable" | "number_unrepresentable" | "wrong_record" | "unchecked";
 export type Route = "stdout" | "stderr" | "receipt";
 /** What giving a run up came to: the run is taken back without an end, and its handle is closed. */
 export interface AbortOutcome {
@@ -28,6 +29,46 @@ export interface CaptureRequest {
 export interface CloseOutcome {
     /** What happened: the handle was closed (run.closed), or why not. */
     outcome: Outcome;
+}
+export interface CompleteOpenRead {
+    /** The drill-down's own run id. */
+    run: string;
+    /** The path of its receipt. */
+    receipt: string;
+    /** The event recording the question. */
+    query: OpenedId;
+    /** Accepted asker, view, window, budget and optional note as recorded. */
+    question: Record<string, unknown>;
+    /** Requested identities in order, retaining repetitions. */
+    records: OpenedId[];
+    /** Receipt locations, files, merged bundles and their full records, quarantines, defects and counts, with integer-valued record members carried exactly. */
+    load: Record<string, unknown>;
+    /** One result per requested record on success. A declined read has none. */
+    opened?: CompleteOpenedRecord[];
+    /** The six drill-down outcome counts on success. */
+    counts?: Record<string, unknown>;
+    /** What passed its deadline and the recommended retry, only on a declined read. */
+    decline?: Record<string, unknown>;
+}
+export interface CompleteOpenedRecord {
+    /** The identity requested. */
+    id: OpenedId;
+    /** The outcome for this exact occurrence of the id. */
+    outcome: OpenedKind;
+    /** Sequence of the returned record in the load's bundle for id.run; a sidecar pointer may differ from the requested sequence. */
+    recordSeq?: number | bigint;
+    /** Sequence of the record held by an intact sidecar pointer, in the same bundle. */
+    heldSeq?: number | bigint;
+    /** Evidence about the sidecar whenever one was involved. */
+    sidecar?: OpenedSidecar;
+    /** The size the record would have occupied, when over budget. */
+    bytes?: number | bigint;
+    /** The replay and termination ruling for this result, including a run known only through a held-back line. */
+    bundle?: OpenedBundle;
+    /** Why the record could not be opened. */
+    problem?: string;
+    /** What the caller can do about that outcome. */
+    remedy?: string;
 }
 export interface DeclaredCommand {
     /** The command's name, as the first argument names it. */
@@ -181,6 +222,45 @@ export interface InputRequest {
     /** Only for unreadable. An omitted code records input.unreadable. */
     code?: string;
 }
+/** Answer from plan-invocation, which parses the same declaration and argv as start without touching any port or issuing a handle. */
+export interface InvocationPlan {
+    /** invocation.planned, a startup refusal for command selection, or a bridge payload refusal. */
+    outcome: Outcome;
+    /** Present exactly when the arguments were understood. The selection carries raw arguments for the caller. On a startup refusal, call start with the original argv so the core reports the failure. */
+    selection?: InvocationSelection;
+    /** The stream mode chosen by argv when command selection failed. Absent for a plan or a bridge payload refusal. */
+    humanOnFailure?: boolean;
+}
+export interface InvocationSelection {
+    /** The selected command, absent for tool-wide discovery. */
+    command?: string;
+    /** The arguments for the selected command's resolvers and handler, in order. */
+    args: string[];
+    /** The logical credential sources declared by the selected command, in resolution order. */
+    sources: string[];
+    /** The requested discovery operation, if any. Discovery skips argument and input resolution. */
+    discovery?: InvocationDiscovery;
+    /** Whether the invocation requested human stream output. */
+    human: boolean;
+    /** Whether the invocation requested a dry run. */
+    dryRun: boolean;
+}
+/** The result of pure drill-down planning. No host port is touched. */
+export interface OpenPlanOutcome {
+    /** open.planned, open.refused, or the bridge's input refusal. */
+    outcome: Outcome;
+    /** The accepted query with its budget and budgetDefaulted indicator. Absent on refusal. */
+    query?: Record<string, unknown>;
+    /** The accepted record identities in request order, including repeats. */
+    records?: OpenedId[];
+    /** Every planning refusal, in order; absent on acceptance. */
+    refusals?: ReadPlanRefusal[];
+}
+/** A drill-down to plan without starting or recording a read. Its incomplete fields belong to the core reader's refusal rules. */
+export interface OpenPlanRequest {
+    /** The supplied asker, view, window, optional note and budget, and record ids. Missing fields remain missing. */
+    request: Record<string, unknown>;
+}
 export interface OpenedBundle {
     /** A newline-terminated end was read. */
     terminated: boolean;
@@ -269,6 +349,8 @@ export interface ReadAnswer {
     answer?: Record<string, unknown>;
     /** One outcome for each id in query.records, in request order including repeats. Present when a drill-down answered. */
     opened?: OpenedRecord[];
+    /** Opt-in drill-down answer or deadline decline. Opened record bodies are shared through this result's load. */
+    complete?: CompleteOpenRead;
     /** The read's own exit status (spec §3.4), when its run ended: 4 when a sink of the read failed. */
     status?: number;
     /** Whether the read's receipt confirmed its query record (spec §9): false means the next read may not find it. Present when the read was recorded or tried to be. */
@@ -276,12 +358,38 @@ export interface ReadAnswer {
     /** Every part of a read's run that was given up and remains or may remain, its receipt first; present only on run.abandoned. */
     left?: string[];
 }
+export interface ReadLoadOptions {
+    /** For drill-downs, hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation. */
+    javascriptNumbers?: boolean;
+    /** Additional history segments in caller order; paths may be relative to the read's working directory. */
+    history?: string[];
+    /** Whether to resolve and verify stored sidecars. Defaults to true. */
+    sidecars?: boolean;
+    /** Whether to run the core reader's shipped schema validator. Defaults to true. */
+    validate?: boolean;
+}
+export interface ReadPlanRefusal {
+    /** The stable reason code. */
+    code: string;
+    /** The caller's field. */
+    field: string;
+    /** What is wrong. */
+    problem: string;
+    /** How to correct the request. */
+    remedy: string;
+    /** The protocol section governing the refusal. */
+    section: string;
+}
 /** A question for the reader. */
 export interface ReadRequest {
     /** The calling package that records this read. When omitted, the read uses the core's own name and version. The asker in the query is independent. */
     reader?: ReaderPackage;
     /** The parley-vous.query record the read writes, built as an emitted record is: event query, its _schema pair, and no t, seq or run, which the read's own run gives it. Carried as it is; the core holds it to its schema. */
     query: Record<string, unknown>;
+    /** Additional history and the loader's sidecar and validation options. */
+    load?: ReadLoadOptions;
+    /** For a drill-down, return complete instead of opened, including the whole load and record references into it. Omitted or false keeps the ordinary answer. */
+    complete?: boolean;
 }
 export interface ReaderPackage {
     /** The program name recorded in the read's bootstrap and receipt head. */
@@ -301,6 +409,8 @@ export interface StartConfiguration {
     argv: string[];
     /** Names of declared logical sources the running command’s resolvers found present, never their credential values. */
     presentSources?: string[];
+    /** An argument or input resolver failed before start. The core scrubs this caller-supplied explanation and reports startup.arguments_invalid. */
+    argumentFailure?: string;
     /** Output captured by the package before start. The core writes these receipt steps in order after the head, including on discovery runs. */
     captured?: CaptureRequest[];
     /** The adapter's renderer slot when the invocation selects human output. */

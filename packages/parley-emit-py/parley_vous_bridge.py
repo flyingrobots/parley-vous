@@ -6,8 +6,9 @@ HistoryProjectionKind = Literal['host', 'declared', 'suspected']
 HookAction = Literal['render', 'default_prose', 'project', 'withhold', 'refuse', 'failed']
 HookContract = Literal['human_v1', 'history_v1']
 InputAction = Literal['read', 'supply', 'unreadable', 'digest_at_end', 'finalise']
+InvocationDiscovery = Literal['help', 'schema']
 OpenedKind = Literal['opened', 'over_budget', 'sidecar_unavailable', 'run_not_found', 'seq_not_found']
-OpenedSidecarState = Literal['intact', 'missing', 'unreadable', 'digest_mismatch', 'bytes_mismatch', 'escapes_bundle', 'unparseable', 'wrong_record', 'unchecked']
+OpenedSidecarState = Literal['intact', 'missing', 'unreadable', 'digest_mismatch', 'bytes_mismatch', 'escapes_bundle', 'unparseable', 'number_unrepresentable', 'wrong_record', 'unchecked']
 Route = Literal['stdout', 'stderr', 'receipt']
 _AbortOutcomeRequired = TypedDict('_AbortOutcomeRequired', {'outcome': 'Outcome', 'left': List[str]})
 
@@ -33,6 +34,34 @@ class CloseOutcome(_CloseOutcomeRequired):
     """What closing a handle came to.
 
     outcome: What happened: the handle was closed (run.closed), or why not.
+    """
+_CompleteOpenReadRequired = TypedDict('_CompleteOpenReadRequired', {'run': str, 'receipt': str, 'query': 'OpenedId', 'question': Dict[str, Any], 'records': List['OpenedId'], 'load': Dict[str, Any]})
+_CompleteOpenReadOptional = TypedDict('_CompleteOpenReadOptional', {'opened': List['CompleteOpenedRecord'], 'counts': Dict[str, Any], 'decline': Dict[str, Any]}, total=False)
+
+class CompleteOpenRead(_CompleteOpenReadRequired, _CompleteOpenReadOptional):
+    """run: The drill-down's own run id.
+    receipt: The path of its receipt.
+    query: The event recording the question.
+    question: Accepted asker, view, window, budget and optional note as recorded.
+    records: Requested identities in order, retaining repetitions.
+    load: Receipt locations, files, merged bundles and their full records, quarantines, defects and counts, with integer-valued record members carried exactly.
+    opened: One result per requested record on success. A declined read has none.
+    counts: The six drill-down outcome counts on success.
+    decline: What passed its deadline and the recommended retry, only on a declined read.
+    """
+_CompleteOpenedRecordRequired = TypedDict('_CompleteOpenedRecordRequired', {'id': 'OpenedId', 'outcome': OpenedKind})
+_CompleteOpenedRecordOptional = TypedDict('_CompleteOpenedRecordOptional', {'recordSeq': int, 'heldSeq': int, 'sidecar': 'OpenedSidecar', 'bytes': int, 'bundle': 'OpenedBundle', 'problem': str, 'remedy': str}, total=False)
+
+class CompleteOpenedRecord(_CompleteOpenedRecordRequired, _CompleteOpenedRecordOptional):
+    """id: The identity requested.
+    outcome: The outcome for this exact occurrence of the id.
+    recordSeq: Sequence of the returned record in the load's bundle for id.run; a sidecar pointer may differ from the requested sequence.
+    heldSeq: Sequence of the record held by an intact sidecar pointer, in the same bundle.
+    sidecar: Evidence about the sidecar whenever one was involved.
+    bytes: The size the record would have occupied, when over budget.
+    bundle: The replay and termination ruling for this result, including a run known only through a held-back line.
+    problem: Why the record could not be opened.
+    remedy: What the caller can do about that outcome.
     """
 _DeclaredCommandRequired = TypedDict('_DeclaredCommandRequired', {'name': str, 'intent': str, 'effects': 'DeclaredEffects', 'secrets': List[str], 'emits': List['DeclaredType']})
 _DeclaredCommandOptional = TypedDict('_DeclaredCommandOptional', {'errors': List['DeclaredType']}, total=False)
@@ -181,6 +210,45 @@ class InputRequest(_InputRequestRequired, _InputRequestOptional):
     hex: Only for supply. Two lowercase hexadecimal digits per byte, in order. Empty means zero bytes.
     code: Only for unreadable. An omitted code records input.unreadable.
     """
+_InvocationPlanRequired = TypedDict('_InvocationPlanRequired', {'outcome': 'Outcome'})
+_InvocationPlanOptional = TypedDict('_InvocationPlanOptional', {'selection': 'InvocationSelection', 'humanOnFailure': bool}, total=False)
+
+class InvocationPlan(_InvocationPlanRequired, _InvocationPlanOptional):
+    """Answer from plan-invocation, which parses the same declaration and argv as start without touching any port or issuing a handle.
+
+    outcome: invocation.planned, a startup refusal for command selection, or a bridge payload refusal.
+    selection: Present exactly when the arguments were understood. The selection carries raw arguments for the caller. On a startup refusal, call start with the original argv so the core reports the failure.
+    humanOnFailure: The stream mode chosen by argv when command selection failed. Absent for a plan or a bridge payload refusal.
+    """
+_InvocationSelectionRequired = TypedDict('_InvocationSelectionRequired', {'args': List[str], 'sources': List[str], 'human': bool, 'dryRun': bool})
+_InvocationSelectionOptional = TypedDict('_InvocationSelectionOptional', {'command': str, 'discovery': InvocationDiscovery}, total=False)
+
+class InvocationSelection(_InvocationSelectionRequired, _InvocationSelectionOptional):
+    """command: The selected command, absent for tool-wide discovery.
+    args: The arguments for the selected command's resolvers and handler, in order.
+    sources: The logical credential sources declared by the selected command, in resolution order.
+    discovery: The requested discovery operation, if any. Discovery skips argument and input resolution.
+    human: Whether the invocation requested human stream output.
+    dryRun: Whether the invocation requested a dry run.
+    """
+_OpenPlanOutcomeRequired = TypedDict('_OpenPlanOutcomeRequired', {'outcome': 'Outcome'})
+_OpenPlanOutcomeOptional = TypedDict('_OpenPlanOutcomeOptional', {'query': Dict[str, Any], 'records': List['OpenedId'], 'refusals': List['ReadPlanRefusal']}, total=False)
+
+class OpenPlanOutcome(_OpenPlanOutcomeRequired, _OpenPlanOutcomeOptional):
+    """The result of pure drill-down planning. No host port is touched.
+
+    outcome: open.planned, open.refused, or the bridge's input refusal.
+    query: The accepted query with its budget and budgetDefaulted indicator. Absent on refusal.
+    records: The accepted record identities in request order, including repeats.
+    refusals: Every planning refusal, in order; absent on acceptance.
+    """
+_OpenPlanRequestRequired = TypedDict('_OpenPlanRequestRequired', {'request': Dict[str, Any]})
+
+class OpenPlanRequest(_OpenPlanRequestRequired):
+    """A drill-down to plan without starting or recording a read. Its incomplete fields belong to the core reader's refusal rules.
+
+    request: The supplied asker, view, window, optional note and budget, and record ids. Missing fields remain missing.
+    """
 _OpenedBundleRequired = TypedDict('_OpenedBundleRequired', {'terminated': bool, 'redacted': bool, 'replay': 'OpenedReplay'})
 _OpenedBundleOptional = TypedDict('_OpenedBundleOptional', {'status': int}, total=False)
 
@@ -244,7 +312,7 @@ class Outcome(_OutcomeRequired, _OutcomeOptional):
     withheld: On write.unrepresentable only: how many such numbers were left out of tokens because each is a declared secret or holds one.
     """
 _ReadAnswerRequired = TypedDict('_ReadAnswerRequired', {'outcome': Outcome})
-_ReadAnswerOptional = TypedDict('_ReadAnswerOptional', {'answer': Dict[str, Any], 'opened': List[OpenedRecord], 'status': int, 'recorded': bool, 'left': List[str]}, total=False)
+_ReadAnswerOptional = TypedDict('_ReadAnswerOptional', {'answer': Dict[str, Any], 'opened': List[OpenedRecord], 'complete': CompleteOpenRead, 'status': int, 'recorded': bool, 'left': List[str]}, total=False)
 
 class ReadAnswer(_ReadAnswerRequired, _ReadAnswerOptional):
     """The reader's answer.
@@ -252,18 +320,38 @@ class ReadAnswer(_ReadAnswerRequired, _ReadAnswerOptional):
     outcome: What happened: the read answered, or why it could not.
     answer: The answer, a parley-vous.lens or a parley-vous.page line as the reader wrote it; absent when the read did not answer.
     opened: One outcome for each id in query.records, in request order including repeats. Present when a drill-down answered.
+    complete: Opt-in drill-down answer or deadline decline. Opened record bodies are shared through this result's load.
     status: The read's own exit status (spec §3.4), when its run ended: 4 when a sink of the read failed.
     recorded: Whether the read's receipt confirmed its query record (spec §9): false means the next read may not find it. Present when the read was recorded or tried to be.
     left: Every part of a read's run that was given up and remains or may remain, its receipt first; present only on run.abandoned.
     """
+_ReadLoadOptionsOptional = TypedDict('_ReadLoadOptionsOptional', {'javascriptNumbers': bool, 'history': List[str], 'sidecars': bool, 'validate': bool}, total=False)
+
+class ReadLoadOptions(_ReadLoadOptionsOptional):
+    """javascriptNumbers: For drill-downs, hold back lines and sidecars containing decimals the JavaScript reader cannot return exactly or integers outside its 4096-digit bound. The default keeps the core's exact number representation.
+    history: Additional history segments in caller order; paths may be relative to the read's working directory.
+    sidecars: Whether to resolve and verify stored sidecars. Defaults to true.
+    validate: Whether to run the core reader's shipped schema validator. Defaults to true.
+    """
+_ReadPlanRefusalRequired = TypedDict('_ReadPlanRefusalRequired', {'code': str, 'field': str, 'problem': str, 'remedy': str, 'section': str})
+
+class ReadPlanRefusal(_ReadPlanRefusalRequired):
+    """code: The stable reason code.
+    field: The caller's field.
+    problem: What is wrong.
+    remedy: How to correct the request.
+    section: The protocol section governing the refusal.
+    """
 _ReadRequestRequired = TypedDict('_ReadRequestRequired', {'query': Dict[str, Any]})
-_ReadRequestOptional = TypedDict('_ReadRequestOptional', {'reader': 'ReaderPackage'}, total=False)
+_ReadRequestOptional = TypedDict('_ReadRequestOptional', {'reader': 'ReaderPackage', 'load': ReadLoadOptions, 'complete': bool}, total=False)
 
 class ReadRequest(_ReadRequestRequired, _ReadRequestOptional):
     """A question for the reader.
 
     reader: The calling package that records this read. When omitted, the read uses the core's own name and version. The asker in the query is independent.
     query: The parley-vous.query record the read writes, built as an emitted record is: event query, its _schema pair, and no t, seq or run, which the read's own run gives it. Carried as it is; the core holds it to its schema.
+    load: Additional history and the loader's sidecar and validation options.
+    complete: For a drill-down, return complete instead of opened, including the whole load and record references into it. Omitted or false keeps the ordinary answer.
     """
 _ReaderPackageRequired = TypedDict('_ReaderPackageRequired', {'name': str, 'version': str})
 
@@ -278,13 +366,14 @@ class SchemaPair(_SchemaPairRequired):
     version: The schema's version, as given.
     """
 _StartConfigurationRequired = TypedDict('_StartConfigurationRequired', {'argv': List[str]})
-_StartConfigurationOptional = TypedDict('_StartConfigurationOptional', {'presentSources': List[str], 'captured': List[CaptureRequest], 'humanRenderer': HumanRenderer, 'historyProjection': HistoryProjection, 'resolved': Dict[str, Any], 'inputs': List[DeclaredRunInput], 'session': str, 'inv': str}, total=False)
+_StartConfigurationOptional = TypedDict('_StartConfigurationOptional', {'presentSources': List[str], 'argumentFailure': str, 'captured': List[CaptureRequest], 'humanRenderer': HumanRenderer, 'historyProjection': HistoryProjection, 'resolved': Dict[str, Any], 'inputs': List[DeclaredRunInput], 'session': str, 'inv': str}, total=False)
 
 class StartConfiguration(_StartConfigurationRequired, _StartConfigurationOptional):
     """How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them.
 
     argv: The arguments the program was given after its own name, in order, as received.
     presentSources: Names of declared logical sources the running command’s resolvers found present, never their credential values.
+    argumentFailure: An argument or input resolver failed before start. The core scrubs this caller-supplied explanation and reports startup.arguments_invalid.
     captured: Output captured by the package before start. The core writes these receipt steps in order after the head, including on discovery runs.
     humanRenderer: The adapter's renderer slot when the invocation selects human output.
     historyProjection: The transformation of the history copy, if there is an opted-in stream.
