@@ -8,7 +8,7 @@
 //!    and `serde_json`'s reserved number key at any depth. Otherwise `bridge.payload_unreadable`.
 //! 2. The value is an object: otherwise `bridge.payload_invalid` naming the root, `""`.
 //! 3. A `_schema` member: a payload is not a message, so a complete pair is
-//!    `bridge.unknown_schema` naming `/_schema`, and anything else there is
+//!    `bridge.unknown_schema` naming `/_schema`, the payload type's name and the pair given, and anything else there is
 //!    `bridge.payload_invalid` naming `/_schema`, `/_schema/id` or `/_schema/version` (Table 7).
 //! 4. The payload's generated schema (`generated/bridge/<Type>.schema.json`), evaluated by the
 //!    core's own evaluator, which compares numbers exactly: `bridge.payload_invalid` naming every
@@ -36,22 +36,27 @@ use super::outcome::{self, Outcome};
 use crate::messages::from_line;
 use crate::schema::{Declared, evaluate_declared};
 
-/// A payload type and the text of its generated schema.
+/// A payload type: its name and the text of its generated schema.
 pub(super) struct Shape {
+    name: &'static str,
     schema: &'static str,
 }
 
 /// The generated schema of each payload an operation takes.
 pub(super) const TOOL_DECLARATION: Shape = Shape {
+    name: "ToolDeclaration",
     schema: include_str!("../../../../generated/bridge/ToolDeclaration.schema.json"),
 };
 pub(super) const START_CONFIGURATION: Shape = Shape {
+    name: "StartConfiguration",
     schema: include_str!("../../../../generated/bridge/StartConfiguration.schema.json"),
 };
 pub(super) const EMIT_REQUEST: Shape = Shape {
+    name: "EmitRequest",
     schema: include_str!("../../../../generated/bridge/EmitRequest.schema.json"),
 };
 pub(super) const READ_REQUEST: Shape = Shape {
+    name: "ReadRequest",
     schema: include_str!("../../../../generated/bridge/ReadRequest.schema.json"),
 };
 
@@ -60,7 +65,7 @@ pub(super) fn read<T: DeserializeOwned>(bytes: &[u8], shape: &Shape) -> Result<T
     let object = read_object(bytes)?;
     if let Some(member) = object.get("_schema") {
         return Err(match pair(member, "/_schema") {
-            Ok(_) => outcome::pointing(outcome::UNKNOWN_SCHEMA, vec![String::from("/_schema")]),
+            Ok(given) => outcome::unknown_schema("/_schema", shape.name, given),
             Err(pointers) => outcome::pointing(outcome::PAYLOAD_INVALID, pointers),
         });
     }

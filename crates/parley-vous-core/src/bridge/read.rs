@@ -45,7 +45,7 @@ impl Bridge {
     /// | a `startup.` code, `run.abandoned`, `port.clock_refused` | the read's own run could not start, or its head could not be written |
     /// | a `write.` code | a line of the read's run was refused |
     /// | `bridge.payload_invalid` | the query record names a member it may not carry (`t`, `seq`, `run`, any other), is not a `query`, has no complete `_schema` pair, or holds a question member of the wrong JSON type |
-    /// | `bridge.unknown_schema` | its `_schema` is a complete pair other than `parley-vous.query@1.0.0` |
+    /// | `bridge.unknown_schema` | its `_schema` is a complete pair other than `parley-vous.query@1.0.0`, which `expected` names beside the pair `given` |
     pub fn read<F, E, C, R, S>(host: &mut Host<'_, F, E, C, R, S>, request: &[u8]) -> Vec<u8>
     where
         F: Filesystem,
@@ -143,9 +143,11 @@ fn question(query: &Map<String, Value>) -> Result<(QueryRequest, Option<String>)
     };
     let (id, version) = payload::pair(member, "/query/_schema").map_err(invalid)?;
     if (id, version) != (ReadQuery::SCHEMA_ID, ReadQuery::SCHEMA_VERSION) {
-        return Err(outcome::pointing(
-            outcome::UNKNOWN_SCHEMA,
-            vec!["/query/_schema".to_owned()],
+        let expected = format!("{}@{}", ReadQuery::SCHEMA_ID, ReadQuery::SCHEMA_VERSION);
+        return Err(outcome::unknown_schema(
+            "/query/_schema",
+            &expected,
+            (id, version),
         ));
     }
     let mut wrong: Vec<String> = query

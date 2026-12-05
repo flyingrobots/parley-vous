@@ -12,6 +12,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 pub(super) use super::generated::Outcome;
+use super::generated::SchemaPair;
 use crate::write::{Refusal, Violation};
 
 /// The bytes are not bridge JSON: not UTF-8, a byte-order mark, not JSON, nested beyond what the
@@ -69,6 +70,20 @@ pub(super) fn pointing(code: &str, mut pointers: Vec<String>) -> Outcome {
         pointers: (!pointers.is_empty()).then_some(pointers),
         expected: None,
         given: None,
+    }
+}
+
+/// `bridge.unknown_schema` for the complete pair `(id, version)` given at `at`, where the operation
+/// takes `expected` (ADR 0001 Table 7). The pair is two strings the caller wrote as an identity,
+/// echoed as written; no other value of the payload is.
+pub(super) fn unknown_schema(at: &str, expected: &str, (id, version): (&str, &str)) -> Outcome {
+    Outcome {
+        expected: Some(expected.to_owned()),
+        given: Some(SchemaPair {
+            id: id.to_owned(),
+            version: version.to_owned(),
+        }),
+        ..pointing(UNKNOWN_SCHEMA, vec![at.to_owned()])
     }
 }
 
