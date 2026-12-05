@@ -299,6 +299,11 @@ try {
   let publicRun;
   assert.equal(await main(declaration, ["demo", "go"], run => {
     publicRun = run;
+    assert.throws(() => run.page(null, true), TypeError);
+    assert.throws(() => run.warning({ code: "invalid", problem: "problem" }), TypeError);
+    assert.throws(() => run.error({ code: "demo.error", problem: "" }), TypeError);
+    for (const status of [256, -1, 1.5, NaN, 1n]) assert.throws(() => run.end(status), TypeError);
+    assert.equal(run.ended, false);
     run.step("observed", "the handler ran");
   }, options), 0);
   assert.ok(publicRun instanceof Run);
