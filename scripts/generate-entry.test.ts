@@ -67,6 +67,24 @@ describe("which command runs the image (M-F-1)", () => {
     expect(result(h)).toMatchObject({ mode: "check", docker: false, ok: true, problems: [] });
   });
 
+  test("core crate schema copies must match the generated inputs and regenerate from them", () => {
+    const r = root();
+    const protocol = `${SCHEMAS}/parley-vous.error.schema.json`;
+    const bridge = `${BRIDGE_SCHEMAS}/EmitRequest.schema.json`;
+    const extra = `${CORE_DATA}/${SCHEMAS}/obsolete.schema.json`;
+    const changed = [protocol, bridge, MANIFEST];
+    for (const path of changed) writeFileSync(join(r, CORE_DATA, path), "{}");
+    writeFileSync(join(r, extra), "{}");
+    const h = harness(r, () => ({ dir: image(".") }));
+    expect(run(["--check", "--offline"], h.deps)).toBe(1);
+    expect(result(h).problems.map((p: Problem) => p.path).sort()).toEqual(
+      [...changed.map((p) => `${CORE_DATA}/${p}`), extra].sort(),
+    );
+    expect(run([], h.deps)).toBe(0);
+    for (const path of changed) expect(readFileSync(join(r, CORE_DATA, path))).toEqual(readFileSync(join(r, path)));
+    expect(existsSync(join(r, extra))).toBe(false);
+  });
+
   test("--check --offline exits 1 on a stale tree", () => {
     const r = root();
     writeFileSync(join(r, SDL), readFileSync(join(r, SDL), "utf8") + "\n# edit\n");
@@ -527,7 +545,7 @@ describe("the generator versions are exact, and the build args come from them (M
     expect(readFileSync(join(moved, BUNDLE)).toString("base64")).toBe(before[BUNDLE]!);
   });
   test("write mode refuses to overwrite a symbolic link at a file it writes (the manifest, the bundle, the Rust module, a schema), and the target is left alone", () => {
-    for (const file of [MANIFEST, BUNDLE, MESSAGES, MESSAGES_TS, MESSAGES_PY, ...BRIDGE_MODULES.map((m) => m.path), `${SCHEMAS}/parley-vous.error.schema.json`, `${BRIDGE_SCHEMAS}/EmitRequest.schema.json`]) {
+    for (const file of [`${CORE_DATA}/${MANIFEST}`, `${CORE_DATA}/${SCHEMAS}/parley-vous.end.schema.json`, MANIFEST, BUNDLE, MESSAGES, MESSAGES_TS, MESSAGES_PY, ...BRIDGE_MODULES.map((m) => m.path), `${SCHEMAS}/parley-vous.error.schema.json`, `${BRIDGE_SCHEMAS}/EmitRequest.schema.json`]) {
       const r = root();
       const outside = tmp("target");
       const target = join(outside, "target.txt");

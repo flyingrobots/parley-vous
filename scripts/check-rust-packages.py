@@ -1,5 +1,8 @@
 """Build the exact core and adapter Cargo archives in a temporary directory outside the checkout."""
 
+import hashlib
+import json
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -22,10 +25,39 @@ def check() -> None:
     with tempfile.TemporaryDirectory(prefix="parley-native-packages-") as temp:
         target = Path(temp) / "target"
         core = package("parley-vous-core", target)
-        # Cargo extracted and built this archive while verifying it. Stand in for its first
-        # crates.io release with that source, so resolution never falls back to the checkout.
-        packaged_core = core.with_suffix("")
-        package("parley-vous", target, "--config", f'patch.crates-io.parley-vous-core.path="{packaged_core}"')
+        packaged = core.with_suffix("")
+        assets = packaged / "schema-data"
+        canonical = [ROOT / "generated/manifest.json", *(ROOT / "schemas").glob("*.schema.json"),
+                     *(ROOT / "generated/bridge").glob("*.schema.json")]
+        expected = {p.relative_to(ROOT) for p in canonical}
+        actual = {p.relative_to(assets) for p in assets.rglob("*") if p.is_file()}
+        if actual != expected or any((assets / p).read_bytes() != (ROOT / p).read_bytes() for p in expected):
+            raise RuntimeError("core archive schema inputs differ from the generated source files")
+        # Use the core bytes Cargo just verified in place of its first registry release.
+        # Third-party dependencies come from the workspace lockfile through Cargo itself.
+        vendor = Path(temp) / "vendor"
+        subprocess.run(["cargo", "vendor", "--locked", "--versioned-dirs", str(vendor)],
+                       cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+        source = vendor / core.stem
+        shutil.copytree(packaged, source)
+        checksums = {p.relative_to(source).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                     for p in source.rglob("*") if p.is_file()}
+        (source / ".cargo-checksum.json").write_text(json.dumps({
+            "files": checksums, "package": hashlib.sha256(core.read_bytes()).hexdigest(),
+        }), encoding="utf-8")
+        config = ["--config", 'source.crates-io.replace-with="vendor"',
+                  "--config", f"source.vendor.directory={json.dumps(str(vendor))}"]
+        adapter = package("parley-vous", target, "--offline", *config)
+        # Inspect Cargo's normalized dependency as an installed consumer sees it.
+        metadata = subprocess.check_output(
+            ["cargo", "metadata", "--offline", "--locked", "--format-version", "1", "--no-deps", *config],
+            cwd=adapter.with_suffix(""), text=True,
+        )
+        dependency, = [dep for dep in json.loads(metadata)["packages"][0]["dependencies"]
+                       if dep["name"] == "parley-vous-core"]
+        version = core.stem.removeprefix("parley-vous-core-")
+        if dependency["req"] != f"={version}" or dependency.get("path") or not dependency["source"]:
+            raise RuntimeError(f"packaged adapter must require exactly core {version} from the registry")
 
 
 if __name__ == "__main__":
