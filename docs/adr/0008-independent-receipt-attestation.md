@@ -1,6 +1,6 @@
 # ADR 0008: Should Parley-vous check receipts against their artifacts and publish a separate verification record?
 
-Status: **proposed**, awaiting the owner's build or don't-build decision (flyingrobots/parley-vous#385). Nothing here is implemented. Written 2026-12-05 against `main` at `c576e9c6`. Agent-written and not yet reviewed by a person.
+Status: **accepted** by the owner on 2026-12-05: build later, high priority. Implementation: flyingrobots/parley-vous#442. This record is research; merging it does not build the capability.
 
 ## Contents
 
@@ -14,6 +14,7 @@ Status: **proposed**, awaiting the owner's build or don't-build decision (flying
 - [Options and cost](#options-and-cost)
 - [Limits of this record](#limits-of-this-record)
 - [The decision asked of the owner](#the-decision-asked-of-the-owner)
+- [The owner's decision](#the-owners-decision)
 
 ## Recommendation
 
@@ -157,3 +158,11 @@ The owner is asked to record one of these on #385:
 - **Build B:** file the SDL and spec task for a `parley-vous.attestation` draft message, then A on top of it (not recommended: see Table 4 and [Protocol impact](#protocol-impact)).
 - **Build C now:** file a core task for the library function (not recommended: nothing can call it yet).
 - **Don't build:** close #385, leaving §1.2a's category without an implementation.
+
+## The owner's decision
+
+Ruled 2026-12-05: **build later, high priority**. The capability is built in flyingrobots/parley-vous#442, under these constraints:
+
+- The attester writes its own receipt and never rewrites the evidence it judges.
+- Distinguish at least verified, contradicted and unverifiable claims.
+- A digest matching an artifact today does not establish that the artifact existed in that state at execution time: historical claims need historical evidence.
