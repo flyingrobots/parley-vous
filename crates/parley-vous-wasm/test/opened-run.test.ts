@@ -40,7 +40,7 @@ if (!modulePath) {
 
   test("opened run records supplied binary inputs, failed reads and repeated finalisation", () => {
     const config = JSON.stringify({ argv: ["count"], inputs: [
-      { path: "-", role: "stdin" }, { path: "missing" }, { path: ".parley-vous/.gitignore" },
+      { path: "-", role: "stdin" }, { path: "missing" }, { path: ".parley-vous/.gitignore" }, { path: "late.txt" }, { path: "observed.txt" },
     ] });
     const host = new MemoryHost();
     const bridge = instantiateBridge(module, host.ports());
@@ -49,13 +49,20 @@ if (!modulePath) {
     const run = new OpenedRun(bridge, started.run);
     run.input("-", "discarded");
     run.input("-", Uint8Array.of(255, 0, 128));
-    expect(() => run.readInput("missing")).toThrow();
+    expect(() => run.readInput("missing")).toThrow(expect.objectContaining({ code: "ENOENT", path: "missing" }));
+    expect(() => run.readInput("-")).toThrow("input.is_stdin");
+    run.input("observed.txt", "earlier");
+    run.digestAtEnd("observed.txt");
+    run.digestAtEnd("late.txt");
+    host.nodes.set("/work/late.txt", { kind: "file", bytes: Buffer.from("changed") });
     run.inputUnreadable("missing", "input.gone");
     const read = run.readInput(".parley-vous/.gitignore");
     expect(Buffer.isBuffer(read)).toBe(true);
     expect(read.length).toBeGreaterThan(0);
     const values = run.finaliseInputs();
-    expect(values.map(item => item.path)).toEqual(["-", "missing", ".parley-vous/.gitignore"]);
+    expect(values.map(item => item.path)).toEqual(["-", "missing", ".parley-vous/.gitignore", "late.txt", "observed.txt"]);
+    expect(values[4]?.sha256).toBe(createHash("sha256").update("earlier").digest("hex"));
+    expect(values[3]?.sha256).toBe(createHash("sha256").update("changed").digest("hex"));
     expect(values[0]?.sha256).toBe(createHash("sha256").update(Uint8Array.of(255, 0, 128)).digest("hex"));
     expect(values[1]?.error).toBe("input.gone");
     expect(values[2]?.sha256).toBe(createHash("sha256").update(read).digest("hex"));

@@ -1,5 +1,6 @@
+import type { InputDescriptor } from "../messages.generated.ts";
 // JavaScript tool calls on a handle issued by the core's start operation.
-import type { AbortOutcome, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, Outcome, Route } from "../bridge.generated.ts";
+import type { AbortOutcome, CloseOutcome, EmitOutcome, EmitRequest, EndOutcome, InputOutcome, InputRequest, Outcome, Route } from "../bridge.generated.ts";
 import { exactText, parseExact, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
 import {
   ParleyClosed, ParleyRedactionConflict, ParleyRedactionUnchecked,
@@ -43,6 +44,48 @@ export class OpenedRun {
 
   private requireOpen(): void {
     if (this.ended || this.released) throw new ParleyClosed();
+  }
+
+  private observe(request: InputRequest, success: string): InputOutcome {
+    this.requireOpen();
+    const result = response<InputOutcome>(this.bridge.input(this.handle, utf8.encode(exactText(request))));
+    if (result.outcome.code === "input.read_failed") {
+      const codes: Record<string, string> = { "not-found": "ENOENT", "invalid-path": "EINVAL", "already-exists": "EEXIST" };
+      throw Object.assign(new Error(`Cannot read declared input ${JSON.stringify(request.path)}: ${result.readError}`), {
+        code: codes[result.readError ?? ""] ?? "EIO", path: request.path, outcome: result.outcome, readError: result.readError,
+      });
+    }
+    if (result.outcome.code !== success) throw refusal(result.outcome);
+    return result;
+  }
+
+  input(path: string, bytes: Uint8Array | string): void {
+    const content = typeof bytes === "string" ? Buffer.from(bytes, "utf8") : Buffer.from(bytes);
+    this.observe({ action: "supply", path, hex: content.toString("hex") }, "input.supplied");
+  }
+
+  readInput(path: string): Buffer {
+    const { hex } = this.observe({ action: "read", path }, "input.read");
+    if (typeof hex !== "string" || !/^(?:[0-9a-f]{2})*$/.test(hex)) throw new TypeError("invalid input bytes from core");
+    return Buffer.from(hex, "hex");
+  }
+
+  inputUnreadable(path: string, code = "input.unreadable"): void {
+    this.observe({ action: "unreadable", path, code }, "input.marked_unreadable");
+  }
+
+  digestAtEnd(path: string): void {
+    this.observe({ action: "digest_at_end", path }, "input.marked_at_end");
+  }
+
+  finaliseInputs(): InputDescriptor[] {
+    if (this.ended) return [];
+    const { inputs } = this.observe({ action: "finalise" }, "input.finalised");
+    if (!Array.isArray(inputs)) throw new TypeError("missing settled inputs from core");
+    return inputs.map(input => {
+      if (typeof input.path !== "string") throw new TypeError("missing settled input path from core");
+      return { ...input, path: input.path };
+    });
   }
 
   private emit(route: Route, schema: SchemaRef, record: Record_, receiptExtra?: Record_): number {
