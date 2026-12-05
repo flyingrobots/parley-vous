@@ -305,12 +305,19 @@ fn opened<F: Filesystem, E: Environment, C: Clock, R: Randomness, S: Streams>(
     {
         return Begun::Over(Box::new(given_up(host.fs, run)));
     }
-    for (_, command) in &spec.commands {
+    for command in &declaration.commands {
         for declared in command.emits.iter().chain(command.errors.iter().flatten()) {
             if let Some(document) = &declared.schema
                 && !declared.id.starts_with(REPOSITORY_PREFIX)
             {
-                run.hold_schema(&declared.id, &declared.version, document.clone());
+                run.hold_schema_with_provenance(
+                    &declared.id,
+                    &declared.version,
+                    crate::schema::HeldSchema {
+                        document: serde_json::Value::Object(document.clone()),
+                        inexact_numbers: declared.inexact_numbers.clone().unwrap_or_default(),
+                    },
+                );
             }
         }
     }

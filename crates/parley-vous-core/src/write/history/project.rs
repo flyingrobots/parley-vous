@@ -359,7 +359,7 @@ pub(crate) struct Projection {
     /// The schemas the core ships: a `parley-vous.*` pair is held to these alone.
     shipped: Validator,
     /// The documents the run holds for a tool's own pairs.
-    documents: Vec<(String, String, Value)>,
+    documents: Vec<(String, String, crate::schema::HeldSchema)>,
     /// The `seq` the opening line took, once it has.
     pub(crate) opened: Option<u64>,
 }
@@ -394,7 +394,12 @@ impl Projection {
     }
 
     /// Holds `document` for the tool's pair `(id, version)`, in place of any held before.
-    pub(crate) fn hold_schema(&mut self, id: &str, version: &str, document: Value) {
+    pub(crate) fn hold_schema(
+        &mut self,
+        id: &str,
+        version: &str,
+        document: crate::schema::HeldSchema,
+    ) {
         self.documents
             .retain(|(i, v, _)| !(i == id && v == version));
         self.documents
@@ -403,14 +408,17 @@ impl Projection {
 
     /// The document a projected line of `(id, version)` is held to: the shipped one for a
     /// protocol pair, the run's for a tool's own.
-    fn document(&self, id: &str, version: &str) -> Option<&Value> {
+    fn evaluate(&self, id: &str, version: &str, value: &Value) -> Option<Declared> {
         if id.starts_with("parley-vous.") {
-            return self.shipped.document(id, version);
+            return self
+                .shipped
+                .document(id, version)
+                .map(|doc| evaluate_declared(doc, value));
         }
         self.documents
             .iter()
             .find(|(i, v, _)| i == id && v == version)
-            .map(|(_, _, document)| document)
+            .map(|(_, _, document)| document.evaluate(value))
     }
 
     /// A withheld line with its warning.
@@ -528,11 +536,11 @@ impl Projection {
         }
         // Rule 4.
         let (id, version) = pair_of(&envelope);
-        let Some(document) = self.document(&id, &version) else {
+        let out = Value::Object(out);
+        let Some(verdict) = self.evaluate(&id, &version, &out) else {
             return self.uncheckable(seq, id, version);
         };
-        let out = Value::Object(out);
-        match evaluate_declared(document, &out) {
+        match verdict {
             Declared::Valid => {}
             Declared::Invalid { .. } => {
                 return self.withheld(

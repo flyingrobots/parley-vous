@@ -201,10 +201,10 @@ pub struct Run {
 
 /// The schema documents a run holds. It prints only how many: they are the tool's text.
 #[derive(Default)]
-struct Documents(Vec<(String, String, serde_json::Value)>);
+struct Documents(Vec<(String, String, crate::schema::HeldSchema)>);
 
 impl Documents {
-    fn find(&self, id: &str, version: &str) -> Option<&serde_json::Value> {
+    fn find(&self, id: &str, version: &str) -> Option<&crate::schema::HeldSchema> {
         self.0
             .iter()
             .find(|(i, v, _)| i == id && v == version)
@@ -397,6 +397,31 @@ impl Run {
     /// for it. A record of a pair with no document, and a record the scrub did not change, are
     /// written as before.
     pub fn hold_schema(&mut self, id: &str, version: &str, document: serde_json::Value) {
+        self.hold_schema_with_provenance(
+            id,
+            version,
+            crate::schema::HeldSchema {
+                document,
+                inexact_numbers: Vec::new(),
+            },
+        );
+    }
+
+    pub(crate) fn hold_schema_with_provenance(
+        &mut self,
+        id: &str,
+        version: &str,
+        mut document: crate::schema::HeldSchema,
+    ) {
+        if let Some(existing) = self.documents.find(id, version)
+            && existing.document == document.document
+        {
+            document
+                .inexact_numbers
+                .extend_from_slice(&existing.inexact_numbers);
+            document.inexact_numbers.sort();
+            document.inexact_numbers.dedup();
+        }
         self.documents
             .0
             .retain(|(i, v, _)| !(i == id && v == version));
@@ -855,10 +880,11 @@ impl Run {
         } else {
             route
         };
+        let held = self
+            .documents
+            .find(record.schema_id(), record.schema_version());
         let check = Check {
-            document: self
-                .documents
-                .find(record.schema_id(), record.schema_version()),
+            document: held.map(|schema| &schema.document),
             receipt_only,
         };
         // With no stream copy, the receipt's is the one line; its own members are still scrubbed
@@ -868,11 +894,14 @@ impl Run {
         } else {
             Wanted::StreamAndReceipt
         };
-        let copies = match self
-            .started
-            .writer
-            .copies_checked(clock, record, scrub, &check, wanted)
-        {
+        let copies = match self.started.writer.copies_checked(
+            clock,
+            record,
+            scrub,
+            &check,
+            wanted,
+            held.map_or(&[], |schema| schema.inexact_numbers.as_slice()),
+        ) {
             Ok(copies) => copies,
             Err(refusal) => return Err(self.output_refusal(refusal, record)),
         };
@@ -1845,7 +1874,7 @@ fn check_route(record: &Record, route: Route) -> Result<(), Refusal> {
 /// writer-built record is never evaluated, so a warning never raises another.
 fn written_verdict(
     scrub: &Scrub<'_>,
-    document: Option<&serde_json::Value>,
+    document: Option<&crate::schema::HeldSchema>,
     published: &[&str],
     secrets: &crate::write::secrets::SecretSet,
 ) -> Option<Verdict> {

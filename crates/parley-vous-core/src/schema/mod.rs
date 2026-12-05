@@ -11,6 +11,7 @@
 
 mod declared;
 
+pub(crate) use declared::evaluate_with_provenance;
 pub use declared::{Declared, WRITER_KEYWORDS, evaluate_declared, subset_gap};
 
 use alloc::collections::BTreeSet;
@@ -22,6 +23,19 @@ use serde_json::{Map, Value};
 
 use crate::format;
 use crate::number::{compare, is_integer, is_multiple_of, value_key};
+
+/// A held schema and the numeric literals its declaring host could not represent precisely.
+#[derive(Clone, Default)]
+pub(crate) struct HeldSchema {
+    pub(crate) document: Value,
+    pub(crate) inexact_numbers: Vec<String>,
+}
+
+impl HeldSchema {
+    pub(crate) fn evaluate(&self, value: &Value) -> Declared {
+        evaluate_with_provenance(&self.document, value, &self.inexact_numbers)
+    }
+}
 
 /// A schema's verdict on a value.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,14 +90,15 @@ struct Issue {
 
 /// What evaluating found: the conclusive failures and the keywords that could not be decided.
 #[derive(Default)]
-struct Outcome {
+struct Outcome<'a> {
+    inexact: &'a [String],
     errors: Vec<Issue>,
     undecided: Vec<String>,
     /// The location in the schema of the subschema being evaluated.
     location: String,
 }
 
-impl Outcome {
+impl Outcome<'_> {
     fn valid(&self) -> bool {
         self.errors.is_empty() && self.undecided.is_empty()
     }
@@ -122,7 +137,7 @@ fn type_is(name: &str, value: &Value) -> bool {
 /// Reference keywords the evaluator does not resolve: said undecided, never guessed.
 const REFERENCE_KEYWORDS: &[&str] = &["$ref", "$dynamicRef", "$recursiveRef"];
 
-fn eval(schema: &Value, value: &Value, at: &str, out: &mut Outcome) {
+fn eval(schema: &Value, value: &Value, at: &str, out: &mut Outcome<'_>) {
     let map = match schema {
         Value::Bool(false) => {
             fail(out, at, "boolean schema is false");
@@ -165,7 +180,7 @@ fn descend(
     map: &Map<String, Value>,
     value: &Value,
     at: &str,
-    out: &mut Outcome,
+    out: &mut Outcome<'_>,
 ) {
     match keyword {
         "properties" => {
@@ -195,7 +210,13 @@ fn descend(
         }
         "allOf" => {
             for (i, sub) in held.as_array().into_iter().flatten().enumerate() {
-                let r = run_in(sub, value, at, below_here(out, &format!("allOf/{i}")));
+                let r = run_in(
+                    sub,
+                    value,
+                    at,
+                    below_here(out, &format!("allOf/{i}")),
+                    out.inexact,
+                );
                 out.errors.extend(r.errors);
                 out.undecided.extend(r.undecided);
             }
@@ -203,7 +224,7 @@ fn descend(
         "anyOf" => any_of(held, value, at, out),
         "oneOf" => one_of(held, value, at, out),
         "not" => {
-            let r = run_in(held, value, at, below_here(out, "not"));
+            let r = run_in(held, value, at, below_here(out, "not"), out.inexact);
             if r.valid() {
                 fail(out, at, "must NOT be valid");
             } else if !r.invalid() {
@@ -217,7 +238,7 @@ fn descend(
     }
 }
 
-fn items(held: &Value, map: &Map<String, Value>, value: &Value, at: &str, out: &mut Outcome) {
+fn items(held: &Value, map: &Map<String, Value>, value: &Value, at: &str, out: &mut Outcome<'_>) {
     match (held, value) {
         // The list form (a tuple) is not decided here.
         (Value::Array(_), _) => out.undecided.push(format!("{} items", at_of(at))),
@@ -242,7 +263,7 @@ fn additional_properties(
     map: &Map<String, Value>,
     value: &Value,
     at: &str,
-    out: &mut Outcome,
+    out: &mut Outcome<'_>,
 ) {
     let Value::Object(members) = value else {
         return;
@@ -281,13 +302,21 @@ fn additional_properties(
     }
 }
 
-fn any_of(held: &Value, value: &Value, at: &str, out: &mut Outcome) {
-    let results: Vec<Outcome> = held
+fn any_of(held: &Value, value: &Value, at: &str, out: &mut Outcome<'_>) {
+    let results: Vec<Outcome<'_>> = held
         .as_array()
         .into_iter()
         .flatten()
         .enumerate()
-        .map(|(i, s)| run_in(s, value, at, below_here(out, &format!("anyOf/{i}"))))
+        .map(|(i, s)| {
+            run_in(
+                s,
+                value,
+                at,
+                below_here(out, &format!("anyOf/{i}")),
+                out.inexact,
+            )
+        })
         .collect();
     if !results.iter().any(Outcome::valid) {
         if results.iter().any(|r| !r.invalid()) {
@@ -298,13 +327,21 @@ fn any_of(held: &Value, value: &Value, at: &str, out: &mut Outcome) {
     }
 }
 
-fn one_of(held: &Value, value: &Value, at: &str, out: &mut Outcome) {
-    let results: Vec<Outcome> = held
+fn one_of(held: &Value, value: &Value, at: &str, out: &mut Outcome<'_>) {
+    let results: Vec<Outcome<'_>> = held
         .as_array()
         .into_iter()
         .flatten()
         .enumerate()
-        .map(|(i, s)| run_in(s, value, at, below_here(out, &format!("oneOf/{i}"))))
+        .map(|(i, s)| {
+            run_in(
+                s,
+                value,
+                at,
+                below_here(out, &format!("oneOf/{i}")),
+                out.inexact,
+            )
+        })
         .collect();
     let valid = results.iter().filter(|r| r.valid()).count();
     let open = results
@@ -325,12 +362,14 @@ fn conditional(
     map: &Map<String, Value>,
     value: &Value,
     at: &str,
-    out: &mut Outcome,
+    out: &mut Outcome<'_>,
 ) {
-    let c = run_in(condition, value, at, below_here(out, "if"));
-    let then = branch("then", map).map(|s| run_in(s, value, at, below_here(out, "then")));
-    let otherwise = branch("else", map).map(|s| run_in(s, value, at, below_here(out, "else")));
-    let take = |branch: Option<Outcome>, out: &mut Outcome, which: &str| {
+    let c = run_in(condition, value, at, below_here(out, "if"), out.inexact);
+    let then =
+        branch("then", map).map(|s| run_in(s, value, at, below_here(out, "then"), out.inexact));
+    let otherwise =
+        branch("else", map).map(|s| run_in(s, value, at, below_here(out, "else"), out.inexact));
+    let take = |branch: Option<Outcome<'_>>, out: &mut Outcome<'_>, which: &str| {
         if let Some(r) = branch {
             if r.invalid() {
                 fail(out, at, &format!("must match \"{which}\" schema"));
@@ -345,8 +384,8 @@ fn conditional(
         take(otherwise, out, "else");
     } else {
         // The condition cannot be decided: the record is invalid only when both branches fail.
-        let fails = |b: &Option<Outcome>| b.as_ref().is_some_and(Outcome::invalid);
-        let sound = |b: &Option<Outcome>| b.as_ref().is_none_or(Outcome::valid);
+        let fails = |b: &Option<Outcome<'_>>| b.as_ref().is_some_and(Outcome::invalid);
+        let sound = |b: &Option<Outcome<'_>>| b.as_ref().is_none_or(Outcome::valid);
         if fails(&then) && fails(&otherwise) {
             fail(out, at, "must match \"then\" and \"else\" schemas");
         } else if !(sound(&then) && sound(&otherwise)) {
@@ -355,11 +394,11 @@ fn conditional(
     }
 }
 
-fn fail(out: &mut Outcome, at: &str, message: &str) {
+fn fail(out: &mut Outcome<'_>, at: &str, message: &str) {
     fail_about(out, at, at, message);
 }
 
-fn fail_about(out: &mut Outcome, at: &str, about: &str, message: &str) {
+fn fail_about(out: &mut Outcome<'_>, at: &str, about: &str, message: &str) {
     out.errors.push(Issue {
         sentence: format!("{} {message}", at_of(at)),
         about: String::from(about),
@@ -367,7 +406,7 @@ fn fail_about(out: &mut Outcome, at: &str, about: &str, message: &str) {
     });
 }
 
-fn common(map: &Map<String, Value>, value: &Value, at: &str, out: &mut Outcome) {
+fn common(map: &Map<String, Value>, value: &Value, at: &str, out: &mut Outcome<'_>) {
     match map.get("type") {
         Some(Value::String(t)) if !type_is(t, value) => fail(out, at, &format!("must be {t}")),
         Some(Value::Array(types)) => {
@@ -378,19 +417,81 @@ fn common(map: &Map<String, Value>, value: &Value, at: &str, out: &mut Outcome) 
         }
         _ => {}
     }
-    if let Some(expected) = map.get("const")
-        && !values_equal(expected, value)
-    {
-        fail(out, at, "must be equal to constant");
+    if let Some(expected) = map.get("const") {
+        match literal_equal(expected, value, &below_here(out, "const"), out.inexact) {
+            Some(false) => fail(out, at, "must be equal to constant"),
+            None => out.undecided.push(format!("{} const", at_of(at))),
+            Some(true) => {}
+        }
     }
-    if let Some(Value::Array(allowed)) = map.get("enum")
-        && !allowed.iter().any(|a| values_equal(a, value))
-    {
-        fail(out, at, "must be equal to one of the allowed values");
+    if let Some(Value::Array(allowed)) = map.get("enum") {
+        let mut uncertain = false;
+        for (i, candidate) in allowed.iter().enumerate() {
+            match literal_equal(
+                candidate,
+                value,
+                &below_here(out, &format!("enum/{i}")),
+                out.inexact,
+            ) {
+                Some(true) => return,
+                None => uncertain = true,
+                Some(false) => {}
+            }
+        }
+        if uncertain {
+            out.undecided.push(format!("{} enum", at_of(at)));
+        } else {
+            fail(out, at, "must be equal to one of the allowed values");
+        }
     }
 }
 
-fn numeric(map: &Map<String, Value>, text: &str, at: &str, out: &mut Outcome) {
+/// A host-rounded schema literal cannot attest to an integer outside the binary64 safe range.
+fn unsafe_integer(text: &str) -> bool {
+    is_integer(text) == Some(true)
+        && (compare(text, "9007199254740991") == Some(core::cmp::Ordering::Greater)
+            || compare(text, "-9007199254740991") == Some(core::cmp::Ordering::Less))
+}
+
+fn literal_equal(expected: &Value, value: &Value, path: &str, inexact: &[String]) -> Option<bool> {
+    if inexact.is_empty() {
+        return Some(values_equal(expected, value));
+    }
+    match (expected, value) {
+        (Value::Number(_), Value::Number(n))
+            if inexact.iter().any(|p| p == path) && unsafe_integer(&n.to_string()) =>
+        {
+            None
+        }
+        (Value::Object(a), Value::Object(b)) if a.len() == b.len() => {
+            all_equal(a.iter().map(|(k, v)| match b.get(k) {
+                Some(actual) => literal_equal(v, actual, &child(path, k), inexact),
+                None => Some(false),
+            }))
+        }
+        (Value::Array(a), Value::Array(b)) if a.len() == b.len() => all_equal(
+            a.iter()
+                .zip(b)
+                .enumerate()
+                .map(|(i, (v, w))| literal_equal(v, w, &child(path, &i.to_string()), inexact)),
+        ),
+        _ => Some(values_equal(expected, value)),
+    }
+}
+
+fn all_equal(results: impl Iterator<Item = Option<bool>>) -> Option<bool> {
+    let mut result = Some(true);
+    for equality in results {
+        match equality {
+            Some(false) => return Some(false),
+            None => result = None,
+            Some(true) => {}
+        }
+    }
+    result
+}
+
+fn numeric(map: &Map<String, Value>, text: &str, at: &str, out: &mut Outcome<'_>) {
     use core::cmp::Ordering::{Equal, Greater, Less};
     type Bound = (&'static str, &'static str, fn(core::cmp::Ordering) -> bool);
     let bounds: [Bound; 4] = [
@@ -401,6 +502,13 @@ fn numeric(map: &Map<String, Value>, text: &str, at: &str, out: &mut Outcome) {
     ];
     for (keyword, symbol, holds) in bounds {
         if let Some(Value::Number(limit)) = map.get(keyword) {
+            if !out.inexact.is_empty()
+                && out.inexact.contains(&below_here(out, keyword))
+                && unsafe_integer(text)
+            {
+                out.undecided.push(format!("{} {keyword}", at_of(at)));
+                continue;
+            }
             let limit = limit.to_string();
             match compare(text, &limit) {
                 Some(order) if !holds(order) => {
@@ -474,7 +582,7 @@ fn above(map: &Map<String, Value>, keyword: &str, count: u64) -> Option<String> 
     }
 }
 
-fn string(map: &Map<String, Value>, s: &str, at: &str, out: &mut Outcome) {
+fn string(map: &Map<String, Value>, s: &str, at: &str, out: &mut Outcome<'_>) {
     let length = s.chars().count();
     let length = u64::try_from(length).unwrap_or(u64::MAX);
     if let Some(min) = below(map, "minLength", length) {
@@ -499,7 +607,7 @@ fn string(map: &Map<String, Value>, s: &str, at: &str, out: &mut Outcome) {
     }
 }
 
-fn array(map: &Map<String, Value>, items: &[Value], at: &str, out: &mut Outcome) {
+fn array(map: &Map<String, Value>, items: &[Value], at: &str, out: &mut Outcome<'_>) {
     let count = u64::try_from(items.len()).unwrap_or(u64::MAX);
     if let Some(min) = below(map, "minItems", count) {
         fail(out, at, &format!("must NOT have fewer than {min} items"));
@@ -525,7 +633,7 @@ fn array(map: &Map<String, Value>, items: &[Value], at: &str, out: &mut Outcome)
     }
 }
 
-fn object(map: &Map<String, Value>, members: &Map<String, Value>, at: &str, out: &mut Outcome) {
+fn object(map: &Map<String, Value>, members: &Map<String, Value>, at: &str, out: &mut Outcome<'_>) {
     if let Some(Value::Array(required)) = map.get("required") {
         for name in required.iter().filter_map(Value::as_str) {
             // Only a member the object has: no name is inherited.
@@ -576,13 +684,20 @@ fn object(map: &Map<String, Value>, members: &Map<String, Value>, at: &str, out:
     }
 }
 
-fn run(schema: &Value, value: &Value, at: &str) -> Outcome {
-    run_in(schema, value, at, String::new())
+fn run(schema: &Value, value: &Value, at: &str) -> Outcome<'static> {
+    run_in(schema, value, at, String::new(), &[])
 }
 
 /// A fresh outcome for the subschema at `location` of the schema.
-fn run_in(schema: &Value, value: &Value, at: &str, location: String) -> Outcome {
+fn run_in<'a>(
+    schema: &Value,
+    value: &Value,
+    at: &str,
+    location: String,
+    inexact: &'a [String],
+) -> Outcome<'a> {
     let mut out = Outcome {
+        inexact,
         location,
         ..Outcome::default()
     };
@@ -591,7 +706,7 @@ fn run_in(schema: &Value, value: &Value, at: &str, location: String) -> Outcome 
 }
 
 /// Evaluates `f` with the location in the schema moved into `segment`.
-fn within<R>(out: &mut Outcome, segment: &str, f: impl FnOnce(&mut Outcome) -> R) -> R {
+fn within<R>(out: &mut Outcome<'_>, segment: &str, f: impl FnOnce(&mut Outcome<'_>) -> R) -> R {
     let kept = out.location.len();
     out.location.push('/');
     out.location.push_str(segment);
@@ -601,7 +716,7 @@ fn within<R>(out: &mut Outcome, segment: &str, f: impl FnOnce(&mut Outcome) -> R
 }
 
 /// The location of a subschema one segment below the one `out` is evaluating.
-fn below_here(out: &Outcome, segment: &str) -> String {
+fn below_here(out: &Outcome<'_>, segment: &str) -> String {
     format!("{}/{segment}", out.location)
 }
 

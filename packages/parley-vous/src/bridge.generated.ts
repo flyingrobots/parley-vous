@@ -118,6 +118,8 @@ export interface DeclaredType {
     version: string;
     /** The JSON Schema document, for a type of the tool's own; absent for a repository message, whose document is the core's. */
     schema?: Record<string, unknown>;
+    /** RFC 6901 pointers into schema to integer-valued numeric literals whose host representation lost source precision. Omit for an exact document. */
+    inexactNumbers?: string[];
     /** The host was given a schema document but could not serialize it as JSON. Mutually exclusive with schema. */
     schemaUnreadable?: boolean;
 }
