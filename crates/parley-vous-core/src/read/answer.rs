@@ -7,7 +7,7 @@
 //! next read finds it, and the answer names it by `(run, seq)`. The read's own records are never
 //! in its answer: a read does not answer itself.
 //!
-//! The answer is every record of the window in rank order ([`rank_records`](super::rank_records)).
+//! The answer is every record of the window in rank order ([`rank_records`]).
 //! Nothing here bounds it: the digest, the budget's cut, `budget.ms` and the decline are slice 7a.
 
 use alloc::boxed::Box;
