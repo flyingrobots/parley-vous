@@ -363,7 +363,10 @@ describe("PE-35 a history transform is handed exact values and writes exact valu
     const seen: unknown[] = [];
     const r = await go((run) => { run.result({ event: "result", value: 2 ** 53 }, P.count); run.result({ event: "result", value: 1e21 }, P.count); }, { transform: (rec) => { if (rec.event === "result") seen.push(rec.value); return rec; } });
     expect(r.err).toEqual([]);
-    expect(of(r.receipt, "result").map(valueText)).toEqual(["9007199254740992", "1e+21"]);
+    const digits = "1000000000000000000000";
+    expect(JSON.stringify(1e21)).toBe("1e+21");
+    expect(normal(digits)).toBe(normal("1e+21"));
+    expect(of(r.receipt, "result").map(valueText)).toEqual(["9007199254740992", digits]);
     expect(seen).toEqual([9007199254740992n, 10n ** 21n]);
     // The stream copy states the same values; the second is spelt as digits.
     expect(of(r.stream, "result").map(valueText)).toEqual(["9007199254740992", "1000000000000000000000"]);
@@ -1157,7 +1160,11 @@ async function clockRun(now: () => number, o: { stream?: boolean; fail?: boolean
   writeFileSync(seedPath, readFileSync(seedPath, "utf8").split("\n")[0] + "\n");
   const aged = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
   utimesSync(seedPath, aged, aged);
-  if (stream) writeFileSync(join(hist, "2000-01-01.jsonl"), "");
+  if (stream) {
+    const expired = join(hist, "2000-01-01.jsonl");
+    writeFileSync(expired, "");
+    utimesSync(expired, aged, aged);
+  }
   const receiptDir = dirname(seedPath);
 
   const con = console as unknown as Record<string, unknown>;
