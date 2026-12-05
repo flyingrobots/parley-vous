@@ -8,8 +8,11 @@
 //! schema"). A receipt head's own members begin with `tool` (`write::build_head`), so `event`,
 //! `run` and `tool` come before `argv`, `resolved` and the rest, which may be any size.
 //!
-//! Every first line is checked whole as one well-formed JSON object, streamed through a syntax
-//! check that holds no value (the `json_check` module), and only a valid line has an identity.
+//! Every first line is checked whole as one well-formed JSON object that repeats no member name
+//! at any depth (spec §1.5 rule 2, names compared as the reader compares them), streamed through
+//! a check that holds no value (the `json_check` module), and only a valid line has an identity:
+//! a line that repeats a name states no single value, so it is no head, whichever of its values
+//! a parse would keep.
 //! A line no longer than [`WINDOW`] bytes is then parsed whole. A longer one is read in chunks of
 //! [`CHUNK`] bytes, keeping only its first [`WINDOW`] bytes, its last [`TAIL`] bytes and a running
 //! SHA-256: the identity comes from the leading scalar members of the first window, and the
@@ -58,8 +61,9 @@ pub(super) struct HeadIdentity {
 }
 
 /// The identity of the receipt `name`, or `None` when its first line is confirmed not a
-/// protocol head of this writer's shape (nothing there, empty, no newline, not JSON, another
-/// event or schema, a long line out of contract, too long). A host error is returned.
+/// protocol head of this writer's shape (nothing there, empty, no newline, not JSON, a repeated
+/// member name, nested deeper than the reader reads, another event or schema, a long line out of
+/// contract, too long). A host error is returned.
 pub(super) fn read_identity<F: Filesystem>(
     fs: &F,
     dir: DirHandle,

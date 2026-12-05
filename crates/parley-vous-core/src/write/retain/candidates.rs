@@ -5,12 +5,11 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use serde_json::{Map, Value};
-
 use super::head::read_identity;
 use super::{EligibleBy, INCOMPLETE_GRACE_NANOS};
 use crate::port::{ByteWindow, DirHandle, EntryKind, Filesystem, FsError, FsErrorKind, UnixNanos};
 use crate::read::identity::is_protocol_record;
+use crate::read::{DefectCode, LineOutcome, scan_line};
 use crate::write::line::RunId;
 
 /// How much of a file retention reads at a time, for the head and for the last line.
@@ -102,7 +101,7 @@ pub(super) fn judge<F: Filesystem>(
 /// Why the receipt `seen` may be deleted, or `None` when it may not: its last line is a
 /// verified `end` (completed), or it has gone unmodified for more than the grace period by the
 /// filesystem's clock (`reference`, the run's own receipt's time), its last line verified as not
-/// `end` (idle) or too long to verify (idle, completion unverified).
+/// `end` (idle) or not verifiable either way (idle, completion unverified).
 pub(super) fn eligible<F: Filesystem>(
     fs: &F,
     dir: DirHandle,
@@ -121,11 +120,13 @@ pub(super) fn eligible<F: Filesystem>(
 /// What a receipt's last line is, as far as retention can tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LastLine {
-    /// A newline-terminated protocol `end`.
+    /// A newline-terminated protocol `end`, valid by the reader's rules.
     End,
-    /// Something else, read whole: not `end` (or no newline-terminated last line at all).
+    /// Something else, read whole: not `end`, a line that repeats a member name or is otherwise
+    /// invalid, or no newline-terminated last line at all.
     NotEnd,
-    /// Longer than the window retention reads, so it cannot be verified either way.
+    /// Longer than the window retention reads, or beyond the reader's limits (nested deeper than
+    /// it reads, a lone surrogate escape), so it cannot be verified either way.
     Unverifiable,
 }
 
@@ -203,7 +204,8 @@ pub(super) fn sidecar_name<F: Filesystem>(
 }
 
 /// What the receipt's last line is (spec §3.3, §5.4), read from its last [`CHUNK`] bytes as
-/// `seen` measured it. A last line longer than that is unverifiable, never read as `end`. A read
+/// `seen` measured it, and judged by the reader's line rules (`read::scan_line`). A last line
+/// longer than that, or beyond the reader's limits, is unverifiable, never read as `end`. A read
 /// error is returned (`NotFound`: it went, and is not ended).
 fn last_line<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> Checked<LastLine> {
     if seen.len == 0 {
@@ -229,12 +231,18 @@ fn last_line<F: Filesystem>(fs: &F, dir: DirHandle, seen: &Seen) -> Checked<Last
     let Some(last) = last else {
         return Ok(LastLine::Unverifiable);
     };
-    // The protocol's `end` by the reader's rule: a tool's record named `end` closes nothing.
-    let ended = serde_json::from_slice::<Map<String, Value>>(last)
-        .is_ok_and(|line| is_protocol_record(&line, "end"));
-    Ok(if ended {
-        LastLine::End
-    } else {
-        LastLine::NotEnd
+    // The line is judged as the reader judges it (spec §1.5): one that repeats a member name,
+    // at any depth, states no single value and is no `end`; one beyond the reader's limits
+    // (nesting, a lone surrogate) is neither an `end` nor not one; and only the protocol's `end`
+    // closes a run, never a tool's record of that name.
+    Ok(match scan_line("", 0, last) {
+        LineOutcome::Record(record) => match record.value.as_object() {
+            Some(line) if is_protocol_record(line, "end") => LastLine::End,
+            _ => LastLine::NotEnd,
+        },
+        LineOutcome::Defect(defect) if defect.code == DefectCode::BeyondReaderLimit => {
+            LastLine::Unverifiable
+        }
+        LineOutcome::Defect(_) => LastLine::NotEnd,
     })
 }

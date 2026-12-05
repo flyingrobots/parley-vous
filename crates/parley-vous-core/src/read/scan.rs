@@ -495,6 +495,22 @@ pub(super) fn inspect(text: &str) -> Result<Inspection, NotJson> {
     }
 }
 
+/// The code points of one JSON string, `quoted` with its quotes, read as [`inspect`] reads a
+/// member name (spec §1.5 rule 2): escapes read, a surrogate pair joined, a surrogate escape with
+/// no partner kept as its own unit. `None` when `quoted` is not exactly one JSON string. The
+/// writer's retention compares member names by it, so it judges a repeated name as the reader
+/// does.
+pub(crate) fn name_units(quoted: &str) -> Option<Vec<u32>> {
+    let mut s = Scanner {
+        text: quoted,
+        bytes: quoted.as_bytes(),
+        at: 0,
+        lone_surrogate: false,
+    };
+    let name = s.string(true).ok()?;
+    (s.at == quoted.len()).then_some(name.units)
+}
+
 /// The string value of the top-level member `key` of a line that may be torn or not JSON, read as
 /// far as it goes: `None` unless the line shows exactly one such member with a complete string
 /// value. One pass with a depth counter and no recursion, so a torn tail of a line names the run

@@ -35,13 +35,15 @@
 //!    an `end`. The first line is read in bounded memory, whatever its length: whole when it is
 //!    at most 64 KiB, and otherwise by the writer's line contract (identity in its first 64 KiB,
 //!    `_schema` last; the `head` module and `write::build_head`), and the whole line is
-//!    validated as one JSON object in bounded memory. An empty file, a first line that is not
-//!    one well-formed JSON object or not a head, a long one out of the contract, or one over
-//!    64 MiB, is not this tool's and is never counted or deleted. A scope redacted in its `op` or
+//!    validated as one JSON object in bounded memory, with no member name repeated in an object
+//!    at any depth (spec §1.5 rule 2). An empty file, a first line that is not one well-formed
+//!    JSON object, repeats a member name or is not a head, a long one out of the contract, or one
+//!    over 64 MiB, is not this tool's and is never counted or deleted. A scope redacted in its `op` or
 //!    `scope` authorizes nothing; a secret in another member of the entry changes nothing.
 //! 6. **Never this run's own receipt, and never one in flight.** The run's own receipt counts
 //!    toward the policy and is never a candidate. A receipt whose last line is not a
-//!    newline-terminated `end` is spared until it has gone unmodified for more than 24 hours, by
+//!    newline-terminated `end`, valid by the reader's line rules (`read::scan_line`: a line that
+//!    repeats a member name is no `end`), is spared until it has gone unmodified for more than 24 hours, by
 //!    **the filesystem's clock**: the age is the run's own receipt's modification time less the
 //!    candidate's, both stamped by the host that holds them, so a clock port that believes it is
 //!    years ahead cannot expire a receipt another run is still writing
@@ -66,7 +68,8 @@
 //!    To delete, the sidecar directory and then the receipt are moved, each in one atomic
 //!    no-replace rename beneath the held directory ([`Filesystem::rename_in`]), to quarantine
 //!    names that carry 128 random bits and the original name
-//!    (`.retention-<token>-<stem>.held` and `.retention-<token>-<stem>.sidecars`); the receipt is
+//!    (`.retention-<token>-<stem>.held` and `.retention-<token>-<stem>-<owner>.sidecars`, the
+//!    owner being the digest of the receipt's first line taken before the move); the receipt is
 //!    checked under its quarantine name and deleted only if it passes, and the sidecars only
 //!    under theirs, never by the original stem, which a new receipt may own by then. Another
 //!    file put at the name at any moment is either not moved, or moved, found wanting and moved
@@ -75,12 +78,11 @@
 //!    beneath a handle deletes nothing. The details are in the `delete` module.
 //! 9. **Receipt, then sidecars.** A bundle is deleted in steps, not atomically: a stop between
 //!    them leaves what rule 10 recovers or reports. Only a directory at the stem, not a link and
-//!    not a file, is the
-//!    bundle's sidecar directory: anything else there spares the whole bundle, untouched, and it
+//!    not a file, is the bundle's sidecar directory: anything else there spares the whole bundle, untouched, and it
 //!    is reported (`spared`); what was moved aside is looked at again, and anything but that
 //!    directory goes back. The receipt is deleted first, then its sidecar directory. A receipt
-//!    that cannot be removed goes back under its own name, with its sidecars, where the names
-//!    are free; a sidecar directory that cannot be wholly removed stays under its quarantine
+//!    that cannot be removed goes back under its own name where it is free, and its sidecars
+//!    behind it by the ownership rule (the `delete` module); a sidecar directory that cannot be wholly removed stays under its quarantine
 //!    name and is reported.
 //! 10. **Recovery before the scan.** A pass that holds the lock first gives back what an
 //!     interrupted pass left under quarantine names, the receipt before its sidecars, never
@@ -119,8 +121,9 @@
 //!     an unexpected host error. Only a confirmed state changes the excess or a bundle's fate;
 //!     an unexpected host error is never read as "not ours", "gone", "kept" or "in flight", and
 //!     stops the pass (rule 13). A stranded entry says which it was
-//!     ([`StrandCause`]): its name taken, its ownership unconfirmed, an inspection failed, or a
-//!     host error refusing its rename back.
+//!     ([`StrandCause`]): its name taken, its ownership unconfirmed, an inspection failed, a
+//!     host error refusing its rename back, its writer resumed, or its receipt not quarantined
+//!     with it.
 //!
 //! The lock is between retention passes only. No lock between a running program and retention
 //! is defined, and the window it leaves is accepted (spec §5.1).
@@ -353,13 +356,14 @@ pub enum StrandCause {
 /// Why a receipt could be deleted (spec §5.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EligibleBy {
-    /// It is complete: its last line is a newline-terminated `end`.
+    /// It is complete: its last line is a newline-terminated `end`, valid by the reader's rules.
     Completed,
-    /// It is incomplete (its last line is whole and not `end`) and has gone unmodified for more
+    /// It is incomplete (its last line is whole and not a valid `end`) and has gone unmodified for more
     /// than 24 hours by the filesystem's clock: its run is treated as crashed.
     Idle,
-    /// Its last line is longer than retention reads to verify an `end`, so whether it is
-    /// complete is not known; it has gone unmodified for more than 24 hours by its modification
+    /// Its last line is longer than retention reads to verify an `end`, or beyond the reader's
+    /// limits (nested deeper than it reads, a lone surrogate escape), so whether it is complete is
+    /// not known; it has gone unmodified for more than 24 hours by its modification
     /// time, which alone makes it eligible.
     IdleCompletionUnverified,
 }

@@ -6,8 +6,21 @@
 //! nesting limit, spec §1.5), and the state of the token it is in. It checks every string (its
 //! escapes, its UTF-8, no control character), every number and literal, the commas and colons,
 //! that the line is one object, and that nothing but whitespace follows it.
+//!
+//! It also refuses a line in which an object repeats a member name, at any depth (spec §1.5
+//! rule 2): such a line states no single value, so it is no head. Names are compared as the
+//! reader compares them, by their code points once their escapes are read
+//! (`read::name_units`), so `"a"` and `"\u0061"` are one name. For that it keeps, for each
+//! object open, the set of names it has seen, and the bytes of the name being read: its memory
+//! is proportional to the member names of the open objects, which the line holds, so it is
+//! bounded by the line's own length, and retention reads no line longer than 64 MiB (the `head`
+//! module). A line of ordinary members holds a few names; it is a line made of names that costs
+//! memory, and then no more than its length.
 
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
+
+use crate::read::name_units;
 
 /// The deepest nesting accepted, as the reader accepts it (spec §1.5).
 const MAX_DEPTH: usize = 127;
@@ -63,6 +76,10 @@ enum State {
 pub(super) struct JsonCheck {
     state: State,
     stack: Vec<u8>,
+    /// For each object open, innermost last, the names of its members so far.
+    names: Vec<BTreeSet<Vec<u32>>>,
+    /// The bytes of the member name being read, with its quotes.
+    key: Vec<u8>,
     valid: bool,
 }
 
@@ -71,6 +88,8 @@ impl JsonCheck {
         Self {
             state: State::Start,
             stack: Vec::new(),
+            names: Vec::new(),
+            key: Vec::new(),
             valid: true,
         }
     }
@@ -81,7 +100,36 @@ impl JsonCheck {
             if !self.valid {
                 return;
             }
+            let was_key = self.in_key();
             self.valid = self.step(*byte);
+            if was_key || self.in_key() {
+                self.key.push(*byte);
+                if was_key && !self.in_key() {
+                    self.valid = self.valid && self.name_ends();
+                }
+            }
+        }
+    }
+
+    /// Whether the check is inside a member name, its quotes included.
+    fn in_key(&self) -> bool {
+        matches!(
+            self.state,
+            State::Str { key: true }
+                | State::Escape { key: true }
+                | State::Unicode { key: true, .. }
+                | State::Utf8 { key: true, .. }
+        )
+    }
+
+    /// A member name has been read whole: records it in its object, and fails when the object
+    /// already has it.
+    fn name_ends(&mut self) -> bool {
+        let units = core::str::from_utf8(&self.key).ok().and_then(name_units);
+        self.key.clear();
+        match (units, self.names.last_mut()) {
+            (Some(units), Some(names)) => names.insert(units),
+            _ => false,
         }
     }
 
@@ -177,6 +225,9 @@ impl JsonCheck {
             return false;
         }
         self.stack.push(byte);
+        if byte == b'{' {
+            self.names.push(BTreeSet::new());
+        }
         self.state = if byte == b'{' {
             State::ObjectStart
         } else {
@@ -190,6 +241,9 @@ impl JsonCheck {
         let opener = if byte == b'}' { b'{' } else { b'[' };
         if self.stack.pop() != Some(opener) {
             return false;
+        }
+        if opener == b'{' {
+            self.names.pop();
         }
         self.state = if self.stack.is_empty() {
             State::Done

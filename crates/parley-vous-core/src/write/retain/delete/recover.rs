@@ -57,8 +57,10 @@ struct Aside<'a> {
 }
 
 /// Recovers the parts of one bundle, in the reverse of the order they were moved aside: the
-/// receipt, then its sidecars, which go back only behind the receipt of their own run. A host
-/// error is returned, with the part it left stranded.
+/// receipt, then its sidecars, which go back only alongside their own `.held` receipt, given
+/// back first, whose first line has the digest their quarantine name records; sidecars with no
+/// `.held` receipt are stranded (`ReceiptNotQuarantined`). A host error is returned, with the
+/// part it left stranded.
 fn recover_bundle<F: Filesystem>(
     fs: &mut F,
     dir: DirHandle,
