@@ -78,7 +78,7 @@ impl Dispatcher {
     }
 }
 
-type Projector = (TransformIdentity, Box<dyn HistoryTransform>);
+pub(super) type Projector = (TransformIdentity, Box<dyn HistoryTransform>);
 
 pub(super) struct Hooks {
     pub(super) human: Option<OutputMode>,

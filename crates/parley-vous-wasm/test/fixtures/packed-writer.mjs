@@ -148,6 +148,22 @@ assert.equal(await conductCoreWriter(declared, { argv: ["unrecognised"] }, resol
   () => assert.fail("unknown command entered handler")), 3);
 assert.deepEqual(activity, []);
 
+// A session which would reveal a secret is rejected before any tool-owned resolver runs.
+for (const engine of ["public", "core"]) {
+  activity.length = 0;
+  const refusalAt = stderr.length;
+  const session = "identity-" + secret;
+  const mustNotEnter = () => assert.fail("invalid session reached the handler");
+  const status = engine === "public"
+    ? await main(declared, ["demo", ...invocation.argv], mustNotEnter, { ...resolvedOptions, session })
+    : await conductCoreWriter(declared, { ...invocation, session }, resolvedOptions, mustNotEnter);
+  assert.equal(status, 3);
+  assert.deepEqual(activity, [], engine + " resolved inputs before rejecting the session");
+  const text = stderr.slice(refusalAt).join("");
+  assert.equal(JSON.parse(text).code, "startup.secret_in_identity");
+  assert.ok(!text.includes(secret));
+}
+
 let entered = false;
 assert.equal(await conductCoreWriter(declaration, { argv: ["--help"] }, options, () => { entered = true; }), 0);
 assert.equal(entered, false);

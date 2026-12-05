@@ -45,7 +45,8 @@ const LAST_HANDLE: u32 = 0x7fff_ffff;
 /// instance, and every run it held with it.
 #[derive(Debug)]
 pub struct Bridge {
-    runs: BTreeMap<u32, OpenRun>,
+    pub(super) runs: BTreeMap<u32, OpenRun>,
+    pub(super) pending: BTreeMap<u32, super::start::Pending>,
     next: u32,
     pub(super) callbacks: Option<Dispatcher>,
 }
@@ -61,6 +62,7 @@ impl Bridge {
     pub const fn new() -> Self {
         Self {
             runs: BTreeMap::new(),
+            pending: BTreeMap::new(),
             next: 1,
             callbacks: None,
         }
@@ -79,12 +81,17 @@ impl Bridge {
 
     /// Takes a handle for `run`, or `None` once every handle has been issued.
     pub(super) fn issue(&mut self, run: OpenRun) -> Option<u32> {
+        let handle = self.allocate()?;
+        self.runs.insert(handle, run);
+        Some(handle)
+    }
+
+    pub(super) fn allocate(&mut self) -> Option<u32> {
         let handle = self.next;
         if handle > LAST_HANDLE {
             return None;
         }
         self.next = handle.saturating_add(1);
-        self.runs.insert(handle, run);
         Some(handle)
     }
 
@@ -136,7 +143,10 @@ impl Bridge {
     pub fn abort<F: Filesystem>(&mut self, fs: &mut F, run: u32) -> Vec<u8> {
         let (outcome, left) = match self.runs.remove(&run) {
             Some(open) => (outcome::code(outcome::RUN_ABORTED), open.run.abort(fs)),
-            None => (outcome::code(outcome::UNKNOWN_HANDLE), Vec::new()),
+            None => match self.pending.remove(&run) {
+                Some(pending) => (outcome::code(outcome::RUN_ABORTED), pending.discard(fs)),
+                None => (outcome::code(outcome::UNKNOWN_HANDLE), Vec::new()),
+            },
         };
         payload::write(&AbortOutcome { outcome, left }, &[])
     }
@@ -148,6 +158,7 @@ impl Bridge {
     /// or `abort`; so an abandoned run is a refusal the host sees, not a silent partial receipt.
     pub fn close(&mut self, run: u32) -> Vec<u8> {
         let outcome = match self.runs.get(&run) {
+            None if self.pending.contains_key(&run) => outcome::code(outcome::RUN_OPEN),
             None => outcome::code(outcome::UNKNOWN_HANDLE),
             Some(open) if !open.run.has_ended() => outcome::code(outcome::RUN_OPEN),
             Some(_) => {

@@ -198,8 +198,27 @@ pub fn reserve_run_with_output<
     randomness: &mut R,
     streams: &mut S,
     config: &StartConfig<'_>,
-    mut output: super::OutputMode,
+    output: super::OutputMode,
 ) -> Result<Reserved, StartError> {
+    identify_run(clock, randomness, streams, config, output)?
+        .reserve(fs, env, clock, randomness, streams, config)
+}
+
+/// The checked run identity, before any host credential resolver or receipt placement.
+#[derive(Debug)]
+pub(crate) struct Identified {
+    output: super::OutputMode,
+    writer: LineWriter,
+}
+
+/// Chooses an identity and rules on early startup failures before placement or host callbacks.
+pub(crate) fn identify_run<C: Clock, R: Randomness, S: Streams>(
+    clock: &mut C,
+    randomness: &mut R,
+    streams: &mut S,
+    config: &StartConfig<'_>,
+    mut output: super::OutputMode,
+) -> Result<Identified, StartError> {
     // Nothing is created, and no id is spent, for a clock no line can carry.
     line_time(clock.wall()).map_err(|refusal| StartError::Refused {
         refusal,
@@ -216,7 +235,6 @@ pub fn reserve_run_with_output<
     }
     let unchosen = config.secrets.occurs_in(run.as_str());
     let mut writer = LineWriter::new(run, config.secrets.clone());
-    let mut left = Vec::new();
     let failure = if unchosen {
         // The line must not name a candidate, which carries a secret: it names the placeholder,
         // the one line that may (spec §3.2).
@@ -246,32 +264,74 @@ pub fn reserve_run_with_output<
         // session are known to be free of a secret, and before anything is created.
         early
     } else {
+        return Ok(Identified { output, writer });
+    };
+    Err(start_error(
+        &mut writer,
+        clock,
+        streams,
+        config,
+        failure,
+        &mut output,
+        Vec::new(),
+    ))
+}
+
+impl Identified {
+    pub(crate) fn reserve<F: Filesystem, E: Environment, C: Clock, R: Randomness, S: Streams>(
+        self,
+        fs: &mut F,
+        env: &E,
+        clock: &mut C,
+        randomness: &mut R,
+        streams: &mut S,
+        config: &StartConfig<'_>,
+    ) -> Result<Reserved, StartError> {
+        let Self {
+            mut output,
+            mut writer,
+        } = self;
         match place_fresh(fs, env, clock, randomness, &mut writer, &config.secrets) {
             Ok(place) => {
-                // Opt-in and unable to fail the run: resolved only once the run has a receipt.
                 let history = History::open(fs, env, clock, &config.secrets);
-                return Ok(Reserved {
+                Ok(Reserved {
                     output,
                     writer,
                     place,
                     history,
-                });
+                })
             }
-            Err((failure, possibly_left)) => {
-                left = possibly_left;
-                failure
-            }
+            Err((failure, left)) => Err(start_error(
+                &mut writer,
+                clock,
+                streams,
+                config,
+                failure,
+                &mut output,
+                left,
+            )),
         }
-    };
-    match say(&mut writer, clock, streams, config, failure, &mut output) {
+    }
+}
+
+fn start_error<C: Clock, S: Streams>(
+    writer: &mut LineWriter,
+    clock: &mut C,
+    streams: &mut S,
+    config: &StartConfig<'_>,
+    failure: StartupFailure,
+    output: &mut super::OutputMode,
+    left: Vec<String>,
+) -> StartError {
+    match say(writer, clock, streams, config, failure, output) {
         Ok(mut failed) => {
             failed.receipt_left = left;
-            Err(StartError::Failed(Box::new(failed)))
+            StartError::Failed(Box::new(failed))
         }
-        Err(refusal) => Err(StartError::Refused {
+        Err(refusal) => StartError::Refused {
             refusal,
             receipt_left: left,
-        }),
+        },
     }
 }
 
@@ -581,6 +641,13 @@ fn say<C: Clock, S: Streams>(
 }
 
 impl Reserved {
+    /// Releases a reservation whose host cancelled before bootstrap.
+    pub(crate) fn discard<F: Filesystem>(mut self, fs: &mut F) -> Vec<String> {
+        let left = given_back(fs, &self.place);
+        self.history.close(fs);
+        left
+    }
+
     /// Where the receipt is: it exists, empty.
     pub fn place(&self) -> &Place {
         &self.place

@@ -196,6 +196,54 @@ fn identity_reports_the_core_version_and_the_manifests_two_digests() {
 // ---------------------------------------------------------------------------------------------
 
 #[test]
+fn pending_start_owns_one_reservation_and_rejects_out_of_order_calls() {
+    let (mut bridge, mut world) = (Bridge::new(), World::new());
+    let ident = value(bridge.identify_start(
+        &mut world.host(),
+        COUNT.as_bytes(),
+        br#"{"argv":["count"]}"#,
+    ));
+    assert_eq!(code(&ident), "run.identified");
+    let handle = u32::try_from(ident["run"].as_u64().unwrap()).unwrap();
+    assert_eq!(
+        code(&value(bridge.complete_start(
+            &mut world.host(),
+            handle,
+            b"{}"
+        ))),
+        "bridge.start_phase"
+    );
+    assert_eq!(
+        code(&value(bridge.reserve_start(&mut world.host(), handle))),
+        "run.reserved"
+    );
+    assert_eq!(
+        code(&value(bridge.reserve_start(&mut world.host(), handle))),
+        "bridge.start_phase"
+    );
+    assert!(world.stdout().is_empty());
+    assert_eq!(
+        code(&value(bridge.complete_start(
+            &mut world.host(),
+            handle,
+            br#"{"presentSources":["unknown"]}"#
+        ))),
+        "bridge.payload_invalid"
+    );
+    let opened = value(bridge.complete_start(&mut world.host(), handle, b"{}"));
+    assert_eq!(code(&opened), "run.started");
+    assert_eq!(opened["run"], ident["run"]);
+    assert_eq!(
+        code(&value(bridge.abort(&mut world.fs, handle))),
+        "run.aborted"
+    );
+    assert_eq!(
+        code(&value(bridge.reserve_start(&mut world.host(), handle))),
+        "bridge.unknown_handle"
+    );
+}
+
+#[test]
 fn start_returns_the_open_runs_handle_and_the_bootstrap_line_it_wrote() {
     let (mut bridge, mut world) = (Bridge::new(), World::new());
     let outcome = start(&mut bridge, &mut world, COUNT, r#"{"argv":["count"]}"#);
@@ -647,7 +695,7 @@ fn every_payload_schema_is_inside_the_evaluators_subset() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 20, "all twenty bridge payload schemas");
+    assert_eq!(seen, 21, "all bridge payload schemas");
 }
 
 #[test]

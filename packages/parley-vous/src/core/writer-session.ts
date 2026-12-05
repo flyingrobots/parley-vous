@@ -1,5 +1,5 @@
 // The package-side lifetime of one prepared invocation. The core owns every output sink.
-import type { HookReply, HookRequest, InvocationSelection, StartConfiguration, StartOutcome } from "../bridge.generated.ts";
+import type { HookReply, HookRequest, InvocationSelection, StartConfiguration, StartOutcome, StartupResolution } from "../bridge.generated.ts";
 import { declareTool, loadWriterBridge, planInvocation } from "./writer-plan.ts";
 import { captureConsole } from "../write/console-capture.ts";
 import { exactJson, parseExact, plain, unwritableClause, unwritablePlain } from "../write/exact.ts";
@@ -60,10 +60,7 @@ function argumentProblem(error: unknown): string {
 }
 
 /** Run only the language-owned callbacks selected by the core, in declaration order. */
-async function resolveInvocation(
-  selection: InvocationSelection, spec: ToolSpec, options: Resolvers, config: StartConfiguration,
-): Promise<void> {
-  const { args, command } = selection;
+async function credentialSources(selection: InvocationSelection, spec: ToolSpec, config: StartupResolution): Promise<void> {
   if (spec.sources) {
     const presentSources: string[] = [];
     for (const source of selection.sources) {
@@ -72,6 +69,12 @@ async function resolveInvocation(
     }
     config.presentSources = presentSources;
   }
+}
+
+async function resolveInvocation(
+  selection: InvocationSelection, options: Resolvers, config: StartupResolution,
+): Promise<void> {
+  const { args, command } = selection;
   if (selection.discovery !== undefined || command === undefined) return;
   try {
     // Resolvers share the working argument array, as in main(). The handler receives a copy.
@@ -106,7 +109,7 @@ async function resolveInvocation(
 export async function conductCoreWriter(
   spec: ToolSpec,
   configuration: Omit<StartConfiguration, "humanRenderer" | "historyProjection">,
-  options: Parameters<typeof nodePorts>[0] & Resolvers,
+  options: Parameters<typeof nodePorts>[0] & Resolvers & Pick<MainOptions, "history">,
   handler: (run: OpenedRun, args: string[]) => void | Promise<void>,
   history?: Hooks["history"],
 ): Promise<number> {
@@ -136,14 +139,26 @@ export async function conductCoreWriter(
   }
   const capture = captureConsole();
   let run: OpenedRun | undefined;
+  let pendingStart: number | undefined;
   try {
     const plan = planInvocation(bridge, declarationBytes, config.argv);
-    if (plan.selection) await resolveInvocation(plan.selection, spec, options, config);
+    const identified = response<StartOutcome>(bridge.identifyStart(declarationBytes, encode(config)));
+    if (identified.outcome.code !== "run.identified" || identified.run === undefined) {
+      if (typeof identified.status === "number") return identified.status;
+      throw Object.assign(new TypeError(identified.outcome.code), { outcome: identified.outcome });
+    }
+    pendingStart = identified.run;
+    const resolution: StartupResolution = {};
+    if (plan.selection) await credentialSources(plan.selection, spec, resolution);
+    const reserved = response<StartOutcome>(bridge.reserveStart(pendingStart));
+    if (reserved.outcome.code !== "run.reserved") {
+      if (typeof reserved.status === "number") return reserved.status;
+      throw Object.assign(new TypeError(reserved.outcome.code), { outcome: reserved.outcome });
+    }
+    if (plan.selection) await resolveInvocation(plan.selection, options, resolution);
     const captured = capture.drain();
-    if (captured.length) config.captured = [...(config.captured ?? []), ...captured.map(item => ({
-      contract: "console_v1" as const, ...item,
-    }))];
-    const start = response<StartOutcome>(bridge.start(declarationBytes, encode(config)));
+    if (captured.length) resolution.captured = captured.map(item => ({ contract: "console_v1" as const, ...item }));
+    const start = response<StartOutcome>(bridge.completeStart(pendingStart, encode(resolution)));
     if (start.outcome.code !== "run.started") {
       if (typeof start.status === "number") return start.status;
       throw Object.assign(new TypeError(start.outcome.code), { outcome: start.outcome });
@@ -152,6 +167,7 @@ export async function conductCoreWriter(
       for (const item of pending.splice(0)) opened.capture({ contract: "console_v1", ...item });
     });
     run = opened;
+    pendingStart = undefined;
     if (!plan.selection || plan.selection.command === undefined || plan.selection.discovery !== undefined) {
       throw new TypeError("Core started a run without a matching command selection");
     }
@@ -180,6 +196,7 @@ export async function conductCoreWriter(
   } finally {
     capture.release();
     if (run?.ended) run.close();
-    else run?.abort();
+    else if (run) run.abort();
+    else if (pendingStart !== undefined) bridge.abort(pendingStart);
   }
 }

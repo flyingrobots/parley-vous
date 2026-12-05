@@ -295,6 +295,20 @@ type InvocationPlan @parley_vous_payload @parley_vous_closed {
   humanOnFailure: Boolean @parley_vous_optional
 }
 
+"The language callbacks’ answers after the core reserved a receipt, before bootstrap. The original invocation, session and declaration remain bound to the pending handle."
+type StartupResolution @parley_vous_payload @parley_vous_closed {
+  "The logical credential sources found present, in declaration order."
+  presentSources: [String!] @parley_vous_optional
+  "A failure raised by argument or input resolution. The core scrubs and reports it, then releases the reservation."
+  argumentFailure: String @parley_vous_optional
+  "Console output captured before bootstrap, in capture order."
+  captured: [CaptureRequest!] @parley_vous_optional
+  "The actual argument resolution supplied by the caller."
+  resolved: ProtocolMessage @parley_vous_optional
+  "Inputs declared for the invocation."
+  inputs: [DeclaredRunInput!] @parley_vous_optional
+}
+
 "How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them."
 type StartConfiguration @parley_vous_payload @parley_vous_closed {
   "The arguments the program was given after its own name, in order, as received."
