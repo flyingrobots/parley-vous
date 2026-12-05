@@ -72,17 +72,15 @@ _Table 3. The surfaces._ A run's outcome (`run_outcomes`) is what the ranked rec
 | The working directory | `QueryOptions.cwd`, else the process's | The environment's, the directory the writer places the read's receipt in | The read's own receipt must be where the next read looks |
 | The identity a read records | `parley-vous` at the npm package's version | `parley-vous-core` at the crate's version, unless the caller names itself | Each from its own manifest (RD-15g); the thin package will name itself |
 | The ranking step's `tiers` | The ranking's counts in camel case (`failedRuns`) | Snake case (`failed_runs`) | The step's `detail` is the writer's prose and no schema names it |
-| The answer's `records` | The digest's records, bounded by the budget and the fold | Every record of the window, in rank order | The digest, the budget's cut, `budget.ms` and the decline are slice 7a |
 | A receipt that refused the query record | An answer with status 4 | The same, with `recorded: false` | `query` would otherwise name a record the next read cannot find |
 | `effects.bookkeeping` on the read's head | None on the head; every command line declares `bookkeepingFor` (both locations, the ignore file, and `delete`) | On the head: `create` and `append` in the directory in use, and the ignore file's `create` when placement made it, whatever location the receipt took | The head says what this run writes; a read deletes nothing |
 | `effects.reads` on the read's head | The two receipt directories | Those and every history segment named | The head declares everything the read reads |
-| A line the reader cannot hold | A `read.beyond_reader_limit` or `read.number_unrepresentable` warning on the read's run | No warning yet; the load carries the defects (`QueryAnswer::load`) | The warning belongs with the digest (slice 7a). The core holds every number exactly, so it has no `number_unrepresentable` |
 
-_Table 4. Differences from the TypeScript reader._
+_Table 4. Differences from the TypeScript reader._ The digest's, the budget's and the warning's are in [`core-digest.md`](core-digest.md), Table 3.
 
 ## What is not in this slice
 
-The digest (`parley-vous.lens`), the budget's cut and its loss, `budget.bytes` and `budget.ms`, the decline (`query.over_budget`), and the fold the digest applies (it reads `AcceptedQuery::fold`) are slice 7a (flyingrobots/parley-vous#290). The drill-down is `open_records` (`core-drilldown.md`). No adapter calls `query_receipts` yet.
+The digest (`parley-vous.lens`), the budget's cut and its loss, `budget.bytes` and `budget.ms`, the decline (`query.over_budget`), and the fold the digest applies are slice 7a (flyingrobots/parley-vous#290), whose reference is [`core-digest.md`](core-digest.md): since it, a read answers with the digest, and `QueryAnswer::ranking` holds only the records the digest names. The drill-down is `open_records` ([`core-drilldown.md`](core-drilldown.md)). No adapter calls `query_receipts` yet.
 
 ## Rows
 
@@ -94,7 +92,7 @@ The digest (`parley-vous.lens`), the budget's cut and its loss, `budget.bytes` a
 | RD-23k (the query half) | `read_query.rs`, `rd_23k_…`: the answer holds the receipt's bodies, the opening line is marked projected, and the answer's load carries the projection note |
 | RD-17a to RD-17h | `read_rank.rs`, `rd_17a_…` to `rd_17h_…`. RD-17f ranks the loaded records reversed, so the run and seq parts of the key alone restore the order: dropping either fails it |
 | RD-18a to RD-18e | `read_rank.rs`, `rd_18a_…` to `rd_18e_…` |
-| RD-40a to RD-40d | `read_rank.rs`, `rd_40a_…` to `rd_40d_…`. RD-40a asserts the ranking's first 25 places are the 25 results; the digest of 20 and its `loss.excluded` of 80 are slice 7a's |
+| RD-40a to RD-40d | `read_rank.rs`, `rd_40a_…` to `rd_40d_…`. RD-40a: the digest of 20 names 20 results and no warning, and `loss.excluded` is 80 (slice 7a) |
 | RD-19a | `read_rank.rs`, `rd_19a_…` |
 | RD-19b | `read_rank.rs`, `rd_19b_…`, on receipts the core's writer wrote: two runs that succeed and one that fails with `count.unreadable` and status 2. The fold's share of it (RD-90) is the digest's |
 | RD-19c | `read_rank.rs`, `rd_19c_…`: 6000 records, every one returned once in rank order. The order is one sort after one pass for the outcomes; the wall-clock bound is not asserted (as RD-90g) |

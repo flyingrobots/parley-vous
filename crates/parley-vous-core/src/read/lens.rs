@@ -1,0 +1,555 @@
+//! This module owns a read's digest (spec §9, informative; flyingrobots/parley#46, #50, #77, #83,
+//! #90, #100): the `parley-vous.lens` record a read answers with, bounded by its budget, and what
+//! that bound cost. It is pure: it reads, writes and records nothing.
+//!
+//! - **What it names.** The head of the ranking ([`rank_records`](super::rank_records)) after the
+//!   fold ([`fold_runs`]), which reorders and never filters, so what the digest does not name is
+//!   exactly what the fold left out and the tail the bound cut: two numbers `loss` states.
+//! - **The bound.** At most `budget.records` records, and, when `budget.bytes` is stated, a line of
+//!   at most that many bytes, its newline included, measured on the text the writer writes
+//!   ([`lens_line`]). Records are dropped from the end until it fits. The envelope and the lens's
+//!   own fields are not negotiable, so a byte bound too small for a digest naming no records
+//!   cannot be met: [`Digested::fits`] is false and the read declines, naming the smallest bound
+//!   that would hold one ([`sufficient_bytes`]).
+//! - **Each entry** carries the record's `event`, `t` and, on the protocol's `error` or `warning`,
+//!   its well-formed `code`, read off the loaded record ([`lens_entry`]).
+//! - **Each run** the entries name is stated once, in a section ([`run_section`]) read off the
+//!   window's records for the run: the head's `tool`, `v`, `argv`, `resolved` and `inv` (or the
+//!   `inv` of the run's `receipt.inputs`), the window's outcome and, for an undetermined one, why;
+//!   `head: "not_in_window"` when the window does not hold the head; the run's fold. A section is
+//!   bounded by [`RUN_SECTION_BYTES`] by dropping whole fields, never by cutting a string.
+//!
+//! The reference is `docs/topics/parley-read/core-digest.md`.
+
+use alloc::borrow::ToOwned;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use serde_json::{Map, Value};
+
+use super::answer::QueryId;
+use super::bundle::LoadedRecord;
+use super::fold::{Outcome, RunFold, View, fold_runs};
+use super::query::AcceptedQuery;
+use crate::format;
+use crate::messages::{
+    DroppedField, Lens, LensAsker, LensBudget, LensLoss, LensLossBound, LensQueryRef, LensView,
+    LensWindow, RecordRef, RunFolded, RunOutcome, RunReason, RunSection, SchemaRef,
+};
+use crate::write::{IntegerFault, MAX_DEPTH, Record, Refusal, Violation, render_value};
+
+/// The most UTF-8 bytes one run section's serialised JSON takes, the ids of the runs it stands for
+/// left out, unless the fields it never drops alone take more.
+pub const RUN_SECTION_BYTES: usize = 512;
+
+/// The fields a section drops to fit [`RUN_SECTION_BYTES`], in the order it drops them: `resolved`
+/// first, the largest and the tool's own shape, then the protocol's.
+const DROPPABLE: [DroppedField; 5] = [
+    DroppedField::Resolved,
+    DroppedField::Argv,
+    DroppedField::Inv,
+    DroppedField::V,
+    DroppedField::Tool,
+];
+
+/// The envelope the writer will give the digest's line, which the byte bound is measured with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineEnvelope {
+    /// The read's own run.
+    pub run: String,
+    /// The `seq` the line will take.
+    pub seq: u64,
+    /// The `t` the line will carry.
+    pub t: u64,
+}
+
+/// What a digest is of: the question, the recorded query it answers, the session its lines carry
+/// (§2.1, never invented) and the envelope of its line.
+#[derive(Debug, Clone, Copy)]
+pub struct DigestSpec<'q> {
+    /// The accepted question, whose budget bounds the digest.
+    pub query: &'q AcceptedQuery,
+    /// The recorded query, by `(run, seq)`.
+    pub answers: &'q QueryId,
+    /// The session the read's lines carry.
+    pub session: Option<&'q str>,
+    /// The envelope of the digest's line.
+    pub envelope: &'q LineEnvelope,
+}
+
+/// A ranking bounded to a budget, and what that cost.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Digested<'a> {
+    /// The `parley-vous.lens` record, its envelope the one it was measured with.
+    pub lens: Lens,
+    /// The records it names, in rank order.
+    pub records: Vec<&'a LoadedRecord>,
+    /// How many records of the window it does not name, the folded ones included. Zero is a
+    /// count, not an absence.
+    pub excluded: usize,
+    /// How many of `excluded` the fold left out rather than the bound.
+    pub folded: usize,
+    /// The line in UTF-8 bytes, its newline included, as the writer writes it.
+    pub bytes: usize,
+    /// Whether the line is within `budget.bytes`: always true when none is stated, false only
+    /// when even a digest naming no records is over it, which a read declines rather than writes.
+    pub fits: bool,
+}
+
+/// The entry a digest names `record` by: its `(run, seq)`, and its `event` and `t` as the loader
+/// read them, each absent when the record carries none usably, never filled in. The protocol's own
+/// `error` or `warning` also carries its `code` when the code is spec §6's shape
+/// (`parley-vous-code`); no other record does, whatever members it has.
+pub fn lens_entry(record: &LoadedRecord) -> RecordRef {
+    let diagnostic = record.is_protocol("error") || record.is_protocol("warning");
+    let code = record
+        .value
+        .get("code")
+        .and_then(Value::as_str)
+        .filter(|code| diagnostic && format::code(code));
+    RecordRef {
+        run: record.run.clone(),
+        seq: to_i64(record.seq),
+        event: record.event.clone().filter(|e| !e.is_empty()),
+        t: record.t.and_then(|t| i64::try_from(t).ok()),
+        code: code.map(ToOwned::to_owned),
+        extra: Map::new(),
+    }
+}
+
+/// A `seq` or a count as the integer a lens carries. Every `seq` and count is at most 2^53-1, so
+/// none is clamped.
+fn to_i64(n: impl TryInto<i64>) -> i64 {
+    n.try_into().unwrap_or(i64::MAX)
+}
+
+fn non_empty(value: Option<&Value>) -> Option<&str> {
+    value.and_then(Value::as_str).filter(|s| !s.is_empty())
+}
+
+/// What a lens says about `run`, read off `own`, the window's records of that run, with the
+/// window's `outcome` for it and its fold when it stands for others.
+///
+/// Evidence is the protocol's only (`LoadedRecord::is_protocol`): the head is the first protocol
+/// `receipt.head` by `seq`, the `inv` its own or else that of the first protocol `receipt.inputs`
+/// that carries one, and an undetermined run's `reason` is `end_status_unusable` when the window
+/// holds a protocol `end` for it and `no_end_in_window` otherwise. The section is bounded by
+/// [`RUN_SECTION_BYTES`], `folded.stands_for` left out of the measure: fields are dropped whole,
+/// in the order `resolved`, `argv`, `inv`, `v`, `tool`, and named in `dropped`, which is about size
+/// and nothing else.
+///
+/// # Errors
+///
+/// The writer's refusal when the bounded section could not be written inside the lens line: a
+/// value nested beyond what the writer writes three levels down ([`Refusal::TooDeep`]), or a
+/// number the loader keeps exactly but the writer cannot write ([`Refusal::Unrepresentable`]).
+/// Such a value is not dropped for size, since size is not why it cannot be carried.
+pub fn run_section(
+    run: &str,
+    own: &[&LoadedRecord],
+    outcome: Option<Outcome>,
+    fold: Option<&RunFold>,
+) -> Result<RunSection, Refusal> {
+    let section = bound_section(section_of(run, own, outcome, fold));
+    writable(&section)?;
+    Ok(section)
+}
+
+/// What a lens says about `run`, unbounded: [`run_section`]'s fields read off `own`.
+fn section_of(
+    run: &str,
+    own: &[&LoadedRecord],
+    outcome: Option<Outcome>,
+    fold: Option<&RunFold>,
+) -> RunSection {
+    let mut in_seq = own.to_vec();
+    in_seq.sort_by_key(|r| r.seq);
+    let head = in_seq.iter().find(|r| r.is_protocol("receipt.head"));
+    let inputs = in_seq
+        .iter()
+        .find(|r| r.is_protocol("receipt.inputs") && non_empty(r.value.get("inv")).is_some());
+    let field = |name: &str| head.and_then(|h| h.value.get(name));
+    let argv = field("argv").and_then(Value::as_array).and_then(|items| {
+        items
+            .iter()
+            .map(|a| a.as_str().map(ToOwned::to_owned))
+            .collect::<Option<Vec<String>>>()
+    });
+    let inv =
+        non_empty(field("inv")).or_else(|| non_empty(inputs.and_then(|i| i.value.get("inv"))));
+    let reason = (outcome == Some(Outcome::Undetermined)).then(|| {
+        if in_seq.iter().any(|r| r.is_protocol("end")) {
+            RunReason::EndStatusUnusable
+        } else {
+            RunReason::NoEndInWindow
+        }
+    });
+    RunSection {
+        run: run.to_owned(),
+        tool: non_empty(field("tool")).map(ToOwned::to_owned),
+        v: non_empty(field("v")).map(ToOwned::to_owned),
+        argv,
+        resolved: field("resolved").and_then(Value::as_object).cloned(),
+        inv: inv.map(ToOwned::to_owned),
+        outcome: outcome.map(run_outcome),
+        reason,
+        head: head.is_none().then(|| String::from("not_in_window")),
+        folded: fold.map(|f| RunFolded {
+            others: to_i64(f.others),
+            records: to_i64(f.records),
+            stands_for: Some(f.stands_for.clone()),
+            extra: Map::new(),
+        }),
+        dropped: None,
+        extra: Map::new(),
+    }
+}
+
+fn run_outcome(outcome: Outcome) -> RunOutcome {
+    match outcome {
+        Outcome::Failed => RunOutcome::Failed,
+        Outcome::Undetermined => RunOutcome::Undetermined,
+        Outcome::Succeeded => RunOutcome::Succeeded,
+    }
+}
+
+/// Drops whole fields, in [`DROPPABLE`]'s order, until the section's text is at most
+/// [`RUN_SECTION_BYTES`]. Whether the writer can write what is left is [`writable`]'s question.
+fn bound_section(mut section: RunSection) -> RunSection {
+    let mut dropped = Vec::new();
+    for field in DROPPABLE {
+        if section_bytes(&section) <= RUN_SECTION_BYTES {
+            break;
+        }
+        let present = match field {
+            DroppedField::Resolved => section.resolved.take().is_some(),
+            DroppedField::Argv => section.argv.take().is_some(),
+            DroppedField::Inv => section.inv.take().is_some(),
+            DroppedField::V => section.v.take().is_some(),
+            DroppedField::Tool => section.tool.take().is_some(),
+        };
+        if present {
+            dropped.push(field);
+            section.dropped = Some(dropped.clone());
+        }
+    }
+    section
+}
+
+/// The size of a section's text without the ids its fold names: the writer's text where the
+/// writer can write it, and otherwise the JSON the value holds, every number as its token. Whether
+/// the section can be written is [`writable`]'s question, not this one's.
+fn section_bytes(section: &RunSection) -> usize {
+    let mut measured = section.clone();
+    if let Some(folded) = &mut measured.folded {
+        folded.stands_for = None;
+    }
+    let Ok(value) = serde_json::to_value(&measured) else {
+        return usize::MAX;
+    };
+    match render_value(&value) {
+        Ok(text) => text.len(),
+        Err(_) => serde_json::to_string(&value).map_or(usize::MAX, |text| text.len()),
+    }
+}
+
+/// Whether the writer can write `section` inside the lens line, three levels down (the line,
+/// `runs`, the section).
+fn writable(section: &RunSection) -> Result<(), Refusal> {
+    if !crate::write::within(section, MAX_DEPTH.saturating_sub(2)) {
+        return Err(Refusal::TooDeep);
+    }
+    let value = serde_json::to_value(section)
+        .map_err(|_| Refusal::Unreadable(String::from("the section does not serialise")))?;
+    render_value(&value).map(|_| ())
+}
+
+/// The line the writer writes for `lens`, byte for byte, its newline included: the record the
+/// lens is, at the lens's own `t`, `seq` and `run`. A read declares no secret, so the writer's
+/// scrub changes nothing and this is the line it writes.
+///
+/// # Errors
+///
+/// [`Refusal::Invalid`] when the lens's `t` or `seq` is negative; every refusal of
+/// [`Record::from_message`] and of the writer's rendering (a number it cannot write exactly, a
+/// nesting beyond what it writes).
+pub fn lens_line(lens: &Lens) -> Result<String, Refusal> {
+    render_lens(lens, crate::write::render_record)
+}
+
+/// The text of a lens's line, rendered by `render` at the lens's own envelope.
+fn render_lens(
+    lens: &Lens,
+    render: fn(&Record, u64, u64, &str) -> Result<String, Refusal>,
+) -> Result<String, Refusal> {
+    let unsigned = |n: i64, at: &str| {
+        u64::try_from(n).map_err(|_| {
+            Refusal::Invalid(Violation::Integer {
+                at: String::from(at),
+                fault: IntegerFault::OutOfRange,
+            })
+        })
+    };
+    let t = unsigned(lens.t, "/t")?;
+    let seq = unsigned(lens.seq, "/seq")?;
+    let record = Record::from_message(lens)?;
+    let mut text = render(&record, t, seq, &lens.run)?;
+    text.push('\n');
+    Ok(text)
+}
+
+/// The view as the lens names it.
+fn lens_view(view: View) -> LensView {
+    match view {
+        View::WhatRan => LensView::WhatRan,
+        View::WhatFailed => LensView::WhatFailed,
+        View::WhatChanged => LensView::WhatChanged,
+        View::HowItDecided => LensView::HowItDecided,
+        View::Everything => LensView::Everything,
+    }
+}
+
+/// The lens naming `kept`, the head of a window `total` records long of which the fold left
+/// `folded` out, with `runs`, one section per run `kept` names, and `budget` the budget applied.
+/// The one place the lens's fields are written, so the smallest digest [`sufficient_bytes`]
+/// measures is the digest [`digest_for`] writes.
+fn build_lens(
+    spec: &DigestSpec<'_>,
+    budget: LensBudget,
+    kept: Vec<RecordRef>,
+    runs: Vec<RunSection>,
+    counts: (usize, usize),
+) -> Lens {
+    let (total, folded) = counts;
+    let excluded = total.saturating_sub(kept.len());
+    let query = spec.query;
+    let asker = query.asker();
+    let window = query.window();
+    Lens {
+        event: String::from("lens"),
+        t: to_i64(spec.envelope.t),
+        seq: to_i64(spec.envelope.seq),
+        run: spec.envelope.run.clone(),
+        session: spec.session.map(ToOwned::to_owned),
+        query: LensQueryRef {
+            run: spec.answers.run.clone(),
+            seq: to_i64(spec.answers.seq),
+            extra: Map::new(),
+        },
+        asker: LensAsker {
+            tool: asker.tool.clone(),
+            cwd: asker.cwd.clone(),
+            task: asker.task.clone(),
+            extra: asker.extra.clone(),
+        },
+        view: lens_view(query.view()),
+        budget,
+        window: LensWindow {
+            from: window.from,
+            to: window.to,
+            extra: window.extra.clone(),
+        },
+        fold: query.fold(),
+        // `none` claims nothing was left out, so it is only ever paired with 0, and a fold leaves
+        // records out: a digest that folded anything is never `none` (flyingrobots/parley#46).
+        loss: LensLoss {
+            bound: if excluded == 0 {
+                LensLossBound::None
+            } else {
+                LensLossBound::CountOnly
+            },
+            excluded: to_i64(excluded),
+            folded: Some(to_i64(folded)),
+            extra: Map::new(),
+        },
+        runs: Some(runs),
+        records: kept,
+        schema: SchemaRef {
+            id: String::from(Lens::SCHEMA_ID),
+            version: String::from(Lens::SCHEMA_VERSION),
+        },
+        extra: Map::new(),
+    }
+}
+
+/// The budget a query applied, as the lens carries it, with `bytes` in place of the stated one.
+fn lens_budget(query: &AcceptedQuery, bytes: Option<i64>) -> LensBudget {
+    let budget = query.budget();
+    LensBudget {
+        records: budget.records,
+        bytes,
+        ms: budget.ms,
+        extra: budget.extra.clone(),
+    }
+}
+
+/// The line's size in bytes, its newline included, held to the writer's final check.
+fn line_bytes(lens: &Lens) -> Result<usize, Refusal> {
+    lens_line(lens).map(|line| line.len())
+}
+
+/// The size of a candidate line in the byte search, its newline included. The search's candidates
+/// differ from one another and from the line [`digest_for`] returns, which [`line_bytes`] checks,
+/// only in how many entries and sections they hold, so the size is the same and the check once.
+///
+/// A candidate holding a section the writer cannot write is measured by its JSON text, every number
+/// as its token: the bound then decides whether the prefix reaches that section, and a prefix that
+/// does is refused for it.
+fn candidate_bytes(lens: &Lens) -> Result<usize, Refusal> {
+    match render_lens(lens, crate::write::render_record_unchecked) {
+        Ok(line) => Ok(line.len()),
+        Err(Refusal::Unrepresentable { .. } | Refusal::TooDeep) => serde_json::to_string(lens)
+            .map(|text| text.len() + 1)
+            .map_err(|_| Refusal::Unreadable(String::from("the lens does not serialise"))),
+        Err(other) => Err(other),
+    }
+}
+
+/// The smallest `budget.bytes` under which this query's digest, over a window `total` records
+/// long of which the fold leaves `folded` out, can be written at all: the line of a digest naming
+/// no records, with that very number as its stated `bytes`. Pure.
+///
+/// The digest carries the budget it was bounded by, so its size depends on the digits of the
+/// bound. The search starts from 1 and takes the size the line would have under the current
+/// candidate until a candidate holds its own line; each step is a size a smaller candidate already
+/// needed, so the first fixed point is the least, and it stops within a few steps. It is exact for
+/// the same question over the same window, measured with the same envelope: [`digest_for`] under
+/// it names no records and fits, and one byte less does not.
+///
+/// # Errors
+///
+/// Those of [`lens_line`].
+pub fn sufficient_bytes(
+    spec: &DigestSpec<'_>,
+    total: usize,
+    folded: usize,
+) -> Result<u64, Refusal> {
+    let size = |bytes: u64| {
+        let budget = lens_budget(spec.query, Some(to_i64(bytes)));
+        line_bytes(&build_lens(
+            spec,
+            budget,
+            Vec::new(),
+            Vec::new(),
+            (total, folded),
+        ))
+        .map(|n| u64::try_from(n).unwrap_or(u64::MAX))
+    };
+    let mut bytes = 1;
+    let mut next = size(bytes)?;
+    while next > bytes {
+        bytes = next;
+        next = size(bytes)?;
+    }
+    Ok(bytes)
+}
+
+/// Bounds a ranking to a query's budget and states what that cost. Pure: it reads, writes and
+/// mutates nothing.
+///
+/// `ranked` is the whole window in rank order. Unless the query states `fold: false`, the runs of
+/// one invocation with one result are folded first ([`fold_runs`], under the query's view, with
+/// `outcomes`; a run in `held_back` never folds). The digest is the prefix of what the fold leaves,
+/// in the same order, and `excluded` counts the rest of the window. `outcomes` is the ranking's
+/// verdict per run over the whole window: each section carries its run's, and without it no
+/// section carries an outcome and nothing folds. Each section is read off the whole window, so a
+/// head the bound cut from the entries still identifies its run.
+///
+/// The byte search is a binary search over the prefix length, sound because the line only grows
+/// with the prefix: one more record adds its entry and perhaps its run's section, while the count
+/// beside them shrinks by at most a digit and `loss.bound` by the six bytes between `count-only`
+/// and `none`.
+///
+/// # Errors
+///
+/// Those of [`run_section`] and [`lens_line`]: a section or the line cannot be written.
+pub fn digest_for<'a>(
+    spec: &DigestSpec<'_>,
+    ranked: &[&'a LoadedRecord],
+    outcomes: Option<&BTreeMap<String, Outcome>>,
+    held_back: &BTreeSet<String>,
+) -> Result<Digested<'a>, Refusal> {
+    let query = spec.query;
+    let folding = if query.fold() == Some(false) {
+        fold_runs(ranked, None, None, held_back)
+    } else {
+        fold_runs(ranked, outcomes, Some(query.view()), held_back)
+    };
+    let named = folding.records;
+    let cap = named
+        .len()
+        .min(usize::try_from(query.budget().records).unwrap_or(usize::MAX));
+    let entries: Vec<RecordRef> = named.iter().take(cap).map(|r| lens_entry(r)).collect();
+    // One pass over the window groups each run's records, so no section scans the window (RD-80h).
+    let mut by_run: BTreeMap<&str, Vec<&LoadedRecord>> = BTreeMap::new();
+    for record in ranked {
+        by_run.entry(record.run.as_str()).or_default().push(record);
+    }
+    // Each run the capped entries name, with the length of the shortest prefix that names it and,
+    // when the writer cannot write its section, why. A refusal is the digest's only once the
+    // prefix it returns names the run: a run past the byte bound, or a digest too small for any
+    // record, does not fail for it.
+    let mut sections: Vec<(usize, RunSection, Option<Refusal>)> = Vec::new();
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    for (at, entry) in entries.iter().enumerate() {
+        if seen.insert(entry.run.as_str()) {
+            let own = by_run
+                .get(entry.run.as_str())
+                .map_or(&[][..], Vec::as_slice);
+            let outcome = outcomes.and_then(|o| o.get(&entry.run)).copied();
+            let fold = folding.folds.get(&entry.run);
+            let section = bound_section(section_of(&entry.run, own, outcome, fold));
+            let refusal = writable(&section).err();
+            sections.push((at + 1, section, refusal));
+        }
+    }
+    let counts = (ranked.len(), folding.folded);
+    let stated = query.budget().bytes;
+    let build = |keep: usize| {
+        let kept = entries.iter().take(keep).cloned().collect();
+        let runs = sections
+            .iter()
+            .filter(|(from, _, _)| *from <= keep)
+            .map(|(_, s, _)| s.clone())
+            .collect();
+        build_lens(spec, lens_budget(query, stated), kept, runs, counts)
+    };
+    let limit = stated.and_then(|b| usize::try_from(b).ok());
+    let mut keep = cap;
+    let mut lens = build(keep);
+    let size = candidate_bytes(&lens)?;
+    if let Some(limit) = limit.filter(|limit| size > *limit) {
+        // The largest prefix whose line fits. `lo` is kept rather than known to fit: a bound too
+        // small even for an empty digest leaves 0, and `fits` says it could not be met.
+        let (mut lo, mut hi) = (0, keep);
+        while lo < hi {
+            let mid = lo + (hi - lo).div_ceil(2);
+            if candidate_bytes(&build(mid))? <= limit {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        keep = lo;
+        lens = build(keep);
+    }
+    if let Some(refusal) = sections
+        .iter()
+        .filter(|(from, _, _)| *from <= keep)
+        .find_map(|(_, _, refusal)| refusal.clone())
+    {
+        return Err(refusal);
+    }
+    // The line returned is held to the writer's final check: one the writer would refuse is
+    // refused here, not measured as fitting.
+    let size = line_bytes(&lens)?;
+    Ok(Digested {
+        lens,
+        records: named.into_iter().take(keep).collect(),
+        excluded: ranked.len().saturating_sub(keep),
+        folded: folding.folded,
+        bytes: size,
+        fits: limit.is_none_or(|limit| size <= limit),
+    })
+}

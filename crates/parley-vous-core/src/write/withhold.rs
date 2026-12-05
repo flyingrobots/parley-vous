@@ -17,7 +17,7 @@
 //!    scrubbed copy has and the original did not is one redaction caused: [`Withheld::Conflict`].
 //!    A record already invalid in the same way is not this rule's business.
 //! 3. **"Cannot evaluate" is never a pass.** When the shared evaluator
-//!    ([`evaluate_declared`](crate::schema::evaluate_declared)) says `Undecided` for any copy of a
+//!    ([`crate::schema::evaluate_declared`]) says `Undecided` for any copy of a
 //!    changed record, the record is withheld as [`Withheld::Unchecked`], whether or not it would
 //!    have been valid: the writer cannot show it is, and the spec says a program that holds the
 //!    document and cannot evaluate it is not exempt. It never rests on the verdict about the
