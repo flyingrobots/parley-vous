@@ -92,7 +92,7 @@ export interface Options {
    * commit (flyingrobots/parley#153). It must name an ancestor of HEAD.
    */
   frozenSince?: string;
-  /** Packed artifacts to inspect in place of the source tree: npm tarballs and vendorable `.py` files. */
+  /** Packed artifacts to inspect in place of the source tree: npm tarballs, Rust `.crate` files, Python wheels and vendorable `.py` files. */
   artifacts?: string[];
 }
 
@@ -278,6 +278,8 @@ interface Inventory {
   core?: string;
   /** The SHA-256 of each file in the package, by path relative to it, that generation wrote into a package (the manifest's modules). */
   modules?: Record<string, string>;
+  /** The repository directory the package is built from, when the reader knows it: a crate's under `crates/`, a wheel's under `packages/`. */
+  home?: string;
   /** Set when there is no inventory to judge. */
   unreadable?: { code: "artifact.unreadable" | "inventory.unreadable"; problem: string };
 }
@@ -292,19 +294,25 @@ interface Inventory {
  * those ids (flyingrobots/parley-vous#214).
  */
 const DECLARED = /\{\s*["']?id["']?\s*:\s*(?:Literal\[)?["'](parley-vous\.[a-z0-9_.]+)["']\]?\s*[,;]\s*(?:\/\*[\s\S]*?\*\/\s*)?["']?version["']?\s*:\s*(?:Literal\[)?["'](\d+\.\d+\.\d+)["']\]?\s*[,;]?\s*\}/g;
+/**
+ * The same in the generated Rust types (crates/parley-vous-core/src/messages/generated.rs), which
+ * spell a message's pair as two associated constants, the id and then the version, with only doc
+ * comments between them.
+ */
+const DECLARED_RS = /pub const SCHEMA_ID: &(?:'static )?str = "(parley-vous\.[a-z0-9_.]+)";\s*(?:\/\/[^\n]*\n\s*)*pub const SCHEMA_VERSION: &(?:'static )?str = "(\d+\.\d+\.\d+)";/g;
 function declaredIn(source: string): Pair[] {
   const out = new Map<string, Pair>();
-  for (const m of source.matchAll(DECLARED)) {
+  for (const m of [...source.matchAll(DECLARED), ...source.matchAll(DECLARED_RS)]) {
     const p = { id: m[1] ?? "", version: m[2] ?? "" };
     if (!p.id.startsWith("parley-vous.tooling.")) out.set(key(p), p);
   }
   return [...out.values()];
 }
 const CODE = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
-function codeFiles(root: string): string[] {
+function codeFiles(root: string, code: RegExp = CODE): string[] {
   if (!existsSync(root)) return [];
-  if (statSync(root).isFile()) return CODE.test(root) ? [root] : [];
-  return readdirSync(root).filter((n) => n !== "node_modules").flatMap((n) => codeFiles(join(root, n))).sort();
+  if (statSync(root).isFile()) return code.test(root) ? [root] : [];
+  return readdirSync(root).filter((n) => n !== "node_modules").flatMap((n) => codeFiles(join(root, n), code)).sort();
 }
 
 /**
@@ -396,7 +404,7 @@ function readPackageDir(dir: string, as: Pick<Inventory, "source" | "path" | "sh
     if (!parsed) return { ...as, name, version, pin: null, bundled: [], declared: [], unreadable: { code: "inventory.unreadable", problem: "src/schemas.ts is not in the form scripts/sync-schemas.ts writes: no SCHEMA_SOURCE pin and SCHEMAS list could be read from it" } };
     const roots = everything || !Array.isArray(manifest?.files) ? [dir] : manifest.files.filter((f): f is string => typeof f === "string").map((f) => join(dir, f));
     const declared = new Map<string, Pair>();
-    for (const f of roots.flatMap(codeFiles)) if (resolve(f) !== resolve(bundle)) for (const p of declaredIn(readFileSync(f, "utf8"))) declared.set(key(p), p);
+    for (const f of roots.flatMap((r) => codeFiles(r))) if (resolve(f) !== resolve(bundle)) for (const p of declaredIn(readFileSync(f, "utf8"))) declared.set(key(p), p);
     const modules: Record<string, string> = {};
     for (const rel of wanted) { const f = join(dir, rel); if (existsSync(f) && statSync(f).isFile()) modules[rel] = sha256(readFileSync(f)); }
     // The core a package ships (ADR 0001) is `core/`, as scripts/release-gate.ts requires it. In a
@@ -420,20 +428,158 @@ function readPackageDir(dir: string, as: Pick<Inventory, "source" | "path" | "sh
   return { ...as, name, version, pin: null, bundled: [], declared: [], unreadable: { code: "inventory.unreadable", problem: "the package holds neither src/schemas.ts nor a .py file with an embedded schema block, so it has no schema inventory to read" } };
 }
 
-function readArtifact(path: string, wanted: readonly string[] = []): Inventory {
+/**
+ * What the repository says about an artifact that carries no bundle of its own: the schema set the
+ * working tree's `schemas/` holds, the core version the tree builds, and where each crate lives.
+ */
+export interface Context {
+  /** Each generated module's path relative to its package or crate directory. */
+  wanted: readonly string[];
+  /** Every top-level schema under `schemas/` in the working tree, and the digest of that set as generation computes `schemaSetDigest`; null with no repository. */
+  treeSet: { digest: string; bundled: Bundled[] } | null;
+  /** The version of the `parley-vous-core` crate the working tree builds; null when it names none. */
+  coreVersion: string | null;
+  /** Each crate's directory under `crates/`, by its name. */
+  crates: ReadonlyMap<string, string>;
+}
+const NO_CONTEXT: Context = { wanted: [], treeSet: null, coreVersion: null, crates: new Map() };
+/** The crate that embeds the schema set, and that every other distribution links or bundles (ADR 0001). */
+export const CORE_CRATE = "parley-vous-core";
+/** Where a wheel carries the core module and its identity, as scripts/core-artifact.ts reads them. */
+export const WHEEL_CORE = "parley_vous/core";
+/** The package directory a wheel is built from: its root is that directory, so a module there has the same relative path in the wheel. */
+export const WHEEL_HOME = "packages/parley-emit-py";
+
+/** The working tree's top-level schema set: what a core embeds when its identity names that set's digest. */
+function treeSetOf(repo: string): Context["treeSet"] {
+  const dir = join(repo, "schemas");
+  if (!existsSync(dir)) return null;
+  const files: Record<string, string> = {}, bundled: Bundled[] = [];
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".schema.json")).sort()) {
+    const bytes = readFileSync(join(dir, f)), text = bytes.toString("utf8"), doc = readDef(text), pair = pairOf(doc.value);
+    files[f] = sha256(bytes);
+    if (pair) bundled.push({ ...pair, schema: doc.value, file: f, text, problem: doc.problem });
+  }
+  return { digest: pinnedSetDigest(files), bundled };
+}
+
+const hex64 = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
+/** The SHA-256 of each wanted generated module the directory holds, by its relative path. */
+function modulesIn(dir: string, wanted: readonly string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const rel of wanted) { const f = join(dir, rel); if (existsSync(f) && statSync(f).isFile()) out[rel] = sha256(readFileSync(f)); }
+  return out;
+}
+function declaredUnder(dir: string, code: RegExp, skip: (file: string) => string | null = () => null): Pair[] {
+  const out = new Map<string, Pair>();
+  for (const f of codeFiles(dir, code)) for (const p of declaredIn(skip(f) ?? readFileSync(f, "utf8"))) out.set(key(p), p);
+  return [...out.values()];
+}
+
+/**
+ * An unpacked `.crate`: the directory `cargo package` lays out. The core crate embeds the set as
+ * files, `schema-data/schemas/`, beside the generation manifest whose `schemaSetDigest` is the
+ * identity the core reports (crates/parley-vous-core/src/bridge/identity.rs). Another crate links
+ * the core by exact version and states the set that core embeds in `core-identity.json`; that set
+ * is read from this repository, so the version must be the one the working tree builds and the
+ * digest names exactly the files of its `schemas/` (else `inventory.set_differs`).
+ */
+function readCrateDir(root: string, as: Pick<Inventory, "source" | "path" | "sha256">, ctx: Context): Inventory {
+  const base = { ...as, name: basename(as.path), version: null, pin: null, bundled: [], declared: [] };
+  let manifest: { package?: { name?: unknown; version?: unknown }; dependencies?: Record<string, unknown> };
+  try { manifest = Bun.TOML.parse(readFileSync(join(root, "Cargo.toml"), "utf8")) as typeof manifest; }
+  catch (e) { return { ...base, unreadable: { code: "artifact.unreadable", problem: `the crate's Cargo.toml could not be read: ${(e as Error).message}` } }; }
+  const name = typeof manifest.package?.name === "string" ? manifest.package.name : base.name;
+  const version = typeof manifest.package?.version === "string" ? manifest.package.version : null;
+  const home = ctx.crates.get(name);
+  const found = { ...base, name, version, declared: declaredUnder(root, /\.rs$/), modules: modulesIn(root, ctx.wanted), ...(home ? { home } : {}) };
+  const unreadable = (problem: string): Inventory => ({ ...found, unreadable: { code: "inventory.unreadable", problem } });
+  const data = join(root, "schema-data/schemas");
+  if (existsSync(data) && statSync(data).isDirectory()) {
+    const files: Record<string, string> = {}, bundled: Bundled[] = [];
+    for (const f of readdirSync(data).filter((x) => x.endsWith(".schema.json")).sort()) {
+      const bytes = readFileSync(join(data, f)), text = bytes.toString("utf8"), doc = readDef(text), pair = pairOf(doc.value);
+      if (!pair) return unreadable(`schema-data/schemas/${f} pins no (id, version) by const, so the identity the crate embeds cannot be read from it`);
+      files[f] = sha256(bytes);
+      bundled.push({ ...pair, schema: doc.value, file: f, text, problem: doc.problem });
+    }
+    const stated = (parseJson(existsSync(join(root, "schema-data/generated/manifest.json")) ? readFileSync(join(root, "schema-data/generated/manifest.json")) : "") as { bundle?: { schemaSetDigest?: unknown } } | undefined)?.bundle?.schemaSetDigest;
+    if (!hex64(stated)) return unreadable("the crate embeds schema-data/schemas/, and schema-data/generated/manifest.json states no schemaSetDigest, so the set the core reports as its identity cannot be compared with the files it embeds");
+    return { ...found, bundled, setDigest: pinnedSetDigest(files), core: stated };
+  }
+  if (existsSync(join(root, "core-identity.json"))) {
+    const identity = parseJson(readFileSync(join(root, "core-identity.json"))) as { core?: unknown; schemaSetDigest?: unknown } | undefined;
+    if (!hex64(identity?.schemaSetDigest) || typeof identity?.core !== "string") return unreadable("core-identity.json states no core version and schemaSetDigest, so the schema set the linked core embeds cannot be identified");
+    const dep = manifest.dependencies?.[CORE_CRATE];
+    const req = typeof dep === "string" ? dep : (dep as { version?: unknown } | undefined)?.version;
+    if (req !== `=${identity.core}`) return unreadable(`the crate's dependency on ${CORE_CRATE} is ${req === undefined ? "absent" : JSON.stringify(req)}, and its core-identity.json names core ${identity.core}: only an exact requirement, =${identity.core}, links the core whose set the identity names`);
+    if (ctx.coreVersion === null || identity.core !== ctx.coreVersion || !ctx.treeSet) return unreadable(`the crate links ${CORE_CRATE} ${identity.core}, and this repository builds ${ctx.coreVersion === null ? "no core version" : `core ${ctx.coreVersion}`}: the set that core embeds cannot be read from this repository`);
+    return { ...found, bundled: ctx.treeSet.bundled, setDigest: ctx.treeSet.digest, core: identity.schemaSetDigest };
+  }
+  return unreadable(`the crate carries neither the schema set (schema-data/schemas/, as ${CORE_CRATE} does) nor the identity of the core it links (core-identity.json), so it has no schema inventory to read`);
+}
+
+/**
+ * An unpacked wheel. Its root is the package directory it was built from (`WHEEL_HOME`), so the
+ * generated modules have the paths the manifest records there. Its set is the one a vendorable
+ * file's schema block pins, when it carries one, and otherwise the one its bundled core embeds,
+ * named by `parley_vous/core/identity.json`; with both, they must agree.
+ */
+function readWheelDir(root: string, as: Pick<Inventory, "source" | "path" | "sha256">, ctx: Context): Inventory {
+  const base = { ...as, name: basename(as.path), version: null, pin: null, bundled: [], declared: [] };
+  const infos = readdirSync(root).filter((d) => d.endsWith(".dist-info") && existsSync(join(root, d, "METADATA")));
+  if (infos.length !== 1) return { ...base, unreadable: { code: "artifact.unreadable", problem: `the wheel holds ${infos.length} .dist-info/METADATA files, and a wheel holds one: it is not a wheel` } };
+  const headers = readFileSync(join(root, infos[0]!, "METADATA"), "utf8").split(/\r?\n\r?\n/)[0] ?? "";
+  const field = (n: string) => new RegExp(`^${n}:[ \\t]*(.+?)[ \\t]*$`, "mi").exec(headers)?.[1] ?? null;
+  const name = field("Name") ?? base.name, version = field("Version");
+  const blocks: { file: string; parsed: ReturnType<typeof parsePyBundle> }[] = [];
+  for (const f of codeFiles(root, /\.py$/)) { const source = readFileSync(f, "utf8"); if (source.includes(PY_BEGIN)) blocks.push({ file: f, parsed: parsePyBundle(source) }); }
+  const block = blocks.length === 1 ? blocks[0]!.parsed : null;
+  const found = {
+    ...base, name, version, home: WHEEL_HOME, modules: modulesIn(root, ctx.wanted),
+    declared: declaredUnder(root, /\.py$/, (f) => (block && f === blocks[0]!.file ? block.rest : null)),
+  };
+  const unreadable = (problem: string): Inventory => ({ ...found, unreadable: { code: "inventory.unreadable", problem } });
+  if (blocks.length > 1) return unreadable(`the wheel holds ${blocks.length} files with a schema block, so it has no one inventory to read`);
+  if (blocks.length === 1 && !block) return unreadable(`${relative(root, blocks[0]!.file)} holds a schema block not in the form scripts/sync_schemas.py writes`);
+  const identity = join(root, WHEEL_CORE, "identity.json");
+  let core: string | undefined;
+  if (existsSync(identity) || existsSync(join(root, WHEEL_CORE, "parley-vous.wasm"))) {
+    const stated = (parseJson(existsSync(identity) ? readFileSync(identity) : "") as { schemaSetDigest?: unknown } | undefined)?.schemaSetDigest;
+    if (!hex64(stated)) return unreadable(`the wheel ships a core, and ${WHEEL_CORE}/identity.json states no schemaSetDigest, so the schema set the core embeds cannot be identified`);
+    core = stated;
+  }
+  if (block) return { ...found, pin: block.pin, bundled: block.bundled, setDigest: block.pin ? pinnedSetDigest(block.pin.files) : null, ...(core === undefined ? {} : { core }) };
+  if (core === undefined) return unreadable(`the wheel carries neither a core (${WHEEL_CORE}/identity.json) nor a schema block, so it has no schema inventory to read`);
+  if (!ctx.treeSet) return unreadable("the wheel's set is the one its core embeds, and there is no repository to read that set from");
+  return { ...found, bundled: ctx.treeSet.bundled, setDigest: ctx.treeSet.digest, core };
+}
+
+function readArtifact(path: string, ctx: Context = NO_CONTEXT): Inventory {
   const as = { name: basename(path), version: null, source: "artifact" as const, path, sha256: null, pin: null, bundled: [], declared: [] };
   const unreadable = (problem: string): Inventory => ({ ...as, unreadable: { code: "artifact.unreadable", problem } });
   let bytes: Buffer;
   try { bytes = readFileSync(path); } catch (e) { return unreadable(`the artifact could not be read: ${(e as Error).message}`); }
   const digest = sha256(bytes);
   if (path.endsWith(".py")) return readPyFile(path, { name: basename(path), source: "artifact", path, sha256: digest });
-  if (!/\.(tgz|tar\.gz)$/.test(path)) return { ...unreadable("the artifact is neither an npm tarball (.tgz) nor a vendorable .py file"), sha256: digest };
+  const kind = /\.(tgz|tar\.gz)$/.test(path) ? "npm" : path.endsWith(".crate") ? "crate" : path.endsWith(".whl") ? "wheel" : null;
+  if (!kind) return { ...unreadable("the artifact is neither an npm tarball (.tgz), a Rust crate (.crate), a Python wheel (.whl) nor a vendorable .py file"), sha256: digest };
   const dir = mkdtempSync(join(tmpdir(), "parley-release-check-"));
+  const at = { source: "artifact" as const, path, sha256: digest };
   try {
-    const r = spawnSync("tar", ["-xzf", path, "-C", dir], { encoding: "utf8" });
-    if (r.status !== 0) return { ...unreadable(`the tarball could not be unpacked: ${(r.stderr || "tar failed").trim().split("\n")[0]}`), sha256: digest };
+    // Unpacked, never executed: a wheel by Python's own zipfile, which keeps every member inside the directory.
+    const r = kind === "wheel"
+      ? spawnSync("python3", ["-I", "-m", "zipfile", "-e", path, dir], { encoding: "utf8" })
+      : spawnSync("tar", ["-xzf", path, "-C", dir], { encoding: "utf8" });
+    if (r.status !== 0) return { ...unreadable(`the ${kind === "npm" ? "tarball" : kind} could not be unpacked: ${(r.stderr || r.error?.message || "the unpacker failed").trim().split("\n").pop()}`), sha256: digest };
+    if (kind === "wheel") return readWheelDir(dir, at, ctx);
+    if (kind === "crate") {
+      const tops = readdirSync(dir);
+      if (tops.length !== 1 || !existsSync(join(dir, tops[0]!, "Cargo.toml"))) return { ...unreadable("the crate does not unpack to one <name>-<version>/ directory holding a Cargo.toml, so it is not a Rust crate"), sha256: digest };
+      return readCrateDir(join(dir, tops[0]!), at, ctx);
+    }
     if (!existsSync(join(dir, "package/package.json"))) return { ...unreadable("the tarball holds no package/package.json, so it is not an npm package"), sha256: digest };
-    return readPackageDir(join(dir, "package"), { source: "artifact", path, sha256: digest }, true, wanted);
+    return readPackageDir(join(dir, "package"), at, true, ctx.wanted);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -476,13 +622,13 @@ function readGenerated(tree: State): Generated | null {
     if (Array.isArray(v)) { v.forEach(walk); return; }
     if (v === null || typeof v !== "object") return;
     const o = v as { path?: unknown; sha256?: unknown };
-    if (typeof o.path === "string" && o.path.startsWith("packages/") && typeof o.sha256 === "string") modules.push({ path: o.path, sha256: o.sha256 });
+    if (typeof o.path === "string" && /^(packages|crates)\//.test(o.path) && typeof o.sha256 === "string") modules.push({ path: o.path, sha256: o.sha256 });
     Object.values(v).forEach(walk);
   };
   walk(m);
   return { setDigest: typeof stated === "string" && /^[0-9a-f]{64}$/.test(stated) ? stated : null, modules };
 }
-/** A generated module's path relative to its package directory: `packages/<dir>/<rel>` gives `<rel>`. */
+/** A generated module's path relative to its package or crate directory: `packages/<dir>/<rel>` or `crates/<dir>/<rel>` gives `<rel>`. */
 const inPackage = (path: string) => path.split("/").slice(2).join("/");
 
 /** Every schema the working tree holds, by pair: the top-level file where there is one, else the snapshot. */
@@ -626,13 +772,13 @@ function packageFindings(w: World, rules: "tree" | "base", inv: Inventory): Find
     out.push({ code: "inventory.set_differs", problem: `the package's inventory is the schema set with digest ${inv.setDigest ?? "none"}, and the core it ships embeds the set ${inv.core} (core/identity.json): a wrapper carries exactly its core's set (ADR 0001), so an identity it omits would still be embedded and emitted, unjudged` });
   if (w.generated?.setDigest && inv.setDigest !== w.generated.setDigest)
     out.push({ code: "inventory.set_differs", path: MANIFEST, problem: `the package's inventory is the schema set with digest ${inv.setDigest ?? "none"}, and generation made the set ${w.generated.setDigest} (${MANIFEST}): a wrapper selects no subset of it (ADR 0001); re-sync the package` });
-  const home = inv.source === "tree" ? inv.path : w.homes.get(inv.name);
+  const home = inv.home ?? (inv.source === "tree" ? inv.path : w.homes.get(inv.name));
   for (const m of w.generated?.modules ?? []) {
     const ours = Boolean(home && m.path.startsWith(`${home}/`));
     const held = ours ? inv.modules?.[inPackage(m.path)] : undefined;
     // An inventory that reads module digests (inv.modules) and holds none for a module the manifest
-    // records under its home has left it out: refused, never a skipped comparison. Python
-    // inventories record no modules and stay exempt.
+    // records under its home has left it out: refused, never a skipped comparison. A vendorable
+    // Python file records no modules and stays exempt; a wheel and a crate record them.
     if (ours && inv.modules !== undefined && held === undefined)
       out.push({ code: "inventory.types_differ", path: m.path, problem: `the package carries no ${inPackage(m.path)}, which generation wrote (${MANIFEST}) with the schema set it pins: the package's generated types are missing` });
     else if (held !== undefined && held !== m.sha256)
@@ -655,6 +801,21 @@ function packageFindings(w: World, rules: "tree" | "base", inv: Inventory): Find
 }
 
 // ---- the check --------------------------------------------------------------------------------
+
+/** Each crate under `crates/` by its name, and the version of the core crate, read from their Cargo.toml files as text. */
+function cratesOf(repo: string): Pick<Context, "crates" | "coreVersion"> {
+  const crates = new Map<string, string>();
+  let coreVersion: string | null = null;
+  const root = join(repo, "crates");
+  for (const d of existsSync(root) ? readdirSync(root).sort() : []) {
+    let m: { package?: { name?: unknown; version?: unknown } };
+    try { m = Bun.TOML.parse(readFileSync(join(root, d, "Cargo.toml"), "utf8")) as typeof m; } catch { continue; }
+    if (typeof m.package?.name !== "string") continue;
+    crates.set(m.package.name, `crates/${d}`);
+    if (m.package.name === CORE_CRATE && typeof m.package.version === "string") coreVersion = m.package.version;
+  }
+  return { crates, coreVersion };
+}
 
 export function checkRelease(o: Options): Line[] {
   const repo = resolve(o.repo ?? ".");
@@ -683,8 +844,9 @@ export function checkRelease(o: Options): Line[] {
   const wanted = [...new Set((generated?.modules ?? []).map((m) => inPackage(m.path)))];
   const { phase } = o;
 
-  const inventories: Inventory[] = o.artifacts?.length
-    ? o.artifacts.map((a) => readArtifact(resolve(a), wanted))
+  const ctx: Context | null = o.artifacts?.length ? { wanted, treeSet: treeSetOf(repo), ...cratesOf(repo) } : null;
+  const inventories: Inventory[] = o.artifacts?.length && ctx
+    ? o.artifacts.map((a) => readArtifact(resolve(a), ctx))
     : dirs.map((d) => readPackageDir(join(repo, "packages", d), { source: "tree", path: relative(repo, join(repo, "packages", d)), sha256: null }, false, wanted));
 
   const refuses = (f: Finding) => phase !== "development" || INCONSISTENT.has(f.code);
