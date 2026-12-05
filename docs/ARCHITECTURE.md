@@ -339,11 +339,11 @@ The calling rules are ADR 0001's:
 
 | Code | From | Meaning |
 | --- | --- | --- |
-| `run.started` | `start` | The run started and is open: `run` is its handle and `line` its bootstrap line |
-| `run.discovered` | `start` | `--schema` or `--help`: the bootstrap, `command` and `schema` lines and `end` were written; `status` is 0, or 4 when a sink failed |
+| `run.started` | `start` | The run started and is open: `run` is its handle and `line` its bootstrap line. `left` lists every path placement may have left, or is empty. Keep these paths even after `abort`: their owner may be unknown and callers must never delete them. |
+| `run.discovered` | `start` | `--schema` or `--help`: the bootstrap, `command` and `schema` lines and `end` were written; `status` is 0, or 4 when a sink failed. `left` reports placement paths as for `run.started`. |
 | a `startup.` code | `start` | The run could not start (spec §3.2): `status` 3, and the `startup.failed` line once stderr took it; when stderr refused it, no line and `stderrRefused` true. Nothing on stdout and no receipt. `start` refuses this way a declaration with two documents for one tool-owned pair (`startup.declaration_invalid`, as discovery does) and a declared variable that is not text (`startup.arguments_invalid`); every secret value already known stays secret in that line. One start reads each environment variable, the working directory and the home directory once, so the declared secrets and placement agree on every value |
 | a `startup.` code | `read` | The read's own run could not start (spec §3.2): the code alone, with no `status`, no line and no `stderrRefused` |
-| `run.abandoned` | `start`, `read` | The run bootstrapped and its head could not be built or written: it was taken back, and `left` names every part of it that remains or may remain (`start` also gives `status` 4) |
+| `run.abandoned` | `start`, `read` | The run bootstrapped and its head could not be built or written: it was taken back, and `left` names every part of it that remains or may remain (`start` also gives `status` 4 and appends the paths placement may have left) |
 | `port.clock_refused` | `start`, `emit`, `end`, `read` | The clock read a time no line can hold (spec §5.4) |
 | `write.written` | `emit` | The record was written, and the receipt confirmed its copy |
 | `write.unconfirmed` | `emit` | The receipt did not confirm the record's copy (`write::Emitted::receipt` false, spec §5.4): the receipt may or may not hold it, and the run ends with status 4. `line` is the line the run constructed for the record; the code says nothing of whether a stream took it |

@@ -19,8 +19,9 @@ use parley_vous_core::port::{
     MonotonicNanos, UnixMillis, UnixNanos,
 };
 use parley_vous_core::write::{
-    DeclaredInput, INPUT_UNREAD, INPUT_UNREADABLE, InputError, Inputs, LineWriter, MAX_TREE_DEPTH,
-    Question, RunId, Scrub, SecretSet, check_line, digest_input, digest_tree,
+    DeclaredInput, INPUT_DIGESTED_AT_END, INPUT_UNREAD, INPUT_UNREADABLE, InputError, Inputs,
+    LineWriter, MAX_TREE_DEPTH, Question, RunId, Scrub, SecretSet, check_line, digest_input,
+    digest_tree,
 };
 use serde_json::{Map, Value, json};
 
@@ -49,6 +50,7 @@ fn file(path: &str) -> DeclaredInput {
         path: path.into(),
         role: None,
         exclude: vec![],
+        digest_at_end: false,
     }
 }
 
@@ -1310,4 +1312,114 @@ fn a_tree_nested_to_the_documented_depth_digests_and_one_level_more_is_unreadabl
         .is_err(),
         "one level deeper is not"
     );
+}
+
+// --- flyingrobots/parley-vous#333 (owner's decision on #141): a declared file the writer digested
+// itself at settlement is warned about, unless the tool opted it out. ---
+
+/// The warnings settlement gives, each as `(code, problem, to the console too)`.
+fn settle_warnings(fs: &mut MemoryFilesystem, inputs: &mut Inputs) -> Vec<(String, String, bool)> {
+    let resolved = resolved();
+    let settled = inputs.settle(fs, &question(&resolved)).unwrap().unwrap();
+    settled
+        .warnings()
+        .iter()
+        .map(|w| {
+            let line: Value = serde_json::from_str(&line_of(w.record())).unwrap();
+            (
+                String::from(line.get("code").and_then(Value::as_str).unwrap()),
+                String::from(line.get("problem").and_then(Value::as_str).unwrap()),
+                w.console(),
+            )
+        })
+        .collect()
+}
+
+fn inputs_of(declared: Vec<DeclaredInput>, secrets: &[&str]) -> Inputs {
+    Inputs::new(CWD, declared, SecretSet::new(secrets.iter().copied())).unwrap()
+}
+
+#[test]
+fn a_declared_file_left_to_settlement_is_warned_about_on_the_console_and_in_the_receipt() {
+    let mut fs = fs();
+    put(&mut fs, "/work/a.txt", "a");
+    let mut inputs = inputs_of(vec![file("a.txt")], &[]);
+    let warnings = settle_warnings(&mut fs, &mut inputs);
+    assert_eq!(warnings.len(), 1);
+    let (code, problem, console) = warnings.first().unwrap();
+    assert_eq!(code, INPUT_DIGESTED_AT_END);
+    assert!(problem.contains("a.txt"), "{problem}");
+    assert!(console, "to the console too");
+}
+
+#[test]
+fn an_input_read_supplied_or_marked_unreadable_is_not_warned_about() {
+    let mut fs = fs();
+    put(&mut fs, "/work/a.txt", "a");
+    put(&mut fs, "/work/b.txt", "b");
+    put(&mut fs, "/work/c.txt", "c");
+    let mut inputs = inputs_of(vec![file("a.txt"), file("b.txt"), file("c.txt")], &[]);
+    inputs.read_input(&fs, "a.txt").unwrap();
+    inputs.supply("b.txt", b"b").unwrap();
+    inputs.unreadable("c.txt", None).unwrap();
+    assert_eq!(settle_warnings(&mut fs, &mut inputs), Vec::new());
+}
+
+#[test]
+fn a_fallback_read_that_fails_gets_its_error_and_no_warning() {
+    let mut fs = fs();
+    let mut inputs = inputs_of(vec![file("missing.txt")], &[]);
+    assert_eq!(settle_warnings(&mut fs, &mut inputs), Vec::new());
+}
+
+#[test]
+fn standard_input_and_a_tree_are_not_this_rules() {
+    let mut fs = fs();
+    put(&mut fs, "/work/d/x.txt", "x");
+    let mut inputs = inputs_of(vec![role("-", "stdin"), role("d", "tree")], &[]);
+    assert_eq!(settle_warnings(&mut fs, &mut inputs), Vec::new());
+}
+
+#[test]
+fn a_static_opt_out_declared_on_the_input_suppresses_the_warning_everywhere() {
+    let mut fs = fs();
+    put(&mut fs, "/work/a.txt", "a");
+    let mut declared = file("a.txt");
+    declared.digest_at_end = true;
+    let mut inputs = inputs_of(vec![declared], &[]);
+    assert_eq!(settle_warnings(&mut fs, &mut inputs), Vec::new());
+}
+
+#[test]
+fn a_dynamic_opt_out_keeps_the_receipt_warning_and_drops_the_console_one() {
+    let mut fs = fs();
+    put(&mut fs, "/work/a.txt", "a");
+    let mut inputs = inputs_of(vec![file("a.txt")], &[]);
+    inputs.digest_at_end("a.txt").unwrap();
+    let warnings = settle_warnings(&mut fs, &mut inputs);
+    assert_eq!(warnings.len(), 1);
+    let (code, _, console) = warnings.first().unwrap();
+    assert_eq!(code, INPUT_DIGESTED_AT_END);
+    assert!(!console, "the receipt only");
+}
+
+#[test]
+fn a_secret_in_the_path_is_never_in_the_warning() {
+    let mut fs = fs();
+    put(&mut fs, "/work/hunter2.txt", "a");
+    let mut inputs = inputs_of(vec![file("hunter2.txt")], &["hunter2"]);
+    let warnings = settle_warnings(&mut fs, &mut inputs);
+    assert_eq!(warnings.len(), 1);
+    let (_, problem, _) = warnings.first().unwrap();
+    assert!(!problem.contains("hunter2"), "{problem}");
+}
+
+#[test]
+fn a_declared_directory_with_no_tree_role_is_not_warned_about() {
+    // Codex on #401: a directory is digested as a tree whatever its role, so it is not this
+    // rule's, which is for files.
+    let mut fs = fs();
+    put(&mut fs, "/work/d/x.txt", "x");
+    let mut inputs = inputs_of(vec![file("d")], &[]);
+    assert_eq!(settle_warnings(&mut fs, &mut inputs), Vec::new());
 }
