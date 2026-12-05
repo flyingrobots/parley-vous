@@ -1,5 +1,6 @@
 // Runs from the extracted npm artifact, with no workspace module imports.
 import assert from "node:assert/strict";
+import { dirname } from "node:path";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { defineTool, refuse } from "./package/dist/write.js";
 import { conductCoreWriter, invokeWriterHook } from "./package/src/core/writer-session.ts";
@@ -9,7 +10,9 @@ const declaration = defineTool({
 });
 const stdout = [], stderr = [], rendered = [];
 const options = { cwd: process.cwd(), env: {}, stdout: { write: s => stdout.push(s) }, stderr: { write: s => stderr.push(s) } };
+let structuredRun;
 const status = await conductCoreWriter(declaration, { argv: ["go"], inputs: [{path:"-",role:"stdin"}] }, options, async run => {
+  structuredRun = { id: run.id, path: run.receiptPath, dir: run.receiptDir };
   console.log("captured", { bad: Infinity });
   run.input("-", "late bytes");
   await Promise.resolve();
@@ -19,13 +22,14 @@ assert.equal(status, 2);
 const out = stdout.join("").trim().split("\n").map(s => JSON.parse(s));
 assert.equal(out.filter(line => line.event === "run").length, 1);
 assert.equal(out.filter(line => line.event === "end").length, 1);
+assert.deepEqual(structuredRun, { id: out[0].run, path: out[0].paths.receipt, dir: dirname(out[0].paths.receipt) });
 const receipt = readFileSync(out[0].paths.receipt, "utf8").trim().split("\n").map(s => JSON.parse(s));
 assert(receipt.some(r => r.detail?.text === 'captured {"bad":null}'));
 assert(receipt.some(r => r.detail?.stack?.includes("handler broke")));
 assert(receipt.some(r => r.inputs?.some(i => i.sha256)));
 assert.equal(stderr.join("").includes("uncaught.exception"), true);
 assert.equal(stderr.join("").includes('"stack"'), false);
-let humanReceipt;
+let humanReceipt, humanRun;
 const human = await conductCoreWriter({
   ...declaration, human: line => {
     rendered.push(line.event);
@@ -33,9 +37,14 @@ const human = await conductCoreWriter({
     if (line.event === "end") humanReceipt = line.receipt;
     return "rendered";
   },
-}, { argv: ["go", "--human"] }, options, run => run.warning({ code: "tool.warning", problem: "visible" }));
+}, { argv: ["go", "--human"] }, options, run => {
+  humanRun = { id: run.id, path: run.receiptPath, dir: run.receiptDir };
+  run.warning({ code: "tool.warning", problem: "visible" });
+});
 assert.equal(human, 0);
 assert(rendered.includes("warning"));
+const humanHead = JSON.parse(readFileSync(humanReceipt, "utf8").split("\n")[0]);
+assert.deepEqual(humanRun, { id: humanHead.run, path: humanReceipt, dir: dirname(humanReceipt) });
 assert(readFileSync(humanReceipt, "utf8").includes("renderer diagnostic"));
 assert(stdout.join("").includes("rendered") || stderr.join("").includes("rendered"));
 const history = process.cwd() + "/history";
