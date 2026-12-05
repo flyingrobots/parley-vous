@@ -446,17 +446,12 @@ describe("the generator versions are exact, and the build args come from them (M
     for (const n of readdirSync(join(out, IMAGE_BRIDGE_SCHEMAS))) writeFileSync(join(out, IMAGE_BRIDGE_SCHEMAS, n), readFileSync(join(out, IMAGE_BRIDGE_SCHEMAS, n), "utf8") + "\n");
     return out;
   };
-  test("the payload count does not move with a description that shows a declaration (Codex round 8)", () => {
-    const r = root();
-    const before = Object.keys(outputs(r)).filter((f) => f.startsWith(`${BRIDGE_SCHEMAS}/`)).length;
-    const example = '"""\nAn example, not a declaration:\ntype Fake @parley_vous_payload {\n  x: Int\n}\n"""\n';
-    writeFileSync(join(r, BRIDGE_SDL), example + readFileSync(join(r, BRIDGE_SDL), "utf8"));
-    const payloads = Object.keys(JSON.parse(readFileSync(join(r, MANIFEST), "utf8")).bridge.schemas);
-    expect(payloads.length).toBe(before);
-    expect(Object.keys(outputs(r)).filter((f) => f.startsWith(`${BRIDGE_SCHEMAS}/`)).length).toBe(before);
-  });
   test("the snapshot sees the payload schemas, and the image changes every one of them (Codex round 2, finding 2)", () => {
     const r = root();
+    // A description that shows a declaration is not a payload (Codex rounds 8 and 9): any count
+    // taken from the SDL's text would see one more payload than the pipeline generated.
+    const example = '"""\nAn example, not a declaration:\ntype Fake @parley_vous_payload {\n  x: Int\n}\n"""\n';
+    writeFileSync(join(r, BRIDGE_SDL), example + readFileSync(join(r, BRIDGE_SDL), "utf8"));
     const snapped = Object.keys(outputs(r)).filter((f) => f.startsWith(`${BRIDGE_SCHEMAS}/`));
     expect(snapped.sort()).toEqual(readdirSync(join(r, BRIDGE_SCHEMAS)).map((n) => `${BRIDGE_SCHEMAS}/${n}`).sort());
     // Oracle: the manifest the pipeline wrote, which names the payload set by its schemas. The
