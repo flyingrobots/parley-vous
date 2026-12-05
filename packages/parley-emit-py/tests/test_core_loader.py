@@ -37,3 +37,16 @@ class CoreLoaderTests(unittest.TestCase):
                 self.assertEqual(refusal.exception.code, "bridge.schema_set_mismatch")
         good = Core(IDENTITY)
         self.assertIs(load_verified_core(WASM, PINS, lambda _: good), good)
+
+
+    def test_invalid_bytes_and_repeated_members_cannot_select_an_identity(self):
+        valid = json.dumps(IDENTITY).encode()
+        for raw in (b"\xff", valid.replace(b"{", b'{"core":"other",'), valid.replace(b"{", b'{"extra":"x",')):
+            with self.subTest(raw=raw):
+                class Bridge:
+                    def identity(self):
+                        return raw
+
+                with self.assertRaises(CoreIdentityError) as refusal:
+                    load_verified_core(WASM, PINS, lambda _: Bridge())
+                self.assertEqual(refusal.exception.code, "bridge.schema_set_mismatch")

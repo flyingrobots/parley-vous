@@ -29,3 +29,15 @@ test("a loader compares both generated schema identities and the core version", 
   const good = response(wanted);
   expect(loadVerifiedCore(wasm, pins, () => good)).toBe(good);
 });
+
+test("a malformed or repeated identity field cannot supply the proof", () => {
+  const valid = JSON.stringify(wanted);
+  for (const raw of [
+    new TextEncoder().encode(valid.replace("{", '{"core":"other",')),
+    new TextEncoder().encode(valid.replace("{", '{"extra":"unrecognised",')),
+    Uint8Array.of(255),
+  ]) {
+    expect(() => loadVerifiedCore(wasm, pins, () => ({ identity: () => raw })))
+      .toThrow(expect.objectContaining({ code: "bridge.schema_set_mismatch" }));
+  }
+});
