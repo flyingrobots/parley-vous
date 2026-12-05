@@ -1,6 +1,6 @@
 # ADR 0004: Should Parley-vous generate a pull request's evidence section from receipts?
 
-Status: **proposed**, awaiting the owner's build or don't-build decision (flyingrobots/parley-vous#381). Nothing here is implemented. Written 2026-12-05 against `main` at `9b89bc2a`.
+Status: **accepted** by the owner on 2026-12-05: build later, high priority, shortly after #224. Implementation: flyingrobots/parley-vous#439. This record is research; merging it does not build the capability.
 
 ## Contents
 
@@ -12,6 +12,7 @@ Status: **proposed**, awaiting the owner's build or don't-build decision (flying
 - [Options and cost](#options-and-cost)
 - [Limits of this record](#limits-of-this-record)
 - [The decision asked of the owner](#the-decision-asked-of-the-owner)
+- [The owner's decision](#the-owners-decision)
 
 ## Recommendation
 
@@ -69,3 +70,11 @@ Choose one:
 - **Build A later:** file a task blocked by the first package or the CLI that runs the core reader (#243, #218, #242 or #138).
 - **Build B now:** file a core task (not recommended: see Table 2).
 - **Don't build:** close #381.
+
+## The owner's decision
+
+Ruled 2026-12-05: **build later, high priority, shortly after #224**. The capability is built in flyingrobots/parley-vous#439, under these constraints:
+
+- Integrate with Taskalisk and Footprint as an early real-world demonstration.
+- The Markdown is a projection: every factual claim carries a resolvable evidence reference or says it is an inference.
+- A generated description is never a verification authority.
