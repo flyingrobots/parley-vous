@@ -2028,7 +2028,8 @@ describe("PE-23 the history sink's transform", () => {
     const warns = warningsOf(r, "history.transform_failed");
     expect(warns.length).toBe(1);
     expect(String(warns[0]!.problem)).toContain(`seq ${stepSeq}`);
-    expect(String(warns[0]!.problem)).toContain("the projection blew up");
+    expect(String(warns[0]!.problem)).toContain("failed");
+    expect(r.stderr.text + r.receipt + r.text).not.toContain("the projection blew up");
     expect(r.objs.some((o) => o.seq === stepSeq)).toBe(false);
     expect(r.objs.at(-1)!.event).toBe("end");
   });

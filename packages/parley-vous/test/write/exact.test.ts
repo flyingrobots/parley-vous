@@ -1685,7 +1685,16 @@ describe("PE-39 nothing a tool is handed, or hands over in parts, changes what w
     const last = await go((run) => { run.result({ event: "result", note: "n" }, P.note); }, { argv: ["count", "--token", 'x","_schema'], transform: onResult((rec) => ({ ...rec, tail: "x" })) });
     withheld(last, "result", 'x","_schema');
     const first = await go((run) => { run.result({ event: "result", note: "n" }, P.note); }, { argv: ["count", "--token", 'x","event'], transform: onResult((rec) => ({ ...rec, 1: "x" })) });
-    withheld(first, "result", 'x","event');
+    // The core puts event first even when JavaScript orders an integer-like key before it.
+    expect(first.status).toBe(0);
+    expect(unredacted(first)).toEqual([]);
+    expect(of(first.stream, "result")[0]).toStartWith('{"event":"result"');
+    expect(of(first.stream, "result")[0]).toContain('"1":"x"');
+    expect(first.stream.every(line => !line.includes('x","event'))).toBe(true);
+    const adjacent = await go((run) => { run.result({event:"result",note:"n"}, P.note); }, {
+      argv: ["count", "--token", '","1":"x'], transform: onResult(rec => ({...rec, 1:"x"})),
+    });
+    withheld(adjacent, "result", '","1":"x');
   });
 
   test("every occurrence of a declared value is judged: one inside a number the transform left alone excuses no other (Baker Street case 2026-11-27-parley-pr199-r2, checker C-F-2)", async () => {
