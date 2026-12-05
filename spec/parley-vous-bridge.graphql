@@ -265,12 +265,43 @@ type DeclaredRunInput @parley_vous_closed {
   digestAtEnd: Boolean @parley_vous_optional
 }
 
+enum InvocationDiscovery {
+  help
+  schema
+}
+
+"The core's command selection before the host runs asynchronous resolvers. Contains raw tool arguments for the caller, never a protocol record."
+type InvocationSelection @parley_vous_closed {
+  "The selected command, absent for tool-wide discovery."
+  command: String @parley_vous_optional
+  "The arguments for the selected command's resolvers and handler, in order."
+  args: [String!]!
+  "The logical credential sources declared by the selected command, in resolution order."
+  sources: [String!]!
+  "The requested discovery operation, if any. Discovery skips argument and input resolution."
+  discovery: InvocationDiscovery @parley_vous_optional
+  "Whether the invocation requested human stream output."
+  human: Boolean!
+  "Whether the invocation requested a dry run."
+  dryRun: Boolean!
+}
+
+"Answer from plan-invocation, which parses the same declaration and argv as start without touching any port or issuing a handle."
+type InvocationPlan @parley_vous_payload @parley_vous_closed {
+  "invocation.planned, a startup refusal for command selection, or a bridge payload refusal."
+  outcome: Outcome!
+  "Present exactly when the arguments were understood. On a startup refusal, call start with the original argv so the core reports the failure."
+  selection: InvocationSelection @parley_vous_optional
+}
+
 "How a declared tool starts a run. The core finds the command, the writer's own flags and the declared secrets' values in argv and the environment; nothing here repeats them."
 type StartConfiguration @parley_vous_payload @parley_vous_closed {
   "The arguments the program was given after its own name, in order, as received."
   argv: [String!]!
   "Names of declared logical sources the running command’s resolvers found present, never their credential values."
   presentSources: [String!] @parley_vous_optional
+  "An argument or input resolver failed before start. The core scrubs this caller-supplied explanation and reports startup.arguments_invalid."
+  argumentFailure: String @parley_vous_optional
   "Output captured by the package before start. The core writes these receipt steps in order after the head, including on discovery runs."
   captured: [CaptureRequest!] @parley_vous_optional
   "The adapter's renderer slot when the invocation selects human output."
