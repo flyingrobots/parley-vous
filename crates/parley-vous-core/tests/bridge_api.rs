@@ -698,6 +698,13 @@ fn read_classifies_the_original_receipt_bytes() {
         assert_eq!(code(&answer), "read.recorded");
         assert_eq!(answer["status"], json!(0));
         assert_eq!(answer["recorded"], json!(true));
+        let sample_run = answer["answer"]["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["run"] == RUN)
+            .unwrap();
+        assert_eq!(sample_run["argv"], json!(["sample", "東京🚀"]));
         let events: Vec<_> = answer["answer"]["records"]
             .as_array()
             .unwrap()
