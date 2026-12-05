@@ -217,7 +217,7 @@ fn two_tools_in_two_repositories_share_one_timeline_ordered_by_t() {
     let mut ordered = segment.clone();
     ordered.sort_by_key(|l| (l["t"].as_u64().unwrap(), l["seq"].as_u64().unwrap()));
     for (run, repo) in [(&a, "/repo-a"), (&b, "/repo-b")] {
-        let id = Value::String(run.started().writer.run().as_str().to_owned());
+        let id = Value::String(run.started().writer.id().to_owned());
         let slice: Vec<&Value> = segment.iter().filter(|l| l["run"] == id).collect();
         let by_t: Vec<&Value> = ordered.iter().filter(|l| l["run"] == id).collect();
         let receipt = parsed(&receipt_text(&h, run));
@@ -351,7 +351,7 @@ fn eight_interleaved_runs_never_tear_a_line_of_the_stream() {
     assert_eq!(all_valid(&segment), 8 * 62);
     let lines = parsed(&segment);
     for run in &runs {
-        let id = Value::String(run.started().writer.run().as_str().to_owned());
+        let id = Value::String(run.started().writer.id().to_owned());
         let slice: Vec<Value> = lines.iter().filter(|l| l["run"] == id).cloned().collect();
         assert_eq!(slice.len(), 62);
         assert_eq!(slice, parsed(&receipt_text(&h, run)));

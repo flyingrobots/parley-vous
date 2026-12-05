@@ -162,7 +162,7 @@ pub(super) fn envelope_now<F: Filesystem, C: Clock, S: Streams>(
         .map_err(QueryError::Write)?;
     let wall = ports.clock.wall();
     let envelope = LineEnvelope {
-        run: String::from(run.started().writer.run().as_str()),
+        run: String::from(run.started().writer.id()),
         seq: run.started().writer.next_seq(),
         // A reading no line can hold is refused by the writer when the line is written.
         t: u64::try_from(wall.get()).unwrap_or(0),

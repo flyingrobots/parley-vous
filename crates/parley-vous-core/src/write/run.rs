@@ -814,11 +814,8 @@ impl Run {
                         // byte was written): the file it would name is an orphan, taken back
                         // through the held directory. When the reference may be there, the file
                         // stays, so a reader finds what it names.
-                        let relative = alloc::format!(
-                            "{}/{}.json",
-                            self.started.writer.run().as_str(),
-                            line.seq()
-                        );
+                        let relative =
+                            alloc::format!("{}/{}.json", self.started.writer.id(), line.seq());
                         self.retract_sidecar(fs, &relative);
                     }
                     failures.extend(written.err().flatten());
@@ -1364,7 +1361,7 @@ impl Run {
     /// rewrite the reference to a name no file has. Then the record stays inline, which a sidecar
     /// is optional for (spec §5).
     fn sidecar_reference_survives(&self, line: &Line) -> bool {
-        let relative = alloc::format!("{}/{}.json", self.started.writer.run().as_str(), line.seq());
+        let relative = alloc::format!("{}/{}.json", self.started.writer.id(), line.seq());
         !self.started.writer.holds_secret_in(&relative)
     }
 
@@ -1376,7 +1373,7 @@ impl Run {
         clock: &mut C,
         line: &Line,
     ) -> Result<Line, Vec<Sink>> {
-        let relative = alloc::format!("{}/{}.json", self.started.writer.run().as_str(), line.seq());
+        let relative = alloc::format!("{}/{}.json", self.started.writer.id(), line.seq());
         let bytes = line.text().as_bytes();
         // The bundle moves as one: the file, and the directory for the run, are created beneath
         // the receipt's own directory by the port's `create_new_in`, which a host anchors to a

@@ -454,7 +454,7 @@ pub fn writer_run_with(w: &mut World, at: u64, fails: bool, secret: Option<&str>
             r#"{"event":"result","files":1,"_schema":{"id":"count.result","version":"1.0.0"}}"#,
         );
     }
-    let id = run.started().writer.run().as_str().to_owned();
+    let id = run.started().writer.id().to_owned();
     w.clock.set_wall(UnixMillis::new(millis(at + 2)));
     let ended = run
         .end(

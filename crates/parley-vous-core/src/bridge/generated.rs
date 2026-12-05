@@ -306,7 +306,7 @@ pub struct StartOutcome {
         skip_serializing_if = "::core::option::Option::is_none"
     )]
     pub stderr_refused: ::core::option::Option<bool>,
-    /// Every part of a run given up after its bootstrap line that remains or may remain, its receipt first; absent unless the run was given up.
+    /// Paths that remain or may remain, whose owner may not be known: a caller must never delete one. For a run given up after its bootstrap line (run.abandoned), every part of it that remains or may remain, its receipt first, empty when none does. For a run that could not start, the paths its placement or cleanup may have left before its bootstrap line, including an ambiguous create whose path may be another writer's receipt, present only when there is one; names the collision checks found already held by other evidence are not listed. Absent otherwise.
     #[serde(
         default,
         deserialize_with = "deserialize_start_outcome_left",
