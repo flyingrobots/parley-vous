@@ -1228,6 +1228,48 @@ pub struct ReadLoadOptions {
     )]
     pub validate: ::core::option::Option<bool>,
 }
+/// The standalone loader's result, with no reader run, receipt or stream output.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadLoadOutcome {
+    /// read.loaded on success, or the reason the load could not complete.
+    pub outcome: Outcome,
+    /// Locations, files, bundles, quarantined records, defects and counts, with a single file when explicitly requested.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_read_load_outcome_load",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub load: ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+}
+/// Discover and merge receipts, or read one named file, without recording a reader run.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadLoadRequest {
+    /// One file to read on its own. When omitted, discover and merge receipts for the host working directory.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_read_load_request_file",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub file: ::core::option::Option<::alloc::string::String>,
+    /// Source of the named file: repo, state, history or other (the default).
+    #[serde(
+        default,
+        deserialize_with = "deserialize_read_load_request_where",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub r#where: ::core::option::Option<::alloc::string::String>,
+    /// Sidecar resolution, history paths, exact-number profile and validator for this load.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_read_load_request_load",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub load: ::core::option::Option<ReadLoadOptions>,
+}
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReadPlanRefusal {
@@ -2299,6 +2341,31 @@ fn deserialize_read_load_options_validator_slot<'de, D: ::serde::Deserializer<'d
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<i64>, D::Error> {
     refuse_null_field(deserializer, "validatorSlot")
+}
+fn deserialize_read_load_outcome_load<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "load")
+}
+fn deserialize_read_load_request_file<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "file")
+}
+fn deserialize_read_load_request_load<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<ReadLoadOptions>, D::Error> {
+    refuse_null_field(deserializer, "load")
+}
+fn deserialize_read_load_request_where<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "where")
 }
 fn deserialize_read_request_complete<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

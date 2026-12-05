@@ -20,6 +20,8 @@ a release of `parley-vous`. `parley-vous` itself has not been released.
 
 ### Changed
 
+- `loadReceipts`, `readReceiptFile` and `readHistorySegment` now use the shared core. If a receipt contains malformed JSON followed by a valid zero-status `end`, the run reports termination and `replay.unavailable` is true with the reason `line.quarantined`. Earlier package versions reported replay available in this case.
+
 - Discovery now refuses an undocumented tool-owned output with `startup.declaration_invalid` and status 3 (spec §4.2, flyingrobots/parley-vous#305). Previously, `edit --note -h` could emit a command description, warn that its success schema was unavailable, and exit 0. Supply the document on that emitted type. To pass a literal `-h` to the handler, use `edit -- --note -h`.
 
 - **The package's message-shaped types are built from the generated ones** (flyingrobots/parley-vous#120). `InputDescriptor`, `SchemaRef` (both), the writer's `Effects` and `EmittedType`, the bookkeeping entry, and the reader's `Asker`, `Budget`, `QueryWindow`, `View`, `Outcome`, `UndeterminedReason`, `Droppable`, `LossBound`, `RecordRef`, `LensEntry`, `Loss`, `RunFold`, `RunSection` and `Digest` are now aliases of, or derived from, the generated types instead of declared by hand. The names and shapes are unchanged, with the reader's `readonly` kept; where the package's type is deliberately narrower than the message (a digest's `loss.folded`, `runs` and a fold's `stands_for` are always present), it says so. No behaviour changes.

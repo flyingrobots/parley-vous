@@ -106,6 +106,17 @@ class TheCallScript(unittest.TestCase):
 
 
 class OpenPlanning(unittest.TestCase):
+    def test_standalone_load_has_no_recorded_run(self) -> None:
+        host = MemoryHost()
+        core = Probe(ENGINE, MODULE, host)
+        before = host.files()
+        loaded = json.loads(core.bridge_load_receipts(b"{}"))
+        self.assertEqual(loaded["outcome"]["code"], "read.loaded")
+        self.assertEqual(loaded["load"]["bundles"], [])
+        self.assertEqual(host.files(), before)
+        self.assertEqual(bytes(host.streams["stdout"]), b"")
+        self.assertEqual(bytes(host.streams["stderr"]), b"")
+
     def test_planning_reports_each_missing_field_without_a_recorded_run(self) -> None:
         host = MemoryHost()
         core = Probe(ENGINE, MODULE, host)

@@ -94,6 +94,10 @@ impl Guest for Exports {
         with_bridge(|bridge| bridge.close(run))
     }
 
+    fn load_receipts(request: Vec<u8>) -> Vec<u8> {
+        hosted(|bridge, host| bridge.load_receipts(host.fs, host.env, &request))
+    }
+
     fn plan_query(request: Vec<u8>) -> Vec<u8> {
         Bridge::plan_query(&request)
     }

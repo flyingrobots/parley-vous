@@ -38,7 +38,7 @@ describe("the bridge SDL is apart from the protocol", () => {
   test("it declares the payloads of ADR 0001 and the bridge's exports, and no message", () => {
     // Oracle: ADR 0001 Decision 1's seven, and what the exports of wit/parley-vous.wit's `bridge`
     // interface return besides them: the start, abort and close outcomes and `identity`.
-    expect(payloads).toEqual(["AbortOutcome", "CaptureRequest", "CloseOutcome", "EmitOutcome", "EmitRequest", "EndOutcome", "HookReply", "HookRequest", "Identity", "InputOutcome", "InputRequest", "InvocationPlan", "OpenPlanOutcome", "OpenPlanRequest", "QueryPlanOutcome", "QueryPlanRequest", "ReadAnswer", "ReadRequest", "ReaderValidationReply", "ReaderValidationRequest", "RunState", "StartConfiguration", "StartOutcome", "StartupResolution", "ToolDeclaration", "UncaughtRequest"]);
+    expect(payloads).toEqual(["AbortOutcome", "CaptureRequest", "CloseOutcome", "EmitOutcome", "EmitRequest", "EndOutcome", "HookReply", "HookRequest", "Identity", "InputOutcome", "InputRequest", "InvocationPlan", "OpenPlanOutcome", "OpenPlanRequest", "QueryPlanOutcome", "QueryPlanRequest", "ReadAnswer", "ReadLoadOutcome", "ReadLoadRequest", "ReadRequest", "ReaderValidationReply", "ReaderValidationRequest", "RunState", "StartConfiguration", "StartOutcome", "StartupResolution", "ToolDeclaration", "UncaughtRequest"]);
     expect(schemaOf("InputOutcome").properties.inputs.items).toEqual({ type: "object" });
     expect(sdl).not.toContain("@parley_vous_message(");
     expect(sdl).not.toContain("@parley_vous_message_ref");
@@ -85,7 +85,7 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
     // Oracle: ADR 0001 Decision 1: the emitted record and line, the sidecar line, the end line, the
     // query record and the reader's answer are protocol messages carried by a payload; so is the
     // first line a start wrote, the bootstrap or startup.failed line.
-    expect(embedded.sort()).toEqual(["CompleteOpenRead.counts", "CompleteOpenRead.decline", "CompleteOpenRead.load", "CompleteOpenRead.question", "CompleteRankedRead.counts", "CompleteRankedRead.decline", "CompleteRankedRead.load", "CompleteRankedRead.question", "CompleteRankedRead.ranking", "EmitOutcome.line", "EmitOutcome.receiptCopy", "EmitOutcome.sidecar", "EmitRequest.receiptExtra", "EmitRequest.record", "EndOutcome.line", "HookReply.record", "HookRequest.record", "OpenPlanOutcome.query", "OpenPlanRequest.request", "OpenedRecord.held", "OpenedRecord.record", "QueryPlanOutcome.query", "QueryPlanRequest.request", "ReadAnswer.answer", "ReadRequest.query", "ReaderValidationReply.validation", "ReaderValidationRequest.record", "StartConfiguration.resolved", "StartOutcome.line", "StartupResolution.resolved"]);
+    expect(embedded.sort()).toEqual(["CompleteOpenRead.counts", "CompleteOpenRead.decline", "CompleteOpenRead.load", "CompleteOpenRead.question", "CompleteRankedRead.counts", "CompleteRankedRead.decline", "CompleteRankedRead.load", "CompleteRankedRead.question", "CompleteRankedRead.ranking", "EmitOutcome.line", "EmitOutcome.receiptCopy", "EmitOutcome.sidecar", "EmitRequest.receiptExtra", "EmitRequest.record", "EndOutcome.line", "HookReply.record", "HookRequest.record", "OpenPlanOutcome.query", "OpenPlanRequest.request", "OpenedRecord.held", "OpenedRecord.record", "QueryPlanOutcome.query", "QueryPlanRequest.request", "ReadAnswer.answer", "ReadLoadOutcome.load", "ReadRequest.query", "ReaderValidationReply.validation", "ReaderValidationRequest.record", "StartConfiguration.resolved", "StartOutcome.line", "StartupResolution.resolved"]);
     expect(sdl).toMatch(/^scalar ProtocolMessage @parley_vous_scalar\(json: "object"\)$/m);
   });
   test("each embedded field's schema is `type: object` with its description, and no other keyword", () => {
@@ -151,6 +151,7 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
       "HookRequest.record": { contract: "human_v1", record: lens },
       "HookReply.record": { contract: "history_v1", action: "project", record: lens },
       "EndOutcome.line": { outcome, line: lens },
+      "ReadLoadOutcome.load": {outcome,load:lens},
       "ReadRequest.query": { query: lens },
       "ReaderValidationRequest.record": { contract: "validate_v1", record: lens },
       "ReaderValidationReply.validation": { contract: "validate_v1", validation: lens },

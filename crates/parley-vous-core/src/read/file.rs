@@ -259,6 +259,74 @@ fn pointer(path: &[Seg]) -> String {
 }
 
 /// The `seq` a line states at its top level, when it is a plain integer in range.
+fn javascript_number_defect(
+    file: &str,
+    n: usize,
+    bytes: &[u8],
+    text: &str,
+    ins: &Inspection,
+) -> Option<Defect> {
+    let mut tokens = crate::number::unrepresentable_tokens(text);
+    let shown: Vec<String> = tokens
+        .by_ref()
+        .take(3)
+        .map(|token| {
+            if token.len() > 40 {
+                format!(
+                    "{}… ({} characters)",
+                    token.get(..40).unwrap_or(token),
+                    token.len()
+                )
+            } else {
+                token.to_owned()
+            }
+        })
+        .collect();
+    if !shown.is_empty() {
+        let mut detail = shown.join(", ");
+        let extra = tokens.count();
+        if extra > 0 {
+            let _ = write!(detail, ", and {extra} more");
+        }
+        let message = format!(
+            "the line holds a number this reader cannot represent exactly ({detail}): a non-integral decimal a double does not give back, or an integer of more than {} digits; the line is kept verbatim and is not returned as a record with the number rounded",
+            crate::number::MAX_EXACT_DIGITS
+        );
+        let mut d = naming_its_run(
+            defect(
+                DefectCode::NumberUnrepresentable,
+                "§1.1",
+                file,
+                n,
+                message,
+                bytes,
+            ),
+            ins,
+        );
+        d.seq = stated_seq(&ins.hits);
+        return Some(d);
+    }
+    let seq = ins.hits.iter().find(|h| is_top_level(h, "seq"))?;
+    if !is_plain_integer(&seq.token) || within(&seq.token, 0, MAX_INTEGER) != Within::Above {
+        return None;
+    }
+    let problem = format!(
+        "the line's seq is {}, beyond the largest seq this reader places (9007199254740991), so the line cannot be placed without changing it; kept verbatim, never a record at another seq",
+        seq.token
+    );
+    Some(naming_its_run(
+        defect(
+            DefectCode::NumberUnrepresentable,
+            "§1.3",
+            file,
+            n,
+            problem,
+            bytes,
+        ),
+        ins,
+    ))
+}
+
 fn stated_seq(hits: &[Hit]) -> Option<u64> {
     let hit = hits.iter().find(|h| is_top_level(h, "seq"))?;
     (is_plain_integer(&hit.token) && within(&hit.token, 0, MAX_INTEGER) == Within::In)
@@ -313,6 +381,7 @@ struct Integers<'a> {
 fn integer_rules<'a>(
     ins: &'a Inspection,
     pair: Option<&Shipped>,
+    javascript: bool,
     why: &mut Vec<String>,
 ) -> Integers<'a> {
     let mut ranged = Vec::new();
@@ -344,7 +413,7 @@ fn integer_rules<'a>(
         }
         let (min, max) = place.map_or((0, MAX_INTEGER), |p| (p.min, p.max));
         ranged.push((hit, min, max));
-        if is_top_level(hit, "seq") {
+        if !javascript && is_top_level(hit, "seq") {
             match within(&hit.token, 0, MAX_INTEGER) {
                 Within::Below => why.push(String::from(
                     "/seq must be >= 0, or the line cannot be placed in its run",
@@ -465,7 +534,12 @@ fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile<'_
     }
     let (status, pair) = pair_of(&ins);
     let custom = numbers.validator();
-    let integers = integer_rules(&ins, pair.filter(|_| custom.is_none()), &mut why);
+    let integers = integer_rules(
+        &ins,
+        pair.filter(|_| custom.is_none()),
+        numbers.javascript(),
+        &mut why,
+    );
     if let Some(validator) = custom {
         let candidates: Vec<_> = ins
             .hits
@@ -500,21 +574,9 @@ fn scan_for(file: &str, n: usize, bytes: &[u8], numbers: super::NumberProfile<'_
     if let Some(problem) = is_beyond_limit(&ins) {
         return LineOutcome::Defect(held_back(file, n, bytes, &ins, problem));
     }
-    if numbers.javascript() && crate::number::unrepresentable_tokens(text).next().is_some() {
-        let mut d = naming_its_run(
-            defect(
-                DefectCode::NumberUnrepresentable,
-                "§1.1",
-                file,
-                n,
-                String::from(
-                    "the line holds a number this reader cannot represent exactly and is kept verbatim",
-                ),
-                bytes,
-            ),
-            &ins,
-        );
-        d.seq = stated_seq(&ins.hits);
+    if numbers.javascript()
+        && let Some(d) = javascript_number_defect(file, n, bytes, text, &ins)
+    {
         return LineOutcome::Defect(d);
     }
     let (Some(run), Some(seq)) = (stated_run(&ins), stated_seq(&ins.hits)) else {

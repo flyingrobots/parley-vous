@@ -24,6 +24,44 @@ pub(super) struct Callback<'a> {
     captures: RefCell<Vec<crate::write::Record>>,
     failure: RefCell<Option<(String, Option<String>)>>,
 }
+impl super::Bridge {
+    pub(super) fn read_callback(
+        &self,
+        slot: Option<i64>,
+        validate: bool,
+    ) -> Result<Option<Callback<'_>>, alloc::boxed::Box<super::Outcome>> {
+        let Some(slot) = slot else { return Ok(None) };
+        let pointer = || vec![String::from("/load/validatorSlot")];
+        if !validate {
+            return Err(
+                super::outcome::pointing(super::outcome::PAYLOAD_INVALID, pointer()).into(),
+            );
+        }
+        let dispatch = self
+            .callbacks
+            .as_ref()
+            .ok_or_else(|| super::outcome::pointing("bridge.callback_unavailable", pointer()))?;
+        Ok(Some(Callback::new(
+            dispatch,
+            u32::try_from(slot).unwrap_or_default(),
+        )))
+    }
+}
+
+pub(super) fn profile<'a>(
+    javascript: bool,
+    callback: Option<&'a Callback<'_>>,
+) -> crate::read::NumberProfile<'a> {
+    match callback {
+        Some(validator) => crate::read::NumberProfile::Custom {
+            javascript,
+            validator,
+        },
+        None if javascript => crate::read::NumberProfile::JavaScript,
+        None => crate::read::NumberProfile::Exact,
+    }
+}
+
 impl<'a> Callback<'a> {
     pub(super) const fn new(dispatch: &'a Dispatcher, slot: u32) -> Self {
         Self {
