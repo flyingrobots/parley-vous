@@ -12,6 +12,10 @@ const DIR: OFlags = OFlags::DIRECTORY
     .union(OFlags::NOFOLLOW)
     .union(OFlags::CLOEXEC)
     .union(OFlags::RDONLY);
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const BENEATH_NO_LINKS: sys::ResolveFlags =
+    sys::ResolveFlags::BENEATH.union(sys::ResolveFlags::NO_SYMLINKS);
+
 #[derive(Debug)]
 pub(super) struct Held {
     pub(super) file: File,
@@ -98,14 +102,24 @@ pub(super) fn directories(held: &Held, path: &str, make: bool) -> Result<File, F
     if held.writable {
         owned(&dir)?;
     }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let mut prefix = std::path::PathBuf::new();
     for part in path.split('/').filter(|s| !s.is_empty()) {
-        let opened = match sys::openat(&dir, part, DIR, Mode::empty()) {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        let open = {
+            prefix.push(part);
+            || sys::openat2(&held.file, &prefix, DIR, Mode::empty(), BENEATH_NO_LINKS)
+        };
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let open = || sys::openat(&dir, part, DIR, Mode::empty());
+
+        let opened = match open() {
             Err(Errno::NOENT) if make => {
                 match sys::mkdirat(&dir, part, Mode::RWXU) {
                     Ok(()) | Err(Errno::EXIST) => (),
                     Err(e) => return Err(err(e)),
                 }
-                sys::openat(&dir, part, DIR, Mode::empty())
+                open()
             }
             other => other,
         };
@@ -131,11 +145,12 @@ pub(super) fn publish(dir: &File, name: &str, bytes: &[u8], access: Access) -> R
     use std::os::fd::AsRawFd as _;
 
     let inode = File::from(
-        sys::openat(
+        sys::openat2(
             dir,
             ".",
             OFlags::TMPFILE | OFlags::WRONLY | OFlags::CLOEXEC,
             io::mode(access, false),
+            BENEATH_NO_LINKS,
         )
         .map_err(err)?,
     );
