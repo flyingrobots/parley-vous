@@ -667,3 +667,52 @@ fn a_read_over_its_byte_budget_declines_through_the_bridge() {
     assert_eq!(answer["recorded"], json!(true));
     assert_eq!(answer.get("answer"), None);
 }
+
+#[test]
+fn human_flags_select_default_prose_through_the_bridge() {
+    for flag in ["--human", "--humanize"] {
+        let mut world = World::new();
+        let mut bridge = Bridge::new();
+        let started = start(
+            &mut bridge,
+            &mut world,
+            COUNT,
+            &json!({"argv": ["count", flag]}).to_string(),
+        );
+        let run = u32::try_from(started["run"].as_u64().unwrap()).unwrap();
+        emit(&mut bridge, &mut world, run, &result_record(r#""n":42,"#));
+        assert_eq!(
+            code(&value(bridge.end(&mut world.host(), run, 0))),
+            "run.ended"
+        );
+        assert!(world.stdout().starts_with("result: {"));
+        assert_eq!(world.stdout().lines().count(), 1);
+        assert!(world.stdout().contains(r#""n":42"#));
+        assert_eq!(started["line"]["event"], "run");
+    }
+}
+
+#[test]
+fn missing_command_still_respects_human_and_the_end_of_options() {
+    for (argv, prose) in [
+        (json!(["--human"]), true),
+        (json!(["--", "--human"]), false),
+    ] {
+        let mut world = World::new();
+        let mut bridge = Bridge::new();
+        let response = start(
+            &mut bridge,
+            &mut world,
+            PAIR,
+            &json!({"argv":argv}).to_string(),
+        );
+        assert_eq!(response["status"], 3);
+        assert_eq!(
+            world
+                .stderr()
+                .starts_with("startup failed startup.unknown_command: "),
+            prose
+        );
+        assert_eq!(response["line"]["event"], "startup.failed");
+    }
+}
