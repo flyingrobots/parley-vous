@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StartOutcome",
+  "description": "What starting a run came to. A run that started is open, and the handle it is given names it to emit, end, abort and close; a run that is already over (a discovery run, or one that could not start) has no handle.",
+  "type": "object",
+  "required": [
+    "outcome"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "outcome": {
+      "type": "object",
+      "required": [
+        "code"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "format": "parley-vous-code",
+          "description": "The outcome's stable code (ADR 0001, Decision 3 and Table 7): the operation's code for what happened, a refusal's included. An adapter passes a code it does not know through under that code, and never maps it to success."
+        },
+        "pointers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "json-pointer"
+          },
+          "minItems": 1,
+          "description": "The JSON Pointers (RFC 6901) the outcome names, such as the members of a payload that do not match; never a value."
+        }
+      },
+      "description": "What happened: the run started and is open (run.started), a discovery run was written and ended (run.discovered), or why the run did not start: a startup code (spec §3.2), a refusal of the payload, or a run given up after its bootstrap line (run.abandoned)."
+    },
+    "run": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647,
+      "description": "The open run's handle, issued by the core, never 0 and never issued twice in one instance: present exactly when the outcome is run.started."
+    },
+    "status": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "description": "The exit status the process exits with (spec §3.4) when the run is already over: 0 or 4 after a discovery run, 3 when it could not start, 4 when it was given up; absent when the run is open."
+    },
+    "line": {
+      "type": "object",
+      "description": "The first line the run wrote, as written: the bootstrap line on stdout, or the startup.failed line on stderr; absent when none was written."
+    },
+    "left": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Every part of a run given up after its bootstrap line that remains or may remain, its receipt first; absent unless the run was given up."
+    }
+  }
+}

@@ -35,8 +35,10 @@ const ajv = () => {
 };
 
 describe("the bridge SDL is apart from the protocol", () => {
-  test("it declares the seven payloads ADR 0001 names, and no message", () => {
-    expect(payloads).toEqual(["EmitOutcome", "EmitRequest", "EndOutcome", "ReadAnswer", "ReadRequest", "StartConfiguration", "ToolDeclaration"]);
+  test("it declares the payloads of ADR 0001 and the bridge's exports, and no message", () => {
+    // Oracle: ADR 0001 Decision 1's seven, and what the exports of wit/parley-vous.wit's `bridge`
+    // interface return besides them: the start, abort and close outcomes and `identity`.
+    expect(payloads).toEqual(["AbortOutcome", "CloseOutcome", "EmitOutcome", "EmitRequest", "EndOutcome", "Identity", "ReadAnswer", "ReadRequest", "StartConfiguration", "StartOutcome", "ToolDeclaration"]);
     expect(sdl).not.toContain("@parley_vous_message(");
     expect(sdl).not.toContain("@parley_vous_message_ref");
   });
@@ -78,15 +80,16 @@ describe("the bridge SDL is apart from the protocol", () => {
 });
 
 describe("an embedded protocol message is a JSON object and nothing more (owner decision, 2026-12-04)", () => {
-  test("the SDL types six fields ProtocolMessage, and ProtocolMessage is a JSON object", () => {
+  test("the SDL types seven fields ProtocolMessage, and ProtocolMessage is a JSON object", () => {
     // Oracle: ADR 0001 Decision 1: the emitted record and line, the sidecar line, the end line, the
-    // query record and the reader's answer are protocol messages carried by a payload.
-    expect(embedded.sort()).toEqual(["EmitOutcome.line", "EmitOutcome.sidecar", "EmitRequest.record", "EndOutcome.line", "ReadAnswer.answer", "ReadRequest.query"]);
+    // query record and the reader's answer are protocol messages carried by a payload; so is the
+    // first line a start wrote, the bootstrap or startup.failed line.
+    expect(embedded.sort()).toEqual(["EmitOutcome.line", "EmitOutcome.sidecar", "EmitRequest.record", "EndOutcome.line", "ReadAnswer.answer", "ReadRequest.query", "StartOutcome.line"]);
     expect(sdl).toMatch(/^scalar ProtocolMessage @parley_vous_scalar\(json: "object"\)$/m);
   });
   test("each embedded field's schema is `type: object` with its description, and no other keyword", () => {
     // Harvested from every payload schema: any property that is a bare object, wherever it sits, must
-    // be one of the six; and each of the six must be exactly that.
+    // be one of the seven; and each of the seven must be exactly that.
     const bare: string[] = [];
     const walk = (node: unknown, payload: string): void => {
       if (Array.isArray(node)) return node.forEach((n) => walk(n, payload));
@@ -124,6 +127,7 @@ describe("an embedded protocol message is a JSON object and nothing more (owner 
       "EndOutcome.line": { outcome, line: lens },
       "ReadRequest.query": { query: lens },
       "ReadAnswer.answer": { outcome, answer: lens },
+      "StartOutcome.line": { outcome, line: lens },
     };
     expect(Object.keys(cases).sort()).toEqual([...embedded].sort());
     for (const [e, payload] of Object.entries(cases)) {
