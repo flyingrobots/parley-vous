@@ -183,26 +183,27 @@ pub enum QueryError {
         /// The read's exit status.
         status: u8,
     },
-    /// A failure after the query record was written (a later line refused, the receipts not
-    /// located): `error`, and whether the receipt confirmed the query record, as
-    /// [`QueryAnswer::recorded`] would have said. The query may be in the receipt whatever went
-    /// wrong after it, so this is never lost.
-    AfterQuery {
-        /// Whether the receipt confirmed the query record.
-        recorded: bool,
-        /// The read's exit status when its run ended after the failure (the `end` that closes a
-        /// refused line with status 4); `None` when it did not end.
+    /// A failure once the read's run was underway (its query record refused or written, then a
+    /// later line refused, the receipts not located): `error`; whether the receipt confirmed the
+    /// query record, as [`QueryAnswer::recorded`] would have said, `None` when the query was not
+    /// written; and the read's exit status when its run ended after the failure (the `end` that
+    /// closes a refused line with status 4), `None` when it did not end. Neither is lost to what
+    /// went wrong.
+    Unfinished {
+        /// Whether the receipt confirmed the query record; `None` when it was not written.
+        recorded: Option<bool>,
+        /// The read's exit status when its run ended after the failure.
         status: Option<u8>,
-        /// What failed after it: never `AfterQuery` itself.
+        /// What failed: never `Unfinished` itself.
         error: Box<QueryError>,
     },
 }
 
 impl QueryError {
-    /// What failed, through [`QueryError::AfterQuery`].
+    /// What failed, through [`QueryError::Unfinished`].
     pub fn cause(&self) -> &Self {
         match self {
-            Self::AfterQuery { error, .. } => error,
+            Self::Unfinished { error, .. } => error,
             other => other,
         }
     }
@@ -254,9 +255,23 @@ where
             if matches!(error.cause(), QueryError::Write(_)) && !run.has_ended() {
                 // A refused line: status 4 where the writer recorded the failure. Otherwise the
                 // run stays without an `end`, which says truthfully that it did not finish.
-                let ended = run.end(ports.fs, ports.clock, ports.streams, SINK_FAILED_STATUS);
-                if let (QueryError::AfterQuery { status, .. }, Ok(ended)) = (&mut error, ended) {
-                    *status = Some(ended.status);
+                // The status of the `end` that closed it is kept, whatever had been written.
+                if let Ok(ended) = run.end(ports.fs, ports.clock, ports.streams, SINK_FAILED_STATUS)
+                {
+                    error = match error {
+                        QueryError::Unfinished {
+                            recorded, error, ..
+                        } => QueryError::Unfinished {
+                            recorded,
+                            status: Some(ended.status),
+                            error,
+                        },
+                        other => QueryError::Unfinished {
+                            recorded: None,
+                            status: Some(ended.status),
+                            error: Box::new(other),
+                        },
+                    };
                 }
             }
             // A run that could not end still lets go of its directory; its receipt stays.
@@ -277,11 +292,17 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
 ) -> Result<QueryAnswer, QueryError> {
     let record = Record::from_message(&query_message(&accepted, opts.session.as_deref()))
         .map_err(QueryError::Write)?;
-    let (seq, recorded) = ports.emit_recorded(run, Route::Stdout, &record)?;
+    let (seq, recorded) = ports
+        .emit_recorded(run, Route::Stdout, &record)
+        .map_err(|error| QueryError::Unfinished {
+            recorded: None,
+            status: None,
+            error: Box::new(error),
+        })?;
     // From here the query is written: a later failure still says whether the receipt took it.
     finish(ports, env, run, accepted, cwd, opts, (seq, recorded)).map_err(|error| {
-        QueryError::AfterQuery {
-            recorded,
+        QueryError::Unfinished {
+            recorded: Some(recorded),
             status: None,
             error: Box::new(error),
         }

@@ -132,15 +132,16 @@ where
 /// The answer of a read that failed: what failed, with what the read still knows of itself.
 fn failure(error: QueryError) -> ReadAnswer {
     match error {
-        // The query was written before the failure: whether the receipt took it is still known.
-        QueryError::AfterQuery {
+        // Whether the receipt took the query, when it was written, and the status of the `end` that
+        // closed the run, when one did, are still known.
+        QueryError::Unfinished {
             recorded,
             status,
             error,
         } => {
             let answer = failure(*error);
             ReadAnswer {
-                recorded: Some(recorded),
+                recorded,
                 status: status.map(i64::from).or(answer.status),
                 ..answer
             }
@@ -179,7 +180,7 @@ fn failed(error: &QueryError) -> Outcome {
         QueryError::Write(refusal) => outcome::refusal(refusal, ""),
         QueryError::Abandoned { .. } => outcome::code(outcome::RUN_ABANDONED),
         QueryError::Load { .. } => outcome::code("read.receipts_unlocatable"),
-        QueryError::AfterQuery { error, .. } => failed(error),
+        QueryError::Unfinished { error, .. } => failed(error),
     }
 }
 

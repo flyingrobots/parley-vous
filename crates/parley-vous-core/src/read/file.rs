@@ -430,7 +430,7 @@ fn is_beyond_limit(ins: &Inspection) -> Option<String> {
     }
     if ins.reserved_key {
         return Some(String::from(
-            "an object in the line has the key serde_json reserves for a number it holds as text, which this reader would read as a number; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record",
+            "an object in the line has a key serde_json reserves, for a number it holds as text or for raw JSON, which this reader would read as something else; it is not invalid, only unreadable by this reader, and is kept verbatim and not returned as a record",
         ));
     }
     ins.lone_surrogate.then(|| {

@@ -51,10 +51,15 @@ the entry under it names each schema version it releases, and those are separate
   value secret when a declared variable cannot be read; one start reads each environment variable
   once, for its secrets and its placement alike. `write.unrepresentable`'s tokens are in the
   record's document order and spelt as written, taken from the request's own bytes by a scan
-  (never with `serde_json`'s `raw_value`, which would read a member named
-  `$serde_json::private::RawValue` as other JSON). The core reader's `QueryError` gains
-  `AfterQuery`, which keeps whether the receipt confirmed the query record, and the status when
-  the run ended, through a failure after it; the bridge reports both. A Bun and a Python stub host
+  (never with `serde_json`'s `raw_value`). The core refuses `serde_json`'s private raw-value key,
+  `$serde_json::private::RawValue`, wherever it refuses the private number key, at any depth and
+  however it is spelt (`messages::from_line`, so the writer, the bridge, the line check and
+  retention's head check, and the reader's line scan, which holds such a line beyond its limits):
+  Cargo unifies features, so a build that turns on `raw_value` would otherwise read such an object
+  as the JSON its string holds. CI runs the core's tests with that feature on too. The core
+  reader's `QueryError` gains `Unfinished`, which keeps, through a failure once the read's run is
+  underway, whether the receipt confirmed the query record (when it was written) and the status
+  of the `end` that closed the run (when one did); the bridge reports both. A Bun and a Python stub host
   run one call script through the module and get the core's native bytes. The rest of #311 is
   not in this slice: a read's `lens` or `page` line, folding and opening a record (they wait on
   the digest, flyingrobots/parley-vous#290, and drill-down, #292; `read.recorded` answers with no

@@ -25,7 +25,7 @@
 //! - **Beyond the reader's limits**: nesting deeper than [`MAX_DEPTH`]; a lone surrogate escape
 //!   in any string (a high one, `\uD800` to `\uDBFF`, not immediately followed by a low one's
 //!   escape, `\uDC00` to `\uDFFF`, or a low one on its own); and an object with the key
-//!   `serde_json` reserves for a number it holds as text (`read::RESERVED_KEY`).
+//!   `serde_json` reserves for a number it holds as text or for raw JSON (`read::RESERVED_KEYS`).
 //!
 //! **Memory.** A name is never held: it is hashed as it is decoded, and each open object keeps
 //! the 128-bit hashes of its names (the first 128 bits of their SHA-256). Two different names
@@ -44,7 +44,7 @@ use alloc::vec::Vec;
 use sha2::{Digest, Sha256};
 
 use crate::messages::ReceiptHead;
-use crate::read::{RESERVED_KEY, Seg, binds, keeps_integer_rules};
+use crate::read::{RESERVED_KEYS, Seg, binds, keeps_integer_rules};
 
 /// The most member names tracked at once across the open objects (a few megabytes).
 pub(super) const MAX_MEMBERS: usize = 1 << 18;
@@ -442,7 +442,7 @@ impl JsonCheck {
     /// budget.
     fn name_ends(&mut self) -> bool {
         let name = core::mem::replace(&mut self.name, Name::new());
-        if !name.long && name.kept == RESERVED_KEY.as_bytes() {
+        if !name.long && RESERVED_KEYS.iter().any(|key| name.kept == key.as_bytes()) {
             return false;
         }
         let digest = name.hash.finalize();
