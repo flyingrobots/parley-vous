@@ -1242,6 +1242,52 @@ pub struct StartOutcome {
     )]
     pub left: ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
 }
+/// The language callbacks’ answers after the core reserved a receipt, before bootstrap. The original invocation, session and declaration remain bound to the pending handle.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StartupResolution {
+    /// The logical credential sources found present, in declaration order.
+    #[serde(rename = "presentSources")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_startup_resolution_present_sources",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub present_sources: ::core::option::Option<
+        ::alloc::vec::Vec<::alloc::string::String>,
+    >,
+    /// A failure raised by argument or input resolution. The core scrubs and reports it, then releases the reservation.
+    #[serde(rename = "argumentFailure")]
+    #[serde(
+        default,
+        deserialize_with = "deserialize_startup_resolution_argument_failure",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub argument_failure: ::core::option::Option<::alloc::string::String>,
+    /// Console output captured before bootstrap, in capture order.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_startup_resolution_captured",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub captured: ::core::option::Option<::alloc::vec::Vec<CaptureRequest>>,
+    /// The actual argument resolution supplied by the caller.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_startup_resolution_resolved",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub resolved: ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    /// Inputs declared for the invocation.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_startup_resolution_inputs",
+        skip_serializing_if = "::core::option::Option::is_none"
+    )]
+    pub inputs: ::core::option::Option<::alloc::vec::Vec<DeclaredRunInput>>,
+}
 /// A tool as it declares itself to the core before a run starts: its name, its version and its commands, in the order it declares them (spec §4.1 to §4.3).
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1911,6 +1957,45 @@ fn deserialize_start_outcome_stderr_refused<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,
 ) -> ::core::result::Result<::core::option::Option<bool>, D::Error> {
     refuse_null_field(deserializer, "stderrRefused")
+}
+fn deserialize_startup_resolution_argument_failure<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<::core::option::Option<::alloc::string::String>, D::Error> {
+    refuse_null_field(deserializer, "argumentFailure")
+}
+fn deserialize_startup_resolution_captured<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<CaptureRequest>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "captured")
+}
+fn deserialize_startup_resolution_inputs<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<DeclaredRunInput>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "inputs")
+}
+fn deserialize_startup_resolution_present_sources<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<::alloc::vec::Vec<::alloc::string::String>>,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "presentSources")
+}
+fn deserialize_startup_resolution_resolved<'de, D: ::serde::Deserializer<'de>>(
+    deserializer: D,
+) -> ::core::result::Result<
+    ::core::option::Option<
+        ::serde_json::Map<::alloc::string::String, ::serde_json::Value>,
+    >,
+    D::Error,
+> {
+    refuse_null_field(deserializer, "resolved")
 }
 fn deserialize_tool_declaration_retention<'de, D: ::serde::Deserializer<'de>>(
     deserializer: D,

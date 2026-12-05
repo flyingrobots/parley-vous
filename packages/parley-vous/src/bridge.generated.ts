@@ -445,6 +445,19 @@ export interface StartOutcome {
     /** Paths that placement or cleanup left or may have left. Their owner may not be known: the caller must never delete one. A started run, including a discovery run, reports every path retained from placement before its bootstrap line, or an empty list. If the run is abandoned during start, its remaining bundle paths (receipt first) precede the placement paths. A run that could not start reports a list only when a path may remain. Names found already occupied by collision checks are excluded. An explicit abort later reports its own bundle cleanup; keep this start outcome for the placement paths. */
     left?: string[];
 }
+/** The language callbacks’ answers after the core reserved a receipt, before bootstrap. The original invocation, session and declaration remain bound to the pending handle. */
+export interface StartupResolution {
+    /** The logical credential sources found present, in declaration order. */
+    presentSources?: string[];
+    /** A failure raised by argument or input resolution. The core scrubs and reports it, then releases the reservation. */
+    argumentFailure?: string;
+    /** Console output captured before bootstrap, in capture order. */
+    captured?: CaptureRequest[];
+    /** The actual argument resolution supplied by the caller. */
+    resolved?: Record<string, unknown>;
+    /** Inputs declared for the invocation. */
+    inputs?: DeclaredRunInput[];
+}
 /** A tool as it declares itself to the core before a run starts: its name, its version and its commands, in the order it declares them (spec §4.1 to §4.3). */
 export interface ToolDeclaration {
     /** The program's name, the bootstrap line's tool. */

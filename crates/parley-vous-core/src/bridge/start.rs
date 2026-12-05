@@ -34,7 +34,7 @@ use super::asked::{Asked, REPOSITORY_PREFIX, tool_spec};
 use super::callbacks::Hooks;
 use super::discover::{Described, discover};
 use super::generated::{StartConfiguration, StartOutcome, ToolDeclaration};
-use super::once::ReadOnce;
+use super::once::ReadCache;
 use super::outcome::{self, Outcome};
 use super::payload::{self, START_CONFIGURATION, TOOL_DECLARATION};
 use super::session::{Bridge, Host, OpenRun};
@@ -115,7 +115,12 @@ impl Bridge {
             Ok(hooks) => hooks,
             Err(refused) => return refused_start(*refused),
         };
-        match begin(host, &declaration, &configuration, &spec, hooks) {
+        let begun = begin(host, &declaration, &configuration, &spec, hooks);
+        self.finish_start_outcome(begun, None)
+    }
+
+    fn finish_start_outcome(&mut self, begun: Begun, existing: Option<u32>) -> Vec<u8> {
+        match begun {
             Begun::Invalid(pointers) => {
                 refused_start(outcome::pointing(outcome::PAYLOAD_INVALID, pointers))
             }
@@ -131,7 +136,12 @@ impl Bridge {
                 let receipt_path = started.place.path.clone();
                 let payload = StartOutcome {
                     outcome: outcome::code(outcome::RUN_STARTED),
-                    run: self.issue(*run).map(i64::from),
+                    run: if let Some(handle) = existing {
+                        self.runs.insert(handle, *run);
+                        Some(i64::from(handle))
+                    } else {
+                        self.issue(*run).map(i64::from)
+                    },
                     run_id: Some(run_id),
                     receipt_path: Some(receipt_path),
                     status: None,
@@ -191,7 +201,8 @@ where
     S: Streams,
 {
     // One reading of the environment for the whole start: secrets and placement agree.
-    let env = ReadOnce::new(host.env);
+    let cache = ReadCache::default();
+    let env = cache.reading(host.env);
     let mut asked = Asked::new(&env, declaration, configuration, spec);
     let mut invalid = asked.present_sources(configuration, spec);
     let captured = configuration.captured.as_deref().unwrap_or_default();
@@ -226,11 +237,32 @@ where
         output,
     )
     .and_then(|reserved| reserved.bootstrap(host.fs, host.clock, host.streams, &config));
-    let mut run = match started {
+    let run = match started {
         Ok(started) => Run::new(started),
         Err(error) => return Begun::Over(Box::new(not_started(error, human))),
     };
-    if let Some((identity, transform)) = hooks.projection {
+    opened(
+        host,
+        declaration,
+        configuration,
+        spec,
+        hooks.projection,
+        asked,
+        run,
+    )
+}
+
+fn opened<F: Filesystem, E: Environment, C: Clock, R: Randomness, S: Streams>(
+    host: &mut Host<'_, F, E, C, R, S>,
+    declaration: &ToolDeclaration,
+    configuration: &StartConfiguration,
+    spec: &ToolSpec,
+    projection: Option<super::callbacks::Projector>,
+    asked: Asked,
+    mut run: Run,
+) -> Begun {
+    let captured = configuration.captured.as_deref().unwrap_or_default();
+    if let Some((identity, transform)) = projection {
         // A freshly bootstrapped run accepts its transform only before the head.
         if run.project_history(identity, transform).is_err() {
             return Begun::Over(Box::new(given_up(host.fs, run)));
@@ -444,3 +476,6 @@ fn head_effects(effects: &Effects, bookkeeping: &[Bookkeeping]) -> HeadEffects {
         extra,
     }
 }
+
+mod phased;
+pub(super) use phased::Pending;

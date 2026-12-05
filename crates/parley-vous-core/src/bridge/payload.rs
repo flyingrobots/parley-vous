@@ -51,6 +51,10 @@ pub(super) const TOOL_DECLARATION: Shape = Shape {
     name: "ToolDeclaration",
     schema: include_str!("../../schema-data/generated/bridge/ToolDeclaration.schema.json"),
 };
+pub(super) const STARTUP_RESOLUTION: Shape = Shape {
+    name: "StartupResolution",
+    schema: include_str!("../../schema-data/generated/bridge/StartupResolution.schema.json"),
+};
 pub(super) const START_CONFIGURATION: Shape = Shape {
     name: "StartConfiguration",
     schema: include_str!("../../schema-data/generated/bridge/StartConfiguration.schema.json"),

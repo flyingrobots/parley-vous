@@ -287,6 +287,13 @@ interface bridge {
   /// Returns an InvocationPlan for the declaration and argv without touching ports or issuing a
   /// handle. The host can resolve its callbacks before it calls start with the same arguments.
   plan-invocation: func(declaration: list<u8>, configuration: list<u8>) -> list<u8>;
+
+  /// Checks the run identity before host credential callbacks.
+  identify-start: func(declaration: list<u8>, configuration: list<u8>) -> list<u8>;
+  /// Reserves the receipt before asynchronous argument and input callbacks.
+  reserve-start: func(run: u32) -> list<u8>;
+  /// Uses the reservation and callback answers to bootstrap or abandon the run.
+  complete-start: func(run: u32, resolution: list<u8>) -> list<u8>;
   /// Starts a run of the tool a `ToolDeclaration` describes, with a `StartConfiguration` (its
   /// `argv` after the program's name, its session, resolved arguments and declared inputs): a
   /// `StartOutcome`. With inputs, the content-derived `inv` is deferred to `receipt.inputs` at
