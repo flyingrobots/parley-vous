@@ -1,6 +1,6 @@
 # ADR 0010: Adopt Observer Geometry compatibility as foundational evidence semantics
 
-- **Status:** **Proposed.** Not accepted. Awaiting the owner's explicit ratification
+- **Status:** **Proposed.** Not accepted. The owner has stated an intent to accept (P4, 2026-12-07) after the second review round is resolved and the exact revision is ratified
 - **Date:** 2026-12-07
 - **Decision owner:** James Ross
 - **Would accept:** [RFC 0001, Editor's edition as reconciled](../rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md)
@@ -38,7 +38,7 @@ The original RFC reports that the 17 `parley-vous.*` schemas remain drafts, whil
 
 ## Decision
 
-**Adopt option A, as amended, and accept RFC 0001 — Editor’s edition as the normative architectural direction of Parley-vous.** **[Δ]** This is the decision proposed. It is not made until the owner ratifies it, and eleven choices inside it are [returned to the owner](../rfc/0001-decisions.md#returned-to-the-owner) first.
+**Adopt option A, as amended, and accept RFC 0001 — Editor’s edition as the normative architectural direction of Parley-vous.** **[Δ]** This is the decision proposed. It is not made until the owner ratifies it, The owner ruled on the choices returned inside it on 2026-12-07 ([round 2](../rfc/0001-decisions.md#round-2-rulings)); three questions that applying them raised are open (U1 to U3).
 
 All twelve core rules C1–C12, including the Law of Non-Overstatement, are mandatory semantic commitments. A component MUST claim only what its admitted evidence, observation scope and applicable authority justify. Where lawful disclosure prevents explaining a material limitation, the dependent claim must be weakened or withheld.
 
@@ -57,14 +57,14 @@ The decision narrowly supersedes the earlier permission in #378/#437 to defer re
 | D1 | A, amended to adopt C1–C12 and F1–F16. |
 | D2 | Yes. Gate #224 and hold the schema-freezing/release portion of PR #363. |
 | D3 | None struck. Strengthen F11 and add F12–F16. |
-| D4 | Minimal optional `cause`, `from`, `origin` and output occurrence semantics in the first release; defer full causal traversal/slicing. **[Δ]** The member's name is returned (A1): ADR 0006's ruling forbids one collapsed `cause` field. |
+| D4 | Minimal optional `cause`, `from`, `origin` and output occurrence semantics in the first release; defer full causal traversal/slicing. **[Δ]** Round 2 (A1): the member is `triggered_by`; ADR 0006's four relations stay apart. |
 | D5 | Yes. `cache.hit.receipt_id` is required; verify identity and required evidence before use. |
 | D6 | No. The external commitment covers all framed receipt bytes, including `end`. A local recomputation without an independent expected commitment is not integrity verification. |
 | D7 | Yes. Rename cached-answer replay to reuse now, subject to actual legacy public-contract migration obligations. |
-| D8 | Rename to `reported_succeeded` / `reported_failed`; include a not-established posture with typed limitation. Keep outcome separate from verification, support and completion. **[Δ]** Both reviews object that the value is the reader's reading of several records; returned (B2). |
+| D8 | Rename to `reported_succeeded` / `reported_failed`; include a not-established posture with typed limitation. Keep outcome separate from verification, support and completion. **[Δ]** Superseded in round 2 (B2): the producer's reported outcome and the reader's assessment are two members, never one value. |
 | D9 | `asker.on_behalf_of` optional on wire, policy may require authenticated delegation; asserted principal is not a grant. |
 | D10 | Yes. Defer step alternatives and narrow categorical Kairos exclusion to a scoped deferral. |
-| D11 | Independent Codex protocol/implementation review plus a separate adversarial Observer Geometry/authority/privacy review; owner ratifies after material findings are resolved. **[Δ]** Both were run on the Editor's edition on 2026-12-07. Neither has seen the reconciled text. |
+| D11 | Independent Codex protocol/implementation review plus a separate adversarial Observer Geometry/authority/privacy review; owner ratifies after material findings are resolved. **[Δ]** Both were run on the Editor's edition on 2026-12-07, and again on the round 2 revision (P1). |
 | D12 | Open `og-compat-rfc` as a document-only draft PR, after the owner authorizes that action; mark ready after independent review/reconciliation. Do not merge automatically. |
 | D13 | Show the reconciled task drafts and exact dependency DAG first. No competing task creation or execution without owner approval. |
 | D14 | Yes, draft a separate issue for owner approval. The proposed `-c tag.gpgsign=false` must be scoped to synthetic fixture tag creation; do not weaken production release signing or modify the user's global config. Confirm root cause and regression under both signing settings. |
@@ -82,7 +82,7 @@ The decision narrowly supersedes the earlier permission in #378/#437 to defer re
 
 - **Ruled:** "build later". Tools record explicit, tool-owned causal claims for now. "When standardizing, distinguish caused by (a claimed causal predecessor), triggered by (an explicit initiating request), derived from (evidence used to compute a result) and correlated with (association without a causal claim); do not collapse them into one `cause` field."
 - **What the Editor's edition says of it:** that only the timing is revised.
-- **What is in fact revised:** the timing, and the interim rule that such claims are tool-owned. The instruction not to collapse the four relations is **kept**, which is why the single `cause` member of the record's option C cannot be adopted as named (choice A1).
+- **What is in fact revised:** the timing, and the interim rule that such claims are tool-owned. The instruction not to collapse the four relations is **kept**, which is why the single `cause` member of the record's option C is not adopted as named: round 2 (A1) names it `triggered_by`.
 - **Amendment:** two of the four relations are standardized in the first release as optional members: *triggered by*, on the bootstrap line and the head, and *derived from*, as `from` on an input descriptor. *Caused by* and *correlated with* stay tool-owned, and no name is reserved for them. The record's own preconditions for option C (per-child transport with no stale value, exclusion from `inv`, the secret check, the fold rule) are acceptance criteria of the task. Graph traversal stays later, as ruled.
 
 ### ADR 0005, portable evidence capsules (PR #414, built in #438)
@@ -126,3 +126,12 @@ If a release-critical obligation cannot be met, return to the owner with the pre
 - The execution boundaries point at the drafted task plan.
 
 Nothing else differs from the Editor's edition. In particular the decision, the options, the drivers and the D1 to D14 dispositions are the owner's text.
+
+### Round 2, 2026-12-07
+
+- The status line records the owner's intent to accept, which is not acceptance.
+- The decision paragraph, D4, D8 and D11 record the round 2 rulings. D8 is superseded by B2.
+- Two rulings bear on this record's scope and are stated here so that the accepting text carries them:
+  - **Generated code is not the authority.** For the identity contracts the order is the semantic contract, the canonical encoding, independently built vectors with a hand-built oracle, and only then generated implementations (A5). A generator that cannot produce the encoding does not change it.
+  - **The Wesley CLI is outside this gate.** Parley-vous releases first; the CLI contract and a generated parser follow, after behavioural parity including refusals and exit statuses (A6). No new toolchain dependency, release-critical contract or version axis enters this freeze.
+- Semantic conservation, the principle the owner named in round 2, is recorded in RFC 0001 §3 as under exploration. This record does not adopt it.

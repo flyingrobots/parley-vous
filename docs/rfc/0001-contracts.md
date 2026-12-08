@@ -2,7 +2,7 @@
 
 Status: **proposal for review**, 2026-12-07. Nothing here is applied. No SDL, schema, spec text or code has changed. This is deliverable 4 of the reconciliation assignment for [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md): the exact shapes and encodings the RFC's rules need, checked against `spec/parley-vous.graphql` and `spec/parley-vous-v0.3.md` at `origin/main` `e0551efa`.
 
-Where a choice is the owner's, it is marked **Open** and repeated in the [decisions file](0001-decisions.md#returned-to-the-owner).
+**Round 2, 2026-12-07.** The owner ruled on every choice this file marked open; each note now says **Ruled** and states the ruling as applied. Where applying a ruling raised a further question, the note says **Open (U1)**, **(U2)** or **(U3)**, and the question is in the [decisions file](0001-decisions.md#open-after-round-2). The owner approved the encoding direction, not these exact rules: they are still for review.
 
 ## Contents
 
@@ -55,12 +55,12 @@ type Commitment @parley_vous_open {
   hex: String! @parley_vous_format(name: "parley-vous-sha256")
 }
 
-"One output occurrence of one run (RFC 0001 C1)."
+"One output occurrence of one run (RFC 0001 C1). (run, slot) is the identity."
 type OccurrenceRef @parley_vous_open {
   run: String! @parley_vous_minLength(value: 1)
-  "The slot the producer gave the occurrence in its receipt.outputs."
+  "The slot the producer allocated to the occurrence. Unique within the run, bound at most once, never reused for a second production."
   slot: String! @parley_vous_minLength(value: 1)
-  "The seq of the receipt.outputs record that reports the slot, when the consumer knows it."
+  "The seq of the receipt.outputs record that binds the slot, when the consumer knows it. Corroborating only: when present it must agree with the binding record, and a disagreement makes the reference invalid."
   seq: Int @parley_vous_optional @parley_vous_minimum(value: 1) @parley_vous_maximum(value: 9007199254740991)
 }
 
@@ -73,12 +73,25 @@ type Authority @parley_vous_open {
   policy: PolicyRef!
   "Reserved-open. Known: authorized_scope (every result field may describe the authorized scope), restricted (the policy withholds some result fields; fixed markers stand in for them). A reader that does not know the value reads it as restricted."
   disclosure: String! @parley_vous_minLength(value: 1)
-  "Whether the policy can make the authorized scope smaller than the scope the query named. A function of the policy alone, never of the evidence. Reserved-open. Known: none, possible. A reader that does not know the value reads it as possible. Proposed in review (B5)."
+  "Whether the policy can make the authorized scope smaller than the scope the query named. A function of the policy alone, never of the evidence. Reserved-open. Known: none, possible. A reader that does not know the value reads it as possible. possible never depends on, and does not establish, that excluded evidence exists (B5, ruled)."
   narrowing: String! @parley_vous_minLength(value: 1)
 }
 ```
 
-**Open (A3): the scope of a slot.** The Editor's edition makes a slot unique within its event, so an occurrence is `(run, seq, slot)`. Its own case OG-17 has a consumer reading an output before the producer has emitted the record that reports it. The consumer cannot know that record's `seq`, because a `seq` is the counter's next value when the line is written (spec §1.3). The shape above therefore makes a slot unique within the **run**, with `seq` optional. The alternative keeps `(run, seq, slot)` and accepts that a streaming consumer cannot state `from` until the producer's record exists.
+**Ruled (A3): a slot is unique within its run.** `(run, slot)` is the occurrence identity; `seq` corroborates. The reason: the Editor's edition's case OG-17 has a consumer reading an output before the producer has emitted the record that reports it, and that consumer cannot know the record's `seq`, which is the counter's next value when the line is written (spec §1.3).
+
+How a reader resolves a reference (`from` in C1, `triggered_by` in C7). The four results are a closed set:
+
+| Result | When |
+| --- | --- |
+| `unresolved` | No held record binds the named slot (or, for `triggered_by`, holds the named record). Absence of a record is not a contradiction |
+| `invalid` | The reference cannot be what it says: its `seq` disagrees with the binding record, or it names an output with no digest |
+| `conflicting` | Two held records bind the slot differently, or the named output's digest differs from the consumer's |
+| `supported` | One held record binds the slot, and every stated coordinate and digest agrees with it |
+
+_Table 1b. Resolving a reference. Nothing is resolved from a matching digest or path; `supported` says the reference agrees with the producer's record, not that the bytes were consumed (C1)._
+
+A writer's interface refuses to bind a slot it has already bound in the run (OG-50). The first release defines no way for a producer to tell a streaming consumer which slot it allocated; that is tool-owned.
 
 ## Message by message
 
@@ -102,8 +115,9 @@ Every change is a draft edit in place under `Unreleased`, since no `parley-vous.
 | `loss.bound` | Required string | Closed: `none_in_scope`, `count_only`, `unknown` | Replaces `none`, `count-only` |
 | `loss.by[]` | Required list, may be empty | See below | Empty is a claim, not a default |
 | `loss.excluded`, `loss.folded` | Kept | n/a | Redefined as exact counts over the records the reader **loaded**: the budget's cut and the fold's. They no longer speak for the window |
-| `runs[].outcome` | Optional string | Closed: `reported_failed`, `not_established`, `reported_succeeded` | A rename of `failed`, `undetermined`, `succeeded` |
-| `runs[].reason` | Required exactly when `not_established` | Reserved-open. Known: `no_end_in_window`, `end_status_unusable`, `records_conflict` | Today a closed enum of the first two |
+| `runs[].outcome`, `runs[].reason` | Removed | n/a | Replaced by the two members below (B2, ruled). Draft edit in place: no `parley-vous.lens` is released |
+| `runs[].reported` | Required `ReportedOutcome` | See below | The producer's testimony, transcribed |
+| `runs[].assessment` | Required `OutcomeAssessment` | See below | The reader's conclusion under the outcome rule of this lens version |
 
 _Table 2. The lens._
 
@@ -157,23 +171,56 @@ A `not_permitted` entry is a function of the query and the effective policy alon
 
 On a drill-down the window "selects nothing" (the `records` member of `parley-vous.query`). There the scope is the records asked for by `(run, seq)`, `coverage.scope` is `records` (a second known value), and `window.axis` is still stated because the window is still recorded.
 
-How `runs[].outcome` is decided. Today the reader calls a run failed on an `error`, a `startup.failed` or a non-zero `end`, and lets that win over an `end` of `0` (`read/rank.ts`, `runOutcomes`). Every input to that rule is the producer's own record, so the value is a reading of testimony, and the names say so. One row changes:
+**Ruled (B2): testimony and assessment are two members.** Today one value, `outcome`, is the reader's reading of several records: it calls a run failed on an `error`, a `startup.failed` or a non-zero `end`, and lets that win over an `end` of `0` (`read/rank.ts`, `runOutcomes`). It becomes two:
 
-| The window holds, for the run | Today | Proposed |
-| --- | --- | --- |
-| A protocol `end` of `0`, no `error`, no `startup.failed` | `succeeded` | `reported_succeeded` |
-| A protocol `end` with a non-zero status | `failed` | `reported_failed` |
-| An `error` or `startup.failed`, and no `end` | `failed` | `reported_failed` |
-| An `error` and an `end` of `0` | `failed` | `not_established`, `records_conflict`: spec §3.4 gives a reported error status `2`, so the two records disagree |
-| Copies of the `end` that disagree on `status` (`copies.disagree`) | First copy read wins | `not_established`, `records_conflict` |
-| No `end` and no failure | `undetermined`, `no_end_in_window` | `not_established`, `no_end_in_window` |
-| An `end` whose status is not a number | `undetermined`, `end_status_unusable` | `not_established`, `end_status_unusable` |
+```graphql
+"What the run's terminal record says, transcribed. The reader adds nothing."
+type ReportedOutcome @parley_vous_open
+  @parley_vous_when(path: ["status"], equals: "absent", guarded: true, forbid: ["source", "code"]) {
+  "Closed. succeeded: a protocol end of 0. failed: a protocol end with another number, or a startup.failed. unusable: an end whose status is not a number. conflicting: copies of the end that disagree. absent: no terminal record is held in the window."
+  status: String! @parley_vous_enum(values: ["succeeded", "failed", "unusable", "conflicting", "absent"])
+  "The record it was read from. For conflicting, the first copy in the reader's order; the others are in the loss ledger as invalid."
+  source: RecordRef @parley_vous_optional
+  "The end's status, when the source is a protocol end and its status is a number. Absent otherwise: a startup.failed carries no status of its own, and none is inferred for it."
+  code: Int @parley_vous_optional
+}
 
-_Table 3b. The outcome table. "Protocol `end`" is an `end` by the reader's identity rule (`read/identity.rs`); a tool's own record named `end` is not one. The fold and each view's ranking key on this value today, so the two changed rows change what folds._
+"What the outcome rule of this lens version establishes from the run's records in the window."
+type OutcomeAssessment @parley_vous_open
+  @parley_vous_when(path: ["status"], equals: "not_established", guarded: true, require: ["reason"], forbidOtherwise: true) {
+  "Closed: succeeded, failed, not_established."
+  status: String! @parley_vous_enum(values: ["succeeded", "failed", "not_established"])
+  "Reserved-open. Known: no_terminal_in_window, end_status_unusable, records_conflict. An unknown reason is read as not_established with no further claim."
+  reason: String @parley_vous_optional @parley_vous_minLength(value: 1)
+}
+```
+
+The `@parley_vous_when` on `ReportedOutcome` uses a `forbid` argument the directive does not have today (it has `require` and `forbidOtherwise`). Either the pinned generator gains it, or the rule is a reader check and a fixture. Not checked against the generator.
+
+The outcome rule, `run-outcome` as fixed by this lens version. It rests on two sentences of the specification: §3.4 gives status `2` to a command that "failed and reported a structured error", and says that a condition the program recovered from "so that the command still succeeded, is a warning (§6), not a terminal error". An `error` record is therefore a terminal error by the specification's own definition, and a `warning` is not. The first row that applies decides:
+
+| The window holds, for the run | `reported.status` | `assessment` | Today |
+| --- | --- | --- | --- |
+| Copies of the protocol `end` that disagree on `status` | `conflicting` | `not_established`, `records_conflict` | First copy read wins |
+| A protocol `end` whose status is not a number | `unusable` | `not_established`, `end_status_unusable` | `undetermined`, same reason |
+| A protocol `end` of `0` and an `error` or a `startup.failed` | `succeeded` | `not_established`, `records_conflict` | `failed` |
+| A protocol `end` of `0`, with or without `warning` records | `succeeded` | `succeeded` | `succeeded` |
+| A protocol `end` with a non-zero status | `failed` | `failed` | `failed` |
+| A `startup.failed`, no `end` | `failed` | `failed` | `failed` |
+| An `error`, no terminal record | `absent` | **Open (U3)**: `failed` proposed | `failed` |
+| No terminal record and no `error` | `absent` | `not_established`, `no_terminal_in_window` | `undetermined`, `no_end_in_window` |
+
+_Table 3b. The outcome rule. "Protocol `end`" is an `end` by the reader's identity rule (`read/identity.rs`); a tool's own record named `end` is not one. A non-zero `end` beside an `error` is no conflict: both say failed. The fold and each view's ranking key on the assessment today (as `outcome`), so the rows that change, change what folds; the fold's equality takes both members._
+
+The reported outcome is never rewritten to match the assessment, and the assessment never reaches back into `reported`.
 
 ### `parley-vous.query`
 
-`authority` (required; the context the caller asked for, the documented default `local-user` named when none was supplied, as `budget` is today), `window.axis` (required), `asker.on_behalf_of` (optional). Same forms as the lens.
+`authority` (required; the context the caller asked for), `window.axis` (required), `asker.on_behalf_of` (optional, recorded as asserted). Same forms as the lens.
+
+**Ruled (B7), with one part open (U2).** A default is not a grant. The `parley-vous` command, a trusted local context, writes `local-user` on the query when the caller named no policy, as it writes the default `budget` today. The library has no default: a call with no authority is refused before anything is listed or opened (OG-51). A shared reader with no established authority policy refuses. What makes a context trusted is U2.
+
+A policy's id and version do not establish equal authority across hosts. No member binds the effective source and policy context in the first release, and the first release claims no reproducibility, so a component comparing two lenses treats their contexts as equal only when both were made by one reader on one host with one configuration, which no member of the lens states. It therefore treats them as not established. An optional member that binds the context may follow as a minor version.
 
 ### `parley-vous.cache.hit`
 
@@ -192,12 +239,12 @@ No component in the repository emits `cache.hit` today: the writers have no shor
 | Member | On | Form | Notes |
 | --- | --- | --- | --- |
 | `inv_derivation` | Both | Optional string, `<name>/<version>` | Required when `inv` is present. `@parley_vous_when` fires on a value, not on presence, so this is a reader check unless the pinned generator gains a directive for it |
-| The invocation link | Both | Optional `RecordId` | **Open (A1)**: its name. See below |
+| `triggered_by` | Both | Optional `RecordId` | The record of the explicit request that initiated this run. Ruled (A1) |
 | `inputs_complete` | Head | Optional string. Closed: `claimed_complete`, `known_partial`, `unknown` | The run's claim about its read footprint. Absent means unstated, which a reader treats as `unknown` |
 
 _Table 5. Bootstrap and head._
 
-**Open (A1): the name of the invocation link.** ADR 0006's ruling of 2026-12-05 lists four relations (caused by, triggered by, derived from, correlated with) and says "do not collapse them into one `cause` field". The Editor's edition adopts that ADR's option C, which is one member named `cause`. The mechanism option C describes, a value the caller sets for the child it starts, carries exactly one of the four: *triggered by*. Proposal: name the member `triggered_by`, give `from` the meaning *derived from*, and leave *caused by* and *correlated with* to tool-owned records, with no name reserved for them.
+**Ruled (A1): `triggered_by`.** ADR 0006's four relations stay apart: *triggered by* is `triggered_by`, *derived from* is `from`, and *caused by* and *correlated with* stay tool-owned, with no name reserved for them. `triggered_by` names the initiating request, never the process that merely launched this one; a writer that cannot tell omits it. Where the bootstrap line and the head both carry it, they are equal, and a writer never emits two that differ (OG-55). A reader resolves it by Table 1b.
 
 `inv` has five carriers in the SDL: the bootstrap line, the head, `receipt.inputs`, `cache.hit` and a lens's run section. Each gains `inv_derivation` beside it. Within one run every carrier agrees. A lens that drops `inv` to fit a section drops `inv_derivation` with it (`DroppedField` names the pair once). The reader's fold and any lookup key on the pair `(inv_derivation, inv)`, never on `inv` alone (`read/fold.ts`, `read/fold.rs` key on the bare value today). The three writers do not share a derivation today: the core and the TypeScript writer disagree on how numbers are spelled (flyingrobots/parley-vous#293), and the Python writer orders names by code point. Each therefore needs its own name until it runs on the core.
 
@@ -264,7 +311,29 @@ type ReceiptRetention @parley_vous_message(id: "parley-vous.receipt.retention", 
 }
 ```
 
-The Editor's edition has the outcomes `removed` and `failed`. They are replaced here by what the remover observed, because the record is the remover's own testimony: `observed_absent`, `observed_present`, `unknown`. "Persist the intention before acting" means: the intended record is appended to the acting run's receipt before the first change. Spec §5.4 makes no `fsync` or power-loss promise for a receipt, and this record inherits that limit; it does not add one. `of` is a `RecordId`, not a bare `seq`, so a later run can settle an intention an interrupted run left.
+The Editor's edition has the outcomes `removed` and `failed`. They are replaced here by what the remover observed, because the record is the remover's own testimony: `observed_absent`, `observed_present`, `unknown`. `of` is a `RecordId`, not a bare `seq`, so a later run can settle an intention an interrupted run left.
+
+**Ruled (A2): the pass, in order, in the Rust core.**
+
+1. Take the directory's retention lock (`.retention.lock`). It excludes other passes. It does not exclude a running writer: spec §5.1 defines no such lock and accepts the window, by the owner's ruling of 2026-12-04, and this does not change that.
+2. Append the `intended` record and write it through to the operating system.
+3. Make the transition: today's steps, the sidecars aside, the receipt aside, the receipt deleted, the sidecars deleted (`write/retain.rs`).
+4. Look in the named custody for each subject.
+5. Append the `observed` record and write it through.
+6. Release the lock.
+
+A stop after 2 and before 5 leaves an intention with no settlement; the next pass recovers what it finds under quarantine names and writes an `observed` record whose `of` names the earlier intention, with `unknown` for any subject it cannot settle. A state found with no `intended` record is `unknown` custody (OG-53). The TypeScript and Python writers call the core for this, or show the same cases passing on their own, or perform no deletion.
+
+**Open (U1): what "durably" means at steps 2 and 5.** Spec §5.4 makes no `fsync` or power-loss promise, and the core's filesystem port has no operation that syncs. The proposal is that the first release requires the record to be *written* (handed to the operating system in full, nothing left in a buffer of the process) and states that level on the record, as one more member on `ReceiptRetention`:
+
+```graphql
+  "How far the record was persisted before the step it guards. Closed. written: handed to the operating system in full; survives the process stopping, not power loss. Present on phase intended."
+  persisted: String @parley_vous_optional @parley_vous_enum(values: ["written"])
+```
+
+A later `synced` is a widening of a closed set, so a major version (spec §4.5). If the owner expects it, the set is reserved-open now, with an unknown value read as `written`.
+
+**Ruled (B9): exact subjects; custody apart from disclosure.** The `intended` record names each subject exactly, as above, in the acting run's receipt, which is custody. What a reader shows an observer of that record is a projection (RFC C4, C11): under a policy that withholds the subjects, the observer sees a `redacted` loss entry and a count, never the names. A count does not resolve a reference to a particular receipt; that reference resolves to `unknown` for the observer (OG-52). When retention removes a receipt that held an earlier retention record, the subjects it named go with it, and the custody claims about them narrow to `unknown`.
 
 ### `parley-vous.history.transform`
 
@@ -324,7 +393,23 @@ One cost, stated plainly: `shasum -a 256 receipt.jsonl` no longer prints a recei
 
 ### The canonical manifest
 
-**Open (A4): the encoding.** The Editor's edition allows a length-framed encoding or a fully specified JSON subset. This proposal is a JSON subset, because the repository already pins JSON string escaping in conformance vectors, and because it has an open disagreement between its writers over how numbers are spelled (flyingrobots/parley-vous#293). The subset avoids that by having no numbers.
+**Ruled (A4): the canonical JSON subset**, subject to the owner's review of the exact rules below and of the vectors. The subset has no numbers, which avoids the writers' open disagreement over how numbers are spelled (flyingrobots/parley-vous#293).
+
+**Ruled (A5): the manifest is declared in the protocol SDL as a type that is not a message.** Authority runs: the semantic contract (RFC C2, C9), then the encoding below, then the independently built vectors with the hand-built oracle among them, then generated code. A generated encoder is adopted only when it gives every vector, and the encoding is never changed to suit a generator (OG-54). Until then the reference encoder lives in the Rust core. The declaration proposed:
+
+```graphql
+"The evidence manifest (RFC 0001 C2, C9). Never written to a stream: its canonical bytes, by the rules of this contract, are hashed under evidence-set/1. No @parley_vous_message, so no schema id and no envelope."
+type EvidenceManifest @parley_vous_closed {
+  "Always evidence-set/1."
+  manifest: String! @parley_vous_const(string: "evidence-set/1")
+  sources: [EvidenceSource!]!
+  inventory: String! @parley_vous_enum(values: ["established", "unknown"])
+  stable: String! @parley_vous_enum(values: ["stable", "unstable", "unknown"])
+  entries: [ManifestEntry!]!
+}
+```
+
+`ManifestEntry` is the three kinds of Table 9; a GraphQL object cannot state "one of three shapes" without a union the generator may not lower, so that shape is unsettled. Two things are not established: whether the pinned generator accepts an object with no `@parley_vous_message` that no message refers to and emits types for it, and whether `@parley_vous_closed` there is wanted (a manifest is hashed, so an unknown member must change its identity, which a closed object guarantees). The declaration fixes the members and their order; it does not fix the bytes. Member order, sorting, escaping and duplicates are the rules below, which no SDL directive expresses.
 
 1. The manifest is one JSON object in UTF-8, with no byte-order mark, no whitespace outside strings and no trailing newline.
 2. The only values are objects, arrays and strings. No number, boolean or `null` appears. A quantity is a string matching `0|[1-9][0-9]*`.
@@ -407,3 +492,4 @@ The working files are outside the repository (`/tmp/pv-vectors/`). The task that
 - **Rule 4 was exercised only on the strings above.** No vector yet holds a control character, a quote, or an unpaired surrogate. T-ID adds them.
 - **The generator was not run.** None of the SDL above has been through `bun run generate`, so the directive forms are checked by reading, not by generation. Two things are known not to be expressible with `@parley_vous_when` as it stands: a member required when another is *present* (`inv_derivation` with `inv`), and a rule across two sibling objects (`loss.bound` with `coverage.examined`).
 - **Names.** Every member name here is a proposal. None was checked against the generators' naming rules for Rust, TypeScript and Python.
+- **Round 2 shapes.** `ReportedOutcome`, `OutcomeAssessment`, `EvidenceManifest` and `persisted` were written on 2026-12-07 after the owner's rulings and have been through neither the generator nor the first review round.
