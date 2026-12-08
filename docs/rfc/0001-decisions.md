@@ -1,112 +1,153 @@
-# RFC 0001: decisions for the owner
+# RFC 0001: decisions
 
-Status: **awaiting answers**, 2026-12-07. Write an answer on each `Answer:` line. A blank answer means "take the recommendation". Background for every item is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md) and [ADR 0010](../adr/0010-observer-geometry-compatibility.md).
+Status: **D1 to D14 ruled by the owner on 2026-12-07; eleven further choices await answers.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
 
-## 1. The main decision
+ADR 0010 is still **proposed**. A ruling below records what the owner chose among the options asked; it does not ratify the ADR, freeze a schema, or authorize filing or implementation.
 
-**D1. Which option of ADR 0010?**
+## Contents
 
-- A. Adopt the core rules, and land the eleven freeze-critical changes before the first release.
-- B. Adopt the rules as spec text only. Schemas freeze as drafted; `lens` and `cache.hit` take a 2.0.0 later.
-- C. Adopt the rules, and release the writer without the reader so `lens`, `query` and `history.transform` stay drafts.
-- D. Decline.
+- [Ruled](#ruled)
+- [Returned to the owner](#returned-to-the-owner)
+- [Process](#process)
 
-Recommended: A.
+## Ruled
 
-Answer:
+| Id | Question | Ruling, 2026-12-07 |
+| --- | --- | --- |
+| D1 | Which option of ADR 0010? | **A, amended**: the core C1 to C12 and the gate F1 to F16 |
+| D2 | Does the freeze list gate #224 and hold PR #363? | **Yes.** The freezing portion of PR #363 is held |
+| D3 | Strike anything from the freeze list? | **None. Expand it**: F11 strengthened, F12 to F16 added |
+| D4 | Causal links in the first release, or later? | **First release**, as optional members; the full causal-graph capability may follow. Overrules the recommendation |
+| D5 | Receipt identity required on `cache.hit` now? | **Yes** |
+| D6 | An in-band seal on the receipt's `end`? | **No.** An independently carried commitment covering the complete receipt |
+| D7 | Rename "replay" to "reuse"? | **Yes** |
+| D8 | Lens outcome names | **Rename** to reported outcomes |
+| D9 | `asker.on_behalf_of` | **Optional**, subject to authority policy. A self-asserted principal is never treated as authenticated delegation |
+| D10 | Defer step alternatives; narrow the Kairos exclusion to "not yet"? | **Defer; "not yet"** |
+| D11 | Who reviews before acceptance? | **An independent Codex review, a separate adversarial protocol and privacy review, and the owner's ratification** |
+| D12 | Open a pull request? | **Yes, as a draft**; marked ready after independent review and reconciliation. Overrules the recommendation |
+| D13 | File the tasks, or show drafts first? | **Show the amended task drafts and dependency DAG first** |
+| D14 | An issue for the release-fixture signing failure? | **Yes, draft it for approval**; the override is scoped strictly to synthetic release fixtures |
 
-## 2. The release gate (only if D1 is A)
+_Table 1. The owner's rulings._
 
-**D2. Does the freeze list gate #224 and hold PR #363?** This revises the ruling on #378 recorded in #437, that the §8 and §9 work may follow the first release.
+## Returned to the owner
 
-Recommended: yes.
+Reconciliation and the two reviews raised choices that are the owner's. Each has a recommendation. Write an answer on each `Answer:` line; a blank answer is **not** taken as agreement here, because several of these revise a ruling above.
 
-Answer:
+**A1. What is the invocation link called?** ADR 0006's ruling of 2026-12-05 says "do not collapse them into one `cause` field". D4 brings option C of that ADR into the first release, and option C is one member named `cause`.
 
-**D3. Strike anything from the freeze list?** Write the numbers to drop, or "none".
+- a. `triggered_by` on the bootstrap line and the head, meaning one thing: the caller's explicit request started this run. `from` carries *derived from*. *Caused by* and *correlated with* stay tool-owned.
+- b. `cause`, as option C names it, overruling that sentence of the earlier ruling.
+- c. `cause` with a required relation member inside it.
 
-| # | Change |
-| --- | --- |
-| F1 | `lens.loss.bound`: retire `none`; add `none_in_scope` and `unknown` |
-| F2 | `lens.evidence` and `lens.coverage`, required |
-| F3 | `lens.runs[].outcome` names the reported outcome |
-| F4 | `authority` and `window.axis` on `lens` and `query`, required |
-| F5 | `cache.hit.receipt_id`, required, with the receipt identity contract |
-| F6 | `history.transform.losses`, required |
-| F7 | §1.3: `t` orders across runs for display only; causal claims need a reference |
-| F8 | §1.2a: the Law of Non-Overstatement |
-| F9 | "Replay" becomes "reuse"; `inv` omitted without a sound read footprint |
-| F10 | §9, §1.2a, §10 text: asker, view, budget, authority; questions 3 and 4 closed |
-| F11 | Reserve `from`, `origin`, `complete`, `inv_derivation` on the input descriptor |
-
-Recommended: none.
-
-Answer:
-
-## 3. Design questions
-
-**D4. Causal links (`cause`, `from`): fields in the first release, or later?** ADR 0006 says later. The review says MUST.
-
-Recommended: later for the fields; F7 and F11 now, so "later" is a minor version.
+Recommended: a. It names the one relation the transport can carry, and c needs a closed set that could never widen without a major version.
 
 Answer:
 
-**D5. Receipt identity: a required member of `cache.hit` now?** This revises "no protocol change" in ADR 0005 and ADR 0008.
+**A2. Retention: conform, or disable?** All three writers delete receipt bundles today and record the deletion afterwards in a `receipt.step`. Spec §5.1 says a program MUST state a policy and SHOULD enforce it.
 
-Recommended: yes.
+- a. Conform in the Rust core, which already has the lock, the move aside and recovery: it writes `intended` before the first change and `observed` after. The TypeScript and Python writers run on the core, or stop deleting until they do.
+- b. Disable deletion in every writer for the first release. Receipts accumulate until a later version.
+- c. Leave retention as it is and exempt it from F15. This weakens the gate.
 
-Answer:
-
-**D6. Also carry an in-band seal on the receipt copy of `end`?** It lets a lone receipt check itself, but leaves `end` uncovered and makes the two copies of `end` differ.
-
-Recommended: no; identity is carried by whatever refers to the receipt.
+Recommended: a.
 
 Answer:
 
-**D7. Rename "replay" to "reuse"** in §2.3, §5.3, §5.4 and the reader's public names?
+**A3. Is an output slot unique within its event, or within its run?** The Editor's edition says within its event, so an occurrence is `(run, seq, slot)`. A consumer that reads an output before the producer has written the record that reports it cannot know that `seq`.
 
-Recommended: yes, now, while nothing is published.
+- a. Unique within the run; `seq` optional in a reference.
+- b. Unique within the event, as written; a streaming consumer states `from` late, in a `receipt.inputs`, once the producer's record exists, or not at all.
 
-Answer:
-
-**D8. Lens outcomes: rename to `reported_succeeded` and `reported_failed`,** or keep `succeeded` and `failed` and define them in prose as the reported outcome?
-
-Recommended: rename.
+Recommended: a.
 
 Answer:
 
-**D9. `asker.on_behalf_of`: required for an agent, optional, or left to a shared reader's policy?**
+**A4. The manifest's canonical encoding.** The Editor's edition allows a length-framed encoding or a fully specified JSON subset.
 
-Recommended: optional in the schema; a shared reader's policy may require it.
+- a. The JSON subset of the [contracts file](0001-contracts.md#the-canonical-manifest): strings, arrays and objects only, no numbers, members in a fixed order, entries sorted by bytes. Three independent constructions already agree on its vectors.
+- b. A length-framed binary encoding.
 
-Answer:
-
-**D10. Step alternatives: defer, and narrow the related-work note from "should not take Kairos" to "not yet"?**
-
-Recommended: yes.
+Recommended: a. The repository's writers already disagree on how to spell numbers (flyingrobots/parley-vous#293); the subset has none.
 
 Answer:
 
-## 4. Process
+**B2. The outcome names (revisits D8).** Both reviews object that `reported_succeeded` says the producer reported success, when the value is the reader's reading of several records: an `error`, a `startup.failed` or a non-zero `end` makes a run failed, and wins over an `end` of `0`.
 
-**D11. Who reviews the RFC before ADR 0010 is accepted?** For example: you alone, a Baker Street review, Codex.
+- a. Keep the ruled names, define them as "what the run's records in the window report, as the reader reads them", and send disagreeing records to `not_established` with `records_conflict` (Table 3b of the contracts file).
+- b. The same, with the names `recorded_succeeded` and `recorded_failed`.
+- c. Two fields: what the `end` record says, and whether the reader saw records against it.
 
-Answer:
-
-**D12. Push `og-compat-rfc` and open a pull request now?** It is local only.
-
-Recommended: yes, as a normal (non-draft) pull request for the documents.
+Recommended: a. Under spec §1.2a every record is what the program reports, so "reported" is the protocol's own word for it; the mapping table removes the case where the name was false.
 
 Answer:
 
-**D13. File the gated tasks (T1 to T9 of the task plan) once ADR 0010 is accepted,** or show you each draft first?
+**B3. An addition to the Law of Non-Overstatement.** The ruled text forbids a *stronger* claim. It does not forbid one that is neither stronger nor weaker, and it defines "stronger" for no vocabulary.
 
-Recommended: show the drafts first.
+- a. Add the sentence and the orders of RFC 0001 C10 (Table 0a).
+- b. Leave the Law as ruled.
+
+Recommended: a.
 
 Answer:
 
-**D14. File an issue for the release-check fixtures failing under a global `tag.gpgsign true`?** Five tests fail on this machine for that reason; the fix is one `-c tag.gpgsign=false` in `scripts/release-fixtures.ts`.
+**B4. The lens carries no "Support".** C2 says an observation MUST declare its support: claim targets, evidence references, obligations and their status. Nothing proposed for the first-release lens carries that.
 
-Recommended: yes; I draft it and you approve.
+- a. Say so: the first-release lens lists records and states coverage and loss, and assesses no claim. Support is what an attester's records carry (ADR 0008).
+- b. Add a minimal `support` member to the lens now.
+
+Recommended: a. A member designed before any program assesses a claim is the thing `AGENTS.md` forbids calling settled.
+
+Answer:
+
+**B5. A member that says the authorized scope may be smaller than the one asked for.** A consumer cannot otherwise tell "nothing lost in window W" from "nothing lost in the part of W you may see".
+
+- a. Add `authority.narrowing` (`none` or `possible`), a function of the policy alone.
+- b. Do not add it; rely on the policy's id.
+
+Recommended: a.
+
+Answer:
+
+**B6. Where does an expected receipt identity come from?** C9 says a reuse must check an expected commitment, and that recomputing a digest is identification, not verification. D6 rules out an in-band seal. No writer records a receipt's identity when it closes, and nothing serves a cached answer today.
+
+- a. State that `cache.hit.receipt_id` identifies the bytes that were served, for whoever reads the hit later, and that checking before serving binds only a server that holds a commitment from elsewhere (its own index, a capsule manifest, an attester's record). The first release ships no server.
+- b. Have a writer record its receipt's identity somewhere outside the receipt when it closes, as the expected commitment.
+
+Recommended: a. Option b is a new store and a new write on every run.
+
+Answer:
+
+**B7. `local-user`.** Three things.
+
+- i. Two hosts share the id `local-user` with different configured sources. Should the policy reference on a lens bind the sources? Recommended: no new member; the lens already names its sources in `evidence.sources`.
+- ii. `on_behalf_of` under `local-user` is an agent using the user's own access for someone else. Refuse it, or record it as asserted? Recommended: record it as asserted, which is what D9 rules.
+- iii. What does a read use when no policy is named? Recommended: `local-user`, written on the query and the lens, as the default budget is today.
+
+Answer:
+
+**B9. Retention subjects.** A retention record that names each subject by run and commitment is an index of what was deleted.
+
+- a. Exact subjects, with the commitment omitted where the retention policy says so.
+- b. Counts only.
+
+Recommended: a. A count cannot settle a reference to a removed receipt.
+
+Answer:
+
+## Process
+
+**P1. A second review round?** Both reviews read the Editor's edition as received. Neither has read the reconciled text.
+
+Recommended: yes, both, on the pull request, before it is marked ready.
+
+Answer:
+
+**P2. The fixture issue.** The draft is [here](0001-fixture-signing-issue-draft.md). File it as drafted, change it, or drop it?
+
+Answer:
+
+**P3. The tasks.** The drafts are in the [task plan](0001-task-plan.md). Nothing is filed. After ratification: file as drafted, or change first?
 
 Answer:

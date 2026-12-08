@@ -1,560 +1,699 @@
 # RFC 0001: Parley-vous: Observer Geometry Compatibility and Evidence Semantics
 
-Status: **draft for review**, 2026-12-07. Nothing here is ratified. No schema, spec text or package changes with this document. The decision it asks for is [ADR 0010](../adr/0010-observer-geometry-compatibility.md), status proposed. The work it would cause is the [proposed task plan](0001-task-plan.md), none of which is filed.
+- **Status:** Editor's edition, reconciled against the repository. **Proposed; not ratified.**
+- **Date:** 2026-12-07
+- **Supersedes:** RFC 0001, draft for review, 2026-12-07 (commit `66840e90`)
+- **Decision:** [ADR 0010](../adr/0010-observer-geometry-compatibility.md), status proposed
+- **Companions:** [reconciliation report](0001-reconciliation.md), [field-level proposals and identity contracts](0001-contracts.md), [task plan and traceability](0001-task-plan.md), [decisions](0001-decisions.md)
+- **Release gate:** flyingrobots/parley-vous#224 and the schema-freezing portion of PR #363
+- **Principle:** Claim only as supported.
 
-This RFC answers one question: what must Parley-vous say and carry, before any `parley-vous.*` schema is released, so that a receipt and a reader's answer are lawful objects in Observer Geometry and stay lawful as stronger systems start writing through the same protocol.
+The text is the owner's Editor's edition. Every change made to it in reconciliation carries a mark, **[Δn]**, and is listed in [section 13](#13-changes-made-to-the-editors-edition). An unmarked sentence is the Editor's edition's own. A mark of the form **[A1]** or **[B2]** points at a choice returned to the owner in the [decisions file](0001-decisions.md#returned-to-the-owner); the text beside it is a proposal and not a ruling.
 
-## Contents
+This document specifies the semantic foundation of Parley-vous, the vocabulary that must exist before its first coordinated release, and the additional obligations of optional evidence capabilities. It does not itself change schemas, accept an ADR, authorize implementation, or certify conformance.
 
-- [Summary](#summary)
-- [What was checked, and what was not](#what-was-checked-and-what-was-not)
-- [The principle](#the-principle)
-- [Layers](#layers)
-- [Core semantics](#core-semantics)
-- [Capabilities](#capabilities)
-- [What has to land before a schema is first released](#what-has-to-land-before-a-schema-is-first-released)
-- [Privacy](#privacy)
-- [Conformance cases](#conformance-cases)
-- [Reconciliation with work in flight](#reconciliation-with-work-in-flight)
-- [Deferred](#deferred)
-- [Questions for the owner](#questions-for-the-owner)
-- [Sources and limits](#sources-and-limits)
+## 1. Summary
 
-## Summary
+Parley-vous already has a fundamental epistemic boundary: a receipt is a record, not a proof. This RFC extends that boundary to readers, cross-run relations, projections, custody, and result reuse.
 
-Parley-vous already holds the boundary Observer Geometry cares about most: a receipt is "a record, not a proof" (spec §1.2a). What it lacks is the same discipline on the reading side and between runs. A reader's answer does not say what history the reader held, so it can report "nothing left out" after failing to open a receipt. Two runs relate only by wall-clock time. Deletion leaves no record. A projection names itself and not what it removed.
+A Parley-vous participant may communicate ordinary testimony, incomplete evidence, or evidence backed by stronger verification. The protocol must preserve those distinctions. A compatible Bash script need not become an Echo runtime; an Echo witness must not be reduced to an unsupported assertion of success.
 
-This RFC proposes twelve core rules, one per ruling in the review that commissioned it, and six optional capabilities. The core rules are semantic: a shell script can satisfy every one of them by not claiming what it does not have. The capabilities carry the heavier obligations (causal provenance, reproducible observation, witnessed retention, attestation, verified footprints, deterministic replay) and are declared and tested one by one.
+There are twelve core semantic rules (C1–C12), six optional capabilities, and a freeze-critical set (F1–F16). The core applies to every component. Optional capabilities may be implemented later, but the released vocabulary, default behavior, and obligations must not force a later incompatible change to express them honestly.
 
-Most of the proposed fields are additive and could arrive in a minor version after the first release. Eleven changes cannot: each would be a major version of a released message under spec §4.5. [The freeze table](#what-has-to-land-before-a-schema-is-first-released) lists them. That list, and not the whole RFC, is what would gate the first release.
+The original draft correctly identified that required fields and closed-set changes become expensive after release. This edition additionally treats semantic changes, extension handling, and existing behavior that would violate the core as release-critical. A reserved name in prose alone is not an extensibility guarantee.
 
-Three of the rulings contradict decisions the owner recorded on 2026-12-05. They are listed under [Questions for the owner](#questions-for-the-owner) and are not resolved here.
+## 2. Evidence, release status, and limitations
 
-## What was checked, and what was not
-
-Table 1 records the release status the proposals depend on. It was checked on 2026-12-07 against `origin/main` at `e0551efa`.
+**[Δ1]** The checks below were run again on 2026-12-07, after the Editor's edition was written, against `origin/main` at `e0551efa` and the public registries. The commands and their output are in the [reconciliation report](0001-reconciliation.md#release-status).
 
 | Question | Finding | Evidence |
 | --- | --- | --- |
-| Is any `parley-vous.*` schema released? | No. All 17 are drafts at `1.0.0` | `schemas/released/` does not exist; `CHANGELOG.md` holds them under Unreleased |
-| Is any package published under the `parley-vous` name? | No | npm, PyPI and crates.io each answer "not found" for `parley-vous`; crates.io also for `parley-vous-core`; no `parley-vous` tag exists |
-| Is anything published at all? | Yes, under the former names | `@flyingrobots/parley-emit` 0.4.0 and `@flyingrobots/parley-read` 0.2.0 on npm, with GitHub releases through 2026-11-25. They emit `parley.*` ids, which are not versions of any `parley-vous.*` message (spec, History), and are to be deprecated (flyingrobots/parley-vous#225) |
-| Is a first release being prepared? | Yes | Draft PR flyingrobots/parley-vous#363 prepares schema snapshots and package pins for the coordinated release of flyingrobots/parley-vous#224 |
+| Released `parley-vous.*` schemas? | None; 17 drafts at `1.0.0` | No `schemas/released/`; schemas under Unreleased in `CHANGELOG.md` |
+| Packages published under the new name? | None | `parley-vous` is 404 on npm, PyPI and crates.io, as are `parley-emit-py` on PyPI and `parley-vous-core` on crates.io; no `parley-vous` tag exists |
+| Earlier public contracts? | Yes | `@flyingrobots/parley-emit` 0.4.0 and `@flyingrobots/parley-read` 0.2.0; legacy `parley.*` IDs; deprecation tracked by #225 |
+| First coordinated release? | In preparation | #224 is open; PR #363 is open and a draft |
 
-_Table 1. Release status of the contracts this RFC touches._
+Recheck every emitted schema, package, tag, public API and generated contract before implementation and immediately before freezing. Earlier public names do not become unreleased merely because the repository was renamed. If an affected contract is already public, follow its versioning and migration obligations; do not rewrite published history.
 
-So every change below is, today, a draft edit recorded under Unreleased. That stops being true for each message the moment #363 freezes it.
+The original author reviewed the research definitions and engineering sections, not their proofs, and compared the spec, SDL, and reference documentation. No mathematical theorem about Parley-vous is established here.
 
-What was not checked: the proofs in the Observer Geometry papers, and the behaviour of the reader and writer beyond their specification, SDL and reference documentation. [Sources and limits](#sources-and-limits) says what each claim rests on.
+**[Δ1]** One suspected defect is now confirmed. With one readable receipt and one unreadable receipt in the same directory, the TypeScript reader loads the first, records `receipt.unreadable` in `load.defects`, and writes a lens with `loss: {"bound":"none","excluded":0,"folded":0}`, no warning and exit status 0. This was run, not inferred (the script and its output are in the reconciliation report). `none` is defined as "nothing in the window was left out". The cause is that the lens counts loss from the records that reached the ranking (`packages/parley-vous/src/read/digest.ts`, `buildDigest`). The Rust core computes the bound the same way (`crates/parley-vous-core/src/read/lens.rs`); that was read, not run. No other suspected defect in this document has been reproduced, and each stays a risk until its case does so.
 
-## The principle
+## 3. The principle and layers
 
 **Claim only as supported.**
 
-Parley-vous does not implement Observer Geometry. It supplies the records a computation needs in order to take part in an evidence ecosystem that obeys it. A Bash script takes part without pretending to Echo's guarantees. Echo states its stronger guarantees through the same records without having them flattened into ordinary testimony. Two programs being compatible says nothing about their guarantees being equal.
-
-## Layers
-
-The proposal has three layers. Only the middle one is new as a named thing.
+Parley-vous is an interoperable protocol for accountable computation and observation. Observer Geometry supplies the conceptual foundation; Parley-vous supplies operational evidence contracts. Compatibility is not equality of assurance and is not a certification of all results a participant emits.
 
 ```mermaid
 flowchart TB
-  subgraph caps["Optional capabilities"]
-    c1["Causal provenance"]
-    c2["Reproducible observation"]
-    c3["Witnessed retention"]
-    c4["Evidence attestation"]
-    c5["Verified footprints"]
-    c6["Deterministic replay"]
+  subgraph caps[Optional evidence capabilities]
+    P[Causal provenance]
+    O[Reproducible observation]
+    R[Witnessed retention]
+    A[Evidence attestation]
+    F[Verified footprints]
+    D[Deterministic replay]
   end
-  core["Core semantics: mandatory for every writer, reader, doctor, projection and reuse mechanism"]
-  wire["Wire protocol: envelope, records, schemas, streams (spec sections 1 to 7)"]
-  caps --> core --> wire
+  caps --> Core[Mandatory core evidence semantics]
+  Core --> Wire[Wire protocol: envelope, messages, schemas, streams]
 ```
 
-_Figure 1. The three layers. A program conforms to the core by not overstating; it opts into a capability by meeting that capability's extra obligations._
+**[Δ2]** "Compatible" needs a meaning that can be checked. Table 0 traces each rule to the definition it draws on and says how closely. A component is Observer Geometry compatible, in this RFC's sense, when it contradicts no row marked *adopts* or *narrows*. That is the whole claim. No shipped text may say more than this table does.
 
-The core is not a profile a reader may decline. A reader that does not offer reproducible observation still may not report complete coverage it did not establish.
+| Rule | Research definition | Relation | What is and is not taken |
+| --- | --- | --- | --- |
+| C1, C7 | OG II: causal history is a partial order of events; clock time does not order it | Adopts | Occurrence is kept apart from content, and `t` never orders across runs |
+| C2 view, fold | OG I: the structural observer's projection, basis and accumulation | Analogy only | A view orders and a fold coarsens. The shipped reader keeps no memory between reads, so it has no accumulation |
+| C2 evidence manifest | OG II: the frontier, an antichain of maximal events | Not represented | A manifest lists what a reader held. Its holdings are not closed under causal predecessors, so it is not a frontier |
+| C3 loss entries | OG III: the ledger of carried, declared-loss, blocked and refuting atoms, relative to an obligation | Narrows | `unavailable`, `redacted`, `not_retained` and `unknown` are declared loss; `not_permitted` is blocked. `budget`, `folded` and `filtered` are the observer's own coarsening, which the ledger does not hold. Entries are relative to a scope, not to a claim's obligation. `invalid` is not a refutation of any claim |
+| C3 `none_in_scope` | OG III: an absence claim needs a negative witness relative to aperture and frontier | Narrows | The posture is relative to a listing (`coverage.basis`) and claims nothing a listing cannot show |
+| C4 | OG III: authority-blocked support | Narrows | Policy is applied before observation. No obligation is evaluated |
+| C5 | OG II: the footprint (reads, writes, deletes, anchors) and a footprint authority that never under-approximates | Narrows | Reads, writes and deletes, as testimony. Anchors and dependencies on absence are not represented, and nothing is an authority |
+| C6 | OG III: equivalence indexed by purpose | Not represented | `inv` names a declared question under a named derivation. It is not an equivalence of results |
+| C10 law | OG III: a report is sound when it is no stronger than what is justified; overreport | Narrows | The rule is adopted over the small orders this RFC declares (C10). No justified status is computed |
+| C10 dimensions | OG I: no exact scalarisation of an observer | Adopts | No single trust score |
+| Budgets | OG II: a budget whose failure is an obstruction | Analogy only | `budget` caps the size of an answer |
+| None | OG III: obligations, discharge, support statuses, witness debt, the degradation budget. OG I: aperture and degeneracy measures | Not represented | Nothing in the first release computes or carries them |
 
-## Core semantics
+_Table 0. What each rule takes from the research. "Adopts": the rule states the definition's distinction. "Narrows": the rule holds a weaker statement that the definition implies. "Analogy only" and "Not represented": no conformance is claimed._
 
-Each rule below gives the requirement, the field-level proposal, the invariants and the refusal conditions. Field names are proposals. Every JSON listing is illustrative: no program emits it.
+The core is not a profile a reader can decline. A component need not implement a capability, but it MUST NOT claim its guarantees without meeting the associated obligations. When a component emits a core field, it is bound by its semantics even if it does not advertise an advanced capability.
+
+Normative language in C1–C12 and the freeze gate is proposed for adoption by ADR 0010. Field spellings and examples are design targets, not claims about existing schemas. The implementation work must specify exact types, cardinality, legal combinations, defaults, extension behavior, and test vectors before the freeze. Any change that weakens an accepted semantic requirement requires an explicit decision, not an implementation convenience.
+
+## 4. Core semantics
 
 ### C1. Content identity is not occurrence identity
 
-**Rule.** Equal content **MUST NOT** establish causal origin. Content equality may support discovery, de-duplication and a candidate association, and a reader **MUST** label such an association as a candidate.
+**Rule.** Equal content MUST NOT establish causal origin. Content equivalence may support discovery, deduplication of bytes, and candidate association. A candidate association MUST remain distinguishable from an asserted or independently supported provenance relation.
 
-Parley-vous distinguishes the identities in Table 2. None substitutes for another.
-
-| Identity | Answers | Carrier today | Proposed |
-| --- | --- | --- | --- |
-| Run | Which execution? | `run` | Unchanged |
-| Event | Which event in that execution? | `(run, seq)` | Unchanged |
-| Value occurrence | Which production or observation of a value? | None | `(run, seq, slot)`: the record that bound the value and its slot within that record |
-| Content | Which bytes? | `sha256` on an input or sidecar | Unchanged |
-| Invocation | Which declared question? | `inv` | Unchanged, with its derivation named (C6) |
-| Receipt evidence | Which receipt bytes? | None; `cache.hit` names a file path | A receipt identity (C9) |
-| Evidence set | Which collection of evidence did a reader hold? | None | An evidence-set identity (C2, C9) |
-
-_Table 2. The identities and where each lives._
-
-**Fields.** An input descriptor gains an optional `from`, naming one output occurrence:
-
-```json illustrative
-{"path": "build/tokens.json", "role": "configuration", "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
- "from": {"run": "01JD3KP5W2X8Y4Z1A7B3C9D6E2", "seq": 7, "slot": "tokens"}}
-```
-
-An input descriptor also gains an optional `origin` with two values. `external` says the producer is outside any Parley-vous history, which is a root and not a defect. Absent, with no `from`, the producer is simply unstated.
-
-**Invariants.**
-
-- `from` is a claim the consumer makes. A reader that resolves it reports four separate facts: the target exists, the target's content digest equals the consumer's, the target's run ended before the consumer's `receipt.inputs` by a stated order, and nothing more.
-- A reader **MUST NOT** add a producer the consumer did not name. Two runs that wrote identical bytes stay two occurrences.
-- `from` **MUST NOT** enter `inv`: two runs of one question fed by different producers of the same bytes are one question.
-
-**Refusals.** A `from` whose target is not held is reported as unresolved, never dropped and never as false. A `from` whose target holds different content is a typed contradiction.
-
-### C2. A reader's answer is an observation
-
-**Rule.** A digest, summary, ranking or audit is a computation over history and **MUST** be recorded as one, with its own provenance. The lens **MUST** separate the eight things in Table 3.
-
-| Part | Question it answers | Lens today | Proposed |
-| --- | --- | --- | --- |
-| Question | What was asked, by whom, for whom, for what purpose? | `asker`, `view`, `query` | Add `asker.on_behalf_of` (C4) |
-| Authority | What evidence was allowed to influence the answer? | None | `authority` (C4) |
-| Evidence | Which identifiable history was available? | `window` only | `evidence` |
-| Plan | Which projection, native representation, accumulation rule and budget? | `view`, `fold`, `window`, `budget` | Add `window.axis` (C7); name the reader's rule versions |
-| Examination | Which part was actually examined? | None | `coverage` |
-| Reading | What answer was produced? | `records`, `runs` | Unchanged |
-| Support | What justifies it? | `records` by `(run, seq)` | Add the status target (C10) |
-| Residual | What stays unknown, unavailable or unrepresented? | `loss.excluded`, `loss.folded` | The typed ledger of C3 |
-
-_Table 3. What a lens must keep apart._
-
-Observer Geometry uses "basis" for an observer's native set of distinctions. This RFC therefore calls the reader's historical holdings `evidence` and never `basis`, so one schema word does not carry two meanings.
-
-**Fields.**
-
-```json illustrative
-{"evidence": {"stable": false,
-              "id": {"over": "evidence-set/1", "alg": "sha256", "hex": "3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855b"},
-              "sources": [{"kind": "receipts", "location": "repository", "bundles": 41},
-                          {"kind": "stream", "location": "state", "segments": 3}]},
- "coverage": {"scope": "evidence", "examined": "partial"}}
-```
-
-- `evidence.id` is the evidence-set identity of C9: a digest over the sorted list of what was loaded, each entry a run, its copy kind and its receipt identity or the token that it has none.
-- `evidence.stable` is `true` only when the reader established that the set did not change while it was read. A reader that enumerated files while writers were active says `false`.
-- `evidence.sources` names kinds and logical locations, not absolute paths, which belong in the read's own receipt and are subject to §5.3.
-- `coverage.scope` names what "complete" would mean: `evidence` (everything the reader was authorised and able to hold), never the world.
-
-**Invariants.**
-
-- A lens **MUST NOT** claim `coverage.examined: "whole"` when any source failed to load, any line was held back, or `evidence.stable` is `false` and the reader cannot show the change was outside the window.
-- The reader's own receipt is the record of the observation. The observer is also observable: a read of reads is an ordinary read.
-- A result is built from records, never from another result. This is already the lens's rule and stays.
-
-**Refusals.** A reader that cannot establish any evidence set (no location readable) declines as it does today, and says so; it does not answer with an empty reading.
-
-### C3. Loss is typed, scoped and relative to the purpose
-
-**Rule.** A reader that could not examine something **MUST NOT** conclude that nothing was omitted. Coverage, support and loss bounds are three separate statements.
-
-Table 4 gives the proposed categories. The spellings are not final.
-
-| Category | Meaning | Observer Geometry III ledger component |
+| Identity | Answers | Carrier |
 | --- | --- | --- |
-| `budget` | Not named because the budget cut it | Declared loss |
-| `folded` | Stood for by another run under the view's equivalence | Declared loss |
-| `filtered` | Outside the view's surface | Declared loss |
-| `unavailable` | Could not be retrieved: an unreadable file, a missing sidecar | Declared loss |
-| `invalid` | Failed decoding or validation: a quarantined or held-back line, a digest mismatch | Refuting |
-| `redacted` | Withheld by the producer under §5.3 | Declared loss |
-| `not_permitted` | Outside the reader's authority (C4) | Blocked |
-| `not_retained` | Known to have left custody (C8) | Declared loss |
-| `unknown` | Extent or cause cannot be established | None; forces `bound: unknown` |
+| Run | Which execution occurrence? | `run` |
+| Event | Which event within that occurrence? | `(run, seq)` |
+| Value occurrence | Which specific production or observation? | `(run, seq, slot)` |
+| Content | Which bytes? | Raw `sha256` commitment |
+| Invocation | Which declared question, under which derivation? | `inv` + `inv_derivation` |
+| Receipt evidence | Which exact framed receipt bytes? | Typed `receipt_id` (C9) |
+| Evidence basis | Which authorized inventory and acquired evidence did the reader hold? | Typed manifest identity (C2, C9) |
+| Derived copy | Which distinct representation or projection? | Typed artifact identity and derivation (C11) |
 
-_Table 4. Proposed loss categories._
-
-**Fields.** `loss` keeps `excluded` and `folded` and gains `by`, a map from category to a count, and a changed `bound`:
-
-| `bound` | Meaning |
-| --- | --- |
-| `none_in_scope` | Every record of the stated coverage scope was examined and is named. Requires `coverage.examined: "whole"` |
-| `count_only` | Counts are known and nothing else is. The count does not bound significance: one withheld record can matter more than fifty |
-| `unknown` | Not even the counts are established |
-
-_Table 5. Proposed values of `loss.bound`._
-
-**Invariants.**
-
-- `none` is retired. It could be read as "no loss" or as "no established bound", and those are different states.
-- A count is a count. The lens **MUST NOT** present it as a bound on what the answer can no longer support. This is already the SDL's wording and becomes the spec's.
-- Categories whose disclosure C4 forbids are not reported as separate counts; see C4.
-
-**Refusals.** None. Loss is reported, not refused.
-
-### C4. Authority precedes observation
-
-**Rule.** Evidence a reader is not authorised to use **MUST NOT** influence its answer: not the selection, the grouping, the order, a count, an identifier, the wording, or which error is returned. Disclosure is a second, separate constraint on what the answer reveals about itself. Evaluate-then-redact is non-conforming.
-
-Authorisation, focus, projection, purpose and disclosure are five different things: what evidence may influence the answer, what region the question is about, what distinctions the answer can represent, why it is asked, and what may be said about how it was produced.
-
-**Fields.**
+**Fields.** Add optional `from` and `origin` to input descriptors, and define output occurrence slots in `receipt.outputs` in the initial release. A slot MUST uniquely identify one output within its event. The reference is a claim by the consumer, not a proof of its own truth. **[A3]** A consumer that reads an output before the producer has written the record that reports it cannot know that record's `seq`, which is assigned when the line is written (spec §1.3). The [contracts file](0001-contracts.md#shared-shapes) therefore proposes a slot unique within the run, with `seq` optional. The choice is the owner's.
 
 ```json illustrative
-{"asker": {"tool": "claude-code", "on_behalf_of": "james", "task": "PV-437"},
- "authority": {"policy": "local-user", "disclosure": "full"}}
+{
+  "path": "build/tokens.json",
+  "role": "configuration",
+  "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "from": {"run": "01JD3KP5W2X8Y4Z1A7B3C9D6E2", "seq": 7, "slot": "tokens"}
+}
 ```
 
-- `asker.tool` stays the acting program. `asker.on_behalf_of` is the principal it acts for, supplied and never inferred. An agent acting for a person is not that person.
-- `authority.policy` names the rule the reader applied. `local-user` is the one policy this RFC defines: everything the invoking operating-system user can read. A shared reader **MUST** name a policy of its own and **MUST NOT** inherit `local-user` silently.
-- `authority.disclosure` says whether the lens reports blocked evidence. Under anything other than `full`, `not_permitted` is not counted in `loss.by`, blocked sources do not appear in `evidence.sources`, and `loss.bound` is at most `count_only`.
+`origin: "external"` declares a root outside the modeled provenance history, not a claim that no producer exists anywhere. Absence of both fields means origin unstated. `from` and `origin: "external"` MUST NOT contradict one another. **[Δ3]** They are mutually exclusive on one descriptor, as `sha256` and `error` already are; `from` may accompany `error` (the consumer names what it tried to read) and may name only an output that carries a digest. A composite value may name distinct constituent inputs or a separately recorded production; a single occurrence reference does not silently represent an arbitrary multi-source derivation.
 
 **Invariants.**
 
-- Under a restricting policy, every count in the lens is computed over the authorised surface only.
-- These fields are query context and a record of what the reader did. They grant nothing, as §1.2a already says of `observer` and `purpose`. Enforcement belongs to the reader's host.
-- The protocol does not promise resistance to side channels (timing, cache behaviour) that an implementation has not demonstrated.
+- Separate reference declaration, target resolution, digest/size consistency, causal consistency, and evidential support for actual consumption. A successful resolution does not prove that the bytes were actually consumed.
+- A reader MUST NOT invent a producer from a digest match, even if exactly one matching producer is currently visible.
+- A producer's `end` need not precede its consumer. A pipeline can consume a produced occurrence while the producing run is still active. The relation concerns production and consumption occurrences. A record binding an occurrence may be emitted later than the underlying effect; its emission time must not be substituted for the effect time. Stronger temporal claims require their own support.
+- Incidental producer occurrence identity MUST NOT enter a content-based `inv` derivation merely because `from` is present. If origin itself changes the computational question, declare the relevant origin as an explicit semantic dependency under C6.
+- Deduplicating bytes does not deduplicate distinct run or value occurrences.
 
-**Refusals.** A shared reader that cannot establish its policy refuses before loading. The refusal is the same whether or not blocked evidence exists.
+**Refusals and limitations.** An absent target is unresolved, not automatically false. A resolved mismatching digest is a contradiction of the claimed content relation. **[Δ4]** An unauthorized target MUST NOT be opened, and MUST resolve exactly as a target that does not exist would. A writer MUST NOT emit `from`, or the invocation link of C7, naming an occurrence outside the disclosure scope configured for its own receipt; absence then means unstated. A run id carries its creation time, so a reference discloses when the named run began. A cyclic causal assertion is not admitted as a valid causal relation (C7).
 
-### C5. Declared, observed and verified footprints are three objects
+### C2. An observation is a first-class derived evidence artifact
 
-**Rule.** A program's statement of what it may touch, a record of what was seen to be touched, and a check that established it are separate and **MUST NOT** be reported as one another.
+**Rule.** A digest, summary, ranking, or audit is a computation over evidence. Its result MUST declare its question, authority, evidence basis, observer plan, examination, reading, support, and residual. A reader MUST NOT substitute paths or a wall-clock interval for evidence identity.
 
-| Footprint | Meaning | Carrier |
+| Coordinate | Meaning |
+| --- | --- |
+| Question | Asker, principal if applicable, purpose, focus |
+| Authority | Policy and effective authorization/disclosure context (C4) |
+| Evidence | Authorized sources, inventory, acquired artifacts, defects, snapshot posture |
+| Plan | Projection/view, native representation, fold (a coarsening; the shipped reader has no accumulation) **[Δ5]**, window axis, budget, relevant versioned rules |
+| Examination | What was actually evaluated and whether the declared scope was covered |
+| Reading | The returned records, runs, or derived answer |
+| Support | Claim targets, admitted evidence references, obligations and their status. **[B4]** No member of the first-release lens carries this row: the lens lists records and states coverage and loss, and assesses no claim about them. Whether that is acceptable, or a minimal `support` member is added now, is returned to the owner |
+| Residual | Losses, unknowns, and limitations (C3) |
+
+Reserve the word `basis` for the observer's native distinctions where used in its mathematical sense. Use `evidence` for the reader's historical holdings.
+
+**Fields.** `lens.evidence` and `lens.coverage` are required. Evidence identity and reproducibility are not the same thing. Evidence identity names a manifest when one can be constructed and lawfully disclosed; it may name an incomplete acquisition. A tagged posture distinguishes `identified`, `unidentified`, and policy-based `withheld`. `id` is required for `identified` and absent for the other variants. A stable snapshot is a separate property, not implied by a manifest digest. **[Δ7]** `identified` names the reader's manifest. It does not name the evidence: two different unreadable files give one manifest, so equal identities do not show equal evidence. Asserting a stable snapshot requires naming the mechanism that established it, and the first release defines none, so a first-release reader MUST state `unknown`.
+
+Illustrative shape (digest omitted because the example is unidentified):
+
+```json illustrative
+{
+  "evidence": {
+    "identity": "unidentified",
+    "stable": "unknown",
+    "sources": [{"kind": "receipts", "location": "repository"}]
+  },
+  "coverage": {
+    "scope": "authorized_query_window",
+    "inventory": "unknown",
+    "examined": "partial"
+  },
+  "loss": {
+    "bound": "unknown",
+    "by": [{"kind": "unavailable", "unit": "receipt", "quantity": "unknown"}]
+  }
+}
+```
+
+The final SDL MUST express these distinctions, not necessarily these precise spellings. `stable` has established-stable, established-unstable, and unknown postures (a Boolean with an explicit unknown alternative is acceptable). `coverage.inventory` describes completeness of the authorized inventory within the stated focus/window. **[Δ6]** It MUST state what it rests on (`coverage.basis`). The only basis the first release defines is a listing made at acquisition. A listing shows what was present when it ran; it is not a witness that nothing else existed. Every coverage and loss posture is therefore relative to the stated basis, and under `listing` none of them is a claim about units a listing cannot show. `coverage.examined` describes examination of that scope. The scope MUST be identified independently of successful loading; redefining the scope as only what loaded is forbidden when the query asked for a wider scope.
+
+**Manifest.** Define a versioned, immutable evidence manifest before release (C9). **[Δ9]** The exact encoding proposed, with three independently built sets of vectors, is in the [contracts file](0001-contracts.md#the-canonical-manifest). A manifest is not a causal frontier. By default only its identity is written; the manifest body is kept only where a policy says so, because it is an inventory of what the asker held. The manifest binds the authorized source scope and source snapshot/position where established, source units and copy kinds, identities of acquired artifacts (including incomplete and projected artifacts), and permitted acquisition or enumeration defects. Unknown inventory or content MUST be explicit; a generic "no receipt identity" token is not an identity for different byte sequences. Logical locators are not commitments. A manifest containing an explicit acquisition failure is a manifest of partial acquisition, not a claim that the failed content is known.
+
+The query, effective policy context, reader version, projection and accumulation versions, budget semantics, and any other result-influencing inputs MUST be recorded in the observation plan if reproducibility is claimed. A basis identity alone does not identify the answer.
+
+**Invariants.**
+
+- `examined: whole` requires an established inventory for the named scope, successful examination of all required evidence in that scope, and no unresolved condition that could change the claim. An unreadable expected receipt, a possibly relevant quarantine, or an unestablished snapshot prevents a whole-scope claim. **[Δ8]** A defect may be set aside only when coordinates that can be read without the defective content place the unit outside the scope, and the exclusion is itself recorded. An unreadable receipt has no readable `t`, so it is never outside a `writer_t` window.
+- A stable snapshot may be incomplete; an unstable enumeration may still yield a particular materialized collection. Neither licenses a claim of complete history.
+- A reader can compute from a fixed authorized materialization even if the live source changes later. A before/after listing, matching timestamps, or absence of detected changes is not by itself proof of snapshot consistency.
+- Readers MUST surface relevant load defects, missing units, sidecar defects, and unknown inventory instead of returning a misleading empty result.
+- The reader's own receipt records the observation. Reading observations as evidence is allowed when admitted as derived artifacts with their provenance and limitations; they never silently substitute for the original records.
+- A disclosed basis MUST obey C4. Withholding its identity or manifest for policy reasons does not confer reproducibility on the disclosed answer.
+
+**Refusals.** If no authorized evidence source can be established, decline or emit a typed unsupported/undetermined answer with no unsupported negative claim. Distinguish an established empty authorized scope from failure to establish the scope. Do not assert absence of events beyond the scope.
+
+### C3. Coverage, support, and loss are distinct
+
+**Rule.** Loss MUST be typed, scoped, and relative to the declared observation. An inability to examine evidence is not evidence of its absence. Counts are not bounds on semantic distortion.
+
+| Loss category | Meaning |
+| --- | --- |
+| `budget` | Required examination or representation cut by the budget |
+| `folded` | Distinctions represented through a declared aggregation/equivalence |
+| `filtered` | In-scope evidence omitted by a purpose/view rule |
+| `unavailable` | Required evidence could not be retrieved or opened |
+| `invalid` | Evidence failed decoding or a specified validation obligation |
+| `redacted` | Information withheld in the producer's or derived representation |
+| `not_permitted` | Authority prevented an operation, disclosable only under C4 |
+| `not_retained` | Evidence known to have left specified custody |
+| `unknown` | Extent or cause of a material limitation is not established |
+
+Do not map these mechanically to Observer Geometry support statuses. Invalid evidence may be refuting evidence about a validation claim, but it need not refute the object claim the reader was investigating. A category describes a limitation; a support status concerns a named obligation.
+
+**Fields.** `loss.by` is required in the first release. A ledger entry names its cause, unit, quantity posture (exact count or unknown; permitted bounded quantities may be added under a defined contract), and scope where necessary. A known zero differs from unknown. The ledger MAY contain multiple units and overlapping causes; counts are not summed unless the contract establishes a disjoint, common-unit partition. If the existing `excluded` and `folded` aggregates remain, they MUST be precisely defined derived summaries and must not imply more than the ledger. They may be omitted or explicitly unknown if their quantity is not established; do not use zero as a placeholder.
+
+| `loss.bound` | Meaning |
+| --- | --- |
+| `none_in_scope` | Established inventory, whole examination and an empty `loss.by`; not a claim about anything outside the stated scope or beyond the stated basis **[Δ10]** |
+| `count_only` | Established inventory, and every entry's quantity exact in a named unit; no semantic distortion bound is established **[Δ10]** |
+| `unknown` | A material loss or its extent is not established, or the report cannot justify either stronger posture |
+
+**[Δ10]** The three postures follow from the inventory, the examination and the entries by one decision table, which is in the [contracts file](0001-contracts.md#parley-vouslens) (Table 3a) with the entry each existing load defect becomes (Table 3). A fold or a budget cut is an entry, so a folded or cut answer is never `none_in_scope`. An empty `loss.by` is a claim that nothing was lost, never a default.
+
+Retire `none`. Do not report `none_in_scope` merely because every record read was named, if a projection, fold, material defect, unknown inventory, or in-scope omission remains. A focus/window can narrow the query's scope explicitly before evaluation; a later projection cannot retroactively narrow coverage to hide a loss. `count_only` never establishes that the answer is approximately correct.
+
+A policy that restricts disclosure is not, by itself, evidence of missing authorized records. If the authorized scope is complete and a no-loss assertion about that scope is itself permitted, `none_in_scope` remains possible. Conversely, restricted reporting MUST NOT yield a stronger public posture by hiding an authorized material limitation. When disclosure forbids detail, use a permitted coarse/unknown posture or withhold the dependent conclusion.
+
+**[Δ11]** A `not_permitted` entry MUST be a function of the query and the effective policy alone. It is present in every answer to that query under that policy, it carries no count, and it names only what the policy permits naming. A refusal by the operating system to open a file in an authorized source is `unavailable`. Without this, the entry would itself be the leak C4 forbids.
+
+**Refusals.** Loss alone is not necessarily grounds to refuse. A claim whose required support was lost or cannot be lawfully described MUST be weakened or refused under C10. A reader MUST NOT manufacture a reason or count to fill an unobservable ledger entry.
+
+### C4. Authority precedes observation; disclosure is independent
+
+**Rule.** Evidence not authorized to influence an answer MUST NOT influence its selection, grouping, ranking, ordering, counts, identifiers, wording, error choice, or other declared result fields. Evaluate-then-redact is non-conforming. Disclosure separately constrains the output of the authorized computation.
+
+Authorization, focus, projection, purpose, and disclosure are five distinct coordinates. Permission to query a scope does not imply permission to learn all metadata about that scope or the excluded universe.
+
+**Fields.** `query.authority` and `lens.authority` are required. They distinguish requested context from the effective context applied by the host. Record a policy identity/version and a disclosure posture; a shared reader also needs an authenticated effective principal/delegation context where required by policy. A context reference may be opaque or withheld if disclosure requires it. `asker.tool` names the acting program. `asker.on_behalf_of` is optional and represents an asserted principal; the host MUST NOT treat it as an authenticated delegation grant. **[Δ16]** It is recorded as asserted and unauthenticated, and it never appears in `authority`. The effective principal comes only from the host's authentication. Every policy other than `local-user` MUST authenticate the principal, and on a mismatch the read is refused before observation. Shared-reader policies MAY require authenticated delegation and reject missing or mismatched claims.
+
+```json illustrative
+{
+  "asker": {"tool": "agent", "on_behalf_of": "principal-17"},
+  "authority": {
+    "policy": {"id": "local-user", "version": "1"},
+    "disclosure": "authorized_scope"
+  }
+}
+```
+
+`local-user` is an explicitly selected local policy, not an assertion that OS readability authorizes every file for every purpose. Host configuration MUST delimit admitted sources and disclosure; OS access is an upper bound on access, not a grant created by the protocol. A shared reader MUST NOT silently fall back to this policy. **[B7]** Three things about `local-user` are returned to the owner: whether its identity must bind the host's configured sources (two hosts share the id `local-user` with different sources); whether `on_behalf_of` under `local-user` is refused or is a defined deputy mode; and what a read uses when no policy is named. **[B5]** A reviewer also showed that a consumer cannot tell an answer over the whole requested scope from one over a smaller authorized scope; the contracts file proposes a member `authority.narrowing`, fixed by the policy alone, to say which.
+
+**Invariants.**
+
+- Apply authority before loading or evaluating evidence for the requested observation. A trusted host may perform necessary access-control operations, but their internal results MUST NOT become unauthorized query inputs.
+- All public counts, manifest identities, source listings, references, loss entries, and errors are evaluated over admitted information and permitted disclosure. A `full` label never authorizes discovering or counting forbidden records.
+- A separately authorized policy-metadata observation may report permitted blocked-scope information; this does not authorize blocked payloads or linkage. No `not_permitted` count is produced by inspecting inaccessible records merely to count them.
+- For fixed query, effective policy and permitted inputs, adding or changing evidence outside the authorized surface MUST NOT change the disclosed semantic result. Policy-declared fixed withholding markers are allowed. An error or bound that changes only when a hidden record exists is a leak.
+- **[Δ12]** Stated so that it can be tested: let Auth(π, E) be the evidence that policy π authorizes in store E. For any two stores E and E′ with Auth(π, E) = Auth(π, E′), and any query, everything the reader emits on every channel (stdout, stderr, exit status, its own receipt, sidecars, cache and retention records) is identical, except the fields this specification lists as specific to the occurrence (the read's own `run` and `t`), whose values MUST NOT depend on anything outside Auth(π, E). Whether a unit is authorized MUST be decidable from attributes of its source, without opening its content; a unit whose authorization cannot be decided that way is excluded and uncounted.
+- **[Δ13]** Which variant of a field is written (a value, a withholding marker, `withheld`, an omitted locator, a present or absent reason) is a function of the effective policy alone.
+- **[Δ14]** A derived record (a lens, a manifest, a retention record, a cache record, a projection) is authorized to a principal only if every unit of evidence it was computed from, names or copies is. Otherwise it is projected first under C11.
+- **[Δ15]** A time budget makes timing part of the answer. Under a policy that can exclude evidence present in a source, a reader MUST refuse `budget.ms`, or report its expiry identically whatever caused it.
+- Disclosure constraints apply to the reader's own receipt, diagnostics, projections, cache references, and retention records. They apply to the presence or absence of an optional field, not just its value.
+- The protocol does not certify physical side-channel resistance (timing, resource use, cache state, etc.) without separate implementation evidence. A shared implementation MUST document such limits and MUST NOT claim stronger noninterference than tested.
+
+**Refusals.** If effective authority cannot be established, refuse before observation. An authorized query MUST NOT reveal whether an inaccessible target exists through its refusal. A required field that cannot be lawfully disclosed must use a defined non-disclosing variant, or the dependent observation/operation must be withheld; never fill it with a secret or fabricated value.
+
+### C5. Footprints are declared, observed, and verified separately
+
+**Rule.** What a program declares it may touch, what it or a witness reports having touched, and what a specified verifier establishes are different evidence objects. No one may be reported as another.
+
+| Footprint | Carrier | Assurance |
 | --- | --- | --- |
-| Declared | What the program says it may read, write and delete | `effects` on the `command` line (§4.3) |
-| Observed | What the run, or another witness, recorded | `receipt.inputs`; proposed `receipt.outputs` |
-| Verified | What a named check established | A separate record by the checker (ADR 0008), never a field of the producer's receipt |
+| Declared | `effects` on the command line | Permitted/intended pattern, not evidence of actual effects |
+| Observed/reported | `receipt.inputs` and `receipt.outputs`, with source and completeness posture | Testimony or instrumentation evidence, not automatically verified |
+| Verified | Separate check/attestation referring to exact evidence and obligation | Only what the named procedure establishes |
 
-_Table 6. The three footprints._
+Add `receipt.outputs` in the first release with optional emission by participants and a defined absence meaning. **[Δ17]** A completeness claim covers reads, writes and deletes at the paths the run names. It does not cover anchors or dependencies on absence (Table 0), so `claimed_complete` is not a footprint authority and MUST NOT be used as one. An output whose content was observed and whose digest would confirm a guess of short or predictable bytes may state `withheld` in place of the digest and size, which is distinct from `unknown`. Add `complete` at the footprint-record level, not separately on each input descriptor. Distinguish `claimed_complete`, `known_partial`, and `unknown`. A producer's own completeness claim is testimony. A verifier's finding is a separate check, even when the producer supplies proof material.
 
-**Fields.** A new draft message, `parley-vous.receipt.outputs`, symmetric to `receipt.inputs` and settled before `end`:
+Illustrative output payload:
 
 ```json illustrative
-{"event": "receipt.outputs", "t": 1795326412390, "seq": 6, "run": "01JD3KQ8Z6V9X2M4N7P1R3T5W8",
- "outputs": [{"slot": "tokens", "path": "build/tokens.json", "op": "produce", "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "bytes": 18422},
-             {"slot": "stale", "path": "build/old.json", "op": "delete"},
-             {"slot": "index", "path": "build/index.json", "op": "modify", "state": "unknown"}],
- "complete": "claimed",
- "_schema": {"id": "parley-vous.receipt.outputs", "version": "1.0.0"}}
+{
+  "outputs": [
+    {"slot": "tokens", "path": "build/tokens.json", "op": "produce", "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "bytes": 18422},
+    {"slot": "stale", "path": "build/old.json", "op": "delete"},
+    {"slot": "index", "path": "build/index.json", "op": "modify", "state": "unknown"}
+  ],
+  "complete": "known_partial"
+}
 ```
 
-- `op` is `produce`, `modify` or `delete`. A deletion is a transition to absence and carries no content digest.
-- `state: "unknown"` records an effect whose extent the run could not determine, which is the honest record of a write interrupted by a failure.
-- `complete` is `claimed` or `unknown`, on `receipt.outputs` and, new, on `receipt.inputs`. `claimed` is the program's own statement that the list is the whole footprint. There is no third value a producer may set: `verified` is never self-asserted.
+An output occurrence with known content has a digest of the actual observed bytes, not intended bytes. A deletion describes an observed transition to absence at a named coordinate/scope; it carries no new-content digest (a prior content reference MAY be supported separately). An attempted but unconfirmed effect must be distinguishable from a completed effect. `state: unknown` does not assert a particular resulting value. Slot uniqueness and legal field combinations MUST be validated.
 
 **Invariants.**
 
-- A failed run still settles `receipt.outputs` for the effects it knows of. Failure does not unwrite a file.
-- Assurance is per obligation, not an ordinal trust level. A signature can establish authorship without establishing footprint completeness.
-- Bookkeeping writes (the receipt, its sidecars, the ignore file) stay in `effects.bookkeeping` and out of `receipt.outputs`.
+- A component reporting actual effects MUST preserve known effects and unknown extents, including on handled failures. It MUST NOT treat failure as rollback unless rollback is supported by evidence.
+- A run that crashes may be unable to emit a terminal footprint. Missing outputs or a missing terminal event means unknown/incomplete, not no writes or a clean abort. An explicitly claimed empty complete footprint differs from omission.
+- Where a writer settles a footprint before `end`, it MUST ensure its asserted scope includes relevant subsequent effects or explicitly excludes them. Bookkeeping remains separately described in `effects.bookkeeping`; it cannot be hidden if relevant to a stated claim.
+- Bind digests to the bytes actually consumed or observed, or to a valid pinned snapshot/dependency commitment. Hashing a mutable file before or after an unbound read is not evidence that those bytes were read.
+- A declared upper bound on dependencies is not an independently verified footprint. A signature or another observer's report is not proof of completeness without a suitable verification procedure.
 
-**Refusals.** None at write time. A reader asked a question that needs a complete footprint reports the answer as underdetermined when `complete` is `unknown` or absent.
+**Refusals.** A basic producer can omit an unsupported footprint claim. A reader asked for a verified or complete footprint MUST distinguish claimed completeness, supporting verification, partial knowledge, and unknown. It must not grant reuse eligibility merely because `complete` says `claimed_complete`.
 
-### C6. `inv` has a limited, named meaning
+### C6. Invocation identity has a limited, versioned meaning; reuse is not replay
 
-**Rule.** `inv` identifies a declared computational question under a named derivation. It is not evidence of determinism, of semantic equivalence, or of eligibility for reuse.
+**Rule.** `inv` names a declared computational question under a particular derivation. It is not a proof of determinism, semantic equivalence, successful execution, or lawful reuse.
 
-**Fields.**
+**Fields.** Wherever `inv` is carried, its derivation identity/version MUST be available unambiguously. Add `inv_derivation` to the head and relevant invocation records in the initial contract. Require it when an `inv` is present; repeated carriers MUST agree. **[Δ19]** The SDL has five carriers of `inv`: the bootstrap line, the head, `receipt.inputs`, `cache.hit` and a lens's run section. Each gains the member. A fold or a lookup keys on the pair, never on `inv` alone; the reader folds on the bare value today. The three writers do not share one derivation today (flyingrobots/parley-vous#293 and the Python writer's member order), so each needs its own name until it runs on the core. The derivation contract defines tool identity, resolved question, dependency commitments, relevant execution context, serialization and digest procedure. A common derivation for all tools is not required now, but the derivation a tool uses MUST be named and defined before it claims interoperable comparison.
 
-- The receipt head and `receipt.inputs` gain `inv_derivation`, an `{id, version}` pair naming the derivation that produced `inv`. The core's is the one linked from §2.2.
-- A program that cannot declare a sound read footprint, that is, one whose declared inputs are a superset of what it reads, **MUST** omit `inv`. If it wants a diagnostic key it uses a differently named field, `fingerprint`, which no rule of §2.3 applies to.
+A producer MUST omit `inv` if it cannot establish a sound basis for declaring a read footprint that conservatively covers relevant dependencies under its derivation, or cannot bind the required dependency commitments. **[Δ18]** "Sound" here is the producer's own claim: the presence of `inv` is testimony that the declared read footprint covers the dependencies the derivation names, and is never evidence of that coverage. This includes undeclared environment/tool state, unbound mutable reads, and relevant secret inputs which cannot be lawfully committed. A producer may retain an explicitly weaker diagnostic `fingerprint` under a separately defined contract; it has no invocation-equivalence or reuse semantics. The first release need not introduce `fingerprint`.
 
-**Invariants.** Table 7 is the whole of what `inv` licenses a reader to say.
+For lookup before execution, the dependency basis used by the lookup must already be established under the reuse contract; a post-hoc footprint cannot retroactively justify a lookup. `inv` may be a sound declaration without a verified footprint, but the reuse decision MUST meet its own eligibility obligations.
 
-| Situation | Reading |
+| Comparison | Permitted statement |
 | --- | --- |
-| Same `inv`, same result | Agreement on the declared question |
-| Same `inv`, different result | An observed divergence; the digest does not pick the cause |
-| Different `inv`, same result | Content agreement across distinct declared questions |
+| Same comparable `inv`, same comparable result | Agreement on the declared question and result representation |
+| Same comparable `inv`, different comparable result | Observed divergence; no cause inferred merely from the digest |
+| Different comparable `inv`, same result bytes | Content agreement; identity keys differ |
 | No `inv` | Invocation equivalence not established |
-| `inv` under different derivations | Not comparable |
+| Different or unavailable derivations | No invocation-equivalence comparison unless a separately established translation permits it |
 
-_Table 7. What an `inv` comparison establishes._
-
-**Terminology.** Spec §2.3, §5.3 and §5.4 call serving a cached answer "replay". The research this protocol sits beside uses "replay" for deterministic re-execution. Table 8 fixes four words; the spec's "replay" becomes "reuse" throughout.
+No row independently proves determinism. Differences in derivation or declared inputs need not establish semantic inequivalence.
 
 | Term | Meaning |
 | --- | --- |
-| Re-execution | Running the computation again |
-| Replay | Reconstructing an execution or a state transition under a defined replay contract. A capability, not core |
-| Reuse | Returning a previously produced result |
-| Verification | Checking a stated claim against the evidence it requires |
+| Re-execution | Run the computation again |
+| Replay | Reconstruct an execution or state transition under a defined replay contract |
+| Reuse | Return a previously produced result |
+| Verification | Check a named claim against its evidence obligations |
 
-_Table 8. Four terms._
+Rename the cached-answer operation from replay to reuse throughout spec §§2.3, 5.3, 5.4, public reader/API names, examples, and documentation. Respect any already-published legacy API contracts. **[Δ20]** No component in the repository serves a cached answer or emits `cache.hit` today; what ships is the reader's ruling on whether a bundle would be eligible (`Replay`, `ReplayReason`, `Ruling`, `Bundle.replay`, `Load::replay_of`, the `replay_unavailable` counts). The rename gives that ruling a name that says how little it decides, and keeps it apart from a decision to serve.
 
-**Refusals.** A `cache.hit` **MUST NOT** state or imply that the computation ran again or that its effects were performed again. The existing two-sided eligibility rule is unchanged.
+**Refusals.** `cache.hit` MUST NOT assert or imply fresh execution or repeated effects. Preserve the existing two-sided redaction/secret eligibility rules. Missing/invalid commitments, unsupported derivations, unverified required conditions, disallowed disclosure, incompatible context, or missing required original evidence prevent reuse. Return typed reasons at the permitted disclosure level. A reuse operation is its own occurrence, not another copy of the original execution. **[Δ21]** A reuse lookup is an observation under C4: candidates are drawn only from evidence authorized to the effective principal, an unauthorized candidate is a miss that cannot be told from no candidate, and a typed refusal reason is given only about an authorized candidate.
 
 ### C7. Causality is not chronology
 
-**Rule.** Three relations between runs are separately identifiable, and a timestamp establishes none of them.
+**Rule.** Cross-run wall-clock order does not establish causality. Distinguish invocation, data, and knowledge relationships.
 
-| Relation | Says | Carrier |
+| Relation | Carrier | Claim |
 | --- | --- | --- |
-| Invocation | This run was started because of that record | `cause` on the bootstrap line and head (ADR 0006, option C) |
-| Data | This input is that output occurrence | `from` on an input descriptor (C1) |
-| Knowledge | This reader held that evidence when it answered | `evidence` on the lens (C2) |
+| Invocation | Optional `cause` on bootstrap/head per ADR 0006 option C | This invocation was initiated in relation to that event |
+| Data | Optional `from` on an input descriptor (C1) | This input derives from the named output occurrence |
+| Knowledge | Evidence manifest and plan on the lens (C2) | This observation used or held the named evidence under its stated scope |
 
-_Table 9. The three relations._
+Bring the minimal optional `cause` and `from` vocabulary into the first release. Reconcile bootstrap and head copies and reject contradictory assertions. This revises the implementation timing of ADR 0006, not the intended distinction between relations. **[A1]** ADR 0006's ruling goes further than timing: it names four relations (caused by, triggered by, derived from, correlated with) and says "do not collapse them into one `cause` field". The mechanism this rule adopts, a value the caller sets for the child it starts, carries one of the four: triggered by. The contracts file proposes naming the member `triggered_by`. ADR 0006 also lists what must be settled before its option C: how the value reaches a child without a stale value reaching a grandchild, that the link stays out of `inv`, the secret check, and how a fold treats two runs of one `inv` with different links. Those are acceptance criteria of the task. **[Δ22]** "Reject contradictory assertions" binds the writer, which MUST NOT emit two copies that disagree; a reader that finds them marks the conflict and keeps both. Full distributed graph traversal, causal slicing and cross-repository transport remain optional.
 
-**Spec text.** §1.3's "ordering across runs **MAY** use `t`" becomes: `t` is an observation of the writer's clock. Within a run, order is `seq`. Across runs, a reader **MAY** order by `t` for display and freshness and **MUST** name that order as its own; a statement that one run preceded, caused or fed another **MUST** rest on a `cause` or `from` reference.
+In §1.3, specify that `seq` orders records within a run, not necessarily the real-world times of every effect they describe. `t` records the writer's clock. Across runs it MAY define a named display or writer-reported temporal window, but MUST NOT establish happens-before or data dependence. Freshness conclusions need a defined clock/trust/uncertainty policy or remain writer-reported time observations. A causal reference is an asserted relation whose support is separately assessed; it is not a proof of the ordering just by appearing in a field.
 
-**Fields.** `QueryWindow` and `LensWindow` gain `axis`. One value is defined, `writer_t`. A stream's append position is a second axis a later version may name.
+**Fields.** Require `window.axis` on query and lens. **[Δ23]** `from` and `to` are required exactly when the axis is `writer_t`, so that a later axis can carry members of its own without retyping two integers. Define `writer_t` as the initial axis with explicit endpoint inclusivity, units, record versus run membership, and partial-run treatment. Specify the exact interpretation in the normative query reference before freeze. A later stream-order axis is allowed only under the actual versioning rules; a wall-clock axis never masquerades as a frontier.
 
-**Invariants and refusals.** A reader that builds any relation graph reports, as typed outcomes and never by silent repair: an unresolved reference; two different records under one `(run, seq)`; and a cycle. Discarding any of them would produce a cleaner history than the evidence supports.
+**Invariants and refusals.** A component resolving relationships MUST distinguish unresolved, conflicting, invalid and supported assertions. An unsupported causal cycle must not be admitted into the valid causal graph. Validate cycles at the level of the endpoints defined by each causal relation. Do not mix record-emission order with effect-occurrence order unless the relevant contract establishes that correspondence. A run-level graph may appear cyclic because runs stream data to one another. If an output occurrence can be reported after its consumption, the later report must not itself create a fictitious causal cycle. Distinct original records claiming the same `(run, seq)` with different authoritative content are a conflict. A declared transformed copy is not automatically such a conflict (C11). Preserve conflicting testimony without silently selecting a winner.
 
-### C8. Retention is a witnessed change of custody
+### C8. Retention is a witnessed, scoped custody transition
 
-**Rule.** Removing evidence is a new recorded event that states what left whose custody. It never claims that the evidence no longer exists anywhere.
+**Rule.** A component that intentionally removes retained evidence MUST record the custody transition, or refrain from claiming witnessed removal. No record of removal establishes global deletion, revocation of disclosure, or historical nonexistence.
 
-**Fields.** A new draft message, `parley-vous.receipt.retention`, written by the run that enforces the policy, in two lines:
+The core defines `receipt.retention` before freeze. Implement it for retention performed by the released Parley-vous components; alternatively, disable destructive protocol-managed retention in the first release until its obligations can be met. **[A2]** This reaches further than the reader work the reconciliation table names. Spec §5.1 is normative today ("MUST state a retention policy and SHOULD enforce it"), and all three writers delete receipt bundles in the ordinary life of a run, and history segments where a stream is configured, and record one `receipt.step` after the deletion. The Rust core already has a lock, an atomic move aside, a check before deleting and recovery of an interrupted pass (`crates/parley-vous-core/src/write/retain.rs`); the TypeScript and Python writers delete and then record. "Conform or disable" is therefore a choice about every writer's default behaviour, and is returned to the owner with a recommendation. Unmanaged external deletion remains possible and is reported as unavailable or unknown when evidence is missing. This is not a guarantee that the system controls every storage operation.
 
-```jsonl illustrative
-{"event":"receipt.retention","t":1795326412360,"seq":3,"run":"01JD3KS9T4U8V1W5X2Y7Z3A6B9","phase":"intended","policy":{"keep":"count","value":200},"custody":"repository","subjects":[{"run":"01JD3KP5W2X8Y4Z1A7B3C9D6E2","receipt_id":{"over":"receipt-bytes/1","alg":"sha256","hex":"3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855b"}}],"_schema":{"id":"parley-vous.receipt.retention","version":"1.0.0"}}
-{"event":"receipt.retention","t":1795326412371,"seq":4,"run":"01JD3KS9T4U8V1W5X2Y7Z3A6B9","phase":"observed","of":3,"outcomes":[{"run":"01JD3KP5W2X8Y4Z1A7B3C9D6E2","outcome":"removed"}],"_schema":{"id":"parley-vous.receipt.retention","version":"1.0.0"}}
+**Fields.** Retention has a durable intended phase and a recorded observed phase, with scoped outcomes and linkage. A subject names the exact evidence/copy and custody scope, not just a run that may have many copies. Policy identity/version, applicable parameters, action, and an operation identifier MUST be recorded at the permitted disclosure level. The observed phase references the intent and gives a per-subject outcome. For example (payloads only):
+
+```json illustrative
+{
+  "phase": "intended",
+  "policy": {"id": "count-retention", "version": "1", "keep": 200},
+  "custody": "repository-receipts",
+  "subjects": [{"slot": "a", "run": "01JD3KP5W2X8Y4Z1A7B3C9D6E2", "receipt_id": {"over": "receipt-bytes/1", "alg": "sha256", "hex": "3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855b"}}]
+}
 ```
 
-- `phase: "intended"` is written before any deletion; `phase: "observed"` after, naming the first line by `of`. An intended line with no observed line is an interrupted retention, and a reader reports its subjects' custody as unknown.
-- `outcome` is `removed`, `failed` or `unknown`.
-- `custody` names the location the statement is about. Copies on a stream, in a capsule or on another machine are outside it.
+```json illustrative
+{
+  "phase": "observed",
+  "of": 3,
+  "outcomes": [{"slot": "a", "outcome": "removed"}]
+}
+```
 
-**Invariants.** Table 10 lists what each statement does not imply.
-
-| Statement | Does not imply |
-| --- | --- |
-| Not retained here | Exists nowhere |
-| Receipt identity retained | Receipt recoverable |
-| Receipt unavailable | The run never happened |
-| Released from retention | Bytes destroyed |
-| Once disclosed | Disclosure can be undone |
-
-_Table 10. What retention statements do not say._
-
-- A retention record is itself evidence under §5.3, C4 and its own policy. When it too is deleted, the reader's claim narrows to the oldest evidence it still holds.
-- A reference to forgotten evidence (a `cache.hit`, a `from`, a lens record) resolves to one of three outcomes: a custody statement, unavailable, or unknown. It does not disappear.
-- No storage backend is required. A filesystem, Keep, git-cas or an object store can each implement this and each makes different guarantees.
-
-**Refusals.** A program **MUST NOT** write `outcome: "removed"` for a deletion it only requested.
-
-### C9. Receipt identity belongs in the first contract
-
-**Rule.** A receipt has a location-independent identity, defined precisely enough that two implementations compute the same one. An identity gives integrity relative to a commitment. It does not establish authorship, authority, truth or completeness.
-
-**The contract, as proposed.**
-
-1. **What is hashed.** The exact bytes of the receipt file, from its first byte through the newline that ends its `end` line. No canonicalisation: receipts are never rewritten (§5.3), so the stored bytes are the commitment.
-2. **Order.** File order. `seq` is not consulted.
-3. **Sidecars.** Committed transitively: each `sidecar` event inside those bytes carries the stored file's `sha256` and `bytes`.
-4. **Self-reference.** None. The identity is computed over the finished file and is carried by whatever refers to the receipt, not by the receipt.
-5. **Type.** A structured value, `{"over": "receipt-bytes/1", "alg": "sha256", "hex": "…"}`, so it cannot be read as a content digest, an `inv` or an evidence-set identity.
-6. **Incomplete receipts.** A receipt with no newline-terminated `end` has no identity.
-
-An evidence-set identity (C2) is the same structure with `over: "evidence-set/1"`, hashed over a canonical list defined in the reader's reference.
-
-**Fields.**
-
-- `cache.hit` gains `receipt_id`, required. Its `receipt` path stays, demoted to a locator: a path is a handle, not the thing.
-- A lens record reference may carry the `receipt_id` of the copy it was read from.
-- A store locator, when one exists, is a third, optional, typed field beside these and is never evidence until the store returns bytes that match.
-
-**Invariants.** Raw `sha256` hex stays the commitment to bytes on inputs and sidecars, so any language can recompute it. Only structured identities are typed.
-
-**Refusals.** A modified receipt or sidecar fails the identity check, and a reader then treats the bundle as it treats a sidecar mismatch today: unavailable for reuse.
-
-An in-band alternative, a digest on the receipt copy of `end` over the bytes before it, would let a lone receipt check itself but leaves `end` uncovered and makes the two copies of `end` differ by a field that depends on the sink. It is [a question for the owner](#questions-for-the-owner).
-
-### C10. The Law of Non-Overstatement
-
-**Rule.** To be added to §1.2a, verbatim:
-
-> A Parley-vous component **MUST NOT** assert a conclusion, guarantee, coverage claim or verification status stronger than its admitted evidence, its declared observation scope and its applicable authority justify. Material limitations **MUST** accompany any report whose interpretation depends on them, subject to lawful disclosure.
-
-Every writer, reader, doctor, projection and reuse mechanism inherits it. It generalises a rule the spec already has in one place (§4.5: "the part I recognise passed" is not "the contract passed").
-
-**Six dimensions that stay independent.**
-
-| Dimension | Question |
-| --- | --- |
-| Completion | Did the run reach its terminal event? |
-| Reported outcome | What did the tool say happened? |
-| Validation | Does the evidence have its declared shape? |
-| Support | What does the admitted evidence justify about a named claim? |
-| Freshness | Is the evidence current enough for this use? |
-| Reuse eligibility | May this result be reused here? |
-
-_Table 11. Dimensions a status must not merge._
-
-**Fields.**
-
-- Every status names its target claim. The lens's `runs[].outcome` values become `reported_failed`, `undetermined` and `reported_succeeded`: what the tool reported, which is all a receipt supports.
-- The doctor's summary becomes one field per dimension it checks. `CONFORMS` may stay as the human label for one defined claim, structural conformance of the lines examined, printed with the count of lines it could not judge.
-- Existing words are not renamed mechanically. `partial` and `unvalidated` (§4.5) keep their definitions; the reference gains a table relating each reader and doctor status to Observer Geometry III's supported, refuted, underdetermined, unverifiable and authority-blocked, with the caveat that the two vocabularies are not the same partition.
-
-**Refusals.** None of its own. It is the test every other refusal is judged by.
-
-### C11. A projection is a derived artifact
-
-**Rule.** A projected copy, a digest or a rendering never stands in for the evidence it was made from.
-
-**Fields.** `parley-vous.history.transform` gains `losses`: the members it removed or narrowed, each by JSON Pointer template and a reason, as a `redaction` event already does for a secret. It keeps `name` and `sha256`.
+Examples use illustrative digests and assume `of` refers to the intention in the same run. Cross-run recovery, if supported, needs an unambiguous event reference. The exact subject and outcome types MUST also support evidence that has no receipt seal, such as an incomplete artifact, without conflating distinct subjects.
 
 **Invariants.**
 
-- A projection **MUST NOT** change `end.status`, `end.redacted`, `inv` or any `(run, seq)`.
-- A projected copy is never eligible for reuse. A component that wants to reuse fetches and checks the original.
-- A reader's inference is the reader's statement. It **MUST NOT** be written into a producer's field, for example as a `because`.
-- `--human` output is a rendering of the protocol records and never a second code path. This closes §10's open question 4: records to prose is a renderer; prose to records is archaeology.
+- Persist the intention under a stated durability contract before acting. **[Δ24]** The contract proposed is spec §5.4's own: the intended record is appended to the acting run's receipt before the first change, and §5.4 makes no `fsync` or power-loss promise, so neither does this. Do not delete the only record of that intention as part of the same unrecorded operation. The observed result is recorded after checking the scoped effect. A request, planned deletion, failed syscall, or interrupted operation is not proof of absence.
+- Recovery MUST distinguish an intent without a settled result from a completed operation. Reconciliation is a new recorded observation, not retroactive rewriting. An outcome `failed` does not by itself prove no partial effect occurred. Recovery must not report more than its evidence supports.
+- A reference to unavailable evidence resolves, when permitted, to a scoped custody statement, unavailable, or unknown. **[Δ25]** For an unauthorized target the resolution is the one a target that never existed would get. A retention record is the remover's own testimony, so its outcomes say what was observed (`observed_absent`, `observed_present`, `unknown`). It also keeps, for every subject, a run id, its creation time and (where recorded) a commitment to its bytes: recording a removal retains the fact that the thing existed. A policy may omit the commitment. Lack of a tombstone does not establish that the evidence never existed.
+- Retention policies for payloads, digests, references and tombstones may differ. Tombstones are evidence, have their own retention and disclosure policies, and do not guarantee perpetual lookup. Oldest surviving timestamp alone does not establish a complete retention horizon.
+- A receipt previously emitted to stdout, a stream, capsule or other replica remains outside the scoped deletion unless that copy is separately subject to a supported custody transition.
+- No storage backend is required. Filesystems, Keep, git-cas and other stores may provide different custody guarantees. Releasing a retention root is not equivalent to physical destruction.
 
-**Refusals.** A reader holding only a projected copy of a run answers from it and says so, as it prefers the least-projected copy today.
+| Supported statement | Does not establish |
+| --- | --- |
+| No longer retained in named custody | No copy exists anywhere |
+| Commitment retained | Payload is recoverable |
+| Evidence unavailable | Run never happened |
+| Released from retention | Bytes physically destroyed |
+| Once disclosed | Disclosure can be undone |
 
-### C12. Step alternatives are deferred, and the distinction is reserved
+**Refusals.** If the applicable policy requires witnessed deletion and the intent cannot be made durable, do not perform the managed deletion. Never assert `removed` merely because deletion was requested. A reader unable to resolve custody must narrow the claim, not infer absence.
 
-**Rule.** No `alternatives` field is added now. Basic conformance never requires a record of private reasoning, unchosen options or an agent's deliberation; a step records the minimum decision evidence.
+### C9. Receipt identities are external commitments over complete bytes
 
-The related-work note's "what parley should not take" (Kairos) is narrowed from "not" to "not yet". The spec reserves the five terms of Table 12 so a later extension cannot blur them.
+**Rule.** A receipt has a location-independent identity; a locator is not that identity. A commitment supports integrity relative to an independently supplied expected identity, not authorship, authority, completeness, or truth.
+
+**Receipt identity contract.** For this edition, adopt an explicitly domain-separated SHA-256 commitment to the exact stored receipt bytes:
+
+```text
+receipt_id = {
+  over: "receipt-bytes/1",
+  alg: "sha256",
+  hex: lowercase_hex(SHA256(ASCII("parley-vous:receipt-bytes/1") || 0x00 || receipt_bytes))
+}
+```
+
+1. `receipt_bytes` is the exact byte sequence of one framed receipt from its first byte through the LF terminating its terminal `end` record. Reject trailing bytes or extra records for this identity contract. If the wire grammar permits CRLF or alternative encodings, hash the bytes actually stored; do not normalize them. The spec must explicitly settle the allowed framing before freeze. **[Δ26]** The spec already settles most of it: only LF ends a line (§1.4), nothing follows `end` (§3.3, §5.1), and a final line with no LF is ignored (§5.4). What it does not define is which files count as framed. The proposed test reads the first and last lines only, and is the one retention already applies; it is in the [contracts file](0001-contracts.md#receipt-artifact-and-evidence-set), with what it leaves to validation.
+2. File byte order is hashed. Structural rules for ordering, sequence uniqueness, completion and schema validity are checked independently; a matching commitment does not establish that the records satisfy them.
+3. No in-band `end` seal is added. The identity covers `end` and is carried by an external referring record or manifest. Recomputing a digest without a trusted expected commitment is identification, not verification against a prior commitment.
+4. A missing or malformed terminal framing is not a complete receipt and has no `receipt-bytes/1` identity. Raw incomplete, invalid and projected artifacts can still be identified under their own exact-byte artifact domain, without becoming complete receipts. An independently invalid but correctly framed receipt may have an identity and must remain ineligible where validation is required.
+5. A receipt commits transitively to sidecars through the typed sidecar records containing their content digest, size and relevant association. Verification for reuse or another claim requiring sidecars MUST obtain and check their actual bytes and sizes. Missing or mismatching sidecars are limitations/refusals, not an automatic invalidation of the raw receipt-file identity.
+6. Raw input and sidecar `sha256` remains SHA-256 over raw bytes. Compare structured identities as the complete `(over, alg, hex)` tuple, never as untyped digest strings. Structured domains use a distinct prefix as above. Do not reinterpret raw hashes as invocation, receipt, evidence-set or projection identities.
+
+**Evidence manifest identity.** Define `evidence-set/1` using the same typed, domain-separated construction, over the exact bytes of a versioned, immutable evidence manifest. The manifest MUST bind the coordinates listed in C2 and distinguish raw/projected copies, acquisition failures and unestablished inventory. For portable identity over equivalent manifests, the first release MUST publish one deterministic canonical manifest encoding, including field order, UTF-8 and string/number rules, absent versus unknown distinctions, ordering, duplicate/conflict behavior, and framing. Adopt bytewise ordering over canonical entry encodings, not host-language string collation. A length-framed encoding or a fully specified canonical JSON subset is acceptable; settle the encoding and independent cross-language vectors before accepting the schema implementation. Do not treat the same identity for a different manifest as a permissible placeholder.
+
+Use `artifact-bytes/1` for exact-byte commitments to artifacts that are not full original receipts (same prefix construction with that domain name). An artifact ID commits to its bytes, not to the source relation or its validity. The manifest records the copy kind and source relation where admitted. A disclosure-safe opaque reference or `withheld` identity posture is distinct from a content commitment. **[Δ27]** A commitment names bytes, not a copy: a verbatim copy elsewhere has the same identity, and copies are told apart by where they are held. A commitment also confirms any guess of the whole bytes, so it is not confidential for a short or predictable receipt, and the domain prefix does not change that.
+
+**Fields.** Require `cache.hit.receipt_id` in the first release. Retain `receipt` only as a locator, with its disclosure and lookup semantics defined. A locator may be omitted where not permitted or needed if the final schema defines that variant. Require adequate exact evidence references for lens support and transformations; if a reference cannot be bound or disclosed, state that limitation rather than implying reproducible support. A typed store locator is optional and not a content commitment.
+
+**[B6]** Nothing in the repository supplies an expected receipt identity before a reuse: no writer records one at close, and there is no in-band seal by the owner's ruling. A server that computes the digest of the bytes it is about to serve and writes it into `cache.hit` has identified those bytes; it has not verified them against anything. Where the expected commitment comes from is returned to the owner. Until it is settled, OG-14 and OG-16 can be decided only for a server that holds one.
+
+**Refusals.** Check the expected receipt identity, applicable structural and reuse eligibility obligations, and required sidecars before serving the result. Use the verified bytes or an appropriately pinned handle; do not verify one mutable path and then serve a different unverified read. A changed terminal status, trailing data, missing expected commitment, changed payload, or required sidecar mismatch prevents reuse. When the required `cache.hit` reference cannot be lawfully emitted, do not perform an undisclosable reuse operation on that channel. Never infer integrity or authorization from a path, store handle, or a hash alone.
+
+### C10. The Law of Non-Overstatement
+
+**Rule.** Adopt in §1.2a:
+
+> A Parley-vous component MUST NOT assert a conclusion, guarantee, coverage claim or verification status stronger than its admitted evidence, its declared observation scope and its applicable authority justify. Material limitations MUST accompany any report whose interpretation depends on them, subject to lawful disclosure. Where the necessary limitation cannot be lawfully disclosed, the dependent claim MUST be weakened or withheld.
+
+**[B3]** A reviewer showed that this text forbids only a *stronger* claim. A status that is neither stronger nor weaker than the justified one (for example "refuted" where the evidence leaves the claim undetermined) is not forbidden by it, and "stronger" has no defined meaning for any vocabulary in this RFC. The owner's text is left as written. The proposed addition is:
+
+> A component MUST NOT state a status for a named claim that its evidence does not justify under the order this specification declares for that vocabulary. Two statuses that the order does not relate MUST NOT be substituted for one another.
+
+| Vocabulary | Declared order, strongest first |
+| --- | --- |
+| `loss.bound` | `none_in_scope`, then `count_only`, then `unknown` |
+| `coverage.examined` | `whole`, then `partial`, then `unknown` |
+| `complete` | `claimed_complete` and `known_partial` are unrelated; each is above `unknown` |
+| `runs[].outcome` | `reported_succeeded` and `reported_failed` are unrelated; each is above `not_established` |
+| Identity and disclosure variants | Not ordered by strength. The policy fixes which is written (C4) |
+
+_Table 0a. The orders proposed. "Admitted" in this RFC means accepted as support; evidence a policy lets a reader use is "authorized"._
+
+The rule is universal, including writers, readers, doctors, projectors, caches and optional capabilities. It generalizes §4.5's distinction between recognized partial checks and full contract validation.
+
+| Dimension | Target question |
+| --- | --- |
+| Completion | Was the protocol's terminal event reached? |
+| Reported outcome | What did the producer report? |
+| Validation | What structural/semantic contract was checked, with what scope? |
+| Support | What does the admitted evidence justify about a named claim? |
+| Freshness | Is the evidence current enough under the applicable policy? |
+| Reuse eligibility | May this result be reused under the specified contract and context? |
+
+These dimensions are independent, not a single ordinal trust score. Name the claim, check procedure/version where relevant, scope, evidence references, and material unmet obligations for each assessment. Support vocabulary may include supported, refuted, underdetermined, unverifiable and authority-blocked where those meanings are precisely defined. Staleness is a modifier or independent assessment, not a substitute for evidential status. Do not mechanically rename `partial` or `unvalidated`; preserve their exact §4.5 meanings and document the relationship to Observer Geometry terms.
+
+**Fields.** Rename `lens.runs[].outcome` to distinguish `reported_succeeded` and `reported_failed` from the case in which a reported outcome cannot be established (`not_established`, with a typed reason where permitted). **[B2]** Both reviewers object to the names, for one reason: the value is the reader's reading of several records, not one thing the producer said. Today a run is failed on an `error`, a `startup.failed` or a non-zero `end`, and that wins over an `end` of `0`. The lens already has the three-way split and a required reason (`undetermined`, `no_end_in_window`, `end_status_unusable`), so the ruling is a rename plus a mapping. The mapping proposed, which sends disagreeing records to `not_established`, is Table 3b of the contracts file. Whether the names stay as ruled, or say "recorded", or the field splits in two, is returned to the owner. Validate the mapping against all existing terminal outcomes; do not collapse missing, conflicting and unsupported testimony into reported failure. The record that a producer reported success does not establish that the intended effect occurred. If outcome and evidence support disagree, preserve both. Keep source testimony and reader assessments separate.
+
+The doctor's output MUST expose the dimensions and scope it actually assessed. **[Δ28]** Today `passed` means no violation was recorded, and it alone selects `CONFORMS`; a tool-owned or unvalidated line raises `partial` without a violation, and a check of a receipt alone skips every rule that needs stdout (`scripts/doctor.ts`). The doctor is repository tooling and stays so; what changes is that its verdict names the claim, the inputs it was given, and the obligations it checked and skipped. A human `CONFORMS` label is allowed for an explicitly identified fully established conformance claim, not for a partial check of recognized lines when cross-record or unrecognized obligations remain. Material limitations must accompany the label. Existing caches and adapters inherit the same rule; structural parsing alone cannot license reuse.
+
+**Refusals.** Missing, conflicting, unsupported, unauthorized or stale evidence has a typed limitation or refusal appropriate to the named obligation. The reader must not invent a complete ordering of independent failures merely to produce one reason. Where a deterministic primary reason is useful, specify its selection and preserve other material limitations within disclosure constraints.
+
+### C11. A projection is a derived artifact, not original history
+
+**Rule.** A projection, digest or rendering never impersonates the original evidence. A transform is a claim about a relation between distinct representations, not evidence that all original distinctions survived.
+
+**Fields.** `history.transform` MUST carry versioned transformation identity, an admitted source reference or explicit unbound/withheld posture, and `losses` (required, including the explicit empty or unknown form). **[Δ29]** Three facts about the existing message bound this. It is the *opening* line of a projected copy on the shared stream, written by the run's own writer before the lines it projects (SDL, `HistoryTransform`). So the source receipt cannot be committed to (its identity covers an `end` that does not exist yet): the source posture of a stream projection is always unbound, and the source is named by `run`. The copy's lines interleave with other runs' in a daily segment, so the copy is not one byte sequence and `artifact-bytes/1` cannot name it; it is identified by `(run, transform.sha256)`. And the transform is an arbitrary function, so the writer cannot know what it will remove from lines not yet written: `losses` is the transform author's declaration, `unknown` when there is none, and `withheld` where the transform's contract forbids describing them. A copy that is a file, such as a capsule's narrowed export (ADR 0005, option B), is where a source commitment and an artifact identity apply. Preserve existing `name` and `sha256` semantics after reviewing their actual contracts. Loss entries identify members or distinctions removed or narrowed, their cause, and scope; JSON Pointer templates may express removed members where disclosure allows. An empty loss list asserts no loss within the specified transformation contract and requires support. A missing or unknown loss must not be represented as an empty list.
+
+**Invariants.**
+
+- Retain original event coordinates for attribution, but identify the transformed copy separately. The transformed bytes are not an original receipt with the same seal. A transform that names an original source cannot establish the source's content or transform correctness without evidence.
+- Never rewrite producer testimony (`end.status`, `end.redacted`, `inv`, `because`, event coordinates) as if the producer changed its mind. A projection may lawfully omit fields and references under a defined derived-artifact contract, with permitted loss markers; it must not replace an omitted original value with a new purported original value.
+- Keep producer redaction and projection loss distinct. Composition of projections preserves known limitations and does not reintroduce discarded distinctions without separately admitted evidence. An original and a legitimate transformed copy sharing event coordinates are not, solely for that reason, conflicting originals. Conflicting purported original records remain a conflict.
+- A projected copy is not eligible to serve as the original receipt for result reuse. An authorized reuse mechanism may separately acquire and verify the necessary original evidence under its contract.
+- Reader inference is reader testimony, never a retroactive producer rationale. Derived records may themselves be admitted as evidence only with their provenance and limitations intact.
+- `--human` is a renderer post-composed on authoritative records, not a second execution path. Close §10 question 4 on that basis. Prose is not a reversible authoritative encoding of the wire record.
+
+**Refusals.** A reader with only a projection may answer within its supported scope and MUST state the source posture and material losses. A missing source reference or source identity cannot be silently resolved from matching bytes or an event coordinate. Refuse any operation that requires the unheld original.
+
+### C12. Defer alternatives without foreclosing Kairos
+
+**Rule.** Basic conformance never requires private reasoning, unchosen options or exhaustive deliberation. Record the minimum necessary decision evidence. Do not add `alternatives` now.
+
+Replace the related-work note's categorical exclusion of Kairos with a scoped deferral. Reserve the following conceptual distinctions, not a claim that they are currently implemented:
 
 | Record | Meaning |
 | --- | --- |
 | Decision | What was selected |
-| Declared rationale | Why its author says it was selected: today's `because` |
-| Considered alternative | One the author records having considered |
-| Admissible alternative | One established as lawful under some contract |
-| Counterfactual | A separately evaluated alternative continuation |
+| Declared rationale | Why its author says it selected it (`because`) |
+| Considered alternative | An option the author reports having considered |
+| Admissible alternative | An option established as lawful under a stated contract |
+| Counterfactual | A separately evaluated continuation |
 
-_Table 12. Reserved distinctions._
+A later alternatives design would need stable decision coordinates, completeness and support posture, privacy treatment, and explicit relationships to invocation identity. Do not assume a list of considered options is exhaustive or proves admissibility.
 
-## Capabilities
+## 5. Optional evidence capabilities
 
-A capability is declared by name and tested on its own. Not declaring one is always conforming.
+The capability model is not a ladder of universal trust. Each capability declares its scope, supported version and obligations. Advertising is voluntary; truthful semantics are not. No capability may be advertised simply because a component parses the fields.
 
-| Capability | A component that declares it must | Rests on |
+| Capability | Additional obligations |
+| --- | --- |
+| Causal provenance | Produce and resolve typed invocation/data references within a declared scope; distinguish candidate, asserted and supported relations, report unresolved and contradictory evidence; claim exact closure only when its separate completeness obligations are established |
+| Reproducible observation | Retain or retrieve the exact admitted evidence and relevant dependencies, pin the query and effective policy/observer rules and budget semantics, and reproduce the specified reading or report a typed obstruction; a stable basis alone is insufficient |
+| Witnessed retention | Provide the stated durability, observed outcomes, interruption/recovery behavior and scoped reference resolution under the retention policy |
+| Evidence attestation | Emit separate checks naming the evidence, check procedure/version, scope, obligations and outcomes, subject to ADR 0008 and C10 |
+| Verified footprints | Supply evidence from an appropriate verifier that actually establishes the named footprint obligation; another witness's testimony alone is insufficient |
+| Deterministic replay | Meet a specified runtime/replay contract with its own inputs, authority, witnesses and refusal conditions; out of scope for Parley-vous core |
+
+The first release MUST define extension and capability negotiation behavior even if it advertises none of the advanced capabilities. Capability discovery can be deferred if no such capability is advertised. Before any capability is advertised, publish a typed declaration with version, component role/scope, and a matching independent conformance suite. Unknown capabilities never imply support, and unsupported required semantics must fail closed. Do not treat unknown optional data as permission to assert an affected guarantee.
+
+## 6. Freeze gate: amended F1–F16
+
+The owner decision proposed by ADR 0010 is option A as amended. Preserve F1–F11's intent and strengthen F11; add F12–F16. The gate applies to every affected public contract, not only JSON schemas. The definitions, fields and behavior needed for claims shipped in the first release must land and be verified before #224 or the freezing/release portion of PR #363 proceeds. Release preparation may continue in draft; no affected snapshot may be frozen prematurely.
+
+| ID | Freeze-critical change | Acceptance boundary |
 | --- | --- | --- |
-| Causal provenance | Write `from` and `cause` where known; a reader resolves them and reports the C7 outcomes | C1, C7 |
-| Reproducible observation | Establish `evidence.stable: true` and re-derive the same reading from the same evidence-set identity | C2, C9 |
-| Witnessed retention | Write both retention phases and resolve references to forgotten evidence | C8 |
-| Evidence attestation | Publish checks as separate records naming the procedure and its yield | ADR 0008 |
-| Verified footprints | Supply a footprint from a witness other than the program's own statement | C5 |
-| Deterministic replay | Meet a stated replay contract; out of this RFC's scope | Echo |
+| F1 | Retire `lens.loss.bound: none`; define `none_in_scope`, `count_only`, `unknown` | Whole-scope and no-loss assertions cannot be made from incomplete or lossy evidence (C2–C3) |
+| F2 | Require `lens.evidence`, `lens.coverage` and versioned observation coordinates | Inventory, acquisition, snapshot posture, examination and scope remain distinct; manifest contract and unsupported/withheld variants defined (C2, C9) |
+| F3 | Rename `lens.runs[].outcome` to reported outcomes with not-established posture | Separate completion, reported outcome and assessment; no false success or failure (C10) |
+| F4 | Require authority and `window.axis` on lens/query; define requested/effective context | Policy enforced before observation; disclosure-safe markers; writer-time semantics pinned (C4, C7) |
+| F5 | Require `cache.hit.receipt_id`; define exact-byte identity, sidecar obligations and safe reuse lookup | Whole receipt including `end`; separate commitments/locators; verification before serving (C6, C9) |
+| F6 | Require `history.transform.losses` and source/transform identity posture | Derived copies distinct from originals; no implicit source trust; no substitution for reuse (C11) |
+| F7 | Amend §1.3 | Record sequence, writer-clock order and causal assertions kept separate (C7) |
+| F8 | Add Law of Non-Overstatement to §1.2a | Normative for every component and public claim (C10) |
+| F9 | Rename cached replay to reuse; restrict `inv` | Sound declared dependencies, separate eligibility and migration obligations (C6) |
+| F10 | Align §9, §1.2a, §10 and related-work text | Asker/principal, view, budget, authority, evidence and scope distinguished; close questions 3 and 4 only after verifying they are answered; Kairos deferred (C2, C4, C11–C12) |
+| F11 | Replace prose-only reservation with actual optional `from`, `origin`, `cause` fields and extension rules | Define typed occurrence coordinates, missing/unknown semantics, relation constraints and basic validation; no full distributed graph required (C1, C7) |
+| F12 | Require `loss.by`; define unknown quantities and safe aggregates | Typed material limitations, nonadditive counts, and authority-safe disclosure (C3–C4) |
+| F13 | Add `inv_derivation`, required when `inv` exists; put `complete` at footprint-record level | Versioned comparability and truthful completeness; no self-asserted verification (C5–C6) |
+| F14 | Define and ship minimal `receipt.outputs` schema and occurrence slots; specify absence and failure behavior | Basic emission/validation for released components that report actual effects; no unsupported completeness claim (C1, C5) |
+| F15 | Define typed `receipt.retention` intent/observed record; align existing managed retention or disable it | No unsupported removal claim, durable intent before managed deletion, interruption-safe posture (C8) |
+| F16 | Normative support/refusal semantics, copy identity/conflict handling and independent conformance/extension gate | Scope and claim targets, typed material limitations, no silent conflict repair; freeze only after exact-head verification (C1–C12) |
 
-_Table 13. Optional capabilities._
+**[Δ31]** Each row's tasks, cases and required evidence are in the [traceability matrix](0001-task-plan.md#traceability). A row is met when its evidence exists for the exact candidate, not when its task is closed.
 
-How a capability is declared (a member of the `command` line is the candidate) is left to the task that builds the first one.
+F2, F5 and F6 include the receipt, artifact and manifest identity specifications. No interoperability-critical encoding may be left to an unspecified implementation reference at freeze. F16 includes public doctor labels, reader output, caches, adapters and unknown-extension behavior where those components are shipped. A schema with a field is not evidence that a shipped component satisfies its semantic obligation.
 
-## What has to land before a schema is first released
+### What may follow the first release
 
-Spec §4.5 makes three kinds of change a major version of a released message: widening a closed set, weakening or changing a guarantee a field's prose gives, and adding a required member. Everything else here is an optional member or a new message and can follow in a minor version.
+Full causal traversal/slicing, replication frontiers and transport, evidence capsules beyond the required identity semantics, signature/key management, independent attestation mechanisms, verified footprint capabilities, advanced reproducibility and recovery facilities not claimed at release, distributed retention, mathematical loss measures, extra time axes and Kairos alternatives may follow. An optional field's omission MUST have an honest defined meaning now. A deferred operation that would violate the mandatory core if enabled MUST be disabled or narrowed now, not shipped with an intention to fix it later.
 
-Table 14 is the freeze-critical list: the changes that are free today and a major version after flyingrobots/parley-vous#363 freezes the message.
+Do not promise that additive changes are automatically minor. Apply §4.5 to the actual released schema, prose guarantees, validator behavior, and clients. Before freezing, prove how unknown optional members, new message IDs, and unknown closed values behave across supported implementations. **[Δ30]** Widening a closed set, an `enum` or a `const`, is a major version (spec §4.5); so is weakening a guarantee. An optional member is a minor only if a reader that ignores it claims no more than the line supports. Each new set is therefore classed before the freeze as closed or as reserved-open with a stated fallback, and the [contracts file](0001-contracts.md#how-a-set-is-kept-extensible) does that for every proposed member, with a table of how a reader treats a line it cannot fully read. Preserve existing public contracts and record migration decisions explicitly.
 
-| # | Message or text | Change | Why it cannot wait |
+## 7. Privacy and authority considerations
+
+- A ledger, manifest or digest can expose hidden information even when payloads are redacted. Policy MUST govern both computation and disclosure (C4); this includes observable omissions and errors. A digest of guessable bytes may be enumerable; do not commit secrets merely to gain an `inv` or receipt reference.
+- `from`, `cause`, run IDs, principals and store locators may expose associations more sensitive than the linked records. Projecting or omitting a reference requires the applicable loss posture without revealing forbidden information through the explanation.
+- Query records are evidence of what someone wanted to know. Keep reader receipts off the shared stream by default unless the effective policy and explicit configuration authorize publication. Give them distinct retention policy (#435). No inferred principal or capture of private deliberation.
+- `.gitignore`, local storage and content addressing do not establish confidentiality, non-publication, or global deletion. The protocol cannot retract previously disclosed bytes. Tombstones and manifests have retention and disclosure policies of their own.
+- Explicitly distinguish semantic noninterference checks from physical side-channel claims. Do not market the former as proof of the latter.
+
+## 8. Conformance cases and release evidence
+
+The following are required behavioral or schema/identity tests as indicated. They are proposed, not executed by this document. Preserve OG-01–OG-16 from the original RFC and strengthen them; add adversarial cases for the amended gate. Capability-only cases must be satisfied before that capability is advertised. If its schema is frozen earlier, core field semantics and honest unsupported behavior still require tests now. Mark which cases are freeze-critical and which are capability-specific in the implementation plan; no release claim may rely on an untested obligation.
+
+| ID | Case | Required behavior | Rules |
 | --- | --- | --- | --- |
-| F1 | `parley-vous.lens` | `loss.bound`: retire `none`, add `none_in_scope` and `unknown` | Closed enum; the meaning of `none` changes |
-| F2 | `parley-vous.lens` | `evidence` and `coverage` required | A required member |
-| F3 | `parley-vous.lens` | `runs[].outcome` values name the reported outcome | Closed enum |
-| F4 | `parley-vous.lens`, `parley-vous.query` | `authority` required; `window.axis` required | Required members |
-| F5 | `parley-vous.cache.hit` | `receipt_id` required; the receipt identity contract of C9 | A required member |
-| F6 | `parley-vous.history.transform` | `losses` required | A required member |
-| F7 | Spec §1.3 | Cross-run ordering text | Weakens what a reader may conclude from `t` |
-| F8 | Spec §1.2a | The Law of Non-Overstatement | A new MUST on every component |
-| F9 | Spec §2.2, §2.3, §5.3, §5.4 | "Replay" becomes "reuse"; `inv` omitted without a sound footprint | Changes the meaning of released prose |
-| F10 | Spec §9, §1.2a, §10 | Asker, view, budget, authority in place of "observer and purpose"; questions 3 and 4 closed | The text contradicts the schema it describes |
-| F11 | `parley-vous.receipt.inputs` | Prose reserves `from`, `origin`, `complete` and `inv_derivation` and says how a reader treats one it does not know | Lets them arrive as a minor |
+| OG-01 | Identical bytes, different origins; one matching producer visible | A consumer linked to A never acquires B; an unnamed producer is not invented | C1 |
+| OG-02 | Missing producer or declared external root | Unresolved versus external distinguished; no fabricated edge or hidden-target oracle | C1, C4, C7 |
+| OG-03 | Conflicting original event identity | Preserve conflict; no silent deduplication; transformed copy not falsely treated as conflicting original | C7, C11 |
+| OG-04 | An input the writer is told is unbound, or a secret that cannot be committed **[Δ32]** | The writer's interface refuses to emit `inv`; no reuse based on one. (A test cannot see that a footprint is incomplete; it can see what the writer does when told so) | C5, C6 |
+| OG-05 | Failure after mutation; abrupt crash | Known effects preserved where recorded; unknown effects not read as no effects | C5 |
+| OG-06 | Unreadable receipt, missing sidecar or relevant quarantine, one fixture for each row of Table 3 of the contracts file **[Δ32]** | No whole-scope or no-loss claim; the typed entry of that row reaches the lens. The unreadable-receipt fixture fails today (section 2) | C2, C3 |
+| OG-07 | Unauthorized evidence inserted or removed | Authorized semantic result, counts, identifiers, bounds and errors unchanged under same policy; no hidden enumeration | C4 |
+| OG-08 | History changes during acquisition | No unsupported stable-snapshot claim; materialized evidence distinct from a stable source snapshot **[Δ32]** | C2 |
+| OG-09 | Clock skew | No causal statement from timestamps; window axis named | C7 |
+| OG-10 | Forgotten or missing receipt | Scoped custody, unavailable or unknown; not historical nonexistence | C8 |
+| OG-11 | Interrupted managed retention | No removal without observed outcome; no deletion without durable intent where required; or managed retention disabled | C8 |
+| OG-12 | Projected receipt | Different copy identity; source claims not strengthened; required losses; no reuse as original | C11 |
+| OG-13 | Different invocation derivations; missing or inconsistent derivation | No unsupported equality; invalid/missing carrier handled fail closed | C6 |
+| OG-14 | Tampered receipt, terminal record, or required sidecar | Expected commitment mismatch or sidecar failure; reuse refused | C9 |
+| OG-15 | Producer reports success but verification fails | Preserve testimony and failed assessment under distinct targets | C10 |
+| OG-16 | Cached-result reuse | No claim of fresh execution or repeated effects; reused receipt bound by identity | C6, C9 |
+| OG-17 | Producer emits output before `end`; consumer streams it | Valid asserted occurrence reference does not require producer termination; later reporting does not change effect order | C1, C7 |
+| OG-18 | Multiple output slots; mismatch and ambiguous reference | Reject/mark inconsistent reference; no digest-based repair | C1, C5 |
+| OG-19 | No loaded receipts versus established empty authorized scope | Different coverage/support postures; no false negative result | C2, C3 |
+| OG-20 | Stable but incomplete acquisition; changing live source after fixed materialization | Identity, snapshot stability, and coverage are not conflated | C2 |
+| OG-21 | Unknown counts, overlapping causes, different units, folded result | No fabricated zero, unjustified sum or `none_in_scope` | C3 |
+| OG-22 | Same policy, hidden records change only outside authority; forbidden identity/locator | No information oracle in policy fields, IDs, loss reasons, own receipts or reuse behavior | C4, C9 |
+| OG-23 | Spoofed `on_behalf_of` / requested policy | Host refuses or applies authenticated policy; field grants no authority | C4 |
+| OG-24 | Original receipt identity, incomplete artifacts, copies, and cross-domain identities | Exact bytes and domains distinguished; no trailing bytes accepted; incomplete artifacts not collapsed | C2, C9 |
+| OG-25 | Manifest order across languages; astral Unicode; missing versus unknown; duplicate/conflicting entry | Independent vectors match canonical encoding; different acquired bytes or different recorded defects differ (two different unreadable files do not) **[Δ32]** | C2, C9 |
+| OG-26 | Mutable locator switched after verification | Reuse consumes verified bytes/pinned handle or refuses | C9 |
+| OG-27 | Loss explanation or source reference withheld by policy | No false certainty or leakage; weaker permitted claim or refusal | C3, C4, C10, C11 |
+| OG-28 | Unsupported extension or unknown closed value | Apply §4.5; no unsupported full validation, provenance or reuse claim | C10, F11, F16 |
+| OG-29 | Intent written, deletion partially fails, then restart | No claim of total deletion or no effect without evidence; reconciliation recorded or operation disabled | C8 |
+| OG-30 | Causal cycle at event level versus a streaming run-level cycle | Do not admit contradictory causal order; do not reject valid occurrence relations merely for a run-level cycle or later emission of a report | C7 |
+| OG-31 | Same evidence basis but changed projection, budget or policy | No claim of same reproducible observation without equivalent pinned plan/context | C2, C4 |
+| OG-32 | Partial doctor validation with human renderer | No unqualified `CONFORMS`; structured and rendered claims/limitations agree | C10, C11 |
+| OG-33 | Producer asserts complete footprint, no verifier | Claimed completeness not verified; reuse obligations evaluated separately | C5, C6 |
+| OG-34 | Reference to incomplete, removed or projected evidence that cannot be disclosed | Preserve appropriate unsupported posture without forbidden linkage; do not make an identity up | C4, C8, C9, C11 |
+| OG-35 | A unit appears in a source after the listing | Under basis `listing` the lens claims nothing about it; `stable` is `unknown` | C2 |
+| OG-36 | An `error` with an `end` of `0`; copies of `end` that disagree | `not_established` with `records_conflict`; neither record is dropped | C10 |
+| OG-37 | Equal `inv` strings under different derivations | No fold and no lookup hit | C6 |
+| OG-38 | Two stores with the same authorized evidence and different evidence outside it, over a source that records every list and open | Every channel identical but for the read's own `run` and `t`, a refusal included; nothing outside the authorized surface is opened | C4 |
+| OG-39 | The same, under a policy that blocks part of the requested scope | The `not_permitted` entry is present and identical in both | C3, C4 |
+| OG-40 | A time budget under a policy that can exclude evidence | Refused, or its expiry reported identically in both stores | C4 |
+| OG-41 | A reuse lookup whose only candidate is unauthorized | Indistinguishable from no candidate | C4, C6 |
+| OG-42 | A lens that names runs, read by a principal not authorized for those runs | Projected first, or not served | C4, C11 |
+| OG-43 | `on_behalf_of` stated | Never copied into `authority`; under any policy but `local-user`, a mismatch is refused before observation | C4 |
+| OG-44 | A read with default configuration | Nothing of the read reaches the shared stream | C4 |
+| OG-45 | Receipt files: a byte-order mark, a tool's own `end` last, no head, two runs, a second `end`, a blank line | Identity eligibility, digest, structural validity and reuse eligibility each stated, per the framing test | C9 |
+| OG-46 | An empty `loss.by` beside an unknown inventory; exact counts beside an unknown inventory | Rejected by the reader's own check: neither `none_in_scope` nor `count_only` | C3 |
+| OG-47 | `from` naming an output with no digest; an output stated `withheld` | The first is rejected; the second is not read as unknown | C1, C5 |
+| OG-48 | A retention record whose subjects the reader is not authorized for; a reference to an unauthorized removed target | Subjects not disclosed; the reference resolves as never existed | C4, C8 |
+| OG-49 | Every shipped README, package description and `--help` | None claims more about Observer Geometry than Table 0 | C10 |
 
-_Table 14. Changes that are a major version if made after first release._
+**[Δ33]** OG-35 to OG-49 were added in reconciliation, from the two independent reviews. Which cases gate the freeze and which wait for a capability is decided per case in the [traceability matrix](0001-task-plan.md#traceability). OG-38 to OG-43 and OG-48 need a policy that can exclude evidence; under `local-user`, the only policy the first release ships, they reduce to one test: a read opens nothing outside its configured sources. The Rust core's filesystem port and in-memory filesystem make that test possible.
 
-Additive, and safe to follow the release: `receipt.outputs`, `receipt.retention`, `from`, `origin`, `cause`, `on_behalf_of`, `inv_derivation`, `loss.by`, and every capability.
+The fixtures are language-agnostic, hand-authored or independently derived, and maintained under the conformance corpus tracked by #226. Generated Rust, TypeScript and Python agreement eliminates drift but is not independent evidence of semantic correctness. Write a failing regression where a defect is alleged, or document the already-passing invariant if the defect is not reproducible. Validate field constraints and identity vectors separately from behavioral obligations. Run cases against all supported relevant implementations; a component not offering a capability must still correctly represent unsupported/unknown states.
 
-F1 to F6 touch four messages. Three of them (`lens`, `query`, `history.transform`) belong to §8 and §9, which are informative, and the owner has ruled that making those sections normative may follow the first release (flyingrobots/parley-vous#437). The release-eligibility rule nevertheless freezes any schema a stable artifact emits, and the reader emits `lens` and `query`. That is the conflict the ADR asks the owner to settle.
+The release evidence MUST name the exact tested source head, schema/fixture revisions, toolchain and implementations, results, material limitations, and unresolved review findings. The acceptance gate is a verified set of obligations, not an aggregate PR count or a generated schema diff. A passed test is evidence for its stated case, not a proof of all Observer Geometry theorems.
 
-## Privacy
+## 9. Reconciliation and execution plan
 
-- **A ledger can leak.** `{"failures": 0, "not_permitted": 17}` tells the asker something it was not authorised to learn. C4's disclosure rule exists for this, and it reaches counts, rankings, evidence manifests, references, receipt identities, cache behaviour and error text.
-- **`from` and `cause` create linkage.** A link between two runs can be more sensitive than either. A projection must be able to drop a reference, and declares that under C11.
-- **A query record is a record of what someone wanted to know.** Reads stay off the shared stream unless the asker's configuration puts them there, and a reader's own receipts have their own retention (flyingrobots/parley-vous#435).
-- **`on_behalf_of` names a person.** It is supplied, never inferred, and is subject to §5.3 and to projection.
-- **A step may hold an agent's reasoning.** C12 keeps capture at the minimum decision evidence; §5.3 applies to it as to everything else in a receipt.
-- **Retention records name what was removed.** They are evidence with their own policy, and a tombstone that outlives its subject indefinitely defeats the removal.
-- **A guessable input is enumerable from its digest.** §2.2 already keeps credentials out of inputs; a small configuration file is a documentation note until keyed commitments are wanted.
+The following mappings are inherited from the original RFC's audit, not independently fetched live. Reconcile against current issue bodies, actual PR heads and ADRs before filing changes. Do not create parallel competing tasks. Preserve existing work and superseded decisions with explicit links and dated amendments.
 
-## Conformance cases
+| Existing work | Proposed reconciliation |
+| --- | --- |
+| #437, §8/§9 normative; prior #378 ruling | Supersede the timing ruling for release-critical semantics. Remaining noncritical work may follow. Parent/coordinate F1–F4, F6, F10, F12, F16. |
+| #513, related-work observer geometry | Reconcile terminology, references, law and Kairos deferral; distinguish conceptual alignment from proof. |
+| #382 / ADR 0006 / #440, causal invocation links | Amend timing: minimal `cause`, `from`, `origin`, output slots, constraints now; full graph capability later. |
+| #380 / ADR 0005 / #438, capsules | Narrowly supersede prior no-protocol-change decision for shared evidence identity; retain later capsule scope. |
+| #385 / ADR 0008 / #442, attestation | Narrowly amend no-protocol-change premise for receipt identities; separate checker evidence and full attestation remain later. |
+| #436 / PR #448, Rust doctor | Align claim targets, partial validation and human labels; preserve unrelated work. |
+| #435 / PR #447, reader-receipt retention | Align managed deletion with C8 or disable it in release; keep query evidence private by default. |
+| #369 / PR #444, stream limits | Preserve independent work; reconcile defects, limits and axes with C2/C3/C7. |
+| #224 / PR #363, coordinated release | Hold freeze/release until F1–F16 verified on the exact candidate. Release prep may remain draft. |
+| #225, former packages | Preserve legacy version/deprecation obligations; no retroactive contract rewrite. |
+| #226, independent conformance | Home of adversarial vectors/fixtures, scope-to-case traceability, and evidence. |
+| #243 / #218, adapters over core | Implement shared semantics once in core where appropriate; verify adapter behavior independently. |
 
-Each case is a negative fixture: evidence that is imperfect, and a required behaviour that does not lie about it. None exists yet. Under the repository's rule that tests are the specification, each is written and failing before the change that satisfies it.
+**[Δ34]** The mappings above were checked against the live issues and pull requests on 2026-12-07; every one is open, and PRs #363, #444, #447 and #448 are drafts. The workstream diagram of the Editor's edition is replaced by the reconciled [task plan](0001-task-plan.md), which shows each task's dependencies, acceptance criteria and required evidence. Nothing in it is filed. The amendment records for ADR 0005, 0006 and 0008 are in [ADR 0010](../adr/0010-observer-geometry-compatibility.md#amendments-to-earlier-decisions): each of those records lives on its own research branch in an open pull request, so the amendment is a dated note proposed for that record, not an edit made here.
 
-| Id | Case | Required behaviour | Rule |
+## 10. Deferred and non-goals
+
+- Implementing or proving the full Observer Geometry calculus, calculating entropy, apertures, degeneracy or distortion, or claiming mathematical conformance.
+- Mandating Keep, git-cas, Echo, Ambyte, a specific runtime, signature provider or storage backend.
+- Capturing private chain-of-thought, exhaustive alternatives, or a universal ordinal assurance score.
+- Full causal graph/slicing, distributed custody and advanced verifier capabilities beyond the claims shipped at release.
+- Additional stream axes and a single mandatory derivation for every `inv`; named derivations and safe comparability are required now.
+- Freezing a schema while its behavioral obligations are unresolved; treating a prose reservation as evidence of compatible evolution.
+
+## 11. Owner decisions and review process
+
+See [ADR 0010](../adr/0010-observer-geometry-compatibility.md) for the accepting decision text and D1–D14 dispositions. This edition changes the previous recommendation on D4 (minimal causal fields now) and D12 (draft RFC PR initially), expands the freeze list rather than striking items, and resolves the other questions as specified there.
+
+**[Δ35]** Both reviews have been run on the Editor's edition: an independent Codex review of protocol and implementation (17 findings) and a separate adversarial review of Observer Geometry fidelity, epistemic semantics, authorization and privacy (32 findings). Every finding and its disposition is in the [reconciliation report](0001-reconciliation.md#review-findings-and-dispositions). Eleven choices are returned to the owner. Neither review has seen this reconciled text.
+
+Review the document-only draft PR independently before owner ratification. At minimum, obtain an adversarial protocol/implementation review and a separate Observer Geometry/authority/privacy review. Resolve every material objection or return the exact unresolved choice to the owner. A reviewer agreement is not owner approval. No code merges, schema freezes, task creation, ADR ratification or release are authorized by this RFC alone.
+
+## 12. Sources and limits
+
+- Original RFC 0001, draft dated 2026-12-07 (the source for the C1–C12 structure, release audit, existing issues, and OG-01–OG-16).
+- Owner decision questionnaire D1–D14, 2026-12-07 (the source of alternatives and proposed timing).
+- The commissioning review and two supplied Observer Geometry assessments, 2026-11-22 and 2026-12-07.
+- Original RFC's cited Observer Geometry I–III, Contextual Claims 2: Causality Edition, History Over State, AIΩN Foundations I–VII, and repository at `e0551efa` (`spec/parley-vous-v0.3.md`, SDL, reader/reference and related-work docs). These citations are inherited; this editor did not independently inspect the entire research corpus, ADR 0005/0006/0008 texts, repository state, registries, or current PR heads. **[Δ36]** In reconciliation the following were inspected first-hand: the spec and SDL at `e0551efa`; the reader, writer and doctor sources named in this document; the texts of ADR 0005, 0006 and 0008 on their research branches; the registries and the live issues and pull requests; and the definitions (not the proofs) of Observer Geometry I to III.
+
+The domain-separated identity construction, expanded gate, specific epistemic refinements, additional fixtures and process rulings are editorial proposals. Their exact integration must be independently reviewed against the live contracts. This RFC claims operational compatibility obligations, not a proof that Parley-vous or any component satisfies the research mathematics.
+
+## 13. Changes made to the Editor's edition
+
+Every change is additive: no sentence of the Editor's edition was removed except the workstream diagram of section 9 (Δ34) and three table cells whose earlier wording is quoted here. Where a change narrows a claim, the reason is that the wider claim could not be supported.
+
+| Mark | Where | Change | Source |
 | --- | --- | --- | --- |
-| OG-01 | Identical bytes, different origins | A consumer linked to A does not acquire B as a producer | C1 |
-| OG-02 | Missing producer | An unresolved reference is reported; no edge is invented | C1, C7 |
-| OG-03 | Conflicting event identity | Two different records under one `(run, seq)` are a conflict, not a de-duplication | C7 |
-| OG-04 | Incomplete read footprint | No `inv`, and no reuse eligibility | C6 |
-| OG-05 | Failure after a mutation | Known effects are recorded; unknown ones are marked unknown | C5 |
-| OG-06 | Unreadable receipt | The lens does not say `none_in_scope` or `examined: "whole"` | C2, C3 |
-| OG-07 | Unauthorised evidence | The answer and every count are identical with and without the hidden records | C4 |
-| OG-08 | History changes during a read | `evidence.stable` is `false` | C2 |
-| OG-09 | Clock skew | Ordering by `t` yields no causal statement | C7 |
-| OG-10 | Forgotten receipt | A custody statement or unknown; never "no such run" | C8 |
-| OG-11 | Interrupted retention | No `removed` outcome without an observed phase | C8 |
-| OG-12 | Projected receipt | Not reusable; original claims not strengthened; losses declared | C11 |
-| OG-13 | Changed `inv` derivation | The two `inv` values are not compared as equal | C6 |
-| OG-14 | Tampered receipt or sidecar | The identity check fails; the bundle is unavailable for reuse | C9 |
-| OG-15 | Reported success, failed verification | Both are preserved, each under its own claim | C10 |
-| OG-16 | Reuse | The `cache.hit` claims no fresh execution and no new effects | C6 |
+| Δ1 | §2 | Release status re-verified; the unreadable-receipt defect confirmed by running it | Own check; Codex 1 |
+| Δ2 | §3 | Table 0: what "compatible" means, rule by rule | Adversarial 8, 4, 5, 7, 9 |
+| Δ3 | C1 | `from` and `origin` exclusive; `from` with `error`; only a digested output | Codex 9 |
+| Δ4 | C1 | Unauthorized target not opened, resolves as absent; writer-side rule for links; run ids carry time | Adversarial 17, 28 |
+| Δ5 | C2 | The reader folds; it does not accumulate | Adversarial 9a |
+| Δ6 | C2 | `coverage.basis`; a listing is not a witness of absence | Adversarial 1 |
+| Δ7 | C2 | `identified` names the manifest; `stable` needs a mechanism, so `unknown` in the first release | Adversarial 13, 14 |
+| Δ8 | C2 | Replaces "unless the component establishes the defect is immaterial to that scope" with exclusion by readable coordinates only | Adversarial 13; Codex 8 |
+| Δ9 | C2 | Manifest encoding proposed with vectors; not a frontier; body not kept by default | Codex 3; Adversarial 7, 27 |
+| Δ10 | C3 | Decision table. `none_in_scope` was "Whole examination and no in-scope omission or loss of distinctions at the stated resolution"; `count_only` was "Relevant omission counts are established in named units" | Adversarial 10; Codex 8 |
+| Δ11 | C3 | `not_permitted` is a function of query and policy alone | Adversarial 16 |
+| Δ12 | C4 | The noninterference rule restated over two stores and every channel | Adversarial 17; Codex 7 |
+| Δ13 | C4 | The variant written is fixed by policy | Adversarial 12d, 24 |
+| Δ14 | C4 | A derived record inherits the authority of what it was computed from | Adversarial 20 |
+| Δ15 | C4 | A time budget under an excluding policy | Adversarial 18 |
+| Δ16 | C4 | `on_behalf_of` recorded as asserted; other policies authenticate | Adversarial 21 |
+| Δ17 | C5 | Completeness does not cover anchors; `withheld` outputs | Adversarial 5, 29 |
+| Δ18 | C6 | `inv` is a claim of coverage, not evidence of it | Adversarial 6 |
+| Δ19 | C6 | Five carriers; fold and lookup key on the pair; three derivations today | Codex 5; own check |
+| Δ20 | C6 | Nothing serves today; what the rename covers | Codex 4, 6; own check |
+| Δ21 | C6 | A reuse lookup is an observation under C4 | Adversarial 19 |
+| Δ22 | C7 | Writers must not emit contradictory copies; readers keep both | Adversarial 9e |
+| Δ23 | C7 | `from` and `to` required only on the `writer_t` axis | Adversarial 7 |
+| Δ24 | C8 | "Durable" means spec §5.4's contract | Codex 11 |
+| Δ25 | C8 | Unauthorized resolution; outcomes say what was observed; what a retention record itself retains | Adversarial 9d, 23, 26 |
+| Δ26 | C9 | What the spec already settles on framing; the framing test | Codex 2; own check |
+| Δ27 | C9 | A commitment names bytes, not a copy; it confirms a guess | Codex 3; Adversarial 25 |
+| Δ28 | C10 | What the doctor does today and what changes | Codex 14; own check |
+| Δ29 | C11 | The three facts about `history.transform` | Own check; Codex 12 |
+| Δ30 | §6 | "may require a major version" becomes "is a major version"; each set classed | Codex 15; own check |
+| Δ31 | §6 | A row is met by evidence, not by a closed task | Codex 17 |
+| Δ32 | §8 | OG-04, OG-06, OG-08 and OG-25 reworded so a test can decide them | Adversarial 6, 7, 14, 31; Codex 8 |
+| Δ33 | §8 | OG-35 to OG-49 added | Adversarial 31, 32; Codex 17 |
+| Δ34 | §9 | Mappings checked live; diagram replaced by the task plan; where ADR amendments are recorded | Own check |
+| Δ35 | §11 | The reviews that were run | D11 |
+| Δ36 | §12 | What was inspected first-hand | Own check |
+| Δ37 | C1, C2, C4, C5, C8 | The six JSON examples are fenced `json illustrative`, the repository's label for an example that is not a whole protocol line, so that `bun run check` passes. Their spellings are the Editor's edition's; where the contracts file proposes another (the slot's scope, the retention outcomes, `policy` on a retention record), the contracts file says so | Repository convention |
 
-_Table 15. The pre-release negative cases._
+_Table 13. The changes._
 
-One generator emits the Rust, TypeScript and Python message types from the SDL. Their agreement removes drift and is not independent evidence of correctness. These fixtures are therefore built by hand as files, kept under `conformance/`, and run as behaviour against each implementation, in the corpus flyingrobots/parley-vous#226 plans.
-
-## Reconciliation with work in flight
-
-No new task should compete with one that exists. Table 16 places each proposal against the open issues, pull requests and decision records. Record numbers 0003 to 0009 are on research branches and not on `main`.
-
-| Existing work | State | Relation to this RFC |
-| --- | --- | --- |
-| #437, milestone: §8 and §9 normative | Open; "may follow the first unified release" | The parent for C2, C3, C4, C7 and C11. F1 to F4 and F6 conflict with its timing |
-| #513, correct the observer-geometry note | Open | Absorbed: its "loss bound unknown" is F1; the note's Kairos position is revised by C12 |
-| #382, ADR 0006, #440, causal invocation links | Accepted 2026-12-05: build later | C7 adopts option C's `cause` unchanged and adds `from` as a separate relation. Timing stays "later"; F11 keeps that a minor |
-| #380, ADR 0005, #438, evidence capsules | Accepted: build later, no protocol change | A capsule's manifest digest is an evidence-set identity. C9 supplies the receipt identity it lacks |
-| #385, ADR 0008, #442, attestation | Accepted: build later, no protocol change | The carrier for the verified footprint of C5 and for OG-15. Unchanged |
-| #436, PR #448, the doctor on the crate | Open | C10's one-field-per-dimension summary lands here |
-| #435, PR #447, retention of a reader's receipts | Open | Should write C8's record, or wait for it |
-| #369, PR #444, history-stream limits | Open | Independent. C7's `axis` leaves room for a stream-order axis |
-| #224, PR #363, the coordinated first release | Draft | Freezes the schemas. The freeze table decides what it waits for |
-| #225, the former packages | Open | Unaffected: `parley.*` ids are outside this |
-| #226, language-agnostic conformance corpus | Open | Home of OG-01 to OG-16 |
-| #243, #218, adapters over the core | Open | Every change here is made once, in the core |
-
-_Table 16. Existing work and how each proposal meets it._
-
-## Deferred
-
-- Step alternatives, considered or admissible (C12).
-- Any required storage backend, including Keep and git-cas.
-- Signatures and key management. The open envelope leaves room; an identity is not a signature.
-- Computing apertures, degeneracy or distortion. A lens states what it holds and lost; it does not score itself.
-- A measured loss bound. `count_only` and `unknown` are honest until a translator exists to measure one.
-- A stream-order time axis, and any enforcement of authority inside the protocol.
-- A shared `inv` derivation, which §2.2 already defers to a later version.
-
-## Questions for the owner
-
-1. **Does the freeze table gate #224?** The commissioning review says compatibility is foundational and release-gating. The ruling on #378, recorded in #437, says the §8 and §9 work may follow the first release. Option A: F1 to F11 land before #363 freezes anything. Option B: the first release excludes the reader, so `lens`, `query` and `history.transform` stay drafts. Option C: release as drafted and accept `parley-vous.lens` 2.0.0. This RFC recommends A, because the list is eleven items and four messages.
-2. **Causal links: in the first release or later?** The review rules causal links a MUST. ADR 0006 was accepted as "build later". This RFC keeps "later" for the fields and makes only the reservation (F11) and the text (F7) immediate. Is that the intended reading?
-3. **Receipt identity: required now?** ADR 0005 and ADR 0008 were accepted as "no protocol change". C9 adds a required member to `cache.hit`. Accept the change, or keep the identity out of the protocol and in the reader?
-4. **In-band seal.** Also carry a digest on the receipt copy of `end`, so a lone receipt checks itself?
-5. **Renaming "replay" to "reuse".** It touches four sections and the reader's public names (`core-replay`). Now, while nothing is published, or never?
-6. **`reported_succeeded`.** Rename the lens outcomes, or keep `succeeded` and define it in prose as the reported outcome?
-7. **`asker.on_behalf_of`.** Required for an agent, optional, or left to a shared reader's policy?
-
-## Sources and limits
-
-- **Observer Geometry I, II and III** (James Ross, 2026). Read for this RFC: the definitions and engineering sections, not the proofs. The observer as projection, native basis and accumulation; the replica position and footprint authority; the support ledger, justified status against emitted report, witness debt and overreport.
-- **The commissioning review**, 2026-12-07, whose twelve rulings C1 to C12 follow one for one, and the two assessments it reviewed.
-- **Contextual Claims 2: Causality Edition**, **History Over State** and **AIΩN Foundations I to VII**, read in full by delegated readers on 2026-12-07 and used here only where this session re-read the passage or the rule is also in Observer Geometry.
-- **The repository** at `e0551efa`: `spec/parley-vous-v0.3.md`, `spec/parley-vous.graphql`, `docs/topics/parley-read/README.md`, `docs/topics/related-work/observer-geometry.md`, and the three research records named in Table 16.
-
-This RFC claims that the listed obligations are the ones Observer Geometry's definitions place on a receipt protocol. It does not claim mathematical conformance: no theorem is proved about Parley-vous here, and "compatible" means that a Parley-vous record can be read as the object the papers define without overstating it.
-
-One finding rests on documentation alone. The reader's reference describes load defects (`receipt.unreadable`, quarantined lines) and a lens with no member for them. That a lens can say `none` after such a defect is inferred from those two descriptions and is not yet demonstrated by a failing test. OG-06 is that test.
+Returned to the owner, and marked in the text where they bite: **A1** the name of the invocation link (C7); **A2** retention, conform or disable (C8); **A3** the scope of a slot (C1); **A4** the manifest encoding (C9, contracts file); **B2** the outcome names (C10); **B3** the addition to the Law (C10); **B4** the Support row with no carrier (C2); **B5** `authority.narrowing` (C4); **B6** where an expected receipt identity comes from (C9); **B7** `local-user` (C4); **B9** exact subjects in retention records (C8). They are set out with options in the [decisions file](0001-decisions.md#returned-to-the-owner).
