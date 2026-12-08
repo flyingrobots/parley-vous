@@ -47,7 +47,7 @@ _Table 1. What the protocol says now._
 | A: don't build | Formats stay in each tool's repository and documentation | No protocol change; nothing to maintain | An agent cannot discover a format from the tool; each tool invents its own convention |
 | B: library only | The writer library prints file formats as ordinary `schema` lines | No message change | A `schema` line would then mean "a line this tool may print" or "a file", with nothing to tell them apart: a reader would mistake a file format for a message, which §4.2's promise forbids |
 | C: protocol, marked (**recommended**) | `command` gains `reads_formats` and `writes_formats` (each a list of `(id, version)`); `schema` gains an optional `describes` naming what the document is for, `"message"` (the default when absent) or `"file"` | Discoverable from the tool; a reader cannot confuse the two; per command, as `emits` is | Two draft message changes and one §4.2 sentence; the writer library and the core grow the declaration |
-| D: protocol, later | As C, but after the first release | Keeps the first release smaller | Two released messages each take a new minor; under the meaning rule of §4.5 a new optional member on a closed object is a change every reader must tolerate, which costs more after release than before |
+| D: protocol, later | As C, but after the first release | Keeps the first release smaller | Two released messages change under §4.5. The schemas are open, so `reads_formats` and `writes_formats` are optional fields a minor may add, but the minor cannot promise to accept every older line, since one may already carry a value under those names. `describes` is not safe to ignore: a reader that ignores `describes: "file"` takes a file format for a message, so adding it is a major of `parley-vous.schema`. Before release both are drafts that change in place |
 
 _Table 2. The options. Option C's member names are proposals, not settled._
 
@@ -56,7 +56,7 @@ _Table 2. The options. Option C's member names are proposals, not settled._
 Illustrative only; no program emits this today:
 
 ```jsonl illustrative
-{"event":"command","name":"tokens","intent":"Rewrite the token map","effects":{"reads":["<cwd>/tokens.json"],"writes":["<cwd>/tokens.json"],"network":false,"idempotent":true},"secrets":[],"emits":[{"id":"theme-book.tokens","version":"1.0.0"}],"reads_formats":[{"id":"theme-book.token-map","version":"1.0.0"}],"writes_formats":[{"id":"theme-book.token-map","version":"1.0.0"}],"_schema":{"id":"parley-vous.command","version":"1.0.0"}}
+{"event":"command","name":"tokens","intent":"Rewrite the token map","effects":{"reads":["<cwd>/tokens.json"],"writes":["<cwd>/tokens.json"],"network":false,"idempotent":true,"bookkeeping":[]},"secrets":[],"emits":[{"id":"theme-book.tokens","version":"1.0.0"}],"reads_formats":[{"id":"theme-book.token-map","version":"1.0.0"}],"writes_formats":[{"id":"theme-book.token-map","version":"1.0.0"}],"_schema":{"id":"parley-vous.command","version":"1.0.0"}}
 {"event":"schema","id":"theme-book.token-map","version":"1.0.0","describes":"file","schema":{"type":"object"},"_schema":{"id":"parley-vous.schema","version":"1.0.0"}}
 ```
 
