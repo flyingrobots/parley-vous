@@ -18,7 +18,7 @@
 //!    alone. The window is the UTC day of that reading and the `days - 1` days before it: a
 //!    segment named for a day before the window is a candidate, the run's current one never is.
 //! 5. **Never one within the safety margin, by the core's clock.** A candidate named for the day
-//!    of the reading or the day before ([`HISTORY_MARGIN_DAYS`](super::HISTORY_MARGIN_DAYS)) is
+//!    of the reading or the day before ([`HISTORY_MARGIN_DAYS`]) is
 //!    spared whatever the window, since every writer places a line by the UTC day of its own `t`
 //!    and a writer whose clock is behind this one by less than a day, or whose append comes less
 //!    than a day after it read the clock, may still be writing it.
