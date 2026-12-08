@@ -50,7 +50,8 @@ use super::answer::{Pinned, QueryError, QueryId, QueryOptions};
 use super::budget::{BudgetDecline, BudgetPhase, Deadline, Over, decline};
 use super::bundle::{LoadedRecord, SidecarResolution, SidecarState, plain_u64};
 use super::defect::Defect;
-use super::load::{Load, LoadOptions, load_receipts};
+use super::direct::{Resolution, load_runs};
+use super::load::{Load, LoadOptions};
 use super::locate::{LocateOptions, resolve_cwd};
 use super::query::{
     AcceptedQuery, AskerRequest, BudgetRequest, QueryRefusal, QueryRequest, RefusalCode,
@@ -842,8 +843,11 @@ pub struct OpenAnswer {
     pub opened: Vec<Opened>,
     /// How they came out.
     pub counts: OpenCounts,
-    /// The whole load the ids were resolved against.
+    /// The load the ids were resolved against: the bundles of the runs they name when every one
+    /// was found by its receipt's name ([`Resolution::Direct`]), else the whole history.
     pub load: Load,
+    /// How the runs named were found.
+    pub resolution: Resolution,
     /// The drill-down's exit status (§3.4).
     pub status: u8,
     /// Whether the receipt confirmed the query record ([`QueryAnswer::recorded`]).
@@ -865,8 +869,10 @@ pub struct OpenDeclined {
     pub accepted: AcceptedOpen,
     /// Why it declined, as its `parley-vous.error` states it.
     pub decline: BudgetDecline,
-    /// The load it made before it declined: whole, never part of one.
+    /// The load it made before it declined, as [`OpenAnswer::load`].
     pub load: Load,
+    /// How the runs named were found.
+    pub resolution: Resolution,
     /// Its exit status: 2, or 4 when a sink failed (§3.4).
     pub status: u8,
     /// Whether the receipt confirmed the query record ([`OpenAnswer::recorded`]).
@@ -1021,11 +1027,18 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
         sidecars: opts.sidecars,
         validate: opts.validate,
     };
-    let load = match load_receipts(ports.fs, env, &load_options) {
-        Ok(load) => load,
+    let own_run = String::from(run.started().writer.id());
+    // The runs the ids name, each once; the drill-down's own run is never answered from a load.
+    let runs: BTreeSet<String> = accepted
+        .records
+        .iter()
+        .filter(|k| k.run != own_run)
+        .map(|k| k.run.clone())
+        .collect();
+    let (load, resolution) = match load_runs(ports.fs, env, &load_options, &runs) {
+        Ok(loaded) => (loaded.load, loaded.resolution),
         Err(error) => return Err(load_failed(ports, run, error)),
     };
-    let own_run = String::from(run.started().writer.id());
     let query_id = QueryId {
         run: own_run.clone(),
         seq,
@@ -1039,7 +1052,7 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
             run,
             accepted,
             (BudgetPhase::Load, reading.elapsed),
-            (query_id, recorded, load),
+            (query_id, recorded, load, resolution),
         );
     }
     let bytes = query.budget().bytes.and_then(|b| u64::try_from(b).ok());
@@ -1052,7 +1065,7 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
             run,
             accepted,
             (BudgetPhase::Open, reading.elapsed),
-            (query_id, recorded, load),
+            (query_id, recorded, load, resolution),
         );
     }
     let counts = OpenCounts::of(&opened);
@@ -1084,6 +1097,7 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
         opened,
         counts,
         load,
+        resolution,
         status: ended.status,
         recorded,
     })))
@@ -1097,7 +1111,7 @@ fn declined<F: Filesystem, C: Clock, S: Streams>(
     run: &mut Run,
     accepted: AcceptedOpen,
     (phase, elapsed): (BudgetPhase, u64),
-    (query, recorded, load): (QueryId, bool, Load),
+    (query, recorded, load, resolution): (QueryId, bool, Load, Resolution),
 ) -> Result<OpenOutcome, QueryError> {
     let over = Over {
         elapsed: Some(elapsed),
@@ -1117,6 +1131,7 @@ fn declined<F: Filesystem, C: Clock, S: Streams>(
         accepted,
         decline: refusal,
         load,
+        resolution,
         status,
         recorded,
     })))
