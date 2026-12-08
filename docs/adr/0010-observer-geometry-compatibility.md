@@ -1,0 +1,144 @@
+# ADR 0010: Adopt Observer Geometry compatibility as foundational evidence semantics
+
+- **Status:** **Proposed.** Not accepted. The owner has stated an intent to accept (P4, 2026-12-07) after the second review round is resolved and the exact revision is ratified
+- **Date:** 2026-12-07
+- **Decision owner:** James Ross
+- **Would accept:** [RFC 0001, Editor's edition as reconciled](../rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md)
+- **Companions:** [reconciliation report](../rfc/0001-reconciliation.md), [contracts](../rfc/0001-contracts.md), [task plan and traceability](../rfc/0001-task-plan.md), [decisions](../rfc/0001-decisions.md)
+- **Release gate:** flyingrobots/parley-vous#224; schema-freezing and release portion of PR #363
+- **Amends:** Previous #378 timing ruling recorded in #437; ADR 0006 implementation timing; ADR 0005 and ADR 0008 no-protocol-change premise to the limited extent identified below.
+
+The text is the owner's Editor's edition. Changes made in reconciliation are marked **[Δ]** and listed [at the end](#changes-made-to-the-editors-edition). Numbers 0003 to 0009 are taken by records on research branches that are not yet on `main`, so this record is 0010.
+
+This is the proposed accepting ADR, not a record that the owner has already accepted it. On explicit owner ratification of the reviewed RFC and this ADR, change the status to **Accepted**, record the date and exact reviewed revision, and carry out only the separately authorized next steps.
+
+## Context
+
+Parley-vous is preparing its first coordinated release. Its existing distinction between testimony and proof is necessary but insufficient for an interoperable evidence ecosystem aligned with Observer Geometry. Readers must represent what they could legitimately observe, which distinctions were lost, what their evidence supports, and where authority or custody limits the answer. Invocation, content, occurrence, receipt and evidence-basis identities must not be conflated.
+
+The original RFC reports that the 17 `parley-vous.*` schemas remain drafts, while legacy `parley.*` packages have been published. Releasing the new contracts without settling their evidence semantics risks immediate incompatible amendments and unearned claims of completeness, causality or lawful reuse. The release-status finding must be independently reverified before freezing. **[Δ]** It was verified again on 2026-12-07, and one suspected defect was confirmed by running it: a reader with an unreadable receipt in scope states `loss.bound: none` ([reconciliation report](../rfc/0001-reconciliation.md#the-unreadable-receipt-defect)). This decision does not purport to prove Observer Geometry theorems or certify current implementation behavior.
+
+## Decision drivers
+
+- Observer Geometry compatibility is foundational, not an optional profile for avoiding epistemic overstatement.
+- A basic participant must be able to express uncertainty without implementing heavyweight verification, storage or replay mechanisms.
+- Required vocabulary and observable guarantees must be established before affected contracts are frozen; optional capability implementation may follow.
+- Authority, privacy, and truthful reporting apply to evidence and to metadata about evidence.
+- Stable content commitments and occurrence references are needed for portable evidence, reproducibility and integrity without confusing them with proof or authentication.
+- Releases must be gated by verified obligations and independent fixtures, not merely accepted prose or agreement between generated types.
+
+## Options considered
+
+| Option | Disposition | Rationale |
+| --- | --- | --- |
+| A. Adopt core semantics and land freeze-critical contracts before first release | **Accepted as amended** (proposed: this record is not accepted until the owner ratifies it) | Establishes the semantics and minimal vocabulary before freezing, while deferring advanced capabilities. The amended gate is F1–F16. |
+| B. Adopt spec prose but freeze existing schemas | Rejected | Known schema and behavioral incompatibilities would contradict the adopted law; planned major versions are avoidable. |
+| C. Release writer without reader | Rejected as the current plan | Avoids some reader schema freezes but does not resolve invocation, effect, identity, retention and extension semantics, and fragments the coordinated release. Could be reconsidered only by a new explicit scope decision. |
+| D. Decline compatibility | Rejected | Contradicts the architectural purpose of Parley-vous. |
+
+## Decision
+
+**Adopt option A, as amended, and accept RFC 0001 — Editor’s edition as the normative architectural direction of Parley-vous.** **[Δ]** This is the decision proposed. It is not made until the owner ratifies it, The owner ruled on the choices returned inside it on 2026-12-07 ([round 2](../rfc/0001-decisions.md#round-2-rulings)); three questions that applying them raised are open (U1 to U3).
+
+All twelve core rules C1–C12, including the Law of Non-Overstatement, are mandatory semantic commitments. A component MUST claim only what its admitted evidence, observation scope and applicable authority justify. Where lawful disclosure prevents explaining a material limitation, the dependent claim must be weakened or withheld.
+
+Accept all sixteen freeze-critical obligations F1–F16. No affected `parley-vous.*` schema or associated public contract may be frozen or released under #224 until the applicable obligations have been implemented or the unsupported operation explicitly disabled, tested on the exact candidate, independently reviewed, and verified by the owner’s release gate. PR #363 may continue as draft preparation; its freezing/release changes remain held. Advanced capabilities remain optional, separately scoped, versioned and testable; no capability claim is authorized merely by supporting its wire vocabulary.
+
+The initial contract MUST include optional causal/data references and output occurrence slots, a typed loss ledger, versioned invocation derivation when `inv` exists, explicit footprint completeness semantics, and typed retention intent/observed outcomes. These are not requirements that every producer emit every record. Existing destructive managed retention must conform or be disabled. **[Δ]** Round 2 (A2) makes this precise: it conforms in the Rust core; the TypeScript and Python writers delegate to the core, show equivalent conformance on the same cases, or perform no destructive managed retention. Existing projections, caches, doctors and readers must meet the core for the claims they ship.
+
+Receipt commitments are out of band, typed and domain-separated, covering exact framed receipt bytes including `end`. Raw content digests remain raw-byte commitments. The exact receipt/artifact/manifest identity and extension contracts, independently checkable vectors and verification rules must be settled before freeze. No in-band seal is added to the receipt's `end` copy.
+
+The decision narrowly supersedes the earlier permission in #378/#437 to defer release-critical portions of §§8–9. It amends ADR 0006 to require minimal causal-link vocabulary now, while preserving later full graph work. It amends the no-protocol-change premise in ADR 0005 and ADR 0008 only to accommodate required shared receipt/evidence identities and their core obligations; it does not accelerate unrelated capsule or attestation implementation. Verify the exact historical ADR wording and record explicit supersession/amendment links rather than silently editing prior decisions. **[Δ]** The wording was verified and differs from this paragraph in three ways, set out under [Amendments to earlier decisions](#amendments-to-earlier-decisions).
+
+## Owner questionnaire dispositions
+
+| ID | Decision |
+| --- | --- |
+| D1 | A, amended to adopt C1–C12 and F1–F16. |
+| D2 | Yes. Gate #224 and hold the schema-freezing/release portion of PR #363. |
+| D3 | None struck. Strengthen F11 and add F12–F16. |
+| D4 | Minimal optional `cause`, `from`, `origin` and output occurrence semantics in the first release; defer full causal traversal/slicing. **[Δ]** Round 2 (A1): the member is `triggered_by`; ADR 0006's four relations stay apart. |
+| D5 | Yes. `cache.hit.receipt_id` is required; verify identity and required evidence before use. **[Δ]** Round 2 (B6): in the first release `receipt_id` asserts identification only, and the release ships no receipt index, no store of expected commitments, no reuse server and no path that emits `cache.hit`; "before use" binds the first component that serves. |
+| D6 | No. The external commitment covers all framed receipt bytes, including `end`. A local recomputation without an independent expected commitment is not integrity verification. |
+| D7 | Yes. Rename cached-answer replay to reuse now, subject to actual legacy public-contract migration obligations. |
+| D8 | Rename to `reported_succeeded` / `reported_failed`; include a not-established posture with typed limitation. Keep outcome separate from verification, support and completion. **[Δ]** Superseded in round 2 (B2): the producer's reported outcome and the reader's assessment are two members, never one value. |
+| D9 | `asker.on_behalf_of` optional on wire, policy may require authenticated delegation; asserted principal is not a grant. |
+| D10 | Yes. Defer step alternatives and narrow categorical Kairos exclusion to a scoped deferral. |
+| D11 | Independent Codex protocol/implementation review plus a separate adversarial Observer Geometry/authority/privacy review; owner ratifies after material findings are resolved. **[Δ]** Both were run on the Editor's edition on 2026-12-07, and again on the round 2 revision (P1). |
+| D12 | Open `og-compat-rfc` as a document-only draft PR, after the owner authorizes that action; mark ready after independent review/reconciliation. Do not merge automatically. |
+| D13 | Show the reconciled task drafts and exact dependency DAG first. No competing task creation or execution without owner approval. |
+| D14 | Yes, draft a separate issue for owner approval. The proposed `-c tag.gpgsign=false` must be scoped to synthetic fixture tag creation; do not weaken production release signing or modify the user's global config. Confirm root cause and regression under both signing settings. |
+
+## Amendments to earlier decisions
+
+**[Δ]** This section is new. Each earlier record was accepted by the owner on 2026-12-05 and lives on its own research branch, in an open pull request. None is edited here. If this record is accepted, the note under each heading is added to that record, dated, under a heading "Amended by ADR 0010", leaving its text and its ruling as they stand.
+
+### The ruling on #378, recorded in #437
+
+- **Ruled:** making §8 and §9 normative may follow the first release.
+- **Amendment:** the parts of §8 and §9 that F1 to F4, F6, F10, F12 and F16 touch precede the first release. The sections stay informative except where a rule of RFC 0001 names them. The rest of #437 follows the release as ruled.
+
+### ADR 0006, causal invocation links (PR #415, built in #440)
+
+- **Ruled:** "build later". Tools record explicit, tool-owned causal claims for now. "When standardizing, distinguish caused by (a claimed causal predecessor), triggered by (an explicit initiating request), derived from (evidence used to compute a result) and correlated with (association without a causal claim); do not collapse them into one `cause` field."
+- **What the Editor's edition says of it:** that only the timing is revised.
+- **What is in fact revised:** the timing, and the interim rule that such claims are tool-owned. The instruction not to collapse the four relations is **kept**, which is why the single `cause` member of the record's option C is not adopted as named: round 2 (A1) names it `triggered_by`.
+- **Amendment:** two of the four relations are standardized in the first release as optional members: *triggered by*, on the bootstrap line and the head, and *derived from*, as `from` on an input descriptor. *Caused by* and *correlated with* stay tool-owned, and no name is reserved for them. The record's own preconditions for option C (per-child transport with no stale value, exclusion from `inv`, the secret check, the fold rule) are acceptance criteria of the task. Graph traversal stays later, as ruled.
+
+### ADR 0005, portable evidence capsules (PR #414, built in #438)
+
+- **Ruled:** "build later, high priority", verbatim and whole runs only, with no protocol change; a manifest of every file's SHA-256 "whose own digest is the capsule's identity".
+- **Amendment:** the capsule itself still needs no protocol change, and its packaging identity and its per-file raw SHA-256 values stay as the record describes. What changes is around it: `cache.hit` gains a required `receipt_id`, and a capsule that names a receipt uses that typed identity **in addition to** the raw digest of the file. The raw digest and the `receipt-bytes/1` digest of one file differ by construction. The record's option B (narrowing after the fact, which needs a new message) stays deferred.
+
+### ADR 0008, independent receipt attestation (PR #417, built in #442)
+
+- **Ruled:** "build later, high priority", as a command with tool-owned records and no protocol change. Its sketch names the subject by `receipt` (a path) and `receipt_sha256` (a raw digest).
+- **Amendment:** the attester still needs no protocol message. It names its subject by the typed `receipt_id` as well, so that its findings refer to the same identity a `cache.hit` or a manifest does. Its three constraints stand, and the third ("a digest matching an artifact today does not establish that the artifact existed in that state at execution time") is the reason RFC 0001 calls a recomputed digest identification, not verification.
+
+## Consequences
+
+**Benefits.** The first release has a durable boundary between claims, evidence and verification; distinct content and causal identities; portable receipt commitments; lawful observation and loss reporting; and a clear path to richer capabilities. A simple tool remains able to participate by representing only what it can support.
+
+**Costs.** More pre-release work than the original F1–F11 gate; reader/doctor/cache and retention behavior must be aligned with the schema, and canonical identity rules and privacy fixtures require deliberate review. Some current draft decisions and PRs need reconciliation. Managed retention may need to be disabled until witnessed semantics exist.
+
+**Risks and mitigations.** Avoid turning the release gate into a requirement for a complete distributed evidence system. Keep the mandatory vocabulary and behavior small, capability-specific work separate, and extension handling explicit. Avoid overclaiming mathematical compatibility, cryptographic authenticity, complete footprints, reproducibility, or global deletion. Treat unauthorized metadata and raw digests as potential disclosure surfaces. Require independent review and exact-head negative conformance evidence.
+
+**Compatibility.** Prior public `parley.*` contracts remain subject to their actual release/version history. Optional additive changes after the freeze are governed by the real released grammar and semantic guarantees, not by an assumption that every addition is minor. No silent weakening, reinterpretation or schema snapshot rewrite is permitted.
+
+## Verification and execution boundaries
+
+- Revalidate publication and repository status; confirm existing ADRs, issues and exact PR heads.
+- Independently review the RFC and precise identity, authority, coverage, causality and extension semantics before ratification.
+- **[Δ]** Done as a draft: the [task plan](../rfc/0001-task-plan.md) holds the reconciled tasks, their acceptance criteria and the traceability matrix. Nothing is filed.
+- Reconcile the original T1–T9 task plan against the amended F1–F16 gate. Present task drafts, DAG, acceptance criteria, scope limits, review boundaries and traceability to conformance cases for owner approval.
+- Use the independent corpus tracked by #226. Demonstrate relevant OG cases and all applicable F obligations against the exact release candidate, including adversarial and cross-language vectors. Record unresolved/unsupported capabilities honestly.
+- Freeze only after all applicable obligations are verified and material review findings settled. No self-authorized exception, merge, release or broader implementation is granted by this decision text.
+
+If a release-critical obligation cannot be met, return to the owner with the precise obstruction, proposed narrower behavior or revised release scope, and compatibility consequences. Do not silently lower the gate.
+
+## Changes made to the Editor's edition
+
+- The status line says "Proposed", in the repository's own form, and the links are repository-relative.
+- The context records that the release status was verified again and that one defect is confirmed.
+- The decision paragraph says the decision is proposed and names the returned choices.
+- D4, D8 and D11 each carry a note of what reconciliation found.
+- [Amendments to earlier decisions](#amendments-to-earlier-decisions) is new, and corrects the description of ADR 0006: the earlier ruling is revised in more than timing, and its instruction against a single `cause` field is kept.
+- The execution boundaries point at the drafted task plan.
+
+Nothing else differs from the Editor's edition. In particular the decision, the options, the drivers and the D1 to D14 dispositions are the owner's text.
+
+### Round 2, 2026-12-07
+
+- The status line records the owner's intent to accept, which is not acceptance.
+- The decision paragraph, D4, D8 and D11 record the round 2 rulings. D8 is superseded by B2.
+- Two rulings bear on this record's scope and are stated here so that the accepting text carries them:
+  - **Generated code is not the authority.** For the identity contracts the order is the semantic contract, the canonical encoding, independently built vectors with a hand-built oracle, and only then generated implementations (A5). A generator that cannot produce the encoding does not change it.
+  - **The Wesley CLI is outside this gate.** Parley-vous releases first; the CLI contract and a generated parser follow, after behavioural parity including refusals and exit statuses (A6). No new toolchain dependency, release-critical contract or version axis enters this freeze.
+- Semantic conservation, the principle the owner named in round 2, is recorded in RFC 0001 §3 as under exploration. This record does not adopt it.
+
+### After the second review round, 2026-12-07
+
+- Both reviews read the round 2 revision at commit `3c154ff5`: Codex 21 findings, adversarial 17. Findings and dispositions are in the [reconciliation report](../rfc/0001-reconciliation.md#round-2-reviews). No reviewer has read the text as changed after that round.
+- The options table, A2's wording under the decision, and D5 carry notes from that round.
+- A5, as it bears on this record: the first release includes the manifest's declaration in the protocol SDL as a type that is not a message, and a reference encoder in the Rust core checked against the independently built vectors and the hand-built oracle. Adopting a generated encoder is a separate, later gate. If the pinned generator refuses the declaration itself, the owner decides what follows.
+- Two further questions are returned (U4, U5), so five are open in all. P2's fixture issue is still a draft awaiting the owner's approval of its exact text.

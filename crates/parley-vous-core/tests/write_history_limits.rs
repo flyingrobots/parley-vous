@@ -356,3 +356,24 @@ fn an_end_line_past_9999_is_kept_off_the_stream_with_a_warning_before_it() {
     assert!(!segment.contains("\"event\":\"end\""), "{segment}");
     assert!(!segment.contains("history.unavailable"), "{segment}");
 }
+
+#[test]
+fn a_head_the_receipt_refuses_creates_no_directory() {
+    // Declared before performed (§4.3): only a head the receipt took whole may create the
+    // stream's directory.
+    let mut h = host();
+    let mut p = proc_in("/work");
+    p.env.set_var("PARLEY_VOUS_HISTORY", "/home/u/refused/hist");
+    let (mut run, head, supplied) = prepare(&mut h, &mut p, how("count"), |_| {});
+    h.fs.make_read_only("/work").unwrap();
+    let _ = run.write_head(&mut h.fs, &mut h.clock, &mut p.streams, &head, &supplied);
+    let _ = run.end(&mut h.fs, &mut h.clock, &mut p.streams, 0);
+    let path = run.started().place.path.clone();
+    let took_head = h.fs.metadata(&path).is_ok() && text(&h, &path).contains("receipt.head");
+    assert!(!took_head, "the receipt refused the head");
+    assert_eq!(
+        h.fs.metadata("/home/u/refused/hist").map_err(|e| e.kind()),
+        Err(FsErrorKind::NotFound),
+        "a refused head creates nothing"
+    );
+}

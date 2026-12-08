@@ -1,0 +1,253 @@
+# RFC 0001: decisions
+
+Status: **D1 to D14 and the round 2 choices are ruled; five questions are open (U1 to U5).** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
+
+ADR 0010 is still **proposed**. A ruling below records what the owner chose among the options asked; it does not ratify the ADR, freeze a schema, or authorize filing or implementation.
+
+## Contents
+
+- [Ruled](#ruled)
+- [Returned to the owner](#returned-to-the-owner)
+- [Process](#process)
+
+## Ruled
+
+| Id | Question | Ruling, 2026-12-07 |
+| --- | --- | --- |
+| D1 | Which option of ADR 0010? | **A, amended**: the core C1 to C12 and the gate F1 to F16 |
+| D2 | Does the freeze list gate #224 and hold PR #363? | **Yes.** The freezing portion of PR #363 is held |
+| D3 | Strike anything from the freeze list? | **None. Expand it**: F11 strengthened, F12 to F16 added |
+| D4 | Causal links in the first release, or later? | **First release**, as optional members; the full causal-graph capability may follow. Overrules the recommendation |
+| D5 | Receipt identity required on `cache.hit` now? | **Yes** |
+| D6 | An in-band seal on the receipt's `end`? | **No.** An independently carried commitment covering the complete receipt |
+| D7 | Rename "replay" to "reuse"? | **Yes** |
+| D8 | Lens outcome names | **Rename** to reported outcomes |
+| D9 | `asker.on_behalf_of` | **Optional**, subject to authority policy. A self-asserted principal is never treated as authenticated delegation |
+| D10 | Defer step alternatives; narrow the Kairos exclusion to "not yet"? | **Defer; "not yet"** |
+| D11 | Who reviews before acceptance? | **An independent Codex review, a separate adversarial protocol and privacy review, and the owner's ratification** |
+| D12 | Open a pull request? | **Yes, as a draft**; marked ready after independent review and reconciliation. Overrules the recommendation |
+| D13 | File the tasks, or show drafts first? | **Show the amended task drafts and dependency DAG first** |
+| D14 | An issue for the release-fixture signing failure? | **Yes, draft it for approval**; the override is scoped strictly to synthetic release fixtures |
+
+_Table 1. The owner's rulings._
+
+## Returned to the owner
+
+Reconciliation and the two reviews raised choices that are the owner's. Each has a recommendation. Write an answer on each `Answer:` line; a blank answer is **not** taken as agreement here, because several of these revise a ruling above.
+
+**A1. What is the invocation link called?** ADR 0006's ruling of 2026-12-05 says "do not collapse them into one `cause` field". D4 brings option C of that ADR into the first release, and option C is one member named `cause`.
+
+- a. `triggered_by` on the bootstrap line and the head, meaning one thing: the caller's explicit request started this run. `from` carries *derived from*. *Caused by* and *correlated with* stay tool-owned.
+- b. `cause`, as option C names it, overruling that sentence of the earlier ruling.
+- c. `cause` with a required relation member inside it.
+
+Recommended: a. It names the one relation the transport can carry, and c needs a closed set that could never widen without a major version.
+
+Answer:
+
+**A2. Retention: conform, or disable?** All three writers delete receipt bundles today and record the deletion afterwards in a `receipt.step`. Spec §5.1 says a program MUST state a policy and SHOULD enforce it.
+
+- a. Conform in the Rust core, which already has the lock, the move aside and recovery: it writes `intended` before the first change and `observed` after. The TypeScript and Python writers run on the core, or stop deleting until they do.
+- b. Disable deletion in every writer for the first release. Receipts accumulate until a later version.
+- c. Leave retention as it is and exempt it from F15. This weakens the gate.
+
+Recommended: a.
+
+Answer:
+
+**A3. Is an output slot unique within its event, or within its run?** The Editor's edition says within its event, so an occurrence is `(run, seq, slot)`. A consumer that reads an output before the producer has written the record that reports it cannot know that `seq`.
+
+- a. Unique within the run; `seq` optional in a reference.
+- b. Unique within the event, as written; a streaming consumer states `from` late, in a `receipt.inputs`, once the producer's record exists, or not at all.
+
+Recommended: a.
+
+Answer:
+
+**A4. The manifest's canonical encoding.** The Editor's edition allows a length-framed encoding or a fully specified JSON subset.
+
+- a. The JSON subset of the [contracts file](0001-contracts.md#the-canonical-manifest): strings, arrays and objects only, no numbers, members in a fixed order, entries sorted by bytes. Three independent constructions already agree on its vectors.
+- b. A length-framed binary encoding.
+
+Recommended: a. The repository's writers already disagree on how to spell numbers (flyingrobots/parley-vous#293); the subset has none.
+
+Answer:
+
+**A5. Generated codecs for the identity contracts (raised by the owner, 2026-12-07).** The manifest and the three identity derivations are specified in prose in the [contracts file](0001-contracts.md), and each implementation would write its own encoder. The Wesley Rust and TypeScript targets emit little-endian binary codecs (their READMEs, read 2026-12-07); this repository's generation does not use them, and the Python target emits none. Whether that binary encoding is canonical (one byte string per value, with the manifest's sorting and duplicate rules) was not checked.
+
+- a. Declare the manifest's type in the SDL and generate its encoder for each language. The spec's prose and vectors stay normative, and one hand-built construction stays as the check on the generator, because three outputs of one generator are not independent of each other.
+- b. Hand-written encoders in each implementation, checked against the vectors.
+
+Recommended: a, as a dependency of the identity task, once two things are known: that the generated encoding meets the canonical rules (or A4 is re-decided to match it), and what the Python writer uses. Where the type lives is part of the choice: it is hashed and never written to the stream, so it is not a message. Recommended: a non-message type in the protocol SDL, because the identity is normative.
+
+Answer:
+
+**A6. The CLI's contract from an SDL, through `wesley-cli` (raised by the owner, 2026-12-07).** The `parley-vous` command is Rust with a hand-written parser (`crates/parley-vous/src/bin/parley-vous/arguments.rs`; flyingrobots/parley-vous#138, #436). `wesley-cli` lowers an SDL to a language-neutral contract (`wesley.cli.canon/v1`), a JSON Schema and a conformance corpus, and emits a TypeScript parser, with a `--parley-vous` mode that emits an adapter onto `parley-vous/write`. As read on 2026-12-07: it has no release, its RFC names a Rust emitter as future work, and its Parley-vous gate (G4) needs a pinned Parley-vous release, of which there is none.
+
+- a. Not in the first-release gate. After the freeze: declare the command's contract in an SDL, check the contract into this repository, and test the Rust parser against it; generate the parser when a Rust emitter exists. The dependency runs one way: Parley-vous releases, then `wesley-cli` pins it.
+- b. In the gate: the command's contract is declared and checked before the freeze.
+- c. Leave the command hand-written.
+- d. Alongside the freeze, not gating it: the same work as a, done in parallel with the protocol changes and locked, with its own version, once the read options this RFC adds are in. It needs a pin on an unreleased `wesley-cli`, and it makes the contract a fourth version beside the spec, schema and package versions.
+
+Recommended: d (revised 2026-12-07 after the owner asked for the order of operations; a if pinning an unreleased tool is not wanted). `--parley-vous` pins the protocol and the writer package, not this command, so locking the command neither blocks nor is blocked by the freeze. Two things need a parity inventory first and were not checked here: this parser decides only the shape and leaves each value to the core to refuse, and its exit statuses 3 and 4 follow the review of flyingrobots/parley-vous#425; a generated parser must give the same verdicts. Separately, the generated adapter is the natural place for a tool author's writer obligations under this RFC (`triggered_by`, `inv_derivation`, the startup failure record), so that mode should be re-checked against the frozen schemas whichever option is chosen.
+
+Answer:
+
+**B2. The outcome names (revisits D8).** Both reviews object that `reported_succeeded` says the producer reported success, when the value is the reader's reading of several records: an `error`, a `startup.failed` or a non-zero `end` makes a run failed, and wins over an `end` of `0`.
+
+- a. Keep the ruled names, define them as "what the run's records in the window report, as the reader reads them", and send disagreeing records to `not_established` with `records_conflict` (Table 3b of the contracts file).
+- b. The same, with the names `recorded_succeeded` and `recorded_failed`.
+- c. Two fields: what the `end` record says, and whether the reader saw records against it.
+
+Recommended: a. Under spec §1.2a every record is what the program reports, so "reported" is the protocol's own word for it; the mapping table removes the case where the name was false.
+
+Answer:
+
+**B3. An addition to the Law of Non-Overstatement.** The ruled text forbids a *stronger* claim. It does not forbid one that is neither stronger nor weaker, and it defines "stronger" for no vocabulary.
+
+- a. Add the sentence and the orders of RFC 0001 C10 (Table 0a).
+- b. Leave the Law as ruled.
+
+Recommended: a.
+
+Answer:
+
+**B4. The lens carries no "Support".** C2 says an observation MUST declare its support: claim targets, evidence references, obligations and their status. Nothing proposed for the first-release lens carries that.
+
+- a. Say so: the first-release lens lists records and states coverage and loss, and assesses no claim. Support is what an attester's records carry (ADR 0008).
+- b. Add a minimal `support` member to the lens now.
+
+Recommended: a. A member designed before any program assesses a claim is the thing `AGENTS.md` forbids calling settled.
+
+Answer:
+
+**B5. A member that says the authorized scope may be smaller than the one asked for.** A consumer cannot otherwise tell "nothing lost in window W" from "nothing lost in the part of W you may see".
+
+- a. Add `authority.narrowing` (`none` or `possible`), a function of the policy alone.
+- b. Do not add it; rely on the policy's id.
+
+Recommended: a.
+
+Answer:
+
+**B6. Where does an expected receipt identity come from?** C9 says a reuse must check an expected commitment, and that recomputing a digest is identification, not verification. D6 rules out an in-band seal. No writer records a receipt's identity when it closes, and nothing serves a cached answer today.
+
+- a. State that `cache.hit.receipt_id` identifies the bytes that were served, for whoever reads the hit later, and that checking before serving binds only a server that holds a commitment from elsewhere (its own index, a capsule manifest, an attester's record). The first release ships no server.
+- b. Have a writer record its receipt's identity somewhere outside the receipt when it closes, as the expected commitment.
+
+Recommended: a. Option b is a new store and a new write on every run.
+
+Answer:
+
+**B7. `local-user`.** Three things.
+
+- i. Two hosts share the id `local-user` with different configured sources. Should the policy reference on a lens bind the sources? Recommended: no new member; the lens already names its sources in `evidence.sources`.
+- ii. `on_behalf_of` under `local-user` is an agent using the user's own access for someone else. Refuse it, or record it as asserted? Recommended: record it as asserted, which is what D9 rules.
+- iii. What does a read use when no policy is named? Recommended: `local-user`, written on the query and the lens, as the default budget is today.
+
+Answer:
+
+**B9. Retention subjects.** A retention record that names each subject by run and commitment is an index of what was deleted.
+
+- a. Exact subjects, with the commitment omitted where the retention policy says so.
+- b. Counts only.
+
+Recommended: a. A count cannot settle a reference to a removed receipt.
+
+Answer:
+
+## Process
+
+**P1. A second review round?** Both reviews read the Editor's edition as received. Neither has read the reconciled text.
+
+Recommended: yes, both, on the pull request, before it is marked ready.
+
+Answer:
+
+**P2. The fixture issue.** The draft is [here](0001-fixture-signing-issue-draft.md). File it as drafted, change it, or drop it?
+
+Answer:
+
+**P3. The tasks.** The drafts are in the [task plan](0001-task-plan.md). Nothing is filed. After ratification: file as drafted, or change first?
+
+Answer:
+
+**P4. Ratifying ADR 0010.** The ADR is **proposed**. Marking it accepted is the owner's alone, and D11 puts it after both reviews. If P1 is yes, this waits for the second round; an answer here before then is taken as intent, not as ratification.
+
+Answer:
+
+## Round 2 rulings
+
+The owner ruled on 2026-12-07 on every choice above. The `Answer:` lines above are left blank; this table is the record. D8 is superseded by B2. D1 to D14 otherwise stand.
+
+| Id | Ruling | What it requires |
+| --- | --- | --- |
+| A1 | a | `triggered_by` for the initiating request, never the mere launcher; `from` for provenance; the four relations of ADR 0006 stay apart; bootstrap and head agree |
+| A2 | a | Retention conforms in the Rust core: lock, durable intent, transition, observed outcome, durable outcome, unlock. Other writers delegate, show equivalent conformance, or do not delete |
+| A3 | a, enhanced | `(run, slot)` is the occurrence; a slot is never rebound; the same content again is a new slot; an unresolved reference stays unresolved; a given `seq` must agree |
+| A4 | a | The canonical JSON subset, subject to review of its exact rules and vectors |
+| A5 | a, conditional | The manifest is a non-message type in the protocol SDL. Authority runs contract, encoding, independent vectors, generated code. A reference encoder in the core meanwhile; a hand-built oracle is kept |
+| A6 | a | Wesley CLI stays outside the first-release gate. Parley-vous releases first. Option d is overruled |
+| B2 | c, enhanced | The producer's reported outcome and the reader's assessment are separate members. Supersedes D8 |
+| B3 | a, enhanced | The Law forbids unsupported substitution of claim, target, scope or status. No universal order. Table 0a returned for exact review |
+| B4 | a, qualified | A generic support member is deferred; the lens's own assertions keep their support obligations |
+| B5 | a | `authority.narrowing`, a function of the policy alone |
+| B6 | a, strengthened | No index or server in the first release. A future server verifies against an independently held commitment |
+| B7 | Amended | A policy label is not equal authority; `on_behalf_of` is asserted; `local-user` by default only in a trusted local context, and a shared reader refuses |
+| B9 | a, enhanced | Exact subjects, subject to lawful custody and disclosure; a count never resolves a particular receipt |
+| P1 | Yes | Both reviews again, on the exact amended revision and its companions |
+| P2 | Yes, in principle | The exact draft is presented for filing approval |
+| P3 | Review first | The amended task drafts, DAG, criteria and traceability are approved before filing |
+| P4 | Intent to accept | ADR 0010 stays proposed until the second round is resolved and the owner ratifies the exact revision |
+
+_Table 2. Round 2._
+
+## Open after round 2
+
+Applying the rulings raised three questions, and the second review round raised two more. All five are the owner's. The second round's findings and what was done with each are in the [reconciliation report](0001-reconciliation.md#round-2-reviews).
+
+**U1. What "durably" requires of a retention intent.** Spec §5.4 makes "no `fsync` or power-loss promise", and the core's filesystem port has no sync operation.
+
+- a. *Written*: the record is handed to the operating system in full before the first change. It survives the process stopping; it does not survive power loss. The intended record says `persisted: written`; the member is reserved-open, so a later `synced` is a minor version. A failed or uncertain append stops the pass before any change. A state found with no intended record is `unknown` custody.
+- b. *Synced*: the record is on stable storage first. This changes §5.4 for this record and adds a sync operation to the port.
+
+Recommended: a. No test in the repository can establish persistence across power loss, so b could not be verified for the first release either.
+
+Answer:
+
+**U2. What a "trusted local context" is.** Round 2's proposal was shown unsafe by the second review: the environment that names the stream is inherited from whatever launched the command, an agent or service may relay the answer, and the shared stream is cross-agent by design.
+
+- a. A defaulted `local-user` read takes its sources only from configuration files the user owns at known paths, never from the environment unless such a file opts in; never reads the shared stream; and is offered by the command only. The library has no default. `on_behalf_of` is recorded as asserted, as B7(ii) rules.
+- b. As a, and a defaulted read that carries `on_behalf_of` is refused (the reviewer's proposal). This amends B7(ii).
+- c. No default anywhere: every read names its policy.
+
+Recommended: a. Option b closes the relay case only for agents that say they are relaying, which an agent that does not say so defeats; c is the safest and costs every command-line read a flag.
+
+Answer:
+
+**U3. A run with a protocol `error` record and no terminal record in the window.** Its reported terminal is `none_in_window`.
+
+- a. Assessment `failed`, resting on the error record as the producer's own statement of failure (spec §3.4, §6.1). Codex notes that spec §3.3 says a run with no `end` tells the reader that it "did not finalise, and nothing more"; option a needs a sentence in §3.3 that the error record, not the missing `end`, is the evidence.
+- b. Assessment `not_established`, `no_terminal_in_window`.
+
+Recommended: a, with that sentence.
+
+Answer:
+
+**U4. May a first-release lens say `examined: whole`?** The Editor's edition says in C2 that "an unestablished snapshot prevents a whole-scope claim", and every first-release lens states `stable: unknown`. Round 1's decision table allowed `whole` anyway, which weakened that sentence without saying so (Codex, round 2).
+
+- a. As written. No first-release lens says `whole`, so none says `none_in_scope`; the best postures are `examined: unknown` and `loss.bound: count_only`.
+- b. Relative to the basis. `whole` is stated relative to `coverage.basis`, which is on the wire: under `listing` it means every unit the listing showed was examined, and says nothing about a unit a listing cannot show. The sentence then binds a claim relative to a snapshot basis, which the first release does not define. This narrows the Editor's sentence.
+
+Recommended: b. Under a, a consumer cannot tell a clean read from a lossy one.
+
+Answer:
+
+**U5. How the next retention pass finds an intent a stopped pass left unsettled.** Today an abandoned lock stops retention until a person deletes it, and recovery looks only for quarantine names, so a pass that deleted every part leaves nothing to find.
+
+- a. The lock file holds the `(run, seq)` of the intended record. The documented procedure for an abandoned lock moves it to `.retention.lock.abandoned` instead of deleting it. The next pass settles that intent first, with an outcome for every subject.
+- b. Every pass scans the directory's receipts for an intended record with no settlement.
+
+Recommended: a. Option b reads every receipt in full on every pass. Option a changes the abandoned-lock procedure of the owner's ruling of 2026-12-04, which is why it is asked.
+
+Answer:
