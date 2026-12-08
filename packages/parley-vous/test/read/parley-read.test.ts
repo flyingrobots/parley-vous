@@ -1848,6 +1848,32 @@ describe("RD-22 a digest never reads as complete", () => {
     expect(answer.load.counts.invalid).toBe(0);
     expect(answer.load.counts.quarantined).toBe(0);
   }, 60_000);
+
+  // flyingrobots/parley-vous#532. Oracle: the lens schema's `LensLoss.bound` description, where
+  // `none` means nothing in the window was left out. An unreadable receipt has no readable `t`, so
+  // the reader cannot show that its records fall outside the window.
+  test("an unreadable receipt in scope makes the digest count-only and the read warns", async () => {
+    const { dir, env } = scratch();
+    seedDays(dir, 2);
+    const bad = join(repoReceipts(dir), `${runId(1)}.jsonl`);
+    chmodSync(bad, 0o000);
+    try {
+      const answer = answered(await queryReceipts(
+        { asker: { tool: "t" }, view: "everything", window: SEALED, budget: { records: 1000 } },
+        { cwd: dir, env },
+      ));
+      expect(answer.load.defects.map((d) => d.code)).toEqual(["receipt.unreadable"]);
+      // Every record the reader saw is named, so the budget cut nothing; the loss still may not say none.
+      expect(answer.digest.loss).toEqual({ bound: "count-only", excluded: 0, folded: 0 });
+      expect(answer.status).toBe(0);
+      const own = loadReceipts({ cwd: dir, env }).bundles.find((b) => b.run === answer.run)!;
+      const warnings = own.records.filter((r) => r.event === "warning");
+      expect(warnings.map((w) => w.record.code)).toEqual(["read.source_unreadable"]);
+      expect(warnings[0]!.validation.state).toBe("validated");
+      expect(warnings[0]!.record.detail).toEqual({ sources: 1, codes: ["receipt.unreadable"], runs: [runId(1)], runs_total: 1 });
+      expect(lensRecord(dir, env, answer.run).validation.state).toBe("validated");
+    } finally { chmodSync(bad, 0o644); }
+  });
 });
 
 // ---- RD-23 the least-projected copy -------------------------------------------------------
