@@ -105,6 +105,8 @@ pub struct How<'a> {
     pub create: bool,
     /// Whether that bookkeeping includes its `append`.
     pub append: bool,
+    /// The `append` scope declared in place of the one the run asks for, when one is given.
+    pub append_scope: Option<&'a str>,
     /// The head's `resolved` holds one value this many bytes long.
     pub resolved_bytes: usize,
 }
@@ -121,6 +123,7 @@ pub fn how(tool: &str) -> How<'_> {
         delete: true,
         create: true,
         append: true,
+        append_scope: None,
         resolved_bytes: 0,
     }
 }
@@ -200,8 +203,12 @@ pub fn prepare(
                 "append" => how.append,
                 _ => true,
             };
+            let scope = match (entry.op.as_str(), how.append_scope) {
+                ("append", Some(scope)) => scope.to_owned(),
+                _ => entry.scope,
+            };
             if kept {
-                bookkeeping.push(json!({"op": entry.op, "scope": entry.scope}));
+                bookkeeping.push(json!({"op": entry.op, "scope": scope}));
             }
         }
     }
