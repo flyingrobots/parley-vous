@@ -17,7 +17,7 @@ Status: **accepted** by the owner on 2026-12-05: build now, option C, before the
 
 ## Recommendation
 
-**Build it, small, and before the first release (#224).** Let a command declare the file formats it reads and writes, by exact `(id, version)`, beside the message types it emits; and let `--schema` print each file format's document on a `schema` line marked as a file format. It is cheap now because no `parley-vous.*` schema is released yet, so the change is a draft edit under Unreleased; after the release it becomes a new minor of two released messages.
+**Build it, small, and before the first release (#224).** Let a command declare the file formats it reads and writes, by exact `(id, version)`, beside the message types it emits; and let `--schema` print each file format's document on a `schema` line marked as a file format. It is cheap now because no `parley-vous.*` schema is released yet, so the change is a draft edit under Unreleased; after the release it becomes a new minor of `parley-vous.command` and a new major of `parley-vous.schema` (see option D).
 
 If the owner would rather not grow the protocol for one known consumer, the fallback is option A (don't build): the formats stay as files in each tool's repository, which is what theme-book does today.
 
