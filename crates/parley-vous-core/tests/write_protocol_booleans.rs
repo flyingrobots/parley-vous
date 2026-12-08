@@ -491,6 +491,27 @@ fn a_short_secret_that_occurs_in_the_warnings_text_gets_no_warning_at_all() {
 }
 
 #[test]
+fn a_short_secret_that_occurs_only_in_the_warnings_code_gets_no_warning_at_all() {
+    // `t.sh` is in the code `secret.short`, which the writer's scrub leaves alone: written, the
+    // warning would carry the secret verbatim, unredacted. Nothing is written instead.
+    let mut w = world();
+    let mut run = started(&mut w, &["t.sh"], &Map::new(), effects_both_true());
+    assert_eq!(end(&mut w, &mut run), 0);
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "end"], "{r:?}");
+}
+
+#[test]
+fn a_short_secret_that_occurs_in_the_warnings_event_or_schema_id_gets_no_warning_at_all() {
+    // `warn` is in the event `warning` and the id `parley-vous.warning`, which the warning adds.
+    let mut w = world();
+    let mut run = started(&mut w, &["warn"], &Map::new(), effects_both_true());
+    assert_eq!(end(&mut w, &mut run), 0);
+    let r = receipt(&w, &run);
+    assert_eq!(events(&r), ["receipt.head", "end"], "{r:?}");
+}
+
+#[test]
 fn one_warning_for_several_short_secrets() {
     let mut w = world();
     let mut run = started(&mut w, &["true", "1234"], &Map::new(), effects_both_true());
