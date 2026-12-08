@@ -1,6 +1,6 @@
 # RFC 0001: decisions
 
-Status: **D1 to D14 ruled by the owner on 2026-12-07; thirteen further choices await answers.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
+Status: **D1 to D14 and the round 2 choices are ruled; three questions are open (U1 to U3).** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
 
 ADR 0010 is still **proposed**. A ruling below records what the owner chose among the options asked; it does not ratify the ADR, freeze a schema, or authorize filing or implementation.
 
@@ -173,5 +173,57 @@ Answer:
 Answer:
 
 **P4. Ratifying ADR 0010.** The ADR is **proposed**. Marking it accepted is the owner's alone, and D11 puts it after both reviews. If P1 is yes, this waits for the second round; an answer here before then is taken as intent, not as ratification.
+
+Answer:
+
+## Round 2 rulings
+
+The owner ruled on 2026-12-07 on every choice above. The `Answer:` lines above are left blank; this table is the record. D8 is superseded by B2. D1 to D14 otherwise stand.
+
+| Id | Ruling | What it requires |
+| --- | --- | --- |
+| A1 | a | `triggered_by` for the initiating request, never the mere launcher; `from` for provenance; the four relations of ADR 0006 stay apart; bootstrap and head agree |
+| A2 | a | Retention conforms in the Rust core: lock, durable intent, transition, observed outcome, durable outcome, unlock. Other writers delegate, show equivalent conformance, or do not delete |
+| A3 | a, enhanced | `(run, slot)` is the occurrence; a slot is never rebound; the same content again is a new slot; an unresolved reference stays unresolved; a given `seq` must agree |
+| A4 | a | The canonical JSON subset, subject to review of its exact rules and vectors |
+| A5 | a, conditional | The manifest is a non-message type in the protocol SDL. Authority runs contract, encoding, independent vectors, generated code. A reference encoder in the core meanwhile; a hand-built oracle is kept |
+| A6 | a | Wesley CLI stays outside the first-release gate. Parley-vous releases first. Option d is overruled |
+| B2 | c, enhanced | The producer's reported outcome and the reader's assessment are separate members. Supersedes D8 |
+| B3 | a, enhanced | The Law forbids unsupported substitution of claim, target, scope or status. No universal order. Table 0a returned for exact review |
+| B4 | a, qualified | A generic support member is deferred; the lens's own assertions keep their support obligations |
+| B5 | a | `authority.narrowing`, a function of the policy alone |
+| B6 | a, strengthened | No index or server in the first release. A future server verifies against an independently held commitment |
+| B7 | Amended | A policy label is not equal authority; `on_behalf_of` is asserted; `local-user` by default only in a trusted local context, and a shared reader refuses |
+| B9 | a, enhanced | Exact subjects, subject to lawful custody and disclosure; a count never resolves a particular receipt |
+| P1 | Yes | Both reviews again, on the exact amended revision and its companions |
+| P2 | Yes, in principle | The exact draft is presented for filing approval |
+| P3 | Review first | The amended task drafts, DAG, criteria and traceability are approved before filing |
+| P4 | Intent to accept | ADR 0010 stays proposed until the second round is resolved and the owner ratifies the exact revision |
+
+_Table 2. Round 2._
+
+## Open after round 2
+
+Applying the rulings raised three questions that are the owner's.
+
+**U1. What "durably" requires of a retention intent.** Spec §5.4 makes "no `fsync` or power-loss promise", and the core's filesystem port has no sync operation.
+
+- a. *Written*: the record is handed to the operating system in full before the first change. It survives the process stopping; it does not survive power loss. The record states the level it met, and a state found with no intended record is `unknown` custody.
+- b. *Synced*: the record is on stable storage first. This changes §5.4 for this record and adds a sync operation to the port.
+
+Recommended: a, with b reserved as a stronger level a later writer may state.
+
+Answer:
+
+**U2. What a "trusted local context" is.** Proposed: the reader runs in a process started by the operating-system user whose own configuration names the sources, and it answers only that process's caller. The `parley-vous` command is one. A library cannot tell, so it takes the authority from its caller with no default, and the command supplies `local-user`.
+
+Answer:
+
+**U3. A run with an `error` record and no terminal record in the window.** Its reported outcome is `absent`.
+
+- a. Assessment `failed`, resting on the error record as the producer's own statement of failure (spec §3.4, §6).
+- b. Assessment `not_established`.
+
+Recommended: a.
 
 Answer:
