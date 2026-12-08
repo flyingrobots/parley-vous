@@ -38,7 +38,7 @@ The original RFC reports that the 17 `parley-vous.*` schemas remain drafts, whil
 
 ## Decision
 
-**Adopt option A, as amended, and accept RFC 0001 — Editor’s edition as the normative architectural direction of Parley-vous.** **[Δ]** This is the decision proposed. It is not made until the owner ratifies it. The owner ruled on the choices returned inside it in [round 2](../rfc/0001-decisions.md#round-2-rulings) (2026-12-07) and in rounds [3](../rfc/0001-decisions.md#round-3-rulings) and [3.5](../rfc/0001-decisions.md#round-35-rulings) (2026-12-08). The last two points returned (V1, V2) were ruled in the [contract closure rulings](../rfc/0001-decisions.md#contract-closure-rulings) of 2026-12-08. No question is open.
+**Adopt option A, as amended, and accept RFC 0001 — Editor’s edition as the normative architectural direction of Parley-vous.** **[Δ]** This is the decision proposed. It is not made until the owner ratifies it. The owner ruled on the choices returned inside it in [round 2](../rfc/0001-decisions.md#round-2-rulings) (2026-12-07) and in rounds [3](../rfc/0001-decisions.md#round-3-rulings) and [3.5](../rfc/0001-decisions.md#round-35-rulings) (2026-12-08). The last two points returned (V1, V2) were ruled in the [contract closure rulings](../rfc/0001-decisions.md#contract-closure-rulings) of 2026-12-08. One reading of V1 is returned for confirmation (W1, below).
 
 All twelve core rules C1–C12, including the Law of Non-Overstatement, are mandatory semantic commitments. A component MUST claim only what its admitted evidence, observation scope and applicable authority justify. Where lawful disclosure prevents explaining a material limitation, the dependent claim must be weakened or withheld.
 

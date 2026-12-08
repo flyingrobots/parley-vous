@@ -491,3 +491,23 @@ _Table R5-1. The closure review of `45a6551e`. Editorial items were applied._
 ### Where this leaves closure
 
 Not closed. No finding above is left without a change, but every change is unread, and this round is the fourth in which the text written to close one review produced findings in the next. Two of this round's defects were mechanical failures of this reconciliation's own editing, not of the design. The findings that concern the design are narrower again: the invariants hold in the interleavings both reviewers tried once the locator scope is fixed, the outcome tables are total, and the refusals are sound. One reading is with the owner (W1).
+
+### The clean read of `e1e245b3`
+
+Both reviewers then read one commit, `e1e245b3`, with no commit landing during the read. Both confirmed the RFC intact (906 lines, 332 table rows, each ruling sentence once), V1 and the §3.3 text implemented as ruled, and V2 implemented for the entry. **Both returned NOT READY**: Codex 5 blocking, the adversarial review 2 blocking and 3 execution. Of the 31 earlier dispositions, Codex found 25 closed and 6 partly closed; the adversarial review found all closed but two partly closed. Neither found one not closed. Neither could break the retention invariants, Table 5b-i, Table 3b-i or Table 3a-iv.
+
+Every blocking finding is a place where a standing sentence was not brought into line with a clause corrected in the round before. Five of the seven follow from V2.
+
+| # | Finding | Class | Disposition |
+| --- | --- | --- | --- |
+| Codex 1 | C3's restatement said examination is `unknown` beside the policy marker, where Table 3a-ii gives `partial` if another entry is a known gap | Contradiction | **Fixed.** C3 gives what the table gives |
+| Codex 2; adversarial B2 | V2's exclusions contradicted three standing rules: every defect on a unit in scope gets an entry; `validation.unvalidated` and `loss.excluded` are exact over records in scope; a drill-down id not found is `unavailable` | Contradiction; privacy | **Fixed.** A record of a withheld run is the second permitted exclusion, on a window read or by id, held or missing alike; the two counts exclude such records in their definitions |
+| Adversarial B1 | V2's identity clause read as `withheld` only where such records are held, which is a third identity mode and shows that none is held | Unsupported guarantee | **Fixed.** A policy that withholds any run's entry is a withholding policy for identity: `withheld` in every answer |
+| Codex 3 | The `support` and `not_established` descriptions predated the disclosure rule | Contradiction | **Fixed.** Both state it |
+| Codex 4 | A receipt part with an uncheckable commitment was `unknown` by Table 5b-i and `observed_absent` by the OG-62 sentence | Ambiguous wire state | **Fixed.** The sentence and OG-62 defer to the table's earlier rows |
+| Codex 5 | Invariant 6's illustration said a pass "therefore retires its anchor" with no guard | Contradiction with the operative guard | **Fixed.** The illustration carries the guard |
+| Adversarial X1 | T8b's context check had no pass standard | Execution (T8b) | **T8b criterion:** a passing and a refusing fixture |
+| Adversarial X2 | An obstruction in another custody may be visible only through a receipt invariant 10 does not let the pass open | Execution (T11) | **T11**, which decides how a pass learns of it within invariant 10 |
+| Adversarial X3 | T8b cited an inventory T16 did not hold | Execution (T16) | **Fixed** in T16 |
+
+_Table R5-2. The clean read of `e1e245b3`. Editorial items from both were applied._
