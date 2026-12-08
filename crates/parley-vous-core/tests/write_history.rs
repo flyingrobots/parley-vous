@@ -88,7 +88,7 @@ fn the_stream_receives_the_receipts_bytes_exactly() {
         declared,
         [
             ("create".to_owned(), "/hist/".to_owned()),
-            ("append".to_owned(), SEGMENT.to_owned()),
+            ("append".to_owned(), "/hist/".to_owned()),
             ("delete".to_owned(), "/hist/".to_owned()),
         ]
     );
@@ -242,7 +242,32 @@ fn a_stream_under_an_unwritable_directory_is_a_warning_not_a_failure() {
     p.env.set_var("PARLEY_VOUS_HISTORY", "/ro/hist");
     let mut run = start(&mut h, &mut p, how("count"));
     assert_eq!(short_run(&mut h, &mut p, &mut run), 0);
-    assert_unavailable(&h, &p, &run, NoStream::CannotCreate);
+    // The directory is created only after the head declares it (flyingrobots/parley-vous#369,
+    // ruling point 3): the bootstrap line states the intended placement and the head its
+    // bookkeeping, and the failure that follows is the structured warning.
+    assert_eq!(
+        bootstrap(&p)["paths"]["history"],
+        "/ro/hist/2026-12-02.jsonl"
+    );
+    let head = &parsed(&receipt_text(&h, &run))[0];
+    assert!(
+        head["effects"]["bookkeeping"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"op": "create", "scope": "/ro/hist/"})),
+        "{head}"
+    );
+    let receipt = receipt_text(&h, &run);
+    assert_eq!(warnings(&receipt, "history.unavailable"), 1, "{receipt}");
+    assert_eq!(
+        warnings(&stream(&p, StreamName::Stderr), "history.unavailable"),
+        1
+    );
+    assert_eq!(
+        run.started().history_unavailable().map(|u| u.cause),
+        Some(NoStream::CannotCreate)
+    );
+    assert!(all_valid(&receipt) > 0);
     assert_eq!(
         h.fs.metadata("/ro/hist").map_err(|e| e.kind()),
         Err(FsErrorKind::NotFound)

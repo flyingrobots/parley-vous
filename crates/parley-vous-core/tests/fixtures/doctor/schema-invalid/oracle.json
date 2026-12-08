@@ -1,0 +1,28 @@
+{
+  "findings": [
+    {
+      "rule": "R3.invalid",
+      "section": "§4.5",
+      "stream": "stderr",
+      "line": 1
+    },
+    {
+      "rule": "R3.invalid",
+      "section": "§4.5",
+      "stream": "receipt",
+      "line": 3
+    }
+  ],
+  "summary": {
+    "passed": false,
+    "violations": 2,
+    "lines": {
+      "stdout": 3,
+      "stderr": 1,
+      "receipt": 7
+    },
+    "run": "01JD3KN8A3B6C1D4E9F2G7H5J8",
+    "status": 0,
+    "partial": 2
+  }
+}
