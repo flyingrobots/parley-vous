@@ -50,7 +50,7 @@ use super::answer::{Pinned, QueryError, QueryId, QueryOptions};
 use super::budget::{BudgetDecline, BudgetPhase, Deadline, Over, decline};
 use super::bundle::{LoadedRecord, SidecarResolution, SidecarState, plain_u64};
 use super::defect::Defect;
-use super::direct::{Resolution, load_runs};
+use super::direct::{Resolution, load_runs_writing};
 use super::load::{Load, LoadOptions};
 use super::locate::{LocateOptions, resolve_cwd};
 use super::query::{
@@ -1035,10 +1035,11 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
         .filter(|k| k.run != own_run)
         .map(|k| k.run.clone())
         .collect();
-    let (load, resolution) = match load_runs(ports.fs, env, &load_options, &runs) {
-        Ok(loaded) => (loaded.load, loaded.resolution),
-        Err(error) => return Err(load_failed(ports, run, error)),
-    };
+    let (load, resolution) =
+        match load_runs_writing(ports.fs, env, &load_options, &runs, Some(&own_run)) {
+            Ok(loaded) => (loaded.load, loaded.resolution),
+            Err(error) => return Err(load_failed(ports, run, error)),
+        };
     let query_id = QueryId {
         run: own_run.clone(),
         seq,

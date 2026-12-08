@@ -8,7 +8,8 @@
 //! twenty ids across many receipts, a receipt relocated to the state directory, two copies that
 //! disagree, a receipt whose name is not its contents, a renamed receipt, a missing one, ids only
 //! in a history segment, a receipt beside a projection of it, held-back lines, sidecars, an
-//! unreadable copy, the byte bound and a run whose name is not a file name.
+//! unreadable copy, the byte bound, a run whose name is not a file name, and a run's lines inside
+//! a receipt named for another run (flyingrobots/parley-vous#529), which sends the run to the scan.
 
 #![allow(
     clippy::unwrap_used,
@@ -27,10 +28,10 @@ use parley_vous_core::digest::sha256_hex;
 use parley_vous_core::memory::{Fault, Op, Paths};
 use parley_vous_core::port::{Access, Filesystem, FsErrorKind};
 use parley_vous_core::read::{
-    AskerRequest, Load, LoadOptions, LocateOptions, OpenOutcome, OpenOutcomeKind, OpenRequest,
-    Opened, QueryOptions, READER_DEPTH_LIMIT, RecordKey, RecordRequest, Resolution, Unlocated,
-    UnlocatedWhy, WindowRequest, load_receipts, load_runs, open_in_order, open_records,
-    state_receipt_dir,
+    AskerRequest, CHUNK_BYTES, Load, LoadOptions, LocateOptions, OpenAnswer, OpenOutcome,
+    OpenOutcomeKind, OpenRequest, Opened, QueryOptions, READER_DEPTH_LIMIT, RecordKey,
+    RecordRequest, Resolution, Unlocated, UnlocatedWhy, WindowRequest, load_receipts, load_runs,
+    locate_receipt_files, open_in_order, open_records, state_receipt_dir,
 };
 use read_direct_common::{Counted, Tally};
 use read_query_common::{
@@ -46,6 +47,8 @@ struct Direct {
     opened: Vec<Opened>,
     resolution: Resolution,
     tally: Tally,
+    /// The files read into the load, as its file summaries name them.
+    parsed: BTreeSet<String>,
     load: Load,
 }
 
@@ -85,8 +88,25 @@ fn differential(w: &World, opts: &LoadOptions, ids: &[RecordKey], bytes: Option<
         opened,
         resolution: direct.resolution,
         tally,
+        parsed: direct.load.files.iter().map(|f| f.file.clone()).collect(),
         load: direct.load,
     }
+}
+
+/// Every receipt in either location.
+fn every_receipt(w: &World) -> BTreeSet<String> {
+    let located = locate_receipt_files(&w.fs, &w.env, &LocateOptions::default()).unwrap();
+    located.files.into_iter().map(|f| f.path).collect()
+}
+
+/// Asserts the direct path read exactly `parsed` into its load, and read the bytes of those,
+/// of `extra` (sidecars) and of every receipt in either location: every other receipt only
+/// searched for the runs' ids, unparsed (`core-drilldown.md`, "Resolving the runs named", rule 6).
+fn assert_read(w: &World, out: &Direct, parsed: &[&str], extra: &[&str]) {
+    assert_eq!(out.parsed, files(parsed), "the files read into the load");
+    let mut bytes = every_receipt(w);
+    bytes.extend(parsed.iter().chain(extra).map(|p| (*p).to_owned()));
+    assert_eq!(out.tally.files, bytes, "the files whose bytes were read");
 }
 
 fn plain(w: &World, ids: &[RecordKey]) -> Direct {
@@ -153,16 +173,19 @@ fn many() -> World {
 // ---- golden --------------------------------------------------------------------------------------
 
 #[test]
-fn twenty_ids_across_many_receipts_open_directly_reading_only_their_receipts() {
+fn twenty_ids_across_many_receipts_open_directly_parsing_only_their_receipts() {
     let w = many();
     let runs: Vec<String> = (0..20).map(|i| run_id(i * 2)).collect();
     let named: Vec<&str> = runs.iter().map(String::as_str).collect();
     let out = plain(&w, &keys(&named, 6));
     assert_eq!(out.resolution, Resolution::Direct);
-    let expected: BTreeSet<String> = runs.iter().map(|r| receipt_path(r)).collect();
+    let receipts: Vec<String> = runs.iter().map(|r| receipt_path(r)).collect();
+    let receipts: Vec<&str> = receipts.iter().map(String::as_str).collect();
+    assert_read(&w, &out, &receipts, &[]);
     assert_eq!(
-        out.tally.files, expected,
-        "only the twenty receipts are read"
+        every_receipt(&w).len(),
+        40,
+        "the other twenty are only searched"
     );
     assert_eq!(out.load.bundles.len(), 20);
     assert_eq!(
@@ -182,7 +205,7 @@ fn a_receipt_relocated_to_the_state_directory_is_found_there() {
     let t = run_id(7);
     let out = plain(&w, &keys(&[&r, &t], 4));
     assert_eq!(out.resolution, Resolution::Direct);
-    assert_eq!(out.tally.files, files(&[&moved, &receipt_path(&t)]));
+    assert_read(&w, &out, &[&moved, &receipt_path(&t)], &[]);
     assert!(
         out.opened
             .iter()
@@ -202,7 +225,7 @@ fn two_copies_that_disagree_are_both_read_and_the_disagreement_kept() {
     put(&mut w, &state, &text(&other));
     let out = plain(&w, &keys(&[&r], 5));
     assert_eq!(out.resolution, Resolution::Direct);
-    assert_eq!(out.tally.files, files(&[&receipt_path(&r), &state]));
+    assert_read(&w, &out, &[&receipt_path(&r), &state], &[]);
     let bundle = &out.load.bundles[0];
     assert!(
         bundle
@@ -335,7 +358,7 @@ fn ids_only_in_a_history_segment_are_found_by_the_scan() {
 }
 
 #[test]
-fn a_receipt_beside_a_projection_of_it_reads_the_segment_and_not_the_other_receipts() {
+fn a_receipt_beside_a_projection_of_it_reads_the_segment_and_only_searches_the_other_receipts() {
     let mut w = many();
     let r = run_id(1);
     let u = run_id(200);
@@ -352,10 +375,7 @@ fn a_receipt_beside_a_projection_of_it_reads_the_segment_and_not_the_other_recei
     put(&mut w, "/work/h/seg.jsonl", &text(&projected));
     let out = differential(&w, &with_history(&["h/seg.jsonl"]), &keys(&[&r], 9), None);
     assert_eq!(out.resolution, Resolution::Direct);
-    assert_eq!(
-        out.tally.files,
-        files(&[&receipt_path(&r), "/work/h/seg.jsonl"])
-    );
+    assert_read(&w, &out, &[&receipt_path(&r), "/work/h/seg.jsonl"], &[]);
     let bundle = &out.load.bundles[0];
     assert_ne!(bundle.projections, []);
     assert!(
@@ -392,7 +412,7 @@ fn held_back_lines_count_against_the_run_as_in_the_full_load() {
     put(&mut w, &receipt_path(&r), &receipt);
     let out = plain(&w, &keys(&[&r], 4));
     assert_eq!(out.resolution, Resolution::Direct);
-    assert_eq!(out.tally.files, files(&[&receipt_path(&r)]));
+    assert_read(&w, &out, &[&receipt_path(&r)], &[]);
     let at_2 = &out.opened[2];
     assert_eq!(at_2.outcome, OpenOutcomeKind::SeqNotFound);
     assert!(at_2.problem.as_deref().unwrap().contains("cannot read"));
@@ -447,15 +467,15 @@ fn sidecars_are_resolved_beside_the_receipts_read_and_no_others() {
     sidecared(&mut world, &other, None, false);
     let out = plain(&world, &keys(&[&ok, &gone, &bad], 4));
     assert_eq!(out.resolution, Resolution::Direct);
-    assert_eq!(
-        out.tally.files,
-        files(&[
+    assert_read(
+        &world,
+        &out,
+        &[
             &receipt_path(&ok),
             &receipt_path(&gone),
             &receipt_path(&bad),
-            &intact,
-            &changed,
-        ])
+        ],
+        &[&intact, &changed],
     );
     assert_eq!(
         kinds(&out.opened),
@@ -523,10 +543,8 @@ fn the_byte_bound_is_spent_alike() {
     assert!(kinds(&out.opened).contains("opened"));
 }
 
-#[test]
-fn a_drill_down_says_it_resolved_its_runs_directly_and_answers_as_the_full_load() {
-    let mut w = many();
-    let runs: Vec<String> = (0..20).map(|i| run_id(i * 2)).collect();
+/// A drill-down of seq 4 of each of `runs`.
+fn drill_down(w: &mut World, runs: &[String]) -> OpenAnswer {
     let request = OpenRequest {
         asker: Some(AskerRequest {
             tool: Some("t".to_owned()),
@@ -559,34 +577,183 @@ fn a_drill_down_says_it_resolved_its_runs_directly_and_answers_as_the_full_load(
     .unwrap() else {
         panic!("the drill-down did not answer");
     };
-    assert_eq!(answer.resolution, Resolution::Direct);
+    *answer
+}
+
+/// Asserts `answer` opened what the full load opens for seq 4 of each of `runs`.
+fn answers_as_the_full_load(w: &World, answer: &OpenAnswer, runs: &[String]) {
     let full = load_receipts(&w.fs, &w.env, &LoadOptions::default()).unwrap();
     let ids: Vec<RecordKey> = runs.iter().map(|r| key(r, 4)).collect();
     assert_eq!(answer.opened, open_in_order(&full, &answer.run, &ids, None));
+}
+
+/// The drill-down's own receipt names the ids it opens before it loads them, and is not searched
+/// for them (`core-drilldown.md`, rule 6): the answer still says `Direct`.
+#[test]
+fn a_drill_down_says_it_resolved_its_runs_directly_and_answers_as_the_full_load() {
+    let mut w = many();
+    let runs: Vec<String> = (0..20).map(|i| run_id(i * 2)).collect();
+    let answer = drill_down(&mut w, &runs);
+    assert_eq!(answer.resolution, Resolution::Direct);
+    answers_as_the_full_load(&w, &answer, &runs);
     assert_eq!(answer.load.bundles.len(), 20);
 }
 
-// ---- the boundary ---------------------------------------------------------------------------------
-
-/// The one history the direct path does not answer as the full load does, stated so it is never
-/// silent: a copy of a run's lines inside a receipt named for *another* run, beside the run's own
-/// receipt. The direct path reads the receipt its name locates and does not open every other
-/// receipt to look for strays; the full load folds the stray copy in. The answer says it resolved
-/// directly (`core-drilldown.md`, "Resolving the runs named").
+/// A finished drill-down's receipt names the ids it opened, so it is another run's receipt holding
+/// their ids: a second drill-down of them scans, and still answers as the full load.
 #[test]
-fn a_copy_of_a_run_inside_another_runs_receipt_is_not_read_when_its_own_is_found() {
+fn a_second_drill_down_of_the_same_runs_scans_because_the_first_ones_receipt_names_them() {
+    let mut w = many();
+    let runs: Vec<String> = (0..3).map(|i| run_id(i * 2)).collect();
+    let first = drill_down(&mut w, &runs);
+    assert_eq!(first.resolution, Resolution::Direct);
+    let second = drill_down(&mut w, &runs);
+    let whys: Vec<(&str, UnlocatedWhy)> = match &second.resolution {
+        Resolution::Scanned(unlocated) => {
+            unlocated.iter().map(|u| (u.run.as_str(), u.why)).collect()
+        }
+        Resolution::Direct => panic!("the second drill-down resolved directly"),
+    };
+    let expected: Vec<(&str, UnlocatedWhy)> = runs
+        .iter()
+        .map(|r| (r.as_str(), UnlocatedWhy::HeldElsewhere))
+        .collect();
+    assert_eq!(whys, expected);
+    answers_as_the_full_load(&w, &second, &runs);
+}
+
+// ---- a run's lines in another run's receipt ------------------------------------------------------
+
+/// The outcomes for `run`'s ids among `opened`.
+fn of_run<'a>(opened: &'a [Opened], run: &str) -> Vec<&'a Opened> {
+    opened.iter().filter(|o| o.id.run == run).collect()
+}
+
+/// R's receipt, `three(R)`, and X's, `three(X)` followed by `stray`, R's lines X's receipt holds.
+fn stray_copy(stray: &[Value]) -> (World, String, String) {
     let mut w = World::new();
     let (r, x) = (run_id(1), run_id(2));
     put(&mut w, &receipt_path(&r), &text(&three(&r)));
-    let mut stray = three(&x);
-    stray.extend(three(&r));
-    put(&mut w, &receipt_path(&x), &text(&stray));
-    let runs = BTreeSet::from([r.clone()]);
-    let counted = Counted::new(&w.fs);
-    let direct = load_runs(&counted, &w.env, &LoadOptions::default(), &runs).unwrap();
-    assert_eq!(direct.resolution, Resolution::Direct);
-    assert_eq!(counted.tally().files, files(&[&receipt_path(&r)]));
-    let full = load_receipts(&w.fs, &w.env, &LoadOptions::default()).unwrap();
-    let copies = |load: &Load| load.bundles.iter().find(|b| b.run == r).unwrap().records[0].copies;
-    assert_eq!((copies(&direct.load), copies(&full)), (1, 2));
+    let mut lines = three(&x);
+    lines.extend_from_slice(stray);
+    put(&mut w, &receipt_path(&x), &text(&lines));
+    (w, r, x)
+}
+
+/// R's step 2, decided otherwise than R's own receipt decides it.
+fn disagreeing_step(r: &str) -> Value {
+    let mut other = step(r, 2, T0 + 1);
+    other["decision"] = json!("decided otherwise");
+    other
+}
+
+fn held_elsewhere(r: &str) -> Resolution {
+    scanned(&[(r, UnlocatedWhy::HeldElsewhere, &[&receipt_path(r)])])
+}
+
+#[test]
+fn a_stray_copy_that_disagrees_sends_the_run_to_the_scan_and_keeps_the_disagreement() {
+    let (w, r, x) = stray_copy(&[disagreeing_step(&run_id(1))]);
+    let out = plain(&w, &keys(&[&r], 3));
+    assert_eq!(out.resolution, held_elsewhere(&r));
+    assert!(
+        out.tally.files.contains(&receipt_path(&x)),
+        "X's receipt is read"
+    );
+    let bundle = out.load.bundles.iter().find(|b| b.run == r).unwrap();
+    assert!(
+        bundle
+            .defects
+            .iter()
+            .any(|d| d.code.as_str() == "copies.disagree"),
+        "{:?}",
+        bundle.defects
+    );
+}
+
+#[test]
+fn a_stray_copy_holding_a_seq_the_runs_own_receipt_lacks_opens_it() {
+    let (w, r, _) = stray_copy(&[step(&run_id(1), 9, T0 + 9)]);
+    let out = plain(&w, &[key(&r, 9)]);
+    assert_eq!(out.resolution, held_elsewhere(&r));
+    assert_eq!(out.opened[0].outcome, OpenOutcomeKind::Opened);
+}
+
+#[test]
+fn a_runs_answer_is_the_same_whether_or_not_the_run_holding_a_stray_copy_is_named() {
+    let r = run_id(1);
+    let (w, _, x) = stray_copy(&[disagreeing_step(&r), step(&r, 9, T0 + 9)]);
+    let ids = [key(&r, 2), key(&r, 9)];
+    let alone = plain(&w, &ids);
+    let mut with_x = ids.to_vec();
+    with_x.push(key(&x, 1));
+    let beside = plain(&w, &with_x);
+    assert_eq!(alone.resolution, held_elsewhere(&r));
+    assert_eq!(beside.resolution, held_elsewhere(&r));
+    assert_eq!(of_run(&alone.opened, &r), of_run(&beside.opened, &r));
+    let kinds: Vec<OpenOutcomeKind> = alone.opened.iter().map(|o| o.outcome).collect();
+    assert_eq!(kinds, [OpenOutcomeKind::Opened, OpenOutcomeKind::Opened]);
+    let replay = &alone.opened[0].bundle.as_ref().unwrap().replay;
+    assert!(replay.unavailable, "{replay:?}");
+}
+
+/// JSON may spell any character of a run id as a `\u` escape, and the full load reads it as the
+/// character: such a copy is found too.
+#[test]
+fn a_stray_copy_whose_run_id_is_spelt_with_an_escape_sends_the_run_to_the_scan() {
+    let r = run_id(1);
+    // `M`, the third character, as `\u004d`.
+    assert!(r.starts_with("01M"));
+    let escaped = r.replacen('M', r"\u004d", 1);
+    let line = step(&r, 9, T0 + 9)
+        .to_string()
+        .replace(&format!("\"{r}\""), &format!("\"{escaped}\""));
+    assert!(
+        !line.contains(&r),
+        "the stray line never spells R's id plainly"
+    );
+    let mut w = World::new();
+    let x = run_id(2);
+    put(&mut w, &receipt_path(&r), &text(&three(&r)));
+    put(
+        &mut w,
+        &receipt_path(&x),
+        &(text(&three(&x)) + &line + "\n"),
+    );
+    let out = plain(&w, &[key(&r, 9)]);
+    assert_eq!(out.resolution, held_elsewhere(&r));
+    assert_eq!(out.opened[0].outcome, OpenOutcomeKind::Opened);
+}
+
+/// The receipt is searched a chunk at a time, keeping the end of each, so an id that straddles two
+/// chunks is found.
+#[test]
+fn a_stray_copy_whose_run_id_straddles_two_chunks_is_found() {
+    let (r, x) = (run_id(1), run_id(2));
+    let stray = step(&r, 9, T0 + 9).to_string() + "\n";
+    let pad = |n: usize| {
+        let mut line = step(&x, 4, T0 + 4);
+        line["because"] = json!("a".repeat(n));
+        line.to_string() + "\n"
+    };
+    let head = text(&three(&x));
+    let chunk = usize::try_from(CHUNK_BYTES).unwrap();
+    // R's id starts five bytes before the first chunk ends.
+    let before = head.len() + pad(0).len() + stray.find(&r).unwrap();
+    let receipt = head + &pad(chunk - 5 - before) + &stray;
+    assert_eq!(receipt.find(&r), Some(chunk - 5));
+    let mut w = World::new();
+    put(&mut w, &receipt_path(&r), &text(&three(&r)));
+    put(&mut w, &receipt_path(&x), &receipt);
+    let out = plain(&w, &[key(&r, 9)]);
+    assert_eq!(out.resolution, held_elsewhere(&r));
+    assert_eq!(out.opened[0].outcome, OpenOutcomeKind::Opened);
+}
+
+#[test]
+fn another_runs_receipt_that_never_names_the_run_leaves_it_direct() {
+    let (w, r, _) = stray_copy(&[]);
+    let out = plain(&w, &keys(&[&r], 3));
+    assert_eq!(out.resolution, Resolution::Direct);
+    assert_read(&w, &out, &[&receipt_path(&r)], &[]);
 }
