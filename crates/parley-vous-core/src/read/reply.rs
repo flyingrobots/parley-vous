@@ -22,7 +22,9 @@ use super::locate::LocateOptions;
 use super::query::AcceptedQuery;
 use super::rank::{Ranking, rank_records};
 use super::recorded::{Ports, detail, load_failed, query_message};
-use super::respond::{decline_on_run, emit_lens, envelope_now, never_fold, warn_held_back};
+use super::respond::{
+    decline_on_run, emit_lens, envelope_now, never_fold, warn_held_back, warn_unread,
+};
 use crate::messages::{LensLossBound, QueryWindow};
 use crate::port::{Clock, Environment, Filesystem, Streams};
 use crate::write::{Record, Route, Run};
@@ -104,6 +106,9 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
     }
     // A line the reader could not hold is said, not passed over (flyingrobots/parley-vous#198).
     warn_held_back(ports, run, &load)?;
+    // A source the load could not read may hold records in the window: the lens says `count-only`
+    // for it, which cannot say why, so the read warns as well (flyingrobots/parley-vous#532).
+    warn_unread(ports, run, &load)?;
     let (inside, counts) = window_of(&load, &asked.run, asked.accepted.window());
     let ranking = rank_records(asked.accepted.view(), &inside);
     ranking_step(ports, run, &asked.accepted, &ranking, &counts)?;
@@ -203,6 +208,7 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams>(
         answers: &asked.query,
         session: asked.opts.session.as_deref(),
         envelope: &envelope,
+        unread: !load.defects.is_empty(),
     };
     let ranked = ranking.records();
     let digested =

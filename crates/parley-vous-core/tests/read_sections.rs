@@ -386,6 +386,7 @@ fn rd_80g_the_byte_search_is_exact_with_run_sections_in_the_line() {
             answers: &answers,
             session: None,
             envelope: &envelope,
+            unread: false,
         };
         let d = digest_for(&spec, &ranked, Some(&ranking.outcomes), &BTreeSet::new()).unwrap();
         (d.records.len(), d.bytes, d.fits)
@@ -449,6 +450,7 @@ fn rd_80h_ten_thousand_run_sections_are_built_in_one_bounded_pass() {
         answers: &answers,
         session: None,
         envelope: &envelope,
+        unread: false,
     };
     let digested = digest_for(&spec, &ranked, Some(&ranking.outcomes), &BTreeSet::new()).unwrap();
     assert_eq!(digested.records.len(), 30_000);
@@ -532,6 +534,7 @@ fn an_unwritable_section_refuses_only_a_digest_that_names_its_run() {
             answers: &answers,
             session: None,
             envelope: &envelope,
+            unread: false,
         };
         digest_for(&spec, &ranked, Some(&ranking.outcomes), &BTreeSet::new())
             .map(|d| (d.records.len(), d.fits, d.lens.runs.unwrap_or_default()))
