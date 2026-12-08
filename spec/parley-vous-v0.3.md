@@ -1022,8 +1022,10 @@ collide unless the program redacts. Privacy wins:
   NOT** encode a secret into a protocol-owned field and rely on this exemption. A program **MUST
   NOT** refuse a credential because its value coincides with the protocol's vocabulary. It
   **MAY** warn that a supplied secret is unusually short or collision-prone, provided the warning
-  never carries the secret, never says which secret or which value matched, and causes no other
-  redaction. A declared secret that occurs in any text such a warning adds, its code and event
+  never carries the secret, never names which secret or which value matched, and causes no other
+  redaction. Such a warning necessarily tells a reader that some supplied secret falls under its
+  threshold; when a run supplies one secret, that is a bound on that secret's length, the cost of
+  warning at all, so the threshold is kept low and its text says only the threshold. A declared secret that occurs in any text such a warning adds, its code and event
   name and schema id included, would be written there verbatim or, where the text is redacted,
   spelled by the known text around the marker, so a program writes no such warning then. The Rust core
   writes it as `secret.short` (§6.1), once, after the head, for a supplied secret of fewer than

@@ -6,7 +6,9 @@
 //! `network` flag), and the writer keeps the protocol's text: the warning tells the operator so,
 //! and nothing more. It is secret-safe by construction:
 //!
-//! - its text is fixed: it never names the secret, its value, its length or which value matched;
+//! - its text is fixed: it never names the secret, its value or which value matched, and of length
+//!   says only the threshold. With one secret supplied that bounds that secret's length, which is
+//!   the cost of warning at all (spec §5.3);
 //! - it is written only when no supplied secret occurs in any text the warning adds (its code,
 //!   problem and remedy, its event name and its schema id) and the writer's scrub would leave it
 //!   exactly as it is. The code, the event and the schema id are exempt from the scrub, so a
