@@ -1,6 +1,6 @@
 # RFC 0001: decisions
 
-Status: **D1 to D14 and the round 2 choices are ruled; U1 to U5 and R1 to R3 were ruled in round 3 on 2026-12-08. The eight shapes round 3 added were ruled in round 3.5. Two points are open (V1, V2). The focused re-review has run and its findings are applied; the text with those fixes is unreviewed, and the owner's ratification remains.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
+Status: **D1 to D14 and the round 2 choices are ruled; U1 to U5 and R1 to R3 were ruled in round 3 on 2026-12-08. The eight shapes round 3 added were ruled in round 3.5. V1 and V2 were ruled in the [contract closure rulings](#contract-closure-rulings). No question is open; the closure review and the owner's ratification remain.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
 
 ADR 0010 is still **proposed**. A ruling below records what the owner chose among the options asked; it does not ratify the ADR, freeze a schema, or authorize filing or implementation.
 
@@ -360,7 +360,7 @@ Two points are returned. Both came from review after the owner's round 3.5 messa
 
 Recommended: a. It keeps an existing way of working available to a user who chooses it in a file they own, and by default closes the case U2 named. Option c would make the third refusal unreachable in practice.
 
-Answer:
+Answer: **A+** (closure rulings, 2026-12-08). Source selection is not authorization; see below.
 
 **V2. A run's outcome when its terminal record may not be named.** This came from the focused re-review (Codex O2). `reported.source` and `reported.unread` are required, so a policy that forbids disclosing one of those references leaves no lawful `reported`. C10 gives two arms, weaken or withhold, and weakening does not remove a required reference. The contracts file now says: under such a policy no `runs[]` entry is written for that run, in every answer to that query, whatever the records hold. It is a shape the owner has not seen, in the same position the eight of round 3 were.
 
@@ -369,4 +369,23 @@ Answer:
 
 Recommended: a. No policy in the first release forbids these references, so the rule costs nothing now, and b adds a legal wire state to `ReportedOutcome` for a capability nobody has specified.
 
-Answer:
+Answer: **A+** (closure rulings, 2026-12-08). Withhold the entry, independently of whether the evidence exists; see below.
+
+## Contract closure rulings
+
+The owner read the contracts file at `0d9aac2b` (blob `db57b840`) on 2026-12-08: **approve with two qualifications, and authorize a focused closure review.** F1 to F16 are unchanged. ADR 0010 stays **proposed**. No gated task filing, implementation, schema freeze, merge or release is authorized, and PR #538 stays a document-only draft until review closure.
+
+| Point | Ruling | What it requires |
+| --- | --- | --- |
+| V1, applicability of `local-user` | **A+** | Source selection is a request, not a grant. A caller's explicit argument, a configuration the host trusts, and an environment variable that such a configuration explicitly enables are permitted selection mechanisms within an authority context the host establishes independently. An inherited environment variable alone is refused. A path supplied by an untrusted remote caller does not establish applicability. Explicit policy selection stays mandatory; all three refusals precede acquisition; `local-user` is not advertised as multi-tenant authorization. Format, filesystem checks and argument syntax are T8b's. No new mechanism |
+| V2, undisclosable terminal references | **A+** | Withhold the `runs[]` entry; add no optional reference state. Withholding follows the effective policy and the permitted query context, independently of whether the evidence exists: two histories that differ only in that give the same result. Omission never establishes that no run occurred. Dependent counts, folds, rankings, coverage and loss claims keep the authority and non-overstatement rules |
+| Spec §3.3 | **Approve the correction** | Replace the "did not finalise" sentence, in the gated specification revision and not before: "A capture that does not contain an `end` record does not, by that absence alone, establish whether the run finalized. An admitted protocol `error` record (§6) in such a capture is evidence in its own right that the run reported an unrecovered failure. It is not evidence that the process terminated, or of which effects occurred." |
+| Focused closure review | **Yes** | After these rulings are applied; both reviewers on the same commit; the diff from `39899847` and directly affected contracts. The mandate is closure of material findings and regressions from their corrections, not expansion. A finding's class follows the exit criterion, not the reviewer's label |
+
+_Table 6. The contract closure rulings._
+
+The owner's blocking classes for the closure review: contradictory contracts, illegal or ambiguous wire states, unsupported guarantees, authority violations, unverifiable acceptance obligations, and material compatibility defects. Codec choices, internal data structures, performance, implementation-specific recovery machinery, how faults are injected, and non-normative editorial improvement belong to execution.
+
+On the estimate of about 193 hours: the owner does not treat it as a deadline or as verified effort, and will not authorize it as one grant. The order is to ratify the design, approve the task graph, execute bounded workstreams, and verify settlement.
+
+To be returned for final approval: the exact reviewed commit; outstanding material findings, if any; the final RFC and proposed ADR 0010; the final task drafts, DAG and traceability; and remaining execution risks and unverified assumptions.

@@ -38,7 +38,7 @@ The original RFC reports that the 17 `parley-vous.*` schemas remain drafts, whil
 
 ## Decision
 
-**Adopt option A, as amended, and accept RFC 0001 — Editor’s edition as the normative architectural direction of Parley-vous.** **[Δ]** This is the decision proposed. It is not made until the owner ratifies it. The owner ruled on the choices returned inside it in [round 2](../rfc/0001-decisions.md#round-2-rulings) (2026-12-07) and in rounds [3](../rfc/0001-decisions.md#round-3-rulings) and [3.5](../rfc/0001-decisions.md#round-35-rulings) (2026-12-08). Two points are open ([V1 and V2](../rfc/0001-decisions.md#open-after-round-35)): what establishes that the `local-user` policy applies, and what is written for a run whose terminal record may not be named.
+**Adopt option A, as amended, and accept RFC 0001 — Editor’s edition as the normative architectural direction of Parley-vous.** **[Δ]** This is the decision proposed. It is not made until the owner ratifies it. The owner ruled on the choices returned inside it in [round 2](../rfc/0001-decisions.md#round-2-rulings) (2026-12-07) and in rounds [3](../rfc/0001-decisions.md#round-3-rulings) and [3.5](../rfc/0001-decisions.md#round-35-rulings) (2026-12-08). The last two points returned (V1, V2) were ruled in the [contract closure rulings](../rfc/0001-decisions.md#contract-closure-rulings) of 2026-12-08. No question is open.
 
 All twelve core rules C1–C12, including the Law of Non-Overstatement, are mandatory semantic commitments. A component MUST claim only what its admitted evidence, observation scope and applicable authority justify. Where lawful disclosure prevents explaining a material limitation, the dependent claim must be weakened or withheld.
 
@@ -168,8 +168,17 @@ Two independent reviews of the round 3 text (commit `22732d5b`) found it not rea
 - **The sentence for spec §3.3 is approved**, to be applied with the gated specification revision.
 - **F1 to F16 are unchanged.** No obligation and no case was added.
 
-One point about authority came from the review after the owner's message and is returned, not decided: what establishes that `local-user` applies (V1).
+One point about authority came from the review after the owner's message and was returned, not decided: what establishes that `local-user` applies (V1). It is ruled below.
 
 Nothing in round 3.5 authorizes the gated implementation, filing the gated tasks, a schema freeze, a release, or accepting this record.
 
 A focused re-review of the five contracts that changed then read commit `39899847` and again returned not ready, on eighteen clause-level defects, all since applied ([reconciliation](../rfc/0001-reconciliation.md#the-focused-re-review)). No reviewer has read the text with those fixes.
+
+### Contract closure rulings, 2026-12-08
+
+The owner read the contracts at `0d9aac2b` and ruled the two points returned, approved a correction to spec §3.3 for the gated revision, and authorized a closure review. This record stays **Proposed**.
+
+- **Source selection is not authorization (V1).** `local-user` applies only where the host establishes the authority context independently of the request. A caller's argument, a configuration the host trusts, and an environment variable that configuration enables select sources within that context; an inherited environment variable alone is refused, and a path from an untrusted caller establishes nothing. `local-user` is not a multi-tenant authorization mechanism.
+- **An outcome whose references may not be disclosed is withheld (V2).** No `runs[]` entry is written, by the policy and the permitted query context and independently of whether the evidence exists. Omission does not establish that no run occurred. No wire state is added.
+- **Absence of `end` does not establish that a run did not finalize (§3.3).** The specification's present sentence is replaced with the gated revision.
+- **F1 to F16 are unchanged**, and the estimate of the gated work is neither a deadline nor a grant.
