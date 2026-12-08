@@ -131,6 +131,17 @@
 //!     ([`StrandCause`]): its name taken, its ownership unconfirmed, an inspection failed, a
 //!     host error refusing its rename back, its writer resumed, or its receipt not quarantined
 //!     with it.
+//! 15. **A reader's pass never deletes beneath a read in flight** (flyingrobots/parley-vous#435).
+//!     A pass of the reads scope (`Retention::reads_by_count`, a reader's retention of its own
+//!     receipts) counts and deletes only this tool's recorded reads (`read::is_recorded_read`),
+//!     never a tool's receipt or a run of the reader's that is not a read. A read lists the
+//!     directory and then reads what it listed, so the pass looks for a read in flight (a receipt
+//!     whose head is a recorded read of any reader, other than the run's own, that is not
+//!     eligible by rule 6) at the decision, and defers when it finds one, deleting nothing
+//!     ([`RetentionOutcome::Deferred`]); and again under the quarantine name, just before each
+//!     deletion, giving the receipt back under its own name when a read started meanwhile. A
+//!     read that lists a receipt the pass then sets aside finds it under its quarantine name
+//!     (`read::read_receipt_file`), or back under its own.
 //!
 //! The lock is between retention passes only. No lock between a running program and retention
 //! is defined, and the window it leaves is accepted (spec §5.1).
@@ -187,10 +198,10 @@ mod head;
 mod json_check;
 mod overlay;
 mod step;
-pub(crate) use delete::quarantined_stem;
+pub(crate) use delete::{quarantined_receipt_stem, quarantined_stem};
 pub(crate) use step::unjudged_step;
 
-use candidates::{Scan, Seen, observe, scan};
+use candidates::{Scan, Seen, observe, reads_in_flight, scan};
 use delete::Deleting;
 use overlay::Overlay;
 
@@ -211,17 +222,61 @@ pub const INCOMPLETE_GRACE_NANOS: i64 = 24 * 60 * 60 * 1_000_000_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Retention {
     count: NonZeroU64,
+    scope: Scope,
+}
+
+/// Which receipts a policy counts and deletes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scope {
+    /// Every receipt of this tool.
+    Tool,
+    /// Only this tool's recorded reads (`read::is_recorded_read`): a reader's retention of its
+    /// own receipts (flyingrobots/parley-vous#435). A pass of this scope defers while any read
+    /// is in flight in the directory, whichever reader made it (rule 15).
+    Reads,
 }
 
 impl Retention {
     /// Keep at most `count` receipts of this tool.
     pub const fn by_count(count: NonZeroU64) -> Self {
-        Self { count }
+        Self {
+            count,
+            scope: Scope::Tool,
+        }
+    }
+
+    /// Keep at most `count` of this tool's recorded reads, and touch no other receipt
+    /// (`read::ReaderRetention`).
+    pub(crate) const fn reads_by_count(count: NonZeroU64) -> Self {
+        Self {
+            count,
+            scope: Scope::Reads,
+        }
     }
 
     /// How many receipts of this tool are kept.
     pub const fn count(self) -> NonZeroU64 {
         self.count
+    }
+
+    /// Which receipts the policy counts and deletes.
+    pub(crate) const fn scope(self) -> Scope {
+        self.scope
+    }
+}
+
+/// Whose receipts a pass counts and may delete: `tool`'s, and of those only its recorded reads
+/// when `reads`.
+#[derive(Debug, Clone, Copy)]
+struct Owner<'a> {
+    tool: &'a str,
+    reads: bool,
+}
+
+impl Owner<'_> {
+    /// Whether the receipt whose head is `head` is one this pass counts and may delete.
+    fn owns(self, head: &head::HeadIdentity) -> bool {
+        head.tool == self.tool && (!self.reads || head.read)
     }
 }
 
@@ -296,6 +351,17 @@ pub enum RetentionOutcome {
     },
     /// A host error stopped the pass before it deleted anything: in recovery or the scan.
     Stopped(Stop),
+    /// A reader's pass (rule 15) found a read in flight in the directory, so it deleted nothing
+    /// more: at the decision, or under a quarantine name, where what it set aside went back.
+    Deferred {
+        /// This reader's read receipts in the directory.
+        counted: u64,
+        /// The receipt file names of the reads in flight, in byte order.
+        active: Vec<String>,
+        /// The receipt file names whose bundles the pass deleted before it found the read,
+        /// oldest first: usually none.
+        receipts: Vec<String>,
+    },
     /// Bundles were deleted.
     Deleted {
         /// This tool's receipts in the directory.
@@ -769,7 +835,11 @@ fn decide<F: Filesystem, R: Randomness>(
         at_scan,
         counted: Vec::new(),
     };
-    let Scan { found, unjudged } = match scan(fs, dir, &declared.tool) {
+    let owner = Owner {
+        tool: &declared.tool,
+        reads: policy.scope() == Scope::Reads,
+    };
+    let Scan { found, unjudged } = match scan(fs, dir, owner) {
         Ok(scan) => scan,
         // The heads not judged before the stop are still reported.
         Err((kind, unjudged)) => return (scan_stop(kind), at_scan(unjudged)),
@@ -784,6 +854,21 @@ fn decide<F: Filesystem, R: Randomness>(
         Ok(seen) => seen.map(|seen| seen.modified),
         Err(kind) => return (scan_stop(kind), at_scan(unjudged)),
     };
+    // Rule 15: a reader's pass defers while another read is in flight here.
+    if owner.reads {
+        match reads_in_flight(fs, dir, own, reference) {
+            Ok(active) if active.is_empty() => {}
+            Ok(active) => {
+                let outcome = RetentionOutcome::Deferred {
+                    counted,
+                    active,
+                    receipts: Vec::new(),
+                };
+                return (outcome, at_scan(unjudged));
+            }
+            Err(kind) => return (scan_stop(kind), at_scan(unjudged)),
+        }
+    }
     let mut candidates: Vec<Seen> = found.into_iter().filter(|seen| seen.name != own).collect();
     candidates.sort_by(|a, b| {
         a.modified
@@ -793,7 +878,8 @@ fn decide<F: Filesystem, R: Randomness>(
     let deleting = Deleting {
         dir,
         dir_path: &place.dir,
-        tool: &declared.tool,
+        owner,
+        own,
         reference,
         conflicts,
     };

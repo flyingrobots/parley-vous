@@ -23,8 +23,9 @@ use super::query::AcceptedQuery;
 use super::rank::{Ranking, rank_records};
 use super::recorded::{Ports, detail, load_failed, query_message};
 use super::respond::{decline_on_run, emit_lens, envelope_now, never_fold, warn_held_back};
+use super::retention::retain_reads;
 use crate::messages::{LensLossBound, QueryWindow};
-use crate::port::{Clock, Environment, Filesystem, Streams};
+use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{Record, Route, Run};
 
 /// The read in hand: what was asked, its run, its receipt and its recorded query, and its deadline.
@@ -40,9 +41,11 @@ struct Asked<'r> {
 
 /// Records the query, loads, ranks, answers with the digest or declines, and ends the run. A failure
 /// once the query is written says whether the receipt took it ([`QueryError::Unfinished`]).
-pub(super) fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
+/// `randomness` names what a retention pass sets aside (`read::retention`).
+pub(super) fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
     ports: &mut Ports<'_, F, C, S>,
     env: &E,
+    randomness: &mut R,
     run: &mut Run,
     accepted: AcceptedQuery,
     read: (&str, &QueryOptions, &Deadline),
@@ -57,7 +60,7 @@ pub(super) fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
             error: Box::new(error),
         })?;
     // From here the query is written: a later failure still says whether the receipt took it.
-    finish(ports, env, run, accepted, read, (seq, recorded)).map_err(|error| {
+    finish(ports, env, randomness, run, accepted, read, (seq, recorded)).map_err(|error| {
         QueryError::Unfinished {
             recorded: Some(recorded),
             status: None,
@@ -68,9 +71,10 @@ pub(super) fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
 
 /// The rest of a read once its query record is written: the step that says so, the load, the
 /// ranking, and the digest or the decline.
-fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
+fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
     ports: &mut Ports<'_, F, C, S>,
     env: &E,
+    randomness: &mut R,
     run: &mut Run,
     accepted: AcceptedQuery,
     (cwd, opts, deadline): (&str, &QueryOptions, &Deadline),
@@ -111,7 +115,14 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
         return declined(ports, run, asked, (BudgetPhase::Rank, over), load);
     }
     let never = never_fold(&load, &inside);
-    digest_and_end(ports, run, asked, (ranking, counts, &never), load)
+    digest_and_end(
+        ports,
+        randomness,
+        run,
+        asked,
+        (ranking, counts, &never),
+        load,
+    )
 }
 
 /// The step that says the read was recorded.
@@ -188,10 +199,11 @@ struct Tally {
 }
 
 /// Builds the digest at the envelope its line will take, checks the deadline and the byte bound a
-/// last time, then writes the digest and the step that says what it named and ends the run, or
-/// declines.
-fn digest_and_end<F: Filesystem, C: Clock, S: Streams>(
+/// last time, then writes the digest and the step that says what it named, applies the reader's
+/// retention to its own receipts (`read::retention`), and ends the run, or declines.
+fn digest_and_end<F: Filesystem, C: Clock, S: Streams, R: Randomness>(
     ports: &mut Ports<'_, F, C, S>,
+    randomness: &mut R,
     run: &mut Run,
     asked: Asked<'_>,
     (ranking, counts, never): (Ranking, AnswerCounts, &BTreeSet<String>),
@@ -274,6 +286,8 @@ fn digest_and_end<F: Filesystem, C: Clock, S: Streams>(
         "spec §9: a result is bounded and reports what it excluded, at least as a count, so a later reader cannot mistake a digest for the whole (flyingrobots/parley#50)",
         said,
     )?;
+    // The answer is built: retention now cannot delete beneath this read's evaluation.
+    retain_reads(ports, randomness, run, asked.opts.retention)?;
     let ended = run
         .end(ports.fs, ports.clock, ports.streams, 0)
         .map_err(QueryError::Write)?;

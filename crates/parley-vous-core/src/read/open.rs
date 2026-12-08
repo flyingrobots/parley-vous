@@ -62,6 +62,7 @@ use super::recorded::{
 };
 use super::replay::{Lookup, Ruling};
 use super::respond::decline_on_run;
+use super::retention::{expiry, retain_reads};
 use crate::messages::RecordId;
 use crate::port::{Clock, Environment, Filesystem, Randomness, Streams};
 use crate::write::{Record, Route, Run};
@@ -452,6 +453,15 @@ fn resolve<'l>(
                 ..Ruling::default()
             });
             return out;
+        }
+        // A read that reader retention expired is unavailable evidence, said so, never silently
+        // missing (flyingrobots/parley-vous#435).
+        if let Some(expired) = expiry(load, &id.run) {
+            return Found::failed(
+                OpenOutcomeKind::RunNotFound,
+                expired.problem(&id.run),
+                expired.remedy(),
+            );
         }
         return Found::failed(
             OpenOutcomeKind::RunNotFound,
@@ -949,14 +959,22 @@ where
         &cwd,
         opts,
     )?;
-    answer(&mut ports, env, &mut run, accepted, (&cwd, opts, &deadline))
-        .map_err(|error| settle(&mut ports, run, error))
+    answer(
+        &mut ports,
+        env,
+        randomness,
+        &mut run,
+        accepted,
+        (&cwd, opts, &deadline),
+    )
+    .map_err(|error| settle(&mut ports, run, error))
 }
 
 /// Records the drill-down, then the rest of it.
-fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
+fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
     ports: &mut Ports<'_, F, C, S>,
     env: &E,
+    randomness: &mut R,
     run: &mut Run,
     accepted: AcceptedOpen,
     read: (&str, &QueryOptions, &Deadline),
@@ -982,7 +1000,7 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
             status: None,
             error: Box::new(error),
         })?;
-    finish(ports, env, run, accepted, read, (seq, recorded)).map_err(|error| {
+    finish(ports, env, randomness, run, accepted, read, (seq, recorded)).map_err(|error| {
         QueryError::Unfinished {
             recorded: Some(recorded),
             status: None,
@@ -992,10 +1010,12 @@ fn answer<F: Filesystem, E: Environment, C: Clock, S: Streams>(
 }
 
 /// The rest of a drill-down once its query record is written: the step that says so, the load,
-/// the outcomes, the step that counts them, and `end`.
-fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
+/// the outcomes, the step that counts them, the reader's retention of its own receipts
+/// (`read::retention`), and `end`.
+fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams, R: Randomness>(
     ports: &mut Ports<'_, F, C, S>,
     env: &E,
+    randomness: &mut R,
     run: &mut Run,
     accepted: AcceptedOpen,
     (cwd, opts, deadline): (&str, &QueryOptions, &Deadline),
@@ -1086,6 +1106,8 @@ fn finish<F: Filesystem, E: Environment, C: Clock, S: Streams>(
             None,
         ),
     )?;
+    // The outcomes are built: retention now cannot delete beneath this drill-down's evaluation.
+    retain_reads(ports, randomness, run, opts.retention)?;
     let ended = run
         .end(ports.fs, ports.clock, ports.streams, 0)
         .map_err(QueryError::Write)?;

@@ -1284,6 +1284,19 @@ Two failure modes to design against:
 - **Over-filtering.** A purpose-shaped result can hide the very thing the caller needed because
   they did not know to ask for it. This is why the excluded count is required.
 
+Because every read is recorded, observing the history grows it. A reader's receipts are receipts
+of the reading program, so §5.1's retention applies to them as it does to any program's, and a
+reader bounds them by a policy of its own: it counts only the receipts of its own reads, never a
+tool's receipt, another reader's or a run of its program that is not a read; it declares the
+deletion in its head before performing it (§4.3); and it records each deletion in a
+`receipt.step` of the read that made it, so a later reader asked for an expired read can say the
+evidence expired, and which read expired it, rather than that it is missing. A read lists the
+receipts and then reads them, so a reader does not delete while another read is in flight in the
+directory (its receipt is incomplete and was modified within the last 24 hours), and a read that
+finds a receipt it listed gone looks for it where a retention pass sets a receipt aside to check
+it. The Parley-vous core keeps the newest 100 receipts of a reader's reads by default
+([flyingrobots/parley-vous#435](https://github.com/flyingrobots/parley-vous/issues/435)).
+
 > This section is deliberately thin. It rests on the observer-geometry treatment in the AIΩN
 > Foundations Series, which has not yet been read against this spec. Expect it to change.
 

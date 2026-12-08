@@ -94,10 +94,11 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::candidates::{
-    Judgement, Seen, SidecarName, eligible, head_digest, judge, observe, sidecar_name,
+    Judgement, Seen, SidecarName, eligible, head_digest, judge, observe, reads_in_flight,
+    sidecar_name,
 };
 use super::head::{HeadRead, read_head, read_identity};
-use super::{EligibleBy, RetentionOutcome, Stop, StopAt, StrandCause, Stranded};
+use super::{EligibleBy, Owner, RetentionOutcome, Stop, StopAt, StrandCause, Stranded};
 use crate::port::{DirHandle, EntryKind, Filesystem, FsErrorKind, Randomness, UnixNanos};
 
 mod names;
@@ -105,15 +106,17 @@ mod recover;
 
 use names::{Bundle, Part, parse, token};
 
-pub(crate) use names::quarantined_stem;
+pub(crate) use names::{quarantined_receipt_stem, quarantined_stem};
 pub(super) use recover::recover;
 
-/// What deleting needs to know of the run: where, whose receipts, and the filesystem's time to
-/// judge a receipt's age by.
+/// What deleting needs to know of the run: where, whose receipts, the run's own receipt name,
+/// and the filesystem's time to judge a receipt's age by.
 pub(super) struct Deleting<'a> {
     pub(super) dir: DirHandle,
     pub(super) dir_path: &'a str,
-    pub(super) tool: &'a str,
+    pub(super) owner: Owner<'a>,
+    /// The run's own receipt file name: never a read in flight to defer to.
+    pub(super) own: &'a str,
     pub(super) reference: Option<UnixNanos>,
     /// The stems where recovery left something stranded: no bundle there is deleted.
     pub(super) conflicts: &'a [String],
@@ -156,7 +159,7 @@ struct GivenBack {
 }
 
 /// What became of one bundle the pass tried to delete.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Fate {
     /// Its receipt was removed.
     Removed,
@@ -168,6 +171,9 @@ enum Fate {
     /// A host error stopped the pass. The bundle's receipt may already be gone (the outcome
     /// lists it as unfinished).
     Stopped(Stop),
+    /// A reader's pass found these reads in flight under the quarantine name (the parent
+    /// module's rule 15): the bundle went back, and the pass deletes nothing more.
+    Deferred(Vec<String>),
 }
 
 /// A stop at `at` on a host error of `kind`.
@@ -198,11 +204,12 @@ impl Deleting<'_> {
         let (mut removed, mut eligible, mut in_flight, mut unconfirmed) =
             (0_u64, 0_u64, 0_u64, 0_u64);
         let mut stopped = None;
+        let mut deferred = None;
         for candidate in candidates {
             if removed >= excess {
                 break;
             }
-            let judgement = match judge(fs, self.dir, self.tool, candidate, self.reference) {
+            let judgement = match judge(fs, self.dir, self.owner, candidate, self.reference) {
                 Ok(judgement) => judgement,
                 Err(kind) => {
                     stopped = Some(stop(StopAt::Judgment, kind));
@@ -232,6 +239,10 @@ impl Deleting<'_> {
                             stopped = Some(at);
                             break;
                         }
+                        Fate::Deferred(active) => {
+                            deferred = Some(active);
+                            break;
+                        }
                     }
                 }
                 Judgement::InFlight => in_flight = in_flight.saturating_add(1),
@@ -249,6 +260,14 @@ impl Deleting<'_> {
             }
         }
         let unjudged = core::mem::take(&mut tally.unjudged);
+        if let Some(active) = deferred {
+            let outcome = RetentionOutcome::Deferred {
+                counted,
+                active,
+                receipts: tally.receipts,
+            };
+            return (outcome, unjudged);
+        }
         if eligible == 0 && stopped.is_none() {
             let outcome = if unconfirmed == 0 {
                 RetentionOutcome::InFlight { counted }
@@ -294,7 +313,7 @@ impl Deleting<'_> {
         // Its first line's digest, taken here, ties its sidecars to this very receipt.
         let digest = match read_identity(fs, self.dir, &decided.name) {
             Err(kind) => return quarantine(kind),
-            Ok(Some(identity)) if identity.tool == self.tool => identity.digest,
+            Ok(Some(identity)) if self.owner.owns(&identity) => identity.digest,
             Ok(_) => return Fate::Lost,
         };
         let bundle = Bundle::new(&decided.name, &token(randomness), &digest);
@@ -357,6 +376,25 @@ impl Deleting<'_> {
                 };
             }
             Ok(Held::Decided) => {}
+        }
+        // Rule 15: a read that started since the decision may have listed this receipt. Under
+        // the quarantine name, just before the deletion, a reader's pass looks again, and gives
+        // the bundle back if one is in flight.
+        if self.owner.reads {
+            let active = match reads_in_flight(fs, self.dir, self.own, self.reference) {
+                Ok(active) => active,
+                Err(kind) => {
+                    let _ = self.give_back(fs, &bundle, has_sidecars, &mut tally.stranded);
+                    return quarantine(kind);
+                }
+            };
+            if !active.is_empty() {
+                let back = self.give_back(fs, &bundle, has_sidecars, &mut tally.stranded);
+                return match back.error {
+                    Some(kind) => quarantine(kind),
+                    None => Fate::Deferred(active),
+                };
+            }
         }
         self.remove_bundle(fs, &bundle, has_sidecars, tally)
     }
@@ -545,7 +583,7 @@ impl Deleting<'_> {
         // move. Another head under the name, of this tool or another, is not it.
         if identity.digest != bundle.owner {
             return Ok(Held::Other {
-                ours: identity.tool == self.tool,
+                ours: self.owner.owns(&identity),
             });
         }
         let same = now.len == decided.len && now.modified == decided.modified;

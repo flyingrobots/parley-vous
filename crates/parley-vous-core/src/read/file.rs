@@ -12,13 +12,14 @@ use serde_json::Value;
 
 use super::bounds::{MAX_INTEGER, Shipped, Within, is_plain_integer, place_of, shipped, within};
 use super::defect::{Defect, DefectCode};
-use super::lines::read_lines;
+use super::lines::{Split, read_lines};
 use super::path::normalise;
 use super::scan::{
     Hit, Inspection, READER_DEPTH_LIMIT, Seg, Top, inspect, lenient_top_level_string,
 };
 use crate::messages::{LineError, from_line};
-use crate::port::{Environment, Filesystem, FsError};
+use crate::port::{Environment, Filesystem, FsError, FsErrorKind};
+use crate::write::quarantined_receipt_stem;
 
 /// Which kind of file a read is of, which decides how a defect is attributed (§5, §8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -550,6 +551,46 @@ pub(super) fn run_of_file_name(path: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The lines of the file at `path`. A receipt that is gone when it is read (`NotFound`) may have
+/// been moved aside by a retention pass to be checked (`write::retain`, rule 8), which gives it
+/// back when it must not delete it, as when a read is in flight (rule 15): it is read under its
+/// quarantine name, `.retention-<token>-<stem>.held` beside it, and failing that once more under
+/// its own name, so a read loses nothing a pass set aside after the read listed it
+/// (flyingrobots/parley-vous#435). A receipt the pass deleted stays `NotFound`. A history segment
+/// is read once.
+fn read_receipt_lines(fs: &impl Filesystem, path: &str, source: Source) -> Result<Split, FsError> {
+    let first = read_lines(fs, path);
+    let gone = matches!(&first, Err(e) if e.kind() == FsErrorKind::NotFound);
+    if !gone || source != Source::Receipt {
+        return first;
+    }
+    let Some((dir, name)) = path.rsplit_once('/') else {
+        return first;
+    };
+    let Some(stem) = name.strip_suffix(".jsonl") else {
+        return first;
+    };
+    let dir = if dir.is_empty() { "/" } else { dir };
+    if let Ok(mut names) = fs.list_dir(dir) {
+        names.sort_unstable();
+        for held in names
+            .iter()
+            .filter(|held| quarantined_receipt_stem(held) == Some(stem))
+        {
+            let at = if dir == "/" {
+                format!("/{held}")
+            } else {
+                format!("{dir}/{held}")
+            };
+            if let Ok(split) = read_lines(fs, &at) {
+                return Ok(split);
+            }
+        }
+    }
+    // Given back meanwhile, or never set aside: its own name, once more.
+    read_lines(fs, path)
+}
+
 /// Reads one receipt file: buffers it to its newlines, takes each complete line through
 /// [`scan_line`], and reports the fragment after the last newline.
 ///
@@ -587,7 +628,7 @@ pub fn read_receipt_file(
         run: file_run.clone(),
         ..FileRead::default()
     };
-    let split = match read_lines(fs, &path) {
+    let split = match read_receipt_lines(fs, &path, opts.source) {
         Ok(split) => split,
         Err(e) => {
             let (code, section) = match opts.source {

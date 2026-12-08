@@ -66,7 +66,7 @@ pub struct QueryOptions {
     /// The session the read's lines carry; never invented (§2.1).
     pub session: Option<String>,
     /// How many receipts of this reader's own reads to keep
-    /// ([`ReaderRetention`](super::ReaderRetention)).
+    /// ([`ReaderRetention`]).
     pub retention: ReaderRetention,
 }
 
@@ -306,8 +306,15 @@ where
     let env = &Pinned { env, cwd: &cwd };
     let mut ports = Ports { fs, clock, streams };
     let mut run = start_run(&mut ports, env, randomness, &accepted, &cwd, opts)?;
-    answer(&mut ports, env, &mut run, accepted, (&cwd, opts, &deadline))
-        .map_err(|error| settle(&mut ports, run, error))
+    answer(
+        &mut ports,
+        env,
+        randomness,
+        &mut run,
+        accepted,
+        (&cwd, opts, &deadline),
+    )
+    .map_err(|error| settle(&mut ports, run, error))
 }
 
 /// The environment with its working directory fixed at the one reading the read was made against,
