@@ -511,3 +511,27 @@ Every blocking finding is a place where a standing sentence was not brought into
 | Adversarial X3 | T8b cited an inventory T16 did not hold | Execution (T16) | **Fixed** in T16 |
 
 _Table R5-2. The clean read of `e1e245b3`. Editorial items from both were applied._
+
+### The confirmation read of `6bac9ff9`
+
+Both reviewers read the diff from `e1e245b3` to `6bac9ff9`. **Both returned NOT READY**: Codex 5 blocking, the adversarial review 2 blocking (one at lower confidence) and 2 execution. Both confirmed the RFC intact. Of Table R5-2's nine rows Codex found six closed and three partly closed; the adversarial review eight closed and one partly closed.
+
+| # | Finding | Class | Disposition |
+| --- | --- | --- | --- |
+| Codex 1 | Three restatements gave `partial` beside a known gap without the table's condition that the inventory is established | Contradiction | **Fixed.** Each now says "what Table 3a-ii gives" and states no value of its own |
+| Codex 2; adversarial B2 | The drill-down paragraph, C2 and T8a still gave `unavailable` for a missing record of a withheld run; "the one exclusion" stood beside a second | Contradiction; privacy | **Fixed.** The two exclusions are stated together, and the exception is in each of the three places |
+| Adversarial B1 | The V2 exclusion said "record", while Table 3 also writes entries for a receipt, a line and a sidecar, so an unreadable receipt of a withheld run showed that the run's evidence is held | Unsupported guarantee; privacy | **Fixed.** The exclusion is of any unit that coordinates readable without its content attribute to the run |
+| Codex 3 | Table 3 and Table 0a still counted a withheld run's unvalidated record | Contradiction | **Fixed** in both |
+| Codex 4 | The RFC's U3 paragraph, OG-63 and T8c said the error reference "is kept" with no disclosure condition | Contradiction | **Fixed** in the three |
+| Codex 5 | The guard added to invariant 6's illustration tested who wrote the settlement, not whether a locator would be lost | Contradiction with the operative guard | **Fixed.** The illustration states the guard's own test |
+| Adversarial X-a, X-b | V2's fixtures covered only a terminal record | Execution (T8c) | **T8c**: six pairs, listed in the criterion |
+
+_Table R5-3. The confirmation read of `6bac9ff9`._
+
+### What the rounds show, and what is proposed
+
+Five reads on 2026-12-08, by blocking findings: 31 across the whole design (third round), 14 (focused re-review), 16 (first closure read, two of them the corrupted file), 7 (clean read), 7 (confirmation read). Since the focused re-review no reviewer has found a defect in a table, a typed shape or an invariant that survived its fix, with one exception: invariant 6's locator scope, found once and closed. What each round has found is a sentence that restates a corrected rule and still gives the old answer. V2 accounts for most of the last two rounds, because it is an exception to rules that are restated in many places.
+
+That is a property of how these documents are written, not something another round removes: the same rule is stated in a table, in the prose beside it, in the RFC, in a case's expected result and in a task criterion. So the contracts file now says which text governs ([Which text governs](0001-contracts.md#which-text-governs)), and that is returned to the owner as X1. It is a proposal. If the owner adopts it, a restatement that drifts is a defect in the restatement and not an ambiguity in the contract.
+
+**Not established:** that the text at the commit carrying this section is free of blocking findings. The fixes of this section are unread. By the reviewers' own verdicts no commit of this branch has been found ready.

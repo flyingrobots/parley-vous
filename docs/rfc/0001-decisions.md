@@ -1,6 +1,6 @@
 # RFC 0001: decisions
 
-Status: **D1 to D14 and the round 2 choices are ruled; U1 to U5 and R1 to R3 were ruled in round 3 on 2026-12-08. The eight shapes round 3 added were ruled in round 3.5. V1 and V2 were ruled in the [contract closure rulings](#contract-closure-rulings). One reading is returned for confirmation ([W1](#one-reading-returned-after-the-closure-review)). A closure review of one clean commit and the owner's ratification remain.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
+Status: **D1 to D14 and the round 2 choices are ruled; U1 to U5 and R1 to R3 were ruled in round 3 on 2026-12-08. The eight shapes round 3 added were ruled in round 3.5. V1 and V2 were ruled in the [contract closure rulings](#contract-closure-rulings). Two points are returned ([W1 and X1](#one-reading-returned-after-the-closure-review)). A closure review of one clean commit and the owner's ratification remain.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
 
 ADR 0010 is still **proposed**. A ruling below records what the owner chose among the options asked; it does not ratify the ADR, freeze a schema, or authorize filing or implementation.
 
@@ -400,5 +400,14 @@ The contracts file reads the list as complete: built-in discovery selects source
 - b. Built-in discovery from the working directory is a permitted selection under `local-user`; the state location may not follow `XDG_STATE_HOME` without an enabling configuration.
 
 Recommended: a. It is the reading under which the third refusal means one thing in every implementation. It is recorded as this reconciliation's reading until the owner confirms it.
+
+Answer:
+
+**X1. Which text governs when a restatement and its table differ.** Four review rounds in a row found defects of one kind: a rule corrected in its table, with a sentence elsewhere still restating the old one. The contracts file now proposes ([Which text governs](0001-contracts.md#which-text-governs)) that a numbered table, typed shape or numbered invariant governs the prose that restates it; that the contracts file governs the RFC's field-level restatements, the cases' expected results and the task plan's criteria; and that the owner's rulings govern the contracts file. A contradiction found is still corrected.
+
+- a. Adopt it, as written.
+- b. No precedence rule: every restatement is normative, and review continues until none disagrees.
+
+Recommended: a. It is not a way to stop fixing contradictions. It is what lets an implementer and a conformance test have one answer while one is outstanding, and it turns a restatement that drifts from a blocking defect into an editorial one, which is what it is. Under b, the documents hold the same rules in three or four places, and four rounds have not brought them level.
 
 Answer:
