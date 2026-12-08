@@ -6,7 +6,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::head::{HeadRead, read_head, read_identity};
-use super::{EligibleBy, INCOMPLETE_GRACE_NANOS};
+use super::{EligibleBy, INCOMPLETE_GRACE_NANOS, Owner};
 use crate::port::{ByteWindow, DirHandle, EntryKind, Filesystem, FsError, FsErrorKind, UnixNanos};
 use crate::read::identity::is_protocol_record;
 use crate::read::{DefectCode, LineOutcome, scan_line};
@@ -54,7 +54,7 @@ pub(super) struct Scan {
 pub(super) fn scan<F: Filesystem>(
     fs: &F,
     dir: DirHandle,
-    tool: &str,
+    owner: Owner<'_>,
 ) -> Result<Scan, (FsErrorKind, Vec<String>)> {
     let names = fs
         .list_dir_in(dir, "")
@@ -71,7 +71,7 @@ pub(super) fn scan<F: Filesystem>(
                 return Ok(());
             };
             match read_head(fs, dir, &seen.name)? {
-                HeadRead::Head(head) if head.tool == tool => scan.found.push(seen),
+                HeadRead::Head(head) if owner.owns(&head) => scan.found.push(seen),
                 HeadRead::Unjudged => scan.unjudged.push(seen.name),
                 HeadRead::Head(_) | HeadRead::NotHead => {}
             }
@@ -83,6 +83,37 @@ pub(super) fn scan<F: Filesystem>(
         Ok(()) => Ok(scan),
         Err(kind) => Err((kind, scan.unjudged)),
     }
+}
+
+/// The receipts of the reads in flight in the held directory, other than `own`, in byte order
+/// (the parent module's rule 15): each a receipt whose head is a recorded read of any reader
+/// (`read::is_recorded_read`) and which is not eligible by rule 6, judged against `reference`, the
+/// filesystem's time of the run's own receipt. A read that crashed and has gone unmodified for
+/// more than the grace period is not in flight. A host error is returned.
+pub(super) fn reads_in_flight<F: Filesystem>(
+    fs: &F,
+    dir: DirHandle,
+    own: &str,
+    reference: Option<UnixNanos>,
+) -> Checked<Vec<String>> {
+    let names = fs.list_dir_in(dir, "").map_err(|e| unexpected(&e))?;
+    let mut active = Vec::new();
+    for name in names
+        .into_iter()
+        .filter(|name| is_receipt_name(name) && name != own)
+    {
+        let Some(seen) = observe(fs, dir, &name)? else {
+            continue;
+        };
+        let HeadRead::Head(head) = read_head(fs, dir, &name)? else {
+            continue;
+        };
+        if head.read && eligible(fs, dir, &seen, &head.run, reference)?.is_none() {
+            active.push(name);
+        }
+    }
+    active.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    Ok(active)
 }
 
 /// Whether `name` is a receipt's name as this writer gives one: a run id and `.jsonl`.
@@ -119,7 +150,7 @@ pub(super) enum Judgement {
 pub(super) fn judge<F: Filesystem>(
     fs: &F,
     dir: DirHandle,
-    tool: &str,
+    owner: Owner<'_>,
     candidate: &Seen,
     reference: Option<UnixNanos>,
 ) -> Checked<Judgement> {
@@ -127,7 +158,7 @@ pub(super) fn judge<F: Filesystem>(
         return Ok(Judgement::Gone);
     };
     let run = match read_head(fs, dir, &candidate.name)? {
-        HeadRead::Head(head) if head.tool == tool => head.run,
+        HeadRead::Head(head) if owner.owns(&head) => head.run,
         HeadRead::Unjudged => return Ok(Judgement::Unjudged),
         HeadRead::Head(_) | HeadRead::NotHead => return Ok(Judgement::Gone),
     };

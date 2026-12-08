@@ -250,6 +250,7 @@ pub use place::{Place, Relocation, RelocationCause, StartupCode, StartupFailure,
 pub use record::Record;
 pub use refusal::{IntegerFault, Refusal, Violation};
 pub use render::{MAX_DEPTH, render_value};
+pub(crate) use retain::quarantined_receipt_stem;
 pub use retain::{
     EligibleBy, HEAD_MEMBER_BUDGET, INCOMPLETE_GRACE_NANOS, NotRetained, Recovery, Retained,
     Retention, RetentionOutcome, StepWritten, Stop, StopAt, StrandCause, Stranded,
