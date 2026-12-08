@@ -69,6 +69,9 @@ pub enum UnlocatedWhy {
     Unreadable,
     /// A receipt named for it was read and holds no record of it: the name is not its contents.
     NotItsContents,
+    /// A receipt named for another run may hold lines of it: its id is among that receipt's
+    /// bytes. Only the full load folds such a copy in.
+    HeldElsewhere,
 }
 
 /// A load of the runs named, and how they were found.

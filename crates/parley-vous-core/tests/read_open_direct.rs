@@ -8,7 +8,8 @@
 //! twenty ids across many receipts, a receipt relocated to the state directory, two copies that
 //! disagree, a receipt whose name is not its contents, a renamed receipt, a missing one, ids only
 //! in a history segment, a receipt beside a projection of it, held-back lines, sidecars, an
-//! unreadable copy, the byte bound and a run whose name is not a file name.
+//! unreadable copy, the byte bound, a run whose name is not a file name, and a run's lines inside
+//! a receipt named for another run (flyingrobots/parley-vous#529), which sends the run to the scan.
 
 #![allow(
     clippy::unwrap_used,
@@ -566,27 +567,113 @@ fn a_drill_down_says_it_resolved_its_runs_directly_and_answers_as_the_full_load(
     assert_eq!(answer.load.bundles.len(), 20);
 }
 
-// ---- the boundary ---------------------------------------------------------------------------------
+// ---- a run's lines in another run's receipt ------------------------------------------------------
 
-/// The one history the direct path does not answer as the full load does, stated so it is never
-/// silent: a copy of a run's lines inside a receipt named for *another* run, beside the run's own
-/// receipt. The direct path reads the receipt its name locates and does not open every other
-/// receipt to look for strays; the full load folds the stray copy in. The answer says it resolved
-/// directly (`core-drilldown.md`, "Resolving the runs named").
-#[test]
-fn a_copy_of_a_run_inside_another_runs_receipt_is_not_read_when_its_own_is_found() {
+/// The outcomes for `run`'s ids among `opened`.
+fn of_run<'a>(opened: &'a [Opened], run: &str) -> Vec<&'a Opened> {
+    opened.iter().filter(|o| o.id.run == run).collect()
+}
+
+/// R's receipt, `three(R)`, and X's, `three(X)` followed by `stray`, R's lines X's receipt holds.
+fn stray_copy(stray: &[Value]) -> (World, String, String) {
     let mut w = World::new();
     let (r, x) = (run_id(1), run_id(2));
     put(&mut w, &receipt_path(&r), &text(&three(&r)));
-    let mut stray = three(&x);
-    stray.extend(three(&r));
-    put(&mut w, &receipt_path(&x), &text(&stray));
-    let runs = BTreeSet::from([r.clone()]);
-    let counted = Counted::new(&w.fs);
-    let direct = load_runs(&counted, &w.env, &LoadOptions::default(), &runs).unwrap();
-    assert_eq!(direct.resolution, Resolution::Direct);
-    assert_eq!(counted.tally().files, files(&[&receipt_path(&r)]));
-    let full = load_receipts(&w.fs, &w.env, &LoadOptions::default()).unwrap();
-    let copies = |load: &Load| load.bundles.iter().find(|b| b.run == r).unwrap().records[0].copies;
-    assert_eq!((copies(&direct.load), copies(&full)), (1, 2));
+    let mut lines = three(&x);
+    lines.extend_from_slice(stray);
+    put(&mut w, &receipt_path(&x), &text(&lines));
+    (w, r, x)
+}
+
+/// R's step 2, decided otherwise than R's own receipt decides it.
+fn disagreeing_step(r: &str) -> Value {
+    let mut other = step(r, 2, T0 + 1);
+    other["decision"] = json!("decided otherwise");
+    other
+}
+
+fn held_elsewhere(r: &str) -> Resolution {
+    scanned(&[(r, UnlocatedWhy::HeldElsewhere, &[&receipt_path(r)])])
+}
+
+#[test]
+fn a_stray_copy_that_disagrees_sends_the_run_to_the_scan_and_keeps_the_disagreement() {
+    let (w, r, x) = stray_copy(&[disagreeing_step(&run_id(1))]);
+    let out = plain(&w, &keys(&[&r], 3));
+    assert_eq!(out.resolution, held_elsewhere(&r));
+    assert!(
+        out.tally.files.contains(&receipt_path(&x)),
+        "X's receipt is read"
+    );
+    let bundle = out.load.bundles.iter().find(|b| b.run == r).unwrap();
+    assert!(
+        bundle
+            .defects
+            .iter()
+            .any(|d| d.code.as_str() == "copies.disagree"),
+        "{:?}",
+        bundle.defects
+    );
+}
+
+#[test]
+fn a_stray_copy_holding_a_seq_the_runs_own_receipt_lacks_opens_it() {
+    let (w, r, _) = stray_copy(&[step(&run_id(1), 9, T0 + 9)]);
+    let out = plain(&w, &[key(&r, 9)]);
+    assert_eq!(out.resolution, held_elsewhere(&r));
+    assert_eq!(out.opened[0].outcome, OpenOutcomeKind::Opened);
+}
+
+#[test]
+fn a_runs_answer_is_the_same_whether_or_not_the_run_holding_a_stray_copy_is_named() {
+    let r = run_id(1);
+    let (w, _, x) = stray_copy(&[disagreeing_step(&r), step(&r, 9, T0 + 9)]);
+    let ids = [key(&r, 2), key(&r, 9)];
+    let alone = plain(&w, &ids);
+    let mut with_x = ids.to_vec();
+    with_x.push(key(&x, 1));
+    let beside = plain(&w, &with_x);
+    assert_eq!(alone.resolution, held_elsewhere(&r));
+    assert_eq!(beside.resolution, held_elsewhere(&r));
+    assert_eq!(of_run(&alone.opened, &r), of_run(&beside.opened, &r));
+    let kinds: Vec<OpenOutcomeKind> = alone.opened.iter().map(|o| o.outcome).collect();
+    assert_eq!(kinds, [OpenOutcomeKind::Opened, OpenOutcomeKind::Opened]);
+    let replay = &alone.opened[0].bundle.as_ref().unwrap().replay;
+    assert!(replay.unavailable, "{replay:?}");
+}
+
+/// JSON may spell any character of a run id as a `\u` escape, and the full load reads it as the
+/// character: such a copy is found too.
+#[test]
+fn a_stray_copy_whose_run_id_is_spelt_with_an_escape_sends_the_run_to_the_scan() {
+    let r = run_id(1);
+    // `M`, the third character, as `\u004d`.
+    assert!(r.starts_with("01M"));
+    let escaped = r.replacen('M', r"\u004d", 1);
+    let line = step(&r, 9, T0 + 9)
+        .to_string()
+        .replace(&format!("\"{r}\""), &format!("\"{escaped}\""));
+    assert!(
+        !line.contains(&r),
+        "the stray line never spells R's id plainly"
+    );
+    let mut w = World::new();
+    let x = run_id(2);
+    put(&mut w, &receipt_path(&r), &text(&three(&r)));
+    put(
+        &mut w,
+        &receipt_path(&x),
+        &(text(&three(&x)) + &line + "\n"),
+    );
+    let out = plain(&w, &[key(&r, 9)]);
+    assert_eq!(out.resolution, held_elsewhere(&r));
+    assert_eq!(out.opened[0].outcome, OpenOutcomeKind::Opened);
+}
+
+#[test]
+fn another_runs_receipt_that_never_names_the_run_leaves_it_direct() {
+    let (w, r, _) = stray_copy(&[]);
+    let out = plain(&w, &keys(&[&r], 3));
+    assert_eq!(out.resolution, Resolution::Direct);
+    assert_eq!(out.tally.files, files(&[&receipt_path(&r)]));
 }
