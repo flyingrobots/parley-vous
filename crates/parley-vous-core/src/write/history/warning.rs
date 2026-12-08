@@ -126,7 +126,7 @@ fn texts(cause: NoStream) -> (&'static str, &'static str) {
             "make the directory's parent writable, point PARLEY_VOUS_HISTORY somewhere writable, or set PARLEY_VOUS_HISTORY=off",
         ),
         NoStream::Undeclared => (
-            "the receipt head does not declare both append and create bookkeeping whose scopes cover the shared history stream's segment for this line's day, and a write is a declared effect (§4.3)",
+            "the receipt head does not declare both append and create bookkeeping whose scopes cover the shared history stream's segment for the day a line falls on, and a write is a declared effect (§4.3)",
             "declare the stream's bookkeeping in the head's effects, or set PARLEY_VOUS_HISTORY=off",
         ),
         NoStream::Unannounced => (
