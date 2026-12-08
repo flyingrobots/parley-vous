@@ -1,6 +1,6 @@
 # RFC 0001: decisions
 
-Status: **D1 to D14 and the round 2 choices are ruled; five questions are open (U1 to U5).** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
+Status: **D1 to D14 and the round 2 choices are ruled; five questions are open (U1 to U5), and three approvals wait (R1 to R3).** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
 
 ADR 0010 is still **proposed**. A ruling below records what the owner chose among the options asked; it does not ratify the ADR, freeze a schema, or authorize filing or implementation.
 
@@ -249,5 +249,21 @@ Answer:
 - b. Every pass scans the directory's receipts for an intended record with no settlement.
 
 Recommended: a. Option b reads every receipt in full on every pass. Option a changes the abandoned-lock procedure of the owner's ruling of 2026-12-04, which is why it is asked.
+
+Answer:
+
+### Also awaiting the owner
+
+These are approvals, not architectural questions. None of them authorizes merging, freezing, publishing, marking ADR 0010 accepted, or filing the gated execution tasks.
+
+**R1. Table 0a, exact review.** Ruling B3 returned [Table 0a](0001-observer-geometry-compatibility-and-evidence-semantics.md#c10-the-law-of-non-overstatement) (section C10) for exact review. As revised after the second review round, each row names the value written when its rule cannot decide and the only condition under which it is written; no value is a weakening that may be written without its rule, and no relation holds between two rows. Approve it as written, or mark the rows to change.
+
+Answer:
+
+**R2. The fixture-signing issue.** P2 approved filing in principle. The exact text is the [draft](0001-fixture-signing-issue-draft.md); it is filed only once the text is approved.
+
+Answer:
+
+**R3. A third review round.** No reviewer has read the changes made after the second round (both read `3c154ff5`). Recommended: yes, after U1 to U5 are answered, so it reviews settled text.
 
 Answer:
