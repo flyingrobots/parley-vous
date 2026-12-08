@@ -1,6 +1,6 @@
 # RFC 0001: decisions
 
-Status: **D1 to D14 ruled by the owner on 2026-12-07; eleven further choices await answers.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
+Status: **D1 to D14 ruled by the owner on 2026-12-07; thirteen further choices await answers.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
 
 ADR 0010 is still **proposed**. A ruling below records what the owner chose among the options asked; it does not ratify the ADR, freeze a schema, or authorize filing or implementation.
 
@@ -70,6 +70,25 @@ Answer:
 - b. A length-framed binary encoding.
 
 Recommended: a. The repository's writers already disagree on how to spell numbers (flyingrobots/parley-vous#293); the subset has none.
+
+Answer:
+
+**A5. Generated codecs for the identity contracts (raised by the owner, 2026-12-07).** The manifest and the three identity derivations are specified in prose in the [contracts file](0001-contracts.md), and each implementation would write its own encoder. The Wesley Rust and TypeScript targets emit little-endian binary codecs (their READMEs, read 2026-12-07); this repository's generation does not use them, and the Python target emits none. Whether that binary encoding is canonical (one byte string per value, with the manifest's sorting and duplicate rules) was not checked.
+
+- a. Declare the manifest's type in the SDL and generate its encoder for each language. The spec's prose and vectors stay normative, and one hand-built construction stays as the check on the generator, because three outputs of one generator are not independent of each other.
+- b. Hand-written encoders in each implementation, checked against the vectors.
+
+Recommended: a, as a dependency of the identity task, once two things are known: that the generated encoding meets the canonical rules (or A4 is re-decided to match it), and what the Python writer uses. Where the type lives is part of the choice: it is hashed and never written to the stream, so it is not a message. Recommended: a non-message type in the protocol SDL, because the identity is normative.
+
+Answer:
+
+**A6. The CLI's contract from an SDL, through `wesley-cli` (raised by the owner, 2026-12-07).** The `parley-vous` command is Rust with a hand-written parser (`crates/parley-vous/src/bin/parley-vous/arguments.rs`; flyingrobots/parley-vous#138, #436). `wesley-cli` lowers an SDL to a language-neutral contract (`wesley.cli.canon/v1`), a JSON Schema and a conformance corpus, and emits a TypeScript parser, with a `--parley-vous` mode that emits an adapter onto `parley-vous/write`. As read on 2026-12-07: it has no release, its RFC names a Rust emitter as future work, and its Parley-vous gate (G4) needs a pinned Parley-vous release, of which there is none.
+
+- a. Not in the first-release gate. After the freeze: declare the command's contract in an SDL, check the contract into this repository, and test the Rust parser against it; generate the parser when a Rust emitter exists. The dependency runs one way: Parley-vous releases, then `wesley-cli` pins it.
+- b. In the gate: the command's contract is declared and checked before the freeze.
+- c. Leave the command hand-written.
+
+Recommended: a. Two things need a parity inventory first and were not checked here: this parser decides only the shape and leaves each value to the core to refuse, and its exit statuses 3 and 4 follow the review of flyingrobots/parley-vous#425; a generated parser must give the same verdicts. Separately, the generated adapter is the natural place for a tool author's writer obligations under this RFC (`triggered_by`, `inv_derivation`, the startup failure record), so that mode should be re-checked against the frozen schemas whichever option is chosen.
 
 Answer:
 
