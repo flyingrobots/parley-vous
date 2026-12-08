@@ -1,6 +1,6 @@
 # The `parley-vous` command: query and open
 
-The crate `parley-vous` builds a command, `parley-vous`, that reads the working directory's receipts from a shell: `query` answers a question with a digest and `open` opens the records a digest names. It is a thin front over the core: every line it prints is a line the core wrote, and it builds none of its own. This page is the reference for its flags, its output and its exit statuses. It is part of flyingrobots/parley-vous#138; the `doctor` command and `--human` prose are not built yet.
+The crate `parley-vous` builds a command, `parley-vous`, that reads the working directory's receipts from a shell: `query` answers a question with a digest and `open` opens the records a digest names. It is a thin front over the core: every line it prints is a line the core wrote, and it builds none of its own. This page is the reference for its flags, its output and its exit statuses. It is part of flyingrobots/parley-vous#138; the `doctor` command (flyingrobots/parley-vous#436, whose rules are in the core: [core-doctor.md](core-doctor.md)) and `--human` prose are not built yet.
 
 ## Running it
 
@@ -75,4 +75,4 @@ _Table 3. Exit statuses._ The status of a read that ran is the read's own, as th
 
 ## What is not done
 
-The `doctor` command and `--human` prose are part of flyingrobots/parley-vous#138 and are not built. `open` cannot print the records it opened until the core writes a line that carries them (flyingrobots/parley-vous#426, a decision). 
+The `doctor` command is not built: its rules are in the core ([core-doctor.md](core-doctor.md)), and its output lines wait for a decision (flyingrobots/parley-vous#436). `--human` prose is part of flyingrobots/parley-vous#138 and is not built. `open` cannot print the records it opened until the core writes a line that carries them (flyingrobots/parley-vous#426, a decision). 
