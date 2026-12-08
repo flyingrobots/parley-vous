@@ -470,12 +470,6 @@ impl History {
             .map(|p| &p.identity)
     }
 
-    /// The opening line's `seq` and the transform's identity, once the line has taken its `seq`.
-    pub(crate) fn announced(&self) -> Option<(u64, &TransformIdentity)> {
-        let projection = self.stream()?.projection.as_ref()?;
-        Some((projection.opened?, &projection.identity))
-    }
-
     /// The warnings of withheld lines, once each, for the run to write.
     pub(crate) fn take_withheld(&mut self) -> Vec<WithheldLine> {
         match self {

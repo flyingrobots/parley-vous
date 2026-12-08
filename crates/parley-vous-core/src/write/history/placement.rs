@@ -26,7 +26,7 @@ use alloc::vec::Vec;
 
 use super::day::Day;
 use super::warning::{HistoryUnavailable, NoStream};
-use super::{History, Stream, append_line};
+use super::{History, Stream, TransformIdentity, append_line};
 use crate::location::join;
 use crate::port::{Access, Filesystem};
 use crate::write::retain::Declared;
@@ -51,30 +51,35 @@ impl History {
     /// places the projected copy's `opening` line and the lines held since [`History::hold`].
     /// Otherwise nothing is created and nothing is placed. `declared` is what the head declares:
     /// a later day's segment is written only under its scopes.
+    ///
+    /// Returns the `seq` the opening line took and the transform's identity, whatever became of
+    /// the stream: the receipt has no line at that `seq` either way, and must say why.
     pub(crate) fn establish<F: Filesystem>(
         &mut self,
         fs: &mut F,
         delivered: bool,
         declared: &Declared,
         opening: Option<Opening>,
-    ) {
+    ) -> Option<(u64, TransformIdentity)> {
         let Self::Open(stream) = self else {
-            return;
+            return None;
         };
         let held = stream.held.take().unwrap_or_default();
+        let mut announced = None;
         if let (Some(projection), Some((_, seq, _))) = (stream.projection.as_mut(), &opening) {
             // The `seq` is kept whatever the append does: the receipt has no line there either way.
             projection.opened = Some(*seq);
+            announced = Some((*seq, projection.identity.clone()));
         }
         if !delivered {
             self.close(fs);
-            return;
+            return announced;
         }
         stream.authorized = Some(Box::new(declared.clone()));
         if let Err(cause) = stream.create_declared(fs) {
             self.close(fs);
             *self = Self::Unavailable(Box::new(HistoryUnavailable::new(cause)));
-            return;
+            return announced;
         }
         if let Some((bytes, _, t)) = opening {
             stream.append(fs, t, &bytes);
@@ -82,6 +87,23 @@ impl History {
         for (t, bytes) in held {
             stream.append(fs, t, &bytes);
         }
+        announced
+    }
+
+    /// Ends the stream before a run's last line at `t` when that line could not be placed (past
+    /// 9999-12-31, or on a day the head does not declare), returning why, so the run can say so
+    /// before the line: nothing may follow it. `None` when the line can be placed or no stream is
+    /// open.
+    pub(crate) fn end_before_last(&mut self, t: u64) -> Option<NoStream> {
+        let Self::Open(stream) = self else {
+            return None;
+        };
+        if stream.failed || stream.handle.is_none() {
+            return None;
+        }
+        let cause = stream.reassess(t).err()?;
+        stream.failed = true;
+        Some(cause)
     }
 }
 

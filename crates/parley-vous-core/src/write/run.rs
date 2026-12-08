@@ -632,9 +632,10 @@ impl Run {
         // projection before any line it projected.
         self.started.history.hold();
         let (written, may_hold) = self.deliver_receipt_detail(fs, &line);
-        self.started
-            .history
-            .establish(fs, written.is_ok(), &Declared::of(head), opening);
+        let announced =
+            self.started
+                .history
+                .establish(fs, written.is_ok(), &Declared::of(head), opening);
         // Retention acts on what the receipt declares: only a head the receipt took whole
         // declares a deletion, and a receipt that refused it cannot record one.
         if written.is_ok() {
@@ -673,7 +674,7 @@ impl Run {
             self.pending.push_back(Pending::History(warning));
         }
         // The receipt says why it has no line at the `seq` the opening line took.
-        if let Some((seq, identity)) = self.started.history.announced() {
+        if let Some((seq, identity)) = announced {
             self.pending.push_back(Pending::Projection {
                 seq,
                 name: String::from(identity.name()),
@@ -1254,11 +1255,26 @@ impl Run {
                     .output
                     .bytes(&line, self.started.writer.secrets())
             });
-            if !self.started.output.take_warning() {
+            let renderer_failed = self.started.output.take_warning();
+            // A last line the stream cannot place ends it, said before `end`, which nothing may
+            // follow (spec §8).
+            let history_ended = if renderer_failed {
+                None
+            } else {
+                self.started.history.end_before_last(line.t())
+            };
+            if !renderer_failed && history_ended.is_none() {
                 break (effective, line, bytes);
             }
             self.started.writer.rewind_to(line.seq());
-            self.pending.push_back(Pending::RendererFailed);
+            if renderer_failed {
+                self.pending.push_back(Pending::RendererFailed);
+            }
+            if let Some(cause) = history_ended {
+                let warning =
+                    HistoryWarning::Unavailable(Box::new(HistoryUnavailable::ended(cause)));
+                self.pending.push_back(Pending::History(warning));
+            }
             self.drain(fs, clock, streams)
                 .map_err(|e| self.port_refusal(e))?;
         };
