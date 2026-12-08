@@ -7,10 +7,12 @@
 //! and nothing more. It is secret-safe by construction:
 //!
 //! - its text is fixed: it never names the secret, its value, its length or which value matched;
-//! - it is written only when the writer's scrub would leave it exactly as it is. A short secret
-//!   that occurs in the fixed text would be replaced there, and the known text around the marker
-//!   would spell the secret, so in that case no warning is written at all, and no `redaction`
-//!   event can follow it;
+//! - it is written only when no supplied secret occurs in any text the warning adds (its code,
+//!   problem and remedy, its event name and its schema id) and the writer's scrub would leave it
+//!   exactly as it is. The code, the event and the schema id are exempt from the scrub, so a
+//!   secret there would be written verbatim; one in the problem or remedy would be replaced, and
+//!   the known text around the marker would spell it. In either case no warning is written at
+//!   all, and no `redaction` event can follow it;
 //! - it refuses nothing and changes no status: a credential is never refused for coinciding with
 //!   the protocol's words.
 
@@ -28,6 +30,8 @@ pub(crate) const SHORT_SECRET_CHARS: usize = 6;
 const CODE: &str = "secret.short";
 const PROBLEM: &str = "a declared secret supplied to this run is shorter than 6 characters, so it can coincide with protocol text";
 const REMEDY: &str = "supply a longer secret";
+/// The text the warning adds beside its body's words: its event name and its schema id.
+const ENVELOPE: [&str; 2] = ["warning", "parley-vous.warning"];
 
 /// The warning's record.
 ///
@@ -38,10 +42,17 @@ pub(crate) fn short_secret_record() -> Result<Record, Refusal> {
     warning(CODE, PROBLEM, REMEDY)
 }
 
-/// Whether a run handed `secrets` writes the warning: one of them is short, and the warning would
-/// be written exactly as built.
+/// Whether a run handed `secrets` writes the warning: one of them is short, none occurs in any
+/// text the warning adds, and the warning would be written exactly as built.
 pub(crate) fn warns_of_short_secret(secrets: &SecretSet) -> bool {
     if !secrets.has_shorter_than(SHORT_SECRET_CHARS) {
+        return false;
+    }
+    if [CODE, PROBLEM, REMEDY]
+        .iter()
+        .chain(ENVELOPE.iter())
+        .any(|text| secrets.occurs_in(text))
+    {
         return false;
     }
     let Ok(record) = short_secret_record() else {

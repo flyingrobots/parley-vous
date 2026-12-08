@@ -1015,8 +1015,9 @@ collide unless the program redacts. Privacy wins:
   NOT** refuse a credential because its value coincides with the protocol's vocabulary. It
   **MAY** warn that a supplied secret is unusually short or collision-prone, provided the warning
   never carries the secret, never says which secret or which value matched, and causes no other
-  redaction; a warning that a declared secret occurs in would itself be redacted, its known text
-  spelling the secret around the marker, so a program writes no such warning then. The Rust core
+  redaction. A declared secret that occurs in any text such a warning adds, its code and event
+  name and schema id included, would be written there verbatim or, where the text is redacted,
+  spelled by the known text around the marker, so a program writes no such warning then. The Rust core
   writes it as `secret.short` (§6.1), once, after the head, for a supplied secret of fewer than
   six characters.
 - It **MAY** redact more than it declared, in the head or in any later line, by replacing the value
