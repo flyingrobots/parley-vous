@@ -97,7 +97,8 @@ class AnchoredPlacementTest(HostCase):
         self.assertEqual(end["status"], 0)
         lines = [json.loads(line) for line in content(receipt).splitlines()]
         effects = lines[0]["effects"]["bookkeeping"]
-        self.assertIn({"op": "append", "scope": segment}, effects)
+        self.assertTrue(segment.startswith(history + "/"), segment)
+        self.assertIn({"op": "append", "scope": history + "/"}, effects)
         self.assertIn({"op": "delete", "scope": history + "/"}, effects)
         self.assertEqual(content(segment), content(receipt))
         self.assertEqual(ports.open_handles(), 0)

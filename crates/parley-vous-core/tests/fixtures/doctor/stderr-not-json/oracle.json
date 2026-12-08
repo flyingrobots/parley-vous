@@ -1,0 +1,22 @@
+{
+  "findings": [
+    {
+      "rule": "R1.quarantined",
+      "section": "§1.4",
+      "stream": "stderr",
+      "line": 2
+    }
+  ],
+  "summary": {
+    "passed": false,
+    "violations": 1,
+    "lines": {
+      "stdout": 3,
+      "stderr": 2,
+      "receipt": 7
+    },
+    "run": "01JD3KN8A3B6C1D4E9F2G7H5J8",
+    "status": 0,
+    "partial": 2
+  }
+}

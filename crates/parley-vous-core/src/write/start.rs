@@ -8,8 +8,9 @@
 //!    carries one, and creates the receipt, empty and exclusively ([`place_receipt`](crate::write::place_receipt)). It takes
 //!    nothing from the clock before it has checked the reading is usable, and creates nothing for a
 //!    run that cannot print. Once the receipt is placed it resolves the shared history stream
-//!    (spec §8): the directory is held open for the run, or the run has none and says why after
-//!    its head ([`Started::history_unavailable`]). No stream is a reason for a run not to start.
+//!    (spec §8): an existing directory is held open for the run, a missing one is created only
+//!    after the head declares it, or the run has none and says why after its head
+//!    ([`Started::history_unavailable`]). No stream is a reason for a run not to start.
 //!    A run id that evidence in the receipt directory already holds (a receipt, a sidecar
 //!    directory, a receipt retention set aside) is never used: placement takes back what it made
 //!    and a fresh id is placed, up to [`RUN_ID_RETRIES`] more times (flyingrobots/parley-vous#362).
@@ -795,8 +796,8 @@ impl Started {
     }
 
     /// The bookkeeping the run's stream needs declared beside the receipt's, in the head's
-    /// effects (spec §4.3): `create` and `delete` of the stream's directory and `append` to the
-    /// segment. Empty when the run has no stream. Retention by day deletes nothing unless the
+    /// effects (spec §4.3): `create`, `append` and `delete` beneath the stream's directory, since
+    /// a run that crosses midnight UTC appends to the next day's segment. Empty when the run has no stream. Retention by day deletes nothing unless the
     /// head declares the `delete`.
     pub fn history_bookkeeping(&self) -> Vec<Bookkeeping> {
         self.history.bookkeeping()
@@ -816,8 +817,12 @@ impl Started {
     ) -> Result<(), FsError> {
         let bytes = line.to_bytes();
         self.place.append(fs, &bytes)?;
-        self.history
-            .mirror(fs, &bytes, self.writer.secrets(), line.projection_context);
+        self.history.mirror(
+            fs,
+            (line.t(), &bytes),
+            self.writer.secrets(),
+            line.projection_context,
+        );
         Ok(())
     }
 

@@ -154,14 +154,17 @@
 //!
 //! [`reserve_run`] resolves the shared history stream (spec §8, informative) once the receipt is
 //! placed: from [`HISTORY_ENV`], or the state directory's `parley-vous/history` when it exists,
-//! held open for the run. The bootstrap line names the run's daily segment in `paths.history`,
-//! and [`Started::history_bookkeeping`] gives the `create`, `append` and `delete` entries the head
-//! declares beside the receipt's. Every line the receipt takes whole is then appended to the
-//! segment, so the stream is the receipt's bytes and nothing else. A stream asked for and not had
+//! held open for the run, or, when missing, created only after the head that declares it is in the
+//! receipt. The bootstrap line names the daily segment the run means to start in, in
+//! `paths.history`, and [`Started::history_bookkeeping`] gives the `create`, `append` and `delete`
+//! entries beneath the directory that the head declares beside the receipt's. Every line the
+//! receipt takes whole is then appended to the segment of the UTC day of its `t`, so the stream is
+//! the receipt's bytes and nothing else. A stream asked for and not had
 //! is a `history.unavailable` warning after the head ([`HistoryUnavailable`]); an append that fails
 //! is one `history.write_failed` warning, and the stream ends for the run. Neither changes the exit
-//! status. [`Run::retain_history`] keeps [`history_days`] daily segments and deletes older ones
-//! whole ([`HistoryRetention`]).
+//! status. [`Run::retain_history`] keeps [`history_days`] daily segments, counted from the clock's
+//! day when it runs and never fewer than [`HISTORY_MARGIN_DAYS`], and deletes older ones whole
+//! ([`HistoryRetention`]).
 //!
 //! [`Run::project_history`], before the head, configures a [`HistoryTransform`] that projects the
 //! stream's copy, never the receipt's. The copy then opens with a `parley-vous.history.transform`
@@ -209,6 +212,7 @@ mod scrub;
 mod secrets;
 mod shape;
 mod shape_table;
+mod short_secret;
 mod start;
 mod unvalidated;
 mod withhold;
@@ -226,8 +230,8 @@ pub use discovery::{
 pub use head::{Head, HeadInput, InputDecl, build_head};
 pub use history::{
     ContextualTransform, DeclaredProjection, HISTORY_DAYS_ENV, HISTORY_DEFAULT_DAYS, HISTORY_ENV,
-    HISTORY_MAX_DAYS, HistoryNotRetained, HistoryRefusal, HistoryRetained, HistoryRetention,
-    HistoryStop, HistoryStranded, HistoryTransform, HistoryUnavailable,
+    HISTORY_MARGIN_DAYS, HISTORY_MAX_DAYS, HistoryNotRetained, HistoryRefusal, HistoryRetained,
+    HistoryRetention, HistoryStop, HistoryStranded, HistoryTransform, HistoryUnavailable,
     NUMBER_UNREPRESENTABLE_CODE, NoStream, ProjectionContext, ProjectionError, SuspectedSecrets,
     TRANSFORM_FAILED_CODE, TRANSFORM_INVALID_CODE, TRANSFORM_UNCHECKABLE_CODE,
     TRANSFORM_UNREDACTED_CODE, TransformFailed, TransformIdentity, WithholdCause, history_days,

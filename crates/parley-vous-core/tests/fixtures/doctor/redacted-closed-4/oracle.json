@@ -1,0 +1,15 @@
+{
+  "findings": [],
+  "summary": {
+    "passed": true,
+    "violations": 0,
+    "lines": {
+      "stdout": 3,
+      "stderr": 1,
+      "receipt": 6
+    },
+    "run": "01JD3KN8A3B6C1D4E9F2G7H5J8",
+    "status": 4,
+    "partial": 2
+  }
+}

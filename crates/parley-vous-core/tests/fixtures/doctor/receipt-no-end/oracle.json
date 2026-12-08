@@ -1,0 +1,28 @@
+{
+  "findings": [
+    {
+      "rule": "R7.receipt_no_end",
+      "section": "§3.3",
+      "stream": "receipt",
+      "line": 6
+    },
+    {
+      "rule": "R9.not_retained",
+      "section": "§5",
+      "stream": "stdout",
+      "line": 3
+    }
+  ],
+  "summary": {
+    "passed": false,
+    "violations": 2,
+    "lines": {
+      "stdout": 3,
+      "stderr": 1,
+      "receipt": 6
+    },
+    "run": "01JD3KN8A3B6C1D4E9F2G7H5J8",
+    "status": 0,
+    "partial": 2
+  }
+}

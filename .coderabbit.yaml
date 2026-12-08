@@ -1,0 +1,5 @@
+# Automatic CodeRabbit reviews are off while the owner lands open work on a deadline.
+# Re-enable by deleting this file or setting enabled: true.
+reviews:
+  auto_review:
+    enabled: false

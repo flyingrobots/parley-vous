@@ -69,8 +69,8 @@ use crate::write::copies::{Copies, with_receipt_extra};
 use crate::write::declared::Supplied;
 use crate::write::head::Head;
 use crate::write::history::{
-    HistoryRetained, HistoryTransform, HistoryWarning, NoStream, TransformIdentity, WithholdCause,
-    retain_segments,
+    HistoryRetained, HistoryTransform, HistoryUnavailable, HistoryWarning, NoStream,
+    TransformIdentity, WithholdCause, retain_segments,
 };
 use crate::write::line::{Line, Wanted};
 use crate::write::record::Record;
@@ -262,6 +262,9 @@ enum Pending {
         name: String,
         sha256: String,
     },
+    /// The `secret.short` warning (spec §5.3): a supplied secret is short. Its text is fixed and
+    /// says nothing of which secret or what value.
+    ShortSecret,
     /// A record to write as it is, for the unit test of the branch that drops one that cannot be
     /// built.
     #[cfg(test)]
@@ -274,6 +277,7 @@ impl core::fmt::Debug for Pending {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::RendererFailed => f.write_str("RendererFailed"),
+            Self::ShortSecret => f.write_str("ShortSecret"),
             Self::Diagnostic(sink) => f.debug_tuple("Diagnostic").field(sink).finish(),
             Self::Redaction { seq, .. } => f
                 .debug_struct("Redaction")
@@ -618,16 +622,24 @@ impl Run {
         if undeclared {
             self.started.history.decline(fs, NoStream::Undeclared);
         }
-        match opening {
-            Announcement::None => {}
-            Announcement::Line(opening) => {
-                self.started
-                    .history
-                    .announce(fs, &opening.to_bytes(), opening.seq());
+        let opening = match opening {
+            Announcement::None => None,
+            Announcement::Line(opening) => Some((opening.to_bytes(), opening.seq(), opening.t())),
+            Announcement::Unbuildable => {
+                self.started.history.decline(fs, NoStream::Unannounced);
+                None
             }
-            Announcement::Unbuildable => self.started.history.decline(fs, NoStream::Unannounced),
-        }
+        };
+        // Declared before performed (spec §4.3): nothing reaches the stream, and a missing
+        // directory is not created, until the receipt has taken the head that declares it. The
+        // opening line is placed first, then the head, so a reader of the stream still meets the
+        // projection before any line it projected.
+        self.started.history.hold();
         let (written, may_hold) = self.deliver_receipt_detail(fs, &line);
+        let announced =
+            self.started
+                .history
+                .establish(fs, written.is_ok(), &Declared::of(head), opening);
         // Retention acts on what the receipt declares: only a head the receipt took whole
         // declares a deletion, and a receipt that refused it cannot record one.
         if written.is_ok() {
@@ -666,12 +678,17 @@ impl Run {
             self.pending.push_back(Pending::History(warning));
         }
         // The receipt says why it has no line at the `seq` the opening line took.
-        if let Some((seq, identity)) = self.started.history.announced() {
+        if let Some((seq, identity)) = announced {
             self.pending.push_back(Pending::Projection {
                 seq,
                 name: String::from(identity.name()),
                 sha256: String::from(identity.sha256()),
             });
+        }
+        // A short secret is said once, after the head, and only when the warning's fixed text
+        // would be written as it is (flyingrobots/parley-vous#387).
+        if super::short_secret::warns_of_short_secret(self.started.writer.secrets()) {
+            self.pending.push_back(Pending::ShortSecret);
         }
         if self.started.stdout_failure.take().is_some() {
             failures.extend(self.kill(Sink::Stdout));
@@ -981,11 +998,13 @@ impl Run {
     }
 
     /// Applies retention by day to the shared history stream (spec §5.1 for the stream, §8): keeps
-    /// the run's own day and the days before it up to [`history_days`](super::history_days) in
-    /// all, deletes older segments whole, and records the decision as a `receipt.step`. The rules
-    /// are those of the history module's `retain`: only beneath the stream's directory held since
-    /// the run started, only under a `delete` bookkeeping effect the head declared, never the
-    /// run's own segment or one modified within the last 24 hours by the filesystem's clock, each
+    /// the UTC day the clock reads now and the days before it up to
+    /// [`history_days`](super::history_days) in all, deletes older segments whole, and records the
+    /// decision as a `receipt.step`. The rules are those of the history module's `retain`: only
+    /// beneath the stream's directory held for the run, only under a `delete` bookkeeping effect
+    /// the head declared, nothing on a clock past 9999-12-31, never a segment within the safety
+    /// margin of [`HISTORY_MARGIN_DAYS`](super::HISTORY_MARGIN_DAYS) by the clock, the run's
+    /// current segment or one modified within the last 24 hours by the filesystem's clock, each
     /// segment moved aside and checked again before it is deleted, so that a line another run
     /// appended up to that check is given back, not deleted (one an append that opened the
     /// segment earlier writes after the check is lost: the history module's "Threat model"), and
@@ -1007,7 +1026,9 @@ impl Run {
         randomness: &mut R,
     ) -> Result<HistoryRetained, Refusal> {
         self.require_lines()?;
-        let outcome = retain_segments(fs, randomness, &self.started.history, &self.declared);
+        // The window is placed by the clock's reading now, never by the day the run started.
+        let now = clock.wall();
+        let outcome = retain_segments(fs, randomness, &self.started.history, &self.declared, now);
         let step = outcome.step_record().map(|record| {
             let emitted = self.emit(
                 fs,
@@ -1030,6 +1051,11 @@ impl Run {
     fn note_history(&mut self) {
         if let Some(kind) = self.started.history.take_failure() {
             let warning = HistoryWarning::WriteFailed(kind);
+            self.pending.push_back(Pending::History(warning));
+        }
+        // A line that could not be placed ended the stream: said once, as a stream not had.
+        if let Some(cause) = self.started.history.take_ended() {
+            let warning = HistoryWarning::Unavailable(Box::new(HistoryUnavailable::ended(cause)));
             self.pending.push_back(Pending::History(warning));
         }
         for mut line in self.started.history.take_withheld() {
@@ -1238,11 +1264,26 @@ impl Run {
                     .output
                     .bytes(&line, self.started.writer.secrets())
             });
-            if !self.started.output.take_warning() {
+            let renderer_failed = self.started.output.take_warning();
+            // A last line the stream cannot place ends it, said before `end`, which nothing may
+            // follow (spec §8).
+            let history_ended = if renderer_failed {
+                None
+            } else {
+                self.started.history.end_before_last(line.t())
+            };
+            if !renderer_failed && history_ended.is_none() {
                 break (effective, line, bytes);
             }
             self.started.writer.rewind_to(line.seq());
-            self.pending.push_back(Pending::RendererFailed);
+            if renderer_failed {
+                self.pending.push_back(Pending::RendererFailed);
+            }
+            if let Some(cause) = history_ended {
+                let warning =
+                    HistoryWarning::Unavailable(Box::new(HistoryUnavailable::ended(cause)));
+                self.pending.push_back(Pending::History(warning));
+            }
             self.drain(fs, clock, streams)
                 .map_err(|e| self.port_refusal(e))?;
         };
@@ -1629,6 +1670,7 @@ impl Run {
             Pending::History(warning) => warning.to_record(),
             Pending::Unvalidated(warning) => warning.to_record(&self.started.writer),
             Pending::Projection { seq, name, sha256 } => projection_step(*seq, name, sha256),
+            Pending::ShortSecret => super::short_secret::short_secret_record(),
             #[cfg(test)]
             Pending::Raw(record) => Ok(record.clone()),
             Pending::Redaction { seq, at, .. } => redaction_record(*seq, at),
@@ -1690,6 +1732,7 @@ impl Run {
             };
             let sinks_left = match item {
                 Pending::RendererFailed
+                | Pending::ShortSecret
                 | Pending::Diagnostic(_)
                 | Pending::Withheld { .. }
                 | Pending::Schema(_)
@@ -1724,6 +1767,7 @@ impl Run {
             self.pending.pop_front();
             let found = match item {
                 Pending::RendererFailed
+                | Pending::ShortSecret
                 | Pending::Diagnostic(_)
                 | Pending::Withheld { .. }
                 | Pending::Schema(_)
