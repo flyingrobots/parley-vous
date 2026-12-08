@@ -87,8 +87,9 @@ Answer:
 - a. Not in the first-release gate. After the freeze: declare the command's contract in an SDL, check the contract into this repository, and test the Rust parser against it; generate the parser when a Rust emitter exists. The dependency runs one way: Parley-vous releases, then `wesley-cli` pins it.
 - b. In the gate: the command's contract is declared and checked before the freeze.
 - c. Leave the command hand-written.
+- d. Alongside the freeze, not gating it: the same work as a, done in parallel with the protocol changes and locked, with its own version, once the read options this RFC adds are in. It needs a pin on an unreleased `wesley-cli`, and it makes the contract a fourth version beside the spec, schema and package versions.
 
-Recommended: a. Two things need a parity inventory first and were not checked here: this parser decides only the shape and leaves each value to the core to refuse, and its exit statuses 3 and 4 follow the review of flyingrobots/parley-vous#425; a generated parser must give the same verdicts. Separately, the generated adapter is the natural place for a tool author's writer obligations under this RFC (`triggered_by`, `inv_derivation`, the startup failure record), so that mode should be re-checked against the frozen schemas whichever option is chosen.
+Recommended: d (revised 2026-12-07 after the owner asked for the order of operations; a if pinning an unreleased tool is not wanted). `--parley-vous` pins the protocol and the writer package, not this command, so locking the command neither blocks nor is blocked by the freeze. Two things need a parity inventory first and were not checked here: this parser decides only the shape and leaves each value to the core to refuse, and its exit statuses 3 and 4 follow the review of flyingrobots/parley-vous#425; a generated parser must give the same verdicts. Separately, the generated adapter is the natural place for a tool author's writer obligations under this RFC (`triggered_by`, `inv_derivation`, the startup failure record), so that mode should be re-checked against the frozen schemas whichever option is chosen.
 
 Answer:
 
@@ -168,5 +169,9 @@ Answer:
 Answer:
 
 **P3. The tasks.** The drafts are in the [task plan](0001-task-plan.md). Nothing is filed. After ratification: file as drafted, or change first?
+
+Answer:
+
+**P4. Ratifying ADR 0010.** The ADR is **proposed**. Marking it accepted is the owner's alone, and D11 puts it after both reviews. If P1 is yes, this waits for the second round; an answer here before then is taken as intent, not as ratification.
 
 Answer:
