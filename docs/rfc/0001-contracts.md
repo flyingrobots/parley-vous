@@ -230,7 +230,7 @@ A consumer applies the same rules to check a lens, with one difference that keep
 
 **Ruled (U4, B+): `whole` is listing-relative.** The Editor's edition said, in C2, that an unestablished snapshot prevents a whole-scope claim. Every first-release lens states `stable: unknown`, so as written no first-release lens could say `whole`. The owner amended the sentence (round 3): "An unestablished snapshot prevents a snapshot-relative completeness claim. Listing-relative completeness MAY be established independently, provided the listing basis and snapshot limitation accompany the claim." So this combination is legitimate, and is what a clean first-release read states:
 
-```json
+```json illustrative
 {"evidence": {"stable": "unknown"},
  "coverage": {"scope": "window", "basis": "listing", "inventory": "established", "examined": "whole"}}
 ```
