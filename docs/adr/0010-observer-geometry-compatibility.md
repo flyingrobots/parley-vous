@@ -182,3 +182,5 @@ The owner read the contracts at `0d9aac2b` and ruled the two points returned, ap
 - **An outcome whose references may not be disclosed is withheld (V2).** No `runs[]` entry is written, by the policy and the permitted query context and independently of whether the evidence exists. Omission does not establish that no run occurred. No wire state is added.
 - **Absence of `end` does not establish that a run did not finalize (§3.3).** The specification's present sentence is replaced with the gated revision.
 - **F1 to F16 are unchanged**, and the estimate of the gated work is neither a deadline nor a grant.
+
+A closure review read the commit that applied these rulings (`45a6551e`) and returned not ready. That commit had also corrupted the RFC by a mechanical editing error, repaired in `c175374c`. The findings are applied and recorded in the [reconciliation report](../rfc/0001-reconciliation.md#the-closure-review); no reviewer has read the repaired text, and one reading of V1 is returned to the owner for confirmation (W1). This record is not yet a ratification candidate.

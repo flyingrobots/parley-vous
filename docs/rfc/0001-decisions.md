@@ -1,6 +1,6 @@
 # RFC 0001: decisions
 
-Status: **D1 to D14 and the round 2 choices are ruled; U1 to U5 and R1 to R3 were ruled in round 3 on 2026-12-08. The eight shapes round 3 added were ruled in round 3.5. V1 and V2 were ruled in the [contract closure rulings](#contract-closure-rulings). No question is open; the closure review and the owner's ratification remain.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
+Status: **D1 to D14 and the round 2 choices are ruled; U1 to U5 and R1 to R3 were ruled in round 3 on 2026-12-08. The eight shapes round 3 added were ruled in round 3.5. V1 and V2 were ruled in the [contract closure rulings](#contract-closure-rulings). One reading is returned for confirmation ([W1](#one-reading-returned-after-the-closure-review)). A closure review of one clean commit and the owner's ratification remain.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
 
 ADR 0010 is still **proposed**. A ruling below records what the owner chose among the options asked; it does not ratify the ADR, freeze a schema, or authorize filing or implementation.
 
@@ -389,3 +389,16 @@ The owner's blocking classes for the closure review: contradictory contracts, il
 On the estimate of about 193 hours: the owner does not treat it as a deadline or as verified effort, and will not authorize it as one grant. The order is to ratify the design, approve the task graph, execute bounded workstreams, and verify settlement.
 
 To be returned for final approval: the exact reviewed commit; outstanding material findings, if any; the final RFC and proposed ADR 0010; the final task drafts, DAG and traceability; and remaining execution risks and unverified assumptions.
+
+## One reading returned after the closure review
+
+**W1. Is the list of selection mechanisms in V1 complete?** The closure review (adversarial B5) found that the reader's default sources today come from none of the three mechanisms V1 names: the repository location follows the inherited working directory, and the state location follows `XDG_STATE_HOME` or the home directory. The ruling refuses "an inherited environment variable alone" and does not mention built-in discovery. Two implementations could therefore answer `query --policy local-user`, with no source argument, differently.
+
+The contracts file reads the list as complete: built-in discovery selects sources only where a configuration the host trusts enables it, and otherwise the read is refused with `authority.policy_not_applicable`. This follows the ruling's own reason (an agent that sets the working directory and `XDG_STATE_HOME` would otherwise choose the sources). It also means that a first-time user with no configuration gets a refusal, which is a cost the ruling did not weigh.
+
+- a. Complete, as written: discovery needs an enabling configuration.
+- b. Built-in discovery from the working directory is a permitted selection under `local-user`; the state location may not follow `XDG_STATE_HOME` without an enabling configuration.
+
+Recommended: a. It is the reading under which the third refusal means one thing in every implementation. It is recorded as this reconciliation's reading until the owner confirms it.
+
+Answer:

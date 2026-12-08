@@ -17,6 +17,7 @@ Everything was checked at `origin/main` `e0551efa`. The branch `og-compat-rfc` d
 - [Round 2 reviews](#round-2-reviews)
 - [Round 3](#round-3)
 - [Third review round](#third-review-round)
+- [The closure review](#the-closure-review)
 
 ## Summary
 
@@ -449,3 +450,44 @@ Codex also read back its own earlier findings and judged seven of them (1, 2, 5,
 _Table R4-3. The focused re-review. Editorial items from both reviews were applied and are not listed._
 
 **The text with these fixes has been read by no reviewer.** Each fix is a clause or a row, and each was the reviewer's own proposed smallest change or narrower, except Codex O2, where the reviewer said to withhold "the enclosing result" and this reconciliation chose the `runs[]` entry as that result. Three rounds have each found defects in the text written to close the round before, at a falling rate and a narrowing scope: 31 findings across the whole design, then 20 confined to clauses of five contracts. That trend is an observation, not evidence that the next reading would find none.
+
+## The closure review
+
+The owner ruled V1, V2 and the correction to spec §3.3 on 2026-12-08 ([closure rulings](0001-decisions.md#contract-closure-rulings)) and authorized a closure review: both reviewers, one commit, the diff from `39899847`, the mandate being closure of material findings and regressions from their corrections. The rulings were applied in commit `45a6551e` and both reviewers read it.
+
+### The commit under review was corrupted
+
+Commit `45a6551e` damaged the RFC. A `sed` command took its line address from a search for a pattern that matched nothing; the address was empty, so the substitution applied to every line, and the V1 and V2 sentences were appended to all 906. The formatter then joined the lines, leaving 234. Every table in the RFC, Table 0a, the gate F1 to F16 and the cases included, was run into prose. It was committed and pushed without the diff being read. `bun run check` exited 0 on it: the example checker does not detect this damage.
+
+Both reviewers found it. Commit `c175374c` restored the RFC from `0d9aac2b` and reapplied the rulings by exact match; the file is 906 lines and each ruling sentence appears once. Only the RFC was affected. What changed in practice: an address computed from a search is checked for being non-empty before it is used, and the diff and line counts are read before a commit.
+
+A second failure of the same kind is recorded here. Table R4-3 said of adversarial E5 "Fixed. It replaces only `succeeded` or `failed`". The sentence was not in the contracts file at `0d9aac2b` or at `45a6551e`: the substitution that should have added it matched nothing, and nothing checked. Both closure reviewers found the disposition untrue of the text. The sentence is in the text now.
+
+The consequence for the review: `c175374c` landed while the adversarial reviewer was still reading, and that reviewer saw its diff before finishing and says so. The two reviews are therefore of `45a6551e`, one of them not fully independent of the repair, and **no reviewer has read the repaired text**. The closure review the owner asked for, of one commit by both reviewers, has not yet happened in the form asked.
+
+### Findings at `45a6551e`
+
+Codex returned 9 blocking findings; the adversarial review 7 blocking and 4 execution. Of the 18 earlier dispositions Codex found 11 closed, 6 partly closed and 1 not closed; the adversarial review 14 closed, 3 partly closed and 1 not closed. Both found V1 and the §3.3 text implemented as ruled, and V2 implemented for the entry only.
+
+| # | Finding | Class by the owner's criterion | Disposition |
+| --- | --- | --- | --- |
+| Codex 1; adversarial B1 | The RFC was corrupted | Blocks: the document offered is not the reviewed text | **Repaired** in `c175374c` |
+| Codex 2 | C3 still mandated the marker where Table 3a-iv rows 5 and 6 say otherwise | Contradiction | **Fixed.** C3 defers to the table |
+| Codex 3 | OG-58 rejected `count_only` for an unknown kind with an exact count, which the tables require | Contradiction | **Fixed.** The bound prohibition is for an unknown quantity |
+| Codex 4; adversarial B7 | The fixed marker's required `unit` was unstated | Ambiguous wire state | **Fixed.** The unit the policy names for the class it forbids |
+| Codex 5; adversarial B3 | V2's same-answer guarantee failed through `validation.unvalidated`, loss entries, `loss.excluded` and the manifest identity | Unsupported guarantee; privacy | **Fixed.** The boundary is carried to each of those members, and identity is `withheld` where it would differ |
+| Adversarial B4 | "Does not present the rest as all there is" had no wire expression, so its fixture had no expected value | Unverifiable acceptance obligation | **Fixed** with an existing mechanism: such a policy is a class of Table 3a-iv row 4, unit `run`. No state was added |
+| Codex 6; adversarial X1 | `support_withheld` could replace an established conflict's reason; the claimed fix was absent | Contradiction (Codex); execution (adversarial) | **Fixed**, in the contracts and in T8c. Classed as blocking here: the plan and the contract disagreed |
+| Codex 7; adversarial B6 | Table 5b-i's uncheckable-commitment row covered `alg` and not `over`, and read two ways when nothing was found | Ambiguous state | **Fixed.** An uncheckable commitment gives `unknown` whether or not anything is found |
+| Codex 8; adversarial B2 | Invariant 6 counted a locator in another directory, outside invariant 5's search, so an intent could be settled twice | Unsupported guarantee | **Fixed.** Only an anchor in the same directory counts |
+| Codex 9 | C8's step 6 released the lock unconditionally | Contradiction | **Fixed.** Subject to invariant 6 |
+| Adversarial B5 | V1's three mechanisms do not cover the reader's built-in discovery, so `local-user` with no source argument is decided differently by different implementations | Authority; ambiguous refusal | **Applied as a reading and returned to the owner (W1).** The list is read as complete: discovery needs an enabling configuration |
+| Adversarial X2 | Nothing names what the shipped command checks to establish the local user's context | Execution (T8b); an unverified assumption | **T8b criterion.** Launching the command is not the check |
+| Adversarial X3 | Invariant 7 across custodies is checked without the other directories' locks | Execution (T11) | **T11 test** |
+| Adversarial X4 | `support_withheld` discloses that a witness exists | Execution (T8c) | **Stated** in the contract and the fixture; accepted by round 3.5, 4 |
+
+_Table R5-1. The closure review of `45a6551e`. Editorial items were applied._
+
+### Where this leaves closure
+
+Not closed. No finding above is left without a change, but every change is unread, and this round is the fourth in which the text written to close one review produced findings in the next. Two of this round's defects were mechanical failures of this reconciliation's own editing, not of the design. The findings that concern the design are narrower again: the invariants hold in the interleavings both reviewers tried once the locator scope is fixed, the outcome tables are total, and the refusals are sound. One reading is with the owner (W1).
