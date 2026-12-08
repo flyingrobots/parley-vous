@@ -314,3 +314,38 @@ The adversarial reviewer wrote one scratch file outside the repository to check 
 - **Table 0a**, rebuilt for the second time, is again for the owner's exact review.
 - **No reviewer has read the changes made in response.** They touch most of the contracts file. A third round, at least on the contracts file's Tables 1b, 1c, 3, 3a, 3b and 5a, the retention record and the manifest, is advisable before ratification; whether to run one is the owner's.
 - **Not checked in this round:** the generator (still not run); the Python and Rust readers' outcome logic beyond the lines cited; the Observer Geometry papers beyond Table 0; whether the U5 proposal survives a concurrent pass.
+
+## Round 3
+
+The owner ruled on U1 to U5 and R1 to R3 on 2026-12-08, having read the RFC and the contracts file at `a6a04ba6`. The rulings are recorded in the [decisions file](0001-decisions.md#round-3-rulings). This section says what was done with them and what that raised.
+
+### Where the recommendation was wrong
+
+- **U2.** The recommendation was a default `local-user` read bounded by configuration files the user owns. The owner overruled it: no component can infer a trusted context from a command having been launched, so there is no default at all. The recommendation rested on ergonomics and had no answer to the relay case it had itself described.
+- **U1.** The recommendation's rationale said that no test can establish persistence across power loss, as though that were a reason not to sync. The owner corrected it: the order of calls and the handling of a failed sync can be tested. The ruling keeps the recommended option for a different reason, that the first release does not need the wider contract.
+- **Retention lookup.** The contracts file matched a bundle by a commitment that covers only the receipt file. The owner found it. The lookup is now by part.
+- **`evidence.identity`.** The contracts file said the choice among the three values was "fixed by the policy, never by what was found", which let a policy decide that an identity had been computed. The owner found it.
+- **Table 3a.** The table had no row for a loss of unknown kind with an exact count. The owner found it.
+
+### What applying the rulings changed beyond their words
+
+The rulings say what each contract must achieve. These are the shapes written to achieve it. None was ruled, and each is listed in the decisions file for the owner:
+
+| Ruling | Shape | Why this one |
+| --- | --- | --- |
+| R1, limitations of unsupported records must survive | `validation.unvalidated` on the lens; terminal `not_interpreted`; reason `records_not_interpreted` | Round 2 let a terminal record at an unknown version read as `none_in_window`, which states that the window holds no terminal record. That is the silent discard the ruling forbids |
+| R1, reconcile `not_assessed` | A status | "Applied and yields neither" and "not applied" are different acts of the reader; a reason under `not_established` would report an examination that did not happen |
+| R1, Table 3a total | Two rules, one for `examined` and one for `loss.bound`, over three groups of kinds | One first-match table could not keep quantity, kind and examination independent |
+| R1, Table 3a total | `not_permitted` moved to the kinds that leave a unit unexamined | A unit the policy forbade opening was not examined; leaving it with `redacted` let `whole` stand over it |
+| U3, preserve the error reference | `support` on the assessment | `reported.source` names terminal records only, and this row has none |
+| U2, typed refusal | Three error codes | The ruling requires a typed refusal and does not name it |
+| U5, anchor | The anchor names the run and its receipt, not the intent's `seq` | A recovering pass appends settlements before its own intent and the anchor is never rewritten |
+| U5, part identity | `parts` required on every outcome | A subject's outcome is derived, and a reader must be able to see from what |
+
+_Table R3-1. Shapes proposed in applying round 3._
+
+### What was not done
+
+- **The spec was not edited.** The ruling says to add the clarification to §3.3. The sentence is written in the contracts file and assigned to T8c. Editing `spec/parley-vous-v0.3.md` is a protocol change with a version, and the same ruling says no gated implementation is authorized; the two were read together as "specify it now, apply it with the gated work". If the owner meant the spec edit to happen now, that is one sentence and a spec version decision.
+- **No command-line syntax was chosen** for naming the policy. The ruling leaves it open.
+- **No SDL was generated.** The round 3 shapes are checked by reading, as every shape in the contracts file is.

@@ -1,6 +1,6 @@
 # Draft issue: release-check fixtures fail when Git signs tags by default
 
-Status: **draft for the owner's approval**, 2026-12-07 (decision D14 of [RFC 0001's decisions](0001-decisions.md)). **Not filed.** It is unrelated to RFC 0001; it was found while running the gate on this branch. This file is removed from the branch once the issue is filed or dropped.
+Status: **filed as [#537](https://github.com/flyingrobots/parley-vous/issues/537)** on 2026-12-08, with the three amendments of the owner's round 3 ruling R2 (the expected behaviour narrowed to `tag.gpgsign`; the lightweight-tag assertion; isolated configuration, the full gate and read call paths in the Definition of Done). It is independent of RFC 0001 and belongs to no Observer Geometry milestone; it was found while running the gate on this branch. The text below the line is the issue as filed, with `.id` shown as it was before GitHub assigned the number.
 
 The text below the line is the issue, from the repository's Bug template. Labels: `lane:inbox`, `type:bug`.
 
@@ -48,7 +48,7 @@ With `tag.gpgsign` on, `git tag <name>` makes a signed, annotated tag, which nee
 
 ## 2b. Expected
 
-The fixtures behave the same whatever the developer's Git configuration says about signing. They make lightweight tags, as they do in CI.
+Synthetic fixture tag creation is independent of the contributor's `tag.gpgsign` setting and produces the intended lightweight tags.
 
 ## 2c. Reproduction
 
@@ -89,7 +89,7 @@ Empty at filing, as the template requires. The reproduction in section 2c is con
 In:
 
 - The `git` helper in `scripts/release-fixtures.ts`: add `-c tag.gpgsign=false` beside the existing `-c commit.gpgsign=false`. The helper is used only to build the synthetic repositories these tests create in a temporary directory.
-- A regression test that runs a fixture tag with `tag.gpgsign` forced **on** through the environment (`GIT_CONFIG_COUNT`), fails before the change and passes after it.
+- A regression test that runs a fixture tag with `tag.gpgsign` forced **on** through the environment of the test process alone (`GIT_CONFIG_COUNT`), fails before the change and passes after it. Passing the command is not enough: the test also asserts that the tag is lightweight. For a fixture tag on a commit, `git cat-file -t "refs/tags/$tag"` prints `commit`; an annotated tag would print `tag`.
 
 Out:
 
@@ -107,9 +107,12 @@ Low. The override applies only to commands the helper runs inside directories th
 
 ## 7. Definition of Done
 
-- A regression test that fails before the fix and passes after it.
+- A regression test that fails before the fix and passes after it, and asserts that each fixture tag it makes is lightweight (`git cat-file -t` on the tag's ref prints `commit`).
+- The signing settings are set in the test process's own environment. Nothing is read from or written to the contributor's global or repository Git configuration.
 - `bun test ./scripts/release-check.test.ts ./scripts/release-gate.test.ts` passes with `tag.gpgsign` forced on and with it forced off.
-- `grep` shows `release-fixtures.ts`'s `git` helper is imported only by tests and fixtures.
+- The full repository gate passes: `bun test`, `bun run check` and `bun run typecheck`.
+- The helper's callers and call paths are read and listed in the pull request, showing that `release-fixtures.ts`'s `git` helper runs only inside directories the tests create. A `grep` result alone is not the evidence.
+- No release workflow and no code path that reads or creates a real tag changes.
 
 ## 8. Stakeholders
 

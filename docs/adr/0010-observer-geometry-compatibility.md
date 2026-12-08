@@ -141,4 +141,17 @@ Nothing else differs from the Editor's edition. In particular the decision, the 
 - Both reviews read the round 2 revision at commit `3c154ff5`: Codex 21 findings, adversarial 17. Findings and dispositions are in the [reconciliation report](../rfc/0001-reconciliation.md#round-2-reviews). No reviewer has read the text as changed after that round.
 - The options table, A2's wording under the decision, and D5 carry notes from that round.
 - A5, as it bears on this record: the first release includes the manifest's declaration in the protocol SDL as a type that is not a message, and a reference encoder in the Rust core checked against the independently built vectors and the hand-built oracle. Adopting a generated encoder is a separate, later gate. If the pinned generator refuses the declaration itself, the owner decides what follows.
-- Two further questions are returned (U4, U5), so five are open in all. P2's fixture issue is still a draft awaiting the owner's approval of its exact text.
+- Two further questions were returned (U4, U5), making five; all were ruled in round 3, below, and the fixture issue was approved and filed.
+
+### Round 3, 2026-12-08
+
+The owner ruled on the five questions and three approvals then open: approve with targeted amendments. This record stays **Proposed**. The rulings are in the [decisions file](../rfc/0001-decisions.md#round-3-rulings); as they bear on this decision:
+
+- **Two earlier rulings are changed, and the change is recorded as one.** A2's "durable intent" is narrowed to process-crash consistency for the first release: operating-system crash, power loss and storage failure are explicitly outside what is established, and `synced` is deferred to a capability specified on its own (U1). B7(iii)'s allowance of a default `local-user` in a trusted local context is withdrawn: every read selects its authority policy explicitly, and an absent policy is a typed refusal before any evidence is acquired (U2).
+- **One sentence of the Editor's edition is amended by the owner.** An unestablished snapshot prevents a snapshot-relative completeness claim; listing-relative completeness may be established independently, provided the listing basis and the snapshot limitation accompany the claim (U4).
+- **The Law of Non-Overstatement is read as three obligations**: non-amplification, non-substitution, and conservation of material limitations. "Unknown" is a claim, written only when its rule yields it (R1).
+- **The retention lock becomes a recovery anchor** kept until settlement, with recovery specified as a state machine and outcomes observed part by part (U5).
+- **Review has an exit criterion.** A finding blocks ratification when it is a contradiction between normative requirements, an unspecified legal wire state, an unsupported guarantee, an authority or privacy violation, or a missing release-critical verification mechanism. Implementation detail with established semantics goes to its execution task; editorial preference does not block; an optional future capability is deferred (R3).
+- The fixture-signing defect is filed on its own as #537 and is no part of this decision.
+
+Nothing in round 3 removes the release gate, and nothing in it authorizes the gated implementation, a schema freeze, a release, or filing the gated tasks.

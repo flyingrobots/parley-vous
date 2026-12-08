@@ -2,7 +2,7 @@
 
 Status: **draft for the owner's review**, 2026-12-07, **amended for the round 2 rulings** (P3: the owner approves the exact drafts before anything is filed). **Nothing here is filed, and no existing issue has been edited.** This is deliverables 5 and 6 of the reconciliation assignment: the original plan (T0 to T14, commit `66840e90`) reconciled against the amended gate F1 to F16 of [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), each task with its dependencies, acceptance criteria and required evidence, and a matrix from each gate row to its tasks, cases and evidence.
 
-The plan assumes the owner ratifies [ADR 0010](../adr/0010-observer-geometry-compatibility.md). Several tasks depend on a choice [returned to the owner](0001-decisions.md#returned-to-the-owner); each says which.
+The plan assumes the owner ratifies [ADR 0010](../adr/0010-observer-geometry-compatibility.md). Every choice returned to the owner has been ruled, the last of them in [round 3](0001-decisions.md#round-3-rulings) on 2026-12-08; no task waits on one. Nothing in this plan is filed or started.
 
 ## Contents
 
@@ -18,9 +18,9 @@ The plan assumes the owner ratifies [ADR 0010](../adr/0010-observer-geometry-com
 
 | Original | Now | Why |
 | --- | --- | --- |
-| T0 Accept ADR 0010 | T0, with the returned choices; after round 2, U1 to U3 remain | The reviews raised choices the tasks cannot make |
+| T0 Accept ADR 0010 | T0, ratification alone: every returned choice is ruled (round 3) | The reviews raised choices the tasks cannot make |
 | T1 Reconcile issues and PRs | T1, unchanged in purpose | Adds the dated amendment notes for ADR 0005, 0006, 0008 |
-| T2 Sixteen negative fixtures | T2, fifty-seven cases, split into gate and capability sets | OG-17 to OG-34 from the Editor's edition; OG-35 to OG-49 from the reviews |
+| T2 Sixteen negative fixtures | T2, sixty-four cases, split into gate and capability sets | OG-17 to OG-34 from the Editor's edition; OG-35 to OG-49 from the reviews; OG-50 to OG-57 from round 2; OG-58 to OG-64 from round 3 |
 | T3 Spec text | T3, plus the extension table and the trace table | F16; reviews |
 | T4 Lens and query SDL | T4, plus `loss.by`, `coverage.basis`, the decision table | F12; `loss.by` was in T4 already but not gated on a ledger contract |
 | T5 Receipt identity and `cache.hit` | Split: **T15** identity contracts and vectors; T5 `cache.hit` and the ruling's rename | The manifest depends on the receipt and artifact contracts, and the lens depends on the manifest |
@@ -43,7 +43,7 @@ No competing issue is proposed where one exists: the last column of Table 2 name
 
 ```mermaid
 flowchart TD
-  T0["T0 Owner answers U1 to U5 and ratifies ADR 0010"]
+  T0["T0 Owner ratifies ADR 0010"]
   T1["T1 Reconcile issues, PRs and earlier ADRs"]
   T2["T2 Fixtures, gate set"]
   T3["T3 Spec text"]
@@ -89,20 +89,20 @@ Sizes are first-pass estimates in hours and exclude review rounds. They are gues
 
 | Id | Task | Kind | Blocked by | Size | Amends | Gate rows | Needs choice |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T0 | Ratify ADR 0010; answer U1 to U3 | Decision | None | 2 | New | All | U1, U2, U3 |
+| T0 | Ratify ADR 0010 | Decision | None | 2 | New | All | None (U1 to U5 ruled) |
 | T1 | Re-scope #437 and #513; dated amendment notes on PRs #414, #415, #417; hold note on #224 and PR #363 | Task | T0 | 3 | #437, #513, #224 | None | None |
 | T2 | Hand-written fixtures for the gate set of cases, each failing or shown already passing | Task | T1 | 16 | #226 | All | None |
 | T3 | Spec: the Law and the substitution rule (§1.2a), Tables 0, 0a and 0b, §1.3, reuse, §9, §10, the related-work note | Task | T1 | 8 | #437, #513 | F7, F8, F9, F10 | None (B3 ruled; Table 0a as the owner approves it) |
 | T15 | Identity: the framing test, the three domains, the manifest encoding, `EvidenceManifest` in the SDL as a non-message type, the reference encoder in the Rust core, vectors and the hand-built oracle in `conformance/identity/` | Task | T1 | 12 | New | F2, F5, F6 | None (A4, A5 ruled; exact rules as the owner approves them) |
-| T4 | SDL: lens and query (`evidence`, `coverage`, `loss`, `reported` and `assessment`, `authority` with `narrowing`, `window.axis`); regenerate; re-sync | Task | T2, T3, T15 | 12 | #513 | F1, F2, F3, F4, F12 | U2, U3 |
+| T4 | SDL: lens and query (`evidence`, `coverage`, `validation`, `loss`, `reported` and `assessment`, `authority` with `narrowing`, `window.axis`); the hand-built decision-table corpus for Table 3a; regenerate; re-sync | Task | T2, T3, T15 | 15 | #513 | F1, F2, F3, F4, F12 | None (U2 to U4, R1 ruled) |
 | T5 | SDL: `cache.hit`; rename the eligibility ruling in the reader's public names; spec text on identification and verification | Task | T2, T15 | 6 | New | F5, F9 | None (B6 ruled) |
 | T6 | SDL: `history.transform.losses`; §8 projection text | Task | T2, T15 | 4 | #437 | F6 | None |
 | T10 | New message `parley-vous.receipt.outputs`; run-unique slots; writer emission on success and on handled failure | Task | T2 | 10 | New | F14 | None (A3 ruled) |
 | T7 | SDL: `from`, `origin`, `triggered_by`, `inv_derivation`, completeness; transport of `triggered_by` to a child | Task | T10 | 10 | #440 | F11, F13 | None (A1, A3 ruled) |
-| T11 | New message `parley-vous.receipt.retention`; the core's pass in six steps; legacy writers delegate, show equivalence, or stop deleting | Task | T2, T15 | 18 | #435, #243, #218 | F15 | U1 |
+| T11 | New message `parley-vous.receipt.retention`; the core's pass in six steps; the recovery anchor and recovery; outcomes by part; legacy writers delegate, show equivalence, or stop deleting | Task | T2, T15 | 24 | #435, #243, #218 | F15 | None (U1, U5 ruled) |
 | T8a | Reader: load defects reach `loss.by` by Table 3; coverage by Table 3a; the manifest built with source keys over the admitted sources T8b fixes | Task | T4, T8b | 12 | #223 | F1, F2, F12 | None |
-| T8b | Reader: sources fixed by the policy before any listing; the open-nothing-outside test; no default authority in the library | Task | T4 | 8 | #223 | F4 | U2 |
-| T8c | Reader: reported outcome and assessment by Table 3b; fold and ruling keyed on `(inv_derivation, inv)` | Task | T4, T5 | 10 | #223 | F3, F9, F13 | U3 |
+| T8b | Reader and command: sources fixed by the policy before any listing; the open-nothing-outside test; no default authority anywhere, with the typed refusals | Task | T4 | 8 | #223 | F4 | None (U2 ruled) |
+| T8c | Reader: reported outcome and assessment by Table 3b, with `support` and the uninterpreted-record row; the sentence for spec §3.3; the human rendering of coverage; fold and ruling keyed on `(inv_derivation, inv)` | Task | T4, T5 | 12 | #223 | F3, F9, F13 | None (U3 ruled) |
 | T8d | Writer: `inv_derivation`; refuses `inv` for an unbound input; completeness claims | Task | T7, T10 | 8 | #222 | F13 | None |
 | T12 | Reader: `from` and `triggered_by` resolved by Table 1b of the contracts file; no edge from a digest | Task | T7 | 8 | #440 | F11 | None |
 | T9 | Doctor: verdict names the claim, inputs, checked and skipped obligations; reports an `end` that disagrees with the captured exit status | Task | T3, T8c, T12 | 6 | #436 | F16 | None |
@@ -111,7 +111,7 @@ Sizes are first-pass estimates in hours and exclude review rounds. They are gues
 | T17 | Integration: the case-by-artifact applicability matrix; every package built from one commit; every task's output joined | Task | T6, T8a, T8c, T8d, T9, T11, T12, T13 | 4 | #226 | F16 | None |
 | T16 | The release evidence report; the release gate refuses without it, and reruns after the freeze commit and before publication | Task | T14 | 8 | #224 | All | None |
 
-_Table 2. The proposed tasks, amended for round 2 and after the second review round. The gated set is about 176 hours before review (T17 and the wider T16 added 6), against 160 in round 1 and 57 in the original plan. Round 2 added the manifest's SDL declaration and the core's reference encoder (T15), the second outcome member (T4, T8c) and the ordered retention pass (T11)._
+_Table 2. The proposed tasks, amended for round 2 and after the second review round. The gated set is about 187 hours before review, against 176 after round 2, 160 in round 1 and 57 in the original plan. Round 3 added 11: the decision-table corpus and `validation` (T4, 3), the recovery anchor, recovery and part outcomes (T11, 6), and the uninterpreted-record row, `support` and the rendering (T8c, 2). Round 2 added the manifest's SDL declaration and the core's reference encoder (T15), the second outcome member (T4, T8c) and the ordered retention pass (T11)._
 
 ## Acceptance criteria
 
@@ -150,7 +150,7 @@ Each task is done when every line below holds and the named evidence exists. "A 
 
 **T4.**
 
-- The SDL holds the members of the contracts file's lens and query tables, each classed closed or reserved-open with its fallback written in the description. The query carries `RequestedAuthority`; `narrowing` is on the lens only. `examined: whole` is reachable or not as U4 is ruled. Each legal-combinations rule the directives cannot state has a reader check and a negative fixture per forbidden member.
+- The SDL holds the members of the contracts file's lens and query tables, each classed closed or reserved-open with its fallback written in the description. The query carries `RequestedAuthority`; `narrowing` is on the lens only. `examined: whole` is reachable under `listing` while `stable` is `unknown` (U4). The lens carries `validation.unvalidated`. `not_assessed` is a status. `RequestedAuthority.source` is `named` or `none`. The decision-table corpus of Table 3a is built by hand from the three tables, before either reader is changed, and holds every combination and every reserved-open fallback (OG-58). Each legal-combinations rule the directives cannot state has a reader check and a negative fixture per forbidden member.
 - `bun run generate` and `bun run generate:check` pass; each package is re-synced by the documented two-commit procedure.
 - A fixture line for each row of the decision table validates, and a line with `none_in_scope` beside a non-empty `loss.by` does not.
 - The changelog's Unreleased entries for `parley-vous.lens` and `parley-vous.query` record each change.
@@ -189,30 +189,31 @@ Each task is done when every line below holds and the named evidence exists. "A 
 **T11.**
 
 - The message exists as a 1.0.0 draft.
-- The core's pass follows the six steps of the contracts file in order: lock, intended record written through, transition, look, observed record written through, unlock. The intended record states the persistence level it met, as U1 is ruled. A failed or uncertain append at step 2 stops the pass with no change and status `4`. The `observed` record precedes releasing the lock.
+- The core's pass follows the six steps of the contracts file in order: lock, intended record written through, transition, look, observed record written through, unlock. The lock file is the recovery anchor, written whole before anything else and never rewritten. The intended record states `persisted: written`, which claims process-crash consistency and nothing more (Table 5c). A failed, partial or uncertain write of the anchor or append at step 2 stops the pass with no change and status `4`. A fixture with a `persisted` value no reader knows stays valid and is read as `unknown` (OG-64). The `observed` record precedes releasing the lock.
 - A fault injected at each step leaves a state the next pass recovers or reports, with an `observed` record naming the earlier intention and `unknown` for what it cannot settle. A state with no intended record is never reported as a witnessed removal.
-- The lookup covers every name the custody holds for a subject, quarantine names included. An unsettled intent is found and settled as U5 is ruled, with one outcome per subject, including when every part was deleted and when the lock is still present. A recovery that changes anything writes its own intended record first.
+- The lookup covers every name the custody holds for a subject, quarantine names included. Outcomes are observed part by part (Table 5b), and a bundle whose receipt is gone and whose sidecars remain is `observed_present` (OG-62). Recovery follows the state machine of the contracts file: a held anchor stops every pass and is never treated as abandoned by its age; after the operator moves it aside, the next pass takes the lock, finds the intent from the anchor, recognizes an existing settlement, and otherwise looks and settles once. A fault injected after each step of the pass and of recovery, and recovery run twice, leave no subject changed by recovery and at most one settlement per intent (OG-56). The test records every file opened and shows that recovery opens only receipts that anchors name. A pass that deletes or restores what an interrupted pass left writes its own intended record first.
 - History-segment retention takes the lock and writes the same records with `kind: segment`. A retention record is written only to channels on which each of its subjects could be disclosed.
 - The TypeScript and Python writers call the core, or pass the same fixtures on their own, or perform no deletion; in the last case a test asserts no destructive filesystem call.
-- Evidence: fixtures for OG-10, OG-11, OG-29, OG-53 and OG-56, with a fault injected at each step.
+- Evidence: fixtures for OG-10, OG-11, OG-29, OG-53, OG-56, OG-62 and OG-64, with a fault injected at each step of the pass and of recovery.
 
 **T8a.**
 
 - Every row of Table 3 of the contracts file produces its disposition, the no-entry row included. Every row of Table 3a holds. The manifest's entries name their source key and unit.
 - The OG-06 fixture passes in both readers. An empty authorized scope and a scope that could not be listed give different lenses (OG-19).
 - The lens states `stable: unknown` and `basis: listing`.
+- Both readers give the stated values for every fixture of the Table 3a decision-table corpus (OG-58). The no-entry row of Table 3 is counted in `validation.unvalidated`. A reader that builds no manifest writes `unidentified` and never `identified`, and under a policy that requires withholding writes `withheld` whether or not it built one (OG-60). A reader's output tells a member the source did not state from one it stated in a vocabulary the reader does not know, and writes neither as the source's `unknown` (OG-59).
 - Evidence: the fixture runs; the manifest identity of a fixed directory equals the vector.
 
 **T8b.**
 
 - The set of sources is fixed from the policy and configuration before the first listing.
 - Over the in-memory filesystem, with every list and open recorded, a read opens nothing outside those sources, and two stores that differ only outside them give byte-identical output but for the read's own `run` and `t`.
-- The library's read has no default authority and refuses before listing when given none; the command supplies `local-user`, as U2 is ruled.
+- Neither the library nor the command has a default authority. A read that names no policy, names one the reader does not implement, or names one the host configuration does not establish is refused with its typed refusal before anything is listed or opened, shown by the recorded filesystem calls (OG-51). No code path reads a policy from the environment.
 - Evidence: the recorded calls of both runs; the fixture for OG-51.
 
 **T8c.**
 
-- Table 3b holds, row by row, in both readers, with the U3 row as ruled. Only protocol records by `_schema.id` count; a tool's own `error` or `end` counts for nothing in both readers (today the TypeScript ranking tests the event token, and the Rust identity rule falls back to it). `reported` is never rewritten to match `assessment`; a conflict names no winning copy.
+- Table 3b holds, row by row, in both readers. The error-without-terminal row gives `none_in_window` with `failed`, and `support` names the error record (OG-63). A terminal or error record the reader could not validate gives the first row and is never read as absent (OG-59). The sentence for spec §3.3 is applied with this task. The human rendering of a `whole` read under `listing` says that all enumerated records were examined and that a stable snapshot was not established (OG-61). Only protocol records by `_schema.id` count; a tool's own `error` or `end` counts for nothing in both readers (today the TypeScript ranking tests the event token, and the Rust identity rule falls back to it). `reported` is never rewritten to match `assessment`; a conflict names no winning copy.
 - The fold's equality and each view's ranking use both members.
 - Two runs with equal `inv` strings under different derivations do not fold (OG-37).
 - Evidence: fixtures for OG-15, OG-36 and OG-37.
@@ -269,9 +270,9 @@ Each gate row is met when the evidence in its last column exists for the exact c
 
 | Row | Obligation | Tasks | Cases | Evidence that closes it |
 | --- | --- | --- | --- | --- |
-| F1 | `loss.bound` postures | T4, T8a | OG-06, OG-19, OG-21, OG-46 | The decision table's fixtures pass in both readers; the OG-06 fixture, failing today, passes |
-| F2 | `evidence`, `coverage`, the manifest | T15, T4, T8a | OG-08, OG-19, OG-20 (stable half **(c)**), OG-24, OG-25, OG-31, OG-35 | Manifest vectors agree in four implementations; a fixed directory's lens carries the vector's identity |
-| F3 | Reported outcome and assessment | T4, T8c | OG-15 (reduced; verification half **(c)**), OG-36 | Table 3b's fixtures pass in both readers; no fixture finds `reported` rewritten |
+| F1 | `loss.bound` postures | T4, T8a | OG-06, OG-19, OG-21, OG-46, OG-58 | The decision table's fixtures pass in both readers; the OG-06 fixture, failing today, passes |
+| F2 | `evidence`, `coverage`, the manifest | T15, T4, T8a | OG-08, OG-19, OG-20 (stable half **(c)**), OG-24, OG-25, OG-31, OG-35, OG-60, OG-61 | Manifest vectors agree in four implementations; a fixed directory's lens carries the vector's identity |
+| F3 | Reported outcome and assessment | T4, T8c | OG-15 (reduced; verification half **(c)**), OG-36, OG-59, OG-63 | Table 3b's fixtures pass in both readers; no fixture finds `reported` rewritten |
 | F4 | `authority`, `window.axis` | T4, T8b | OG-09, OG-23, OG-44, OG-51; reduced OG-38; OG-07 **(c)**, OG-22 **(c)**, OG-39 to OG-43 **(c)** | Recorded filesystem calls show nothing opened outside the configured sources; every lens names its axis |
 | F5 | `cache.hit.receipt_id`, receipt identity | T15, T5 | OG-14, OG-16, OG-24, OG-45, OG-57; OG-26 **(c)** | Receipt vectors agree in four implementations; a tampered file's identity differs; no shipped component serves |
 | F6 | `history.transform.losses` | T15, T6 | OG-03, OG-12; OG-27 **(c)**, OG-34 **(c)** | A projected copy is never ruled eligible as an original; each form of `losses` validates |
@@ -283,10 +284,10 @@ Each gate row is met when the evidence in its last column exists for the exact c
 | F12 | `loss.by` | T4, T8a | OG-06, OG-21, OG-46 | One fixture for each row of the defect table |
 | F13 | `inv_derivation`; completeness | T7, T8c, T8d | OG-13, OG-33, OG-37 | Three derivation names; no fold across derivations |
 | F14 | `receipt.outputs` | T10 | OG-05, OG-18, OG-33, OG-47 | A failing run's recorded write; an absent record read as unknown |
-| F15 | `receipt.retention` | T15, T11 | OG-10, OG-11, OG-29, OG-53, OG-56; OG-48 **(c)**, OG-52 **(c)** | Fault injection after each step; or no destructive call where disabled |
+| F15 | `receipt.retention` | T15, T11 | OG-10, OG-11, OG-29, OG-53, OG-56, OG-62, OG-64; OG-48 **(c)**, OG-52 **(c)** | Fault injection after each step; or no destructive call where disabled |
 | F16 | Support and refusal, extension handling, independent conformance | T9, T13, T17, T14, T16 | OG-28, OG-32, OG-49 | T14's report over every implementation; the gate refusing without it |
 
-_Table 3. The traceability matrix. Every case from OG-01 to OG-57 appears in at least one row except OG-54, which gates adopting a generated encoder after the release (A5), not the freeze._
+_Table 3. The traceability matrix. Every case from OG-01 to OG-64 appears in at least one row except OG-54, which gates adopting a generated encoder after the release (A5), not the freeze._
 
 What the matrix shows that the gate text does not:
 

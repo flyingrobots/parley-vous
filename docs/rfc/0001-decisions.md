@@ -1,6 +1,6 @@
 # RFC 0001: decisions
 
-Status: **D1 to D14 and the round 2 choices are ruled; five questions are open (U1 to U5), and three approvals wait (R1 to R3).** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
+Status: **D1 to D14 and the round 2 choices are ruled; U1 to U5 and R1 to R3 were ruled in round 3 on 2026-12-08. No question is open; the third review round and the owner's ratification remain.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
 
 ADR 0010 is still **proposed**. A ruling below records what the owner chose among the options asked; it does not ratify the ADR, freeze a schema, or authorize filing or implementation.
 
@@ -9,6 +9,9 @@ ADR 0010 is still **proposed**. A ruling below records what the owner chose amon
 - [Ruled](#ruled)
 - [Returned to the owner](#returned-to-the-owner)
 - [Process](#process)
+- [Round 2 rulings](#round-2-rulings)
+- [Open after round 2](#open-after-round-2), all answered
+- [Round 3 rulings](#round-3-rulings)
 
 ## Ruled
 
@@ -204,7 +207,7 @@ _Table 2. Round 2._
 
 ## Open after round 2
 
-Applying the rulings raised three questions, and the second review round raised two more. All five are the owner's. The second round's findings and what was done with each are in the [reconciliation report](0001-reconciliation.md#round-2-reviews).
+Applying the rulings raised three questions, and the second review round raised two more. The owner answered all five, and the three approvals below them, in [round 3](#round-3-rulings); the questions are kept here as they were asked. The second round's findings and what was done with each are in the [reconciliation report](0001-reconciliation.md#round-2-reviews).
 
 **U1. What "durably" requires of a retention intent.** Spec §5.4 makes "no `fsync` or power-loss promise", and the core's filesystem port has no sync operation.
 
@@ -213,7 +216,7 @@ Applying the rulings raised three questions, and the second review round raised 
 
 Recommended: a. No test in the repository can establish persistence across power loss, so b could not be verified for the first release either.
 
-Answer:
+Answer: **A+** (2026-12-08). Process-crash consistency; power-loss durability explicitly deferred. See [round 3](#round-3-rulings).
 
 **U2. What a "trusted local context" is.** Round 2's proposal was shown unsafe by the second review: the environment that names the stream is inherited from whatever launched the command, an agent or service may relay the answer, and the shared stream is cross-agent by design.
 
@@ -223,7 +226,7 @@ Answer:
 
 Recommended: a. Option b closes the relay case only for agents that say they are relaying, which an agent that does not say so defeats; c is the safest and costs every command-line read a flag.
 
-Answer:
+Answer: **C** (2026-12-08). The recommendation is overruled: explicit policy selection, no default anywhere. See [round 3](#round-3-rulings).
 
 **U3. A run with a protocol `error` record and no terminal record in the window.** Its reported terminal is `none_in_window`.
 
@@ -232,7 +235,7 @@ Answer:
 
 Recommended: a, with that sentence.
 
-Answer:
+Answer: **A+** (2026-12-08). `failed`, with the error record kept as its support; completion stays unknown. See [round 3](#round-3-rulings).
 
 **U4. May a first-release lens say `examined: whole`?** The Editor's edition says in C2 that "an unestablished snapshot prevents a whole-scope claim", and every first-release lens states `stable: unknown`. Round 1's decision table allowed `whole` anyway, which weakened that sentence without saying so (Codex, round 2).
 
@@ -241,7 +244,7 @@ Answer:
 
 Recommended: b. Under a, a consumer cannot tell a clean read from a lossy one.
 
-Answer:
+Answer: **B+** (2026-12-08). Listing-relative, with the basis and the snapshot limitation carried with the claim. See [round 3](#round-3-rulings).
 
 **U5. How the next retention pass finds an intent a stopped pass left unsettled.** Today an abandoned lock stops retention until a person deletes it, and recovery looks only for quarantine names, so a pass that deleted every part leaves nothing to find.
 
@@ -250,7 +253,7 @@ Answer:
 
 Recommended: a. Option b reads every receipt in full on every pass. Option a changes the abandoned-lock procedure of the owner's ruling of 2026-12-04, which is why it is asked.
 
-Answer:
+Answer: **A+** (2026-12-08). The anchor is kept until settlement, with recovery specified as a state machine. See [round 3](#round-3-rulings).
 
 ### Also awaiting the owner
 
@@ -258,12 +261,68 @@ These are approvals, not architectural questions. None of them authorizes mergin
 
 **R1. Table 0a, exact review.** Ruling B3 returned [Table 0a](0001-observer-geometry-compatibility-and-evidence-semantics.md#c10-the-law-of-non-overstatement) (section C10) for exact review. As revised after the second review round, each row names the value written when its rule cannot decide and the only condition under which it is written; no value is a weakening that may be written without its rule, and no relation holds between two rows. Approve it as written, or mark the rows to change.
 
-Answer:
+Answer: **Approved with required amendments** (2026-12-08). See [round 3](#round-3-rulings).
 
 **R2. The fixture-signing issue.** P2 approved filing in principle. The exact text is the [draft](0001-fixture-signing-issue-draft.md); it is filed only once the text is approved.
 
-Answer:
+Answer: **Approved with three minor amendments** (2026-12-08). Filed as [#537](https://github.com/flyingrobots/parley-vous/issues/537).
 
 **R3. A third review round.** No reviewer has read the changes made after the second round (both read `3c154ff5`). Recommended: yes, after U1 to U5 are answered, so it reviews settled text.
 
-Answer:
+Answer: **Yes** (2026-12-08), with the exit criterion of [round 3](#round-3-rulings).
+
+## Round 3 rulings
+
+The owner answered U1 to U5 and R1 to R3 on 2026-12-08: **approve with targeted amendments**. ADR 0010 stays **proposed**. Nothing here removes the release gate or authorizes implementation of the gated work, a schema freeze, a release, or filing the gated tasks. The owner read the RFC and the contracts file at commit `a6a04ba6` (blobs `13381057` and `ba565ba9`).
+
+| Id | Ruling | Decision, as the owner stated it |
+| --- | --- | --- |
+| U1 | **A+** | Process-crash consistency now; power-loss durability explicitly deferred. Narrows the previous durability ruling |
+| U2 | **C** | Explicit authority policy; no implicit `local-user` fallback. The recommendation (a) is overruled. Supersedes the default-policy part of B7(iii) |
+| U3 | **A+** | Protocol failure established; completion remains unknown |
+| U4 | **B+** | Listing-relative completeness, never unqualified history completeness |
+| U5 | **A+** | Preserve the recovery anchor until settlement |
+| R1 | **Approve with amendments** | Table 0a's approach is correct; tighten several rows |
+| R2 | **Approve with minor amendments** | File the fixture-signing bug independently. Filed as #537 |
+| R3 | **Yes** | A third independent review against the exact revised commit, with an exit criterion |
+
+_Table 3. Round 3._
+
+What each ruling requires, in the owner's terms, and where it is applied:
+
+- **U1.** `persisted: written` means the complete record was successfully handed to the operating system with no outstanding userspace buffering, not that it reached stable storage. A failed, partial or uncertain intent append prevents destructive mutation. The recovery anchor is written before destructive mutation. A failed settlement append leaves the operation unsettled and recoverable. Missing evidence after a failure outside the supported model is unknown custody. No document calls this power-loss-safe or unqualified durable retention. `synced` is deferred to a separately specified capability, compatible later only if the released grammar and unknown-value handling permit it. The owner corrected the recommendation's rationale: that power loss cannot be simulated is not an argument against `fsync`, since ordering and failure handling can be tested. Applied: RFC C8; contracts Table 5c; OG-53, OG-64.
+- **U2.** No component infers a trusted context from a command having been launched. Every read selects its policy explicitly; an absent policy is a typed refusal before evidence acquisition; neither the command nor the library falls back to operating-system permissions. Selecting `local-user` is not authentication, delegation or a grant; the host must still establish that the policy applies. A user-owned configured selection is a separate, later decision. The command-line syntax is not ruled. Applied: RFC C4; contracts `RequestedAuthority`; OG-51.
+- **U3.** `reported.terminal: none_in_window` and `assessment.status: failed` coexist. Established: the producer emitted a protocol error, and the protocol's failure rule applies. Not established: a terminal record, process termination, the non-occurrence of effects. The error record is the positive evidence and its reference is preserved; the absence of `end` is not. Spec §3.3 gains the clarification. Applied: RFC C10; contracts Table 3b, Table 3c and `support`; OG-63. The spec sentence is proposed in the contracts file and not yet applied to the spec.
+- **U4.** C2 is amended in the owner's words: "An unestablished snapshot prevents a snapshot-relative completeness claim. Listing-relative completeness MAY be established independently, provided the listing basis and snapshot limitation accompany the claim." The basis travels with the claim; the human renderer says both; `none_in_scope` only where its scope and basis stay inseparable from it and the loss ledger is empty. Applied: RFC C2; contracts Table 3a; OG-61.
+- **U5.** Recovery is a small state machine and not a file-renaming convention. The anchor suffices to find the intent and any settlement without an unbounded history scan; it is not overwritten by a later pass; abandonment is established by the documented procedure and never guessed from a timeout; recovery acquires exclusive authority first; existing settlements are recognized, including one appended before the lock was released; repeated recovery is idempotent and manufactures no conflicting settlement; further destructive effects need their own witnessed intent. A receipt's commitment identifies its receipt bytes and not its sidecars: a bundle whose receipt is gone and whose sidecars remain is not wholly absent. A later observation of absence does not prove which operation removed the subject. Applied: RFC C8; contracts Table 5b, Figure 1 and the recovery procedure; OG-56, OG-62.
+- **R1.** Keep the principle that every value is written only when its rule yields it and that no relation holds between rows. Required: Table 3a exhaustive, including an unknown loss kind with an exact quantity and every reserved-open fallback, with a decision-table fixture for every legal combination; acquisition, interpretation, validation and representation kept as separate dimensions, with no limitation from an unsupported record silently discarded; `not_assessed` reconciled as status or reason; an unknown value kept distinct from an absent declaration; identity disclosure policy separated from manifest construction; U3, U4 and U5 applied across the affected rows. Applied: RFC Table 0a; contracts Tables 1d, 3a-i to 3a-iii, `validation`, `not_interpreted`, `not_assessed`, `evidence.identity`; OG-58 to OG-60.
+- **R2.** Three amendments, applied before filing: the expected behaviour narrowed to `tag.gpgsign`; the regression test asserts the tag is lightweight; the Definition of Done requires isolated test-process configuration, both signing settings, the tag object type, the full gate, and read call paths. One hour. Not attached to the Observer Geometry milestone.
+- **R3.** Both reviewers read the exact revised RFC, ADR and contracts. The exit criterion:
+
+| Finding | Disposition |
+| --- | --- |
+| Contradictory normative requirements | Blocks ratification |
+| Unspecified legal wire state | Blocks ratification |
+| Unsupported guarantee | Blocks ratification |
+| Authority or privacy violation | Blocks ratification |
+| Missing release-critical verification mechanism | Blocks ratification |
+| Implementation detail with established semantics | Resolve in execution task |
+| Editorial preference | Non-blocking |
+| Optional future capability | Defer |
+
+_Table 4. The owner's exit criterion for review._
+
+Materially changed normative contracts are re-reviewed; the architecture is not reopened over a prose correction. When no material finding is unresolved, the exact reviewed revision goes to the owner for ratification.
+
+### What applying round 3 added that the owner has not seen
+
+Each of these is this reconciliation's way of meeting a ruling, not the ruling. The third review round reads them, and the owner ratifies or changes them with the revision:
+
+- `validation.unvalidated` on the lens, as the place where an interpretation limit survives (R1).
+- The terminal `not_interpreted` and the reason `records_not_interpreted` (R1).
+- `not_assessed` reconciled as a **status** (R1 asked for the reconciliation and did not choose).
+- `support` on the assessment as the form of the preserved error reference (U3).
+- The refusal codes `authority.policy_required`, `authority.policy_unsupported` and `authority.policy_not_applicable` (U2).
+- The anchor's content (the run and its receipt, and the intents it recovers) and the name `.retention.lock.abandoned.<run>`. The approved option said the lock would hold the `(run, seq)` of the intended record; it holds the run and the receipt instead, because a recovering pass cannot state its own intent's `seq` when the anchor is written and the anchor is never rewritten (U5).
+- `not_permitted` moved from the kinds that leave `examined` at `whole` to the kinds that make it `partial`, because the unit was never opened (R1, making Table 3a honest).
+- The wording of the sentence for spec §3.3 (U3).

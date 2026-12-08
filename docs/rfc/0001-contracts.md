@@ -4,6 +4,8 @@ Status: **proposal for review**, 2026-12-07. Nothing here is applied. No SDL, sc
 
 **Round 2, 2026-12-07.** The owner ruled on every choice this file marked open; each note now says **Ruled** and states the ruling as applied. Where applying a ruling raised a further question, the note says **Open (U1)**, **(U2)** or **(U3)**, and the question is in the [decisions file](0001-decisions.md#open-after-round-2). The owner approved the encoding direction, not these exact rules: they are still for review.
 
+**Round 3, 2026-12-08.** The owner ruled on U1 to U5 and reviewed Table 0a row by row ([decisions](0001-decisions.md#round-3-rulings)). Each note below that said **Open (U…)** now says **Ruled (U…)**. Four shapes changed to apply the rulings and are new to every reviewer: the lens gains `validation`; `OutcomeAssessment` gains the status `not_assessed` and the member `support`; `ReportedOutcome` gains the terminal `not_interpreted`; `RequestedAuthority` loses `defaulted`; and the retention record gains per-part outcomes, with the lock file specified as a recovery anchor. Table 3a is rewritten as two total rules.
+
 ## Contents
 
 - [How a set is kept extensible](#how-a-set-is-kept-extensible)
@@ -42,6 +44,18 @@ How a reader treats a line it cannot fully read. Validation status is spec §4.5
 | A tool-owned id | Tool-owned; validated only against a schema the tool published | It is a result record: compared for folding as today, never a source of protocol claims |
 
 _Table 1a. The extension table (OG-28)._
+
+**A fallback is a reading, never a rewriting (round 3, R1).** For any member a source may state, a reader can be in one of three positions, and they are different facts:
+
+| The source | What the reader holds | What the reader may say |
+| --- | --- | --- |
+| Stated a value the reader knows | The source's testimony | The value, as the source's |
+| Stated a value the reader does not know | Testimony the reader cannot interpret. In a closed set the line is invalid (Table 1a); in a reserved-open set the reader applies the stated fallback to its own conclusions | That the source stated something this reader did not interpret. Never that the source stated `unknown`, and never that it stated nothing |
+| Stated nothing (the member is absent) | No testimony | That the source did not state it. Where a contract says an absent member is read as `unknown`, that is the reader's reading and is reported as the reader's |
+
+_Table 1d. Known, not interpreted, and absent. `unknown` written by a producer is a fourth thing: testimony that the producer itself does not know._
+
+A reader that carries or projects a member carries the source's value unchanged, or leaves the member out and states the limitation. It never writes a fallback value, or `unknown`, into the place where the source's value stood (OG-59).
 
 ## Shared shapes
 
@@ -123,14 +137,15 @@ Every change is a draft edit in place under `Unreleased`, since no `parley-vous.
 
 | Member | Form | Class | Notes |
 | --- | --- | --- | --- |
-| `evidence.identity` | Required string | Closed: `identified`, `unidentified`, `withheld` | `id` required exactly when `identified`; `@parley_vous_when` can state this. `identified` names the reader's manifest, not the evidence: equal ids do not show that two unreadable files were the same file. Which of the three is written is fixed by the policy, never by what was found |
+| `evidence.identity` | Required string | Closed: `identified`, `unidentified`, `withheld` | `id` required exactly when `identified`; `@parley_vous_when` can state this. `identified` names the reader's manifest, not the evidence: equal ids do not show that two unreadable files were the same file. Two decisions are kept apart (round 3, R1; round 2 said "fixed by the policy, never by what was found", which let a policy decide that an identity had been computed). The policy decides what may be disclosed; whether a valid manifest identity was established is a fact about what the reader did. `identified`: the policy permits disclosure **and** the reader established a valid manifest identity. `unidentified`: the policy permits reporting the identity status, and no manifest identity was established. `withheld`: the policy requires withholding identity information; it is written whether or not an identity exists and shows nothing about that. A reader that builds no manifest never writes `identified` (OG-60) |
 | `evidence.id` | `Commitment` | n/a | `over` is `evidence-set/1` |
 | `evidence.stable` | Required string | Closed: `stable`, `unstable`, `unknown` | `stable` needs a named snapshot mechanism, and the first release defines none, so a first-release reader MUST write `unknown` |
 | `evidence.sources[]` | Required list of `{key, kind, location}` | Reserved-open: `kind` is `receipts` or `history`; `location` is `repository`, `state` or `configured` | Logical tokens, never paths; `key` as in the manifest (Table 8). An unknown token is read as "a source this reader cannot describe" |
 | `coverage.scope` | Required string | Reserved-open. Known: `window`, `records` | `window` means the authorized sources, cut by the lens's window on its axis. Stated before loading, never derived from what loaded. A reader that does not know the value treats `coverage` as `unknown` throughout |
 | `coverage.basis` | Required string | Reserved-open. Known: `listing` | What the inventory rests on. `listing`: the sources were enumerated once, at acquisition. A listing shows what was there when it ran. It is not a witness that nothing else existed, so every posture below is relative to it. A reader that does not know the value treats `inventory` as `unknown` |
-| `coverage.inventory` | Required string | Closed: `established`, `unknown` | `established` means every authorized source was enumerated without an enumeration error, on the stated basis |
-| `coverage.examined` | Required string | Closed: `whole`, `partial`, `unknown` | Decided by Table 3a and nothing else. `unknown` when the inventory is: `partial` would claim a known gap. **Open (U4)**: whether `whole` is reachable while `stable` is `unknown` |
+| `coverage.inventory` | Required string | Closed: `established`, `unknown` | `established` means every authorized source was enumerated without an enumeration error. It is relative to `coverage.basis`, the named acquisition basis, and says nothing beyond it: under `listing` it does not say that nothing else existed (round 3, R1) |
+| `coverage.examined` | Required string | Closed: `whole`, `partial`, `unknown` | Decided by Table 3a and nothing else. It is about acquisition: whether each unit's bytes were obtained and examined. Whether a record was validated or interpreted is `validation`, below. `unknown` when the inventory is, or when a loss of unknown kind leaves examination unestablished: `partial` would claim a known gap. **Ruled (U4, B+)**: `whole` is relative to `coverage.scope` and `coverage.basis`, and is reachable while `stable` is `unknown`. It never says the listing captured a complete or stable history |
+| `validation.unvalidated` | Required integer, 0 or more | n/a | New in round 3 (R1), so that a limitation of interpretation survives a successful acquisition. The exact count of records in scope that carry a protocol id (`parley-vous.*`), were loaded and examined, and were not fully validated under spec §4.5: no schema for the `(id, version)`, or a constraint left undecided (`record.unknown_pair`, `record.number_undecided`). Always exact, because it counts what the reader did. `0` is a claim. A tool-owned record is not counted: it is never a source of protocol claims (Table 1a). Where a member of the answer depends on such a record, that member says so itself (`not_interpreted` in `ReportedOutcome`) |
 | `authority` | Required `Authority` | See above | The effective context the host applied. `narrowing` is meaningful here only, never on the query |
 | `window.axis` | Required string | Reserved-open. Known: `writer_t` | `from` and `to` become required exactly when the axis is `writer_t` (`@parley_vous_when`), so a later axis can carry members of its own. A consumer that does not know the axis interprets nothing else in the window |
 | `asker.on_behalf_of` | Optional string | n/a | An asserted, unauthenticated principal, and described as that. Grants nothing, and is never copied into `authority` |
@@ -171,31 +186,61 @@ How the reader's existing defect codes (`packages/parley-vous/src/read/load.ts`,
 | `line.quarantined`, `line.blank`, `line.no_envelope`, `line.unterminated`, `record.invalid` | `load.defects` | `invalid`, unit `line` or `record` |
 | A record with no usable `t` | Counted in the API's `undated`; outside every window; not on the lens | `invalid`, unit `record`: its membership of the window is not established |
 | `copies.disagree`, `copies.projected_disagree` | `load.defects` | `conflicting`, unit `record`. No copy is preferred or called invalid (adversarial round 2, 4; C7: no winner) |
-| `record.unknown_pair`, `record.number_undecided` | `load.defects`; reported as partial | No loss entry: the record is read. Validation is its own dimension (C10). This is the one row with no entry, and OG-06 tests that it has none |
+| `record.unknown_pair`, `record.number_undecided` | `load.defects`; reported as partial | No loss entry: the record's bytes were obtained and examined, which is all `coverage` speaks of. Validation is its own dimension (C10), and round 3 (R1) gives it a member so the limitation is not dropped: the record is counted in `validation.unvalidated`, and where the answer depends on it the member that depends says so (Table 3b, `not_interpreted`). This is the one row with no loss entry; OG-06 tests that it has none and that the count has it |
 
 _Table 3. Each load defect and its disposition. An operating-system refusal to open a file is `unavailable`. A unit outside the authorized scope is never a loss entry (see `not_permitted` below)._
 
-How `coverage` and `loss.bound` follow from the rest. The first row that applies decides:
+How `coverage` and `loss.bound` follow from the rest. Round 3 (R1) rewrote this as two rules, each total, because the round 2 table had no row for an entry of kind `unknown` with an exact count, and one table could not keep three independent facts apart: how many units are affected (`quantity`), why (`kind`), and whether they were examined.
 
-| Condition | `coverage.inventory` | `coverage.examined` | `loss.bound` |
-| --- | --- | --- | --- |
-| An authorized source could not be enumerated | `unknown` | `unknown` | `unknown` |
-| An entry of kind `unavailable`, `invalid`, `conflicting`, `not_retained` or `unknown`, any of them with `quantity: unknown` | `established` | `partial` | `unknown` |
-| An entry of kind `unavailable`, `invalid`, `conflicting` or `not_retained`, all exact | `established` | `partial` | `count_only` |
-| An entry of kind `budget`, `folded`, `filtered` or `redacted` with `quantity: unknown` | `established` | `whole` | `unknown` |
-| Only `budget`, `folded`, `filtered` or `redacted` entries, all exact | `established` | `whole` | `count_only` |
-| `by` is empty | `established` | `whole` | `none_in_scope` |
+Every entry falls in exactly one group, by its kind as this reader reads it:
 
-_Table 3a, round 2. `whole` with `count_only` means every unit in scope was examined and the answer still names fewer than it examined. Kinds that say a unit in scope could not be examined (first group) make `examined` `partial`; kinds that say the answer is coarser than what was examined (second group) do not. Every `whole` in this table is subject to U4._
+| Group | Kinds | What the kind says about examination |
+| --- | --- | --- |
+| Not examined | `unavailable`, `invalid`, `conflicting`, `not_retained`, `not_permitted` | A unit in scope was not obtained, could not be used, or was not opened because the policy forbids the operation: a known gap |
+| Examined, answer coarser | `budget`, `folded`, `filtered`, `redacted` | The unit was examined; the answer names less than was examined |
+| Not classified | `unknown`, and any kind this reader does not know (read as `unknown`) | Whether the unit was examined is not established |
 
-**Open (U4): `whole` while the snapshot is unestablished.** The Editor's edition says, in C2: "An unreadable expected receipt, a possibly relevant quarantine, or an unestablished snapshot prevents a whole-scope claim." Every first-release lens states `stable: unknown`, so read as written, no first-release lens may say `whole`, and so none may say `none_in_scope`. Round 1's table allowed both, which weakened that sentence without saying so (Codex round 2, 14). Two readings:
+_Table 3a-i. The three groups. A kind added later joins a group by its own contract; until a reader knows it, it is not classified._
 
-- a. As written. A first-release lens's best postures are `examined: unknown`, never `whole`, and `loss.bound: count_only` or `unknown`. The rows marked `whole` above write `unknown` instead.
-- b. Relative to the basis. `whole` is stated relative to `coverage.basis`, which is on the wire: under `listing` it says every unit the listing showed was examined, and claims nothing about a unit a listing cannot show (OG-35). The Editor's sentence then binds a claim relative to a snapshot basis, which the first release does not define.
+`coverage.inventory` is `unknown` when an authorized source could not be enumerated, and `established` otherwise. Then, the first row that applies in each table:
 
-Recommended: b. Option a makes the decision table's best rows unreachable, so a consumer cannot tell a clean read from a lossy one. Option b narrows the Editor's sentence, which is the owner's to do.
+| Condition | `coverage.examined` |
+| --- | --- |
+| `inventory` is `unknown` | `unknown` |
+| Any entry in the group *not examined* | `partial` |
+| Any entry *not classified* | `unknown` |
+| Otherwise (no entry, or only entries *examined, answer coarser*) | `whole` |
 
-**`not_permitted` (adversarial round 2, 2).** Round 1 had the entry present in every answer under a policy that can narrow, with no count. Under row 2 of the round 1 table that made every such answer `partial`, and it said what `authority.narrowing: possible` now says. It also put a unit outside the scope into the ledger of a scope defined as the authorized sources, which substitutes one scope for another. So: a narrowing of the scope by the policy is stated by `authority.narrowing` alone and is never a loss entry. `not_permitted` stays a known kind for an operation inside the authorized scope that the policy forbids (for example, opening a sidecar the policy does not let this asker see). It is a function of the query and the effective policy alone, carries no count, names only what the policy lets be named, and counts as `redacted` does in Table 3a.
+_Table 3a-ii. `coverage.examined`. A known gap is stated as one even when another entry is unclassified: `partial` is then true, and the unclassified entry is still in `by`._
+
+| Condition | `loss.bound` |
+| --- | --- |
+| `inventory` is `unknown` | `unknown` |
+| Any entry whose `quantity` is not `exact` (`unknown`, or a value this reader does not know) | `unknown` |
+| `by` is non-empty | `count_only` |
+| `by` is empty | `none_in_scope` |
+
+_Table 3a-iii. `loss.bound`. An entry's `unit` enters neither rule: a count in a unit the reader does not know is still exact, and is compared with nothing._
+
+The two results are independent, so every combination a lens can state is one of these. `examined: unknown` with `loss.bound: count_only` is the combination round 2 lacked: a loss of unknown kind with an exact count, where the extent is known and the examination is not. `whole` with `count_only` means every unit in scope was examined and the answer still names fewer than it examined. `none_in_scope` is reached only with an empty `by`, an established inventory and `examined: whole`, and it is a statement within `coverage.scope` on `coverage.basis` and nowhere else.
+
+A consumer applies the same rules to check a lens, with one difference that keeps Table 1d: where an entry carries a kind or a quantity the consumer does not know, it cannot decide the rule, so for its own conclusions it reads `examined` and `loss.bound` as `unknown`, whatever the line states. It does not call the line invalid and does not rewrite it. An unrecognized combination therefore never reads as a completeness claim.
+
+**Fixtures (round 3, R1).** T4 carries a decision-table corpus built by hand from these three tables and not from either implementation: one fixture for each combination of inventory (2), a *not examined* entry present or not, a *not classified* entry present or not, an *examined, answer coarser* entry present or not, and an inexact quantity present or not (the combinations with no entry and an inexact quantity do not exist), each with the three expected values; and one for each reserved-open fallback: an unknown kind, an unknown quantity, an unknown unit, an unknown `coverage.scope`, an unknown `coverage.basis` (OG-58).
+
+**Ruled (U4, B+): `whole` is listing-relative.** The Editor's edition said, in C2, that an unestablished snapshot prevents a whole-scope claim. Every first-release lens states `stable: unknown`, so as written no first-release lens could say `whole`. The owner amended the sentence (round 3): "An unestablished snapshot prevents a snapshot-relative completeness claim. Listing-relative completeness MAY be established independently, provided the listing basis and snapshot limitation accompany the claim." So this combination is legitimate, and is what a clean first-release read states:
+
+```json
+{"evidence": {"stable": "unknown"},
+ "coverage": {"scope": "window", "basis": "listing", "inventory": "established", "examined": "whole"}}
+```
+
+It establishes that the authorized sources were enumerated and that every enumerated unit in scope was examined. It does not establish an atomic snapshot, or that the listing held the whole history. Two obligations follow, each with a case (OG-61):
+
+- **The claim travels with its basis.** `coverage.scope`, `coverage.basis` and `evidence.stable` are required members of the same lens, so the wire form cannot separate them. A component that carries, projects or summarizes `examined`, or `loss.bound: none_in_scope`, carries those three with it, or drops the claim.
+- **The human renderer says both.** A rendering of `whole` under `listing` with `stable: unknown` says that every enumerated record was examined and that a stable snapshot was not established. It never says that the complete history was examined, and never shows `none_in_scope` as "nothing lost" without its scope and basis.
+
+**`not_permitted` (adversarial round 2, 2).** Round 1 had the entry present in every answer under a policy that can narrow, with no count. Under row 2 of the round 1 table that made every such answer `partial`, and it said what `authority.narrowing: possible` now says. It also put a unit outside the scope into the ledger of a scope defined as the authorized sources, which substitutes one scope for another. So: a narrowing of the scope by the policy is stated by `authority.narrowing` alone and is never a loss entry. `not_permitted` stays a known kind for an operation inside the authorized scope that the policy forbids (for example, opening a sidecar the policy does not let this asker see). It is a function of the query and the effective policy alone, carries no count (so its `quantity` is `unknown`), and names only what the policy lets be named. It is in the group *not examined* of Table 3a-i, because the unit is in scope and was not opened. Round 2 said it "counts as `redacted` does", which would have let `examined: whole` stand over a unit that was never opened; round 3 corrects that. An answer with such an entry therefore states `examined: partial` and `loss.bound: unknown`.
 
 The `budget` kind means a cut in what the answer **names**, of records that were loaded and examined. A read that runs out of `budget.ms` declines; it does not answer in part.
 
@@ -207,69 +252,99 @@ On a drill-down the window "selects nothing" (the `records` member of `parley-vo
 
 **Which records count.** A record counts toward either member only if it is a protocol record: its `_schema.id` is the protocol's id for that event (`parley-vous.end`, `parley-vous.error`, `parley-vous.startup.failed`, `parley-vous.warning`), at a version the reader has a schema for, and it is valid under that schema, with one exception: an `end` valid in every member but `status` counts, as `end_unusable`. A tool's own record named `end` or `error` counts for nothing. Today the TypeScript ranking tests the event token alone (`read/rank.ts:174`) and the Rust identity rule falls back to the token when the id is absent (`read/identity.rs`); both are defects T8c fixes, with a fixture for each.
 
+**A record that was read and not interpreted is not a record that is absent (round 3, R1).** A record of the run that carries `parley-vous.end`, `parley-vous.startup.failed` or `parley-vous.error` and was not fully validated (the reader has no schema for its version, or a constraint was left undecided) supports no conclusion, and it is not ignored either. Round 2 let it fall through to `none_in_window`, which would have said that the window holds no terminal record when it holds one this reader could not read. It now has the first row of Table 3b.
+
 ```graphql
 "What the run's terminal records in the window are, transcribed. The reader classifies nothing here."
 type ReportedOutcome @parley_vous_open {
-  "Closed. end: one protocol end, valid. end_unusable: one protocol end whose status fails the end schema (an integer 0 to 255, not 3). startup_failed: one protocol startup.failed. conflicting: copies of the end that differ, or terminal records at two seqs (two ends, or an end and a startup.failed). none_in_window: the window holds no terminal record of the run; one may exist outside it. A new terminal kind is a change to the specification and a major version of the lens."
-  terminal: String! @parley_vous_enum(values: ["end", "end_unusable", "startup_failed", "conflicting", "none_in_window"])
+  "Closed. not_interpreted: the window holds a record of the run carrying a protocol terminal id (parley-vous.end, parley-vous.startup.failed) that this reader did not fully validate; nothing is transcribed from it. end: one protocol end, valid. end_unusable: one protocol end whose status fails the end schema (an integer 0 to 255, not 3). startup_failed: one protocol startup.failed. conflicting: copies of the end that differ, or terminal records at two seqs (two ends, or an end and a startup.failed). none_in_window: the window holds no terminal record of the run, interpreted or not; one may exist outside it. A new terminal kind is a change to the specification and a major version of the lens."
+  terminal: String! @parley_vous_enum(values: ["not_interpreted", "end", "end_unusable", "startup_failed", "conflicting", "none_in_window"])
   "The end's status, transcribed, when terminal is end."
   code: Int @parley_vous_optional @parley_vous_minimum(value: 0) @parley_vous_maximum(value: 255)
   "When terminal is conflicting: every distinct valid status among the terminal records, ascending. No copy is preferred."
   codes: [Int!] @parley_vous_optional @parley_vous_minItems(value: 1)
-  "The terminal record, when exactly one (run, seq) holds it: end, end_unusable, startup_failed, and conflicting copies of one end. Absent for none_in_window and for terminal records at two seqs."
+  "The terminal record, when exactly one (run, seq) holds it: end, end_unusable, startup_failed, conflicting copies of one end, and not_interpreted when one record is the cause. Absent for none_in_window and for terminal records at two seqs."
   source: RecordRef @parley_vous_optional
 }
 
 "What the outcome rule of this lens version establishes from the run's protocol records in the window."
 type OutcomeAssessment @parley_vous_open
   @parley_vous_when(path: ["status"], equals: "not_established", guarded: true, require: ["reason"], forbidOtherwise: true) {
-  "Closed: succeeded, failed, not_established."
-  status: String! @parley_vous_enum(values: ["succeeded", "failed", "not_established"])
-  "Reserved-open. Known: no_terminal_in_window, end_status_unusable, records_conflict, tool_defined_status, not_assessed. An unknown reason is read as not_established with no further claim. not_assessed: the reader did not apply the rule (it claims nothing about the records)."
+  "Closed. succeeded, failed: the rule was applied and yields it. not_established: the rule was applied and yields neither, for the reason given. not_assessed: the reader did not apply the rule, and claims nothing about the records."
+  status: String! @parley_vous_enum(values: ["succeeded", "failed", "not_established", "not_assessed"])
+  "Present exactly when status is not_established. Reserved-open. Known: records_not_interpreted, no_terminal_in_window, end_status_unusable, records_conflict, tool_defined_status. An unknown reason is read as not_established with no further claim."
   reason: String @parley_vous_optional @parley_vous_minLength(value: 1)
+  "The protocol error records the row applied rests on, ascending by seq: at least the one of lowest seq. Present whenever the row applied names a protocol error (Table 3b), absent otherwise. This is the evidence reference for an assessment that reported.source does not carry."
+  support: [RecordRef!] @parley_vous_optional @parley_vous_minItems(value: 1)
 }
 ```
 
-Which of `code`, `codes` and `source` go with which `terminal` is a legal-combinations rule. Round 1 used a `forbid` argument that `@parley_vous_when` does not have, and `forbidOtherwise` lowers to a negation of the whole `require` list, which rejects only all of them together (Codex 6). So each combination is a reader check with a negative fixture per forbidden member, unless T4 shows a lowering that rejects each one.
+**Ruled (round 3, R1): `not_assessed` is a status, not a reason.** Round 2 listed it among the reasons of `not_established` while Table 0a of the RFC called it a status. The two differ in what the reader did. `not_established` says the reader applied the rule and the rule yields neither `succeeded` nor `failed`, which needs a true reason. `not_assessed` says the reader did not apply the rule. Writing the first for the second would report an examination that did not happen. `reported` is transcribed either way.
 
-The rule, as fixed by this lens version. It rests on the specification's own words: §3.4 gives `0` to a command that "completed and succeeded", `2` to one that "failed and reported a structured error", `4` to a failure of protocol output, receipt writing or finalisation; it says any other status is "Tool-owned and documented by the tool", and that a recovered condition "so that the command still succeeded, is a warning (§6), not a terminal error". The first row that applies decides:
+Which of `code`, `codes` and `source` go with which `terminal`, and `support` with which row, are legal-combinations rules. Round 1 used a `forbid` argument that `@parley_vous_when` does not have, and `forbidOtherwise` lowers to a negation of the whole `require` list, which rejects only all of them together (Codex 6). So each combination is a reader check with a negative fixture per forbidden member, unless T4 shows a lowering that rejects each one.
+
+The rule, as fixed by this lens version. It rests on the specification's own words: §3.4 gives `0` to a command that "completed and succeeded", `2` to one that "failed and reported a structured error", `4` to a failure of protocol output, receipt writing or finalisation; it says any other status is "Tool-owned and documented by the tool", and that a recovered condition "so that the command still succeeded, is a warning (§6), not a terminal error". The first row that applies decides the assessment. `reported` is transcribed from the terminal records alone and is the same whichever row applies:
 
 | The window holds, for the run | `reported` | `assessment` | Today |
 | --- | --- | --- | --- |
+| A record carrying `parley-vous.end`, `parley-vous.startup.failed` or `parley-vous.error` that the reader did not fully validate | `not_interpreted` when that record carries a terminal id; otherwise as the interpreted terminal records give | `not_established`, `records_not_interpreted` | Not counted, and nothing said |
 | Terminal records at two seqs, or copies of the end that differ | `conflicting`, `codes` | `not_established`, `records_conflict` | First copy read wins |
 | An end whose status fails the end schema | `end_unusable` | `not_established`, `end_status_unusable` | `undetermined`, same reason |
-| An end of `0` and a protocol `error` | `end`, `0` | `not_established`, `records_conflict` | `failed` |
+| An end of `0` and a protocol `error` | `end`, `0` | `not_established`, `records_conflict`; `support` | `failed` |
 | An end of `0`, with or without `warning` records | `end`, `0` | `succeeded` | `succeeded` |
 | An end of `2` or `4` | `end`, the code | `failed` | `failed` |
-| An end with a tool-owned status and a protocol `error` | `end`, the code | `not_established`, `records_conflict`: §3.4 gives a run that reported a structured error `2` (or `4`) | `failed` |
+| An end with a tool-owned status and a protocol `error` | `end`, the code | `not_established`, `records_conflict`: §3.4 gives a run that reported a structured error `2` (or `4`); `support` | `failed` |
 | An end with a tool-owned status (`1`, or `5` to `255`) | `end`, the code | `not_established`, `tool_defined_status`. The protocol defines no meaning for it, and a tool may use `1` for a result such as "differences found" | `failed` |
 | A `startup.failed`, no end | `startup_failed` | `failed` | `failed` |
-| A protocol `error`, no terminal record | `none_in_window` | **Open (U3)**: `failed` proposed | `failed` |
+| A protocol `error`, no terminal record | `none_in_window` | **Ruled (U3, A+)**: `failed`; `support` names the error record | `failed` |
 | None of the above | `none_in_window` | `not_established`, `no_terminal_in_window` | `undetermined`, `no_end_in_window` |
 
-_Table 3b, round 2. Two rows change today's behaviour beyond the split: an end of `0` beside an error, and a tool-owned status, both of which today say `failed`._
+_Table 3b, round 3. A reader that does not apply the rule writes `not_assessed` and no row. Two rows change today's behaviour beyond the split: an end of `0` beside an error, and a tool-owned status, both of which today say `failed`. The first row is new in round 3._
 
-The reported outcome is never rewritten to match the assessment, and the assessment never reaches back into `reported`. The fold compares `reported.terminal`, `reported.code`, `reported.codes`, `assessment.status` and `assessment.reason`, never `source`, so two runs with equal testimony still fold. Ranking uses `assessment.status` under the change views only, as the outcome is used today; no other view uses either member.
+**Ruled (U3, A+): what the error-without-terminal row establishes.** `reported.terminal: none_in_window` and `assessment.status: failed` stand together and do not contradict each other. The error record is the positive evidence for the assessment, and `support` carries its reference; the missing `end` is evidence of nothing but itself.
+
+| Claim | Established by this row? |
+| --- | --- |
+| The producer emitted a protocol `error` | Yes: the record named in `support` |
+| The protocol's failure rule applies (§3.4, §6: an unrecovered condition is an error) | Yes |
+| The producer emitted a terminal record | No |
+| The process terminated | No |
+| The intended effects did not occur | No |
+
+_Table 3c. The claims of the U3 row._
+
+Spec §3.3 says of a capture with no `end` that "the reader knows the run did not finalise, and nothing more". That sentence is about the missing `end`, and stays true of it. The ruling adds one sentence after it, proposed here and applied with T8c, not by this RFC:
+
+> An `error` record (§6) in such a capture is evidence in its own right that the run reported an unrecovered failure. It is not evidence that the process terminated, or of which effects occurred.
+
+The reported outcome is never rewritten to match the assessment, and the assessment never reaches back into `reported`. The fold compares `reported.terminal`, `reported.code`, `reported.codes`, `assessment.status` and `assessment.reason`, never `source` or `support`, so two runs with equal testimony still fold. Ranking uses `assessment.status` under the change views only, as the outcome is used today; no other view uses either member.
 
 Spec §3.3 also says a reader holding both a delivered `end` and a different actual exit status of the process must report the disagreement. The lens reads records and never holds an exit status, so that obligation lives with the component that captured the process: the doctor on a captured run (T9), not the lens.
 
 ### `parley-vous.query`
 
-`authority` (required), `window.axis` (required), `asker.on_behalf_of` (optional, recorded as asserted). Round 2 review (adversarial 10, Codex 12) separates the requested context from the effective one, so that a default is never recorded as a request:
+`authority` (required), `window.axis` (required), `asker.on_behalf_of` (optional, recorded as asserted). Round 2 review (adversarial 10, Codex 12) separates the requested context from the effective one:
 
 ```graphql
 "The context the caller asked for, on parley-vous.query. Never a statement of what was applied."
 type RequestedAuthority @parley_vous_open
   @parley_vous_when(path: ["source"], equals: "named", guarded: true, require: ["policy"], forbidOtherwise: true) {
-  "Closed. named: the caller named a policy. defaulted: the caller named none and the reader applied its default (only where U2 allows one). none: the caller named none and there was no default; the read is refused."
-  source: String! @parley_vous_enum(values: ["named", "defaulted", "none"])
+  "Closed. named: the caller named a policy. none: the caller named none, and the read is refused. There is no defaulted value: nothing applies a policy the caller did not select (round 3, U2)."
+  source: String! @parley_vous_enum(values: ["named", "none"])
   policy: PolicyRef @parley_vous_optional
 }
 ```
 
 The lens's `authority` (Table 2) is the effective context: the policy the host applied, with its `disclosure` and `narrowing`. `narrowing` and `disclosure` are never on the query, where the requester cannot know them. `window.axis` keeps today's `QueryWindow` meaning under the name `writer_t`: POSIX milliseconds, both ends inclusive, `0` the start of history, `to` at least `from`, records with no usable `t` outside every window (and in `loss.by`, Table 3), and a run belongs to the window by its records, so a run may be partly in it (Codex 17).
 
-**Ruled (B7), with one part open (U2).** A default is not a grant. The `parley-vous` command writes `source: defaulted` and applies `local-user` when the caller named no policy, and only where U2 allows a default. The library has no default: a call with no authority is refused before anything is listed or opened (OG-51), and a policy id the library does not implement is refused the same way. Requiring authentication of the effective principal is the policy's (D9); round 1's sentence that every policy but `local-user` must authenticate went further than D9 and is withdrawn (Codex 12). A shared reader with no established authority policy refuses. What makes a context trusted is U2.
+**Ruled (U2, C): every read selects its policy explicitly.** This supersedes the default-policy part of B7(iii). Round 2 let the command apply `local-user` when the caller named none, in a "trusted local context". The owner ruled that no component can infer such a context from the fact that a command was launched: an agent or a service can launch it, a subprocess inherits its environment, and a local read can be relayed. So:
+
+- Neither the command nor the library has a default policy. A read that names none is refused, with a typed refusal, before any source is listed or opened (OG-51). Where the reading run records its query, the record says `source: none`. No lens is written.
+- The refusal is an ordinary protocol `error` of the reading run, with the code `authority.policy_required` (the code is a proposal; that the refusal is typed and precedes acquisition is the ruling). A policy id the reader does not implement is refused the same way, with `authority.policy_unsupported`.
+- Selecting a policy is a selection and nothing more. Naming `local-user` does not authenticate anyone, delegate anything or grant authority; the host must still establish that the policy applies, by its configuration, and a read under a policy the host cannot establish as applicable is refused before acquisition (`authority.policy_not_applicable`). Operating-system permission to read a file is an upper bound on access and never stands in for the selection.
+- How the caller names the policy on the command line is not ruled; a flag on the read (`--policy local-user`) is the illustration the owner gave. A user-owned configuration that selects a policy for the user's own reads may be specified later, as its own decision; the first release has none.
+
+Requiring authentication of the effective principal is the policy's (D9); round 1's sentence that every policy but `local-user` must authenticate went further than D9 and is withdrawn (Codex 12).
 
 A policy's id and version do not establish equal authority across hosts. No member binds the effective source and policy context in the first release, and the first release claims no reproducibility, so a component comparing two lenses treats their contexts as equal only when both were made by one reader on one host with one configuration, which no member of the lens states. It therefore treats them as not established. An optional member that binds the context may follow as a minor version.
 
@@ -363,15 +438,24 @@ type RetentionSubject @parley_vous_open
   tool: String @parley_vous_optional @parley_vous_minLength(value: 1)
   "For a segment: its name within the custody."
   unit: String @parley_vous_optional @parley_vous_minLength(value: 1)
-  "receipt-bytes/1 for a complete receipt, artifact-bytes/1 for an incomplete one or a segment. Absent when the bytes could not be read before the transition, or when the policy omits it."
+  "A commitment to the bytes of the receipt file, or of the segment: receipt-bytes/1 for a complete receipt, artifact-bytes/1 for an incomplete one or a segment. It identifies that one file. It does not identify a receipt's sidecars, and so does not identify the bundle. Absent when the bytes could not be read before the transition, or when the policy omits it."
   id: Commitment @parley_vous_optional
+}
+
+type RetentionPartOutcome @parley_vous_open {
+  "Reserved-open. Known: receipt, sidecars (the two parts of a receipt subject), segment. A reader that does not know the value reads the part's outcome as unknown."
+  part: String! @parley_vous_minLength(value: 1)
+  "Closed: observed_absent, observed_present, unknown."
+  outcome: String! @parley_vous_enum(values: ["observed_absent", "observed_present", "unknown"])
 }
 
 type RetentionOutcome @parley_vous_open {
   "A slot of the intended record. Each intended slot has exactly one outcome in a settlement."
   slot: String! @parley_vous_minLength(value: 1)
-  "Closed: observed_absent, observed_present, unknown. See the lookup rule below."
+  "Closed: observed_absent, observed_present, unknown. Derived from parts by the lookup rule below, never chosen."
   outcome: String! @parley_vous_enum(values: ["observed_absent", "observed_present", "unknown"])
+  "One entry for each part of the subject (Table 5b). Required: a subject's outcome is not stated without the outcomes of its parts."
+  parts: [RetentionPartOutcome!]! @parley_vous_minItems(value: 1)
 }
 
 type ReceiptRetention @parley_vous_message(id: "parley-vous.receipt.retention", version: "1.0.0", title: "parley-vous receipt retention") @parley_vous_open {
@@ -384,7 +468,7 @@ type ReceiptRetention @parley_vous_message(id: "parley-vous.receipt.retention", 
   "intended: the subjects by name, or, under a policy that records counts only, absent with subject_count present."
   subjects: [RetentionSubject!] @parley_vous_optional @parley_vous_minItems(value: 1)
   subject_count: Int @parley_vous_optional @parley_vous_minimum(value: 1) @parley_vous_maximum(value: 9007199254740991)
-  "intended: how far this record was persisted before the transition, as the writer's procedure, not an observed fact. Absent means unknown. Covers the receipt copy. Open (U1)."
+  "intended: how far this record was persisted before the transition, as the writer's procedure, not an observed fact. Reserved-open. Known: written (Table 5c). An unknown value, and absence, are read as unknown. Covers the receipt copy."
   persisted: String @parley_vous_optional @parley_vous_minLength(value: 1)
   "observed: the intended record this one settles."
   of: RecordId @parley_vous_optional
@@ -400,22 +484,87 @@ Which members go with which phase, and names against counts, are reader checks w
 
 The Editor's edition has the outcomes `removed` and `failed`. They are replaced by what the remover observed, because the record is the remover's own testimony. `of` is a `RecordId`, so a later run can settle an intention an interrupted run left.
 
-**The lookup (adversarial 9).** A subject is `observed_present` when, after the transition, the named custody holds any part of it under any name: its own name or a quarantine name retention gives it (`write/retain.rs` moves parts aside within the same directory), with bytes equal to the subject's `id` where one is recorded, or any bytes where none is. A bundle with any part remaining is present. `observed_absent` when no part is found under any of those names. `unknown` when the look itself failed or could not be made. A file later recreated under the subject's name with other bytes is not the subject.
+**The lookup, by part (adversarial 9; round 3, U5).** Round 2 matched a subject "with bytes equal to the subject's `id`". The owner found the flaw: a receipt's commitment identifies the receipt file's bytes and nothing else. It does not identify the sidecars, so it cannot decide whether the bundle is gone. A subject is therefore looked for part by part, and the bundle's outcome is derived from its parts.
 
-**Ruled (A2): the pass, in order, in the Rust core.**
+| Subject kind | Part | Looked for at | It is this subject's part when |
+| --- | --- | --- | --- |
+| `receipt` | `receipt` | The receipt file's own name, and the quarantine name retention gives it (`.retention-<token>-<stem>.held`) | Its bytes equal the subject's `id`, where one is recorded; any file at those names, where none is |
+| `receipt` | `sidecars` | The sidecar directory's own name, and its quarantine name (`.retention-<token>-<stem>-<owner>.sidecars`) | A directory is there. No commitment covers it: the record identifies it by name alone and claims nothing about its contents |
+| `segment` | `segment` | The segment's name within the custody | Its bytes equal the subject's `id`, where one is recorded; any file at that name, where none is |
 
-1. Take the directory's retention lock (`.retention.lock`), for receipt retention and, new, for history-segment retention, which takes no lock today (`write/history/retain.rs`). The lock excludes other passes. It does not exclude a running writer: spec §5.1 defines no such lock and accepts the window, by the owner's ruling of 2026-12-04, and this does not change that.
+_Table 5b. The parts of a subject. The quarantine names are those of `write/retain.rs`. The part names are reserved-open; an outcome for a part the reader does not know is read as `unknown`._
+
+Each part gets one of three results: `observed_present` (found, by the rule above), `observed_absent` (looked for at every name and not found), `unknown` (the look failed or could not be made). The subject's `outcome` is derived and never chosen: `observed_present` when any part is; `observed_absent` when every part is; `unknown` otherwise. So a bundle whose receipt is gone and whose sidecars remain is `observed_present`, with the receipt part `observed_absent`, and is never reported wholly absent (OG-62). A file later recreated under the receipt's name with other bytes is not the subject's part; a directory recreated under the sidecar name cannot be told from the original and is reported present.
+
+`observed_absent` says the part was not there when this pass looked. It does not say which operation removed it, or that this pass did.
+
+**Ruled (A2), with U1 and U5 (round 3): the pass, in order, in the Rust core.**
+
+1. Take the directory's retention lock (`.retention.lock`), by an exclusive create, for receipt retention and, new, for history-segment retention, which takes no lock today (`write/history/retain.rs`). The file is the **recovery anchor**: it holds the acting run's id, the custody and file name of that run's receipt, and `recovers`, the `(run, seq)` of each intent the pass will settle for an earlier one (empty for a pass that recovers nothing). It is written whole, at creation, before anything else, and is never rewritten. The proposal the owner approved had the anchor hold the `(run, seq)` of the pass's own intended record. It holds the run and the receipt instead, for one reason: a pass that recovers appends settlements before its own intent, so it cannot state that `seq` when the anchor is written, and the anchor is never rewritten. The intent is still found without a scan of the history, by step 1 of recovery below. The lock excludes other passes. It does not exclude a running writer: spec §5.1 defines no such lock and accepts the window, by the owner's ruling of 2026-12-04, and this does not change that.
 2. Append the `intended` record to the acting run's receipt.
 3. Make the transition: today's steps, the sidecars aside, the receipt aside, the receipt deleted, the sidecars deleted.
 4. Look, by the rule above.
 5. Append the `observed` record. Today the writer records its `receipt.step` after releasing the lock (`write/run.rs`); that order changes (Codex 1).
-6. Release the lock.
+6. Release the lock, by removing the anchor.
 
-A failed or uncertain append at step 2 stops the pass before step 3: nothing is changed, and the run closes with status `4` (spec §5.4). A failed append at step 5 leaves the transition made and unsettled: the run closes with `4`, and recovery settles it. The §5.1 rules stay: only the program's own receipts, an incomplete receipt only after 24 hours unmodified. A recovery that changes anything (restores or deletes a part) is itself a pass and writes its own `intended` record first. A state found with no `intended` record is `unknown` custody, never a witnessed removal (OG-53).
+A failed, partial or uncertain write of the anchor at step 1, or append at step 2, stops the pass before step 3: nothing is changed, and the run closes with status `4` (spec §5.4). A failed append at step 5 leaves the transition made and unsettled: the anchor stays, the run closes with `4`, and recovery settles it. The §5.1 rules stay: only the program's own receipts, an incomplete receipt only after 24 hours unmodified.
 
-**Open (U5): finding an unsettled intent.** A pass that stops between steps 2 and 5 leaves the lock behind, and today the lock disables retention in the directory until a person removes it. Recovery today looks only for quarantine names, so a pass that deleted every part leaves nothing for it to find, and the intent is never settled (Codex 1). Proposed: the lock file holds the `(run, seq)` of the intended record, not only the run's file name as today; the documented procedure for an abandoned lock moves it aside to `.retention.lock.abandoned` instead of deleting it; and the next pass that finds such a file settles that intent first, with an `observed` record whose `of` names it and an outcome for every subject by the lookup rule. The alternative is to scan the directory's receipts for an `intended` record with no settlement, which reads every receipt in full on each pass.
+**Ruled (U1, A+): process-crash consistency, and no more.** This narrows the round 2 ruling that the intent be durable. `persisted: written` means the complete record was handed to the operating system by a write that reported success, with nothing left in a buffer of the process. It does not mean the bytes reached stable storage.
 
-**Open (U1): what "durably" means at steps 2 and 5.** Spec §5.4 makes no `fsync` or power-loss promise, and the core's filesystem port has no operation that syncs. The proposal is that the first release requires the record to be written (handed to the operating system in full, nothing left in a buffer of the process) before step 3, and records `persisted: written`; that `persisted` is reserved-open, so a later `synced` is a minor and a reader that does not know a value reads it as `unknown`; and that absence means `unknown`. A test with an instrumented filesystem can decide the order of calls and the result of each append. No test in the repository can establish persistence across power loss, and none is claimed.
+| Failure | What the first release guarantees |
+| --- | --- |
+| None (the pass completes) | The intent precedes the first change; the look precedes the unlock |
+| The process stops at any step | The anchor and the intent are found by recovery; custody is unsettled and recoverable |
+| The operating system crashes | Not established |
+| Power is lost | Not established |
+| The storage fails | Not established |
+
+_Table 5c. The failure model of the first release._
+
+After a failure outside the model, the store may hold the change and not the record of the intent. A state found with no `intended` record is `unknown` custody, never a witnessed removal (OG-53). No documentation, help text or package description calls retention power-loss-safe, or durable without this qualification (OG-49 covers the release surface). `persisted` is reserved-open with the one known value `written`; a reader that does not know a value reads it as `unknown`, and absence means `unknown`. A later `synced` level needs its own specification (a sync operation on the filesystem port, and a change to §5.4); whether adding it is a minor version depends on this grammar and its fallback being released as they stand here, which T11 must show with a fixture carrying a value no reader knows. The owner corrected one argument of round 2: that no test can simulate power loss is not a reason against syncing, since the order of calls and the handling of a failed sync can be tested. The reason is that the first release does not need the wider contract.
+
+**Ruled (U5, A+): recovery, as a state machine.** An interrupted pass leaves its anchor. Nothing infers abandonment from the anchor's age: a pass that finds `.retention.lock` does nothing, recovery included, as today. Abandonment is established by the documented procedure alone: an operator who has confirmed that no pass is running in the directory (the checks of `write/retain.rs`, "Removing an abandoned lock") moves the file to `.retention.lock.abandoned.<run>`, where `<run>` is the run id the anchor holds. The procedure moves the anchor; it no longer deletes it. The name is unique to the run, so one abandoned anchor never replaces another.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Anchored: 1 lock created, anchor written
+    Anchored --> Intended: 2 intended record appended
+    Intended --> Changed: 3 transition
+    Changed --> Looked: 4 look, part by part
+    Looked --> Settled: 5 observed record appended
+    Settled --> [*]: 6 anchor removed
+    Anchored --> Abandoned: pass stops, operator moves anchor aside
+    Intended --> Abandoned: pass stops, operator moves anchor aside
+    Changed --> Abandoned: pass stops, operator moves anchor aside
+    Looked --> Abandoned: pass stops, operator moves anchor aside
+    Settled --> Abandoned: pass stops, operator moves anchor aside
+    Abandoned --> Recovering: a later pass takes the lock
+    Recovering --> Retired: no unsettled intended record in the anchor's receipt
+    Recovering --> Retired: a settlement of the intent is found
+    Recovering --> Resettled: look only, observed record appended
+    Resettled --> Retired: abandoned anchor removed
+    Recovering --> Abandoned: recovery stops, both anchors kept
+    Retired --> [*]
+```
+
+_Figure 1. One intent, from anchor to settlement. Recovery makes no change to a subject._
+
+A pass that takes the lock and finds abandoned anchors in the directory recovers every one of them, oldest run first, before it writes an intent of its own. Its own anchor, written at step 1, names the run it is and lists the intents it is about to settle (`recovers`, the `(run, seq)` of each), so that if it stops too, its settlements can be found. For each abandoned anchor:
+
+1. **Find the intent.** Read the one receipt the anchor names. The intent is the `intended` record of the anchor's run for this custody that no `observed` record in that receipt settles. The lock admits one pass at a time, so a run has at most one such record per custody. If there is none, no change was made under the failure model above: the anchor is retired with no settlement, and nothing is concluded about any subject. If the receipt cannot be read, the anchor stays, nothing is retired, and the pass makes no change in the directory.
+2. **Find a settlement.** Step 1 has shown the intent's own receipt holds none (a pass that stopped after step 5 and before step 6 left one there, and its anchor is retired by step 1). So look for an `observed` record whose `of` names the intent in the receipt of any anchor, abandoned or held, whose `recovers` names the intent (an earlier recovery stopped after settling). If one is found, no second settlement is written, and the anchor is retired.
+3. **Otherwise settle.** Look, by Table 5b, for every subject of the intent, and append an `observed` record, with `of` naming the intent, to the recovering run's receipt. Then retire the anchor.
+
+Retiring an anchor removes the abandoned anchor file, and happens only after its settlement is found or written. The search of steps 1 and 2 reads the receipts that anchors name and no others, so it is bounded by the number of anchors in the directory and not by the history.
+
+The invariants, each a case of OG-56:
+
+- An anchor is written before any change and is never overwritten, by its own pass or a later one.
+- Recovery holds the lock before it reads an abandoned anchor.
+- A settlement that exists is recognized, wherever the pass or an earlier recovery stopped.
+- Recovery repeated any number of times, stopped at any step, makes no change to a subject and leaves at most one settlement per intent.
+- Recovery only looks. It does not finish the interrupted deletion and does not restore a part. A pass that goes on to delete or restore what an interrupted pass left under quarantine names does so as a pass of its own, with its own `intended` record first.
+- A settlement written by recovery says what was observed at recovery. It does not say the interrupted pass removed anything.
 
 **Ruled (B9): exact subjects; custody apart from disclosure.** The `intended` record names each subject exactly, in the acting run's receipt, which is custody. A retention policy may instead record counts only (`subject_count`, and the three outcome counts), and then the custody claims narrow: no particular receipt's removal can be established from that record, and a reference to one resolves `unknown`.
 
@@ -621,3 +770,5 @@ The working files are outside the repository (`/tmp/pv-vectors/`). The task that
 - **The generator was not run.** None of the SDL above has been through `bun run generate`, so the directive forms are checked by reading, not by generation. A member required when another is *present* (`inv_derivation` with `inv`) is not expressible with `@parley_vous_when`, which fires on a value. A rule across two sibling objects (`loss.bound` with `coverage.examined`) may be, by a guard at the common parent (Codex 6); it was not tried. `@parley_vous_when` is used more than once on one type in four places here and is not declared `repeatable`. The format `parley-vous-hex` does not exist yet.
 - **Names.** Every member name here is a proposal. None was checked against the generators' naming rules for Rust, TypeScript and Python.
 - **Round 2 shapes.** `ReportedOutcome`, `OutcomeAssessment`, `RequestedAuthority`, `EvidenceManifest`, `EvidenceSource`, `ManifestEntry`, the retention record and Tables 1b, 1c, 3, 3a, 3b and 5a were rewritten on 2026-12-07 after the second review round, which read the version before them. No reviewer has read these.
+- **Round 3 shapes.** `validation.unvalidated`, the terminal `not_interpreted`, the status `not_assessed`, `support`, `RetentionPartOutcome`, the recovery anchor and its procedure, the refusal codes of `RequestedAuthority`, Tables 1d, 3a-i to 3a-iii, 3c, 5b and 5c, and the proposed sentence for spec §3.3 were written on 2026-12-08 to apply the round 3 rulings. The rulings fix what each must achieve; these shapes and names are this file's proposals for achieving it, and the third review round is the first to read them.
+- **The anchor is a file, not a message.** Its content is specified in prose above and has no SDL type. Whether it should have one, so that the generated code reads and writes it, is for T11.
