@@ -10,44 +10,64 @@
 //!    retention: the head must declare `{"op":"delete"}` with a `scope` that is the stream's
 //!    directory or one above it, compared component by component
 //!    ([`HistoryNotRetained::HeadNotInReceipt`], [`HistoryNotRetained::Undeclared`]).
-//! 3. **Only dated segments outside the window.** Only a name of the segment grammar
+//! 3. **Only on a clock inside the calendar.** The clock is read once, when the pass runs, never
+//!    taken from the day the run started; a reading after 9999-12-31 places no window, and
+//!    nothing is deleted ([`HistoryNotRetained::ClockUnusable`]).
+//! 4. **Only dated segments outside the window.** Only a name of the segment grammar
 //!    (`YYYY-MM-DD.jsonl`, a real date) is a segment; anything else in the directory is left
-//!    alone. The window is the run's own day and the `days - 1` days before it, by the day that
-//!    named the run's segment: a segment named for a day before the window is a candidate, the
-//!    run's own never is.
-//! 4. **Never one that may be live, by the filesystem's clock.** A candidate that is not a
+//!    alone. The window is the UTC day of that reading and the `days - 1` days before it: a
+//!    segment named for a day before the window is a candidate, the run's current one never is.
+//! 5. **Never one within the safety margin, by the core's clock.** A candidate named for the day
+//!    of the reading or the day before ([`HISTORY_MARGIN_DAYS`]) is
+//!    spared whatever the window, since every writer places a line by the UTC day of its own `t`
+//!    and a writer whose clock is behind this one by less than a day, or whose append comes less
+//!    than a day after it read the clock, may still be writing it.
+//! 6. **Never one that may be live, by the filesystem's clock.** A candidate that is not a
 //!    regular file (a link, a directory) is spared, and so is one modified within
-//!    [`INCOMPLETE_GRACE_NANOS`] of the run's own segment, both times stamped by the host that
-//!    holds them: a run that started on an older day may still be appending to its segment, and
+//!    [`INCOMPLETE_GRACE_NANOS`] of the run's current segment, both times stamped by the host that
+//!    holds them: a run whose clock is behind may still be appending to an older segment, and
 //!    a clock port that believes it is years ahead cannot expire a segment being written. When
-//!    the run's own segment cannot be looked at, nothing is deleted
+//!    the run's current segment cannot be looked at, nothing is deleted
 //!    ([`HistoryNotRetained::NoOwnSegment`]).
-//! 5. **Oldest first, in the core's order**, whatever order the host listed them in. A segment
+//! 7. **Oldest first, in the core's order**, whatever order the host listed them in. A segment
 //!    another run deleted first is passed over.
-//! 6. **The file deleted is the file judged.** A segment is moved to a name only the pass knows
+//! 8. **The file deleted is the file judged.** A segment is moved to a name only the pass knows
 //!    before it is deleted, and deleted only if it is unchanged there; one that changed goes
 //!    back, and one whose name was taken meanwhile is left under the quarantine name and
 //!    reported (the `quarantine` module). A host without an atomic no-replace rename beneath a
 //!    handle has no retention ([`HistoryNotRetained::Unsupported`]).
-//! 7. **A host error stops the pass** ([`HistoryStop`]): no later segment is touched, and nothing
+//! 9. **A host error stops the pass** ([`HistoryStop`]): no later segment is touched, and nothing
 //!    the error left uncertain is reported as deleted.
-//! 8. **A dry run deletes nothing** and says what a live pass would delete.
+//! 10. **A dry run deletes nothing** and says what a live pass would delete.
 //!
 //! No lock is taken. A decision depends on a segment's name, length and time alone, never on
 //! its contents, and each deletion is of a file moved aside first, so two passes at once can only
 //! both try to move the same name: the second finds it gone, or finds the segment a writer made
 //! again there, which is fresh, and gives it back.
+//!
+//! # What the margin does not cover
+//!
+//! No lock is taken between a writer and retention either, and the margin and the grace period
+//! narrow the window without closing it. A writer that reads its clock, is suspended for longer
+//! than both, and then appends to a segment retention has meanwhile moved aside loses that line;
+//! so does a writer whose clock is wrong by more than a day, behind the clock retention reads, on a
+//! segment the filesystem's times also show unmodified for a day. History retention is therefore
+//! not lossless under concurrency, and is not claimed to be: the stream is a secondary copy, and
+//! the receipt is the record. A guarantee would need a lock that writers and retention share,
+//! which the specification does not define (spec §8).
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use serde_json::{Map, Value};
 
-use super::day::Day;
+use super::day::{Day, HISTORY_MARGIN_DAYS};
 use super::quarantine::{Removed, remove_judged};
 use super::{History, Stream};
 use crate::messages::{ReceiptStep, SchemaRef};
-use crate::port::{DirHandle, EntryKind, Filesystem, FsErrorKind, Randomness, UnixNanos};
+use crate::port::{
+    DirHandle, EntryKind, Filesystem, FsErrorKind, Randomness, UnixMillis, UnixNanos,
+};
 use crate::write::record::Record;
 use crate::write::refusal::Refusal;
 use crate::write::retain::{Declared, INCOMPLETE_GRACE_NANOS, StepWritten};
@@ -69,6 +89,9 @@ pub enum HistoryNotRetained {
     /// ([`Filesystem::supports_rename_in`]), so the file deleted could not be bound to the file
     /// judged. A dry run says so too, as a live pass would.
     Unsupported,
+    /// The clock reads a day outside the supported calendar (after 9999-12-31), so no window can
+    /// be placed: nothing is deleted.
+    ClockUnusable,
 }
 
 /// A segment retention moved aside, found it must not delete, and could not give its name back:
@@ -132,12 +155,13 @@ pub struct HistoryRetained {
     pub step: Option<Result<StepWritten, Refusal>>,
 }
 
-/// Decides and performs retention by day for the run's stream.
+/// Decides and performs retention by day for the run's stream, on the clock's reading `now`.
 pub(crate) fn retain_segments<F: Filesystem, R: Randomness>(
     fs: &mut F,
     randomness: &mut R,
     history: &History,
     declared: &Declared,
+    now: UnixMillis,
 ) -> HistoryRetention {
     let not = HistoryRetention::NotPerformed;
     let Some((stream, dir)) = history
@@ -155,6 +179,11 @@ pub(crate) fn retain_segments<F: Filesystem, R: Randomness>(
     if !fs.supports_rename_in() {
         return not(HistoryNotRetained::Unsupported);
     }
+    // Never clamped to a day that has a name: a reading outside the calendar places no window.
+    let today = Day::of_millis(now.get());
+    if today.segment_name().is_none() {
+        return not(HistoryNotRetained::ClockUnusable);
+    }
     // The reference time is the run's own segment's, stamped by the host that holds the others.
     let own = match fs.metadata_in(dir, &stream.name) {
         Ok(found) if !found.is_link() && found.kind() == EntryKind::File => found.modified(),
@@ -166,7 +195,7 @@ pub(crate) fn retain_segments<F: Filesystem, R: Randomness>(
         spared: Vec::new(),
         stranded: Vec::new(),
     };
-    let stopped = pass.run(fs, randomness, dir, stream, own);
+    let stopped = pass.run(fs, randomness, dir, (stream, today), own);
     let Pass {
         live,
         chosen,
@@ -204,15 +233,16 @@ struct Pass {
 }
 
 impl Pass {
-    /// Walks the segments outside the window, oldest first, and deletes or would delete each
-    /// that is a regular file last modified more than the grace period before the run's own
-    /// segment (`own`). Returns the host error that stopped it, if one did.
+    /// Walks the segments outside the window that ends on `today`, oldest first, and deletes or
+    /// would delete each that is outside the safety margin and a regular file last modified more
+    /// than the grace period before the run's current segment (`own`). Returns the host error
+    /// that stopped it, if one did.
     fn run<F: Filesystem, R: Randomness>(
         &mut self,
         fs: &mut F,
         randomness: &mut R,
         dir: DirHandle,
-        stream: &Stream,
+        (stream, today): (&Stream, Day),
         own: UnixNanos,
     ) -> Option<HistoryStop> {
         let stop = |at: Option<&str>, kind| {
@@ -221,9 +251,10 @@ impl Pass {
                 kind,
             })
         };
-        // The window is the run's own day and the `days - 1` before it; a start below the
-        // calendar leaves nothing older.
-        let from = stream.day.back(stream.days.saturating_sub(1))?;
+        // The window is the clock's day and the `days - 1` before it, the margin the clock's day
+        // and the one before; a start below the calendar leaves nothing older.
+        let from = today.back(stream.days.saturating_sub(1))?;
+        let margin = today.back(HISTORY_MARGIN_DAYS.saturating_sub(1))?;
         let mut names = match fs.list_dir_in(dir, "") {
             Ok(names) => names,
             Err(e) => return stop(None, e.kind()),
@@ -231,8 +262,14 @@ impl Pass {
         // The core's order, whatever the host's: by name, which for this grammar is by day.
         names.sort();
         for name in names {
-            let outside = Day::of_segment(&name).is_some_and(|day| day < from);
-            if !outside || name == stream.name {
+            let Some(day) = Day::of_segment(&name).filter(|day| *day < from) else {
+                continue;
+            };
+            if name == stream.name {
+                continue;
+            }
+            if day >= margin {
+                self.spared.push(name);
                 continue;
             }
             let seen = match fs.metadata_in(dir, &name) {
@@ -315,6 +352,9 @@ impl HistoryRetention {
                     HistoryNotRetained::Unsupported => {
                         "this host has no atomic no-replace rename beneath a held directory, so the segment deleted could not be bound to the segment judged"
                     }
+                    HistoryNotRetained::ClockUnusable => {
+                        "the clock reads a day after 9999-12-31, where the shared history stream's calendar ends, so no window can be placed and nothing is deleted (§8)"
+                    }
                     _ => {
                         "the run's own segment cannot be looked at, so how recently another segment was written cannot be judged by the filesystem's clock"
                     }
@@ -349,7 +389,7 @@ impl HistoryRetention {
             alloc::format!("history retention: would delete {count} segment(s)")
         };
         let mut because = alloc::format!(
-            "the shared history stream keeps {days} daily segment(s), the run's own day included"
+            "the shared history stream keeps {days} daily segment(s), the clock's UTC day included"
         );
         because.push_str(if live {
             "; older segments are deleted whole, since an append-only file with concurrent writers cannot be rewritten safely (§5.1, §8)"
@@ -357,7 +397,7 @@ impl HistoryRetention {
             "; a dry run performs no retention deletion (§4.3)"
         });
         if !spared.is_empty() {
-            because.push_str("; the segments in spared are not regular files, were modified within the last 24 hours by the filesystem's clock, or changed after they were judged, so a writer may still be appending to them");
+            because.push_str("; the segments in spared are of the clock's day or the day before (the safety margin), are not regular files, were modified within the last 24 hours by the filesystem's clock, or changed after they were judged, so a writer may still be appending to them");
         }
         if !stranded.is_empty() {
             because.push_str("; the segments in stranded changed after they were judged and their names were taken meanwhile, so each is left whole under its quarantine name and not deleted");

@@ -576,6 +576,14 @@ so creation and deletion are distinguishable and nothing a program does to the f
 undeclared. Bookkeeping is observable behaviour, not an exemption; it cannot cover a mutation the
 command was asked to make.
 
+**Declared before performed.** A program declares a bookkeeping effect before it performs it.
+Placement is the one exception the order forces: the receipt head is the receipt's first line, so
+the receipt, its directory and the local ignore file (§5.2) exist before the head that declares
+them can be written. Any other bookkeeping, a directory for the history stream (§8) included, is
+performed only once the head that declares it is in the receipt. This paragraph is a draft under
+Unreleased in the changelog
+([flyingrobots/parley-vous#369](https://github.com/flyingrobots/parley-vous/issues/369)).
+
 `secrets` names the arguments, environment variables and credential sources whose values are secrets
 (§5.3): an argument by its flag, a variable by its name, and a file or other implicit source by a
 logical name such as `netrc` or `keychain:github`. It is part of the same declaration, so a caller
@@ -1217,6 +1225,45 @@ projection is a view of it.
 Unlike a repository-scoped activity log, the shared stream spans tools, repositories, agents and
 people, so a session can see that one agent was working here while another worked there, on one
 timeline.
+
+**Segments, days and their limits.** The Rust core's writer (`crates/parley-vous-core`) does the
+following, and a program that writes the stream is expected to do the same. This paragraph and the
+next three are a draft under Unreleased in the changelog
+([flyingrobots/parley-vous#369](https://github.com/flyingrobots/parley-vous/issues/369), the
+owner's ruling of 2026-12-05).
+
+- **One segment per UTC day.** The stream is a directory of daily segments, each named
+  `YYYY-MM-DD.jsonl` for a UTC day of the proleptic Gregorian calendar. A line goes to the segment
+  of the UTC day of its own `t`, decided again at every append and never cached from the day the
+  run started: a run that crosses midnight UTC continues in the next day's segment.
+- **The calendar ends at 9999-12-31.** A `t` after that day has no segment. It is never clamped,
+  wrapped or truncated to a day that has one, and no name is made up for it: the line it times and
+  the rest of the run are not placed on the stream, which a `history.unavailable` warning says, and
+  retention on a clock that reads such a day deletes nothing and records why in a `receipt.step`.
+  Neither affects the receipt. Since `t` is never negative (§1.3), segments start at 1970-01-01.
+
+**Placement is declared, then performed.** The stream is bookkeeping (§4.3): the head declares
+`create`, `append` and `delete` beneath the stream's directory, and a missing directory is created
+only once that head is in the receipt. The bootstrap line's `paths.history`, which is the writer's
+own member of the open `paths`, names the segment the run means to start in: an intended
+placement, not a confirmed delivery. A stream that then cannot be created, held open or written is
+a `history.unavailable` or `history.write_failed` warning after the head, as a receipt fallback is
+said after the fact (§5), and never a failure of the run.
+
+**Retention has a safety margin and a stated clock basis.** Retention keeps a number of daily
+segments counted back from the UTC day of the clock's reading taken when retention runs, never the
+day the run started, and deletes older segments whole. Two guards stand beside that window. By the
+program's wall clock, the segment of the day it reads and of the day before are never deleted,
+whatever the window: a writer whose clock is behind by less than a day, or whose append comes less
+than a day after it read the clock, may still be writing them. By the filesystem's own modification
+times, a segment modified within 24 hours of the segment the run is writing is never deleted.
+
+**What the margin does not cover.** No lock between writers and retention is defined, and none is
+implied. A writer suspended between reading its clock and appending for longer than both guards,
+or one whose clock is wrong by more than a day, can lose a line to retention that moved its segment
+aside. Concurrent history retention is therefore not lossless, and no program should claim it is:
+the stream is a secondary copy, and the receipt is the record. A guarantee would need a
+synchronization contract between writers and retention, which this version does not define.
 
 ---
 

@@ -91,7 +91,8 @@ fn opted_in_history_declares_the_segment_and_retires_old_days_before_the_handler
     let head: Value =
         serde_json::from_slice(receipt.split(|&v| v == b'\n').next().unwrap()).unwrap();
     let effects = head["effects"]["bookkeeping"].as_array().unwrap();
-    assert!(effects.contains(&json!({"op":"append","scope":file})));
+    assert!(file.starts_with("/work/history/"));
+    assert!(effects.contains(&json!({"op":"append","scope":"/work/history/"})));
     assert!(effects.contains(&json!({"op":"delete","scope":"/work/history/"})));
     assert!(w.fs.0.metadata(old).is_err());
     assert!(
