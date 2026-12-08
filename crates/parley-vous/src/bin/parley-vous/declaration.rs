@@ -3,7 +3,7 @@
 //! The `emits` of each command are exactly the lines the core's read writes for it, on stdout
 //! and stderr (`docs/topics/parley-read/core-query.md` step 3, `core-digest.md` step 8 and the
 //! decline, `core-drilldown.md` step 3): its bootstrap line, the query record, the `lens` of a
-//! read, the read's `read.beyond_reader_limit` warning, and `end`. `errors` is left to the
+//! read, the read's `read.beyond_reader_limit` and `read.source_unreadable` warnings, and `end`. `errors` is left to the
 //! writer's own two, `parley-vous.error` (a decline, receipts that cannot be located, a failed
 //! sink) and `parley-vous.startup.failed`, which every command can produce.
 

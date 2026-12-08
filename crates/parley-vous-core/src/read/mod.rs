@@ -120,7 +120,7 @@ pub use rank::{
     run_outcomes, tool_owned,
 };
 pub use replay::{Lookup, Replay, ReplayReason, Ruling};
-pub use respond::BEYOND_LIMIT_WARNING;
+pub use respond::{BEYOND_LIMIT_WARNING, SOURCE_UNREADABLE_WARNING};
 pub use scan::READER_DEPTH_LIMIT;
 pub(crate) use scan::{RESERVED_KEYS, Seg};
 pub use validate::{SchemaRef, UnvalidatedWhy, Validation, Validator};
