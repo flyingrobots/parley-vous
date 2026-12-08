@@ -1,6 +1,6 @@
 # ADR 0010: Adopt Observer Geometry compatibility as foundational evidence semantics
 
-- **Status:** **Proposed.** Not accepted. The owner has stated an intent to accept (P4, 2026-12-07) after the second review round is resolved and the exact revision is ratified
+- **Status:** **Proposed.** Not accepted. The owner has stated an intent to accept (P4, 2026-12-07) once review is resolved and the exact revision is ratified. Three review rounds and four rounds of rulings are recorded below; ratification has not been given
 - **Date:** 2026-12-07
 - **Decision owner:** James Ross
 - **Would accept:** [RFC 0001, Editor's edition as reconciled](../rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md)
@@ -38,7 +38,7 @@ The original RFC reports that the 17 `parley-vous.*` schemas remain drafts, whil
 
 ## Decision
 
-**Adopt option A, as amended, and accept RFC 0001 — Editor’s edition as the normative architectural direction of Parley-vous.** **[Δ]** This is the decision proposed. It is not made until the owner ratifies it, The owner ruled on the choices returned inside it on 2026-12-07 ([round 2](../rfc/0001-decisions.md#round-2-rulings)); three questions that applying them raised are open (U1 to U3).
+**Adopt option A, as amended, and accept RFC 0001 — Editor’s edition as the normative architectural direction of Parley-vous.** **[Δ]** This is the decision proposed. It is not made until the owner ratifies it. The owner ruled on the choices returned inside it in [round 2](../rfc/0001-decisions.md#round-2-rulings) (2026-12-07) and in rounds [3](../rfc/0001-decisions.md#round-3-rulings) and [3.5](../rfc/0001-decisions.md#round-35-rulings) (2026-12-08). One point is open, [V1](../rfc/0001-decisions.md#open-after-round-35): what establishes that the `local-user` policy applies.
 
 All twelve core rules C1–C12, including the Law of Non-Overstatement, are mandatory semantic commitments. A component MUST claim only what its admitted evidence, observation scope and applicable authority justify. Where lawful disclosure prevents explaining a material limitation, the dependent claim must be weakened or withheld.
 
@@ -151,7 +151,23 @@ The owner ruled on the five questions and three approvals then open: approve wit
 - **One sentence of the Editor's edition is amended by the owner.** An unestablished snapshot prevents a snapshot-relative completeness claim; listing-relative completeness may be established independently, provided the listing basis and the snapshot limitation accompany the claim (U4).
 - **The Law of Non-Overstatement is read as three obligations**: non-amplification, non-substitution, and conservation of material limitations. "Unknown" is a claim, written only when its rule yields it (R1).
 - **The retention lock becomes a recovery anchor** kept until settlement, with recovery specified as a state machine and outcomes observed part by part (U5).
+- **An error with no terminal record is failure reported, not termination shown.** The reported terminal is `none_in_window` and the assessment `failed`, with the error record named as its support. The error is evidence that the run reported an unrecovered failure, and not that the process terminated or which effects occurred (U3).
 - **Review has an exit criterion.** A finding blocks ratification when it is a contradiction between normative requirements, an unspecified legal wire state, an unsupported guarantee, an authority or privacy violation, or a missing release-critical verification mechanism. Implementation detail with established semantics goes to its execution task; editorial preference does not block; an optional future capability is deferred (R3).
 - The fixture-signing defect is filed on its own as #537 and is no part of this decision.
 
 Nothing in round 3 removes the release gate, and nothing in it authorizes the gated implementation, a schema freeze, a release, or filing the gated tasks.
+
+### Round 3.5 and the third review round, 2026-12-08
+
+Two independent reviews of the round 3 text (commit `22732d5b`) found it not ready for ratification, and the owner, reading the same commit, ruled on the eight shapes round 3 had added: approve the direction, six sound with qualifications, two to reconcile. This record stays **Proposed**. The rulings are in the [decisions file](../rfc/0001-decisions.md#round-35-rulings) and every finding's disposition is in the [reconciliation report](../rfc/0001-reconciliation.md#third-review-round). As they bear on this decision:
+
+- **Retention's contract is a set of invariants.** The recovery procedure of round 3 could settle one intent twice. The contract is now eleven invariants, each to be decided by an interruption-injected test; the procedure is a reference design. Not finding an intent is distinct from being unable to look: an anchor or receipt that cannot be read authorizes neither retirement nor deletion. No exact outcome is recovered from a count.
+- **Outcome is decided by two total tables.** Unsupported evidence erases neither an established conflict nor a recognized invalid status, and an established failure does not degrade because an accompanying record is at a version the reader lacks.
+- **A policy block is a known gap only where it is established.** Narrowing, a unit outside the authorized scope, an established examination that policy blocked, and a block that cannot be established are four cases with four answers, and no entry depends on a fact the policy forbids disclosing.
+- **The three authority refusals precede acquisition** at every released entry point that lists, opens or probes a source.
+- **The sentence for spec §3.3 is approved**, to be applied with the gated specification revision.
+- **F1 to F16 are unchanged.** No obligation and no case was added.
+
+One point about authority came from the review after the owner's message and is returned, not decided: what establishes that `local-user` applies (V1).
+
+Nothing in round 3.5 authorizes the gated implementation, filing the gated tasks, a schema freeze, a release, or accepting this record.

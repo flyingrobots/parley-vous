@@ -1,6 +1,6 @@
 # RFC 0001: decisions
 
-Status: **D1 to D14 and the round 2 choices are ruled; U1 to U5 and R1 to R3 were ruled in round 3 on 2026-12-08. No question is open; the third review round and the owner's ratification remain.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
+Status: **D1 to D14 and the round 2 choices are ruled; U1 to U5 and R1 to R3 were ruled in round 3 on 2026-12-08. The eight shapes round 3 added were ruled in round 3.5. One point is open (V1); a focused re-review and the owner's ratification remain.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
 
 ADR 0010 is still **proposed**. A ruling below records what the owner chose among the options asked; it does not ratify the ADR, freeze a schema, or authorize filing or implementation.
 
@@ -314,9 +314,9 @@ _Table 4. The owner's exit criterion for review._
 
 Materially changed normative contracts are re-reviewed; the architecture is not reopened over a prose correction. When no material finding is unresolved, the exact reviewed revision goes to the owner for ratification.
 
-### What applying round 3 added that the owner has not seen
+### What applying round 3 added (ruled in round 3.5)
 
-Each of these is this reconciliation's way of meeting a ruling, not the ruling. The third review round reads them, and the owner ratifies or changes them with the revision:
+Each of these was this reconciliation's way of meeting a ruling, not the ruling. The owner reviewed all eight in [round 3.5](#round-35-rulings); the list is kept as it was put.
 
 - `validation.unvalidated` on the lens, as the place where an interpretation limit survives (R1).
 - The terminal `not_interpreted` and the reason `records_not_interpreted` (R1).
@@ -326,3 +326,38 @@ Each of these is this reconciliation's way of meeting a ruling, not the ruling. 
 - The anchor's content (the run and its receipt, and the intents it recovers) and the name `.retention.lock.abandoned.<run>`. The approved option said the lock would hold the `(run, seq)` of the intended record; it holds the run and the receipt instead, because a recovering pass cannot state its own intent's `seq` when the anchor is written and the anchor is never rewritten (U5).
 - `not_permitted` moved from the kinds that leave `examined` at `whole` to the kinds that make it `partial`, because the unit was never opened (R1, making Table 3a honest).
 - The wording of the sentence for spec §3.3 (U3).
+
+## Round 3.5 rulings
+
+The owner reviewed the eight shapes above on 2026-12-08, reading the contracts file at `22732d5b` (blob `edcae61b`): **approve the direction; six sound with qualifications, two to reconcile before ratification.** F1 to F16 are not expanded and the architecture is not reopened. ADR 0010 stays **proposed**; no gated implementation, task filing, schema freeze, release or ratification is authorized.
+
+| # | Shape | Ruling | What it requires |
+| --- | --- | --- | --- |
+| 1 | `validation.unvalidated` | **Approve, qualified** | Say whether it counts distinct record occurrences or acquired copies; duplicates must not inflate it. `0` does not establish protocol conformance. A count is enough for this release because affected derived claims carry their own limitations |
+| 2 | `not_interpreted` terminal | **Approve the vocabulary; enhance Table 3b** | An unsupported terminal must not erase an established conflict, and a recognized invalid status must not become indistinguishable from an unsupported version. Test the mixed cases. Conflicting terminals with no usable numeric status must be representable. No new outcome calculus: make the table total |
+| 3 | `not_assessed` as a status | **Approve as written** | None |
+| 4 | Assessment `support` | **Approve, qualified** | Narrowly scoped, not a proof calculus. Say whether it is a sufficient witness or an exhaustive list: it is sufficient evidence for the named assessment, not a related record. References stay subject to disclosure; where a needed witness cannot accompany the claim, C10's weakening or withholding applies |
+| 5 | Three refusal codes | **Approve as written** | All three precede acquisition and depend on nothing the caller is unauthorized to observe |
+| 6 | Recovery anchor names run and receipt | **Approve the shape; reconcile the recovery contract** | Absent intent is distinct from being unable to establish one: a malformed anchor, an unreadable receipt or a material interpretation failure authorizes neither retirement nor destruction. Resolve counts-only recovery: a protected exact plan where lawful (preferred), or outcomes that stay unknown; never exact recovery from a count; no new storage subsystem. Protect the evidence recovery depends on from retention. Give the anchor an internal, versioned decoding and validation contract; the codec is an execution choice. Keep the process-crash model and idempotence |
+| 7 | `not_permitted` implies partial | **Approve, subject to the scope distinction** | Narrowing is `authority.narrowing`; a unit outside the authorized scope is not in the ledger; an established in-scope examination blocked by policy is `not_permitted`; where blocking cannot be established, the unknown posture. An entry never depends on a fact the policy forbids disclosing. Test noninterference |
+| 8 | The sentence for spec §3.3 | **Approve** | Apply it with the gated specification revision, not as an isolated edit |
+
+_Table 5. Round 3.5._
+
+Process, as the owner set it: fold these into the dispositions of the third review round; classify implementation detail under its execution task; re-review the normative contracts that changed materially, not every editorial correction; open a document-only follow-up draft pull request; return the exact reviewed revision with findings, dispositions, task drafts, DAG and traceability; and record the example-checker failure accurately, with gate commands that propagate the checker's own exit status.
+
+The owner's direction on retention: once the recovery invariants are unambiguous, stop debating the machinery in prose, and let interruption-injected tests exercise the state machine in its authorized implementation task. The contracts file now states the invariants as the contract and the procedure as a reference design.
+
+## Open after round 3.5
+
+One point is returned. It came from the third review (adversarial 11), after the owner's round 3.5 message, and it is about authority, so it is not decided here.
+
+**V1. What establishes that `local-user` applies.** U2 says the host must establish that the selected policy applies, and approves `authority.policy_not_applicable` for when it cannot. Nothing says what establishes it. Without that, either the refusal never fires and naming the policy is the whole grant, or its conformance case (OG-51) cannot be written. The case U2 was ruled on is live here: today the shared stream's location can come from an environment variable, which an agent or a service passes to whatever it launches.
+
+- a. `local-user` applies when the admitted sources are named by the caller with the read, or by a configuration file the user owns at the reader's documented path. A source named only by an inherited environment variable does not establish it, unless such a file opts in to that variable.
+- b. As a, with no opt-in: the environment never names a source.
+- c. The environment may name sources in the first release, stated as a limitation of `local-user`.
+
+Recommended: a. It keeps an existing way of working available to a user who chooses it in a file they own, and by default closes the case U2 named. Option c would make the third refusal unreachable in practice.
+
+Answer:

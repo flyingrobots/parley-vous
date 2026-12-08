@@ -1,6 +1,6 @@
 # RFC 0001: reconciliation report
 
-Status: **report**, 2026-12-07. This is deliverables 1 and 2 of the reconciliation assignment: the Editor's edition of [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md) and [ADR 0010](../adr/0010-observer-geometry-compatibility.md) checked against the repository and the research sources, and the findings of two independent reviews with a disposition for each. It changes no schema, spec text or code.
+Status: **report**, 2026-12-07, with rounds 2 and 3 and the [third review round](#third-review-round) (2026-12-08) appended. This is deliverables 1 and 2 of the reconciliation assignment: the Editor's edition of [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md) and [ADR 0010](../adr/0010-observer-geometry-compatibility.md) checked against the repository and the research sources, and the findings of two independent reviews with a disposition for each. It changes no schema, spec text or code.
 
 Everything was checked at `origin/main` `e0551efa`. The branch `og-compat-rfc` differs from it only in documents.
 
@@ -15,6 +15,8 @@ Everything was checked at `origin/main` `e0551efa`. The branch `og-compat-rfc` d
 - [Review findings and dispositions](#review-findings-and-dispositions)
 - [What was not checked](#what-was-not-checked)
 - [Round 2 reviews](#round-2-reviews)
+- [Round 3](#round-3)
+- [Third review round](#third-review-round)
 
 ## Summary
 
@@ -349,3 +351,74 @@ _Table R3-1. Shapes proposed in applying round 3._
 - **The spec was not edited.** The ruling says to add the clarification to §3.3. The sentence is written in the contracts file and assigned to T8c. Editing `spec/parley-vous-v0.3.md` is a protocol change with a version, and the same ruling says no gated implementation is authorized; the two were read together as "specify it now, apply it with the gated work". If the owner meant the spec edit to happen now, that is one sentence and a spec version decision.
 - **No command-line syntax was chosen** for naming the policy. The ruling leaves it open.
 - **No SDL was generated.** The round 3 shapes are checked by reading, as every shape in the contracts file is.
+
+## Third review round
+
+Both reviewers read commit `22732d5b` on 2026-12-08, under the exit criterion the owner set in round 3 (R3): a finding blocks ratification when it is a contradiction between normative requirements, an unspecified legal wire state, an unsupported guarantee, an authority or privacy violation, or a missing release-critical verification mechanism. Implementation detail with established semantics goes to its execution task; editorial preference does not block; an optional future capability is deferred.
+
+**Neither reviewer found that revision ready.** Codex returned 16 findings, 15 marked blocking and 1 execution. The adversarial review returned 15, 13 marked blocking, 1 execution, and 1 holding three blocking contradictions and five editorial items. The reviewers were right. The defects were in what this reconciliation wrote to apply round 3, not in the rulings.
+
+While those reviews ran, the owner read the same commit and ruled on the eight shapes round 3 had added ([round 3.5](0001-decisions.md#round-35-rulings)), and directed that the rulings be folded into these dispositions, that F1 to F16 not be expanded, and that implementation detail be classed under its execution task. The dispositions below do both at once. Where the owner's ruling and a reviewer's proposed remedy differ, the ruling was followed and the difference is stated.
+
+The text that carries the dispositions was written after both reviews and has been read by neither reviewer as a whole. The focused re-review the owner asked for, of the contracts that changed materially, is recorded [below](#the-focused-re-review).
+
+### Codex: protocol and implementation
+
+| # | Finding | Class | Disposition |
+| --- | --- | --- | --- |
+| 1 | Superseded instructions still sat in operative text: unqualified "durable" in C8, F15 and OG-11; C8's example with `removed` and a bare `of`; C4's "a function of the effective policy alone"; ADR 0010's opening | Contradiction | **Fixed.** Each is rewritten or marked with the ruling that changed it; C8's example follows the U1 and U5 contract; C4's fixed-variant rule is limited to the withholding decision; the ADR's opening is corrected |
+| 2 | Table 3a's producer rule and the surrounding prose gave different results (`not_permitted` with unknown inventory; a future quantity) | Contradiction | **Fixed.** Table 3a-iv gives the four policy cases the owner ruled (round 3.5, 7); Table 3a-v gives a consumer's fallbacks; the prose that disagreed is removed |
+| 3 | The ledger could state a known gap of zero, carry a count on `not_permitted`, and overlook a quarantined bundle | Unspecified wire state | **Fixed.** `count` is at least 1; a count beside `unknown` or on `not_permitted` is refused by a reader check; a quarantined bundle is `unavailable`, unit `receipt` |
+| 4 | U4's carry rule could keep a scope label and drop the scope | Unsupported guarantee | **Fixed.** The claim travels with its coordinates: scope, basis, `stable`, sources, the window or the ids, the authority, a non-zero `unvalidated`; or a reference to the lens record that holds them |
+| 5 | Table 3b conflated unsupported with invalid evidence and suppressed independent testimony | Contradiction | **Fixed**, as the owner required (round 3.5, 2). Table 3b-i names four states of a record; Tables 3b-ii and 3b-iii are each total. An unread terminal is named in `unread` beside whatever else is reported |
+| 6 | The outcome matrix was incomplete (conflicts with no usable status; `code: 3`; `support` cardinality); the plan's ranking line disagreed with the contract; the sentence for §3.3 leaves "did not finalise" standing; lifecycle contradictions unchecked | Unspecified wire state; one part not taken | **Fixed** for the matrix: `codes` may be empty, `3` is refused by a reader check, `support` is the records the applied row names. The plan's ranking line now follows the contract. **Returned to the gated specification revision:** Codex's point that §3.3's existing "did not finalise" claims more than a partial capture supports. The owner approved the new sentence as it is, so this is noted beside it and not decided. **Not taken:** a check for a record after `end`. That is a defect of the capture against §3.3, and belongs to the doctor's verdict (T9), not to the outcome rule |
+| 7 | `validation.unvalidated` did not define what it counts | Unspecified wire state | **Fixed**, as the owner required (round 3.5, 1): distinct `(run, seq)` occurrences among protocol-id records left partial under §4.5; written only by a validating read; `0` is not conformance |
+| 8 | Recovery could write two settlements | Contradiction | **Fixed.** Invariants 5 and 6: a settlement that exists is recognized wherever an anchor present can lead to it, and an anchor is not retired while another's settlement is reachable only through it |
+| 9 | The anchor did not identify one pass, and `recovers` could not be known when the anchor was written | Contradiction | **Fixed.** `recovers` is gone. The anchor carries a `pass` token that the intent repeats; invariant 7 keeps the receipts recovery depends on |
+| 10 | Table 5c promised states that cannot exist at its stop points | Unsupported guarantee | **Fixed.** The table is rewritten by what is held after the stop, and a held complete line counts whatever the append reported |
+| 11 | Table 5b could not find every quarantined part | Missing verification mechanism | **Fixed.** Parts are found by one listing of the custody directory for the quarantine-name patterns, history's included; differing copies give `unknown` |
+| 12 | Counts-only retention could not recover by the stated algorithm; wire acceptance rules incomplete | Unsupported guarantee | **Fixed**, by the second of the owner's two lawful options (round 3.5, 6). Invariant 11: a count is never recovered into subjects; the settlement is every subject `unknown`. Table 5d states the legal members of each record. The first option, a protected exact plan, would be a new storage subsystem, which the ruling excludes |
+| 13 | U2's release boundary and refusal form were open | Authority | **Fixed** for the boundary (every released entry point that lists, opens or probes) and the order of the three refusals. The carrier is **execution** (T8b); round 3's "an ordinary protocol `error`" went past the ruling and is withdrawn. What establishes that `local-user` applies is **returned to the owner** (V1) |
+| 14 | Extension promises needed a decision before freeze (`quantity` and `count`; `stable`; `origin`, `effect`) | Contradiction | **Fixed.** The guard requires `count` with `exact` and forbids nothing; `stable: unknown` is tied to the absence of a mechanism, not to the release; the two fallbacks follow Table 1d; Table 1e states what each closed set costs later |
+| 15 | Matrix rows did not require the evidence their cases claim | Missing verification mechanism | **Fixed** in the task plan: a named witness for OG-51, OG-60, OG-61 and OG-64; T17 depends on T8b and runs the installed command; T16 inventories shipped retention wording |
+| 16 | The ranking, doctor and retention code paths need the planned changes | Execution | **T8c, T9, T11**, as the reviewer classed it. The contracts cite the paths |
+
+_Table R4-1. Codex, third round._
+
+### Adversarial: Observer Geometry, epistemics, authority, privacy
+
+| # | Finding | Class | Disposition |
+| --- | --- | --- | --- |
+| 1 | Ordering anchors by run age lets two settlements be written | Contradiction | **Fixed.** Invariants 5 and 6 hold in any order of anchors; the T11 test takes them in every order |
+| 2 | `recovers` cannot be known at creation; an empty or partial anchor is undefined | Contradiction; unspecified state | **Fixed.** `recovers` is gone. An anchor that does not decode is an obstruction (invariant 2): nothing is retired and nothing deleted. How the anchor is created whole is T11's |
+| 3 | `evidence.identity` under a withholding policy leaked or had no legal value | Privacy | **Fixed.** Two policy modes: disclosure gives `identified` or `unidentified` by fact; withholding gives `withheld` always. The surviving sentences are qualified |
+| 4 | `not_permitted` asserts a known gap where no unit may have been affected | Non-substitution | **Fixed by the owner's ruling**, which differs from the reviewer's remedy. The reviewer proposed `unknown` always. The owner ruled four cases (round 3.5, 7): `not_permitted`, and so `partial`, only for an established in-scope examination that policy blocked; the unknown posture where that cannot be established; never an entry that depends on a forbidden fact. The reviewer's scenario is the fourth case |
+| 5 | Drill-down outcomes had no ledger rows, so an unopened or missing record could read `whole` | Unspecified wire state | **Fixed.** `over_budget`, `run_not_found` and `seq_not_found` are `unavailable`, unit `record` |
+| 6 | An invalid terminal record read as no terminal | Unspecified state | **Fixed.** Table 3b-i's recognized-unusable state; an invalid error record is not read as absent |
+| 7 | An unread record beside a usable `end` degraded an established failure | Retreat to unknown | **Fixed.** A usable `end` is transcribed with the unread record named beside it; an `end` of `2` or `4` is `failed` whatever the error records are |
+| 8 | Reference resolution: `unknown` named where the vocabulary has none; an uninterpreted binding read as `unresolved`; `not_retained` undefined | Unspecified wire state | **Fixed.** `binding_not_interpreted` is added; B9 and OG-52 say `unresolved`; `not_retained` is an `observed` record whose receipt part is `observed_absent` |
+| 9 | A counts-only retention record on a shared channel discloses the count that was withheld | Privacy | **Fixed.** No retention record goes, in any form, to a channel where a subject could not be disclosed |
+| 10 | A summary could drop a non-zero `unvalidated` | Conservation of limitations | **Fixed.** It is in the carry set and the rendering |
+| 11 | Nothing says what establishes that `local-user` applies | Authority | **Returned to the owner (V1).** It is the owner's to rule; a recommendation is recorded |
+| 12 | A receipts pass could delete the receipt a history anchor names | Unsupported guarantee | **Fixed.** Invariant 7, in any custody the writer manages |
+| 13 | Recovery of a counts-only intent | Execution | **Fixed as a rule, tested in T11.** Invariant 11 |
+| 14 | `origin`'s fallback contradicted Table 1d | Contradiction | **Fixed** |
+| 15 | Superseded statements: Δ3, Δ26, OG-43; unqualified "durable"; stale headers | Contradiction; editorial | **Fixed**, the editorial items included |
+
+_Table R4-2. Adversarial, third round._
+
+### What the dispositions rest on
+
+- **Retention is now eleven invariants, not a procedure.** The owner's direction was to stop arguing the machinery in prose once the invariants are unambiguous and to let interruption-injected tests exercise it. The contracts file states the invariants as the contract and keeps one procedure as a reference design. Whether the invariants are complete is a claim no test has examined; T11's tests are where it is decided.
+- **Nothing here was generated or run.** The shapes are checked by reading. Tables 3a-iv, 3a-v and 3b-i to 3b-iii are claimed total by enumeration on paper, and the decision-table corpus (OG-58, T4) is what will show it.
+- **F1 to F16 did not grow.** No case was added in this round; OG-06, OG-48, OG-51, OG-52, OG-56 and OG-58 to OG-62 were reworded to carry the fixtures the dispositions need.
+
+### A failing check that was pushed
+
+On 2026-12-08 commit `c50f2ed1`, which applied the round 3 rulings, was committed and pushed with `bun run check` failing. The contracts file held a JSON fragment in a fence without the `illustrative` label, and the example checker rejects that. The check had been run as `bun run check | tail`, and the status read was the status of `tail`, which was `0`. The failure was found on the next run, and commit `22732d5b` labelled the fragment; that commit, with the check passing, is the one both reviewers and the owner read. No reviewer read `c50f2ed1`.
+
+What changed: the checker is run with its own status captured (`bun run check > log 2>&1; echo $?`), never through a pipe, and the task plan's T16 now requires every gate command in a release evidence report to be recorded with the checker's own exit status.
+
+### The focused re-review
+
+Not run at the commit that adds this section. It reads that commit, and its findings and dispositions are appended in the commit after it.
