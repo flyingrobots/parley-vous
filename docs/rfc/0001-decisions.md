@@ -1,6 +1,6 @@
 # RFC 0001: decisions
 
-Status: **D1 to D14 and the round 2 choices are ruled; U1 to U5 and R1 to R3 were ruled in round 3 on 2026-12-08. The eight shapes round 3 added were ruled in round 3.5. One point is open (V1); a focused re-review and the owner's ratification remain.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
+Status: **D1 to D14 and the round 2 choices are ruled; U1 to U5 and R1 to R3 were ruled in round 3 on 2026-12-08. The eight shapes round 3 added were ruled in round 3.5. Two points are open (V1, V2). The focused re-review has run and its findings are applied; the text with those fixes is unreviewed, and the owner's ratification remains.** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
 
 ADR 0010 is still **proposed**. A ruling below records what the owner chose among the options asked; it does not ratify the ADR, freeze a schema, or authorize filing or implementation.
 
@@ -350,7 +350,7 @@ The owner's direction on retention: once the recovery invariants are unambiguous
 
 ## Open after round 3.5
 
-One point is returned. It came from the third review (adversarial 11), after the owner's round 3.5 message, and it is about authority, so it is not decided here.
+Two points are returned. Both came from review after the owner's round 3.5 message. V1 is about authority, so it is not decided here; V2 is a shape written to close a finding, for confirmation.
 
 **V1. What establishes that `local-user` applies.** U2 says the host must establish that the selected policy applies, and approves `authority.policy_not_applicable` for when it cannot. Nothing says what establishes it. Without that, either the refusal never fires and naming the policy is the whole grant, or its conformance case (OG-51) cannot be written. The case U2 was ruled on is live here: today the shared stream's location can come from an environment variable, which an agent or a service passes to whatever it launches.
 
@@ -359,5 +359,14 @@ One point is returned. It came from the third review (adversarial 11), after the
 - c. The environment may name sources in the first release, stated as a limitation of `local-user`.
 
 Recommended: a. It keeps an existing way of working available to a user who chooses it in a file they own, and by default closes the case U2 named. Option c would make the third refusal unreachable in practice.
+
+Answer:
+
+**V2. A run's outcome when its terminal record may not be named.** This came from the focused re-review (Codex O2). `reported.source` and `reported.unread` are required, so a policy that forbids disclosing one of those references leaves no lawful `reported`. C10 gives two arms, weaken or withhold, and weakening does not remove a required reference. The contracts file now says: under such a policy no `runs[]` entry is written for that run, in every answer to that query, whatever the records hold. It is a shape the owner has not seen, in the same position the eight of round 3 were.
+
+- a. Withhold the run's entry, as written.
+- b. Make `source` and `unread` optional, with a stated marker that a reference was withheld.
+
+Recommended: a. No policy in the first release forbids these references, so the rule costs nothing now, and b adds a legal wire state to `ReportedOutcome` for a capability nobody has specified.
 
 Answer:

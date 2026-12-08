@@ -421,4 +421,31 @@ What changed: the checker is run with its own status captured (`bun run check > 
 
 ### The focused re-review
 
-Not run at the commit that adds this section. It reads that commit, and its findings and dispositions are appended in the commit after it.
+Both reviewers read commit `39899847` on 2026-12-08, scoped to the five contracts that changed materially: retention, outcome, loss and coverage, `evidence.identity`, and the authority refusals. **Both returned NOT READY**, on defects much narrower than the third round's: Codex 11, all marked blocking; the adversarial review 3 blocking and 6 execution. Neither found a way to settle an intent twice or lose a locator while every invariant is obeyed, given their fixes; neither found a gap in Tables 3b-ii, 3b-iii, 3a-ii or 3a-iii; both found the refusals sound; and the adversarial review confirmed that the claimed fix for each of its fifteen earlier findings is in the text, V1 apart.
+
+Codex also read back its own earlier findings and judged seven of them (1, 2, 5, 8, 10, 11, 12) only partly closed, each by one of the findings below. Table R4-1's "Fixed" for those seven was therefore too strong at `39899847`, and is true only with the changes of this section.
+
+| # | Finding | Class | Disposition |
+| --- | --- | --- | --- |
+| Codex R1 | Nothing required a recovery settlement to be written where invariant 5 searches | Unsupported guarantee | **Fixed.** A settlement is appended only to the receipt the settling pass's own anchor names |
+| Codex R2 | Invariant 6, read literally, forbade retiring an anchor whose own settlement is in its own receipt | Contradiction | **Fixed.** The guard is stated as what must still be reachable after the anchor is gone |
+| Codex R3; adversarial E3 | Table 5b-i could match two rows or none | Unspecified state | **Fixed.** First match over the whole listing; a differing copy or an uncheckable commitment gives `unknown` before presence is considered |
+| Codex R4 | C8 and OG-11 disagreed with Table 5c on when custody is settled | Contradiction | **Fixed.** Both follow the held-record test |
+| Codex R5 | `persisted` both required and "absent reads as unknown"; an `observed` naming a held record of the wrong kind | Contradiction | **Fixed.** Required; only an unknown present value falls back. The orphan reading is for an unheld record; a held record that is not an intent makes the line invalid |
+| Codex O1; adversarial B2 | A record whose copies disagree, one of them invalid, met two states | Unspecified wire state | **Fixed.** Copy disagreement is decided first |
+| Codex O2 | A policy that forbids disclosing `reported.source` left no legal `reported` | Privacy; unspecified state | **Fixed, with a shape the owner has not seen.** No `runs[]` entry is written for that run under that policy, in every answer, whatever the records hold. `support_withheld` stays for `support` alone |
+| Codex L1 | A source that cannot be listed had no ledger disposition | Unspecified wire state | **Fixed.** No entry; `coverage.inventory: unknown` is the whole disposition |
+| Codex L2 | The fixed policy marker contradicted "an entry states that something was affected"; C3's superseded Δ11 sentence stood | Contradiction | **Fixed.** The count description is qualified; Δ11 is marked superseded by Table 3a-iv |
+| Codex L3 | OG-58 rejected a result Table 3a-v allows | Contradiction | **Fixed.** OG-58 states examination and bound separately |
+| Codex I1 | Table 0a still admitted a status-only mode for `unidentified` | Privacy | **Fixed** |
+| Adversarial B1 | Carriage "by a reference to the lens record" contradicted U4's "accompany": the recipient may not hold the record | Contradiction; conservation | **Fixed.** A reference counts only when the record is delivered in the same artifact. The reference alternative was this reconciliation's addition in answer to Codex 4, not the owner's |
+| Adversarial B3 | "A receipt holding an unsettled intent" cannot be decided once anchors are retired | Unsupported guarantee | **Fixed.** Protection is decided from the anchors present, with no scan. An intent with no anchor and no held settlement is `unknown` custody and does not protect its receipt |
+| Adversarial E1 | An unreadable anchor in one custody did not stop a pass in another that could delete the receipt it names | Execution (T11) | **Fixed in the invariant**, since it is one clause, and tested in T11 |
+| Adversarial E2 | Step 6 removed the anchor unconditionally | Execution (T11) | **Fixed.** Step 6 is subject to invariant 6; a failed removal is in T11's tests |
+| Adversarial E4 | The reading command is a run whose own retention lists the receipt directory before any refusal could fire | Execution (T8b) | **T8b**, as a criterion: the check precedes the run, or the run's retention is deferred |
+| Adversarial E5 | `support_withheld` on a row already `not_established` | Execution (T8c) | **Fixed.** It replaces only `succeeded` or `failed`; another row keeps its reason |
+| Adversarial E6 | Table 3a-iv's fourth row joined "may not be stated" with "not established" | Execution (T4) | **Fixed.** Rows 5 and 6 separate them; only the may-not-be-stated marker is a function of the policy alone |
+
+_Table R4-3. The focused re-review. Editorial items from both reviews were applied and are not listed._
+
+**The text with these fixes has been read by no reviewer.** Each fix is a clause or a row, and each was the reviewer's own proposed smallest change or narrower, except Codex O2, where the reviewer said to withhold "the enclosing result" and this reconciliation chose the `runs[]` entry as that result. Three rounds have each found defects in the text written to close the round before, at a falling rate and a narrowing scope: 31 findings across the whole design, then 20 confined to clauses of five contracts. That trend is an observation, not evidence that the next reading would find none.

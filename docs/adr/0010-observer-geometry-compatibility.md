@@ -38,7 +38,7 @@ The original RFC reports that the 17 `parley-vous.*` schemas remain drafts, whil
 
 ## Decision
 
-**Adopt option A, as amended, and accept RFC 0001 — Editor’s edition as the normative architectural direction of Parley-vous.** **[Δ]** This is the decision proposed. It is not made until the owner ratifies it. The owner ruled on the choices returned inside it in [round 2](../rfc/0001-decisions.md#round-2-rulings) (2026-12-07) and in rounds [3](../rfc/0001-decisions.md#round-3-rulings) and [3.5](../rfc/0001-decisions.md#round-35-rulings) (2026-12-08). One point is open, [V1](../rfc/0001-decisions.md#open-after-round-35): what establishes that the `local-user` policy applies.
+**Adopt option A, as amended, and accept RFC 0001 — Editor’s edition as the normative architectural direction of Parley-vous.** **[Δ]** This is the decision proposed. It is not made until the owner ratifies it. The owner ruled on the choices returned inside it in [round 2](../rfc/0001-decisions.md#round-2-rulings) (2026-12-07) and in rounds [3](../rfc/0001-decisions.md#round-3-rulings) and [3.5](../rfc/0001-decisions.md#round-35-rulings) (2026-12-08). Two points are open ([V1 and V2](../rfc/0001-decisions.md#open-after-round-35)): what establishes that the `local-user` policy applies, and what is written for a run whose terminal record may not be named.
 
 All twelve core rules C1–C12, including the Law of Non-Overstatement, are mandatory semantic commitments. A component MUST claim only what its admitted evidence, observation scope and applicable authority justify. Where lawful disclosure prevents explaining a material limitation, the dependent claim must be weakened or withheld.
 
@@ -171,3 +171,5 @@ Two independent reviews of the round 3 text (commit `22732d5b`) found it not rea
 One point about authority came from the review after the owner's message and is returned, not decided: what establishes that `local-user` applies (V1).
 
 Nothing in round 3.5 authorizes the gated implementation, filing the gated tasks, a schema freeze, a release, or accepting this record.
+
+A focused re-review of the five contracts that changed then read commit `39899847` and again returned not ready, on eighteen clause-level defects, all since applied ([reconciliation](../rfc/0001-reconciliation.md#the-focused-re-review)). No reviewer has read the text with those fixes.
