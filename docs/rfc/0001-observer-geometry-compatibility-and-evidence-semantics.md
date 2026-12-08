@@ -495,7 +495,7 @@ There is no universal order of epistemic statuses, and none is to be created. A 
 
 _Table 0b. The owner's examples. The first release defines no vocabulary of support statuses (Table 0), so these bind any component that states one: a doctor, an attester, a tool._
 
-For each vocabulary this RFC does define, Table 0a states what its values are about, which of them never stand in for one another, and the one weakening that is always permitted. It replaces the table of round 1, which gave each vocabulary a single line "strongest first" and was wrong in two rows: `partial` is not a weaker `whole` (it asserts a known gap), and `count_only` is not a weaker `none_in_scope` (it is the posture of a non-empty ledger).
+For each vocabulary this RFC does define, Table 0a states what its values are about, which of them never stand in for one another, and the value written when the rule cannot decide, with the only condition under which it is written. No value is a weakening that may be written without its rule. It replaces the table of round 1, which gave each vocabulary a single line "strongest first" and was wrong in two rows: `partial` is not a weaker `whole` (it asserts a known gap), and `count_only` is not a weaker `none_in_scope` (it is the posture of a non-empty ledger).
 
 | Vocabulary | The claim its values are about | Values, none of which stands in for another | The value for "the rule cannot decide", and the only condition under which it is written |
 | --- | --- | --- | --- |
