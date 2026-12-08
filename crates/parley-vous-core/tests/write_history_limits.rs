@@ -369,8 +369,8 @@ fn a_head_the_receipt_refuses_creates_no_directory() {
     let _ = run.write_head(&mut h.fs, &mut h.clock, &mut p.streams, &head, &supplied);
     let _ = run.end(&mut h.fs, &mut h.clock, &mut p.streams, 0);
     let path = run.started().place.path.clone();
-    let held = h.fs.metadata(&path).is_ok() && text(&h, &path).contains("receipt.head");
-    assert!(!held, "the receipt refused the head");
+    let took_head = h.fs.metadata(&path).is_ok() && text(&h, &path).contains("receipt.head");
+    assert!(!took_head, "the receipt refused the head");
     assert_eq!(
         h.fs.metadata("/home/u/refused/hist").map_err(|e| e.kind()),
         Err(FsErrorKind::NotFound),
