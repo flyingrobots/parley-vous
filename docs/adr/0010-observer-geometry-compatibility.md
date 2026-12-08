@@ -31,7 +31,7 @@ The original RFC reports that the 17 `parley-vous.*` schemas remain drafts, whil
 
 | Option | Disposition | Rationale |
 | --- | --- | --- |
-| A. Adopt core semantics and land freeze-critical contracts before first release | **Accepted as amended** | Establishes the semantics and minimal vocabulary before freezing, while deferring advanced capabilities. The amended gate is F1–F16. |
+| A. Adopt core semantics and land freeze-critical contracts before first release | **Accepted as amended** (proposed: this record is not accepted until the owner ratifies it) | Establishes the semantics and minimal vocabulary before freezing, while deferring advanced capabilities. The amended gate is F1–F16. |
 | B. Adopt spec prose but freeze existing schemas | Rejected | Known schema and behavioral incompatibilities would contradict the adopted law; planned major versions are avoidable. |
 | C. Release writer without reader | Rejected as the current plan | Avoids some reader schema freezes but does not resolve invocation, effect, identity, retention and extension semantics, and fragments the coordinated release. Could be reconsidered only by a new explicit scope decision. |
 | D. Decline compatibility | Rejected | Contradicts the architectural purpose of Parley-vous. |
@@ -44,7 +44,7 @@ All twelve core rules C1–C12, including the Law of Non-Overstatement, are mand
 
 Accept all sixteen freeze-critical obligations F1–F16. No affected `parley-vous.*` schema or associated public contract may be frozen or released under #224 until the applicable obligations have been implemented or the unsupported operation explicitly disabled, tested on the exact candidate, independently reviewed, and verified by the owner’s release gate. PR #363 may continue as draft preparation; its freezing/release changes remain held. Advanced capabilities remain optional, separately scoped, versioned and testable; no capability claim is authorized merely by supporting its wire vocabulary.
 
-The initial contract MUST include optional causal/data references and output occurrence slots, a typed loss ledger, versioned invocation derivation when `inv` exists, explicit footprint completeness semantics, and typed retention intent/observed outcomes. These are not requirements that every producer emit every record. Existing destructive managed retention must conform or be disabled. Existing projections, caches, doctors and readers must meet the core for the claims they ship.
+The initial contract MUST include optional causal/data references and output occurrence slots, a typed loss ledger, versioned invocation derivation when `inv` exists, explicit footprint completeness semantics, and typed retention intent/observed outcomes. These are not requirements that every producer emit every record. Existing destructive managed retention must conform or be disabled. **[Δ]** Round 2 (A2) makes this precise: it conforms in the Rust core; the TypeScript and Python writers delegate to the core, show equivalent conformance on the same cases, or perform no destructive managed retention. Existing projections, caches, doctors and readers must meet the core for the claims they ship.
 
 Receipt commitments are out of band, typed and domain-separated, covering exact framed receipt bytes including `end`. Raw content digests remain raw-byte commitments. The exact receipt/artifact/manifest identity and extension contracts, independently checkable vectors and verification rules must be settled before freeze. No in-band seal is added to the receipt's `end` copy.
 
@@ -58,7 +58,7 @@ The decision narrowly supersedes the earlier permission in #378/#437 to defer re
 | D2 | Yes. Gate #224 and hold the schema-freezing/release portion of PR #363. |
 | D3 | None struck. Strengthen F11 and add F12–F16. |
 | D4 | Minimal optional `cause`, `from`, `origin` and output occurrence semantics in the first release; defer full causal traversal/slicing. **[Δ]** Round 2 (A1): the member is `triggered_by`; ADR 0006's four relations stay apart. |
-| D5 | Yes. `cache.hit.receipt_id` is required; verify identity and required evidence before use. |
+| D5 | Yes. `cache.hit.receipt_id` is required; verify identity and required evidence before use. **[Δ]** Round 2 (B6): in the first release `receipt_id` asserts identification only, and the release ships no receipt index, no store of expected commitments, no reuse server and no path that emits `cache.hit`; "before use" binds the first component that serves. |
 | D6 | No. The external commitment covers all framed receipt bytes, including `end`. A local recomputation without an independent expected commitment is not integrity verification. |
 | D7 | Yes. Rename cached-answer replay to reuse now, subject to actual legacy public-contract migration obligations. |
 | D8 | Rename to `reported_succeeded` / `reported_failed`; include a not-established posture with typed limitation. Keep outcome separate from verification, support and completion. **[Δ]** Superseded in round 2 (B2): the producer's reported outcome and the reader's assessment are two members, never one value. |
@@ -135,3 +135,10 @@ Nothing else differs from the Editor's edition. In particular the decision, the 
   - **Generated code is not the authority.** For the identity contracts the order is the semantic contract, the canonical encoding, independently built vectors with a hand-built oracle, and only then generated implementations (A5). A generator that cannot produce the encoding does not change it.
   - **The Wesley CLI is outside this gate.** Parley-vous releases first; the CLI contract and a generated parser follow, after behavioural parity including refusals and exit statuses (A6). No new toolchain dependency, release-critical contract or version axis enters this freeze.
 - Semantic conservation, the principle the owner named in round 2, is recorded in RFC 0001 §3 as under exploration. This record does not adopt it.
+
+### After the second review round, 2026-12-07
+
+- Both reviews read the round 2 revision at commit `3c154ff5`: Codex 21 findings, adversarial 17. Findings and dispositions are in the [reconciliation report](../rfc/0001-reconciliation.md#round-2-reviews). No reviewer has read the text as changed after that round.
+- The options table, A2's wording under the decision, and D5 carry notes from that round.
+- A5, as it bears on this record: the first release includes the manifest's declaration in the protocol SDL as a type that is not a message, and a reference encoder in the Rust core checked against the independently built vectors and the hand-built oracle. Adopting a generated encoder is a separate, later gate. If the pinned generator refuses the declaration itself, the owner decides what follows.
+- Two further questions are returned (U4, U5), so five are open in all. P2's fixture issue is still a draft awaiting the owner's approval of its exact text.

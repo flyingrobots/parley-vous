@@ -14,6 +14,7 @@ Everything was checked at `origin/main` `e0551efa`. The branch `og-compat-rfc` d
 - [The gate, row by row](#the-gate-row-by-row)
 - [Review findings and dispositions](#review-findings-and-dispositions)
 - [What was not checked](#what-was-not-checked)
+- [Round 2 reviews](#round-2-reviews)
 
 ## Summary
 
@@ -240,3 +241,76 @@ Where the reviews and this report disagree:
 - The current Test Plan section of each issue a task would amend.
 - The reviews' own claims, except where this report cites a source for the same fact. In particular the adversarial review's line references into the papers were not each re-read.
 - Neither review has seen the reconciled text. Owner decision D11 asks for both before ratification; whether a second round on the reconciled text is wanted is the owner's call.
+
+## Round 2 reviews
+
+The owner ruled P1 yes: both reviews again, on the exact amended revision. Both read commit `3c154ff5` on 2026-12-07, which holds the round 2 rulings applied to the RFC, the contracts file, ADR 0010, the decisions file and the task plan.
+
+- **Codex** (`codex exec`, read-only sandbox, prompt in the session's scratch directory): 21 findings, 4 blockers. Its verdict: "Hold ratification and schema freeze."
+- **Adversarial review** of Observer Geometry fidelity, epistemics, authority and privacy, by a separate agent given the code and the documents and none of this report's conclusions: 17 findings, 2 blockers.
+
+Both recomputed the identity vectors they checked and got the published values. Neither has read the text as changed in response, which is the commit that adds this section.
+
+### A correction to round 1
+
+The summary above says "No normative requirement was weakened." That was false in two places, both found by Codex in this round:
+
+- **The framing test.** The Editor's edition says in C9: "Reject trailing bytes or extra records for this identity contract." Round 1's test read only the first and last lines and gave an identity to a file with a second run's records or a second `end` between them. The test now reads every line.
+- **`whole` without a snapshot.** The Editor's edition says in C2 that "an unestablished snapshot prevents a whole-scope claim". Round 1's decision table allowed `whole`, and so `none_in_scope`, while every first-release lens says `stable: unknown`. That is now returned to the owner as U4, not decided.
+
+### Codex: protocol and implementation
+
+| # | Severity | Finding, in brief | Disposition |
+| --- | --- | --- | --- |
+| 1 | Blocker | Recovery cannot find an intent whose pass deleted every part; an abandoned lock stops every pass; the writer records after unlocking; history retention takes no lock | Accepted. Contracts: the ordered pass, the order fixed, history retention locked, recovery writes its own intent. How the next pass finds an unsettled intent is returned as **U5**. OG-56 added. ADR's "conform or disabled" made precise |
+| 2 | Major | `persisted` outside the phase guards; append failure unspecified | Accepted. Failed or uncertain append stops the pass with status `4`; `persisted` reserved-open, absence `unknown`, describes the procedure. Level still **U1** |
+| 3 | Blocker | Retention subjects underdefined; counts promised where the policy may forbid them; RFC examples disagree with the contract | Accepted in part. Subject coordinates per kind, slot unique per intent, one outcome per slot, presence of partial bundles defined, counts only where the policy permits. The RFC's examples keep the Editor's spellings under Δ37's note |
+| 4 | Blocker | "Status is a number" admits values the `end` schema forbids; tool-owned `end`/`error` affect the verdict today; missing lifecycle rows; U3 against §3.3; actual exit status | Accepted. Only protocol records by `_schema.id` count (a defect in both readers today, fixed by T8c); `end_unusable` by schema; rows for two terminal records and for a tool-owned status; U3 now names the §3.3 sentence it needs; the exit-status comparison assigned to the doctor (T9) |
+| 5 | Major | `reported` classifies; "first copy" not portable; fold on `source` breaks folding; ranking claim wrong; support references after budget | Accepted. `reported.terminal` transcribes; conflict gives every status and no winner; fold names its members and excludes `source`; ranking as today. The support-references point is accepted in part: the lens names records up to its budget and the manifest beyond it; a fuller rule is left to T4 |
+| 6 | Major | `forbid` undeclared; `forbidOtherwise` negates the whole list; directive not `repeatable`; a sibling rule may be expressible | Accepted. Every such rule is a named reader check with a negative fixture per member until T4 shows a lowering. The claim that the sibling rule is inexpressible is withdrawn |
+| 7 | Major | Second binding versus mirrored copy versus restatement; illegal output combinations; several `complete`; run-id collision | Accepted. Binding defined; Table 5a of legal combinations; `complete` per record, last record's for the run; colliding heads are a conflict |
+| 8 | Major | One resolution table cannot serve `from` and `triggered_by`; one-sided presence; OG-55 needs stdout | Accepted. Tables 1b and 1c; one-sided presence is not a conflict, as the A1 ruling binds carriers that both carry it; OG-55's fixture holds captured stdout |
+| 9 | Blocker | Manifest entries have no source; equal receipts in two sources block encoding; swaps undetected; population undefined | Accepted. Entries name `source` key and `unit`; sources have keys; population fixed before loading; non-UTF-8 names leave the manifest unbuilt. V3 to V5 are of the old shape and are to be rebuilt in T15 |
+| 10 | Major | ADR omits the declaration and interim encoder; `closed` does not change a digest; T15 may close on a refusal; OG-54 in F2 | Accepted. ADR states both; the manifest is a canonical format outside §4.5's message rule, with a new domain for a new shape; a refusal stops T15 for the owner; OG-54 moved out of F2 to a later gate |
+| 11 | Major | Framing disagrees with C9; retention's check is not the same test | Accepted. Full-read framing test; retention's check kept separate. See the correction above |
+| 12 | Major | Requested and effective authority conflated; `narrowing` on the query; C4 required authentication beyond D9; U2 | Accepted. `RequestedAuthority` on the query, `narrowing` on the lens only, Δ16 narrowed to "where the policy requires". U2 revised and returned |
+| 13 | Major | The no-index ruling is lost in F5, the ADR and T5 | Accepted. Stated in C9, the contracts, D5's note and T5, with a release-surface inventory (OG-57) |
+| 14 | Major | `whole` without a snapshot; contradictory `not_permitted` rows; aggregates; reader limits labelled invalid; two defects missing; OG-06 against the no-entry row | Accepted. **U4** returned; Table 3a rebuilt; `excluded` and `folded` pinned; reader limits `unavailable`; `line.blank` and `copies.projected_disagree` placed; OG-06 tests the no-entry row |
+| 15 | Major | Table 0a's last column is false as a wire rule | Accepted. Rebuilt: every value written only when its rule yields it. Returned to the owner for exact review |
+| 16 | Major | Closed sets a foreseeable value would widen; `alg` against a sha256-only format; Table 1a's blanket yes | Accepted in part. `quantity` and `origin` made reserved-open; `hex` generalised; Table 1a narrowed; per-field fallbacks added for scope, unit, kind and custody. Not done: a written decision per field on snapshot and axis semantics beyond the fallback, left to T13 |
+| 17 | Major | Window semantics unpinned; "last statement wins" against §2.2; derivation without `inv`; T8d missing from F9 | Accepted. `writer_t` carries today's `QueryWindow` meaning; one finalisation; orphan and disagreeing derivations defined; T8d added to F9 |
+| 18 | Major | Cases with no observable result in the first release; doctor claim scoping | Accepted. OG-15 and OG-20 split into reduced and capability halves; OG-49 has a named reviewer and an inventory; T9 shows a narrow claim passing where a broad one refuses. OG-23, OG-43 and OG-44 were already in the gate set |
+| 19 | Major | Missing prerequisites; T14 runs every case everywhere; T16 binds no artifact digests and no rerun | Accepted. Edges T15 to T6, T8b to T8a, T8c and T12 to T9; new T17 (integration and applicability matrix); T16 binds artifact digests, refuses undisposed findings, reruns after the freeze commit |
+| 20 | Major | The review record ran ahead of the evidence; options table reads as accepted | Accepted. This section is the record; the ADR's option row says proposed |
+| 21 | Minor | A3 names the wrong sentence; `T-ID`; stale counts | Accepted. The superseded sentences of the Editor's edition stay in place, marked, by this document's convention; the rest fixed |
+
+### Adversarial: Observer Geometry, epistemics, authority, privacy
+
+| # | Severity | Finding, in brief | Disposition |
+| --- | --- | --- | --- |
+| 1 | Blocker | A retention count shown to an observer depends on unauthorized subjects | Accepted. Counts only where every subject is authorized and only disclosure is restricted; otherwise nothing; OG-48 tests two stores |
+| 2 | Blocker | `not_permitted` makes every narrowed answer `partial` and substitutes scopes | Accepted. Narrowing is `authority.narrowing` alone (Δ40); `not_permitted` kept for an operation inside the scope; OG-39 reworded |
+| 3 | Major | `reported` classifies tool-owned statuses; "absent" swaps "not in the window" | Accepted. `terminal` transcribes with `code`; a tool-owned status is `not_established`, `tool_defined_status`, a behaviour change from today; `none_in_window` |
+| 4 | Major | Conflicting copies: the reader picks a winner | Accepted. `codes` lists every status; ledger kind `conflicting`, never `invalid` |
+| 5 | Major | `supported` claims too much and collides with an Observer Geometry term | Accepted. Renamed `matched`, scoped to holdings; `matched_unchecked` for no digest; `triggered_by` resolves only to `held` |
+| 6 | Major | The closed four-value set cannot carry custody or withholding | Accepted. Reserved-open, with `not_retained` and `withheld`; `invalid` narrowed to a `seq` disagreement |
+| 7 | Major | Table 0a's weakenings are not weakenings | Accepted, with Codex 15. `not_assessed` added as a reason |
+| 8 | Major | A retention record leaks when queries ran | Accepted. Written only to channels on which every subject could be disclosed, never to the stream otherwise; counts-only where that cannot hold. Declined in part: the keyed or salted identifier, as round 1 declined a keyed domain before the release |
+| 9 | Major | `observed_absent` ignores quarantine names and copies | Accepted. The lookup rule covers every name in the custody and the commitment |
+| 10 | Major | A default is recorded as a request; the library enforces nothing | Accepted, with Codex 12. `source: defaulted`; the library refuses a policy it does not implement |
+| 11 | Major | U2 is neither checkable nor safe | Accepted. U2 revised to checkable facts and returned with three options; refusing `on_behalf_of` under a default is offered as option b, because it would amend B7(ii) |
+| 12 | Major | `cache.hit.receipt_id` does not say it is unverified | Accepted. Identification only in this version, normatively; a verified variant is a later member; OG-57 |
+| 13 | Minor | `persisted` vouches for itself | Accepted, with Codex 2 |
+| 14 | Minor | A tool's own `error` drives the assessment | Accepted, with Codex 4 |
+| 15 | Minor | Slot rules disagree about restatement | Accepted, with Codex 7 |
+| 16 | Minor | Stale "small orders"; Δ7 overstated | Accepted. Both fixed; OG-25 reworded |
+| 17 | Minor | The record claims reviews and independence not yet established | Accepted. The vectors are now called corroborating, not independent, until T15 commits them and someone else rebuilds them |
+
+The adversarial reviewer wrote one scratch file outside the repository to check the vectors; it changed nothing in the repository.
+
+### What this round leaves
+
+- **Two new questions for the owner**, U4 and U5, beside U1 to U3, in the [decisions file](0001-decisions.md#open-after-round-2). U2's options changed.
+- **Table 0a**, rebuilt for the second time, is again for the owner's exact review.
+- **No reviewer has read the changes made in response.** They touch most of the contracts file. A third round, at least on the contracts file's Tables 1b, 1c, 3, 3a, 3b and 5a, the retention record and the manifest, is advisable before ratification; whether to run one is the owner's.
+- **Not checked in this round:** the generator (still not run); the Python and Rust readers' outcome logic beyond the lines cited; the Observer Geometry papers beyond Table 0; whether the U5 proposal survives a concurrent pass.

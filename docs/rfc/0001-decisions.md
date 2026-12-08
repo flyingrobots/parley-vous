@@ -1,6 +1,6 @@
 # RFC 0001: decisions
 
-Status: **D1 to D14 and the round 2 choices are ruled; three questions are open (U1 to U3).** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
+Status: **D1 to D14 and the round 2 choices are ruled; five questions are open (U1 to U5).** Background is in [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), [ADR 0010](../adr/0010-observer-geometry-compatibility.md) and the [reconciliation report](0001-reconciliation.md).
 
 ADR 0010 is still **proposed**. A ruling below records what the owner chose among the options asked; it does not ratify the ADR, freeze a schema, or authorize filing or implementation.
 
@@ -204,26 +204,50 @@ _Table 2. Round 2._
 
 ## Open after round 2
 
-Applying the rulings raised three questions that are the owner's.
+Applying the rulings raised three questions, and the second review round raised two more. All five are the owner's. The second round's findings and what was done with each are in the [reconciliation report](0001-reconciliation.md#round-2-reviews).
 
 **U1. What "durably" requires of a retention intent.** Spec §5.4 makes "no `fsync` or power-loss promise", and the core's filesystem port has no sync operation.
 
-- a. *Written*: the record is handed to the operating system in full before the first change. It survives the process stopping; it does not survive power loss. The record states the level it met, and a state found with no intended record is `unknown` custody.
+- a. *Written*: the record is handed to the operating system in full before the first change. It survives the process stopping; it does not survive power loss. The intended record says `persisted: written`; the member is reserved-open, so a later `synced` is a minor version. A failed or uncertain append stops the pass before any change. A state found with no intended record is `unknown` custody.
 - b. *Synced*: the record is on stable storage first. This changes §5.4 for this record and adds a sync operation to the port.
 
-Recommended: a, with b reserved as a stronger level a later writer may state.
+Recommended: a. No test in the repository can establish persistence across power loss, so b could not be verified for the first release either.
 
 Answer:
 
-**U2. What a "trusted local context" is.** Proposed: the reader runs in a process started by the operating-system user whose own configuration names the sources, and it answers only that process's caller. The `parley-vous` command is one. A library cannot tell, so it takes the authority from its caller with no default, and the command supplies `local-user`.
+**U2. What a "trusted local context" is.** Round 2's proposal was shown unsafe by the second review: the environment that names the stream is inherited from whatever launched the command, an agent or service may relay the answer, and the shared stream is cross-agent by design.
+
+- a. A defaulted `local-user` read takes its sources only from configuration files the user owns at known paths, never from the environment unless such a file opts in; never reads the shared stream; and is offered by the command only. The library has no default. `on_behalf_of` is recorded as asserted, as B7(ii) rules.
+- b. As a, and a defaulted read that carries `on_behalf_of` is refused (the reviewer's proposal). This amends B7(ii).
+- c. No default anywhere: every read names its policy.
+
+Recommended: a. Option b closes the relay case only for agents that say they are relaying, which an agent that does not say so defeats; c is the safest and costs every command-line read a flag.
 
 Answer:
 
-**U3. A run with an `error` record and no terminal record in the window.** Its reported outcome is `absent`.
+**U3. A run with a protocol `error` record and no terminal record in the window.** Its reported terminal is `none_in_window`.
 
-- a. Assessment `failed`, resting on the error record as the producer's own statement of failure (spec §3.4, §6).
-- b. Assessment `not_established`.
+- a. Assessment `failed`, resting on the error record as the producer's own statement of failure (spec §3.4, §6.1). Codex notes that spec §3.3 says a run with no `end` tells the reader that it "did not finalise, and nothing more"; option a needs a sentence in §3.3 that the error record, not the missing `end`, is the evidence.
+- b. Assessment `not_established`, `no_terminal_in_window`.
 
-Recommended: a.
+Recommended: a, with that sentence.
+
+Answer:
+
+**U4. May a first-release lens say `examined: whole`?** The Editor's edition says in C2 that "an unestablished snapshot prevents a whole-scope claim", and every first-release lens states `stable: unknown`. Round 1's decision table allowed `whole` anyway, which weakened that sentence without saying so (Codex, round 2).
+
+- a. As written. No first-release lens says `whole`, so none says `none_in_scope`; the best postures are `examined: unknown` and `loss.bound: count_only`.
+- b. Relative to the basis. `whole` is stated relative to `coverage.basis`, which is on the wire: under `listing` it means every unit the listing showed was examined, and says nothing about a unit a listing cannot show. The sentence then binds a claim relative to a snapshot basis, which the first release does not define. This narrows the Editor's sentence.
+
+Recommended: b. Under a, a consumer cannot tell a clean read from a lossy one.
+
+Answer:
+
+**U5. How the next retention pass finds an intent a stopped pass left unsettled.** Today an abandoned lock stops retention until a person deletes it, and recovery looks only for quarantine names, so a pass that deleted every part leaves nothing to find.
+
+- a. The lock file holds the `(run, seq)` of the intended record. The documented procedure for an abandoned lock moves it to `.retention.lock.abandoned` instead of deleting it. The next pass settles that intent first, with an outcome for every subject.
+- b. Every pass scans the directory's receipts for an intended record with no settlement.
+
+Recommended: a. Option b reads every receipt in full on every pass. Option a changes the abandoned-lock procedure of the owner's ruling of 2026-12-04, which is why it is asked.
 
 Answer:
