@@ -1010,6 +1010,26 @@ collide unless the program redacts. Privacy wins:
   such as `object` or `2020`, was not written there by the run, and replacing it would advertise a
   pair whose document the line no longer carries. Every other field of discovery stays subject to
   this rule.
+- A value the protocol owns at an exact position is not the secret, even when its spelling is.
+  The two flags of a command's effects (§4.3), `effects.network` and `effects.idempotent`, on the
+  receipt head and on the discovery `command` record, are such values: a program **MUST** write
+  them as the booleans they are, and records no redaction for them, even when a declared secret's
+  whole value is `true` or `false`. A flag discloses one bit the protocol requires, not the
+  secret. The exemption rests on that ownership and exact position, never on a field's type or
+  name: the same spelling where the tool chose the value, such as a member of `resolved`
+  (`resolved.authenticated`), a member the tool adds to the effects, or a result, whether it holds
+  the boolean `true` or the string `"true"`, is replaced under the rules above. A tool **MUST
+  NOT** encode a secret into a protocol-owned field and rely on this exemption. A program **MUST
+  NOT** refuse a credential because its value coincides with the protocol's vocabulary. It
+  **MAY** warn that a supplied secret is unusually short or collision-prone, provided the warning
+  never carries the secret, never names which secret or which value matched, and causes no other
+  redaction. Such a warning necessarily tells a reader that some supplied secret falls under its
+  threshold; when a run supplies one secret, that is a bound on that secret's length, the cost of
+  warning at all, so the threshold is kept low and its text says only the threshold. A declared secret that occurs in any text such a warning adds, its code and event
+  name and schema id included, would be written there verbatim or, where the text is redacted,
+  spelled by the known text around the marker, so a program writes no such warning then. The Rust core
+  writes it as `secret.short` (§6.1), once, after the head, for a supplied secret of fewer than
+  six characters.
 - It **MAY** redact more than it declared, in the head or in any later line, by replacing the value
   before the record is written and recording it with a `redaction` event (below), which for the
   head names `in: 1`. Name-based redaction misses odd names and pattern-based redaction misses odd
