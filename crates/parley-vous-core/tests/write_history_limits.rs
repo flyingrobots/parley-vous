@@ -301,3 +301,58 @@ fn the_stream_declares_appends_to_every_segment_of_its_directory() {
         "a run crossing midnight appends to the next day's segment: {declared:?}"
     );
 }
+
+#[test]
+fn a_projection_whose_directory_cannot_be_created_after_the_head_still_explains_its_seq() {
+    // The opening `history.transform` line takes a `seq` before the head; when the directory then
+    // cannot be created, the receipt has no line there, and must say why (spec §8).
+    use parley_vous_core::port::Access;
+    use parley_vous_core::write::{HistoryTransform, TransformFailed, TransformIdentity};
+    let mut h = host();
+    h.fs.create_dir_all("/ro", Access::Default).unwrap();
+    h.fs.make_read_only("/ro").unwrap();
+    let mut p = proc_in("/work");
+    p.env.set_var("PARLEY_VOUS_HISTORY", "/ro/hist");
+    let identity: Box<dyn HistoryTransform> =
+        Box::new(|v: Value| -> Result<Option<Value>, TransformFailed> { Ok(Some(v)) });
+    let run = history_common::start_with(&mut h, &mut p, how("count"), |run| {
+        run.project_history(TransformIdentity::new("id", "fn id"), identity)
+            .unwrap();
+    });
+    let lines = parsed(&receipt_text(&h, &run));
+    let seqs: Vec<u64> = lines.iter().map(|l| l["seq"].as_u64().unwrap()).collect();
+    let gaps: Vec<u64> = (1..*seqs.last().unwrap())
+        .filter(|s| !seqs.contains(s))
+        .collect();
+    assert_eq!(gaps.len(), 1, "the opening line took one seq: {lines:?}");
+    let explained = lines.iter().any(|l| {
+        l["event"] == "receipt.step"
+            && l["because"]
+                .as_str()
+                .unwrap_or("")
+                .contains(&format!("seq {}", gaps[0]))
+    });
+    assert!(explained, "seq {} is not explained: {lines:?}", gaps[0]);
+    assert_eq!(
+        warning_lines(&receipt_text(&h, &run), "history.unavailable").len(),
+        1
+    );
+}
+
+#[test]
+fn an_end_line_past_9999_is_kept_off_the_stream_with_a_warning_before_it() {
+    let mut h = host();
+    let mut p = proc();
+    let mut run = start(&mut h, &mut p, how("count"));
+    h.clock.set_wall(UnixMillis::new(PAST_9999));
+    assert_eq!(end(&mut h, &mut p, &mut run), 0, "the status is unchanged");
+    let receipt = receipt_text(&h, &run);
+    let lines = parsed(&receipt);
+    assert_eq!(lines.last().unwrap()["event"], "end", "{receipt}");
+    let said = warning_lines(&receipt, "history.unavailable");
+    assert_eq!(said.len(), 1, "{receipt}");
+    assert!(said[0]["problem"].as_str().unwrap().contains("9999-12-31"));
+    let segment = text(&h, SEGMENT);
+    assert!(!segment.contains("\"event\":\"end\""), "{segment}");
+    assert!(!segment.contains("history.unavailable"), "{segment}");
+}
