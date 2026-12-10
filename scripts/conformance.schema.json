@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/parley-vous/tooling/parley-vous.tooling.conformance/1.0.0",
+  "title": "conformance runner output line",
+  "description": "One line of output from scripts/conformance.ts, the runner of the RFC 0001 conformance corpus (conformance/og). Tooling output, not a protocol message; lives beside the script rather than under schemas/.",
+  "type": "object",
+  "required": ["event", "_schema"],
+  "properties": {
+    "_schema": { "$ref": "#/$defs/stamp" },
+    "event": { "type": "string" }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "event": { "const": "index.problem" },
+        "problem": { "type": "string", "minLength": 1 },
+        "_schema": { "$ref": "#/$defs/stamp" }
+      },
+      "required": ["problem"],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "event": { "const": "observed" },
+        "case": { "$ref": "#/$defs/case" },
+        "portion": { "type": "string", "minLength": 1 },
+        "fixture": { "type": "string", "minLength": 1 },
+        "artifact": { "$ref": "#/$defs/artifact" },
+        "lens": { "type": "object" },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "_schema": { "$ref": "#/$defs/stamp" }
+      },
+      "required": ["case", "fixture", "artifact", "lens", "warnings"],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "event": { "const": "member" },
+        "case": { "$ref": "#/$defs/case" },
+        "portion": { "type": "string", "minLength": 1 },
+        "fixture": { "type": "string", "minLength": 1 },
+        "artifact": { "$ref": "#/$defs/artifact" },
+        "member": { "type": "string", "minLength": 1 },
+        "verdict": { "enum": ["match", "differ", "absent"] },
+        "expected": {},
+        "observed": {},
+        "_schema": { "$ref": "#/$defs/stamp" }
+      },
+      "required": ["case", "fixture", "artifact", "member", "verdict", "expected"],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "event": { "const": "fixture" },
+        "case": { "$ref": "#/$defs/case" },
+        "portion": { "type": "string", "minLength": 1 },
+        "fixture": { "type": "string", "minLength": 1 },
+        "artifact": { "$ref": "#/$defs/artifact" },
+        "verdict": { "enum": ["passing", "failing", "unavailable"] },
+        "detail": { "type": "string" },
+        "_schema": { "$ref": "#/$defs/stamp" }
+      },
+      "required": ["case", "fixture", "artifact", "verdict"],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "event": { "const": "result" },
+        "case": { "$ref": "#/$defs/case" },
+        "portion": { "type": "string", "minLength": 1 },
+        "artifact": { "$ref": "#/$defs/artifact" },
+        "result": { "enum": ["absent", "passing", "failing", "unavailable", "not_applicable"] },
+        "_schema": { "$ref": "#/$defs/stamp" }
+      },
+      "required": ["case", "artifact", "result"],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "event": { "const": "case" },
+        "case": { "$ref": "#/$defs/case" },
+        "portion": { "type": "string", "minLength": 1 },
+        "set": { "enum": ["gate", "capability"] },
+        "owner": { "type": "string", "minLength": 1 },
+        "issue": { "type": "string", "pattern": "^flyingrobots/parley-vous#[0-9]+$" },
+        "path": { "type": "string", "minLength": 1 },
+        "state": { "enum": ["absent", "failing", "passing"] },
+        "_schema": { "$ref": "#/$defs/stamp" }
+      },
+      "required": ["case", "set", "owner", "path", "state"],
+      "additionalProperties": false
+    },
+    {
+      "properties": {
+        "event": { "const": "summary" },
+        "phase": { "enum": ["development", "integration"] },
+        "cases": { "type": "integer", "minimum": 0 },
+        "units": { "type": "integer", "minimum": 0 },
+        "absent": { "type": "integer", "minimum": 0 },
+        "failing": { "type": "integer", "minimum": 0 },
+        "passing": { "type": "integer", "minimum": 0 },
+        "problems": { "type": "integer", "minimum": 0 },
+        "passed": { "type": "boolean" },
+        "_schema": { "$ref": "#/$defs/stamp" }
+      },
+      "required": ["phase", "cases", "units", "absent", "failing", "passing", "problems", "passed"],
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "case": { "type": "string", "pattern": "^OG-[0-9]{2}$" },
+    "artifact": { "enum": ["ts-reader", "rust-reader"] },
+    "stamp": {
+      "type": "object",
+      "required": ["id", "version"],
+      "properties": {
+        "id": { "const": "parley-vous.tooling.conformance" },
+        "version": { "const": "1.0.0" }
+      },
+      "additionalProperties": false
+    }
+  }
+}
