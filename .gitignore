@@ -9,3 +9,6 @@ dist/
 __pycache__/
 *.pyc
 /target/
+
+# Agent worktrees are local scratch, never tracked
+.claude/worktrees/
