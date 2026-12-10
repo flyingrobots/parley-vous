@@ -1,6 +1,6 @@
 # RFC 0001: T1, the reconciliation of the live issues
 
-Status: **proposal for the owner's approval**, 2026-12-09. **Nothing here is applied.** No issue is filed, no existing issue or pull request is edited or commented on, and no edge is written. The owner asked for this at the ratification of [ADR 0010](../adr/0010-observer-geometry-compatibility.md#ratification-2026-12-09): "Prepare T1's live-issue reconciliation, including the exact proposed issue changes, dependency edges, task identities and resource requirements." It is the first criterion of T1 in the [task plan](0001-task-plan.md#acceptance-criteria), and it stops where that criterion stops: before any write.
+Status: **proposal for the owner's approval**, 2026-12-09, amended the same day for the owner's [rulings on the pull request's review](0001-decisions.md#rulings-on-the-pull-requests-review-2026-12-09). **Nothing here is applied.** No issue is filed, no existing issue or pull request is edited or commented on, and no edge is written. The owner asked for this at the ratification of [ADR 0010](../adr/0010-observer-geometry-compatibility.md#ratification-2026-12-09): "Prepare T1's live-issue reconciliation, including the exact proposed issue changes, dependency edges, task identities and resource requirements." It is the first criterion of T1 in the [task plan](0001-task-plan.md#acceptance-criteria), and it stops where that criterion stops: before any write.
 
 The plan it reconciles is the task plan at the ratified revision `d21920cf`. A reference such as `T8a` stands for an issue that does not exist yet, so every frontmatter block below that names one is exact except for that number.
 
@@ -31,9 +31,9 @@ Each row is a place where [Table 2b](0001-task-plan.md#issue-topology) or a task
 | # | What the plan says | What is live | Proposed handling |
 | --- | --- | --- | --- |
 | 1 | T1 proposes "a dated amendment note … on each of PRs #414, #415 and #417" | All three are merged | The note is a comment on a merged pull request. The text is [below](#notes-on-pull-requests) |
-| 2 | T2: the unreadable-receipt fixture of OG-06 "fails on `origin/main` in both the TypeScript and Rust readers", and the RFC's section 2 describes that defect at `e0551efa` | #534 merged since (`6a0a5acb`): a load that could not read a source now makes the lens count-only, in both readers | Not checked here whether the OG-06 fixture, as Table 3 of the contracts defines its expected lens, still fails. T2 runs it against a named `origin/main` commit, and its criterion already allows a fixture "shown already passing" in general but states this one as failing. **The owner's to dispose**: let T2 record whichever it observes, or amend the criterion |
+| 2 | T2: the unreadable-receipt fixture of OG-06 "fails on `origin/main` in both the TypeScript and Rust readers", and the RFC's section 2 describes that defect at `e0551efa` | #534 merged since (`6a0a5acb`): a load that could not read a source now makes the lens count-only, in both readers | **Ruled 2026-12-09:** T2 runs the whole fixture against a named commit later than #534 and records the result as observed; no failure is required in advance. The task plan's T2 and the RFC's OG-06 row are amended |
 | 3 | #437 becomes a container whose children are T3, T6 and T13 | #437 is titled "Milestone: …" and is a task. The repository has no ROADMAP issue, and its three containers (#222, #223, #318) are workstreams | Convert it as a workstream, and retitle it "Workstream: make spec §8 and §9 normative", since a milestone must be the child of a ROADMAP. No open issue names #437 in `.blocked_by` or `.children`, so no edge moves |
-| 4 | #513 is "closed as completed by T3 or narrowed to what T3 leaves, as the owner chooses" | #513 has five acceptance checks on the related-work proposal. T3's criteria cover its terminology and not all five checks. No issue names #513 | **The owner's choice.** Recommended: T3's issue carries #513's five checks in its own acceptance list and its pull request closes #513. The alternative keeps #513 as it is and adds the edge #513 → T3, which adds its 4 hours before T3 |
+| 4 | #513 is "closed as completed by T3 or narrowed to what T3 leaves, as the owner chooses" | #513 has five acceptance checks on the related-work proposal. T3's criteria cover its terminology and not all five checks. No issue names #513 | **Ruled 2026-12-09:** T3 absorbs all five checks with their source review, and its estimate becomes 12 hours. T1 records the disposition and does not wait; T3's pull request closes #513 |
 | 5 | #435 gains T11d in `.blocked_by` | #441 (the Explorer) and #443 (the MCP adapter) each name #435 in `.blocked_by` | The edge delays both by the retention work. Both also wait on #224, which waits on T16, so the edge adds no wait they do not already have |
 | 6 | #224 "blocked by thirteen issues" | Thirteen: #217, #219, #221, #122, #226, #138, #243, #313, #315, #314, #423, #431, #436 | Matches. Eight open issues name #224 (#215, #225, #438 to #443) and all are delayed by T16, which is the intent of the gate |
 | 7 | #243 "has draft PR #404"; #435 "with draft PR #447 open"; PR #363 holds | All three pull requests are open drafts | Matches |
@@ -50,7 +50,7 @@ One issue per row. `.dag` is `issue-dag/2` and `.kind` is `task` unless the row 
 | T0 | Ratify ADR 0010 | decision | none | 2 | None. Settled and proposed as not filed: see [Limits](#limits) |
 | T1 | Reconcile the live issues with the RFC 0001 task plan | task | none, since T0 is settled and proposed as not filed; T0 if the owner has it filed closed | 3 | None |
 | T2 | The conformance corpus has a layout, a runner and a case index | feature | T1 | 4 | None |
-| T3 | The specification states the Law and the RFC 0001 rules of §1.2a, §1.3, §9 and §10 | task | T1 | 8 | #437 |
+| T3 | The specification states the Law and the RFC 0001 rules of §1.2a, §1.3, §9 and §10 | task | T1 | 12 | #437 |
 | T15 | Receipt, artifact and evidence-set identities have a reference encoder and vectors | feature | T1 | 12 | None |
 | T4 | The lens and query schemas carry evidence, coverage, validation, loss and authority | feature | T2, T3, T15 | 17 | None |
 | T5 | `cache.hit` names its receipt by typed identity | feature | T2, T15 | 7 | None |
@@ -104,13 +104,28 @@ The "Out of scope" line "Blocking #224: this may follow the first unified releas
 
 The body's remaining sections stay as they are.
 
-### #513: the owner's choice
+### #513: absorbed into T3
 
-Under the recommended choice, #513 is not edited. T3's issue lists #513's five acceptance checks, and T3's pull request closes #513. Under the alternative, the one write is:
+Ruled 2026-12-09. #513 is not edited by T1, and no edge is added. T3's issue lists #513's five acceptance checks in its own acceptance list, each to be checked against the cited source, and T3's pull request closes #513 once each has verified evidence.
 
-```sh
-taskalisk edit --add-edge "flyingrobots/parley-vous#513->T3"
+### #537: the regression test's isolation
+
+The owner ruled that the review's finding on the fixture-signing draft belongs to #537: "Amend its regression criterion to require genuinely isolated test-process Git configuration, exercise both signing settings and preserve the lightweight-tag assertion." This is the one change to an existing issue the rulings authorize. The exact text is shown here before it is made, and it is **not yet made**.
+
+In section 4, Scope, the bullet that begins "A regression test that runs a fixture tag with `tag.gpgsign` forced **on**" becomes:
+
+```markdown
+- A regression test that runs a fixture tag inside an isolated Git configuration. The test process sets `GIT_CONFIG_GLOBAL` to a temporary file it wrote and `GIT_CONFIG_NOSYSTEM=1`, and clears any inherited `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*` and `GIT_CONFIG_PARAMETERS`, so that no setting of the contributor's reaches the fixture. Inside that configuration it runs once with `tag.gpgsign` on and once with it off. With it on, the test fails before the change and passes after it. Passing the command is not enough: the test also asserts that the tag is lightweight. For a fixture tag on a commit, `git cat-file -t "refs/tags/$tag"` prints `commit`; an annotated tag would print `tag`.
 ```
+
+In section 7, Definition of Done, the bullet that begins "The signing settings are set in the test process's own environment" becomes:
+
+```markdown
+- The test process's Git configuration is isolated and not only overridden: `GIT_CONFIG_GLOBAL` names a temporary file, `GIT_CONFIG_NOSYSTEM=1` is set, and inherited configuration variables are cleared. The helper's `-c tag.gpgsign=false` is the fix for the fixtures; it is not that isolation. Nothing is read from or written to the contributor's global or repository Git configuration.
+```
+
+Nothing else in #537 changes: the fix stays the one `-c` override in the fixture helper, and no production signing behavior changes.
+
 
 ### #222 and #223: new children
 
@@ -211,7 +226,7 @@ Regeneration needs Docker (`bun run generate`). The `cargo` checks need the pinn
 
 When, and only when, the owner authorizes it:
 
-1. The owner disposes of rows 2 and 4 of Table T1-1.
+1. Done on 2026-12-09: the owner disposed of rows 2 and 4 of Table T1-1.
 2. The 26 task bodies and the T11 container body are drafted from the canonical templates, each put through the one-outcome test, and shown to the owner. Nothing is filed before the exact drafts are approved (P3).
 3. The tasks are filed in an order that lets each `.blocked_by` name an existing number: T1 first, then by the waves of Figure 1. `taskalisk doctor` runs after each write.
 4. The T11 container is filed with its six children; #437, #222 and #223 are edited; the two `--add-edge` writes are made, one per run.
@@ -220,7 +235,7 @@ When, and only when, the owner authorizes it:
 
 ## Limits
 
-- **T0 is settled without an issue.** Its outcome is the ratification, and the evidence is in the repository: ADR 0010's status line and ratification section, and the decisions file's Table 10, in commit `7967ff35`, with the ratified revision `d21920cf` named in each. Filing an issue for a decision already made would record nothing more, so the plan's "T0 is a new issue" is proposed as not filed. If the owner wants the node in the graph, it is filed closed, and T1 names it.
+- **T0 is settled without an issue (ruled 2026-12-09).** "Do not file an issue. The accepted ADR and ratification commit establish settlement." The evidence is ADR 0010's status line and ratification section, and the decisions file's Table 10, in commit `7967ff35`, with the ratified revision `d21920cf` named in each.
 - **The task bodies are not drafted.** Table T1-2 gives each task's identity. A body from the template (Outcome, Scope, Out of scope, Prerequisites, Safe intermediate state, Acceptance, and the type's own sections) is 27 documents, and the plan's acceptance criteria are their source. They are step 2 above.
 - **Titles are proposals.** Each was written to name one outcome. None has been run through `taskalisk create`'s preview, which is where a title that joins two outcomes is reported.
 - **The live state was read once.** An issue edited after the reading is not reflected.
@@ -228,14 +243,14 @@ When, and only when, the owner authorizes it:
 
 ## The pull request's review
 
-CodeRabbit reviewed this pull request at `ef3257c5` and requested changes in six threads. One concerned this file and is applied: T1 no longer names T0 as a blocker when T0 is not filed. The other five are returned to the owner and are **not applied**, because the owner asked that no repair cycle be started and that the governing semantics not change while the ratification is recorded.
+CodeRabbit reviewed this pull request at `ef3257c5` and requested changes in six threads. One concerned this file and was fixed in `6bed97ee`. The other five were returned to the owner, who accepted all five on 2026-12-09 ([decisions, Table 11](0001-decisions.md#rulings-on-the-pull-requests-review-2026-12-09)).
 
-| Thread | What CodeRabbit found | Its rating | Why it is returned |
-| --- | --- | --- | --- |
-| Contracts, Table 3b, row 9 | An `end` with a tool-owned status and an unread `parley-vous.error` gives `not_established` with `tool_defined_status` and names the unread error nowhere; reading the error would turn row 9 into row 8. It asks for a new row, and for row 9 in the paragraph on unread records | Minor | It adds a row to a governing table of a ratified contract |
-| Contracts, the failed sidecar's entry | Two receipts in one directory that each name the same missing sidecar path give equal `defect` entries, and rule 6 then refuses the manifest. It asks for the receipt in the entry's coordinates | Minor | It changes the manifest's entry shape, which the owner approved on 2026-12-09 |
-| Task plan, the legacy writers | An approved scope reduction for a slipped adapter does not unblock T17, #226, #313 or #224, whose edges to the adapter remain | Minor | It changes the approved planning baseline |
-| Task plan, T1's criterion on #513 | "Closed as completed by T3" makes T1 wait for T3, which T1 blocks | Major | The same. The smallest correction: T1 records the owner's disposition of #513, and the closure is T3's |
-| The fixture-signing draft | `-c tag.gpgsign=false` does not stop Git reading the contributor's global configuration, so it cannot alone meet the isolation line of the Definition of Done | Minor | The draft is filed as #537 and is to be deleted by #555; the point belongs on #537 |
+| Thread | Ruling | What was done |
+| --- | --- | --- |
+| Contracts, Table 3b-iii: a tool-owned status beside an unread error | Approved | Row 8a added; row 9's condition, the caption and the mixed cases of OG-59 amended |
+| Contracts, the failed sidecar's entry | Approved, with `receipt_unit` specified | The member added to the manifest entry type, the membership rule, the member order and Table 9; T15's vectors extended |
+| Task plan, the legacy writers | Approved | A reduction needs its scope, edge, matrix and graph changes each approved, and T16 records them. No adapter edge is removed |
+| Task plan, T1's criterion on #513 | Approved | T1 records the disposition; T3 absorbs the five checks and closes #513 |
+| The fixture-signing draft | Approved, moved to #537 | The draft is deleted and its links point to #537 (#555). The edit to #537 is [prepared above](#537-the-regression-tests-isolation) and not yet made |
 
-_Table T1-4. The five review threads returned to the owner._
+_Table T1-4. The five review threads and their dispositions._

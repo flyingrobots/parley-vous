@@ -693,3 +693,9 @@ The review-and-repair cycle that produced `f4f5e1e5` stays recorded as run witho
 The commit that carries this section records the ratification. It changes the status lines of the ADR, the RFC, the contracts file, the decisions file and the task plan, the sentences of the ADR that said the decision was not yet made, and these records. It changes no rule, shape, case, gate row or task criterion.
 
 T1's reconciliation of the live issues, which the owner asked for at the ratification, is prepared as a proposal in [its own file](0001-t1-live-issue-reconciliation.md). Nothing in it is applied.
+
+### The pull request's review
+
+CodeRabbit reviewed pull request #538 at `ef3257c5` and requested changes in six threads. This was the repository's ordinary review, which the deadline exception had kept from this branch until `main` was merged in. It found two defects in ratified contracts that five earlier reads and two verifications had not: Table 3b-iii gave a tool-owned status beside an unread error the reason `tool_defined_status` and named the error nowhere, and two receipts naming one missing sidecar path gave equal manifest entries, which rule 6 refuses.
+
+The owner ruled on all of it ([decisions, Table 11](0001-decisions.md#rulings-on-the-pull-requests-review-2026-12-09)). The amendments are applied in the commit that carries this section. As elsewhere in this report, each is **amendment applied, verification pending** until a verification of that commit is recorded below.

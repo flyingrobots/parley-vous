@@ -20,6 +20,7 @@ ADR 0010 is **accepted**, ratified on 2026-12-09 ([ratification](#ratification-o
 - [Final design review, 2026-12-09](#final-design-review-2026-12-09)
 - [Owner confirmations of 2026-12-09](#owner-confirmations-of-2026-12-09)
 - [Ratification of 2026-12-09](#ratification-of-2026-12-09)
+- [Rulings on the pull request's review, 2026-12-09](#rulings-on-the-pull-requests-review-2026-12-09)
 
 ## Ruled
 
@@ -175,7 +176,7 @@ Recommended: yes, both, on the pull request, before it is marked ready.
 
 Answer:
 
-**P2. The fixture issue.** The draft is [here](0001-fixture-signing-issue-draft.md). File it as drafted, change it, or drop it?
+**P2. The fixture issue.** The draft was a file on this branch; it is filed as [#537](https://github.com/flyingrobots/parley-vous/issues/537), and the file is removed (#555). File it as drafted, change it, or drop it?
 
 Answer:
 
@@ -271,7 +272,7 @@ These are approvals, not architectural questions. None of them authorizes mergin
 
 Answer: **Approved with required amendments** (2026-12-08). See [round 3](#round-3-rulings).
 
-**R2. The fixture-signing issue.** P2 approved filing in principle. The exact text is the [draft](0001-fixture-signing-issue-draft.md); it is filed only once the text is approved.
+**R2. The fixture-signing issue.** P2 approved filing in principle. The exact text was a draft file on this branch; it was filed as [#537](https://github.com/flyingrobots/parley-vous/issues/537) once approved, and the file is removed (#555).
 
 Answer: **Approved with three minor amendments** (2026-12-08). Filed as [#537](https://github.com/flyingrobots/parley-vous/issues/537).
 
@@ -534,3 +535,24 @@ _Table 10. The owner's disposition of the amendments made after `a3fd0397`._
 - "F1–F16 remain unchanged. Conform-or-disable remains binding. All independent conformance and exact-artifact release evidence requirements remain binding."
 
 The three gates the owner keeps apart: architectural ratification, which this is; execution authorization, which follows the reconciliation of the live issues and approval of the exact Taskalisk graph; and release authorization, which is F1 to F16 shown against the release artifacts.
+
+## Rulings on the pull request's review, 2026-12-09
+
+CodeRabbit reviewed pull request #538 at `ef3257c5`, after the ratification, and requested changes in six threads. One was a defect of the T1 proposal and was fixed. The other five were returned to the owner, with two questions T1's reconciliation had raised. The owner read the threads and the documents at `6bed97ee` and ruled on each. ADR 0010 remains Accepted: "These are narrowly authorized amendments, not a reopening of RFC 0001 or a blanket exception to the review process." The original ratification is not rewritten; `d21920cf` is still the revision that was ratified, and these amendments follow it.
+
+| Matter | Ruling, in the owner's words | Where applied |
+| --- | --- | --- |
+| Table 3b-iii: a tool-owned status beside an unread error | "Add a case after Table 3b-iii row 8 for a tool-owned terminal status, no usable protocol error, and an unread protocol error. The assessment is `not_established` with `records_not_interpreted`, and support names the unread errors subject to disclosure. Preserve row 8's conflict and the tool-defined-status case without errors. Update the affected references and OG-59 fixtures. No new status or reason." | Contracts: row 8a, row 9's condition, the table's caption, the mixed cases. RFC: OG-59 |
+| A failed sidecar's coordinates in the manifest | "Add `receipt_unit` to the internal canonical manifest entry type, required for sidecar defects and forbidden for ordinary inventory defects. It names the originating receipt's source-relative inventory coordinate. Preserve the sidecar-relative `unit`. Distinct receipt-qualified coordinates remain distinct. Repeated identical references within one receipt contribute one logical defect per receipt, path and failure code." And: "This is an authorized amendment to the unreleased manifest contract, not a new stream message or capability." | Contracts: the `ManifestEntry` type, the membership rule, the member order, Table 9. Task plan: T15's vectors |
+| A scope reduction for a slipped adapter | "An approved scope reduction requires separately approved corresponding issue-scope and dependency-edge changes, a revised applicability matrix, a validated Taskalisk graph and verified reduced-scope conformance. T16 records that evidence. Do not remove adapter dependencies now." | Task plan: the legacy writers |
+| #513 | "Choose the recommended absorption into T3. Incorporate all five existing acceptance checks and their source-review obligations. T1 records the approved disposition; T3 executes the work and its PR closes #513 only after verification. Re-estimate T3 if needed." | Task plan: T1, T3 (8 hours to 12), Table 2b. The estimate is about 197 hours |
+| The fixture-signing regression | "The finding belongs to #537. Amend its regression criterion to require genuinely isolated test-process Git configuration, exercise both signing settings and preserve the lightweight-tag assertion. The fixture-only signing override is not itself configuration isolation. No production signing changes." | An exact edit to #537 is prepared for the owner's approval and is not yet made |
+| The stale draft (#555) | "Incorporate #555's documentation-only cleanup into #538 if no competing PR is already doing it: remove the stale draft, redirect its links to #537 and verify the cleanup." | The draft file is deleted and its two links point to #537 |
+| OG-06 after #534 | "Run the fixture against a named baseline commit after #534 and record its actual result. Do not require a predetermined failure. Preserve #534's original regression coverage and distinguish its correction from the full F1, F2 and F12 obligations." | Task plan: T2. RFC: OG-06 |
+| T0 | "Do not file an issue. The accepted ADR and ratification commit establish settlement. T1 does not name an unfiled T0 as a blocker." | Task plan: issue topology. T1's proposal |
+
+_Table 11. The owner's rulings on the review of pull request #538._
+
+One choice was made in applying the second ruling, and is the owner's to confirm: T3's estimate becomes 12 hours, the 8 it had and the 4 that #513 carried. The longest path is unchanged at about 77 hours, since T3 now equals T15 on a parallel branch.
+
+Still not authorized: filing the gated tasks, implementation, changes to issues other than the one prepared for #537, merging automatically, a schema freeze and publication.
