@@ -1,8 +1,10 @@
 //! The reader's eligibility ruling is an identification and a reading of a receipt's records, and
 //! is named so: reuse, never replay (RFC 0001 C6, ruling B6; flyingrobots/parley-vous#568). This
-//! holds the core's public surface to it: the reader's modules, the bridge (its generated payload
-//! types included) and the crate root, with the documentation on them, say "replay" nowhere, so a
-//! renamed export, a re-export or a doc comment on the surface cannot keep the old word.
+//! holds the Rust public surface to it: no source file of the core (the reader, the bridge with its
+//! generated payload types, every other module) or of the adapter crate keeps a retired name of
+//! the ruling, whether as a type, a re-export, a field, a method, a module or a serialized key.
+//! Prose that uses the word accurately ("reuse eligibility does not establish replayability") is
+//! not a name.
 #![allow(clippy::expect_used, reason = "test code fails loudly")]
 
 use std::fs;
@@ -22,20 +24,90 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Whether a line keeps a retired name of the ruling: the types, the method and the count by
+/// name; `replay` itself only where it is a name (a field read, a field or key declared, a module
+/// path or declaration, a serialized key, a file path), never where it is a word of prose.
+fn retired_name(line: &str) -> bool {
+    const NAMES: [&str; 5] = [
+        "Replay",
+        "ReplayReason",
+        "OpenedReplay",
+        "replay_of",
+        "replay_unavailable",
+    ];
+    let bytes = line.as_bytes();
+    let is_ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let mut i = 0;
+    while i < bytes.len() {
+        if !is_ident(bytes[i]) {
+            i += 1;
+            continue;
+        }
+        // Both ends are next to ASCII bytes, so both are character boundaries.
+        let start = i;
+        while i < bytes.len() && is_ident(bytes[i]) {
+            i += 1;
+        }
+        let token = &line[start..i];
+        if NAMES.contains(&token) {
+            return true;
+        }
+        if token == "replay" {
+            let prev = start.checked_sub(1).map(|j| bytes[j]);
+            let quoted = prev == Some(b'"') && bytes.get(i) == Some(&b'"');
+            let declared = line[i..].trim_start().starts_with(':');
+            let module = line[..start].split_whitespace().last() == Some("mod");
+            if quoted || declared || module || matches!(prev, Some(b'.' | b'/')) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[test]
-fn no_file_of_the_core_s_public_reader_surface_says_replay() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = vec![root.join("lib.rs")];
-    sources(&root.join("read"), &mut files);
-    sources(&root.join("bridge"), &mut files);
+fn the_guard_catches_each_retired_name_and_passes_prose_that_uses_the_word() {
+    let caught = [
+        "export interface Replay {",
+        "import { type Replay } from \"./load.ts\";",
+        "pub enum ReplayReason {",
+        "use super::replay::{Lookup, Ruling};",
+        "mod replay;",
+        "    pub replay: Replay,",
+        "  replay: { unavailable: true, reasons: [] },",
+        "o.bundle?.replay.unavailable",
+        "pub fn replay_of(&self, run: &str) -> Option<Replay> {",
+        "\"replay_unavailable\": counts.replay_unavailable,",
+        "{\"replay\":{\"unavailable\":true}}",
+        "pub struct OpenedReplay {",
+        "see crates/parley-vous-core/src/read/replay.rs",
+    ];
+    let passed = [
+        "// Reuse eligibility does not establish replayability.",
+        "/// A reader MUST NOT replay from a receipt that carries `redacted` (spec §5.3).",
+        "// the run cannot be replayed, and it still opens",
+        "    pub reuse: ReuseEligibility,",
+    ];
+    let missed: Vec<&str> = caught.into_iter().filter(|l| !retired_name(l)).collect();
+    let flagged: Vec<&str> = passed.into_iter().filter(|l| retired_name(l)).collect();
+    assert_eq!((missed, flagged), (Vec::new(), Vec::new()));
+}
+
+#[test]
+fn no_source_file_of_the_rust_public_surface_keeps_a_retired_name() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let crates = manifest.parent().expect("the core sits in crates/");
+    let mut files = Vec::new();
+    sources(&manifest.join("src"), &mut files);
+    sources(&crates.join("parley-vous").join("src"), &mut files);
     let mut offenders = Vec::new();
     for file in &files {
         let text = fs::read_to_string(file).expect("a source file is readable");
         for (i, line) in text.lines().enumerate() {
-            if line.to_ascii_lowercase().contains("replay") {
+            if retired_name(line) {
                 offenders.push(format!(
                     "{}:{}: {}",
-                    file.strip_prefix(&root).unwrap_or(file).display(),
+                    file.strip_prefix(crates).unwrap_or(file).display(),
                     i + 1,
                     line.trim()
                 ));
