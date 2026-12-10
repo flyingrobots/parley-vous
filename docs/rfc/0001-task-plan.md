@@ -144,6 +144,7 @@ flowchart TD
   T13 --> T18
   T5a --> T18
   T7a --> T18
+  T8d --> T18
   T18 --> T8c3
   T11a --> T11c
   T11b --> T11c
@@ -278,7 +279,7 @@ Sizes are first-pass estimates in hours and exclude review rounds. They are gues
 | T8c4 | Reader: the human rendering of coverage (OG-61) | Task | T8a1 | 2 | New, child of #223 | F2 | None |
 | T8d | Writer: `inv_derivation`; refuses `inv` for an unbound input; the input-footprint completeness claim | Task | T7a | 8 | New, child of #222 | F13 | None |
 | T12 | Reader: `from` and `triggered_by` resolved by Table 1b of the contracts file; no edge from a digest | Task | T7a | 8 | New, child of #223 | F11 | None |
-| T18 | Readers: behavior under the extension table (Tables 1a and 1d, OG-28); the line-level invocation-pair rule on the five carriers | Task | T4a, T5a, T7a, T13 | 7 | New, child of #223 | F16, F13 | None |
+| T18 | Readers: behavior under the extension table (Tables 1a and 1d, OG-28); the line-level invocation-pair rule on the five carriers | Task | T4a, T5a, T7a, T8d, T13 | 7 | New, child of #223 | F16, F13 | None |
 | T9 | Doctor: verdict names the claim, inputs, checked and skipped obligations; reports an `end` that disagrees with the captured exit status | Task | T3a, T8c1, T12, #436 | 6 | New | F16 | #554, through #436 |
 | T13 | Spec: how a reader treats what it cannot fully read; no capability advertised in the first release | Task | T3a | 3 | New, child of #437 | F16 | None |
 | T17 | Integration: the case-by-artifact applicability matrix; every package built from one named candidate commit; every task's output joined; the corpus whole | Task | T3b, T4c, T5a, T6, T7b, T8c2, T8d, T9, T10b, T11f, T18, #243, #218 | 4 | New | F16, F13 | None |
@@ -684,7 +685,7 @@ Governing contracts: contracts Tables 3b-i, 3b-ii and 3b-iii (record states, the
 
   A proposed disposition is not closure, and a finding that has only one is open. A scope reduction is eligible only where what remains still meets the mandatory core, as disabling destructive retention does under T11f. No row of F1 to F16 is waived by a disposition, and none is waived silently.
 - `bun run release-gate` refuses a candidate whose report is absent, is for another commit or other artifact digests, lacks a result for an applicable cell of T17's matrix, holds a failing gate case, lists a material review finding in a refusing state, or records a scope reduction without the owner's approval and its verification.
-- The evidence report exists for the actual final pre-freeze candidate. If that candidate differs from the commit T17 named and T14 ran, as it does once this task's own change to the release gate merges, the evidence the change invalidates is re-obtained against the final candidate. Evidence from an earlier commit is never attached to a later one (ruled 2026-12-09).
+- The complete applicable conformance gate, every applicable cell of T17's matrix over every implementation, is run against the actual final pre-freeze candidate, which holds this task's own change to the release gate, and the evidence report binds those results. A selection of cases does not substitute for it: "T16 requires a complete applicable conformance run against the actual final pre-freeze candidate. Selective testing during development is permitted but does not substitute for final-candidate evidence" (ruled 2026-12-10). Evidence from an earlier commit is never attached to a later one, and the report is kept outside the revision it identifies, bound to its commit id and artifact digests (ruled 2026-12-09 and 2026-12-10).
 - This task closes before the schema freeze. The rerun after the freeze is #224's, by the acceptance line the owner approved: "The corpus and the gate run again after the commit that freezes the schemas and before publication, on the artifacts to be published, and publication does not proceed unless both pass; each command is recorded with the exit status of the checker itself."
 - OG-49 is checked by a named reviewer against an inventory of every shipped README, package description and `--help`: no shipped text claims more than Table 0. The same inventory lists every shipped sentence about retention, and none calls it durable or power-loss-safe without the U1 qualification (OG-64). It also lists every shipped sentence about `local-user`, and none describes it as multi-tenant authorization (V1).
 - Every gate command in the report is recorded with the exit status of the checker itself. A status taken through a pipe, or from a later command in the same line, is not evidence: on 2026-12-08 commit `c50f2ed1` of this branch was pushed with `bun run check` failing, because the status read was that of `tail` ([reconciliation](0001-reconciliation.md#third-review-round)).
