@@ -285,17 +285,7 @@ and a reader or writer that cannot yet give a case its verdict says so by naming
 | `inv` | One *question* | **Content-addressed**: a digest over the tool, its version, the normalised arguments, and the **bytes of every declared input**. Tool-defined in v0.3 (§2.2) |
 | `session` | A working period spanning runs | Supplied by the caller or inherited from the environment |
 
-Two runs of the same question are still two events whose receipts must not collide, so `run` is
-required. A random `run` is unique only with high probability, and retention (§5.1) takes it to
-name one run's evidence, so a program **SHOULD NOT** start a run under a `run` that evidence in
-the directory its receipt would go to already holds (a receipt `<run>.jsonl`, a sidecar directory
-`<run>`, or anything its own retention set aside under that id) and chooses another instead. This
-guards against a collision and a cooperating writer, not a process of the same user that means
-harm. When no id can be shown free, the `startup.failed` line's id is unproven: uniqueness of a
-random `run` is probable, not an enforced invariant (the retention threat model, owner's ruling
-of 2026-12-04), and §3.2's placeholder stays reserved for an id that would carry a secret. Knowing they *were* the same question is what buys reuse and change detection, so a
-program **SHOULD** supply `inv`. v0.3 does not fix its derivation; a program that supplies it
-**MUST** document how (§2.2). Collapsing the two identifiers loses one or the other.
+Two runs of the same question are still two events whose receipts must not collide, so `run` is required. A random `run` is unique only with high probability, and retention (§5.1) takes it to name one run's evidence, so a program **SHOULD NOT** start a run under a `run` that evidence in the directory its receipt would go to already holds (a receipt `<run>.jsonl`, a sidecar directory `<run>`, or anything its own retention set aside under that id) and chooses another instead. This guards against a collision and a cooperating writer, not a process of the same user that means harm. When no id can be shown free, the `startup.failed` line's id is unproven: uniqueness of a random `run` is probable, not an enforced invariant (the retention threat model, owner's ruling of 2026-12-04), and §3.2's placeholder stays reserved for an id that would carry a secret. Knowing they *were* the same question is what buys reuse and change detection, so a program **SHOULD** supply `inv`. v0.3 does not fix its derivation; a program that supplies it **MUST** document how (§2.2). Collapsing the two identifiers loses one or the other.
 
 `session` is optional. A program **MUST** carry it when the caller supplies one and **MUST NOT**
 invent one. `run`, `inv`, `session`, `tool` and `v` are never empty strings; an identity with no
@@ -329,12 +319,7 @@ derivation instead, if it documents it as above.
 session id, the storage key of §5, or any value that varies between otherwise identical
 invocations.
 
-`inv` **MUST NOT** incorporate the value of any declared secret (§5.3). It **MAY** incorporate the
-fact that the secret was supplied, by name. A receipt carries `inv` beside every other component of
-its preimage, so a secret inside the preimage would be recoverable from the receipt by anyone who
-can guess it; a four-digit PIN falls in milliseconds. Excluding it means two invocations that
-differ only in a secret share one `inv`, which is why §2.3 and §5.3 forbid reusing a result from a
-redacted receipt.
+`inv` **MUST NOT** incorporate the value of any declared secret (§5.3). It **MAY** incorporate the fact that the secret was supplied, by name. A receipt carries `inv` beside every other component of its preimage, so a secret inside the preimage would be recoverable from the receipt by anyone who can guess it; a four-digit PIN falls in milliseconds. Excluding it means two invocations that differ only in a secret share one `inv`, which is why §2.3 and §5.3 forbid reusing a result from a redacted receipt.
 
 The exclusion is transitive. A file whose content is a credential is a **secret source, not an
 input**: it **MUST** be declared in `secrets` (§4.3) and **MUST NOT** be a declared input, and its
@@ -421,11 +406,7 @@ holds neither.
 
 ## 3. The run: bootstrap, startup failure, end
 
-A run opens with one line and closes with one line. Between them, every stream carries the
-events of §1.3. Four facts about a run are separate and each has its own evidence: that it
-**completed** (an `end` event exists, §3.3), that it **succeeded** (`end.status` is `0`), that its
-output **validates** (§4.5), and that it is **eligible for reuse** (§2.3, §5.3). None implies
-another.
+A run opens with one line and closes with one line. Between them, every stream carries the events of §1.3. Four facts about a run are separate and each has its own evidence: that it **completed** (an `end` event exists, §3.3), that it **succeeded** (`end.status` is `0`), that its output **validates** (§4.5), and that it is **eligible for reuse** (§2.3, §5.3). None implies another.
 
 ### 3.1 The bootstrap line
 
@@ -507,12 +488,7 @@ is the run's final sequence number; there is no separate field for it.
   specification's examples reported an error (§6) and closes with `2`.
 - `receipt` repeats the receipt path, so the last line a reader sees names it as well as the
   first.
-- `redacted` is `true` when a receipt head that carries `redacted`, or any `redaction` event, is
-  known to have reached the receipt, **or** when its append may have written receipt bytes: an
-  append whose outcome is unknown, or one that failed after some of the line landed (§5.3). Every
-  redaction in the run is recorded by one of those two, so this one flag is the aggregate a reuse
-  decision (§2.3) reads, not the writer's memory. It fails closed: a wrong `false` hides a
-  redaction, while a needless `true` only says the receipt is to be read as redacted.
+- `redacted` is `true` when a receipt head that carries `redacted`, or any `redaction` event, is known to have reached the receipt, **or** when its append may have written receipt bytes: an append whose outcome is unknown, or one that failed after some of the line landed (§5.3). Every redaction in the run is recorded by one of those two, so this one flag is the aggregate a reuse decision (§2.3) reads, not the writer's memory. It fails closed: a wrong `false` hides a redaction, while a needless `true` only says the receipt is to be read as redacted.
   - The flag is sticky for the run. Once set, a later write that succeeds does not clear it.
   - An outcome that guarantees no byte of the line reached the receipt (the file is not there, a
     write stopped before its first byte, no append was made) does not by itself set it.
@@ -959,8 +935,7 @@ receipt then carries a `sidecar` event in the record's place:
 - The receipt and its sidecars are one bundle: copied together, retained together (§5.1), and
   deleted together.
 - Every sidecar **MUST** be finalised before `end` reports success.
-- A reader that finds a sidecar missing or its digest mismatched **MUST** treat the bundle as
-  unavailable for reuse (§2.3).
+- A reader that finds a sidecar missing or its digest mismatched **MUST** treat the bundle as unavailable for reuse (§2.3).
 - §5.3 applies to a sidecar's contents exactly as to the receipt. A sidecar is not a place to put
   what the receipt may not hold.
 
@@ -1078,12 +1053,7 @@ collide unless the program redacts. Privacy wins:
   values; the declaration is the floor, not the ceiling. An undeclared value redacted this way is
   still in the `inv` preimage (§2.2 excludes declared secrets only), so declaring it is the real
   protection.
-- A reader **MUST NOT** reuse a result from, or serve a cached answer for, a receipt that carries
-  `redacted`, nor serve one to an invocation that supplied a declared secret (§2.3). Two
-  invocations
-that differ only in a secret, for example two tokens
-  selecting two accounts, have the same `inv` (§2.2 excludes the secret) and identical receipts,
-  and their answers may differ.
+- A reader **MUST NOT** reuse a result from, or serve a cached answer for, a receipt that carries `redacted`, nor serve one to an invocation that supplied a declared secret (§2.3). Two invocations that differ only in a secret, for example two tokens selecting two accounts, have the same `inv` (§2.2 excludes the secret) and identical receipts, and their answers may differ.
 
 **Redaction events.** A redaction not recorded in the head's `redacted` field, under the MAY above
 or because a declared secret surfaced in a later record or a sidecar, **MUST** be discoverable
@@ -1099,18 +1069,7 @@ receipt naming where, after the record it names:
  "_schema":{"id":"parley-vous.redaction","version":"1.0.0"}}
 ```
 
-`in` is the `seq` of the affected record (the head, a result, an error, a reasoning line, or the
-stored record a sidecar holds, by its `source`) and `at` is a JSON Pointer within it. The `end`
-event's `redacted` flag (§3.3) is `true` whenever a head that carries `redacted` or any
-`redaction` event reached the receipt, or may have reached it in part, so a reuse decision has
-one place to look. A receipt whose `end` says `redacted: true` may therefore hold neither, when
-the write that would have carried one failed with an uncertain outcome, and the run then closed
-with `4` (§3.3, §5.4). The converse does not hold: when the receipt holds a head with `redacted`
-or a `redaction` event, any `end` present for the run **MUST** carry `redacted: true`. A receipt
-can also hold one and no `end` at all, when a crash or a terminal write failure stops the run
-(incomplete lifecycle evidence, §3.3). Either of the two alone is enough: a reader treats the
-head's field, any `redaction` event, or `end.redacted: true` as a redacted receipt, with or
-without an `end`.
+`in` is the `seq` of the affected record (the head, a result, an error, a reasoning line, or the stored record a sidecar holds, by its `source`) and `at` is a JSON Pointer within it. The `end` event's `redacted` flag (§3.3) is `true` whenever a head that carries `redacted` or any `redaction` event reached the receipt, or may have reached it in part, so a reuse decision has one place to look. A receipt whose `end` says `redacted: true` may therefore hold neither, when the write that would have carried one failed with an uncertain outcome, and the run then closed with `4` (§3.3, §5.4). The converse does not hold: when the receipt holds a head with `redacted` or a `redaction` event, any `end` present for the run **MUST** carry `redacted: true`. A receipt can also hold one and no `end` at all, when a crash or a terminal write failure stops the run (incomplete lifecycle evidence, §3.3). Either of the two alone is enough: a reader treats the head's field, any `redaction` event, or `end.redacted: true` as a redacted receipt, with or without an `end`.
 
 **Redaction and the declared schema.** Replacing a value can leave a record invalid under the
 schema it declares (§4.5): an integer field that held the secret now holds the string
@@ -1158,10 +1117,7 @@ not a hard crash the program **MUST** write and close the receipt and its sideca
 sink still works. After `end` has begun, nothing follows it (§3.3); the exit status carries the
 failure alone.
 
-A reader **MUST** ignore a final line that is not newline-terminated, including an otherwise
-parseable `end`. A newline-terminated `end` establishes that the run reported termination.
-Reuse (§2.3) additionally requires the records it needs, intact sidecars, a successful outcome,
-and eligibility under §2.3 and §5.3; termination alone is none of those.
+A reader **MUST** ignore a final line that is not newline-terminated, including an otherwise parseable `end`. A newline-terminated `end` establishes that the run reported termination. Reuse (§2.3) additionally requires the records it needs, intact sidecars, a successful outcome, and eligibility under §2.3 and §5.3; termination alone is none of those.
 
 ---
 
@@ -1328,7 +1284,7 @@ A read against the stream is not a passive lookup. It is itself an event, and it
 
 | Coordinate | What it is |
 | --- | --- |
-| **Asker** | The program making the read, and the context its budget is inferred from: tool, working directory, current task id. The asker is not the view: two askers requesting the same view under the same budget over the same window get the same answer |
+| **Asker** | The program making the read, and the context its budget is inferred from: tool, working directory, current task id. The asker identifies the calling program; it is not the view, which specifies the shape of the answer asked for |
 | **Principal** | Whom the read is made for. A principal the asker names is an assertion, recorded as asserted; it is not an authenticated delegation, and it widens neither the sources admitted nor what is disclosed. An effective principal comes only from the host's authentication |
 | **View** | The shape of the answer, one token from a closed set. It is how a read states its purpose. Free text from the asker is recorded and never parsed |
 | **Budget** | The size of answer the asker will accept. A view with no bound collapses into "return every record", so the budget applied is part of what identifies the answer |
@@ -1344,14 +1300,14 @@ The intended rules:
 - The view **shapes the result**. "I am about to change this program's audit path" should return records touching that surface, not the last fifty things in chronological order. Without a declared view, relevance is a guess.
 - A query is recorded as an event. The store then learns which questions are actually asked, which is the signal for what to index and roll up.
 - A result carries its own lens — the asker, the view, the budget and the window that produced it — so a later reader knows what it is looking at and cannot mistake a digest for the whole.
-- A result reports what it excluded, at least as a count, so a caller can widen deliberately rather than never learning what it missed.
+- A result reports what it excluded, at least as a count, so a caller can widen deliberately rather than never learning what it missed. The count is of the records the reader loaded and examined that the answer does not name, other than those of a withheld run; a record the reader did not load is reported as a loss, not counted as excluded ([RFC 0001's contracts](../docs/rfc/0001-contracts.md#parley-vouslens), `loss.excluded` and Table 3d).
 
 Two failure modes to design against:
 
 - **Ceremony.** If declaring a read is expensive, callers will skip it or write noise. The asker should be mostly inferable from context — tool, working directory, current task id — with free text optional.
-- **Over-filtering.** A view-shaped result can hide the very thing the caller needed because they did not know to ask for it. This is why the excluded count is required.
+- **Over-filtering.** A view-shaped result can hide the very thing the caller needed because they did not know to ask for it. This is why the excluded count is required: the count of the records the reader loaded and examined that the answer does not name, other than those of a withheld run, whose records are neither counted nor ranked.
 
-> This section remains informative. Its reading of the observer-geometry treatment in the AIΩN Foundations Series is [Observer geometry and spec §9](../docs/topics/related-work/observer-geometry.md), and the representation of a read is decided in [flyingrobots/parley#46](https://github.com/flyingrobots/parley/issues/46).
+> This section remains informative. Its reading of the observer-geometry treatment in the AIΩN Foundations Series is [Observer geometry and spec §9](../docs/topics/related-work/observer-geometry.md). That reading is under correction against its sources (RFC 0001 task T3b, flyingrobots/parley-vous#560), so it is not settled text. The representation of a read is decided in [flyingrobots/parley#46](https://github.com/flyingrobots/parley/issues/46).
 
 ---
 

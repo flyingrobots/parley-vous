@@ -191,7 +191,7 @@ test("each paragraph or list item this revision edited is on one source line", (
     ["- `redacted` is `true` when a receipt head that carries `redacted`", "the receipt is to be read as redacted."],
     ["- A reader that finds a sidecar missing", "unavailable for reuse (§2.3)."],
     ["- A reader **MUST NOT** reuse a result from, or serve a cached answer for", "and their answers may differ."],
-    ["**Redaction events.**", "so a reuse decision has one place to look."],
+    ["`in` is the `seq` of the affected record", "so a reuse decision has one place to look."],
     ["A reader **MUST** ignore a final line that is not newline-terminated", "termination alone is none of those."],
   ];
   for (const [start, end] of edited) expect([start, oneLine(start, end)]).toEqual([start, true]);
