@@ -638,3 +638,18 @@ _Table 14. The owner's final filing authorization._
 One correction to the contracts was made on 2026-12-10 under this record, as a reconciliation and not a ruling: the pull request's review found that the sentence added for a sidecar with no usable `path` said its defect keeps a loss entry, where Table 3d row 3, which governs, gives a unit of a withheld run none. The sentence now states that exception. It is put to the same focused verification as the three amendments.
 
 Not authorized by this record: implementation of the remaining tasks, a schema freeze and publication.
+
+### Verification of the post-ratification contract amendments, 2026-12-10
+
+The owner required "focused independent confirmation of the three previously unverified contract amendments" before filing. Codex, read-only and at `212de6d5`, examined four: the three of `1ace7ee6` and the record of amendments on the contracts' line 7. One verifier, focused, nothing executed.
+
+| Amendment | Verdict | Finding |
+| --- | --- | --- |
+| A1. A sidecar record with no usable `path` builds no manifest, with Table 3d's exception for a withheld run | VERIFIED | A missing, empty or non-string `path` already classifies as `sidecar.unreadable`; declining the manifest agrees with C2, C9 and the rule against fabricating a coordinate |
+| A2. A writer whose caller makes no claim about its outputs writes `complete: unknown` | **NOT VERIFIED** | Table 1d gives a written `unknown` a meaning: the producer testifies that it does not know. A caller that says nothing supplies no such testimony, so the no-claim branch conflicts with Table 1d. The amendment follows the ruling faithfully; the conflict is between the ruling and Table 1d. Returned to the owner; not changed |
+| A3. OG-59 accepts both behaviors Table 1d allows | VERIFIED | Carrying unchanged, or omitting with the limitation stated, or withholding a record whose required member cannot be carried |
+| A4. The record of amendments on line 7 | NOT VERIFIED, then corrected | It did not mention the supporting edits each amendment made, nor the ratification note, and counted rulings as sentences. Corrected the same day as a matter of record; the correction is not separately verified |
+
+_Table 15. The focused verification of the contract amendments made after ratification._
+
+The condition is therefore not met for A2, and filing does not begin until the owner disposes of it.
