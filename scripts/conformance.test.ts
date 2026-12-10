@@ -363,7 +363,74 @@ describe("the runner", () => {
       const lines = await run({ root, rows: index, phase, adapters: FAKE("match"), env: {} });
       expect(of(lines, "index.problem").map((p) => p.problem).join("\n")).toContain(`${ROOT}/OG-01/two/fixture.json`);
       expect(of(lines, "case")[0]?.state).not.toBe("passing");
+      // It names no artifact, so no artifact may keep the first fixture's pass.
+      expect(of(lines, "result").map((r) => [r.artifact, r.result])).toEqual(ARTIFACTS.map((a) => [a, "failing"]));
       expect(of(lines, "summary")[0]?.passed).toBe(false);
+    }
+  });
+
+  test("an invalid fixture fails the artifacts it names, beside a passing one", async () => {
+    const index = [gateRow("OG-01")];
+    const root = scratchCorpus(index, {
+      [`${ROOT}/OG-01/one/fixture.json`]: fakeFixture("OG-01", { artifacts: ["ts-reader"] }),
+      [`${ROOT}/OG-01/two/fixture.json`]: fakeFixture("OG-01", { artifacts: ["ts-reader"], expected: { lens: [] } }),
+    });
+    const lines = await run({ root, rows: index, adapters: FAKE("match"), env: {} });
+    expect(of(lines, "index.problem").map((p) => p.problem).join("\n")).toContain(`${ROOT}/OG-01/two/fixture.json`);
+    expect(of(lines, "result").map((r) => [r.artifact, r.result])).toEqual([["ts-reader", "failing"], ["rust-reader", "not_applicable"]]);
+    expect(of(lines, "case")[0]?.state).toBe("failing");
+  });
+
+  test("a fixture whose form is wrong is a problem, never a crash or an unavailable reader", async () => {
+    const index = [gateRow("OG-01")];
+    const good = { case: "OG-01", name: "x", kind: "read.lens", artifacts: ["ts-reader"], store: { receipts: [] },
+      read: { view: "everything", window: { axis: "writer_t", from: 0, to: 1 }, budget: { records: 1 } },
+      expected: { lens: [{ member: "view", equals: "everything", because: "by hand" }] } };
+    const bad: Record<string, unknown> = {
+      "null": null,
+      "portion-not-a-string": { ...good, portion: 5 },
+      "member-missing": { ...good, expected: { lens: [{ equals: 1, because: "x" }] } },
+      "because-missing": { ...good, expected: { lens: [{ member: "view", equals: "everything" }] } },
+      "receipt-missing": { ...good, store: { receipts: [{ file: "receipts/none.jsonl", access: "readable" }] } },
+      "receipt-escapes": { ...good, store: { receipts: [{ file: "../../index.jsonl", access: "readable" }] } },
+      "read-missing": { ...good, read: undefined },
+    };
+    for (const [name, body] of Object.entries(bad)) {
+      const root = scratchCorpus(index);
+      mkdirSync(join(root, ROOT, "OG-01", name), { recursive: true });
+      writeFileSync(join(root, ROOT, "OG-01", name, "fixture.json"), JSON.stringify(body));
+      const lines = await run({ root, rows: index, env: {} });
+      expect({ name, problems: of(lines, "index.problem").length > 0 }).toEqual({ name, problems: true });
+      expect({ name, unavailable: of(lines, "fixture").filter((f) => f.verdict === "unavailable").length }).toEqual({ name, unavailable: 0 });
+      expect({ name, state: of(lines, "case")[0]?.state }).toEqual({ name, state: "failing" });
+      expect(of(lines, "summary")[0]?.passed).toBe(false);
+    }
+  });
+
+  test("an adapter that throws after it started fails the fixture; it is not unavailable", async () => {
+    const index = [gateRow("OG-01")];
+    const root = scratchCorpus(index, { [`${ROOT}/OG-01/one/fixture.json`]: fakeFixture("OG-01", { artifacts: ["ts-reader"] }) });
+    const throwing: Adapters = { "fake.kind": { "ts-reader": async () => { throw new Error("boom"); } } };
+    const lines = await run({ root, rows: index, adapters: throwing, env: {} });
+    expect(of(lines, "fixture")[0]).toMatchObject({ verdict: "failing" });
+    expect(of(lines, "fixture")[0]?.detail).toContain("boom");
+  });
+
+  test("a structurally malformed index row is skipped with a problem; the other cases still run", async () => {
+    const good = gateRow("OG-01");
+    for (const bad of [
+      { ...gateRow("OG-02"), observers: {} },
+      (({ path: _, ...rest }) => rest)(gateRow("OG-02")),
+      { ...gateRow("OG-02"), portions: [null] },
+      { ...gateRow("OG-02"), portions: "x" },
+      { ...gateRow("OG-02"), observers: [7] },
+    ] as unknown as IndexRow[]) {
+      const root = scratchCorpus([good]);
+      const lines = await run({ root, rows: [good, bad], env: {} });
+      expect(of(lines, "index.problem").some((p) => p.problem.startsWith("OG-02"))).toBe(true);
+      expect(of(lines, "case").map((c) => c.case)).toEqual(["OG-01"]);
+      expect(of(lines, "result").filter((r) => r.case === "OG-01").length).toBe(ARTIFACTS.length);
+      expect(of(lines, "summary")[0]).toMatchObject({ passed: false });
     }
   });
 
@@ -378,10 +445,11 @@ describe("the runner", () => {
 
   describe("the Rust reader's command must finish cleanly for its lens to count", () => {
     // A stub stands in for the command: it prints a lens that matches the fixture, then exits as told.
-    const stub = (exit: string) => {
+    const LENS = `echo '{"event":"lens","view":"everything"}'`;
+    const stub = (exit: string, print = LENS) => {
       const dir = mkdtempSync(join(tmpdir(), "og-stub-"));
       const path = join(dir, "parley-vous");
-      writeFileSync(path, `#!/bin/sh\necho '{"event":"lens","view":"everything"}'\n${exit}\n`);
+      writeFileSync(path, `#!/bin/sh\n${print}\n${exit}\n`);
       chmodSync(path, 0o755);
       return path;
     };
@@ -391,9 +459,9 @@ describe("the runner", () => {
       store: { receipts: [] }, read: { view: "everything", window: { axis: "writer_t", from: 0, to: 1 }, budget: { records: 1 } },
       expected: { lens: [{ member: "view", equals: "everything", because: "by hand" }] },
     };
-    const verdictWith = async (exit: string) => {
+    const verdictWith = async (exit: string, print?: string) => {
       const root = scratchCorpus(index, { [`${ROOT}/OG-01/stub/fixture.json`]: fixture });
-      const lines = await run({ root, rows: index, env: { PARLEY_VOUS_CLI: stub(exit) } });
+      const lines = await run({ root, rows: index, env: { PARLEY_VOUS_CLI: stub(exit, print) } });
       return of(lines, "fixture")[0];
     };
 
@@ -411,6 +479,28 @@ describe("the runner", () => {
       const v = await verdictWith("kill -9 $$");
       expect(v?.verdict).toBe("failing");
       expect(v?.detail).toContain("SIGKILL");
+    });
+
+    test("a clean exit that printed nothing is failing, not unavailable", async () => {
+      const v = await verdictWith("exit 0", ":");
+      expect(v?.verdict).toBe("failing");
+      expect(v?.detail).toContain("no lens line");
+    });
+
+    test("a clean exit that printed a line that is not JSON is failing, not unavailable", async () => {
+      const v = await verdictWith("exit 0", "echo '{not json'");
+      expect(v?.verdict).toBe("failing");
+      expect(v?.detail).toContain("not JSON");
+    });
+
+    test("a command that cannot be started is unavailable", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "og-stub-"));
+      const path = join(dir, "parley-vous");
+      writeFileSync(path, "not a program\n");
+      chmodSync(path, 0o644);
+      const root = scratchCorpus(index, { [`${ROOT}/OG-01/stub/fixture.json`]: fixture });
+      const lines = await run({ root, rows: index, env: { PARLEY_VOUS_CLI: path } });
+      expect(of(lines, "fixture")[0]?.verdict).toBe("unavailable");
     });
   });
 
