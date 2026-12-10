@@ -61,7 +61,7 @@ Table 4 maps each row of this rule area to its test, in `crates/parley-vous-core
 | RD-7a to RD-7e | `rd_7a_…` to `rd_7e_…` |
 | RD-10a, RD-10b | `rd_10a_…`, `rd_10b_…`, and the keyword drift test (no `pattern` in any schema) |
 | `format` (§4.7) | every case of `conformance/formats/cases.jsonl` through the validation of a real record field of a shipped pair (`every_conformance_format_case_…`), and the unknown-format and `pattern` refusals |
-| RD-12a, RD-12b | `rd_12a_…` (every line of the writer's fixtures validates), `rd_12b_…`. RD-12c (replay) is slice 5's |
+| RD-12a, RD-12b | `rd_12a_…` (every line of the writer's fixtures validates), `rd_12b_…`. RD-12c (reuse) is slice 5's |
 | RD-120e to RD-120i | `rd_120h_…` (the digits that went in come out), `rd_120i_…` (a number of any size is judged in bounded time), and the property tests of `number::value_key` and `compare` in `number_key.rs`; RD-120a to RD-120d (folding, copies, sidecars) are slices 7b and 3 |
 | RD-121a to RD-121g | `rd_121a_…` to `rd_121g_…` and `the_exact_value_of_an_integer_…` |
 | RD-122a to RD-122d | not applicable to the core, which holds such numbers (Table 3); a `seq` past 2^53-1 and a `t` past it are slice 1's and RD-121c's |

@@ -416,7 +416,7 @@ fn held_back_lines_count_against_the_run_as_in_the_full_load() {
     let at_2 = &out.opened[2];
     assert_eq!(at_2.outcome, OpenOutcomeKind::SeqNotFound);
     assert!(at_2.problem.as_deref().unwrap().contains("cannot read"));
-    assert!(at_2.bundle.as_ref().unwrap().replay.unavailable);
+    assert!(at_2.bundle.as_ref().unwrap().reuse.unavailable);
 }
 
 #[test]
@@ -693,8 +693,8 @@ fn a_runs_answer_is_the_same_whether_or_not_the_run_holding_a_stray_copy_is_name
     assert_eq!(of_run(&alone.opened, &r), of_run(&beside.opened, &r));
     let kinds: Vec<OpenOutcomeKind> = alone.opened.iter().map(|o| o.outcome).collect();
     assert_eq!(kinds, [OpenOutcomeKind::Opened, OpenOutcomeKind::Opened]);
-    let replay = &alone.opened[0].bundle.as_ref().unwrap().replay;
-    assert!(replay.unavailable, "{replay:?}");
+    let reuse = &alone.opened[0].bundle.as_ref().unwrap().reuse;
+    assert!(reuse.unavailable, "{reuse:?}");
 }
 
 /// JSON may spell any character of a run id as a `\u` escape, and the full load reads it as the

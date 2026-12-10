@@ -16,7 +16,7 @@ use parley_vous_core::port::{Clock, UnixMillis};
 use parley_vous_core::read::{
     AskerRequest, BudgetBound, BudgetPhase, LoadedRecord, OpenAnswer, OpenBudgetRequest,
     OpenDeclined, OpenOutcome, OpenOutcomeKind, OpenRequest, QueryOptions, RecordRequest,
-    ReplayReason, Validation, WindowRequest, open_records,
+    ReuseReason, Validation, WindowRequest, open_records,
 };
 use read_query_common::{
     Scripted, T0, WIDE, World, answered, budgeted, end, head, millis, run_id, step, writer_run,
@@ -199,8 +199,8 @@ fn rd_34a_every_id_a_digest_the_cores_writer_wrote_names_opens() {
         (broke.as_str(), Some("error"))
     );
     let ruling = top.bundle.as_ref().unwrap();
-    assert!(ruling.replay.unavailable);
-    assert!(ruling.replay.reasons.contains(&ReplayReason::StatusNonzero));
+    assert!(ruling.reuse.unavailable);
+    assert!(ruling.reuse.reasons.contains(&ReuseReason::StatusNonzero));
     for o in &answer.opened {
         let loaded = load
             .bundles

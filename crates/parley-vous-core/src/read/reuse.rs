@@ -1,4 +1,4 @@
-//! The replay ruling of a bundle (spec §2.3, §5.3, §5.4) and the opening of one record with it.
+//! The reuse ruling of a bundle (spec §2.3, §5.3, §5.4) and the opening of one record with it.
 
 use alloc::string::ToString;
 use alloc::vec::Vec;
@@ -12,9 +12,9 @@ use super::load::Load;
 use super::validate::Validation;
 use crate::number::value_key;
 
-/// Why a bundle is unavailable for replay.
+/// Why a bundle is unavailable for reuse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReplayReason {
+pub enum ReuseReason {
     /// A sidecar is not intact (its state).
     Sidecar(SidecarState),
     /// No newline-terminated `end`: nothing establishes termination.
@@ -37,7 +37,7 @@ pub enum ReplayReason {
     Defect(DefectCode),
 }
 
-impl ReplayReason {
+impl ReuseReason {
     /// The reason as the reader's answers state it.
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -54,13 +54,13 @@ impl ReplayReason {
     }
 }
 
-/// Whether anything rules replay out.
+/// Whether anything rules reuse out.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Replay {
-    /// Something rules replay out.
+pub struct ReuseEligibility {
+    /// Something rules reuse out.
     pub unavailable: bool,
     /// What, once each, in the order found.
-    pub reasons: Vec<ReplayReason>,
+    pub reasons: Vec<ReuseReason>,
 }
 
 /// What a bundle says about its run as a whole.
@@ -72,8 +72,8 @@ pub struct Ruling {
     pub status: Option<u64>,
     /// The receipt is partial (§3.3, §5.3).
     pub redacted: bool,
-    /// The replay ruling.
-    pub replay: Replay,
+    /// The reuse ruling.
+    pub reuse: ReuseEligibility,
 }
 
 /// The answer to asking a load for one `(run, seq)`.
@@ -109,14 +109,14 @@ impl Bundle {
             terminated: self.terminated,
             status: self.status,
             redacted: self.redacted,
-            replay: self.replay.clone(),
+            reuse: self.reuse.clone(),
         }
     }
 }
 
 impl Load {
     /// One record by `(run, seq)`, with its bundle's ruling. A record whose bundle is unavailable
-    /// for replay still opens: the `error` of a failed run is often the record a reader most
+    /// for reuse still opens: the `error` of a failed run is often the record a reader most
     /// needs, and the ruling travels with it instead.
     pub fn lookup(&self, run: &str, seq: u64) -> Lookup<'_> {
         let Some(bundle) = self.bundles.iter().find(|b| b.run == run) else {
@@ -164,16 +164,16 @@ impl Load {
         })
     }
 
-    /// The replay ruling of a run: its bundle's, or, for a run known only by a line this reader
+    /// The reuse ruling of a run: its bundle's, or, for a run known only by a line this reader
     /// held back (so with no bundle), unavailable for that reason: a load never lets such a run
-    /// look replayable. `None` for a run this load knows nothing of.
-    pub fn replay_of(&self, run: &str) -> Option<Replay> {
+    /// look reusable. `None` for a run this load knows nothing of.
+    pub fn reuse_of(&self, run: &str) -> Option<ReuseEligibility> {
         if let Some(bundle) = self.bundles.iter().find(|b| b.run == run) {
-            return Some(bundle.replay.clone());
+            return Some(bundle.reuse.clone());
         }
-        self.held_back_line(run, None).map(|d| Replay {
+        self.held_back_line(run, None).map(|d| ReuseEligibility {
             unavailable: true,
-            reasons: alloc::vec![ReplayReason::Defect(d.code)],
+            reasons: alloc::vec![ReuseReason::Defect(d.code)],
         })
     }
 }
@@ -197,20 +197,20 @@ fn has_unchecked_sidecar(bundle: &Bundle, work: &mut u64) -> bool {
     })
 }
 
-/// The status, redaction and replay ruling of a bundle that is otherwise built.
+/// The status, redaction and reuse ruling of a bundle that is otherwise built.
 ///
-/// One principle: replay is cleared only by positive, unambiguous evidence, and anything missing,
+/// One principle: reuse is cleared only by positive, unambiguous evidence, and anything missing,
 /// malformed, conflicting or unattributable blocks it with a named reason. Exactly one `end`, that
 /// holds its pair, states the number zero and `redacted: false`; every sidecar is intact; no copy
 /// of a record disagrees with another; and no line of the run is missing from what was read. That
 /// `end` is validated against its schema and is the last record of the run.
-pub(super) fn rule(bundle: &Bundle) -> (Option<u64>, bool, Replay) {
+pub(super) fn rule(bundle: &Bundle) -> (Option<u64>, bool, ReuseEligibility) {
     rule_counting(bundle, &mut 0)
 }
 
 /// [`rule`], counting in `work` each time it looks at a record, so a test can hold its cost to a
 /// bound that does not depend on the speed of the machine.
-fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, Replay) {
+fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, ReuseEligibility) {
     let ends: Vec<&LoadedRecord> = bundle
         .records
         .iter()
@@ -221,7 +221,7 @@ fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, Replay)
         .and_then(|e| e.value.get("status"))
         .and_then(Value::as_u64)
         .filter(|s| i64::try_from(*s).is_ok_and(|s| s <= MAX_INTEGER));
-    // A claim of redaction blocks replay by event token, whoever's the record is: a record that
+    // A claim of redaction blocks reuse by event token, whoever's the record is: a record that
     // says it was redacted can only make the ruling more careful.
     let redacted = bundle.records.iter().any(|r| match r.event.as_deref() {
         Some("end") => r.value.get("redacted") == Some(&Value::Bool(true)),
@@ -242,61 +242,61 @@ fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, Replay)
         })
         .max()
         .unwrap_or(0);
-    let mut reasons: Vec<ReplayReason> = Vec::new();
-    let mut add = |reason: ReplayReason| {
+    let mut reasons: Vec<ReuseReason> = Vec::new();
+    let mut add = |reason: ReuseReason| {
         if !reasons.contains(&reason) {
             reasons.push(reason);
         }
     };
     for sidecar in &bundle.sidecars {
         if sidecar.state != SidecarState::Intact {
-            add(ReplayReason::Sidecar(sidecar.state));
+            add(ReuseReason::Sidecar(sidecar.state));
         }
     }
     if has_unchecked_sidecar(bundle, work) {
-        add(ReplayReason::Sidecar(SidecarState::Unchecked));
+        add(ReuseReason::Sidecar(SidecarState::Unchecked));
     }
     if !bundle.terminated {
-        add(ReplayReason::NoEnd);
+        add(ReuseReason::NoEnd);
     }
     if ends.len() > 1 {
-        add(ReplayReason::EndMultiple);
+        add(ReuseReason::EndMultiple);
     }
     for end in &ends {
         if !is_success(end.value.get("status")) {
-            add(ReplayReason::StatusNonzero);
+            add(ReuseReason::StatusNonzero);
         }
         match end.value.get("redacted") {
             Some(Value::Bool(false)) => {}
-            Some(Value::Bool(true)) => add(ReplayReason::Redacted),
-            _ => add(ReplayReason::RedactionUnstated),
+            Some(Value::Bool(true)) => add(ReuseReason::Redacted),
+            _ => add(ReuseReason::RedactionUnstated),
         }
         match end.validation {
             Validation::Validated { .. } => {}
-            Validation::Invalid { .. } => add(ReplayReason::Defect(DefectCode::RecordInvalid)),
+            Validation::Invalid { .. } => add(ReuseReason::Defect(DefectCode::RecordInvalid)),
             // Not verified against its schema: no reference, an unknown pair or version, an
             // undecided keyword, or validation off. Nothing positive was shown.
             Validation::Partial { .. } | Validation::Unvalidated { .. } => {
-                add(ReplayReason::EndUnverified);
+                add(ReuseReason::EndUnverified);
             }
         }
         // The end is the last record of the run (§3.3): a record after it is not what the run
         // reported as its termination.
         *work += 1;
         if end.seq < last_seq {
-            add(ReplayReason::EndNotLast);
+            add(ReuseReason::EndNotLast);
         }
     }
     if redacted {
-        add(ReplayReason::Redacted);
+        add(ReuseReason::Redacted);
     }
-    // A line or a file this reader could not use leaves records replay would need out of the
+    // A line or a file this reader could not use leaves records reuse would need out of the
     // bundle (a quarantined line, a line with no envelope, a fragment, a line held back, a receipt
     // that could not be read); copies that disagree leave it not knowing what a record says.
     // A sidecar that cannot be used is already a reason of its own, above.
     for refusal in &bundle.fold_refusals {
         if !refusal.code.as_str().starts_with("sidecar.") {
-            add(ReplayReason::Defect(refusal.code));
+            add(ReuseReason::Defect(refusal.code));
         }
     }
     for d in &bundle.defects {
@@ -308,13 +308,13 @@ fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, Replay)
                     | DefectCode::CopiesProjectedDisagree
             )
         {
-            add(ReplayReason::Defect(d.code));
+            add(ReuseReason::Defect(d.code));
         }
     }
     (
         status,
         redacted,
-        Replay {
+        ReuseEligibility {
             unavailable: !reasons.is_empty(),
             reasons,
         },
@@ -323,7 +323,7 @@ fn rule_counting(bundle: &Bundle, work: &mut u64) -> (Option<u64>, bool, Replay)
 
 #[cfg(test)]
 mod tests {
-    use super::{Bundle, ReplayReason, has_unchecked_sidecar, is_success, rule_counting};
+    use super::{Bundle, ReuseReason, has_unchecked_sidecar, is_success, rule_counting};
     use crate::read::bundle::LoadedRecord;
     use crate::read::file::PairStatus;
     use crate::read::validate::{UnvalidatedWhy, Validation};
@@ -397,8 +397,8 @@ mod tests {
                 ..Bundle::default()
             };
             let mut work = 0;
-            let (_, _, replay) = rule_counting(&bundle, &mut work);
-            assert!(replay.reasons.contains(&ReplayReason::EndMultiple));
+            let (_, _, reuse) = rule_counting(&bundle, &mut work);
+            assert!(reuse.reasons.contains(&ReuseReason::EndMultiple));
             assert!(work <= 4 * n, "{work} looks for {n} records");
         }
     }

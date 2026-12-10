@@ -15,7 +15,7 @@ use super::file::{FileRead, PairStatus, Record, Violation};
 use super::identity::is_protocol_record;
 use super::locate::Where;
 use super::path::normalise;
-use super::replay::{Replay, rule};
+use super::reuse::{ReuseEligibility, rule};
 use super::scan::{READER_DEPTH_LIMIT, Top, inspect};
 use super::validate::{UnvalidatedWhy, Validation, Validator};
 use crate::digest::sha256_hex;
@@ -79,7 +79,7 @@ pub enum SidecarState {
 }
 
 impl SidecarState {
-    /// The state as a replay reason names it (`sidecar.missing`).
+    /// The state as a reuse reason names it (`sidecar.missing`).
     pub const fn reason(self) -> &'static str {
         match self {
             Self::Intact => "sidecar.intact",
@@ -198,8 +198,8 @@ pub struct Bundle {
     /// The receipt is partial: the head carries `redacted`, a `redaction` event was emitted, or
     /// `end.redacted` is true (§3.3, §5.3).
     pub redacted: bool,
-    /// Whether anything in the bundle rules replay out (§2.3, §5.3, §5.4).
-    pub replay: Replay,
+    /// Whether anything in the bundle rules reuse out (§2.3, §5.3, §5.4).
+    pub reuse: ReuseEligibility,
     /// Why a fold must refuse this run (owner's ruling of 2026-12-02): a line of the run was
     /// quarantined or held back, so a line is missing from its sequence and nothing says the run
     /// is the same as another. The records stay readable. A fold (slice 7b) MUST NOT fold a run
@@ -1145,13 +1145,13 @@ pub(super) fn build_bundle(
         terminated,
         status: None,
         redacted: false,
-        replay: Replay::default(),
+        reuse: ReuseEligibility::default(),
         fold_refusals,
     };
-    let (status, redacted, replay) = rule(&bundle);
+    let (status, redacted, reuse) = rule(&bundle);
     bundle.status = status;
     bundle.redacted = redacted;
-    bundle.replay = replay;
+    bundle.reuse = reuse;
     bundle
 }
 

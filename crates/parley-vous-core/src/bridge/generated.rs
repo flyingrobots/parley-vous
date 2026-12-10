@@ -575,8 +575,8 @@ pub struct OpenedBundle {
     pub status: ::core::option::Option<i64>,
     /// The receipt is partial through redaction.
     pub redacted: bool,
-    /// Whether the bundle permits replay and the reasons for its ruling.
-    pub replay: OpenedReplay,
+    /// Whether anything rules the bundle out of reuse, and the reasons for that ruling.
+    pub reuse: OpenedReuseEligibility,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -649,10 +649,10 @@ pub struct OpenedRecord {
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct OpenedReplay {
-    /// Whether a finding prevents replay.
+pub struct OpenedReuseEligibility {
+    /// Whether a finding makes the bundle ineligible for reuse.
     pub unavailable: bool,
-    /// The reasons preventing replay, once each in encounter order.
+    /// The reasons the bundle is ineligible for reuse, once each in encounter order.
     pub reasons: ::alloc::vec::Vec<::alloc::string::String>,
 }
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]

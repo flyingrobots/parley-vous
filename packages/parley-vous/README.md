@@ -1189,7 +1189,7 @@ it came from a sidecar, and the record itself:
   "terminated": true,
   "status": 0,
   "redacted": false,
-  "replay": { "unavailable": false, "reasons": [] }
+  "reuse": { "unavailable": false, "reasons": [] }
 }
 ```
 
@@ -1566,7 +1566,7 @@ const opened = await openRecords(
   { cwd },
 );
 if (opened.refused) throw new Error(opened.refusals.map((r) => r.code).join(", "));
-for (const o of opened.opened) console.log(o.outcome, o.record?.record, o.bundle?.replay);
+for (const o of opened.opened) console.log(o.outcome, o.record?.record, o.bundle?.reuse);
 ```
 
 | Outcome | Means |
@@ -1576,8 +1576,8 @@ for (const o of opened.opened) console.log(o.outcome, o.record?.record, o.bundle
 | `sidecar_unavailable` | The sidecar's stored bytes are missing, mismatched, unreadable or unchecked: the pointer is returned and the contents are not claimed |
 | `run_not_found`, `seq_not_found` | Which half of the id did not resolve, with a remedy |
 
-Every id whose run resolved carries the loader's replay ruling, so the `error` of a failed run
-opens and says its bundle is unavailable for replay. A drill-down is recorded as a `parley-vous.query`
+Every id whose run resolved carries the loader's reuse ruling, so the `error` of a failed run
+opens and says its bundle is unavailable for reuse. A drill-down is recorded as a `parley-vous.query`
 carrying `records`, so the next reader can see what was opened; it is refused without an asker, a
 view, a window and at least one id, and then writes nothing.
 
@@ -1634,9 +1634,9 @@ the ids are opened; a drill-down past it declines as a read does and opens nothi
 | An unterminated final line ignored, including a parseable `end` | §5.4: it is not a line, so it cannot establish termination |
 | `validated`, `invalid`, `partial`, `unvalidated` per record | §4.5: full validation is against the exact pair, and "the part I recognise passed" is never "the contract passed" |
 | A sidecar's bytes checked against `bytes` and `sha256`, and the record restored | §5: a sidecar stands in a record's place, and its path must not leave the bundle |
-| `replay.unavailable` with its reasons | §5, §5.3, §5.4: a broken sidecar, a line or sidecar holding a number the reader cannot hold, no terminated `end`, a non-zero status or a redacted receipt each rule replay out |
+| `reuse.unavailable` with its reasons | §5, §5.3, §5.4: a broken sidecar, a line or sidecar holding a number the reader cannot hold, no terminated `end`, a non-zero status or a redacted receipt each rule reuse out |
 
-`replay.unavailable: false` means only that nothing in the bundle rules replay out. Eligibility
+`reuse.unavailable: false` means only that nothing in the bundle rules reuse out. Eligibility
 under §2.3 and §5.3 for the invocation at hand — whether that invocation supplied a declared
 secret, whether its `inv` matches — is the caller's to decide, and this reader does not know it.
 
@@ -1689,7 +1689,7 @@ A non-integral number is a `number` only when writing it back states the decimal
 a double does not give back, such as `0.10000000000000001` or `0.1000000000000000055`, or an
 integer of more than 4096 digits, such as `1e1000000000` (an implementation limit). Its line is
 not returned as a record. It is kept verbatim as a `line.number_unrepresentable` defect,
-`counts.unrepresentable` counts it, its run never folds and is unavailable for replay, and the read reports a
+`counts.unrepresentable` counts it, its run never folds and is unavailable for reuse, and the read reports a
 `read.number_unrepresentable` warning on its own run. The whole contract, and the measured cost of
 the scan, are in the [living reference](../../docs/topics/parley-read/README.md#numbers).
 
