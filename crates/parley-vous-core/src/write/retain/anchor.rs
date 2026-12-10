@@ -74,9 +74,14 @@ use crate::write::RunId;
 /// The one version of the anchor this program knows.
 pub(crate) const ANCHOR_VERSION: u64 = 1;
 
-/// The most bytes [`decode_anchor`] reads. An anchor of version 1 is under 256 bytes; a file
-/// longer than this is not an anchor this program can read.
+/// The most bytes [`decode_anchor`] reads: a file longer than this is not an anchor this program
+/// can read. It leaves room above [`MAX_V1_ANCHOR_BYTES`].
 pub(crate) const MAX_ANCHOR_BYTES: usize = 4096;
+
+/// The most bytes the core's encoding of a version-1 anchor takes: 401, for a `pass` token of
+/// [`MAX_PASS_BYTES`] quotes, each written as two bytes, beside the longer custody token
+/// (`repository-receipts`) and the newline. Without escapes it takes at most 273.
+pub(crate) const MAX_V1_ANCHOR_BYTES: usize = 401;
 
 /// The most bytes a `pass` token holds.
 pub(crate) const MAX_PASS_BYTES: usize = 128;
