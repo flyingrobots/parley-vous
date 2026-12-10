@@ -636,3 +636,26 @@ It raised six defects, two of them blocking by its classing. Each is amended in 
 _Table R6-5. The verifier's six defects._
 
 The verifier also noticed that the grammar's example of equal `run` values showed `"A"` on both sides. The escape had been lost in editing; it is restored.
+
+### The verification of `f4f5e1e5`
+
+The six amendments were committed as `f4f5e1e5`, and Codex verified that one commit against its parent, told to decide only the six defects of Table R6-5 and the nine findings Table R6-4 had not marked verified closed. **Its verdict was VERIFIED.**
+
+| Item | State at `f4f5e1e5`, by the verifier |
+| --- | --- |
+| The six defects of Table R6-5 | **Verified closed**, each on text it quotes |
+| Codex 3, 6, 8 | **Verified closed** |
+| Adversarial 2a, 2b, 3, 4, 5, 10 | **Verified closed** |
+| New defects | None found in scope |
+
+_Table R6-6. The verification of `f4f5e1e5`._
+
+With Table R6-4, every one of the eighteen findings of the two reads of `c9b1c21b` is verified closed by an independent verifier: ten at `a3fd0397` and eight at `f4f5e1e5`. The verifier also found that the commit introduced no contradiction with a governing table, shape or invariant, changed no estimate, added no field, capability, closed-set value or gate row, and changed no row of F1 to F16 and no C-rule.
+
+What this does and does not establish:
+
+- **It is one verifier's reading of documents.** The verification was made by Codex alone. The adversarial reviewer read `c9b1c21b` and has not read the commits after it.
+- **It is a verification of findings, not a fresh review.** The verifier was asked about the eighteen findings, the six defects and the sentences those changed. Nobody has re-read the whole of the three documents at `f4f5e1e5`, and by the owner's instruction nobody was asked to.
+- **Nothing was executed.** No SDL was generated, no fixture written or run, no parser tried against the grammar, no `taskalisk plan` compiled, and the live issues behind Table 2b were read once on 2026-12-09 and not re-checked.
+- **Eight choices made in applying the reviews are the owner's to confirm**, and are listed in the [decisions file](0001-decisions.md#final-design-review-2026-12-09). The verifier checked that the text is consistent with them, not that they are the right choices.
+- **The commit that carries this section changes only this section and one sentence of ADR 0010.** The contracts file, the RFC, the task plan and the decisions file are byte for byte what `f4f5e1e5` holds, which `git diff f4f5e1e5 -- docs/rfc/0001-contracts.md docs/rfc/0001-task-plan.md docs/rfc/0001-decisions.md docs/rfc/0001-observer-geometry-compatibility-and-evidence-semantics.md` shows by printing nothing.
