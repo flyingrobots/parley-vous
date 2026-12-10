@@ -21,6 +21,7 @@ ADR 0010 is **accepted**, ratified on 2026-12-09 ([ratification](#ratification-o
 - [Owner confirmations of 2026-12-09](#owner-confirmations-of-2026-12-09)
 - [Ratification of 2026-12-09](#ratification-of-2026-12-09)
 - [Rulings on the pull request's review, 2026-12-09](#rulings-on-the-pull-requests-review-2026-12-09)
+- [Rulings on the task drafts, 2026-12-09](#rulings-on-the-task-drafts-2026-12-09)
 
 ## Ruled
 
@@ -556,3 +557,31 @@ _Table 11. The owner's rulings on the review of pull request #538._
 One choice was made in applying the second ruling, and is the owner's to confirm: T3's estimate becomes 12 hours, the 8 it had and the 4 that #513 carried. The longest path is unchanged at about 77 hours, since T3 now equals T15 on a parallel branch.
 
 Still not authorized: filing the gated tasks, implementation, changes to issues other than the one prepared for #537, merging automatically, a schema freeze and publication.
+
+## Rulings on the task drafts, 2026-12-09
+
+The 26 task drafts (branch `rfc-0001-task-drafts`, commit `a6309b2f`) were returned to the owner with the drafter's concerns. The owner read the index, the outcomes and acceptance sections, and several bodies whole, and ruled. "The 26 drafts are not approved for filing as written." ADR 0010 remains Accepted, and nothing here changes a governing contract.
+
+| Matter | Ruling, in the owner's words |
+| --- | --- |
+| #537 | "Approved. Apply the exact proposed replacement text in the T1 reconciliation document to sections 4 and 7 of #537. This specific issue mutation is authorized." Applied on 2026-12-09; the live body differs from the earlier one in those two bullets only |
+| T3's estimate | "Approved at 12 hours. The revised total of 197 hours, or 195 hours excluding settled T0, is accepted as a planning estimate." |
+| The one-outcome test | "Do not mechanically split every task containing multiple artifacts, acceptance checks or an 'and'. Apply the actual one-outcome test: independently useful, reviewable and verifiable outcomes." |
+| Kept whole | T1, T2, T6, T11b, T11e, T11f and T9; T17 and T16 with their acceptance corrected |
+| Split | T3, T15, T4, T5, T10, T7, T8a, T8b and T8c, along the boundaries the owner named. "These are proposed decomposition boundaries, not new protocol requirements." |
+| T16 | "T16 must close before the schema freeze. Move the actual post-freeze corpus and gate run to #224's publication acceptance obligations. The obligation remains mandatory; eliminate the circular dependency." |
+| OG-28 | "Assign OG-28's behavioral conformance to a bounded implementation task under the extension workstream. T13 can remain a specification task. If behavior already conforms, verify it without unnecessary changes. T17 waits for that evidence." |
+| F13 completeness | "Restore explicit F13 completeness acceptance criteria. T8d owns input completeness; T10's writer portion owns output completeness; the schema tasks own their vocabulary. Preserve testimony versus verified completeness." |
+| Regeneration | "Require regeneration, generate:check and package synchronization evidence for every SDL-changing task." |
+| Retention in intermediate states | "Keep destructive retention disabled in intermediate states wherever safety has not been verified. T11f decides core eligibility per custody; T17 verifies installed-package behavior. No invariant or conform-or-disable provision is weakened." |
+| T17 and T14 | "T17 establishes the integrated candidate, complete corpus, applicability matrix and integration evidence. T14 owns the complete installed-artifact conformance run. Do not maintain competing full result sets." |
+| Smaller defects | T0's stale blocker; invariant 1's test ownership; the legacy lock's recognition and handling; ownership of the §3.3 text; the edge from T2 to T11b; the count of oversized tasks; and the escaped-string example lost from T15's draft |
+
+_Table 12. The owner's rulings on the task drafts._
+
+"Make one bounded drafting pass." The redraft is made on the drafts branch and returned for approval with its graph, resources, fixture ownership, traceability, estimates and a map of which obligation moved where. Two consequences for this file's companions are stated so that nothing is read as settled that is not:
+
+- **The task plan's Table 2, Figure 1 and acceptance criteria are not yet amended for these rulings.** They describe the tasks as the owner approved the baseline, before the nine splits and the corrections. They are amended in one change once the owner approves the redraft, so that the plan is not rewritten twice. Until then the rulings above govern where the plan differs.
+- **One change to an existing issue follows from the T16 ruling and is not authorized yet:** an acceptance line on #224 for the run after the freeze. Its exact text is proposed with the redraft.
+
+Still not authorized: filing the gated tasks, changes to existing issues other than #537, implementation, merging automatically, a schema freeze and publication.
