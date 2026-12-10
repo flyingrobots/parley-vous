@@ -25,7 +25,7 @@ Each legal-combinations rule of the lens and the query that the SDL's directives
 - The schemas, and the attempt to state the `none_in_scope` rule as a root guard: T4a (flyingrobots/parley-vous#NEW-T4a). A rule the guard does state needs no check here.
 - The values a reader writes: T8a1 (flyingrobots/parley-vous#NEW-T8a1).
 - The legal combinations of `parley-vous.receipt.outputs`: T10a (flyingrobots/parley-vous#NEW-T10a). Those of `parley-vous.receipt.retention`: T11a (flyingrobots/parley-vous#NEW-T11a).
-- The check that `inv_derivation` accompanies `inv`: the fold's, in T8c3 (flyingrobots/parley-vous#NEW-T8c3), under OG-13.
+- The line-level rule that `inv` and `inv_derivation` are both present or both absent, on a lens's run section as on every other carrier: T18 (flyingrobots/parley-vous#NEW-T18), which is its one home. No check for it is written here, whatever T4a's list names.
 
 ## Prerequisites
 - [ ] flyingrobots/parley-vous#NEW-T4a: the regenerated schemas, and its list of the rules the directives could not state.

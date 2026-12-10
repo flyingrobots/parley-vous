@@ -19,13 +19,13 @@ A run started for a named request states that request as `triggered_by` on its b
 ## Scope
 - The core's transport of `triggered_by` to a child's environment, cleared or replaced for every child.
 - The writer's emission of `triggered_by`.
-- The link's place outside `inv`, the secret check on it, and the fold rule for two runs of one `inv` with different links.
+- The link's place outside `inv`, and the secret check on it.
 - The directory, index row and fixtures of the case this task owns: OG-55 (Table 2c, with T12 observing the reader's resolution). A test with a three-level process tree.
 
 ## Out of scope
 - The members in the schemas, and OG-01, OG-02 and OG-17: T7a (flyingrobots/parley-vous#NEW-T7a).
 - The reader's resolution of `triggered_by` by contracts Table 1c: T12 (flyingrobots/parley-vous#NEW-T12).
-- The fold's key and equality: T8c3 (flyingrobots/parley-vous#NEW-T8c3). This task states and tests one rule of the fold, that the link does not enter it.
+- The fold's key and equality, and the reader-side test that two runs of one `inv` with different links fold as the fold rule gives: T8c3 (flyingrobots/parley-vous#NEW-T8c3), moved there by the owner's execution gate ruling. This task shows transport, disclosure-safe emission and exclusion from `inv`.
 - *Caused by* and *correlated with*: flyingrobots/parley-vous#440, after the release.
 
 ## Prerequisites
@@ -36,7 +36,7 @@ The core sets or clears the link in each child's environment, and the writer emi
 
 ## Acceptance
 - [ ] The link reaches a child and does not reach a grandchild unchanged: the core clears or replaces it in every child's environment. A stale value in the environment is shown not to be carried.
-- [ ] The link is outside `inv`, passes the secret check, and the fold rule for two runs of one `inv` with different links is stated and tested.
+- [ ] The link is outside `inv`: two runs that differ only in `triggered_by` carry the same `inv` and `inv_derivation`. The link passes the secret check before it is emitted. The fold rule for two such runs is tested in a reader by T8c3.
 - [ ] The writer emits `triggered_by` only when its caller names the initiating request, writes the same value on the bootstrap line and the head, and omits it when started without one.
 - [ ] Evidence: the fixture for OG-55; a test with a three-level process tree.
 
@@ -48,7 +48,7 @@ The OG-55 fixture and the process-tree test first; then the core's handling of t
 
 ## Test plan
 Golden: a parent names the initiating request, the child's bootstrap line and head carry the same `triggered_by`, and the grandchild's carry its own or none.
-Edges: a run started by a supervisor that did not ask for it omits the member (OG-55); a stale value already in the environment; two runs of one `inv` with different links.
+Edges: a run started by a supervisor that did not ask for it omits the member (OG-55); a stale value already in the environment; two runs that differ only in their links, whose `inv` is equal.
 Known failure modes: a bootstrap line and a head that disagree; a link that changes `inv`; a link value that fails the secret check.
 Fuzz and stress: not applicable.
 

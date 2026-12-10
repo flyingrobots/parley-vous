@@ -24,7 +24,8 @@ The core writer names the derivation of every `inv` it emits, refuses `inv` when
 ## Out of scope
 - The `inv_derivation`, `inputs_complete` and `complete` members in the schemas: T7a (flyingrobots/parley-vous#NEW-T7a).
 - The output footprint's `complete` and the case OG-33: T10b (flyingrobots/parley-vous#NEW-T10b).
-- The reader's fold and ruling keyed on `(inv_derivation, inv)`, and OG-13 and OG-37: T8c3 (flyingrobots/parley-vous#NEW-T8c3).
+- The readers' line-level rule that `inv` and `inv_derivation` are both present or both absent, with its negative fixtures: T18 (flyingrobots/parley-vous#NEW-T18). This task owns correct emission of the pair.
+- The reader's fold and ruling keyed on `(inv_derivation, inv)`, failing closed, and OG-13 and OG-37: T8c3 (flyingrobots/parley-vous#NEW-T8c3).
 - What each package carries: T17 (flyingrobots/parley-vous#NEW-T17), where the packages run the core. This task does not wait for the adapters flyingrobots/parley-vous#243 and flyingrobots/parley-vous#218. "Each legacy writer names its own derivation" is no longer a planned outcome (task plan, "The legacy writers").
 - Verifying a completeness claim against the actual footprint: nowhere. The owner ruled: "Don't add an actual-footprint verification capability."
 
