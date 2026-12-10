@@ -1,6 +1,6 @@
 # RFC 0001: draft issue bodies, as approved and amended
 
-Status: **approved as a decomposition on 2026-12-09, with targeted amendments applied here. Nothing is filed.** The owner's [execution gate rulings](../0001-decisions.md#execution-gate-rulings-2026-12-09) (Table 13) approved the decomposition into thirty-nine tasks, the T11 container and T18 as a child of #223, and resolved the redraft's concerns by amendment. This directory holds the thirty-nine task bodies and one workstream body with those amendments made. "Gated task filing and existing-issue reconciliation beyond the specifically approved #537 amendment require the final filing authorization." No issue was created, edited or commented on. The owner reviews the [delta](#10-delta-from-b752bd29) and the [filing manifest](#11-filing-manifest). T0 is not drafted, because the owner ruled it is not filed. The task plan and Table T1-2 are synchronized with this set on the branch `rfc-0001-plan-sync`.
+Status: **approved as a decomposition on 2026-12-09, with targeted amendments applied here; filing authorized on 2026-12-10 on conditions ([decisions, Table 14](../0001-decisions.md#final-filing-authorization-2026-12-10)), with the edge T8d to T18 and the rulings on T16, deferral reasons and references in prose applied here. Nothing is filed.** The owner's [execution gate rulings](../0001-decisions.md#execution-gate-rulings-2026-12-09) (Table 13) approved the decomposition into thirty-nine tasks, the T11 container and T18 as a child of #223, and resolved the redraft's concerns by amendment. This directory holds the thirty-nine task bodies and one workstream body with those amendments made. "Gated task filing and existing-issue reconciliation beyond the specifically approved #537 amendment require the final filing authorization." No issue was created, edited or commented on. The owner reviews the [delta](#10-delta-from-b752bd29) and the [filing manifest](#11-filing-manifest). T0 is not drafted, because the owner ruled it is not filed. The task plan and Table T1-2 are synchronized with this set on the branch `rfc-0001-plan-sync`.
 
 ## Contents
 
@@ -108,7 +108,7 @@ The first clause is the plan's criterion for T16, word for word.
 | T8c2 | The reader preserves noninterference for policy-withheld runs | feature | T8a2, T8c3, T8c4 | 6 | #223 | [T8c2.md](T8c2.md) |
 | T8d | The writer names its `inv` derivation | feature | T7a | 8 | #222 | [T8d.md](T8d.md) |
 | T12 | The reader resolves `from` and `triggered_by` | feature | T7a | 8 | #223 | [T12.md](T12.md) |
-| T18 | The readers treat a line they cannot fully read as the extension table gives | feature | T4a, T5a, T7a, T13 | 7 | #223 | [T18.md](T18.md) |
+| T18 | The readers treat a line they cannot fully read as the extension table gives | feature | T4a, T5a, T7a, T8d, T13 | 7 | #223 | [T18.md](T18.md) |
 | T9 | The doctor's verdict names its claim and its obligations | feature | T3a, T8c1, T12, #436 | 6 | None | [T9.md](T9.md) |
 | T13 | The specification says how a reader treats what it cannot fully read | task | T3a | 3 | #437 | [T13.md](T13.md) |
 | T17 | Every package is integrated at one commit with the corpus whole | task | T3b, T4c, T5a, T6, T7b, T8c2, T8d, T9, T10b, T11f, T18, #243, #218 | 4 | None | [T17.md](T17.md) |
@@ -222,6 +222,7 @@ flowchart TD
   T13 --> T18
   T5a --> T18
   T7a --> T18
+  T8d --> T18
   T18 --> T8c3
   T11a --> T11c
   T11b --> T11c
@@ -298,7 +299,7 @@ The same edges as a list, prerequisite first. An edge between two existing issue
 | T8c3 | T8c2 |
 | T8c4 | T8c2 |
 | T8c2 | T17 |
-| T8d | T17 |
+| T8d | T18, T17 |
 | T12 | T9 |
 | T13 | T18 |
 | T18 | T8c3, T17 |
@@ -313,7 +314,7 @@ The same edges as a list, prerequisite first. An edge between two existing issue
 | #226 | T14, #224 |
 | #313 | T14, #224 |
 
-_Table D-2. The edge list: 87 edges over 47 nodes (39 drafts and 8 existing issues). The container T11 has no edge._
+_Table D-2. The edge list: 88 edges over 47 nodes (39 drafts and 8 existing issues). The container T11 has no edge._
 
 ## 3. Where each original obligation went
 
@@ -473,7 +474,7 @@ _Table D-10. The seven corrections._
 
 ## 4. Fixture ownership
 
-Every case of RFC 0001 section 8, with the set the plan's [Table 3](../0001-task-plan.md#traceability) puts it in and the one draft that owns its directory and index row. "Capability" is the plan's **(c)**: the case waits for a capability or a policy the first release does not ship, and no draft owns it.
+Every case of RFC 0001 section 8, with the set the plan's [Table 3](../0001-task-plan.md#traceability) puts it in and the one draft that owns its directory and index row. "Capability" is the plan's **(c)**: the case waits for a capability or a policy the first release does not ship, and no draft owns it. Each deferral reason and activation condition below is proposed planning context, drawn from the case row, RFC section 8 and the plan, and not a normative requirement: the accepted RFC governs when a capability may be implemented or advertised. The owner approved them on 2026-12-10 "as planning metadata. Inferred conditions are not new normative requirements."
 
 | Case | Set | Owner | Named parts and observers |
 | --- | --- | --- | --- |
@@ -611,7 +612,7 @@ _Table D-14. Estimates in hours, before review._
 
 | Check | Method | Result |
 | --- | --- | --- |
-| Cycles | A TypeScript script, run with `bun` from a scratch directory outside the repository and not committed, read `.blocked_by` and `.children` from every draft, added the existing issues' edges of Table D-2, and ran Kahn's topological sort. Rerun after the amendments | 47 nodes, 87 edges, a complete order, no cycle |
+| Cycles | A TypeScript script, run with `bun` from a scratch directory outside the repository and not committed, read `.blocked_by` and `.children` from every draft, added the existing issues' edges of Table D-2, and ran Kahn's topological sort. Rerun after the amendments | 47 nodes, 88 edges with T8d to T18 (2026-12-10), a complete order, no cycle; the Mermaid edges equal the frontmatter edges into every draft; 210 hours; longest path 68 hours, unchanged |
 | Dangling references | The same script | None missing |
 | Every draft precedes the gate | The same script: the set of nodes T17 reaches backwards | Every draft but T17, T14 and T16 is before T17 |
 | Redundant edges | The same script: an edge implied by another path | Ten among the drafts, each kept because it names a result the task uses directly: T2 to T4a, T5a, T6 and T11a (each also through T15a now); T4a to T8a1 and T8a2; T3a to T9; T7a to T8c3 (also through T18); T11d to T11f; T5a and T18 to T17 (also through T8c2). Taskalisk reduces them when it compiles |
@@ -621,7 +622,7 @@ _Table D-14. Estimates in hours, before review._
 | SDL acceptance line | `grep` for `sync-schemas` in every draft | Present in exactly the seven SDL drafts |
 | The escape in T15a | `od -c` over the matched text of the file on disk, after the amendments, with the pattern built from a shell variable | The bytes are backslash, `u`, `0`, `0`, `4`, `1` between the quotes. No other draft holds the sequence |
 | The #224 sentence | `grep` for the approved sentence in T16 and here | Present, word for word |
-| Mermaid | `mmdc` rendered the amended block of section 2 to a PNG, which was looked at; the figure's edges were extracted and compared with the script's edge list by `diff` | Rendered without error; 87 edges; `diff` found no difference |
+| Mermaid | `mmdc` rendered the amended block of section 2 to a PNG, which was looked at; the figure's edges were extracted and compared with the script's edge list by `diff` | Rendered without error; 88 edges; `diff` found no difference |
 | `bun run check` | Run before the commit, as a command of its own, its exit status read directly | Exit status 0 |
 
 _Table D-15. The checks._
@@ -644,8 +645,9 @@ Ruled on 2026-12-09: "These are legitimate administrative adaptations, not permi
 - **The `.id` line.** The placeholder line `.id: flyingrobots/parley-vous#NEW` is stripped from a body before `taskalisk create`, which assigns the identity. The assigned identity is verified afterwards: the issue's `.id` reads `flyingrobots/parley-vous#N` for the number GitHub gave.
 - **The container.** T11 is created through `gh issue create`, since `taskalisk create` makes only tasks, and is then validated with `taskalisk doctor`.
 - **Order.** A prerequisite is filed before its dependent, so that every `.blocked_by` names an existing number. Section 11 is such an order.
-- **Substitution.** Only assigned issue numbers are substituted for placeholders, in frontmatter and in prose. No other text of an approved body changes at filing.
-- **After every write,** `taskalisk doctor` runs, and a finding stops the filing until it is resolved.
+- **Substitution.** `.blocked_by` and `.children` name assigned issue numbers only; a placeholder there is never filed. In prose, a reference to a task already filed is written as its assigned number, and a forward reference to a task not yet filed is written as its stable RFC 0001 task identifier (for example "T8a1"). No second pass rewrites prose: the complete mapping from task identifier to issue is published with T1's settlement evidence, which is how a reader resolves an identifier. "Never fabricate an issue number." No other text of an approved body changes at filing (final filing authorization, 2026-12-10).
+- **The write ledger.** Each row of section 11 is recorded when its write completes, with the issue number or comment it produced, so that an interrupted filing resumes at the next row without a duplicate issue or a repeated edit. A write whose outcome is unknown is checked on GitHub before it is retried.
+- **After every graph mutation,** `taskalisk doctor` runs, and a new material validation failure stops the filing until it is resolved.
 - **Before the first write,** the state of each existing issue named in section 11 is read again, and a row whose issue changed since 2026-12-09 is corrected and returned to the owner before it is written.
 
 ## 10. Delta from b752bd29
@@ -673,6 +675,15 @@ What changed, by ruling of [Table 13](../0001-decisions.md#execution-gate-ruling
 
 _Table D-16. The amendments, by ruling._
 
+### Amendments of 2026-12-10
+
+On the owner's [final filing authorization](../0001-decisions.md#final-filing-authorization-2026-12-10), with no other change:
+
+- **T8d to T18.** T18 is blocked by T8d, so the core writer emits the invocation pair before the readers enforce it; T8d's filing row moves before T18's (rows 30 and 31). T18 adds that older evidence and legacy writers are read under the contracts as they stand, with no derivation name made up. 88 edges; the longest path stays 68 hours and the total 210.
+- **T16.** The final pre-freeze candidate gets the complete applicable conformance run, not a selection, and the report is kept outside the revision it identifies.
+- **Deferral reasons** are labelled proposed planning context (section 4).
+- **References in prose and the write ledger** (Filing mechanics and section 11).
+
 ### Still unresolved
 
 - **T18 may merge before T8d.** From T18's merge a line with `inv` and no `inv_derivation` is invalid to both readers, and every writer on `main` writes such lines until T8d and the adapters land. That is what the contract says of such a line, and it is the weaker reading. If the owner wants the readers on `main` not to regress in that interval, the remedy is an edge from T8d to T18, which the rulings did not add.
@@ -683,7 +694,7 @@ _Table D-16. The amendments, by ruling._
 
 ## 11. Filing manifest
 
-The exact ordered list of writes for the final filing authorization. Nothing in it has been written. Each `taskalisk create` row files the body of the named draft with its `.id` line stripped and its placeholders replaced by assigned numbers, applies the labels shown, and is followed by `taskalisk doctor`. "Blockers" are plan ids, or existing issue numbers. "Container" is the container whose `.children` gains the task, in the row that writes that container.
+The exact ordered list of writes for the final filing authorization. Nothing in it has been written. Each `taskalisk create` row files the body of the named draft with its `.id` line stripped, its frontmatter placeholders replaced by assigned numbers and its prose placeholders by assigned numbers or, for a task not yet filed, by the plain task identifier (see Filing mechanics), applies the labels shown, and is followed by `taskalisk doctor`. Authorized by the owner on 2026-12-10: "The amended 54-row filing manifest is authorized." "Blockers" are plan ids, or existing issue numbers. "Container" is the container whose `.children` gains the task, in the row that writes that container.
 
 | # | Write | Plan id | Exact title | Labels | Draft | Blockers | Container |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -716,11 +727,11 @@ The exact ordered list of writes for the final filing authorization. Nothing in 
 | 27 | `taskalisk create` | T8a2 | The reader builds the evidence manifest over its admitted sources | `lane:inbox`, `type:enhancement` | [T8a2.md](T8a2.md) | T4a, T8b2, T15c | #223 |
 | 28 | `taskalisk create` | T8c1 | The reader states reported outcome and assessment separately | `lane:inbox`, `type:enhancement` | [T8c1.md](T8c1.md) | T4a | #223 |
 | 29 | `taskalisk create` | T13 | The specification says how a reader treats what it cannot fully read | `lane:inbox`, `type:task`, `documentation` | [T13.md](T13.md) | T3a | #437 |
-| 30 | `taskalisk create` | T18 | The readers treat a line they cannot fully read as the extension table gives | `lane:inbox`, `type:enhancement` | [T18.md](T18.md) | T4a, T5a, T7a, T13 | #223 |
-| 31 | `taskalisk create` | T8c3 | The reader folds and rules on the pair of derivation and `inv` | `lane:inbox`, `type:enhancement` | [T8c3.md](T8c3.md) | T5b, T7a, T8c1, T18 | #223 |
-| 32 | `taskalisk create` | T8c4 | Every rendering of coverage carries the claim's coordinates | `lane:inbox`, `type:enhancement` | [T8c4.md](T8c4.md) | T8a1 | #223 |
-| 33 | `taskalisk create` | T8c2 | The reader preserves noninterference for policy-withheld runs | `lane:inbox`, `type:enhancement` | [T8c2.md](T8c2.md) | T8a2, T8c3, T8c4 | #223 |
-| 34 | `taskalisk create` | T8d | The writer names its `inv` derivation | `lane:inbox`, `type:enhancement` | [T8d.md](T8d.md) | T7a | #222 |
+| 30 | `taskalisk create` | T8d | The writer names its `inv` derivation | `lane:inbox`, `type:enhancement` | [T8d.md](T8d.md) | T7a | #222 |
+| 31 | `taskalisk create` | T18 | The readers treat a line they cannot fully read as the extension table gives | `lane:inbox`, `type:enhancement` | [T18.md](T18.md) | T4a, T5a, T7a, T8d, T13 | #223 |
+| 32 | `taskalisk create` | T8c3 | The reader folds and rules on the pair of derivation and `inv` | `lane:inbox`, `type:enhancement` | [T8c3.md](T8c3.md) | T5b, T7a, T8c1, T18 | #223 |
+| 33 | `taskalisk create` | T8c4 | Every rendering of coverage carries the claim's coordinates | `lane:inbox`, `type:enhancement` | [T8c4.md](T8c4.md) | T8a1 | #223 |
+| 34 | `taskalisk create` | T8c2 | The reader preserves noninterference for policy-withheld runs | `lane:inbox`, `type:enhancement` | [T8c2.md](T8c2.md) | T8a2, T8c3, T8c4 | #223 |
 | 35 | `taskalisk create` | T12 | The reader resolves `from` and `triggered_by` | `lane:inbox`, `type:enhancement` | [T12.md](T12.md) | T7a | #223 |
 | 36 | `taskalisk create` | T9 | The doctor's verdict names its claim and its obligations | `lane:inbox`, `type:enhancement` | [T9.md](T9.md) | T3a, T8c1, T12, #436 | None |
 | 37 | `taskalisk create` | T17 | Every package is integrated at one commit with the corpus whole | `lane:inbox`, `type:task` | [T17.md](T17.md) | T3b, T4c, T5a, T6, T7b, T8c2, T8d, T9, T10b, T11f, T18, #243, #218 | None |
