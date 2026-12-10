@@ -118,7 +118,7 @@ test("an exact-match predicate may fail to be robust; the note does not say no b
   expect(text).not.toContain("no bound settles it");
   expect(text).not.toContain("no distortion bound settles it");
   expect(text).toContain("may fail to be robust");
-  const f2 = lineWith("§9.F2");
+  const f2 = lineWith("§9.F2 \"**Over-filtering.**");
   expect(f2).toContain("not `δ`-robust");
   expect(f2).toContain("exceeds `δ`");
 });
