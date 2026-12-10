@@ -1,0 +1,316 @@
+// The conformance corpus of RFC 0001's section 8: its layout, its index and its runner
+// (flyingrobots/parley-vous#558, task T2). The owners below are copied from the task plan's Table 2c
+// and the sets from its Table 3 (`docs/rfc/0001-task-plan.md`), not from the index, so an index
+// row that names the wrong owner or set fails here.
+import { describe, expect, test } from "bun:test";
+import Ajv2020 from "ajv/dist/2020.js";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  ARTIFACTS,
+  DEFERRED,
+  OUTPUT_SCHEMA,
+  loadIndex,
+  run,
+  validateIndex,
+  type Adapters,
+  type IndexRow,
+  type Line,
+} from "./conformance.ts";
+
+const ROOT = "conformance/og";
+const CASES = Array.from({ length: 64 }, (_, i) => `OG-${String(i + 1).padStart(2, "0")}`);
+const rows = loadIndex(join(ROOT, "index.jsonl"));
+const row = (id: string): IndexRow => {
+  const found = rows.find((r) => r.case === id);
+  if (!found) throw new Error(`no row for ${id}`);
+  return found;
+};
+const portion = (id: string, name: string) => {
+  const found = row(id).portions?.find((p) => p.name === name);
+  if (!found) throw new Error(`${id} has no portion ${name}`);
+  return found;
+};
+const of = <E extends Line["event"]>(lines: Line[], event: E) =>
+  lines.filter((l): l is Extract<Line, { event: E }> => l.event === event);
+
+// Table 3: the cases marked (c), and OG-54, which is in no row (it gates adopting a generated
+// encoder after the release, not the freeze).
+const CAPABILITY = ["OG-07", "OG-22", "OG-26", "OG-27", "OG-34", "OG-39", "OG-40", "OG-41", "OG-42", "OG-43", "OG-52", "OG-54"];
+
+// The owner of each gate case: Table 2c where it names one, otherwise the one task whose evidence
+// line names the case. The issues are the task issues filed on 2026-12-10.
+const OWNERS: Record<string, string> = {
+  "OG-01": "T7a", "OG-02": "T7a", "OG-03": "T6", "OG-04": "T8d", "OG-05": "T10b", "OG-06": "T8a1",
+  "OG-08": "T8a1", "OG-09": "T4a", "OG-10": "T11c", "OG-11": "T11d", "OG-12": "T6", "OG-13": "T8c3",
+  "OG-14": "T15a", "OG-15": "T8c1", "OG-16": "T5a", "OG-17": "T7a", "OG-18": "T10b", "OG-19": "T8a1",
+  "OG-20": "T8a1", "OG-21": "T8a1", "OG-23": "T8b2", "OG-24": "T15a", "OG-25": "T15a", "OG-28": "T18",
+  "OG-29": "T11d", "OG-30": "T12", "OG-31": "T8a2", "OG-32": "T9", "OG-33": "T10b", "OG-35": "T8a1",
+  "OG-36": "T8c1", "OG-37": "T8c3", "OG-38": "T8b2", "OG-44": "T8b2", "OG-45": "T15a", "OG-46": "T4c",
+  "OG-47": "T10a", "OG-48": "T11e", "OG-49": "T16", "OG-50": "T10b", "OG-51": "T8b2", "OG-53": "T11c",
+  "OG-55": "T7b", "OG-56": "T11d", "OG-57": "T5a", "OG-58": "T4b", "OG-59": "T8c1", "OG-60": "T8a2",
+  "OG-61": "T8c4", "OG-62": "T11c", "OG-63": "T8c1", "OG-64": "T11a",
+};
+const ISSUES: Record<string, number> = {
+  T2: 558, T15a: 561, T4a: 564, T4b: 565, T4c: 566, T5a: 567, T6: 569, T10a: 570, T10b: 571,
+  T7a: 572, T7b: 573, T11a: 574, T11c: 576, T11d: 577, T11e: 578, T8b1: 580, T8b2: 581, T8a1: 582,
+  T8a2: 583, T8c1: 584, T8d: 586, T18: 587, T8c3: 588, T8c4: 589, T8c2: 590, T12: 591, T9: 592, T16: 595,
+};
+
+/** A row that passes `validateIndex` alone, for the negative cases. */
+function gateRow(id: string, over: Partial<IndexRow> = {}): IndexRow {
+  return {
+    case: id, set: "gate", rows: ["F1"], owner: "T8a1", issue: "flyingrobots/parley-vous#582",
+    path: `${ROOT}/${id}`, ...over,
+  } as IndexRow;
+}
+
+function deferredRow(id: string): IndexRow {
+  return {
+    case: id, set: "capability", rows: ["F4"], owner: DEFERRED, path: `${ROOT}/${id}`,
+    deferral: { reason: "needs a policy that excludes evidence", activation: "before such a policy is advertised" },
+  } as IndexRow;
+}
+
+/** A scratch corpus: one directory per row, and the given fixtures. */
+function scratchCorpus(index: IndexRow[], fixtures: Record<string, object> = {}): string {
+  const root = mkdtempSync(join(tmpdir(), "og-corpus-"));
+  for (const r of index) mkdirSync(join(root, r.path), { recursive: true });
+  for (const [path, body] of Object.entries(fixtures)) {
+    mkdirSync(join(root, path, ".."), { recursive: true });
+    writeFileSync(join(root, path), JSON.stringify(body));
+  }
+  return root;
+}
+
+const FAKE = (verdict: "match" | "differ"): Adapters => ({
+  "fake.kind": Object.fromEntries(ARTIFACTS.map((a) => [a, async () => ({
+    status: "observed" as const, lens: { m: verdict === "match" ? 1 : 2 }, warnings: [],
+  })])),
+});
+const fakeFixture = (id: string, extra: object = {}) => ({
+  case: id, name: "fake", kind: "fake.kind", artifacts: [...ARTIFACTS],
+  expected: { lens: [{ member: "m", equals: 1, because: "by hand" }] }, ...extra,
+});
+
+describe("the corpus's layout and index", () => {
+  test("the index has one row for each case from OG-01 to OG-64, in order", () => {
+    expect(rows.map((r) => r.case)).toEqual(CASES);
+  });
+
+  test("the index validates, and every case has its own directory", () => {
+    expect(validateIndex(rows, { complete: true })).toEqual([]);
+    for (const r of rows) {
+      expect(r.path).toBe(`${ROOT}/${r.case}`);
+      expect(existsSync(r.path)).toBe(true);
+    }
+  });
+
+  test("each case's set is Table 3's: the cases marked (c), and OG-54, are capability", () => {
+    expect(rows.filter((r) => r.set === "capability").map((r) => r.case)).toEqual(CAPABILITY);
+  });
+
+  test("each gate case has the one owner Table 2c and the evidence lines give, named by its issue", () => {
+    for (const id of CASES.filter((c) => !CAPABILITY.includes(c))) {
+      const r = row(id);
+      expect({ id, owner: r.owner }).toEqual({ id, owner: OWNERS[id]! });
+      expect({ id, issue: r.issue }).toEqual({ id, issue: `flyingrobots/parley-vous#${ISSUES[OWNERS[id]!]}` });
+      expect(r.deferral).toBeUndefined();
+    }
+  });
+
+  test("a capability case, and OG-54, is unassigned (deferred) with its reason and activation", () => {
+    for (const id of CAPABILITY) {
+      const r = row(id);
+      expect(r.owner).toBe(DEFERRED);
+      expect(r.issue).toBeUndefined();
+      expect(r.deferral?.reason.length).toBeGreaterThan(0);
+      expect(r.deferral?.activation.length).toBeGreaterThan(0);
+    }
+    expect(row("OG-54").deferral?.reason).toContain("generated encoder");
+  });
+
+  test("where two tasks take part, one owns and the other is listed as observing", () => {
+    for (const id of ["OG-01", "OG-02", "OG-55", "OG-18"]) {
+      expect(row(id).observers?.map((o) => o.task)).toEqual(["T12"]);
+      expect(row(id).observers?.[0]?.observes.length).toBeGreaterThan(0);
+    }
+    expect(row("OG-01").owner).toBe("T7a");
+    expect(row("OG-55").owner).toBe("T7b");
+  });
+
+  test("two named halves and three named parts each show one owner, the others as portions", () => {
+    expect(row("OG-50").owner).toBe("T10b");
+    expect(row("OG-50").portions?.map((p) => [p.owner, p.set])).toEqual([["T12", "gate"]]);
+    expect(row("OG-56").owner).toBe("T11d");
+    expect(row("OG-56").portions?.map((p) => [p.owner, p.set])).toEqual([["T11e", "gate"]]);
+    expect(row("OG-64").owner).toBe("T11a");
+    expect(row("OG-64").portions?.map((p) => [p.owner, p.set])).toEqual([["T11c", "gate"], ["T16", "gate"]]);
+  });
+
+  test("the portions a second task owns inside another owner's directory are named", () => {
+    const reader33 = row("OG-33").portions?.find((p) => p.owner === "T8c3");
+    expect(reader33?.path).toStartWith(`${ROOT}/OG-33/`);
+    const pairs = row("OG-38").portions?.find((p) => p.owner === "T8c2");
+    expect(pairs?.name).toContain("rows 1 to 4, 6 and 7");
+    expect(pairs?.path).toStartWith(`${ROOT}/OG-38/`);
+    const row5 = row("OG-60").portions?.find((p) => p.owner === "T8c2");
+    expect(row5?.name).toContain("row 5");
+    expect(row5?.path).toStartWith(`${ROOT}/OG-60/`);
+    expect(row("OG-51").portions?.map((p) => p.owner)).toEqual(["T8b1"]);
+    expect(row("OG-59").portions?.map((p) => p.owner)).toEqual(["T18"]);
+    // The first-release portion of OG-43 is shown in OG-23, T8b2's directory.
+    expect(portion("OG-43", "first-release portion")).toMatchObject({ owner: "T8b2", set: "gate", path: `${ROOT}/OG-23` });
+  });
+
+  test("the deferred halves are unassigned portions with their reason and activation", () => {
+    for (const [id, name] of [["OG-15", "verification half"], ["OG-20", "stable half"], ["OG-38", "full case"], ["OG-48", "reader's half"]] as const) {
+      const p = portion(id, name);
+      expect({ id, owner: p.owner, set: p.set }).toEqual({ id, owner: DEFERRED, set: "capability" });
+      expect(p.deferral?.activation.length).toBeGreaterThan(0);
+    }
+  });
+
+  test("every gate case and gate portion has exactly one task owner, and each task one issue", () => {
+    const issueOf = new Map<string, string>();
+    for (const r of rows) {
+      for (const unit of [r, ...(r.portions ?? [])]) {
+        if (unit.set !== "gate") continue;
+        expect(unit.owner).not.toBe(DEFERRED);
+        expect(unit.issue).toMatch(/^flyingrobots\/parley-vous#\d+$/);
+        const seen = issueOf.get(unit.owner);
+        if (seen) expect({ task: unit.owner, issue: unit.issue }).toEqual({ task: unit.owner, issue: seen });
+        issueOf.set(unit.owner, unit.issue!);
+      }
+    }
+  });
+
+  test("a state written into the index is refused: the runner computes it", () => {
+    const problems = validateIndex([{ ...gateRow("OG-01"), state: "passing" } as unknown as IndexRow]);
+    expect(problems.join("\n")).toContain("state");
+  });
+
+  test("a gate case without a task, and a deferred case without its reason, are refused", () => {
+    expect(validateIndex([gateRow("OG-01", { owner: DEFERRED, issue: undefined })]).length).toBeGreaterThan(0);
+    const noReason = { ...deferredRow("OG-07"), deferral: { reason: "", activation: "x" } };
+    expect(validateIndex([noReason]).length).toBeGreaterThan(0);
+    expect(validateIndex([gateRow("OG-01", { set: "capability" })]).length).toBeGreaterThan(0);
+  });
+
+  test("an incomplete or out-of-order index is refused as a whole", () => {
+    expect(validateIndex(rows.slice(1), { complete: true }).length).toBeGreaterThan(0);
+    expect(validateIndex([rows[1]!, rows[0]!, ...rows.slice(2)], { complete: true }).length).toBeGreaterThan(0);
+  });
+});
+
+describe("the runner", () => {
+  test("golden: one result per case and artifact, OG-06 present and every other case absent", async () => {
+    const lines = await run({ root: ".", env: {} });
+    expect(of(lines, "index.problem")).toEqual([]);
+    const results = of(lines, "result").filter((r) => r.portion === undefined);
+    expect(results.length).toBe(CASES.length * ARTIFACTS.length);
+    for (const id of CASES) {
+      expect(results.filter((r) => r.case === id).map((r) => r.artifact)).toEqual([...ARTIFACTS]);
+      const absent = results.filter((r) => r.case === id && r.result === "absent").length;
+      expect({ id, absent }).toEqual({ id, absent: id === "OG-06" ? 0 : ARTIFACTS.length });
+    }
+    const states = of(lines, "case").filter((c) => c.portion === undefined);
+    expect(states.filter((c) => c.state !== "absent").map((c) => c.case)).toEqual(["OG-06"]);
+    // No result is required of OG-06 in advance; only that each reader was asked or said why not.
+    for (const r of results.filter((x) => x.case === "OG-06")) expect(["passing", "failing", "unavailable"]).toContain(r.result);
+    expect(of(lines, "summary")[0]?.passed).toBe(true);
+  }, 60_000);
+
+  test("OG-06 is compared member by member in each reader that ran", async () => {
+    const lines = await run({ root: ".", env: {} });
+    const fixture = JSON.parse(readFileSync(`${ROOT}/OG-06/unreadable-receipt/fixture.json`, "utf8")) as { expected: { lens: { member: string }[] } };
+    for (const artifact of ARTIFACTS) {
+      const verdict = of(lines, "fixture").find((f) => f.case === "OG-06" && f.artifact === artifact);
+      expect(verdict).toBeDefined();
+      if (verdict?.verdict === "unavailable") continue;
+      const members = of(lines, "member").filter((m) => m.case === "OG-06" && m.artifact === artifact);
+      expect(members.map((m) => m.member)).toEqual(fixture.expected.lens.map((e) => e.member));
+    }
+  }, 60_000);
+
+  test("every line it prints validates against its output schema", async () => {
+    const lines = await run({ root: ".", env: {} });
+    const schema = JSON.parse(readFileSync("scripts/conformance.schema.json", "utf8")) as { $id: string };
+    expect(schema.$id).toContain(`${OUTPUT_SCHEMA.id}/${OUTPUT_SCHEMA.version}`);
+    const validate = new Ajv2020({ strict: false }).compile(schema);
+    for (const line of lines) expect({ line, ok: validate(line), errors: validate.errors }).toMatchObject({ ok: true });
+  }, 60_000);
+
+  test("an absent fixture of a gate case does not fail it before T17", async () => {
+    const index = [gateRow("OG-01"), deferredRow("OG-07")];
+    const lines = await run({ root: scratchCorpus(index), rows: index, env: {} });
+    expect(of(lines, "case").map((c) => c.state)).toEqual(["absent", "absent"]);
+    expect(of(lines, "summary")[0]?.passed).toBe(true);
+  });
+
+  test("from T17 on, an absent gate case fails it and a deferred capability case does not", async () => {
+    const both = [gateRow("OG-01"), deferredRow("OG-07")];
+    expect(of(await run({ root: scratchCorpus(both), rows: both, phase: "integration", env: {} }), "summary")[0]?.passed).toBe(false);
+    const deferredOnly = [deferredRow("OG-07")];
+    expect(of(await run({ root: scratchCorpus(deferredOnly), rows: deferredOnly, phase: "integration", env: {} }), "summary")[0]?.passed).toBe(true);
+  });
+
+  test("from T17 on, an absent gate portion fails it, and an absent deferred half does not", async () => {
+    const withGatePortion = [gateRow("OG-50", {
+      portions: [{ name: "reader's half", owner: "T12", issue: "flyingrobots/parley-vous#591", set: "gate", path: `${ROOT}/OG-50/reader` }],
+    })];
+    const root = scratchCorpus(withGatePortion, { [`${ROOT}/OG-50/writer/fixture.json`]: fakeFixture("OG-50") });
+    const lines = await run({ root, rows: withGatePortion, phase: "integration", adapters: FAKE("match"), env: {} });
+    expect(of(lines, "case").map((c) => [c.portion ?? "", c.state])).toEqual([["", "passing"], ["reader's half", "absent"]]);
+    expect(of(lines, "summary")[0]?.passed).toBe(false);
+
+    const withDeferredHalf = [gateRow("OG-20", {
+      portions: [{ name: "stable half", owner: DEFERRED, set: "capability", path: `${ROOT}/OG-20/stable`, deferral: { reason: "r", activation: "a" } }],
+    })];
+    const root2 = scratchCorpus(withDeferredHalf, { [`${ROOT}/OG-20/basis/fixture.json`]: fakeFixture("OG-20") });
+    const lines2 = await run({ root: root2, rows: withDeferredHalf, phase: "integration", adapters: FAKE("match"), env: {} });
+    expect(of(lines2, "summary")[0]?.passed).toBe(true);
+  });
+
+  test("a case's state is computed from what the runner observed, never read from the index", async () => {
+    const index = [gateRow("OG-01")];
+    const fixtures = { [`${ROOT}/OG-01/one/fixture.json`]: fakeFixture("OG-01") };
+    const passing = await run({ root: scratchCorpus(index, fixtures), rows: index, adapters: FAKE("match"), env: {} });
+    expect(of(passing, "case")[0]?.state).toBe("passing");
+    expect(of(passing, "result").map((r) => r.result)).toEqual(ARTIFACTS.map(() => "passing"));
+    const failing = await run({ root: scratchCorpus(index, fixtures), rows: index, adapters: FAKE("differ"), env: {} });
+    expect(of(failing, "case")[0]?.state).toBe("failing");
+    expect(of(failing, "member").map((m) => m.verdict)).toEqual(ARTIFACTS.map(() => "differ"));
+    // Development phase: a failing fixture does not fail the run either.
+    expect(of(failing, "summary")[0]?.passed).toBe(true);
+    const strict = await run({ root: scratchCorpus(index, fixtures), rows: index, adapters: FAKE("differ"), phase: "integration", env: {} });
+    expect(of(strict, "summary")[0]?.passed).toBe(false);
+  });
+
+  test("a fixture under a portion's path counts for that portion and not for the case", async () => {
+    const index = [gateRow("OG-33", {
+      portions: [{ name: "reader's portion", owner: "T8c3", issue: "flyingrobots/parley-vous#588", set: "gate", path: `${ROOT}/OG-33/reader` }],
+    })];
+    const root = scratchCorpus(index, { [`${ROOT}/OG-33/reader/one/fixture.json`]: fakeFixture("OG-33", { portion: "reader's portion" }) });
+    const lines = await run({ root, rows: index, adapters: FAKE("match"), env: {} });
+    expect(of(lines, "case").map((c) => [c.portion ?? "", c.state])).toEqual([["", "absent"], ["reader's portion", "passing"]]);
+  });
+
+  test("a fixture that names the wrong case, or a portion it is not under, is a problem", async () => {
+    const index = [gateRow("OG-01")];
+    const wrong = await run({ root: scratchCorpus(index, { [`${ROOT}/OG-01/x/fixture.json`]: fakeFixture("OG-02") }), rows: index, adapters: FAKE("match"), env: {} });
+    expect(of(wrong, "index.problem").length).toBeGreaterThan(0);
+    expect(of(wrong, "summary")[0]?.passed).toBe(false);
+    const stray = await run({ root: scratchCorpus(index, { [`${ROOT}/OG-01/x/fixture.json`]: fakeFixture("OG-01", { portion: "nope" }) }), rows: index, adapters: FAKE("match"), env: {} });
+    expect(of(stray, "index.problem").length).toBeGreaterThan(0);
+  });
+
+  test("a reader that cannot be run is reported unavailable, not passing", async () => {
+    const lines = await run({ root: ".", env: {} });
+    const rust = of(lines, "fixture").find((f) => f.case === "OG-06" && f.artifact === "rust-reader");
+    // PARLEY_VOUS_CLI is not given here, so the Rust command is not run.
+    expect(rust?.verdict).toBe("unavailable");
+    expect(of(lines, "case").find((c) => c.case === "OG-06" && c.portion === undefined)?.state).toBe("failing");
+  }, 60_000);
+});
