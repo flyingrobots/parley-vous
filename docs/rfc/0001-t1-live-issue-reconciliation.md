@@ -43,7 +43,7 @@ _Table T1-1. Differences between the plan and the live state._
 
 ## Task identities
 
-One issue per row. `.dag` is `issue-dag/2` and `.kind` is `task` unless the row says container. `.blocked_by` is written here with plan names; at filing each becomes `flyingrobots/parley-vous#N`. Sizes are the plan's estimates. A size above 8 draws Taskalisk's size warning: eight tasks do, and the plan keeps them whole because each is one outcome; whether to split any is a question for when its body is drafted.
+One issue per row. `.dag` is `issue-dag/2` and `.kind` is `task` unless the row says container. `.blocked_by` is written here with plan names; at filing each becomes `flyingrobots/parley-vous#N`. Sizes are the plan's estimates. A size above 8 draws Taskalisk's size warning: nine tasks do (T4, T8c, T3, T15, T10, T8a, T7, T8b and T11c), and the plan keeps them whole because each is one outcome; whether to split any is a question for when its body is drafted.
 
 | Plan id | Proposed title | `.type` | `.blocked_by` | `.size_hours` | Container |
 | --- | --- | --- | --- | --- | --- |
@@ -227,7 +227,7 @@ Regeneration needs Docker (`bun run generate`). The `cargo` checks need the pinn
 When, and only when, the owner authorizes it:
 
 1. Done on 2026-12-09: the owner disposed of rows 2 and 4 of Table T1-1.
-2. The 26 task bodies and the T11 container body are drafted from the canonical templates, each put through the one-outcome test, and shown to the owner. Nothing is filed before the exact drafts are approved (P3).
+2. The owner reads the drafted bodies on `rfc-0001-task-drafts` and the concerns in their README. Nothing is filed before the exact drafts are approved (P3).
 3. The tasks are filed in an order that lets each `.blocked_by` name an existing number: T1 first, then by the waves of Figure 1. `taskalisk doctor` runs after each write.
 4. The T11 container is filed with its six children; #437, #222 and #223 are edited; the two `--add-edge` writes are made, one per run.
 5. The comments are posted.
@@ -236,7 +236,7 @@ When, and only when, the owner authorizes it:
 ## Limits
 
 - **T0 is settled without an issue (ruled 2026-12-09).** "Do not file an issue. The accepted ADR and ratification commit establish settlement." The evidence is ADR 0010's status line and ratification section, and the decisions file's Table 10, in commit `7967ff35`, with the ratified revision `d21920cf` named in each.
-- **The task bodies are not drafted.** Table T1-2 gives each task's identity. A body from the template (Outcome, Scope, Out of scope, Prerequisites, Safe intermediate state, Acceptance, and the type's own sections) is 27 documents, and the plan's acceptance criteria are their source. They are step 2 above.
+- **The task bodies are drafted, and none is approved.** The 25 task bodies and the T11 container body are on the branch `rfc-0001-task-drafts`, under `docs/rfc/0001-task-drafts/`, at commit `a6309b2f`, each from the canonical template of its type, with a README that lists the drafter's concerns for the owner. They are kept off this pull request so that it stays the record of the accepted design. They total 195 hours, the plan's 197 less T0's 2. Nothing is filed.
 - **Titles are proposals.** Each was written to name one outcome. None has been run through `taskalisk create`'s preview, which is where a title that joins two outcomes is reported.
 - **The live state was read once.** An issue edited after the reading is not reflected.
 - **The edges were checked for cycles by reading**, not by compiling: #224's prerequisites, #243's and #218's, and the new tasks' were followed by hand, and no path returns to its start. `taskalisk edit` checks each edge again before it writes.
