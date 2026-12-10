@@ -441,15 +441,15 @@ Governing contracts: contracts Table 2 (the lens), the `LossEntry`, `ReportedOut
 **T10a. The message.**
 
 - The message exists as a 1.0.0 draft with the legal combinations of the contracts file enforced by schema where the generator can state them and by fixture where it cannot.
-- `complete` is a required member of the record, from the closed set the contracts file gives (F13's vocabulary).
+- `complete` is an optional member of the record, from the closed set the contracts file gives (F13's vocabulary), absent when the run makes no claim; a record without it validates, and `null` in its place does not (ruled 2026-12-10, superseding the required member).
 - `bun run generate` and `bun run generate:check` pass; the generated files are committed with the SDL change, and then `bun run sync-schemas` is run in each package and committed, in the order the repository's `AGENTS.md` gives.
 - Evidence: the fixture for OG-47.
 
 **T10b. The writer.**
 
-- A run that fails after a write records the write. A run that emits no record is read as unknown, never as no writes.
+- A run that fails after a write records the write, with or without a completeness claim: a missing claim never stops the writer recording an output it knows of. A run that emits no record is read as unknown, as the reader's own reading, never as no writes.
 - A slot is unique within the run. The writer's interface refuses to bind a slot twice, and allocates a new slot when the same bytes or the same path are produced again.
-- **Output-footprint completeness (F13, ruled 2026-12-09).** `complete` is the producer's testimony and never the writer's own conclusion: the caller states the footprint complete, the writer writes `claimed_complete`; partial, `known_partial`; uncertain, `unknown`; no claim, `unknown`. Each record's `complete` speaks for every output stated in that record and the ones before it, and the run's claim is the last record's. Nothing the writer does treats `claimed_complete` as verified. No capability to verify a claim against the actual footprint is added.
+- **Output-footprint completeness (F13, ruled 2026-12-09 and superseded in part 2026-12-10).** `complete` is the producer's testimony and never the writer's own conclusion: the caller states the footprint complete, the writer writes `claimed_complete`; partial, `known_partial`; uncertain, `unknown`; no claim, the member is left out, with no default and no `null`. A record's `complete`, where present, speaks for every output stated in that record and the ones before it and for none stated after; a later record without it neither withdraws nor extends an earlier claim. OG-33's writer fixtures include a record with explicit `unknown` and a record with the member absent, and a handled failure that records a known output with no claim. Nothing the writer does treats `claimed_complete` as verified. No capability to verify a claim against the actual footprint is added.
 - This task owns the writer's portion of OG-33 and its directory and index row; the reader's portion is T8c3's, and this task does not wait for it.
 - Evidence: fixtures for OG-05, OG-18, the writer's portion of OG-33, and the writer half of OG-50.
 
@@ -607,7 +607,7 @@ Governing contracts: contracts Tables 3b-i, 3b-ii and 3b-iii (record states, the
 - The fold and the eligibility ruling key on `(inv_derivation, inv)`, never on `inv` alone.
 - Two runs with equal `inv` strings under different derivations do not fold (OG-37).
 - A missing or inconsistent derivation is handled fail closed in the fold and in any lookup (OG-13). The line-level validity of the pair is T18's.
-- The reader does not promote the producer's completeness testimony into verified completeness or into reuse eligibility (OG-33, the reader's portion, over receipts authored independently of T10b's writer; ruled 2026-12-09).
+- The reader does not promote the producer's completeness testimony into verified completeness or into reuse eligibility (OG-33, the reader's portion, over receipts authored independently of T10b's writer; ruled 2026-12-09). It tells an explicit `unknown` from an absent member, reports an absent claim as its own reading and never as the producer's, and keeps an earlier record's claim at the scope it was given, not extending it to outputs first stated later (ruled 2026-12-10).
 - The fold rule for two runs of one `inv` with different `triggered_by` links is stated and tested (moved from T7, ruled 2026-12-09).
 - Evidence: fixtures for OG-13 and OG-37; the reader's portion of OG-33; the fold test for runs with different links.
 

@@ -24,6 +24,7 @@ ADR 0010 is **accepted**, ratified on 2026-12-09 ([ratification](#ratification-o
 - [Rulings on the task drafts, 2026-12-09](#rulings-on-the-task-drafts-2026-12-09)
 - [Execution gate rulings, 2026-12-09](#execution-gate-rulings-2026-12-09)
 - [Final filing authorization, 2026-12-10](#final-filing-authorization-2026-12-10)
+- [A2: superseding ruling, 2026-12-10](#a2-superseding-ruling-2026-12-10)
 
 ## Ruled
 
@@ -653,3 +654,20 @@ The owner required "focused independent confirmation of the three previously unv
 _Table 15. The focused verification of the contract amendments made after ratification._
 
 The condition is therefore not met for A2, and filing does not begin until the owner disposes of it.
+
+## A2: superseding ruling, 2026-12-10
+
+The verification of Table 15 found that writing `complete: unknown` for a caller that makes no claim conflicts with Table 1d. The owner ruled: "Codex is right, and my previous ruling was wrong. I prioritized satisfying the required field over preserving the distinction between silence and testimony." Option 2 was chosen over the option the agent recommended (the writer requires the claim), because "the absence of a completeness claim should never prevent the recording of known effects."
+
+| Caller testimony | Wire representation |
+| --- | --- |
+| Claims completeness | `complete: "claimed_complete"` |
+| Claims partial completeness | `complete: "known_partial"` |
+| Explicitly states uncertainty | `complete: "unknown"` |
+| Makes no claim | `complete` omitted |
+
+_Table 16. The owner's superseding ruling on outputs completeness. It supersedes the row "Output completeness with no claim" of Table 13._
+
+In the owner's words: "Make `complete` optional on `parley-vous.receipt.outputs`. Retain the existing closed vocabulary." "Do not supply a default. Do not serialize null as a substitute for omission." "An absent completeness claim MUST NOT prevent recording known output occurrences, including during handled failure." "A reader may assess completeness as unknown where the member is absent, but MUST NOT represent that assessment as producer testimony." "For successive output records, preserve earlier testimony at its original scope. Do not implicitly extend an earlier completeness claim to subsequently recorded outputs." "Table 1d remains unchanged. Optional input-completeness semantics remain unchanged. No new vocabulary, capability, task or release-gate row is requested."
+
+Applied in the contracts' outputs block and its paragraph, in T10a's, T10b's and T8c3's criteria in the task plan, and in the T10a, T10b and T8c3 drafts. The owner asked for narrow independent verification of this amendment and of the A4 correction, after which "the existing filing authorization remains valid", subject to the ordinary merge gate of the pull request that carries it.
