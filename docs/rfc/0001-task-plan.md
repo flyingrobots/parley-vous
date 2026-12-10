@@ -1,13 +1,15 @@
 # RFC 0001: task plan and traceability
 
-Status: **draft for the owner's review**, 2026-12-08, **amended for the rulings of rounds 2, 3 and 3.5, the third review round and the contract closure rulings** (P3: the owner approves the exact drafts before anything is filed). **Nothing here is filed, and no existing issue has been edited.** This is deliverables 5 and 6 of the reconciliation assignment: the original plan (T0 to T14, commit `66840e90`) reconciled against the amended gate F1 to F16 of [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), each task with its dependencies, acceptance criteria and required evidence, and a matrix from each gate row to its tasks, cases and evidence.
+Status: **draft for the owner's review**, 2026-12-08, **amended for the rulings of rounds 2, 3 and 3.5, the third review round, the closure rulings and the final design review of 2026-12-09** (P3: the owner approves the exact drafts before anything is filed). **Nothing here is filed, and no existing issue has been edited.** This is deliverables 5 and 6 of the reconciliation assignment: the original plan (T0 to T14, commit `66840e90`) reconciled against the amended gate F1 to F16 of [RFC 0001](0001-observer-geometry-compatibility-and-evidence-semantics.md), each task with its dependencies, acceptance criteria and required evidence, and a matrix from each gate row to its tasks, cases and evidence.
 
-The plan assumes the owner ratifies [ADR 0010](../adr/0010-observer-geometry-compatibility.md). Every choice returned to the owner has been ruled, the last of them (V1, V2) in the [contract closure rulings](0001-decisions.md#contract-closure-rulings) of 2026-12-08. One reading of V1 is with the owner for confirmation ([W1](0001-decisions.md#one-reading-returned-after-the-closure-review)); T8b's built-in-discovery fixture rests on it. Nothing in this plan is filed or started.
+The plan assumes the owner ratifies [ADR 0010](../adr/0010-observer-geometry-compatibility.md). Every choice returned to the owner has been ruled, the last of them (V1, V2) in the [contract closure rulings](0001-decisions.md#contract-closure-rulings) of 2026-12-08. W1 and X1 were ruled on 2026-12-09 ([closure rulings](0001-decisions.md#closure-rulings-of-2026-12-09)). The [final design review](0001-decisions.md#final-design-review-2026-12-09) approved this plan in principle and returned seven amendments, which are applied here: shared resources, one task per outcome, T16's gate, T11 as a container, fixtures written by the task that needs them, T3's sentence on `t`, and the two adapters. The plan is not approved for filing until the owner has this amended plan and its live-issue reconciliation ([Table 2b](#issue-topology)). Nothing in this plan is filed or started.
 
 ## Contents
 
 - [What changed from the original plan](#what-changed-from-the-original-plan)
 - [Order](#order)
+- [Shared resources](#shared-resources)
+- [Issue topology](#issue-topology)
 - [Tasks](#tasks)
 - [Acceptance criteria](#acceptance-criteria)
 - [Traceability](#traceability)
@@ -20,7 +22,7 @@ The plan assumes the owner ratifies [ADR 0010](../adr/0010-observer-geometry-com
 | --- | --- | --- |
 | T0 Accept ADR 0010 | T0, ratification alone: every returned choice is ruled (round 3) | The reviews raised choices the tasks cannot make |
 | T1 Reconcile issues and PRs | T1, unchanged in purpose | Adds the dated amendment notes for ADR 0005, 0006, 0008 |
-| T2 Sixteen negative fixtures | T2, sixty-four cases, split into gate and capability sets | OG-17 to OG-34 from the Editor's edition; OG-35 to OG-49 from the reviews; OG-50 to OG-57 from round 2; OG-58 to OG-64 from round 3 |
+| T2 Sixteen negative fixtures | T2, the layout, runner and index of sixty-four cases in a gate and a capability set; each fixture is written by the task that owns its case | OG-17 to OG-34 from the Editor's edition; OG-35 to OG-49 from the reviews; OG-50 to OG-57 from round 2; OG-58 to OG-64 from round 3 |
 | T3 Spec text | T3, plus the extension table and the trace table | F16; reviews |
 | T4 Lens and query SDL | T4, plus `loss.by`, `coverage.basis`, the decision table | F12; `loss.by` was in T4 already but not gated on a ledger contract |
 | T5 Receipt identity and `cache.hit` | Split: **T15** identity contracts and vectors; T5 `cache.hit` and the ruling's rename | The manifest depends on the receipt and artifact contracts, and the lens depends on the manifest |
@@ -29,7 +31,7 @@ The plan assumes the owner ratifies [ADR 0010](../adr/0010-observer-geometry-com
 | T8 Core reader and writer | Split into T8a to T8d | It was marked "to be split" |
 | T9 Doctor | T9, a claim model in place of one field per dimension | Codex finding 14 |
 | T10 `receipt.outputs` | T10, moved **before** the gate | F14 |
-| T11 `receipt.retention` | T11, moved **before** the gate, and widened to the three writers | F15; retention already ships in every writer |
+| T11 `receipt.retention` | T11, moved **before** the gate, widened to the three writers, and divided into T11a to T11f under a container | F15; retention already ships in every writer |
 | T12 `from` and `cause` | The members moved to T7; T12 is the reader's resolution, before the gate in its minimal form | D4; F11 |
 | T13 Capability declaration | T13, narrowed to what the first release must say; the declaration format follows | RFC §5 |
 | T14 Cross-implementation run | T14, moved before the gate, producing the release evidence | F16 |
@@ -37,7 +39,7 @@ The plan assumes the owner ratifies [ADR 0010](../adr/0010-observer-geometry-com
 
 _Table 1. Every task of the original plan and what became of it. T15 and T16 are new._
 
-No competing issue is proposed where one exists: the last column of Table 2 names the issue each task would amend.
+No competing issue is proposed where one exists, and no existing issue is made to hold several tasks: [Issue topology](#issue-topology) gives each live issue its place.
 
 ## Order
 
@@ -45,7 +47,7 @@ No competing issue is proposed where one exists: the last column of Table 2 name
 flowchart TD
   T0["T0 Owner ratifies ADR 0010"]
   T1["T1 Reconcile issues, PRs and earlier ADRs"]
-  T2["T2 Fixtures, gate set"]
+  T2["T2 Corpus layout, runner and case index"]
   T3["T3 Spec text"]
   T15["T15 Identity contracts and vectors"]
   T4["T4 Lens and query"]
@@ -53,7 +55,14 @@ flowchart TD
   T6["T6 history.transform losses"]
   T10["T10 receipt.outputs"]
   T7["T7 from, origin, triggered_by"]
-  T11["T11 receipt.retention, all writers"]
+  subgraph T11["T11 Witnessed retention (container)"]
+    T11a["T11a The message"]
+    T11b["T11b The anchor"]
+    T11c["T11c The pass"]
+    T11d["T11d Recovery and the invariants"]
+    T11e["T11e History segments and cross-custody"]
+    T11f["T11f Enable or disable, per writer and custody"]
+  end
   T8a["T8a Reader: coverage, loss, evidence"]
   T8b["T8b Reader: authority before acquisition"]
   T8c["T8c Reader: outcomes and fold keys"]
@@ -64,54 +73,120 @@ flowchart TD
   T14["T14 Corpus run on every implementation"]
   T16["T16 Release evidence bound to the candidate"]
   T17["T17 Integration and applicability matrix"]
+  A243["#243 TypeScript adapter (existing)"]
+  A218["#218 Python adapter (existing)"]
+  D436["#436 Doctor on the crate (existing)"]
   G{"Gate: schemas may freeze, PR 363"}
   T0 --> T1 --> T2
   T1 --> T3
   T1 --> T15
-  T2 --> T4 & T5 & T6 & T10 & T11
+  T2 --> T4 & T5 & T6 & T10 & T11a & T11b
   T3 --> T4 & T13 & T9
-  T15 --> T4 & T5 & T6 & T11
+  T15 --> T4 & T5 & T6 & T11a
   T10 --> T7
   T4 --> T8b --> T8a
   T4 --> T8c
   T5 --> T8c
   T7 --> T8d & T12
   T10 --> T8d
-  T8c & T12 --> T9
-  T8a & T8b & T8c & T8d & T12 & T6 & T11 & T9 & T13 --> T17 --> T14 --> T16 --> G
+  T8c & T12 & D436 --> T9
+  T11a & T11b --> T11c --> T11d --> T11e
+  T11d & T11e --> T11f
+  A243 --> A218
+  T8a & T8b & T8c & T8d & T12 & T6 & T11f & T9 & T13 & A243 & A218 --> T17 --> T14 --> T16 --> G
 ```
 
-_Figure 1. The proposed order. Every edge is a prerequisite. `from` depends on output slots (T10 before T7); the lens depends on the manifest, and the manifest on the receipt and artifact identities (T15 before T4); retention subjects are commitments (T15 before T11)._
+_Figure 1. The proposed order. Every edge is a prerequisite, and none stands for a shared file. `from` depends on output slots (T10 before T7); the lens depends on the manifest, and the manifest on the receipt and artifact identities (T15 before T4); retention subjects are commitments (T15 before T11a). The three existing issues are in the graph because the live graph already makes them prerequisites of the release ([Issue topology](#issue-topology))._
+
+The edge from T2 is no longer "every gate fixture exists". T2 is the corpus's layout, runner and index. Each task writes its own failing fixtures as its first commit, and T17 holds the corpus whole (P5 of the [final design review](0001-decisions.md#final-design-review-2026-12-09)).
+
+## Shared resources
+
+The DAG above is the logical order. Several tasks that it leaves free to run together write the same files. That is contention, not precedence, and it is kept out of the graph (P1 of the final design review): no edge is added to keep two tasks apart.
+
+| Resource | Lock key | Tasks that write it | How it is coordinated |
+| --- | --- | --- | --- |
+| The SDL and everything generated from it: `schemas/`, `generated/`, the generated message types in three languages, and each package's synced copy | `spec/parley-vous.graphql` | T15, T4, T5, T6, T10, T7, T11a | A run-time lock around one section: merge `main`, regenerate, commit, sync each package, commit, merge. A task takes the key with `git locks with` for that section only. The generated files and the manifest digests are whole-file outputs, so two regenerations cannot be merged by hand |
+| The normative specification | `spec/parley-vous-v0.3.md` | T3, T15, T5, T6, T13, and T8c's sentence for §3.3 | T3 merges first; it is already a prerequisite of T4, T13 and T9. Each other task edits only the sections its criteria name and takes the key at run time to merge. T8c's sentence is applied in T3's revision, as its criterion says |
+| The core reader | `crates/parley-vous-core/src/read/` | T8a, T8b, T8c, T12 | T8b precedes T8a by a real edge. T8c and T12 touch other modules; each rebases on `main` and takes the key at run time to merge. If the first of them finds the modules are not separable, it proposes the edge then |
+| The conformance corpus | None | T2, T17, and every task that writes fixtures | No lock. A task writes only under its own case directories, and only T2 and T17 write the index and the runner |
+| `CHANGELOG.md`, the Unreleased section | None | Every task | No lock. Entries are appended |
+
+_Table 2a. Shared write resources. A key is a `git-locks` key. None is declared in `.holds`._
+
+No task declares `.holds`. By Taskalisk's rule a resource belongs in `.holds` only when a task keeps it for its whole duration, and none of these is: the contended section is the regeneration or the merge, which is minutes. Holding the SDL for the whole of each task would serialize T15, T4, T5, T6, T10, T7 and T11a, about 68 of the plan's hours, and would add about 25 hours to the path through T7, T12 and T9. The scheduler therefore plans from the logical DAG, and admission to a contended section is the `git locks with` call. If execution shows that one of these tasks does need a resource throughout, the `.holds` entry is proposed then, with the reason.
+
+## Issue topology
+
+One independently verifiable outcome is one executable task, with its own issue (P2 of the final design review). The earlier plan had several tasks amend one issue. Checked against the live issues on 2026-12-09, that does not hold up, for the reasons in Table 2b.
+
+| Issue | Live state, 2026-12-09 | What the earlier plan did | Now |
+| --- | --- | --- | --- |
+| #223, the core reader | A container | T8a, T8b and T8c amended it | It stays a container. T8a, T8b, T8c and T12 are new tasks and join its `.children` |
+| #222, the core writer | A container | T8d amended it | It stays a container. T8d and T10 are new tasks and join its `.children` |
+| #437, "Milestone: make spec §8 and §9 normative" | A task of 2 hours, used as a grouping | T1, T3, T6 and T13 amended it | T1 proposes converting it to a container, since nothing can be done in it that is not one of its parts. T3, T6 and T13 are new tasks and become its children. If another issue names it in `.blocked_by`, T1 moves that edge to the part it needs first |
+| #513, corrections to the proposal | A task of 4 hours, no blockers | T3 and T4 amended it | Its terminology changes are part of T3. T1 proposes closing it as completed by T3, or narrowing it to what T3 leaves, after reading its body |
+| #226, the bash and bats corpus | A task of 8 hours, blocked by #243, #218, #120, #121, #123, #220 and #242 | T2, T14 and T17 amended it | It cannot hold T2: T2 precedes every implementation task, and #226 waits for both adapters. T2 and T17 are new tasks. #226 stays the corpus run against the installed packages and is T14's issue, with #313 |
+| #313, installed-artifact integration | A task of 6 hours, blocked by #242, #243, #218, #220 and #312 | T14 amended it | T14 is a new task that #226 and #313 block. Their own scope is unchanged |
+| #224, the release workflow | A task, blocked by thirteen issues, #226, #243, #313 and #436 among them | T16 amended it | T16 is a new task, and #224 gains T16 in its `.blocked_by`. The hold note of T1 stays |
+| #440, causal invocation links | A task blocked by #382 and #224 | T7 and T12 amended it | It cannot hold them: #224 blocks it, and T7 and T12 precede the gate that #224 waits for. T7 and T12 are new tasks. #440 keeps what follows the release, and its body says so |
+| #435, retention of a reader's own receipts | A task with draft PR #447 open | T11 amended it | T11a to T11f are new tasks under a new workstream container. #435 adds a destructive retention path, so it gains T11d in its `.blocked_by`, and PR #447 holds until then. This edge is the owner's to confirm |
+| #436, the doctor on the crate | A task blocked by #554, the decision on the doctor's output lines | T9 amended it | T9 is a new task blocked by #436: the claim model changes the output of a command that #436 builds and that #554 shapes |
+| #243 and #218, the adapters | Tasks. #243 has draft PR #404. #218 is blocked by #243 | T11 amended them | Unchanged, and prerequisites of T17: see [The legacy writers](#the-legacy-writers) |
+
+_Table 2b. The live issues and their place in the plan. Nothing here is applied: each row is a proposal for T1, and T1 shows the owner the exact edits before any is made._
+
+T0, T1, T2, T3, T15, T4, T5, T6, T7, T10, T13, T14, T16 and T17 are each a new issue. T11 is a new workstream container, which groups its six tasks and orders nothing.
+
+### The legacy writers
+
+The earlier plan assumed, in its limits, that the TypeScript and Python writers become thin over the core before the release, and gave T11 and T8d an alternative for each writer if they did not. The live graph has already decided it (P7 of the final design review): #224 is blocked by #243, #226 by #243 and #218, and #313 by both. A release cannot be cut before both adapters land.
+
+The plan therefore takes #243 and #218 as prerequisites of T17, and the integration commit is one at which the TypeScript and Python packages run the core. Three things follow:
+
+- T8d's "each legacy writer names its own derivation" and T11f's "passes the same fixtures on its own" are no longer planned outcomes. A writer over the core has the core's derivation and the core's pass.
+- The conform-or-disable provision (A2) stays. T11f still decides, per writer and custody, whether destructive retention is enabled, and still accepts "disabled" with a test that asserts no destructive call.
+- If an adapter slips, the alternative is a scope reduction: that package ships with the affected feature disabled or does not ship. It needs the owner's explicit approval and its own verified conformance, and T16 records it as one. It is not taken by default.
+
+Whether to keep the adapters as prerequisites is the owner's to confirm, since it follows from edges the owner set on #224 and #226 and not from this RFC.
 
 ## Tasks
 
 Sizes are first-pass estimates in hours and exclude review rounds. They are guesses made before any of the work, and the larger ones will be wrong.
 
-| Id | Task | Kind | Blocked by | Size | Amends | Gate rows | Needs choice |
+| Id | Task | Kind | Blocked by | Size | Issue | Gate rows | Needs choice |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T0 | Ratify ADR 0010 | Decision | None | 2 | New | All | None (U1 to U5 ruled) |
-| T1 | Re-scope #437 and #513; dated amendment notes on PRs #414, #415, #417; hold note on #224 and PR #363 | Task | T0 | 3 | #437, #513, #224 | None | None |
-| T2 | Hand-written fixtures for the gate set of cases, each failing or shown already passing | Task | T1 | 16 | #226 | All | None |
-| T3 | Spec: the Law and the substitution rule (§1.2a), Tables 0, 0a and 0b, §1.3, reuse, §9, §10, the related-work note | Task | T1 | 8 | #437, #513 | F7, F8, F9, F10 | None (B3 ruled; Table 0a as the owner approves it) |
-| T15 | Identity: the framing test, the three domains, the manifest encoding, `EvidenceManifest` in the SDL as a non-message type, the reference encoder in the Rust core, vectors and the hand-built oracle in `conformance/identity/` | Task | T1 | 12 | New | F2, F5, F6 | None (A4, A5 ruled; exact rules as the owner approves them) |
-| T4 | SDL: lens and query (`evidence`, `coverage`, `validation`, `loss`, `reported` and `assessment`, `authority` with `narrowing`, `window.axis`); the hand-built decision-table corpus for Table 3a; regenerate; re-sync | Task | T2, T3, T15 | 15 | #513 | F1, F2, F3, F4, F12 | None (U2 to U4, R1 ruled) |
-| T5 | SDL: `cache.hit`; rename the eligibility ruling in the reader's public names; spec text on identification and verification | Task | T2, T15 | 6 | New | F5, F9 | None (B6 ruled) |
-| T6 | SDL: `history.transform.losses`; §8 projection text | Task | T2, T15 | 4 | #437 | F6 | None |
-| T10 | New message `parley-vous.receipt.outputs`; run-unique slots; writer emission on success and on handled failure | Task | T2 | 10 | New | F14 | None (A3 ruled) |
-| T7 | SDL: `from`, `origin`, `triggered_by`, `inv_derivation`, completeness; transport of `triggered_by` to a child | Task | T10 | 10 | #440 | F11, F13 | None (A1, A3 ruled) |
-| T11 | New message `parley-vous.receipt.retention`; the core's pass in six steps; the recovery anchor as a versioned internal type; the eleven invariants under injected interruption; outcomes by part; legacy writers delegate, show equivalence, or stop deleting | Task | T2, T15 | 28 | #435, #243, #218 | F15 | None (U1, U5 ruled) |
-| T8a | Reader: load defects reach `loss.by` by Table 3; coverage by Table 3a; the manifest built with source keys over the admitted sources T8b fixes | Task | T4, T8b | 12 | #223 | F1, F2, F12 | None |
-| T8b | Reader and command: sources fixed by the policy before any listing; the open-nothing-outside test; no default authority at any released entry point, with the three typed refusals | Task | T4 | 10 | #223 | F4 | None (U2, V1 ruled) |
-| T8c | Reader: reported outcome and assessment by Table 3b, with `support` and the uninterpreted-record row; the sentence for spec §3.3; the human rendering of coverage; fold and ruling keyed on `(inv_derivation, inv)` | Task | T4, T5 | 12 | #223 | F3, F9, F13 | None (U3 ruled) |
-| T8d | Writer: `inv_derivation`; refuses `inv` for an unbound input; completeness claims | Task | T7, T10 | 8 | #222 | F13 | None |
-| T12 | Reader: `from` and `triggered_by` resolved by Table 1b of the contracts file; no edge from a digest | Task | T7 | 8 | #440 | F11 | None |
-| T9 | Doctor: verdict names the claim, inputs, checked and skipped obligations; reports an `end` that disagrees with the captured exit status | Task | T3, T8c, T12 | 6 | #436 | F16 | None |
-| T13 | Spec: how a reader treats what it cannot fully read; no capability advertised in the first release | Task | T3 | 3 | #437 | F16 | None |
-| T14 | Run the gate set against the Rust, TypeScript and Python packages and the bash corpus, by the applicability matrix of T17 | Task | T17 | 8 | #226, #313 | F16 | None |
-| T17 | Integration: the case-by-artifact applicability matrix; every package built from one commit; every task's output joined | Task | T6, T8a, T8b, T8c, T8d, T9, T11, T12, T13 | 4 | #226 | F16 | None |
-| T16 | The release evidence report; the release gate refuses without it, and reruns after the freeze commit and before publication | Task | T14 | 8 | #224 | All | None |
+| T1 | Reconcile the live issues by Table 2b; dated amendment notes on PRs #414, #415, #417; hold note on #224 and PR #363 | Task | T0 | 3 | New | None | None |
+| T2 | The corpus's layout, runner and case index; the OG-06 fixture | Task | T1 | 4 | New | All | None |
+| T3 | Spec: the Law and the substitution rule (§1.2a), Tables 0, 0a and 0b, §1.3, reuse, §9, §10, the related-work note | Task | T1 | 8 | New, child of #437 | F7, F8, F9, F10 | None (B3 ruled; Table 0a as the owner approves it) |
+| T15 | Identity: the framing grammar, the three domains, the manifest encoding, `EvidenceManifest` in the SDL as a non-message type, the reference encoder in the Rust core, vectors and the hand-built oracle in `conformance/identity/` | Task | T1 | 12 | New | F2, F5, F6 | None (A4, A5 ruled; exact rules as the owner approves them) |
+| T4 | SDL: lens and query (`evidence`, `coverage`, `validation`, `loss`, `reported` and `assessment`, `authority` with `narrowing`, `window.axis`); the hand-built decision-table corpus for Table 3a; regenerate; re-sync | Task | T2, T3, T15 | 17 | New | F1, F2, F3, F4, F12 | None (U2 to U4, R1 ruled) |
+| T5 | SDL: `cache.hit`; rename the eligibility ruling in the reader's public names; spec text on identification and verification | Task | T2, T15 | 7 | New | F5, F9 | None (B6 ruled) |
+| T6 | SDL: `history.transform.losses`; §8 projection text | Task | T2, T15 | 5 | New, child of #437 | F6 | None |
+| T10 | New message `parley-vous.receipt.outputs`; run-unique slots; writer emission on success and on handled failure | Task | T2 | 12 | New, child of #222 | F14 | None (A3 ruled) |
+| T7 | SDL: `from`, `origin`, `triggered_by`, `inv_derivation`, completeness; transport of `triggered_by` to a child | Task | T10 | 11 | New | F11, F13 | None (A1, A3 ruled) |
+| T11 | Witnessed retention: groups T11a to T11f | Container | None | None | New workstream | F15 | None (U1, U5 ruled) |
+| T11a | New message `parley-vous.receipt.retention` as a 1.0.0 draft, with the legal members of Table 5d | Task | T2, T15 | 4 | New, child of T11 | F15 | None |
+| T11b | The recovery anchor as a versioned internal type: codec, decoder, validator | Task | T2 | 4 | New, child of T11 | F15 | None |
+| T11c | The core's pass in six steps over the receipt custodies, with outcomes by part and the failure model | Task | T11a, T11b | 9 | New, child of T11 | F15 | None |
+| T11d | Recovery, and the invariants under injected interruption in one custody | Task | T11c | 7 | New, child of T11 | F15 | None |
+| T11e | History-segment retention and the cross-custody invariants | Task | T11d | 4 | New, child of T11 | F15 | None |
+| T11f | Destructive retention enabled or disabled, per writer and custody, on the evidence of T11d and T11e | Task | T11d, T11e | 3 | New, child of T11 | F15 | None |
+| T8a | Reader: load defects reach `loss.by` by Table 3; coverage by Table 3a; the manifest built with source keys over the admitted sources T8b fixes | Task | T4, T8b | 12 | New, child of #223 | F1, F2, F12 | None |
+| T8b | Reader and command: sources fixed by the policy before any listing; the open-nothing-outside test; no default authority at any released entry point, with the three typed refusals | Task | T4 | 11 | New, child of #223 | F4 | None (U2, V1, W1 ruled) |
+| T8c | Reader: reported outcome and assessment by Table 3b, with `support` and the uninterpreted-record row; the sentence for spec §3.3; the human rendering of coverage; fold and ruling keyed on `(inv_derivation, inv)` | Task | T4, T5 | 13 | New, child of #223 | F3, F9, F13 | None (U3 ruled) |
+| T8d | Writer: `inv_derivation`; refuses `inv` for an unbound input; completeness claims | Task | T7, T10 | 8 | New, child of #222 | F13 | None |
+| T12 | Reader: `from` and `triggered_by` resolved by Table 1b of the contracts file; no edge from a digest | Task | T7 | 8 | New, child of #223 | F11 | None |
+| T9 | Doctor: verdict names the claim, inputs, checked and skipped obligations; reports an `end` that disagrees with the captured exit status | Task | T3, T8c, T12, #436 | 6 | New | F16 | #554, through #436 |
+| T13 | Spec: how a reader treats what it cannot fully read; no capability advertised in the first release | Task | T3 | 3 | New, child of #437 | F16 | None |
+| T17 | Integration: the case-by-artifact applicability matrix; every package built from one commit; every task's output joined; the corpus whole | Task | T6, T8a, T8b, T8c, T8d, T9, T11f, T12, T13, #243, #218 | 4 | New | F16 | None |
+| T14 | Run the gate set against the Rust, TypeScript and Python packages and the bash corpus, by the applicability matrix of T17 | Task | T17, #226, #313 | 8 | New | F16 | None |
+| T16 | The release evidence report; the release gate refuses without it, and reruns after the freeze commit and before publication | Task | T14 | 8 | New; #224 gains it as a blocker | All | None |
 
-_Table 2. The proposed tasks, amended through round 3.5. The gated set is about 193 hours before review, against 187 after round 3, 176 after round 2, 160 in round 1 and 57 in the original plan. Round 3 added 11: the decision-table corpus and `validation` (T4, 3), the recovery anchor, recovery and part outcomes (T11, 6), and the uninterpreted-record row, `support` and the rendering (T8c, 2). Round 3.5 and the third review added 6: the invariant tests in every anchor order (T11, 4) and the entry-point inventory (T8b, 2). Round 2 added the manifest's SDL declaration and the core's reference encoder (T15), the second outcome member (T4, T8c) and the ordered retention pass (T11)._
+_Table 2. The proposed tasks, amended through the final design review. The gated set is still about 193 hours before review: 26 executable tasks and one container, where the plan the review read had 21 tasks. The review's amendments moved hours and added none. T2 fell from 16 to 4, and its 12 hours of fixture writing went to the tasks that now write their own fixtures first: T4 and T10 two each, T11 three, and T5, T6, T7, T8b and T8c one each. T11's 31 hours are divided among T11a to T11f. Earlier totals: 187 after round 3, 176 after round 2, 160 in round 1 and 57 in the original plan._
+
+The longest path through the logical DAG is T0, T1, T15, T4, T8b, T8a, T17, T14, T16, about 77 hours by these estimates, before review and before any wait for a contended section of Table 2a. It was added up by hand, since nothing is filed for `taskalisk plan` to compile. It leaves out the existing issues that now stand before T17, T14 and T9 (#243, #218, #226, #313, #436 and the decision #554), whose remaining work this plan does not estimate; the real path is longer by whatever they still need.
 
 ## Acceptance criteria
 
@@ -119,30 +194,34 @@ Each task is done when every line below holds and the named evidence exists. "A 
 
 **T1.**
 
-- #437's body states that the release-critical parts of §8 and §9 now precede the first release, with a link to ADR 0010, and lists the tasks that carry them.
-- #513's body lists the terminology changes of RFC 0001 Table 0.
+- Each row of Table 2b is read against its issue's current body, pull request head and `.blocked_by`, and the exact edit it needs is shown to the owner before it is made. Where a row no longer matches the live issue, the row is corrected first.
+- #437 states that the release-critical parts of §8 and §9 now precede the first release, with a link to ADR 0010, and lists the tasks that carry them; its conversion to a container is proposed as Table 2b gives.
+- #513 is closed as completed by T3 or narrowed to what T3 leaves, as the owner chooses from its body.
+- The task issues of Table 2 are drafted from the canonical templates, each with one outcome, and are filed only after the owner approves the exact drafts (P3). `taskalisk plan` then compiles the graph, and its critical path replaces the hand-added one.
 - A dated amendment note, the text in ADR 0010, is proposed on each of PRs #414, #415 and #417. The earlier rulings are not edited.
 - #224 and PR #363 each carry a note that the freeze waits for T16.
 - Evidence: links to each edit.
 
 **T2.**
 
-- One fixture for every case marked "gate" in Table 3, with the expected observable result written in the fixture.
-- Each fixture either fails on `origin/main` or carries a note that it already passes, with the run that shows it.
-- The unreadable-receipt fixture (OG-06) fails on `origin/main` in both the TypeScript and Rust readers.
-- Evidence: the test run at the commit that adds them.
+- `conformance/` has its layout, one directory for each case, and a runner that gives one result per case and artifact.
+- An index lists every case from OG-01 to OG-64 with its set (gate or capability), the task that owns its fixture, the fixture's path, and its state: absent, failing or passing. It is seeded from Table 3. Every gate case has exactly one owning task.
+- The unreadable-receipt fixture (OG-06) is written here and fails on `origin/main` in both the TypeScript and Rust readers.
+- The rule every owning task follows is stated in the corpus's README and checked by T17: the task's first commit adds its fixtures, each with the expected observable result written by hand, and each either fails at that commit or carries a note that it already passes, with the run that shows it. A fixture is never produced by the implementation it tests.
+- The runner does not fail on an absent fixture before T17. From T17 on, an absent or failing fixture of a gate case fails it.
+- Evidence: the test run at the commit that adds the layout, the index and OG-06.
 
 **T3.**
 
-- §1.2a holds the Law as ratified. §1.3 says `seq` orders records within a run and `t` orders nothing across runs. §2.3, §5.3 and §5.4 say "reuse". §9 names asker, principal, view, budget, authority, evidence and scope apart. §10 questions 3 and 4 are closed with a reference to where each is answered.
+- §1.2a holds the Law as ratified. §1.3 states C7's rule and no more than it: `seq` orders records within a run; `t` records the writer's clock; across runs `t` may define a named display order or a writer-reported temporal window, and establishes neither happens-before nor data dependence. §2.3, §5.3 and §5.4 say "reuse". §9 names asker, principal, view, budget, authority, evidence and scope apart. §10 questions 3 and 4 are closed with a reference to where each is answered.
 - The related-work note defers Kairos and holds Table 0.
 - `bun run check` passes. No schema version moves.
 - Evidence: the diff; a reviewer's confirmation that questions 3 and 4 are answered by text that exists.
 
 **T15.**
 
-- The spec states the framing test, the three domains and the manifest encoding, with no rule left to "as the reference implementation does".
-- `conformance/identity/` holds the vectors of the contracts file, plus: a control character, a quote and an unpaired surrogate in a manifest string; a duplicate entry; equal bytes in two sources; receipts swapped between sources; one relative name in two sources; a projected copy; conflicting entries for one unit; a unit name that is not UTF-8; and, for every file of OG-45, its identity eligibility, digest, structural validity and reuse eligibility. V3 to V5 are rebuilt for the round 2 membership.
+- The spec states the framing grammar of `receipt-bytes/1` with contracts Table 7a, the three domains and the manifest encoding with its membership rules, with no rule left to "as the reference implementation does". The grammar names no schema and no schema catalog.
+- `conformance/identity/` holds the vectors of the contracts file, plus: a control character, a quote and an unpaired surrogate in a manifest string; a duplicate entry; equal bytes in two sources; receipts swapped between sources; one relative name in two sources; a projected copy; conflicting entries for one unit; a unit name that is not UTF-8; and, for every file of OG-45 and every row of Table 7a, its identity eligibility, digest, structural validity and reuse eligibility; a line that repeats a member the grammar reads; and one framed file read by two implementations that hold different schemas, which give the same eligibility and digest and may give different validation (M2). V3 to V5 are rebuilt for the round 2 membership.
 - The Rust core, the TypeScript package, the Python package and a bash script using only `printf` and `shasum` produce every value. Each builds the manifest bytes itself. The bash script is the hand-built oracle and stays in the corpus after any generated encoder is adopted.
 - `EvidenceManifest` is in `spec/parley-vous.graphql` as a type with no `@parley_vous_message`; `bun run generate` and `generate:check` pass with it. If the pinned generator refuses the declaration, the task stops and the owner decides what follows; the task is not closed on a refusal (Codex, round 2).
 - The reference encoder is in the Rust core. No generated encoder is adopted in this task. Adopting a generated encoder is a separate, later gate, OG-54: it gives every vector, and no vector changes. The bash oracle is rebuilt by someone other than the author of the other three constructions.
@@ -192,28 +271,60 @@ Governing contracts: contracts Table 2 (the lens), the `LossEntry`, `ReportedOut
 
 **T11.**
 
-Governing contracts, all in the retention section of the contracts file: the pass in order (A2, six steps); Table 5d (legal members by record); Tables 5b and 5b-i (the lookup by part); Table 5c and the paragraph beside it (the failure model, U1); Table 5e (the anchor); and the eleven numbered invariants. The reference procedure is not a criterion: an implementation that meets the invariants another way passes.
+T11 is a container (P4 of the [final design review](0001-decisions.md#final-design-review-2026-12-09)). Its six tasks carry every criterion the single task had. No invariant, case or provision was dropped or weakened in dividing it, and Table 3's row for F15 is unchanged in what it requires. The container closes when T11f does.
 
-- The message exists as a 1.0.0 draft, with a negative fixture for each member Table 5d forbids.
-- The core's pass follows the six steps in the contract's order. The anchor is Table 5e's type, with a decoder and a validator; its encoding, and whether its codec is generated, are decided here.
-- A fault injected at each stop point of Table 5c leaves the state that table gives, and a failed, partial or uncertain write is handled as the contract states beside it. A fixture with a `persisted` value no reader knows stays valid (OG-64).
+Governing contracts for all six, in the retention section of the contracts file: the pass in order (A2, six steps); Table 5d (legal members by record); Tables 5b and 5b-i (the lookup by part); Table 5c and the paragraph beside it (the failure model, U1); Table 5e (the anchor); and the eleven numbered invariants. The reference procedure is not a criterion: an implementation that meets the invariants another way passes.
+
+**Each of the eleven invariants has a test named for it, and no destructive retention ships while one fails.** The tests inject a stop after every write, rename and removal of the pass and of recovery, repeat recovery, and take the anchors in every order. They record every file opened and every change made. T11d and T11e hold those tests between them, and T11f holds the list of invariants with the test named for each.
+
+**T11a. The message.**
+
+- `parley-vous.receipt.retention` exists as a 1.0.0 draft, with a negative fixture for each member Table 5d forbids.
+- A fixture with a `persisted` value no reader knows stays valid (OG-64).
+- `bun run generate` and `bun run generate:check` pass; each package is re-synced by the documented two-commit procedure.
+- Evidence: the generated diff; the validation run.
+
+**T11b. The anchor.**
+
+- The anchor is Table 5e's type, with a decoder and a validator. Its encoding, and whether its codec is generated, are decided here.
+- The decoder tells apart an anchor that decodes, one that does not, and one of an unknown version, and carries the `pass` token.
+- A legacy lock is recognized as the anchor section of the contract gives.
+- Evidence: the decoder's tests over each of those files.
+
+**T11c. The pass.**
+
+- The core's pass follows the six steps in the contract's order, over the receipt custodies.
+- A fault injected at each stop point of Table 5c leaves the state that table gives, and a failed, partial or uncertain write is handled as the contract states beside it (OG-53, OG-64). The anchor is written first and never replaced (invariant 1).
 - Each part's outcome is the one Table 5b-i gives over the names of Table 5b, found by the one listing the contract allows (OG-62).
-- **Each of the eleven invariants has a test named for it, and no destructive retention ships while one fails.** The tests inject a stop after every write, rename and removal of the pass and of recovery, repeat recovery, and take the anchors in every order. They record every file opened and every change made. The fixtures, with the invariant each is for:
+- A second pass by one run over one custody is handled as Table 5e's `pass` token gives.
+- Evidence: fixtures for OG-10, OG-53, OG-62 and the write-failure half of OG-64, with a fault injected at each step of the pass.
+
+**T11d. Recovery and the invariants, in one custody.**
+
+- Each of invariants 1 to 6 and 8 to 11 has a test named for it. The fixtures, with the invariant each is for:
   - two abandoned anchors where one pass settled the other's intent, in both orders (5, 6);
   - an anchor removal that fails without a crash (5, 6);
   - an anchor that does not decode, an anchor of an unknown version, and a named receipt that is missing, unreadable or malformed (2);
   - a held lock of any age (3), and recovery of an abandoned anchor (4);
-  - a second pass by one run over one custody (Table 5e, the `pass` token);
-  - a history pass whose receipt an ordinary receipts pass would otherwise select, and an anchor written in one custody while a pass in another is between its check and its deletion (7);
   - a pass that deletes or restores what an interrupted pass left (8), and a settlement written by recovery (9);
   - an intent whose anchor is gone with no settlement held, and the record of files recovery opened (10);
   - a counts-only intent interrupted (11);
   - a legacy lock, handled as the anchor section of the contract gives.
-- **Cross-custody obstruction (owner's execution obligation, 2026-12-09).** The task demonstrates invariant 2 across custodies: an unreadable anchor in one custody, and a readable anchor in one custody that names an unreadable receipt in another, each stop destructive change in every custody the invariant names. How a pass in one custody learns of an anchor in another, within the bound of invariant 10, is decided here; it is implementation machinery, and the invariants are not changed to fit it.
-- **Where recovery safety cannot be established, destructive retention refuses or stays disabled.** This holds per writer and per custody: an invariant without a passing test, or a cross-custody case this task cannot demonstrate, means that writer performs no destructive managed retention in that custody, and a test asserts no destructive filesystem call. That is a conforming outcome of this task (A2: conform or disable), and the release evidence says which outcome each writer and custody has.
+- Evidence: fixtures for OG-11, OG-29 and the receipts half of OG-56, with a fault injected at each step of recovery.
+
+**T11e. History segments and the cross-custody invariants.**
+
 - History-segment retention takes the lock and writes the same records with `kind: segment`. No retention record, counts-only included, is written to a channel on which one of its subjects could not be disclosed (OG-48).
-- The TypeScript and Python writers call the core, or pass the same fixtures on their own, or perform no deletion; in the last case a test asserts no destructive filesystem call.
-- Evidence: fixtures for OG-10, OG-11, OG-29, OG-53, OG-56, OG-62 and OG-64, with a fault injected at each step of the pass and of recovery; the list of invariants with the test named for each.
+- Invariant 7 has a test named for it: a history pass whose receipt an ordinary receipts pass would otherwise select, and an anchor written in one custody while a pass in another is between its check and its deletion.
+- **Cross-custody obstruction (owner's execution obligation, 2026-12-09).** The task demonstrates invariant 2 across custodies: an unreadable anchor in one custody, and a readable anchor in one custody that names an unreadable receipt in another, each stop destructive change in every custody the invariant names. How a pass in one custody learns of an anchor in another, within the bound of invariant 10, is decided here; it is implementation machinery, and the invariants are not changed to fit it.
+- Evidence: fixtures for the history half of OG-56 and the writer's half of OG-48; the cross-custody fixtures.
+
+**T11f. Enable or disable.**
+
+- **Where recovery safety cannot be established, destructive retention refuses or stays disabled.** This holds per writer and per custody: an invariant without a passing test, or a cross-custody case T11e could not demonstrate, means that writer performs no destructive managed retention in that custody, and a test asserts no destructive filesystem call. That is a conforming outcome of this task (A2: conform or disable), and the release evidence says which outcome each writer and custody has.
+- The TypeScript and Python writers run the core's pass through their adapters (#243, #218). Where the owner has approved shipping one without its adapter ([The legacy writers](#the-legacy-writers)), that writer performs no deletion, and a test asserts no destructive filesystem call.
+- Until this task merges, nothing built from `main` is released with the new pass: the release evidence of T16 needs this task's table.
+- Evidence: the list of the eleven invariants with the test named for each; a table of each writer and custody with its outcome, enabled or disabled, and the run that shows it.
 
 **T8a.**
 
@@ -262,9 +373,9 @@ Governing contracts: contracts Tables 3b-i, 3b-ii and 3b-iii (record states, the
 
 **T8d.**
 
-- The core names its derivation; each legacy writer names its own or emits no `inv`.
+- The core names its derivation. The TypeScript and Python writers run the core through their adapters and carry its derivation; a writer the owner has approved shipping without its adapter names its own derivation or emits no `inv` ([The legacy writers](#the-legacy-writers)).
 - The writer's interface refuses `inv` when told an input is unbound (OG-04).
-- Evidence: the fixture; the three derivation names in the changelog.
+- Evidence: the fixture; each derivation name in the changelog.
 
 **T12.**
 
@@ -295,17 +406,30 @@ Governing contracts: contracts Tables 3b-i, 3b-ii and 3b-iii (record states, the
 **T17.**
 
 - A matrix of every gate case against every artifact (Rust crate, TypeScript package, Python package, bash corpus) and role (writer, reader, doctor), each cell marked applicable or not with the reason. Reader cases are not run against a writer-only package.
-- Every package is built from one commit; the outputs of T6, T8a, T8b, T8c, T8d, T9, T11, T12 and T13 are present together at that commit. The matrix is run against the installed command and the installed packages, not the source tree, so OG-51's refusals are shown at every released entry point.
+- Every package is built from one commit; the outputs of T6, T8a, T8b, T8c, T8d, T9, T11f, T12 and T13 are present together at that commit, and the TypeScript and Python packages at that commit run the core (#243, #218).
+- The corpus is whole: T2's index shows a fixture for every gate case, none absent, each written by its owning task before that task's implementation.
+- The matrix is run against the installed command and the installed packages, not the source tree, so OG-51's refusals are shown at every released entry point.
 - Evidence: the matrix; the build of all packages at one commit.
 
 **T16.**
 
-- The report names the commit, the schema and fixture revisions, the toolchain, the digest of every artifact tested, each result, each limitation and each review finding with its disposition.
-- `bun run release-gate` refuses a candidate whose report is absent, is for another commit or other artifact digests, lacks a result for an applicable cell of T17's matrix, holds a failing gate case, or lists a material review finding without a disposition.
+- The report names the commit, the schema and fixture revisions, the toolchain, the digest of every artifact tested, each result, each limitation and each review finding with its state.
+- A material review finding is in one of five states, and only two let a candidate through (P3 of the [final design review](0001-decisions.md#final-design-review-2026-12-09)):
+
+  | State | The gate |
+  | --- | --- |
+  | Open | Refuses |
+  | Amendment applied, not yet verified | Refuses |
+  | Verification pending | Refuses |
+  | Verified closed: the report names who verified it, on which commit, and by what evidence | Eligible |
+  | Scope reduction, approved explicitly by the owner, with the reduced behavior verified to conform | Eligible |
+
+  A proposed disposition is not closure, and a finding that has only one is open. A scope reduction is eligible only where what remains still meets the mandatory core, as disabling destructive retention does under T11f. No row of F1 to F16 is waived by a disposition, and none is waived silently.
+- `bun run release-gate` refuses a candidate whose report is absent, is for another commit or other artifact digests, lacks a result for an applicable cell of T17's matrix, holds a failing gate case, lists a material review finding in a refusing state, or records a scope reduction without the owner's approval and its verification.
 - The corpus and the gate run again after the commit that freezes the schemas and before publication, on the artifacts to be published.
 - OG-49 is checked by a named reviewer against an inventory of every shipped README, package description and `--help`: no shipped text claims more than Table 0. The same inventory lists every shipped sentence about retention, and none calls it durable or power-loss-safe without the U1 qualification (OG-64). It also lists every shipped sentence about `local-user`, and none describes it as multi-tenant authorization (V1).
 - Every gate command in the report is recorded with the exit status of the checker itself. A status taken through a pipe, or from a later command in the same line, is not evidence: on 2026-12-08 commit `c50f2ed1` of this branch was pushed with `bun run check` failing, because the status read was that of `tail` ([reconciliation](0001-reconciliation.md#third-review-round)).
-- Evidence: the gate refusing a candidate with one case made to fail, and one with an undisposed finding.
+- Evidence: the gate refusing each of these candidates: one with a case made to fail; one with an open finding; one with a finding whose amendment is applied and not verified; and one with a scope reduction that lacks the owner's approval. And the gate passing one whose only finding is verified closed.
 
 ## Traceability
 
@@ -327,7 +451,7 @@ Each gate row is met when the evidence in its last column exists for the exact c
 | F12 | `loss.by` | T4, T8a | OG-06, OG-21, OG-46 | One fixture for each row of the defect table |
 | F13 | `inv_derivation`; completeness | T7, T8c, T8d | OG-13, OG-33, OG-37 | Three derivation names; no fold across derivations |
 | F14 | `receipt.outputs` | T10 | OG-05, OG-18, OG-33, OG-47 | A failing run's recorded write; an absent record read as unknown |
-| F15 | `receipt.retention` | T15, T11 | OG-10, OG-11, OG-29, OG-53, OG-56, OG-62, OG-64; OG-48 (the writer's channels; the reader's half **(c)**), OG-52 **(c)** | A named test for each of the eleven invariants, with a stop injected after every write, rename and removal; or no destructive call where disabled. OG-64: the unknown-`persisted` fixture, and T16's inventory of shipped retention wording |
+| F15 | `receipt.retention` | T15, T11a to T11f | OG-10, OG-11, OG-29, OG-53, OG-56, OG-62, OG-64; OG-48 (the writer's channels; the reader's half **(c)**), OG-52 **(c)** | A named test for each of the eleven invariants, with a stop injected after every write, rename and removal; or no destructive call where disabled. OG-64: the unknown-`persisted` fixture, and T16's inventory of shipped retention wording |
 | F16 | Support and refusal, extension handling, independent conformance | T9, T13, T17, T14, T16 | OG-28, OG-32, OG-49 | T14's report over every implementation; the gate refusing without it |
 
 _Table 3. The traceability matrix. Every case from OG-01 to OG-64 appears in at least one row except OG-54, which gates adopting a generated encoder after the release (A5), not the freeze._
@@ -344,7 +468,9 @@ Full causal traversal and slicing (the rest of #440); the Wesley CLI, in the ord
 
 ## Limits
 
-- No task was checked against its issue's current Test Plan section; T1 does that before anything is amended.
-- The sizes are estimates. T10, T11 and T7 each contain a design question that could double them.
-- The DAG has not been compiled by `taskalisk plan`, because nothing is filed.
-- The plan assumes the legacy TypeScript and Python writers become thin over the core before the release (#243, #218). If they do not, T11 and T8d apply to each of them separately.
+- No task was checked against its issue's current Test Plan section; T1 does that before anything is amended. Table 2b was made from each issue's frontmatter, state and title on 2026-12-09, not from a reading of every body.
+- The sizes are estimates. T10, T7 and the T11 tasks each contain a design question that could double them. The 12 hours moved from T2 to the tasks that write fixtures were divided by judgment.
+- The DAG has not been compiled by `taskalisk plan`, because nothing is filed. The longest path was added up by hand.
+- The division of T11 into six tasks and of the old T2 into a scaffold and per-task fixtures is this reconciliation's. The final design review asked for both and its proposed structure for T11 did not reach this repository.
+- The three run-time lock keys of Table 2a are proposals. No task has yet been run under them, and whether T8c and T12 are separable in the reader is not established.
+- The plan takes #243 and #218 as prerequisites of the release because the live graph does. This plan does not estimate what they, #226, #313 and #436 still need.

@@ -1,7 +1,7 @@
 # RFC 0001: Parley-vous: Observer Geometry Compatibility and Evidence Semantics
 
-- **Status:** Editor's edition, reconciled against the repository, with the owner's round 2, round 3 and round 3.5 rulings applied and the third review round's findings disposed. **Proposed; not ratified.**
-- **Date:** 2026-12-08 (round 3.5)
+- **Status:** Editor's edition, reconciled against the repository, with the owner's rulings through the closure rulings of 2026-12-09 applied and the final design review's corrections of 2026-12-09 applied. **Proposed; not ratified.**
+- **Date:** 2026-12-09 (final design review corrections)
 - **Supersedes:** RFC 0001, draft for review, 2026-12-07 (commit `66840e90`)
 - **Decision:** [ADR 0010](../adr/0010-observer-geometry-compatibility.md), status proposed
 - **Companions:** [reconciliation report](0001-reconciliation.md), [field-level proposals and identity contracts](0001-contracts.md), [task plan and traceability](0001-task-plan.md), [decisions](0001-decisions.md)
@@ -103,7 +103,7 @@ Normative language in C1–C12 and the freeze gate is proposed for adoption by A
 | Evidence basis | Which authorized inventory and acquired evidence did the reader hold? | Typed manifest identity (C2, C9) |
 | Derived copy | Which distinct representation or projection? | Typed artifact identity and derivation (C11) |
 
-**Fields.** Add optional `from` and `origin` to input descriptors, and define output occurrence slots in `receipt.outputs` in the initial release. A slot MUST uniquely identify one output within its event. The reference is a claim by the consumer, not a proof of its own truth. **[A3]** Ruled: the earlier sentence "A slot MUST uniquely identify one output within its event" is superseded. A slot is unique within its **run** and names one production occurrence, not a path, a role or a content. `(run, slot)` is the occurrence identity. `seq` is optional in a reference and, when given, names the record that binds the slot. The reason is the Editor's edition's own case OG-17: a consumer that reads an output before the producer has written the record that reports it cannot know that record's `seq`, which is assigned when the line is written (spec §1.3). The invariants:
+**Fields.** Add optional `from` and `origin` to input descriptors, and define output occurrence slots in `receipt.outputs` in the initial release. The reference is a claim by the consumer, not a proof of its own truth. **[A3]** Ruled: a slot is unique within its **run** and names one production occurrence, not a path, a role or a content. `(run, slot)` is the occurrence identity. `seq` is optional in a reference and, when given, names the record that binds the slot. The reason is the Editor's edition's own case OG-17: a consumer that reads an output before the producer has written the record that reports it cannot know that record's `seq`, which is assigned when the line is written (spec §1.3). The invariants:
 
 - A slot is bound at most once in a run. A second binding of a slot already bound is a conflict, which a writer MUST NOT emit and a reader marks and keeps (C7).
 - Producing the same content again, or writing the same path again, is a new occurrence and takes a new slot.
@@ -121,7 +121,7 @@ Allocating a slot and recording evidence about it are thus separate acts. The fi
 }
 ```
 
-`origin: "external"` declares a root outside the modeled provenance history, not a claim that no producer exists anywhere. Absence of both fields means origin unstated. `from` and `origin: "external"` MUST NOT contradict one another. **[Δ3]** They are mutually exclusive on one descriptor, as `sha256` and `error` already are; `from` may accompany `error` (the consumer names what it tried to read). Round 1 added that it may name only an output that carries a digest; that was withdrawn in round 2 (contracts Table 1b, OG-47) and survived here until the third review found it. A composite value may name distinct constituent inputs or a separately recorded production; a single occurrence reference does not silently represent an arbitrary multi-source derivation.
+`origin: "external"` declares a root outside the modeled provenance history, not a claim that no producer exists anywhere. Absence of both fields means origin unstated. `from` and `origin: "external"` MUST NOT contradict one another. **[Δ3]** They are mutually exclusive on one descriptor, as `sha256` and `error` already are; `from` may accompany `error` (the consumer names what it tried to read). Whether the named output carries a digest does not limit what `from` may name (contracts Table 1b, OG-47). A composite value may name distinct constituent inputs or a separately recorded production; a single occurrence reference does not silently represent an arbitrary multi-source derivation.
 
 **Invariants.**
 
@@ -245,7 +245,7 @@ A policy that restricts disclosure is not, by itself, evidence of missing author
 
 Authorization, focus, projection, purpose, and disclosure are five distinct coordinates. Permission to query a scope does not imply permission to learn all metadata about that scope or the excluded universe.
 
-**Fields.** `query.authority` and `lens.authority` are required. They distinguish requested context from the effective context applied by the host. Record a policy identity/version and, on the lens alone, a disclosure posture (the query carries the requested context, on which the requester cannot know the disclosure: second review, Codex 12); a shared reader also needs an authenticated effective principal/delegation context where required by policy. A context reference may be opaque or withheld if disclosure requires it. `asker.tool` names the acting program. `asker.on_behalf_of` is optional and represents an asserted principal; the host MUST NOT treat it as an authenticated delegation grant. **[Δ16]** It is recorded as asserted and unauthenticated, and it never appears in `authority`. The effective principal comes only from the host's authentication. Where a policy requires an authenticated principal, a mismatch is refused before observation. (Round 2 review, Codex 12: round 1 required this of every policy but `local-user`, which went further than D9 and is withdrawn.) Shared-reader policies MAY require authenticated delegation and reject missing or mismatched claims.
+**Fields.** `query.authority` and `lens.authority` are required. They distinguish requested context from the effective context applied by the host. Record a policy identity/version and, on the lens alone, a disclosure posture (the query carries the requested context, on which the requester cannot know the disclosure: second review, Codex 12); a shared reader also needs an authenticated effective principal/delegation context where required by policy. A context reference may be opaque or withheld if disclosure requires it. `asker.tool` names the acting program. `asker.on_behalf_of` is optional and represents an asserted principal; the host MUST NOT treat it as an authenticated delegation grant. **[Δ16]** It is recorded as asserted and unauthenticated, and it never appears in `authority`. The effective principal comes only from the host's authentication. Where a policy requires an authenticated principal, a mismatch is refused before observation. Shared-reader policies MAY require authenticated delegation and reject missing or mismatched claims.
 
 ```json illustrative
 {
@@ -264,7 +264,7 @@ This is the lens's effective `authority`. The query carries the requested contex
 
 - **A policy label does not establish equal authority.** Two hosts that both write `local-user` need not admit the same sources or disclose the same things. Wherever a claim depends on the identity or the reproducibility of the effective context (that two observations were made under the same authority, or that one can be reproduced), the effective source and policy context MUST be bound to it, and a component MUST NOT rest that claim on the policy's id and version alone. The lens's source list contributes to the distinction and does not by itself establish it: its tokens are logical (`receipts`, `repository`) and are the same on every host. The first release adds no member for this and claims no reproducibility; a comparison of two lenses across hosts therefore treats the effective context as not established. A member that binds the context can be added later as an optional one, because a reader that ignores it claims less.
 - **`on_behalf_of` is asserted.** It is recorded as asserted unless authentication and delegation have each been independently established, which nothing in the first release does. An agent acting for someone else does not acquire permission to disclose everything its operating-system user can read: the admitted sources and the disclosure are the host configuration's, and the assertion widens neither.
-- **A default is not a grant, and the first release has no default.** **[U2]** Ruled (round 3, C); this supersedes the default-policy allowance of round 2, which read: "A reader applies `local-user` when no policy is named only in a trusted local context." No component can establish a trusted local context from the fact that a command was launched: an agent or a service can launch it, a subprocess inherits its environment from whatever started it, and a program that reads locally can relay what it read. So every read selects its authority policy explicitly, nothing applies a policy the caller did not name, and nothing falls back to operating-system permissions. Selecting `local-user` is a selection: it is not authentication, delegation or a grant, and the host must still establish that the policy applies. **[V1]** Ruled (closure rulings): source selection is not authorization, and `local-user` is not a multi-tenant authorization mechanism. **[W1]** Ruled (2026-12-09): the permitted selection mechanisms are exhaustive for the first release, so there is no implicit discovery of sources. The contract is in the [contracts file](0001-contracts.md#parley-vousquery), under the U2, V1 and W1 rulings, and is not restated here: the three typed refusals and their order, what "every read" covers, what the host establishes and which mechanisms may select sources within it. A user-owned configuration that selects a *policy* for the user's own reads is a separate decision and is not made here.
+- **A default is not a grant, and the first release has no default.** **[U2]** Ruled (round 3, C). No component can establish a trusted local context from the fact that a command was launched: an agent or a service can launch it, a subprocess inherits its environment from whatever started it, and a program that reads locally can relay what it read. So every read selects its authority policy explicitly, nothing applies a policy the caller did not name, and nothing falls back to operating-system permissions. Selecting `local-user` is a selection: it is not authentication, delegation or a grant, and the host must still establish that the policy applies. **[V1]** Ruled (closure rulings): source selection is not authorization, and `local-user` is not a multi-tenant authorization mechanism. **[W1]** Ruled (2026-12-09): the permitted selection mechanisms are exhaustive for the first release, so there is no implicit discovery of sources. The contract is in the [contracts file](0001-contracts.md#parley-vousquery), under the U2, V1 and W1 rulings, and is not restated here: the three typed refusals and their order, what "every read" covers, what the host establishes and which mechanisms may select sources within it. A user-owned configuration that selects a *policy* for the user's own reads is a separate decision and is not made here.
 
 **[B5]** Ruled: `authority.narrowing` is added. It states whether the policy can make the authorized scope smaller than the scope asked for: `none` or `possible`. It is a function of the policy alone. `possible` MUST NOT depend on, and does not establish, that any excluded evidence exists.
 
@@ -361,7 +361,7 @@ Rename the cached-answer operation from replay to reuse throughout spec §§2.3,
 | Data | Optional `from` on an input descriptor (C1) | This input derives from the named output occurrence |
 | Knowledge | Evidence manifest and plan on the lens (C2) | This observation used or held the named evidence under its stated scope |
 
-Bring the minimal optional `cause` and `from` vocabulary into the first release. Reconcile bootstrap and head copies and reject contradictory assertions. This revises the implementation timing of ADR 0006, not the intended distinction between relations. **[A1]** Ruled: the member is `triggered_by`, and "`cause`" in the two sentences above and in the table as the Editor's edition had it is superseded. ADR 0006's ruling goes further than timing: it names four relations and says "do not collapse them into one `cause` field". They stay four:
+Bring the minimal optional `triggered_by` and `from` vocabulary into the first release **[A1]**. Reconcile bootstrap and head copies and reject contradictory assertions. This revises the implementation timing of ADR 0006, not the intended distinction between relations. ADR 0006's ruling goes further than timing: it names four relations and says "do not collapse them into one `cause` field". They stay four:
 
 | Relation | Meaning | First-release carrier |
 | --- | --- | --- |
@@ -451,7 +451,7 @@ receipt_id = {
 }
 ```
 
-1. `receipt_bytes` is the exact byte sequence of one framed receipt from its first byte through the LF terminating its terminal `end` record. Reject trailing bytes or extra records for this identity contract. If the wire grammar permits CRLF or alternative encodings, hash the bytes actually stored; do not normalize them. The spec must explicitly settle the allowed framing before freeze. **[Δ26]** The spec already settles most of it: only LF ends a line (§1.4), nothing follows `end` (§3.3, §5.1), and a final line with no LF is ignored (§5.4). What it does not define is which files count as framed. Round 1 proposed a test that read the first and last lines only, the one retention applies. The second review showed that weakened the Editor's text, and the test now reads every line and is not retention's; it is in the [contracts file](0001-contracts.md#receipt-artifact-and-evidence-set), with what it leaves to validation.
+1. `receipt_bytes` is the exact byte sequence of one framed receipt from its first byte through the LF terminating its terminal `end` record. Reject trailing bytes or extra records for this identity contract. If the wire grammar permits CRLF or alternative encodings, hash the bytes actually stored; do not normalize them. The spec must explicitly settle the allowed framing before freeze. **[Δ26]** The spec already settles most of it: only LF ends a line (§1.4), nothing follows `end` (§3.3, §5.1), and a final line with no LF is ignored (§5.4). What it does not define is which files count as framed. That is the framing grammar of `receipt-bytes/1` in the [contracts file](0001-contracts.md#receipt-artifact-and-evidence-set), with what it leaves to validation: it reads every line, it does not depend on the schemas a reader holds, and it is not retention's completeness check.
 2. File byte order is hashed. Structural rules for ordering, sequence uniqueness, completion and schema validity are checked independently; a matching commitment does not establish that the records satisfy them.
 3. No in-band `end` seal is added. The identity covers `end` and is carried by an external referring record or manifest. Recomputing a digest without a trusted expected commitment is identification, not verification against a prior commitment.
 4. A missing or malformed terminal framing is not a complete receipt and has no `receipt-bytes/1` identity. Raw incomplete, invalid and projected artifacts can still be identified under their own exact-byte artifact domain, without becoming complete receipts. An independently invalid but correctly framed receipt may have an identity and must remain ineligible where validation is required.
@@ -502,7 +502,7 @@ There is no universal order of epistemic statuses, and none is to be created. A 
 
 _Table 0b. The owner's examples. The first release defines no vocabulary of support statuses (Table 0), so these bind any component that states one: a doctor, an attester, a tool._
 
-For each vocabulary this RFC does define, Table 0a states what its values are about, which of them never stand in for one another, and the value written when the rule cannot decide, with the only condition under which it is written. No value is a weakening that may be written without its rule. It replaces the table of round 1, which gave each vocabulary a single line "strongest first" and was wrong in two rows: `partial` is not a weaker `whole` (it asserts a known gap), and `count_only` is not a weaker `none_in_scope` (it is the posture of a non-empty ledger).
+For each vocabulary this RFC does define, Table 0a states what its values are about, which of them never stand in for one another, and the value written when the rule cannot decide, with the only condition under which it is written. No value is a weakening that may be written without its rule. A vocabulary is not a single line ordered strongest first: `partial` is not a weaker `whole` (it asserts a known gap), and `count_only` is not a weaker `none_in_scope` (it is the posture of a non-empty ledger).
 
 | Vocabulary | The claim its values are about | Values, none of which stands in for another | The value for "the rule cannot decide", and the only condition under which it is written |
 | --- | --- | --- | --- |
@@ -544,7 +544,7 @@ The rule is universal, including writers, readers, doctors, projectors, caches a
 
 These dimensions are independent, not a single ordinal trust score. Name the claim, check procedure/version where relevant, scope, evidence references, and material unmet obligations for each assessment. Support vocabulary may include supported, refuted, underdetermined, unverifiable and authority-blocked where those meanings are precisely defined. Staleness is a modifier or independent assessment, not a substitute for evidential status. Do not mechanically rename `partial` or `unvalidated`; preserve their exact §4.5 meanings and document the relationship to Observer Geometry terms.
 
-**Fields.** Rename `lens.runs[].outcome` to distinguish `reported_succeeded` and `reported_failed` from the case in which a reported outcome cannot be established (`not_established`, with a typed reason where permitted). **[B2]** Both reviewers object to the names, for one reason: the value is the reader's reading of several records, not one thing the producer said. Today a run is failed on an `error`, a `startup.failed` or a non-zero `end`, and that wins over an `end` of `0`. Ruled: the first sentence of this paragraph, and D8's rename, are superseded. The producer's testimony and the reader's assessment are two members and are never merged into one value:
+**Fields.** **[B2]** The value the lens gives today as `runs[].outcome` is the reader's reading of several records, not one thing the producer said: a run is failed on an `error`, a `startup.failed` or a non-zero `end`, and that wins over an `end` of `0`. Ruled: the producer's testimony and the reader's assessment are two members and are never merged into one value:
 
 - `runs[].reported` is what the run's terminal records say, transcribed (the `ReportedOutcome` shape). The reader adds nothing to it and takes nothing from it.
 - `runs[].assessment` is what the reader's interpretation rule establishes from the run's records in the window (the `OutcomeAssessment` shape). The rule is part of the lens contract at the version `_schema` names.
@@ -701,7 +701,7 @@ The following are required behavioral or schema/identity tests as indicated. The
 | OG-42 | A lens that names runs, read by a principal not authorized for those runs | Projected first, or not served | C4, C11 |
 | OG-43 | `on_behalf_of` stated | Never copied into `authority`; recorded as asserted; under `local-user` it widens neither the admitted sources nor the disclosure; where a policy requires an authenticated principal, a mismatch is refused before observation (Δ16: not "under any other policy", which round 2 withdrew) **[B7]** | C4 |
 | OG-44 | A read with default configuration | Nothing of the read reaches the shared stream | C4 |
-| OG-45 | Receipt files: a byte-order mark, a tool's own `end` last, no head, two runs, a second `end`, a blank line | Identity eligibility, digest, structural validity and reuse eligibility each stated, per the framing test | C9 |
+| OG-45 | Receipt files: a byte-order mark, a tool's own `end` last, no head, two runs, a second `end`, a blank line; and one framed file read by two implementations that hold different schemas | Identity eligibility, digest, structural validity and reuse eligibility each stated, by the framing grammar and Table 7a of the contracts file. The two implementations agree on eligibility and digest | C9 |
 | OG-46 | An empty `loss.by` beside an unknown inventory; exact counts beside an unknown inventory | Rejected by the reader's own check: neither `none_in_scope` nor `count_only` | C3 |
 | OG-47 | `from` naming an output with no digest; an output stated `withheld` | The first resolves `matched_unchecked`; the second resolves `withheld`, and is not read as unknown (round 2 review withdrew the rejection) | C1, C5 |
 | OG-48 | A retention record whose subjects the reader is not authorized for; a reference to an unauthorized removed target | Subjects not disclosed, and no count that includes them; the reference resolves as never existed; two stores differing only in unauthorized subjects give identical output; and on the writer's side, no retention record, by names or by counts, reaches a channel on which one of its subjects could not be disclosed | C4, C8 |
@@ -823,7 +823,7 @@ _Table 13. The changes._
 
 ### Round 2
 
-The owner ruled on 2026-12-07 on the thirteen returned choices. Each ruling is applied at its mark. Where a ruling supersedes a sentence of the Editor's edition, the sentence is left in place and the text beside the mark says it is superseded.
+The owner ruled on 2026-12-07 on the thirteen returned choices. Each ruling is applied at its mark. Until 2026-12-09 a sentence of the Editor's edition that a ruling superseded was left in place, with the text beside the mark saying so. The [final design review](0001-decisions.md#final-design-review-2026-12-09) asked that the operative sections state only the adopted rule, so those sentences were removed there on 2026-12-09. Each is quoted in the last column below, and the earlier text is in this file's history at commit `32f9f06f`.
 
 | Mark | Where | What the ruling changed | Supersedes |
 | --- | --- | --- | --- |
@@ -833,7 +833,7 @@ The owner ruled on 2026-12-07 on the thirteen returned choices. Each ruling is a
 | A4 | C9 | The canonical JSON subset, subject to review of its rules and vectors | "A length-framed encoding or … is acceptable" as an open choice |
 | A5 | C9 | The manifest is a non-message type in the SDL; the order of authority; a reference encoder in the core meanwhile | Nothing |
 | A6 | None | Wesley CLI stays outside the gate; recorded in the decisions file and the task plan | Nothing |
-| B2 | C10, F3, OG-36 | `runs[].reported` and `runs[].assessment` replace one outcome value | D8; "Rename `lens.runs[].outcome` …" in C10 and F3 |
+| B2 | C10, F3, OG-36 | `runs[].reported` and `runs[].assessment` replace one outcome value | D8; in C10: "Rename `lens.runs[].outcome` to distinguish `reported_succeeded` and `reported_failed` from the case in which a reported outcome cannot be established (`not_established`, with a typed reason where permitted)."; the same rename in F3 |
 | B3 | C10 | The substitution sentence; no universal order; Table 0a rebuilt and Table 0b added | The round 1 addition and its table |
 | B4 | C2 | The lens's own assertions carry support obligations; only the generic member is deferred | The round 1 note that the lens "assesses no claim" |
 | B5 | C4 | `authority.narrowing` added | Nothing |
@@ -875,7 +875,7 @@ The owner ruled on U1 to U5 and reviewed Table 0a row by row on 2026-12-08: appr
 | Mark | Where | Change | What it supersedes |
 | --- | --- | --- | --- |
 | U1 | C8 | Process-crash consistency for the first release; operating-system crash, power loss and storage failure explicitly not established; `persisted: written` defined; `synced` deferred | Narrows A2's "durable intent" (round 2) |
-| U2 | C4 | Every read selects its policy explicitly; no default in the command or the library; a typed refusal before acquisition; selection is not authority | The default-policy part of B7(iii) (round 2) |
+| U2 | C4 | Every read selects its policy explicitly; no default in the command or the library; a typed refusal before acquisition; selection is not authority | The default-policy part of B7(iii) (round 2), which read in C4: "A reader applies `local-user` when no policy is named only in a trusted local context." |
 | U3 | C10 | An `error` with no terminal record: `none_in_window` and `failed` together; the error record kept as the assessment's support; what is and is not established; a sentence for spec §3.3 | Nothing |
 | U4 | C2 | Listing-relative `whole` while the snapshot is unestablished; the claim inseparable from scope and basis; the human rendering | The last clause of the Editor's C2 invariant, amended by the owner |
 | U5 | C8 | The lock as a recovery anchor kept until settlement; recovery as a state machine; outcomes observed part by part; absence observed is not removal attributed | The abandoned-lock procedure of 2026-12-04, which deleted the lock |
@@ -913,3 +913,21 @@ Both reviews read commit `22732d5b`, and the owner reviewed the eight shapes of 
 _Table 17. Round 3.5 and the third review round._
 
 Nothing in this round adds a gate row or reopens a ruling. F1 to F16 stand as they were.
+
+### Final design review, 2026-12-09
+
+A final review read this RFC, the contracts file and the task plan at commit `32f9f06f`. It approved the architecture, C1 to C12, F1 to F16 and X1, and returned targeted amendments ([decisions](0001-decisions.md#final-design-review-2026-12-09)). The ones made in this file:
+
+| Where | Change | From |
+| --- | --- | --- |
+| C9, item 1 | Refers to the framing grammar of `receipt-bytes/1`, which does not depend on a reader's schemas; the account of round 1's test is removed | M1, M2; editorial closure |
+| OG-45 | Adds one framed file read by two implementations with different schemas; the expected result names contracts Table 7a | M2 |
+| C1 | The superseded sentence on a slot's uniqueness within its event is removed, and the account of the withdrawn digest rule for `from` | Editorial closure |
+| C4 | The quotation of round 2's default-policy allowance is removed, and the account of round 1's authentication requirement | Editorial closure |
+| C7 | The first paragraph names `triggered_by`; the sentence saying "`cause`" was superseded is removed | Editorial closure |
+| C10 | The superseded rename of `lens.runs[].outcome` is removed; the account of round 1's "strongest first" table is removed, and its two corrections stay as statements | Editorial closure |
+| Status and date | Brought up to date | Editorial closure |
+
+_Table 18. The final design review._
+
+Each removed sentence of the Editor's edition is quoted in the last column of Table 14 ([Round 2](#round-2)) or Table 16 ([Round 3](#round-3)). No rule changed: each removal took out a statement of a rule that its own paragraph already said was superseded. F1 to F16 stand as they were, and no field, capability or gate row is added.

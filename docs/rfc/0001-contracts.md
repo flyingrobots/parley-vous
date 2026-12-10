@@ -10,6 +10,8 @@ Status: **proposal for review**, 2026-12-07. Nothing here is applied. No SDL, sc
 
 **Closure rulings and the deduplication pass, 2026-12-09.** The owner ruled W1 (the selection mechanisms of V1 are exhaustive) and X1 (normative ownership, [Which text governs](#which-text-governs)), and required that each rule be stated once. In this file the rule for a withheld run, which had been stated in five places, is now Table 3d, and the other four refer to it. No rule changed in that move. The RFC, its cases and the task plan now refer to the tables, shapes and invariants here in place of restating them ([decisions](0001-decisions.md#closure-rulings-of-2026-12-09)).
 
+**Final design review, 2026-12-09.** A final review read this file at `32f9f06f`, approved its design, and required three corrections to governing contracts ([decisions](0001-decisions.md#final-design-review-2026-12-09)). The framing test contradicted itself on a blank or non-object line, and it made a receipt's identity depend on the schemas a reader holds; it is now one fixed grammar with Table 7a (M1, M2). The manifest's membership was stated three ways; it is now one rule, and Table 8 refers to it (M3). No field, capability or gate row was added, and the canonical JSON encoding is unchanged.
+
 ## Contents
 
 - [Which text governs](#which-text-governs)
@@ -772,16 +774,34 @@ hex = lowercase_hex( SHA-256( ASCII("parley-vous:" + over) || 0x00 || bytes ) )
 
 _Table 7. The three domains._
 
-**The framing test.** Round 1 read only the first and last lines, and let a file with a second run's records or a second `end` between them have an identity. The Editor's edition says, in C9: "Reject trailing bytes or extra records for this identity contract." So round 1 weakened it, and the test now reads every line (Codex 11). A file passes when:
+**The framing test (M1, M2: the [final design review](0001-decisions.md#final-design-review-2026-12-09)).** The test is the grammar of `receipt-bytes/1`. It reads the file's bytes and nothing else: no schema, schema catalog or configuration of the reader enters it, so two readers that hold different schemas give one answer for one file. The test reads every line (Codex 11). A file passes when:
 
-1. It is not empty and its last byte is LF.
-2. Its first line is a protocol `receipt.head`: valid by the line rules (spec §1.5), `_schema.id` exactly `parley-vous.receipt.head` at a version the reader has a schema for, with a string `run`.
-3. Its last line is a protocol `end` by the same rule (`parley-vous.end`), with the head's `run`.
-4. Every line between is a JSON object whose `run` equals the head's, and none of them is a protocol `end`.
+1. It is not empty and its last byte is LF. Its lines are the runs of bytes that the LF bytes end, and there are at least two.
+2. Every line is a JSON object (spec §1.1) with a member `run` whose value is a string, and that string is equal on every line.
+3. The first line has a member `_schema` that is an object whose `id` is the string `parley-vous.receipt.head` and whose `version` is a string.
+4. The last line has a member `_schema` that is an object whose `id` is the string `parley-vous.end` and whose `version` is a string.
+5. No line before the last has a `_schema` object whose `id` is the string `parley-vous.end`.
 
-A file that fails any step has no `receipt-bytes/1` identity and may have an `artifact-bytes/1` one. A byte-order mark fails step 2; a tool's own record named `end` fails step 3; a second run's record or a second protocol `end` fails step 4. A blank line, a line that is not a JSON object, a gap in `seq` or a record that fails its own schema is validation, not framing, and is decided separately: such a file has an identity and is ineligible wherever validation is required. An `end` whose `status` fails its schema passes step 3 (the schema check of steps 2 and 3 is on `_schema` and `run` only), and is a validation failure. There is no length limit on any line here.
+The grammar reads four member names: `run` and `_schema` in a line's own object, and `id` and `version` in `_schema`. A line that repeats one of them in the object where the grammar reads it fails the step that reads it, because which value a parser keeps would otherwise decide the answer. The `version` may be any string: the grammar does not ask whether a schema for it exists. A later version of either message that cannot keep this grammar takes a new domain, `receipt-bytes/2`; this one is not changed.
 
-Identity eligibility, the digest, structural validity and reuse eligibility are four outputs, and T15 publishes all four for every file of OG-45, including a schema-invalid `end` and a valid `end` longer than retention's tail read.
+| The file | `receipt-bytes/1` | `artifact-bytes/1` |
+| --- | --- | --- |
+| Correctly framed and structurally valid | Yes | Yes |
+| Correctly framed, holding a record that fails its own schema | Yes | Yes |
+| Correctly framed, with a gap or a repeat in `seq` | Yes | Yes |
+| Correctly framed, its head or `end` at a version the reader holds no schema for | Yes | Yes |
+| A blank line, or a line that is not a JSON object | No (step 2) | Yes |
+| A record of another run | No (step 2) | Yes |
+| A second protocol `end` | No (step 5) | Yes |
+| No final LF | No (step 1) | Yes |
+| A byte-order mark | No (step 2) | Yes |
+| A tool's own record named `end` as the last line | No (step 4) | Yes |
+
+_Table 7a. Framing by file. A file that fails a step has no `receipt-bytes/1` identity and may have an `artifact-bytes/1` one._
+
+Framing, validation and reuse eligibility are separate. A gap in `seq`, a record that fails its own schema, a line that breaks a rule of spec §1.5 which the grammar does not read, and a head or `end` at a version a reader holds no schema for are validation: such a file has an identity, is ineligible wherever validation is required, and may be assessed differently by two readers that know different schemas (Table 3b-i). An `end` whose `status` fails its schema passes step 4 and is a validation failure. There is no length limit on any line here.
+
+Identity eligibility and the digest are functions of the bytes alone. Structural validity and reuse eligibility are a reader's assessments. T15 publishes all four for every file of OG-45, including a schema-invalid `end`, a valid `end` longer than retention's tail read, and one framed file read by two implementations with different schemas available, which agree on the first two outputs and may differ on the last two.
 
 The test is not the one retention uses. Retention's completeness check (`write/retain/candidates.rs`) reads a bounded tail and checks the terminal line's schema; it decides whether a receipt may be deleted, which is a different question, and it stays as it is.
 
@@ -791,7 +811,6 @@ What the existing spec already settles, so that nothing here is left to an imple
 
 - **Only LF ends a line** (§1.4; `read/lines.ts`). A CR before the LF is whitespace inside the line's JSON text and is hashed as stored. Nothing is normalised.
 - **Nothing follows `end`** (§3.3, §5.1), and a final line with no LF is ignored (§5.4). So "trailing bytes" has one meaning: a file whose last line is not a newline-terminated `end` is incomplete and has no `receipt-bytes/1` identity.
-- **The framing test is not retention's.** Round 1 said it was; see above.
 - **Sidecars are outside the bytes.** The receipt commits to each through its `sidecar` record (`bytes`, `sha256`). A claim that needs a sidecar's content checks the file against that record.
 - **A raw `sha256` stays raw.** `InputDescriptor.sha256`, `sidecar.sha256` and `history.transform.sha256` are SHA-256 over the bytes with no prefix. The same file therefore has a raw digest and a `receipt-bytes/1` digest that differ (vector V1), so one can never be passed off as the other.
 
@@ -846,7 +865,8 @@ The directive repeated on `ManifestEntry` is not declared `repeatable` today (Co
 
 **Membership (Codex 9).** Round 1's entries carried no source, so two equal receipts in two sources were a duplicate that stopped the encoding, and two receipts swapped between sources gave one manifest. Now:
 
-- The population is every unit the listing of the authorized sources showed, before any window is applied, plus each sidecar that failed to resolve. It is fixed before loading.
+- **The inventory** is every unit the listing of the authorized sources showed, before any window is applied. It is fixed by that listing, before anything is loaded (M3: the [final design review](0001-decisions.md#final-design-review-2026-12-09)).
+- **The entries** are the acquisition evidence for that inventory, and nothing else. Each unit of the inventory has the one entry that Table 9 gives for what acquiring it found. A sidecar that a loaded receipt names and that failed to resolve adds one `defect` entry; that entry is evidence found while loading, and it does not join the inventory. A second, differing observation of one `(source, unit)` adds a second entry, as rule 6 states. No other entry exists.
 - Each entry names its `source` key and its `unit`. A relative name within a source is part of the evidence's identity; an absolute path, a host name or any other locator is not, and does not enter.
 - A unit name that is not valid UTF-8 cannot be encoded. The manifest is then not built, and the lens says `identity: unidentified` under a policy that discloses identity (`withheld` under one that withholds it, as always).
 - The members and order of each entry are `kind`, `source`, `unit`, then `copy`, `code` or `id` as the kind requires, in that order.
@@ -867,7 +887,7 @@ The directive repeated on `ManifestEntry` is not declared `repeatable` today (Co
 | `sources` | Each `{"key":…,"kind":…,"location":…}`, sorted as rule 5. The lens's `evidence.sources` carries the same keys |
 | `inventory` | `established` or `unknown`, as `coverage.inventory` |
 | `stable` | `stable`, `unstable` or `unknown`, as `evidence.stable` |
-| `entries` | One per unit acquired or found missing |
+| `entries` | The entries that the membership rules and rule 6 above give, each in a form of Table 9, sorted as rule 5 |
 
 _Table 8. The manifest's members, in order._
 
@@ -939,4 +959,4 @@ The working files are outside the repository (`/tmp/pv-vectors/`). The task that
 - **The anchor is a file, not a message.** Its content is specified in prose above and has no SDL type. Whether it should have one, so that the generated code reads and writes it, is for T11.
 - **After the third review round.** Tables 1e, 3a-iv, 3a-v, 3b-i to 3b-iii, 5b-i, 5d and 5e, the invariants of retention, `unread`, the `pass` token and `binding_not_interpreted` were written on 2026-12-08 in response to the third review and round 3.5. A focused re-review read them at `39899847` and found them not ready; its findings were applied in the commit after, and that text has been read by no reviewer ([reconciliation](0001-reconciliation.md#the-focused-re-review)).
 - **The recovery procedure is a reference design.** Only the invariants are the contract. The procedure has been argued in prose and exercised by nothing.
-- **One reading is the owner's to confirm (W1):** whether the list of selection mechanisms in V1 is complete, so that built-in discovery needs an enabling configuration (under `parley-vous.query`).
+- **The final design review's corrections.** The framing grammar with Table 7a (M1, M2) and the manifest's membership rules (M3) were written on 2026-12-09 to apply the [final design review](0001-decisions.md#final-design-review-2026-12-09). No vector exercises the grammar's rule on a repeated member name; T15 adds one.

@@ -18,6 +18,7 @@ Everything was checked at `origin/main` `e0551efa`. The branch `og-compat-rfc` d
 - [Round 3](#round-3)
 - [Third review round](#third-review-round)
 - [The closure review](#the-closure-review)
+- [The final design review](#the-final-design-review)
 
 ## Summary
 
@@ -535,3 +536,32 @@ Five reads on 2026-12-08, by blocking findings: 31 across the whole design (thir
 That is a property of how these documents are written, not something another round removes: the same rule is stated in a table, in the prose beside it, in the RFC, in a case's expected result and in a task criterion. So the contracts file now says which text governs ([Which text governs](0001-contracts.md#which-text-governs)), and that is returned to the owner as X1. It is a proposal. If the owner adopts it, a restatement that drifts is a defect in the restatement and not an ambiguity in the contract.
 
 **Not established:** that the text at the commit carrying this section is free of blocking findings. The fixes of this section are unread. By the reviewers' own verdicts no commit of this branch has been found ready.
+
+## The final design review
+
+On 2026-12-09 the owner ruled W1 and X1 ([decisions](0001-decisions.md#closure-rulings-of-2026-12-09)), and the documents were brought under X1 in commit `32f9f06f`. A final design review then read the RFC, the contracts file and the task plan at that commit. Its verdict was to approve the architecture, approve the execution plan in principle, and require a small contract correction before ratification. It asked for no further open-ended review cycle: apply the corrections, and return the focused review evidence for the exact resulting revision.
+
+What it found, and what was done:
+
+| Point | Finding | Class | Disposition |
+| --- | --- | --- | --- |
+| M1 | Step 4 of the framing test required every interior line to be a JSON object of the head's run; the next paragraph gave a file with a blank or non-object line an identity | Contradiction in a governing contract | **Fixed.** One grammar, in which such a line fails; Table 7a gives each file's two identities |
+| M2 | Steps 2 and 3 required the head and the `end` at versions the reader holds schemas for, so two readers could disagree on the identity of the same bytes | Illegal dependence in a governing contract | **Fixed.** The grammar reads four member names and no schema. OG-45 and T15 gain a file read by two implementations with different schemas |
+| M3 | The manifest's population was "fixed before loading" and yet included sidecars found unresolved during loading; rule 6 kept two entries for one unit; Table 8 said one entry per unit | Ambiguity in a governing contract | **Fixed.** The listing fixes the inventory; the entries are the acquisition evidence; Table 8 refers to the rule |
+| Editorial | Operative sections of the RFC stated superseded rules before saying they were superseded; status notes were stale, W1's among them | Editorial, under X1 | **Fixed** in C1, C4, C7, C9 and C10 and in the status notes of the five documents. The removed sentences are quoted in the RFC's section 13 |
+| Plan 1 | The DAG is logical; several free tasks write the same files | Execution governance | **Task plan, Table 2a:** three run-time lock keys; no `.holds`; no added edge |
+| Plan 2 | Several tasks amended one issue | Execution governance | **Task plan, Table 2b:** each task its own issue; each live issue's place, checked against GitHub on 2026-12-09 |
+| Plan 3 | T16 refused a finding "without a disposition"; a disposition is not closure | Unverifiable acceptance obligation | **Fixed in T16:** five states, two eligible |
+| Plan 4 | T11 was 28 hours and several outcomes | Task boundary | **Divided** into T11a to T11f under a container; every invariant and case kept |
+| Plan 5 | T2 required all 64 case groups before unrelated work began | Task boundary | **T2 is the layout, runner and index;** each task writes its fixtures first; T17 holds the corpus whole |
+| Plan 6 | T3 said `t` orders nothing across runs, which is stronger than C7 | Restatement that differs from its rule | **Fixed in T3** to state C7's rule |
+| Plan 7 | #243 and #218 were not reconciled with the release graph | Execution governance | **Task plan, The legacy writers:** the live graph makes both prerequisites of the release; the plan follows it, and the owner confirms |
+
+_Table R6-1. The final design review's findings._
+
+Two things this reconciliation found while applying it, which the review did not raise:
+
+- **The closure rulings of 2026-12-09 had no entry in the decisions file.** The contracts file and the RFC linked to a section that did not exist, and W1 and X1 still showed an empty answer there. The section is written now, from the text the two files applied.
+- **Four of the plan's issue assignments could not have been filed as written.** #222 and #223 are containers, so no task can amend them as a task. #226 is blocked by both adapters, so it cannot hold the fixtures that precede every implementation task. #440 is blocked by the release issue #224, so it cannot hold T7 and T12, which precede the gate #224 waits for. Table 2b records each.
+
+What the review itself said it did not do: it did not have the latest reviewer reports, the ADR, or a verified commit naming the three documents, and it ran no generator, no corpus and no `taskalisk plan`. Nothing in this section was executed either: no SDL was generated, no fixture written, and no issue filed or edited for the plan.
