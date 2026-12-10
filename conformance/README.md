@@ -18,6 +18,7 @@ boolean, so reading the file with an ordinary JSON parser loses nothing.
 | `formats` | `formats/cases.jsonl` | Which strings have each of the seven formats of spec §4.7 (below) |
 | `locations` | `locations/state-keys.jsonl` | The state key of a canonical repository root (spec §5, "The state key, exactly") |
 | `inv` | `inv/key-order.jsonl` | The member order of the `inv` preimage the Parley-vous derivation hashes: RFC 8785 property ordering (spec §2.2, below) |
+| `og` | [`og/index.jsonl`](og/README.md) and one directory per case | The cases OG-01 to OG-64 of RFC 0001's section 8: a case index naming each case's owner, a runner (`bun run conformance`) that gives one result per case and artifact, and the fixtures each owning task writes. Its own README gives its layout, which differs from the one shape below |
 | `ignore` | `ignore/negations.jsonl`, `ignore/contents.jsonl` | Which `.gitignore` lines can re-include `receipts`, and which whole files the writer uses or treats as a user's (spec §5.2); written by `scripts/ignore-vectors.ts` from the TypeScript writer's verdicts, which real git fixed; the Rust core, the TypeScript writer (`scripts/ignore-vectors.test.ts`) and the Python writer (`tests/test_ignore_vectors.py`) run them |
 
 ## `lines/cases.jsonl`: what makes a line invalid
