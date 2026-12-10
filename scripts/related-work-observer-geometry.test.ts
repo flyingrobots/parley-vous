@@ -76,7 +76,7 @@ function lineWith(phrase: string): string {
   return found[0] ?? "";
 }
 
-test("the illustrative lens says count_only where only an exact count is known (#513 check 4, contracts Table 3a-iii)", () => {
+test("the illustrative lens says count_only and states the premises of contracts Table 3a-iii (#513 check 4)", () => {
   const all = lines(readFileSync(NOTE, "utf8"));
   const blocks: unknown[] = [];
   for (let i = 0; i < all.length; i++) {
@@ -89,14 +89,23 @@ test("the illustrative lens says count_only where only an exact count is known (
   }
   expect(blocks.length).toBe(1);
   const lens = blocks[0] as { surface?: unknown; loss?: { excluded?: unknown; bound?: unknown } };
-  // An exact count and no distortion bound is `count_only` under RFC 0001 C3: the count is exact
-  // and no semantic bound is established. `unknown` would say the loss or its extent is not
-  // established, which an exact count contradicts; the shipped draft spelling `count-only` is
+  // `count_only` follows from contracts Table 3a-iii only on its premises: the inventory was
+  // established (else row 1 gives `unknown`), and every loss entry's count is exact (else row 2
+  // gives `unknown`); here the 184 records the cut left out are the only entry. An exact count
+  // can sit beside `unknown` when a premise fails, so the example must state them. Either way no
+  // distortion bound is established (#513 check 4). The shipped draft spelling `count-only` is
   // the one T4a reconciles.
   expect(Number.isInteger(lens.loss?.excluded)).toBe(true);
   expect(lens.loss?.excluded).toBe(184);
-  expect(lens.loss?.bound).not.toBe("unknown");
   expect(lens.loss?.bound).toBe("count_only");
+  const sketch = lineWith("A sketch of the lens this implies");
+  for (const premise of ["inventory was established", "only loss entry", "exact", "Table 3a-iii", "no distortion bound"]) {
+    expect(sketch).toContain(premise);
+  }
+  expect(note()).not.toContain("which an exact count contradicts");
+  // The general rule in the proposal carries the same premises.
+  const rule = lineWith("> - A result carries its own lens:");
+  for (const premise of ["inventory", "exact", "Table 3a-iii", "`unknown`"]) expect(rule).toContain(premise);
   // Surface selection survives beside the view (#513, check 2): two queries for the same view
   // over different surfaces are different queries.
   expect(typeof lens.surface).toBe("string");
@@ -137,6 +146,10 @@ test("Kairos is deferred, not excluded, and the cheap direction is records to di
   expect(row).not.toContain("digest-to-record the only direction that is cheap");
   expect(row).toContain("records to digest, the cheap direction");
   expect(row).toContain("stored in the digest");
+  // The quantity is named: the forgetful projection's constant is its description length, not
+  // its running time, and a cut defeats exact reconstruction when histories share a digest.
+  expect(row).toContain("description length");
+  expect(row).toContain("share a digest");
 });
 
 test("the table scanner reads cells and stops at the table's end", () => {
