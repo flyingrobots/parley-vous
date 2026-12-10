@@ -1,10 +1,13 @@
 // The related-work note on Observer Geometry claims no more than RFC 0001 does
 // (flyingrobots/parley-vous#560, T3b; gate row F10). The note holds Table 0 exactly as the RFC
 // states it, so a row cannot read "Adopts" where the RFC says "Narrows"; it holds C12's table of
-// reserved distinctions exactly, so the Kairos deferral cannot drift from the rule; and its
-// illustrative lens does not claim a loss bound from a count (flyingrobots/parley-vous#513,
-// check 4). Tables are found by their header row and compared cell by cell, with no regular
-// expression.
+// reserved distinctions exactly, so the Kairos deferral cannot drift from the rule; and the
+// corrections of flyingrobots/parley-vous#513 that a phrase can pin stay in place: the lens
+// example's `count_only`, the conditioned same-answer rule, the hedged exact-match robustness,
+// Proposition 5.6's attribution and the cheap direction. Prose is pinned by phrase, so these
+// checks guard against regression to known wrong wording; they do not prove the prose right,
+// which is the reviewer's reading against the source. Tables are found by their header row and
+// compared cell by cell, with no regular expression.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -61,7 +64,19 @@ test("the note's Kairos deferral holds C12's reserved distinctions exactly", () 
   expect(only(readFileSync(NOTE, "utf8"), C12, "related-work note")).toEqual(rfc);
 });
 
-test("the illustrative lens marks the loss bound unknown where only a count is known", () => {
+// The note's prose with each paragraph and table row on its own line, for phrase checks.
+function note(): string {
+  return readFileSync(NOTE, "utf8");
+}
+
+// The one line of the note that holds `phrase`, so a check reads the sentence it is about.
+function lineWith(phrase: string): string {
+  const found = lines(note()).filter((l) => l.includes(phrase));
+  if (found.length !== 1) throw new Error(`expected one line of the note with "${phrase}", found ${found.length}`);
+  return found[0] ?? "";
+}
+
+test("the illustrative lens says count_only where only an exact count is known (#513 check 4, contracts Table 3a-iii)", () => {
   const all = lines(readFileSync(NOTE, "utf8"));
   const blocks: unknown[] = [];
   for (let i = 0; i < all.length; i++) {
@@ -74,11 +89,54 @@ test("the illustrative lens marks the loss bound unknown where only a count is k
   }
   expect(blocks.length).toBe(1);
   const lens = blocks[0] as { surface?: unknown; loss?: { excluded?: unknown; bound?: unknown } };
+  // An exact count and no distortion bound is `count_only` under RFC 0001 C3: the count is exact
+  // and no semantic bound is established. `unknown` would say the loss or its extent is not
+  // established, which an exact count contradicts; the shipped draft spelling `count-only` is
+  // the one T4a reconciles.
+  expect(Number.isInteger(lens.loss?.excluded)).toBe(true);
   expect(lens.loss?.excluded).toBe(184);
-  expect(lens.loss?.bound).toBe("unknown");
+  expect(lens.loss?.bound).not.toBe("unknown");
+  expect(lens.loss?.bound).toBe("count_only");
   // Surface selection survives beside the view (#513, check 2): two queries for the same view
   // over different surfaces are different queries.
   expect(typeof lens.surface).toBe("string");
+});
+
+test("the same-answer rule is conditioned and limited to the view's result (#513 check 3)", () => {
+  const text = note();
+  expect(text).not.toContain("same view under the same budget get the same answer");
+  expect(text).not.toContain("against the same observed records, get the same answer");
+  const rule = lineWith("Two askers requesting the same view");
+  for (const condition of ["surface", "authorized scope", "disclosure policy", "budget", "effort bound", "window", "observed records", "fold"]) {
+    expect(rule).toContain(condition);
+  }
+  expect(rule).toContain("substantive result");
+});
+
+test("an exact-match predicate may fail to be robust; the note does not say no bound settles it (#513 check 1)", () => {
+  const text = note();
+  expect(text).not.toContain("no bound settles it");
+  expect(text).not.toContain("no distortion bound settles it");
+  expect(text).toContain("may fail to be robust");
+  const f2 = lineWith("§9.F2");
+  expect(f2).toContain("not `δ`-robust");
+  expect(f2).toContain("exceeds `δ`");
+});
+
+test("Proposition 5.6 is cited for budget monotonicity, not for incomparability across budgets", () => {
+  const text = note();
+  expect(text).not.toContain("`Proposition 5.6` means two results computed under different budgets are not comparable");
+  expect(lineWith("§9.4 \"A result carries")).not.toContain("not comparable");
+});
+
+test("Kairos is deferred, not excluded, and the cheap direction is records to digest (#513 check 5)", () => {
+  const text = note();
+  expect(text).not.toContain("no Kairos or Aion layer");
+  expect(text).toContain("deferral, not an exclusion");
+  const row = lineWith("drill-down");
+  expect(row).not.toContain("digest-to-record the only direction that is cheap");
+  expect(row).toContain("records to digest, the cheap direction");
+  expect(row).toContain("stored in the digest");
 });
 
 test("the table scanner reads cells and stops at the table's end", () => {
