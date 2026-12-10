@@ -32,12 +32,7 @@ fn run() -> RunId {
 }
 
 fn golden() -> RecoveryAnchor {
-    RecoveryAnchor::new(
-        run(),
-        ReceiptCustody::Repository,
-        &format!("{RUN}-1"),
-    )
-    .unwrap()
+    RecoveryAnchor::new(run(), ReceiptCustody::Repository, &format!("{RUN}-1")).unwrap()
 }
 
 fn undecodable(bytes: &[u8]) -> AnchorFault {
@@ -52,7 +47,10 @@ fn undecodable(bytes: &[u8]) -> AnchorFault {
 #[test]
 fn an_anchor_that_decodes_carries_its_pass_token() {
     let DecodedAnchor::Anchor(anchor) = decode_anchor(DECODES) else {
-        panic!("the golden anchor does not decode: {:?}", decode_anchor(DECODES));
+        panic!(
+            "the golden anchor does not decode: {:?}",
+            decode_anchor(DECODES)
+        );
     };
     assert_eq!(anchor.pass(), format!("{RUN}-1"));
     assert_eq!(anchor.run().as_str(), RUN);
@@ -66,7 +64,10 @@ fn an_anchor_that_decodes_carries_its_pass_token() {
 fn the_encoding_is_the_golden_file_byte_for_byte_and_round_trips() {
     assert_eq!(ANCHOR_VERSION, 1);
     assert_eq!(golden().encode(), DECODES);
-    assert_eq!(decode_anchor(&golden().encode()), DecodedAnchor::Anchor(golden()));
+    assert_eq!(
+        decode_anchor(&golden().encode()),
+        DecodedAnchor::Anchor(golden())
+    );
     let state = RecoveryAnchor::new(run(), ReceiptCustody::State, "p").unwrap();
     assert_eq!(state.receipt_custody().token(), "state-receipts");
     assert_eq!(decode_anchor(&state.encode()), DecodedAnchor::Anchor(state));
@@ -75,7 +76,10 @@ fn the_encoding_is_the_golden_file_byte_for_byte_and_round_trips() {
 #[test]
 fn a_pass_token_that_needs_escaping_round_trips() {
     let anchor = RecoveryAnchor::new(run(), ReceiptCustody::State, r#"a"b\c"#).unwrap();
-    assert_eq!(decode_anchor(&anchor.encode()), DecodedAnchor::Anchor(anchor));
+    assert_eq!(
+        decode_anchor(&anchor.encode()),
+        DecodedAnchor::Anchor(anchor)
+    );
 }
 
 // Edges.
@@ -89,9 +93,11 @@ fn an_anchor_of_an_unknown_version_is_not_decoded_as_the_known_one() {
         }
     );
     // Version 0, and a version past any integer this program holds, are unknown too.
-    let zero = String::from_utf8(DECODES.to_vec())
-        .unwrap()
-        .replacen(r#""version":1"#, r#""version":0"#, 1);
+    let zero = String::from_utf8(DECODES.to_vec()).unwrap().replacen(
+        r#""version":1"#,
+        r#""version":0"#,
+        1,
+    );
     assert_eq!(
         decode_anchor(zero.as_bytes()),
         DecodedAnchor::UnknownVersion {
@@ -121,7 +127,10 @@ fn an_anchor_of_an_unknown_version_is_not_decoded_as_the_known_one() {
 #[test]
 fn a_legacy_lock_is_recognized_and_is_not_an_anchor() {
     let DecodedAnchor::Legacy(lock) = decode_anchor(LEGACY) else {
-        panic!("the legacy lock is not recognized: {:?}", decode_anchor(LEGACY));
+        panic!(
+            "the legacy lock is not recognized: {:?}",
+            decode_anchor(LEGACY)
+        );
     };
     assert_eq!(lock.receipt_file(), format!("{RUN}.jsonl"));
     assert_eq!(lock.run().as_str(), RUN);
@@ -190,7 +199,7 @@ fn version_one_is_closed() {
             AnchorFault::DuplicateMember,
         ),
         (
-            text.replacen(r#"}"#, r#"},"extra":true"#, 1),
+            text.replacen('}', r#"},"extra":true"#, 1),
             AnchorFault::UnknownMember(String::from("extra")),
         ),
         (
@@ -202,7 +211,11 @@ fn version_one_is_closed() {
             AnchorFault::Invalid("receipt.custody"),
         ),
         (
-            text.replacen(&format!(r#""file":"{RUN}.jsonl""#), r#""file":"other.jsonl""#, 1),
+            text.replacen(
+                &format!(r#""file":"{RUN}.jsonl""#),
+                r#""file":"other.jsonl""#,
+                1,
+            ),
             AnchorFault::Invalid("receipt.file"),
         ),
         (
@@ -273,7 +286,10 @@ fn check(bytes: &[u8]) {
     match decode_anchor(bytes) {
         // An anchor that decodes is a valid one, and its encoding decodes to itself.
         DecodedAnchor::Anchor(anchor) => {
-            assert_eq!(decode_anchor(&anchor.encode()), DecodedAnchor::Anchor(anchor));
+            assert_eq!(
+                decode_anchor(&anchor.encode()),
+                DecodedAnchor::Anchor(anchor)
+            );
         }
         // A legacy lock is exactly a receipt name and its newline.
         DecodedAnchor::Legacy(lock) => {

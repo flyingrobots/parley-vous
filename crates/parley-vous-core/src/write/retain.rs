@@ -181,12 +181,17 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
+mod anchor;
 mod candidates;
 mod delete;
 mod head;
 mod json_check;
 mod overlay;
 mod step;
+pub use anchor::{
+    ANCHOR_VERSION, AnchorFault, DecodedAnchor, LegacyLock, MAX_ANCHOR_BYTES, MAX_PASS_BYTES,
+    ReceiptCustody, RecoveryAnchor, decode_anchor,
+};
 pub(crate) use delete::quarantined_stem;
 pub(crate) use step::unjudged_step;
 
