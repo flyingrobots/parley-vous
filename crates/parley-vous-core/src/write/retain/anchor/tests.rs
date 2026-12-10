@@ -1,7 +1,7 @@
 //! The recovery anchor (RFC 0001 contracts, Table 5e and "The recovery anchor"; task T11b,
 //! flyingrobots/parley-vous#575): the decoder over anchor files.
 //!
-//! The files are in `fixtures/anchor/`: an anchor that decodes, one of an unknown version, a
+//! The files are in the crate's `tests/fixtures/anchor/`: an anchor that decodes, one of an unknown version, a
 //! legacy lock (the content today's writers give `.retention.lock`, the receipt file name alone),
 //! a truncated anchor and one that does not validate. The oracle is the contract: an anchor of a
 //! version this program does not know, or one that does not decode or validate, is never an empty
@@ -15,17 +15,38 @@
     reason = "test code fails loudly"
 )]
 
-use parley_vous_core::write::{
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use super::{
     ANCHOR_VERSION, AnchorFault, DecodedAnchor, MAX_ANCHOR_BYTES, MAX_PASS_BYTES, ReceiptCustody,
-    RecoveryAnchor, RunId, decode_anchor,
+    RecoveryAnchor, decode_anchor,
 };
+use crate::write::RunId;
 
 const RUN: &str = "01M81P0Q7R3T5W8Y9Z2B4D6F8H";
-const DECODES: &[u8] = include_bytes!("fixtures/anchor/decodes.anchor");
-const UNKNOWN_VERSION: &[u8] = include_bytes!("fixtures/anchor/unknown-version.anchor");
-const LEGACY: &[u8] = include_bytes!("fixtures/anchor/legacy.lock");
-const TRUNCATED: &[u8] = include_bytes!("fixtures/anchor/truncated.anchor");
-const DOES_NOT_VALIDATE: &[u8] = include_bytes!("fixtures/anchor/does-not-validate.anchor");
+const DECODES: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/anchor/decodes.anchor"
+));
+const UNKNOWN_VERSION: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/anchor/unknown-version.anchor"
+));
+const LEGACY: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/anchor/legacy.lock"
+));
+const TRUNCATED: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/anchor/truncated.anchor"
+));
+const DOES_NOT_VALIDATE: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/anchor/does-not-validate.anchor"
+));
 
 fn run() -> RunId {
     RunId::parse(RUN).unwrap()

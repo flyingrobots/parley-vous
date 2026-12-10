@@ -9,7 +9,8 @@
 //! Nothing calls this module yet: the lock a pass takes today still holds the receipt file name
 //! alone (`write/retain.rs`), and writing the anchor during a pass is task T11c. Acting on an
 //! anchor that does not decode, or is of an unknown version, is task T11d (invariant 2: an
-//! obstruction).
+//! obstruction). The module is crate-private: the anchor is internal (Table 5e), so its codec and
+//! the variants of its results are not part of the core's public API.
 //!
 //! # The encoding, version 1
 //!
@@ -51,6 +52,16 @@
 //!    not validate is a fault ([`AnchorFault::UnknownMember`], [`AnchorFault::Missing`],
 //!    [`AnchorFault::Invalid`]). A further member needs a further version.
 
+// Nothing outside this module's tests calls it until T11c (flyingrobots/parley-vous#576) writes
+// the anchor during a pass; remove this allowance with that first caller.
+#![cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "the anchor's first caller is T11c, flyingrobots/parley-vous#576"
+    )
+)]
+
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -61,19 +72,19 @@ use crate::messages::{LineError, from_line};
 use crate::write::RunId;
 
 /// The one version of the anchor this program knows.
-pub const ANCHOR_VERSION: u64 = 1;
+pub(crate) const ANCHOR_VERSION: u64 = 1;
 
 /// The most bytes [`decode_anchor`] reads. An anchor of version 1 is under 256 bytes; a file
 /// longer than this is not an anchor this program can read.
-pub const MAX_ANCHOR_BYTES: usize = 4096;
+pub(crate) const MAX_ANCHOR_BYTES: usize = 4096;
 
 /// The most bytes a `pass` token holds.
-pub const MAX_PASS_BYTES: usize = 128;
+pub(crate) const MAX_PASS_BYTES: usize = 128;
 
 /// The custody of the receipt an anchor names: one of the two receipt locations (spec §5), by
 /// the custody token a retention record gives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ReceiptCustody {
+pub(crate) enum ReceiptCustody {
     /// The repository location, `repository-receipts`.
     Repository,
     /// The state location, `state-receipts`.
@@ -82,7 +93,7 @@ pub enum ReceiptCustody {
 
 impl ReceiptCustody {
     /// The custody token: `repository-receipts` or `state-receipts`.
-    pub fn token(self) -> &'static str {
+    pub(crate) fn token(self) -> &'static str {
         match self {
             Self::Repository => "repository-receipts",
             Self::State => "state-receipts",
@@ -101,7 +112,7 @@ impl ReceiptCustody {
 /// A recovery anchor of version 1 that validates: the only way to hold one is
 /// [`RecoveryAnchor::new`] or [`decode_anchor`], and both validate.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecoveryAnchor {
+pub(crate) struct RecoveryAnchor {
     run: RunId,
     custody: ReceiptCustody,
     pass: String,
@@ -115,7 +126,11 @@ impl RecoveryAnchor {
     ///
     /// [`AnchorFault::Invalid`]`("pass")` when `pass` is empty, longer than [`MAX_PASS_BYTES`],
     /// or holds a byte that is not printable ASCII or is the space.
-    pub fn new(run: RunId, custody: ReceiptCustody, pass: &str) -> Result<Self, AnchorFault> {
+    pub(crate) fn new(
+        run: RunId,
+        custody: ReceiptCustody,
+        pass: &str,
+    ) -> Result<Self, AnchorFault> {
         if !pass_is_valid(pass) {
             return Err(AnchorFault::Invalid("pass"));
         }
@@ -127,27 +142,27 @@ impl RecoveryAnchor {
     }
 
     /// The acting run.
-    pub fn run(&self) -> &RunId {
+    pub(crate) fn run(&self) -> &RunId {
         &self.run
     }
 
     /// The custody of the acting run's receipt.
-    pub fn receipt_custody(&self) -> ReceiptCustody {
+    pub(crate) fn receipt_custody(&self) -> ReceiptCustody {
         self.custody
     }
 
     /// The file name of the acting run's receipt, `<run>.jsonl`.
-    pub fn receipt_file(&self) -> String {
+    pub(crate) fn receipt_file(&self) -> String {
         format!("{}.jsonl", self.run.as_str())
     }
 
     /// The pass token, which the pass's `intended` record carries too.
-    pub fn pass(&self) -> &str {
+    pub(crate) fn pass(&self) -> &str {
         &self.pass
     }
 
     /// The anchor's bytes, version 1: one JSON line and its `\n` (the module's documentation).
-    pub fn encode(&self) -> Vec<u8> {
+    pub(crate) fn encode(&self) -> Vec<u8> {
         let run = self.run.as_str();
         format!(
             "{{\"version\":{ANCHOR_VERSION},\"run\":\"{run}\",\"receipt\":{{\"custody\":\"{}\",\"file\":\"{run}.jsonl\"}},\"pass\":\"{}\"}}\n",
@@ -161,25 +176,25 @@ impl RecoveryAnchor {
 /// A lock file with the content today's writers give it: the receipt file name alone. It is not
 /// an anchor; what a pass or recovery does with one is task T11d's.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LegacyLock {
+pub(crate) struct LegacyLock {
     run: RunId,
 }
 
 impl LegacyLock {
     /// The run whose receipt the lock names.
-    pub fn run(&self) -> &RunId {
+    pub(crate) fn run(&self) -> &RunId {
         &self.run
     }
 
     /// The receipt file name the lock holds, `<run>.jsonl`.
-    pub fn receipt_file(&self) -> String {
+    pub(crate) fn receipt_file(&self) -> String {
         format!("{}.jsonl", self.run.as_str())
     }
 }
 
 /// What [`decode_anchor`] found. There is no "absent": an empty file does not decode.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DecodedAnchor {
+pub(crate) enum DecodedAnchor {
     /// An anchor of version 1 that decodes and validates.
     Anchor(RecoveryAnchor),
     /// A legacy lock, which is not an anchor.
@@ -196,7 +211,7 @@ pub enum DecodedAnchor {
 
 /// Why bytes are not an anchor that decodes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AnchorFault {
+pub(crate) enum AnchorFault {
     /// More than [`MAX_ANCHOR_BYTES`] bytes.
     TooLong,
     /// Not UTF-8, or not one line ended by its only `\n`: empty, cut short, or more than one line.
@@ -221,7 +236,7 @@ pub enum AnchorFault {
 
 /// What `bytes`, the content of an anchor file, are. Total: any bytes give one result, and it
 /// never panics (the module's documentation, "Decoding").
-pub fn decode_anchor(bytes: &[u8]) -> DecodedAnchor {
+pub(crate) fn decode_anchor(bytes: &[u8]) -> DecodedAnchor {
     match decode(bytes) {
         Ok(found) => found,
         Err(fault) => DecodedAnchor::Undecodable(fault),
@@ -324,3 +339,6 @@ fn escape(text: &str) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests;

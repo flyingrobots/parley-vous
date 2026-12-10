@@ -251,10 +251,6 @@ pub use record::Record;
 pub use refusal::{IntegerFault, Refusal, Violation};
 pub use render::{MAX_DEPTH, render_value};
 pub use retain::{
-    ANCHOR_VERSION, AnchorFault, DecodedAnchor, LegacyLock, MAX_ANCHOR_BYTES, MAX_PASS_BYTES,
-    ReceiptCustody, RecoveryAnchor, decode_anchor,
-};
-pub use retain::{
     EligibleBy, HEAD_MEMBER_BUDGET, INCOMPLETE_GRACE_NANOS, NotRetained, Recovery, Retained,
     Retention, RetentionOutcome, StepWritten, Stop, StopAt, StrandCause, Stranded,
 };
