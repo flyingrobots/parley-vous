@@ -691,3 +691,5 @@ _Table R6-7. The limits of the evidence on which the RFC was ratified._
 The review-and-repair cycle that produced `f4f5e1e5` stays recorded as run without the owner's authorization. The owner's approval of its amendments does not authorize it after the fact.
 
 The commit that carries this section records the ratification. It changes the status lines of the ADR, the RFC, the contracts file, the decisions file and the task plan, the sentences of the ADR that said the decision was not yet made, and these records. It changes no rule, shape, case, gate row or task criterion.
+
+T1's reconciliation of the live issues, which the owner asked for at the ratification, is prepared as a proposal in [its own file](0001-t1-live-issue-reconciliation.md). Nothing in it is applied.

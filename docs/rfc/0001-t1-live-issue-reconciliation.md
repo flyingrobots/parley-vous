@@ -1,0 +1,227 @@
+# RFC 0001: T1, the reconciliation of the live issues
+
+Status: **proposal for the owner's approval**, 2026-12-09. **Nothing here is applied.** No issue is filed, no existing issue or pull request is edited or commented on, and no edge is written. The owner asked for this at the ratification of [ADR 0010](../adr/0010-observer-geometry-compatibility.md#ratification-2026-12-09): "Prepare T1's live-issue reconciliation, including the exact proposed issue changes, dependency edges, task identities and resource requirements." It is the first criterion of T1 in the [task plan](0001-task-plan.md#acceptance-criteria), and it stops where that criterion stops: before any write.
+
+The plan it reconciles is the task plan at the ratified revision `d21920cf`. A reference such as `T8a` stands for an issue that does not exist yet, so every frontmatter block below that names one is exact except for that number.
+
+## Contents
+
+- [What was read](#what-was-read)
+- [Where the live state differs from the plan](#where-the-live-state-differs-from-the-plan)
+- [Task identities](#task-identities)
+- [Changes to existing issues](#changes-to-existing-issues)
+- [Notes on pull requests](#notes-on-pull-requests)
+- [Resource requirements](#resource-requirements)
+- [Order of application](#order-of-application)
+- [Limits](#limits)
+
+## What was read
+
+- The open issues of `flyingrobots/parley-vous`, 133 of them, with their frontmatter, on 2026-12-09 after 20:00 PST.
+- `taskalisk doctor`: outcome `planned`, 0 errors, 126 warnings. `taskalisk plan`, run `01M9F29V23A9XKVB3DHYV34F1S`: `ok: true`, 104 frontier nodes, 99 isolated open nodes, edge density 0.004 (below the band), critical path #243, #218, #121, #220, #313, #224, #443.
+- The bodies of #222, #223, #224, #226, #243, #218, #313, #435, #436, #437, #440, #513 and #554, and the state of PRs #363, #404, #414, #415, #417 and #447.
+- `origin/main` at `d265b1a5`.
+
+The 126 warnings are in issue bodies that this RFC does not touch (titles that join two outcomes, and bodies with a missing section). They are reported here and not fixed, because fixing one is a change to an existing issue.
+
+## Where the live state differs from the plan
+
+Each row is a place where [Table 2b](0001-task-plan.md#issue-topology) or a task criterion says something the live state no longer bears out. None changes a rule of the RFC. Each needs the owner's disposition before T1 is applied, and none is corrected in the task plan by this document.
+
+| # | What the plan says | What is live | Proposed handling |
+| --- | --- | --- | --- |
+| 1 | T1 proposes "a dated amendment note … on each of PRs #414, #415 and #417" | All three are merged | The note is a comment on a merged pull request. The text is [below](#notes-on-pull-requests) |
+| 2 | T2: the unreadable-receipt fixture of OG-06 "fails on `origin/main` in both the TypeScript and Rust readers", and the RFC's section 2 describes that defect at `e0551efa` | #534 merged since (`6a0a5acb`): a load that could not read a source now makes the lens count-only, in both readers | Not checked here whether the OG-06 fixture, as Table 3 of the contracts defines its expected lens, still fails. T2 runs it against a named `origin/main` commit, and its criterion already allows a fixture "shown already passing" in general but states this one as failing. **The owner's to dispose**: let T2 record whichever it observes, or amend the criterion |
+| 3 | #437 becomes a container whose children are T3, T6 and T13 | #437 is titled "Milestone: …" and is a task. The repository has no ROADMAP issue, and its three containers (#222, #223, #318) are workstreams | Convert it as a workstream, and retitle it "Workstream: make spec §8 and §9 normative", since a milestone must be the child of a ROADMAP. No open issue names #437 in `.blocked_by` or `.children`, so no edge moves |
+| 4 | #513 is "closed as completed by T3 or narrowed to what T3 leaves, as the owner chooses" | #513 has five acceptance checks on the related-work proposal. T3's criteria cover its terminology and not all five checks. No issue names #513 | **The owner's choice.** Recommended: T3's issue carries #513's five checks in its own acceptance list and its pull request closes #513. The alternative keeps #513 as it is and adds the edge #513 → T3, which adds its 4 hours before T3 |
+| 5 | #435 gains T11d in `.blocked_by` | #441 (the Explorer) and #443 (the MCP adapter) each name #435 in `.blocked_by` | The edge delays both by the retention work. Both also wait on #224, which waits on T16, so the edge adds no wait they do not already have |
+| 6 | #224 "blocked by thirteen issues" | Thirteen: #217, #219, #221, #122, #226, #138, #243, #313, #315, #314, #423, #431, #436 | Matches. Eight open issues name #224 (#215, #225, #438 to #443) and all are delayed by T16, which is the intent of the gate |
+| 7 | #243 "has draft PR #404"; #435 "with draft PR #447 open"; PR #363 holds | All three pull requests are open drafts | Matches |
+| 8 | The longest path "was added up by hand" | The live critical path runs through #243, #218 and #313 to #224 | Once the tasks are filed, `taskalisk plan` replaces the hand-added path, as T1's fourth criterion says |
+
+_Table T1-1. Differences between the plan and the live state._
+
+## Task identities
+
+One issue per row. `.dag` is `issue-dag/2` and `.kind` is `task` unless the row says container. `.blocked_by` is written here with plan names; at filing each becomes `flyingrobots/parley-vous#N`. Sizes are the plan's estimates. A size above 8 draws Taskalisk's size warning: eight tasks do, and the plan keeps them whole because each is one outcome; whether to split any is a question for when its body is drafted.
+
+| Plan id | Proposed title | `.type` | `.blocked_by` | `.size_hours` | Container |
+| --- | --- | --- | --- | --- | --- |
+| T0 | Ratify ADR 0010 | decision | none | 2 | None. Settled: see [Limits](#limits) |
+| T1 | Reconcile the live issues with the RFC 0001 task plan | task | T0 | 3 | None |
+| T2 | The conformance corpus has a layout, a runner and a case index | feature | T1 | 4 | None |
+| T3 | The specification states the Law and the RFC 0001 rules of §1.2a, §1.3, §9 and §10 | task | T1 | 8 | #437 |
+| T15 | Receipt, artifact and evidence-set identities have a reference encoder and vectors | feature | T1 | 12 | None |
+| T4 | The lens and query schemas carry evidence, coverage, validation, loss and authority | feature | T2, T3, T15 | 17 | None |
+| T5 | `cache.hit` names its receipt by typed identity | feature | T2, T15 | 7 | None |
+| T6 | `history.transform.losses` states what an opening line can state | feature | T2, T15 | 5 | #437 |
+| T10 | A writer records its outputs in `parley-vous.receipt.outputs` | feature | T2 | 12 | #222 |
+| T7 | The schemas carry `from`, `origin`, `triggered_by` and `inv_derivation` | feature | T10 | 11 | None |
+| T11 | Workstream: witnessed retention | container | not applicable | none | Children: T11a to T11f |
+| T11a | The message `parley-vous.receipt.retention` exists as a draft | feature | T2, T15 | 4 | T11 |
+| T11b | The recovery anchor is a versioned internal type | feature | T2 | 4 | T11 |
+| T11c | The core's retention pass runs in six witnessed steps | feature | T11a, T11b | 9 | T11 |
+| T11d | Retention recovers from an interruption in one custody | feature | T11c | 7 | T11 |
+| T11e | History-segment retention holds the cross-custody invariants | feature | T11d | 4 | T11 |
+| T11f | Destructive retention is enabled or disabled per custody on the evidence | task | T11d, T11e | 3 | T11 |
+| T8b | The reader fixes its sources by policy before any listing | feature | T4 | 11 | #223 |
+| T8a | The reader states coverage, loss and evidence identity by the contracts' tables | feature | T4, T8b | 12 | #223 |
+| T8c | The reader states reported outcome and assessment separately | feature | T4, T5 | 13 | #223 |
+| T8d | The writer names its `inv` derivation | feature | T7, T10 | 8 | #222 |
+| T12 | The reader resolves `from` and `triggered_by` | feature | T7 | 8 | #223 |
+| T9 | The doctor's verdict names its claim and its obligations | feature | T3, T8c, T12, #436 | 6 | None |
+| T13 | The specification says how a reader treats what it cannot fully read | task | T3 | 3 | #437 |
+| T17 | Every package is integrated at one commit with the corpus whole | task | T6, T8a, T8b, T8c, T8d, T9, T11f, T12, T13, #243, #218 | 4 | None |
+| T14 | The gate set runs against every implementation | task | T17, #226, #313 | 8 | None |
+| T16 | The release gate refuses without the release evidence report | feature | T14 | 8 | None |
+
+_Table T1-2. The identity of each task to be filed: 26 tasks and one container. The full body of each, from the canonical template of its type, is not drafted here; see [Limits](#limits)._
+
+The edges this table adds are exactly the "Blocked by" column of the plan's Table 2, which Figure 1 of the plan draws. Five of them reach existing issues: #436 → T9, #243 → T17, #218 → T17, #226 → T14 and #313 → T14. Two more go from a new task into an existing issue, and are in the next section: T16 → #224 and T11d → #435.
+
+No task declares `.holds` or `.meters`.
+
+## Changes to existing issues
+
+Each is shown as the exact text that would go to GitHub, with the plan name where a number does not exist yet. Each is a separate write, and each needs the owner's approval of its final text once the numbers are known.
+
+### #437: a task becomes a workstream
+
+Title: `Workstream: make spec §8 and §9 normative`. The frontmatter block becomes:
+
+```yaml
+.dag: issue-dag/2
+.id: flyingrobots/parley-vous#437
+.kind: container
+.children: [T3, T6, T13]
+```
+
+The "Out of scope" line "Blocking #224: this may follow the first unified release." is replaced by:
+
+```markdown
+- The parts of §8 and §9 that RFC 0001's gate rows F1 to F4, F6, F10, F12 and F16 touch precede the first release (ADR 0010, accepted 2026-12-09, amending the ruling on #378). Those parts are this workstream's children T3, T6 and T13. The rest of §8 and §9 may follow the first unified release, as ruled on 2026-12-05.
+```
+
+The body's remaining sections stay as they are.
+
+### #513: the owner's choice
+
+Under the recommended choice, #513 is not edited. T3's issue lists #513's five acceptance checks, and T3's pull request closes #513. Under the alternative, the one write is:
+
+```sh
+taskalisk edit --add-edge "flyingrobots/parley-vous#513->T3"
+```
+
+### #222 and #223: new children
+
+#222's `.children` gains T10 and T8d at the end of its list of seventeen. #223's becomes:
+
+```yaml
+.dag: issue-dag/2
+.id: flyingrobots/parley-vous#223
+.kind: container
+.children: [flyingrobots/parley-vous#288, flyingrobots/parley-vous#289, flyingrobots/parley-vous#290, flyingrobots/parley-vous#291, flyingrobots/parley-vous#292, flyingrobots/parley-vous#299, T8a, T8b, T8c, T12]
+```
+
+Nothing else in either body changes.
+
+### #224: the release waits for T16
+
+```sh
+taskalisk edit --add-edge "T16->flyingrobots/parley-vous#224"
+```
+
+And one comment on #224:
+
+```markdown
+**Hold, 2026-12-09.** ADR 0010 is accepted (RFC 0001, ratified at `d21920cf`). The schema freeze and the first release wait for the release evidence report of RFC 0001's task T16, which shows gate rows F1 to F16 against the release artifacts. This issue is blocked by that task. Nothing in this issue's scope changes.
+```
+
+### #435: retention of a reader's receipts waits for the witnessed pass
+
+```sh
+taskalisk edit --add-edge "T11d->flyingrobots/parley-vous#435"
+```
+
+The owner confirmed this edge on 2026-12-09, with the condition that closing it "does not independently authorize enabling destructive retention before its applicable safety obligations are verified": T11f and T17 still decide that.
+
+### #440: what follows the release
+
+No frontmatter change. One line is added under "Scope":
+
+```markdown
+- The first release already standardizes two of the four relations as optional members, *triggered by* and *derived from* (ADR 0010, accepted 2026-12-09; RFC 0001 tasks T7 and T12). This issue keeps what follows the release: *caused by*, *correlated with*, and graph traversal.
+```
+
+### #226, #313, #436, #243 and #218
+
+No change. Each becomes a prerequisite of a new task through that task's own `.blocked_by`.
+
+## Notes on pull requests
+
+Each is one comment. The earlier rulings are not edited.
+
+**PR #414 (ADR 0005, portable evidence capsules), merged:**
+
+```markdown
+**Amended by ADR 0010, accepted 2026-12-09.** The capsule still needs no protocol change, and its packaging identity and per-file raw SHA-256 values stay as this record describes. What changes is around it: `cache.hit` gains a required `receipt_id`, and a capsule that names a receipt uses that typed identity in addition to the raw digest of the file. The two digests of one file differ by construction. Option B stays deferred.
+```
+
+**PR #415 (ADR 0006, causal invocation links), merged:**
+
+```markdown
+**Amended by ADR 0010, accepted 2026-12-09.** Two of the four relations are standardized in the first release as optional members: *triggered by*, on the bootstrap line and the head, and *derived from*, as `from` on an input descriptor. *Caused by* and *correlated with* stay tool-owned, and no name is reserved for them. The instruction not to collapse the four relations is kept. Graph traversal stays later, as ruled.
+```
+
+**PR #417 (ADR 0008, independent receipt attestation), merged:**
+
+```markdown
+**Amended by ADR 0010, accepted 2026-12-09.** The attester still needs no protocol message. It names its subject by the typed `receipt_id` as well as by the raw digest, so that its findings refer to the same identity a `cache.hit` or a manifest does. Its three constraints stand.
+```
+
+**PR #363 (schema snapshots and package pins), open draft:**
+
+```markdown
+**Hold, 2026-12-09.** ADR 0010 is accepted. The schema-freezing and release portion of this pull request waits for the release evidence report of RFC 0001's task T16. The hold is binding until the owner lifts it.
+```
+
+**PR #447 (retention for a reader's own receipts, #435), open draft:**
+
+```markdown
+**Hold, 2026-12-09.** #435 adds a destructive retention path, and under ADR 0010 it waits for RFC 0001's task T11d (recovery and the retention invariants under interruption). This pull request holds until then.
+```
+
+## Resource requirements
+
+These are the plan's [shared resources](0001-task-plan.md#shared-resources), restated for filing. None is a `.holds` entry, because no task holds one for its whole duration: each key is taken with `git locks with` around one section of work.
+
+| Lock key | Tasks that take it | For what section |
+| --- | --- | --- |
+| `spec/parley-vous.graphql` | T15, T4, T5, T6, T10, T7, T11a | Merge `main`, regenerate, commit, sync each package, commit, merge |
+| `spec/parley-vous-v0.3.md` | T3, T15, T5, T6, T13, and T8c's sentence for §3.3 | The merge of the task's own sections |
+| `crates/parley-vous-core/src/read/` | T8a, T8b, T8c, T12, T5 | The merge of the task's own change |
+| None | T2, T17 and every task that writes fixtures | The corpus: each task writes under the case directories it owns |
+| None | Every task | `CHANGELOG.md`, Unreleased: entries are appended |
+
+_Table T1-3. Run-time lock keys._
+
+Regeneration needs Docker (`bun run generate`). The `cargo` checks need the pinned toolchain and `wasm-tools`. Neither is a contended resource across worktrees.
+
+## Order of application
+
+When, and only when, the owner authorizes it:
+
+1. The owner disposes of rows 2 and 4 of Table T1-1.
+2. The 26 task bodies and the T11 container body are drafted from the canonical templates, each put through the one-outcome test, and shown to the owner. Nothing is filed before the exact drafts are approved (P3).
+3. The tasks are filed in an order that lets each `.blocked_by` name an existing number: T1 first, then by the waves of Figure 1. `taskalisk doctor` runs after each write.
+4. The T11 container is filed with its six children; #437, #222 and #223 are edited; the two `--add-edge` writes are made, one per run.
+5. The comments are posted.
+6. `taskalisk plan` compiles the graph, and its critical path replaces the hand-added one in the task plan.
+
+## Limits
+
+- **T0 is settled without an issue.** Its outcome is the ratification, and the evidence is in the repository: ADR 0010's status line and ratification section, and the decisions file's Table 10, in commit `7967ff35`, with the ratified revision `d21920cf` named in each. Filing an issue for a decision already made would record nothing more, so the plan's "T0 is a new issue" is proposed as not filed. If the owner wants the node in the graph, it is filed closed, and T1 names it.
+- **The task bodies are not drafted.** Table T1-2 gives each task's identity. A body from the template (Outcome, Scope, Out of scope, Prerequisites, Safe intermediate state, Acceptance, and the type's own sections) is 27 documents, and the plan's acceptance criteria are their source. They are step 2 above.
+- **Titles are proposals.** Each was written to name one outcome. None has been run through `taskalisk create`'s preview, which is where a title that joins two outcomes is reported.
+- **The live state was read once.** An issue edited after the reading is not reflected.
+- **The edges were checked for cycles by reading**, not by compiling: #224's prerequisites, #243's and #218's, and the new tasks' were followed by hand, and no path returns to its start. `taskalisk edit` checks each edge again before it writes.
