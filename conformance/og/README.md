@@ -33,6 +33,8 @@ The index is data the runner reads. Each line is one JSON object, so a task chan
 
 Seeded from the task plan's Table 3, whose rows name the tasks that take part in a case and not its owner, and from Table 2c, which names the owner of each case that no task's evidence line settles alone. Where the plan names a second or third task for part of a case, the index lists it as a portion: the reader's portion of OG-33 (T8c3), the Table 3d pairs (T8c2: rows 1 to 4, 6 and 7 in the reduced OG-38's directory, row 5 in OG-60's), the reader's half of OG-50 (T12), the history-segment half of OG-56 (T11e), the failed writes (T11c) and the inventory of shipped wording (T16) of OG-64, T8b1's host-context fixtures in OG-51, T18's Table 1d observation in OG-59, and OG-43's first-release portion, shown in OG-23. The deferred halves of OG-15, OG-20, OG-38 and OG-48 are portions owned by `unassigned (deferred)`.
 
+**OG-43's first-release portion lives in `OG-23/`.** Its path is another case's directory, which T8b2 also owns. A fixture for it goes under `OG-23/` and must name `"case": "OG-43"` and `"portion": "first-release portion"`; the runner then counts it for OG-43's portion and not for OG-23. A fixture under `OG-23/` that names `"case": "OG-23"` counts for OG-23.
+
 Only T2 and T17 change the index's form and the runner (task plan, Table 2a). An owning task adds fixtures under its own directory; a task that owns a portion writes under that portion's path and does not change the row.
 
 ## A fixture
@@ -62,9 +64,9 @@ Only T2 and T17 change the index's form and the runner (task plan, Table 2a). An
 | `case` | Each case and each portion: its set, owner, issue, path and state |
 | `summary` | The run: its phase, the counts, and whether it passed |
 
-A case's state, and a portion's, is `absent` when it has no fixture, `passing` when every fixture passed in every artifact it names, and `failing` otherwise, a reader that could not run included.
+A case's state, and a portion's, is `absent` when it has no fixture, `passing` when every fixture passed in every artifact it names, and `failing` otherwise, a reader that could not run included. A fixture that names no artifact, an unknown artifact or kind, or no expected result is an `index.problem`, which fails the run in either phase, and it keeps its case or portion `failing`: a fixture that gives no verdict never leaves another fixture's verdict to speak for the case. A malformed index line is an `index.problem` too, with its line number.
 
-The TypeScript reader runs in process. The Rust reader runs as the built `parley-vous` command, named by `PARLEY_VOUS_CLI` (`cargo build -p parley-vous --bin parley-vous`); without it, its results are `unavailable`. A fixture whose store needs a file the operating system refuses to open is `unavailable` where file modes are not enforced (a privileged user).
+The TypeScript reader runs in process. The Rust reader runs as the built `parley-vous` command, named by `PARLEY_VOUS_CLI` (`cargo build -p parley-vous --bin parley-vous`); without it, its results are `unavailable`. A fixture whose store needs a file the operating system refuses to open is `unavailable` where file modes are not enforced (a privileged user). A reader is `unavailable` only when it cannot be started. One that starts and does not answer cleanly makes the fixture `failing`, and nothing it printed is scored: for the Rust command, a status other than 0 or death by a signal (a read the fixture expects to answer exits 0; [core-cli.md](../../docs/topics/parley-read/core-cli.md), Table 3); for the TypeScript reader, a refused or declined read. Each read's store and state directories are temporary and are removed after it.
 
 **Phases.** The `development` phase, the only one before T17, fails only on an `index.problem`: an absent or failing fixture does not fail it, so `bun test` and CI are not held by the cases no task has written yet. From T17 on, the `integration` phase (`--phase integration`) also fails on an absent or failing fixture of a gate case or a gate portion. An absent fixture of a deferred capability case, or of a deferred half, never fails it, at T17 or after.
 
