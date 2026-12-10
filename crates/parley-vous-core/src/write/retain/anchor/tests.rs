@@ -21,8 +21,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use super::{
-    ANCHOR_VERSION, AnchorFault, DecodedAnchor, MAX_ANCHOR_BYTES, MAX_PASS_BYTES, ReceiptCustody,
-    RecoveryAnchor, decode_anchor,
+    ANCHOR_VERSION, AnchorFault, DecodedAnchor, MAX_ANCHOR_BYTES, MAX_PASS_BYTES,
+    MAX_V1_ANCHOR_BYTES, ReceiptCustody, RecoveryAnchor, decode_anchor,
 };
 use crate::write::RunId;
 
@@ -184,6 +184,24 @@ fn a_truncated_anchor_does_not_decode() {
 }
 
 #[test]
+fn an_anchor_is_ended_by_its_only_newline() {
+    // A second newline after it, a CR before it, or a newline before the line: not one line.
+    let golden = DECODES.strip_suffix(b"\n").unwrap();
+    for bytes in [
+        [golden, b"\n\n"].concat(),
+        [golden, b"\r\n"].concat(),
+        [b"\n", golden, b"\n"].concat(),
+    ] {
+        assert_eq!(
+            undecodable(&bytes),
+            AnchorFault::NotOneLine,
+            "{}",
+            String::from_utf8_lossy(&bytes)
+        );
+    }
+}
+
+#[test]
 fn an_anchor_that_does_not_validate_does_not_decode() {
     assert_eq!(undecodable(DOES_NOT_VALIDATE), AnchorFault::Invalid("run"));
 }
@@ -284,6 +302,21 @@ fn an_anchor_longer_than_the_bound_is_not_read() {
     assert_eq!(undecodable(&long), AnchorFault::TooLong);
 }
 
+#[test]
+fn the_longest_anchor_is_within_the_stated_maximum_and_the_bound() {
+    // The longest pass token is every byte a quote, each written as two.
+    let longest = RecoveryAnchor::new(
+        run(),
+        ReceiptCustody::Repository,
+        &"\"".repeat(MAX_PASS_BYTES),
+    )
+    .unwrap()
+    .encode();
+    assert_eq!(longest.len(), MAX_V1_ANCHOR_BYTES);
+    const { assert!(MAX_V1_ANCHOR_BYTES <= MAX_ANCHOR_BYTES) };
+    assert!(matches!(decode_anchor(&longest), DecodedAnchor::Anchor(_)));
+}
+
 // Fuzz and stress.
 
 /// A small deterministic generator (xorshift64*), so a failure reproduces.
@@ -306,7 +339,10 @@ impl Gen {
 fn check(bytes: &[u8]) {
     match decode_anchor(bytes) {
         // An anchor that decodes is a valid one, and its encoding decodes to itself.
+        // Its input is one line, ended by its only newline.
         DecodedAnchor::Anchor(anchor) => {
+            assert_eq!(bytes.iter().filter(|b| **b == b'\n').count(), 1);
+            assert_eq!(bytes.last(), Some(&b'\n'));
             assert_eq!(
                 decode_anchor(&anchor.encode()),
                 DecodedAnchor::Anchor(anchor)
