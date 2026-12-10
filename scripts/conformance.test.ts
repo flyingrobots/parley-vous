@@ -4,7 +4,7 @@
 // row that names the wrong owner or set fails here.
 import { describe, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020.js";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -85,7 +85,26 @@ function scratchCorpus(index: IndexRow[], fixtures: Record<string, object> = {})
   return root;
 }
 
-const FAKE = (verdict: "match" | "differ"): Adapters => ({
+/** The OG-06 fixture T2 wrote. */
+const OG06 = `${ROOT}/OG-06/unreadable-receipt/fixture.json`;
+
+/**
+ * The corpus as T2 left it, copied into a scratch root: the index, one directory per case, and the
+ * OG-06 unreadable-receipt fixture with its receipts. Fixtures later tasks add are not copied.
+ */
+function scaffold(): string {
+  const root = mkdtempSync(join(tmpdir(), "og-scaffold-"));
+  mkdirSync(join(root, ROOT), { recursive: true });
+  copyFileSync(join(ROOT, "index.jsonl"), join(root, ROOT, "index.jsonl"));
+  for (const id of CASES) mkdirSync(join(root, ROOT, id), { recursive: true });
+  const og06 = `${ROOT}/OG-06/unreadable-receipt`;
+  mkdirSync(join(root, og06), { recursive: true });
+  copyFileSync(join(og06, "fixture.json"), join(root, og06, "fixture.json"));
+  cpSync(join(og06, "receipts"), join(root, og06, "receipts"), { recursive: true });
+  return root;
+}
+
+const FAKE =(verdict: "match" | "differ"): Adapters => ({
   "fake.kind": Object.fromEntries(ARTIFACTS.map((a) => [a, async () => ({
     status: "observed" as const, lens: { m: verdict === "match" ? 1 : 2 }, warnings: [],
   })])),
@@ -206,8 +225,20 @@ describe("the corpus's layout and index", () => {
 });
 
 describe("the runner", () => {
-  test("golden: one result per case and artifact, OG-06 present and every other case absent", async () => {
+  // The live corpus grows as each owning task adds its fixtures, so no test here may name what it
+  // holds beyond the scaffold: an owner's first commit must not have to edit this file.
+  test("the live corpus gives one result per case and artifact, and no problem", async () => {
     const lines = await run({ root: ".", env: {} });
+    expect(of(lines, "index.problem")).toEqual([]);
+    const results = of(lines, "result").filter((r) => r.portion === undefined);
+    for (const id of CASES) expect(results.filter((r) => r.case === id).map((r) => r.artifact)).toEqual([...ARTIFACTS]);
+    expect(results.length).toBe(CASES.length * ARTIFACTS.length);
+    expect(of(lines, "summary")[0]?.passed).toBe(true);
+  }, 60_000);
+
+  test("golden, over the scaffold as T2 left it: OG-06 present and every other case absent", async () => {
+    const root = scaffold();
+    const lines = await run({ root, env: {} });
     expect(of(lines, "index.problem")).toEqual([]);
     const results = of(lines, "result").filter((r) => r.portion === undefined);
     expect(results.length).toBe(CASES.length * ARTIFACTS.length);
@@ -226,16 +257,16 @@ describe("the runner", () => {
   test("OG-06 is compared member by member in each reader that ran", async () => {
     // The Rust reader runs here when PARLEY_VOUS_CLI names the built command.
     const lines = await run({ root: ".", env: { PARLEY_VOUS_CLI: process.env.PARLEY_VOUS_CLI } });
-    const fixture = JSON.parse(readFileSync(`${ROOT}/OG-06/unreadable-receipt/fixture.json`, "utf8")) as { expected: { lens: { member: string }[] } };
+    const fixture = JSON.parse(readFileSync(OG06, "utf8")) as { expected: { lens: { member: string }[] } };
     for (const artifact of ARTIFACTS) {
-      const verdict = of(lines, "fixture").find((f) => f.case === "OG-06" && f.artifact === artifact);
+      const verdict = of(lines, "fixture").find((f) => f.fixture === OG06 && f.artifact === artifact);
       expect(verdict).toBeDefined();
       if (verdict?.verdict === "unavailable") continue;
-      const members = of(lines, "member").filter((m) => m.case === "OG-06" && m.artifact === artifact);
+      const members = of(lines, "member").filter((m) => m.fixture === OG06 && m.artifact === artifact);
       expect(members.map((m) => m.member)).toEqual(fixture.expected.lens.map((e) => e.member));
       // What a reader printed is kept, with the store's temporary path replaced: an observation is
       // committed as a record, and names no machine-local path.
-      const observed = of(lines, "observed").find((o) => o.case === "OG-06" && o.artifact === artifact);
+      const observed = of(lines, "observed").find((o) => o.fixture === OG06 && o.artifact === artifact);
       expect(observed).toBeDefined();
       expect(JSON.stringify(observed)).not.toContain("og-store-");
       expect((observed?.lens.asker as { cwd?: string } | undefined)?.cwd).toBe("<store>");
@@ -316,9 +347,77 @@ describe("the runner", () => {
 
   test("a reader that cannot be run is reported unavailable, not passing", async () => {
     const lines = await run({ root: ".", env: {} });
-    const rust = of(lines, "fixture").find((f) => f.case === "OG-06" && f.artifact === "rust-reader");
+    const rust = of(lines, "fixture").find((f) => f.fixture === OG06 && f.artifact === "rust-reader");
     // PARLEY_VOUS_CLI is not given here, so the Rust command is not run.
     expect(rust?.verdict).toBe("unavailable");
     expect(of(lines, "case").find((c) => c.case === "OG-06" && c.portion === undefined)?.state).toBe("failing");
+  }, 60_000);
+
+  test("a fixture that names no artifact is a problem, and cannot let its case pass", async () => {
+    const index = [gateRow("OG-01")];
+    const root = scratchCorpus(index, {
+      [`${ROOT}/OG-01/one/fixture.json`]: fakeFixture("OG-01"),
+      [`${ROOT}/OG-01/two/fixture.json`]: fakeFixture("OG-01", { artifacts: [] }),
+    });
+    for (const phase of ["development", "integration"] as const) {
+      const lines = await run({ root, rows: index, phase, adapters: FAKE("match"), env: {} });
+      expect(of(lines, "index.problem").map((p) => p.problem).join("\n")).toContain(`${ROOT}/OG-01/two/fixture.json`);
+      expect(of(lines, "case")[0]?.state).not.toBe("passing");
+      expect(of(lines, "summary")[0]?.passed).toBe(false);
+    }
+  });
+
+  test("a malformed index line is a problem line, not a crash", async () => {
+    const root = scratchCorpus([gateRow("OG-01")]);
+    writeFileSync(join(root, ROOT, "index.jsonl"), `${JSON.stringify(gateRow("OG-01"))}\n{"case": "OG-02",\n`);
+    const lines = await run({ root, env: {} });
+    const problems = of(lines, "index.problem").map((p) => p.problem);
+    expect(problems.some((p) => p.includes("line 2"))).toBe(true);
+    expect(of(lines, "summary")[0]?.passed).toBe(false);
+  });
+
+  describe("the Rust reader's command must finish cleanly for its lens to count", () => {
+    // A stub stands in for the command: it prints a lens that matches the fixture, then exits as told.
+    const stub = (exit: string) => {
+      const dir = mkdtempSync(join(tmpdir(), "og-stub-"));
+      const path = join(dir, "parley-vous");
+      writeFileSync(path, `#!/bin/sh\necho '{"event":"lens","view":"everything"}'\n${exit}\n`);
+      chmodSync(path, 0o755);
+      return path;
+    };
+    const index = [gateRow("OG-01")];
+    const fixture = {
+      case: "OG-01", name: "stub", kind: "read.lens", artifacts: ["rust-reader"],
+      store: { receipts: [] }, read: { view: "everything", window: { axis: "writer_t", from: 0, to: 1 }, budget: { records: 1 } },
+      expected: { lens: [{ member: "view", equals: "everything", because: "by hand" }] },
+    };
+    const verdictWith = async (exit: string) => {
+      const root = scratchCorpus(index, { [`${ROOT}/OG-01/stub/fixture.json`]: fixture });
+      const lines = await run({ root, rows: index, env: { PARLEY_VOUS_CLI: stub(exit) } });
+      return of(lines, "fixture")[0];
+    };
+
+    test("a clean exit is scored", async () => {
+      expect((await verdictWith("exit 0"))?.verdict).toBe("passing");
+    });
+
+    test("a nonzero exit is failing, whatever lens it printed", async () => {
+      const v = await verdictWith("exit 1");
+      expect(v?.verdict).toBe("failing");
+      expect(v?.detail).toContain("status 1");
+    });
+
+    test("a command killed by a signal is failing", async () => {
+      const v = await verdictWith("kill -9 $$");
+      expect(v?.verdict).toBe("failing");
+      expect(v?.detail).toContain("SIGKILL");
+    });
+  });
+
+  test("each read's temporary store and state are removed after it", async () => {
+    const count = () => readdirSync(tmpdir()).filter((n) => n.startsWith("og-store-") || n.startsWith("og-state-")).length;
+    const before = count();
+    await run({ root: scaffold(), env: {} });
+    expect(count()).toBe(before);
   }, 60_000);
 });
