@@ -13,6 +13,7 @@ import {
   OUTPUT_SCHEMA,
   loadIndex,
   run,
+  stamp,
   validateIndex,
   type Adapters,
   type IndexRow,
@@ -239,7 +240,7 @@ describe("the runner", () => {
     const schema = JSON.parse(readFileSync("scripts/conformance.schema.json", "utf8")) as { $id: string };
     expect(schema.$id).toContain(`${OUTPUT_SCHEMA.id}/${OUTPUT_SCHEMA.version}`);
     const validate = new Ajv2020({ strict: false }).compile(schema);
-    for (const line of lines) expect({ line, ok: validate(line), errors: validate.errors }).toMatchObject({ ok: true });
+    for (const line of lines.map(stamp)) expect({ line, ok: validate(line), errors: validate.errors }).toMatchObject({ ok: true });
   }, 60_000);
 
   test("an absent fixture of a gate case does not fail it before T17", async () => {
