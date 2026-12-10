@@ -269,6 +269,7 @@ fn rd_72c_the_smallest_sufficient_bytes_is_exact_against_the_lens_line_as_digest
         answers: &answers,
         session: None,
         envelope: &envelope,
+        unread: false,
     };
     let size = sufficient_bytes(&spec, ranked.len(), 0).unwrap();
     let under = |bytes: u64| {
@@ -278,6 +279,7 @@ fn rd_72c_the_smallest_sufficient_bytes_is_exact_against_the_lens_line_as_digest
             answers: &answers,
             session: None,
             envelope: &envelope,
+            unread: false,
         };
         digest_for(&spec, &ranked, Some(&ranking.outcomes), &BTreeSet::new()).unwrap()
     };
@@ -416,6 +418,7 @@ fn rendered_empty(w: &World, out: &QueryDeclined) -> u64 {
         answers: &out.query,
         session: None,
         envelope: &envelope,
+        unread: false,
     };
     let d = digest_for(&spec, &ranked, Some(&ranking.outcomes), &BTreeSet::new()).unwrap();
     assert!(!d.fits);

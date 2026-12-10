@@ -41,7 +41,7 @@ The command prints what the core writes, and nothing else. `query` and `open` ar
 
 | Invocation | stdout | stderr |
 | --- | --- | --- |
-| `query` | `run` (bootstrap), `query`, `lens`, `end` ([core-query.md](core-query.md), step 3; [core-digest.md](core-digest.md), step 8) | A `warning` `read.beyond_reader_limit` when the load held lines back, or `receipt.relocated` when the read's receipt went to the state directory; an `error` on a decline, on receipts that cannot be located, or on a failed sink |
+| `query` | `run` (bootstrap), `query`, `lens`, `end` ([core-query.md](core-query.md), step 3; [core-digest.md](core-digest.md), step 8) | A `warning` `read.beyond_reader_limit` when the load held lines back, `read.source_unreadable` when it could not read a source, or `receipt.relocated` when the read's receipt went to the state directory; an `error` on a decline, on receipts that cannot be located, or on a failed sink |
 | `open` | `run` (bootstrap), `query` naming the ids, `end` ([core-drilldown.md](core-drilldown.md), step 3) | A `warning` `receipt.relocated` when the read's receipt went to the state directory; an `error`, as for `query` |
 | `--schema`, `--help`, `<command> --help` | `run`, a `command` line for each command described, a `schema` line for each type, `end` | None |
 | A refusal | None | One `startup.failed` |

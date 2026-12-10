@@ -140,7 +140,10 @@ the view, and results computed under different budgets are not comparable. It al
   `loss.folded`, how many of those a fold rather than the budget left out.
 
 `loss.bound` is `none` when nothing in the window was left out — then `excluded` is `0`, and the
-schema refuses any other pairing — or `count-only` when the count is all that is known. `none` is
+schema refuses any other pairing — or `count-only` when the count is all that is known. A read
+whose load could not read a receipt or a history segment never says `none`, because that source's
+records may be in the window; it warns `read.source_unreadable` on its own run
+(flyingrobots/parley-vous#532). `none` is
 not restricted to the identity view: a view orders a result and filters none of it
 ([flyingrobots/parley#49](https://github.com/flyingrobots/parley/issues/49)), so any view whose
 result reached the end of its order lost nothing. The count is a proxy and the schema says so:
