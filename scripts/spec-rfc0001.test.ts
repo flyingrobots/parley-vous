@@ -220,6 +220,35 @@ test("§9 says what an excluded count counts, and never counts a withheld run's 
   }
 });
 
+test("§9 leaves the disposition of an unloaded unit to contracts Tables 3 and 3d, and a withheld unit only its marker", () => {
+  // A drill-down for a missing (run, seq) of a withheld run makes no loss entry (contracts Table 3d, row 3).
+  expect(SPEC_9).not.toContain("did not load is reported as a loss");
+  const reports = SPEC_9.split("\n").find((line) => line.startsWith("- A result reports what it excluded")) ?? "";
+  expect(reports).toContain("contracts Table 3");
+  expect(reports).toContain("a unit of a withheld run has no loss entry of its own");
+  expect(reports).toContain("represented only by the fixed marker");
+});
+
+test("§9's scope is the window on a digest read and the records asked for on a drill-down", () => {
+  const scope = table(SPEC_9, "| Coordinate |").split("\n").find((row) => row.startsWith("| **Scope** |")) ?? "";
+  expect(scope).toContain("on a read that answers with a digest, the window on its stated axis");
+  expect(scope).toContain("on a drill-down, the records asked for by `(run, seq)`");
+  expect(scope).toContain("the window is still recorded and selects nothing");
+  expect(scope).toContain("what the reader examined within that scope");
+});
+
+test("§9 never says the task id is inferred", () => {
+  // The caller's task id is supplied and never inferred (flyingrobots/parley#61; the query schema's asker.task).
+  expect(SPEC_9).not.toContain("current task id");
+  const asker = table(SPEC_9, "| Coordinate |").split("\n").find((row) => row.startsWith("| **Asker** |")) ?? "";
+  expect(asker).toContain("the task id when the caller states it");
+});
+
+test("§9 says a lens names the window or the records a drill-down asked for", () => {
+  const lens = SPEC_9.split("\n").find((line) => line.startsWith("- A result carries its own lens")) ?? "";
+  expect(lens).toContain("the window or the records asked for");
+});
+
 test("§9 says its related-work reading is under correction", () => {
   const note = quotes(SPEC_9).join("\n");
   expect(note).toContain("under correction");
