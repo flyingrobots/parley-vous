@@ -63,12 +63,7 @@ analysis.
 
 ## The source §9 cites
 
-Spec §9 ("Reading history is an act", informative) says it rests on the observer-geometry
-treatment in the AIΩN Foundations Series. That treatment has now been read against §9:
-[Observer geometry and spec §9](observer-geometry.md) marks every §9 bullet kept, changed or
-dropped, cites the sections it relies on, and proposes revised wording. Unlike the neighbours
-above, this is a source §9 claims as its basis rather than a specification parley competes with,
-so it gets its own page.
+Spec §9 ("Reading history is an act", informative) says it rests on the observer-geometry treatment in the AIΩN Foundations Series. That treatment has now been read against §9: [Observer geometry and spec §9](observer-geometry.md) marks every §9 bullet kept, changed or dropped, cites the sections it relies on, and proposes revised wording. It also holds RFC 0001's Table 0, the whole of what parley-vous claims about Observer Geometry, and defers Kairos as RFC 0001's C12 rules rather than excluding it. Unlike the neighbours above, this is a source §9 claims as its basis rather than a specification parley competes with, so it gets its own page.
 
 ## What is parley's own
 
